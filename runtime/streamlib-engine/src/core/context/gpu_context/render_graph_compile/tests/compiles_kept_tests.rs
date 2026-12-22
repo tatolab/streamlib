@@ -41,8 +41,8 @@ fn drawn_into() -> SubresourceState {
     )
 }
 
-/// Fail-without-fix: compare the handles too, and a pool's next frame
-/// compiles again.
+/// Fail-without-fix: compare the handles too, or what the tests call each
+/// pass, and a pool's next frame compiles again.
 #[test]
 fn a_graph_alike_in_all_but_its_images_takes_the_kept_compile() {
     let kept = RenderGraphCompilesKept::default();
@@ -50,6 +50,7 @@ fn a_graph_alike_in_all_but_its_images_takes_the_kept_compile() {
     let mut next = first.clone();
     next.resources[0].key = GraphResourceKey::Image(11);
     next.resources[1].key = GraphResourceKey::Image(12);
+    next.passes[0].name = "sample the next frame".to_owned();
 
     let compiled = kept.compile_of(&first).expect("the graph compiles");
     let again = kept.compile_of(&next).expect("the graph compiles");

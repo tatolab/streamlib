@@ -55,21 +55,22 @@ pub(super) fn draws_over_what_the_other_drew(
     extent == drawn && any && each_kept && targets_drawn.next().is_none()
 }
 
-/// Set what each of `scopes` stores of its targets, `graph`'s passes run in
-/// `order`: what a known reader reads after it, whatever its last pass
-/// declared, and what later work perhaps reads, unless that pass declared
-/// nothing would.
-pub(super) fn store_what_is_read_after(
+/// Each of `scopes`, the places in `order` its passes run at, with what it
+/// stores of its targets, `graph`'s passes run in `order`: what a known reader
+/// reads after it, whatever its last pass declared, and what later work
+/// perhaps reads, unless that pass declared nothing would.
+pub(super) fn storing_what_is_read_after(
     graph: &RenderGraphOfOneCompile,
     needs_of_each_pass: &[NeedsOfAPass],
     order: &[usize],
-    scopes: &mut [RenderingScope],
-) {
+    scopes: Vec<Range<usize>>,
+) -> Vec<RenderingScope> {
     let mut read_after = WhatIsReadAfter::the_graph(graph);
-    let mut scopes_left = scopes.iter_mut().rev().peekable();
+    let mut storing_last_first = Vec::with_capacity(scopes.len());
+    let mut scopes_left = scopes.into_iter().rev().peekable();
     for (place, &pass_index) in order.iter().enumerate().rev() {
-        if let Some(scope) = scopes_left.next_if(|scope| scope.passes.end == place + 1) {
-            scope.stores = targets_of(&graph.passes[pass_index])
+        if let Some(passes) = scopes_left.next_if(|passes| passes.end == place + 1) {
+            let stores = targets_of(&graph.passes[pass_index])
                 .map(
                     |(access, _, store)| match (read_after.what(access), store) {
                         (ReadAfter::ByAKnownReader, _)
@@ -81,7 +82,10 @@ pub(super) fn store_what_is_read_after(
                     },
                 )
                 .collect();
+            storing_last_first.push(RenderingScope { passes, stores });
         }
         read_after.step_back_over(&needs_of_each_pass[pass_index]);
     }
+    storing_last_first.reverse();
+    storing_last_first
 }

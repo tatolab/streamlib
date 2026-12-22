@@ -13,7 +13,7 @@ use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use super::offscreen_attachment_entry::{
     ResolvedColorAttachment, ResolvedDepthAttachment, attachment_entry_barrier,
-    layout_the_attachment_enters_from,
+    layout_the_attachment_enters_from, load_op_and_clear_value_of, store_op_of,
 };
 use super::{
     AttachmentStore, BindingResource, OffscreenAttachmentStart, OffscreenColorTarget,
@@ -56,8 +56,7 @@ impl VulkanGraphicsKernelInner {
         // Refused before the staged slot is drained, so a refused target
         // leaves the bindings, push constants and geometry staged for the
         // draw that names a target the pipeline takes.
-        self.resolve_the_color_targets(color_targets, extent)?;
-        self.depth_attachment_of(depth_target.as_ref(), extent)?;
+        let attachments = self.resolve_the_targets(color_targets, depth_target, extent)?;
         let scaffold_handles = self.offscreen_scaffold()?;
         let (command_buffer, fence) = (scaffold_handles.command_buffer, scaffold_handles.fence);
 
@@ -96,14 +95,8 @@ impl VulkanGraphicsKernelInner {
         let staged = self.with_slot(frame_index, |slot| {
             Ok(std::mem::replace(slot, PendingState::new()))
         })?;
-        let pass = self.check_an_offscreen_pass(
-            frame_index,
-            staged,
-            color_targets,
-            depth_target,
-            extent,
-            draw,
-        )?;
+        let pass =
+            self.check_a_draw_into_the_attachments(frame_index, staged, attachments, extent, draw)?;
         self.record_a_pass_behind_its_entry_barriers(command_buffer, &pass);
 
         unsafe {
@@ -165,15 +158,41 @@ impl VulkanGraphicsKernelInner {
         extent: (u32, u32),
         draw: OffscreenDraw,
     ) -> Result<OffscreenPassChecked> {
-        let color_attachments = self.resolve_the_color_targets(color_targets, extent)?;
-        let depth_attachment = self.depth_attachment_of(depth_target.as_ref(), extent)?;
+        let attachments = self.resolve_the_targets(color_targets, depth_target, extent)?;
+        self.check_a_draw_into_the_attachments(frame_index, staged, attachments, extent, draw)
+    }
+
+    /// The color targets and the depth target of one pass over `extent`,
+    /// resolved; a target the pipeline cannot draw into is refused.
+    fn resolve_the_targets(
+        &self,
+        color_targets: &[OffscreenColorTarget<'_>],
+        depth_target: Option<OffscreenDepthTarget<'_>>,
+        extent: (u32, u32),
+    ) -> Result<ResolvedAttachments> {
+        Ok(ResolvedAttachments {
+            color: self.resolve_the_color_targets(color_targets, extent)?,
+            depth: self.depth_attachment_of(depth_target.as_ref(), extent)?,
+        })
+    }
+
+    /// [`Self::check_an_offscreen_pass`] of a pass whose targets are already
+    /// resolved to `attachments`.
+    fn check_a_draw_into_the_attachments(
+        &self,
+        frame_index: u32,
+        staged: PendingState,
+        attachments: ResolvedAttachments,
+        extent: (u32, u32),
+        draw: OffscreenDraw,
+    ) -> Result<OffscreenPassChecked> {
         let draw = Self::draw_over_the_whole_extent(draw, extent);
         let staged = self.check_the_staged_state_for(frame_index, staged, &draw)?;
         Ok(OffscreenPassChecked {
             frame_index,
             staged,
-            color_attachments,
-            depth_attachment,
+            color_attachments: attachments.color,
+            depth_attachment: attachments.depth,
             extent,
             draw,
         })
@@ -270,10 +289,11 @@ impl VulkanGraphicsKernelInner {
         stores: &[AttachmentStore],
     ) {
         let (width, height) = pass.extent;
-        let store_op_of = |attachment: usize| match stores.get(attachment) {
-            Some(AttachmentStore::NotStored) => vk::AttachmentStoreOp::DONT_CARE,
-            Some(AttachmentStore::Stored) | None => vk::AttachmentStoreOp::STORE,
-        };
+        #[cfg(test)]
+        self.rendering_scopes_begun
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let store_op_at =
+            |attachment: usize| store_op_of(stores.get(attachment).copied().unwrap_or_default());
         // SAFETY: the command buffer is recording, and every view names a
         // live image the recording holds until its submission completes.
         unsafe {
@@ -283,52 +303,34 @@ impl VulkanGraphicsKernelInner {
                 .iter()
                 .enumerate()
                 .map(|(index, t)| {
-                    let mut attachment = vk::RenderingAttachmentInfo::builder()
+                    let (load_op, cleared_to) = load_op_and_clear_value_of(&t.start);
+                    vk::RenderingAttachmentInfo::builder()
                         .image_view(t.view)
                         .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-                        .store_op(store_op_of(index));
-                    attachment = match t.start {
-                        OffscreenAttachmentStart::ClearTo(c)
-                        | OffscreenAttachmentStart::ClearLevelTo { value: c, .. } => attachment
-                            .load_op(vk::AttachmentLoadOp::CLEAR)
-                            .clear_value(vk::ClearValue {
-                                color: vk::ClearColorValue { float32: c },
-                            }),
-                        OffscreenAttachmentStart::Keep { .. } => {
-                            attachment.load_op(vk::AttachmentLoadOp::LOAD)
-                        }
-                        OffscreenAttachmentStart::DontCare { .. } => {
-                            attachment.load_op(vk::AttachmentLoadOp::DONT_CARE)
-                        }
-                    };
-                    attachment.build()
+                        .load_op(load_op)
+                        .clear_value(vk::ClearValue {
+                            color: vk::ClearColorValue {
+                                float32: cleared_to.unwrap_or_default(),
+                            },
+                        })
+                        .store_op(store_op_at(index))
+                        .build()
                 })
                 .collect();
             let depth_rendering_attachment = pass.depth_attachment.as_ref().map(|depth| {
-                let attachment = vk::RenderingAttachmentInfo::builder()
+                let (load_op, cleared_to) = load_op_and_clear_value_of(&depth.start);
+                vk::RenderingAttachmentInfo::builder()
                     .image_view(depth.view)
                     .image_layout(vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
-                    .store_op(store_op_of(pass.color_attachments.len()));
-                match depth.start {
-                    OffscreenAttachmentStart::ClearTo(clear_depth)
-                    | OffscreenAttachmentStart::ClearLevelTo {
-                        value: clear_depth, ..
-                    } => attachment.load_op(vk::AttachmentLoadOp::CLEAR).clear_value(
-                        vk::ClearValue {
-                            depth_stencil: vk::ClearDepthStencilValue {
-                                depth: clear_depth,
-                                stencil: 0,
-                            },
+                    .load_op(load_op)
+                    .clear_value(vk::ClearValue {
+                        depth_stencil: vk::ClearDepthStencilValue {
+                            depth: cleared_to.unwrap_or_default(),
+                            stencil: 0,
                         },
-                    ),
-                    OffscreenAttachmentStart::Keep { .. } => {
-                        attachment.load_op(vk::AttachmentLoadOp::LOAD)
-                    }
-                    OffscreenAttachmentStart::DontCare { .. } => {
-                        attachment.load_op(vk::AttachmentLoadOp::DONT_CARE)
-                    }
-                }
-                .build()
+                    })
+                    .store_op(store_op_at(pass.color_attachments.len()))
+                    .build()
             });
             let rendering_info = vk::RenderingInfo::builder()
                 .render_area(vk::Rect2D {
@@ -756,6 +758,12 @@ impl VulkanGraphicsKernelInner {
         }
         Ok(())
     }
+}
+
+/// The targets of one pass, resolved before recording.
+struct ResolvedAttachments {
+    color: Vec<ResolvedColorAttachment>,
+    depth: Option<ResolvedDepthAttachment>,
 }
 
 /// One offscreen pass of a kernel, checked by

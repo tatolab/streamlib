@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The barriers one `vkCmdPipelineBarrier2` records, as data: each names an
-//! image or buffer, by its raw Vulkan handle where it is recorded, and the stages and accesses on
-//! each side, so what plans them never holds a command buffer.
+//! image or buffer, by its raw Vulkan handle where it is recorded, and the
+//! stages and accesses on each side, so what plans them never holds a command
+//! buffer.
 
 use std::ops::Range;
 

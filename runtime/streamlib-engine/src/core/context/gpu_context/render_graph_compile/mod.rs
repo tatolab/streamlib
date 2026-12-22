@@ -40,7 +40,7 @@ pub(crate) use kind_of_a_declared_access::{kind_of_the_access, shader_stages_of}
 #[cfg(test)]
 pub(crate) use pass_order::{dependencies_between_the_passes, keeps_every_dependency};
 pub(crate) use rendering_scopes::RenderingScope;
-use rendering_scopes::{draws_over_what_the_other_drew, store_what_is_read_after, targets_of};
+use rendering_scopes::{draws_over_what_the_other_drew, storing_what_is_read_after, targets_of};
 use scope_of_an_access::AccessScope;
 pub(crate) use scope_of_an_access::{
     GraphAccessKind, TargetLoad, TargetStore, scope_of, where_a_later_reader_reads_a_buffer,
@@ -127,13 +127,26 @@ impl GraphResource {
     /// Whether the compile finds it as it finds `other`: whether they differ
     /// at most in the image or buffer they are.
     fn compiles_as(&self, other: &Self) -> bool {
+        // Named without `..`, so a field added is compared or left out here
+        // by name.
+        let Self {
+            key: _,
+            #[cfg(test)]
+                name: _,
+            mip_levels,
+            array_layers,
+            aspect,
+            entry,
+            rests_in,
+            after_the_graph,
+        } = self;
         self.is_an_image() == other.is_an_image()
-            && self.mip_levels == other.mip_levels
-            && self.array_layers == other.array_layers
-            && self.aspect == other.aspect
-            && self.entry == other.entry
-            && self.rests_in == other.rests_in
-            && self.after_the_graph == other.after_the_graph
+            && *mip_levels == other.mip_levels
+            && *array_layers == other.array_layers
+            && *aspect == other.aspect
+            && *entry == other.entry
+            && *rests_in == other.rests_in
+            && *after_the_graph == other.after_the_graph
     }
 
     /// Whether what it holds as it enters is what something wrote, for a pass
@@ -238,7 +251,7 @@ pub(crate) enum GraphPassKind {
 }
 
 /// One pass of the graph.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(crate) struct PassOfTheGraph {
     /// What the golden lists call it; a refusal is named by the caller, from
     /// its place.
@@ -246,6 +259,20 @@ pub(crate) struct PassOfTheGraph {
     pub(crate) name: String,
     pub(crate) kind: GraphPassKind,
     pub(crate) accesses: Vec<GraphAccess>,
+}
+
+impl PassOfTheGraph {
+    /// Whether it runs the same accesses `other` does, whatever either is
+    /// called.
+    fn compiles_as(&self, other: &Self) -> bool {
+        let Self {
+            #[cfg(test)]
+                name: _,
+            kind,
+            accesses,
+        } = self;
+        *kind == other.kind && *accesses == other.accesses
+    }
 }
 
 /// Every resource and pass of one compile, the passes in node order and
@@ -261,13 +288,19 @@ impl RenderGraphOfOneCompile {
     /// resources alike in all but which image or buffer each is, every one
     /// entering in the same state.
     fn compiles_as(&self, other: &Self) -> bool {
-        self.passes == other.passes
-            && self.resources.len() == other.resources.len()
-            && self
-                .resources
+        let Self { resources, passes } = self;
+        // The resources first: ticks of one program differ in the states
+        // theirs enter in far more often than in their passes.
+        resources.len() == other.resources.len()
+            && passes.len() == other.passes.len()
+            && resources
                 .iter()
                 .zip(&other.resources)
                 .all(|(resource, other)| resource.compiles_as(other))
+            && passes
+                .iter()
+                .zip(&other.passes)
+                .all(|(pass, other)| pass.compiles_as(other))
     }
 }
 
@@ -311,11 +344,19 @@ impl CompiledRenderGraph {
     /// the passes in one order, behind the same barriers and in the same
     /// rendering scopes, with their targets started and stored alike.
     pub(crate) fn records_what(&self, other: &Self) -> bool {
-        self.order == other.order
-            && self.barriers_before == other.barriers_before
-            && self.closing_barriers == other.closing_barriers
-            && self.attachment_starts == other.attachment_starts
-            && self.rendering_scopes == other.rendering_scopes
+        let Self {
+            order,
+            barriers_before,
+            closing_barriers,
+            attachment_starts,
+            rendering_scopes,
+            states_left: _,
+        } = self;
+        *order == other.order
+            && *barriers_before == other.barriers_before
+            && *closing_barriers == other.closing_barriers
+            && *attachment_starts == other.attachment_starts
+            && *rendering_scopes == other.rendering_scopes
     }
 }
 
@@ -434,7 +475,8 @@ struct PassesCompiledSoFar<'graph> {
     order: Vec<usize>,
     barriers_before: Vec<GraphBarrierBatch>,
     attachment_starts: Vec<Vec<AttachmentStart>>,
-    rendering_scopes: Vec<RenderingScope>,
+    /// The passes of each rendering scope, by their places in `order`.
+    rendering_scopes: Vec<Range<usize>>,
 }
 
 impl<'graph> PassesCompiledSoFar<'graph> {
@@ -513,7 +555,7 @@ impl<'graph> PassesCompiledSoFar<'graph> {
         self.barriers_before.push(GraphBarrierBatch::default());
         self.order.push(pass);
         if let Some(scope) = self.rendering_scopes.last_mut() {
-            scope.passes.end = self.order.len();
+            scope.end = self.order.len();
         }
     }
 
@@ -538,10 +580,8 @@ impl<'graph> PassesCompiledSoFar<'graph> {
         self.barriers_before.push(batch.planned());
         self.order.push(pass_index);
         if matches!(pass.kind, GraphPassKind::Raster { .. }) {
-            self.rendering_scopes.push(RenderingScope {
-                passes: self.order.len() - 1..self.order.len(),
-                stores: Vec::new(),
-            });
+            self.rendering_scopes
+                .push(self.order.len() - 1..self.order.len());
         }
         Ok(())
     }
@@ -549,18 +589,18 @@ impl<'graph> PassesCompiledSoFar<'graph> {
     /// The graph compiled, every pass run.
     fn closed(mut self) -> CompiledRenderGraph {
         let closing_barriers = close_the_graph(self.graph, &mut self.states);
-        store_what_is_read_after(
+        let rendering_scopes = storing_what_is_read_after(
             self.graph,
             self.needs_of_each_pass,
             &self.order,
-            &mut self.rendering_scopes,
+            self.rendering_scopes,
         );
         CompiledRenderGraph {
             order: self.order,
             barriers_before: self.barriers_before,
             closing_barriers,
             attachment_starts: self.attachment_starts,
-            rendering_scopes: self.rendering_scopes,
+            rendering_scopes,
             states_left: self
                 .states
                 .iter()

@@ -155,7 +155,8 @@ fn add_to_each_subresource(
 }
 
 /// What `earlier` and `scope` need together of the `(layer, level)`
-/// `subresource` of the resource at `place`; refused where they need it in two layouts.
+/// `subresource` of the resource at `place`; refused where they need it in two
+/// layouts.
 fn both_in_one_layout(
     place: usize,
     (layer, level): (u32, u32),

@@ -4,6 +4,8 @@
 //! Draws over one target recorded in one rendering scope: what they draw is
 //! what they would draw apart, and each keeps its own GPU time.
 
+use std::sync::atomic::Ordering;
+
 use super::*;
 
 const SIDE: u32 = 64;
@@ -12,7 +14,8 @@ const SIDE: u32 = 64;
 /// draw it draws over, still draws last over it.
 ///
 /// Fail-without-fix: start the scope's target again at the later draw, and the
-/// first draw's half is lost.
+/// first draw's half is lost; record each draw in a scope of its own, and three
+/// are begun.
 #[test]
 fn a_draw_over_part_of_an_earlier_draws_target_keeps_the_rest_across_a_draw_elsewhere() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -61,6 +64,20 @@ fn a_draw_over_part_of_an_earlier_draws_target_keeps_the_rest_across_a_draw_else
         height: SIDE / 2,
     });
 
+    let scopes_begun = || -> u64 {
+        [&below, &elsewhere, &above]
+            .map(|kernel_id| {
+                registry
+                    .graphics_kernel_the_helper_draws(sandbox.host_inner(), kernel_id)
+                    .expect("a registered kernel")
+                    .host_inner()
+                    .rendering_scopes_begun
+                    .load(Ordering::Relaxed)
+            })
+            .iter()
+            .sum()
+    };
+    let begun_before = scopes_begun();
     let response = answered(
         &sandbox,
         &registry,
@@ -76,6 +93,11 @@ fn a_draw_over_part_of_an_earlier_draws_target_keeps_the_rest_across_a_draw_else
     let EscalateResponse::Ok(ok) = &response else {
         panic!("the batch was refused: {response:?}");
     };
+    assert_eq!(
+        scopes_begun() - begun_before,
+        2,
+        "one scope for the two draws into the shared target, one for the other"
+    );
 
     if let Some(times) =
         &gpu_times_a_later_reply_carries_for(&sandbox, &registry, ok).gpu_time_of_each_pass
