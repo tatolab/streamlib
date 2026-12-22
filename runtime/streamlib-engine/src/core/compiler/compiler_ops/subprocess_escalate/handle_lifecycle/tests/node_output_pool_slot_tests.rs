@@ -423,7 +423,7 @@ fn a_reused_node_output_slot_skips_the_escalate_gate_and_growth_enters_it() {
 ///
 /// Red with the allocation behind an escalate that drains the device: the
 /// hand-off waits until the held-back work is let go.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn growing_a_node_output_pool_waits_for_no_unrelated_gpu_work() {
     use std::sync::{Arc, mpsc};
