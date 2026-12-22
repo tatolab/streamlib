@@ -108,6 +108,8 @@ impl SimpleEncoder {
                 codec_device: Arc::clone(&codec_device),
                 #[cfg(test)]
                 encode_queue_submits_refused_for_a_test: 0,
+                #[cfg(test)]
+                holding_a_slot_refused_for_a_test: false,
             };
 
             // Configure encoder (creates video session, DPB, etc.).
@@ -524,6 +526,7 @@ impl SimpleEncoder {
         display_pts: u64,
         source: KeptUntilTheGpuIsDoneWithIt,
     ) -> VideoResult<EncodeSubmission> {
+        self.unless_a_test_refuses_to_hold_a_slot()?;
         let encoded = self.the_encodes_in_flight()?.encoded_at(slot.encoded_value);
         let signaled_in_the_queues_order = self
             .unless_a_test_refuses_this_encode_queue_submit()
@@ -562,6 +565,19 @@ impl SimpleEncoder {
             slot.encoded_value,
         );
         Ok(submission)
+    }
+
+    #[cfg(test)]
+    fn unless_a_test_refuses_to_hold_a_slot(&self) -> VideoResult<()> {
+        if self.holding_a_slot_refused_for_a_test {
+            return Err(VideoError::Rhi("a test refused to hold the slot".into()));
+        }
+        Ok(())
+    }
+
+    #[cfg(not(test))]
+    fn unless_a_test_refuses_to_hold_a_slot(&self) -> VideoResult<()> {
+        Ok(())
     }
 
     /// Refuse the next `how_many` submits to the encode queue, each before

@@ -6,6 +6,7 @@
 //! none of their slots is taken again while the GPU still holds them, and
 //! once the GPU lets them go the next frame opens a new group that decodes.
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
@@ -16,8 +17,10 @@ use crate::{
 
 use super::encodes_in_flight_tests::{
     PICTURE_HEIGHT, PICTURE_WIDTH, ProducersWriteTimeline, RgbaPictureOnTheDevice,
-    decodes_to_pictures, encoder_on, hand_over_the_picture, submit_the_picture, timestamp_of_frame,
+    decodes_to_pictures, encoder_on, hand_over_the_picture, hand_over_the_view, submit_the_picture,
+    timestamp_of_frame,
 };
+use super::source_leaked_if_let_go_of_early::SourceLeakedIfLetGoOfEarly;
 use super::{ENCODES_IN_FLIGHT, EncodeSubmission, FrameNotHandedToTheEncoder};
 
 /// How long a test lets the encoder wait for a held-back encode.
@@ -237,14 +240,13 @@ fn an_encoder_torn_down_while_the_gpu_holds_a_frame_returns_at_its_bound() {
     let picture = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.8, 0.2, 0.1, 1.0]);
     let producers_write = ProducersWriteTimeline::at_zero(&codec_device);
     let mut encoder = encoder_on(&codec_device, Codec::H264);
-    submit_the_picture(
-        &mut encoder,
-        &picture,
-        Some(producers_write.the_write_at(1)),
-        0,
-    );
+    let the_write = producers_write.the_write_at(1);
+    let view = picture.image.view();
     let image = Arc::downgrade(&picture.image);
-    drop(picture);
+    let (source_kept, was_let_go_of_early) =
+        SourceLeakedIfLetGoOfEarly::new(picture.image, &codec_device, the_write);
+    hand_over_the_view(&mut encoder, view, source_kept, Some(the_write), 0)
+        .expect("the frame is handed to the encoder");
 
     let (torn_down, teardown) = mpsc::channel();
     let tearing_down = std::thread::spawn(move || {
@@ -253,7 +255,6 @@ fn an_encoder_torn_down_while_the_gpu_holds_a_frame_returns_at_its_bound() {
         let _ = torn_down.send(started.elapsed());
     });
     let took = teardown.recv_timeout(super::LONGEST_A_TEARDOWN_WAITS * 3);
-    let left_alive = image.strong_count() > 0;
     // Let the held-back write land, so a teardown that never gave up ends.
     producers_write.signal_the_write_at(1);
     tearing_down.join().expect("the teardown thread ends");
@@ -263,9 +264,10 @@ fn an_encoder_torn_down_while_the_gpu_holds_a_frame_returns_at_its_bound() {
         "the teardown waited its bound for the GPU first: {took:?}"
     );
     assert!(
-        left_alive,
-        "the picture the GPU still read was destroyed by the teardown"
+        !was_let_go_of_early.load(Ordering::SeqCst),
+        "the teardown let go of the picture the GPU had yet to read"
     );
+    assert_eq!(image.strong_count(), 1, "the picture is left alive");
 }
 
 /// A raw upload refused while the GPU still holds a stalled frame does not

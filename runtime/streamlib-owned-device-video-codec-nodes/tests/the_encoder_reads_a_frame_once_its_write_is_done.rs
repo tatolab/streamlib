@@ -12,8 +12,11 @@
 #[path = "../../streamlib-engine/tests/support/rig_only_capability_skip.rs"]
 mod rig_only_capability_skip;
 
+use std::any::Any;
+use std::mem::ManuallyDrop;
 use std::os::fd::{FromRawFd as _, OwnedFd};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use streamlib::sdk::engine::host_rhi::{
@@ -21,9 +24,9 @@ use streamlib::sdk::engine::host_rhi::{
 };
 use streamlib::sdk::rhi::{TextureDescriptor, TextureUsages};
 use streamlib_consumer_rhi::{
-    ConsumerVulkanBuffer, ConsumerVulkanTexture, ConsumerVulkanTimelineSemaphore,
-    OwnedVulkanVideoCodecDevice, TextureFormat, VulkanLayout, VulkanTextureLike as _,
-    VulkanVideoCodecDirection,
+    ConsumerVulkanBuffer, ConsumerVulkanDevice, ConsumerVulkanTexture,
+    ConsumerVulkanTimelineSemaphore, OwnedVulkanVideoCodecDevice, TextureFormat, VulkanLayout,
+    VulkanTextureLike as _, VulkanVideoCodecDirection,
 };
 use streamlib_vulkan_video::{
     Codec, Preset, RgbaPixelBufferProducedInAnotherProcess, RgbaPixelBufferVideoEncoder,
@@ -64,7 +67,7 @@ struct AnEngineTextureOnTheEncodeDevice {
     imports: Option<ImportsOfTheEngineTexture>,
     encode_device: Arc<OwnedVulkanVideoCodecDevice>,
     produce_done: HostVulkanTimelineSemaphore,
-    _exported: HostVulkanTexture,
+    exported: HostVulkanTexture,
     host_device: Arc<HostVulkanDevice>,
 }
 
@@ -88,14 +91,63 @@ impl AnEngineTextureOnTheEncodeDevice {
     }
 }
 
-/// An H.264 encoder of `SIDE` x `SIDE` pictures on `encode_device`.
-fn h264_encoder_on(encode_device: &Arc<OwnedVulkanVideoCodecDevice>) -> SimpleEncoder {
+/// Stands in for what holds a frame's surface checked out, holding what the
+/// GPU reads once the engine's first write is done. Let go of before that, it
+/// says so and leaks what it holds, so a test sees an early release without
+/// the GPU reading what was destroyed; let go of after, it drops what it holds
+/// once the encode device is idle.
+struct CheckOutLeakedIfLetGoOfEarly {
+    held: ManuallyDrop<Vec<Arc<dyn Any + Send + Sync>>>,
+    the_write: ManuallyDrop<Arc<ConsumerVulkanTimelineSemaphore>>,
+    encode_device: Arc<OwnedVulkanVideoCodecDevice>,
+    was_let_go_of_early: Arc<AtomicBool>,
+}
+
+impl CheckOutLeakedIfLetGoOfEarly {
+    /// The check-out, and whether it was let go of early.
+    fn holding(
+        held: Vec<Arc<dyn Any + Send + Sync>>,
+        on_the_device: &AnEngineTextureOnTheEncodeDevice,
+    ) -> (Arc<Self>, Arc<AtomicBool>) {
+        let imports = on_the_device
+            .imports
+            .as_ref()
+            .expect("the imports are held");
+        let was_let_go_of_early = Arc::new(AtomicBool::new(false));
+        let check_out = Arc::new(Self {
+            held: ManuallyDrop::new(held),
+            the_write: ManuallyDrop::new(Arc::clone(&imports.produce_done)),
+            encode_device: Arc::clone(&on_the_device.encode_device),
+            was_let_go_of_early: Arc::clone(&was_let_go_of_early),
+        });
+        (check_out, was_let_go_of_early)
+    }
+}
+
+impl Drop for CheckOutLeakedIfLetGoOfEarly {
+    fn drop(&mut self) {
+        if !self.the_write.current_value().is_ok_and(|value| value >= 1) {
+            self.was_let_go_of_early.store(true, Ordering::SeqCst);
+            return;
+        }
+        if VulkanVideoCodecDevice::wait_idle(&*self.encode_device).is_ok() {
+            // SAFETY: each is dropped here only, and never used after.
+            unsafe {
+                ManuallyDrop::drop(&mut self.held);
+                ManuallyDrop::drop(&mut self.the_write);
+            }
+        }
+    }
+}
+
+/// An H.264 encoder of `side` x `side` pictures on `encode_device`.
+fn h264_encoder_on(encode_device: &Arc<OwnedVulkanVideoCodecDevice>, side: u32) -> SimpleEncoder {
     let codec_device: Arc<dyn VulkanVideoCodecDevice> = encode_device.clone();
     SimpleEncoder::new(
         codec_device,
         SimpleEncoderConfig {
-            width: SIDE,
-            height: SIDE,
+            width: side,
+            height: side,
             fps: 30,
             codec: Codec::H264,
             preset: Preset::Medium,
@@ -106,6 +158,71 @@ fn h264_encoder_on(encode_device: &Arc<OwnedVulkanVideoCodecDevice>) -> SimpleEn
         },
     )
     .expect("an encode session on the owned device")
+}
+
+/// `exported` imported onto `consumer_device`.
+fn the_texture_imported_onto(
+    consumer_device: &Arc<ConsumerVulkanDevice>,
+    exported: &HostVulkanTexture,
+) -> ConsumerVulkanTexture {
+    ConsumerVulkanTexture::from_opaque_fd(
+        consumer_device,
+        exported
+            .export_opaque_fd_memory()
+            .expect("the texture's OPAQUE_FD"),
+        SIDE,
+        SIDE,
+        TextureFormat::Rgba8Unorm,
+        exported.vk_image_usage_flags().bits(),
+        exported.vma_allocation_size(),
+        exported
+            .vma_allocation_memory_type_index()
+            .expect("the texture states its memory type index"),
+    )
+    .expect("the texture imports onto the device")
+}
+
+/// An engine buffer holding one `SIDE` x `SIDE` RGBA8 frame, and its import
+/// onto the encode device.
+fn an_engine_pixel_buffer_on_the_encode_device(
+    on_the_device: &AnEngineTextureOnTheEncodeDevice,
+) -> (HostVulkanBuffer, Arc<ConsumerVulkanBuffer>) {
+    let byte_size = u64::from(SIDE) * u64::from(SIDE) * 4;
+    let exported = HostVulkanBuffer::new_opaque_fd_export(&on_the_device.host_device, byte_size)
+        .expect("an OPAQUE_FD buffer");
+    // SAFETY: the export hands this test a fresh fd it alone owns.
+    let exported_fd = unsafe {
+        OwnedFd::from_raw_fd(
+            exported
+                .export_opaque_fd_memory()
+                .expect("the buffer's OPAQUE_FD"),
+        )
+    };
+    let pixel_buffer = ConsumerVulkanBuffer::from_opaque_fd(
+        on_the_device.encode_device.consumer_vulkan_device(),
+        exported_fd,
+        byte_size,
+    )
+    .expect("the buffer imports onto the encode device");
+    (exported, Arc::new(pixel_buffer))
+}
+
+/// Another owned encode device on the GPU of `on_the_device`, and an encoder
+/// there of pictures larger than any source these tests make: a source of the
+/// first device it did not see as such it refuses as too small, before the GPU
+/// has any work.
+fn an_encoder_on_another_device(
+    on_the_device: &AnEngineTextureOnTheEncodeDevice,
+) -> (Arc<OwnedVulkanVideoCodecDevice>, SimpleEncoder) {
+    let another_device = Arc::new(
+        OwnedVulkanVideoCodecDevice::new_on_the_device_the_runtime_named(
+            on_the_device.host_device.physical_device_uuid(),
+            VulkanVideoCodecDirection::Encode,
+        )
+        .expect("another owned encode device"),
+    );
+    let encoder = h264_encoder_on(&another_device, SIDE * 2);
+    (another_device, encoder)
 }
 
 /// `None`, with the skip line printed, where the engine's device exports no
@@ -133,21 +250,7 @@ fn an_engine_texture_on_the_encode_device() -> Option<AnEngineTextureOnTheEncode
             .with_usage(TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC),
     )
     .expect("an OPAQUE_FD texture");
-    let texture = ConsumerVulkanTexture::from_opaque_fd(
-        consumer_device,
-        exported
-            .export_opaque_fd_memory()
-            .expect("the texture's OPAQUE_FD"),
-        SIDE,
-        SIDE,
-        TextureFormat::Rgba8Unorm,
-        exported.vk_image_usage_flags().bits(),
-        exported.vma_allocation_size(),
-        exported
-            .vma_allocation_memory_type_index()
-            .expect("the texture states its memory type index"),
-    )
-    .expect("the texture imports onto the encode device");
+    let texture = the_texture_imported_onto(consumer_device, &exported);
     let produce_done = HostVulkanTimelineSemaphore::new_exportable(host_device.device(), 0)
         .expect("an exportable produce_done timeline");
     // SAFETY: the export hands this test a fresh fd it alone owns.
@@ -162,14 +265,14 @@ fn an_engine_texture_on_the_encode_device() -> Option<AnEngineTextureOnTheEncode
         ConsumerVulkanTimelineSemaphore::from_imported_owned_fd(consumer_device, produce_done_fd)
             .expect("the timeline imports onto the encode device");
     Some(AnEngineTextureOnTheEncodeDevice {
-        encoder: h264_encoder_on(&encode_device),
+        encoder: h264_encoder_on(&encode_device, SIDE),
         imports: Some(ImportsOfTheEngineTexture {
             texture: Arc::new(texture),
             produce_done: Arc::new(imported_produce_done),
         }),
         encode_device,
         produce_done,
-        _exported: exported,
+        exported,
         host_device,
     })
 }
@@ -284,35 +387,29 @@ fn a_frame_naming_a_value_with_no_timeline_to_wait_on_is_refused() {
 }
 
 /// A texture, its produce_done timeline and what holds its surface checked
-/// out, each let go of by the caller right after the submit, live until the
-/// GPU is done with the frame, and no longer.
+/// out, only the encoder keeping them after the submit, live until the GPU is
+/// done with the frame, and no longer.
 #[test]
 fn what_a_texture_frame_reads_lives_until_the_gpu_is_done_with_it() {
     let Some(mut on_the_device) = an_engine_texture_on_the_encode_device() else {
         return;
     };
-    let check_out = Arc::new(());
-    let frame = RgbaTextureProducedInAnotherProcess {
-        check_out: Some(check_out.clone()),
-        ..on_the_device.frame_naming(1)
-    };
-    let texture = Arc::downgrade(&frame.texture);
-    let produce_done = frame.produce_done.as_ref().map(Arc::downgrade);
-    let produce_done = produce_done.expect("the frame has a timeline");
-    let checked_out = Arc::downgrade(&check_out);
+    let mut frame = on_the_device.frame_naming(1);
+    let produce_done = Arc::clone(frame.produce_done.as_ref().expect("the frame's timeline"));
+    let (check_out, was_let_go_of_early) = CheckOutLeakedIfLetGoOfEarly::holding(
+        vec![frame.texture.clone(), produce_done.clone()],
+        &on_the_device,
+    );
+    let (texture_left, produce_done_left) = (
+        Arc::downgrade(&frame.texture),
+        Arc::downgrade(&produce_done),
+    );
+    drop(produce_done);
+    frame.check_out = Some(check_out);
+    on_the_device.imports = None;
     let handed = on_the_device
         .encoder
         .submit_rgba_texture_produced_in_another_process(frame, Some(TIMESTAMP_NS));
-    on_the_device.imports = None;
-    drop(check_out);
-    let references_left = || {
-        [
-            texture.strong_count(),
-            produce_done.strong_count(),
-            checked_out.strong_count(),
-        ]
-    };
-    let while_the_gpu_reads_it = references_left();
     if handed.is_err() || on_the_device.produce_done.signal_host(1).is_err() {
         fail_once_the_gpu_lets_the_fixture_go(
             on_the_device,
@@ -322,59 +419,40 @@ fn what_a_texture_frame_reads_lives_until_the_gpu_is_done_with_it() {
     let finished = on_the_device.encoder.wait_for_every_encode_in_flight();
 
     assert!(
-        while_the_gpu_reads_it
-            .iter()
-            .all(|&references| references > 0),
-        "the texture, its timeline and its check-out are kept while the GPU reads the frame: \
-         {while_the_gpu_reads_it:?}"
+        !was_let_go_of_early.load(Ordering::SeqCst),
+        "what the frame reads was let go of before the GPU read it"
     );
     assert_eq!(finished.len(), 1);
     assert!(finished[0].outcome.is_ok(), "{:?}", finished[0].outcome);
     assert_eq!(
-        references_left(),
-        [0; 3],
-        "the texture, its timeline and its check-out are let go of once the frame is done"
+        [
+            texture_left.strong_count(),
+            produce_done_left.strong_count()
+        ],
+        [0, 0],
+        "the texture and its timeline are destroyed once the frame is done"
     );
 }
 
 /// A pixel buffer whose copy stalls, and what holds its surface checked out,
-/// each given to the encoder outright, live until the copy lands, and no
-/// longer.
+/// only the encoder keeping them, live until the copy lands, and no longer.
 #[test]
 fn what_a_stalled_pixel_buffer_copy_reads_lives_until_the_copy_lands() {
     let Some(mut on_the_device) = an_engine_texture_on_the_encode_device() else {
         return;
     };
-    let byte_size = u64::from(SIDE) * u64::from(SIDE) * 4;
-    let exported = HostVulkanBuffer::new_opaque_fd_export(&on_the_device.host_device, byte_size)
-        .expect("an OPAQUE_FD buffer");
-    // SAFETY: the export hands this test a fresh fd it alone owns.
-    let exported_fd = unsafe {
-        OwnedFd::from_raw_fd(
-            exported
-                .export_opaque_fd_memory()
-                .expect("the buffer's OPAQUE_FD"),
-        )
-    };
-    let pixel_buffer = Arc::new(
-        ConsumerVulkanBuffer::from_opaque_fd(
-            on_the_device.encode_device.consumer_vulkan_device(),
-            exported_fd,
-            byte_size,
-        )
-        .expect("the buffer imports onto the encode device"),
-    );
+    let (_exported, pixel_buffer) = an_engine_pixel_buffer_on_the_encode_device(&on_the_device);
     let mut pixel_buffer_encoder =
-        RgbaPixelBufferVideoEncoder::new(h264_encoder_on(&on_the_device.encode_device));
+        RgbaPixelBufferVideoEncoder::new(h264_encoder_on(&on_the_device.encode_device, SIDE));
     // The texture's conversion waits on the shared compute queue for a write
     // not yet done, and the copy waits behind it.
     let frame = on_the_device.frame_naming(1);
     let holding_the_queue = on_the_device
         .encoder
         .submit_rgba_texture_produced_in_another_process(frame, Some(TIMESTAMP_NS));
-    let check_out = Arc::new(());
-    let read = Arc::downgrade(&pixel_buffer);
-    let checked_out = Arc::downgrade(&check_out);
+    let (check_out, was_let_go_of_early) =
+        CheckOutLeakedIfLetGoOfEarly::holding(vec![pixel_buffer.clone()], &on_the_device);
+    let pixel_buffer_left = Arc::downgrade(&pixel_buffer);
     let submitted = pixel_buffer_encoder.submit_rgba_pixel_buffer(
         RgbaPixelBufferProducedInAnotherProcess {
             pixel_buffer,
@@ -385,7 +463,6 @@ fn what_a_stalled_pixel_buffer_copy_reads_lives_until_the_copy_lands() {
         },
         TIMESTAMP_NS,
     );
-    let while_the_copy_reads_it = [read.strong_count(), checked_out.strong_count()];
     if holding_the_queue.is_err() || on_the_device.produce_done.signal_host(1).is_err() {
         fail_once_the_gpu_lets_the_fixture_go(
             on_the_device,
@@ -404,15 +481,92 @@ fn what_a_stalled_pixel_buffer_copy_reads_lives_until_the_copy_lands() {
         matches!(submitted, Err(VideoError::PixelBufferCopyStalled { .. })),
         "the copy is reported stalled: {submitted:?}"
     );
-    assert_eq!(
-        while_the_copy_reads_it,
-        [1, 1],
-        "the pixel buffer and its check-out are kept while the copy reads them"
+    assert!(
+        !was_let_go_of_early.load(Ordering::SeqCst),
+        "what the copy reads was let go of before the GPU read it"
     );
     assert_eq!(
-        [read.strong_count(), checked_out.strong_count()],
-        [0, 0],
-        "the pixel buffer and its check-out are let go of once the copy landed"
+        pixel_buffer_left.strong_count(),
+        0,
+        "the pixel buffer is destroyed once the copy landed"
+    );
+}
+
+#[test]
+fn a_texture_of_another_device_is_refused() {
+    let Some(on_the_device) = an_engine_texture_on_the_encode_device() else {
+        return;
+    };
+    let (_another_device, mut encoder) = an_encoder_on_another_device(&on_the_device);
+    let refusal = encoder
+        .submit_rgba_texture_produced_in_another_process(
+            on_the_device.frame_naming(0),
+            Some(TIMESTAMP_NS),
+        )
+        .expect_err("a texture of another device means nothing to the encoder");
+    assert!(
+        matches!(
+            &refusal.why,
+            VideoError::Configuration(why) if why.contains("the texture is on another Vulkan device")
+        ),
+        "{refusal:?}"
+    );
+    assert!(refusal.still_read_by_the_gpu.is_none(), "{refusal:?}");
+}
+
+#[test]
+fn a_timeline_of_another_device_is_refused() {
+    let Some(on_the_device) = an_engine_texture_on_the_encode_device() else {
+        return;
+    };
+    let (another_device, mut encoder) = an_encoder_on_another_device(&on_the_device);
+    let frame = RgbaTextureProducedInAnotherProcess {
+        texture: Arc::new(the_texture_imported_onto(
+            another_device.consumer_vulkan_device(),
+            &on_the_device.exported,
+        )),
+        ..on_the_device.frame_naming(1)
+    };
+    let refusal = encoder
+        .submit_rgba_texture_produced_in_another_process(frame, Some(TIMESTAMP_NS))
+        .expect_err("a timeline of another device means nothing to the encoder");
+    assert!(
+        matches!(
+            &refusal.why,
+            VideoError::Configuration(why)
+                if why.contains("the produce_done timeline is on another Vulkan device")
+        ),
+        "{refusal:?}"
+    );
+    assert!(refusal.still_read_by_the_gpu.is_none(), "{refusal:?}");
+}
+
+#[test]
+fn a_pixel_buffer_of_another_device_is_refused() {
+    let Some(on_the_device) = an_engine_texture_on_the_encode_device() else {
+        return;
+    };
+    let (_exported, pixel_buffer) = an_engine_pixel_buffer_on_the_encode_device(&on_the_device);
+    let (_another_device, encoder) = an_encoder_on_another_device(&on_the_device);
+    let refusal = RgbaPixelBufferVideoEncoder::new(encoder)
+        .submit_rgba_pixel_buffer(
+            RgbaPixelBufferProducedInAnotherProcess {
+                pixel_buffer,
+                bytes_per_row: u64::from(SIDE) * 4,
+                width: SIDE,
+                height: SIDE,
+                check_out: None,
+            },
+            TIMESTAMP_NS,
+        )
+        .expect_err("a pixel buffer of another device means nothing to the encoder");
+    assert!(
+        matches!(
+            &refusal,
+            VideoError::Configuration(why)
+                if why.contains("the pixel buffer is on another Vulkan device")
+        ),
+        "{refusal:?}"
     );
 }
 

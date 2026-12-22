@@ -7,6 +7,7 @@
 //! read until it lands.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use vulkanalia::prelude::v1_4::*;
@@ -21,6 +22,7 @@ use super::encodes_in_flight_tests::{
     PICTURE_HEIGHT, PICTURE_WIDTH, ProducersWriteTimeline, RgbaPictureOnTheDevice, encoder_on,
     submit_the_picture,
 };
+use super::source_leaked_if_let_go_of_early::SourceLeakedIfLetGoOfEarly;
 
 const BYTES_PER_ROW: u64 = PICTURE_WIDTH as u64 * 4;
 
@@ -221,30 +223,29 @@ fn a_canvas_is_not_replaced_while_a_stalled_copy_into_it_is_on_the_gpu() {
     let _ = holding_the_queue.wait_for_every_encode_in_flight();
 }
 
-/// A pixel buffer its caller lets go of while the copy reading it is stalled
+/// A pixel buffer only the canvas keeps while the copy reading it is stalled
 /// lives until the copy lands, and no longer.
 #[test]
-fn a_pixel_buffer_let_go_of_behind_a_stalled_copy_lives_until_the_copy_lands() {
+fn a_pixel_buffer_is_let_go_of_only_once_the_stalled_copy_reading_it_landed() {
     let Some(codec_device) = owned_video_encode_device_on_the_first_gpu() else {
         return;
     };
     let picture = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.2, 0.4, 0.6, 1.0]);
     let producers_write = ProducersWriteTimeline::at_zero(&codec_device);
+    let the_write = producers_write.the_write_at(1);
     let mut holding_the_queue = encoder_on(&codec_device, Codec::H264);
     let mut canvas =
         RgbaCanvasFilledFromPixelBuffers::new(&codec_device, PICTURE_WIDTH, PICTURE_HEIGHT)
             .expect("an RGBA canvas");
-    submit_the_picture(
-        &mut holding_the_queue,
-        &picture,
-        Some(producers_write.the_write_at(1)),
-        0,
-    );
+    submit_the_picture(&mut holding_the_queue, &picture, Some(the_write), 0);
     let pixel_buffer = PixelBufferOnTheDevice::new(&codec_device);
-    let stalled = fill_the_canvas_from(&mut canvas, &pixel_buffer);
+    let buffer = pixel_buffer.buffer;
     let let_go_of = Arc::downgrade(&pixel_buffer);
-    drop(pixel_buffer);
-    let alive_while_the_copy_reads_it = let_go_of.strong_count() > 0;
+    let (pixel_buffer_kept, was_let_go_of_early) =
+        SourceLeakedIfLetGoOfEarly::new(pixel_buffer, &codec_device, the_write);
+    // SAFETY: the buffer is on the canvas's device, holds a picture of the
+    // canvas's extent, and lives as long as `pixel_buffer_kept`.
+    let stalled = unsafe { canvas.fill_from(buffer, BYTES_PER_ROW, pixel_buffer_kept) };
 
     producers_write.signal_the_write_at(1);
     let landed = canvas.the_last_copy_landed_within(LONGEST_THE_GPU_TAKES_TO_LET_GO);
@@ -254,14 +255,14 @@ fn a_pixel_buffer_let_go_of_behind_a_stalled_copy_lives_until_the_copy_lands() {
         "the copy is reported stalled: {stalled:?}"
     );
     assert!(
-        alive_while_the_copy_reads_it,
-        "the pixel buffer was destroyed under the copy reading it"
+        !was_let_go_of_early.load(Ordering::SeqCst),
+        "the pixel buffer was let go of before the copy read it"
     );
     assert!(landed.expect("the fence reads"));
     assert_eq!(
         let_go_of.strong_count(),
         0,
-        "the pixel buffer is let go of once its copy landed"
+        "the pixel buffer is destroyed once its copy landed"
     );
 }
 
@@ -274,22 +275,21 @@ fn a_canvas_torn_down_behind_a_stalled_copy_leaves_its_pixel_buffer_alive() {
     };
     let picture = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.2, 0.4, 0.6, 1.0]);
     let producers_write = ProducersWriteTimeline::at_zero(&codec_device);
+    let the_write = producers_write.the_write_at(1);
     let mut holding_the_queue = encoder_on(&codec_device, Codec::H264);
     let mut canvas =
         RgbaCanvasFilledFromPixelBuffers::new(&codec_device, PICTURE_WIDTH, PICTURE_HEIGHT)
             .expect("an RGBA canvas");
-    submit_the_picture(
-        &mut holding_the_queue,
-        &picture,
-        Some(producers_write.the_write_at(1)),
-        0,
-    );
+    submit_the_picture(&mut holding_the_queue, &picture, Some(the_write), 0);
     let pixel_buffer = PixelBufferOnTheDevice::new(&codec_device);
-    let stalled = fill_the_canvas_from(&mut canvas, &pixel_buffer);
+    let buffer = pixel_buffer.buffer;
     let let_go_of = Arc::downgrade(&pixel_buffer);
-    drop(pixel_buffer);
+    let (pixel_buffer_kept, was_let_go_of_early) =
+        SourceLeakedIfLetGoOfEarly::new(pixel_buffer, &codec_device, the_write);
+    // SAFETY: the buffer is on the canvas's device, holds a picture of the
+    // canvas's extent, and lives as long as `pixel_buffer_kept`.
+    let stalled = unsafe { canvas.fill_from(buffer, BYTES_PER_ROW, pixel_buffer_kept) };
     drop(canvas);
-    let left_alive = let_go_of.strong_count() > 0;
 
     producers_write.signal_the_write_at(1);
     let _ = holding_the_queue.wait_for_every_encode_in_flight();
@@ -298,7 +298,12 @@ fn a_canvas_torn_down_behind_a_stalled_copy_leaves_its_pixel_buffer_alive() {
         "the copy is reported stalled: {stalled:?}"
     );
     assert!(
-        left_alive,
-        "the pixel buffer the GPU still read was destroyed by the teardown"
+        !was_let_go_of_early.load(Ordering::SeqCst),
+        "the teardown let go of the pixel buffer before the copy read it"
+    );
+    assert_eq!(
+        let_go_of.strong_count(),
+        1,
+        "the pixel buffer is left alive"
     );
 }

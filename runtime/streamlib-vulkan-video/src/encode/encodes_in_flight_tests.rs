@@ -25,7 +25,8 @@ use crate::{
 };
 
 use super::{
-    ENCODES_IN_FLIGHT, EncodeSubmission, FrameNotHandedToTheEncoder, TimelineValueOnTheGpu,
+    ENCODES_IN_FLIGHT, EncodeSubmission, FrameNotHandedToTheEncoder, KeptUntilTheGpuIsDoneWithIt,
+    TimelineValueOnTheGpu,
 };
 
 pub(super) const PICTURE_WIDTH: u32 = 256;
@@ -237,19 +238,38 @@ pub(super) fn timestamp_of_frame(frame_index: u64) -> i64 {
     1_000_000_000 + frame_index as i64 * FRAME_INTERVAL_NS
 }
 
-/// Hand `picture` to `encoder`, its write landing once `producers_write`
-/// is reached. The timeline outlives the frame on the GPU: it is dropped only
-/// once the device is idle.
+/// Hand `picture` to `encoder`, which keeps a reference to it, its write
+/// landing once `producers_write` is reached.
 pub(super) fn hand_over_the_picture(
     encoder: &mut SimpleEncoder,
     picture: &RgbaPictureOnTheDevice,
     producers_write: Option<TimelineValueOnTheGpu>,
     frame_index: u64,
 ) -> Result<EncodeSubmission, FrameNotHandedToTheEncoder> {
+    let view = picture.image.view();
+    hand_over_the_view(
+        encoder,
+        view,
+        picture.image.clone(),
+        producers_write,
+        frame_index,
+    )
+}
+
+/// Hand `view`, of a picture that lives as long as `source_kept`, to
+/// `encoder`. The timeline outlives the frame on the GPU: it is dropped only
+/// once the device is idle.
+pub(super) fn hand_over_the_view(
+    encoder: &mut SimpleEncoder,
+    view: vk::ImageView,
+    source_kept: KeptUntilTheGpuIsDoneWithIt,
+    producers_write: Option<TimelineValueOnTheGpu>,
+    frame_index: u64,
+) -> Result<EncodeSubmission, FrameNotHandedToTheEncoder> {
     unsafe {
         encoder.submit_rgba_source(
             &RgbaSourceOfAConversion {
-                rgba_image_view: picture.image.view(),
+                rgba_image_view: view,
                 rgba_image_layout: SampledImageReadLayout::ShaderReadOnlyOptimal,
                 rgba_source_barrier: None,
                 source_width: PICTURE_WIDTH,
@@ -257,7 +277,7 @@ pub(super) fn hand_over_the_picture(
                 producers_write,
                 owned_by_another_process: None,
             },
-            picture.image.clone(),
+            source_kept,
             Some(timestamp_of_frame(frame_index)),
         )
     }

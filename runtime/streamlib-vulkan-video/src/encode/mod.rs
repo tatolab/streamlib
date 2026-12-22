@@ -31,6 +31,8 @@ mod encodes_in_flight_tests;
 #[cfg(test)]
 mod pixel_buffer_copy_tests;
 #[cfg(test)]
+mod source_leaked_if_let_go_of_early;
+#[cfg(test)]
 mod tests;
 
 pub use config::{
@@ -211,6 +213,10 @@ pub struct SimpleEncoder {
     // How many of the next submits to the encode queue a test refuses.
     #[cfg(test)]
     pub(crate) encode_queue_submits_refused_for_a_test: u32,
+    // Whether a test refuses to hold the slot of a frame converted and not
+    // encoded.
+    #[cfg(test)]
+    pub(crate) holding_a_slot_refused_for_a_test: bool,
 }
 
 // SAFETY: Vulkan handles are only accessed through &mut self methods.
