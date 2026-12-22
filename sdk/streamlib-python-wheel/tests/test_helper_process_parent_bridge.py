@@ -221,6 +221,80 @@ def test_what_an_answer_the_helper_stopped_waiting_on_created_is_released(
     assert release[released_id_field] == "created-after-the-wait-ended"
 
 
+def ask_on_a_thread(bridge, op: str, timeout_seconds: float):
+    """Ask the parent for `op` on a thread; the thread, and the answer or the refusal it ends
+    with, once it has ended."""
+    ended_with: "list[object]" = []
+
+    def ask() -> None:
+        try:
+            ended_with.append(bridge.request_from_parent({"op": op}, timeout_seconds=timeout_seconds))
+        except node_interpreter_bootstrap.EscalateRequestError as refused:
+            ended_with.append(refused)
+
+    asking = threading.Thread(target=ask, daemon=True)
+    asking.start()
+    return asking, ended_with
+
+
+@pytest.mark.parametrize("op", ["register_graphics_kernel", "register_compute_kernel"])
+def test_a_kernel_build_queued_behind_others_is_not_timed_out_while_they_are_built(
+    stand_in_parent, op
+):
+    """The app process builds a helper's kernels one at a time, so the last of
+    many asked for at once is answered long after it was sent.
+
+    Fail-without-fix: each build's wait is counted from when it was sent, so
+    every one answered past the timeout is refused, though none took as long.
+    """
+    timeout_seconds = 1.0
+    bridge = ParentProcessBridge(stand_in_parent.child_end)
+    bridge.start_reading()
+    sent_at = time.monotonic()
+    builds = []
+    request_ids = []
+    for _ in range(5):
+        builds.append(ask_on_a_thread(bridge, op, timeout_seconds))
+        request_ids.append(stand_in_parent.receive()["request_id"])
+
+    for request_id in request_ids:
+        time.sleep(0.4)
+        stand_in_parent.send(
+            {"rpc": "escalate_response", "request_id": request_id, "result": "ok"}
+        )
+
+    for asking, ended_with in builds:
+        asking.join(timeout=5.0)
+        (answer,) = ended_with
+        assert isinstance(answer, dict), answer
+    assert time.monotonic() - sent_at > timeout_seconds, "the last was answered past its timeout"
+
+
+def test_a_kernel_build_nobody_answers_still_times_out(stand_in_parent):
+    """A build waits its whole timeout from the last build answered, and no
+    longer; and an answer to anything else gives it no more time."""
+    bridge = ParentProcessBridge(stand_in_parent.child_end)
+    bridge.start_reading()
+    answered, answered_with = ask_on_a_thread(bridge, "register_graphics_kernel", 0.5)
+    first = stand_in_parent.receive()["request_id"]
+    never_answered, refused_with = ask_on_a_thread(bridge, "register_graphics_kernel", 0.5)
+    stand_in_parent.receive()
+    stand_in_parent.send({"rpc": "escalate_response", "request_id": first, "result": "ok"})
+    answered.join(timeout=5.0)
+    assert isinstance(answered_with[0], dict)
+
+    other, _ = ask_on_a_thread(bridge, "acquire_texture", 5.0)
+    other_id = stand_in_parent.receive()["request_id"]
+    time.sleep(0.3)
+    stand_in_parent.send({"rpc": "escalate_response", "request_id": other_id, "result": "ok"})
+    other.join(timeout=5.0)
+    answered_other_at = time.monotonic()
+
+    never_answered.join(timeout=5.0)
+    assert isinstance(refused_with[0], node_interpreter_bootstrap.EscalateRequestError)
+    assert time.monotonic() - answered_other_at < 0.45, "the other answer gave it more time"
+
+
 def test_a_late_refusal_created_nothing_so_nothing_is_released(stand_in_parent):
     bridge = ParentProcessBridge(stand_in_parent.child_end)
     bridge.start_reading()
