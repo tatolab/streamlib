@@ -399,7 +399,7 @@ impl SurfaceCompletionTimeline {
             .submit_a_timeline_signal_with_no_work(&self.timeline, value, latest_submitted)
             .map_err(|refusal| SignalRefused {
                 refusal,
-                device_is_lost: device.a_submission_found_it_lost(),
+                device_is_lost: device.refuse_where_it_is_lost().is_err(),
             })
     }
 }

@@ -13,6 +13,7 @@ use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submission_comp
     HostVulkanSubmissionQueue,
 };
 use crate::vulkan::rhi::command_recording_and_sync::vulkan_sync::HostVulkanTimelineSemaphore;
+use crate::vulkan::rhi::device::device_loss;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::{
     HostWaitsOnGpuWorkTimed, timed_as_a_host_wait,
 };
@@ -150,8 +151,8 @@ impl HostVulkanDevice {
     }
 
     /// Signal every timeline value owed that can be signaled by now, without
-    /// blocking on the GPU, keeping the rest owed. Refused where a submission
-    /// found the device lost, which runs nothing any more.
+    /// blocking on the GPU, keeping the rest owed. Refused where the
+    /// device is lost, which runs nothing any more.
     pub(crate) fn signal_every_timeline_value_owed(&self) -> Result<()> {
         let hold_what_is_owed = || {
             self.timeline_signals_owed
@@ -165,22 +166,19 @@ impl HostVulkanDevice {
             owed.retain(|owes| owes.signal_what_it_owes().0);
             hold_what_is_owed().append(&mut owed);
         }
-        if self.a_submission_found_it_lost() {
-            return Err(Error::GpuError(
-                "the GPU device is lost: a submission was refused with VK_ERROR_DEVICE_LOST".into(),
-            ));
-        }
-        Ok(())
+        self.refuse_where_it_is_lost()
     }
 
-    /// Whether the queue refused a submission because the device is lost,
-    /// from which on it runs none.
-    pub(crate) fn a_submission_found_it_lost(&self) -> bool {
-        self.queue_submission_completion_timelines
-            .as_ref()
-            .is_some_and(
-                HostVulkanQueueSubmissionCompletionTimelines::a_submission_found_the_device_lost,
-            )
+    /// Refused, naming the device, once a call on it answered
+    /// `VK_ERROR_DEVICE_LOST`, from which on it runs nothing.
+    pub(crate) fn refuse_where_it_is_lost(&self) -> Result<()> {
+        if device_loss::is_lost(self.device.handle()) {
+            return Err(Error::GpuError(format!(
+                "the GPU `{}` is lost (VK_ERROR_DEVICE_LOST)",
+                self.device_name
+            )));
+        }
+        Ok(())
     }
 
     /// The latest submission made so far on every queue of this device.
@@ -305,7 +303,8 @@ impl HostVulkanDevice {
             .compute_queue_mutex
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        timed_as_a_host_wait(|| unsafe { self.device.device_wait_idle() })
+        let waited = timed_as_a_host_wait(|| unsafe { self.device.device_wait_idle() });
+        device_loss::refused_where_the_device_is_lost(self.device.handle(), waited)
             .map_err(|e| Error::GpuError(format!("device_wait_idle failed: {e}")))
     }
 }

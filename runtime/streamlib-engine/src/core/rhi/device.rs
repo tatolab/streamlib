@@ -191,6 +191,13 @@ impl GpuDevice {
         Ok(())
     }
 
+    /// Refused, naming the device, once a call on it answered that it is lost.
+    pub(crate) fn refuse_where_it_is_lost(&self) -> Result<()> {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        self.inner.refuse_where_it_is_lost()?;
+        Ok(())
+    }
+
     /// Block until every queue submission `snapshot` names has completed or
     /// `timeout` passes; `Ok(false)` on timeout.
     pub(crate) fn wait_for_every_queue_submission_in_snapshot(

@@ -687,6 +687,7 @@ impl Drop for HostVulkanDevice {
             drop(self._opaque_fd_image_export_info.take());
         }
 
+        crate::vulkan::rhi::device::device_loss::forget(self.device.handle());
         unsafe { self.device.destroy_device(None) };
     }
 }

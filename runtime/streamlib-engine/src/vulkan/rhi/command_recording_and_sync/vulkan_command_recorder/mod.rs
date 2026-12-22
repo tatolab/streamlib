@@ -12,6 +12,7 @@ use vulkanalia::vk;
 
 use crate::core::rhi::{Texture, VulkanLayout};
 use crate::core::{Error, Result};
+use crate::vulkan::rhi::device::device_loss;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::{
@@ -329,10 +330,10 @@ impl RhiCommandRecorderInner {
                 // Once the submission's completion timeline value is reached its
                 // work has retired, and the fence signal that may trail it is no
                 // stall on GPU work, so that wait is timed and not counted.
-                let already_signaled = self
-                    .device
-                    .get_fence_status(self.completion_fence)
-                    .is_ok_and(|status| status == vk::SuccessCode::SUCCESS);
+                let read = self.device.get_fence_status(self.completion_fence);
+                let already_signaled =
+                    device_loss::refused_where_the_device_is_lost(self.device.handle(), read)
+                        .is_ok_and(|status| status == vk::SuccessCode::SUCCESS);
                 if !already_signaled {
                     let completion_timeline_reached = self
                         .vulkan_device

@@ -470,9 +470,8 @@ fn note_the_node_the_beat_source_names(
 /// The thread running the step barrier of one project, which on a clock that
 /// runs free opens no step: it tells the reactive nodes their beat inbound
 /// links and fails each node whose frame hangs on the GPU. Whatever the clock,
-/// it has each completion value owed to a surface's readers signaled, and asks
-/// for the project's shutdown once the GPU device is known lost, which ends the
-/// waits of its helper processes too.
+/// it has each completion value owed to a surface's readers signaled, and shuts
+/// the project down once its GPU is lost.
 pub(crate) struct ProjectStepCoordinatorOfOneProject {
     stop_requested: crossbeam_channel::Sender<()>,
     thread: Option<JoinHandle<()>>,
@@ -545,6 +544,35 @@ pub(crate) enum NextStepOpening {
     /// longest a batch's submission may run: the GPU is taken for hung, and
     /// the project for failed, for the reason named.
     TheGpuFailed(String),
+    /// A call on the project's GPU answered that it is lost, for the reason
+    /// named.
+    TheGpuIsLost(String),
+}
+
+/// Why no step opens where reading the project's frames failed with
+/// `gpu_failure`: its GPU is lost, or taken for hung.
+fn no_step_opens_after(project_gpu: &GpuContext, gpu_failure: Error) -> NextStepOpening {
+    match project_gpu.device().refuse_where_it_is_lost() {
+        Err(lost) => NextStepOpening::TheGpuIsLost(lost.to_string()),
+        Ok(()) => NextStepOpening::TheGpuFailed(gpu_failure.to_string()),
+    }
+}
+
+/// Fail each node of the project whose GPU work is counted for `lost`, then
+/// ask for the project's shutdown for it, which ends the waits of its helper
+/// processes on what the lost GPU never signals.
+fn shut_the_project_down_whose_gpu_is_lost(
+    project: &Weak<LoadedProjectInThisRuntime>,
+    project_gpu: &GpuContext,
+    lost: &str,
+) {
+    project_gpu
+        .graphics_frames_in_flight_budget()
+        .fail_every_node(lost);
+    tracing::error!("the project is shut down: {lost}");
+    if let Some(project) = project.upgrade() {
+        project.ask_for_this_projects_shutdown(lost);
+    }
 }
 
 /// Open the step after `step_index` once no node of the project has its
@@ -608,7 +636,7 @@ fn wait_while_a_node_is_at_its_graphics_budget(
 ) -> Option<NextStepOpening> {
     loop {
         if let Err(lost) = project_gpu.device().signal_every_completion_value_owed() {
-            return Some(NextStepOpening::TheGpuFailed(lost.to_string()));
+            return Some(NextStepOpening::TheGpuIsLost(lost.to_string()));
         }
         let submission_it_waits_for = match project_gpu
             .graphics_frames_in_flight_budget()
@@ -617,7 +645,7 @@ fn wait_while_a_node_is_at_its_graphics_budget(
             Ok(None) => return None,
             Ok(Some(frame)) => frame.submission,
             Err(gpu_failure) => {
-                return Some(NextStepOpening::TheGpuFailed(gpu_failure.to_string()));
+                return Some(no_step_opens_after(project_gpu, gpu_failure));
             }
         };
         let wait_on_the_stop_request = match submission_it_waits_for {
@@ -629,7 +657,7 @@ fn wait_while_a_node_is_at_its_graphics_budget(
                         reads_the_budget_again_every,
                     )
                 {
-                    return Some(NextStepOpening::TheGpuFailed(gpu_failure.to_string()));
+                    return Some(no_step_opens_after(project_gpu, gpu_failure));
                 }
                 Duration::ZERO
             }
@@ -703,7 +731,7 @@ fn run_the_step_barrier(
                 beat_inbound_links_last_told_at = Some(Instant::now());
             }
             if let Err(lost) = project_gpu.device().signal_every_completion_value_owed() {
-                ask_for_the_projects_shutdown(&lost.to_string());
+                shut_the_project_down_whose_gpu_is_lost(project, project_gpu, &lost.to_string());
                 return;
             }
             if runs_free {
@@ -728,7 +756,13 @@ fn run_the_step_barrier(
             let Some(project_now) = project.upgrade() else {
                 return;
             };
-            if let Some(failed_node) = project_now.step_ledger_reading().a_failed_node() {
+            let reading = project_now.step_ledger_reading();
+            // Read after the ledger: a node the loss failed is no reason of its own.
+            if let Err(lost) = project_gpu.device().refuse_where_it_is_lost() {
+                shut_the_project_down_whose_gpu_is_lost(project, project_gpu, &lost.to_string());
+                return;
+            }
+            if let Some(failed_node) = reading.a_failed_node() {
                 ask_for_the_projects_shutdown(&format!(
                     "the node `{failed_node}` failed before the project's next step opened"
                 ));
@@ -760,6 +794,10 @@ fn run_the_step_barrier(
                     }
                     NextStepOpening::NotOpened => {}
                     NextStepOpening::StopRequested => return,
+                    NextStepOpening::TheGpuIsLost(lost) => {
+                        shut_the_project_down_whose_gpu_is_lost(project, project_gpu, &lost);
+                        return;
+                    }
                     NextStepOpening::TheGpuFailed(gpu_failure) => {
                         tracing::error!(
                             "the step coordinator stops: the project's graphics work failed on \
@@ -842,6 +880,10 @@ fn run_the_step_barrier(
             }
             NextStepOpening::NotOpened => {}
             NextStepOpening::StopRequested => return,
+            NextStepOpening::TheGpuIsLost(lost) => {
+                shut_the_project_down_whose_gpu_is_lost(project, project_gpu, &lost);
+                return;
+            }
             NextStepOpening::TheGpuFailed(gpu_failure) => {
                 tracing::error!(
                     "the step coordinator stops: the project's graphics work failed on the GPU: \
@@ -880,21 +922,22 @@ fn watch_the_open_step_until_it_closes(
         if project_clock.step_open_behind_the_barrier() != Some(step_index) {
             return OpenStepWatchOutcome::NoLongerOpen;
         }
-        let Some(project) = project.upgrade() else {
+        let Some(project_now) = project.upgrade() else {
             return OpenStepWatchOutcome::StopTheCoordinator;
         };
+        let reading = project_now.step_ledger_reading();
+        // Read after the ledger: a node the loss failed is no reason of its own.
         if let Err(lost) = project_gpu.device().signal_every_completion_value_owed() {
-            project.ask_for_this_projects_shutdown(&format!("{lost}, step {step_index} open"));
+            shut_the_project_down_whose_gpu_is_lost(project, project_gpu, &lost.to_string());
             return OpenStepWatchOutcome::StopTheCoordinator;
         }
-        let reading = project.step_ledger_reading();
         if let Some(failed_node) = reading.a_failed_node() {
-            project.ask_for_this_projects_shutdown(&format!(
+            project_now.ask_for_this_projects_shutdown(&format!(
                 "the node `{failed_node}` failed while step {step_index} was open"
             ));
             return OpenStepWatchOutcome::StopTheCoordinator;
         }
-        drop(project);
+        drop(project_now);
         baselines.follow_the_links_in(&reading);
         project_clock
             .frame_program_compile_point()

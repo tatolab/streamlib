@@ -13,6 +13,8 @@ use vulkanalia::VkResult;
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
+use super::device_loss::refused_where_the_device_is_lost;
+
 thread_local! {
     static THIS_THREADS_HOST_WAITS_ON_GPU_WORK: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
@@ -49,7 +51,9 @@ pub(crate) fn timed_as_a_host_wait<Outcome>(wait: impl FnOnce() -> Outcome) -> O
 }
 
 /// The Vulkan waits on a fence or a timeline, each timed into
-/// [`this_threads_host_waits_on_gpu_work`].
+/// [`this_threads_host_waits_on_gpu_work`]. A success is refused with
+/// `VK_ERROR_DEVICE_LOST` where the device is lost, asked again once the wait
+/// answered.
 pub(crate) trait HostWaitsOnGpuWorkTimed {
     /// `vkWaitForFences`, waiting for every one of `fences`.
     ///
@@ -78,7 +82,17 @@ impl HostWaitsOnGpuWorkTimed for vulkanalia::Device {
         fences: &[vk::Fence],
         timeout_ns: u64,
     ) -> VkResult<vk::SuccessCode> {
-        timed_as_a_host_wait(|| unsafe { self.wait_for_fences(fences, true, timeout_ns) })
+        let waited =
+            timed_as_a_host_wait(|| unsafe { self.wait_for_fences(fences, true, timeout_ns) });
+        let waited = refused_where_the_device_is_lost(self.handle(), waited)?;
+        if let Some(fence) = fences.first()
+            && waited == vk::SuccessCode::SUCCESS
+        {
+            refused_where_the_device_is_lost(self.handle(), unsafe {
+                self.get_fence_status(*fence)
+            })?;
+        }
+        Ok(waited)
     }
 
     unsafe fn wait_semaphores_timed(
@@ -86,6 +100,15 @@ impl HostWaitsOnGpuWorkTimed for vulkanalia::Device {
         wait_info: &vk::SemaphoreWaitInfo,
         timeout_ns: u64,
     ) -> VkResult<vk::SuccessCode> {
-        timed_as_a_host_wait(|| unsafe { self.wait_semaphores(wait_info, timeout_ns) })
+        let waited =
+            timed_as_a_host_wait(|| unsafe { self.wait_semaphores(wait_info, timeout_ns) });
+        let waited = refused_where_the_device_is_lost(self.handle(), waited)?;
+        if wait_info.semaphore_count > 0 && waited == vk::SuccessCode::SUCCESS {
+            // SAFETY: a valid `VkSemaphoreWaitInfo` points at
+            // `semaphore_count` live semaphores.
+            let read = unsafe { self.get_semaphore_counter_value(*wait_info.semaphores) };
+            refused_where_the_device_is_lost(self.handle(), read)?;
+        }
+        Ok(waited)
     }
 }

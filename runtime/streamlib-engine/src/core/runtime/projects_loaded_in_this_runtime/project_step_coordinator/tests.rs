@@ -647,5 +647,136 @@ fn a_hung_frame_of_a_quiet_node_on_a_real_clock_fails_the_node() {
         reason.contains("frame 0") && reason.contains("taken for hung"),
         "{reason}"
     );
+    assert!(
+        !project.this_projects_shutdown_escalation().is_requested(),
+        "a hung frame fails its node and is no lost GPU"
+    );
     project.stop().expect("the project stops");
+}
+
+/// A started project holding no node, in a directory of its own, and its view of the GPU.
+#[cfg(target_os = "linux")]
+fn a_started_project(
+    runner: &crate::core::runtime::Runner,
+    project_directory: &std::path::Path,
+) -> (Arc<LoadedProjectInThisRuntime>, GpuContext) {
+    use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
+
+    let project = runner
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
+            project_directory,
+            "main",
+        ))
+        .expect("an empty project loads");
+    project.start().expect("the project starts");
+    let gpu = project
+        .runtime_context
+        .lock()
+        .as_ref()
+        .expect("a started project holds its context")
+        .gpu
+        .clone();
+    (project, gpu)
+}
+
+/// Run the step barrier of `project` on this thread, which finds its GPU lost.
+#[cfg(target_os = "linux")]
+fn run_its_step_barrier_with_its_gpu_lost(
+    project: &Arc<LoadedProjectInThisRuntime>,
+    gpu: &GpuContext,
+    clock: &ProjectClock,
+) {
+    let (_stop_requested, stop_request_arrival) = crossbeam_channel::bounded(1);
+    crate::vulkan::rhi::device::device_loss::loss_faked_under_test::with_the_device_lost_on_this_thread(
+        || run_the_step_barrier(&Arc::downgrade(project), clock, gpu, &stop_request_arrival),
+    );
+}
+
+/// A project whose GPU is lost has its nodes failed naming that GPU, with its shutdown not asked
+/// for yet, then is shut down, with one error logged; a project whose GPU is not lost runs on.
+///
+/// Fail-without-fix: ask for the shutdown first, or alone, and nothing shows why the project ended.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_lost_gpu_fails_the_nodes_then_shuts_its_project_down() {
+    let directories = [(); 2].map(|()| {
+        crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode()
+            .expect("a project directory")
+    });
+    let runner = crate::core::runtime::Runner::new().expect("Runner::new");
+    let (project, gpu) = a_started_project(&runner, directories[0].path());
+    let (project_on_a_gpu_not_lost, _) = a_started_project(&runner, directories[1].path());
+
+    let (tell, told) = crossbeam_channel::unbounded::<(String, bool)>();
+    let _node = gpu
+        .graphics_frames_in_flight_budget()
+        .count_the_frames_of_a_new_node(Box::new({
+            let project = Arc::clone(&project);
+            move |reason| {
+                let shutdown_was_asked_for =
+                    project.this_projects_shutdown_escalation().is_requested();
+                let _ = tell.send((reason, shutdown_was_asked_for));
+            }
+        }));
+    let clock = ProjectClock::starting_now(crate::core::context::ProjectClockSpec::real());
+    let ((), errors) =
+        crate::core::test_support::CapturedTracingEvents::errors_captured_while_telling(
+            || {},
+            || run_its_step_barrier_with_its_gpu_lost(&project, &gpu, &clock),
+        );
+
+    let names_the_lost_gpu = |said: &str| {
+        said.contains(&gpu.device().inner.name()) && said.contains("is lost (VK_ERROR_DEVICE_LOST)")
+    };
+    let (reason, shutdown_was_asked_for) = told.try_recv().expect("the node is failed");
+    assert!(names_the_lost_gpu(&reason), "{reason}");
+    assert!(
+        !shutdown_was_asked_for,
+        "the shutdown was asked for before the node was failed"
+    );
+    assert!(
+        matches!(errors.as_slice(), [error] if names_the_lost_gpu(error)),
+        "{errors:?}"
+    );
+    assert!(project.this_projects_shutdown_escalation().is_requested());
+
+    // Longer than its own coordinator takes to look at its GPU again.
+    std::thread::sleep(STEP_COORDINATOR_CLOCK_RECHECK * 4);
+    assert!(
+        !project_on_a_gpu_not_lost
+            .this_projects_shutdown_escalation()
+            .is_requested(),
+        "a project whose GPU is not lost was shut down"
+    );
+    project_on_a_gpu_not_lost.stop().expect("the project stops");
+    let _ = project.stop();
+}
+
+/// The shutdown's reason names the lost GPU with a step open behind the barrier too.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_gpu_lost_with_a_step_open_is_named_as_the_reason_of_the_shutdown() {
+    let project_directory =
+        crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode()
+            .expect("a project directory");
+    let runner = crate::core::runtime::Runner::new().expect("Runner::new");
+    let (project, gpu) = a_started_project(&runner, project_directory.path());
+    let clock = ProjectClock::starting_now(crate::core::context::ProjectClockSpec::Stepped {
+        step_ns: 1_000_000,
+        pace: None,
+        stop_after_steps: None,
+    });
+    assert_eq!(clock.open_the_waiting_step(), Some(0));
+    let ((), infos) =
+        crate::core::test_support::CapturedTracingEvents::infos_captured_while(|| {
+            run_its_step_barrier_with_its_gpu_lost(&project, &gpu, &clock);
+        });
+    let name = gpu.device().inner.name();
+    assert!(
+        infos.iter().any(|info| {
+            info.contains(&format!("the GPU `{name}` is lost")) && info.contains("was requested")
+        }),
+        "{infos:?}"
+    );
+    let _ = project.stop();
 }

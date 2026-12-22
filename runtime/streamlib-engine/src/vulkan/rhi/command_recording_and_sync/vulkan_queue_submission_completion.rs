@@ -5,7 +5,7 @@
 //! submission, so whether earlier GPU work has finished can be read without
 //! a device-idle wait.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use vulkanalia::prelude::v1_4::*;
@@ -13,6 +13,7 @@ use vulkanalia::vk;
 
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::command_recording_and_sync::vulkan_sync::HostVulkanTimelineSemaphore;
+use crate::vulkan::rhi::device::device_loss::note_a_loss;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 /// One of the engine device's queues, each owning a submission mutex and a
@@ -124,7 +125,6 @@ pub(crate) struct HostVulkanQueueSubmissionCompletionTimelines {
     device: vulkanalia::Device,
     timeline_per_queue:
         [HostVulkanQueueSubmissionCompletionTimeline; HostVulkanSubmissionQueue::COUNT],
-    a_submission_found_the_device_lost: AtomicBool,
 }
 
 impl HostVulkanQueueSubmissionCompletionTimelines {
@@ -141,7 +141,6 @@ impl HostVulkanQueueSubmissionCompletionTimelines {
         Ok(Self {
             device: device.clone(),
             timeline_per_queue: [create_timeline()?, create_timeline()?, create_timeline()?],
-            a_submission_found_the_device_lost: AtomicBool::new(false),
         })
     }
 
@@ -161,7 +160,9 @@ impl HostVulkanQueueSubmissionCompletionTimelines {
         fence: vk::Fence,
     ) -> Result<HostVulkanQueueSubmissionsSnapshot> {
         let Some(last_submit) = submits.last() else {
-            return unsafe { self.device.queue_submit2(queue, submits, fence) }
+            let submit_outcome = unsafe { self.device.queue_submit2(queue, submits, fence) };
+            note_a_loss(self.device.handle(), &submit_outcome);
+            return submit_outcome
                 .map(|_| HostVulkanQueueSubmissionsSnapshot::default())
                 .map_err(|e| Error::GpuError(format!("queue_submit2 failed: {e}")));
         };
@@ -226,13 +227,8 @@ impl HostVulkanQueueSubmissionCompletionTimelines {
                     .queue_submit2(queue, &submits_with_completion_signal, fence)
             }
         };
-        submit_outcome.map_err(|e| {
-            if e == vk::ErrorCode::DEVICE_LOST {
-                self.a_submission_found_the_device_lost
-                    .store(true, Ordering::Release);
-            }
-            Error::GpuError(format!("queue_submit2 failed: {e}"))
-        })?;
+        note_a_loss(self.device.handle(), &submit_outcome);
+        submit_outcome.map_err(|e| Error::GpuError(format!("queue_submit2 failed: {e}")))?;
         completion_timeline
             .latest_submitted_value
             .store(next_submitted_value, Ordering::Release);
@@ -241,12 +237,6 @@ impl HostVulkanQueueSubmissionCompletionTimelines {
         Ok(HostVulkanQueueSubmissionsSnapshot {
             latest_submitted_value_per_queue,
         })
-    }
-
-    /// Whether a submission was refused because the device is lost.
-    pub(crate) fn a_submission_found_the_device_lost(&self) -> bool {
-        self.a_submission_found_the_device_lost
-            .load(Ordering::Acquire)
     }
 
     /// The latest successful submission on every queue.

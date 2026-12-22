@@ -33,6 +33,7 @@ use crate::core::rhi::{
 };
 use crate::core::{Error, Result};
 use crate::host_rhi::HostTextureExt;
+use crate::vulkan::rhi::device::device_loss::refused_where_the_device_is_lost;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::HostVulkanDevice;
@@ -349,8 +350,9 @@ impl VulkanTextureReadback {
         ticket: ReadbackTicket,
     ) -> std::result::Result<Option<&[u8]>, TextureReadbackError> {
         self.validate_ticket(ticket)?;
+        let read = unsafe { self.device.get_semaphore_counter_value(self.timeline) };
         let current =
-            unsafe { self.device.get_semaphore_counter_value(self.timeline) }.map_err(|e| {
+            refused_where_the_device_is_lost(self.device.handle(), read).map_err(|e| {
                 TextureReadbackError::Submit {
                     label: self.label.clone(),
                     what: "vkGetSemaphoreCounterValue",

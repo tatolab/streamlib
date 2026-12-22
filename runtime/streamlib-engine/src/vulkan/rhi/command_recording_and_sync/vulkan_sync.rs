@@ -9,6 +9,7 @@ use vulkanalia::vk;
 use vulkanalia::vk::KhrExternalSemaphoreFdExtensionDeviceCommands;
 
 use crate::core::{Error, Result};
+use crate::vulkan::rhi::device::device_loss::refused_where_the_device_is_lost;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 /// Vulkan **timeline** semaphore wrapper.
@@ -280,9 +281,11 @@ impl HostVulkanTimelineSemaphore {
     }
 
     /// Read the current timeline counter value via
-    /// `vkGetSemaphoreCounterValue`. Used by tests and progress reporting.
+    /// `vkGetSemaphoreCounterValue`; refused on a lost device, whose value
+    /// proves no work was done.
     pub fn current_value(&self) -> Result<u64> {
-        unsafe { self.device.get_semaphore_counter_value(self.semaphore) }
+        let read = unsafe { self.device.get_semaphore_counter_value(self.semaphore) };
+        refused_where_the_device_is_lost(self.device.handle(), read)
             .map_err(|e| Error::GpuError(format!("vkGetSemaphoreCounterValue: {e}")))
     }
 
