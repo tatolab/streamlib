@@ -11,6 +11,7 @@ import queue
 import socket
 import struct
 import threading
+import time
 import uuid
 from typing import Any, Optional
 
@@ -27,6 +28,10 @@ ESCALATE_REQUEST_TIMEOUT_SECONDS = 60.0
 LONGEST_LIFECYCLE_COMMAND_WAIT_SECONDS = 1.0
 """The longest the main thread waits on the arrival pipe before it looks again
 whether the parent is gone."""
+
+# Wire contract: the app process answers these one at a time, in the order they
+# were sent, on a worker of their own.
+ESCALATE_OPS_BUILDING_A_KERNEL = ("register_compute_kernel", "register_graphics_kernel")
 
 # What an answer to each escalate op creates in the app process, as the op that
 # releases it and the field that op names it by. Wire contract: an answer this
@@ -102,6 +107,11 @@ class ParentProcessBridge:
         # The op of each request whose caller stopped waiting before its answer
         # arrived, for the ops an answer creates something for.
         self._abandoned_escalate_ops_by_request_id: "dict[str, str]" = {}
+        # The kernel builds sent and not answered, whether or not a caller still
+        # waits on them, and when one was last answered: the one behind it is
+        # built from then.
+        self._kernel_builds_unanswered: "set[str]" = set()
+        self._a_kernel_build_was_answered_at = float("-inf")
         self._pending_lock = threading.Lock()
         # `SimpleQueue`, never `Queue`: its `put` is safe from a finalizer that
         # interrupts another `put` on the same thread. An `Event` is set once the
@@ -185,6 +195,11 @@ class ParentProcessBridge:
     ) -> "dict[str, Any]":
         """Send one escalate request and block until its correlated response.
 
+        A kernel build waits `timeout_seconds` for itself alone: the app
+        process builds one at a time, so its wait begins again whenever a build
+        is answered, and a build queued behind many others does not run out of
+        time before its own starts.
+
         Raises [`EscalateRequestError`] on a timeout, a channel that closed
         mid-flight, or a refusal the parent reported — one exception type,
         so a caller never has to tell an OS-level failure from a semantic
@@ -197,9 +212,20 @@ class ParentProcessBridge:
             if self._channel_closed:
                 raise EscalateRequestError("the channel to the parent is closed")
             self._pending_escalate_responses[request_id] = slot
+            builds_a_kernel = op.get("op") in ESCALATE_OPS_BUILDING_A_KERNEL
+            if builds_a_kernel:
+                self._kernel_builds_unanswered.add(request_id)
         try:
             self.send({"rpc": "escalate_request", "request_id": request_id, **op})
+            waiting_since = time.monotonic()
             arrived = slot.arrived.wait(timeout=timeout_seconds)
+            while not arrived and builds_a_kernel:
+                if self._a_kernel_build_was_answered_at <= waiting_since:
+                    break
+                waiting_since = self._a_kernel_build_was_answered_at
+                arrived = slot.arrived.wait(
+                    timeout=max(0.0, waiting_since + timeout_seconds - time.monotonic())
+                )
         finally:
             # Read under the lock the reader delivers under, so an answer is
             # either in hand here or finds no slot and is released by the
@@ -373,6 +399,9 @@ class ParentProcessBridge:
         if not isinstance(request_id, str):
             return False
         with self._pending_lock:
+            if request_id in self._kernel_builds_unanswered:
+                self._kernel_builds_unanswered.remove(request_id)
+                self._a_kernel_build_was_answered_at = time.monotonic()
             slot = self._pending_escalate_responses.get(request_id)
             if slot is not None:
                 slot.message = response
@@ -408,6 +437,7 @@ class ParentProcessBridge:
             orphaned = list(self._pending_escalate_responses.values())
             self._pending_escalate_responses.clear()
             self._abandoned_escalate_ops_by_request_id.clear()
+            self._kernel_builds_unanswered.clear()
         # An answer already delivered is left in its slot: its caller has not
         # read it yet, and what it created is released through that caller.
         for slot in orphaned:
