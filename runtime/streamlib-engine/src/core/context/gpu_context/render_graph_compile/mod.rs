@@ -49,7 +49,7 @@ pub(crate) use scope_of_an_access::{
     where_a_later_reader_reads_an_image_in,
 };
 use state_of_each_resource::StateOfOneResource;
-pub(crate) use subresource_states::{BarrierNeeded, SubresourceState};
+pub(crate) use subresource_states::{BarrierNeeded, SubresourceState, SubresourcesWritten};
 use what_a_pass_needs::{NeedsOfAPass, what_the_pass_needs};
 use what_is_read_after::passes_whose_writes_are_read;
 
@@ -105,6 +105,8 @@ pub(crate) struct GraphResource {
     pub(crate) aspect: ImageAspect,
     /// The state every subresource enters the graph in.
     pub(crate) entry: SubresourceState,
+    /// Which subresources anything wrote before the graph.
+    pub(crate) written_before: SubresourcesWritten,
     /// The layout an image rests in for its readers.
     pub(crate) rests_in: VulkanLayout,
     pub(crate) after_the_graph: AfterTheGraph,
@@ -139,6 +141,7 @@ impl GraphResource {
             array_layers,
             aspect,
             entry,
+            written_before,
             rests_in,
             after_the_graph,
         } = self;
@@ -147,15 +150,14 @@ impl GraphResource {
             && *array_layers == other.array_layers
             && *aspect == other.aspect
             && *entry == other.entry
+            && *written_before == other.written_before
             && *rests_in == other.rests_in
             && *after_the_graph == other.after_the_graph
     }
 
-    /// Whether what it holds as it enters is what something wrote, for a pass
-    /// of the graph to read.
-    fn holds_something_as_it_enters(&self) -> bool {
+    /// Whether a pass of the graph may read what it held before the graph.
+    fn may_be_read_as_it_enters(&self) -> bool {
         self.after_the_graph != AfterTheGraph::HeldForThePassesAlone
-            && !self.entry.was_never_written()
     }
 
     fn subresource_count(&self) -> usize {
@@ -339,6 +341,9 @@ pub(crate) struct CompiledRenderGraph {
     pub(crate) rendering_scopes: Vec<RenderingScope>,
     /// The state each resource is left in, by its place among the graph's.
     pub(crate) states_left: Vec<SubresourceState>,
+    /// Which subresources of each resource anything has written once the
+    /// graph ran, by its place among the graph's.
+    pub(crate) written_after: Vec<SubresourcesWritten>,
     /// What the passes that run read and write, for the lists of one compile
     /// to be ordered by.
     pub(crate) reads_and_writes: ReadsAndWritesOfAGraph,
@@ -356,6 +361,7 @@ impl CompiledRenderGraph {
             attachment_starts,
             rendering_scopes,
             states_left: _,
+            written_after: _,
             reads_and_writes: _,
         } = self;
         *order == other.order
@@ -616,6 +622,12 @@ impl<'graph> PassesCompiledSoFar<'graph> {
                 .states
                 .iter()
                 .map(StateOfOneResource::standing_for_every_subresource)
+                .collect(),
+            written_after: self
+                .states
+                .iter()
+                .zip(&self.graph.resources)
+                .map(|(state, resource)| state.subresources_written(resource))
                 .collect(),
         }
     }

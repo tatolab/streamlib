@@ -19,7 +19,7 @@ use super::super::subresource_states::LastWrite;
 use super::super::{
     AfterTheGraph, AttachmentStart, CompiledRenderGraph, GraphAccess, GraphAccessKind,
     GraphBarrierBatch, GraphPassKind, GraphResource, GraphResourceKey, PassOfTheGraph,
-    RenderGraphOfOneCompile, RenderingScope, TargetLoad, TargetStore,
+    RenderGraphOfOneCompile, RenderingScope, SubresourcesWritten, TargetLoad, TargetStore,
 };
 use super::contents_checker::check_what_each_pass_reads_and_the_graph_leaves;
 use crate::vulkan::rhi::{AttachmentStore, StagesAndAccesses, VulkanAccess, VulkanStage};
@@ -177,8 +177,9 @@ pub(super) fn check_one_graph_after_another(
         .map_err(|why| format!("the earlier graph: {why}"))?;
     // A target its pass declared not kept holds whatever it holds, for
     // whatever reads it next.
-    for ((index, ..), subresource) in &mut subresources {
-        subresource.holds_something = holds_something_as_it_enters(&later_graph.resources[*index]);
+    for ((index, level, layer), subresource) in &mut subresources {
+        subresource.holds_something =
+            holds_something_as_it_enters(&later_graph.resources[*index], *level, *layer);
         subresource.discarded_what_was_written = false;
     }
     for ((index, level, layer), subresource) in &mut subresources {
@@ -260,7 +261,7 @@ fn entering_the_graph(
     for (index, resource) in graph.resources.iter().enumerate() {
         for layer in 0..resource.array_layers {
             for level in 0..resource.mip_levels {
-                subresources.insert((index, level, layer), entering(resource));
+                subresources.insert((index, level, layer), entering(resource, level, layer));
             }
         }
     }
@@ -320,8 +321,8 @@ fn run_the_compiled_graph(
     check_the_graph_closed(graph, compiled, subresources)
 }
 
-/// What the reference knows of a subresource of `resource` as it enters.
-fn entering(resource: &GraphResource) -> ReferenceSubresource {
+/// What the reference knows of `level` of `layer` of `resource` as it enters.
+fn entering(resource: &GraphResource, level: u32, layer: u32) -> ReferenceSubresource {
     let entry = resource.entry;
     let latest_write = match entry.last_write {
         LastWrite::Nothing | LastWrite::VisibleToEveryLaterCommand => None,
@@ -341,17 +342,25 @@ fn entering(resource: &GraphResource) -> ReferenceSubresource {
         } else {
             vec![EarlierAccess::read_in(entry.reads.stages)]
         },
-        holds_something: holds_something_as_it_enters(resource),
+        holds_something: holds_something_as_it_enters(resource, level, layer),
         discarded_what_was_written: false,
         discarded_as_declared: false,
     }
 }
 
-/// Whether a pass may read what `resource` holds as the graph starts: never
-/// for one held for the graph's passes alone, whatever an earlier graph left.
-pub(super) fn holds_something_as_it_enters(resource: &GraphResource) -> bool {
+/// Whether a pass may read what `level` of `layer` of `resource` holds as the
+/// graph starts: only what something wrote, and never for one held for the
+/// graph's passes alone, whatever an earlier graph left.
+pub(super) fn holds_something_as_it_enters(
+    resource: &GraphResource,
+    level: u32,
+    layer: u32,
+) -> bool {
     resource.after_the_graph != AfterTheGraph::HeldForThePassesAlone
-        && !resource.entry.was_never_written()
+        && match &resource.written_before {
+            SubresourcesWritten::AsTheirStateSays => !resource.entry.was_never_written(),
+            SubresourcesWritten::Each(each) => each[(layer * resource.mip_levels + level) as usize],
+        }
 }
 
 /// One barrier on one subresource: its source, destination and layouts.
@@ -672,9 +681,9 @@ fn check_the_graph_closed(
 pub(super) fn reads_what_nothing_wrote(graph: &RenderGraphOfOneCompile, order: &[usize]) -> bool {
     let mut written: BTreeSet<SubresourceKey> = BTreeSet::new();
     for (index, resource) in graph.resources.iter().enumerate() {
-        if holds_something_as_it_enters(resource) {
-            for layer in 0..resource.array_layers {
-                for level in 0..resource.mip_levels {
+        for layer in 0..resource.array_layers {
+            for level in 0..resource.mip_levels {
+                if holds_something_as_it_enters(resource, level, layer) {
                     written.insert((index, level, layer));
                 }
             }

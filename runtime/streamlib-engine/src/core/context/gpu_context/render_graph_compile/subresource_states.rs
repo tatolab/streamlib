@@ -4,6 +4,8 @@
 //! What the work so far left one subresource in, and the barrier an access
 //! needs before it.
 
+use std::sync::Arc;
+
 use streamlib_consumer_rhi::VulkanLayout;
 
 use super::scope_of_an_access::AccessScope;
@@ -35,6 +37,18 @@ pub(crate) struct SubresourceState {
     /// Every read since the last write, which a later write or layout
     /// transition waits for.
     pub(crate) reads: StagesAndAccesses,
+}
+
+/// Which of a resource's subresources anything has written. A read moves a
+/// layout and writes nothing, so no state says it once one stands for them all.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SubresourcesWritten {
+    /// Every one of them, or none where the state they are in is that of
+    /// one nothing wrote.
+    #[default]
+    AsTheirStateSays,
+    /// Whether each was, by [`super::GraphResource::subresource_index`].
+    Each(Arc<[bool]>),
 }
 
 /// The barrier one subresource needs before an access: wait for `src`, make

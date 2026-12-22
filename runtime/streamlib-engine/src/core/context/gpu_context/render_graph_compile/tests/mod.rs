@@ -18,7 +18,7 @@ use streamlib_consumer_rhi::VulkanLayout;
 use super::{
     AfterTheGraph, GraphAccess, GraphAccessKind, GraphBarrierBatch, GraphPassKind, GraphResource,
     GraphResourceKey, PassOfTheGraph, RenderGraphOfOneCompile, RenderGraphRefused,
-    SubresourceState, TargetLoad, TargetStore,
+    SubresourceState, SubresourcesWritten, TargetLoad, TargetStore,
 };
 use crate::vulkan::rhi::{BarrierBatch, ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage};
 
@@ -35,6 +35,7 @@ fn color_image(
         mip_levels: 1,
         array_layers: 1,
         aspect: ImageAspect::Color,
+        written_before: SubresourcesWritten::default(),
         entry,
         rests_in: VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
         after_the_graph: after,
@@ -49,6 +50,7 @@ fn buffer(key: u64, name: &str, entry: SubresourceState, after: AfterTheGraph) -
         mip_levels: 1,
         array_layers: 1,
         aspect: ImageAspect::Color,
+        written_before: SubresourcesWritten::default(),
         entry,
         rests_in: VulkanLayout::UNDEFINED,
         after_the_graph: after,
