@@ -71,6 +71,8 @@ mod a_depth_target_only_tested_tests;
 #[cfg(target_os = "linux")]
 mod a_dispatch_writing_a_tensor_answered_at_its_submit_tests;
 #[cfg(target_os = "linux")]
+mod a_first_write_read_in_its_own_compile_tests;
+#[cfg(target_os = "linux")]
 mod a_frame_past_the_budget_tests;
 mod a_frame_program_declared_tests;
 #[cfg(target_os = "linux")]

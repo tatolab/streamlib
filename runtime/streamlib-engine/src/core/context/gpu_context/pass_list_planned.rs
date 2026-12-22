@@ -13,6 +13,7 @@ use super::pass_lowering::LoweredPassNamed;
 use super::render_graph_compile::{
     CompileFound, CompiledRenderGraph, ReadsAndWritesOfAGraph, RenderGraphCompilesKept,
     RenderGraphOfOneCompile, SubresourceState, SubresourcesWritten, compile_the_render_graph,
+    what_the_passes_read_and_write,
 };
 use super::render_graph_of_the_lowered_passes::{
     RenderGraphOfAPassList, StatesTheListsBeforeLeave,
@@ -33,7 +34,64 @@ pub(super) struct PlannedPassList {
     pub(super) compiled: Arc<CompiledRenderGraph>,
 }
 
+/// What planning a pass list to submit with others made of it.
+pub(super) enum PassListPlan {
+    Planned(PlannedPassList),
+    RefusedAsItsImagesStood(PassListRefusedAsItsImagesStood),
+}
+
+/// A pass list refused for the state its images were in as it was planned, a
+/// copy from an image nothing had written yet: a list submitted ahead of it
+/// may write that image, so it is planned again once those lists are known.
+pub(super) struct PassListRefusedAsItsImagesStood {
+    graph: RenderGraphOfAPassList,
+    reads_and_writes: ReadsAndWritesOfAGraph,
+    pub(super) refusal: Error,
+}
+
 impl GpuContext {
+    /// Plan `passes` as [`Self::plan_the_passes`] does, to submit with other
+    /// lists; refused only where no state its images could be in lets it run.
+    pub(super) fn plan_the_passes_to_submit_with_others(
+        &self,
+        passes: &[LoweredPassNamed],
+        compiles_kept: Option<&RenderGraphCompilesKept>,
+    ) -> Result<PassListPlan> {
+        let graph = RenderGraphOfAPassList::of_the_lowered_passes(passes)?;
+        match self.compile_of_the_graph(&graph, passes, compiles_kept) {
+            Ok(compiled) => Ok(PassListPlan::Planned(PlannedPassList { graph, compiled })),
+            Err(refusal) => match what_the_passes_read_and_write(&graph.graph) {
+                Ok(reads_and_writes) => Ok(PassListPlan::RefusedAsItsImagesStood(
+                    PassListRefusedAsItsImagesStood {
+                        graph,
+                        reads_and_writes,
+                        refusal,
+                    },
+                )),
+                Err(_) => Err(refusal),
+            },
+        }
+    }
+
+    /// Plan `passes`, `refused` as its images stood, again from the state
+    /// each is in now, read as [`Self::bring_the_plan_up_to_date`] reads it.
+    pub(super) fn plan_again_what_was_refused(
+        &self,
+        refused: PassListRefusedAsItsImagesStood,
+        passes: &[LoweredPassNamed],
+        compiles_kept: Option<&RenderGraphCompilesKept>,
+        states_the_lists_before_leave: &StatesTheListsBeforeLeave,
+    ) -> Result<PlannedPassList> {
+        let PassListRefusedAsItsImagesStood {
+            mut graph, refusal, ..
+        } = refused;
+        if !graph.read_the_state_each_image_enters_in(states_the_lists_before_leave) {
+            return Err(refusal);
+        }
+        let compiled = self.compile_of_the_graph(&graph, passes, compiles_kept)?;
+        Ok(PlannedPassList { graph, compiled })
+    }
+
     /// Plan `passes`, each image entering as its registration reads now,
     /// through a compile `compiles_kept` holds where one of a graph alike is
     /// there.
@@ -98,6 +156,13 @@ impl GpuContext {
         let records_the_same = compiled.records_what(&planned.compiled);
         planned.compiled = compiled;
         Ok(records_the_same)
+    }
+}
+
+impl PassListRefusedAsItsImagesStood {
+    /// Its graph, and what the passes of it that would run read and write.
+    pub(super) fn reads_and_writes(&self) -> (&RenderGraphOfOneCompile, &ReadsAndWritesOfAGraph) {
+        (&self.graph.graph, &self.reads_and_writes)
     }
 }
 

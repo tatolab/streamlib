@@ -10,7 +10,9 @@
 //! together under the lock in one batch of one queue submission, in the order
 //! [`order_of_the_lists`] gives them. A list whose recorded barriers no longer
 //! hold, once a list before it or a submission since has touched an image it
-//! found, is recorded again first, under the lock. A list that found a slot it
+//! found, is recorded again first, under the lock. A list refused for an image
+//! nothing had written is planned again there, and recorded where a list before
+//! it writes the image. A list that found a slot it
 //! needs reserved by another list is recorded and submitted once the rest are,
 //! on its own.
 
@@ -19,13 +21,15 @@ use super::*;
 use std::time::Instant;
 
 use super::batch_descriptor_sets::{LatestSubmissionPerBatchDescriptorSet, WhatABatchWaitsFor};
-use super::pass_list_planned::PlannedPassList;
+use super::pass_list_planned::{PassListPlan, PassListRefusedAsItsImagesStood, PlannedPassList};
 use super::pass_list_submission::{
     PassListSubmitted, SlotsOfTheRingsLookedOver, the_timelines_signaled,
 };
 use super::pass_lists_in_flight::{PassListInFlight, SurfacesAPassListWrites};
 use super::pass_lowering::LoweredPassNamed;
-use super::render_graph_compile::{RenderGraphCompilesKept, order_of_the_lists};
+use super::render_graph_compile::{
+    ReadsAndWritesOfAGraph, RenderGraphCompilesKept, RenderGraphOfOneCompile, order_of_the_lists,
+};
 use super::render_graph_of_the_lowered_passes::StatesTheListsBeforeLeave;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
     SurfaceCompletionSignaled, hold_readers_back_while_submitting,
@@ -56,26 +60,41 @@ enum HowAPassListWasPrepared {
     OfNothing,
     Refused(Error),
     Recorded(Box<PassListRecorded>),
+    /// It is planned again once the lists submitted ahead of it are known,
+    /// and refused only where it is refused then too.
+    RefusedAsItsImagesStood(Box<PassListToPlanAgain>),
     /// A slot of a kernel's descriptor ring it records through was reserved
     /// by another list: it is recorded and submitted once the rest are.
     LeftUntilTheRestAreSubmitted,
 }
 
-/// A pass list recorded through the descriptor-ring slots it reserved, its
-/// recording ended, not yet submitted.
-struct PassListRecorded {
+/// What a pass list to be submitted with others is submitted through.
+struct WhatAPassListSubmitsThrough {
     recorder: RhiCommandRecorder,
     slots: Vec<Option<u32>>,
     /// Each descriptor-ring slot it holds reserved, by its kernel's key,
     /// until it is submitted through it or lets go of it.
     reserved: Vec<(usize, usize)>,
+    /// The value the submission signals on the completion timeline of each
+    /// surface it writes, once taken at the submit.
+    writes: Option<SurfacesAPassListWrites>,
+}
+
+/// A pass list recorded through the descriptor-ring slots it reserved, its
+/// recording ended, not yet submitted.
+struct PassListRecorded {
+    through: WhatAPassListSubmitsThrough,
     planned: PlannedPassList,
     /// The place among the list's timed passes of the pass each GPU timestamp
     /// mark of the recording follows.
     timed_passes_in_the_order_marked: Vec<usize>,
-    /// The value the submission signals on the completion timeline of each
-    /// surface it writes, once taken at the submit.
-    writes: Option<SurfacesAPassListWrites>,
+}
+
+/// A pass list refused as its images stood while it was prepared, holding
+/// what it is recorded through where it is planned again and runs.
+struct PassListToPlanAgain {
+    through: WhatAPassListSubmitsThrough,
+    refused: PassListRefusedAsItsImagesStood,
 }
 
 /// One pass list of a compile once submitted with the rest: its passes, and
@@ -104,51 +123,113 @@ impl PassListPrepared {
         }
     }
 
-    /// Refuse the list with `refusal` where it is recorded: the reservation
-    /// of each slot it records through is let go of in `latest_submissions`,
-    /// the lock of the context it was prepared on, and its recorder goes back
-    /// to that context's pool.
-    fn refuse_once_recorded(
+    /// What the list reads and writes, where it is recorded or to be planned
+    /// again.
+    fn reads_and_writes(&self) -> Option<(&RenderGraphOfOneCompile, &ReadsAndWritesOfAGraph)> {
+        match &self.prepared {
+            HowAPassListWasPrepared::Recorded(recorded) => {
+                Some(recorded.planned.reads_and_writes())
+            }
+            HowAPassListWasPrepared::RefusedAsItsImagesStood(to_plan_again) => {
+                Some(to_plan_again.refused.reads_and_writes())
+            }
+            _ => None,
+        }
+    }
+
+    /// What the list is submitted through, where it is recorded or to be
+    /// planned again, with its passes.
+    fn passes_and_what_they_submit_through(
+        &mut self,
+    ) -> Option<(&[LoweredPassNamed], &mut WhatAPassListSubmitsThrough)> {
+        let through = match &mut self.prepared {
+            HowAPassListWasPrepared::Recorded(recorded) => &mut recorded.through,
+            HowAPassListWasPrepared::RefusedAsItsImagesStood(to_plan_again) => {
+                &mut to_plan_again.through
+            }
+            _ => return None,
+        };
+        Some((&self.passes, through))
+    }
+
+    /// Take what the list is submitted through and its plan, where it is
+    /// recorded or to be planned again, leaving it a list of nothing for the
+    /// caller to answer for. A list left to be submitted on its own, of
+    /// nothing, or already refused keeps its own answer: `None`.
+    fn give_up_its_place_in_the_submission(
+        &mut self,
+    ) -> Option<(WhatAPassListSubmitsThrough, PassListPlan)> {
+        match std::mem::replace(&mut self.prepared, HowAPassListWasPrepared::OfNothing) {
+            HowAPassListWasPrepared::Recorded(recorded) => {
+                let PassListRecorded {
+                    through, planned, ..
+                } = *recorded;
+                Some((through, PassListPlan::Planned(planned)))
+            }
+            HowAPassListWasPrepared::RefusedAsItsImagesStood(to_plan_again) => {
+                let PassListToPlanAgain { through, refused } = *to_plan_again;
+                Some((through, PassListPlan::RefusedAsItsImagesStood(refused)))
+            }
+            its_own_answer => {
+                self.prepared = its_own_answer;
+                None
+            }
+        }
+    }
+
+    /// Let go of the reservation of each slot of `through` under the lock of
+    /// the context the list was prepared on, and hand its recorder back to
+    /// that context's pool.
+    fn let_go_of(&self, through: WhatAPassListSubmitsThrough) {
+        self.prepared_on
+            .let_go_of_the_reservations(&through.reserved);
+        self.prepared_on
+            .hand_a_pass_list_recorder_that_submitted_nothing_back(through.recorder);
+    }
+
+    /// Refuse the list with `refusal` where it was to be submitted with the
+    /// rest: the reservation of each slot it records through is let go of in
+    /// `latest_submissions`, the lock of the context it was prepared on, and
+    /// its recorder goes back to that context's pool.
+    fn refuse_where_it_was_to_submit(
         &mut self,
         latest_submissions: &mut LatestSubmissionPerBatchDescriptorSet,
         refusal: Error,
     ) {
-        // A list left to be submitted on its own, of nothing, or already
-        // refused keeps its own answer.
-        if !matches!(self.prepared, HowAPassListWasPrepared::Recorded(_)) {
-            return;
-        }
-        let HowAPassListWasPrepared::Recorded(recorded) = std::mem::replace(
-            &mut self.prepared,
-            HowAPassListWasPrepared::Refused(refusal),
-        ) else {
+        let Some((through, _)) = self.give_up_its_place_in_the_submission() else {
             return;
         };
-        for descriptor_set in recorded.reserved {
+        self.prepared = HowAPassListWasPrepared::Refused(refusal);
+        for descriptor_set in through.reserved {
             latest_submissions.let_go_of_the_reservation_of(descriptor_set);
         }
         self.prepared_on
-            .hand_a_pass_list_recorder_that_submitted_nothing_back(recorded.recorder);
+            .hand_a_pass_list_recorder_that_submitted_nothing_back(through.recorder);
     }
 
-    /// Leave the list, where it is recorded, to be recorded and submitted on
-    /// its own once the rest are: what it reserved is let go of, and its
-    /// recorder goes back to the pool of the context it was prepared on.
+    /// Leave the list, where it was to be submitted with the rest, to be
+    /// recorded and submitted on its own once they are, letting go of what it
+    /// was to be submitted through.
     fn leave_until_the_rest_are_submitted(&mut self) {
-        // A list of nothing or already refused keeps its own answer.
-        if !matches!(self.prepared, HowAPassListWasPrepared::Recorded(_)) {
-            return;
+        if let Some((through, _)) = self.give_up_its_place_in_the_submission() {
+            self.prepared = HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted;
+            self.let_go_of(through);
         }
-        let HowAPassListWasPrepared::Recorded(recorded) = std::mem::replace(
-            &mut self.prepared,
-            HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted,
-        ) else {
-            return;
-        };
-        self.prepared_on
-            .let_go_of_the_reservations(&recorded.reserved);
-        self.prepared_on
-            .hand_a_pass_list_recorder_that_submitted_nothing_back(recorded.recorder);
+    }
+
+    /// Leave the list out of a submission made under another context's lock:
+    /// it is submitted on its own once the rest are, or keeps the refusal it
+    /// was prepared with.
+    fn leave_to_the_context_it_was_prepared_on(&mut self) {
+        if let Some((through, plan)) = self.give_up_its_place_in_the_submission() {
+            self.prepared = match plan {
+                PassListPlan::Planned(_) => HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted,
+                PassListPlan::RefusedAsItsImagesStood(refused) => {
+                    HowAPassListWasPrepared::Refused(refused.refusal)
+                }
+            };
+            self.let_go_of(through);
+        }
     }
 
     /// The list submitted with the others, as its preparation left it: in
@@ -164,14 +245,22 @@ impl PassListPrepared {
                     .pass_list_in_flight(&passes, self.started, None))
             }
             HowAPassListWasPrepared::Refused(refusal) => Err(refusal),
+            HowAPassListWasPrepared::RefusedAsItsImagesStood(to_plan_again) => {
+                self.let_go_of(to_plan_again.through);
+                Err(to_plan_again.refused.refusal)
+            }
             HowAPassListWasPrepared::Recorded(recorded) => {
                 let PassListRecorded {
-                    recorder,
-                    reserved,
+                    through,
                     timed_passes_in_the_order_marked,
-                    writes,
                     ..
                 } = *recorded;
+                let WhatAPassListSubmitsThrough {
+                    recorder,
+                    slots,
+                    reserved,
+                    writes,
+                } = through;
                 match writes {
                     Some(writes) => Ok(self.prepared_on.pass_list_in_flight(
                         &passes,
@@ -186,9 +275,12 @@ impl PassListPrepared {
                         )),
                     )),
                     None => {
-                        self.prepared_on.let_go_of_the_reservations(&reserved);
-                        self.prepared_on
-                            .hand_a_pass_list_recorder_that_submitted_nothing_back(recorder);
+                        self.let_go_of(WhatAPassListSubmitsThrough {
+                            recorder,
+                            slots,
+                            reserved,
+                            writes: None,
+                        });
                         Err(Error::GpuError(
                             "a pass list recorded to submit with others was never submitted".into(),
                         ))
@@ -266,11 +358,8 @@ impl GpuContext {
         let prepared = if passes.is_empty() {
             HowAPassListWasPrepared::OfNothing
         } else {
-            match self.record_the_passes_outside_the_lock(&passes, compiles_kept) {
-                Ok(Some(recorded)) => HowAPassListWasPrepared::Recorded(Box::new(recorded)),
-                Ok(None) => HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted,
-                Err(refusal) => HowAPassListWasPrepared::Refused(refusal),
-            }
+            self.record_the_passes_outside_the_lock(&passes, compiles_kept)
+                .unwrap_or_else(HowAPassListWasPrepared::Refused)
         };
         PassListPrepared {
             prepared_on: self.clone(),
@@ -282,15 +371,16 @@ impl GpuContext {
     }
 
     /// Reserve the slots `passes` record through and record them through
-    /// those slots with the lock let go; `None` where a slot it needs is
-    /// reserved by another list.
+    /// those slots with the lock let go; left until the rest are submitted
+    /// where a slot it needs is reserved by another list. Passes refused as
+    /// their images stand hold their slots, unrecorded.
     fn record_the_passes_outside_the_lock(
         &self,
         passes: &[LoweredPassNamed],
         compiles_kept: Option<&RenderGraphCompilesKept>,
-    ) -> Result<Option<PassListRecorded>> {
+    ) -> Result<HowAPassListWasPrepared> {
         Self::refuse_a_kernel_run_past_its_ring(passes)?;
-        let planned = self.plan_the_passes(passes, compiles_kept)?;
+        let plan = self.plan_the_passes_to_submit_with_others(passes, compiles_kept)?;
         let (mut locked, slots) = self.lock_once_the_batchs_descriptor_sets_are_free(
             &self.latest_submission_per_kernel_descriptor_set,
             "a pass list of a compile waiting for a free slot of a kernel it runs",
@@ -307,35 +397,54 @@ impl GpuContext {
             },
         )?;
         let Some(slots) = slots else {
-            return Ok(None);
+            return Ok(HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted);
         };
         let reserved = descriptor_sets_recorded_through(passes, &slots);
         for descriptor_set in &reserved {
             locked.reserve(*descriptor_set);
         }
         drop(locked);
-        let recorded = self
+        let prepared = self
             .an_idle_pass_list_recorder_for(passes)
             .and_then(|mut recorder| {
-                match record_to_submit_with_others(&mut recorder, passes, &slots, &planned) {
-                    Ok(timed_passes_in_the_order_marked) => Ok(PassListRecorded {
-                        recorder,
-                        slots,
-                        reserved: reserved.clone(),
-                        planned,
-                        timed_passes_in_the_order_marked,
-                        writes: None,
-                    }),
+                let recorded = match &plan {
+                    PassListPlan::Planned(planned) => {
+                        record_to_submit_with_others(&mut recorder, passes, &slots, planned)
+                    }
+                    PassListPlan::RefusedAsItsImagesStood(_) => Ok(Vec::new()),
+                };
+                let timed_passes_in_the_order_marked = match recorded {
+                    Ok(timed_in_the_order_marked) => timed_in_the_order_marked,
                     Err(refusal) => {
                         self.hand_a_pass_list_recorder_that_submitted_nothing_back(recorder);
-                        Err(refusal)
+                        return Err(refusal);
                     }
-                }
+                };
+                let through = WhatAPassListSubmitsThrough {
+                    recorder,
+                    slots,
+                    reserved: reserved.clone(),
+                    writes: None,
+                };
+                Ok(match plan {
+                    PassListPlan::Planned(planned) => {
+                        HowAPassListWasPrepared::Recorded(Box::new(PassListRecorded {
+                            through,
+                            planned,
+                            timed_passes_in_the_order_marked,
+                        }))
+                    }
+                    PassListPlan::RefusedAsItsImagesStood(refused) => {
+                        HowAPassListWasPrepared::RefusedAsItsImagesStood(Box::new(
+                            PassListToPlanAgain { through, refused },
+                        ))
+                    }
+                })
             });
-        if recorded.is_err() {
+        if prepared.is_err() {
             self.let_go_of_the_reservations(&reserved);
         }
-        recorded.map(Some)
+        prepared
     }
 
     /// Let go of the reservation of each of `reserved`, for a list never
@@ -363,8 +472,10 @@ impl GpuContext {
     /// under the lock every pass list submits under, in the order
     /// [`order_of_the_lists`] gives them; answer each, in the order given.
     /// Each surface's completion value rises through the lists in their
-    /// order. A list whose barriers no longer hold is recorded again first. A
-    /// submission the queue refuses refuses every list in it.
+    /// order. A list whose barriers no longer hold is recorded again first,
+    /// and one refused as its images stood is planned again and joins the
+    /// rest, or stays refused. A submission the queue refuses refuses every
+    /// list in it.
     ///
     /// A list that found no free slot, or was prepared on a context
     /// submitting under another lock, is planned again and submitted on its
@@ -378,7 +489,7 @@ impl GpuContext {
     ) -> Vec<PassListSubmittedWithOthers> {
         for list in &mut lists {
             if !self.submits_under_the_lock_of(&list.prepared_on) {
-                list.leave_until_the_rest_are_submitted();
+                list.leave_to_the_context_it_was_prepared_on();
             }
         }
         let order = the_order_to_submit_in(&lists);
@@ -404,7 +515,7 @@ impl GpuContext {
                     .filter_map(PassListPrepared::passes_and_the_list_recorded)
                 {
                     self.count_a_pass_list_submitted(passes);
-                    for descriptor_set in std::mem::take(&mut recorded.reserved) {
+                    for descriptor_set in std::mem::take(&mut recorded.through.reserved) {
                         locked.note_a_submission_through(descriptor_set, submission);
                     }
                 }
@@ -420,7 +531,10 @@ impl GpuContext {
                 drop(completions_being_submitted);
                 let refusal = refusal.to_string();
                 for list in &mut lists {
-                    list.refuse_once_recorded(&mut locked, Error::GpuError(refusal.clone()));
+                    list.refuse_where_it_was_to_submit(
+                        &mut locked,
+                        Error::GpuError(refusal.clone()),
+                    );
                 }
             }
             None => drop(completions_being_submitted),
@@ -439,7 +553,8 @@ impl GpuContext {
 
     /// Record again, under the lock every pass list submits under, each
     /// recorded list of `lists` whose barriers no longer hold from the state
-    /// the lists before it leave its images in; one refused then is refused.
+    /// the lists before it leave its images in, and plan and record from it
+    /// each one refused as its images stood; one refused then is refused.
     fn record_again_each_list_whose_barriers_no_longer_hold(
         &self,
         latest_submissions: &mut LatestSubmissionPerBatchDescriptorSet,
@@ -447,6 +562,11 @@ impl GpuContext {
     ) {
         let mut states_the_lists_before_leave: StatesTheListsBeforeLeave = HashMap::new();
         for list in lists.iter_mut() {
+            self.record_a_list_refused_as_its_images_stood(
+                latest_submissions,
+                list,
+                &states_the_lists_before_leave,
+            );
             let PassListPrepared {
                 passes,
                 compiles_kept,
@@ -471,21 +591,76 @@ impl GpuContext {
                     self.pass_lists_recorded_again
                         .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     recorded.timed_passes_in_the_order_marked = record_to_submit_with_others(
-                        &mut recorded.recorder,
+                        &mut recorded.through.recorder,
                         passes,
-                        &recorded.slots,
+                        &recorded.through.slots,
                         &recorded.planned,
                     )?;
                     Ok(())
                 });
             if let Err(refusal) = settled {
-                list.refuse_once_recorded(latest_submissions, refusal);
+                list.refuse_where_it_was_to_submit(latest_submissions, refusal);
                 continue;
             }
             recorded
                 .planned
                 .note_the_states_it_leaves(&mut states_the_lists_before_leave);
         }
+    }
+
+    /// Plan `list` again, where it was refused as its images stood, from the
+    /// states the lists before it leave them in, and record it; one refused
+    /// then too is refused, letting go in `latest_submissions` of what it
+    /// reserved.
+    fn record_a_list_refused_as_its_images_stood(
+        &self,
+        latest_submissions: &mut LatestSubmissionPerBatchDescriptorSet,
+        list: &mut PassListPrepared,
+        states_the_lists_before_leave: &StatesTheListsBeforeLeave,
+    ) {
+        if !matches!(
+            list.prepared,
+            HowAPassListWasPrepared::RefusedAsItsImagesStood(_)
+        ) {
+            return;
+        }
+        let Some((mut through, PassListPlan::RefusedAsItsImagesStood(refused))) =
+            list.give_up_its_place_in_the_submission()
+        else {
+            return;
+        };
+        let recorded = self
+            .plan_again_what_was_refused(
+                refused,
+                &list.passes,
+                list.compiles_kept.as_ref(),
+                states_the_lists_before_leave,
+            )
+            .and_then(|planned| {
+                let timed_in_the_order_marked = record_to_submit_with_others(
+                    &mut through.recorder,
+                    &list.passes,
+                    &through.slots,
+                    &planned,
+                )?;
+                Ok((planned, timed_in_the_order_marked))
+            });
+        list.prepared = match recorded {
+            Ok((planned, timed_passes_in_the_order_marked)) => {
+                HowAPassListWasPrepared::Recorded(Box::new(PassListRecorded {
+                    through,
+                    planned,
+                    timed_passes_in_the_order_marked,
+                }))
+            }
+            Err(refusal) => {
+                for descriptor_set in through.reserved {
+                    latest_submissions.let_go_of_the_reservation_of(descriptor_set);
+                }
+                self.hand_a_pass_list_recorder_that_submitted_nothing_back(through.recorder);
+                HowAPassListWasPrepared::Refused(refusal)
+            }
+        };
     }
 
     /// Hand every recorded list of `lists` to the queue in one submission, in
@@ -508,10 +683,10 @@ impl GpuContext {
             .filter_map(|(list, held_back)| {
                 let (_, recorded) = list.passes_and_the_list_recorded()?;
                 Some(ARecordingSubmittedWithOthers {
-                    recorder: &mut recorded.recorder,
+                    recorder: &mut recorded.through.recorder,
                     wait: held_back.as_ref()?.wait(),
                     signals: the_timelines_signaled(
-                        &recorded.writes.as_ref()?.completions_signaled,
+                        &recorded.through.writes.as_ref()?.completions_signaled,
                     ),
                 })
             })
@@ -540,15 +715,12 @@ impl GpuContext {
     }
 }
 
-/// The places of `lists` in the order to submit them in, by what the recorded
-/// ones read and write.
+/// The places of `lists` in the order to submit them in, by what each recorded
+/// or to be planned again reads and writes.
 fn the_order_to_submit_in(lists: &[PassListPrepared]) -> Vec<usize> {
     let touched: Vec<_> = lists
         .iter()
-        .map(|list| {
-            list.recorded()
-                .map(|recorded| recorded.planned.reads_and_writes())
-        })
+        .map(PassListPrepared::reads_and_writes)
         .collect();
     order_of_the_lists(&touched)
 }
@@ -563,7 +735,7 @@ fn in_the_order(lists: Vec<PassListPrepared>, order: &[usize]) -> Vec<PassListPr
         .collect()
 }
 
-/// Take the value each recorded list of `lists` signals on the completion
+/// Take the value each list of `lists` to be submitted signals on the completion
 /// timeline of each surface it writes, each value of one timeline past the
 /// one a list before it in the submission takes; a list refused then is
 /// refused, letting go in `latest_submissions` of what it reserved.
@@ -573,7 +745,7 @@ fn take_the_completion_values_of_each_list(
 ) {
     let mut taken_by_the_lists_before: Vec<SurfaceCompletionSignaled> = Vec::new();
     for list in lists.iter_mut() {
-        let Some((passes, recorded)) = list.passes_and_the_list_recorded() else {
+        let Some((passes, through)) = list.passes_and_what_they_submit_through() else {
             continue;
         };
         match SurfacesAPassListWrites::of_the_passes(passes) {
@@ -581,9 +753,9 @@ fn take_the_completion_values_of_each_list(
                 for signaled in &mut writes.completions_signaled {
                     take_a_value_past_the_lists_before(signaled, &mut taken_by_the_lists_before);
                 }
-                recorded.writes = Some(writes);
+                through.writes = Some(writes);
             }
-            Err(refusal) => list.refuse_once_recorded(latest_submissions, refusal),
+            Err(refusal) => list.refuse_where_it_was_to_submit(latest_submissions, refusal),
         }
     }
 }
@@ -611,7 +783,7 @@ fn take_a_value_past_the_lists_before(
 fn each_completion_signaled_once(lists: &[PassListPrepared]) -> Vec<SurfaceCompletionSignaled> {
     let signaled = lists
         .iter()
-        .filter_map(|list| list.recorded()?.writes.as_ref())
+        .filter_map(|list| list.recorded()?.through.writes.as_ref())
         .flat_map(|writes| &writes.completions_signaled)
         .map(|signaled| (&signaled.completion_timeline, signaled.value));
     each_timeline_once_at_its_highest_value(signaled, |one, other| Arc::ptr_eq(one, other))

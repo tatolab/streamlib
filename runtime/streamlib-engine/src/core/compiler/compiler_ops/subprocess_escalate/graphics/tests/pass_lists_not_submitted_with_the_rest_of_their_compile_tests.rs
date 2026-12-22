@@ -197,3 +197,45 @@ fn a_list_of_another_context_already_refused_keeps_its_refusal() {
     );
     assert_every_pixel_is_red_by(&sandbox, &target, 90, "the other list draws");
 }
+
+/// A list copying a target never written, beside one drawing it: whichever
+/// is given first, both go to the queue in one submission and the copy holds
+/// what was drawn.
+///
+/// Fail-without-fix: refuse a list for the state its images were in as it was
+/// prepared, and the copy is refused.
+#[test]
+fn a_list_reading_what_another_of_its_compile_first_writes_runs_with_it() {
+    let sandbox = a_gpu_sandbox();
+    let helper = EscalateHandleRegistry::new();
+    let kernel_id = the_shaded_kernel(&sandbox, &helper);
+    for (reader_given_first, drawn_id, copied_id, red) in [
+        (false, "first-drawn-ahead", "copied-behind", 70),
+        (true, "first-drawn-behind", "copied-ahead", 170),
+    ] {
+        let (submissions, copied, _drawn) = sandbox
+            .escalate(|full| {
+                let drawn = a_target(full, drawn_id)?;
+                let copied = a_copy_s_destination(full, copied_id)?;
+                let draws =
+                    a_draw_of_the_shade(full, &helper, &kernel_id, drawn_id, red, CLEARED, None)?;
+                let copies = a_copy_between(full, drawn_id, copied_id)?;
+                let lists = if reader_given_first {
+                    [&copies, &draws]
+                } else {
+                    [&draws, &copies]
+                };
+                let mut submissions = Vec::new();
+                for list in prepare_each_then_submit_together(full, &lists)? {
+                    let in_flight = list.in_flight?;
+                    submissions.push(in_flight.submission());
+                    full.host_inner().wait_for_the_pass_list(in_flight)?;
+                }
+                Ok((submissions, copied, drawn))
+            })
+            .expect("both lists run");
+        assert!(submissions[0].is_some(), "the lists are submitted");
+        assert_eq!(submissions[0], submissions[1], "in one submission");
+        assert_every_pixel_is_red_by(&sandbox, &copied, red, "the copy holds what was drawn");
+    }
+}
