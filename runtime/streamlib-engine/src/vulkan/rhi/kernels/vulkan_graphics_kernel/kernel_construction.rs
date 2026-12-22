@@ -112,8 +112,6 @@ impl VulkanGraphicsKernelInner {
         )?;
 
         let device = vulkan_device.device();
-        let queue = vulkan_device.queue();
-        let queue_family_index = vulkan_device.queue_family_index();
 
         // ---- Vulkan objects -----------------------------------------------------
         // Strict creation order with staged cleanup on each error edge so we
@@ -189,7 +187,6 @@ impl VulkanGraphicsKernelInner {
         let GraphicsKernelDescriptorRing {
             descriptor_pool,
             descriptor_sets,
-            pending,
         } = GraphicsKernelDescriptorRing::allocate(
             device,
             descriptor.bindings,
@@ -201,8 +198,6 @@ impl VulkanGraphicsKernelInner {
             label: descriptor.label.to_string(),
             vulkan_device: Arc::clone(vulkan_device),
             device: device.clone(),
-            queue,
-            queue_family_index,
             bindings: reconciled_bindings,
             push_constant_size: descriptor.push_constants.size,
             push_constant_stages: shader_stage_flags_to_vk(descriptor.push_constants.stages),
@@ -211,8 +206,6 @@ impl VulkanGraphicsKernelInner {
             shared_pipeline,
             descriptor_pool,
             descriptor_sets,
-            pending: Mutex::new(pending),
-            offscreen: Mutex::new(None),
             uniform_block_sizes,
             uniform_buffers_filled: Mutex::new(HashMap::new()),
             submissions_using_it: Default::default(),

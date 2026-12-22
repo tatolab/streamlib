@@ -25,7 +25,10 @@ use crate::core::compiler::compiler_ops::subprocess_bridge::{
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseFrameProgramRetained;
 use crate::core::context::{HowACollectionCompiles, ProjectClock, ProjectClockSpec};
-use crate::iceoryx2::{FrameProgramChannelServiceNames, FrameProgramTickOutcome};
+use crate::iceoryx2::{
+    FrameProgramChannelServiceNames, FrameProgramDelta, FrameProgramTickAnswered,
+    FrameProgramTickOutcome,
+};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const SIDE: u32 = 16;
@@ -33,10 +36,10 @@ const SIDE: u32 = 16;
 /// A member on the beat: its helper, the program it declared, drawing the
 /// color each delta carries into `surface_id`, and its frame program worker.
 pub(super) struct MemberOnTheBeat {
-    helper: HelperDeclaringPrograms,
+    pub(super) helper: HelperDeclaringPrograms,
     pub(super) retained: EscalateResponseFrameProgramRetained,
     pub(super) channel: FrameProgramChannelServiceNames,
-    surface_id: String,
+    pub(super) surface_id: String,
     _target: TargetOfAMember,
     worker: FrameProgramWorkerUnderTest,
 }
@@ -65,7 +68,7 @@ struct TargetOfAMember {
 impl MemberOnTheBeat {
     /// The node `node`, drawing once into a small target, its ticks
     /// compiled at `project_clock`'s compile point.
-    fn of(node: &str, project_clock: &Arc<ProjectClock>) -> Self {
+    pub(super) fn of(node: &str, project_clock: &Arc<ProjectClock>) -> Self {
         Self::of_ticking_through(node, project_clock, |tick_dispatch| tick_dispatch)
     }
 
@@ -107,27 +110,7 @@ impl MemberOnTheBeat {
         what: WhatAMemberDraws,
         around: impl FnOnce(FrameProgramTickDispatch) -> FrameProgramTickDispatch,
     ) -> Self {
-        let sandbox = the_projects_gpu_sandbox();
-        let registry = EscalateHandleRegistry::new();
-        let ticks_of_the_node = FrameProgramTicksOfOneNode::of_a_new_worker(
-            node.to_string(),
-            Some(Arc::clone(project_clock)),
-        );
-        let worker = FrameProgramWorkerUnderTest::of_the_registry_ticking_through_for(
-            Arc::clone(&registry),
-            around(the_engines_frame_program_tick(
-                sandbox.clone(),
-                Arc::downgrade(&registry),
-                None,
-                ticks_of_the_node.clone(),
-            )),
-            ticks_of_the_node,
-        );
-        let helper = HelperDeclaringPrograms::of_the_node_keeping_its_handles_in(
-            node,
-            sandbox,
-            Arc::clone(&registry),
-        );
+        let (helper, worker) = a_helper_and_its_worker(node, project_clock, around);
         let paint = helper.a_paint_kernel_whose_ring_holds(what.slots_of_its_kernel_ring);
         let surface_id = format!("{node}-target");
         let target = if what.target_handed_off_at_its_submit {
@@ -179,25 +162,14 @@ impl MemberOnTheBeat {
 
     /// Have the helper tick `tick` in `color` on a thread of its own; the
     /// thread answers how long it waited for the answer, and the answer.
-    fn tick_on_its_thread(
+    pub(super) fn tick_on_its_thread(
         &self,
         tick: u64,
         color: [f32; 4],
-    ) -> std::thread::JoinHandle<(Duration, crate::iceoryx2::FrameProgramTickAnswered)> {
-        let channel = self.channel.clone();
-        let mut delta = *a_delta_of(&self.retained, tick);
+    ) -> std::thread::JoinHandle<(Duration, FrameProgramTickAnswered)> {
+        let mut delta = a_delta_of(&self.retained, tick);
         with_the_color(&mut delta, &self.retained, 0, color);
-        std::thread::spawn(move || {
-            let channel = the_helpers_side_of(channel);
-            let sent_at = Instant::now();
-            let answered = channel
-                .send_a_delta_and_wait_for_its_answer(
-                    |sent| *sent = delta,
-                    LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER,
-                )
-                .expect("the worker answers the tick");
-            (sent_at.elapsed(), answered)
-        })
+        send_on_a_thread(self.channel.clone(), delta)
     }
 
     /// Have the helper send the tick `tick` on a thread of its own, which
@@ -213,6 +185,57 @@ impl MemberOnTheBeat {
                 );
         })
     }
+}
+
+/// Have a helper send `delta` over `channel` on a thread of its own, which
+/// answers how long it waited for the answer, and the answer.
+pub(super) fn send_on_a_thread(
+    channel: FrameProgramChannelServiceNames,
+    delta: Box<FrameProgramDelta>,
+) -> std::thread::JoinHandle<(Duration, FrameProgramTickAnswered)> {
+    std::thread::spawn(move || {
+        let channel = the_helpers_side_of(channel);
+        let sent_at = Instant::now();
+        let answered = channel
+            .send_a_delta_and_wait_for_its_answer(
+                |sent| *sent = *delta,
+                LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER,
+            )
+            .expect("the worker answers the tick");
+        (sent_at.elapsed(), answered)
+    })
+}
+
+/// The helper of the node `node`, with the worker its ticks run on, compiled
+/// at `project_clock`'s compile point through what `around` makes of the
+/// engine's tick dispatch.
+pub(super) fn a_helper_and_its_worker(
+    node: &str,
+    project_clock: &Arc<ProjectClock>,
+    around: impl FnOnce(FrameProgramTickDispatch) -> FrameProgramTickDispatch,
+) -> (HelperDeclaringPrograms, FrameProgramWorkerUnderTest) {
+    let sandbox = the_projects_gpu_sandbox();
+    let registry = EscalateHandleRegistry::new();
+    let ticks_of_the_node = FrameProgramTicksOfOneNode::of_a_new_worker(
+        node.to_string(),
+        Some(Arc::clone(project_clock)),
+    );
+    let worker = FrameProgramWorkerUnderTest::of_the_registry_ticking_through_for(
+        Arc::clone(&registry),
+        around(the_engines_frame_program_tick(
+            sandbox.clone(),
+            Arc::downgrade(&registry),
+            None,
+            ticks_of_the_node.clone(),
+        )),
+        ticks_of_the_node,
+    );
+    let helper = HelperDeclaringPrograms::of_the_node_keeping_its_handles_in(
+        node,
+        sandbox,
+        Arc::clone(&registry),
+    );
+    (helper, worker)
 }
 
 /// A sandbox over the one GPU context every member of the test's project
@@ -233,7 +256,7 @@ pub(super) fn a_free_clock_with_on_its_beat(depths: &[(&str, u32)]) -> Arc<Proje
 
 /// A clock stepping behind the step barrier, with `depths` placed on its
 /// beat: a collection compiles once every member is in, or by the ledger.
-fn a_stepped_clock_with_on_its_beat(depths: &[(&str, u32)]) -> Arc<ProjectClock> {
+pub(super) fn a_stepped_clock_with_on_its_beat(depths: &[(&str, u32)]) -> Arc<ProjectClock> {
     a_clock_with_on_its_beat(
         ProjectClockSpec::Stepped {
             step_ns: 16_666_667,
@@ -305,7 +328,7 @@ fn assert_it_runs_free_of_the_barrier(project_clock: &ProjectClock) {
     );
 }
 
-fn assert_it_ran(answered: &crate::iceoryx2::FrameProgramTickAnswered) {
+pub(super) fn assert_it_ran(answered: &FrameProgramTickAnswered) {
     assert!(
         matches!(
             answered.outcome(),

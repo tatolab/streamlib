@@ -30,6 +30,21 @@ fn try_vulkan_device() -> Option<Arc<HostVulkanDevice>> {
     }
 }
 
+/// Draw `draw`, staged on `draw_bindings`, into `color_target` alone over
+/// `extent`, submitted on its own and waited for.
+pub(super) fn draw_and_wait(
+    device: &Arc<HostVulkanDevice>,
+    draw_bindings: &StagedGraphicsDrawBindings,
+    color_target: OffscreenColorTarget<'_>,
+    extent: (u32, u32),
+    draw: OffscreenDraw,
+) -> Result<()> {
+    let mut recorder = crate::vulkan::rhi::RhiCommandRecorder::new(device, "one-test-draw")?;
+    recorder.begin()?;
+    recorder.record_an_offscreen_draw(draw_bindings, &[color_target], None, extent, draw)?;
+    recorder.submit_and_wait()
+}
+
 fn vert_spv() -> &'static [u8] {
     include_bytes!(concat!(env!("OUT_DIR"), "/offscreen_blit_vertex.slang.spv"))
 }

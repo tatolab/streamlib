@@ -4,11 +4,13 @@
 //! A pass list submitted behind another, or behind a dispatch recorded
 //! outside any, that nothing has waited for.
 
+use std::sync::Arc;
+
 use super::StorageBufferAllocationFlavor;
 use super::one_pass_over_a_surface_test_fixture::OnePassOverASurface;
 use crate::core::context::{GpuContext, TextureAccessLeft};
 use crate::core::rhi::{
-    Buffer, PixelFormat, ShaderCompilationTargetStage, TensorStorageBufferLayout,
+    Buffer, PixelFormat, ShaderCompilationTargetStage, TensorStorageBufferLayout, Texture,
     TextureDescriptor, TextureFormat, TextureUsages, VulkanLayout,
 };
 use crate::host_rhi::HostGpuDeviceExt;
@@ -102,13 +104,147 @@ fn a_list_waits_for_a_write_in_the_same_layout_by_the_list_recorded_with_it() {
         TextureAccessLeft::visible_to_every_later_command(VulkanLayout::TRANSFER_DST_OPTIMAL),
     );
     let recorded_again_before = gpu.pass_lists_recorded_again();
-    clearing_to([1.0, 0.0, 0.0, 1.0]).run_together_with(clearing_to([0.0, 1.0, 0.0, 1.0]));
+    clearing_to([1.0, 0.0, 0.0, 1.0]).run_together_with(&mut clearing_to([0.0, 1.0, 0.0, 1.0]));
     assert_eq!(gpu.pass_lists_recorded_again() - recorded_again_before, 1);
     let sampling = OnePassOverASurface::sampling(&gpu, CLEARED_SURFACE_ID);
     sampling.finish(sampling.submit());
     assert_eq!(
         sampling.sampled_texels(),
         [0, 255, 0, 255].repeat((SIDE * SIDE) as usize)
+    );
+}
+
+/// Of two lists handed in together, the one sampling an export runs after the
+/// one clearing it, handed in behind it, and draws the color cleared to. A clear
+/// leaves an export for its readers as it found it, so the barriers the
+/// sampling list was recorded with still hold.
+///
+/// Fail-without-fix: submit the lists in the order they are handed in, and
+/// the picture is the black the export held before either.
+#[test]
+fn a_list_samples_the_export_the_list_handed_in_behind_it_clears() {
+    const EXPORT_SURFACE_ID: &str = "an-export-cleared-by-the-list-handed-in-behind-its-reader";
+    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
+        println!("a pass list ordered behind its producer: no GPU — skipping");
+        return;
+    };
+    let export = gpu
+        .device()
+        .create_texture_local(
+            &TextureDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm)
+                .with_usage(TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST),
+        )
+        .expect("a texture whose memory cannot leave the process");
+    gpu.register_texture_left_as(
+        EXPORT_SURFACE_ID,
+        export,
+        TextureAccessLeft::never_written(),
+    );
+    let clearing_to =
+        |color| OnePassOverASurface::clearing_an_export(&gpu, EXPORT_SURFACE_ID, color);
+    let ahead_of_both = clearing_to([0.0, 0.0, 0.0, 1.0]);
+    ahead_of_both.finish(ahead_of_both.submit());
+    let recorded_again_before = gpu.pass_lists_recorded_again();
+    let mut sampling = OnePassOverASurface::sampling(&gpu, EXPORT_SURFACE_ID);
+    sampling.run_together_with(&mut clearing_to([1.0, 0.0, 0.0, 1.0]));
+    assert_eq!(
+        sampling.sampled_texels(),
+        [255, 0, 0, 255].repeat((SIDE * SIDE) as usize)
+    );
+    assert_eq!(gpu.pass_lists_recorded_again(), recorded_again_before);
+}
+
+/// A texture of [`SIDE`] texels a side that lists clear, copy and sample,
+/// whose memory cannot leave the process.
+fn a_texture_cleared_copied_and_sampled(gpu: &GpuContext) -> Texture {
+    gpu.device()
+        .create_texture_local(
+            &TextureDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm).with_usage(
+                TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | TextureUsages::COPY_SRC,
+            ),
+        )
+        .expect("a texture whose memory cannot leave the process")
+}
+
+/// Two lists of one compile writing one surface each take a value of its
+/// completion timeline, and the one submission signals the later of them.
+///
+/// Fail-without-fix: signal the timeline once for each list, and the
+/// validation layer finds one semaphore signaled twice by a batch.
+#[test]
+fn two_lists_writing_one_surface_signal_its_completion_timeline_once() {
+    const WRITTEN_SURFACE_ID: &str = "what-two-lists-write-signaling-its-completion";
+    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
+        println!("two lists signaling one completion timeline: no GPU — skipping");
+        return;
+    };
+    let completion_timeline = HostVulkanTimelineSemaphore::new(gpu.device().inner.device(), 0)
+        .expect("a completion timeline");
+    gpu.register_texture_with_completion_timeline(
+        WRITTEN_SURFACE_ID,
+        a_texture_cleared_copied_and_sampled(&gpu),
+        Some(Arc::new(completion_timeline)),
+    );
+    let clearing_to = |color| OnePassOverASurface::clearing(&gpu, WRITTEN_SURFACE_ID, color);
+    clearing_to([1.0, 0.0, 0.0, 1.0]).run_together_with(&mut clearing_to([0.0, 1.0, 0.0, 1.0]));
+    let registration = gpu
+        .producer_registered_texture_for_surface_id(WRITTEN_SURFACE_ID)
+        .expect("the surface is registered");
+    let completion = registration
+        .completion_timeline()
+        .expect("the surface carries a completion timeline");
+    assert_eq!(completion.latest_submitted_write(), Some(2));
+    assert!(completion.has_reached(2).expect("the timeline is read"));
+    let sampling = OnePassOverASurface::sampling(&gpu, WRITTEN_SURFACE_ID);
+    sampling.finish(sampling.submit());
+    assert_eq!(
+        sampling.sampled_texels(),
+        [0, 255, 0, 255].repeat((SIDE * SIDE) as usize)
+    );
+}
+
+/// A list recorded to copy a texture is refused at the submit it shares, once
+/// the texture came to hold nothing written since: the other list is submitted
+/// and its picture is the color it sampled.
+///
+/// Fail-without-fix: refuse every list with the one refused, and the other
+/// list never draws.
+#[test]
+fn a_list_refused_at_the_joint_submit_leaves_the_others_picture_as_it_drew_it() {
+    const SAMPLED_SURFACE_ID: &str = "what-the-list-submitted-samples";
+    const SOURCE_SURFACE_ID: &str = "what-the-refused-list-copies";
+    const DESTINATION_SURFACE_ID: &str = "what-the-refused-list-copies-into";
+    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
+        println!("a list refused at the joint submit: no GPU — skipping");
+        return;
+    };
+    for surface_id in [
+        SAMPLED_SURFACE_ID,
+        SOURCE_SURFACE_ID,
+        DESTINATION_SURFACE_ID,
+    ] {
+        gpu.register_texture_left_as(
+            surface_id,
+            a_texture_cleared_copied_and_sampled(&gpu),
+            TextureAccessLeft::never_written(),
+        );
+        let clearing = OnePassOverASurface::clearing(&gpu, surface_id, [0.0, 0.0, 1.0, 1.0]);
+        clearing.finish(clearing.submit());
+    }
+    let mut copying =
+        OnePassOverASurface::copying_the_texture(&gpu, SOURCE_SURFACE_ID, DESTINATION_SURFACE_ID);
+    let mut sampling = OnePassOverASurface::sampling(&gpu, SAMPLED_SURFACE_ID);
+    let ran = copying.run_together_with_once_prepared(&mut sampling, || {
+        gpu.note_the_access_left_on_a_registered_texture(
+            SOURCE_SURFACE_ID,
+            TextureAccessLeft::never_written(),
+        );
+    });
+    assert!(ran[0].is_err(), "the copy of what nothing wrote is refused");
+    assert!(ran[1].is_ok(), "the other list runs: {:?}", ran[1]);
+    assert_eq!(
+        sampling.sampled_texels(),
+        [0, 0, 255, 255].repeat((SIDE * SIDE) as usize)
     );
 }
 

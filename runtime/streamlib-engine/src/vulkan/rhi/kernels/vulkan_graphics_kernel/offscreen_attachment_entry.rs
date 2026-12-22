@@ -2,11 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! An offscreen pass's attachments: the checks that refuse a target before
-//! anything is recorded, the image and view each draws through, and the
-//! barrier each enters its pass behind.
+//! anything is recorded, and the view each draws through.
 
 use vulkanalia::vk;
-use vulkanalia::vk::HasBuilder as _;
 
 use crate::core::rhi::Texture;
 use crate::core::{Error, Result};
@@ -16,17 +14,14 @@ use super::{
     VulkanGraphicsKernelInner,
 };
 
-/// A pass's color attachment, its image and the view of its drawn level
-/// resolved before recording.
+/// A pass's color attachment, the view of its drawn level resolved before recording.
 pub(super) struct ResolvedColorAttachment {
-    pub(super) image: vk::Image,
     pub(super) view: vk::ImageView,
     pub(super) start: OffscreenAttachmentStart<[f32; 4]>,
 }
 
-/// A pass's depth attachment, its image and view resolved before recording.
+/// A pass's depth attachment, its view resolved before recording.
 pub(super) struct ResolvedDepthAttachment {
-    pub(super) image: vk::Image,
     pub(super) view: vk::ImageView,
     pub(super) start: OffscreenAttachmentStart<f32>,
 }
@@ -113,14 +108,7 @@ impl VulkanGraphicsKernelInner {
                 &target.start,
                 &site,
             )?;
-            let image = host_texture.image().ok_or_else(|| {
-                Error::GpuError(format!(
-                    "Graphics kernel '{}': {site} has no VkImage",
-                    self.label
-                ))
-            })?;
             resolved.push(ResolvedColorAttachment {
-                image,
                 view: host_texture
                     .image_view_of_layer_and_level(target.array_layer, target.mip_level)?,
                 start: target.start,
@@ -186,14 +174,7 @@ impl VulkanGraphicsKernelInner {
             &target.start,
             "the depth target",
         )?;
-        let image = target.texture.vulkan_inner().image().ok_or_else(|| {
-            Error::GpuError(format!(
-                "Graphics kernel '{}': the depth target has no VkImage",
-                self.label
-            ))
-        })?;
         Ok(Some(ResolvedDepthAttachment {
-            image,
             view: target.texture.vulkan_inner().image_view_of_level(0)?,
             start: target.start,
         }))
@@ -233,20 +214,6 @@ impl VulkanGraphicsKernelInner {
     }
 }
 
-/// The layout an attachment's entry barrier leaves: UNDEFINED for one the
-/// pass clears whole, which discards what it held, and the layout it is in for
-/// any other.
-pub(super) fn layout_the_attachment_enters_from<V>(
-    start: &OffscreenAttachmentStart<V>,
-) -> vk::ImageLayout {
-    match start {
-        OffscreenAttachmentStart::ClearTo(_) => vk::ImageLayout::UNDEFINED,
-        OffscreenAttachmentStart::Keep { layout_now }
-        | OffscreenAttachmentStart::ClearLevelTo { layout_now, .. }
-        | OffscreenAttachmentStart::DontCare { layout_now } => layout_now.as_vk(),
-    }
-}
-
 /// The load op an attachment starting as `start` says is begun with, and the
 /// value it clears to where it clears.
 pub(super) fn load_op_and_clear_value_of<V: Copy>(
@@ -268,42 +235,4 @@ pub(super) fn store_op_of(store: AttachmentStore) -> vk::AttachmentStoreOp {
         AttachmentStore::Stored => vk::AttachmentStoreOp::STORE,
         AttachmentStore::NotStored => vk::AttachmentStoreOp::DONT_CARE,
     }
-}
-
-/// The barrier that takes an attachment from `old_layout` into the layout its
-/// pass draws in, waiting on every prior stage and write: an earlier pass of
-/// the recording can have written it, and a pool slot can be handed back
-/// while a reader's submit is still in flight.
-///
-/// It covers every mip level of the image, so the texture keeps one layout
-/// across its levels: the pass draws into one level, and every level leaves
-/// the pass in the attachment layout.
-pub(super) fn attachment_entry_barrier(
-    image: vk::Image,
-    old_layout: vk::ImageLayout,
-    aspect: vk::ImageAspectFlags,
-    dst_stage: vk::PipelineStageFlags2,
-    dst_access: vk::AccessFlags2,
-    new_layout: vk::ImageLayout,
-) -> vk::ImageMemoryBarrier2 {
-    vk::ImageMemoryBarrier2::builder()
-        .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-        .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
-        .dst_stage_mask(dst_stage)
-        .dst_access_mask(dst_access)
-        .old_layout(old_layout)
-        .new_layout(new_layout)
-        .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-        .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-        .image(image)
-        .subresource_range(
-            vk::ImageSubresourceRange::builder()
-                .aspect_mask(aspect)
-                .base_mip_level(0)
-                .level_count(vk::REMAINING_MIP_LEVELS)
-                .base_array_layer(0)
-                .layer_count(vk::REMAINING_ARRAY_LAYERS)
-                .build(),
-        )
-        .build()
 }

@@ -84,26 +84,23 @@ fn sampled_by_direction(
         )
         .expect("the sample target"),
     );
-    kernel
-        .set_sampled_texture(0, 0, cube)
-        .expect("the cube binds");
-    kernel
-        .set_push_constants_value(0, &[direction[0], direction[1], direction[2], level as f32])
+    let mut draw = kernel.begin_draw();
+    draw.set_sampled_texture(0, cube).expect("the cube binds");
+    draw.set_push_constants_value(&[direction[0], direction[1], direction[2], level as f32])
         .expect("the direction stages");
-    kernel
-        .offscreen_render(
-            0,
-            &[OffscreenColorTarget {
-                texture: &target,
-                mip_level: 0,
-                array_layer: 0,
-                start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 0.0]),
-            }],
-            None,
-            (SAMPLE_TARGET_SIDE, SAMPLE_TARGET_SIDE),
-            full_screen_triangle(),
-        )
-        .expect("the sample by direction draws");
+    draw_and_wait(
+        device,
+        &draw,
+        OffscreenColorTarget {
+            texture: &target,
+            mip_level: 0,
+            array_layer: 0,
+            start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 0.0]),
+        },
+        (SAMPLE_TARGET_SIDE, SAMPLE_TARGET_SIDE),
+        full_screen_triangle(),
+    )
+    .expect("the sample by direction draws");
     let pixels = read_back(
         device,
         &target,
@@ -142,11 +139,13 @@ fn each_face_of_a_cube_renders_its_own_color_and_reads_back_along_its_axis_at_ev
         } else {
             VulkanLayout::COLOR_ATTACHMENT_OPTIMAL
         };
-        fill.set_push_constants_value(0, &color.map(|channel| f32::from(channel) / 255.0))
+        let mut draw = fill.begin_draw();
+        draw.set_push_constants_value(&color.map(|channel| f32::from(channel) / 255.0))
             .expect("the color stages");
-        fill.offscreen_render(
-            0,
-            &[OffscreenColorTarget {
+        draw_and_wait(
+            &device,
+            &draw,
+            OffscreenColorTarget {
                 texture: &cube,
                 mip_level: 0,
                 array_layer: face as u32,
@@ -154,8 +153,7 @@ fn each_face_of_a_cube_renders_its_own_color_and_reads_back_along_its_axis_at_ev
                     value: [0.0; 4],
                     layout_now,
                 },
-            }],
-            None,
+            },
             (SIDE, SIDE),
             full_screen_triangle(),
         )
@@ -297,15 +295,15 @@ fn a_cube_that_cannot_be_or_a_draw_that_would_discard_its_faces_is_refused_by_na
 
     let fill = full_screen_kernel(&device, "fill-refused", FILL_FRAGMENT_SLANG, None, 16);
     let draw_with = |array_layer: u32, start: OffscreenAttachmentStart<[f32; 4]>| {
-        fill.offscreen_render(
-            0,
-            &[OffscreenColorTarget {
+        draw_and_wait(
+            &device,
+            &fill.begin_draw(),
+            OffscreenColorTarget {
                 texture: &cube,
                 mip_level: 0,
                 array_layer,
                 start,
-            }],
-            None,
+            },
             (16, 16),
             full_screen_triangle(),
         )
@@ -335,21 +333,20 @@ fn a_cube_that_cannot_be_or_a_draw_that_would_discard_its_faces_is_refused_by_na
         )
         .expect("a one-level cube"),
     );
-    let whole_clear_of_one_level = fill
-        .offscreen_render(
-            0,
-            &[OffscreenColorTarget {
-                texture: &single_level_cube,
-                mip_level: 0,
-                array_layer: 0,
-                start: OffscreenAttachmentStart::ClearTo([0.0; 4]),
-            }],
-            None,
-            (16, 16),
-            full_screen_triangle(),
-        )
-        .unwrap_err()
-        .to_string();
+    let whole_clear_of_one_level = draw_and_wait(
+        &device,
+        &fill.begin_draw(),
+        OffscreenColorTarget {
+            texture: &single_level_cube,
+            mip_level: 0,
+            array_layer: 0,
+            start: OffscreenAttachmentStart::ClearTo([0.0; 4]),
+        },
+        (16, 16),
+        full_screen_triangle(),
+    )
+    .unwrap_err()
+    .to_string();
     assert!(
         whole_clear_of_one_level.contains("is a cube")
             && whole_clear_of_one_level.contains("ClearLevelTo"),
