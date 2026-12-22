@@ -67,12 +67,15 @@ fn a_frame_program_tick_answer_is_its_outcome_refusal_timings_socket_bytes_expor
             offset_of!(FrameProgramTickAnswered, cpu_ns_through_the_submit),
             offset_of!(FrameProgramTickAnswered, gpu_wait_ns),
             offset_of!(FrameProgramTickAnswered, binding_resolution_ns),
-            offset_of!(FrameProgramTickAnswered, bytes_read_from_the_helpers_socket),
+            offset_of!(
+                FrameProgramTickAnswered,
+                bytes_read_from_the_helpers_sockets
+            ),
             offset_of!(FrameProgramTickAnswered, handled_ns),
             offset_of!(FrameProgramTickAnswered, decode_ns),
             offset_of!(
                 FrameProgramTickAnswered,
-                bytes_of_requests_read_from_the_helpers_socket
+                bytes_of_requests_read_from_the_helpers_sockets
             ),
             offset_of!(FrameProgramTickAnswered, host_waits_on_gpu_work_ns),
             offset_of!(FrameProgramTickAnswered, exported),

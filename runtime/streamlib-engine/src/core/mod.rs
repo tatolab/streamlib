@@ -21,6 +21,7 @@ pub(crate) mod test_support;
 // Customer-facing modules. Module-path stays `pub` so consumers
 // can reach `streamlib::sdk::<name>` via the SDK's per-module
 // re-exports.
+pub(crate) mod bytes_read_from_a_helper_process;
 pub mod child_process_lifetime;
 pub mod child_process_restart_backoff;
 pub mod color;

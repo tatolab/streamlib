@@ -6,10 +6,10 @@
 use std::io::{BufReader, BufWriter, Read};
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::thread::{self, JoinHandle};
 
+use crate::core::bytes_read_from_a_helper_process::BytesReadFromAHelperProcess;
 use crate::core::error::{Error, Result};
 use crate::core::logging::carrying_this_threads_project_log_route_entry_and_reading_a_helper_pipe;
 use crate::core::nodes::{
@@ -28,7 +28,7 @@ use super::{
     ESCALATE_OP_DECLARING_A_FRAME_PROGRAM, ESCALATE_REQUESTS_QUEUED_PER_HELPER,
     EscalateRequestDispatch, IncomingSubprocessFrame,
     ParentSideOfOneSubprocessBridgeSharedByItsThreads, classify_an_incoming_subprocess_frame,
-    read_frame, read_frame_and_its_bytes, write_frame,
+    read_frame_and_its_bytes, write_frame,
 };
 
 /// The threads one bridge always runs; the native escalate worker is started
@@ -39,16 +39,16 @@ pub(super) struct SubprocessBridgeThreads {
     pub(super) kernel_build_worker_thread: JoinHandle<()>,
 }
 
-/// The subprocess's socket as the reader reads it, adding each byte read to
-/// a count the bridge's other threads read.
+/// One of the subprocess's sockets as its reader reads it, adding each byte
+/// read to what the engine read from the subprocess.
 struct SocketReadCountingEachByte {
     socket: UnixStream,
-    bytes_read: Arc<AtomicU64>,
+    bytes_read: Arc<BytesReadFromAHelperProcess>,
 }
 
 impl SocketReadCountingEachByte {
     /// `socket`, each byte read from it added to `bytes_read`.
-    fn over(socket: UnixStream, bytes_read: Arc<AtomicU64>) -> Self {
+    fn over(socket: UnixStream, bytes_read: Arc<BytesReadFromAHelperProcess>) -> Self {
         Self { socket, bytes_read }
     }
 }
@@ -56,7 +56,7 @@ impl SocketReadCountingEachByte {
 impl Read for SocketReadCountingEachByte {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         let read = self.socket.read(buffer)?;
-        self.bytes_read.fetch_add(read as u64, Ordering::Relaxed);
+        self.bytes_read.count_bytes_read(read as u64);
         Ok(read)
     }
 }
@@ -249,14 +249,18 @@ fn reader_loop(
                 continue;
             }
             IncomingSubprocessFrame::EscalateRequestAwaitingAnAnswer => {
-                parent_side.count_a_request_read(frame_bytes);
+                parent_side
+                    .bytes_read_from_the_subprocess
+                    .count_as_a_request(frame_bytes);
                 if !escalate_worker_queue.queue_or_refuse(msg, parent_side) {
                     break;
                 }
                 continue;
             }
             IncomingSubprocessFrame::EscalateRequestBuildingAKernel => {
-                parent_side.count_a_request_read(frame_bytes);
+                parent_side
+                    .bytes_read_from_the_subprocess
+                    .count_as_a_request(frame_bytes);
                 if !kernel_build_worker_queue.queue_or_refuse(msg, parent_side) {
                     break;
                 }
@@ -460,11 +464,14 @@ fn native_escalate_worker_loop(
             return;
         }
     };
-    let mut reader = BufReader::new(read_half);
+    let mut reader = BufReader::new(SocketReadCountingEachByte::over(
+        read_half,
+        Arc::clone(&parent_side.bytes_read_from_the_subprocess),
+    ));
     let mut writer = BufWriter::new(native_escalate_project);
     loop {
-        let request = match read_frame(&mut reader) {
-            Ok(request) => request,
+        let (request, request_bytes) = match read_frame_and_its_bytes(&mut reader) {
+            Ok(read) => read,
             Err(read_failure) => {
                 tracing::debug!("[{node_run_id}] native escalate worker exiting: {read_failure}");
                 return;
@@ -473,6 +480,9 @@ fn native_escalate_worker_loop(
         if parent_side.the_subprocess_was_given_up_on() {
             return;
         }
+        parent_side
+            .bytes_read_from_the_subprocess
+            .count_as_a_request(request_bytes);
         let answer = match classify_an_incoming_subprocess_frame(&request) {
             IncomingSubprocessFrame::EscalateRequestAwaitingAnAnswer
                 if request["op"] == ESCALATE_OP_DECLARING_A_FRAME_PROGRAM =>

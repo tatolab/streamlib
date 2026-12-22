@@ -505,21 +505,22 @@ pub struct FrameProgramTickAnswered {
     /// The CPU's time resolving the tick's resources and passes before it was
     /// recorded, in nanoseconds.
     pub binding_resolution_ns: u64,
-    /// A diagnostic: the bytes the engine had read from the helper's socket
-    /// when it answered the tick, every frame the helper wrote there counted
-    /// from the helper's start. A helper whose frames all run as ticks
-    /// writes nothing there, so the count holds from one answer to the next.
-    pub bytes_read_from_the_helpers_socket: u64,
+    /// A diagnostic: the bytes the engine had read from the helper when it
+    /// answered the tick, over its bridge, its native code's socket and its
+    /// surface-share connections, counted from the helper's start. A helper
+    /// whose frames all run as ticks writes nothing on them, so the count
+    /// holds from one answer to the next.
+    pub bytes_read_from_the_helpers_sockets: u64,
     /// The engine's whole handling of the tick, from taking its delta to
     /// answering it, in nanoseconds.
     pub handled_ns: u64,
     /// The engine's time reading and checking the tick's delta against the
     /// program's layout, in nanoseconds.
     pub decode_ns: u64,
-    /// A diagnostic: of `bytes_read_from_the_helpers_socket`, the bytes of the
+    /// A diagnostic: of `bytes_read_from_the_helpers_sockets`, the bytes of the
     /// requests the helper waits on an answer to, its log records and its
     /// replies left out.
-    pub bytes_of_requests_read_from_the_helpers_socket: u64,
+    pub bytes_of_requests_read_from_the_helpers_sockets: u64,
     /// How long the engine's threads blocked on the GPU's work for this
     /// helper, in nanoseconds: in this tick, and in every request and tick it
     /// handled for the helper since it last answered one that ran.
@@ -554,10 +555,10 @@ impl FrameProgramTickAnswered {
             cpu_ns_through_the_submit: 0,
             gpu_wait_ns: 0,
             binding_resolution_ns: 0,
-            bytes_read_from_the_helpers_socket: 0,
+            bytes_read_from_the_helpers_sockets: 0,
             handled_ns: 0,
             decode_ns: 0,
-            bytes_of_requests_read_from_the_helpers_socket: 0,
+            bytes_of_requests_read_from_the_helpers_sockets: 0,
             host_waits_on_gpu_work_ns: 0,
             exported: [FrameProgramAnsweredExportedFrame::NONE;
                 FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES],

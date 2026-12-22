@@ -309,7 +309,7 @@ fn spawn_the_frame_program_worker(
 }
 
 /// Answer each delta on `channel` with what the tick dispatch makes of it,
-/// carrying the bytes the bridge has read from the helper's socket by then,
+/// carrying the bytes the engine has read from the helper's sockets by then,
 /// in arrival order, waiting on the channel between them with no timeout,
 /// until the subprocess is given up on; its bridge's teardown wakes the
 /// wait. Each tick holds the tick-running lock, and a delta taken or ticked
@@ -336,10 +336,12 @@ fn frame_program_worker_loop(
             }
             match ticked {
                 Ok(answer) => Some(FrameProgramTickAnswered {
-                    bytes_read_from_the_helpers_socket: parent_side
-                        .bytes_read_from_the_subprocess(),
-                    bytes_of_requests_read_from_the_helpers_socket: parent_side
-                        .bytes_of_requests_read_from_the_subprocess(),
+                    bytes_read_from_the_helpers_sockets: parent_side
+                        .bytes_read_from_the_subprocess
+                        .every_byte(),
+                    bytes_of_requests_read_from_the_helpers_sockets: parent_side
+                        .bytes_read_from_the_subprocess
+                        .bytes_of_requests(),
                     handled_ns: nanoseconds_of(handling_started.elapsed()),
                     ..answer
                 }),

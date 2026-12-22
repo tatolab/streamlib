@@ -480,8 +480,8 @@ class FrameProgramFrame(Protocol):
 
     @property
     def bytes_the_engine_read_from_this_helper(self) -> int | None:
-        """A diagnostic: the bytes the engine had read from this node's socket when it answered
-        the frame, counted from the node's start. A frame sends none, so the count holds from one
+        """A diagnostic: the bytes the engine had read from this node, over every socket it reaches
+        the engine by, when it answered the frame, counted from the node's start. A frame sends none, so the count holds from one
         frame to the next while the node sends nothing else."""
         ...
 
