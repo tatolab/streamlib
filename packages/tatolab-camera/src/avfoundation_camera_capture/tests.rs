@@ -106,117 +106,103 @@ fn listing_cameras_succeeds_with_or_without_one_attached() {
 /// The time from one frame to the next at 30 frames per second.
 const FRAME_INTERVAL_NS: i64 = 33_333_333;
 
-#[test]
-fn a_frame_the_session_dropped_takes_its_place_in_the_cameras_sequence() {
+/// How long after its capture a frame reaches the delegate when nothing holds it up.
+const DELIVERY_DELAY_NS: i64 = 2_000_000;
+
+/// The frames delivered before a test's own, enough to tell the camera's frame interval.
+const STEADY_FRAMES: i64 = 10;
+
+/// The place after `STEADY_FRAMES` frames, each on time, the next expected at `STEADY_FRAMES`.
+fn place_after_steady_frames() -> PlaceInTheCamerasSequence {
     let mut place = PlaceInTheCamerasSequence::default();
-    let first_delivered = place.of_a_delivered_frame(0);
-    place.pass_over_a_drop(FramesOneDropStandsFor::One);
-    let delivered_after_the_drop = place.of_a_delivered_frame(2 * FRAME_INTERVAL_NS);
-    assert_eq!((first_delivered, delivered_after_the_drop), (0, 2));
+    for frame in 0..STEADY_FRAMES {
+        assert_eq!(deliver_on_time(&mut place, frame), frame as u64);
+    }
+    place
+}
+
+fn deliver_on_time(place: &mut PlaceInTheCamerasSequence, frame: i64) -> u64 {
+    deliver_with_its_time_slipped(place, frame, 0)
+}
+
+/// Deliver `frame` on time, its presentation time `slip_ns` ahead of its capture.
+fn deliver_with_its_time_slipped(
+    place: &mut PlaceInTheCamerasSequence,
+    frame: i64,
+    slip_ns: i64,
+) -> u64 {
+    let captured_ns = frame * FRAME_INTERVAL_NS;
+    place.of_a_delivered_frame(Some(captured_ns + slip_ns), captured_ns + DELIVERY_DELAY_NS)
+}
+
+/// Fail-without-fix: a frame dropped without a call to the delegate skips no tick, and the beat
+/// drifts from the camera.
+#[test]
+fn frames_the_session_dropped_without_a_word_take_their_places_in_the_cameras_sequence() {
+    let mut place = place_after_steady_frames();
+    // The delegate returns from frame 10 late, so frame 11, kept for it, arrives late and 12 and
+    // 13 are dropped.
+    let arrival_of_the_late_frame_ns = 10 * FRAME_INTERVAL_NS + 125_000_000;
+    let places = [
+        deliver_on_time(&mut place, 10),
+        place.of_a_delivered_frame(Some(11 * FRAME_INTERVAL_NS), arrival_of_the_late_frame_ns),
+        deliver_on_time(&mut place, 14),
+        deliver_on_time(&mut place, 15),
+    ];
+    assert_eq!(places, [10, 11, 14, 15]);
+}
+
+#[test]
+fn frames_delivered_late_pass_over_none() {
+    let mut place = place_after_steady_frames();
+    let arrival_ns = 13 * FRAME_INTERVAL_NS;
+    let places = [10, 11, 12].map(|frame| {
+        place.of_a_delivered_frame(Some(frame * FRAME_INTERVAL_NS), arrival_ns + frame * 1_000_000)
+    });
+    assert_eq!(places, [10, 11, 12]);
+    assert_eq!(deliver_on_time(&mut place, 13), 13);
 }
 
 #[test]
 fn a_slip_of_a_presentation_time_moves_no_frame_in_the_cameras_sequence() {
-    let mut place = PlaceInTheCamerasSequence::default();
-    let places =
-        [0, 1, 2, 9, 10].map(|frame| place.of_a_delivered_frame(frame * FRAME_INTERVAL_NS));
-    assert_eq!(places, [0, 1, 2, 3, 4]);
-}
-
-#[test]
-fn a_drop_of_an_unknown_number_of_frames_is_measured_by_the_times_around_it() {
-    let mut place = PlaceInTheCamerasSequence::default();
-    place.of_a_delivered_frame(0);
-    place.of_a_delivered_frame(FRAME_INTERVAL_NS);
-    place.pass_over_a_drop(FramesOneDropStandsFor::AnUnknownNumber);
-    let jitter_ns = 4_000_000;
-    let delivered_after_three_were_lost =
-        place.of_a_delivered_frame(5 * FRAME_INTERVAL_NS + jitter_ns);
-    let the_one_after_it = place.of_a_delivered_frame(6 * FRAME_INTERVAL_NS);
-    assert_eq!((delivered_after_three_were_lost, the_one_after_it), (5, 6));
-}
-
-#[test]
-fn a_slip_just_before_a_drop_of_an_unknown_number_of_frames_leaves_the_count_true() {
-    let mut place = PlaceInTheCamerasSequence::default();
-    for frame in [0, 1, 2, 9] {
-        place.of_a_delivered_frame(frame * FRAME_INTERVAL_NS);
+    for slip_ns in [6 * FRAME_INTERVAL_NS, -6 * FRAME_INTERVAL_NS] {
+        let mut place = place_after_steady_frames();
+        let slipped = [10, 11, 12]
+            .map(|frame| deliver_with_its_time_slipped(&mut place, frame, slip_ns));
+        let slipped_back = [13, 14].map(|frame| deliver_on_time(&mut place, frame));
+        assert_eq!((slipped, slipped_back), ([10, 11, 12], [13, 14]), "{slip_ns} ns");
     }
-    place.pass_over_a_drop(FramesOneDropStandsFor::AnUnknownNumber);
-    assert_eq!(place.of_a_delivered_frame(13 * FRAME_INTERVAL_NS), 7);
 }
 
 #[test]
-fn a_drop_of_an_unknown_number_of_frames_before_any_interval_is_known_counts_as_one() {
+fn a_drop_the_session_tells_of_is_counted_once() {
+    let mut place = place_after_steady_frames();
+    place.pass_over_a_drop();
+    assert_eq!(deliver_on_time(&mut place, 11), 11);
+}
+
+#[test]
+fn one_drop_told_of_that_stands_for_several_frames_is_measured() {
+    let mut place = place_after_steady_frames();
+    place.pass_over_a_drop();
+    assert_eq!(deliver_on_time(&mut place, 14), 14);
+}
+
+#[test]
+fn before_the_cameras_interval_is_known_only_the_drops_told_of_are_counted() {
     let mut place = PlaceInTheCamerasSequence::default();
-    place.of_a_delivered_frame(0);
-    place.pass_over_a_drop(FramesOneDropStandsFor::AnUnknownNumber);
-    assert_eq!(place.of_a_delivered_frame(5 * FRAME_INTERVAL_NS), 2);
-}
-
-/// A sample buffer of no image, as AVFoundation hands the delegate a drop,
-/// `reason` attached.
-fn a_dropped_sample_buffer(reason: &objc2_core_foundation::CFString) -> CFRetained<CMSampleBuffer> {
-    use objc2_core_media::{
-        CMSetAttachment, kCMAttachmentMode_ShouldPropagate,
-        kCMSampleBufferAttachmentKey_DroppedFrameReason,
-    };
-    let mut created = std::ptr::null_mut();
-    // SAFETY: an empty sample buffer names no data, format or timing, and
-    // `created` is a valid out-pointer.
-    let status = unsafe {
-        CMSampleBuffer::create(
-            None,
-            None,
-            true,
-            None,
-            std::ptr::null_mut(),
-            None,
-            0,
-            0,
-            std::ptr::null(),
-            0,
-            std::ptr::null(),
-            std::ptr::NonNull::from(&mut created),
-        )
-    };
-    assert_eq!(status, 0);
-    // SAFETY: a successful create returns one retained sample buffer.
-    let sample_buffer =
-        unsafe { CFRetained::from_raw(std::ptr::NonNull::new(created).expect("a sample buffer")) };
-    // SAFETY: a string attached under a CoreMedia-exported key.
-    unsafe {
-        CMSetAttachment(
-            &sample_buffer,
-            kCMSampleBufferAttachmentKey_DroppedFrameReason,
-            Some(reason),
-            kCMAttachmentMode_ShouldPropagate,
-        )
-    };
-    sample_buffer
+    assert_eq!(deliver_on_time(&mut place, 0), 0);
+    assert_eq!(deliver_on_time(&mut place, 5), 1);
+    place.pass_over_a_drop();
+    assert_eq!(deliver_on_time(&mut place, 7), 3);
 }
 
 #[test]
-fn a_drop_stands_for_an_unknown_number_only_at_a_discontinuity() {
-    use objc2_core_media::{
-        kCMSampleBufferDroppedFrameReason_Discontinuity,
-        kCMSampleBufferDroppedFrameReason_FrameWasLate,
-    };
-    // SAFETY: both are CoreMedia-exported constants.
-    let (discontinuity, late) = unsafe {
-        (
-            kCMSampleBufferDroppedFrameReason_Discontinuity,
-            kCMSampleBufferDroppedFrameReason_FrameWasLate,
-        )
-    };
-    assert_eq!(
-        [discontinuity, late]
-            .map(|reason| FramesOneDropStandsFor::stated_by(&a_dropped_sample_buffer(reason))),
-        [
-            FramesOneDropStandsFor::AnUnknownNumber,
-            FramesOneDropStandsFor::One
-        ]
-    );
+fn a_frame_with_no_presentation_time_is_the_next_after_the_drops_told_of() {
+    let mut place = place_after_steady_frames();
+    place.pass_over_a_drop();
+    let with_no_time = place.of_a_delivered_frame(None, 20 * FRAME_INTERVAL_NS);
+    assert_eq!((with_no_time, deliver_on_time(&mut place, 21)), (11, 12));
 }
 
 #[test]

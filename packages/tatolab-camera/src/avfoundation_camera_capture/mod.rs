@@ -40,7 +40,7 @@ use tatolab_module_sdk::{
 use self::camera_access::{
     CameraAccess, CameraAccessPrompting, authorize_the_camera_without_waiting_for_the_user,
 };
-use self::place_in_the_cameras_sequence::{FramesOneDropStandsFor, PlaceInTheCamerasSequence};
+use self::place_in_the_cameras_sequence::PlaceInTheCamerasSequence;
 use crate::avfoundation_video_output_settings::{
     ensure_core_video_pixel_format_dictionary_is_built, video_settings_delivering,
 };
@@ -564,16 +564,14 @@ impl AvFoundationFrameDelivery {
         if !self.is_delivering.load(Ordering::Acquire) || self.module_host.stop_requested() {
             return;
         }
-        let timestamp = resolve_a_monotonic_device_stamp(
-            self.device_capture_stamp_ns_of(sample_buffer),
-            dequeue_instant_ns,
-        );
+        let device_stamp_ns = self.device_capture_stamp_ns_of(sample_buffer);
+        let timestamp = resolve_a_monotonic_device_stamp(device_stamp_ns, dequeue_instant_ns);
         let Ok(mut capture_progress) = self.capture_progress.lock() else {
             return;
         };
         let place = capture_progress
             .place_in_the_cameras_sequence
-            .of_a_delivered_frame(timestamp.timestamp_ns());
+            .of_a_delivered_frame(device_stamp_ns, dequeue_instant_ns);
         let published =
             self.module_host
                 .write_on_a_device_frame(place, timestamp.timestamp_ns(), || {
@@ -614,9 +612,9 @@ impl AvFoundationFrameDelivery {
         self.report_a_full_window(&mut capture_progress.reporting_window);
     }
 
-    /// Count what the session dropped before delivering it, so the project's beat skips its
-    /// ticks. Runs on the session's serial sample-buffer queue.
-    fn pass_over_a_drop(&self, dropped: FramesOneDropStandsFor) {
+    /// Count a frame the session says it dropped, so the project's beat skips its tick. Runs on
+    /// the session's serial sample-buffer queue.
+    fn pass_over_a_drop(&self) {
         if !self.is_delivering.load(Ordering::Acquire) {
             return;
         }
@@ -625,7 +623,7 @@ impl AvFoundationFrameDelivery {
         };
         capture_progress
             .place_in_the_cameras_sequence
-            .pass_over_a_drop(dropped);
+            .pass_over_a_drop();
         capture_progress.reporting_window.frames_dropped += 1;
         self.report_a_full_window(&mut capture_progress.reporting_window);
     }
@@ -847,8 +845,8 @@ fn nanoseconds_of_a_host_time(host_time: CMTime) -> Option<i64> {
 }
 
 define_class!(
-    /// The data output's delegate: hands every sample buffer, and every drop, to
-    /// the capture's frame delivery.
+    /// The data output's delegate: hands every sample buffer, and every drop the
+    /// session tells of, to the capture's frame delivery.
     #[unsafe(super(NSObject))]
     #[name = "TatolabCameraSampleBufferDelegate"]
     #[ivars = Arc<AvFoundationFrameDelivery>]
@@ -871,11 +869,10 @@ define_class!(
         fn capture_output_did_drop_sample_buffer(
             &self,
             _output: &AVCaptureOutput,
-            dropped: &CMSampleBuffer,
+            _dropped: &CMSampleBuffer,
             _connection: &AVCaptureConnection,
         ) {
-            self.ivars()
-                .pass_over_a_drop(FramesOneDropStandsFor::stated_by(dropped));
+            self.ivars().pass_over_a_drop();
         }
     }
 );

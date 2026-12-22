@@ -30,7 +30,6 @@ from camera_under_test import reason_this_rig_has_no_camera, the_camera_under_te
 from conftest import TatolabdUnderTest
 from device_nodes_on_a_mac_projects import TATO_STUDIO_CAMERA_DEVICE_UID
 from helper_placement_observation import StartTatolabdRunningProject
-from helper_process_observation import the_helper_processes_each_node_started
 from project_runs_on_tatolabd import PROJECT_FILE_NAME, write_a_hand_written_graph_project
 
 #: The runs of each probe the test reads once frames reach it.
@@ -44,13 +43,14 @@ PERCENT_OF_FRAMES_THE_CAMERA_DROPS = 5
 #: skipped.
 PERCENT_OF_TICKS_A_LATE_WAKE_MAY_PASS_OVER = 2
 
-#: How long a Mac's camera helper is held still, and how often: longer than a frame's interval, so
-#: AVFoundation drops frames it could not deliver, and shorter than the silence the beat's timer
-#: takes over after, four intervals.
-CAMERA_HELD_STILL_FOR_SECONDS = 0.07
-TIMES_THE_CAMERA_IS_HELD_STILL = 5
-CAMERA_RUNS_BETWEEN_HOLDS_SECONDS = 0.7
-RUNS_BEFORE_THE_CAMERA_IS_HELD_STILL = 60
+#: How long the runtime is held still, and how often. The camera's delegate waits on the runtime for
+#: each frame's tick, and AVFoundation drops the frames that arrive while it waits, past the one it
+#: keeps: a hold of over two frame intervals drops some, and one that ends within four of the last
+#: frame ends before the beat's timer takes over.
+RUNTIME_HELD_STILL_FOR_SECONDS = 0.09
+TIMES_THE_RUNTIME_IS_HELD_STILL = 8
+RUNTIME_RUNS_BETWEEN_HOLDS_SECONDS = 0.7
+RUNS_BEFORE_THE_RUNTIME_IS_HELD_STILL = 60
 
 #: The rate every camera of Tato Studio Camera serves.
 TATO_STUDIO_CAMERA_FRAMES_PER_SECOND = 30
@@ -255,22 +255,22 @@ def test_a_macs_camera_drives_the_beat_so_frame_n_is_read_on_tick_n_and_its_drop
     start_tatolabd_running_project: StartTatolabdRunningProject, tmp_path: Path
 ):
     """Mental-revert: a camera that writes outside the beat writes frames on no tick at all, and
-    one that counts only the frames delivered to it skips no tick for a frame it dropped."""
+    one that counts only the frames delivered to it, and the drops AVFoundation tells it of, skips
+    no tick for a frame dropped without a word."""
     tatolabd = run_the_camera_driving_the_beat(
         start_tatolabd_running_project,
         tmp_path / "project",
         str(TATO_STUDIO_CAMERA_DEVICE_UID).upper(),
         TATO_STUDIO_CAMERA_FRAMES_PER_SECOND,
     )
-    tatolabd.await_marker("CONTINUOUS_READ", occurrence=RUNS_BEFORE_THE_CAMERA_IS_HELD_STILL)
-    (camera_process,) = the_helper_processes_each_node_started(tatolabd.stderr_text)["main-camera"]
-    for _ in range(TIMES_THE_CAMERA_IS_HELD_STILL):
-        os.kill(camera_process, signal.SIGSTOP)
+    tatolabd.await_marker("CONTINUOUS_READ", occurrence=RUNS_BEFORE_THE_RUNTIME_IS_HELD_STILL)
+    for _ in range(TIMES_THE_RUNTIME_IS_HELD_STILL):
+        os.kill(tatolabd.process.pid, signal.SIGSTOP)
         try:
-            time.sleep(CAMERA_HELD_STILL_FOR_SECONDS)
+            time.sleep(RUNTIME_HELD_STILL_FOR_SECONDS)
         finally:
-            os.kill(camera_process, signal.SIGCONT)
-        time.sleep(CAMERA_RUNS_BETWEEN_HOLDS_SECONDS)
+            os.kill(tatolabd.process.pid, signal.SIGCONT)
+        time.sleep(RUNTIME_RUNS_BETWEEN_HOLDS_SECONDS)
     continuous_reads = assert_the_beat_followed_the_cameras_frames(tatolabd)
 
     first, last = continuous_reads[0], continuous_reads[-1]
