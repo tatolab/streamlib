@@ -11,110 +11,114 @@ use std::collections::VecDeque;
 
 /// How many of the latest frames the camera's frame interval, and the time there was to capture
 /// in, are read off.
-const LATEST_FRAMES_KEPT: usize = 9;
+pub(super) const LATEST_FRAMES_KEPT: usize = 9;
+
+/// A frame as the session hands it to the delegate.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct DeliveredCameraFrame {
+    /// When it was presented, if it carries a time.
+    pub(super) presentation_ns: Option<i64>,
+    /// How long the camera says it lasts, if it does.
+    pub(super) stated_duration_ns: Option<i64>,
+    /// When it was handed to the delegate.
+    pub(super) arrival_ns: i64,
+}
 
 /// The place of the session's next frame among every frame its camera captured, delivered or
 /// dropped.
 #[derive(Debug, Default)]
 pub(super) struct PlaceInTheCamerasSequence {
-    last_delivered: Option<DeliveredFrame>,
-    /// The latest frames' places and arrivals, the oldest first.
-    latest_arrivals: VecDeque<ArrivedFrame>,
-    /// The time from one frame to the next between each of the latest pairs delivered, the oldest
-    /// first.
-    latest_frame_intervals_ns: VecDeque<i64>,
-    drops_told_of_since_the_last_delivered: u64,
+    next_frame: u64,
+    last_with_a_presentation_time: Option<PlacedAt>,
+    /// The latest frames' arrivals, the oldest first.
+    latest_arrivals: VecDeque<PlacedAt>,
+    /// The time from one delivered frame to the next, the drops told of between them taken out but
+    /// not those measured, so a camera that slows is followed; the oldest first.
+    latest_gaps_ns: VecDeque<i64>,
 }
 
+/// The frame of `place`, at `at_ns`.
 #[derive(Debug, Clone, Copy)]
-struct DeliveredFrame {
+struct PlacedAt {
     place: u64,
-    presentation_ns: Option<i64>,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct ArrivedFrame {
-    place: u64,
-    arrival_ns: i64,
+    at_ns: i64,
 }
 
 impl PlaceInTheCamerasSequence {
-    /// The place of the frame the session just delivered, presented at `presentation_ns` when it
-    /// carries a time, and handed to the delegate at `arrival_ns`.
-    pub(super) fn of_a_delivered_frame(
-        &mut self,
-        presentation_ns: Option<i64>,
-        arrival_ns: i64,
-    ) -> u64 {
-        let drops_told_of = std::mem::take(&mut self.drops_told_of_since_the_last_delivered);
-        let place = match self.last_delivered {
-            None => drops_told_of,
-            Some(last) => {
-                let since_the_last_ns = presentation_ns
-                    .zip(last.presentation_ns)
-                    .map(|(presentation_ns, last_ns)| presentation_ns.saturating_sub(last_ns))
-                    .filter(|since_the_last_ns| *since_the_last_ns > 0);
-                let place_told_of = last.place + 1 + drops_told_of;
-                let place = since_the_last_ns
-                    .and_then(|since_ns| self.place_measured(last.place, since_ns, arrival_ns))
-                    .map_or(place_told_of, |measured| measured.max(place_told_of));
-                if let Some(since_the_last_ns) = since_the_last_ns {
-                    let frames_since = i64::try_from(place - last.place).unwrap_or(i64::MAX);
-                    keep_among_the_latest(
-                        &mut self.latest_frame_intervals_ns,
-                        since_the_last_ns / frames_since,
-                    );
+    /// The place of `frame`, which the session just delivered.
+    pub(super) fn of_a_delivered_frame(&mut self, frame: DeliveredCameraFrame) -> u64 {
+        let mut place = self.next_frame;
+        if let (Some(presentation_ns), Some(last)) =
+            (frame.presentation_ns, self.last_with_a_presentation_time)
+        {
+            let since_the_last_ns = presentation_ns.saturating_sub(last.at_ns);
+            if since_the_last_ns > 0 {
+                let frames_told_of = i64::try_from(place - last.place).unwrap_or(i64::MAX);
+                keep_among_the_latest(
+                    &mut self.latest_gaps_ns,
+                    since_the_last_ns / frames_told_of,
+                );
+                if let Some(interval_ns) = self.frame_interval_ns(frame.stated_duration_ns) {
+                    let presented_at =
+                        last.place + frames_nearest_to(since_the_last_ns, interval_ns);
+                    let furthest = self.furthest_there_was_time_for(frame.arrival_ns, interval_ns);
+                    place = place.max(presented_at.min(furthest));
                 }
-                place
             }
-        };
+        }
+        if let Some(at_ns) = frame.presentation_ns {
+            self.last_with_a_presentation_time = Some(PlacedAt { place, at_ns });
+        }
         keep_among_the_latest(
             &mut self.latest_arrivals,
-            ArrivedFrame { place, arrival_ns },
+            PlacedAt {
+                place,
+                at_ns: frame.arrival_ns,
+            },
         );
-        self.last_delivered = Some(DeliveredFrame {
-            place,
-            presentation_ns,
-        });
+        self.next_frame = place + 1;
         place
     }
 
-    /// Count a drop the session told of.
+    /// Pass over a frame the session says it dropped.
     pub(super) fn pass_over_a_drop(&mut self) {
-        self.drops_told_of_since_the_last_delivered += 1;
+        self.next_frame += 1;
     }
 
-    /// The place `since_the_last_ns` of presentation time after `last_place`, and no further than
-    /// the latest arrivals leave time for; `None` until enough frames tell the camera's interval.
-    fn place_measured(
-        &self,
-        last_place: u64,
-        since_the_last_ns: i64,
-        arrival_ns: i64,
-    ) -> Option<u64> {
-        let interval_ns = self.median_frame_interval_ns()?;
-        let presented_at = last_place + frames_nearest_to(since_the_last_ns, interval_ns);
-        let furthest_there_was_time_for = self
-            .latest_arrivals
+    /// The furthest place a frame arriving at `arrival_ns` can have, by the time since each of the
+    /// latest arrived.
+    fn furthest_there_was_time_for(&self, arrival_ns: i64, interval_ns: i64) -> u64 {
+        self.latest_arrivals
             .iter()
             .map(|earlier| {
-                let since_it_arrived_ns = arrival_ns.saturating_sub(earlier.arrival_ns);
+                let since_it_arrived_ns = arrival_ns.saturating_sub(earlier.at_ns);
                 earlier.place + frames_nearest_to(since_it_arrived_ns, interval_ns)
             })
-            .max()?;
-        Some(presented_at.min(furthest_there_was_time_for))
+            .max()
+            .unwrap_or(0)
     }
 
-    /// The median of the latest frame intervals, which no one drop or slip moves; `None` before
-    /// [`LATEST_FRAMES_KEPT`] of them.
-    fn median_frame_interval_ns(&self) -> Option<i64> {
-        if self.latest_frame_intervals_ns.len() < LATEST_FRAMES_KEPT {
-            return None;
-        }
-        let mut shortest_first: Vec<i64> = self.latest_frame_intervals_ns.iter().copied().collect();
-        shortest_first.sort_unstable();
-        let median_ns = shortest_first[shortest_first.len() / 2];
-        (median_ns > 0).then_some(median_ns)
+    /// The camera's frame interval: the duration it states, unless none of the latest gaps is as
+    /// short, as when it slowed and states its nominal one still; then the median of those gaps,
+    /// which no one drop or slip moves. `None` while neither is known.
+    fn frame_interval_ns(&self, stated_duration_ns: Option<i64>) -> Option<i64> {
+        let all_gaps_are_known = self.latest_gaps_ns.len() == LATEST_FRAMES_KEPT;
+        let stated_and_kept_to = stated_duration_ns.filter(|stated_ns| {
+            *stated_ns > 0
+                && (!all_gaps_are_known
+                    || self
+                        .latest_gaps_ns
+                        .iter()
+                        .any(|gap_ns| frames_nearest_to(*gap_ns, *stated_ns) <= 1))
+        });
+        stated_and_kept_to.or_else(|| {
+            if !all_gaps_are_known {
+                return None;
+            }
+            let mut shortest_first: Vec<i64> = self.latest_gaps_ns.iter().copied().collect();
+            shortest_first.sort_unstable();
+            Some(shortest_first[LATEST_FRAMES_KEPT / 2]).filter(|median_ns| *median_ns > 0)
+        })
     }
 }
 

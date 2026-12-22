@@ -3,6 +3,7 @@
 
 use objc2::ClassType;
 
+use super::place_in_the_cameras_sequence::LATEST_FRAMES_KEPT;
 use super::*;
 
 fn a_format(
@@ -87,12 +88,12 @@ fn a_host_time_reads_back_in_nanoseconds() {
         flags: CMTimeFlags::Valid,
         epoch: 0,
     };
-    assert_eq!(nanoseconds_of_a_host_time(host_time), Some(1_500_000_000));
+    assert_eq!(nanoseconds_of_a_core_media_time(host_time), Some(1_500_000_000));
     let invalid = CMTime {
         flags: CMTimeFlags::empty(),
         ..host_time
     };
-    assert_eq!(nanoseconds_of_a_host_time(invalid), None);
+    assert_eq!(nanoseconds_of_a_core_media_time(invalid), None);
 }
 
 #[test]
@@ -132,7 +133,33 @@ fn deliver_with_its_time_slipped(
     slip_ns: i64,
 ) -> u64 {
     let captured_ns = frame * FRAME_INTERVAL_NS;
-    place.of_a_delivered_frame(Some(captured_ns + slip_ns), captured_ns + DELIVERY_DELAY_NS)
+    place.of_a_delivered_frame(DeliveredCameraFrame {
+        presentation_ns: Some(captured_ns + slip_ns),
+        stated_duration_ns: None,
+        arrival_ns: captured_ns + DELIVERY_DELAY_NS,
+    })
+}
+
+/// Deliver `frame`, captured on time, at `arrival_ns`.
+fn deliver_at(place: &mut PlaceInTheCamerasSequence, frame: i64, arrival_ns: i64) -> u64 {
+    place.of_a_delivered_frame(DeliveredCameraFrame {
+        presentation_ns: Some(frame * FRAME_INTERVAL_NS),
+        stated_duration_ns: None,
+        arrival_ns,
+    })
+}
+
+/// Deliver a frame captured at `captured_ns` that states its duration.
+fn deliver_stating_its_duration(
+    place: &mut PlaceInTheCamerasSequence,
+    captured_ns: i64,
+    stated_duration_ns: Option<i64>,
+) -> u64 {
+    place.of_a_delivered_frame(DeliveredCameraFrame {
+        presentation_ns: Some(captured_ns),
+        stated_duration_ns,
+        arrival_ns: captured_ns + DELIVERY_DELAY_NS,
+    })
 }
 
 /// Fail-without-fix: a frame dropped without a call to the delegate skips no tick, and the beat
@@ -145,7 +172,7 @@ fn frames_the_session_dropped_without_a_word_take_their_places_in_the_cameras_se
     let arrival_of_the_late_frame_ns = 10 * FRAME_INTERVAL_NS + 125_000_000;
     let places = [
         deliver_on_time(&mut place, 10),
-        place.of_a_delivered_frame(Some(11 * FRAME_INTERVAL_NS), arrival_of_the_late_frame_ns),
+        deliver_at(&mut place, 11, arrival_of_the_late_frame_ns),
         deliver_on_time(&mut place, 14),
         deliver_on_time(&mut place, 15),
     ];
@@ -157,7 +184,7 @@ fn frames_delivered_late_pass_over_none() {
     let mut place = place_after_steady_frames();
     let arrival_ns = 13 * FRAME_INTERVAL_NS;
     let places = [10, 11, 12].map(|frame| {
-        place.of_a_delivered_frame(Some(frame * FRAME_INTERVAL_NS), arrival_ns + frame * 1_000_000)
+        deliver_at(&mut place, frame, arrival_ns + frame * 1_000_000)
     });
     assert_eq!(places, [10, 11, 12]);
     assert_eq!(deliver_on_time(&mut place, 13), 13);
@@ -198,11 +225,82 @@ fn before_the_cameras_interval_is_known_only_the_drops_told_of_are_counted() {
 }
 
 #[test]
-fn a_frame_with_no_presentation_time_is_the_next_after_the_drops_told_of() {
+fn a_drop_told_of_is_counted_though_the_presentation_time_slipped_back() {
     let mut place = place_after_steady_frames();
     place.pass_over_a_drop();
-    let with_no_time = place.of_a_delivered_frame(None, 20 * FRAME_INTERVAL_NS);
-    assert_eq!((with_no_time, deliver_on_time(&mut place, 21)), (11, 12));
+    let slipped_back = deliver_with_its_time_slipped(&mut place, 11, -FRAME_INTERVAL_NS);
+    assert_eq!(slipped_back, 11);
+}
+
+#[test]
+fn frames_dropped_around_one_with_no_presentation_time_are_counted_at_the_next_with_one() {
+    let mut place = place_after_steady_frames();
+    let with_no_time = place.of_a_delivered_frame(DeliveredCameraFrame {
+        presentation_ns: None,
+        stated_duration_ns: None,
+        arrival_ns: 13 * FRAME_INTERVAL_NS + DELIVERY_DELAY_NS,
+    });
+    assert_eq!((with_no_time, deliver_on_time(&mut place, 16)), (10, 16));
+}
+
+#[test]
+fn frames_dropped_as_the_camera_starts_are_counted_by_the_duration_it_states() {
+    let mut place = PlaceInTheCamerasSequence::default();
+    let places = [0, 4, 5].map(|frame| {
+        let captured_ns = frame * FRAME_INTERVAL_NS;
+        deliver_stating_its_duration(&mut place, captured_ns, Some(FRAME_INTERVAL_NS))
+    });
+    assert_eq!(places, [0, 4, 5]);
+}
+
+/// Fail-without-fix: a camera that slows, as in low light, skips a tick at every frame for as
+/// long as it stays slow.
+#[test]
+fn a_camera_that_slows_is_followed_whatever_duration_it_states() {
+    for frame_intervals_after in [1.5, 2.0, 4.0] {
+        let slower_ns = (FRAME_INTERVAL_NS as f64 * frame_intervals_after) as i64;
+        for (stated_before, stated_after, frames_to_follow_in) in [
+            (None, None, LATEST_FRAMES_KEPT),
+            (Some(FRAME_INTERVAL_NS), Some(FRAME_INTERVAL_NS), LATEST_FRAMES_KEPT),
+            (Some(FRAME_INTERVAL_NS), Some(slower_ns), 0),
+        ] {
+            let mut place = PlaceInTheCamerasSequence::default();
+            let mut last_place = 0;
+            for frame in 0..STEADY_FRAMES {
+                let captured_ns = frame * FRAME_INTERVAL_NS;
+                last_place = deliver_stating_its_duration(&mut place, captured_ns, stated_before);
+            }
+            for frame in 0..100 {
+                let captured_ns = (STEADY_FRAMES - 1) * FRAME_INTERVAL_NS + (frame + 1) * slower_ns;
+                let next_place =
+                    deliver_stating_its_duration(&mut place, captured_ns, stated_after);
+                if frame >= frames_to_follow_in as i64 {
+                    assert_eq!(
+                        next_place,
+                        last_place + 1,
+                        "slow frame {frame} at {frame_intervals_after} intervals, stating \
+                         {stated_after:?}"
+                    );
+                }
+                last_place = next_place;
+            }
+        }
+    }
+}
+
+#[test]
+fn jitter_of_presentation_times_passes_over_no_frame_of_a_camera_that_states_its_duration() {
+    let mut place = PlaceInTheCamerasSequence::default();
+    for frame in 0..2_000 {
+        let jitter_ns = (frame * 7_919 % 21 - 10) * 1_000_000;
+        let captured_ns = frame * FRAME_INTERVAL_NS;
+        let placed = place.of_a_delivered_frame(DeliveredCameraFrame {
+            presentation_ns: Some(captured_ns + jitter_ns),
+            stated_duration_ns: Some(FRAME_INTERVAL_NS),
+            arrival_ns: captured_ns + 12_000_000,
+        });
+        assert_eq!(placed, frame as u64);
+    }
 }
 
 #[test]
