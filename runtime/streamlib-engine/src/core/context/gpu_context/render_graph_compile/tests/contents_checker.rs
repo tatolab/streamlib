@@ -9,9 +9,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use streamlib_consumer_rhi::VulkanLayout;
 
-use super::super::{
-    AfterTheGraph, CompiledRenderGraph, GraphResourceKey, RenderGraphOfOneCompile, TargetStore,
-};
+use super::super::{AfterTheGraph, CompiledRenderGraph, RenderGraphOfOneCompile, TargetStore};
 use super::reference_checker::{
     SubresourceKey, holds_something_as_it_enters, subresource_drawn, subresources_named,
     targets_named,
@@ -62,7 +60,7 @@ fn run(
     let mut declared_not_kept = BTreeSet::new();
     for (place, &pass_index) in order.iter().enumerate() {
         if let Some(compiled) = compiled {
-            throw_away_what_the_barriers_discard(graph, compiled, place, &mut left);
+            throw_away_what_the_barriers_discard(compiled, place, &mut left);
         }
         let pass = &graph.passes[pass_index];
         let mut reads = Vec::new();
@@ -113,7 +111,6 @@ fn run(
 /// Throw away what each barrier before the pass at `place` moves out of
 /// `UNDEFINED`.
 fn throw_away_what_the_barriers_discard(
-    graph: &RenderGraphOfOneCompile,
     compiled: &CompiledRenderGraph,
     place: usize,
     left: &mut BTreeMap<SubresourceKey, Contents>,
@@ -122,14 +119,9 @@ fn throw_away_what_the_barriers_discard(
         if barrier.old_layout != VulkanLayout::UNDEFINED {
             continue;
         }
-        let resource = graph
-            .resources
-            .iter()
-            .position(|resource| resource.key == GraphResourceKey::Image(barrier.image))
-            .expect("a barrier names a resource of the graph");
         for layer in barrier.layers.clone() {
             for level in barrier.levels.clone() {
-                left.insert((resource, level, layer), NOTHING_SAID);
+                left.insert((barrier.image, level, layer), NOTHING_SAID);
             }
         }
     }
@@ -165,7 +157,7 @@ pub(super) fn check_what_each_pass_reads_and_the_graph_leaves(
         let may_differ = match resource.after_the_graph {
             AfterTheGraph::HeldForThePassesAlone => true,
             AfterTheGraph::KeptAsLeft => as_declared.declared_not_kept.contains(key),
-            AfterTheGraph::LeftForLaterReaders => false,
+            AfterTheGraph::LeftForLaterReaders | AfterTheGraph::LeftInTheLayoutItEnteredIn => false,
         };
         if !may_differ && *left != as_declared.left[key] {
             return Err(format!(

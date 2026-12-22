@@ -9,13 +9,13 @@ use streamlib_consumer_rhi::VulkanLayout;
 
 use super::super::{
     AfterTheGraph, AttachmentStart, GraphAccess, GraphAccessKind, GraphPassKind, GraphResource,
-    GraphResourceKey, PassOfTheGraph, RenderGraphOfOneCompile, RenderGraphRefused,
-    SubresourceState, TargetLoad, compile_the_render_graph,
+    GraphResourceKey, PassOfTheGraph, RenderGraphOfOneCompile, SubresourceState, TargetLoad,
+    compile_the_render_graph,
 };
 use super::reference_checker::check_against_the_reference;
 use super::{
     RASTER, access, buffer, color_image, color_target, copy, depth_target, dispatch, draw,
-    golden_lines_of, imported_and_sampled, pass,
+    golden_lines_of, imported_and_sampled, pass, said_of,
 };
 use crate::vulkan::rhi::{ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage};
 
@@ -377,7 +377,7 @@ fn a_copy_from_what_nothing_wrote_is_refused_with_the_surface_named() {
     let refused = compile_the_render_graph(&graph).expect_err("nothing wrote the source");
     assert_eq!(refused.pass, 0);
     assert_eq!(
-        refused.why,
+        said_of(&graph, refused),
         "surface empty has never been written, so it holds no pixels to copy"
     );
 }
@@ -396,9 +396,9 @@ fn a_resource_named_as_the_other_kind_is_refused_by_name() {
                 vec![access(0, kind, VulkanStage::COMPUTE_SHADER)],
             )],
         };
-        compile_the_render_graph(&graph)
-            .expect_err("the resource is of the other kind")
-            .why
+        let refused =
+            compile_the_render_graph(&graph).expect_err("the resource is of the other kind");
+        said_of(&graph, refused)
     };
     let (reads, writes) = (true, false);
     let load = TargetLoad::Clear;
@@ -481,14 +481,11 @@ fn an_image_a_pass_names_in_two_layouts_is_refused_naming_the_level() {
                 ),
             ],
         };
+        let refused = compile_the_render_graph(&graph).expect_err("one level in two layouts");
+        assert_eq!(refused.pass, 1);
         assert_eq!(
-            compile_the_render_graph(&graph),
-            Err(RenderGraphRefused {
-                pass: 1,
-                why: format!(
-                    "level {level} of layer {layer} of \"picture\" is named in two layouts"
-                ),
-            })
+            said_of(&graph, refused),
+            format!("level {level} of layer {layer} of \"picture\" is named in two layouts")
         );
     }
 }

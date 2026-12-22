@@ -105,9 +105,10 @@ fn prepare_each_then_submit_together(
     let host = full.host_inner();
     let mut prepared = Vec::with_capacity(lists.len());
     for bound in lists {
-        prepared.push(
-            host.prepare_the_lowered_passes_to_submit_with_others(host.lower_the_pass_list(bound)?),
-        );
+        prepared.push(host.prepare_the_lowered_passes_to_submit_with_others(
+            host.lower_the_pass_list(bound)?,
+            None,
+        ));
     }
     Ok(host.submit_the_pass_lists_prepared_together(prepared))
 }
@@ -361,9 +362,11 @@ fn a_list_prepared_on_another_context_is_submitted_once_the_rest_are_round_after
                     let prepared = vec![
                         host.prepare_the_lowered_passes_to_submit_with_others(
                             host.lower_the_pass_list(&list)?,
+                            None,
                         ),
                         other_host.prepare_the_lowered_passes_to_submit_with_others(
                             other_host.lower_the_pass_list(&other_list)?,
+                            None,
                         ),
                     ];
                     let mut submitted = host.submit_the_pass_lists_prepared_together(prepared);
@@ -449,6 +452,7 @@ fn a_list_dropped_before_its_compile_submits_it_lets_go_of_the_slots_it_reserved
             for bound in &lists {
                 drop(host.prepare_the_lowered_passes_to_submit_with_others(
                     host.lower_the_pass_list(bound)?,
+                    None,
                 ));
             }
             let mut submissions = Vec::new();
@@ -504,6 +508,7 @@ fn a_recorder_whose_submission_with_others_completed_records_again_counting_no_w
             for bound in &lists {
                 prepared.push(host.prepare_the_lowered_passes_to_submit_with_others(
                     host.lower_the_pass_list(bound)?,
+                    None,
                 ));
             }
             let waited_while_preparing = host.counted_host_waits_on_gpu_work_count() - waits_before;

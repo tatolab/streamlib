@@ -482,7 +482,7 @@ pub(crate) struct LoweredRasterPass {
     pub(crate) draw: OffscreenDraw,
 }
 
-/// One pass lowered, recorded by [`super::pass_recording::RecordedPassList`].
+/// One pass lowered, recorded by [`super::pass_list_planned::PlannedPassList`].
 pub(crate) enum LoweredPass {
     Raster(Box<LoweredRasterPass>),
     Compute(Box<LoweredComputePass>),

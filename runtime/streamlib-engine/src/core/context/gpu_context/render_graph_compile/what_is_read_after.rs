@@ -37,7 +37,8 @@ impl<'graph> WhatIsReadAfter<'graph> {
                     KeptForEachSubresource::AlikeThroughout(match resource.after_the_graph {
                         AfterTheGraph::HeldForThePassesAlone => ReadAfter::ByNothing,
                         AfterTheGraph::KeptAsLeft => ReadAfter::PerhapsOnceTheGraphIsDone,
-                        AfterTheGraph::LeftForLaterReaders => ReadAfter::ByAKnownReader,
+                        AfterTheGraph::LeftForLaterReaders
+                        | AfterTheGraph::LeftInTheLayoutItEnteredIn => ReadAfter::ByAKnownReader,
                     })
                 })
                 .collect(),

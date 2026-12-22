@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use super::batch_descriptor_sets::LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION;
 use super::pass_list_submission::PassListSubmitted;
 use super::pass_lowering::{LoweredBoundStorageBuffer, LoweredPass, LoweredPassNamed};
+use super::render_graph_compile::RenderGraphCompilesKept;
 use super::whether_a_batch_completed::BatchCompletionRead;
 use crate::core::context::held_until_queue_submissions_complete::{
     HeldUntilItsQueueSubmissionsComplete, HeldUntilQueueSubmissionsComplete,
@@ -536,11 +537,13 @@ impl GpuContext {
     /// and no earlier pass of the list took, picked, recorded and submitted
     /// under one lock shared by every kernel, and waited for with the lock let
     /// go when its kernel has none. A list running one kernel in more passes
-    /// than its ring holds is refused, naming the pass.
+    /// than its ring holds is refused, naming the pass. A list of a retained
+    /// program is planned through the compiles it keeps, `compiles_kept`.
     #[tracing::instrument(level = "trace", skip_all, fields(passes = passes.len()))]
     pub(crate) fn submit_the_lowered_passes(
         &self,
         passes: &[LoweredPassNamed],
+        compiles_kept: Option<&RenderGraphCompilesKept>,
     ) -> Result<PassListInFlight> {
         self.let_go_of_pass_list_holds_whose_submission_completed();
         let started = Instant::now();
@@ -550,7 +553,7 @@ impl GpuContext {
         Self::refuse_a_kernel_run_past_its_ring(passes)?;
 
         let mut recorder = self.an_idle_pass_list_recorder()?;
-        match self.record_and_submit_the_passes(&mut recorder, passes) {
+        match self.record_and_submit_the_passes(&mut recorder, passes, compiles_kept) {
             Ok(submitted) => {
                 Ok(self.pass_list_in_flight(passes, started, Some((recorder, submitted))))
             }

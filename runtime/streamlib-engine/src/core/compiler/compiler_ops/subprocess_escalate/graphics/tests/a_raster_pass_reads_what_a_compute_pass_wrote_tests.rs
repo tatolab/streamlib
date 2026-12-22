@@ -197,7 +197,7 @@ fn a_raster_pass_reads_a_storage_image_an_earlier_compute_pass_wrote() {
                 ],
             })?;
             let passes = host.lower_the_pass_list(&bound)?;
-            let in_flight = host.submit_the_lowered_passes(&passes)?;
+            let in_flight = host.submit_the_lowered_passes(&passes, None)?;
             host.wait_for_the_pass_list(in_flight)?;
             Ok((storage_texture, drawn_texture, passes, bound))
         })
@@ -394,7 +394,7 @@ fn the_first_raster_pass_fetches_vertices_an_earlier_compute_pass_wrote() {
                 ],
             })?;
             let passes = host.lower_the_pass_list(&bound)?;
-            let in_flight = host.submit_the_lowered_passes(&passes)?;
+            let in_flight = host.submit_the_lowered_passes(&passes, None)?;
             host.wait_for_the_pass_list(in_flight)?;
             Ok((positions, drawn_texture, passes, bound))
         })

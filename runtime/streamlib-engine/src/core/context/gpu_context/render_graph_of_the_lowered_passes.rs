@@ -13,8 +13,8 @@ use super::pass_lowering::{
 };
 use super::render_graph_compile::{
     AfterTheGraph, GraphAccess, GraphPassKind, GraphResource, GraphResourceKey, PassOfTheGraph,
-    RenderGraphOfOneCompile, SubresourceState, where_a_later_reader_reads_a_buffer,
-    where_a_later_reader_reads_an_image_in,
+    RenderGraphOfOneCompile, RenderGraphRefused, SubresourceState,
+    where_a_later_reader_reads_a_buffer, where_a_later_reader_reads_an_image_in,
 };
 use crate::core::rhi::BufferUsages;
 use crate::vulkan::rhi::{ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage};
@@ -33,13 +33,9 @@ pub(super) struct RenderGraphOfAPassList {
 }
 
 impl RenderGraphOfAPassList {
-    /// The graph of `passes`, each image entering in the state
-    /// `states_the_lists_before_leave` holds for it, else as its registration
-    /// reads now. A pass naming a texture with no image is refused by name.
-    pub(super) fn of_the_lowered_passes(
-        passes: &[LoweredPassNamed],
-        states_the_lists_before_leave: &StatesTheListsBeforeLeave,
-    ) -> Result<Self> {
+    /// The graph of `passes`, each image entering as its registration reads
+    /// now. A pass naming a texture with no image is refused by name.
+    pub(super) fn of_the_lowered_passes(passes: &[LoweredPassNamed]) -> Result<Self> {
         let mut built = Self {
             graph: RenderGraphOfOneCompile::default(),
             registrations_of_each_image: Vec::new(),
@@ -77,12 +73,13 @@ impl RenderGraphOfAPassList {
                 }
             }
             built.graph.passes.push(PassOfTheGraph {
+                #[cfg(test)]
                 name: named.name.clone(),
                 kind,
                 accesses,
             });
         }
-        built.read_the_state_each_image_enters_in(states_the_lists_before_leave);
+        built.read_the_state_each_image_enters_in(&StatesTheListsBeforeLeave::new());
         for (resource, touched_by_more_than_copies) in built
             .graph
             .resources
@@ -93,7 +90,7 @@ impl RenderGraphOfAPassList {
                 && resource.is_an_image()
                 && resource.after_the_graph != AfterTheGraph::HeldForThePassesAlone
             {
-                come_back_to_the_layout_it_entered_in(resource);
+                resource.after_the_graph = AfterTheGraph::LeftInTheLayoutItEnteredIn;
             }
         }
         for registration in passes
@@ -150,9 +147,33 @@ impl RenderGraphOfAPassList {
         Some(place)
     }
 
-    /// Set the state each image enters the list in, read as
-    /// [`Self::of_the_lowered_passes`] reads it, answering whether any is
-    /// another than the graph held.
+    /// What `refused` says of the pass of `passes` it refused, naming it and
+    /// the surface it names by the graph's places for them.
+    pub(super) fn refusal_naming_its_pass_and_surface(
+        &self,
+        passes: &[LoweredPassNamed],
+        refused: RenderGraphRefused,
+    ) -> Error {
+        let Some(named) = passes
+            .iter()
+            .filter(|named| named.pass.kind_to_the_graph().is_some())
+            .nth(refused.pass)
+        else {
+            return Error::GpuError(refused.why.said_of("a surface of no pass"));
+        };
+        let surface_id = self.graph.passes[refused.pass]
+            .accesses
+            .iter()
+            .position(|access| access.resource == refused.why.resource)
+            .map_or("a surface the pass does not name", |access| {
+                named.accesses[access].surface_id()
+            });
+        named.refusal_in_this_pass(Error::GpuError(refused.why.said_of(surface_id)))
+    }
+
+    /// Set the state each image enters the list in, the one
+    /// `states_the_lists_before_leave` holds for it, else as its registration
+    /// reads now, answering whether any is another than the graph held.
     pub(super) fn read_the_state_each_image_enters_in(
         &mut self,
         states_the_lists_before_leave: &StatesTheListsBeforeLeave,
@@ -210,6 +231,7 @@ fn an_image_of_the_graph(
     let host_texture = texture.vulkan_inner();
     GraphResource {
         key,
+        #[cfg(test)]
         name: access.surface_id().to_owned(),
         mip_levels: host_texture.mip_level_count(),
         array_layers: host_texture.array_layer_count(),
@@ -256,6 +278,7 @@ fn a_buffer_of_the_graph(key: GraphResourceKey, access: &LoweredAccess) -> Graph
     };
     GraphResource {
         key,
+        #[cfg(test)]
         name: access.surface_id().to_owned(),
         mip_levels: 1,
         array_layers: 1,
@@ -267,17 +290,6 @@ fn a_buffer_of_the_graph(key: GraphResourceKey, access: &LoweredAccess) -> Graph
         rests_in: VulkanLayout::UNDEFINED,
         after_the_graph: AfterTheGraph::KeptAsLeft,
     }
-}
-
-/// Leave `resource`, an image only copies touch, in the layout it entered
-/// in, or `GENERAL` where nothing had written it.
-fn come_back_to_the_layout_it_entered_in(resource: &mut GraphResource) {
-    resource.after_the_graph = AfterTheGraph::LeftForLaterReaders;
-    resource.rests_in = if resource.entry.layout == VulkanLayout::UNDEFINED {
-        VulkanLayout::GENERAL
-    } else {
-        resource.entry.layout
-    };
 }
 
 /// Why `pass` cannot run with `access`, whose texture has no image.
