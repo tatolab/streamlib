@@ -26,6 +26,7 @@ pub(crate) use helper_buffers_read_or_written::{
 };
 use host_waits_on_gpu_work_of_one_helper::HostWaitsOnGpuWorkOfOneHelper;
 pub(crate) use index_bytes_kept_on_the_host::{IndexBytesKeptOnTheHost, IndexRangeChecked};
+pub(crate) use kernels_over_the_helpers_own_descriptor_rings::KernelTheHelperRuns;
 pub(crate) use node_output_pools_of_one_helper::{
     NodeOutputFrameHandOff, NodeOutputFramePublished, NodeOutputFreshSlotHandOff,
     NodeOutputPoolsOfOneHelper, NodeOutputSlotDescriptor, NodeOutputTextureDescriptor,

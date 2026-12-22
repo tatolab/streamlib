@@ -22,7 +22,7 @@ use streamlib::sdk::iceoryx2::{
 use super::super::PythonGpuContextLimitedAccess;
 use super::super::kernels::{PythonComputeKernel, PythonGraphicsKernel, ReflectedKernelBinding};
 use super::super::pass_list_gpu_times::FrameDroppedAtTheFramesInFlightBudget;
-use super::{PythonFrameProgram, frame_program_refused_class};
+use super::{PythonFrameProgram, a_refusal_raised_as, frame_program_refused_class};
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 use crate::python_node_link_data_access::tests::put_the_project_distribution_source_on_sys_path;
 
@@ -601,4 +601,33 @@ with program.frame() as frame:
         (4, 2, 16)
     );
     assert_eq!(&after.arena[..16], &[1u8; 16]);
+}
+
+/// A project may hold an SDK older than `FrameProgramRefused`: a package of it
+/// still catches the refusal as the `RuntimeError` it was, with why.
+#[test]
+fn a_refusal_without_the_sdk_s_class_is_a_runtime_error_saying_why() {
+    Python::initialize();
+    Python::attach(|python| {
+        let no_such_class = python.import("tatolab_sdk_older_than_the_class");
+        let refusal = a_refusal_raised_as(
+            python,
+            no_such_class.map(Bound::into_any),
+            "blur",
+            "the GPU refused a texture",
+            Some("light"),
+        );
+        assert!(
+            refusal.is_instance_of::<PyRuntimeError>(python),
+            "{refusal}"
+        );
+        let raised = refusal.value(python);
+        assert_eq!(
+            raised.to_string(),
+            "frame program \"blur\": the GPU refused a texture"
+        );
+        let attribute = |name| raised.getattr(name).unwrap().extract::<String>().unwrap();
+        assert_eq!(attribute("reason"), "the GPU refused a texture");
+        assert_eq!(attribute("refused_resource"), "light");
+    });
 }

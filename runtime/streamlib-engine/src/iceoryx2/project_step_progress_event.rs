@@ -13,7 +13,6 @@ use iceoryx2::port::listener::Listener;
 use iceoryx2::port::notifier::Notifier;
 use iceoryx2::prelude::*;
 use iceoryx2::service::port_factory::event::PortFactory as EventPortFactory;
-use parking_lot::Mutex;
 
 use crate::core::error::{Error, Result};
 
@@ -23,20 +22,9 @@ pub(crate) type ProjectStepProgressEventService = EventPortFactory<ipc_threadsaf
 /// What notes step progress to the engine's step coordinator, as each helper
 /// and the engine hold one.
 pub struct ProjectStepProgressNotifier {
-    notifier_and_service: Mutex<ProjectStepProgressNotifierAndService>,
-}
-
-/// The notifier and the service it came from, dropped together.
-struct ProjectStepProgressNotifierAndService {
     notifier: Notifier<ipc_threadsafe::Service>,
     _step_progress_event_service: ProjectStepProgressEventService,
 }
-
-// SAFETY: as for the project clock board's write handles: the notifier holds
-// iceoryx2's `SingleThreaded` `Rc`, made on one thread and dropped here in one
-// `Drop`, and is only ever used under the surrounding `Mutex`. Re-check this
-// against the source on any iceoryx2 upgrade.
-unsafe impl Send for ProjectStepProgressNotifierAndService {}
 
 impl ProjectStepProgressNotifier {
     /// Notify through a notifier of `step_progress_event_service`.
@@ -54,17 +42,15 @@ impl ProjectStepProgressNotifier {
                 ))
             })?;
         Ok(Self {
-            notifier_and_service: Mutex::new(ProjectStepProgressNotifierAndService {
-                notifier,
-                _step_progress_event_service: step_progress_event_service,
-            }),
+            notifier,
+            _step_progress_event_service: step_progress_event_service,
         })
     }
 
     /// Wake the step coordinator to read the step ledger. One that could not be
     /// woken reads it at its next recheck.
     pub fn note_step_progress(&self) {
-        if let Err(refusal) = self.notifier_and_service.lock().notifier.notify() {
+        if let Err(refusal) = self.notifier.notify() {
             tracing::trace!("a step's progress woke no step coordinator: {refusal:?}");
         }
     }
@@ -73,7 +59,7 @@ impl ProjectStepProgressNotifier {
 /// How the engine's step coordinator waits for step progress noted in any
 /// process of its project.
 pub(crate) struct ProjectStepProgressWait {
-    listener: Mutex<Listener<ipc_threadsafe::Service>>,
+    listener: Listener<ipc_threadsafe::Service>,
     file_descriptor: i32,
     /// Notifies for the engine's own nodes.
     notifier: ProjectStepProgressNotifier,
@@ -92,7 +78,7 @@ impl ProjectStepProgressWait {
         // through this value, which holds the listener.
         let file_descriptor = unsafe { listener.file_descriptor().native_handle() };
         Self {
-            listener: Mutex::new(listener),
+            listener,
             file_descriptor,
             notifier,
             the_coordinator_waits: AtomicBool::new(false),
@@ -108,21 +94,20 @@ impl ProjectStepProgressWait {
     }
 
     /// Wait up to `longest_wait` for step progress while `nothing_was_noted`
-    /// holds, taking every wake so far; whether one was taken. A helper's wake
-    /// since the last wait ends this one at once.
+    /// holds. A helper's wake since the last wait ends this one at once; one it
+    /// did not wait for is left to the next.
     pub(crate) fn wait_for_a_wake(
         &self,
         longest_wait: Duration,
         nothing_was_noted: impl Fn() -> bool,
-    ) -> bool {
+    ) {
         self.the_coordinator_waits.store(true, Ordering::SeqCst);
         // Read once the flag is up, so a note either is read here or sees it.
         let woken = nothing_was_noted() && self.wait_until_readable(longest_wait);
         self.the_coordinator_waits.store(false, Ordering::SeqCst);
-        if woken && let Err(refusal) = self.listener.lock().try_wait(|_progress| {}) {
+        if woken && let Err(refusal) = self.listener.try_wait(|_progress| {}) {
             tracing::trace!("taking the step progress noted failed: {refusal:?}");
         }
-        woken
     }
 
     fn wait_until_readable(&self, longest_wait: Duration) -> bool {
@@ -153,8 +138,3 @@ impl ProjectStepProgressWait {
         }
     }
 }
-
-// SAFETY: as for the notifier: the listener holds the same `Rc`, is made and
-// dropped once, and is only ever used under its `Mutex`.
-unsafe impl Send for ProjectStepProgressWait {}
-unsafe impl Sync for ProjectStepProgressWait {}

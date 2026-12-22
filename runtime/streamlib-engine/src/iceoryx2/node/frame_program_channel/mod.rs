@@ -27,7 +27,7 @@ use iceoryx2::service::port_factory::publish_subscribe::PortFactory as PublishSu
 use parking_lot::Mutex;
 
 use super::{
-    EachPublishEventLimits, ICEORYX2_NODES_ADMITTED_PER_PORT_SLOT, Iceoryx2Node,
+    EventServiceLimits, ICEORYX2_NODES_ADMITTED_PER_PORT_SLOT, Iceoryx2Node,
     each_publish_event_service_builder, iceoryx2_service_name_of,
 };
 use crate::core::context::GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT;
@@ -159,7 +159,7 @@ fn frame_program_channel_services(
         CreateOrOpen::Create => "could not be created",
         CreateOrOpen::Open => "could not be opened",
     };
-    let event_limits = |max_notifiers| EachPublishEventLimits {
+    let event_limits = |max_notifiers| EventServiceLimits {
         max_notifiers,
         max_listeners: 1,
         max_nodes: FRAME_PROGRAM_CHANNEL_MAX_NODES,

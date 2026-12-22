@@ -756,33 +756,13 @@ pub(crate) fn callback_held_until_the_test_lets_go()
 #[test]
 #[serial]
 fn a_forced_machine_shutdown_abandons_a_held_native_callback_an_unload_is_waiting_on() {
-    use crate::core::nodes::{NODE_REGISTRY, NodeSpec};
-
     const NATIVE_NODE_THREAD_GRACEFUL_JOIN_BUDGET: Duration = Duration::from_secs(5);
 
     let _machine_level_cleared =
         crate::core::runtime::TheMachinesShutdownEscalationClearedOnDrop::clear_now_and_on_drop();
-    THE_HELD_CALLBACK_HAS_BEGUN.store(false, Ordering::SeqCst);
-    THE_HELD_CALLBACK_MAY_RETURN.store(false, Ordering::SeqCst);
-    NODE_REGISTRY.register::<CallbackHeldUntilTheTestLetsGo::Node>();
     let project_directory = a_project_directory_this_test_owns();
     let runner = Runner::new().expect("Runner::new");
-    let holding = an_empty_project_loaded_into(&runner, project_directory.path(), "holding");
-    holding
-        .add_node(NodeSpec::new(
-            CallbackHeldUntilTheTestLetsGo::node_class_import_path(),
-            serde_json::json!({}),
-        ))
-        .expect("the holding source is added");
-    holding.start().expect("the project starts");
-    let callback_begun_by = std::time::Instant::now() + Duration::from_secs(30);
-    while !THE_HELD_CALLBACK_HAS_BEGUN.load(Ordering::SeqCst) {
-        assert!(
-            std::time::Instant::now() < callback_begun_by,
-            "the holding source never entered its callback"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    let holding = a_project_whose_native_callback_is_held(&runner, project_directory.path());
 
     let (unload_returned, the_unload_has_returned) = std::sync::mpsc::channel();
     let unloading_runner = Arc::clone(&runner);
@@ -822,6 +802,36 @@ fn a_forced_machine_shutdown_abandons_a_held_native_callback_an_unload_is_waitin
     assert!(runner.ids_of_the_loaded_projects().is_empty());
 }
 
+/// A started project in `runner` whose one node's native callback has begun,
+/// and returns only once `THE_HELD_CALLBACK_MAY_RETURN` is set.
+fn a_project_whose_native_callback_is_held(
+    runner: &Arc<Runner>,
+    project_directory: &std::path::Path,
+) -> Arc<LoadedProjectInThisRuntime> {
+    use crate::core::nodes::{NODE_REGISTRY, NodeSpec};
+
+    THE_HELD_CALLBACK_HAS_BEGUN.store(false, Ordering::SeqCst);
+    THE_HELD_CALLBACK_MAY_RETURN.store(false, Ordering::SeqCst);
+    NODE_REGISTRY.register::<CallbackHeldUntilTheTestLetsGo::Node>();
+    let holding = an_empty_project_loaded_into(runner, project_directory, "holding");
+    holding
+        .add_node(NodeSpec::new(
+            CallbackHeldUntilTheTestLetsGo::node_class_import_path(),
+            serde_json::json!({}),
+        ))
+        .expect("the holding source is added");
+    holding.start().expect("the project starts");
+    let callback_begun_by = std::time::Instant::now() + Duration::from_secs(30);
+    while !THE_HELD_CALLBACK_HAS_BEGUN.load(Ordering::SeqCst) {
+        assert!(
+            std::time::Instant::now() < callback_begun_by,
+            "the holding source never entered its callback"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    holding
+}
+
 fn wait_until_every_abandoned_thread_returned(project: &LoadedProjectInThisRuntime) {
     let returned_by = std::time::Instant::now() + Duration::from_secs(10);
     while !project
@@ -836,41 +846,87 @@ fn wait_until_every_abandoned_thread_returned(project: &LoadedProjectInThisRunti
     }
 }
 
+/// An engine dropped above a project teardown its watchdog abandoned outlives
+/// that teardown while it runs, and is torn down as any other once it finished.
+#[test]
+#[serial]
+fn an_engine_outlives_a_teardown_it_abandoned_only_while_it_runs() {
+    for the_teardown_finishes_before_the_engine_drops in [false, true] {
+        let project_directory = a_project_directory_this_test_owns();
+        let runner = Runner::new().expect("Runner::new");
+        let resources = Arc::clone(&runner.engine_resources_shared_by_every_project);
+        let hung = runner
+            .load_an_empty_project_whose_teardown_watchdog_fires_after(
+                options_loading_a_comp_of_the_test_project_at(project_directory.path(), "hung"),
+                Duration::from_millis(300),
+            )
+            .expect("the project loads");
+        let the_hung_teardown_waits_on = hung.runtime_context.lock();
+        hung.ask_for_this_projects_shutdown("the test hangs this project's teardown");
+        assert!(hung.wait_for_this_projects_end_within(A_PROJECT_ENDS_WITHIN));
+        let a_thread_may_still_run = || {
+            resources
+                .threads_ended_projects_abandoned
+                .lock()
+                .may_one_still_run()
+        };
+        assert!(a_thread_may_still_run(), "the hung teardown is not counted");
+        let mut the_hung_teardown_waits_on = Some(the_hung_teardown_waits_on);
+        if the_teardown_finishes_before_the_engine_drops {
+            the_hung_teardown_waits_on.take();
+            let finished_by = std::time::Instant::now() + A_PROJECT_ENDS_WITHIN;
+            while a_thread_may_still_run() {
+                assert!(
+                    std::time::Instant::now() < finished_by,
+                    "a teardown that finished is still counted as running"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        let engine = Arc::downgrade(&resources);
+        drop(resources);
+        drop(runner);
+        drop(the_hung_teardown_waits_on);
+        // The released teardown lets go of the project, and of the engine
+        // with it, as it returns.
+        let returned_by = std::time::Instant::now() + A_PROJECT_ENDS_WITHIN;
+        while Arc::strong_count(&hung) > 1 {
+            assert!(
+                std::time::Instant::now() < returned_by,
+                "the released teardown never finished"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(hung);
+
+        assert_eq!(
+            engine.upgrade().is_some(),
+            !the_teardown_finishes_before_the_engine_drops,
+            "the_teardown_finishes_before_the_engine_drops: \
+             {the_teardown_finishes_before_the_engine_drops}"
+        );
+    }
+}
+
 /// An engine dropped above a node thread it abandoned outlives that thread:
 /// the thread's return, which may come as the process exits, drops neither the
 /// engine nor its GPU context. One whose abandoned threads have all returned is
 /// torn down as any other.
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
 #[test]
 #[serial]
 fn an_engine_outlives_a_node_thread_it_abandoned() {
-    use crate::core::nodes::{NODE_REGISTRY, NodeSpec};
-
     for the_thread_returns_before_the_engine_drops in [false, true] {
         let _machine_level_cleared =
             crate::core::runtime::TheMachinesShutdownEscalationClearedOnDrop::clear_now_and_on_drop(
             );
-        THE_HELD_CALLBACK_HAS_BEGUN.store(false, Ordering::SeqCst);
-        THE_HELD_CALLBACK_MAY_RETURN.store(false, Ordering::SeqCst);
-        NODE_REGISTRY.register::<CallbackHeldUntilTheTestLetsGo::Node>();
         let project_directory = a_project_directory_this_test_owns();
         let runner = Runner::new().expect("Runner::new");
         let engine = Arc::downgrade(&runner.engine_resources_shared_by_every_project);
-        let holding = an_empty_project_loaded_into(&runner, project_directory.path(), "holding");
-        holding
-            .add_node(NodeSpec::new(
-                CallbackHeldUntilTheTestLetsGo::node_class_import_path(),
-                serde_json::json!({}),
-            ))
-            .expect("the holding source is added");
-        holding.start().expect("the project starts");
-        let callback_begun_by = std::time::Instant::now() + Duration::from_secs(30);
-        while !THE_HELD_CALLBACK_HAS_BEGUN.load(Ordering::SeqCst) {
-            assert!(
-                std::time::Instant::now() < callback_begun_by,
-                "the holding source never entered its callback"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let holding = a_project_whose_native_callback_is_held(&runner, project_directory.path());
 
         crate::core::runtime::escalate_the_machines_shutdown_for_a_delivered_signal("unit test");
         crate::core::runtime::escalate_the_machines_shutdown_for_a_delivered_signal("unit test");
