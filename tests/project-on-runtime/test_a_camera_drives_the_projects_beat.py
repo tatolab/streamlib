@@ -47,7 +47,7 @@ PERCENT_OF_TICKS_A_LATE_WAKE_MAY_PASS_OVER = 2
 #: How long a Mac's camera helper is held still, and how often: longer than a frame's interval, so
 #: AVFoundation drops frames it could not deliver, and shorter than the silence the beat's timer
 #: takes over after, four intervals.
-CAMERA_HELD_STILL_FOR_SECONDS = 0.1
+CAMERA_HELD_STILL_FOR_SECONDS = 0.07
 TIMES_THE_CAMERA_IS_HELD_STILL = 5
 CAMERA_RUNS_BETWEEN_HOLDS_SECONDS = 0.7
 RUNS_BEFORE_THE_CAMERA_IS_HELD_STILL = 60
@@ -185,9 +185,10 @@ def run_the_camera_driving_the_beat(
     return tatolabd
 
 
-def assert_the_beat_followed_the_cameras_frames(tatolabd: TatolabdUnderTest) -> None:
-    """Once both probes reported their runs: each run read the frame of its own tick, the
-    continuous node ran on each tick a frame brought, and it counted the ticks skipped."""
+def assert_the_beat_followed_the_cameras_frames(tatolabd: TatolabdUnderTest) -> "list[dict]":
+    """The continuous node's reads, once both probes reported their runs: each run read the frame
+    of its own tick, the continuous node ran on each tick a frame brought, and it counted the
+    ticks skipped."""
     tatolabd.await_marker("FOLLOWER_READ", occurrence=RUNS_READ * 2)
     tatolabd.await_marker("CONTINUOUS_READ", occurrence=RUNS_READ * 2)
     continuous_reads = the_reads_once_frames_arrive(tatolabd.marker_payloads("CONTINUOUS_READ"))
@@ -227,6 +228,7 @@ def assert_the_beat_followed_the_cameras_frames(tatolabd: TatolabdUnderTest) -> 
         "the camera dropped frames, so ticks are skipped: "
         f"{[read['tick'] for read in continuous_reads]}"
     )
+    return continuous_reads
 
 
 @pytest.mark.requires_gpu
@@ -261,7 +263,7 @@ def test_a_macs_camera_drives_the_beat_so_frame_n_is_read_on_tick_n_and_its_drop
         TATO_STUDIO_CAMERA_FRAMES_PER_SECOND,
     )
     tatolabd.await_marker("CONTINUOUS_READ", occurrence=RUNS_BEFORE_THE_CAMERA_IS_HELD_STILL)
-    (camera_process,) = the_helper_processes_each_node_started(tatolabd.stderr_text)["camera"]
+    (camera_process,) = the_helper_processes_each_node_started(tatolabd.stderr_text)["main-camera"]
     for _ in range(TIMES_THE_CAMERA_IS_HELD_STILL):
         os.kill(camera_process, signal.SIGSTOP)
         try:
@@ -269,4 +271,13 @@ def test_a_macs_camera_drives_the_beat_so_frame_n_is_read_on_tick_n_and_its_drop
         finally:
             os.kill(camera_process, signal.SIGCONT)
         time.sleep(CAMERA_RUNS_BETWEEN_HOLDS_SECONDS)
-    assert_the_beat_followed_the_cameras_frames(tatolabd)
+    continuous_reads = assert_the_beat_followed_the_cameras_frames(tatolabd)
+
+    first, last = continuous_reads[0], continuous_reads[-1]
+    frames_the_camera_captured_between = round(
+        (last["frame_ns"] - first["frame_ns"]) * TATO_STUDIO_CAMERA_FRAMES_PER_SECOND / 1e9
+    )
+    assert last["tick"] - first["tick"] == frames_the_camera_captured_between, (
+        "the beat drifts from the camera: it advances one tick for each frame the camera "
+        f"captured, the dropped ones too, between {first} and {last}"
+    )
