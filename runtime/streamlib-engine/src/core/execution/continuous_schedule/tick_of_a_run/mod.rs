@@ -10,7 +10,7 @@ use std::cell::Cell;
 
 use streamlib_ipc_types::BeatTickAMessageWasWrittenOn;
 
-use crate::core::context::{ProjectBeatAsItIsDriven, ProjectBeatTick};
+use crate::core::context::{FramesOfABeatSource, ProjectBeatAsItIsDriven, ProjectBeatTick};
 
 #[cfg(test)]
 mod tests;
@@ -67,18 +67,19 @@ pub enum HowDtIsCounted {
     /// The pace time between the run's tick and the previous run's.
     ByPaceTime,
     /// The beat's period times the ticks between the run's and the previous
-    /// run's, whatever their pace times: on device frames, whose captures jitter.
+    /// run's, whatever their pace times: on a device's frames, whose captures jitter.
     ByTheBeatsPeriodPerTick,
 }
 
 impl HowDtIsCounted {
     /// How a run's `dt` is counted on the beat as `driven` drives it: by the
-    /// beat's period per tick on device frames, by pace time on its timer.
+    /// beat's period per tick on a device's frames, by pace time on its timer
+    /// and on a presenter's pictures, which come at the display's rate and not
+    /// the beat's.
     pub fn on_the_beat_as_it_is_driven(driven: &ProjectBeatAsItIsDriven) -> Self {
-        if driven.is_driven_by_device_frames() {
-            Self::ByTheBeatsPeriodPerTick
-        } else {
-            Self::ByPaceTime
+        match driven.frames_driving_it() {
+            Some(FramesOfABeatSource::CapturedByADevice) => Self::ByTheBeatsPeriodPerTick,
+            Some(FramesOfABeatSource::ShownByAPresenter) | None => Self::ByPaceTime,
         }
     }
 }

@@ -7,7 +7,8 @@
 //! them skipped rather than catching up.
 //!
 //! Its `dt` is the beat's period times the ticks since its previous run, so motion keeps an even
-//! step whatever the jitter of the frames' captures; the tick's time is its frame's capture. Its
+//! step whatever the jitter of the frames' captures; on a presenter's pictures, shown at its
+//! display's rate, it is the time between the two. The tick's time is its frame's capture. Its
 //! `newest` reads take no message written on a later tick than its run's, so a run that starts
 //! late never mixes in the next frame.
 

@@ -281,7 +281,10 @@ fn a_beat_driven_by_device_frames(
         },
         device_frame_sequence: 0,
     };
-    let driven = a_beat_on_its_timer().anchored_on_a_device_frame(anchor);
+    let driven = a_beat_on_its_timer().anchored_on_a_device_frame(
+        crate::core::context::FramesOfABeatSource::CapturedByADevice,
+        anchor,
+    );
     (1..=newest_index).fold(driven, |driven, index| {
         let pace_ns = if index == newest_index {
             newest_pace_ns

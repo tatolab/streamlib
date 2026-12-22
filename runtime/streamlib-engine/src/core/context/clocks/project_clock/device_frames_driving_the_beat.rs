@@ -15,9 +15,10 @@ use streamlib_runtime_client_contract::local_api_wire_contract::ticks_passed_ove
 use super::super::notes_counted_for_waiters::NotesCountedForWaiters;
 use super::super::project_beat_driven_by_its_source::{
     BeatTickPublishedAfter, DeviceFrameOfABeatSource, DeviceFrameTick, DrivenBy,
-    ProjectBeatAsItIsDriven, WhoseFramesTheAnchorCounts, the_tick_a_device_frame_is_written_on,
-    ticks_a_device_frame_passes_over,
+    FramesOfABeatSource, ProjectBeatAsItIsDriven, WhoseFramesTheAnchorCounts,
+    the_tick_a_device_frame_is_written_on, ticks_a_device_frame_passes_over,
 };
+use super::presentations_driving_the_beat::PresenterDrivingTheBeat;
 use super::{
     ProjectBeatTick, ProjectClock, machine_monotonic_now_ns, pace_time_ns_on_a_published_clock,
 };
@@ -40,13 +41,16 @@ pub(super) struct DeviceFramesDrivingTheBeatOfAProjectClock {
     /// The node run id of the node the clock's beat source resolves to, in this process.
     beat_source_node_run_id: RwLock<Option<String>>,
     /// The newest tick a frame was written on; held while a frame is written.
-    newest_written: Mutex<Option<ProjectBeatTick>>,
+    pub(super) newest_written: Mutex<Option<ProjectBeatTick>>,
     /// The node run id of the node whose frame set the beat's anchor, so only its device's
     /// sequence is counted from it; read and written only while `newest_written` is held.
     node_run_id_whose_frame_anchors_the_beat: Mutex<Option<String>>,
     /// The report of the frame a helper-placed source was told the tick of and has not yet said
     /// it wrote.
     report_awaiting_its_helpers_write: Mutex<Option<DeviceFrameReport>>,
+    /// The presenter whose pictures drive the beat, or did last, on a clock that names a
+    /// presenter; read and written only while `newest_written` is held.
+    pub(super) presenter: Mutex<Option<PresenterDrivingTheBeat>>,
     reports_not_taken: Mutex<VecDeque<DeviceFrameReport>>,
     a_report_arrived: Condvar,
     beat_publishes: NotesCountedForWaiters,
@@ -58,7 +62,8 @@ pub struct DeviceFrameWritesHeldOff<'clock> {
 }
 
 impl ProjectClock {
-    /// Whether this clock names a node whose device frames drive its beat.
+    /// Whether this clock names a node whose device frames drive its beat, or a presenter whose
+    /// pictures do.
     pub fn names_a_beat_source(&self) -> bool {
         self.spec.read().beat_source().is_some()
     }
@@ -220,6 +225,7 @@ impl ProjectClock {
         }
         let (tick_of_the_write, report) = self.decide_the_tick_of_a_device_frame(
             &mut newest_written,
+            FramesOfABeatSource::CapturedByADevice,
             node_run_id,
             sequence,
             capture_machine_ns,
@@ -228,14 +234,15 @@ impl ProjectClock {
         Some((newest_written, tick_of_the_write, report))
     }
 
-    /// Decide the tick of the device frame of place `sequence` of the node `node_run_id`,
-    /// captured at machine monotonic `capture_machine_ns`, after the newest written, at machine
+    /// Decide the tick of the frame, which `frames` says what it is, of place `sequence` of the
+    /// source `node_run_id`, a node's run or a presenter, captured at machine monotonic `capture_machine_ns`, after the newest written, at machine
     /// monotonic `machine_now_ns` read with the clock held: anchor the beat on it when its count
     /// cannot go on, as when another node's frame set the anchor, and note it as the newest
     /// written. The tick a write of it runs on, and its report.
-    fn decide_the_tick_of_a_device_frame(
+    pub(super) fn decide_the_tick_of_a_device_frame(
         &self,
         newest_written: &mut Option<ProjectBeatTick>,
+        frames: FramesOfABeatSource,
         node_run_id: &str,
         sequence: u64,
         capture_machine_ns: i64,
@@ -255,20 +262,31 @@ impl ProjectClock {
             let mut published = self.published.write();
             let machine_now_ns = machine_now_ns();
             let driven = ProjectBeatAsItIsDriven::read_off_the_board(&published);
+            let pace_now_ns = pace_time_ns_on_a_published_clock(&published, machine_now_ns);
+            let mut capture_pace_ns =
+                pace_time_ns_on_a_published_clock(&published, capture_machine_ns);
+            if frames == FramesOfABeatSource::ShownByAPresenter
+                && !driven.is_driven_by_device_frames()
+            {
+                // A run's `dt` is the time between two presentations, so the one that takes the
+                // beat from the timer is no earlier than the timer's tick before it.
+                let timers_tick = driven.pace_ns_of_tick(driven.current_tick_index(pace_now_ns));
+                capture_pace_ns = capture_pace_ns.max(timers_tick.saturating_add(1));
+            }
             let frame = DeviceFrameOfABeatSource {
                 sequence,
-                capture_pace_ns: pace_time_ns_on_a_published_clock(&published, capture_machine_ns),
+                capture_pace_ns,
             };
             let frame_tick = the_tick_a_device_frame_is_written_on(
                 &driven,
                 *newest_written,
                 frame,
                 whose_frames,
-                pace_time_ns_on_a_published_clock(&published, machine_now_ns),
+                pace_now_ns,
             );
             let anchored = if let DeviceFrameTick::AnchorsTheBeat(anchor) = frame_tick {
                 let next = driven
-                    .anchored_on_a_device_frame(anchor)
+                    .anchored_on_a_device_frame(frames, anchor)
                     .written_onto_the_board(*published);
                 self.publish(&mut published, next);
                 true
@@ -306,7 +324,7 @@ impl ProjectClock {
         (tick_of_the_write, DeviceFrameReport { frame_tick })
     }
 
-    fn report_a_device_frame(&self, report: DeviceFrameReport) {
+    pub(super) fn report_a_device_frame(&self, report: DeviceFrameReport) {
         let mut reports_not_taken = self.device_frames_driving_the_beat.reports_not_taken.lock();
         if reports_not_taken.len() == DEVICE_FRAME_REPORTS_KEPT_FOR_THE_COORDINATOR {
             reports_not_taken.pop_front();

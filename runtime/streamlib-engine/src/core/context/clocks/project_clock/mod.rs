@@ -20,6 +20,10 @@ mod device_frames_driving_the_beat;
 #[cfg(test)]
 mod device_frames_driving_the_beat_tests;
 pub use device_frames_driving_the_beat::{DeviceFrameReport, DeviceFrameWritesHeldOff};
+mod presentations_driving_the_beat;
+#[cfg(test)]
+mod presentations_driving_the_beat_tests;
+pub use presentations_driving_the_beat::PresentationReported;
 mod frame_program_compile_point;
 #[cfg(test)]
 mod frame_program_compile_point_tests;

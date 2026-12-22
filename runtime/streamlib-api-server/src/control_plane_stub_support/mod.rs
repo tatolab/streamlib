@@ -760,6 +760,18 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_project {
                     "set_project_time_held",
                 ))
             }
+            fn report_presentation(
+                &self,
+                _project_id: &str,
+                _presenter: &str,
+                _presentation: ::streamlib::sdk::context::PresentationReported,
+            ) -> ::streamlib::sdk::error::Result<
+                ::streamlib_runtime_client_contract::local_api_wire_contract::BeatAsAPresenterFindsIt,
+            > {
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
+                    "report_presentation",
+                ))
+            }
             fn lock_the_python_requirements_of_the_project_in(
                 &self,
                 _project_directory: &::std::path::Path,

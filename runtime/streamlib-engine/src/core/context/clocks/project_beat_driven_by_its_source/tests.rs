@@ -57,7 +57,9 @@ impl BeatAFrameWasWrittenOn {
             pace_now_ns,
         );
         if let DeviceFrameTick::AnchorsTheBeat(anchor) = frame_tick {
-            self.driven = self.driven.anchored_on_a_device_frame(anchor);
+            self.driven = self
+                .driven
+                .anchored_on_a_device_frame(FramesOfABeatSource::CapturedByADevice, anchor);
         }
         self.newest_written = Some(frame_tick.tick());
         if let Some(published) = self
@@ -99,6 +101,22 @@ fn the_beat_reads_off_its_board_and_writes_back_onto_it_whole() {
     assert_eq!(
         ProjectBeatAsItIsDriven::read_off_the_board(&board),
         on_the_timer
+    );
+
+    let on_a_presenters_pictures = on_the_timer.anchored_on_a_device_frame(
+        FramesOfABeatSource::ShownByAPresenter,
+        DeviceFrameAnchor {
+            tick: ProjectBeatTick {
+                index: 40,
+                pace_ns: 2_000,
+            },
+            device_frame_sequence: 9,
+        },
+    );
+    let board = on_a_presenters_pictures.written_onto_the_board(board);
+    assert_eq!(
+        ProjectBeatAsItIsDriven::read_off_the_board(&board),
+        on_a_presenters_pictures
     );
 }
 
@@ -336,7 +354,7 @@ fn a_source_may_fall_silent_four_periods_or_four_of_its_longest_recent_intervals
 
 #[test]
 fn a_beat_source_names_the_node_whose_name_casts_as_its_own() {
-    let cast = BeatSourceNameCast::of(&ProjectBeatSource::Node("Front Camera".to_string()));
+    let cast = BeatSourceNameCast::of("Front Camera");
     assert!(cast.names_the_node("Front Camera"));
     assert!(cast.names_the_node("front-camera"));
     assert!(!cast.names_the_node("back camera"));

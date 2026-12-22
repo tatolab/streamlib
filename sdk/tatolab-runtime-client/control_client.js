@@ -322,6 +322,10 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("set_project_time_held", params, callOptions);
   }
 
+  report_presentation(params, callOptions) {
+    return this.call("report_presentation", params, callOptions);
+  }
+
   create_project(params = {}, callOptions) {
     return this.call("create_project", params, callOptions);
   }

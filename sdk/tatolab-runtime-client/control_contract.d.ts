@@ -854,8 +854,8 @@ export type ProjectClockSpec = ({
    */
   beat?: ProjectBeat;
   /**
-   * What drives the beat: the frames a node's device delivers, each one tick; the beat's
-   * own timer when absent, and left out then.
+   * What drives the beat: the frames a node's device delivers, or the pictures a presenter
+   * shows, each one tick; the beat's own timer when absent, and left out then.
    */
   beat_source?: ProjectBeatSource | null;
   mode: "real";
@@ -903,7 +903,8 @@ export interface ProjectBeat {
 }
 
 /**
- * The source a real clock names for its beat, written `{"node": "<node name>"}`.
+ * The source a real clock names for its beat, written `{"node": "<node name>"}` or
+ * `"presenter"`.
  * 
  * While the source delivers, each of its frames is one tick of the beat. While it delivers
  * nothing, before its first frame or once it falls silent, the beat's own timer drives the
@@ -911,7 +912,7 @@ export interface ProjectBeat {
  */
 export type ProjectBeatSource = {
   node: string;
-};
+} | "presenter";
 
 /**
  * A top-level comp an open project's root leaves out, since its document does not read, so the
@@ -6429,6 +6430,54 @@ export interface SetProjectTimeHeldToolResult {
 }
 
 /**
+ * `report_presentation`'s params: one picture of a project a presenter showed. Both times are
+ * nanoseconds on one clock of the presenter's own that never runs backwards; the runtime reads
+ * where that clock stands against its own off `sent_at_ns`.
+ */
+export interface ReportPresentationRequest {
+  /**
+   * The project whose picture was shown, by the project id `list_open_projects` reports; it is open.
+   */
+  project_id: string;
+  /**
+   * The presenter, by a name only it goes by for as long as it reports, with one clock and one sequence: a window that shows the project, however many of its pictures are in it.
+   */
+  presenter: string;
+  /**
+   * The presentation's place in the presenter's sequence, one more for each refresh of its display, the refreshes it missed counted: a gap is that many ticks of the beat skipped.
+   */
+  sequence: number | bigint;
+  /**
+   * When the picture was shown, in nanoseconds on the presenter's own clock, which never runs backwards; at or before `sent_at_ns`.
+   */
+  presented_at_ns: number | bigint;
+  /**
+   * When this report was sent, in nanoseconds on the same clock as `presented_at_ns`.
+   */
+  sent_at_ns: number | bigint;
+}
+
+/**
+ * The `report_presentation` operation's result.
+ */
+export interface ReportPresentationToolResult {
+  /**
+   * The project's id.
+   */
+  project_id: string;
+  /**
+   * Whether the presenter's reports drive the project's beat.
+   */
+  beat: BeatAsAPresenterFindsIt;
+}
+
+/**
+ * Whether a presenter's reports drive the beat of the project it presents, as one of them is
+ * answered.
+ */
+export type BeatAsAPresenterFindsIt = "driven_by_this_presenter" | "driven_by_another_presenter" | "not_driven_by_presenters";
+
+/**
  * `create_project`'s params.
  */
 export interface CreateProjectRequest {
@@ -7226,6 +7275,9 @@ export interface ControlContractComponents {
   SetProjectClockScaleToolResult: SetProjectClockScaleToolResult;
   SetProjectTimeHeldRequest: SetProjectTimeHeldRequest;
   SetProjectTimeHeldToolResult: SetProjectTimeHeldToolResult;
+  ReportPresentationRequest: ReportPresentationRequest;
+  ReportPresentationToolResult: ReportPresentationToolResult;
+  BeatAsAPresenterFindsIt: BeatAsAPresenterFindsIt;
   CreateProjectRequest: CreateProjectRequest;
   CreateProjectToolResult: CreateProjectToolResult;
   ListSamplesRequest: ListSamplesRequest;
@@ -8144,6 +8196,17 @@ export interface ControlOperations {
     result: SetProjectTimeHeldToolResult;
   };
   /**
+   * Tell an open project when a presenter showed its picture, which may drive its beat.
+   *
+   * Report that `presenter`, such as a viewer, showed a picture of the project at `presented_at_ns`, as its `sequence`th presentation. In a project whose clock names `"beat_source": "presenter"`, each presentation reported is one tick of the project's beat, at the time it was shown, so the project runs at the display's own rate and in phase with it; a gap in `sequence` is ticks skipped, counted and never caught up. A presenter reports each picture as it shows it, in order, and stops when it shows no more; its reports drive the beat from its first until it has reported none for four frames, when the beat's own timer carries on at the project's rate. One presenter drives the beat at a time. `beat` in the answer says how the report was taken: `driven_by_this_presenter`, `driven_by_another_presenter`, or `not_driven_by_presenters` for a project whose clock names no presenter, where nothing is to be reported. A report whose `sequence` is not after the presenter's last changes nothing. Refused for a project that is not open, for a nameless presenter and for a picture shown after its report was sent.
+   *
+   * Since contract version 7, stable.
+   */
+  report_presentation: {
+    params: ReportPresentationRequest;
+    result: ReportPresentationToolResult;
+  };
+  /**
    * Queue the creation of a project from the starter or a sample.
    *
    * Create a project — the one `tatolab new` creates: the starter, its `tatolab-project.json`, one comp asset `comps/main.comp.json` holding the test pattern's one source, `pyproject.toml`, `.python-version` and `.gitignore`, or, given a `sample` that `list_samples` lists, a copy of that sample project under a new project UUID — committed as the first commit of the project's history, in `project_directory`, or with none in a folder `<adjective>-<noun>` drawn under `~/tatolab-projects`, and queue its open, answering at once with the action's id as `action`, the project id it runs under as `project_id`, and the resolved `project_directory`. The action writes the project's files, then opens it as `open_project` does — reads its graph documents, makes its `.venv`, however long uv takes, and starts it — the project named after its folder. A directory already holding a file the create writes fails the action with nothing written. Follow it with `describe_project_action` and `logs`; the project is recorded and re-loaded whenever the runtime starts, so a later session finds it in `list_open_projects`. Refused only for a `sample` the runtime unit does not carry, naming the ones it does, a relative `project_directory`, one that cannot be created, or, with none, a `HOME` that is unset or not absolute or a draw that finds no free folder.
@@ -8244,7 +8307,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 2;
+export declare const CONTROL_CONTRACT_REVISION: 3;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

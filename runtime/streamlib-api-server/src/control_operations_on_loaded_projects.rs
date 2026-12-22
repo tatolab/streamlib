@@ -2,19 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The operations on the comps a runtime loads and on what they log: a project's log records
-//! read, a viewer of an output port opened and closed, and a project's clock rescaled or its time
-//! held.
+//! read, a viewer of an output port opened and closed, and a project's clock rescaled, its time
+//! held, or its beat driven by a presenter's reports.
 
 use std::sync::Arc;
 
+use streamlib::sdk::context::PresentationReported;
 use streamlib::sdk::runtime::OutputPortViewerHeldOpen;
 use streamlib_control_contract::{
-    CloseViewerRequest, LogsRequest, OpenViewerRequest, SetProjectClockScaleRequest,
-    SetProjectTimeHeldRequest,
+    CloseViewerRequest, LogsRequest, OpenViewerRequest, ReportPresentationRequest,
+    SetProjectClockScaleRequest, SetProjectTimeHeldRequest,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    CloseViewerToolResult, LogsToolResult, OpenViewerToolResult, SetProjectClockScaleToolResult,
-    SetProjectTimeHeldToolResult,
+    CloseViewerToolResult, LogsToolResult, OpenViewerToolResult, ReportPresentationToolResult,
+    SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
 };
 use streamlib_runtime_client_contract::project_log_records::{
     ProjectLogRecordsPage, project_log_records_between,
@@ -265,6 +266,36 @@ impl ControlOperationDispatcher {
         Ok(SetProjectTimeHeldToolResult {
             project_id: project_for_the_result,
             time_held: held,
+        })
+    }
+
+    pub(crate) async fn report_presentation(
+        &self,
+        ReportPresentationRequest {
+            project_id: project,
+            presenter,
+            sequence,
+            presented_at_ns,
+            sent_at_ns,
+        }: ReportPresentationRequest,
+    ) -> Result<ReportPresentationToolResult, ControlOperationRefusal> {
+        let project_for_the_result = project.clone();
+        let beat = self
+            .a_project_action_off_the_async_runtime(move |operations_on_the_loaded_projects| {
+                operations_on_the_loaded_projects.report_presentation(
+                    &project,
+                    &presenter,
+                    PresentationReported {
+                        sequence,
+                        presented_at_ns,
+                        sent_at_ns,
+                    },
+                )
+            })
+            .await?;
+        Ok(ReportPresentationToolResult {
+            project_id: project_for_the_result,
+            beat,
         })
     }
 }

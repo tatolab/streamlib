@@ -26,8 +26,8 @@ pub enum ProjectClockSpec {
         /// and left out when it is 60/1.
         #[serde(default, skip_serializing_if = "ProjectBeat::is_the_default")]
         beat: ProjectBeat,
-        /// What drives the beat: the frames a node's device delivers, each one tick; the beat's
-        /// own timer when absent, and left out then.
+        /// What drives the beat: the frames a node's device delivers, or the pictures a presenter
+        /// shows, each one tick; the beat's own timer when absent, and left out then.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         beat_source: Option<ProjectBeatSource>,
     },
