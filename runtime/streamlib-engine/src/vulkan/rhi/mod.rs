@@ -16,7 +16,7 @@
 mod command_recording_and_sync;
 pub(crate) mod device;
 mod frame_conversion;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub(crate) mod gpu_let_go_on_drop_test_fixture;
 mod kernels;
 pub(crate) mod memory_and_buffers;

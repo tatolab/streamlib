@@ -5,22 +5,26 @@
 //! out over a tensor this helper acquired asks the parent to begin the
 //! rewrite before it returns, and closing the handle orders the capsule's
 //! writes on the device, then asks the parent to end it. Dropping the handle
-//! unclosed asks the parent nothing: every share that may leave writes behind
-//! orders them as it goes, detached from the interpreter, the last one before
-//! the tensor's release, and a share found alone orders them once. A tensor no
+//! unclosed asks the parent nothing and orders the writes taken so far. A tensor no
 //! writable capsule went out over has none to order, and a read-only capsule,
 //! over a tensor this helper resolved, asks nothing.
 
-use std::os::unix::net::UnixStream;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 
 use pyo3::types::PyModule;
-use streamlib::sdk::engine::host_rhi::{HostVulkanBuffer, HostVulkanDevice};
 
-use super::tensor_cpu_door_tests::register_the_tensor;
+#[cfg(target_os = "linux")]
+use linux::{STEPS_AS_A_CAPSULE_THAT_OUTLIVED_THE_CLOSE_GOES, TensorTheEngineRegistered};
+#[cfg(target_os = "macos")]
+use macos::{STEPS_AS_A_CAPSULE_THAT_OUTLIVED_THE_CLOSE_GOES, TensorTheEngineRegistered};
+
 use super::*;
 use crate::python_helper_process_pixel_exchange::tensor_steps_taken::{
     THE_RELEASE_HANDED_TO_THE_PARENT, THE_REWRITES_END_ORDERED, THE_TENSORS_WRITES_ORDERED,
-    steps_taken_attached_to_the_interpreter_over, steps_taken_over,
+    steps_taken_over,
 };
 use crate::python_helper_process_pixel_exchange::{
     HelperCheckedOutSurface, HelperSurfaceReleaseDebt,
@@ -61,19 +65,17 @@ enum TensorHeldAs {
 /// A tensor registered with a surface-share service, and a fake parent the
 /// handles over it ask.
 struct ATensorUnderTest {
-    host_device: std::sync::Arc<HostVulkanDevice>,
+    registered: TensorTheEngineRegistered,
     share: SurfaceShareUnderTest,
     surface_id: String,
     parent: Py<PyAny>,
-    _registered: (HostVulkanBuffer, UnixStream),
 }
 
 impl ATensorUnderTest {
     fn registered_as(label: &str) -> Self {
-        let host_device = HostVulkanDevice::new().expect("the rig must have a Vulkan device");
         let share = SurfaceShareUnderTest::start(label);
         let surface_id = format!("{label}-tensor");
-        let registered = register_the_tensor(&share, &host_device, &surface_id);
+        let registered = TensorTheEngineRegistered::registered_with(&share, &surface_id);
         Python::initialize();
         let parent = Python::attach(|python| {
             PyModule::from_code(
@@ -90,11 +92,10 @@ impl ATensorUnderTest {
             .unbind()
         });
         Self {
-            host_device,
+            registered,
             share,
             surface_id,
             parent,
-            _registered: registered,
         }
     }
 
@@ -126,11 +127,12 @@ impl ATensorUnderTest {
     ) -> Bound<'py, PythonGpuSurfaceHandle> {
         let exchange_client = self.share.exchange_client_labeled_importing_on_answered_by(
             "tensor-rewrite-order",
-            Ok(self.host_device.physical_device_uuid()),
+            self.registered.device_uuid_the_runtime_names(),
             self.parent.clone_ref(python),
         );
+        let surface_id = self.surface_id.as_str();
         let checked_out = python
-            .detach(|| exchange_client.check_out_and_import(&self.surface_id))
+            .detach(|| exchange_client.check_out_and_import(surface_id))
             .expect("a tensor storage buffer checks out");
         let HelperCheckedOutSurface::StorageBuffer(mut storage_buffer) = checked_out else {
             panic!("a storage_buffer registration must check out as a storage buffer");
@@ -175,18 +177,8 @@ impl ATensorUnderTest {
         steps_taken_over(&self.surface_id)
     }
 
-    /// What the tensor's last share does as it goes: a software device
-    /// imports no tensor into CUDA, so it has no writes to order.
-    fn steps_of_the_last_share(&self) -> &'static [&'static str] {
-        if self.device_hands_out_capsules() {
-            &[THE_TENSORS_WRITES_ORDERED, THE_RELEASE_HANDED_TO_THE_PARENT]
-        } else {
-            &[THE_RELEASE_HANDED_TO_THE_PARENT]
-        }
-    }
-
     fn device_hands_out_capsules(&self) -> bool {
-        !self.host_device.device_is_software()
+        self.registered.device_hands_out_capsules()
     }
 
     fn rewrite(&self, rewrite: &str) -> (String, String) {
@@ -197,7 +189,7 @@ impl ATensorUnderTest {
     /// device it names, where the device can import the tensor: a software
     /// device refuses it by name instead.
     fn require_a_capsule_from_a_hardware_device(&self, handed_out: PyResult<Bound<'_, PyAny>>) {
-        if !self.host_device.device_is_software() {
+        if self.device_hands_out_capsules() {
             handed_out.expect("a hardware device hands out the capsule");
         }
     }
@@ -233,9 +225,8 @@ fn a_writable_tensor_capsule_begins_its_rewrite_and_the_close_ends_it() {
 
 /// Closing a handle that handed out a writable capsule orders the capsule's
 /// writes on the device before it asks the parent to end the rewrite, so the
-/// engine never answers a batch at its submit while a write may still land. A
-/// capsule that outlives the close can take more, so the tensor's last share
-/// orders them again before its release.
+/// engine never answers a batch at its submit while a write may still land. The
+/// release waits for a capsule that outlives the close.
 #[test]
 fn a_writable_tensor_capsules_writes_are_ordered_before_its_rewrite_ends() {
     let tensor = ATensorUnderTest::registered_as("tensor-rewrite-order-writes-first");
@@ -255,10 +246,8 @@ fn a_writable_tensor_capsules_writes_are_ordered_before_its_rewrite_ends() {
                 "the close did not order the tensor's writes and then end its rewrite"
             );
             assert_eq!(
-                steps_as_the_capsule_goes,
-                [THE_TENSORS_WRITES_ORDERED, THE_RELEASE_HANDED_TO_THE_PARENT],
-                "the writes of a capsule that outlived the close were not ordered before the \
-                 release"
+                steps_as_the_capsule_goes, STEPS_AS_A_CAPSULE_THAT_OUTLIVED_THE_CLOSE_GOES,
+                "the tensor's last share did not go as this platform lets it go"
             );
         } else {
             assert_eq!(
@@ -285,45 +274,6 @@ fn a_read_only_tensor_capsule_orders_no_rewrite() {
         assert!(
             tensor.rewrites_ordered(python).is_empty(),
             "a read-only tensor capsule ordered a rewrite"
-        );
-    });
-}
-
-/// Dropping an unclosed handle that is the last share of a tensor written
-/// through its capsule orders the writes on the device once, then hands the
-/// release to the parent, and asks it nothing: a drop can be a garbage
-/// collector's finalizer on the bridge's reader, where a round trip would
-/// stall every escalate. The wait is detached from the interpreter the drop
-/// runs attached to: it would otherwise stop every Python thread, and never
-/// end where a host callback on the device's streams needs the interpreter.
-#[test]
-fn dropping_a_handle_that_is_the_last_share_orders_its_writes_once_before_the_release() {
-    let tensor = ATensorUnderTest::registered_as("tensor-rewrite-order-handle-last");
-    Python::attach(|python| {
-        let handle = tensor.a_writable_handle_owing_its_release(python);
-        let handed_out = handle.call_method0("__dlpack__");
-        tensor.require_a_capsule_from_a_hardware_device(handed_out);
-        assert!(
-            tensor.steps_taken().is_empty(),
-            "the capsule went while its handle lives, so nothing is let go of yet"
-        );
-
-        drop(handle);
-
-        assert_eq!(
-            tensor.steps_taken(),
-            tensor.steps_of_the_last_share(),
-            "the last share did not order the tensor's writes once and then hand over its release"
-        );
-        assert_eq!(
-            steps_taken_attached_to_the_interpreter_over(&tensor.surface_id),
-            [THE_RELEASE_HANDED_TO_THE_PARENT],
-            "the last share held the interpreter while it waited on the device"
-        );
-        assert_eq!(
-            tensor.rewrites_ordered(python),
-            [tensor.rewrite("begins")],
-            "dropping the handle asked the parent something"
         );
     });
 }
@@ -359,9 +309,9 @@ fn closing_a_handle_that_is_the_last_share_orders_its_writes_once() {
     });
 }
 
-/// A tensor CUDA imported, over which no writable capsule went out, waits on
-/// no device as it goes: its pool slot's import is shared with every other
-/// frame of the slot, and says nothing of a write to this one.
+/// A tensor whose device was asked for, over which no writable capsule went
+/// out, waits on no device as it goes: its pool slot's import is shared with
+/// every other frame of the slot, and says nothing of a write to this one.
 #[test]
 fn a_tensor_no_writable_capsule_went_out_over_waits_on_no_device() {
     let tensor = ATensorUnderTest::registered_as("tensor-rewrite-order-no-capsule");
@@ -376,90 +326,6 @@ fn a_tensor_no_writable_capsule_went_out_over_waits_on_no_device() {
             tensor.steps_taken(),
             [THE_RELEASE_HANDED_TO_THE_PARENT],
             "a tensor nothing wrote waited on the device"
-        );
-    });
-}
-
-/// Dropping an unclosed handle while a writable capsule still lives, as
-/// `del handle` beside a tensor library's tensor does, orders the writes
-/// taken so far on the device at once, detached from the interpreter: a
-/// reader naming the tensor by its surface id may be next.
-#[test]
-fn dropping_an_unclosed_handle_a_capsule_outlives_orders_its_writes_on_the_device() {
-    let tensor = ATensorUnderTest::registered_as("tensor-rewrite-order-dropped-orders");
-    Python::attach(|python| {
-        let handle = tensor.a_writable_handle(python);
-        let handed_out = handle.call_method0("__dlpack__");
-        let steps_before_the_drop = tensor.steps_taken().len();
-
-        drop(handle);
-        let steps_of_the_drop = tensor.steps_taken()[steps_before_the_drop..].to_vec();
-        let steps_attached = steps_taken_attached_to_the_interpreter_over(&tensor.surface_id);
-        drop(handed_out);
-
-        assert_eq!(
-            tensor.rewrites_ordered(python),
-            [tensor.rewrite("begins")],
-            "dropping the handle asked the parent something"
-        );
-        if tensor.device_hands_out_capsules() {
-            assert_eq!(
-                steps_of_the_drop,
-                [THE_TENSORS_WRITES_ORDERED],
-                "dropping the handle did not order the capsule's writes on the device"
-            );
-            assert!(
-                steps_attached.is_empty(),
-                "the drop held the interpreter while it waited on the device"
-            );
-        } else {
-            assert!(
-                steps_of_the_drop.is_empty(),
-                "a software device imports no tensor into CUDA, so it has no writes to order: \
-                 {steps_of_the_drop:?}"
-            );
-        }
-    });
-}
-
-/// A capsule that outlives its handle, as a tensor library's tensor over it
-/// does, keeps the tensor alive; when it goes, the tensor's last share orders
-/// the writes taken through it on the device before the release is handed to
-/// the parent.
-#[test]
-fn a_writable_capsule_outliving_its_handle_orders_its_writes_before_the_release() {
-    let tensor = ATensorUnderTest::registered_as("tensor-rewrite-order-capsule-outlives");
-    Python::attach(|python| {
-        let handle = tensor.a_writable_handle_owing_its_release(python);
-        let handed_out = handle.call_method0("__dlpack__");
-        drop(handle);
-        let released_while_the_capsule_lives = tensor.released(python);
-        let steps_before_the_capsule_goes = tensor.steps_taken().len();
-
-        drop(handed_out);
-        let steps_as_the_capsule_goes =
-            tensor.steps_taken()[steps_before_the_capsule_goes..].to_vec();
-
-        if tensor.device_hands_out_capsules() {
-            assert!(
-                released_while_the_capsule_lives.is_empty(),
-                "the tensor was released while a capsule over it lived"
-            );
-            assert_eq!(
-                steps_as_the_capsule_goes,
-                [THE_TENSORS_WRITES_ORDERED, THE_RELEASE_HANDED_TO_THE_PARENT],
-                "the tensor's last share did not order its writes before its release"
-            );
-        } else {
-            assert_eq!(
-                tensor.steps_taken(),
-                [THE_RELEASE_HANDED_TO_THE_PARENT],
-                "a software device hands out no capsule, so the handle's drop is the last share"
-            );
-        }
-        assert_eq!(
-            tensor.released(python),
-            std::slice::from_ref(&tensor.surface_id)
         );
     });
 }

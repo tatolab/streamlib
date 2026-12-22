@@ -15,7 +15,7 @@ mod raw_handle_export_ordering_tests;
 mod tensor_cpu_door_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod tensor_frame_read_waits_for_the_run_writing_it_tests;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tensor_rewrite_order_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod tensor_rewrite_waits_for_the_engines_batches_tests;
@@ -38,10 +38,14 @@ use crate::python_gpu_surface_pixel_exchange::{
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::HelperCheckedOutSurface;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::TensorRewrite;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::a_tensor_surface_is_not_a_pixel_surface;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::python_helper_process_pixel_exchange::tensor_steps_taken::{
+    THE_REWRITES_END_ORDERED, note_a_step_taken,
+};
 use crate::python_helper_process_pixel_exchange::{GpuSurfaceGeometry, PixelSurfaceGeometry};
 use streamlib::sdk::rhi::TensorStorageBufferLayout;
 
@@ -183,12 +187,12 @@ impl PythonGpuSurfaceHandle {
     /// A tensor surface's device DLPack capsule, `None` for a pixel surface
     /// or a host request. It needs no lock. A host request goes on to the CPU
     /// door, which on Linux reads the numbers into the readback staging under
-    /// a read-only lock. The acquirer's capsule is writable; on Linux it is
-    /// handed out once every batch of the helper's still reading the tensor
-    /// has completed, and until the close a batch binding the tensor is
-    /// answered once it is done. The close orders its writes; a resolver's
-    /// capsule is read-only. A write through
-    /// the acquirer's tensor after the close is out of contract, not revoked.
+    /// a read-only lock. The acquirer's capsule is writable; it is handed out
+    /// once every batch of the helper's still reading the tensor has
+    /// completed, and until the close a batch binding the tensor is answered
+    /// once it is done. The close orders its writes; a resolver's capsule is
+    /// read-only. A write through the acquirer's tensor after the close is out
+    /// of contract, not revoked.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn tensor_storage_buffer_dlpack_capsule<'py>(
         &self,
@@ -225,7 +229,6 @@ impl PythonGpuSurfaceHandle {
         if writable {
             // The tensor is written in place, on another API than the
             // engine's queue, so every batch still reading it completes first.
-            #[cfg(target_os = "linux")]
             storage_buffer.order_a_rewrite(python, TensorRewrite::Begins)?;
             storage_buffer.note_a_writable_capsule_goes_out();
         } else {
@@ -260,6 +263,25 @@ impl PythonGpuSurfaceHandle {
         )
     }
 
+    /// Close a tensor's handle: order the CUDA or Metal writes its writable capsules
+    /// took, end the rewrite they began, and let go of the tensor, whether or
+    /// not the first two succeeded. Idempotent.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn close_the_tensor(&self, python: Python<'_>) -> PyResult<()> {
+        // The handle's share is taken first: no capsule is handed out past
+        // this, so a share found alone stays alone.
+        let taken_share = self.owned_memory.lock().take();
+        let Some(mut share) = taken_share else {
+            return Ok(());
+        };
+        let rewrite_ended = end_the_rewrite_a_writable_capsule_began(python, &mut share);
+        python.detach(|| {
+            self.cpu_access.unlock();
+            drop(share);
+        });
+        rewrite_ended
+    }
+
     /// Drop this handle's share of the owned memory. The resource goes away
     /// once the last outstanding DLPack capsule does too; idempotent.
     ///
@@ -284,6 +306,30 @@ impl PythonGpuSurfaceHandle {
             PyRuntimeError::new_err("this surface is closed; acquire or resolve it again")
         })
     }
+}
+
+/// End the rewrite of the tensor `share` holds that a writable capsule over it
+/// began, so a batch binding the tensor is answered at its submit again: the
+/// capsules' writes ordered on the device, then the parent asked. A tensor no
+/// writable capsule went out over ends nothing.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn end_the_rewrite_a_writable_capsule_began(
+    python: Python<'_>,
+    share: &mut Arc<GpuSurfaceOwnedMemory>,
+) -> PyResult<()> {
+    let no_capsule_is_left = Arc::get_mut(share).is_some();
+    let Some(storage_buffer) = share.tensor_storage_buffer() else {
+        return Ok(());
+    };
+    if !storage_buffer.a_writable_capsule_went_out() {
+        return Ok(());
+    }
+    publish_tensor_storage_buffer_device_writes(python, share)?;
+    if no_capsule_is_left {
+        storage_buffer.note_every_capsule_gone_and_its_writes_ordered();
+    }
+    note_a_step_taken(&storage_buffer.surface_id, THE_REWRITES_END_ORDERED);
+    storage_buffer.order_a_rewrite(python, TensorRewrite::Ends)
 }
 
 /// Whether `owned_memory` is a tensor a writable capsule went out over.
@@ -389,7 +435,7 @@ impl PythonGpuSurfaceHandle {
 
     /// Release the underlying GPU resource. Idempotent.
     fn close(&self, python: Python<'_>) -> PyResult<()> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if self.tensor_layout().is_some() {
             return self.close_the_tensor(python);
         }

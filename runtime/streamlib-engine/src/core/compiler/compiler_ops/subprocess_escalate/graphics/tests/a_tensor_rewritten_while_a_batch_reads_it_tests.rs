@@ -11,16 +11,16 @@
 
 use std::sync::Arc;
 
-use super::a_picture_handed_off_at_its_submit_tests::{
-    A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, AHelperReadingATensor,
-    assert_the_batch_waited_on_the_gpu_while_held_back, picture_whose_writes_signal,
+use super::batches_held_back_under_test::{
+    A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, AHelperReadingATensor, a_picture_no_other_process_reads,
+    assert_the_batch_waited_on_the_gpu_while_held_back,
 };
 use super::*;
-use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestOrderAStorageBufferRewrite, EscalateStorageBufferRewrite,
 };
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
+use crate::vulkan::rhi::gpu_let_go_on_drop_test_fixture::GpuLetGoOnDrop;
 
 /// `helper`'s batch reading its tensor, held back on the GPU, its wait on the
 /// GPU bounded by [`A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER`]: refused where the
@@ -69,6 +69,49 @@ pub(super) fn a_rewrite_ordered(
     )
 }
 
+/// A batch whose draw only reads a tensor storage buffer another process may
+/// import, its shader declaring it a `StructuredBuffer`, is held back on the
+/// GPU and still answered at its submit: nothing it hands its readers is new,
+/// so it waits on the GPU for nothing, and a rewrite of the tensor waits for
+/// it instead.
+#[test]
+fn a_batch_only_reading_a_storage_buffer_another_process_reads_is_handed_off_at_its_submit() {
+    let sandbox = a_gpu_sandbox();
+    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
+    let _picture = a_picture_no_other_process_reads(&sandbox, "picture-beside-a-tensor");
+    let helper = AHelperReadingATensor::drawing_over(&sandbox, "picture-beside-a-tensor");
+
+    let gate = Arc::new(
+        HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+    );
+    sandbox
+        .host_inner()
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
+    let waits_before = sandbox.host_inner().counted_host_waits_on_gpu_work_count();
+    let while_held_back = draw(&sandbox, &helper.registry, helper.drawing("frame-1"));
+    let waited_while_held_back =
+        sandbox.host_inner().counted_host_waits_on_gpu_work_count() - waits_before;
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(None);
+    gpu.let_go();
+    gpu.drain();
+
+    assert!(
+        matches!(while_held_back, EscalateResponse::Ok(_)),
+        "the batch only reading a tensor storage buffer was not answered at its submit: \
+         {while_held_back:?}"
+    );
+    assert_eq!(
+        waited_while_held_back, 0,
+        "the batch only reading a tensor storage buffer waited on the GPU"
+    );
+}
+
 /// A batch only reading the helper's tensor is held back on the GPU and
 /// answered at its submit. The helper's order of a rewrite of the tensor goes
 /// to wait for the batch, and is refused once that wait runs out while the
@@ -78,7 +121,7 @@ pub(super) fn a_rewrite_ordered(
 fn a_rewrite_of_a_tensor_a_batch_reads_waits_for_the_batch_to_complete() {
     let sandbox = a_gpu_sandbox();
     let host_device = Arc::clone(&sandbox.host_inner().device().inner);
-    let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-beside-a-rewritten-tensor");
+    let _picture = a_picture_no_other_process_reads(&sandbox, "picture-beside-a-rewritten-tensor");
     let helper = AHelperReadingATensor::drawing_over(&sandbox, "picture-beside-a-rewritten-tensor");
     let answered_with_nothing_reading = a_rewrite_ordered(
         &sandbox,
@@ -164,7 +207,7 @@ fn a_rewrite_of_a_tensor_a_batch_reads_waits_for_the_batch_to_complete() {
 #[test]
 fn a_rewrite_of_a_surface_that_is_no_tensor_the_helper_acquired_is_refused_by_name() {
     let sandbox = a_gpu_sandbox();
-    let (_picture, _) = picture_whose_writes_signal(&sandbox, "a-picture-not-a-tensor");
+    let _picture = a_picture_no_other_process_reads(&sandbox, "a-picture-not-a-tensor");
     let registry = EscalateHandleRegistry::new();
 
     let refused = a_rewrite_ordered(
@@ -233,7 +276,7 @@ fn a_batch_reading_a_tensor_written_outside_the_engine_waits_for_the_gpu(
 #[test]
 fn a_batch_reading_a_one_off_tensor_the_helper_holds_a_writable_view_of_waits_for_the_gpu() {
     let sandbox = a_gpu_sandbox();
-    let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-beside-a-written-tensor");
+    let _picture = a_picture_no_other_process_reads(&sandbox, "picture-beside-a-written-tensor");
     let helper = AHelperReadingATensor::drawing_over(&sandbox, "picture-beside-a-written-tensor");
     a_batch_reading_a_tensor_written_outside_the_engine_waits_for_the_gpu(&sandbox, &helper);
 }
@@ -245,8 +288,8 @@ fn a_batch_reading_a_one_off_tensor_the_helper_holds_a_writable_view_of_waits_fo
 #[test]
 fn a_batch_reading_a_pool_frame_the_helper_holds_a_writable_view_of_waits_for_the_gpu() {
     let sandbox = a_gpu_sandbox();
-    let (_picture, _) =
-        picture_whose_writes_signal(&sandbox, "picture-beside-a-written-pool-frame");
+    let _picture =
+        a_picture_no_other_process_reads(&sandbox, "picture-beside-a-written-pool-frame");
     let helper = AHelperReadingATensor::drawing_over_a_frame_of_the_pool(
         &sandbox,
         "picture-beside-a-written-pool-frame",

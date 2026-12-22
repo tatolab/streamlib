@@ -9,23 +9,21 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::batches_held_back_under_test::SIDE;
+pub(super) use super::batches_held_back_under_test::{
+    A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, AHelperReadingATensor,
+    assert_the_batch_waited_on_the_gpu_while_held_back, drawing_into, kernels_drawing_frames,
+};
 use super::concurrent_helper_draw_batch_tests::{
     A_BATCH_REACHES_THE_QUEUE_WITHIN, wait_for_the_batch_count_to_reach,
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
-use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestNodeOutputPool;
 use crate::core::test_support::rig_only_capability_skip::{
     RigOnlyCapability, skip_because_this_machine_lacks_naming_the_refusal,
 };
 use crate::host_rhi::HostTextureExt as _;
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
-
-const SIDE: u32 = 64;
-/// The bound on every wait of the engine on a batch's submission while the GPU
-/// is held back, so a reader or a batch that waits on the GPU is seen refused
-/// before the test lets the GPU go.
-pub(super) const A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER: Duration = Duration::from_millis(200);
 
 /// How long a reader is watched while the GPU stays held back, before the test
 /// lets it go.
@@ -85,18 +83,6 @@ pub(super) fn a_square_picture_whose_writes_signal(
         .expect("a picture whose writes signal a completion timeline")
 }
 
-/// A draw of the full-screen triangle of `kernel_id` into `target_surface_id`.
-pub(super) fn drawing_into(
-    request_id: &str,
-    kernel_id: &str,
-    target_surface_id: &str,
-) -> DrawRequest {
-    let mut run = make_run_req(request_id, kernel_id, target_surface_id);
-    run.extent_width = SIDE;
-    run.extent_height = SIDE;
-    run
-}
-
 /// The red channel of every pixel of `texture`, read back through the engine's
 /// CPU readback, which copies on the engine's queue and waits for its copy.
 pub(super) fn red_of_every_pixel(
@@ -108,28 +94,6 @@ pub(super) fn red_of_every_pixel(
         .0
         .iter()
         .map(|pixel| pixel[0])
-        .collect()
-}
-
-/// Each `(kernel id, frame number)` drawing that frame number over a picture.
-pub(super) fn kernels_drawing_frames(
-    sandbox: &GpuContextLimitedAccess,
-    registry: &EscalateHandleRegistry,
-    frame_numbers: &[u8],
-) -> Vec<String> {
-    frame_numbers
-        .iter()
-        .map(|&frame_number| {
-            register_graphics_kernel_or_panic(
-                sandbox,
-                registry,
-                register_from_slang(
-                    &format!("handed-off-frame-{frame_number}"),
-                    &frame_number_fragment_slang(frame_number),
-                ),
-            )
-            .handle_id
-        })
         .collect()
 }
 
@@ -381,23 +345,6 @@ fn a_one_off_picture_is_handed_off_at_its_submit_and_its_checkout_waits_for_its_
     );
 }
 
-/// Refuse `response` unless it is the refusal of a batch whose wait on the
-/// GPU ran out while the GPU was held back: a batch that handed off at its
-/// submit instead answers Ok, and `what_handing_off_did` says what that broke.
-pub(super) fn assert_the_batch_waited_on_the_gpu_while_held_back(
-    response: EscalateResponse,
-    what_handing_off_did: &str,
-) {
-    match response {
-        EscalateResponse::Err(refusal) => assert!(
-            refusal.message.contains("for GPU work it depends on"),
-            "the batch held back was refused for another reason: {}",
-            refusal.message
-        ),
-        handed_off => panic!("{what_handing_off_did}: {handed_off:?}"),
-    }
-}
-
 /// A viewer importing a frame for a display reads the frame's own pool slot
 /// when it is a tiled DMA-BUF image, with nothing it can wait on. A batch
 /// drawing the slot is held back on the GPU and hands it off at its submit:
@@ -528,142 +475,6 @@ fn a_viewer_importing_a_frame_for_a_display_is_answered_once_the_gpu_has_drawn_i
         .filter(|&&red| red != 2)
         .count();
     assert_eq!(pixels_not_frame_2, 0, "the slot does not hold frame 2");
-}
-
-/// A tensor storage buffer `scores` a draw binds, read into the red channel.
-const STORAGE_BUFFER_READ_FRAGMENT_SLANG: &str = "\
-[[vk::binding(0, 0)]] StructuredBuffer<int> scores;
-float4 main(float4 position : SV_Position) : SV_Target {
-    return float4(float(scores[0] & 255) / 255.0, 0.0, 0.0, 1.0);
-}
-";
-
-/// A helper drawing over a picture beside a tensor storage buffer it acquired
-/// and its draw reads, which another process may import.
-pub(super) struct AHelperReadingATensor {
-    pub(super) registry: Arc<EscalateHandleRegistry>,
-    pub(super) tensor_surface_id: String,
-    kernel_id: String,
-    picture_surface_id: String,
-}
-
-impl AHelperReadingATensor {
-    /// A helper that acquired a one-off tensor and registered a kernel reading
-    /// it, drawing over `picture_surface_id`.
-    pub(super) fn drawing_over(
-        sandbox: &GpuContextLimitedAccess,
-        picture_surface_id: &str,
-    ) -> Self {
-        Self::acquiring(sandbox, picture_surface_id, None)
-    }
-
-    /// As [`Self::drawing_over`], the tensor a frame of the node output pool
-    /// `pool_key` instead.
-    pub(super) fn drawing_over_a_frame_of_the_pool(
-        sandbox: &GpuContextLimitedAccess,
-        picture_surface_id: &str,
-        pool_key: &str,
-    ) -> Self {
-        let node_output_pool = EscalateRequestNodeOutputPool {
-            pool_key: pool_key.to_string(),
-            rotation_depth: 1,
-        };
-        Self::acquiring(sandbox, picture_surface_id, Some(node_output_pool))
-    }
-
-    /// The helper acquires a tensor carrying no completion timeline, as on a
-    /// device that exports none, so the engine orders a rewrite of it by
-    /// waiting for the batches reading it.
-    fn acquiring(
-        sandbox: &GpuContextLimitedAccess,
-        picture_surface_id: &str,
-        node_output_pool: Option<EscalateRequestNodeOutputPool>,
-    ) -> Self {
-        let registry = EscalateHandleRegistry::new();
-        sandbox
-            .host_inner()
-            .have_tensors_acquired_carry_no_completion_timeline();
-        let storage = answered(
-            sandbox,
-            &registry,
-            EscalateRequest::AcquireStorageBuffer(EscalateRequestAcquireStorageBuffer {
-                request_id: "acquire-tensor".to_string(),
-                dtype: "int32".to_string(),
-                shape: vec![4],
-                node_output_pool,
-            }),
-        );
-        let EscalateResponse::Ok(storage) = storage else {
-            panic!("acquiring a tensor storage buffer failed: {storage:?}");
-        };
-        let kernel_id = register_graphics_kernel_or_panic(
-            sandbox,
-            &registry,
-            register_from_slang("reading-a-tensor", STORAGE_BUFFER_READ_FRAGMENT_SLANG),
-        )
-        .handle_id;
-        Self {
-            registry,
-            tensor_surface_id: storage.handle_id,
-            kernel_id,
-            picture_surface_id: picture_surface_id.to_string(),
-        }
-    }
-
-    /// A draw over the picture reading the tensor.
-    pub(super) fn drawing(&self, request_id: &str) -> DrawRequest {
-        let mut drawing = drawing_into(request_id, &self.kernel_id, &self.picture_surface_id);
-        drawing.bindings = vec![DrawBindingUnderTest {
-            element: 0,
-            kind: EscalateGraphicsBindingKind::StorageBuffer,
-            name: "scores".to_string(),
-            surface_uuid: self.tensor_surface_id.clone(),
-        }];
-        drawing
-    }
-}
-
-/// A batch whose draw only reads a tensor storage buffer another process may
-/// import, its shader declaring it a `StructuredBuffer`, is held back on the
-/// GPU and still answered at its submit: nothing it hands its readers is new,
-/// so it waits on the GPU for nothing, and a rewrite of the tensor waits for
-/// it instead.
-#[test]
-fn a_batch_only_reading_a_storage_buffer_another_process_reads_is_handed_off_at_its_submit() {
-    let sandbox = a_gpu_sandbox();
-    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
-    let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-beside-a-tensor");
-    let helper = AHelperReadingATensor::drawing_over(&sandbox, "picture-beside-a-tensor");
-
-    let gate = Arc::new(
-        HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
-    );
-    sandbox
-        .host_inner()
-        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
-    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
-    sandbox
-        .host_inner()
-        .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
-    let waits_before = sandbox.host_inner().counted_host_waits_on_gpu_work_count();
-    let while_held_back = draw(&sandbox, &helper.registry, helper.drawing("frame-1"));
-    let waited_while_held_back =
-        sandbox.host_inner().counted_host_waits_on_gpu_work_count() - waits_before;
-    sandbox
-        .host_inner()
-        .wait_on_a_batchs_submission_at_most(None);
-    gpu.let_go();
-    gpu.drain();
-
-    assert!(
-        matches!(while_held_back, EscalateResponse::Ok(_)),
-        "the batch only reading a tensor storage buffer was not answered at its submit: \
-         {while_held_back:?}"
-    );
-    assert_eq!(
-        waited_while_held_back, 0,
-        "the batch only reading a tensor storage buffer waited on the GPU"
-    );
 }
 
 /// A batch copying its picture into a pixel buffer, which carries no

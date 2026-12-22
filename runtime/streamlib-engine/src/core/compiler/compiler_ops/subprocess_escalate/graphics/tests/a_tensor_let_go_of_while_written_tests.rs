@@ -10,12 +10,12 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use super::a_picture_handed_off_at_its_submit_tests::{
-    AHelperReadingATensor, assert_the_batch_waited_on_the_gpu_while_held_back,
-    picture_whose_writes_signal,
-};
 use super::a_tensor_rewritten_while_a_batch_reads_it_tests::{
     a_read_of_the_tensor_held_back_on_the_gpu, a_rewrite_ordered,
+};
+use super::batches_held_back_under_test::{
+    AHelperReadingATensor, a_picture_no_other_process_reads,
+    assert_the_batch_waited_on_the_gpu_while_held_back,
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_sandbox_test_fixture::a_gpu;
@@ -31,7 +31,7 @@ use crate::core::test_support::LiveSurfaceShareServiceForATest;
 #[test]
 fn releasing_a_one_off_tensor_written_outside_the_engine_ends_its_rewrite() {
     let sandbox = a_gpu_sandbox();
-    let (_picture, _) = picture_whose_writes_signal(&sandbox, "picture-beside-a-released-tensor");
+    let _picture = a_picture_no_other_process_reads(&sandbox, "picture-beside-a-released-tensor");
     let helper = AHelperReadingATensor::drawing_over(&sandbox, "picture-beside-a-released-tensor");
     let tensor = sandbox
         .host_inner()
@@ -84,7 +84,7 @@ fn a_pool_frame_written_outside_the_engine_is_waited_on_until_let_go(
     let live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
     let sandbox = GpuContextLimitedAccess::new(gpu);
     let picture = format!("picture-beside-a-{label}");
-    let (_picture, _) = picture_whose_writes_signal(&sandbox, &picture);
+    let _picture = a_picture_no_other_process_reads(&sandbox, &picture);
     let helper = AHelperReadingATensor::drawing_over_a_frame_of_the_pool(&sandbox, &picture, label);
     held_by(&live_service, &helper.tensor_surface_id);
     let begun = a_rewrite_ordered(

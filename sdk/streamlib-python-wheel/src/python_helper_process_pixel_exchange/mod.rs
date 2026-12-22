@@ -38,7 +38,7 @@ mod raw_handle_export;
 mod release_once_the_interpreter_is_gone_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod storage_buffer;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod storage_buffer_rewrite_order_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod surface_color_conversion;
@@ -70,7 +70,7 @@ pub(crate) use pixel_buffer_reads_still_running::{
 pub(crate) use pooled_gpu_frame_claims::pooled_frame_an_acquire_answered;
 #[cfg(target_os = "linux")]
 pub(crate) use raw_handle_export::SurfaceHandedOutAsARawHandle;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use storage_buffer::TensorRewrite;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use vk_image_creation_recipe_wire_parse::vk_image_creation_recipe_of_check_out;

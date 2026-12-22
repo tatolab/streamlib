@@ -12,20 +12,17 @@ use crate::core::context::gpu_context::pass_declaration::{
 use crate::core::context::{GpuContext, StorageBufferAllocationFlavor};
 use crate::core::rhi::{GraphicsBindingSpec, GraphicsShaderStageFlags, TensorStorageBufferLayout};
 
-/// Only Linux answers a batch only reading a storage buffer another process
-/// may import at its submit; macOS, whose helpers order no rewrite of a
-/// tensor after the reads of it, and every other platform wait.
+/// Linux and macOS, whose helpers order each rewrite of a tensor after the
+/// reads of it, answer a batch only reading a storage buffer another process
+/// may import at its submit; every other platform waits.
 #[test]
-fn only_linux_answers_a_batch_only_reading_a_shared_storage_buffer_at_its_submit() {
-    assert!(
-        a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on("linux"),
-        "Linux waits for a batch only reading a shared storage buffer"
-    );
-    assert!(
-        !a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on("macos"),
-        "macOS answers a batch only reading a shared storage buffer at its submit, though its \
-         helpers order no rewrite of a tensor after the reads of it"
-    );
+fn linux_and_macos_answer_a_batch_only_reading_a_shared_storage_buffer_at_its_submit() {
+    for platform in ["linux", "macos"] {
+        assert!(
+            a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on(platform),
+            "{platform} waits for a batch only reading a shared storage buffer"
+        );
+    }
     assert!(
         !a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on("windows"),
         "Windows answers a batch only reading a shared storage buffer at its submit"
@@ -86,7 +83,7 @@ fn a_draw_binding_a_shared_storage_buffer_its_shaders_write_makes_its_batch_wait
 /// read alone, its pass is lowered with it unwritten, and its batch waits only
 /// where a batch only reading one is not answered at its submit.
 #[test]
-fn a_draw_binding_a_shared_storage_buffer_its_shaders_never_write_waits_only_off_linux() {
+fn a_draw_binding_a_shared_storage_buffer_its_shaders_never_write_waits_only_off_linux_and_macos() {
     let never_written = GraphicsBindingSpec {
         written_by_the_shaders: false,
         ..GraphicsBindingSpec::storage_buffer(0, GraphicsShaderStageFlags::FRAGMENT)

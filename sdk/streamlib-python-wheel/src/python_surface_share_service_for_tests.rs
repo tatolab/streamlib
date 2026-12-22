@@ -278,6 +278,33 @@ impl SurfaceShareUnderTest {
 
     /// Register `surface_id` over a fresh 32x32 BGRA IOSurface.
     fn register_an_iosurface_as(&self, surface_id: &str) {
+        self.register_a_32x32_iosurface(serde_json::json!({
+            "op": "register",
+            "surface_id": surface_id,
+            "runtime_id": "lease-debt-test-runtime",
+            "width": 32,
+            "height": 32,
+            "format": "bgra32",
+            "resource_type": "pixel_buffer",
+        }));
+    }
+
+    /// Register `surface_id` as a 32x32 `float32` tensor over a fresh
+    /// IOSurface.
+    pub(crate) fn register_an_iosurface_tensor_as(&self, surface_id: &str) {
+        self.register_a_32x32_iosurface(serde_json::json!({
+            "op": "register",
+            "surface_id": surface_id,
+            "runtime_id": "tensor-under-test-runtime",
+            "resource_type": "storage_buffer",
+            "shape": [32, 32],
+            "dtype": "float32",
+        }));
+    }
+
+    /// Register a fresh IOSurface of 32 rows of 32 four-byte elements as
+    /// `registration` names it.
+    fn register_a_32x32_iosurface(&self, registration: serde_json::Value) {
         use streamlib::sdk::engine::apple_surface_share::{
             create_iosurface_mach_send_right, create_private_iosurface_with_packed_rows,
         };
@@ -291,27 +318,20 @@ impl SurfaceShareUnderTest {
         let iosurface_port = create_iosurface_mach_send_right(&iosurface).expect("a port to it");
         let (response, _no_reply_ports) = self
             .publisher_connection
-            .send_request_with_ports(
-                &serde_json::json!({
-                    "op": "register",
-                    "surface_id": surface_id,
-                    "runtime_id": "lease-debt-test-runtime",
-                    "width": 32,
-                    "height": 32,
-                    "format": "bgra32",
-                    "resource_type": "pixel_buffer",
-                }),
-                vec![iosurface_port],
-            )
+            .send_request_with_ports(&registration, vec![iosurface_port])
             .expect("register");
         assert_eq!(
             response.get("success").and_then(serde_json::Value::as_bool),
             Some(true),
             "the registration must succeed: {response:?}"
         );
-        self.published_iosurfaces_by_surface_id
-            .lock()
-            .insert(surface_id.to_string(), iosurface);
+        self.published_iosurfaces_by_surface_id.lock().insert(
+            registration["surface_id"]
+                .as_str()
+                .expect("a registration names its surface")
+                .to_string(),
+            iosurface,
+        );
     }
 
     /// Register `surface_id` as a `width`x`height` RGBA8 texture over a fresh

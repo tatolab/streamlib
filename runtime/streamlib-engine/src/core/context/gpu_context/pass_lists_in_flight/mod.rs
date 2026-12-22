@@ -327,12 +327,12 @@ impl SurfacesAPassListWrites {
 /// Whether, on the platform `target_os` names as `std::env::consts::OS`
 /// does, a batch only reading a storage buffer another process may import
 /// is answered at its submit, and the reads of such buffers are tracked for
-/// a rewrite to wait for: only on Linux, the one platform whose helpers order
-/// their rewrites of a tensor after the reads of it.
+/// a rewrite to wait for: on Linux and macOS, whose helpers order their
+/// rewrites of a tensor after the reads of it.
 pub(crate) const fn a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on(
     target_os: &str,
 ) -> bool {
-    matches!(target_os.as_bytes(), b"linux")
+    matches!(target_os.as_bytes(), b"linux" | b"macos")
 }
 
 /// [`a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on`]
@@ -343,7 +343,7 @@ pub(crate) const A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUB
 /// Whether a raster pass binding `bound` makes its batch wait before its
 /// reply: where the buffer may cross a process and the pass may write it, or
 /// where `a_batch_only_reading_one_returns_at_its_submit` is false, as off
-/// Linux.
+/// Linux and macOS.
 fn a_bound_storage_buffer_needs_the_batchs_wait(
     bound: &LoweredBoundStorageBuffer,
     a_batch_only_reading_one_returns_at_its_submit: bool,
