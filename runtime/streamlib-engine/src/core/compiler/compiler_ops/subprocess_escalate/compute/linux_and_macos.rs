@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use super::super::graphics::what_a_binding_of_the_kind_takes;
-use super::super::handle_lifecycle::EscalateHandleRegistry;
+use super::super::handle_lifecycle::{ComputeKernelHold, EscalateHandleRegistry};
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::kernel_sampler_choice::kernel_sampler_choices_from_wire;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
@@ -334,6 +334,9 @@ pub(super) fn plan_supplied_compute_bindings<Name: AsRef<str>, Target>(
 pub(in super::super) struct DispatchResolvedOnce {
     kernel_id: String,
     kernel: Arc<crate::vulkan::rhi::VulkanComputeKernel>,
+    /// Whether `kernel` is the helper's own, over its own descriptor ring,
+    /// rather than the one the cache shares among helpers.
+    kernel_is_the_helpers_own: bool,
     interface: Arc<crate::core::context::pass_declaration::KernelInterface>,
     bindings: Vec<KernelBindingPlannedOverTheListsResources>,
     group_count: [u32; 3],
@@ -341,6 +344,24 @@ pub(in super::super) struct DispatchResolvedOnce {
 }
 
 impl DispatchResolvedOnce {
+    /// Dispatch through the helper's own kernel from now on where the helper
+    /// has registered the dispatch's kernel since the dispatch was resolved,
+    /// answering the hold of that registration; `None` where nothing changed.
+    /// Both are over one pipeline, so nothing else resolved for the dispatch
+    /// changes.
+    pub(in super::super) fn dispatch_through_the_helpers_own_kernel_once_registered(
+        &mut self,
+        registry: &EscalateHandleRegistry,
+    ) -> Option<ComputeKernelHold> {
+        if self.kernel_is_the_helpers_own {
+            return None;
+        }
+        let hold = registry.compute_kernel_hold_of(&self.kernel_id)?;
+        self.kernel = registry.the_helpers_own_compute_kernel(&self.kernel_id)?;
+        self.kernel_is_the_helpers_own = true;
+        Some(hold)
+    }
+
     /// The values of this dispatch `slots` takes per frame; refused for push
     /// constants where the kernel declares none.
     pub(in super::super) fn per_frame_slots_of(
@@ -464,6 +485,9 @@ pub(in super::super) fn resolve_one_dispatch(
     let bindings = plan_supplied_compute_bindings(supplied, declared)?;
     let interface = Arc::new(KernelInterface::of_compute_kernel_bindings(declared));
     Ok(DispatchResolvedOnce {
+        kernel_is_the_helpers_own: registry
+            .the_helpers_own_compute_kernel(&kernel_id)
+            .is_some_and(|own| Arc::ptr_eq(&own, &kernel)),
         kernel_id,
         kernel,
         interface,

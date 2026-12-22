@@ -74,12 +74,8 @@ impl EscalateHandleRegistry {
         host_gpu_context: &GpuContext,
         kernel_id: &str,
     ) -> Option<Arc<VulkanGraphicsKernel>> {
-        let own = self
-            .locked_kernels_over_the_helpers_own_descriptor_rings()
-            .graphics
-            .get(kernel_id)
-            .cloned();
-        own.or_else(|| host_gpu_context.graphics_kernel_by_id(kernel_id))
+        self.the_helpers_own_graphics_kernel(kernel_id)
+            .or_else(|| host_gpu_context.graphics_kernel_by_id(kernel_id))
     }
 
     /// The kernel the helper's dispatches of the compute kernel `kernel_id`
@@ -91,12 +87,32 @@ impl EscalateHandleRegistry {
         host_gpu_context: &GpuContext,
         kernel_id: &str,
     ) -> Option<Arc<VulkanComputeKernel>> {
-        let own = self
-            .locked_kernels_over_the_helpers_own_descriptor_rings()
+        self.the_helpers_own_compute_kernel(kernel_id)
+            .or_else(|| host_gpu_context.compute_kernel_by_id(kernel_id))
+    }
+
+    /// The helper's own kernel over the graphics kernel `kernel_id`; `None`
+    /// until it registers that kernel.
+    pub(in super::super) fn the_helpers_own_graphics_kernel(
+        &self,
+        kernel_id: &str,
+    ) -> Option<Arc<VulkanGraphicsKernel>> {
+        self.locked_kernels_over_the_helpers_own_descriptor_rings()
+            .graphics
+            .get(kernel_id)
+            .cloned()
+    }
+
+    /// The helper's own kernel over the compute kernel `kernel_id`; `None`
+    /// while it holds no registration of that kernel.
+    pub(in super::super) fn the_helpers_own_compute_kernel(
+        &self,
+        kernel_id: &str,
+    ) -> Option<Arc<VulkanComputeKernel>> {
+        self.locked_kernels_over_the_helpers_own_descriptor_rings()
             .compute
             .get(kernel_id)
-            .cloned();
-        own.or_else(|| host_gpu_context.compute_kernel_by_id(kernel_id))
+            .cloned()
     }
 
     /// Let go of the helper's own kernel over the compute kernel `kernel_id`,
