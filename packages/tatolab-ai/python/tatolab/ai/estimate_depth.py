@@ -38,6 +38,8 @@ from tatolab.sdk import (
 
 from .each_inference_recorded import RECORD_EACH_INFERENCE_DESCRIPTION, each_inference_recorded
 from .inference_paced_around_the_render import InferencePacedAroundTheRender
+from .tat_1166_compiled import compiled_form_of
+from .tat_1166_gpu_turn import GpuTurn, save_once
 from .depth_estimation_values import (
     DEPTH_ANYTHING_IMAGE_MEAN,
     DEPTH_ANYTHING_IMAGE_STD,
@@ -90,6 +92,10 @@ def loaded_depth_model(size: DepthModelSize) -> LoadedDepthModel:
         device=str(device),
     )
     return LoadedDepthModel(model=model, device=device)
+
+
+def depth_network(model: Any) -> Callable[[Any], Any]:
+    return lambda pixel_values: model(pixel_values=pixel_values).predicted_depth
 
 
 def model_input_kernel_of_side(
@@ -158,6 +164,9 @@ def EstimateDepth(
             Label("Record each inference"),
         ]
     ] = Input(False),
+    gpu_turn: Input[Annotated[str, Description("TAT-1166: paced, locked or unpaced"), Label("GPU turn")]] = Input("paced"),
+    save_output_to: Input[Annotated[str, Description("TAT-1166: where to keep one output"), Label("Save output to")]] = Input(""),
+    compiled_form: Input[Annotated[str, Description("TAT-1166: empty, a torch.compile mode, or a TensorRT engine file"), Label("Compiled form")]] = Input(""),
     depth: OutputPin[
         Annotated[
             Texture,
@@ -175,6 +184,7 @@ def EstimateDepth(
     project's renders, a frame skipped while they run behind. Changing Size loads the new model
     off the frame thread, and frames keep the last model until it is ready."""
     loaded_model = computed(lambda: loaded_depth_model(size.get()))
+    network = computed(lambda: compiled_form_of(compiled_form.get(), depth_network(loaded_model.get().model)))
     depth_textures = NodeOutputTextureRing(
         DEPTH_TEXTURE_FORMAT, ["storage_binding", "texture_binding"]
     )
@@ -192,17 +202,26 @@ def EstimateDepth(
 
     model_input_kernel = computed(model_input_kernel_for_the_input_size)
     inferences = InferencePacedAroundTheRender("estimate depth")
+    turn = GpuTurn("estimate depth")
+    inferences_done = 0
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         frame = video.read()
         if frame is None:
             return
-        if not inferences.wait_for_the_turn_of_an_inference(
-            frame_ctx, record_each_inference.get()
-        ):
-            return
-        with each_inference_recorded("estimate depth", record_each_inference.get()):
-            estimate_and_hand_on_depth(frame_ctx, frame)
+        how = gpu_turn.get()
+        turn.ask(how)
+        try:
+            if how != "unpaced" and not inferences.wait_for_the_turn_of_an_inference(
+                frame_ctx, record_each_inference.get()
+            ):
+                return
+            turn.begin()
+            with each_inference_recorded("estimate depth", record_each_inference.get()):
+                estimate_and_hand_on_depth(frame_ctx, frame)
+            turn.record(how, frame.timestamp_ns)
+        finally:
+            turn.release()
 
     def estimate_and_hand_on_depth(frame_ctx: RuntimeContextLimitedAccess, frame: Any) -> None:
         import torch
@@ -218,9 +237,7 @@ def EstimateDepth(
                     depth_model_now.device
                 )
                 # Depth Anything answers relative inverse depth: larger is nearer.
-                inverse_depth = depth_model_now.model(
-                    pixel_values=pixel_values
-                ).predicted_depth[0]
+                inverse_depth = network.get()(pixel_values)[0]
             framed_inverse_depth = within_the_frame(inverse_depth, model_input.geometry)
             inverse_depth_at_frame_size = functional.interpolate(
                 framed_inverse_depth[None, None].float(),
@@ -235,6 +252,11 @@ def EstimateDepth(
             with depth_texture.as_device_tensor() as depth_pixels:
                 depth_view = torch.from_dlpack(depth_pixels)
                 depth_view.copy_(nearness.reshape(depth_view.shape))
+        turn.gpu_work_done()
+        nonlocal inferences_done
+        inferences_done += 1
+        if inferences_done == 200:
+            save_once(save_output_to.get(), nearness)
         depth.write(
             TextureToWrite.of_texture(depth_texture, ColorInfo()),
             timestamp_ns=frame.timestamp_ns,

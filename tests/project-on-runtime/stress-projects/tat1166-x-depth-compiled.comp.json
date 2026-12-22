@@ -1,0 +1,215 @@
+{
+  "asset": "591d14ac-6405-5e64-aa8e-bbbcfc8da9b5",
+  "display_name": "tat1166-x-depth-compiled",
+  "links": [
+    {
+      "source": {
+        "node": "7b45d9fc-0154-52f3-aa46-2b3c753db9a2",
+        "port": "stage"
+      },
+      "target": {
+        "node": "aa6f944e-3885-5ba0-bc5e-504a58f0fedc",
+        "port": "scene"
+      }
+    },
+    {
+      "source": {
+        "node": "3fa4ba45-0772-5f1b-802b-03e3389c3a3f",
+        "port": "video"
+      },
+      "target": {
+        "node": "f354372b-98e3-5e68-8e4b-5f6a59888938",
+        "port": "video"
+      }
+    },
+    {
+      "source": {
+        "node": "3fa4ba45-0772-5f1b-802b-03e3389c3a3f",
+        "port": "video"
+      },
+      "target": {
+        "node": "aa6f944e-3885-5ba0-bc5e-504a58f0fedc",
+        "port": "cards.0.video"
+      }
+    },
+    {
+      "source": {
+        "node": "3fa4ba45-0772-5f1b-802b-03e3389c3a3f",
+        "port": "video"
+      },
+      "target": {
+        "node": "d6226b36-7afc-5cff-9a97-646703b74ce9",
+        "port": "video"
+      }
+    },
+    {
+      "source": {
+        "node": "d6226b36-7afc-5cff-9a97-646703b74ce9",
+        "port": "image"
+      },
+      "target": {
+        "node": "aa6f944e-3885-5ba0-bc5e-504a58f0fedc",
+        "port": "cards.0.mask"
+      }
+    },
+    {
+      "source": {
+        "node": "aa6f944e-3885-5ba0-bc5e-504a58f0fedc",
+        "port": "render"
+      },
+      "target": {
+        "node": "e0dfa96e-375b-5be1-a947-8ec1fb33e579",
+        "port": "picture"
+      }
+    },
+    {
+      "source": {
+        "node": "3fa4ba45-0772-5f1b-802b-03e3389c3a3f",
+        "port": "video"
+      },
+      "target": {
+        "node": "f45d0ab8-5ad7-5d20-883d-e83026dee09e",
+        "port": "video"
+      }
+    },
+    {
+      "source": {
+        "node": "f45d0ab8-5ad7-5d20-883d-e83026dee09e",
+        "port": "image"
+      },
+      "target": {
+        "node": "aa6f944e-3885-5ba0-bc5e-504a58f0fedc",
+        "port": "cards.1.mask"
+      }
+    },
+    {
+      "source": {
+        "node": "f354372b-98e3-5e68-8e4b-5f6a59888938",
+        "port": "depth"
+      },
+      "target": {
+        "node": "aa6f944e-3885-5ba0-bc5e-504a58f0fedc",
+        "port": "cards.0.depth"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "7b45d9fc-0154-52f3-aa46-2b3c753db9a2",
+      "input_values": {
+        "scene": {
+          "asset": "17a9acc7-80bd-4da7-ad14-61cfa9e5f153"
+        }
+      },
+      "name": "scene",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          0
+        ]
+      },
+      "type": "tatolab.scene:Scene"
+    },
+    {
+      "id": "aa6f944e-3885-5ba0-bc5e-504a58f0fedc",
+      "input_values": {
+        "height": 1080,
+        "record_each_frame": true,
+        "width": 1920,
+        "cards.0.prim": "/Set/Presenter",
+        "cards.1.prim": "/Set/Presenter"
+      },
+      "name": "scene_render",
+      "studio": {
+        "contract": 1,
+        "position": [
+          500,
+          0
+        ]
+      },
+      "type": "tatolab.scene.scene_render:SceneRender"
+    },
+    {
+      "id": "3fa4ba45-0772-5f1b-802b-03e3389c3a3f",
+      "input_values": {
+        "height": 720,
+        "width": 1280
+      },
+      "name": "pattern",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          300
+        ]
+      },
+      "type": "tatolab.testpattern:TestPatternSource"
+    },
+    {
+      "id": "f354372b-98e3-5e68-8e4b-5f6a59888938",
+      "input_values": {
+        "model_input_size": 518,
+        "record_each_inference": true,
+        "size": "small",
+        "gpu_turn": "paced",
+        "save_output_to": "~/worktrees/scratch/tat-1166/still/depth.npy",
+        "compiled_form": "~/worktrees/scratch/tat-1166/engines/depth-float16.engine"
+      },
+      "name": "estimate_depth",
+      "studio": {
+        "contract": 1,
+        "position": [
+          250,
+          450
+        ]
+      },
+      "type": "tatolab.ai.estimate_depth:EstimateDepth"
+    },
+    {
+      "id": "d6226b36-7afc-5cff-9a97-646703b74ce9",
+      "input_values": {
+        "image_path": "~/worktrees/scratch/tat-1166/still/card-mask.npy"
+      },
+      "name": "still_card_mask",
+      "studio": {
+        "contract": 1,
+        "position": [
+          250,
+          150
+        ]
+      },
+      "type": "tatolab.ai.tat_1166_still_textures:StillMask"
+    },
+    {
+      "id": "e0dfa96e-375b-5be1-a947-8ec1fb33e579",
+      "input_values": {
+        "trigger": "~/worktrees/scratch/tat-1166/picture-wanted"
+      },
+      "name": "saves_a_picture",
+      "studio": {
+        "contract": 1,
+        "position": [
+          750,
+          0
+        ]
+      },
+      "type": "tatolab.ai.tat_1166_still_textures:SavesOnePicture"
+    },
+    {
+      "id": "f45d0ab8-5ad7-5d20-883d-e83026dee09e",
+      "input_values": {
+        "image_path": "~/worktrees/scratch/tat-1166/still/segmenter-mask.npy"
+      },
+      "name": "still_segmenter_mask",
+      "studio": {
+        "contract": 1,
+        "position": [
+          250,
+          300
+        ]
+      },
+      "type": "tatolab.ai.tat_1166_still_textures:StillMask"
+    }
+  ]
+}

@@ -715,6 +715,9 @@ pub(super) fn run_one_tick(
     let answered_at_its_submit = matches!(handed_off, PassListHandedOff::AtItsSubmit { .. });
     let times = match handed_off {
         PassListHandedOff::AtItsSubmit { times, in_flight } => {
+            if let Some(submission) = in_flight.submission() {
+                tat_1166_watch_the_completion(host_gpu_context, submission, numbered.batch_number);
+            }
             registry.pass_lists_of_the_helper().keep_until_it_completes(
                 numbered.batch_number,
                 in_flight,
@@ -959,4 +962,60 @@ fn declare_a_mip_chain_fill(
             }),
         ],
     })
+}
+
+/// TAT-1166 experiment: writes when each handed-off pass list completed on the GPU, from a thread
+/// blocked on its submission's timeline value, to the file `TAT1166_COMPLETIONS_FILE` names.
+fn tat_1166_watch_the_completion(
+    gpu: &crate::core::context::GpuContext,
+    submission: crate::core::rhi::GpuQueueSubmissionsSnapshot,
+    batch_number: u64,
+) {
+    use std::io::Write as _;
+    type Watched = (
+        std::sync::Arc<crate::core::rhi::GpuDevice>,
+        crate::core::rhi::GpuQueueSubmissionsSnapshot,
+        u64,
+        i64,
+    );
+    static WATCHER: std::sync::OnceLock<Option<std::sync::mpsc::Sender<Watched>>> =
+        std::sync::OnceLock::new();
+    let watcher = WATCHER.get_or_init(|| {
+        let path = std::env::var_os("TAT1166_COMPLETIONS_FILE")?;
+        let mut file = std::fs::File::create(path).ok()?;
+        let (sender, receiver) = std::sync::mpsc::channel::<Watched>();
+        std::thread::Builder::new()
+            .name("tat1166-watch".into())
+            .spawn(move || {
+                for (device, submission, batch_number, submitted_ns) in receiver {
+                    let done = device.wait_for_every_queue_submission_in_snapshot(
+                        &submission,
+                        std::time::Duration::from_secs(5),
+                    );
+                    let completed_ns = tat_1166_monotonic_ns();
+                    let _ = writeln!(
+                        file,
+                        "{batch_number}\t{submitted_ns}\t{completed_ns}\t{}",
+                        matches!(done, Ok(true))
+                    );
+                }
+            })
+            .ok()?;
+        Some(sender)
+    });
+    if let Some(watcher) = watcher {
+        let _ = watcher.send((
+            std::sync::Arc::clone(gpu.device()),
+            submission,
+            batch_number,
+            tat_1166_monotonic_ns(),
+        ));
+    }
+}
+
+fn tat_1166_monotonic_ns() -> i64 {
+    let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: `now` is a valid timespec for the call to write.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) };
+    now.tv_sec * 1_000_000_000 + now.tv_nsec
 }

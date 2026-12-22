@@ -38,6 +38,8 @@ from tatolab.sdk import (
 
 from .each_inference_recorded import RECORD_EACH_INFERENCE_DESCRIPTION, each_inference_recorded
 from .inference_paced_around_the_render import InferencePacedAroundTheRender
+from .tat_1166_compiled import compiled_form_of
+from .tat_1166_gpu_turn import GpuTurn, save_once
 from .background_seen import BackgroundSeen
 from .body_part_values import (
     BODY_PARTS_MODEL_INPUT_SIDE,
@@ -153,6 +155,9 @@ def SegmentBodyParts(
             Label("Record each inference"),
         ]
     ] = Input(False),
+    gpu_turn: Input[Annotated[str, Description("TAT-1166: paced, locked or unpaced"), Label("GPU turn")]] = Input("paced"),
+    save_output_to: Input[Annotated[str, Description("TAT-1166: where to keep one output"), Label("Save output to")]] = Input(""),
+    compiled_form: Input[Annotated[str, Description("TAT-1166: empty, a torch.compile mode, or a TensorRT engine file"), Label("Compiled form")]] = Input(""),
     person: OutputPin[
         Annotated[
             Texture,
@@ -198,7 +203,7 @@ def SegmentBodyParts(
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Hands on the four masks for each frame it reads, each soft at the part's edge, each
     inference paced around the project's renders, a frame skipped while they run behind."""
-    segmenter = computed(loaded_body_parts_segmenter)
+    segmenter = computed(lambda: compiled_form_of(compiled_form.get(), loaded_body_parts_segmenter()))
     model_input_kernel = body_parts_model_input_kernel(ctx)
     mask_outputs = (person, hair, skin, clothes)
     mask_texture_rings = [
@@ -222,17 +227,26 @@ def SegmentBodyParts(
         return color_scaling[device]
 
     inferences = InferencePacedAroundTheRender("segment body parts")
+    turn = GpuTurn("segment body parts")
+    inferences_done = 0
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         frame = video.read()
         if frame is None:
             return
-        if not inferences.wait_for_the_turn_of_an_inference(
-            frame_ctx, record_each_inference.get()
-        ):
-            return
-        with each_inference_recorded("segment body parts", record_each_inference.get()):
-            segment_and_hand_on_the_masks(frame_ctx, frame)
+        how = gpu_turn.get()
+        turn.ask(how)
+        try:
+            if how != "unpaced" and not inferences.wait_for_the_turn_of_an_inference(
+                frame_ctx, record_each_inference.get()
+            ):
+                return
+            turn.begin()
+            with each_inference_recorded("segment body parts", record_each_inference.get()):
+                segment_and_hand_on_the_masks(frame_ctx, frame)
+            turn.record(how, frame.timestamp_ns)
+        finally:
+            turn.release()
 
     def segment_and_hand_on_the_masks(frame_ctx: RuntimeContextLimitedAccess, frame: Any) -> None:
         import torch
@@ -283,6 +297,11 @@ def SegmentBodyParts(
                         .reshape(mask_view.shape)
                     )
                 mask_textures.append((mask_output, mask_texture))
+        turn.gpu_work_done()
+        nonlocal inferences_done
+        inferences_done += 1
+        if inferences_done == 200:
+            save_once(save_output_to.get(), masks.person)
         for mask_output, mask_texture in mask_textures:
             mask_output.write(
                 TextureToWrite.of_texture(mask_texture, ColorInfo()),

@@ -1,0 +1,53 @@
+{
+  "asset": "fcfc8bf4-4793-5508-b272-8f8524dc3666",
+  "display_name": "tat1166-solo-depth",
+  "links": [
+    {
+      "source": {
+        "node": "3fa4ba45-0772-5f1b-802b-03e3389c3a3f",
+        "port": "video"
+      },
+      "target": {
+        "node": "f354372b-98e3-5e68-8e4b-5f6a59888938",
+        "port": "video"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "3fa4ba45-0772-5f1b-802b-03e3389c3a3f",
+      "input_values": {
+        "height": 720,
+        "width": 1280
+      },
+      "name": "pattern",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          300
+        ]
+      },
+      "type": "tatolab.testpattern:TestPatternSource"
+    },
+    {
+      "id": "f354372b-98e3-5e68-8e4b-5f6a59888938",
+      "input_values": {
+        "model_input_size": 518,
+        "record_each_inference": true,
+        "size": "small",
+        "gpu_turn": "unpaced",
+        "save_output_to": "~/worktrees/scratch/tat-1166/still/depth.npy"
+      },
+      "name": "estimate_depth",
+      "studio": {
+        "contract": 1,
+        "position": [
+          250,
+          450
+        ]
+      },
+      "type": "tatolab.ai.estimate_depth:EstimateDepth"
+    }
+  ]
+}

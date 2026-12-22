@@ -172,6 +172,11 @@ impl HostVulkanDevice {
 
         // 7. Create logical device with required extensions
         let queue_priorities = [1.0f32];
+        let tat_1166_high = std::env::var_os("TAT1166_QUEUE_PRIORITY").is_some_and(|v| v == "high");
+        let mut tat_1166_priority = vk::DeviceQueueGlobalPriorityCreateInfo::builder()
+            .global_priority(vk::QueueGlobalPriority::HIGH)
+            .build();
+        let tat_1166_priority: *mut vk::DeviceQueueGlobalPriorityCreateInfo = &mut tat_1166_priority;
         let queue_create_infos: Vec<vk::DeviceQueueCreateInfo> = HostVulkanQueueFamilySelection {
             graphics_queue_family_index: queue_family_index,
             transfer_queue_family_index,
@@ -180,10 +185,14 @@ impl HostVulkanDevice {
         .distinct_queue_family_indices()
         .into_iter()
         .map(|family_index| {
-            vk::DeviceQueueCreateInfo::builder()
+            let mut info = vk::DeviceQueueCreateInfo::builder()
                 .queue_family_index(family_index)
                 .queue_priorities(&queue_priorities)
-                .build()
+                .build();
+            if tat_1166_high {
+                info.next = tat_1166_priority as *const std::ffi::c_void;
+            }
+            info
         })
         .collect();
 
@@ -203,6 +212,9 @@ impl HostVulkanDevice {
         let available_device_ext_names =
             vulkan_extension_names_borrowed_from_properties(&available_device_extension_properties);
 
+        if tat_1166_high {
+            device_extensions.push(c"VK_KHR_global_priority".as_ptr());
+        }
         let has_memory_budget = {
             let memory_budget_ext = c"VK_EXT_memory_budget";
             let advertised = available_device_ext_names.contains(&memory_budget_ext);
@@ -596,9 +608,15 @@ impl HostVulkanDevice {
         let logical_device_destroyed_unless_taken = VulkanLogicalDeviceDestroyedUnlessTaken {
             device: unsafe { instance.create_device(physical_device, &device_create_info, None) }
                 .map_err(|vulkan_error| {
+                if tat_1166_high {
+                    tracing::error!("TAT-1166 vkCreateDevice at global priority HIGH refused: {vulkan_error:?}");
+                }
                 VulkanDevicePassOverReason::LogicalDeviceCreationRefused { vulkan_error }
             })?,
         };
+        if tat_1166_high {
+            tracing::info!("TAT-1166 every engine queue created at VK_QUEUE_GLOBAL_PRIORITY_HIGH");
+        }
         let device = logical_device_destroyed_unless_taken.device();
 
         #[cfg(target_os = "macos")]

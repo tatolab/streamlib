@@ -591,13 +591,26 @@ fn run_one_stress_project(
         "{stress_project}: every node running after {:.0} s; warming up for {warm_up:?}",
         opened_at.elapsed().as_secs_f64()
     );
-    std::thread::sleep(warm_up);
+    let picture_wait = Duration::from_secs(4).min(warm_up);
+    std::thread::sleep(warm_up - picture_wait);
+    let trigger = std::env::var_os("TAT1166_PICTURE_TRIGGER").map(PathBuf::from);
+    if let Some(trigger) = &trigger {
+        std::fs::write(trigger, out.join("picture.npy").display().to_string())?;
+    }
+    std::thread::sleep(picture_wait);
+    if let Some(trigger) = &trigger {
+        std::fs::remove_file(trigger)?;
+    }
     // The window is set on the records' own `host_ts`, the runtime's clock, from the newest
     // record when the warm-up ends to `measured_for` after it.
     let window_start_ns = newest_record_ns(&log)?;
     let window = MeasuredWindow::new(
         window_start_ns,
         window_start_ns + u64::try_from(measured_for.as_nanos())?,
+    )?;
+    std::fs::write(
+        out.join("window.txt"),
+        format!("{} {}\n", window.start_ns(), window.end_ns()),
     )?;
     let gpu_sharing = GpuSharingWatch::start(runtime.pid());
     std::thread::sleep(measured_for);
@@ -746,6 +759,7 @@ fn newest_record_ns(log: &Path) -> Result<u64> {
     records_in::<FrameRecord>(log)?
         .iter()
         .map(|record| record.host_ns)
+        .chain(records_in::<InferenceRecord>(log)?.iter().map(|record| record.host_ns))
         .max()
         .context("no frame is recorded")
 }

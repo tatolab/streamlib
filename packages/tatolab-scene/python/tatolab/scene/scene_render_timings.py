@@ -138,6 +138,7 @@ class EachFrameRecorded:
         attributes: "dict[str, float]" = {
             "whole_frame_ms": (time.perf_counter() - began) * 1000.0,
             "face_point_count": face_point_count,
+            "began_ns": int(began * 1e9),
         }
         if began_before is not None:
             attributes["frame_period_ms"] = (began - began_before) * 1000.0

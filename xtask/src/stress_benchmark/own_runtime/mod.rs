@@ -90,7 +90,7 @@ pub(super) struct RuntimeUnderItsOwnRoot {
 impl RuntimeUnderItsOwnRoot {
     pub(super) fn start(runtime_unit: &Path, log: &Path) -> Result<Self> {
         let machine_root = tempfile::Builder::new()
-            .prefix("stress-benchmark-root-")
+            .prefix("r-")
             .tempdir()?;
         let loopback_port = std::net::TcpListener::bind("127.0.0.1:0")?
             .local_addr()?

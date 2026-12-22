@@ -37,6 +37,10 @@ EstimateDepth = "tatolab.ai.estimate_depth:EstimateDepth"
 FaceLandmarks = "tatolab.ai.face_landmarks:FaceLandmarks"
 OpticalFlow = "tatolab.ai.optical_flow:OpticalFlow"
 SegmentBodyParts = "tatolab.ai.segment_body_parts:SegmentBodyParts"
+StillMask = "tatolab.ai.tat_1166_still_textures:StillMask"
+StillDepth = "tatolab.ai.tat_1166_still_textures:StillDepth"
+SavesOnePicture = "tatolab.ai.tat_1166_still_textures:SavesOnePicture"
+SyntheticLoad = "tatolab.ai.tat_1166_load_node:SyntheticLoad"
 
 [tool.tatolab.catalog]
 category = "Effects"

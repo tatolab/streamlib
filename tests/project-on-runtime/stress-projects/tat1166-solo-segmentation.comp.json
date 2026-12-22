@@ -1,0 +1,51 @@
+{
+  "asset": "3314f675-c60b-57a8-b3a9-9c2bb772663a",
+  "display_name": "tat1166-solo-segmentation",
+  "links": [
+    {
+      "source": {
+        "node": "3fa4ba45-0772-5f1b-802b-03e3389c3a3f",
+        "port": "video"
+      },
+      "target": {
+        "node": "1d9f49b4-d81e-5d77-8ac9-7ceee0e70441",
+        "port": "video"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "3fa4ba45-0772-5f1b-802b-03e3389c3a3f",
+      "input_values": {
+        "height": 720,
+        "width": 1280
+      },
+      "name": "pattern",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          300
+        ]
+      },
+      "type": "tatolab.testpattern:TestPatternSource"
+    },
+    {
+      "id": "1d9f49b4-d81e-5d77-8ac9-7ceee0e70441",
+      "input_values": {
+        "record_each_inference": true,
+        "gpu_turn": "unpaced",
+        "save_output_to": "~/worktrees/scratch/tat-1166/still/segmenter-mask.npy"
+      },
+      "name": "segment_body_parts",
+      "studio": {
+        "contract": 1,
+        "position": [
+          250,
+          300
+        ]
+      },
+      "type": "tatolab.ai.segment_body_parts:SegmentBodyParts"
+    }
+  ]
+}
