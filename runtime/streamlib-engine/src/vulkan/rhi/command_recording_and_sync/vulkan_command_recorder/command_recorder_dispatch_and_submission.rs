@@ -5,6 +5,13 @@
 
 use super::*;
 
+/// One offscreen pass checked against its kernel, for the recording that
+/// checked it to record.
+pub(crate) struct OffscreenPassOfARecording<'draw> {
+    kernel: &'draw crate::vulkan::rhi::VulkanGraphicsKernelInner,
+    checked: crate::vulkan::rhi::OffscreenPassChecked,
+}
+
 impl RhiCommandRecorderInner {
     /// Record a compute dispatch via [`VulkanComputeKernel::record`]
     /// into the recorder's command buffer.
@@ -49,35 +56,71 @@ impl RhiCommandRecorderInner {
         )
     }
 
-    /// Record one offscreen pass of a graphics kernel into the recorder's
-    /// command buffer. See
-    /// [`crate::vulkan::rhi::VulkanGraphicsKernel::record_offscreen_pass_behind_its_barriers`].
-    pub(crate) fn record_offscreen_graphics_pass(
+    /// Check one offscreen pass of a graphics kernel for this recording,
+    /// which keeps the kernel. See
+    /// [`crate::vulkan::rhi::VulkanGraphicsKernelInner::check_an_offscreen_pass`].
+    pub(crate) fn check_an_offscreen_graphics_pass<'draw>(
         &mut self,
-        draw_bindings: &crate::vulkan::rhi::StagedKernelBindings,
+        draw_bindings: &'draw crate::vulkan::rhi::StagedKernelBindings,
         slot: u32,
         color_targets: &[crate::vulkan::rhi::OffscreenColorTarget<'_>],
         depth_target: Option<crate::vulkan::rhi::OffscreenDepthTarget<'_>>,
         extent: (u32, u32),
         draw: crate::vulkan::rhi::OffscreenDraw,
-        barriers: &crate::vulkan::rhi::BarrierBatch,
-    ) -> Result<()> {
-        self.expect_recording("record_offscreen_graphics_pass")?;
+    ) -> Result<OffscreenPassOfARecording<'draw>> {
+        self.expect_recording("check_an_offscreen_graphics_pass")?;
         let staged = draw_bindings.staged_through_slot(slot)?;
         self.keep_a_kernel_recorded(AKernelBeingRecorded::Graphics(draw_bindings.kernel()));
-        draw_bindings
-            .kernel()
-            .host_inner()
-            .record_offscreen_pass_behind_its_barriers(
-                self.command_buffer,
+        let kernel = draw_bindings.kernel().host_inner();
+        Ok(OffscreenPassOfARecording {
+            kernel,
+            checked: kernel.check_an_offscreen_pass(
                 slot,
                 staged,
                 color_targets,
                 depth_target,
                 extent,
                 draw,
-                || self.record_barrier_batch(barriers),
-            )
+            )?,
+        })
+    }
+
+    /// Record `passes`, which draw into the same targets, in one rendering
+    /// scope behind `barriers`, which leave each target in its attachment
+    /// layout: the targets start as the first pass says, are stored as
+    /// `stores` says, and a GPU timestamp mark follows each draw.
+    pub(crate) fn record_a_rendering_scope(
+        &mut self,
+        passes: &[OffscreenPassOfARecording<'_>],
+        stores: &[crate::vulkan::rhi::AttachmentStore],
+        barriers: &crate::vulkan::rhi::BarrierBatch,
+    ) -> Result<()> {
+        let Some(first) = passes.first() else {
+            return Ok(());
+        };
+        if let Some(pass) = passes
+            .iter()
+            .find(|pass| pass.checked.attachment_count() != stores.len())
+        {
+            return Err(Error::GpuError(format!(
+                "RhiCommandRecorder '{}': a rendering scope stores {} targets, and a pass of it \
+                 draws into {}",
+                self.label,
+                stores.len(),
+                pass.checked.attachment_count()
+            )));
+        }
+        self.record_barrier_batch(barriers)?;
+        first
+            .kernel
+            .begin_the_rendering_scope_of(self.command_buffer, &first.checked, stores);
+        for pass in passes {
+            pass.kernel
+                .record_the_draw_of(self.command_buffer, &pass.checked);
+            self.record_a_gpu_timestamp_mark();
+        }
+        first.kernel.end_the_rendering_scope(self.command_buffer);
+        Ok(())
     }
 
     /// Submit with the given semaphore waits and signals. Mirrors

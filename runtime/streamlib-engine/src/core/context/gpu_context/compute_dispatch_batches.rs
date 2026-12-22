@@ -275,7 +275,7 @@ impl GpuContext {
             })?;
         }
         let passes = self.lower_the_pass_list(&bound)?;
-        let in_flight = self.submit_the_lowered_passes(&passes)?;
+        let in_flight = self.submit_the_lowered_passes(&passes, None)?;
         in_flight.hold_until_its_submission_completes(Box::new(WhatAComputeBatchReads {
             passes,
             bound,

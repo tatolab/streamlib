@@ -435,6 +435,7 @@ pub(super) fn run_one_tick(
         passes: resolved_passes,
         selectors,
         history_fallbacks,
+        compiles_kept,
         ..
     } = resolved;
     let fallbacks_this_tick: Vec<&TemporalHistoryFallback> = history_fallbacks
@@ -583,14 +584,16 @@ pub(super) fn run_one_tick(
     // A tick of a compile records its passes on this thread while the rest
     // of its compile record theirs, and is submitted with them.
     let (passes, in_flight) = if turn.submits_with_the_rest_of_its_compile() {
-        let prepared = host_gpu_context.prepare_the_lowered_passes_to_submit_with_others(passes);
+        let prepared = host_gpu_context
+            .prepare_the_lowered_passes_to_submit_with_others(passes, compiles_kept.as_ref());
         let PassListSubmittedWithOthers { passes, in_flight } = turn
             .submitting_with_the_rest_of_its_compile(prepared, |prepared| {
                 host_gpu_context.submit_the_pass_lists_prepared_together(prepared)
             });
         (passes, in_flight?)
     } else {
-        let in_flight = host_gpu_context.submit_the_lowered_passes(&passes)?;
+        let in_flight =
+            host_gpu_context.submit_the_lowered_passes(&passes, compiles_kept.as_ref())?;
         (passes, in_flight)
     };
     // A list binding a storage buffer another process may import is noted on

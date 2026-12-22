@@ -84,7 +84,7 @@ pub use command_recording_and_sync::vulkan_command_recorder::{
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
-    WholeTextureClearedTo, one_barrier_over_the_whole_of,
+    OffscreenPassOfARecording, WholeTextureClearedTo, one_barrier_over_the_whole_of,
 };
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -101,7 +101,9 @@ pub(crate) use kernels::vulkan_compute_kernel::COMPUTE_BATCH_DESCRIPTOR_SETS;
 pub use kernels::vulkan_compute_kernel::{ComputeKernelDispatch, VulkanComputeKernel};
 pub(crate) use streamlib_consumer_rhi::SampledImageReadLayout;
 
-pub(crate) use kernels::vulkan_graphics_kernel::StagedKernelBindings;
+pub(crate) use kernels::vulkan_graphics_kernel::{
+    AttachmentStore, OffscreenPassChecked, StagedKernelBindings, VulkanGraphicsKernelInner,
+};
 pub use kernels::vulkan_graphics_kernel::{
     OffscreenAttachmentStart, OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw,
     VulkanGraphicsKernel,

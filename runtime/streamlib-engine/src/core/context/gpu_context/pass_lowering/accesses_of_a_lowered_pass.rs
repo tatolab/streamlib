@@ -4,7 +4,9 @@
 //! What each lowered pass reads and writes, as the render graph plans its
 //! barriers from it.
 
-use super::super::pass_declaration::{AccessUsage, PassDeclaration, PassKind, ResourceAccess};
+use super::super::pass_declaration::{
+    AccessUsage, DeclaredResource, PassDeclaration, PassKind, ResourceAccess,
+};
 use super::super::render_graph_compile::{
     GraphAccessKind, GraphPassKind, kind_of_the_access, shader_stages_of,
 };
@@ -24,6 +26,11 @@ pub(crate) struct LoweredAccess {
     pub(crate) layers: Range<u32>,
     /// Whether those levels and layers hold texels the pass does not reach.
     pub(crate) leaves_texels_alone: bool,
+    /// The slice of a volume it draws into, whose image has the one layer.
+    pub(crate) volume_slice: Option<u32>,
+    /// Whether the engine holds the resource for its list alone, a transient:
+    /// written and read within the list.
+    pub(crate) of_a_transient: bool,
 }
 
 impl LoweredAccess {
@@ -46,6 +53,8 @@ pub(super) fn the_accesses_of(
     pass: &PassDeclaration,
 ) -> Result<Vec<LoweredAccess>> {
     let pass_kind = GraphPassKind::of_the_declared(&pass.kind);
+    let copies_between_two_textures =
+        pass_kind == GraphPassKind::Copy && every_side_is_a_texture(bound, pass)?;
     let mut declared: Vec<&ResourceAccess> = pass.accesses.iter().collect();
     declared.sort_by_key(|access| match access.usage {
         AccessUsage::ColorTarget { location } => (1, location),
@@ -74,7 +83,8 @@ pub(super) fn the_accesses_of(
         let bound_to = bound.bound_of_the_access(access)?;
         let (surface_id, resource) = (&bound_to.surface_id, &bound_to.resource);
         refuse_subresources_the_bound_texture_does_not_hold(surface_id, access, resource)?;
-        let (levels, layers) = the_subresources_reached(access, resource, pass_kind);
+        let (levels, layers) =
+            the_subresources_reached(access, resource, pass_kind, copies_between_two_textures);
         lowered.push(LoweredAccess {
             bound: Arc::clone(bound_to),
             kind: kind_of_the_access(access, pass_kind),
@@ -82,6 +92,11 @@ pub(super) fn the_accesses_of(
             levels,
             layers,
             leaves_texels_alone: a_draw_leaves_texels_alone(access, resource, &pass.kind),
+            volume_slice: the_volume_slice_drawn(access, resource),
+            of_a_transient: matches!(
+                bound.list().resources().get(access.resource),
+                Some(DeclaredResource::Transient(_))
+            ),
         });
     }
     Ok(lowered)
@@ -113,14 +128,30 @@ fn refuse_subresources_the_bound_texture_does_not_hold(
     )))
 }
 
-/// The levels and array layers of `resource`'s image that `access` reaches.
-/// A copy names one level of its sides but reaches every level and face the
-/// two share, and a volume's slices are drawn as layers though its image has
-/// one.
+/// Whether `pass` names nothing but textures.
+fn every_side_is_a_texture(
+    bound: &PassListBoundForOneSubmission,
+    pass: &PassDeclaration,
+) -> Result<bool> {
+    for access in &pass.accesses {
+        let bound_to = bound.bound_of_the_access(access)?;
+        if !matches!(bound_to.resource, BoundResource::Texture(_)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The levels and array layers of `resource`'s image that `access` reaches,
+/// whatever level a copy or a clear names. A clear, and a copy between two
+/// textures, reach every level and face; a copy with a buffer on a side
+/// reaches level 0 of layer 0 alone, all the pixels a buffer holds. A volume's
+/// slices are drawn as layers though its image has one.
 fn the_subresources_reached(
     access: &ResourceAccess,
     resource: &BoundResource,
     pass_kind: GraphPassKind,
+    copies_between_two_textures: bool,
 ) -> (Range<u32>, Range<u32>) {
     let BoundResource::Texture(registration) = resource else {
         return (0..1, 0..1);
@@ -128,8 +159,11 @@ fn the_subresources_reached(
     let texture = registration.texture().vulkan_inner();
     let every_level = 0..texture.mip_level_count();
     let every_layer = 0..texture.array_layer_count();
-    if pass_kind == GraphPassKind::Copy {
-        return (every_level, every_layer);
+    match pass_kind {
+        GraphPassKind::Clear => return (every_level, every_layer),
+        GraphPassKind::Copy if copies_between_two_textures => return (every_level, every_layer),
+        GraphPassKind::Copy => return (0..1, 0..1),
+        GraphPassKind::Raster { .. } | GraphPassKind::Compute | GraphPassKind::MipChainFill => {}
     }
     if every_layer.end == 1 {
         return (access.subresources.mip_levels.clone(), every_layer);
@@ -157,9 +191,24 @@ fn a_draw_leaves_texels_alone(
         return false;
     };
     let texture = registration.texture();
-    texture.shape().drawable_layer_count() > texture.shape().array_layer_count()
+    the_volume_slice_drawn(access, resource).is_some()
         || texture
             .vulkan_inner()
             .mip_level_extent(access.subresources.mip_levels.start)
             != raster.extent
+}
+
+/// The slice `access` draws into of a volume of more than one, whose image
+/// has the one layer; `None` for any other access.
+fn the_volume_slice_drawn(access: &ResourceAccess, resource: &BoundResource) -> Option<u32> {
+    let (
+        AccessUsage::ColorTarget { .. } | AccessUsage::DepthTarget,
+        BoundResource::Texture(registration),
+    ) = (access.usage, resource)
+    else {
+        return None;
+    };
+    let shape = registration.texture().shape();
+    (shape.drawable_layer_count() > shape.array_layer_count())
+        .then_some(access.subresources.array_layers.start)
 }

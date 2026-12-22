@@ -5,7 +5,7 @@
 //! runs the barriers and passes in order over every subresource as the
 //! Vulkan memory model reads them, each earlier access tracked on its own,
 //! and names the first access that would race, read a layout it is not in,
-//! or read what a discard threw away.
+//! or read what a discard, or a target not stored, threw away.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,14 +17,16 @@ use super::super::scope_of_an_access::{
 };
 use super::super::subresource_states::LastWrite;
 use super::super::{
-    AfterTheGraph, CompiledRenderGraph, GraphPassKind, GraphResourceKey, RenderGraphOfOneCompile,
-    SubresourceState,
+    AfterTheGraph, AttachmentStart, CompiledRenderGraph, GraphAccess, GraphAccessKind,
+    GraphBarrierBatch, GraphPassKind, GraphResource, GraphResourceKey, PassOfTheGraph,
+    RenderGraphOfOneCompile, RenderingScope, TargetLoad, TargetStore,
 };
-use crate::vulkan::rhi::{BarrierBatch, StagesAndAccesses, VulkanAccess, VulkanStage};
+use super::contents_checker::check_what_each_pass_reads_and_the_graph_leaves;
+use crate::vulkan::rhi::{AttachmentStore, StagesAndAccesses, VulkanAccess, VulkanStage};
 
 /// One subresource: a resource by its place among the graph's, then a
 /// level, then a layer.
-type SubresourceKey = (usize, u32, u32);
+pub(super) type SubresourceKey = (usize, u32, u32);
 
 /// One earlier access to a subresource, and how far barriers carried it.
 #[derive(Clone, Debug)]
@@ -111,6 +113,8 @@ struct ReferenceSubresource {
     holds_something: bool,
     /// Whether a discard threw away what something wrote.
     discarded_what_was_written: bool,
+    /// Whether the pass whose target was not stored declared it so.
+    discarded_as_declared: bool,
 }
 
 fn each_bit_of(bits: u64) -> impl Iterator<Item = u64> {
@@ -120,7 +124,7 @@ fn each_bit_of(bits: u64) -> impl Iterator<Item = u64> {
 }
 
 /// Each subresource an access names, as its scope.
-fn subresources_named(
+pub(super) fn subresources_named(
     graph: &RenderGraphOfOneCompile,
     access: &super::super::GraphAccess,
 ) -> (AccessScope, Vec<SubresourceKey>) {
@@ -148,13 +152,15 @@ fn subresources_named(
 }
 
 /// Check `compiled`, compiled from `graph`, against the reference: the
-/// first wrong thing it finds, named.
+/// first wrong thing it finds, named, that it reads and leaves other than
+/// declared among them.
 pub(super) fn check_against_the_reference(
     graph: &RenderGraphOfOneCompile,
     compiled: &CompiledRenderGraph,
 ) -> Result<(), String> {
     let mut subresources = entering_the_graph(graph);
-    run_the_compiled_graph(graph, compiled, &mut subresources)
+    run_the_compiled_graph(graph, compiled, &mut subresources)?;
+    check_what_each_pass_reads_and_the_graph_leaves(graph, compiled)
 }
 
 /// Check `later`, compiled from `later_graph`, run after `earlier`, compiled
@@ -169,18 +175,24 @@ pub(super) fn check_one_graph_after_another(
     let mut subresources = entering_the_graph(earlier_graph);
     run_the_compiled_graph(earlier_graph, earlier, &mut subresources)
         .map_err(|why| format!("the earlier graph: {why}"))?;
+    // A target its pass declared not kept holds whatever it holds, for
+    // whatever reads it next.
+    for ((index, ..), subresource) in &mut subresources {
+        subresource.holds_something = holds_something_as_it_enters(&later_graph.resources[*index]);
+        subresource.discarded_what_was_written = false;
+    }
     for ((index, level, layer), subresource) in &mut subresources {
         let resource = &earlier_graph.resources[*index];
-        if resource.after_the_graph != AfterTheGraph::LeftForLaterReaders
-            || !touched_by_a_pass(earlier_graph, *index)
+        if !left_for_later_readers(resource)
+            || !holds_or_was_touched_by(earlier_graph, earlier, *index)
         {
             continue;
         }
         let (readers, layout) = match resource.key {
-            GraphResourceKey::Image(_) => (
-                where_a_later_reader_reads_an_image_in(resource.rests_in),
-                Some(resource.rests_in),
-            ),
+            GraphResourceKey::Image(_) => {
+                let layout = layout_later_readers_read_in(resource);
+                (where_a_later_reader_reads_an_image_in(layout), Some(layout))
+            }
             GraphResourceKey::Buffer(_) => (where_a_later_reader_reads_a_buffer(), None),
         };
         for stage in each_bit_of(readers.stages.0) {
@@ -201,12 +213,43 @@ pub(super) fn check_one_graph_after_another(
         .map_err(|why| format!("the later graph: {why}"))
 }
 
-/// Whether a pass of `graph` names the resource at `index`.
-fn touched_by_a_pass(graph: &RenderGraphOfOneCompile, index: usize) -> bool {
-    graph
-        .passes
+/// Whether later work reads what `resource` is left holding without its
+/// states telling it how.
+fn left_for_later_readers(resource: &GraphResource) -> bool {
+    matches!(
+        resource.after_the_graph,
+        AfterTheGraph::LeftForLaterReaders | AfterTheGraph::LeftInTheLayoutItEnteredIn
+    )
+}
+
+/// The layout the later readers of `resource`, an image, read it in: a
+/// layout to come back to is the one it entered in, and `GENERAL` serves
+/// where that is none.
+fn layout_later_readers_read_in(resource: &GraphResource) -> VulkanLayout {
+    if resource.after_the_graph != AfterTheGraph::LeftInTheLayoutItEnteredIn {
+        resource.rests_in
+    } else if resource.entry.layout == VulkanLayout::UNDEFINED {
+        VulkanLayout::GENERAL
+    } else {
+        resource.entry.layout
+    }
+}
+
+/// Whether a pass `compiled` runs names the resource at `index` of `graph`, or
+/// one it leaves out does and the resource entered holding something: there is
+/// nothing to leave for a reader in one nothing has written.
+fn holds_or_was_touched_by(
+    graph: &RenderGraphOfOneCompile,
+    compiled: &CompiledRenderGraph,
+    index: usize,
+) -> bool {
+    let names_it =
+        |pass: &PassOfTheGraph| pass.accesses.iter().any(|access| access.resource == index);
+    compiled
+        .order
         .iter()
-        .any(|pass| pass.accesses.iter().any(|access| access.resource == index))
+        .any(|&pass| names_it(&graph.passes[pass]))
+        || (!graph.resources[index].entry.was_never_written() && graph.passes.iter().any(names_it))
 }
 
 /// Every subresource of `graph`'s resources, in the state each enters in.
@@ -217,7 +260,7 @@ fn entering_the_graph(
     for (index, resource) in graph.resources.iter().enumerate() {
         for layer in 0..resource.array_layers {
             for level in 0..resource.mip_levels {
-                subresources.insert((index, level, layer), entering(resource.entry));
+                subresources.insert((index, level, layer), entering(resource));
             }
         }
     }
@@ -231,16 +274,10 @@ fn run_the_compiled_graph(
     compiled: &CompiledRenderGraph,
     subresources: &mut BTreeMap<SubresourceKey, ReferenceSubresource>,
 ) -> Result<(), String> {
-    let resource_of = |key: GraphResourceKey| {
-        graph
-            .resources
-            .iter()
-            .position(|resource| resource.key == key)
-            .expect("a barrier names a resource of the graph")
-    };
+    check_the_rendering_scopes(graph, compiled)?;
     for (place, &pass_index) in compiled.order.iter().enumerate() {
         let pass = &graph.passes[pass_index];
-        run_the_barriers(&compiled.barriers_before[place], subresources, &resource_of)
+        run_the_barriers(&compiled.barriers_before[place], subresources)
             .map_err(|why| format!("before {}: {why}", pass.name))?;
         let mut accesses_of_the_pass: BTreeMap<SubresourceKey, Vec<AccessScope>> = BTreeMap::new();
         for access in &pass.accesses {
@@ -254,6 +291,8 @@ fn run_the_compiled_graph(
                 .map_err(|why| format!("{}: {why}", pass.name))?;
             continue;
         }
+        check_how_the_targets_start(pass, &compiled.attachment_starts[place], subresources)
+            .map_err(|why| format!("{}: {why}", pass.name))?;
         for (key, scopes) in &accesses_of_the_pass {
             for scope in scopes {
                 check_one_access(&subresources[key], scope)
@@ -268,14 +307,22 @@ fn run_the_compiled_graph(
                 record_one_access(subresource, scope);
             }
         }
+        if let Some(scope) = compiled
+            .rendering_scopes
+            .iter()
+            .find(|scope| scope.passes.contains(&place))
+        {
+            draw_a_pass_of(scope, place, pass, subresources);
+        }
     }
-    run_the_barriers(&compiled.closing_barriers, subresources, &resource_of)
+    run_the_barriers(&compiled.closing_barriers, subresources)
         .map_err(|why| format!("closing: {why}"))?;
-    check_the_graph_closed(graph, subresources)
+    check_the_graph_closed(graph, compiled, subresources)
 }
 
-/// What the reference knows of a subresource entering as `entry`.
-fn entering(entry: SubresourceState) -> ReferenceSubresource {
+/// What the reference knows of a subresource of `resource` as it enters.
+fn entering(resource: &GraphResource) -> ReferenceSubresource {
+    let entry = resource.entry;
     let latest_write = match entry.last_write {
         LastWrite::Nothing | LastWrite::VisibleToEveryLaterCommand => None,
         LastWrite::In(written) if written.is_nothing() && entry.visible_to.is_nothing() => {
@@ -294,9 +341,17 @@ fn entering(entry: SubresourceState) -> ReferenceSubresource {
         } else {
             vec![EarlierAccess::read_in(entry.reads.stages)]
         },
-        holds_something: !entry.was_never_written(),
+        holds_something: holds_something_as_it_enters(resource),
         discarded_what_was_written: false,
+        discarded_as_declared: false,
     }
+}
+
+/// Whether a pass may read what `resource` holds as the graph starts: never
+/// for one held for the graph's passes alone, whatever an earlier graph left.
+pub(super) fn holds_something_as_it_enters(resource: &GraphResource) -> bool {
+    resource.after_the_graph != AfterTheGraph::HeldForThePassesAlone
+        && !resource.entry.was_never_written()
 }
 
 /// One barrier on one subresource: its source, destination and layouts.
@@ -309,19 +364,17 @@ type OneSubresourceBarrier = (
 
 /// Run one batch of barriers.
 fn run_the_barriers(
-    batch: &BarrierBatch,
+    batch: &GraphBarrierBatch,
     subresources: &mut BTreeMap<SubresourceKey, ReferenceSubresource>,
-    resource_of: &impl Fn(GraphResourceKey) -> usize,
 ) -> Result<(), String> {
     let wide_stages = VulkanStage::ALL_COMMANDS.0 | VulkanStage::ALL_GRAPHICS.0;
     let wide_accesses = VulkanAccess::MEMORY_READ.0 | VulkanAccess::MEMORY_WRITE.0;
     let mut each_barrier: Vec<OneSubresourceBarrier> = Vec::new();
     for image in &batch.images {
-        let resource = resource_of(GraphResourceKey::Image(image.image));
         for layer in image.layers.clone() {
             for level in image.levels.clone() {
                 each_barrier.push((
-                    (resource, level, layer),
+                    (image.image, level, layer),
                     image.src,
                     image.dst,
                     Some((image.old_layout, image.new_layout)),
@@ -330,8 +383,7 @@ fn run_the_barriers(
         }
     }
     for buffer in &batch.buffers {
-        let resource = resource_of(GraphResourceKey::Buffer(buffer.buffer));
-        each_barrier.push(((resource, 0, 0), buffer.src, buffer.dst, None));
+        each_barrier.push(((buffer.buffer, 0, 0), buffer.src, buffer.dst, None));
     }
     let mut named_once = BTreeSet::new();
     for (key, src, dst, layouts) in each_barrier {
@@ -457,6 +509,7 @@ fn record_one_access(subresource: &mut ReferenceSubresource, scope: &AccessScope
         subresource.reads_since.clear();
         subresource.holds_something = true;
         subresource.discarded_what_was_written = false;
+        subresource.discarded_as_declared = false;
     } else {
         subresource
             .reads_since
@@ -526,25 +579,49 @@ fn run_the_mip_chain_fill(
 /// Whether each resource ends as what follows the graph reads it.
 fn check_the_graph_closed(
     graph: &RenderGraphOfOneCompile,
+    compiled: &CompiledRenderGraph,
     subresources: &BTreeMap<SubresourceKey, ReferenceSubresource>,
 ) -> Result<(), String> {
     for (index, resource) in graph.resources.iter().enumerate() {
-        if !touched_by_a_pass(graph, index) {
+        if !holds_or_was_touched_by(graph, compiled, index) {
+            let said_written = !compiled.states_left[index].was_never_written();
+            if resource.entry.was_never_written() && said_written {
+                return Err(format!(
+                    "{} is left as though written, and no pass touched it",
+                    resource.name
+                ));
+            }
             continue;
         }
         let mine: Vec<&ReferenceSubresource> = subresources
             .range((index, 0, 0)..(index + 1, 0, 0))
             .map(|(_, subresource)| subresource)
             .collect();
+        if resource.after_the_graph != AfterTheGraph::HeldForThePassesAlone
+            && mine.iter().any(|subresource| {
+                subresource.discarded_what_was_written
+                    && !(subresource.discarded_as_declared
+                        && resource.after_the_graph == AfterTheGraph::KeptAsLeft)
+            })
+        {
+            return Err(format!(
+                "{} ends holding nothing, and no pass declared it so",
+                resource.name
+            ));
+        }
         let is_an_image = matches!(resource.key, GraphResourceKey::Image(_));
         match (resource.after_the_graph, is_an_image) {
-            (AfterTheGraph::LeftForLaterReaders, true) => {
-                let readers = where_a_later_reader_reads_an_image_in(resource.rests_in);
+            (
+                AfterTheGraph::LeftForLaterReaders | AfterTheGraph::LeftInTheLayoutItEnteredIn,
+                true,
+            ) => {
+                let layout = layout_later_readers_read_in(resource);
+                let readers = where_a_later_reader_reads_an_image_in(layout);
                 for subresource in mine {
-                    if subresource.layout != resource.rests_in {
+                    if subresource.layout != layout {
                         return Err(format!(
                             "{} is left in {:?}, not {:?}",
-                            resource.name, subresource.layout, resource.rests_in
+                            resource.name, subresource.layout, layout
                         ));
                     }
                     if let Some(write) = &subresource.latest_write
@@ -595,7 +672,7 @@ fn check_the_graph_closed(
 pub(super) fn reads_what_nothing_wrote(graph: &RenderGraphOfOneCompile, order: &[usize]) -> bool {
     let mut written: BTreeSet<SubresourceKey> = BTreeSet::new();
     for (index, resource) in graph.resources.iter().enumerate() {
-        if !resource.entry.was_never_written() {
+        if holds_something_as_it_enters(resource) {
             for layer in 0..resource.array_layers {
                 for level in 0..resource.mip_levels {
                     written.insert((index, level, layer));
@@ -627,4 +704,139 @@ pub(super) fn reads_what_nothing_wrote(graph: &RenderGraphOfOneCompile, order: &
         }
     }
     false
+}
+
+/// The targets of `pass`, each with how it starts and what it keeps.
+pub(super) fn targets_named(pass: &PassOfTheGraph) -> Vec<(&GraphAccess, TargetLoad, TargetStore)> {
+    pass.accesses
+        .iter()
+        .filter_map(|access| match access.kind {
+            GraphAccessKind::ColorTarget { load, store }
+            | GraphAccessKind::DepthTarget { load, store } => Some((access, load, store)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The subresource a target draws into.
+pub(super) fn subresource_drawn(target: &GraphAccess) -> SubresourceKey {
+    (target.resource, target.levels.start, target.layers.start)
+}
+
+/// Whether every draw is in one rendering scope and nothing else is in any,
+/// and each scope could be recorded: no barrier inside it, and every pass
+/// after its first drawing over the same pixels of the same targets.
+fn check_the_rendering_scopes(
+    graph: &RenderGraphOfOneCompile,
+    compiled: &CompiledRenderGraph,
+) -> Result<(), String> {
+    let mut scopes_holding = vec![0; compiled.order.len()];
+    for scope in &compiled.rendering_scopes {
+        let passes: Vec<&PassOfTheGraph> = compiled.order[scope.passes.clone()]
+            .iter()
+            .map(|pass| &graph.passes[*pass])
+            .collect();
+        let Some(first) = passes.first() else {
+            return Err("a rendering scope holds no pass".to_owned());
+        };
+        let drawn = |pass: &PassOfTheGraph| -> Vec<(SubresourceKey, Option<u32>)> {
+            targets_named(pass)
+                .into_iter()
+                .map(|(target, ..)| (subresource_drawn(target), target.volume_slice))
+                .collect()
+        };
+        if scope.stores.len() != drawn(first).len() {
+            return Err(format!(
+                "{}'s scope stores other than its targets",
+                first.name
+            ));
+        }
+        for place in scope.passes.clone() {
+            scopes_holding[place] += 1;
+        }
+        for (place, pass) in scope.passes.clone().zip(&passes).skip(1) {
+            if compiled.barriers_before[place] != GraphBarrierBatch::default() {
+                return Err(format!("{} has a barrier inside a scope", pass.name));
+            }
+            if pass.kind != first.kind || drawn(pass) != drawn(first) {
+                return Err(format!("{} draws elsewhere than its scope", pass.name));
+            }
+            if targets_named(pass)
+                .iter()
+                .any(|(_, load, _)| *load != TargetLoad::Keep)
+            {
+                return Err(format!("{} starts a target inside a scope", pass.name));
+            }
+        }
+    }
+    for (place, &pass) in compiled.order.iter().enumerate() {
+        let is_a_draw = matches!(graph.passes[pass].kind, GraphPassKind::Raster { .. });
+        if scopes_holding[place] != usize::from(is_a_draw) {
+            return Err(format!(
+                "{} is in {} rendering scopes",
+                graph.passes[pass].name, scopes_holding[place]
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Whether each target of `pass` starts as it declared: a kept one loaded
+/// where something wrote it, and cleared where nothing did.
+fn check_how_the_targets_start(
+    pass: &PassOfTheGraph,
+    starts: &[AttachmentStart],
+    subresources: &BTreeMap<SubresourceKey, ReferenceSubresource>,
+) -> Result<(), String> {
+    let expected: Vec<AttachmentStart> = targets_named(pass)
+        .into_iter()
+        .map(|(target, load, _)| match load {
+            TargetLoad::Clear => AttachmentStart::ClearedToItsValue,
+            TargetLoad::DontCare => AttachmentStart::NotCaredFor,
+            TargetLoad::Keep if subresources[&subresource_drawn(target)].holds_something => {
+                AttachmentStart::Loaded
+            }
+            TargetLoad::Keep => AttachmentStart::ClearedAsNeverWritten,
+        })
+        .collect();
+    if starts != expected {
+        return Err(format!("its targets start {starts:?}, not {expected:?}"));
+    }
+    Ok(())
+}
+
+/// What drawing `pass`, at `place` of `scope`, leaves its targets as: ready
+/// for the scope's next draw, which runs after it in rasterization order, or
+/// past its last, gone where the scope does not store them.
+fn draw_a_pass_of(
+    scope: &RenderingScope,
+    place: usize,
+    pass: &PassOfTheGraph,
+    subresources: &mut BTreeMap<SubresourceKey, ReferenceSubresource>,
+) {
+    let is_the_last = place + 1 == scope.passes.end;
+    for ((target, _, declared), stored) in targets_named(pass).into_iter().zip(&scope.stores) {
+        let subresource = subresources
+            .get_mut(&subresource_drawn(target))
+            .expect("every subresource is tracked");
+        if !is_the_last {
+            let write = subresource
+                .latest_write
+                .as_mut()
+                .expect("a draw writes its targets");
+            write.available = true;
+            write.ordered_before |= write.stages;
+            write.visible_to.push((
+                write.stages,
+                VulkanAccess::COLOR_ATTACHMENT_READ.0
+                    | VulkanAccess::COLOR_ATTACHMENT_WRITE.0
+                    | VulkanAccess::DEPTH_STENCIL_ATTACHMENT_READ.0
+                    | VulkanAccess::DEPTH_STENCIL_ATTACHMENT_WRITE.0,
+            ));
+        } else if *stored == AttachmentStore::NotStored {
+            subresource.holds_something = false;
+            subresource.discarded_what_was_written = true;
+            subresource.discarded_as_declared = declared == TargetStore::Discard;
+        }
+    }
 }

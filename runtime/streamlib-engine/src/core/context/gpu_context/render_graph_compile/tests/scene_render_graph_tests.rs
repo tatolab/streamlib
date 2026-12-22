@@ -103,6 +103,7 @@ fn scene_render_graph() -> RenderGraphOfOneCompile {
                 rests_in: VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
                 after_the_graph: match declared {
                     DeclaredResource::Exported(_) => AfterTheGraph::LeftForLaterReaders,
+                    DeclaredResource::Transient(_) => AfterTheGraph::HeldForThePassesAlone,
                     _ => AfterTheGraph::KeptAsLeft,
                 },
             });
@@ -135,6 +136,7 @@ fn passes_of_a_list(
                         levels: access.subresources.mip_levels.clone(),
                         layers: access.subresources.array_layers.clone(),
                         leaves_texels_alone: false,
+                        volume_slice: None,
                     })
                     .collect(),
             }

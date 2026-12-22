@@ -933,15 +933,18 @@ fn carry_the_gpu_times_found_complete(
             return true;
         };
         let mut each_pass = Vec::with_capacity(awaiting.passes_run.len());
-        for (pass, (_, time)) in awaiting
-            .passes_run
-            .iter()
-            .zip(completed.gpu_time_of_each_pass.iter().flatten())
-        {
+        for timed in completed.gpu_time_of_each_pass.iter().flatten() {
+            let Some(pass) = awaiting.passes_run.get(timed.place) else {
+                continue;
+            };
             // A place an answer cannot name, at or past the whole tick's
             // sentinel, is counted lost.
             match u16::try_from(*pass).ok().and_then(|pass| {
-                FrameProgramAnsweredGpuTime::of_a_pass(awaiting.tick, pass, nanoseconds_of(*time))
+                FrameProgramAnsweredGpuTime::of_a_pass(
+                    awaiting.tick,
+                    pass,
+                    nanoseconds_of(timed.time),
+                )
             }) {
                 Some(entry) => each_pass.push(entry),
                 None => lost += 1,

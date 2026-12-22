@@ -198,9 +198,9 @@ impl PassListsOfOneHelper {
                         gpu_time_of_each_pass: gpu_times.gpu_time_of_each_pass.map(|pass_times| {
                             pass_times
                                 .into_iter()
-                                .map(|(name, time)| EscalateResponseGpuTimeOfOnePass {
-                                    name,
-                                    ms: milliseconds_of(time),
+                                .map(|timed| EscalateResponseGpuTimeOfOnePass {
+                                    name: timed.name,
+                                    ms: milliseconds_of(timed.time),
                                 })
                                 .collect()
                         }),

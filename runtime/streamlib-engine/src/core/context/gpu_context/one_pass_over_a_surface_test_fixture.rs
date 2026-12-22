@@ -453,7 +453,7 @@ impl OnePassOverASurface {
             .into_iter()
             .map(|passes| {
                 self.gpu
-                    .prepare_the_lowered_passes_to_submit_with_others(passes)
+                    .prepare_the_lowered_passes_to_submit_with_others(passes, None)
             })
             .collect();
         for list in self.gpu.submit_the_pass_lists_prepared_together(prepared) {
@@ -467,7 +467,7 @@ impl OnePassOverASurface {
     /// Submit the list, answered before the GPU has run it.
     pub(crate) fn submit(&self) -> PassListInFlight {
         self.gpu
-            .submit_the_lowered_passes(&self.lowered)
+            .submit_the_lowered_passes(&self.lowered, None)
             .expect("the list is submitted")
     }
 
