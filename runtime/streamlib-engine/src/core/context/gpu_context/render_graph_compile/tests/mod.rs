@@ -8,6 +8,7 @@ mod contents_checker;
 mod culled_pass_tests;
 mod every_topological_order_tests;
 mod golden_barrier_list_tests;
+mod order_of_the_lists_tests;
 mod reference_checker;
 mod rendering_scope_tests;
 mod scene_render_graph_tests;
