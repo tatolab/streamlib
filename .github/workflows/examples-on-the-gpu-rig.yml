@@ -241,9 +241,9 @@ jobs:
       # The gate reads the baselines and the stress set as the base branch has them, never as
       # the pull request changes them, so a pull request cannot loosen its own gate through the
       # baseline files or the stress set. A push to main reads its own. The step fails when the
-      # base commit does not resolve or a file it holds cannot be read; a baseline the base
-      # commit does not hold is left out, and a base commit without a stress set has no gate
-      # yet, so the run reports only.
+      # base commit does not resolve or its tree or a file it holds cannot be read; a baseline
+      # the base commit does not hold is left out, and a base commit without a stress set has no
+      # gate yet, so the run reports only.
       - name: Take the baselines the gate reads
         id: baselines
         env:
@@ -258,7 +258,10 @@ jobs:
           fi
           stress_projects="tests/project-on-runtime/stress-projects"
           for name in rig-baseline-of-main.json rig-baseline-before-milestone-2.json rig-baseline-before-the-retained-frame-program.json stress-set.json; do
-            if ! git cat-file -e "$GATED_COMMIT:$stress_projects/$name" 2> /dev/null; then
+            # Listed empty only when the base commit holds no such path; a tree that cannot be
+            # read fails the step.
+            listed="$(git ls-tree "$GATED_COMMIT" -- "$stress_projects/$name")"
+            if [ -z "$listed" ]; then
               echo "::notice title=Stress benchmark::$GATED_COMMIT has no $name, so the gate leaves it out"
               continue
             fi
