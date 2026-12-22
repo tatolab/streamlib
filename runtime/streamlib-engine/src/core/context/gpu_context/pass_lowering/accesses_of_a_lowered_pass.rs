@@ -53,6 +53,8 @@ pub(super) fn the_accesses_of(
     pass: &PassDeclaration,
 ) -> Result<Vec<LoweredAccess>> {
     let pass_kind = GraphPassKind::of_the_declared(&pass.kind);
+    let copies_between_two_textures =
+        pass_kind == GraphPassKind::Copy && every_side_is_a_texture(bound, pass)?;
     let mut declared: Vec<&ResourceAccess> = pass.accesses.iter().collect();
     declared.sort_by_key(|access| match access.usage {
         AccessUsage::ColorTarget { location } => (1, location),
@@ -81,7 +83,8 @@ pub(super) fn the_accesses_of(
         let bound_to = bound.bound_of_the_access(access)?;
         let (surface_id, resource) = (&bound_to.surface_id, &bound_to.resource);
         refuse_subresources_the_bound_texture_does_not_hold(surface_id, access, resource)?;
-        let (levels, layers) = the_subresources_reached(access, resource, pass_kind);
+        let (levels, layers) =
+            the_subresources_reached(access, resource, pass_kind, copies_between_two_textures);
         lowered.push(LoweredAccess {
             bound: Arc::clone(bound_to),
             kind: kind_of_the_access(access, pass_kind),
@@ -125,14 +128,30 @@ fn refuse_subresources_the_bound_texture_does_not_hold(
     )))
 }
 
-/// The levels and array layers of `resource`'s image that `access` reaches.
-/// A copy names one level of its sides but reaches every level and face the
-/// two share, and a volume's slices are drawn as layers though its image has
-/// one.
+/// Whether `pass` names nothing but textures.
+fn every_side_is_a_texture(
+    bound: &PassListBoundForOneSubmission,
+    pass: &PassDeclaration,
+) -> Result<bool> {
+    for access in &pass.accesses {
+        let bound_to = bound.bound_of_the_access(access)?;
+        if !matches!(bound_to.resource, BoundResource::Texture(_)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The levels and array layers of `resource`'s image that `access` reaches,
+/// whatever level a copy names. A copy between two textures reaches every
+/// level and face the two share; one with a buffer on a side reaches level 0
+/// of layer 0 alone, all the pixels a buffer holds. A volume's slices are
+/// drawn as layers though its image has one.
 fn the_subresources_reached(
     access: &ResourceAccess,
     resource: &BoundResource,
     pass_kind: GraphPassKind,
+    copies_between_two_textures: bool,
 ) -> (Range<u32>, Range<u32>) {
     let BoundResource::Texture(registration) = resource else {
         return (0..1, 0..1);
@@ -141,7 +160,11 @@ fn the_subresources_reached(
     let every_level = 0..texture.mip_level_count();
     let every_layer = 0..texture.array_layer_count();
     if pass_kind == GraphPassKind::Copy {
-        return (every_level, every_layer);
+        return if copies_between_two_textures {
+            (every_level, every_layer)
+        } else {
+            (0..1, 0..1)
+        };
     }
     if every_layer.end == 1 {
         return (access.subresources.mip_levels.clone(), every_layer);

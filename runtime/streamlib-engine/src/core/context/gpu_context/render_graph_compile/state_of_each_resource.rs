@@ -93,10 +93,6 @@ impl StateOfOneResource {
             });
     }
 
-    pub(super) fn holds_anything_written(&self) -> bool {
-        self.0.each().iter().any(|kept| kept.written)
-    }
-
     /// Whether anything wrote the `(layer, level)` `subresource` of `resource`.
     pub(super) fn was_written_at(&self, resource: &GraphResource, subresource: (u32, u32)) -> bool {
         self.0

@@ -476,8 +476,8 @@ impl<'graph> PassesCompiledSoFar<'graph> {
     }
 }
 
-/// Refuse a copy or a mip-chain fill from an image no level or layer of
-/// which `states` says anything wrote: it holds no pixels to read.
+/// Refuse a copy or a mip-chain fill where `states` says nothing wrote any
+/// level or layer it reads of its source: there are no pixels to read.
 fn refuse_what_nothing_wrote(
     graph: &RenderGraphOfOneCompile,
     pass: &PassOfTheGraph,
@@ -492,7 +492,10 @@ fn refuse_what_nothing_wrote(
         if !resource.is_an_image() {
             continue;
         }
-        if !states[access.resource].holds_anything_written() {
+        let any_it_reads_is_written = access
+            .subresources_of(resource)
+            .any(|subresource| states[access.resource].was_written_at(resource, subresource));
+        if !any_it_reads_is_written {
             return Err(match pass.kind {
                 GraphPassKind::MipChainFill => format!(
                     "surface {} has never been written, so its level 0 holds nothing to fill \
