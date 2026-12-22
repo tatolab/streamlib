@@ -4,6 +4,7 @@
 //! The render graph compile's tests, all pure data: no device is opened.
 
 mod contents_checker;
+mod culled_pass_tests;
 mod every_topological_order_tests;
 mod golden_barrier_list_tests;
 mod reference_checker;

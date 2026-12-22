@@ -17,6 +17,7 @@ use super::super::{
 use super::RASTER;
 use super::reference_checker::{
     check_against_the_reference, check_one_graph_after_another, reads_what_nothing_wrote,
+    subresources_named,
 };
 use crate::core::context::gpu_context::pass_declaration::DependencyOver;
 use crate::vulkan::rhi::{ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage};
@@ -693,14 +694,91 @@ fn an_image_named_whole_compiles_as_one_named_level_by_level_does() {
     );
 }
 
+/// Whether `order` runs the passes it names of `graph` as the dependencies
+/// between them alone allow, the rest gone from the graph.
+fn the_passes_run_keep_every_dependency_between_them(
+    graph: &RenderGraphOfOneCompile,
+    order: &[usize],
+) -> bool {
+    let mut declared = order.to_vec();
+    declared.sort_unstable();
+    let of_those_run = RenderGraphOfOneCompile {
+        resources: graph.resources.clone(),
+        passes: declared
+            .iter()
+            .map(|pass| graph.passes[*pass].clone())
+            .collect(),
+    };
+    let places: Vec<usize> = order
+        .iter()
+        .filter_map(|pass| declared.binary_search(pass).ok())
+        .collect();
+    keeps_every_dependency(
+        declared.len(),
+        &dependencies_between_the_passes(&of_those_run),
+        &places,
+    )
+}
+
+/// A write of a pass of `graph` that `order` leaves out into what is there
+/// once the graph is done, or which a pass `order` runs reads, followed
+/// forwards from the write through the passes as declared.
+fn a_culled_write_something_reads(
+    graph: &RenderGraphOfOneCompile,
+    order: &[usize],
+) -> Option<String> {
+    let scopes_of = |pass: usize, wanted| {
+        graph.passes[pass]
+            .accesses
+            .iter()
+            .map(|access| subresources_named(graph, access))
+            .filter(move |(_, keys)| keys.contains(&wanted))
+            .map(|(scope, _)| scope)
+    };
+    for culled in (0..graph.passes.len()).filter(|pass| !order.contains(pass)) {
+        for access in &graph.passes[culled].accesses {
+            let (scope, written) = subresources_named(graph, access);
+            if !scope.writes_anything() {
+                continue;
+            }
+            let resource = &graph.resources[access.resource];
+            if resource.after_the_graph != AfterTheGraph::HeldForThePassesAlone {
+                return Some(format!(
+                    "culled {culled} wrote {}, which is kept",
+                    resource.name
+                ));
+            }
+            for key in written {
+                let mut run_after = (culled + 1..graph.passes.len())
+                    .filter(|pass| order.contains(pass))
+                    .filter(|pass| scopes_of(*pass, key).next().is_some());
+                let ends_it = run_after.find(|pass| {
+                    scopes_of(*pass, key).any(|scope| !scope.reads.is_nothing())
+                        || scopes_of(*pass, key).all(|scope| scope.discards)
+                });
+                if let Some(pass) = ends_it
+                    && scopes_of(pass, key).any(|scope| !scope.reads.is_nothing())
+                {
+                    return Some(format!(
+                        "pass {pass} reads {key:?}, which culled {culled} wrote"
+                    ));
+                }
+            }
+        }
+    }
+    None
+}
+
 /// A graph compiled in its declared order may still move a draw up to join
-/// the scope of one it draws over.
+/// the scope of one it draws over, and leave out a pass nothing reads.
 ///
 /// Fail-without-fix: let a draw move up past a pass that writes what it reads,
-/// and the order breaks a dependency.
+/// or cull a pass whose writes a later one reads, and a pass reads other than
+/// it does as declared.
 #[test]
-fn draws_moved_up_to_share_a_rendering_scope_keep_every_dependency() {
+fn draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared() {
     let mut random = Xorshift(0x2545_f491_4f6c_dd1d);
+    let mut culled = 0;
     let mut moved_up = 0;
     let mut joined = 0;
     for graph_number in 0..3000 {
@@ -711,15 +789,18 @@ fn draws_moved_up_to_share_a_rendering_scope_keep_every_dependency() {
         let Ok(compiled) = compile_the_render_graph(&graph) else {
             continue;
         };
-        let dependencies = dependencies_between_the_passes(&graph);
-        assert!(
-            keeps_every_dependency(pass_count, &dependencies, &compiled.order),
-            "graph {graph_number}: {:?} breaks a dependency\n{graph:#?}",
-            compiled.order
-        );
         if let Err(why) = check_against_the_reference(&graph, &compiled) {
             panic!("graph {graph_number} is unsound: {why}\n{graph:#?}\n{compiled:#?}");
         }
+        assert!(
+            the_passes_run_keep_every_dependency_between_them(&graph, &compiled.order),
+            "graph {graph_number} runs in {:?} against a dependency\n{graph:#?}",
+            compiled.order
+        );
+        if let Some(lost) = a_culled_write_something_reads(&graph, &compiled.order) {
+            panic!("graph {graph_number}: {lost}\n{graph:#?}\n{compiled:#?}");
+        }
+        culled += usize::from(compiled.order.len() < pass_count);
         moved_up += usize::from(!compiled.order.is_sorted());
         joined += compiled
             .rendering_scopes
@@ -728,7 +809,8 @@ fn draws_moved_up_to_share_a_rendering_scope_keep_every_dependency() {
             .sum::<usize>();
     }
     assert!(
-        moved_up > 50 && joined > 300,
-        "only {moved_up} graphs moved a draw up and {joined} draws joined a scope"
+        culled > 100 && moved_up > 50 && joined > 300,
+        "only {culled} graphs culled a pass, {moved_up} moved a draw up and {joined} draws \
+         joined a scope"
     );
 }
