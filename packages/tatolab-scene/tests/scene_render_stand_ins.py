@@ -310,6 +310,8 @@ class GpuStandIn:
         self.requested: "list[RequestedKernelStandIn]" = []
         # Each frame program, by its name, as a node keeps one per name.
         self.frame_programs: "dict[str, FrameProgramStandIn]" = {}
+        # The surface ids of the frames their producers' GPU work has not finished.
+        self.frames_still_written: "set[str]" = set()
         # Each pixel buffer acquired, by its surface id.
         self.pixel_buffers: "dict[str, TextureStandIn]" = {}
         # Each list filling textures from pixel buffers, as the textures it copied into.

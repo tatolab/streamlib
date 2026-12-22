@@ -10,7 +10,8 @@ declared them, and lets go of every name a new declaration no longer names at th
 first frame. A frame whose texture it cannot hold raises, naming the texture; where it held that
 texture at another shape, as at a resize, it lets go of what that frame allocated too. A frame
 runs its copies and draws in order, skipping those whose flag is off, as one batch, whose GPU
-times arrive with the next frame's answer; each import reads the frame that frame names, and a
+times arrive with the next frame's answer; each import reads the frame that frame names, or where
+its GPU still writes that one, the frame the import read before or awaited since; and a
 frame that runs a pass reading an import it names no frame for is refused, running nothing. While
 its GPU refuses declarations, each declaration sent is refused, and the program keeps the one it
 had; one raising for a bug in what the node declares raises a `ValueError`."""
@@ -165,6 +166,7 @@ class FrameStandIn:
         self.choices: "dict[int, int]" = {}
         self.flags: "dict[str, bool]" = {}
         self.imported: "dict[int, str]" = {}
+        self.read_by_import: "dict[int, str]" = {}
         self.tick: "int | None" = None
         self.batch_number: "int | None" = None
         self.gpu_times_of_completed_ticks: "list[SimpleNamespace]" = []
@@ -210,6 +212,9 @@ class FrameStandIn:
     def import_frame(self, imported: _Import, frame: Any) -> None:
         self.imported[id(imported)] = getattr(frame, "surface_id", frame)
 
+    def surface_id_read_by(self, imported: _Import) -> "str | None":
+        return self.read_by_import.get(id(imported))
+
 
 class FrameProgramStandIn:
     def __init__(self, gpu: Any, name: str, pass_list_times: Any) -> None:
@@ -224,6 +229,8 @@ class FrameProgramStandIn:
         self.extent: "tuple[int, int] | None" = None
         self.held: "dict[str, tuple[tuple[Any, ...], list[Any]]]" = {}
         self.exported_frames: "dict[str, Any]" = {}
+        # What each import read last, and the frame it awaits, while consecutive frames name one.
+        self.leased: "dict[int, tuple[str, str | None]]" = {}
         self.ticks = 0
         self.times_no_answer_carried: "list[SimpleNamespace]" = []
         self.declarations: "list[DeclarationStandIn]" = []
@@ -250,6 +257,7 @@ class FrameProgramStandIn:
         self.choices, self.flags = {}, {}
         # As the engine does, a declaration answers no frame exported until a frame of it runs.
         self.exported_frames = {}
+        self.leased = {}
         if declaration.extent is not None:
             self.extent = declaration.extent
 
@@ -299,6 +307,17 @@ class FrameProgramStandIn:
         self.held[held.name] = (shape, textures)
         allocated.append(held.name)
 
+    def _version_read(self, imported: int, named: str) -> "tuple[str, str | None]":
+        """The frame the import `imported` reads where a frame names `named`, and the one it then
+        awaits."""
+        unfinished = self.gpu.frames_still_written
+        read, awaited = self.leased.get(imported, (named, None))
+        if read == named or named not in unfinished:
+            return named, None
+        if awaited is None:
+            return read, named
+        return (read, awaited) if awaited in unfinished else (awaited, named)
+
     def ran(self, frame: FrameStandIn) -> None:
         declaration = self.declaration
         assert declaration is not None
@@ -332,9 +351,11 @@ class FrameProgramStandIn:
                 except RuntimeError as refusal:
                     raise self._refused(f"the engine refused to run a pass: {refusal}") from refusal
 
+        leased = {imported: self._version_read(imported, named) for imported, named in frame.imported.items()}
+
         def concrete(value: Any) -> Any:
             if isinstance(value, _Import):
-                return frame.imported[id(value)]
+                return leased[id(value)][0]
             if isinstance(value, _Held):
                 if value.kind == "export":
                     return exported[value.name]
@@ -399,6 +420,8 @@ class FrameProgramStandIn:
             if shape_and_textures[0][0] == "history":
                 shape_and_textures[1].reverse()
         self.exported_frames = exported
+        self.leased = leased
+        frame.read_by_import = {imported: read for imported, (read, _) in leased.items()}
         self.gpu.batches.append(drawn)
         self.ticks += 1
         frame.tick = self.ticks
