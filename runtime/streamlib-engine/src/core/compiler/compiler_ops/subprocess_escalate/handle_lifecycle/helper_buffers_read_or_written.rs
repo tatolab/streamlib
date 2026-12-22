@@ -164,6 +164,13 @@ impl HelperBuffersReadOrWritten {
         }
     }
 
+    /// Whether the helper is noted holding a writable view of `tensor`.
+    pub(crate) fn a_rewrite_outside_the_engine_is_under_way(&self, tensor: &Buffer) -> bool {
+        self.written_outside_the_engine
+            .iter()
+            .any(|written| written.is_the_tensor(tensor))
+    }
+
     /// Note that the helper holds a writable view of `tensor`, named by
     /// `surface_id`, that it writes outside the engine's queue, and answer the
     /// batches of any helper binding the tensor that may still run.

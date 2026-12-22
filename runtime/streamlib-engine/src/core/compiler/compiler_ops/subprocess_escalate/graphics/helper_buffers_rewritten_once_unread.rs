@@ -159,13 +159,14 @@ fn order_a_storage_buffer_rewrite(
             Ok(completion_timeline.latest_submitted_write())
         }
         (EscalateStorageBufferRewrite::Begins, None) => {
-            if let Some(binding_it) = note_a_rewrite_begun(sandbox, registry, surface_id, &tensor) {
+            let begun = note_a_rewrite_begun(sandbox, registry, surface_id, &tensor);
+            if let Some(binding_it) = begun.batches_binding_the_tensor {
                 let waited =
                     wait_for_the_batches_binding(sandbox.host_inner(), &binding_it, || {
                         #[cfg(test)]
                         registry.count_a_rewrite_waiting_for_a_submission_reading_the_buffers();
                     });
-                if waited.is_err() {
+                if waited.is_err() && !begun.joins_one_under_way {
                     registry
                         .hold_the_helper_buffers()
                         .note_a_rewrite_outside_the_engine_ended(&tensor);
@@ -187,19 +188,32 @@ fn order_a_storage_buffer_rewrite(
     }
 }
 
+/// A rewrite of a tensor as it is noted begun.
+struct RewriteBegun {
+    /// The batches of any helper binding the tensor that may still run.
+    batches_binding_the_tensor: Option<GpuQueueSubmissionsSnapshot>,
+    /// Whether the helper already held a writable view of the tensor, whose
+    /// rewrite this one's refusal leaves under way.
+    joins_one_under_way: bool,
+}
+
 /// Note `tensor`, which the helper names by `surface_id`, written outside the
-/// engine, first forgetting each such write of a buffer the helper let go of,
-/// and answer the batches binding the tensor that may still run.
+/// engine, first forgetting each such write of a buffer the helper let go of.
 fn note_a_rewrite_begun(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     surface_id: &str,
     tensor: &Buffer,
-) -> Option<GpuQueueSubmissionsSnapshot> {
+) -> RewriteBegun {
     let mut helper_buffers = registry.hold_the_helper_buffers();
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     helper_buffers.forget_the_writes_of_buffers_let_go_of(sandbox.host_inner());
-    helper_buffers.note_a_rewrite_outside_the_engine_begun(surface_id, tensor)
+    let joins_one_under_way = helper_buffers.a_rewrite_outside_the_engine_is_under_way(tensor);
+    RewriteBegun {
+        batches_binding_the_tensor: helper_buffers
+            .note_a_rewrite_outside_the_engine_begun(surface_id, tensor),
+        joins_one_under_way,
+    }
 }
 
 /// What a rewrite of a tensor waits for, as a refusal of a wait that runs out

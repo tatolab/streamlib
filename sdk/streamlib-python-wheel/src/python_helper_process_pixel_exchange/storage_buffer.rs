@@ -135,7 +135,8 @@ impl HelperCheckedOutStorageBuffer {
     /// and, as it begins, wait detached from the interpreter for the value
     /// the engine names on the tensor's `produce_done` timeline, so the
     /// writes it lets through land after every batch of the engine binding
-    /// the tensor. A wait that fails ends the rewrite again before it raises.
+    /// the tensor. A wait that fails ends the rewrite again before it raises,
+    /// unless a writable view this handle handed out earlier is still out.
     /// Only a handle handing out a writable view of the tensor orders one.
     pub(crate) fn order_a_rewrite(
         &self,
@@ -151,11 +152,13 @@ impl HelperCheckedOutStorageBuffer {
         let waited =
             python.detach(|| self.wait_for_the_engines_batches_binding_it(value_to_wait_for));
         if let Err(unwaited) = waited {
-            if let Err(not_ended) = self.exchange_client.order_a_tensor_rewrite(
-                python,
-                &self.surface_id,
-                TensorRewrite::Ends,
-            ) {
+            if !self.writable_capsule.went_out()
+                && let Err(not_ended) = self.exchange_client.order_a_tensor_rewrite(
+                    python,
+                    &self.surface_id,
+                    TensorRewrite::Ends,
+                )
+            {
                 tracing::warn!(
                     surface_id = %self.surface_id,
                     %not_ended,

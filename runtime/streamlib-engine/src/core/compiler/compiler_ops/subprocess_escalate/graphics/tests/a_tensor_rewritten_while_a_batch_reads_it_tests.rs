@@ -328,6 +328,59 @@ fn a_batch_reading_a_one_off_tensor_another_helper_holds_a_writable_view_of_wait
     );
 }
 
+/// A helper holding a writable view of its tensor orders another, refused as
+/// its wait for a batch of another helper runs out: the first view is still
+/// out, so that helper's next batch reading the tensor still waits.
+#[test]
+fn a_refused_rewrite_leaves_the_one_already_under_way() {
+    let sandbox = a_gpu_sandbox();
+    let _picture = a_picture_no_other_process_reads(&sandbox, "picture-beside-two-rewrites");
+    let helper = AHelperReadingATensor::drawing_over(&sandbox, "picture-beside-two-rewrites");
+    let another = helper.another_helper_reading_the_same_tensor(&sandbox);
+    let order = |request_id| {
+        a_rewrite_ordered(
+            &sandbox,
+            &helper.registry,
+            request_id,
+            &helper.tensor_surface_id,
+            EscalateStorageBufferRewrite::Begins,
+        )
+    };
+    let first = order("first-rewrite");
+
+    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
+    let gate = Arc::new(
+        HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+    );
+    sandbox
+        .host_inner()
+        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
+    let _read_while_held_back = draw(&sandbox, &another.registry, another.drawing("frame-1"));
+    let second = order("second-rewrite");
+    sandbox
+        .host_inner()
+        .wait_on_a_batchs_submission_at_most(None);
+    gpu.let_go();
+    gpu.drain();
+    let read_with_the_first_view_out =
+        a_read_of_the_tensor_held_back_on_the_gpu(&sandbox, &another, "frame-2");
+
+    assert!(matches!(first, EscalateResponse::Ok(_)), "{first:?}");
+    assert_the_batch_waited_on_the_gpu_while_held_back(
+        second,
+        "the second rewrite was ordered while the GPU still reads the tensor",
+    );
+    assert_the_batch_waited_on_the_gpu_while_held_back(
+        read_with_the_first_view_out,
+        "the batch reading the tensor was answered at its submit while the first writable view \
+         is still out",
+    );
+}
+
 /// As a one-off's, so a frame of a node output pool the helper holds a
 /// writable view of and binds in its own batch: the binding names the frame
 /// by its surface id, as any binding names a tensor, and holding the frame
