@@ -356,7 +356,8 @@ fn allocate_registered_storage_buffer_for_helper(
     Ok((handle_id, RegisteredHandle::Buffer { buffer }))
 }
 
-/// Allocate and register one fresh slot of the kind `descriptor` names.
+/// Allocate and register one fresh slot of the kind `descriptor` names. It
+/// submits no GPU work: a slot starts in no layout, for its first writer.
 fn allocate_registered_node_output_slot(
     full: &crate::core::context::GpuContextFullAccess,
     descriptor: &NodeOutputSlotDescriptor,
@@ -466,7 +467,9 @@ pub(super) fn hand_off_node_output_frame(
         return Ok(published);
     }
     let (pool_slot_key, registered_handle) =
-        sandbox.escalate(|full| allocate_registered_node_output_slot(full, descriptor))?;
+        sandbox.escalate_to_allocate_with_no_gpu_work(|full| {
+            allocate_registered_node_output_slot(full, descriptor)
+        })?;
     let fresh_slot_handed_off = registry.node_output_pools().hand_off_a_fresh_slot(
         host,
         &pool_key,

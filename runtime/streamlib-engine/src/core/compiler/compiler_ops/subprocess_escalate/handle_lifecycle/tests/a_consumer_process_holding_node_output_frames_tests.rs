@@ -89,10 +89,11 @@ impl NodeOutputPoolProducer {
 
     /// Hand off a frame each 60 Hz tick until the pool settles, adding each
     /// slot handed out to `slots_handed_out`; returns how many hand-offs that
-    /// took.
+    /// took. None of them may hand out `held_slot`, which a consumer holds.
     fn hand_off_until_the_pool_stops_growing(
         &self,
         rotation_depth: u32,
+        held_slot: &str,
         slots_handed_out: &mut HashSet<String>,
     ) -> usize {
         let mut hand_offs_in_a_row_that_added_no_slot = 0;
@@ -100,6 +101,11 @@ impl NodeOutputPoolProducer {
             let frame = self
                 .next_frame(rotation_depth)
                 .expect("a frame is handed off while the pool grows");
+            assert_ne!(
+                pool_slot_key_of_surface_id(&frame),
+                held_slot,
+                "settling hand-off {hand_offs_taken} handed out the slot the consumer holds"
+            );
             if slots_handed_out.insert(pool_slot_key_of_surface_id(&frame).to_string()) {
                 hand_offs_in_a_row_that_added_no_slot = 0;
             } else {
@@ -260,8 +266,11 @@ fn a_consumer_process_stalled_for_three_seconds_delays_no_frame_its_producer_han
     assert_eq!(producer.check_outs_of(&held_frame), 1);
     let mut slots_handed_out_before_the_stall =
         HashSet::from([pool_slot_key_of_surface_id(&held_frame).to_string()]);
-    let hand_offs_the_pool_took_to_settle =
-        producer.hand_off_until_the_pool_stops_growing(2, &mut slots_handed_out_before_the_stall);
+    let hand_offs_the_pool_took_to_settle = producer.hand_off_until_the_pool_stops_growing(
+        2,
+        pool_slot_key_of_surface_id(&held_frame),
+        &mut slots_handed_out_before_the_stall,
+    );
 
     let stall_began = Instant::now();
     let mut frames_handed_off = 0_u32;
