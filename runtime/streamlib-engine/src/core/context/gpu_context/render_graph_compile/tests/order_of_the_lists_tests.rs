@@ -325,7 +325,7 @@ fn every_list_run_after_one_left_is_named() {
     let lists = [
         a_list(&[1], 2, TargetLoad::Clear),
         a_list(&[], 1, TargetLoad::Clear),
-        a_list(&[], 1, TargetLoad::Load),
+        a_list(&[], 1, TargetLoad::Keep),
         a_list(&[2], 3, TargetLoad::Clear),
         a_list(&[], 4, TargetLoad::Clear),
     ];
