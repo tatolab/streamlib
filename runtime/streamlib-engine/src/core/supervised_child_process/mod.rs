@@ -106,7 +106,7 @@ pub struct SupervisedChildProcess {
     running_child_process_id: Arc<Mutex<Option<u32>>>,
     wake_the_supervisor: Option<mpsc::Sender<()>>,
     supervisor_thread: Option<JoinHandle<()>>,
-    _supervisor_lock_held_until_dropped: std::fs::File,
+    supervisor_lock_held_until_stopped: Option<std::fs::File>,
 }
 
 impl SupervisedChildProcess {
@@ -153,7 +153,7 @@ impl SupervisedChildProcess {
             running_child_process_id,
             wake_the_supervisor: Some(wake_the_supervisor),
             supervisor_thread: Some(supervisor_thread),
-            _supervisor_lock_held_until_dropped: supervisor_lock,
+            supervisor_lock_held_until_stopped: Some(supervisor_lock),
         })
     }
 
@@ -163,7 +163,8 @@ impl SupervisedChildProcess {
     }
 
     /// Stop the child — `SIGTERM`, then `SIGKILL` once its grace runs out —
-    /// and the thread with it, and remove the pidfile.
+    /// and the thread with it, and remove the pidfile. The supervisor lock is
+    /// released before this returns, so a successor can start at once.
     pub fn stop(&mut self) {
         let Some(supervisor_thread) = self.supervisor_thread.take() else {
             return;
@@ -193,6 +194,9 @@ impl SupervisedChildProcess {
                 "the supervisor thread of {} panicked",
                 self.child_name_for_the_log
             );
+        }
+        if let Some(supervisor_lock) = self.supervisor_lock_held_until_stopped.take() {
+            release_the_supervisor_lock(&supervisor_lock, &self.child_name_for_the_log);
         }
     }
 
@@ -519,6 +523,19 @@ fn take_the_supervisor_lock_of(
         return Err(failure);
     }
     Ok(lock_file)
+}
+
+/// Unlock rather than only close: a child another thread is forking holds a
+/// copy of the descriptor until it execs, and the lock with it.
+fn release_the_supervisor_lock(supervisor_lock: &std::fs::File, child_name_for_the_log: &str) {
+    use std::os::fd::AsRawFd;
+    // SAFETY: flock on a descriptor the caller owns.
+    if unsafe { libc::flock(supervisor_lock.as_raw_fd(), libc::LOCK_UN) } != 0 {
+        tracing::warn!(
+            "the supervisor lock of {child_name_for_the_log} was not released: {}",
+            std::io::Error::last_os_error()
+        );
+    }
 }
 
 /// Remove `pidfile_path` only while it still holds `process_id`, so a

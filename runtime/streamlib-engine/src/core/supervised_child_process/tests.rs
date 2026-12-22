@@ -173,6 +173,32 @@ fn a_second_supervisor_of_the_same_child_is_refused_and_the_first_child_keeps_ru
 }
 
 #[test]
+fn a_stopped_supervisor_not_yet_dropped_lets_a_successor_start() {
+    let directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let launch = launch_in(
+        directory.path(),
+        a_stand_in_child_executable(directory.path()),
+        false,
+    );
+    let mut first =
+        SupervisedChildProcess::start(launch.clone(), Box::new(|| true), Box::new(|_| {})).unwrap();
+    // What a child being forked holds until it execs.
+    let copy_of_the_lock_descriptor = first
+        .supervisor_lock_held_until_stopped
+        .as_ref()
+        .unwrap()
+        .try_clone()
+        .unwrap();
+
+    first.stop();
+    let successor = SupervisedChildProcess::start(launch, Box::new(|| true), Box::new(|_| {}));
+
+    successor.unwrap().stop();
+    drop(copy_of_the_lock_descriptor);
+    drop(first);
+}
+
+#[test]
 fn a_child_that_never_passes_its_probe_is_never_reported_ready() {
     let directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let launch = launch_in(
