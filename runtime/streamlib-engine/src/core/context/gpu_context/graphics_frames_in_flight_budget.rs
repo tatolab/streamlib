@@ -10,7 +10,9 @@
 //! of them completes or has its writes seen complete. A frame whose writes are
 //! seen complete no longer counts against the budget and stays tracked until
 //! its queue value lands, so every read of the budget still takes it for a
-//! hung GPU twice the bound after its submit. A batch that names no frame,
+//! hung GPU twice the bound after its submit. The project's step coordinator
+//! reads it whatever its clock, so a node that submits nothing more is failed
+//! for a frame that hangs. A batch that names no frame,
 //! drawn outside one, is not counted. A frame past the budget is dropped while
 //! the project's clock runs on its own; while it runs behind the step barrier
 //! none is, and the step coordinator holds the next step open while any node
@@ -88,11 +90,14 @@ pub(crate) struct FrameHoldingANodeAtItsBudget {
     pub(crate) submission: Option<GpuQueueSubmissionsSnapshot>,
 }
 
+/// Fails a node for the reason named; the first reason a node is failed for is the one kept.
+pub(crate) type TellTheNodeItFailed = Box<dyn Fn(String) + Send + Sync>;
+
 /// One node's frames with graphics work admitted and whose queue value has
 /// not been read reached.
-#[derive(Default)]
 pub(crate) struct GraphicsFramesInFlightOfOneNode {
     frames: Mutex<VecDeque<GraphicsFrameInFlight>>,
+    tell_the_node_it_failed: TellTheNodeItFailed,
 }
 
 /// A frame admitted, counted until its submissions complete. Let go of
@@ -265,9 +270,16 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
         self.frames_each_node_may_have_in_flight
     }
 
-    /// A node's frames, counted against this budget from now on.
-    pub(crate) fn count_the_frames_of_a_new_node(&self) -> Arc<GraphicsFramesInFlightOfOneNode> {
-        let node = Arc::new(GraphicsFramesInFlightOfOneNode::default());
+    /// A node's frames, counted against this budget from now on; the node is
+    /// failed through `tell_the_node_it_failed` for one that hangs.
+    pub(crate) fn count_the_frames_of_a_new_node(
+        &self,
+        tell_the_node_it_failed: TellTheNodeItFailed,
+    ) -> Arc<GraphicsFramesInFlightOfOneNode> {
+        let node = Arc::new(GraphicsFramesInFlightOfOneNode {
+            frames: Mutex::default(),
+            tell_the_node_it_failed,
+        });
         let mut nodes = self.nodes.lock();
         nodes.retain(|counted| counted.strong_count() > 0);
         nodes.push(Arc::downgrade(&node));
@@ -337,14 +349,28 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
         &self,
         gpu: &GpuContext,
     ) -> Result<Option<FrameHoldingANodeAtItsBudget>> {
-        let nodes: Vec<_> = self.nodes.lock().iter().filter_map(Weak::upgrade).collect();
         let mut holding_a_node_at_its_budget = None;
-        for node in nodes {
+        for node in self.nodes_counted() {
             if node.frames_still_running(gpu)? >= self.frames_each_node_may_have_in_flight {
                 holding_a_node_at_its_budget = node.its_oldest_frame_still_running();
             }
         }
         Ok(holding_a_node_at_its_budget)
+    }
+
+    /// Read every node's frames without blocking, and fail each node with one
+    /// taken for a hung GPU, or whose read fails, naming the frame, with no
+    /// further batch of the node.
+    pub(crate) fn fail_each_node_with_a_frame_taken_for_hung(&self, gpu: &GpuContext) {
+        for node in self.nodes_counted() {
+            if let Err(gpu_failure) = node.frames_still_running(gpu) {
+                (node.tell_the_node_it_failed)(gpu_failure.to_string());
+            }
+        }
+    }
+
+    fn nodes_counted(&self) -> Vec<Arc<GraphicsFramesInFlightOfOneNode>> {
+        self.nodes.lock().iter().filter_map(Weak::upgrade).collect()
     }
 
     /// How many frames past the budget the project has dropped.

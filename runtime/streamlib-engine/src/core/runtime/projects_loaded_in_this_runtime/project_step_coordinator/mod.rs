@@ -5,10 +5,11 @@
 //! and closes it once every node finished it and nothing written in it is
 //! still in flight. A scaled clock is behind the barrier only while it runs
 //! faster than real time. While the clock runs free, a real clock always, the
-//! thread opens no step and only tells each reactive node which of its inbound
-//! links follow the project's beat, again whenever the graph changes them, and,
-//! on a clock that names a node whose device frames drive its beat, publishes
-//! the tick of each frame that node writes.
+//! thread opens no step. It tells each reactive node which of its inbound links
+//! follow the project's beat, again whenever the graph changes them, fails each
+//! node with a graphics frame the GPU hangs on, and, on a clock that names a
+//! node whose device frames drive its beat, publishes the tick of each frame
+//! that node writes.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Weak};
@@ -686,6 +687,12 @@ fn run_the_step_barrier(
                     );
                 }
                 beat_inbound_links_last_told_at = Some(Instant::now());
+            }
+            if runs_free {
+                // No step opens behind the barrier to read the frames before.
+                project_gpu
+                    .graphics_frames_in_flight_budget()
+                    .fail_each_node_with_a_frame_taken_for_hung(project_gpu);
             }
             let still_runs_free = if runs_free && project_clock.names_a_beat_source() {
                 drop(project_now);

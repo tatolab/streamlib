@@ -69,7 +69,7 @@ pub(crate) use gpu_context::{
 };
 pub(crate) use gpu_context::{
     GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT, GraphicsFrameAdmission, GraphicsFrameReservation,
-    GraphicsFramesInFlightOfOneNode,
+    GraphicsFramesInFlightOfOneNode, TellTheNodeItFailed,
 };
 pub use gpu_context::{
     GpuContext, GpuContextFullAccess, GpuContextLimitedAccess, OutputTextureRegisteredUntilDropped,

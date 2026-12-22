@@ -327,6 +327,44 @@ fn the_step_coordinator_lets_go_of_a_frame_whose_write_is_seen_complete() {
     assert_eq!(waited, 0, "the step coordinator waited on the GPU");
 }
 
+/// The step coordinator of a project on a free clock reads the frames of a node that draws a
+/// frame and sends nothing more: the frame, its write seen complete and its queue value not
+/// reached twice the bound after its submit, fails the node naming it.
+///
+/// Fail-without-fix: with the node's frames read only at its next batch, a quiet node's hung
+/// frame is never told.
+#[test]
+fn a_quiet_nodes_frame_whose_queue_value_never_lands_fails_the_node() {
+    let sandbox = a_gpu_sandbox();
+    let host = sandbox.host_inner();
+    let (_picture, _) = picture_whose_writes_signal(&sandbox, SURFACE_ID);
+    let registry = EscalateHandleRegistry::new();
+    let frames = kernels_drawing_frames(&sandbox, &registry, &[1]);
+    drawn_past_the_bound_and_seen_written(&sandbox, &registry, &frames[0], Some(0));
+    let read_running_for = |running_for| {
+        host.have_the_next_batch_completion_read_find(
+            NextBatchCompletionReadUnderTest::FindsItsQueueValueNotReachedRunningFor(running_for),
+        );
+        host.graphics_frames_in_flight_budget()
+            .fail_each_node_with_a_frame_taken_for_hung(host);
+    };
+    let bound = host.longest_a_wait_on_a_batchs_submission();
+
+    read_running_for(bound + bound / 2);
+    let failure_before_twice_the_bound = registry.failure_the_node_reported_of_itself();
+    read_running_for(bound * 2);
+    host.wait_on_a_batchs_submission_at_most(None);
+
+    assert_eq!(failure_before_twice_the_bound, None);
+    let failure = registry
+        .failure_the_node_reported_of_itself()
+        .expect("the node is failed with no further batch");
+    assert!(
+        failure.contains("frame 0") && failure.contains("taken for hung"),
+        "{failure}"
+    );
+}
+
 /// The step coordinator reads the held-back frame past the bound with no
 /// value of it reached, as a frame still running on a hung GPU is read: the
 /// project's next step fails naming the hang.
@@ -381,7 +419,9 @@ fn admitted_and_not_submitted(
     let mut pass_lists = registry.pass_lists_of_the_helper();
     let numbered = pass_lists.number_the_next_batch(Some(frame_number));
     pass_lists
-        .admit(sandbox.host_inner(), numbered)
+        .admit(sandbox.host_inner(), numbered, || {
+            registry.what_tells_the_node_it_failed()
+        })
         .expect("reading the node's frames")
 }
 

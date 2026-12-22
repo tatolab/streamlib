@@ -475,14 +475,23 @@ impl EscalateHandleRegistry {
             .pass_lists_of_the_helper()
             .take_each_batch_handed_off_still_to_be_read();
         for (batch_number, in_flight) in still_running {
-            let failure_the_node_reported_of_itself =
-                Arc::clone(&self.failure_the_node_reported_of_itself);
             gpu.keep_reading_the_completion_of_a_pass_list_whose_reader_went_away(
                 in_flight,
                 format!("batch {batch_number} of this node's graphics draws"),
-                Box::new(move |reason| failure_the_node_reported_of_itself.record(reason)),
+                self.what_tells_the_node_it_failed(),
             );
         }
+    }
+
+    /// What fails the helper's node as [`Self::fail_the_node`] does, for the
+    /// GPU context's own reads of the node's work.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn what_tells_the_node_it_failed(
+        &self,
+    ) -> crate::core::context::TellTheNodeItFailed {
+        let failure_the_node_reported_of_itself =
+            Arc::clone(&self.failure_the_node_reported_of_itself);
+        Box::new(move |reason| failure_the_node_reported_of_itself.record(reason))
     }
 
     /// Fail the helper's node for `reason`, as its own report of a failure

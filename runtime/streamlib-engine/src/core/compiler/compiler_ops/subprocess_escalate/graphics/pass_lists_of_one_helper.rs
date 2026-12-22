@@ -131,16 +131,19 @@ impl PassListsOfOneHelper {
 
     /// Whether `numbered`'s frame may submit, by the budget of the project
     /// `gpu` serves, reserving the frame where it may; a batch that names no
-    /// frame always may, and reserves nothing.
+    /// frame always may, and reserves nothing. The node is failed through what
+    /// `tells_the_node_it_failed` makes should a frame of it hang.
     pub(crate) fn admit(
         &mut self,
         gpu: &GpuContext,
         numbered: PassListNumbered,
+        tells_the_node_it_failed: impl FnOnce() -> crate::core::context::TellTheNodeItFailed,
     ) -> Result<PassListAdmission> {
         let Some(frame_number) = numbered.frame_number else {
             return Ok(PassListAdmission::Admitted(None));
         };
-        let frames_of_this_node = Arc::clone(self.frames_of_this_node(gpu));
+        let frames_of_this_node =
+            Arc::clone(self.frames_of_this_node(gpu, tells_the_node_it_failed));
         Ok(
             match gpu.graphics_frames_in_flight_budget().admit(
                 gpu,
@@ -159,10 +162,14 @@ impl PassListsOfOneHelper {
 
     /// The node's frames counted against the budget of the project `gpu`
     /// serves, counted from the helper's first batch that names a frame.
-    fn frames_of_this_node(&mut self, gpu: &GpuContext) -> &Arc<GraphicsFramesInFlightOfOneNode> {
+    fn frames_of_this_node(
+        &mut self,
+        gpu: &GpuContext,
+        tells_the_node_it_failed: impl FnOnce() -> crate::core::context::TellTheNodeItFailed,
+    ) -> &Arc<GraphicsFramesInFlightOfOneNode> {
         self.frames_in_flight.get_or_insert_with(|| {
             gpu.graphics_frames_in_flight_budget()
-                .count_the_frames_of_a_new_node()
+                .count_the_frames_of_a_new_node(tells_the_node_it_failed())
         })
     }
 

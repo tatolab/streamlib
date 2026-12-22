@@ -588,3 +588,57 @@ fn a_window_never_holds_a_step_for_a_helper_placed_node_whose_helper_took_no_bea
     link_wiring.refuse_every_later_link_because_the_far_side_is_gone("it died".to_string());
     assert_the_window_holds_no_step("is gone");
 }
+
+/// A project on a real clock, whose node submits one frame that hangs and then nothing more,
+/// fails the node: its step coordinator, which opens no step, still reads each node's frames.
+///
+/// Fail-without-fix: with the frames read only as a step opens, the node is never told.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_hung_frame_of_a_quiet_node_on_a_real_clock_fails_the_node() {
+    use crate::core::context::{GraphicsFrameAdmission, NextBatchCompletionReadUnderTest};
+    use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
+
+    let project_directory = tempfile::tempdir().expect("a project directory");
+    let runner = crate::core::runtime::Runner::new().expect("Runner::new");
+    let project = runner
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
+            project_directory.path(),
+            "main",
+        ))
+        .expect("an empty project loads");
+    project.start().expect("the project starts");
+    let gpu = project
+        .runtime_context
+        .lock()
+        .as_ref()
+        .expect("a started project holds its context")
+        .gpu
+        .clone();
+
+    let (tell, told) = crossbeam_channel::unbounded::<String>();
+    let budget = gpu.graphics_frames_in_flight_budget();
+    let node = budget.count_the_frames_of_a_new_node(Box::new(move |reason| {
+        let _ = tell.send(reason);
+    }));
+    let GraphicsFrameAdmission::Admitted(frame) =
+        budget.admit(&gpu, &node, 0).expect("the frame is admitted")
+    else {
+        panic!("a node's first frame is within its budget");
+    };
+    gpu.have_the_next_batch_completion_read_find(
+        NextBatchCompletionReadUnderTest::FindsItsQueueValueNotReachedRunningFor(
+            gpu.longest_a_wait_on_a_batchs_submission() * 2,
+        ),
+    );
+    frame.note_the_submission(Default::default(), Vec::new());
+
+    let reason = told
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the step coordinator fails the node, which sends nothing more");
+    assert!(
+        reason.contains("frame 0") && reason.contains("taken for hung"),
+        "{reason}"
+    );
+    project.stop().expect("the project stops");
+}

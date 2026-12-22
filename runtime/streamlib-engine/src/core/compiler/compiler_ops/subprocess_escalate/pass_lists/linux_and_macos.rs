@@ -361,7 +361,10 @@ pub(super) fn run_one_tick(
     let (numbered, admission) = {
         let mut pass_lists = registry.pass_lists_of_the_helper();
         let numbered = pass_lists.number_the_next_batch(tick.frame_number);
-        (numbered, pass_lists.admit(host_gpu_context, numbered))
+        let admission = pass_lists.admit(host_gpu_context, numbered, || {
+            registry.what_tells_the_node_it_failed()
+        });
+        (numbered, admission)
     };
     let gpu_times_kept_for = if resolved.program.is_some() {
         GpuTimesKeptFor::ItsProgram
