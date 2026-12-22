@@ -4,7 +4,7 @@
 use streamlib::sdk::context::{ProjectClock, ProjectClockSpec};
 use streamlib::sdk::execution::continuous_schedule::{WhatTheTickCounts, run_on_a_tick};
 use streamlib::sdk::iceoryx2::Iceoryx2Node;
-use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_within_the_socket_path_budget;
 
 use super::*;
 
@@ -42,7 +42,7 @@ fn time_ns_read_before_and_after(
 /// moving; work it out at each read, and two of one run disagree.
 #[test]
 fn a_run_reads_one_project_time_across_a_hold_and_its_release() {
-    let domain = a_temporary_directory_at_owner_only_mode().expect("an iceoryx2 domain");
+    let domain = a_temporary_directory_within_the_socket_path_budget().expect("an iceoryx2 domain");
     let node = Iceoryx2Node::new(domain.path(), "held-tick-test").expect("an iceoryx2 node");
     let clock = ProjectClock::starting_at(ProjectClockSpec::real(), 1_000);
     let board = node
