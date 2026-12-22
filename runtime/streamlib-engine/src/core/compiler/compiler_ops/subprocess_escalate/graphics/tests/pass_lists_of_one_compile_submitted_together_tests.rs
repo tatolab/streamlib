@@ -23,23 +23,35 @@ use crate::core::context::{
     BoundKernel, BoundResource, GpuContextFullAccess, OneOffAcquisitionCountedForItsNode,
     PassListBoundForOneSubmission, PassListSubmittedWithOthers, PooledTextureHandle,
 };
-use crate::core::rhi::{DrawCall, ScissorRect};
+use crate::core::rhi::{DrawCall, GpuQueueSubmissionsSnapshot, ScissorRect};
+
+/// A texture created for `usage`, registered as `surface_id`, never written.
+pub(super) fn a_texture_never_written(
+    full: &GpuContextFullAccess,
+    surface_id: &str,
+    usage: TextureUsages,
+) -> Result<OneOffAcquisitionCountedForItsNode<PooledTextureHandle>> {
+    let texture = full.acquire_texture(
+        &TexturePoolDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm).with_usage(usage),
+    )?;
+    full.register_texture_left_as(
+        surface_id,
+        texture.texture().clone(),
+        TextureAccessLeft::never_written(),
+    );
+    Ok(texture)
+}
 
 /// A target the tests draw into, registered as `surface_id`, never written.
 pub(super) fn a_target(
     full: &GpuContextFullAccess,
     surface_id: &str,
 ) -> Result<OneOffAcquisitionCountedForItsNode<PooledTextureHandle>> {
-    let target = full.acquire_texture(
-        &TexturePoolDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm)
-            .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC),
-    )?;
-    full.register_texture_left_as(
+    a_texture_never_written(
+        full,
         surface_id,
-        target.texture().clone(),
-        TextureAccessLeft::never_written(),
-    );
-    Ok(target)
+        TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+    )
 }
 
 /// One draw of `helper`'s shaded kernel `kernel_id` in `red` into the
@@ -97,7 +109,7 @@ pub(super) fn a_draw_of_the_shade(
 }
 
 /// Prepare each of `lists` in turn, each recorded before any is submitted,
-/// then submit them together and wait for each: what each became.
+/// then submit them together: what each became.
 pub(super) fn prepare_each_then_submit_together(
     full: &GpuContextFullAccess,
     lists: &[&PassListBoundForOneSubmission],
@@ -111,6 +123,21 @@ pub(super) fn prepare_each_then_submit_together(
         ));
     }
     Ok(host.submit_the_pass_lists_prepared_together(prepared))
+}
+
+/// [`prepare_each_then_submit_together`], waiting for each list, none of them
+/// refused: the submission each went to the queue in.
+pub(super) fn submit_together_and_wait_for_each(
+    full: &GpuContextFullAccess,
+    lists: &[&PassListBoundForOneSubmission],
+) -> Result<Vec<Option<GpuQueueSubmissionsSnapshot>>> {
+    let mut submissions = Vec::with_capacity(lists.len());
+    for list in prepare_each_then_submit_together(full, lists)? {
+        let in_flight = list.in_flight?;
+        submissions.push(in_flight.submission());
+        full.host_inner().wait_for_the_pass_list(in_flight)?;
+    }
+    Ok(submissions)
 }
 
 /// Two helpers' lists of one compile, each drawing its own shade into its
@@ -146,14 +173,8 @@ fn the_lists_of_one_compile_go_to_the_queue_in_one_submission() {
                     None,
                 )?);
             }
-            let submitted =
-                prepare_each_then_submit_together(full, &lists.iter().collect::<Vec<_>>())?;
-            let mut submissions = Vec::new();
-            for list in submitted {
-                let in_flight = list.in_flight?;
-                submissions.push(in_flight.submission());
-                full.host_inner().wait_for_the_pass_list(in_flight)?;
-            }
+            let submissions =
+                submit_together_and_wait_for_each(full, &lists.iter().collect::<Vec<_>>())?;
             Ok((submissions, targets))
         })
         .expect("the lists of one compile run");
@@ -220,9 +241,7 @@ fn a_list_that_found_an_image_where_a_list_ahead_of_it_moves_it_from_is_recorded
                     height: SIDE,
                 }),
             )?;
-            for list in prepare_each_then_submit_together(full, &[&first, &over_the_left_half])? {
-                full.host_inner().wait_for_the_pass_list(list.in_flight?)?;
-            }
+            submit_together_and_wait_for_each(full, &[&first, &over_the_left_half])?;
             Ok(target)
         })
         .expect("both lists run");
@@ -279,14 +298,8 @@ fn a_list_finding_a_slot_reserved_by_another_list_of_its_compile_submits_after_t
                     None,
                 )?);
             }
-            let submitted =
-                prepare_each_then_submit_together(full, &lists.iter().collect::<Vec<_>>())?;
-            let mut submissions = Vec::new();
-            for list in submitted {
-                let in_flight = list.in_flight?;
-                submissions.push(in_flight.submission());
-                full.host_inner().wait_for_the_pass_list(in_flight)?;
-            }
+            let submissions =
+                submit_together_and_wait_for_each(full, &lists.iter().collect::<Vec<_>>())?;
             Ok((submissions, targets))
         })
         .expect("every list of the compile runs");
@@ -455,14 +468,7 @@ fn a_list_dropped_before_its_compile_submits_it_lets_go_of_the_slots_it_reserved
                     None,
                 ));
             }
-            let mut submissions = Vec::new();
-            for list in prepare_each_then_submit_together(full, &lists.iter().collect::<Vec<_>>())?
-            {
-                let in_flight = list.in_flight?;
-                submissions.push(in_flight.submission());
-                host.wait_for_the_pass_list(in_flight)?;
-            }
-            Ok(submissions)
+            submit_together_and_wait_for_each(full, &lists.iter().collect::<Vec<_>>())
         })
         .expect("the lists of the next compile run");
 
@@ -500,9 +506,7 @@ fn a_recorder_whose_submission_with_others_completed_records_again_counting_no_w
                 two_draws_into_targets_of_their_own(full, &helper, &kernel_id, draws)?;
             let lists: Vec<_> = lists.iter().collect();
             let host = full.host_inner();
-            for list in prepare_each_then_submit_together(full, &lists)? {
-                host.wait_for_the_pass_list(list.in_flight?)?;
-            }
+            submit_together_and_wait_for_each(full, &lists)?;
             let waits_before = host.counted_host_waits_on_gpu_work_count();
             let mut prepared = Vec::new();
             for bound in &lists {

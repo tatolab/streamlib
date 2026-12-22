@@ -95,13 +95,7 @@ fn a_member_the_compile_refuses_leaves_the_others_picture_as_they_drew_it() {
             draws.tick_on_its_thread(tick, color),
             tick_the_refused(tick, side, enabled),
         ];
-        while !both.iter().all(std::thread::JoinHandle::is_finished) {
-            project
-                .clock
-                .frame_program_compile_point()
-                .compile_each_collection_the_rest_of_whose_members_finished_the_step(|_| tick <= 2);
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        project.compile_until_each_is_answered(&both, tick <= 2);
         both.map(|ticking| ticking.join().expect("the tick is answered").1)
     };
     for tick in 1..=2 {

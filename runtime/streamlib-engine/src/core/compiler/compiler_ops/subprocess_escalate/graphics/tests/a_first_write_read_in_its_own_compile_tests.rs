@@ -73,13 +73,7 @@ fn a_member_copying_a_surface_first_written_in_its_compile_runs() {
                 send_on_a_thread(channel, delta)
             },
         );
-        while !both.iter().all(std::thread::JoinHandle::is_finished) {
-            project
-                .clock
-                .frame_program_compile_point()
-                .compile_each_collection_the_rest_of_whose_members_finished_the_step(|_| tick <= 2);
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        project.compile_until_each_is_answered(&both, tick <= 2);
         for ticking in both {
             assert_it_ran(&ticking.join().expect("the tick is answered").1);
         }

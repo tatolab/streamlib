@@ -7,8 +7,8 @@
 use streamlib_consumer_rhi::VulkanLayout;
 
 use super::super::{
-    AfterTheGraph, RenderGraphOfOneCompile, SubresourceState, TargetLoad, compile_the_render_graph,
-    order_of_the_lists, order_of_the_lists_with_those_run_after,
+    AfterTheGraph, ReadsAndWritesOfAGraph, RenderGraphOfOneCompile, SubresourceState, TargetLoad,
+    compile_the_render_graph, order_of_the_lists, order_of_the_lists_with_those_run_after,
 };
 use super::{color_image, draw};
 
@@ -39,7 +39,11 @@ fn a_list(only_read: &[u64], target: u64, load: TargetLoad) -> RenderGraphOfOneC
     a_list_writing(only_read, &[target], load)
 }
 
-fn the_order_of(lists: &[RenderGraphOfOneCompile]) -> Vec<usize> {
+/// What `told` makes of `lists`, compiled, by what each reads and writes.
+fn told_what_each_touches<Told>(
+    lists: &[RenderGraphOfOneCompile],
+    told: impl FnOnce(&[Option<(&RenderGraphOfOneCompile, &ReadsAndWritesOfAGraph)>]) -> Told,
+) -> Told {
     let compiled: Vec<_> = lists
         .iter()
         .map(|graph| compile_the_render_graph(graph).expect("each list compiles"))
@@ -49,7 +53,22 @@ fn the_order_of(lists: &[RenderGraphOfOneCompile]) -> Vec<usize> {
         .zip(&compiled)
         .map(|(graph, compiled)| Some((graph, &compiled.reads_and_writes)))
         .collect();
-    order_of_the_lists(&touched)
+    told(&touched)
+}
+
+fn the_order_of(lists: &[RenderGraphOfOneCompile]) -> Vec<usize> {
+    told_what_each_touches(lists, order_of_the_lists)
+}
+
+/// The order of `lists`, those at the places `left` left until the rest are
+/// submitted, with the places of the lists run after one of them.
+fn the_order_leaving(
+    lists: &[RenderGraphOfOneCompile],
+    left: &[usize],
+) -> (Vec<usize>, Vec<usize>) {
+    told_what_each_touches(lists, |touched| {
+        order_of_the_lists_with_those_run_after(touched, left)
+    })
 }
 
 /// Fail-without-fix: keep the order given, and a reader runs ahead of the
@@ -329,27 +348,13 @@ fn every_list_run_after_one_left_is_named() {
         a_list(&[2], 3, TargetLoad::Clear),
         a_list(&[], 4, TargetLoad::Clear),
     ];
-    let compiled = lists
-        .each_ref()
-        .map(|graph| compile_the_render_graph(graph).expect("each list compiles"));
-    let touched: Vec<_> = lists
-        .iter()
-        .zip(&compiled)
-        .map(|(graph, compiled)| Some((graph, &compiled.reads_and_writes)))
-        .collect();
     let order = vec![1, 2, 0, 3, 4];
+    assert_eq!(the_order_leaving(&lists, &[2]), (order.clone(), vec![0, 3]));
     assert_eq!(
-        order_of_the_lists_with_those_run_after(&touched, &[2]),
-        (order.clone(), vec![0, 3])
-    );
-    assert_eq!(
-        order_of_the_lists_with_those_run_after(&touched, &[1]),
+        the_order_leaving(&lists, &[1]),
         (order.clone(), vec![0, 2, 3])
     );
-    assert_eq!(
-        order_of_the_lists_with_those_run_after(&touched, &[4]),
-        (order, vec![])
-    );
+    assert_eq!(the_order_leaving(&lists, &[4]), (order, vec![]));
 }
 
 /// Two lists reading what each other writes, the first given left: it reads
@@ -360,12 +365,5 @@ fn the_rest_of_a_ring_whose_first_list_is_left_runs_after_it() {
         a_list(&[2], 1, TargetLoad::Clear),
         a_list(&[1], 2, TargetLoad::Clear),
     ];
-    let compiled = lists
-        .each_ref()
-        .map(|graph| compile_the_render_graph(graph).expect("each list compiles"));
-    let touched = [0, 1].map(|list| Some((&lists[list], &compiled[list].reads_and_writes)));
-    assert_eq!(
-        order_of_the_lists_with_those_run_after(&touched, &[0]),
-        (vec![0, 1], vec![1])
-    );
+    assert_eq!(the_order_leaving(&lists, &[0]), (vec![0, 1], vec![1]));
 }

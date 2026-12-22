@@ -10,11 +10,10 @@
 //! together under the lock in one batch of one queue submission, in the order
 //! [`order_of_the_lists`] gives them. A list whose recorded barriers no longer
 //! hold, once a list before it or a submission since has touched an image it
-//! found, is recorded again first, under the lock. A list refused for an image
-//! nothing had written is planned again there, and recorded where a list before
-//! it writes the image. A list that found a slot it needs reserved by another
-//! list is recorded and submitted once the rest are, on its own, and so is each
-//! list that runs after it.
+//! found, is recorded again first, under the lock, and one refused as its
+//! images stood is planned again there. A list that found a slot it needs
+//! reserved by another list is recorded and submitted once the rest are, on
+//! its own, and so is each list that runs after it.
 
 use super::*;
 
@@ -61,14 +60,15 @@ enum HowAPassListWasPrepared {
     OfNothing,
     Refused(Error),
     Recorded(Box<PassListRecorded>),
-    /// It is planned again once the lists submitted ahead of it are known,
-    /// and refused only where it is refused then too.
+    /// To be planned again, as [`PassListRefusedAsItsImagesStood`] says.
     RefusedAsItsImagesStood(Box<PassListToPlanAgain>),
     /// A slot of a kernel's descriptor ring it records through was reserved
     /// by another list, or it runs after such a list, or it submits under
     /// another context's lock: it is planned again, recorded and submitted
-    /// once the rest are. It keeps the plan it found its slot reserved with,
-    /// for the lists that run after it to be told by.
+    /// once the rest are. It holds the plan it found its slot reserved with,
+    /// which tells the lists that run after it; `None` where no list is held
+    /// back for it any more: the order is taken, or it submits under another
+    /// context's lock.
     LeftUntilTheRestAreSubmitted(Option<Box<PassListPlan>>),
 }
 
@@ -154,7 +154,9 @@ impl PassListPrepared {
             HowAPassListWasPrepared::RefusedAsItsImagesStood(to_plan_again) => {
                 &mut to_plan_again.through
             }
-            _ => return None,
+            HowAPassListWasPrepared::OfNothing
+            | HowAPassListWasPrepared::Refused(_)
+            | HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted(_) => return None,
         };
         Some((&self.passes, through))
     }
@@ -184,6 +186,18 @@ impl PassListPrepared {
         }
     }
 
+    /// Take the list to be planned again where it is one, leaving it a list
+    /// of nothing for the caller to answer for.
+    fn take_what_is_to_plan_again(&mut self) -> Option<PassListToPlanAgain> {
+        match std::mem::replace(&mut self.prepared, HowAPassListWasPrepared::OfNothing) {
+            HowAPassListWasPrepared::RefusedAsItsImagesStood(to_plan_again) => Some(*to_plan_again),
+            its_own_answer => {
+                self.prepared = its_own_answer;
+                None
+            }
+        }
+    }
+
     /// Let go of the reservation of each slot of `through` under the lock of
     /// the context the list was prepared on, and hand its recorder back to
     /// that context's pool.
@@ -194,10 +208,20 @@ impl PassListPrepared {
             .hand_a_pass_list_recorder_that_submitted_nothing_back(through.recorder);
     }
 
+    /// [`Self::let_go_of`] with that lock held, as `latest_submissions`.
+    fn let_go_under_the_lock_of(
+        &self,
+        latest_submissions: &mut LatestSubmissionPerBatchDescriptorSet,
+        through: WhatAPassListSubmitsThrough,
+    ) {
+        latest_submissions.let_go_of_the_reservations_of(&through.reserved);
+        self.prepared_on
+            .hand_a_pass_list_recorder_that_submitted_nothing_back(through.recorder);
+    }
+
     /// Refuse the list with `refusal` where it was to be submitted with the
-    /// rest: the reservation of each slot it records through is let go of in
-    /// `latest_submissions`, the lock of the context it was prepared on, and
-    /// its recorder goes back to that context's pool.
+    /// rest, letting go of what it was to be submitted through under
+    /// `latest_submissions`, the lock of the context it was prepared on.
     fn refuse_where_it_was_to_submit(
         &mut self,
         latest_submissions: &mut LatestSubmissionPerBatchDescriptorSet,
@@ -207,11 +231,7 @@ impl PassListPrepared {
             return;
         };
         self.prepared = HowAPassListWasPrepared::Refused(refusal);
-        for descriptor_set in through.reserved {
-            latest_submissions.let_go_of_the_reservation_of(descriptor_set);
-        }
-        self.prepared_on
-            .hand_a_pass_list_recorder_that_submitted_nothing_back(through.recorder);
+        self.let_go_under_the_lock_of(latest_submissions, through);
     }
 
     /// Leave the list, where it was to be submitted with the rest, to be
@@ -224,11 +244,18 @@ impl PassListPrepared {
         }
     }
 
-    /// Leave the list out of a submission made under another context's lock:
-    /// it is submitted on its own once the rest are, or keeps the refusal it
-    /// was prepared with.
+    /// Leave the list out of a submission made under another context's lock,
+    /// and out of its order: it is submitted on its own once the rest are, or
+    /// keeps the refusal it was prepared with.
     fn leave_to_the_context_it_was_prepared_on(&mut self) {
-        if let Some((through, plan)) = self.give_up_its_place_in_the_submission() {
+        let (through, plan) = if let HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted(plan) =
+            &mut self.prepared
+        {
+            (None, plan.take().map(|plan| *plan))
+        } else {
+            self.give_up_its_place_in_the_submission().unzip()
+        };
+        if let Some(plan) = plan {
             self.prepared = match plan {
                 PassListPlan::Planned(_) => {
                     HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted(None)
@@ -237,6 +264,8 @@ impl PassListPrepared {
                     HowAPassListWasPrepared::Refused(refused.refusal)
                 }
             };
+        }
+        if let Some(through) = through {
             self.let_go_of(through);
         }
     }
@@ -260,22 +289,16 @@ impl PassListPrepared {
             }
             HowAPassListWasPrepared::Recorded(recorded) => {
                 let PassListRecorded {
-                    through,
+                    mut through,
                     timed_passes_in_the_order_marked,
                     ..
                 } = *recorded;
-                let WhatAPassListSubmitsThrough {
-                    recorder,
-                    slots,
-                    reserved,
-                    writes,
-                } = through;
-                match writes {
+                match through.writes.take() {
                     Some(writes) => Ok(self.prepared_on.pass_list_in_flight(
                         &passes,
                         self.started,
                         Some((
-                            recorder,
+                            through.recorder,
                             PassListSubmitted {
                                 submitting,
                                 writes,
@@ -284,12 +307,7 @@ impl PassListPrepared {
                         )),
                     )),
                     None => {
-                        self.let_go_of(WhatAPassListSubmitsThrough {
-                            recorder,
-                            slots,
-                            reserved,
-                            writes: None,
-                        });
+                        self.let_go_of(through);
                         Err(Error::GpuError(
                             "a pass list recorded to submit with others was never submitted".into(),
                         ))
@@ -306,7 +324,9 @@ impl PassListPrepared {
 
 impl Drop for PassListPrepared {
     fn drop(&mut self) {
-        self.leave_until_the_rest_are_submitted();
+        if let Some((through, _)) = self.give_up_its_place_in_the_submission() {
+            self.let_go_of(through);
+        }
     }
 }
 
@@ -382,7 +402,8 @@ impl GpuContext {
     /// Reserve the slots `passes` record through and record them through
     /// those slots with the lock let go; left until the rest are submitted
     /// where a slot it needs is reserved by another list. Passes refused as
-    /// their images stand hold their slots, unrecorded.
+    /// their images stand hold their slots, unrecorded, and keep that refusal
+    /// where no slot comes free in time.
     fn record_the_passes_outside_the_lock(
         &self,
         passes: &[LoweredPassNamed],
@@ -390,7 +411,7 @@ impl GpuContext {
     ) -> Result<HowAPassListWasPrepared> {
         Self::refuse_a_kernel_run_past_its_ring(passes)?;
         let plan = self.plan_the_passes_to_submit_with_others(passes, compiles_kept)?;
-        let (mut locked, slots) = self.lock_once_the_batchs_descriptor_sets_are_free(
+        let looked_for_slots = self.lock_once_the_batchs_descriptor_sets_are_free(
             &self.latest_submission_per_kernel_descriptor_set,
             "a pass list of a compile waiting for a free slot of a kernel it runs",
             |latest_submissions| {
@@ -404,7 +425,16 @@ impl GpuContext {
                     },
                 )
             },
-        )?;
+        );
+        let (mut locked, slots) = match looked_for_slots {
+            Ok(found) => found,
+            Err(no_slot) => {
+                return Err(match plan {
+                    PassListPlan::Planned(_) => no_slot,
+                    PassListPlan::RefusedAsItsImagesStood(refused) => refused.refusal,
+                });
+            }
+        };
         let Some(slots) = slots else {
             return Ok(HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted(Some(
                 Box::new(plan),
@@ -417,40 +447,42 @@ impl GpuContext {
         drop(locked);
         let prepared = self
             .an_idle_pass_list_recorder_for(passes)
-            .and_then(|mut recorder| {
-                let recorded = match &plan {
-                    PassListPlan::Planned(planned) => {
-                        record_to_submit_with_others(&mut recorder, passes, &slots, planned)
-                    }
-                    PassListPlan::RefusedAsItsImagesStood(_) => Ok(Vec::new()),
-                };
-                let timed_passes_in_the_order_marked = match recorded {
-                    Ok(timed_in_the_order_marked) => timed_in_the_order_marked,
-                    Err(refusal) => {
-                        self.hand_a_pass_list_recorder_that_submitted_nothing_back(recorder);
-                        return Err(refusal);
-                    }
-                };
-                let through = WhatAPassListSubmitsThrough {
+            .and_then(|recorder| {
+                let mut through = WhatAPassListSubmitsThrough {
                     recorder,
                     slots,
                     reserved: reserved.clone(),
                     writes: None,
                 };
-                Ok(match plan {
+                match plan {
                     PassListPlan::Planned(planned) => {
-                        HowAPassListWasPrepared::Recorded(Box::new(PassListRecorded {
-                            through,
-                            planned,
-                            timed_passes_in_the_order_marked,
-                        }))
+                        match record_to_submit_with_others(
+                            &mut through.recorder,
+                            passes,
+                            &through.slots,
+                            &planned,
+                        ) {
+                            Ok(timed_passes_in_the_order_marked) => Ok(
+                                HowAPassListWasPrepared::Recorded(Box::new(PassListRecorded {
+                                    through,
+                                    planned,
+                                    timed_passes_in_the_order_marked,
+                                })),
+                            ),
+                            Err(refusal) => {
+                                self.hand_a_pass_list_recorder_that_submitted_nothing_back(
+                                    through.recorder,
+                                );
+                                Err(refusal)
+                            }
+                        }
                     }
                     PassListPlan::RefusedAsItsImagesStood(refused) => {
-                        HowAPassListWasPrepared::RefusedAsItsImagesStood(Box::new(
+                        Ok(HowAPassListWasPrepared::RefusedAsItsImagesStood(Box::new(
                             PassListToPlanAgain { through, refused },
-                        ))
+                        )))
                     }
-                })
+                }
             });
         if prepared.is_err() {
             self.let_go_of_the_reservations(&reserved);
@@ -461,11 +493,9 @@ impl GpuContext {
     /// Let go of the reservation of each of `reserved`, for a list never
     /// submitted.
     fn let_go_of_the_reservations(&self, reserved: &[(usize, usize)]) {
-        let mut locked = self.latest_submission_per_kernel_descriptor_set.lock();
-        for descriptor_set in reserved {
-            locked.let_go_of_the_reservation_of(*descriptor_set);
-        }
-        drop(locked);
+        self.latest_submission_per_kernel_descriptor_set
+            .lock()
+            .let_go_of_the_reservations_of(reserved);
         self.latest_submission_per_kernel_descriptor_set
             .tell_a_reservation_was_let_go();
     }
@@ -483,10 +513,9 @@ impl GpuContext {
     /// under the lock every pass list submits under, in the order
     /// [`order_of_the_lists`] gives them; answer each, in the order given.
     /// Each surface's completion value rises through the lists in their
-    /// order. A list whose barriers no longer hold is recorded again first,
-    /// and one refused as its images stood is planned again and joins the
-    /// rest, or stays refused. A submission the queue refuses refuses every
-    /// list in it.
+    /// order. A list whose barriers no longer hold is recorded again first, and
+    /// one refused as its images stood planned again. A submission the queue
+    /// refuses refuses every list in it.
     ///
     /// A list that found a slot reserved is planned again and submitted on
     /// its own once the rest are, and so is each list that runs after it in
@@ -632,14 +661,10 @@ impl GpuContext {
         list: &mut PassListPrepared,
         states_the_lists_before_leave: &StatesTheListsBeforeLeave,
     ) {
-        if !matches!(
-            list.prepared,
-            HowAPassListWasPrepared::RefusedAsItsImagesStood(_)
-        ) {
-            return;
-        }
-        let Some((mut through, PassListPlan::RefusedAsItsImagesStood(refused))) =
-            list.give_up_its_place_in_the_submission()
+        let Some(PassListToPlanAgain {
+            mut through,
+            refused,
+        }) = list.take_what_is_to_plan_again()
         else {
             return;
         };
@@ -668,10 +693,7 @@ impl GpuContext {
                 }))
             }
             Err(refusal) => {
-                for descriptor_set in through.reserved {
-                    latest_submissions.let_go_of_the_reservation_of(descriptor_set);
-                }
-                self.hand_a_pass_list_recorder_that_submitted_nothing_back(through.recorder);
+                list.let_go_under_the_lock_of(latest_submissions, through);
                 HowAPassListWasPrepared::Refused(refusal)
             }
         };
