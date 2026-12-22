@@ -169,7 +169,7 @@ pub(super) fn recordings_of_each_batch(waits: &[bool]) -> Vec<Range<usize>> {
 
 /// Each timeline of `signals`, once, with the highest value signaled on it,
 /// `is_the_same` telling whether two are one: a batch signals a timeline once.
-pub(crate) fn each_timeline_once_at_its_highest_value<Timeline>(
+fn each_timeline_once_at_its_highest_value<Timeline>(
     signals: impl IntoIterator<Item = (Timeline, u64)>,
     is_the_same: impl Fn(&Timeline, &Timeline) -> bool,
 ) -> Vec<(Timeline, u64)> {

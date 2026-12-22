@@ -35,8 +35,7 @@ use crate::core::context::texture_pools_and_rings::surface_completion_timeline::
     SurfaceCompletionSignaled, hold_readers_back_while_submitting,
 };
 use crate::vulkan::rhi::{
-    ARecordingSubmittedWithOthers, RhiCommandRecorder, each_timeline_once_at_its_highest_value,
-    submit_each_recording_with_the_others,
+    ARecordingSubmittedWithOthers, RhiCommandRecorder, submit_each_recording_with_the_others,
 };
 
 /// One pass list of a compile, prepared on its own tick's thread to be
@@ -543,44 +542,12 @@ impl GpuContext {
         let mut locked = self.latest_submission_per_kernel_descriptor_set.lock();
         take_the_completion_values_of_each_list(&mut locked, &mut lists);
         self.record_again_each_list_whose_barriers_no_longer_hold(&mut locked, &mut lists);
-        let every_completion_signaled = each_completion_signaled_once(&lists);
         let submitting = Instant::now();
-        let completions_being_submitted =
-            hold_readers_back_while_submitting(&every_completion_signaled);
-        match self.submit_each_recorded_list_at_once(&mut lists) {
-            Some(Ok(submission)) => {
-                #[cfg(all(test, target_os = "linux"))]
-                if let Some(run_once_submitted) = self.pass_list_submitted_hook.lock().take() {
-                    run_once_submitted();
-                }
-                for (passes, recorded) in lists
-                    .iter_mut()
-                    .filter_map(PassListPrepared::passes_and_the_list_recorded)
-                {
-                    self.count_a_pass_list_submitted(passes);
-                    for descriptor_set in std::mem::take(&mut recorded.through.reserved) {
-                        locked.note_a_submission_through(descriptor_set, submission);
-                    }
-                }
-                completions_being_submitted.note_they_were_submitted_once(|| {
-                    for list in &lists {
-                        if let Some(recorded) = list.recorded() {
-                            recorded.planned.publish_the_states_it_leaves();
-                        }
-                    }
-                });
+        if let Err(refusal) = self.submit_the_recorded_lists(&mut locked, &mut lists) {
+            let refusal = refusal.to_string();
+            for list in &mut lists {
+                list.refuse_where_it_was_to_submit(&mut locked, Error::GpuError(refusal.clone()));
             }
-            Some(Err(refusal)) => {
-                drop(completions_being_submitted);
-                let refusal = refusal.to_string();
-                for list in &mut lists {
-                    list.refuse_where_it_was_to_submit(
-                        &mut locked,
-                        Error::GpuError(refusal.clone()),
-                    );
-                }
-            }
-            None => drop(completions_being_submitted),
         }
         drop(locked);
         self.latest_submission_per_kernel_descriptor_set
@@ -592,6 +559,45 @@ impl GpuContext {
         let mut answered: Vec<_> = order.into_iter().zip(answered).collect();
         answered.sort_unstable_by_key(|(place, _)| *place);
         answered.into_iter().map(|(_, list)| list).collect()
+    }
+
+    /// Submit every recorded list of `lists` at once, holding each reader of
+    /// what they write back until their values and layouts are recorded, and
+    /// note in `latest_submissions` what they record through. Refused, none
+    /// is submitted.
+    fn submit_the_recorded_lists(
+        &self,
+        latest_submissions: &mut LatestSubmissionPerBatchDescriptorSet,
+        lists: &mut [PassListPrepared],
+    ) -> Result<()> {
+        let every_completion_signaled = every_completion_signaled(lists);
+        let completions_being_submitted =
+            hold_readers_back_while_submitting(&every_completion_signaled)?;
+        let Some(submitted) = self.submit_each_recorded_list_at_once(lists) else {
+            return Ok(());
+        };
+        let submission = submitted?;
+        #[cfg(all(test, target_os = "linux"))]
+        if let Some(run_once_submitted) = self.pass_list_submitted_hook.lock().take() {
+            run_once_submitted();
+        }
+        for (passes, recorded) in lists
+            .iter_mut()
+            .filter_map(PassListPrepared::passes_and_the_list_recorded)
+        {
+            self.count_a_pass_list_submitted(passes);
+            for descriptor_set in std::mem::take(&mut recorded.through.reserved) {
+                latest_submissions.note_a_submission_through(descriptor_set, submission);
+            }
+        }
+        completions_being_submitted.note_they_were_submitted_once(|| {
+            for list in lists.iter() {
+                if let Some(recorded) = list.recorded() {
+                    recorded.planned.publish_the_states_it_leaves();
+                }
+            }
+        });
+        Ok(())
     }
 
     /// Record again, under the lock every pass list submits under, each
@@ -829,19 +835,12 @@ fn take_a_value_past_the_lists_before(
     }
 }
 
-/// Each completion timeline the recorded lists of `lists` signal, once,
-/// with the highest value any of them signals on it.
-fn each_completion_signaled_once(lists: &[PassListPrepared]) -> Vec<SurfaceCompletionSignaled> {
-    let signaled = lists
+/// Every value the recorded lists of `lists` signal on the completion
+/// timelines of what they write.
+fn every_completion_signaled(lists: &[PassListPrepared]) -> Vec<SurfaceCompletionSignaled> {
+    lists
         .iter()
         .filter_map(|list| list.recorded()?.through.writes.as_ref())
-        .flat_map(|writes| &writes.completions_signaled)
-        .map(|signaled| (&signaled.completion_timeline, signaled.value));
-    each_timeline_once_at_its_highest_value(signaled, |one, other| Arc::ptr_eq(one, other))
-        .into_iter()
-        .map(|(completion_timeline, value)| SurfaceCompletionSignaled {
-            completion_timeline: Arc::clone(completion_timeline),
-            value,
-        })
+        .flat_map(|writes| writes.completions_signaled.iter().cloned())
         .collect()
 }

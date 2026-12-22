@@ -5,7 +5,7 @@
 //! submission, so whether earlier GPU work has finished can be read without
 //! a device-idle wait.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use vulkanalia::prelude::v1_4::*;
@@ -124,6 +124,7 @@ pub(crate) struct HostVulkanQueueSubmissionCompletionTimelines {
     device: vulkanalia::Device,
     timeline_per_queue:
         [HostVulkanQueueSubmissionCompletionTimeline; HostVulkanSubmissionQueue::COUNT],
+    a_submission_found_the_device_lost: AtomicBool,
 }
 
 impl HostVulkanQueueSubmissionCompletionTimelines {
@@ -140,6 +141,7 @@ impl HostVulkanQueueSubmissionCompletionTimelines {
         Ok(Self {
             device: device.clone(),
             timeline_per_queue: [create_timeline()?, create_timeline()?, create_timeline()?],
+            a_submission_found_the_device_lost: AtomicBool::new(false),
         })
     }
 
@@ -224,7 +226,13 @@ impl HostVulkanQueueSubmissionCompletionTimelines {
                     .queue_submit2(queue, &submits_with_completion_signal, fence)
             }
         };
-        submit_outcome.map_err(|e| Error::GpuError(format!("queue_submit2 failed: {e}")))?;
+        submit_outcome.map_err(|e| {
+            if e == vk::ErrorCode::DEVICE_LOST {
+                self.a_submission_found_the_device_lost
+                    .store(true, Ordering::Release);
+            }
+            Error::GpuError(format!("queue_submit2 failed: {e}"))
+        })?;
         completion_timeline
             .latest_submitted_value
             .store(next_submitted_value, Ordering::Release);
@@ -233,6 +241,12 @@ impl HostVulkanQueueSubmissionCompletionTimelines {
         Ok(HostVulkanQueueSubmissionsSnapshot {
             latest_submitted_value_per_queue,
         })
+    }
+
+    /// Whether a submission was refused because the device is lost.
+    pub(crate) fn a_submission_found_the_device_lost(&self) -> bool {
+        self.a_submission_found_the_device_lost
+            .load(Ordering::Acquire)
     }
 
     /// The latest successful submission on every queue.

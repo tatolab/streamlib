@@ -119,7 +119,8 @@ impl GpuContext {
         // until the batch's values and layouts are recorded, so it never pairs
         // a write the queue has taken with the value or layout before it.
         let completions_being_submitted =
-            hold_readers_back_while_submitting(&writes.completions_signaled);
+            hold_readers_back_while_submitting(&writes.completions_signaled)
+                .inspect_err(|_| recorder.abort_recording())?;
         self.submit_the_recorded_pass_list(recorder, passes, &writes.completions_signaled)?;
         #[cfg(all(test, target_os = "linux"))]
         if let Some(run_once_submitted) = self.pass_list_submitted_hook.lock().take() {

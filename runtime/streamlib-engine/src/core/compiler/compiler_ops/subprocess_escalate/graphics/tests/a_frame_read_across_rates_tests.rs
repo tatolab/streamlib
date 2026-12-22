@@ -260,6 +260,7 @@ impl FrameTheGpuStillWrites {
             value: 1,
         };
         hold_readers_back_while_submitting(std::slice::from_ref(&its_writes))
+            .expect("no value is reserved before it")
             .note_they_were_submitted_once(|| {});
         Self {
             frame,

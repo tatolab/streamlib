@@ -850,7 +850,9 @@ fn note_a_write_submitted_signaling_one(pair: &CrossProcessTimelinePair) {
         completion_timeline: Arc::clone(pair.completion_timeline()),
         value: 1,
     }];
-    hold_readers_back_while_submitting(&signaled).note_they_were_submitted_once(|| {});
+    hold_readers_back_while_submitting(&signaled)
+        .expect("no value is reserved before it")
+        .note_they_were_submitted_once(|| {});
 }
 
 #[cfg_attr(

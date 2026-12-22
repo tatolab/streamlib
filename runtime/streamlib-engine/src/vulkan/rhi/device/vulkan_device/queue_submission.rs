@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::sync::Mutex;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
@@ -12,11 +12,23 @@ use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submission_comp
     HostVulkanQueueSubmissionCompletionTimelines, HostVulkanQueueSubmissionsSnapshot,
     HostVulkanSubmissionQueue,
 };
+use crate::vulkan::rhi::command_recording_and_sync::vulkan_sync::HostVulkanTimelineSemaphore;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::{
     HostWaitsOnGpuWorkTimed, timed_as_a_host_wait,
 };
 
 use super::HostVulkanDevice;
+
+/// Whether what owed a timeline signal owes one still, or the queue is not done
+/// with the one it made.
+pub(crate) struct TimelineSignalStillOwed(pub(crate) bool);
+
+/// A holder of a timeline that owes its readers a signal the queue refused.
+pub(crate) trait OwesATimelineSignal: Send + Sync {
+    /// Signal what is owed where that can be done now, without blocking on the
+    /// GPU. A device known lost leaves nothing owed.
+    fn signal_what_it_owes(&self) -> TimelineSignalStillOwed;
+}
 
 impl HostVulkanDevice {
     // ---- Thread-safe queue submission ----
@@ -98,6 +110,77 @@ impl HostVulkanDevice {
         }?;
         self.queue_submission_count.fetch_add(1, Ordering::Relaxed);
         Ok(this_submission)
+    }
+
+    /// Have the graphics queue signal `value` on `timeline` with no work of
+    /// its own, once everything submitted to the queue before it completed and
+    /// the timeline reached `once_reached`, a value already submitted to any
+    /// queue. The caller keeps `timeline` until it reaches `value`.
+    pub(crate) fn submit_a_timeline_signal_with_no_work(
+        &self,
+        timeline: &HostVulkanTimelineSemaphore,
+        value: u64,
+        once_reached: Option<u64>,
+    ) -> Result<()> {
+        let on_the_timeline = |value| {
+            vk::SemaphoreSubmitInfo::builder()
+                .semaphore(timeline.semaphore())
+                .value(value)
+                .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+                .build()
+        };
+        let waits: Vec<_> = once_reached.into_iter().map(on_the_timeline).collect();
+        let signals = [on_the_timeline(value)];
+        let submit = vk::SubmitInfo2::builder()
+            .wait_semaphore_infos(&waits)
+            .signal_semaphore_infos(&signals)
+            .build();
+        // SAFETY: the infos `submit` points at outlive the call, and it names
+        // no command buffer.
+        unsafe { self.submit_to_queue(self.queue, &[submit], vk::Fence::null()) }
+    }
+
+    /// Have what `owes` signaled, by whoever next calls
+    /// [`Self::signal_every_timeline_value_owed`].
+    pub(crate) fn have_what_is_owed_signaled(&self, owes: Arc<dyn OwesATimelineSignal>) {
+        self.timeline_signals_owed
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(owes);
+    }
+
+    /// Signal every timeline value owed that can be signaled by now, without
+    /// blocking on the GPU, keeping the rest owed. Refused where a submission
+    /// found the device lost, which runs nothing any more.
+    pub(crate) fn signal_every_timeline_value_owed(&self) -> Result<()> {
+        let hold_what_is_owed = || {
+            self.timeline_signals_owed
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+        };
+        // Let go of before anything is signaled: a value given up meanwhile
+        // holds its timeline as it is added here.
+        let mut owed = std::mem::take(&mut *hold_what_is_owed());
+        if !owed.is_empty() {
+            owed.retain(|owes| owes.signal_what_it_owes().0);
+            hold_what_is_owed().append(&mut owed);
+        }
+        if self.a_submission_found_it_lost() {
+            return Err(Error::GpuError(
+                "the GPU device is lost: a submission was refused with VK_ERROR_DEVICE_LOST".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Whether the queue refused a submission because the device is lost,
+    /// from which on it runs none.
+    pub(crate) fn a_submission_found_it_lost(&self) -> bool {
+        self.queue_submission_completion_timelines
+            .as_ref()
+            .is_some_and(
+                HostVulkanQueueSubmissionCompletionTimelines::a_submission_found_the_device_lost,
+            )
     }
 
     /// The latest submission made so far on every queue of this device.

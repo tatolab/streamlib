@@ -87,7 +87,7 @@ impl GpuContext {
         let mut writes = SurfacesAPassListWrites::of_nothing_yet();
         let noted = note_what_it_writes(submitter, &mut writes)?;
         let completions_being_submitted =
-            hold_readers_back_while_submitting(&writes.completions_signaled);
+            hold_readers_back_while_submitting(&writes.completions_signaled)?;
         let signals: Vec<(&HostVulkanTimelineSemaphore, u64)> = extra_signal
             .into_iter()
             .chain(writes.completions_signaled.iter().map(|signaled| {

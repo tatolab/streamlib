@@ -181,6 +181,16 @@ impl GpuDevice {
         }
     }
 
+    /// Signal every completion value of a surface owed to its readers, its
+    /// write never submitted and its signal refused by the queue, that can be
+    /// signaled by now, without blocking on the GPU. Refused by name where the
+    /// device is known lost.
+    pub(crate) fn signal_every_completion_value_owed(&self) -> Result<()> {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        self.inner.signal_every_timeline_value_owed()?;
+        Ok(())
+    }
+
     /// Block until every queue submission `snapshot` names has completed or
     /// `timeout` passes; `Ok(false)` on timeout.
     pub(crate) fn wait_for_every_queue_submission_in_snapshot(

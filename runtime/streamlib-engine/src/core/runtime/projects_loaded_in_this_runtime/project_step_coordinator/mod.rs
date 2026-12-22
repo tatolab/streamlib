@@ -469,7 +469,10 @@ fn note_the_node_the_beat_source_names(
 
 /// The thread running the step barrier of one project, which on a clock that
 /// runs free opens no step: it tells the reactive nodes their beat inbound
-/// links and fails each node whose frame hangs on the GPU.
+/// links and fails each node whose frame hangs on the GPU. Whatever the clock,
+/// it has each completion value owed to a surface's readers signaled, and asks
+/// for the project's shutdown once the GPU device is known lost, which ends the
+/// waits of its helper processes too.
 pub(crate) struct ProjectStepCoordinatorOfOneProject {
     stop_requested: crossbeam_channel::Sender<()>,
     thread: Option<JoinHandle<()>>,
@@ -596,14 +599,17 @@ pub(crate) fn open_the_waiting_step_once_no_node_is_at_its_graphics_budget(
 /// running on the GPU, reading again as soon as a frame holding one there
 /// completes, and every `reads_the_budget_again_every` on this thread, so no
 /// frame of a project behind the step barrier is dropped and nothing else
-/// waits on the GPU for it. `None` once no node is at its budget; otherwise
-/// why no step may open.
+/// waits on the GPU for it, and having each completion value owed signaled.
+/// `None` once no node is at its budget; otherwise why no step may open.
 fn wait_while_a_node_is_at_its_graphics_budget(
     project_gpu: &GpuContext,
     reads_the_budget_again_every: Duration,
     stop_request_arrival: &crossbeam_channel::Receiver<()>,
 ) -> Option<NextStepOpening> {
     loop {
+        if let Err(lost) = project_gpu.device().signal_every_completion_value_owed() {
+            return Some(NextStepOpening::TheGpuFailed(lost.to_string()));
+        }
         let submission_it_waits_for = match project_gpu
             .graphics_frames_in_flight_budget()
             .a_frame_holding_a_node_at_its_budget(project_gpu)
@@ -696,6 +702,10 @@ fn run_the_step_barrier(
                 }
                 beat_inbound_links_last_told_at = Some(Instant::now());
             }
+            if let Err(lost) = project_gpu.device().signal_every_completion_value_owed() {
+                ask_for_the_projects_shutdown(&lost.to_string());
+                return;
+            }
             if runs_free {
                 // No step opens behind the barrier to read the frames before.
                 project_gpu
@@ -777,6 +787,7 @@ fn run_the_step_barrier(
         match watch_the_open_step_until_it_closes(
             project,
             project_clock,
+            project_gpu,
             step_index,
             &mut baselines,
             &a_stop_was_requested,
@@ -848,10 +859,13 @@ fn run_the_step_barrier(
 
 /// Read the ledger until step `step_index` closes on two equal readings in a
 /// row, a node fails, or the step is no longer the one open, opening the
-/// step's next wave each time two equal readings in a row let it open.
+/// step's next wave each time two equal readings in a row let it open, and
+/// having each completion value owed signaled, which a node may hold the step
+/// open for.
 fn watch_the_open_step_until_it_closes(
     project: &Weak<LoadedProjectInThisRuntime>,
     project_clock: &ProjectClock,
+    project_gpu: &GpuContext,
     step_index: u64,
     baselines: &mut StepLedgerLinkBaselines,
     a_stop_was_requested: &impl Fn() -> bool,
@@ -869,6 +883,10 @@ fn watch_the_open_step_until_it_closes(
         let Some(project) = project.upgrade() else {
             return OpenStepWatchOutcome::StopTheCoordinator;
         };
+        if let Err(lost) = project_gpu.device().signal_every_completion_value_owed() {
+            project.ask_for_this_projects_shutdown(&format!("{lost}, step {step_index} open"));
+            return OpenStepWatchOutcome::StopTheCoordinator;
+        }
         let reading = project.step_ledger_reading();
         if let Some(failed_node) = reading.a_failed_node() {
             project.ask_for_this_projects_shutdown(&format!(

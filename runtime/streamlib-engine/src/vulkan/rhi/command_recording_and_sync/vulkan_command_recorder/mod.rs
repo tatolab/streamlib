@@ -39,8 +39,7 @@ pub(crate) use command_recorder_clears::WholeTextureClearedTo;
 pub(crate) use command_recorder_dispatch_and_submission::OffscreenPassOfARecording;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use command_recorder_submission_with_others::{
-    ARecordingSubmittedWithOthers, each_timeline_once_at_its_highest_value,
-    submit_each_recording_with_the_others,
+    ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,
 };
 pub use rhi_command_recorder_handle::RhiCommandRecorder;
 
