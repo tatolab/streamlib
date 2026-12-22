@@ -100,6 +100,25 @@ jobs:
       - name: License headers (Rust + Python)
         run: bash scripts/check-license-headers.sh
 
+      - name: The check on what the stress speed gate judges by
+        run: bash scripts/check-speed-gate-changes-ship-alone.test.sh
+
+      # The base branch's copy of the check decides, so a pull request cannot loosen it; a base
+      # without one has no check yet. The checkout is the merge commit alone, whose first parent
+      # is the base it was merged onto.
+      - name: What the stress speed gate judges by changes in a pull request of its own
+        if: github.event_name == 'pull_request'
+        run: |
+          base="$(git cat-file commit HEAD | sed -n 's/^parent //p' | head -n 1)"
+          git fetch -q --depth=1 origin "$base"
+          check=scripts/check-speed-gate-changes-ship-alone.sh
+          if [ -z "$(git ls-tree --name-only "$base" -- "$check")" ]; then
+            echo "the base branch has no $check yet"
+            exit 0
+          fi
+          git show "$base:$check" > "$RUNNER_TEMP/check-speed-gate-changes-ship-alone.sh"
+          bash "$RUNNER_TEMP/check-speed-gate-changes-ship-alone.sh" "$base"
+
       # iceoryx2's PAL crates run bindgen. The image's own cmake and ninja build
       # aws-lc-sys's C. The engine loads the Vulkan loader at run time and VMA
       # builds against its vendored headers, so no Vulkan package is installed.
