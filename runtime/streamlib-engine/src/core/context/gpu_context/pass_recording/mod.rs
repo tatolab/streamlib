@@ -27,20 +27,33 @@ impl PlannedPassList {
     /// ring, `None` for one that runs none: before each the barriers the
     /// compile planned, and after the last the barriers that close the graph.
     /// Whatever a pass refuses is refused by its name.
+    ///
+    /// Answers the place among the passes timed on their own of the one each
+    /// GPU timestamp mark follows, in the order the marks are recorded.
     pub(super) fn record(
         &self,
         recorder: &mut RhiCommandRecorder,
         passes: &[LoweredPassNamed],
         slots: &[Option<u32>],
-    ) -> Result<()> {
+    ) -> Result<Vec<usize>> {
+        let mut timed_before = 0;
         // The exports a list leaves for its readers close its graph and are
         // no pass of it.
         let passes_of_the_graph: Vec<PassToRecord<'_>> = passes
             .iter()
             .zip(slots)
             .filter(|(named, _)| named.pass.kind_to_the_graph().is_some())
-            .map(|(named, slot)| PassToRecord { named, slot: *slot })
+            .map(|(named, slot)| {
+                let place_among_the_timed = timed_before;
+                timed_before += usize::from(named.pass.is_timed_on_its_own());
+                PassToRecord {
+                    named,
+                    slot: *slot,
+                    place_among_the_timed,
+                }
+            })
             .collect();
+        let mut timed_in_the_order_marked = Vec::with_capacity(timed_before);
         let compiled = &self.compiled;
         let handle_of = |place: &usize| self.graph.graph.resources[*place].key.handle();
         let mut barriers = BarrierBatch::default();
@@ -50,18 +63,17 @@ impl PlannedPassList {
             compiled.barriers_before[place].rename_into(&mut barriers, handle_of);
             match scopes.next_if(|scope| scope.passes.start == place) {
                 Some(scope) => {
-                    let passes: Vec<PassToRecord<'_>> = compiled.order[scope.passes.clone()]
+                    let passes = compiled.order[scope.passes.clone()]
                         .iter()
-                        .map(|pass| passes_of_the_graph[*pass])
-                        .collect();
+                        .map(|pass| passes_of_the_graph[*pass]);
                     let starts = &compiled.attachment_starts[scope.passes.clone()];
                     record_one_rendering_scope(
                         recorder,
-                        &passes,
-                        starts,
+                        passes.clone().zip(starts),
                         &scope.stores,
                         &barriers,
                     )?;
+                    timed_in_the_order_marked.extend(passes.map(|pass| pass.place_among_the_timed));
                     place = scope.passes.end;
                 }
                 None => {
@@ -70,6 +82,7 @@ impl PlannedPassList {
                         .map_err(|refusal| pass.named.refusal_in_this_pass(refusal))?;
                     if pass.named.pass.is_timed_on_its_own() {
                         recorder.record_a_gpu_timestamp_mark();
+                        timed_in_the_order_marked.push(pass.place_among_the_timed);
                     }
                     place += 1;
                 }
@@ -78,16 +91,21 @@ impl PlannedPassList {
         compiled
             .closing_barriers
             .rename_into(&mut barriers, handle_of);
-        recorder.host_inner_mut().record_barrier_batch(&barriers)
+        recorder.host_inner_mut().record_barrier_batch(&barriers)?;
+        Ok(timed_in_the_order_marked)
     }
 }
 
-/// A lowered pass to record, and the slot of its kernel's descriptor ring it
-/// records through where it runs one.
+/// A lowered pass to record.
 #[derive(Clone, Copy)]
 struct PassToRecord<'list> {
     named: &'list LoweredPassNamed,
+    /// The slot of its kernel's descriptor ring it records through, where it
+    /// runs one.
     slot: Option<u32>,
+    /// How many passes the list holds before it that are timed on their own:
+    /// its own place among them, where it is.
+    place_among_the_timed: usize,
 }
 
 impl PassToRecord<'_> {
@@ -125,22 +143,19 @@ fn record_one_pass(
     }
 }
 
-/// Record `passes`, each a draw into the same targets, in one rendering scope
-/// behind `barriers`, the targets starting as `starts` says of the first and
-/// stored as `stores` says. Every pass is checked before the scope opens, a
-/// refusal naming the one it came from.
-fn record_one_rendering_scope(
+/// Record `passes`, each a draw into the same targets with how it starts
+/// them, in one rendering scope behind `barriers`, the targets starting as the
+/// first draw starts them and stored as `stores` says. Every pass is checked
+/// before the scope opens, a refusal naming the one it came from.
+fn record_one_rendering_scope<'list>(
     recorder: &mut RhiCommandRecorder,
-    passes: &[PassToRecord<'_>],
-    starts: &[Vec<AttachmentStart>],
+    passes: impl Iterator<Item = (PassToRecord<'list>, &'list Vec<AttachmentStart>)>,
     stores: &[AttachmentStore],
     barriers: &BarrierBatch,
 ) -> Result<()> {
     let checked = passes
-        .iter()
-        .zip(starts)
         .map(|(pass, starts)| {
-            check_one_draw(recorder, *pass, starts)
+            check_one_draw(recorder, pass, starts)
                 .map_err(|refusal| pass.named.refusal_in_this_pass(refusal))
         })
         .collect::<Result<Vec<_>>>()?;

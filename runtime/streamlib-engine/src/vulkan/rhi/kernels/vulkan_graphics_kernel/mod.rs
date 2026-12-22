@@ -77,6 +77,9 @@ pub(crate) struct VulkanGraphicsKernelInner {
     /// that recorded a pass of it. Its drop waits for these alone, and lets
     /// go of the shared pipeline only then.
     submissions_using_it: HostVulkanQueueSubmissionsUsingAResource,
+    /// How many rendering scopes were begun with a pass of this kernel first.
+    #[cfg(test)]
+    pub(crate) rendering_scopes_begun: std::sync::atomic::AtomicU64,
 }
 
 /// What one draw has staged: its bindings, push constants and geometry.
@@ -186,8 +189,9 @@ pub enum OffscreenAttachmentStart<V> {
 }
 
 /// What a rendering scope leaves of an attachment as it ends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum AttachmentStore {
+    #[default]
     Stored,
     /// What was drawn is not kept: nothing reads it.
     NotStored,

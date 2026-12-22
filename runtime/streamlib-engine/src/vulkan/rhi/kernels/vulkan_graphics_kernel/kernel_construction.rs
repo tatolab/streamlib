@@ -216,6 +216,8 @@ impl VulkanGraphicsKernelInner {
             uniform_block_sizes,
             uniform_buffers_filled: Mutex::new(HashMap::new()),
             submissions_using_it: Default::default(),
+            #[cfg(test)]
+            rendering_scopes_begun: Default::default(),
         })
     }
 }

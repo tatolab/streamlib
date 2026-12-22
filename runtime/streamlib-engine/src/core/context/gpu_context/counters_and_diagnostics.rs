@@ -32,9 +32,6 @@ impl GpuContext {
     /// How many render graphs this context has compiled into barriers and
     /// rendering scopes, refused ones among them and a retained program's reused
     /// compiles not.
-    ///
-    /// What an assertion that a program's ticks share a compile counts:
-    /// elapsed time cannot stand in for it on a loaded machine.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[must_use]
     pub fn render_graph_compile_count(&self) -> u64 {

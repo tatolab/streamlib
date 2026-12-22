@@ -75,7 +75,7 @@ impl GpuContext {
         // pooled. From here on every early return closes the recording, or the
         // next begin() refuses.
         recorder.begin()?;
-        let (mut latest_submissions, slots, planned) = self
+        let (mut latest_submissions, slots, planned, timed_passes_in_the_order_marked) = self
             .lock_once_the_batchs_descriptor_sets_are_free(
                 &self.latest_submission_per_kernel_descriptor_set,
                 "a batch of passes waiting for a free slot of a kernel it runs",
@@ -91,13 +91,18 @@ impl GpuContext {
             .and_then(|(locked, slots)| {
                 let planned = match planned {
                     Ok(mut planned) => {
-                        self.bring_the_plan_up_to_date(&mut planned, passes, &HashMap::new())?;
+                        self.bring_the_plan_up_to_date(
+                            &mut planned,
+                            passes,
+                            compiles_kept,
+                            &HashMap::new(),
+                        )?;
                         planned
                     }
                     Err(_) => self.plan_the_passes(passes, compiles_kept)?,
                 };
-                planned.record(recorder, passes, &slots)?;
-                Ok((locked, slots, planned))
+                let timed_in_the_order_marked = planned.record(recorder, passes, &slots)?;
+                Ok((locked, slots, planned, timed_in_the_order_marked))
             })
             .inspect_err(|_| recorder.abort_recording())?;
         // Taken under the lock every batch submits under, so each surface's
@@ -134,7 +139,7 @@ impl GpuContext {
         Ok(PassListSubmitted {
             submitting,
             writes,
-            timed_passes_in_the_order_marked: planned.timed_passes_in_the_order_marked(passes),
+            timed_passes_in_the_order_marked,
         })
     }
 

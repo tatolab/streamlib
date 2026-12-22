@@ -94,8 +94,13 @@ fn a_clear_waits_for_what_moved_its_image_and_kept_the_layout_since_it_was_plann
                 .plan_the_passes(clear.lowered(), compiles_kept.as_ref())
                 .expect("the list is planned");
             leave_the_image_in(submitted_from);
-            gpu.bring_the_plan_up_to_date(&mut list, clear.lowered(), &HashMap::new())
-                .expect("the list is planned again");
+            gpu.bring_the_plan_up_to_date(
+                &mut list,
+                clear.lowered(),
+                compiles_kept.as_ref(),
+                &HashMap::new(),
+            )
+            .expect("the list is planned again");
             let [barrier] = &list.compiled.barriers_before[0].images[..] else {
                 panic!("{what_moved}: the clear is behind no barrier of its image");
             };

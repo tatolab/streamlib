@@ -12,7 +12,8 @@ use crate::core::rhi::Texture;
 use crate::core::{Error, Result};
 
 use super::{
-    OffscreenAttachmentStart, OffscreenColorTarget, OffscreenDepthTarget, VulkanGraphicsKernelInner,
+    AttachmentStore, OffscreenAttachmentStart, OffscreenColorTarget, OffscreenDepthTarget,
+    VulkanGraphicsKernelInner,
 };
 
 /// A pass's color attachment, its image and the view of its drawn level
@@ -243,6 +244,29 @@ pub(super) fn layout_the_attachment_enters_from<V>(
         OffscreenAttachmentStart::Keep { layout_now }
         | OffscreenAttachmentStart::ClearLevelTo { layout_now, .. }
         | OffscreenAttachmentStart::DontCare { layout_now } => layout_now.as_vk(),
+    }
+}
+
+/// The load op an attachment starting as `start` says is begun with, and the
+/// value it clears to where it clears.
+pub(super) fn load_op_and_clear_value_of<V: Copy>(
+    start: &OffscreenAttachmentStart<V>,
+) -> (vk::AttachmentLoadOp, Option<V>) {
+    match *start {
+        OffscreenAttachmentStart::ClearTo(value)
+        | OffscreenAttachmentStart::ClearLevelTo { value, .. } => {
+            (vk::AttachmentLoadOp::CLEAR, Some(value))
+        }
+        OffscreenAttachmentStart::Keep { .. } => (vk::AttachmentLoadOp::LOAD, None),
+        OffscreenAttachmentStart::DontCare { .. } => (vk::AttachmentLoadOp::DONT_CARE, None),
+    }
+}
+
+/// The store op an attachment left as `store` says is ended with.
+pub(super) fn store_op_of(store: AttachmentStore) -> vk::AttachmentStoreOp {
+    match store {
+        AttachmentStore::Stored => vk::AttachmentStoreOp::STORE,
+        AttachmentStore::NotStored => vk::AttachmentStoreOp::DONT_CARE,
     }
 }
 

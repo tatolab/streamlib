@@ -87,6 +87,8 @@ impl VulkanGraphicsKernelInner {
             uniform_block_sizes: self.uniform_block_sizes.clone(),
             uniform_buffers_filled: Mutex::new(Default::default()),
             submissions_using_it: Default::default(),
+            #[cfg(test)]
+            rendering_scopes_begun: Default::default(),
         })
     }
 }

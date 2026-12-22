@@ -69,6 +69,9 @@ struct PassListRecorded {
     /// until it is submitted through it or lets go of it.
     reserved: Vec<(usize, usize)>,
     planned: PlannedPassList,
+    /// The place among the list's timed passes of the pass each GPU timestamp
+    /// mark of the recording follows.
+    timed_passes_in_the_order_marked: Vec<usize>,
     /// The value its batch signals on the completion timeline of each
     /// surface it writes, once taken at the submit.
     writes: Option<SurfacesAPassListWrites>,
@@ -164,7 +167,7 @@ impl PassListPrepared {
                 let PassListRecorded {
                     recorder,
                     reserved,
-                    planned,
+                    timed_passes_in_the_order_marked,
                     writes,
                     ..
                 } = *recorded;
@@ -177,8 +180,7 @@ impl PassListPrepared {
                             PassListSubmitted {
                                 submitting,
                                 writes,
-                                timed_passes_in_the_order_marked: planned
-                                    .timed_passes_in_the_order_marked(&passes),
+                                timed_passes_in_the_order_marked,
                             },
                         )),
                     )),
@@ -223,17 +225,21 @@ fn descriptor_sets_recorded_through(
 }
 
 /// Begin `recorder`, record `passes` as `planned` through `slots`, and end the
-/// recording to submit with others; a refused recording is abandoned.
+/// recording to submit with others; a refused recording is abandoned. Answers
+/// the place among the timed passes of the one each GPU timestamp mark follows.
 fn record_to_submit_with_others(
     recorder: &mut RhiCommandRecorder,
     passes: &[LoweredPassNamed],
     slots: &[Option<u32>],
     planned: &PlannedPassList,
-) -> Result<()> {
+) -> Result<Vec<usize>> {
     recorder.begin()?;
     planned
         .record(recorder, passes, slots)
-        .and_then(|()| recorder.end_to_submit_with_others())
+        .and_then(|timed_in_the_order_marked| {
+            recorder.end_to_submit_with_others()?;
+            Ok(timed_in_the_order_marked)
+        })
         .inspect_err(|_| recorder.abort_recording())
 }
 
@@ -309,11 +315,12 @@ impl GpuContext {
         drop(locked);
         let recorded = self.an_idle_pass_list_recorder().and_then(|mut recorder| {
             match record_to_submit_with_others(&mut recorder, passes, &slots, &planned) {
-                Ok(()) => Ok(PassListRecorded {
+                Ok(timed_passes_in_the_order_marked) => Ok(PassListRecorded {
                     recorder,
                     slots,
                     reserved: reserved.clone(),
                     planned,
+                    timed_passes_in_the_order_marked,
                     writes: None,
                 }),
                 Err(refusal) => {
@@ -427,6 +434,7 @@ impl GpuContext {
     ) {
         let mut states_the_lists_before_leave: StatesTheListsBeforeLeave = HashMap::new();
         for list in lists.iter_mut() {
+            let compiles_kept = list.compiles_kept.clone();
             let Some((passes, recorded)) = list.passes_and_the_list_recorded() else {
                 continue;
             };
@@ -434,6 +442,7 @@ impl GpuContext {
                 .bring_the_plan_up_to_date(
                     &mut recorded.planned,
                     passes,
+                    compiles_kept.as_ref(),
                     &states_the_lists_before_leave,
                 )
                 .and_then(|still_holds| {
@@ -443,12 +452,13 @@ impl GpuContext {
                     #[cfg(all(test, target_os = "linux"))]
                     self.pass_lists_recorded_again
                         .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    record_to_submit_with_others(
+                    recorded.timed_passes_in_the_order_marked = record_to_submit_with_others(
                         &mut recorded.recorder,
                         passes,
                         &recorded.slots,
                         &recorded.planned,
-                    )
+                    )?;
+                    Ok(())
                 });
             if let Err(refusal) = settled {
                 list.refuse_once_recorded(latest_submissions, refusal);

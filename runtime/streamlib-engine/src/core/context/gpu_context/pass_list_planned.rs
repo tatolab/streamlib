@@ -30,8 +30,6 @@ pub(super) struct PlannedPassList {
     pub(super) graph: RenderGraphOfAPassList,
     /// From the states `graph` holds its images entering in.
     pub(super) compiled: Arc<CompiledRenderGraph>,
-    /// The compiles its program keeps; `None` for a list run once.
-    compiles_kept: Option<RenderGraphCompilesKept>,
 }
 
 impl GpuContext {
@@ -45,11 +43,7 @@ impl GpuContext {
     ) -> Result<PlannedPassList> {
         let graph = RenderGraphOfAPassList::of_the_lowered_passes(passes)?;
         let compiled = self.compile_of_the_graph(&graph, passes, compiles_kept)?;
-        Ok(PlannedPassList {
-            graph,
-            compiled,
-            compiles_kept: compiles_kept.cloned(),
-        })
+        Ok(PlannedPassList { graph, compiled })
     }
 
     /// Compile `graph`, the one of `passes`, as it stands, or find it in
@@ -81,14 +75,16 @@ impl GpuContext {
 
     /// Bring `planned`, the plan of `passes`, up to date with the state each
     /// image is in now, the one `states_the_lists_before_leave` holds for it
-    /// where it holds one, else as its registration reads, answering
-    /// whether a recording made of it before still holds: whether it compiles
+    /// where it holds one, else as its registration reads, through
+    /// `compiles_kept` as [`Self::plan_the_passes`] does, answering whether a
+    /// recording made of it before still holds: whether it compiles
     /// from those states to the very commands recorded. The states it leaves
     /// are taken from that compile either way.
     pub(super) fn bring_the_plan_up_to_date(
         &self,
         planned: &mut PlannedPassList,
         passes: &[LoweredPassNamed],
+        compiles_kept: Option<&RenderGraphCompilesKept>,
         states_the_lists_before_leave: &StatesTheListsBeforeLeave,
     ) -> Result<bool> {
         if !planned
@@ -97,8 +93,7 @@ impl GpuContext {
         {
             return Ok(true);
         }
-        let compiled =
-            self.compile_of_the_graph(&planned.graph, passes, planned.compiles_kept.as_ref())?;
+        let compiled = self.compile_of_the_graph(&planned.graph, passes, compiles_kept)?;
         let records_the_same = compiled.records_what(&planned.compiled);
         planned.compiled = compiled;
         Ok(records_the_same)
@@ -106,31 +101,6 @@ impl GpuContext {
 }
 
 impl PlannedPassList {
-    /// The place among those of `passes`, the list planned, timed on their
-    /// own of the pass each GPU timestamp mark of a recording follows, in the
-    /// order the marks are recorded.
-    pub(super) fn timed_passes_in_the_order_marked(
-        &self,
-        passes: &[LoweredPassNamed],
-    ) -> Vec<usize> {
-        let mut timed_before = 0;
-        let place_of_each: Vec<Option<usize>> = passes
-            .iter()
-            .filter(|named| named.pass.kind_to_the_graph().is_some())
-            .map(|named| {
-                named.pass.is_timed_on_its_own().then(|| {
-                    timed_before += 1;
-                    timed_before - 1
-                })
-            })
-            .collect();
-        self.compiled
-            .order
-            .iter()
-            .filter_map(|pass| place_of_each[*pass])
-            .collect()
-    }
-
     /// Note in `states_left` the state the list leaves each of its images in.
     pub(super) fn note_the_states_it_leaves(&self, states_left: &mut StatesTheListsBeforeLeave) {
         states_left.extend(
