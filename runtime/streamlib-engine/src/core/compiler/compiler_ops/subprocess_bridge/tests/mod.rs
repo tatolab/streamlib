@@ -742,97 +742,108 @@ fn the_native_escalate_socket_answers_escalates_and_refuses_everything_else() {
 }
 
 /// A helper whose callback waits on a service that never accepts, as a
-/// `BrowserSource`'s does when the browser host cannot start: asked to stop,
-/// or gone, it is waited on no longer.
-#[test]
-fn a_helper_asked_to_stop_is_refused_the_service_lease_its_callback_waits_on() {
-    const TEST: &str = "a_helper_asked_to_stop_is_refused_the_service_lease_its_callback_waits_on";
-    let Some(sandbox) = gpu_sandbox_or_skip(TEST) else {
+/// `BrowserSource`'s does when the browser host cannot start, is waited on no
+/// longer once it is asked to stop, or is gone without having been.
+fn a_helper_waiting_on_a_service_lease_ends_in_time(test: &str, asked_to_stop: bool) {
+    let Some(sandbox) = gpu_sandbox_or_skip(test) else {
         return;
     };
-    for asked_to_stop in [true, false] {
-        let directory = crate::core::test_support::a_temporary_directory_at_owner_only_mode()
-            .expect("directory");
-        let services =
-            SharedNativeServicesOfTheEngine::in_directory(directory.path().join("services"));
-        services
-            .offer(SharedNativeServiceOffer {
-                service_name: "never-accepts".to_string(),
-                executable: directory.path().join("no-such-executable"),
-                state_directory: directory.path().join("state"),
-                most_leases_per_process: None,
-            })
-            .expect("offer");
+    let directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().expect("directory");
+    let services = SharedNativeServicesOfTheEngine::in_directory(directory.path().join("services"));
+    services
+        .offer(SharedNativeServiceOffer {
+            service_name: "never-accepts".to_string(),
+            executable: directory.path().join("no-such-executable"),
+            state_directory: directory.path().join("state"),
+            most_leases_per_process: None,
+        })
+        .expect("offer");
 
-        let (parent_end, child_end) = UnixStream::pair().expect("socketpair");
-        let bridge = SubprocessBridge::new(
-            parent_end,
-            None,
-            sandbox.clone(),
-            "p-lease-wait-test".into(),
-            WhatAHelperPlacedNodeReaches {
-                shared_native_service_leases: Arc::new(
-                    SharedNativeServiceLeasesOfOneHelper::for_a_helper_of_the_project(
-                        Arc::clone(&services),
-                        "project".to_string(),
-                    ),
+    let (parent_end, child_end) = UnixStream::pair().expect("socketpair");
+    let bridge = SubprocessBridge::new(
+        parent_end,
+        None,
+        sandbox,
+        "p-lease-wait-test".into(),
+        WhatAHelperPlacedNodeReaches {
+            shared_native_service_leases: Arc::new(
+                SharedNativeServiceLeasesOfOneHelper::for_a_helper_of_the_project(
+                    Arc::clone(&services),
+                    "project".to_string(),
                 ),
-                ..Default::default()
-            },
-            None,
-        )
-        .expect("bridge construction");
-        let mut writer = BufWriter::new(child_end.try_clone().expect("clone child end"));
-        write_frame(
-            &mut writer,
-            &serde_json::json!({
-                "rpc": "escalate_request",
-                "op": "acquire_shared_native_service_lease",
-                "request_id": "r-lease",
-                "service_name": "never-accepts",
-            }),
-        )
-        .expect("write the acquire");
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while services.state_of("never-accepts") == SharedNativeServiceState::Stopped {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "no lease was asked for"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
-
-        let stopped_at = std::time::Instant::now();
-        if asked_to_stop {
-            bridge
-                .send_the_shutdown_commands(&mut ShutdownCommandsSent::default())
-                .expect("the shutdown commands are sent");
-            child_end
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .expect("read timeout");
-            let mut reader = BufReader::new(child_end);
-            let refusal = loop {
-                let frame = read_frame(&mut reader).expect("the lease is answered in time");
-                if frame["request_id"] == "r-lease" {
-                    break frame;
-                }
-            };
-            assert_eq!(refusal["result"], "err", "{refusal}");
-            assert!(
-                refusal["message"]
-                    .as_str()
-                    .is_some_and(|message| message.contains("was given up")),
-                "{refusal}"
-            );
-        }
-        tear_the_bridge_down_and_join_its_threads(bridge);
+            ),
+            ..Default::default()
+        },
+        None,
+    )
+    .expect("bridge construction");
+    let mut writer = BufWriter::new(child_end.try_clone().expect("clone child end"));
+    write_frame(
+        &mut writer,
+        &serde_json::json!({
+            "rpc": "escalate_request",
+            "op": "acquire_shared_native_service_lease",
+            "request_id": "r-lease",
+            "service_name": "never-accepts",
+        }),
+    )
+    .expect("write the acquire");
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while services.state_of("never-accepts") == SharedNativeServiceState::Stopped {
         assert!(
-            stopped_at.elapsed() < Duration::from_secs(5),
-            "asked_to_stop={asked_to_stop}: {:?}",
-            stopped_at.elapsed()
+            std::time::Instant::now() < deadline,
+            "no lease was asked for"
         );
-        services.stop_every_service();
+        std::thread::sleep(Duration::from_millis(10));
     }
+
+    let stopped_at = std::time::Instant::now();
+    if asked_to_stop {
+        bridge
+            .send_the_shutdown_commands(&mut ShutdownCommandsSent::default())
+            .expect("the shutdown commands are sent");
+        child_end
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("read timeout");
+        let mut reader = BufReader::new(child_end);
+        let refusal = loop {
+            let frame = read_frame(&mut reader).expect("the lease is answered in time");
+            if frame["request_id"] == "r-lease" {
+                break frame;
+            }
+        };
+        assert_eq!(refusal["result"], "err", "{refusal}");
+        assert!(
+            refusal["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("was given up")),
+            "{refusal}"
+        );
+    }
+    tear_the_bridge_down_and_join_its_threads(bridge);
+    assert!(
+        stopped_at.elapsed() < Duration::from_secs(5),
+        "asked_to_stop={asked_to_stop}: {:?}",
+        stopped_at.elapsed()
+    );
+    services.stop_every_service();
+}
+
+#[test]
+fn a_helper_asked_to_stop_is_refused_the_service_lease_its_callback_waits_on() {
+    a_helper_waiting_on_a_service_lease_ends_in_time(
+        "a_helper_asked_to_stop_is_refused_the_service_lease_its_callback_waits_on",
+        true,
+    );
+}
+
+#[test]
+fn a_bridge_torn_down_gives_up_the_service_lease_its_helper_waits_on() {
+    a_helper_waiting_on_a_service_lease_ends_in_time(
+        "a_bridge_torn_down_gives_up_the_service_lease_its_helper_waits_on",
+        false,
+    );
 }
 
 #[test]

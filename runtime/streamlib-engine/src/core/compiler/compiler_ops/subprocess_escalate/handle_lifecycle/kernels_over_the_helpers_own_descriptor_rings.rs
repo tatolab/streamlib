@@ -7,6 +7,7 @@
 //! never take another's slots.
 
 use std::collections::HashMap;
+use std::ops::Deref;
 use std::sync::{Arc, MutexGuard, PoisonError};
 
 use crate::core::Result;
@@ -14,6 +15,53 @@ use crate::core::context::GpuContext;
 use crate::vulkan::rhi::{KernelOverASharedPipeline, VulkanComputeKernel, VulkanGraphicsKernel};
 
 use super::EscalateHandleRegistry;
+
+/// A kernel a helper's pass lists run: the helper's own, or the one the cache
+/// shares among helpers under the same kernel id.
+pub(crate) struct KernelTheHelperRuns<Kernel> {
+    kernel: Arc<Kernel>,
+    /// Whether `kernel` has a descriptor ring of the helper's own.
+    is_the_helpers_own: bool,
+}
+
+impl<Kernel> KernelTheHelperRuns<Kernel> {
+    /// The helper's own kernel, or else the one the cache holds.
+    fn own_or_else_cached(
+        own: Option<Arc<Kernel>>,
+        cached: impl FnOnce() -> Option<Arc<Kernel>>,
+    ) -> Option<Self> {
+        let is_the_helpers_own = own.is_some();
+        Some(Self {
+            kernel: own.or_else(cached)?,
+            is_the_helpers_own,
+        })
+    }
+
+    /// Run the helper's own kernel from now on, where `own` finds one and the
+    /// kernel is not it already; whether that changed the kernel.
+    pub(in super::super) fn run_the_helpers_own(
+        &mut self,
+        own: impl FnOnce() -> Option<Arc<Kernel>>,
+    ) -> bool {
+        if self.is_the_helpers_own {
+            return false;
+        }
+        let Some(own) = own() else {
+            return false;
+        };
+        self.kernel = own;
+        self.is_the_helpers_own = true;
+        true
+    }
+}
+
+impl<Kernel> Deref for KernelTheHelperRuns<Kernel> {
+    type Target = Arc<Kernel>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.kernel
+    }
+}
 
 /// The helper's own kernel over each kernel it registered, by kernel id.
 #[derive(Default)]
@@ -73,9 +121,11 @@ impl EscalateHandleRegistry {
         &self,
         host_gpu_context: &GpuContext,
         kernel_id: &str,
-    ) -> Option<Arc<VulkanGraphicsKernel>> {
-        self.the_helpers_own_graphics_kernel(kernel_id)
-            .or_else(|| host_gpu_context.graphics_kernel_by_id(kernel_id))
+    ) -> Option<KernelTheHelperRuns<VulkanGraphicsKernel>> {
+        KernelTheHelperRuns::own_or_else_cached(
+            self.the_helpers_own_graphics_kernel(kernel_id),
+            || host_gpu_context.graphics_kernel_by_id(kernel_id),
+        )
     }
 
     /// The kernel the helper's dispatches of the compute kernel `kernel_id`
@@ -86,9 +136,11 @@ impl EscalateHandleRegistry {
         &self,
         host_gpu_context: &GpuContext,
         kernel_id: &str,
-    ) -> Option<Arc<VulkanComputeKernel>> {
-        self.the_helpers_own_compute_kernel(kernel_id)
-            .or_else(|| host_gpu_context.compute_kernel_by_id(kernel_id))
+    ) -> Option<KernelTheHelperRuns<VulkanComputeKernel>> {
+        KernelTheHelperRuns::own_or_else_cached(
+            self.the_helpers_own_compute_kernel(kernel_id),
+            || host_gpu_context.compute_kernel_by_id(kernel_id),
+        )
     }
 
     /// The helper's own kernel over the graphics kernel `kernel_id`; `None`
