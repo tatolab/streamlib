@@ -10,9 +10,9 @@ use streamlib_consumer_rhi::VulkanLayout;
 
 use super::super::{
     AfterTheGraph, GraphAccess, GraphAccessKind, GraphPassKind, GraphResource, GraphResourceKey,
-    PassOfTheGraph, RenderGraphOfOneCompile, SubresourceState, TargetLoad, TargetStore,
-    compile_the_render_graph, compile_the_render_graph_in_order, dependencies_between_the_passes,
-    keeps_every_dependency,
+    PassOfTheGraph, RenderGraphOfOneCompile, SubresourceState, SubresourcesWritten, TargetLoad,
+    TargetStore, compile_the_render_graph, compile_the_render_graph_in_order,
+    dependencies_between_the_passes, keeps_every_dependency,
 };
 use super::RASTER;
 use super::reference_checker::{
@@ -93,6 +93,7 @@ fn random_resources(random: &mut Xorshift) -> Vec<GraphResource> {
             mip_levels,
             array_layers,
             aspect: ImageAspect::Color,
+            written_before: SubresourcesWritten::default(),
             entry: random_entry(random, true, ImageAspect::Color),
             rests_in: random.pick(&[
                 VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
@@ -112,6 +113,7 @@ fn random_resources(random: &mut Xorshift) -> Vec<GraphResource> {
         mip_levels: 1,
         array_layers: 1,
         aspect: ImageAspect::Depth,
+        written_before: SubresourcesWritten::default(),
         entry: if random.one_in(2) {
             SubresourceState::never_written()
         } else {
@@ -127,6 +129,7 @@ fn random_resources(random: &mut Xorshift) -> Vec<GraphResource> {
             mip_levels: 1,
             array_layers: 1,
             aspect: ImageAspect::Color,
+            written_before: SubresourcesWritten::default(),
             entry: random_entry(random, false, ImageAspect::Color),
             rests_in: VulkanLayout::UNDEFINED,
             after_the_graph: random.pick(&[
@@ -550,8 +553,12 @@ fn a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_
             continue;
         };
         let mut resources = earlier_graph.resources.clone();
-        for (resource, left) in resources.iter_mut().zip(&earlier.states_left) {
+        for (resource, (left, written)) in resources
+            .iter_mut()
+            .zip(earlier.states_left.iter().zip(&earlier.written_after))
+        {
             resource.entry = *left;
+            resource.written_before = written.clone();
         }
         let later_graph = RenderGraphOfOneCompile {
             passes: up_to_four_passes(&mut random, &resources),

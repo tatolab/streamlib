@@ -75,6 +75,7 @@ mod a_frame_read_across_rates_tests;
 #[cfg(target_os = "linux")]
 mod a_helper_torn_down_while_its_batch_runs_tests;
 #[cfg(target_os = "linux")]
+mod a_level_or_face_nothing_wrote_tests;
 mod a_list_of_draws_dispatches_and_copies_tests;
 mod a_never_written_previous_view_reads_its_fallback_tests;
 #[cfg(target_os = "linux")]

@@ -13,17 +13,22 @@ use streamlib_consumer_rhi::VulkanLayout;
 use super::surface_completion_timeline::SurfaceCompletionTimeline;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::texture_access_left::TextureAccessLeft;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::core::context::gpu_context::render_graph_compile::{
+    SubresourceState, SubresourcesWritten,
+};
 
 /// Rich data backing a [`TextureRegistration`], reached through the
 /// registration's opaque handle.
 pub(crate) struct TextureRegistrationInner {
     pub(crate) texture: Texture,
     /// What the latest submission touching the texture left it in: its
-    /// layout, and the stages and accesses the next access waits on. Noted
+    /// layout, and the stages and accesses the next access waits on, with
+    /// which of its levels and layers anything has written. Noted
     /// once the submission is made, under the lock pass lists submit under
     /// where the writer takes it.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    access_left: parking_lot::Mutex<TextureAccessLeft>,
+    access_left: parking_lot::Mutex<(TextureAccessLeft, SubresourcesWritten)>,
     /// The timeline the texture's writes signal as they complete, for a
     /// texture another process imports with one; `None` for every other.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -69,7 +74,7 @@ impl TextureRegistration {
     ) -> Self {
         let inner = TextureRegistrationInner {
             texture,
-            access_left: parking_lot::Mutex::new(access_left),
+            access_left: parking_lot::Mutex::new((access_left, SubresourcesWritten::default())),
             completion_timeline,
             stays_in_the_allocating_process: false,
         };
@@ -86,7 +91,7 @@ impl TextureRegistration {
     ) -> Self {
         let inner = TextureRegistrationInner {
             texture,
-            access_left: parking_lot::Mutex::new(access_left),
+            access_left: parking_lot::Mutex::new((access_left, SubresourcesWritten::default())),
             completion_timeline: None,
             stays_in_the_allocating_process: true,
         };
@@ -175,7 +180,23 @@ impl TextureRegistration {
         if self.handle.is_null() {
             return TextureAccessLeft::never_written();
         }
-        *self.host_inner().access_left.lock()
+        self.host_inner().access_left.lock().0
+    }
+
+    /// The state the latest submission touching the texture left it in, with
+    /// which of its levels and layers anything has written.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn state_left_and_subresources_written(
+        &self,
+    ) -> (SubresourceState, SubresourcesWritten) {
+        if self.handle.is_null() {
+            return (
+                SubresourceState::never_written(),
+                SubresourcesWritten::default(),
+            );
+        }
+        let (access_left, written) = &*self.host_inner().access_left.lock();
+        (access_left.state(), written.clone())
     }
 
     /// The layout a reader barriers the texture from: the last-known one,
@@ -198,13 +219,29 @@ impl TextureRegistration {
     }
 
     /// Note what a submission touching the texture outside a pass list left
-    /// it in, or what a pass list did.
+    /// it in. Such a submission writes or reads the texture whole, so every
+    /// level and layer counts as written from here on, or none where nothing
+    /// wrote the texture.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn note_the_access_left(&self, access_left: TextureAccessLeft) {
         if self.handle.is_null() {
             return;
         }
-        *self.host_inner().access_left.lock() = access_left;
+        *self.host_inner().access_left.lock() = (access_left, SubresourcesWritten::default());
+    }
+
+    /// Note the state a pass list left the texture in, and which of its
+    /// levels and layers anything has written.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn note_the_state_left(
+        &self,
+        state: SubresourceState,
+        written: SubresourcesWritten,
+    ) {
+        if self.handle.is_null() {
+            return;
+        }
+        *self.host_inner().access_left.lock() = (state.into(), written);
     }
 }
 

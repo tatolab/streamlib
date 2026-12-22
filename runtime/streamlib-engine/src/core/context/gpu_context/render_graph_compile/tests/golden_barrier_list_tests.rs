@@ -9,8 +9,8 @@ use streamlib_consumer_rhi::VulkanLayout;
 
 use super::super::{
     AfterTheGraph, AttachmentStart, GraphAccess, GraphAccessKind, GraphPassKind, GraphResource,
-    GraphResourceKey, PassOfTheGraph, RenderGraphOfOneCompile, SubresourceState, TargetLoad,
-    compile_the_render_graph,
+    GraphResourceKey, PassOfTheGraph, RenderGraphOfOneCompile, SubresourceState,
+    SubresourcesWritten, TargetLoad, compile_the_render_graph,
 };
 use super::reference_checker::check_against_the_reference;
 use super::{
@@ -264,6 +264,7 @@ fn a_filled_chain_is_sampled_whole_once_its_levels_rest_in_one_layout() {
         mip_levels: 3,
         array_layers: 1,
         aspect: ImageAspect::Color,
+        written_before: SubresourcesWritten::default(),
         entry: drawn,
         rests_in: VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
         after_the_graph: AfterTheGraph::KeptAsLeft,
@@ -332,6 +333,7 @@ fn a_depth_target_kept_across_draws_waits_in_the_fragment_tests() {
         mip_levels: 1,
         array_layers: 1,
         aspect: ImageAspect::Depth,
+        written_before: SubresourcesWritten::default(),
         entry: SubresourceState::never_written(),
         rests_in: VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
         after_the_graph: AfterTheGraph::KeptAsLeft,
@@ -517,6 +519,81 @@ fn an_image_only_sampled_so_far_is_still_one_nothing_wrote() {
     assert_eq!(
         kept.attachment_starts[1],
         [AttachmentStart::ClearedAsNeverWritten]
+    );
+}
+
+/// Each level and layer an earlier graph wrote is told apart from those it
+/// did not, though one state stands for the image between the two.
+///
+/// Fail-without-fix: enter the image as written throughout once any of it
+/// is, and the draw loads the level nothing wrote and the copy reads it.
+#[test]
+fn a_level_nothing_wrote_is_still_one_once_an_earlier_graph_wrote_another() {
+    let chain_entering = |entry, written_before| GraphResource {
+        mip_levels: 2,
+        written_before,
+        ..color_image(1, "chain", entry, AfterTheGraph::KeptAsLeft)
+    };
+    let drawn_into = |level: u32, load| {
+        pass(
+            "draw",
+            RASTER,
+            vec![GraphAccess {
+                levels: level..level + 1,
+                ..access(0, color_target(load), VulkanStage::NONE)
+            }],
+        )
+    };
+    let earlier = compile_the_render_graph(&RenderGraphOfOneCompile {
+        resources: vec![chain_entering(
+            SubresourceState::never_written(),
+            SubresourcesWritten::default(),
+        )],
+        passes: vec![drawn_into(0, TargetLoad::Clear)],
+    })
+    .expect("the graph compiles");
+    let later = |passes| RenderGraphOfOneCompile {
+        resources: vec![
+            chain_entering(earlier.states_left[0], earlier.written_after[0].clone()),
+            color_image(
+                2,
+                "landing",
+                SubresourceState::never_written(),
+                AfterTheGraph::KeptAsLeft,
+            ),
+        ],
+        passes,
+    };
+
+    let kept = compile_the_render_graph(&later(vec![
+        drawn_into(0, TargetLoad::Keep),
+        drawn_into(1, TargetLoad::Keep),
+    ]))
+    .expect("the graph compiles");
+    assert_eq!(
+        kept.attachment_starts,
+        [
+            [AttachmentStart::Loaded],
+            [AttachmentStart::ClearedAsNeverWritten]
+        ]
+    );
+    assert_eq!(
+        kept.written_after[0],
+        SubresourcesWritten::AsTheirStateSays,
+        "the whole chain is written once both levels are"
+    );
+
+    let copied_from = |level: u32| {
+        let mut copy = copy("copy", 0, 1);
+        copy.accesses[0].levels = level..level + 1;
+        later(vec![copy])
+    };
+    compile_the_render_graph(&copied_from(0)).expect("the level the earlier graph drew is copied");
+    let of_the_other_level = copied_from(1);
+    let refused = compile_the_render_graph(&of_the_other_level).expect_err("nothing wrote level 1");
+    assert_eq!(
+        said_of(&of_the_other_level, refused),
+        "surface chain has never been written, so it holds no pixels to copy"
     );
 }
 
