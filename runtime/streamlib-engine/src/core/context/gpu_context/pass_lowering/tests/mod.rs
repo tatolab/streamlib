@@ -16,7 +16,7 @@ use super::super::pass_declaration::{
 };
 use super::{
     BoundKernel, BoundResource, LoweredPass, LoweredPassNamed, LoweredTarget, LoweredTargetStart,
-    PassListBoundForOneSubmission, color_clear_value, lowered_target,
+    PassListBoundForOneSubmission, color_clear_value, lowered_target, the_accesses_of,
 };
 use crate::core::Result;
 use crate::core::context::TextureAccessLeft;

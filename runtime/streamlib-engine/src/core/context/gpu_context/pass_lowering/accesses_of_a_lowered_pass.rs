@@ -9,7 +9,7 @@ use super::super::render_graph_compile::{
     GraphAccessKind, GraphPassKind, kind_of_the_access, shader_stages_of,
 };
 use super::{BoundResource, PassListBoundForOneSubmission};
-use crate::core::error::Result;
+use crate::core::error::{Error, Result};
 use crate::host_rhi::HostTextureExt;
 use crate::vulkan::rhi::VulkanStage;
 use std::ops::Range;
@@ -43,6 +43,7 @@ pub(super) fn the_accesses_of(
         .into_iter()
         .map(|access| {
             let (surface_id, resource) = bound.bound_of_the_access(access)?;
+            refuse_subresources_the_bound_texture_does_not_hold(surface_id, access, resource)?;
             let (levels, layers) = the_subresources_reached(access, resource, pass_kind);
             Ok(LoweredAccess {
                 surface_id: surface_id.clone(),
@@ -55,6 +56,32 @@ pub(super) fn the_accesses_of(
             })
         })
         .collect()
+}
+
+/// Refuse `access` where it names a level or layer the texture `surface_id`
+/// resolves to does not hold: an imported surface's shape arrives with it, so
+/// the declaration checks its accesses only against the most any texture
+/// holds, and the render graph keeps a state for each subresource there is.
+fn refuse_subresources_the_bound_texture_does_not_hold(
+    surface_id: &str,
+    access: &ResourceAccess,
+    resource: &BoundResource,
+) -> Result<()> {
+    let BoundResource::Texture(registration) = resource else {
+        return Ok(());
+    };
+    let texture = registration.texture();
+    let mip_levels = texture.mip_level_count();
+    let array_layers = texture.shape().drawable_layer_count();
+    let subresources = &access.subresources;
+    if subresources.mip_levels.end <= mip_levels && subresources.array_layers.end <= array_layers {
+        return Ok(());
+    }
+    Err(Error::GpuError(format!(
+        "{} of surface {surface_id:?} names {subresources}, and its texture holds {mip_levels} \
+         mip level(s) of {array_layers} array layer(s)",
+        access.usage
+    )))
 }
 
 /// The levels and array layers of `resource`'s image that `access` reaches.
