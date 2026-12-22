@@ -182,6 +182,18 @@ def grain_changes(frames: "list[list[Any]]") -> "list[bool]":
     return [later[1] != earlier[1] for earlier, later in zip(frames, frames[1:])]
 
 
+def changes_at_steps_from(frames: "list[list[Any]]", *, start_ns: int, steps_a_second: int) -> "list[bool]":
+    """Whether a step of `steps_a_second` a second, the first at `start_ns`, lies between each frame
+    and the one before it: where a grain drawn at that rate changes. A grain that fits steps at any
+    start fits them at one starting on a frame's own time, so the frames' times are the only starts
+    to try."""
+
+    def step_of(timestamp_ns: int) -> int:
+        return (timestamp_ns - start_ns) * steps_a_second // 1_000_000_000
+
+    return [step_of(later[0]) != step_of(earlier[0]) for earlier, later in zip(frames, frames[1:])]
+
+
 def test_film_finish_grain_never_repeats_at_60_and_changes_on_films_cadence_at_24(
     start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
     tmp_path: Path,
@@ -215,17 +227,13 @@ def test_film_finish_grain_never_repeats_at_60_and_changes_on_films_cadence_at_2
         f"the grain at 60 repeats between frames a sixtieth of a second or more apart: {repeated_gaps_s}"
     )
 
-    # At 24, the grain changes once every twenty-fourth of a second of the frames' own times: a
-    # change lands on the first frame past each step, so two changes are a step apart, give or
-    # take one frame's interval.
-    changed_at = [later[0] for later, changed in zip(at_24[1:], grain_changes(at_24)) if changed]
-    frame_interval_s = (at_24[-1][0] - at_24[0][0]) * 1e-9 / (len(at_24) - 1)
-    step_s = 1.0 / 24.0
-    gaps_s = [(later - earlier) * 1e-9 for earlier, later in zip(changed_at, changed_at[1:])]
-    assert gaps_s, "the grain at 24 never changed"
-    assert all(step_s - frame_interval_s - 1e-3 <= gap <= step_s + frame_interval_s + 1e-3 for gap in gaps_s), (
-        f"the grain at 24 changes off its cadence: gaps {gaps_s}"
-    )
-    assert sum(gaps_s) / len(gaps_s) == pytest.approx(step_s, rel=0.05), gaps_s
-    frames_per_change = (len(at_24) - 1) / len(changed_at)
-    assert frames_per_change == pytest.approx(step_s / frame_interval_s, rel=0.1), frames_per_change
+    # At 24, the grain changes once every twenty-fourth of a second of the frames' own times, counted
+    # from the node's first frame: two frames show the same grain exactly when no step lies between
+    # their times. The node's first frame may come before the reader's, so the check asks whether
+    # the changes fit steps at some start; the source's frames come unevenly, and a late frame
+    # followed by a prompt one puts two changes less than a step apart.
+    changes = grain_changes(at_24)
+    assert any(changes), "the grain at 24 never changed"
+    assert any(
+        changes == changes_at_steps_from(at_24, start_ns=frame[0], steps_a_second=24) for frame in at_24
+    ), f"the grain at 24 changes off its cadence: frames {[frame[0] for frame in at_24]}, changes {changes}"
