@@ -18,7 +18,9 @@ use crate::vulkan::rhi::{OffscreenDraw, StagedKernelBindings};
 
 mod accesses_of_a_lowered_pass;
 mod exports_left_for_their_readers;
+mod lowered_passes;
 mod mip_chain_fill;
+mod raster_pass;
 mod what_a_lowered_pass_touches;
 mod whole_texture_clear;
 
@@ -27,6 +29,11 @@ use accesses_of_a_lowered_pass::the_accesses_of;
 use exports_left_for_their_readers::the_exports_left_for_their_readers;
 pub(crate) use exports_left_for_their_readers::{
     LoweredExportsLeftForTheirReaders, the_layout_a_texture_rests_in_for_its_readers,
+};
+use lowered_passes::refused_in_the_pass_named;
+pub(crate) use lowered_passes::{
+    LoweredBoundStorageBuffer, LoweredBoundTexture, LoweredComputeBinding, LoweredComputePass,
+    LoweredPass, LoweredPassNamed, LoweredRasterPass, LoweredTarget,
 };
 pub(crate) use mip_chain_fill::LoweredMipChainFill;
 use mip_chain_fill::lower_a_mip_chain_fill;
@@ -431,108 +438,6 @@ impl PassListBoundForOneSubmission {
     }
 }
 
-/// One attachment of a lowered raster pass: one mip level of one array layer.
-pub(crate) struct LoweredTarget<V> {
-    pub(crate) registration: TextureRegistration,
-    pub(crate) mip_level: u32,
-    pub(crate) array_layer: u32,
-    /// What it is cleared to where its graph clears it: the value its pass
-    /// names, or for one that names none, that of a target nothing has
-    /// written.
-    pub(crate) cleared_to: V,
-}
-
-/// A texture a lowered raster pass binds.
-pub(crate) struct LoweredBoundTexture {
-    pub(crate) registration: TextureRegistration,
-    /// Whether the pass writes it, through a storage image.
-    pub(crate) written: bool,
-}
-
-/// A storage buffer a lowered raster pass binds.
-pub(crate) struct LoweredBoundStorageBuffer {
-    pub(crate) buffer: crate::core::rhi::Buffer,
-    /// Whether the pass may write it: whether its shaders do not declare it
-    /// never written.
-    pub(crate) written: bool,
-}
-
-impl LoweredBoundStorageBuffer {
-    /// `buffer` as a raster pass binds it under `usage`: written where the
-    /// usage writes it.
-    pub(crate) fn of_the_access(buffer: &crate::core::rhi::Buffer, usage: AccessUsage) -> Self {
-        Self {
-            buffer: buffer.clone(),
-            written: usage.writes(),
-        }
-    }
-}
-
-/// A raster pass lowered: its draw's bindings staged on a value of their own,
-/// everything it barriers, and its attachments.
-pub(crate) struct LoweredRasterPass {
-    pub(crate) draw_bindings: StagedKernelBindings,
-    pub(crate) bound_textures: Vec<LoweredBoundTexture>,
-    pub(crate) bound_storage_buffers: Vec<LoweredBoundStorageBuffer>,
-    /// The buffers its vertex input pulls vertices or indices from.
-    pub(crate) geometry_buffers: Vec<crate::core::rhi::Buffer>,
-    pub(crate) color_targets: Vec<LoweredTarget<[f32; 4]>>,
-    pub(crate) depth_target: Option<LoweredTarget<f32>>,
-    pub(crate) extent: (u32, u32),
-    pub(crate) draw: OffscreenDraw,
-}
-
-/// One pass lowered, recorded by [`super::pass_list_planned::PlannedPassList`].
-pub(crate) enum LoweredPass {
-    Raster(Box<LoweredRasterPass>),
-    Compute(Box<LoweredComputePass>),
-    Copy(ResolvedSurfaceCopy),
-    MipChainFill(LoweredMipChainFill),
-    Clear(LoweredClear),
-    ExportsLeftForTheirReaders(LoweredExportsLeftForTheirReaders),
-}
-
-/// One binding of a lowered compute pass, and whether the pass writes it.
-pub(crate) struct LoweredComputeBinding {
-    pub(crate) dispatch_binding: BatchedComputeKernelDispatchBinding,
-    pub(crate) written: bool,
-}
-
-/// A compute pass lowered: its kernel, every binding it stages as it
-/// records, its push constants and its workgroup counts.
-pub(crate) struct LoweredComputePass {
-    pub(crate) kernel: Arc<crate::vulkan::rhi::VulkanComputeKernel>,
-    pub(crate) bindings: Vec<LoweredComputeBinding>,
-    pub(crate) push_constants: Vec<u8>,
-    pub(crate) group_count: [u32; 3],
-}
-
-/// A lowered pass with the name its declaration gave it, which a refusal
-/// while it records says.
-pub(crate) struct LoweredPassNamed {
-    pub(crate) name: String,
-    pub(crate) pass: LoweredPass,
-    /// Every access the pass makes, which its barriers are planned from: a
-    /// raster pass's targets last, the color ones in the order it draws them.
-    pub(crate) accesses: Vec<LoweredAccess>,
-}
-
-impl LoweredPassNamed {
-    /// `refusal`, prefixed by this pass's name where it has one.
-    pub(crate) fn refusal_in_this_pass(&self, refusal: Error) -> Error {
-        refused_in_the_pass_named(&self.name, refusal)
-    }
-}
-
-/// `refusal`, prefixed by `name` where it is not empty.
-fn refused_in_the_pass_named(name: &str, refusal: Error) -> Error {
-    if name.is_empty() {
-        refusal
-    } else {
-        Error::GpuError(format!("{name}: {refusal}"))
-    }
-}
-
 impl GpuContext {
     /// Lower every pass of `bound`'s list against the resources it binds, in
     /// order, closing with the pass that leaves each export the list writes
@@ -583,203 +488,6 @@ impl GpuContext {
             }
         }
     }
-
-    fn lower_a_raster_pass(
-        &self,
-        bound: &PassListBoundForOneSubmission,
-        raster: &RasterPass,
-        accesses: &[ResourceAccess],
-    ) -> Result<LoweredRasterPass> {
-        let BoundKernel::Graphics(kernel) = bound.kernel(&raster.kernel.kernel_id)? else {
-            return Err(Error::GpuError(format!(
-                "kernel {:?} is a compute kernel, which a raster pass cannot draw",
-                raster.kernel.kernel_id
-            )));
-        };
-        let depth_a_never_written_target_clears_to = kernel
-            .depth_stencil()
-            .depth_a_never_written_target_clears_to();
-        let mut draw_bindings = kernel.begin_draw();
-        let mut bound_textures = Vec::new();
-        let mut bound_storage_buffers = Vec::new();
-        let mut geometry_buffers = Vec::new();
-        let mut depth_target = None;
-        let mut color_targets_by_location: Vec<(u32, LoweredTarget<[f32; 4]>)> = Vec::new();
-        for access in accesses {
-            let ResourceBoundUnderItsSurfaceId {
-                surface_id,
-                resource,
-            } = bound.bound_of_the_access(access)?.as_ref();
-            match (access.usage, resource) {
-                (
-                    AccessUsage::SampledRead { binding, element },
-                    BoundResource::Texture(registration),
-                ) => {
-                    draw_bindings.set_sampled_texture_element(
-                        binding,
-                        element,
-                        registration.texture(),
-                    )?;
-                    bound_textures.push(LoweredBoundTexture {
-                        registration: registration.clone(),
-                        written: false,
-                    });
-                }
-                (
-                    AccessUsage::StorageImage { binding, .. },
-                    BoundResource::Texture(registration),
-                ) => {
-                    draw_bindings.set_storage_image(binding, registration.texture())?;
-                    bound_textures.push(LoweredBoundTexture {
-                        registration: registration.clone(),
-                        written: access.usage.writes(),
-                    });
-                }
-                (
-                    AccessUsage::StorageBuffer { binding, .. },
-                    BoundResource::StorageBuffer(buffer),
-                ) => {
-                    draw_bindings.set_storage_buffer(binding, buffer)?;
-                    bound_storage_buffers.push(LoweredBoundStorageBuffer::of_the_access(
-                        buffer,
-                        access.usage,
-                    ));
-                }
-                (
-                    AccessUsage::VertexBuffer {
-                        binding,
-                        byte_offset,
-                    },
-                    BoundResource::GeometryBuffer(buffer),
-                ) => {
-                    draw_bindings.set_vertex_buffer(binding, buffer, byte_offset)?;
-                    geometry_buffers.push(buffer.clone());
-                }
-                (
-                    AccessUsage::IndexBuffer {
-                        byte_offset,
-                        index_type,
-                    },
-                    BoundResource::GeometryBuffer(buffer),
-                ) => {
-                    draw_bindings.set_index_buffer(buffer, byte_offset, index_type)?;
-                    geometry_buffers.push(buffer.clone());
-                }
-                (AccessUsage::ColorTarget { location }, BoundResource::Texture(registration)) => {
-                    color_targets_by_location.push((
-                        location,
-                        lowered_target(
-                            surface_id,
-                            registration,
-                            access,
-                            [0.0; 4],
-                            color_clear_value,
-                        )?,
-                    ));
-                }
-                (AccessUsage::DepthTarget, BoundResource::Texture(registration)) => {
-                    depth_target = Some(lowered_target(
-                        surface_id,
-                        registration,
-                        access,
-                        depth_a_never_written_target_clears_to,
-                        depth_clear_value,
-                    )?);
-                }
-                (usage, _) => {
-                    return Err(Error::GpuError(format!(
-                        "{usage} names surface {surface_id:?}, which a raster pass cannot use so"
-                    )));
-                }
-            }
-        }
-        color_targets_by_location.sort_by_key(|(location, _)| *location);
-        let mut color_targets = Vec::with_capacity(color_targets_by_location.len());
-        for (expected, (location, target)) in color_targets_by_location.into_iter().enumerate() {
-            if location as usize != expected {
-                return Err(Error::GpuError(format!(
-                    "the pass's color targets skip location {expected}; its pipeline writes one \
-                     target at each location from 0"
-                )));
-            }
-            color_targets.push(target);
-        }
-        // A kernel that declares push constants must be given them even when
-        // the payload is empty, so the size mismatch is refused rather than
-        // the draw running against nothing.
-        if kernel.push_constant_size() > 0 || !raster.push_constants.is_empty() {
-            draw_bindings.set_push_constants(&raster.push_constants)?;
-        }
-        for uniform_buffer in &raster.uniform_buffers {
-            draw_bindings
-                .set_uniform_bytes(uniform_buffer.binding, uniform_buffer.bytes.clone())?;
-        }
-        Ok(LoweredRasterPass {
-            draw_bindings,
-            bound_textures,
-            bound_storage_buffers,
-            geometry_buffers,
-            color_targets,
-            depth_target,
-            extent: raster.extent,
-            draw: match raster.draw {
-                RasterDraw::Draw(draw) => OffscreenDraw::Draw(draw),
-                RasterDraw::DrawIndexed(draw) => OffscreenDraw::DrawIndexed(draw),
-            },
-        })
-    }
-}
-
-/// The color `clear` holds; `None` for a depth.
-fn color_clear_value(clear: ClearValue) -> Option<[f32; 4]> {
-    match clear {
-        ClearValue::Color(color) => Some(color),
-        ClearValue::Depth(_) => None,
-    }
-}
-
-/// The depth `clear` holds; `None` for a color.
-fn depth_clear_value(clear: ClearValue) -> Option<f32> {
-    match clear {
-        ClearValue::Depth(depth) => Some(depth),
-        ClearValue::Color(_) => None,
-    }
-}
-
-/// The target `access` of `registration`, resolved for `surface_id`, names:
-/// one mip level of one array layer. How it starts and what is stored of it is
-/// its graph's to say; where the graph clears one its pass does not, it is
-/// cleared to `where_never_written`.
-fn lowered_target<V: Copy>(
-    surface_id: &str,
-    registration: &TextureRegistration,
-    access: &ResourceAccess,
-    where_never_written: V,
-    value_of: impl Fn(ClearValue) -> Option<V>,
-) -> Result<LoweredTarget<V>> {
-    let subresources = &access.subresources;
-    if subresources.mip_levels.len() != 1 || subresources.array_layers.len() != 1 {
-        return Err(Error::GpuError(format!(
-            "{} of surface {surface_id:?} names {subresources}; a target is one mip level of one \
-             array layer",
-            access.usage
-        )));
-    }
-    let cleared_to = match access.load {
-        Some(LoadOp::Clear(clear)) => value_of(clear).ok_or_else(|| {
-            Error::GpuError(format!(
-                "{} of surface {surface_id:?} is cleared to a value of another kind of target",
-                access.usage
-            ))
-        })?,
-        Some(LoadOp::Load | LoadOp::DontCare) | None => where_never_written,
-    };
-    Ok(LoweredTarget {
-        registration: registration.clone(),
-        mip_level: subresources.mip_levels.start,
-        array_layer: subresources.array_layers.start,
-        cleared_to,
-    })
 }
 
 /// The copy `accesses` name: one transfer source into one transfer

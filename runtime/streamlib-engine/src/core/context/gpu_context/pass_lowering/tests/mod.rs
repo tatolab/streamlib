@@ -16,9 +16,10 @@ use super::super::pass_declaration::{
     PassStages, RasterDraw, RasterPass, ResourceAccess, ResourceIndex, StorageAccess,
     SubresourceRange,
 };
+use super::raster_pass::{color_clear_value, lowered_target};
 use super::{
     BoundKernel, BoundResource, LoweredPass, LoweredPassNamed, LoweredTarget,
-    PassListBoundForOneSubmission, color_clear_value, lowered_target, the_accesses_of,
+    PassListBoundForOneSubmission, the_accesses_of,
 };
 use crate::core::Result;
 use crate::core::context::TextureAccessLeft;
