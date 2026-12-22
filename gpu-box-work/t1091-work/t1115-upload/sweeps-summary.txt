@@ -1,0 +1,8 @@
+code under test: f95391d4c
+sweep 1 started 15:06:21
+sweep 1 exit=0 Summary [ 373.685s] 3566 tests run: 3566 passed, 4 skipped
+sweep 2 started 15:20:32
+sweep 2 exit=0 Summary [ 361.310s] 3566 tests run: 3566 passed, 4 skipped
+sweep 3 started 15:27:35
+sweep 3 exit=0 Summary [ 361.081s] 3566 tests run: 3566 passed, 4 skipped
+VERIFY DONE

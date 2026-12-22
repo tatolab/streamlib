@@ -1,0 +1,54 @@
+{
+  "schema_version": 4,
+  "commit": "4c08bc4a9f9790f03a880c6f2c0c43ef92a881fe",
+  "uncommitted_changes": false,
+  "build_profile": null,
+  "device": null,
+  "driver": "595.112.07",
+  "stress_projects": {
+    "two-scene-renders": {
+      "outcome": "failed",
+      "why": "Pcnoz5p8l13yr0o4srom5eepl's CPU wait on the GPU, host_waits_on_gpu_work_ms in the records over the window: there are no frame times to spread"
+    },
+    "virtual-set-1080p": {
+      "outcome": "failed",
+      "why": "Pia8ko8al3a7xvafupqobxczk's CPU wait on the GPU, host_waits_on_gpu_work_ms in the records over the window: there are no frame times to spread"
+    },
+    "virtual-set-4k": {
+      "outcome": "failed",
+      "why": "Phloqzc4u2fsqqpyh87yhgy4a's CPU wait on the GPU, host_waits_on_gpu_work_ms in the records over the window: there are no frame times to spread"
+    },
+    "virtual-set-50-materials-camera-orbiting": {
+      "outcome": "failed",
+      "why": "Pn11mldwa0neo3mrugl1niwn9's CPU wait on the GPU, host_waits_on_gpu_work_ms in the records over the window: there are no frame times to spread"
+    },
+    "virtual-set-50-materials-cubes-moving": {
+      "outcome": "failed",
+      "why": "Pajbx4533yh48n5oflplfqmfl's CPU wait on the GPU, host_waits_on_gpu_work_ms in the records over the window: there are no frame times to spread"
+    },
+    "virtual-set-instanced": {
+      "outcome": "failed",
+      "why": "Pggc9k2kb20onc3pwcu3t6k9w's CPU wait on the GPU, host_waits_on_gpu_work_ms in the records over the window: there are no frame times to spread"
+    },
+    "virtual-set-with-a-depth-model": {
+      "outcome": "failed",
+      "why": "Pq7tor2do87w5fkhrf1eci5lg's CPU wait on the GPU, host_waits_on_gpu_work_ms in the records over the window: there are no frame times to spread"
+    },
+    "virtual-set-with-segmentation-and-depth": {
+      "outcome": "failed",
+      "why": "Pxsksrq4roop3j8w39ivska3c's CPU wait on the GPU, host_waits_on_gpu_work_ms in the records over the window: there are no frame times to spread"
+    }
+  },
+  "more_runs": {
+    "virtual-set-50-materials-cubes-moving": [
+      {
+        "outcome": "failed",
+        "why": "Pq61o6ylkyg44dgjwos778gcr's CPU wait on the GPU, host_waits_on_gpu_work_ms in the records over the window: there are no frame times to spread"
+      },
+      {
+        "outcome": "failed",
+        "why": "Pnq1wgnswy5xxxlt6zwt9qrxe's CPU wait on the GPU, host_waits_on_gpu_work_ms in the records over the window: there are no frame times to spread"
+      }
+    ]
+  }
+}

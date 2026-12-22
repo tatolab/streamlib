@@ -1,0 +1,1 @@
+In pr-body.md: "Every gate: [gate-results.txt](https://gh-artifact.tatolab.com/streamlib/tat-1095/pr-b/gate-results.txt)" under Gates, and "Every run: [speed-results.txt](https://gh-artifact.tatolab.com/streamlib/tat-1095/pr-b/speed-results.txt)" under Speed. Run check-public.sh over pr-body.md, gate-results.txt and speed-results.txt last.

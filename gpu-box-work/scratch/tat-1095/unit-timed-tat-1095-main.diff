@@ -1,0 +1,258 @@
+diff --git a/runtime/streamlib-engine/src/core/compiler/compiler_ops/subprocess_escalate/pass_lists/linux_and_macos.rs b/runtime/streamlib-engine/src/core/compiler/compiler_ops/subprocess_escalate/pass_lists/linux_and_macos.rs
+index e453a3568..3c5a28a63 100644
+--- a/runtime/streamlib-engine/src/core/compiler/compiler_ops/subprocess_escalate/pass_lists/linux_and_macos.rs
++++ b/runtime/streamlib-engine/src/core/compiler/compiler_ops/subprocess_escalate/pass_lists/linux_and_macos.rs
+@@ -351,12 +351,15 @@ pub(super) fn run_one_tick(
+     mut tick: FrameProgramTick<'_>,
+     turn: FrameProgramTickTurnToSubmit,
+ ) -> std::result::Result<OneTickAnswered, OneTickRefused> {
++    let _tick = crate::tat_timers::Tick::begun();
+     let mut tick_in_flight =
+         TickInFlight::following(sandbox, registry, resolved, tick.extent_to_follow)?;
+     let resolved = &mut *tick_in_flight.resolved;
+     refuse_values_the_passes_do_not_take(resolved, &tick)?;
+     let host_gpu_context = sandbox.host_inner();
++    let t = crate::tat_timers::T::of("a-completions-read-and-dropped");
+     registry.read_the_completion_of_each_pass_list_handed_off(host_gpu_context)?;
++    drop(t);
+     let (numbered, admission) = {
+         let mut pass_lists = registry.pass_lists_of_the_helper();
+         let numbered = pass_lists.number_the_next_batch(tick.frame_number);
+@@ -392,6 +395,7 @@ pub(super) fn run_one_tick(
+         }
+     };
+     let resolution_started = std::time::Instant::now();
++    let t = crate::tat_timers::T::of("b-resolve-and-declare");
+     let mut resources = match resolve_the_resources_of_a_list(
+         sandbox,
+         registry,
+@@ -560,7 +564,12 @@ pub(super) fn run_one_tick(
+             refusal: refused_in(name, refusal),
+         })?;
+     }
++    drop(t);
++    let t = crate::tat_timers::T::of("c-lower");
+     let passes = host_gpu_context.lower_the_pass_list(&bound)?;
++    drop(t);
++    crate::tat_timers::count("n-passes", passes.len());
++    let t = crate::tat_timers::T::of("d-record-and-submit");
+     let binding_resolution = resolution_started.elapsed();
+     // A list binding a storage buffer another process may import holds the
+     // helper's buffers through its submit too, and its submission is noted as
+@@ -615,6 +624,8 @@ pub(super) fn run_one_tick(
+         let in_flight = host_gpu_context.submit_the_lowered_passes(&passes)?;
+         (passes, in_flight)
+     };
++    drop(t);
++    let _after = crate::tat_timers::T::of("e-after-the-submit");
+     if let Some(submission) = in_flight.submission() {
+         if let Some(frame_reservation) = frame_reservation {
+             frame_reservation
+diff --git a/runtime/streamlib-engine/src/core/context/gpu_context/pass_list_submission.rs b/runtime/streamlib-engine/src/core/context/gpu_context/pass_list_submission.rs
+index f1297f64e..979202ae0 100644
+--- a/runtime/streamlib-engine/src/core/context/gpu_context/pass_list_submission.rs
++++ b/runtime/streamlib-engine/src/core/context/gpu_context/pass_list_submission.rs
+@@ -69,7 +69,10 @@ impl GpuContext {
+         // whose wait failed is held until its submission completes, never
+         // pooled. From here on every early return closes the recording, or the
+         // next begin() refuses.
++        let t = crate::tat_timers::T::of("d1-begin");
+         recorder.begin()?;
++        drop(t);
++        let mut waiting = Some(crate::tat_timers::T::of("d2-wait-lock-and-slots"));
+         let (mut latest_submissions, slots, recorded) = self
+             .lock_once_the_batchs_descriptor_sets_are_free(
+                 &self.latest_submission_per_kernel_descriptor_set,
+@@ -84,7 +87,10 @@ impl GpuContext {
+                 },
+             )
+             .and_then(|(locked, slots)| {
++                drop(waiting.take());
++                let t = crate::tat_timers::T::of("d3-record");
+                 let recorded = PassRecorder::record(recorder, passes, &slots)?;
++                drop(t);
+                 Ok((locked, slots, recorded))
+             })
+             .inspect_err(|_| recorder.abort_recording())?;
+@@ -100,7 +106,10 @@ impl GpuContext {
+         // a write the queue has taken with the value or layout before it.
+         let completions_being_submitted =
+             hold_readers_back_while_submitting(&writes.completions_signaled);
++        let t = crate::tat_timers::T::of("d5-queue-submit");
+         self.submit_the_recorded_pass_list(recorder, passes, &writes.completions_signaled)?;
++        drop(t);
++        let t = crate::tat_timers::T::of("d6-note-and-publish");
+         #[cfg(all(test, target_os = "linux"))]
+         if let Some(run_once_submitted) = self.pass_list_submitted_hook.lock().take() {
+             run_once_submitted();
+@@ -120,6 +129,10 @@ impl GpuContext {
+         completions_being_submitted.note_they_were_submitted_once(|| {
+             publish_the_layouts_the_passes_leave(passes, &recorded)
+         });
++        drop(t);
++        let t = crate::tat_timers::T::of("d7-drop-the-recorded");
++        drop(recorded);
++        drop(t);
+         Ok(PassListSubmitted { submitting, writes })
+     }
+ 
+diff --git a/runtime/streamlib-engine/src/core/context/gpu_context/pass_lists_in_flight/mod.rs b/runtime/streamlib-engine/src/core/context/gpu_context/pass_lists_in_flight/mod.rs
+index cb2ffe2c6..234f1b30b 100644
+--- a/runtime/streamlib-engine/src/core/context/gpu_context/pass_lists_in_flight/mod.rs
++++ b/runtime/streamlib-engine/src/core/context/gpu_context/pass_lists_in_flight/mod.rs
+@@ -576,7 +576,9 @@ impl GpuContext {
+         &self,
+         passes: &[LoweredPassNamed],
+     ) -> Result<PassListInFlight> {
++        let t = crate::tat_timers::T::of("d0-let-go-of-holds");
+         self.let_go_of_pass_list_holds_whose_submission_completed();
++        drop(t);
+         let started = Instant::now();
+         if passes.is_empty() {
+             return Ok(self.pass_list_in_flight(passes, started, None));
+diff --git a/runtime/streamlib-engine/src/core/context/gpu_context/pass_lists_submitted_together.rs b/runtime/streamlib-engine/src/core/context/gpu_context/pass_lists_submitted_together.rs
+index f339a2f02..209458d3a 100644
+--- a/runtime/streamlib-engine/src/core/context/gpu_context/pass_lists_submitted_together.rs
++++ b/runtime/streamlib-engine/src/core/context/gpu_context/pass_lists_submitted_together.rs
+@@ -298,7 +298,10 @@ impl GpuContext {
+         }
+         drop(locked);
+         let recorded = self.an_idle_pass_list_recorder().and_then(|mut recorder| {
+-            match record_to_submit_with_others(&mut recorder, passes, &slots, &HashMap::new()) {
++            let t = crate::tat_timers::T::of("d3-record");
++            let recorded_now = record_to_submit_with_others(&mut recorder, passes, &slots, &HashMap::new());
++            drop(t);
++            match recorded_now {
+                 Ok(recorded) => Ok(PassListRecorded {
+                     recorder,
+                     slots,
+@@ -361,7 +364,9 @@ impl GpuContext {
+         }
+         let mut locked = self.latest_submission_per_kernel_descriptor_set.lock();
+         take_the_completion_values_of_each_list(&mut locked, &mut lists);
++        let t = crate::tat_timers::T::of("d4-check-again-at-submit");
+         self.record_again_each_list_recorded_before_its_layouts_moved(&mut locked, &mut lists);
++        drop(t);
+         let every_completion_signaled = each_completion_signaled_once(&lists);
+         let submitting = Instant::now();
+         let completions_being_submitted =
+@@ -429,6 +434,7 @@ impl GpuContext {
+                 #[cfg(all(test, target_os = "linux"))]
+                 self.pass_lists_recorded_again
+                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
++                crate::tat_timers::count("n-recorded-again", 1);
+                 match record_to_submit_with_others(
+                     &mut recorded.recorder,
+                     passes,
+diff --git a/runtime/streamlib-engine/src/lib.rs b/runtime/streamlib-engine/src/lib.rs
+index 41eb48c2e..85dcd2831 100644
+--- a/runtime/streamlib-engine/src/lib.rs
++++ b/runtime/streamlib-engine/src/lib.rs
+@@ -38,6 +38,63 @@ pub use crossbeam_channel;
+ pub use schemars;
+ pub use serde_json;
+ 
++pub mod tat_timers {
++    use std::{cell::RefCell, collections::BTreeMap, io::Write as _, sync::Mutex, time::Instant};
++    type Totals = Vec<(&'static str, u64, u32)>;
++    thread_local! { static TICK: RefCell<Option<Totals>> = const { RefCell::new(None) }; }
++    static TICKS: Mutex<Option<(Instant, Vec<Totals>)>> = Mutex::new(None);
++    fn add(name: &'static str, ns: u64, times: u32) {
++        TICK.with_borrow_mut(|tick| {
++            if let Some(tick) = tick {
++                match tick.iter_mut().find(|(noted, ..)| *noted == name) {
++                    Some(noted) => { noted.1 += ns; noted.2 += times; }
++                    None => tick.push((name, ns, times)),
++                }
++            }
++        });
++    }
++    pub fn count(name: &'static str, times: usize) { add(name, 0, times as u32); }
++    pub struct T(&'static str, Instant);
++    impl T { pub fn of(name: &'static str) -> Self { Self(name, Instant::now()) } }
++    impl Drop for T { fn drop(&mut self) { add(self.0, self.1.elapsed().as_nanos() as u64, 1); } }
++    pub struct Tick(Instant);
++    impl Tick {
++        pub fn begun() -> Self { TICK.with_borrow_mut(|tick| *tick = Some(Vec::with_capacity(40))); Self(Instant::now()) }
++    }
++    impl Drop for Tick {
++        fn drop(&mut self) {
++            add("0-whole-tick", self.0.elapsed().as_nanos() as u64, 1);
++            let Some(tick) = TICK.with_borrow_mut(Option::take) else { return };
++            let mut ticks = TICKS.lock().unwrap();
++            let (since, held) = ticks.get_or_insert_with(|| (Instant::now(), Vec::new()));
++            held.push(tick);
++            if since.elapsed().as_secs() < 3 { return; }
++            let held = std::mem::take(held);
++            *since = Instant::now();
++            drop(ticks);
++            std::thread::spawn(move || write(held));
++        }
++    }
++    fn write(ticks: Vec<Totals>) {
++        let n = ticks.len();
++        let mut by_name: BTreeMap<&str, (Vec<u64>, u64)> = BTreeMap::new();
++        for (name, ns, times) in ticks.into_iter().flatten() {
++            let noted = by_name.entry(name).or_default();
++            noted.0.push(ns);
++            noted.1 += u64::from(times);
++        }
++        let path = format!("~/worktrees/scratch/tat-1095/ticks/tat-1095-main-{}.tsv", std::process::id());
++        let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) else { return };
++        let mut out = String::new();
++        for (name, (mut ns, times)) in by_name {
++            ns.sort();
++            let mean = ns.iter().sum::<u64>() as f64 / n as f64 / 1000.0;
++            out += &format!("{n}\t{name}\t{:.1}\t{mean:.1}\t{:.1}\n", ns[ns.len() / 2] as f64 / 1000.0, times as f64 / n as f64);
++        }
++        out += "\n";
++        let _ = file.write_all(out.as_bytes());
++    }
++}
+ pub mod core;
+ pub mod iceoryx2;
+ 
+diff --git a/runtime/streamlib-engine/src/vulkan/rhi/command_recording_and_sync/vulkan_command_recorder/command_recorder_barriers_and_layout_transitions.rs b/runtime/streamlib-engine/src/vulkan/rhi/command_recording_and_sync/vulkan_command_recorder/command_recorder_barriers_and_layout_transitions.rs
+index 72ace9caa..d9f518a22 100644
+--- a/runtime/streamlib-engine/src/vulkan/rhi/command_recording_and_sync/vulkan_command_recorder/command_recorder_barriers_and_layout_transitions.rs
++++ b/runtime/streamlib-engine/src/vulkan/rhi/command_recording_and_sync/vulkan_command_recorder/command_recorder_barriers_and_layout_transitions.rs
+@@ -66,6 +66,8 @@ impl RhiCommandRecorderInner {
+             .image_memory_barriers(&barriers)
+             .build();
+         unsafe {
++            let _t = crate::tat_timers::T::of("d3d-barrier-commands");
++            crate::tat_timers::count("n-barriers", 1);
+             self.device.cmd_pipeline_barrier2(self.command_buffer, &dep);
+         }
+         Ok(())
+@@ -106,6 +108,8 @@ impl RhiCommandRecorderInner {
+             .image_memory_barriers(&barriers)
+             .build();
+         unsafe {
++            let _t = crate::tat_timers::T::of("d3d-barrier-commands");
++            crate::tat_timers::count("n-barriers", 1);
+             self.device.cmd_pipeline_barrier2(self.command_buffer, &dep);
+         }
+         Ok(())
+@@ -140,6 +144,8 @@ impl RhiCommandRecorderInner {
+             .buffer_memory_barriers(&barriers)
+             .build();
+         unsafe {
++            let _t = crate::tat_timers::T::of("d3d-barrier-commands");
++            crate::tat_timers::count("n-barriers", 1);
+             self.device.cmd_pipeline_barrier2(self.command_buffer, &dep);
+         }
+         Ok(())
+diff --git a/runtime/streamlib-engine/src/vulkan/rhi/kernels/vulkan_graphics_kernel/offscreen_drawing.rs b/runtime/streamlib-engine/src/vulkan/rhi/kernels/vulkan_graphics_kernel/offscreen_drawing.rs
+index 44ad50edb..b95f8b570 100644
+--- a/runtime/streamlib-engine/src/vulkan/rhi/kernels/vulkan_graphics_kernel/offscreen_drawing.rs
++++ b/runtime/streamlib-engine/src/vulkan/rhi/kernels/vulkan_graphics_kernel/offscreen_drawing.rs
+@@ -259,6 +259,8 @@ impl VulkanGraphicsKernelInner {
+             let dep = vk::DependencyInfo::builder()
+                 .image_memory_barriers(&barriers)
+                 .build();
++            let _t = crate::tat_timers::T::of("d3d-barrier-commands");
++            crate::tat_timers::count("n-barriers", 1);
+             self.device.cmd_pipeline_barrier2(command_buffer, &dep);
+ 
+             // Build dynamic-rendering color attachments.

@@ -1,0 +1,433 @@
+SPEED of the render graph's planning fix, RTX 3090, release builds, stress benchmark, 10 s measured a run.
+main = 852be048f, a = 686e4086, fast = 686e4086 with one state per whole image only (a throwaway experiment), fix = the planning fix.
+In final1, fix is c6f9091ac. In fix1, fix2, tail8 and timed2 it is an earlier version, built before the review's changes to the engine code.
+Times in ms, one value per run in the order run, then the median. Names ending in 1 or 2 are the project's Scene Renders.
+Not counted: plain1, stopped before it finished a run, and gc1, which ran with a patched node to time Python's garbage collector. Every other run is below.
+
+== plain2
+two-scene-renders 1 frame_period | a: 16.58/16.57/16.65 med 16.58 | main: 16.90/16.90/16.89 med 16.90
+two-scene-renders 1 gaps | a: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+two-scene-renders 1 whole_frame | a: 5.45/5.42/5.55 med 5.45 | main: 4.92/4.93/4.90 med 4.92
+two-scene-renders 1 gpu_time | a: 5.94/5.99/5.99 med 5.99 | main: 5.89/5.97/6.00 med 5.97
+two-scene-renders 1 pass building | a: 1.50/1.49/1.52 med 1.50 | main: 1.50/1.48/1.48 med 1.48
+two-scene-renders 1 wire and hand-off | a: 0.05/0.05/0.05 med 0.05 | main: 0.05/0.04/0.05 med 0.05
+two-scene-renders 1 engine typed decode | a: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+two-scene-renders 1 binding resolution | a: 0.97/0.99/0.93 med 0.97 | main: 0.86/0.86/0.86 med 0.86
+two-scene-renders 1 recording | a: 0.80/0.69/0.68 med 0.69 | main: 0.38/0.36/0.35 med 0.36
+two-scene-renders 1 GPU execution | a: 5.94/5.99/6.00 med 5.99 | main: 5.90/5.98/6.01 med 5.98
+two-scene-renders 1 engine other | a: 0.15/0.30/0.37 med 0.30 | main: 0.21/0.22/0.21 med 0.21
+two-scene-renders 2 frame_period | a: 16.59/16.58/16.65 med 16.59 | main: 16.91/16.90/16.88 med 16.90
+two-scene-renders 2 gaps | a: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+two-scene-renders 2 whole_frame | a: 5.46/5.42/5.55 med 5.46 | main: 4.92/4.93/4.90 med 4.92
+two-scene-renders 2 gpu_time | a: 5.92/5.98/5.99 med 5.98 | main: 5.90/5.97/6.01 med 5.97
+two-scene-renders 2 pass building | a: 1.52/1.50/1.53 med 1.52 | main: 1.50/1.48/1.48 med 1.48
+two-scene-renders 2 wire and hand-off | a: 0.05/0.05/0.05 med 0.05 | main: 0.04/0.05/0.05 med 0.05
+two-scene-renders 2 engine typed decode | a: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+two-scene-renders 2 binding resolution | a: 0.96/0.93/0.99 med 0.96 | main: 0.88/0.87/0.84 med 0.87
+two-scene-renders 2 recording | a: 0.69/0.76/0.86 med 0.76 | main: 0.37/0.40/0.40 med 0.40
+two-scene-renders 2 GPU execution | a: 5.92/5.98/5.99 med 5.98 | main: 5.91/5.98/6.02 med 5.98
+two-scene-renders 2 engine other | a: 0.33/0.32/0.08 med 0.32 | main: 0.18/0.17/0.18 med 0.18
+virtual-set-50-materials-cubes-moving 1 frame_period | a: 16.91/16.91/16.75 med 16.91 | main: 16.44/16.34/16.45 med 16.44
+virtual-set-50-materials-cubes-moving 1 gaps | a: 28.00/21.00/1.00 med 21.00 | main: 1.00/2.00/4.00 med 2.00
+virtual-set-50-materials-cubes-moving 1 whole_frame | a: 16.83/16.84/16.67 med 16.83 | main: 15.63/15.41/15.88 med 15.63
+virtual-set-50-materials-cubes-moving 1 gpu_time | a: 10.35/10.41/10.38 med 10.38 | main: 10.32/10.43/10.43 med 10.43
+virtual-set-50-materials-cubes-moving 1 pass building | a: 4.84/4.83/4.75 med 4.83 | main: 4.81/4.77/4.82 med 4.81
+virtual-set-50-materials-cubes-moving 1 wire and hand-off | a: 0.05/0.05/0.05 med 0.05 | main: 0.05/0.05/0.04 med 0.05
+virtual-set-50-materials-cubes-moving 1 engine typed decode | a: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+virtual-set-50-materials-cubes-moving 1 binding resolution | a: 2.65/2.62/2.66 med 2.65 | main: 2.35/2.32/2.49 med 2.35
+virtual-set-50-materials-cubes-moving 1 recording | a: 1.95/1.94/1.93 med 1.94 | main: 0.94/0.93/0.94 med 0.94
+virtual-set-50-materials-cubes-moving 1 GPU execution | a: 10.36/10.42/10.39 med 10.39 | main: 10.33/10.45/10.45 med 10.45
+virtual-set-50-materials-cubes-moving 1 engine other | a: 0.16/0.16/0.16 med 0.16 | main: 0.09/0.08/0.08 med 0.08
+
+== fast1
+two-scene-renders 1 frame_period | a: 16.60/16.62/16.59 med 16.60 | fast: 16.48/16.45/16.51 med 16.48 | main: 16.87/16.89/16.91 med 16.89
+two-scene-renders 1 gaps | a: 0.00/0.00/0.00 med 0.00 | fast: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+two-scene-renders 1 whole_frame | a: 5.46/5.55/5.45 med 5.46 | fast: 5.17/5.19/5.10 med 5.17 | main: 4.97/4.92/4.94 med 4.94
+two-scene-renders 1 gpu_time | a: 5.97/6.00/6.01 med 6.00 | fast: 5.98/6.01/5.99 med 5.99 | main: 5.93/6.00/6.01 med 6.00
+two-scene-renders 1 pass building | a: 1.51/1.51/1.50 med 1.51 | fast: 1.51/1.51/1.49 med 1.51 | main: 1.50/1.52/1.49 med 1.50
+two-scene-renders 1 wire and hand-off | a: 0.05/0.05/0.05 med 0.05 | fast: 0.05/0.05/0.05 med 0.05 | main: 0.05/0.04/0.04 med 0.04
+two-scene-renders 1 engine typed decode | a: 0.00/0.00/0.00 med 0.00 | fast: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+two-scene-renders 1 binding resolution | a: 0.96/0.98/0.96 med 0.96 | fast: 0.98/1.05/1.01 med 1.01 | main: 0.86/0.92/0.85 med 0.86
+two-scene-renders 1 recording | a: 0.71/0.81/0.79 med 0.79 | fast: 0.44/0.40/0.49 med 0.44 | main: 0.42/0.35/0.36 med 0.36
+two-scene-renders 1 GPU execution | a: 5.98/6.01/6.01 med 6.01 | fast: 5.98/6.01/5.99 med 5.99 | main: 5.94/6.01/6.02 med 6.01
+two-scene-renders 1 engine other | a: 0.33/0.24/0.30 med 0.30 | fast: 0.20/0.16/0.11 med 0.16 | main: 0.16/0.12/0.21 med 0.16
+two-scene-renders 2 frame_period | a: 16.60/16.62/16.59 med 16.60 | fast: 16.49/16.44/16.51 med 16.49 | main: 16.84/16.90/16.91 med 16.90
+two-scene-renders 2 gaps | a: 0.00/0.00/0.00 med 0.00 | fast: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+two-scene-renders 2 whole_frame | a: 5.46/5.54/5.45 med 5.46 | fast: 5.18/5.19/5.10 med 5.18 | main: 4.97/4.93/4.93 med 4.93
+two-scene-renders 2 gpu_time | a: 5.96/5.99/6.02 med 5.99 | fast: 6.00/6.00/6.00 med 6.00 | main: 5.94/6.00/6.01 med 6.00
+two-scene-renders 2 pass building | a: 1.51/1.54/1.52 med 1.52 | fast: 1.51/1.53/1.49 med 1.51 | main: 1.50/1.51/1.50 med 1.50
+two-scene-renders 2 wire and hand-off | a: 0.05/0.05/0.05 med 0.05 | fast: 0.04/0.05/0.04 med 0.04 | main: 0.05/0.05/0.05 med 0.05
+two-scene-renders 2 engine typed decode | a: 0.00/0.00/0.00 med 0.00 | fast: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+two-scene-renders 2 binding resolution | a: 0.98/0.98/0.98 med 0.98 | fast: 0.98/0.93/0.91 med 0.93 | main: 0.84/0.82/0.85 med 0.84
+two-scene-renders 2 recording | a: 0.72/0.71/0.69 med 0.71 | fast: 0.37/0.38/0.36 med 0.37 | main: 0.37/0.39/0.41 med 0.39
+two-scene-renders 2 GPU execution | a: 5.96/5.99/6.02 med 5.99 | fast: 6.00/6.00/6.00 med 6.00 | main: 5.94/6.01/6.02 med 6.01
+two-scene-renders 2 engine other | a: 0.30/0.33/0.33 med 0.33 | fast: 0.35/0.36/0.35 med 0.35 | main: 0.22/0.21/0.17 med 0.21
+virtual-set-50-materials-cubes-moving 1 frame_period | a: 17.04/16.86/17.09 med 17.04 | fast: 16.48/16.64/16.57 med 16.57 | main: 16.28/16.39/16.47 med 16.39
+virtual-set-50-materials-cubes-moving 1 gaps | a: 28.00/33.00/22.00 med 28.00 | fast: 1.00/7.00/1.00 med 1.00 | main: 3.00/1.00/4.00 med 3.00
+virtual-set-50-materials-cubes-moving 1 whole_frame | a: 16.97/16.79/17.01 med 16.97 | fast: 15.82/16.34/15.83 med 15.83 | main: 15.55/15.59/15.80 med 15.59
+virtual-set-50-materials-cubes-moving 1 gpu_time | a: 10.41/10.42/10.42 med 10.42 | fast: 10.41/10.43/10.44 med 10.43 | main: 10.36/10.43/10.45 med 10.43
+virtual-set-50-materials-cubes-moving 1 pass building | a: 4.85/4.78/4.84 med 4.84 | fast: 4.76/4.85/4.81 med 4.81 | main: 4.79/4.79/4.79 med 4.79
+virtual-set-50-materials-cubes-moving 1 wire and hand-off | a: 0.05/0.05/0.05 med 0.05 | fast: 0.05/0.05/0.05 med 0.05 | main: 0.04/0.05/0.04 med 0.04
+virtual-set-50-materials-cubes-moving 1 engine typed decode | a: 0.00/0.00/0.00 med 0.00 | fast: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+virtual-set-50-materials-cubes-moving 1 binding resolution | a: 2.66/2.67/2.70 med 2.67 | fast: 2.64/2.76/2.64 med 2.64 | main: 2.36/2.36/2.51 med 2.36
+virtual-set-50-materials-cubes-moving 1 recording | a: 1.96/1.95/1.97 med 1.96 | fast: 0.97/0.98/0.98 med 0.98 | main: 0.94/0.94/0.95 med 0.94
+virtual-set-50-materials-cubes-moving 1 GPU execution | a: 10.42/10.43/10.43 med 10.43 | fast: 10.43/10.44/10.45 med 10.44 | main: 10.38/10.45/10.47 med 10.45
+virtual-set-50-materials-cubes-moving 1 engine other | a: 0.15/0.15/0.17 med 0.15 | fast: 0.17/0.18/0.15 med 0.17 | main: 0.08/0.08/0.09 med 0.08
+
+== fix1
+two-scene-renders 1 frame_period | a: 16.58 med 16.58 | fix: 16.91 med 16.91 | main: 16.90 med 16.90
+two-scene-renders 1 gaps | a: 0.00 med 0.00 | fix: 0.00 med 0.00 | main: 0.00 med 0.00
+two-scene-renders 1 whole_frame | a: 5.44 med 5.44 | fix: 4.95 med 4.95 | main: 4.90 med 4.90
+two-scene-renders 1 gpu_time | a: 5.95 med 5.95 | fix: 5.99 med 5.99 | main: 5.91 med 5.91
+two-scene-renders 1 pass building | a: 1.50 med 1.50 | fix: 1.49 med 1.49 | main: 1.49 med 1.49
+two-scene-renders 1 wire and hand-off | a: 0.05 med 0.05 | fix: 0.05 med 0.05 | main: 0.05 med 0.05
+two-scene-renders 1 engine typed decode | a: 0.00 med 0.00 | fix: 0.00 med 0.00 | main: 0.00 med 0.00
+two-scene-renders 1 binding resolution | a: 0.98 med 0.98 | fix: 0.92 med 0.92 | main: 0.84 med 0.84
+two-scene-renders 1 recording | a: 0.72 med 0.72 | fix: 0.37 med 0.37 | main: 0.37 med 0.37
+two-scene-renders 1 GPU execution | a: 5.95 med 5.95 | fix: 5.99 med 5.99 | main: 5.91 med 5.91
+two-scene-renders 1 engine other | a: 0.19 med 0.19 | fix: 0.18 med 0.18 | main: 0.21 med 0.21
+two-scene-renders 2 frame_period | a: 16.59 med 16.59 | fix: 16.92 med 16.92 | main: 16.91 med 16.91
+two-scene-renders 2 gaps | a: 0.00 med 0.00 | fix: 0.00 med 0.00 | main: 0.00 med 0.00
+two-scene-renders 2 whole_frame | a: 5.44 med 5.44 | fix: 4.94 med 4.94 | main: 4.90 med 4.90
+two-scene-renders 2 gpu_time | a: 5.95 med 5.95 | fix: 5.97 med 5.97 | main: 5.89 med 5.89
+two-scene-renders 2 pass building | a: 1.50 med 1.50 | fix: 1.50 med 1.50 | main: 1.49 med 1.49
+two-scene-renders 2 wire and hand-off | a: 0.05 med 0.05 | fix: 0.05 med 0.05 | main: 0.04 med 0.04
+two-scene-renders 2 engine typed decode | a: 0.00 med 0.00 | fix: 0.00 med 0.00 | main: 0.00 med 0.00
+two-scene-renders 2 binding resolution | a: 0.93 med 0.93 | fix: 0.87 med 0.87 | main: 0.89 med 0.89
+two-scene-renders 2 recording | a: 0.71 med 0.71 | fix: 0.38 med 0.38 | main: 0.37 med 0.37
+two-scene-renders 2 GPU execution | a: 5.95 med 5.95 | fix: 5.97 med 5.97 | main: 5.90 med 5.90
+two-scene-renders 2 engine other | a: 0.34 med 0.34 | fix: 0.23 med 0.23 | main: 0.15 med 0.15
+virtual-set-50-materials-camera-orbiting 1 frame_period | a: 16.63 med 16.63 | fix: 16.82 med 16.82 | main: 16.81 med 16.81
+virtual-set-50-materials-camera-orbiting 1 gaps | a: 0.00 med 0.00 | fix: 0.00 med 0.00 | main: 0.00 med 0.00
+virtual-set-50-materials-camera-orbiting 1 whole_frame | a: 12.57 med 12.57 | fix: 11.06 med 11.06 | main: 11.06 med 11.06
+virtual-set-50-materials-camera-orbiting 1 gpu_time | a: 6.83 med 6.83 | fix: 6.85 med 6.85 | main: 6.82 med 6.82
+virtual-set-50-materials-camera-orbiting 1 pass building | a: 2.50 med 2.50 | fix: 2.46 med 2.46 | main: 2.45 med 2.45
+virtual-set-50-materials-camera-orbiting 1 wire and hand-off | a: 0.04 med 0.04 | fix: 0.04 med 0.04 | main: 0.04 med 0.04
+virtual-set-50-materials-camera-orbiting 1 engine typed decode | a: 0.00 med 0.00 | fix: 0.00 med 0.00 | main: 0.00 med 0.00
+virtual-set-50-materials-camera-orbiting 1 binding resolution | a: 2.65 med 2.65 | fix: 2.39 med 2.39 | main: 2.25 med 2.25
+virtual-set-50-materials-camera-orbiting 1 recording | a: 1.84 med 1.84 | fix: 0.83 med 0.83 | main: 0.88 med 0.88
+virtual-set-50-materials-camera-orbiting 1 GPU execution | a: 6.83 med 6.83 | fix: 6.85 med 6.85 | main: 6.82 med 6.82
+virtual-set-50-materials-camera-orbiting 1 engine other | a: 0.15 med 0.15 | fix: 0.08 med 0.08 | main: 0.06 med 0.06
+virtual-set-50-materials-cubes-moving 1 frame_period | a: 16.89 med 16.89 | fix: 16.41 med 16.41 | main: 16.30 med 16.30
+virtual-set-50-materials-cubes-moving 1 gaps | a: 16.00 med 16.00 | fix: 10.00 med 10.00 | main: 0.00 med 0.00
+virtual-set-50-materials-cubes-moving 1 whole_frame | a: 16.81 med 16.81 | fix: 15.71 med 15.71 | main: 15.37 med 15.37
+virtual-set-50-materials-cubes-moving 1 gpu_time | a: 10.39 med 10.39 | fix: 10.37 med 10.37 | main: 10.32 med 10.32
+virtual-set-50-materials-cubes-moving 1 pass building | a: 4.80 med 4.80 | fix: 4.79 med 4.79 | main: 4.72 med 4.72
+virtual-set-50-materials-cubes-moving 1 wire and hand-off | a: 0.05 med 0.05 | fix: 0.05 med 0.05 | main: 0.05 med 0.05
+virtual-set-50-materials-cubes-moving 1 engine typed decode | a: 0.00 med 0.00 | fix: 0.00 med 0.00 | main: 0.00 med 0.00
+virtual-set-50-materials-cubes-moving 1 binding resolution | a: 2.65 med 2.65 | fix: 2.53 med 2.53 | main: 2.32 med 2.32
+virtual-set-50-materials-cubes-moving 1 recording | a: 1.94 med 1.94 | fix: 0.89 med 0.89 | main: 0.93 med 0.93
+virtual-set-50-materials-cubes-moving 1 GPU execution | a: 10.40 med 10.40 | fix: 10.38 med 10.38 | main: 10.34 med 10.34
+virtual-set-50-materials-cubes-moving 1 engine other | a: 0.17 med 0.17 | fix: 0.10 med 0.10 | main: 0.08 med 0.08
+
+== fix2
+two-scene-renders 1 frame_period | a: 16.64/16.65/16.63 med 16.64 | fix: 16.86/16.92/16.78 med 16.86 | main: 16.88/16.92/16.92 med 16.92
+two-scene-renders 1 gaps | a: 0.00/0.00/0.00 med 0.00 | fix: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+two-scene-renders 1 whole_frame | a: 5.52/5.54/5.55 med 5.54 | fix: 4.98/4.96/5.00 med 4.98 | main: 4.96/4.95/4.92 med 4.95
+two-scene-renders 1 gpu_time | a: 5.98/6.02/6.01 med 6.01 | fix: 5.99/6.01/6.03 med 6.01 | main: 6.01/6.04/6.03 med 6.03
+two-scene-renders 1 pass building | a: 1.51/1.52/1.51 med 1.51 | fix: 1.52/1.48/1.52 med 1.52 | main: 1.51/1.50/1.48 med 1.50
+two-scene-renders 1 wire and hand-off | a: 0.05/0.05/0.05 med 0.05 | fix: 0.05/0.05/0.05 med 0.05 | main: 0.05/0.04/0.04 med 0.04
+two-scene-renders 1 engine typed decode | a: 0.00/0.00/0.00 med 0.00 | fix: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+two-scene-renders 1 binding resolution | a: 0.98/1.01/1.02 med 1.01 | fix: 0.87/0.98/0.89 med 0.89 | main: 0.82/0.90/0.88 med 0.88
+two-scene-renders 1 recording | a: 0.78/0.82/0.74 med 0.78 | fix: 0.35/0.37/0.37 med 0.37 | main: 0.36/0.38/0.36 med 0.36
+two-scene-renders 1 GPU execution | a: 5.99/6.02/6.01 med 6.01 | fix: 5.99/6.01/6.03 med 6.01 | main: 6.02/6.05/6.04 med 6.04
+two-scene-renders 1 engine other | a: 0.22/0.13/0.24 med 0.22 | fix: 0.24/0.13/0.24 med 0.24 | main: 0.23/0.15/0.20 med 0.20
+two-scene-renders 2 frame_period | a: 16.64/16.65/16.63 med 16.64 | fix: 16.88/16.92/16.79 med 16.88 | main: 16.92/16.90/16.94 med 16.92
+two-scene-renders 2 gaps | a: 0.00/0.00/0.00 med 0.00 | fix: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+two-scene-renders 2 whole_frame | a: 5.52/5.54/5.54 med 5.54 | fix: 4.98/4.96/4.99 med 4.98 | main: 4.95/4.95/4.91 med 4.95
+two-scene-renders 2 gpu_time | a: 6.00/6.00/6.03 med 6.00 | fix: 6.00/6.02/6.01 med 6.01 | main: 6.00/6.04/6.02 med 6.02
+two-scene-renders 2 pass building | a: 1.51/1.52/1.51 med 1.51 | fix: 1.50/1.51/1.51 med 1.51 | main: 1.50/1.49/1.49 med 1.49
+two-scene-renders 2 wire and hand-off | a: 0.05/0.04/0.05 med 0.05 | fix: 0.05/0.05/0.05 med 0.05 | main: 0.05/0.04/0.04 med 0.04
+two-scene-renders 2 engine typed decode | a: 0.00/0.00/0.00 med 0.00 | fix: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+two-scene-renders 2 binding resolution | a: 0.97/0.94/0.97 med 0.97 | fix: 0.91/0.85/0.94 med 0.91 | main: 0.87/0.76/0.86 med 0.86
+two-scene-renders 2 recording | a: 0.70/0.67/0.74 med 0.70 | fix: 0.41/0.37/0.40 med 0.40 | main: 0.40/0.36/0.39 med 0.39
+two-scene-renders 2 GPU execution | a: 6.00/6.01/6.03 med 6.01 | fix: 6.00/6.02/6.01 med 6.01 | main: 6.01/6.05/6.03 med 6.03
+two-scene-renders 2 engine other | a: 0.34/0.36/0.33 med 0.34 | fix: 0.14/0.24/0.16 med 0.16 | main: 0.13/0.21/0.19 med 0.19
+virtual-set-50-materials-camera-orbiting 1 frame_period | a: 16.53/16.50/16.57 med 16.53 | fix: 16.64/16.71/16.62 med 16.64 | main: 16.85/16.61/16.72 med 16.72
+virtual-set-50-materials-camera-orbiting 1 gaps | a: 0.00/0.00/0.00 med 0.00 | fix: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+virtual-set-50-materials-camera-orbiting 1 whole_frame | a: 12.34/12.28/12.31 med 12.31 | fix: 11.47/11.24/11.31 med 11.31 | main: 11.04/11.34/11.14 med 11.14
+virtual-set-50-materials-camera-orbiting 1 gpu_time | a: 6.86/6.87/6.90 med 6.87 | fix: 6.87/6.85/6.87 med 6.87 | main: 6.90/6.90/6.92 med 6.90
+virtual-set-50-materials-camera-orbiting 1 pass building | a: 2.47/2.46/2.48 med 2.47 | fix: 2.51/2.48/2.49 med 2.49 | main: 2.44/2.46/2.45 med 2.45
+virtual-set-50-materials-camera-orbiting 1 wire and hand-off | a: 0.04/0.04/0.04 med 0.04 | fix: 0.04/0.04/0.04 med 0.04 | main: 0.04/0.04/0.04 med 0.04
+virtual-set-50-materials-camera-orbiting 1 engine typed decode | a: 0.00/0.00/0.00 med 0.00 | fix: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+virtual-set-50-materials-camera-orbiting 1 binding resolution | a: 2.54/2.50/2.54 med 2.54 | fix: 2.56/2.45/2.49 med 2.49 | main: 2.25/2.35/2.28 med 2.28
+virtual-set-50-materials-camera-orbiting 1 recording | a: 1.83/1.82/1.82 med 1.82 | fix: 0.84/0.83/0.85 med 0.84 | main: 0.87/0.88/0.88 med 0.88
+virtual-set-50-materials-camera-orbiting 1 GPU execution | a: 6.86/6.87/6.90 med 6.87 | fix: 6.87/6.85/6.87 med 6.87 | main: 6.91/6.91/6.93 med 6.91
+virtual-set-50-materials-camera-orbiting 1 engine other | a: 0.13/0.13/0.13 med 0.13 | fix: 0.09/0.08/0.09 med 0.09 | main: 0.06/0.07/0.07 med 0.07
+virtual-set-50-materials-cubes-moving 1 frame_period | a: 17.02/16.89/16.91 med 16.91 | fix: 16.22/16.51/16.37 med 16.37 | main: 16.45/16.39/16.50 med 16.45
+virtual-set-50-materials-cubes-moving 1 gaps | a: 5.00/9.00/5.00 med 5.00 | fix: 3.00/8.00/2.00 med 3.00 | main: 1.00/2.00/0.00 med 1.00
+virtual-set-50-materials-cubes-moving 1 whole_frame | a: 16.94/16.81/16.84 med 16.84 | fix: 15.43/15.87/15.52 med 15.52 | main: 15.84/15.68/15.88 med 15.84
+virtual-set-50-materials-cubes-moving 1 gpu_time | a: 10.42/10.42/10.43 med 10.42 | fix: 10.44/10.42/10.41 med 10.42 | main: 10.43/10.44/10.45 med 10.44
+virtual-set-50-materials-cubes-moving 1 pass building | a: 4.81/4.79/4.81 med 4.81 | fix: 4.74/4.79/4.75 med 4.75 | main: 4.80/4.81/4.81 med 4.81
+virtual-set-50-materials-cubes-moving 1 wire and hand-off | a: 0.05/0.05/0.05 med 0.05 | fix: 0.05/0.05/0.05 med 0.05 | main: 0.05/0.04/0.05 med 0.05
+virtual-set-50-materials-cubes-moving 1 engine typed decode | a: 0.00/0.00/0.00 med 0.00 | fix: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+virtual-set-50-materials-cubes-moving 1 binding resolution | a: 2.67/2.66/2.64 med 2.66 | fix: 2.49/2.58/2.49 med 2.49 | main: 2.46/2.38/2.50 med 2.46
+virtual-set-50-materials-cubes-moving 1 recording | a: 1.95/1.94/1.93 med 1.94 | fix: 0.88/0.89/0.88 med 0.88 | main: 0.94/0.94/0.95 med 0.94
+virtual-set-50-materials-cubes-moving 1 GPU execution | a: 10.43/10.43/10.44 med 10.43 | fix: 10.46/10.43/10.43 med 10.43 | main: 10.45/10.46/10.47 med 10.46
+virtual-set-50-materials-cubes-moving 1 engine other | a: 0.16/0.16/0.16 med 0.16 | fix: 0.09/0.10/0.09 med 0.09 | main: 0.09/0.08/0.09 med 0.09
+
+== tail8
+virtual-set-50-materials-cubes-moving 1 frame_period | fix: 16.19/16.27/16.29/16.44/16.43/16.48/16.41/16.44 med 16.42 | main: 16.27/16.44/16.39/16.39/16.37/16.43/16.43/16.42 med 16.41
+virtual-set-50-materials-cubes-moving 1 gaps | fix: 4.00/0.00/3.00/2.00/1.00/3.00/5.00/1.00 med 2.50 | main: 2.00/4.00/4.00/1.00/6.00/2.00/6.00/6.00 med 4.00
+virtual-set-50-materials-cubes-moving 1 whole_frame | fix: 15.48/15.51/15.49/15.67/15.70/15.75/15.79/15.79 med 15.69 | main: 15.40/15.75/15.44/15.53/15.49/15.51/15.72/15.73 med 15.52
+virtual-set-50-materials-cubes-moving 1 gpu_time | fix: 10.36/10.36/10.34/10.35/10.34/10.36/10.35/10.31 med 10.35 | main: 10.42/10.36/10.37/10.37/10.37/10.38/10.39/10.38 med 10.38
+virtual-set-50-materials-cubes-moving 1 pass building | fix: 4.79/4.75/4.78/4.82/4.81/4.84/4.86/4.77 med 4.80 | main: 4.73/4.81/4.74/4.79/4.76/4.76/4.78/4.84 med 4.77
+virtual-set-50-materials-cubes-moving 1 wire and hand-off | fix: 0.05/0.05/0.05/0.05/0.05/0.05/0.05/0.04 med 0.05 | main: 0.05/0.05/0.05/0.05/0.04/0.05/0.05/0.05 med 0.05
+virtual-set-50-materials-cubes-moving 1 engine typed decode | fix: 0.00/0.00/0.00/0.00/0.00/0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00/0.00/0.00/0.00/0.00/0.00 med 0.00
+virtual-set-50-materials-cubes-moving 1 binding resolution | fix: 2.48/2.49/2.48/2.51/2.52/2.54/2.53/2.61 med 2.51 | main: 2.33/2.43/2.34/2.36/2.35/2.35/2.44/2.43 med 2.35
+virtual-set-50-materials-cubes-moving 1 recording | fix: 0.88/0.88/0.88/0.88/0.88/0.90/0.89/0.88 med 0.88 | main: 0.94/0.94/0.93/0.94/0.94/0.94/0.94/0.95 med 0.94
+virtual-set-50-materials-cubes-moving 1 GPU execution | fix: 10.38/10.37/10.36/10.36/10.35/10.37/10.37/10.32 med 10.36 | main: 10.44/10.38/10.39/10.39/10.39/10.40/10.41/10.40 med 10.40
+virtual-set-50-materials-cubes-moving 1 engine other | fix: 0.09/0.09/0.09/0.10/0.10/0.11/0.10/0.10 med 0.10 | main: 0.08/0.09/0.08/0.08/0.08/0.08/0.09/0.09 med 0.08
+
+== final1 (c6f9091ac)
+two-scene-renders 1 frame_period | fix: 16.90/16.62/16.89 med 16.89 | main: 16.91/16.89/16.81 med 16.89
+two-scene-renders 1 gaps | fix: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+two-scene-renders 1 whole_frame | fix: 4.95/5.03/4.96 med 4.96 | main: 4.91/4.93/4.99 med 4.93
+two-scene-renders 1 gpu_time | fix: 5.95/5.99/6.02 med 5.99 | main: 5.92/6.02/5.99 med 5.99
+two-scene-renders 1 pass building | fix: 1.50/1.51/1.50 med 1.50 | main: 1.50/1.50/1.51 med 1.50
+two-scene-renders 1 wire and hand-off | fix: 0.04/0.05/0.04 med 0.04 | main: 0.05/0.05/0.05 med 0.05
+two-scene-renders 1 engine typed decode | fix: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+two-scene-renders 1 binding resolution | fix: 0.89/0.92/0.88 med 0.89 | main: 0.86/0.87/0.89 med 0.87
+two-scene-renders 1 recording | fix: 0.35/0.43/0.37 med 0.37 | main: 0.37/0.37/0.39 med 0.37
+two-scene-renders 1 GPU execution | fix: 5.95/5.99/6.02 med 5.99 | main: 5.92/6.03/6.00 med 6.00
+two-scene-renders 1 engine other | fix: 0.24/0.13/0.23 med 0.23 | main: 0.18/0.19/0.19 med 0.19
+two-scene-renders 2 frame_period | fix: 16.90/16.63/16.90 med 16.90 | main: 16.91/16.89/16.85 med 16.89
+two-scene-renders 2 gaps | fix: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+two-scene-renders 2 whole_frame | fix: 4.95/5.04/4.96 med 4.96 | main: 4.91/4.93/4.99 med 4.93
+two-scene-renders 2 gpu_time | fix: 5.96/5.99/6.00 med 5.99 | main: 5.90/6.02/5.96 med 5.96
+two-scene-renders 2 pass building | fix: 1.50/1.52/1.50 med 1.50 | main: 1.50/1.50/1.51 med 1.50
+two-scene-renders 2 wire and hand-off | fix: 0.05/0.05/0.05 med 0.05 | main: 0.05/0.05/0.04 med 0.05
+two-scene-renders 2 engine typed decode | fix: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+two-scene-renders 2 binding resolution | fix: 0.90/0.84/0.89 med 0.89 | main: 0.83/0.83/0.84 med 0.83
+two-scene-renders 2 recording | fix: 0.39/0.34/0.38 med 0.38 | main: 0.37/0.39/0.39 med 0.39
+two-scene-renders 2 GPU execution | fix: 5.96/5.99/6.00 med 5.99 | main: 5.91/6.03/5.97 med 5.97
+two-scene-renders 2 engine other | fix: 0.16/0.26/0.21 med 0.21 | main: 0.20/0.20/0.20 med 0.20
+virtual-set-50-materials-camera-orbiting 1 frame_period | fix: 16.75/16.59/16.63 med 16.63 | main: 16.69/16.72/16.82 med 16.72
+virtual-set-50-materials-camera-orbiting 1 gaps | fix: 1.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+virtual-set-50-materials-camera-orbiting 1 whole_frame | fix: 11.08/11.19/11.18 med 11.18 | main: 11.19/11.10/11.02 med 11.10
+virtual-set-50-materials-camera-orbiting 1 gpu_time | fix: 6.83/6.82/6.84 med 6.83 | main: 6.85/6.85/6.89 med 6.85
+virtual-set-50-materials-camera-orbiting 1 pass building | fix: 2.46/2.47/2.51 med 2.47 | main: 2.45/2.46/2.45 med 2.45
+virtual-set-50-materials-camera-orbiting 1 wire and hand-off | fix: 0.04/0.04/0.04 med 0.04 | main: 0.04/0.04/0.04 med 0.04
+virtual-set-50-materials-camera-orbiting 1 engine typed decode | fix: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+virtual-set-50-materials-camera-orbiting 1 binding resolution | fix: 2.36/2.38/2.34 med 2.36 | main: 2.34/2.26/2.22 med 2.26
+virtual-set-50-materials-camera-orbiting 1 recording | fix: 0.82/0.83/0.81 med 0.82 | main: 0.88/0.89/0.88 med 0.88
+virtual-set-50-materials-camera-orbiting 1 GPU execution | fix: 6.83/6.82/6.84 med 6.83 | main: 6.86/6.86/6.90 med 6.86
+virtual-set-50-materials-camera-orbiting 1 engine other | fix: 0.08/0.08/0.08 med 0.08 | main: 0.07/0.07/0.06 med 0.07
+virtual-set-50-materials-cubes-moving 1 frame_period | fix: 16.35/16.32/16.53 med 16.35 | main: 16.29/16.52/16.40 med 16.40
+virtual-set-50-materials-cubes-moving 1 gaps | fix: 3.00/7.00/8.00 med 7.00 | main: 0.00/2.00/1.00 med 1.00
+virtual-set-50-materials-cubes-moving 1 whole_frame | fix: 15.54/15.62/16.05 med 15.62 | main: 15.36/15.86/15.48 med 15.48
+virtual-set-50-materials-cubes-moving 1 gpu_time | fix: 10.36/10.38/10.41 med 10.38 | main: 10.30/10.39/10.44 med 10.39
+virtual-set-50-materials-cubes-moving 1 pass building | fix: 4.81/4.81/4.83 med 4.81 | main: 4.72/4.80/4.75 med 4.75
+virtual-set-50-materials-cubes-moving 1 wire and hand-off | fix: 0.04/0.04/0.05 med 0.04 | main: 0.05/0.05/0.05 med 0.05
+virtual-set-50-materials-cubes-moving 1 engine typed decode | fix: 0.00/0.00/0.00 med 0.00 | main: 0.00/0.00/0.00 med 0.00
+virtual-set-50-materials-cubes-moving 1 binding resolution | fix: 2.49/2.48/2.60 med 2.49 | main: 2.33/2.45/2.35 med 2.35
+virtual-set-50-materials-cubes-moving 1 recording | fix: 0.87/0.88/0.89 med 0.88 | main: 0.94/0.95/0.94 med 0.94
+virtual-set-50-materials-cubes-moving 1 GPU execution | fix: 10.38/10.39/10.42 med 10.39 | main: 10.32/10.41/10.46 med 10.41
+virtual-set-50-materials-cubes-moving 1 engine other | fix: 0.10/0.09/0.11 med 0.10 | main: 0.08/0.09/0.08 med 0.08
+
+== cubes moving, frame by frame. A spike is a frame whose time outside every measured part is over 3 ms above the run's median. 'rest' is that time.
+plain2/a-1      gaps  28 (25 beside a spike) period p99  27.67 | engine+building med  9.65 p99 14.05 | rest med  7.23, spikes 32 of +8.20 ms, every 16 frames
+plain2/a-2      gaps  21 (15 beside a spike) period p99  25.57 | engine+building med  9.61 p99 18.18 | rest med  7.22, spikes 31 of +7.85 ms, every 16.0 frames
+plain2/a-3      gaps   1 (0 beside a spike) period p99  24.15 | engine+building med  9.55 p99 12.05 | rest med  7.10, spikes 32 of +6.57 ms, every 16 frames
+plain2/main-1   gaps   1 (1 beside a spike) period p99  23.50 | engine+building med  8.23 p99 10.69 | rest med  7.38, spikes 34 of +6.73 ms, every 16 frames
+plain2/main-2   gaps   2 (1 beside a spike) period p99  24.25 | engine+building med  8.15 p99  9.47 | rest med  7.24, spikes 33 of +7.40 ms, every 16.0 frames
+plain2/main-3   gaps   4 (3 beside a spike) period p99  24.75 | engine+building med  8.40 p99 11.13 | rest med  7.39, spikes 32 of +8.11 ms, every 16 frames
+fast1/a-1      gaps  28 (27 beside a spike) period p99  26.51 | engine+building med  9.68 p99 11.54 | rest med  7.28, spikes 35 of +8.38 ms, every 16.0 frames
+fast1/a-2      gaps  33 (29 beside a spike) period p99  26.62 | engine+building med  9.60 p99 12.30 | rest med  7.17, spikes 32 of +8.76 ms, every 16 frames
+fast1/a-3      gaps  22 (19 beside a spike) period p99  25.77 | engine+building med  9.73 p99 12.80 | rest med  7.27, spikes 32 of +7.88 ms, every 16 frames
+fast1/fast-1   gaps   1 (1 beside a spike) period p99  23.96 | engine+building med  8.60 p99 11.52 | rest med  7.21, spikes 32 of +6.60 ms, every 16 frames
+fast1/fast-2   gaps   7 (6 beside a spike) period p99  25.22 | engine+building med  8.85 p99 11.66 | rest med  7.38, spikes 35 of +7.58 ms, every 16.0 frames
+fast1/fast-3   gaps   1 (1 beside a spike) period p99  23.32 | engine+building med  8.63 p99 10.22 | rest med  7.20, spikes 36 of +6.59 ms, every 16 frames
+fast1/main-1   gaps   3 (3 beside a spike) period p99  24.45 | engine+building med  8.23 p99 11.41 | rest med  7.30, spikes 37 of +7.97 ms, every 16.0 frames
+fast1/main-2   gaps   1 (1 beside a spike) period p99  23.93 | engine+building med  8.24 p99  9.87 | rest med  7.34, spikes 37 of +6.75 ms, every 16.0 frames
+fast1/main-3   gaps   4 (3 beside a spike) period p99  24.61 | engine+building med  8.39 p99 10.08 | rest med  7.36, spikes 35 of +6.72 ms, every 16.0 frames
+fix1/a-1      gaps  16 (13 beside a spike) period p99  25.61 | engine+building med  9.62 p99 12.11 | rest med  7.19, spikes 31 of +7.70 ms, every 16.0 frames
+fix1/fix-1    gaps   9 (8 beside a spike) period p99  25.27 | engine+building med  8.37 p99 11.26 | rest med  7.28, spikes 32 of +7.69 ms, every 16 frames
+fix1/main-1   gaps   0 (0 beside a spike) period p99  23.11 | engine+building med  8.10 p99  9.22 | rest med  7.25, spikes 35 of +6.68 ms, every 16.0 frames
+fix2/a-1      gaps   5 (4 beside a spike) period p99  24.70 | engine+building med  9.63 p99 12.70 | rest med  7.30, spikes 32 of +6.65 ms, every 16 frames
+fix2/a-2      gaps   9 (9 beside a spike) period p99  25.37 | engine+building med  9.60 p99 12.33 | rest med  7.21, spikes 33 of +6.59 ms, every 16.0 frames
+fix2/a-3      gaps   5 (5 beside a spike) period p99  24.68 | engine+building med  9.59 p99 11.37 | rest med  7.24, spikes 33 of +6.59 ms, every 16.0 frames
+fix2/fix-1    gaps   3 (2 beside a spike) period p99  24.57 | engine+building med  8.25 p99 10.59 | rest med  7.15, spikes 32 of +8.34 ms, every 16 frames
+fix2/fix-2    gaps   8 (8 beside a spike) period p99  25.42 | engine+building med  8.40 p99 11.20 | rest med  7.37, spikes 38 of +7.89 ms, every 16 frames
+fix2/fix-3    gaps   2 (2 beside a spike) period p99  23.27 | engine+building med  8.27 p99 12.17 | rest med  7.25, spikes 34 of +6.66 ms, every 16 frames
+fix2/main-1   gaps   1 (1 beside a spike) period p99  23.92 | engine+building med  8.35 p99 11.50 | rest med  7.42, spikes 32 of +6.78 ms, every 16 frames
+fix2/main-2   gaps   2 (1 beside a spike) period p99  24.14 | engine+building med  8.28 p99 11.09 | rest med  7.39, spikes 34 of +6.76 ms, every 16 frames
+fix2/main-3   gaps   0 (0 beside a spike) period p99  23.99 | engine+building med  8.41 p99 10.73 | rest med  7.42, spikes 34 of +6.86 ms, every 16 frames
+tail8/fix-1    gaps   4 (4 beside a spike) period p99  24.65 | engine+building med  8.29 p99 10.36 | rest med  7.18, spikes 34 of +8.15 ms, every 16 frames
+tail8/fix-2    gaps   0 (0 beside a spike) period p99  24.17 | engine+building med  8.28 p99  9.97 | rest med  7.22, spikes 35 of +7.34 ms, every 16.0 frames
+tail8/fix-3    gaps   3 (3 beside a spike) period p99  24.53 | engine+building med  8.28 p99  9.88 | rest med  7.20, spikes 33 of +8.03 ms, every 16.0 frames
+tail8/fix-4    gaps   2 (2 beside a spike) period p99  23.22 | engine+building med  8.35 p99 10.28 | rest med  7.31, spikes 34 of +6.64 ms, every 16 frames
+tail8/fix-5    gaps   1 (1 beside a spike) period p99  23.51 | engine+building med  8.36 p99 11.40 | rest med  7.33, spikes 34 of +6.58 ms, every 16 frames
+tail8/fix-6    gaps   3 (3 beside a spike) period p99  24.32 | engine+building med  8.43 p99 10.99 | rest med  7.31, spikes 36 of +6.48 ms, every 16 frames
+tail8/fix-7    gaps   5 (4 beside a spike) period p99  24.27 | engine+building med  8.46 p99 10.80 | rest med  7.32, spikes 36 of +6.55 ms, every 16 frames
+tail8/fix-8    gaps   1 (1 beside a spike) period p99  24.55 | engine+building med  8.42 p99 10.11 | rest med  7.35, spikes 34 of +6.60 ms, every 16 frames
+tail8/main-1   gaps   2 (1 beside a spike) period p99  24.68 | engine+building med  8.12 p99 10.19 | rest med  7.25, spikes 32 of +8.34 ms, every 16 frames
+tail8/main-2   gaps   4 (4 beside a spike) period p99  24.59 | engine+building med  8.30 p99 10.05 | rest med  7.36, spikes 35 of +7.92 ms, every 16.0 frames
+tail8/main-3   gaps   4 (3 beside a spike) period p99  24.43 | engine+building med  8.17 p99 10.53 | rest med  7.25, spikes 32 of +6.97 ms, every 16 frames
+tail8/main-4   gaps   1 (1 beside a spike) period p99  23.25 | engine+building med  8.22 p99  9.69 | rest med  7.30, spikes 32 of +6.52 ms, every 16 frames
+tail8/main-5   gaps   6 (4 beside a spike) period p99  25.36 | engine+building med  8.20 p99 11.25 | rest med  7.26, spikes 32 of +8.33 ms, every 16 frames
+tail8/main-6   gaps   2 (2 beside a spike) period p99  23.98 | engine+building med  8.20 p99 10.71 | rest med  7.32, spikes 36 of +6.69 ms, every 16 frames
+tail8/main-7   gaps   6 (5 beside a spike) period p99  25.28 | engine+building med  8.30 p99 11.64 | rest med  7.37, spikes 34 of +8.26 ms, every 16 frames
+tail8/main-8   gaps   6 (5 beside a spike) period p99  25.22 | engine+building med  8.36 p99 11.18 | rest med  7.36, spikes 35 of +7.82 ms, every 16.0 frames
+a runs 10 medians [18.5, 25.59, 9.62, 12.32, 7.23, 32.0, 7.77]
+main runs 18 medians [2.0, 24.34, 8.24, 10.7, 7.35, 34.0, 6.91]
+fast runs 3 medians [1, 23.96, 8.63, 11.52, 7.21, 35, 6.6]
+fix runs 12 medians [3.0, 24.43, 8.36, 10.7, 7.3, 34.0, 7.0]
+final1 (c6f9091ac)
+final1/fix-1    gaps   3 (3 beside a spike) period p99  24.72 | engine+building med  8.30 p99  9.87 | rest med  7.22, spikes 35 of +8.20 ms, every 16.0 frames
+final1/fix-2    gaps   7 (7 beside a spike) period p99  25.09 | engine+building med  8.31 p99 12.68 | rest med  7.27, spikes 33 of +8.11 ms, every 16.0 frames
+final1/fix-3    gaps   8 (8 beside a spike) period p99  25.38 | engine+building med  8.53 p99 11.73 | rest med  7.43, spikes 34 of +7.08 ms, every 16 frames
+final1/main-1   gaps   0 (0 beside a spike) period p99  22.93 | engine+building med  8.11 p99  9.54 | rest med  7.22, spikes 33 of +6.63 ms, every 16.0 frames
+final1/main-2   gaps   2 (2 beside a spike) period p99  23.61 | engine+building med  8.33 p99 12.78 | rest med  7.38, spikes 33 of +6.80 ms, every 16.0 frames
+final1/main-3   gaps   1 (1 beside a spike) period p99  23.48 | engine+building med  8.20 p99 11.04 | rest med  7.28, spikes 36 of +6.53 ms, every 16 frames
+fix runs 3 medians [7, 25.09, 8.31, 11.73, 7.27, 34, 8.11]
+main runs 3 medians [1, 23.48, 8.2, 11.04, 7.28, 33, 6.63]
+
+== cubes moving, main against fix, every run of the rounds that ran both
+main 15 {'fix1': [0], 'fix2': [1, 2, 0], 'tail8': [2, 4, 4, 1, 6, 2, 6, 6], 'final1': [0, 2, 1]} gaps mean 2.47 p99 mean/median 24.09 23.99 whole median 15.53
+fix 15 {'fix1': [10], 'fix2': [3, 8, 2], 'tail8': [4, 0, 3, 2, 1, 3, 5, 1], 'final1': [3, 7, 8]} gaps mean 4 p99 mean/median 24.39 24.37 whole median 15.67
+gaps diff 1.533 one-sided p 0.06841
+p99 diff 0.301 one-sided p 0.14799
+whole diff 0.059 one-sided p 0.18662
+
+== timed1: temporary timers inside the tick, 1 run each, main against 686e4086 (mean us a frame, n- are counts). The timers are in no commit.
+## two-scene-renders (per Scene Render frame, mean us; n- are counts)
+                                         main          a
+0-whole-tick                           1650.2     2190.9
+a-completions-read-and-dropped          114.7      177.4
+b-resolve-and-declare                   746.3      767.8
+c-lower                                 144.7      228.2
+c1-accesses-of                            0.0       83.6
+d-record-and-submit                     478.2      847.3
+d3-record                               345.7      706.0
+d3a-build-graph                           0.0       47.8
+d3b-compile                               0.0      411.4
+d3c-record-passes                         0.0      237.9
+d3d-barrier-commands                     66.5       15.6
+d4-check-again-at-submit                  2.8        7.0
+e-after-the-submit                      162.0      166.2
+gaps                               [0, 0] [0, 0]
+n-accesses                                0.0     1133.1
+n-barriers                              141.4       69.1
+n-compiles                                0.0        1.0
+n-needs                                   0.0     5049.3
+n-passes                                 29.1       29.1
+n-resources                               0.0       92.2
+n-subresources                            0.0      632.2
+n-subresources-reached                    0.0     9506.6
+whole_ms                           [4.936176992487162, 4.939654027111828] [5.489188013598323, 5.487435031682253]
+x1-state-of-every-subresource             0.0        7.3
+x2-refusals-and-target-starts             0.0        4.0
+x3-needs-map-of-each-pass                 0.0      337.1
+x4-barrier-planning                       0.0       54.3
+x5-closing-and-states-left                0.0        2.1
+## virtual-set-50-materials-cubes-moving (per Scene Render frame, mean us; n- are counts)
+                                         main          a
+0-whole-tick                           3868.3     5290.0
+a-completions-read-and-dropped           78.1      161.1
+b-resolve-and-declare                  2067.2     2122.9
+c-lower                                 452.9      682.0
+c1-accesses-of                            0.0      230.2
+d-record-and-submit                    1113.3     2175.3
+d0-let-go-of-holds                        0.5        0.6
+d1-begin                                  8.4        7.5
+d2-wait-lock-and-slots                    0.3        0.3
+d3-record                               987.7     2090.7
+d3a-build-graph                           0.0      118.2
+d3b-compile                               0.0     1277.1
+d3c-record-passes                         0.0      682.4
+d3d-barrier-commands                    133.8       27.6
+d4-check-again-at-submit                  1.9        6.2
+d5-queue-submit                          16.0       15.6
+d6-note-and-publish                       0.5        0.3
+d7-drop-the-recorded                      0.3        0.6
+e-after-the-submit                      151.0      142.6
+gaps                               [5] [7]
+n-accesses                                0.0     4296.6
+n-barriers                              412.5      128.7
+n-compiles                                0.0        2.8
+n-needs                                   0.0    19845.3
+n-passes                                 57.6       58.3
+n-resources                               0.0       97.5
+n-subresources                            0.0      643.5
+n-subresources-reached                    0.0    37767.8
+whole_ms                           [15.69277502130717] [17.476252978667617]
+x1-state-of-every-subresource             0.0        7.0
+x2-refusals-and-target-starts             0.0       11.2
+x3-needs-map-of-each-pass                 0.0     1072.8
+x4-barrier-planning                       0.0      172.5
+x5-closing-and-states-left                0.0        2.8
+
+== timed2: the same timers, 1 run each, main against the fix
+## two-scene-renders (per Scene Render frame, mean us; n- are counts)
+                                         main        fix
+0-whole-tick                           1628.1     1704.2
+a-completions-read-and-dropped          103.0      134.2
+b-resolve-and-declare                   745.3      757.3
+c-lower                                 141.7      179.1
+c1-accesses-of                            0.0       22.3
+d-record-and-submit                     479.1      466.2
+d3-record                               341.6      337.1
+d3a-build-graph                           0.0       38.6
+d3b-compile                               0.0       43.6
+d3c-record-passes                         0.0      246.1
+d3d-barrier-commands                     65.3       16.3
+d4-check-again-at-submit                  2.7        6.9
+e-after-the-submit                      154.9      163.3
+gaps                               [0, 0] [0, 0]
+n-accesses                                0.0      645.0
+n-barriers                              141.6       69.3
+n-passes                                 29.1       29.1
+n-resources                               0.0       92.4
+n-subresources-reached                    0.0     5063.8
+whole_ms                           [4.921168962027878, 4.9138449830934405] [4.988486994989216, 4.997893993277103]
+## virtual-set-50-materials-camera-orbiting (per Scene Render frame, mean us; n- are counts)
+                                         main        fix
+0-whole-tick                           3831.0     3833.8
+a-completions-read-and-dropped           69.0       82.9
+b-resolve-and-declare                  2067.1     2043.1
+c-lower                                 450.7      546.3
+c1-accesses-of                            0.0       63.7
+d-record-and-submit                    1095.4      976.5
+d0-let-go-of-holds                        0.5        0.3
+d1-begin                                  7.5        8.0
+d2-wait-lock-and-slots                    0.3        0.3
+d3-record                               974.2      898.1
+d3a-build-graph                           0.0       82.8
+d3b-compile                               0.0      123.5
+d3c-record-passes                         0.0      680.9
+d3d-barrier-commands                    131.6       27.9
+d4-check-again-at-submit                  1.9        6.4
+d5-queue-submit                          14.9       15.3
+d6-note-and-publish                       0.5        0.3
+d7-drop-the-recorded                      0.3        0.7
+e-after-the-submit                      143.2      179.6
+gaps                               [0] [0]
+n-accesses                                0.0     2338.1
+n-barriers                              413.4      127.4
+n-passes                                 57.6       57.7
+n-resources                               0.0       96.5
+n-subresources-reached                    0.0    19648.5
+whole_ms                           [11.250026989728212] [11.323216021992266]
+## virtual-set-50-materials-cubes-moving (per Scene Render frame, mean us; n- are counts)
+                                         main        fix
+0-whole-tick                           3603.0     3635.1
+a-completions-read-and-dropped           56.5       67.6
+b-resolve-and-declare                  1989.2     1997.1
+c-lower                                 413.7      510.2
+c1-accesses-of                            0.0       60.5
+d-record-and-submit                     984.5      876.9
+d3-record                               895.4      829.8
+d3a-build-graph                           0.0       76.2
+d3b-compile                               0.0      123.8
+d3c-record-passes                         0.0      620.9
+d3d-barrier-commands                    113.3       21.0
+d4-check-again-at-submit                  1.7        5.8
+e-after-the-submit                      155.8      179.8
+gaps                               [3] [2]
+n-accesses                                0.0     2284.2
+n-barriers                              375.8      121.2
+n-passes                                 55.1       55.1
+n-resources                               0.0       92.2
+n-subresources-reached                    0.0    19193.5
+whole_ms                           [15.572137956041844] [15.5518029932864]

@@ -1,0 +1,1 @@
+`cargo fmt --check`, both workspace clippy runs, `cargo xtask check-all-source-gates`, `scripts/run-structure-lints.sh` and the word check pass on every commit, and so do the graph tests on lavapipe. Every gate and test run is in [gate-results.txt](https://gh-artifact.tatolab.com/streamlib/tat-1095/pr-b/gate-results.txt).

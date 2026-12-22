@@ -1,0 +1,8 @@
+code under test: 223fc4fb1
+sweep 1 started 14:02:52
+sweep 1 exit=0 Summary [ 432.025s] 3527 tests run: 3527 passed (1 slow), 4 skipped
+sweep 2 started 14:17:08
+sweep 2 exit=0 Summary [ 358.521s] 3527 tests run: 3527 passed, 4 skipped
+sweep 3 started 14:23:08
+sweep 3 exit=0 Summary [ 362.402s] 3527 tests run: 3527 passed, 4 skipped
+VERIFY DONE

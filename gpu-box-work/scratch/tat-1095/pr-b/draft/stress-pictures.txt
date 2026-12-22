@@ -1,0 +1,52 @@
+# a1
+== 2026-12-22 10:04:36 bash ~/worktrees/scratch/tat-1095/stress-pictures.sh a1
+== HEAD c6f9091aceaf6ed7817a2b91d219ab1254a82217 changed-files 0 diff e3b0c44298fc
+test_stepped_stress_pictures.py::test_pictures[cubes-moving] PASSED      [ 50%]
+test_stepped_stress_pictures.py::test_pictures[camera-orbiting] PASSED   [100%]
+======================== 2 passed in 247.95s (0:04:07) =========================
+== rc=0 10:11:36
+# b1
+== 2026-12-22 10:12:37 bash ~/worktrees/scratch/tat-1095/stress-pictures.sh b1
+== HEAD c9ff60ece550120f0e4cda4c0023a74ae39accf6 changed-files 0 diff e3b0c44298fc
+test_stepped_stress_pictures.py::test_pictures[cubes-moving] PASSED      [ 50%]
+test_stepped_stress_pictures.py::test_pictures[camera-orbiting] PASSED   [100%]
+======================== 2 passed in 249.14s (0:04:09) =========================
+== rc=0 10:19:40
+# a2
+== 2026-12-22 09:28:50 bash ~/worktrees/scratch/tat-1095/stress-pictures.sh a2
+== HEAD c6f9091aceaf6ed7817a2b91d219ab1254a82217 changed-files 0 diff e3b0c44298fc
+test_stepped_stress_pictures.py::test_pictures[cubes-moving] PASSED      [ 50%]
+test_stepped_stress_pictures.py::test_pictures[camera-orbiting] PASSED   [100%]
+======================== 2 passed in 247.41s (0:04:07) =========================
+== rc=0 09:35:49
+# b2
+== 2026-12-22 09:36:50 bash ~/worktrees/scratch/tat-1095/stress-pictures.sh b2
+== HEAD c9ff60ece550120f0e4cda4c0023a74ae39accf6 changed-files 0 diff e3b0c44298fc
+test_stepped_stress_pictures.py::test_pictures[cubes-moving] PASSED      [ 50%]
+test_stepped_stress_pictures.py::test_pictures[camera-orbiting] PASSED   [100%]
+======================== 2 passed in 248.96s (0:04:08) =========================
+== rc=0 09:43:53
+== camera-orbiting {'a1': ([1080, 1920, 4], 482, 598, 241), 'b1': ([1080, 1920, 4], 482, 600, 241), 'a2': ([1080, 1920, 4], 482, 598, 241), 'b2': ([1080, 1920, 4], 482, 599, 241)}
+  a1 time codes 241 drawing one picture on both loops: 241
+  b1 time codes 241 drawing one picture on both loops: 241
+  a2 time codes 241 drawing one picture on both loops: 241
+  b2 time codes 241 drawing one picture on both loops: 241
+  a1 b1 time codes differing 0 [] []
+  a1 a2 time codes differing 0 [] []
+  a1 b2 time codes differing 0 [] []
+  b1 a2 time codes differing 0 [] []
+  b1 b2 time codes differing 0 [] []
+  a2 b2 time codes differing 0 [] []
+== cubes-moving {'a1': ([1080, 1920, 4], 482, 599, 25), 'b1': ([1080, 1920, 4], 482, 599, 25), 'a2': ([1080, 1920, 4], 482, 599, 25), 'b2': ([1080, 1920, 4], 482, 599, 25)}
+  a1 runs of one picture 169 [1, 1, 1, 1, 9, 1, 1, 1, 1, 8, 1, 1, 1, 9, 1, 1, 1, 9, 1, 1]
+  b1 runs of one picture 169 [1, 1, 1, 1, 9, 1, 1, 1, 1, 8, 1, 1, 1, 9, 1, 1, 1, 9, 1, 1]
+  a2 runs of one picture 169 [1, 1, 1, 1, 9, 1, 1, 1, 1, 8, 1, 1, 1, 9, 1, 1, 1, 9, 1, 1]
+  b2 runs of one picture 169 [1, 1, 1, 1, 9, 1, 1, 1, 1, 8, 1, 1, 1, 9, 1, 1, 1, 9, 1, 1]
+  a1 b1 pictures only in one: 0 0 of 25 25 seen [] []
+  a1 a2 pictures only in one: 0 0 of 25 25 seen [] []
+  a1 b2 pictures only in one: 0 0 of 25 25 seen [] []
+  b1 a2 pictures only in one: 0 0 of 25 25 seen [] []
+  b1 b2 pictures only in one: 0 0 of 25 25 seen [] []
+  a2 b2 pictures only in one: 0 0 of 25 25 seen [] []
+
+[exited with code 0]

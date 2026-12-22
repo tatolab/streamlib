@@ -1,0 +1,54 @@
+TAT-1091 step 6b follow-up: test evidence
+code under test: 08b50e82d (on origin/main 29d91d0c2); rebased onto origin/main 3f94ff989 as b59372189
+
+code under test: 08b50e82d  started 12:40
+stage slang exit=0
+stage lavapipe exit=0 ok
+fmt ok
+clippy lib exit=0
+clippy tests exit=0
+source gates exit=0 [32m INFO[0m all 8 source-walking gates passed
+structure exit=0 PASS  file size
+CI ci profile (bundled lavapipe) exit=0 Summary [  65.258s] 5101 tests run: 5101 passed, 5 skipped
+CI sync-validation (bundled lavapipe) exit=0 Summary [  63.241s] 3520 tests run: 3520 passed, 4 skipped
+validation-error profile exit=0 Summary [   0.053s] 2 tests run: 2 passed, 3522 skipped
+skip-line checker exit=0 
+build-runtime exit=0
+sdk exit=0
+sync exit=0
+test_frame_program.py exit=0 6 passed in 35.07s
+test_scene_render_stepped_pictures.py exit=0 1 passed in 14.08s
+test_picture_read_before_drawn.py exit=0 1 passed in 5.72s
+test_kernel_dispatch_batch.py exit=0 8 passed in 29.69s
+test_core_nodes_color_grade.py exit=0 1 passed in 4.34s
+test_compute_kernel.py exit=0 16 passed in 59.86s
+test_ocio_transform.py exit=0 2 passed in 8.60s
+test_texture_ring_producer.py exit=0 5 passed in 26.43s
+test_mesh_draw.py exit=0 2 passed in 9.62s
+test_graphics_kernel.py exit=0 19 passed in 74.60s (0:01:14)
+wheel suite: 375 passed, 1 skipped in 26.72s
+core nodes: 334 passed, 3 skipped in 0.66s
+code under test: 08b50e82d
+sweep 1 started 13:00:07
+sweep 1 exit=0 Summary [ 664.371s] 3520 tests run: 3520 passed, 4 skipped
+VERIFY DONE
+
+== The red test, from the implementer's report ==
+a_claimed_tensor_frame_s_slot_is_not_rehanded_to_its_producer on 6b as merged (58482a48a) and with the share removed: 'the producer is handed the claimed slot again, at generation 2'
+
+== On the rebased commit b59372189 ==
+     Summary [   4.061s] 11 tests run: 11 passed, 3519 skipped
+
+== Structure lints ==
+PASS  ast-grep sees every tracked source
+PASS  ast-grep rules
+PASS  ast-grep rule tests
+PASS  scripts/test_check_ast_grep_suppressions.py
+PASS  scripts/test_check_ast_grep_required_matches.py
+PASS  scripts/ci/test_check_in_tree_projects_node_code.py
+PASS  scripts/ci/test_check_hardware_test_skip_lines.py
+PASS  ast-grep suppressions
+PASS  ast-grep required matches
+PASS  file size
+PASS  module files
+PASS  workspace lint table

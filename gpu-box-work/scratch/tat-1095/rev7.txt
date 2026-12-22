@@ -1,0 +1,5 @@
+# convsrcscope Summary [   0.794s] 1 test run: 1 passed, 3854 skipped
+    
+# kindname Summary [   0.445s] 16 tests run: 15 passed, 1 failed, 3839 skipped
+    a_resource_named_as_the_other_kind_is_refused_by_name
+      >     the resource is of the other kind: CompiledRenderGraph { order: [0], barriers_before: [BarrierBatch { images: [], buffers: [] }], closing_barriers: BarrierBatch { images: [], buffers: [] }, attachment_starts: [[]], states_left: [SubresourceState { layout: VulkanLayout(0), last_write: Nothing, visible_to: StagesAndAccesses { 

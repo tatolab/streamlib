@@ -1,0 +1,63 @@
+TAT-1091 step 6c follow-up 2: test evidence
+full verification on 1a21ff88a (commits 1-3), base 063654d1c == tree of origin/main 4d1585e21; rebased onto 4d1585e21; final commits 5fea36144 124d7652e 476e1b702 2a63e03fd (two docstrings and one import line changed after the run: doc and format only, and fmt plus `cargo check --tests` pass)
+
+code under test: 1a21ff88a  started 15:11
+stage slang exit=0
+stage lavapipe exit=0 ok
+fmt ok
+clippy lib exit=0
+clippy tests exit=0
+source gates exit=0 [32m INFO[0m all 8 source-walking gates passed
+structure exit=0 PASS  file size
+CI ci profile (bundled lavapipe) exit=0 Summary [  64.284s] 5113 tests run: 5113 passed, 5 skipped
+CI sync-validation (bundled lavapipe) exit=0 Summary [  62.819s] 3527 tests run: 3527 passed, 4 skipped
+validation-error profile exit=0 Summary [   0.083s] 2 tests run: 2 passed, 3529 skipped
+skip-line checker exit=0 
+build-runtime exit=0
+sdk exit=0
+sync exit=0
+test_scene_render_frame_program.py exit=0 5 passed in 40.64s
+test_frame_program.py exit=0 6 passed in 35.36s
+test_scene_render_stepped_pictures.py exit=0 1 passed in 16.89s
+test_picture_read_before_drawn.py exit=0 1 passed in 6.51s
+test_kernel_dispatch_batch.py exit=0 8 passed in 30.12s
+test_core_nodes_color_grade.py exit=0 1 passed in 4.43s
+test_compute_kernel.py exit=0 16 passed in 103.97s (0:01:43)
+test_ocio_transform.py exit=0 2 passed in 9.66s
+test_texture_ring_producer.py exit=0 5 passed in 28.57s
+test_mesh_draw.py exit=0 2 passed in 11.77s
+test_graphics_kernel.py exit=0 19 passed in 81.72s (0:01:21)
+wheel suite: 375 passed, 1 skipped in 26.98s
+core nodes: 334 passed, 3 skipped in 0.79s
+scene cargo test exit=0
+scene clippy exit=0
+scene stubtest exit=0
+scene suite: 385 passed in 43.32s
+code under test: 1a21ff88a
+sweep 1 started 15:42:29
+sweep 1 exit=0 Summary [ 355.607s] 3527 tests run: 3527 passed, 4 skipped
+VERIFY DONE
+
+== Commit 4 (test-only): red against a probe that lands one frame and holds ==
+>       assert reported["changes_in_the_final_stretch"] >= CHANGES_OF_A_VIDEO_STILL_PLAYING, (
+E       assert 0 >= 3
+1 failed, 4 deselected in 9.67s
+
+== Commit 4: green, 3 rig runs ==
+1 passed, 4 deselected in 8.94s
+1 passed, 4 deselected in 9.02s
+1 passed, 4 deselected in 8.65s
+
+== Structure lints ==
+PASS  ast-grep sees every tracked source
+PASS  ast-grep rules
+PASS  ast-grep rule tests
+PASS  scripts/test_check_ast_grep_suppressions.py
+PASS  scripts/test_check_ast_grep_required_matches.py
+PASS  scripts/ci/test_check_in_tree_projects_node_code.py
+PASS  scripts/ci/test_check_hardware_test_skip_lines.py
+PASS  ast-grep suppressions
+PASS  ast-grep required matches
+PASS  file size
+PASS  module files
+PASS  workspace lint table

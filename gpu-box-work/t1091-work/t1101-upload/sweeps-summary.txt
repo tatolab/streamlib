@@ -1,0 +1,106 @@
+Code under test: 4e1871bda (after) against f62192569 (before), virtual-set-1080p, RTX 3090, one run each
+Count: a temporary log line in frame_allocation_within_the_device_memory_budget.rs, removed after each run
+
+== before
+exported 29
+private 73
+1 (True, 4096, 4096, 1, 1, 100, 31, 'new_opaque_fd_export')
+1 (True, 2048, 2048, 1, 1, 83, 31, 'new_opaque_fd_export')
+1 (True, 2048, 1024, 1, 1, 97, 15, 'new_opaque_fd_export')
+4 (True, 1920, 1080, 1, 1, 37, 23, 'new_render_target_dma_buf')
+4 (True, 1920, 1080, 1, 1, 97, 31, 'new_opaque_fd_export')
+4 (True, 1920, 1080, 1, 1, 100, 15, 'new_opaque_fd_export')
+1 (True, 1024, 1024, 1, 1, 37, 15, 'new_opaque_fd_export')
+1 (True, 128, 128, 1, 1, 97, 31, 'new_opaque_fd_export')
+3 (True, 4096, 1, 1, 1, 109, 15, 'new_opaque_fd_export')
+1 (True, 64, 64, 1, 1, 97, 31, 'new_opaque_fd_export')
+1 (True, 64, 64, 1, 1, 97, 15, 'new_opaque_fd_export')
+2 (True, 363, 1, 1, 1, 97, 15, 'new_opaque_fd_export')
+1 (True, 1, 1, 1, 1, 37, 15, 'new_opaque_fd_export')
+1 (True, 1, 1, 1, 1, 9, 15, 'new_opaque_fd_export')
+1 (True, 1, 1, 1, 1, 100, 15, 'new_opaque_fd_export')
+1 (True, 1, 1, 1, 1, 97, 31, 'new_opaque_fd_export')
+1 (True, 1, 1, 1, 1, 100, 31, 'new_opaque_fd_export')
+1 (False, 4096, 4096, 1, 1, 126, 35, 'new_device_local')
+1 (False, 2048, 2048, 1, 1, 126, 35, 'new_device_local')
+1 (False, 1920, 1080, 1, 1, 126, 35, 'new_device_local')
+1 (False, 1920, 1080, 1, 1, 100, 23, 'new_device_local')
+12 (False, 1920, 1080, 1, 1, 97, 23, 'new_device_local')
+1 (False, 1920, 1080, 1, 1, 37, 23, 'new_device_local')
+44 (False, 1024, 1024, 11, 1, 37, 23, 'new_device_local')
+3 (False, 960, 540, 1, 1, 97, 23, 'new_device_local')
+1 (False, 512, 512, 10, 6, 97, 23, 'new_device_local')
+3 (False, 480, 270, 1, 1, 97, 23, 'new_device_local')
+1 (False, 256, 256, 6, 6, 97, 23, 'new_device_local')
+2 (False, 240, 135, 1, 1, 97, 23, 'new_device_local')
+1 (False, 120, 67, 1, 1, 97, 23, 'new_device_local')
+1 (False, 32, 32, 1, 6, 97, 23, 'new_device_local')
+  Scene Render 1 (601 frames), median / p99 / worst ms:
+    ticks not run         0
+    most frames in flight 1
+    gaps over 25 ms       0
+    frame period          16.57 / 17.54 / 17.60
+    CPU wait on the GPU   0.00 / 0.00 / 0.00
+    CPU through submit    0.29 / 0.39 / 0.57
+    whole frame           4.39 / 11.60 / 11.95
+    CPU off the wait      4.39 / 11.60 / 11.95
+    GPU time              6.57 / 6.67 / 6.72
+    CPU wait / GPU time   0.000
+    frame program epoch   2 to 2, rising on 0 of 601 frames
+    where each frame's submission spent its time:
+error lines in the project log: 0
+
+== after
+exported 12
+private 90
+4 (True, 1920, 1080, 1, 1, 37, 23, 'new_render_target_dma_buf')
+4 (True, 1920, 1080, 1, 1, 97, 31, 'new_opaque_fd_export')
+4 (True, 1920, 1080, 1, 1, 100, 15, 'new_opaque_fd_export')
+1 (False, 4096, 4096, 1, 1, 126, 35, 'new_device_local')
+1 (False, 4096, 4096, 1, 1, 100, 23, 'new_device_local')
+1 (False, 2048, 2048, 1, 1, 126, 35, 'new_device_local')
+1 (False, 2048, 2048, 1, 1, 83, 23, 'new_device_local')
+1 (False, 2048, 1024, 1, 1, 97, 7, 'new_device_local')
+1 (False, 1920, 1080, 1, 1, 126, 35, 'new_device_local')
+1 (False, 1920, 1080, 1, 1, 100, 23, 'new_device_local')
+12 (False, 1920, 1080, 1, 1, 97, 23, 'new_device_local')
+1 (False, 1920, 1080, 1, 1, 37, 23, 'new_device_local')
+44 (False, 1024, 1024, 11, 1, 37, 23, 'new_device_local')
+1 (False, 1024, 1024, 1, 1, 37, 7, 'new_device_local')
+3 (False, 960, 540, 1, 1, 97, 23, 'new_device_local')
+1 (False, 512, 512, 10, 6, 97, 23, 'new_device_local')
+3 (False, 480, 270, 1, 1, 97, 23, 'new_device_local')
+1 (False, 256, 256, 6, 6, 97, 23, 'new_device_local')
+2 (False, 240, 135, 1, 1, 97, 23, 'new_device_local')
+1 (False, 128, 128, 1, 1, 97, 23, 'new_device_local')
+1 (False, 120, 67, 1, 1, 97, 23, 'new_device_local')
+3 (False, 4096, 1, 1, 1, 109, 7, 'new_device_local')
+1 (False, 64, 64, 1, 1, 97, 23, 'new_device_local')
+1 (False, 64, 64, 1, 1, 97, 7, 'new_device_local')
+1 (False, 32, 32, 1, 6, 97, 23, 'new_device_local')
+2 (False, 363, 1, 1, 1, 97, 7, 'new_device_local')
+1 (False, 1, 1, 1, 1, 37, 7, 'new_device_local')
+1 (False, 1, 1, 1, 1, 9, 7, 'new_device_local')
+1 (False, 1, 1, 1, 1, 100, 7, 'new_device_local')
+1 (False, 1, 1, 1, 1, 97, 23, 'new_device_local')
+1 (False, 1, 1, 1, 1, 100, 23, 'new_device_local')
+  Scene Render 1 (600 frames), median / p99 / worst ms:
+    ticks not run         0
+    most frames in flight 1
+    gaps over 25 ms       0
+    frame period          16.49 / 17.50 / 17.62
+    CPU wait on the GPU   0.00 / 0.00 / 0.00
+    CPU through submit    0.29 / 0.38 / 0.54
+    whole frame           4.15 / 10.28 / 12.84
+    CPU off the wait      4.15 / 10.28 / 12.84
+    GPU time              6.59 / 6.66 / 6.68
+    CPU wait / GPU time   0.000
+    frame program epoch   3 to 3, rising on 0 of 600 frames
+    where each frame's submission spent its time:
+error lines in the project log: 0
+
+Full RTX 3090 sweep with synchronization validation:
+code under test: 4e1871bda
+sweep 1 started 22:29:59
+sweep 1 exit=0 Summary [ 370.976s] 3590 tests run: 3590 passed, 4 skipped
+VERIFY DONE

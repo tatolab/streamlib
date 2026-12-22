@@ -1,0 +1,2 @@
+- **`members_on_the_beat_are_compiled_at_the_clocks_compile_point` can still fail under load**, on `main` too. That is TAT-1187, and it did not fail in these runs.
+- **Nothing here was built or run on a Mac**, and the macOS CI job is switched off.

@@ -1,0 +1,187 @@
+=== stepped
+scene render helper 1897217
+frames recorded in the trace: 40
+22 frames of the last 40:
+      1  answer received (blocking recv returned)
+      2  recvfrom iox2-event
+      1  recvfrom iox2-event EAGAIN
+      1  sendto stream fd123 length-prefix
+      1  sendto stream fd123 op=log
+      1  sendto unix-dgram fd41
+      1  sendto unix-dgram fd93
+7 frames of the last 40:
+     74  JSON bytes sent, debug record left out
+      1  answer received (blocking recv returned)
+      2  recvfrom iox2-event
+      1  recvfrom iox2-event EAGAIN
+      3  recvfrom stream fd47
+      3  recvmsg stream fd47
+      3  sendmsg stream fd47 length-prefix
+      3  sendmsg stream fd47 op=claim_table_of_gpu_pool
+      1  sendto stream fd123 length-prefix
+      1  sendto stream fd123 op=log
+      1  sendto unix-dgram fd41
+      1  sendto unix-dgram fd93
+5 frames of the last 40:
+    148  JSON bytes sent, debug record left out
+      1  answer received (blocking recv returned)
+      2  recvfrom iox2-event
+      1  recvfrom iox2-event EAGAIN
+      3  recvfrom stream fd47
+      3  recvmsg stream fd47
+      3  sendmsg stream fd47 length-prefix
+      3  sendmsg stream fd47 op=claim_table_of_gpu_pool
+      1  sendto stream fd123 length-prefix
+      1  sendto stream fd123 op=log
+      1  sendto unix-dgram fd41
+      1  sendto unix-dgram fd93
+1 frames of the last 40:
+    148  JSON bytes sent, debug record left out
+      1  recvfrom stream fd123
+      3  recvfrom stream fd47
+      3  recvmsg stream fd47
+      3  sendmsg stream fd47 length-prefix
+      3  sendmsg stream fd47 op=claim_table_of_gpu_pool
+      1  sendto stream fd123 length-prefix
+      1  sendto stream fd123 op=log
+      1  sendto unix-dgram fd41
+1 frames of the last 40:
+     74  JSON bytes sent, debug record left out
+      3  answer received (blocking recv returned)
+      3  recvfrom iox2-event
+      1  recvfrom iox2-event EAGAIN
+      3  recvfrom stream fd47
+      3  recvmsg stream fd47
+      3  sendmsg stream fd47 length-prefix
+      3  sendmsg stream fd47 op=claim_table_of_gpu_pool
+      1  sendto stream fd123 length-prefix
+      1  sendto stream fd123 op=log
+      1  sendto unix-dgram fd41
+      1  sendto unix-dgram fd93
+1 frames of the last 40:
+    222  JSON bytes sent, debug record left out
+      3  answer received (blocking recv returned)
+      2  recvfrom iox2-event
+      1  recvfrom iox2-event EAGAIN
+      3  recvfrom stream fd47
+      3  recvmsg stream fd47
+      3  sendmsg stream fd47 length-prefix
+      3  sendmsg stream fd47 op=claim_table_of_gpu_pool
+      1  sendto stream fd123 length-prefix
+      1  sendto stream fd123 op=log
+      1  sendto unix-dgram fd41
+      1  sendto unix-dgram fd93
+1 frames of the last 40:
+    148  JSON bytes sent, debug record left out
+      3  answer received (blocking recv returned)
+      2  recvfrom iox2-event
+      1  recvfrom iox2-event EAGAIN
+      3  recvfrom stream fd47
+      3  recvmsg stream fd47
+      3  sendmsg stream fd47 length-prefix
+      3  sendmsg stream fd47 op=claim_table_of_gpu_pool
+      1  sendto stream fd123 length-prefix
+      1  sendto stream fd123 op=log
+      1  sendto unix-dgram fd41
+      1  sendto unix-dgram fd93
+1 frames of the last 40:
+    222  JSON bytes sent, debug record left out
+      2  answer received (blocking recv returned)
+      2  recvfrom iox2-event
+      1  recvfrom iox2-event EAGAIN
+      3  recvfrom stream fd47
+      3  recvmsg stream fd47
+      3  sendmsg stream fd47 length-prefix
+      3  sendmsg stream fd47 op=claim_table_of_gpu_pool
+      1  sendto stream fd123 length-prefix
+      1  sendto stream fd123 op=log
+      1  sendto unix-dgram fd41
+      1  sendto unix-dgram fd93
+1 frames of the last 40:
+      1  answer received (blocking recv returned)
+      3  recvfrom iox2-event
+      1  sendto stream fd123 length-prefix
+      1  sendto stream fd123 op=log
+      1  sendto unix-dgram fd41
+      1  sendto unix-dgram fd93
+=== card
+scene render helper 1965655
+frames recorded in the trace: 111
+110 frames of the last 111:
+      1  recvfrom iox2-event
+      1  recvfrom iox2-event EAGAIN
+      1  sendto stream fd128 length-prefix
+      1  sendto stream fd128 op=log
+      1  sendto unix-dgram fd46
+      1  sendto unix-dgram fd95
+1 frames of the last 111:
+      1  answer received (blocking recv returned)
+      1  recvfrom iox2-event
+      1  recvfrom iox2-event EAGAIN
+      1  recvfrom stream fd128
+      1  sendto stream fd128 length-prefix
+      1  sendto stream fd128 op=log
+      1  sendto unix-dgram fd46
+      1  sendto unix-dgram fd95
+=== v1080p
+scene render helper 1898549
+frames recorded in the trace: 323
+236 frames of the last 323:
+      1  answer received (blocking recv returned)
+      1  recvfrom iox2-event
+      1  recvfrom iox2-event EAGAIN
+      1  sendto stream fd118 length-prefix
+      1  sendto stream fd118 op=log
+      1  sendto unix-dgram fd77
+83 frames of the last 323:
+      1  recvfrom iox2-event
+      1  recvfrom iox2-event EAGAIN
+      1  sendto stream fd118 length-prefix
+      1  sendto stream fd118 op=log
+      1  sendto unix-dgram fd77
+3 frames of the last 323:
+      2  recvfrom iox2-event
+      1  sendto stream fd118 length-prefix
+      1  sendto stream fd118 op=log
+      1  sendto unix-dgram fd77
+1 frames of the last 323:
+      1  recvfrom iox2-event
+      1  recvfrom iox2-event EAGAIN
+      1  recvfrom stream fd118
+      1  sendto stream fd118 length-prefix
+      1  sendto stream fd118 op=log
+=== whatif50
+scene render helper 1788121
+frames recorded in the trace: 220
+205 frames of the last 220:
+      1  answer received (blocking recv returned)
+      1  recvfrom iox2-event
+      1  recvfrom iox2-event EAGAIN
+      1  sendto stream fd118 length-prefix
+      1  sendto stream fd118 op=log
+      1  sendto unix-dgram fd77
+7 frames of the last 220:
+      1  recvfrom iox2-event
+      1  recvfrom iox2-event EAGAIN
+      1  sendto stream fd118 length-prefix
+      1  sendto stream fd118 op=log
+      1  sendto unix-dgram fd77
+5 frames of the last 220:
+      1  answer received (blocking recv returned)
+      2  recvfrom iox2-event
+      1  sendto stream fd118 length-prefix
+      1  sendto stream fd118 op=log
+      1  sendto unix-dgram fd77
+2 frames of the last 220:
+      2  recvfrom iox2-event
+      1  sendto stream fd118 length-prefix
+      1  sendto stream fd118 op=log
+      1  sendto unix-dgram fd77
+1 frames of the last 220:
+      1  answer received (blocking recv returned)
+      1  recvfrom iox2-event
+      1  recvfrom iox2-event EAGAIN
+      1  recvfrom stream fd118
+      1  sendto stream fd118 length-prefix
+      1  sendto stream fd118 op=log
+      1  sendto unix-dgram fd77

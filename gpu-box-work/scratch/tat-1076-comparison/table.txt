@@ -1,0 +1,82 @@
+keys in baseline scene render: ['frames', 'frame_period_median_ms', 'frame_period_p99_ms', 'cpu_wait_median_ms', 'cpu_wait_over_gpu_time', 'cpu_off_the_wait_median_ms']
+two-scene-renders #1
+period: 16.08 | 16.04 | 16.65 | now-harness 16.69
+p99: 17.05 | 16.92 | 17.57 | now-harness 17.54
+cpu wait: 6.25 | 6.21 | 0.13 | now-harness 0.00
+gpu: – | 6.06 | 6.08 | now-harness 6.09
+whole: – | 13.01 | 4.57 | now-harness 4.60
+gaps: – | 0.00 | 0.00 | now-harness 0.00
+frames: 622.00 | 625.00 | 600.00 | now-harness 600.00
+
+two-scene-renders #2
+period: 16.10 | 16.02 | 16.66 | now-harness 16.67
+p99: 17.23 | 16.93 | 17.55 | now-harness 17.56
+cpu wait: 6.26 | 6.26 | 0.13 | now-harness 0.00
+gpu: – | 6.04 | 6.08 | now-harness 6.09
+whole: – | 13.07 | 4.55 | now-harness 4.59
+gaps: – | 0.00 | 0.00 | now-harness 0.00
+frames: 623.00 | 625.00 | 601.00 | now-harness 601.00
+
+virtual-set-1080p
+period: 15.91 | 16.17 | 16.49 | now-harness 16.46
+p99: 16.97 | 16.79 | 17.52 | now-harness 17.49
+cpu wait: 6.27 | 6.27 | 0.13 | now-harness 0.00
+gpu: – | 6.15 | 6.61 | now-harness 6.58
+whole: – | 12.37 | 4.20 | now-harness 4.20
+gaps: – | 0.00 | 0.00 | now-harness 0.00
+frames: 624.00 | 625.00 | 600.00 | now-harness 600.00
+
+virtual-set-4k
+period: 31.82 | 30.71 | 32.40 | now-harness 32.41
+p99: 33.95 | 32.27 | 34.07 | now-harness 34.21
+cpu wait: 24.41 | 24.42 | 0.14 | now-harness 0.00
+gpu: – | 24.24 | 25.11 | now-harness 25.13
+whole: – | 30.63 | 4.23 | now-harness 4.23
+gaps: – | 326.00 | 202.00 | now-harness 202.00
+frames: 314.00 | 326.00 | 398.00 | now-harness 398.00
+
+virtual-set-50-materials-camera-orbiting
+period: 33.44 | 30.07 | 16.63 | now-harness 16.54
+p99: 44.09 | 37.97 | 19.31 | now-harness 19.71
+cpu wait: 11.07 | 11.04 | 0.23 | now-harness 0.00
+gpu: – | 10.56 | 6.94 | now-harness 6.95
+whole: – | 29.98 | 11.14 | now-harness 11.26
+gaps: – | 331.00 | 0.00 | now-harness 0.00
+frames: 292.00 | 331.00 | 601.00 | now-harness 601.00
+
+virtual-set-50-materials-cubes-moving
+period: 114.66 | 119.13 | 27.63 | now-harness 27.01
+p99: 129.16 | 129.29 | 36.93 | now-harness 35.75
+cpu wait: 38.07 | 38.42 | 0.23 | now-harness 0.16
+gpu: – | 37.69 | 10.54 | now-harness 10.52
+whole: – | 119.03 | 27.54 | now-harness 26.94
+gaps: – | 85.00 | 343.00 | now-harness 354.00
+frames: 87.00 | 84.00 | 364.00 | now-harness 370.00
+
+virtual-set-instanced
+period: 84.59 | 83.43 | 67.29 | now-harness 67.25
+p99: 87.37 | 86.10 | 84.15 | now-harness 84.04
+cpu wait: 72.94 | 72.99 | 0.17 | now-harness 0.00
+gpu: – | 72.78 | 74.21 | now-harness 74.18
+whole: – | 83.34 | 7.32 | now-harness 7.31
+gaps: – | 121.00 | 136.00 | now-harness 136.00
+frames: 118.00 | 120.00 | 135.00 | now-harness 135.00
+
+virtual-set-with-a-depth-model
+period: 16.50 | 16.46 | 16.54 | now-harness 16.56
+p99: 18.11 | 17.62 | 17.56 | now-harness 17.56
+cpu wait: 6.09 | 6.14 | 0.12 | now-harness 0.00
+gpu: – | 5.99 | 5.98 | now-harness 5.98
+whole: – | 14.50 | 4.30 | now-harness 4.31
+gaps: – | 0.00 | 0.00 | now-harness 0.00
+frames: 607.00 | 607.00 | 600.00 | now-harness 601.00
+
+virtual-set-with-segmentation-and-depth
+period: 16.55 | 16.62 | 16.63 | now-harness 16.63
+p99: 18.56 | 18.01 | 17.55 | now-harness 17.55
+cpu wait: 6.13 | 6.17 | 0.13 | now-harness 0.00
+gpu: – | 6.00 | 6.00 | now-harness 6.01
+whole: – | 14.41 | 4.57 | now-harness 4.51
+gaps: – | 0.00 | 0.00 | now-harness 0.00
+frames: 606.00 | 607.00 | 601.00 | now-harness 600.00
+

@@ -1,0 +1,18 @@
+# moveup Summary [   0.827s] 30 tests run: 28 passed, 2 failed, 3840 skipped
+    a_draw_that_needs_a_scope_of_its_own_opens_one | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared
+      >     graph 20 is unsound: pass 1 reads other than it does as declared     RenderGraphOfOneCompile {
+      >     the reference finds it sound: "sample it reads other than it does as declared"     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# cullread Summary [   0.807s] 30 tests run: 22 passed, 8 failed, 3840 skipped
+    a_draw_cleared_over_before_anything_reads_it_is_culled | a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | a_pass_that_writes_anything_read_after_it_runs | a_target_is_stored_where_something_reads_it_after | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound | scene_render_compiles_to_barriers_the_reference_finds_sound | what_an_earlier_graph_left_in_a_transient_is_not_read
+      >     Scene Render's frame compiles: RenderGraphRefused { pass: 20, why: "surface nearness has never been written, so it holds no pixels to copy" }     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+      >     graph 11 in order [0, 1, 2, 3, 4, 5] is unsound: pass 2, over pass 0: its targets start [Loaded, Loaded], not [Loaded, ClearedAsNeverWritten]     RenderGraphOfOneCompile {
+      >     graph 3 is unsound: pass 5: its targets start [ClearedToItsValue, Loaded], not [ClearedToItsValue, ClearedAsNeverWritten]     RenderGraphOfOneCompile {
+# cullkept Summary [   0.838s] 30 tests run: 28 passed, 2 failed, 3840 skipped
+    a_draw_into_a_kept_image_runs_though_the_next_clears_over_it | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared
+      >     assertion `left == right` failed       left: [1]
+      >     graph 2: culled 1 wrote image 1, which is kept     RenderGraphOfOneCompile {
+# cullclose Summary [   0.841s] 30 tests run: 26 passed, 4 failed, 3840 skipped
+    a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | an_export_only_a_culled_pass_reads_is_still_left_for_its_readers | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+      >     graph 0 is unsound: buffer 1's writes are not visible to its later readers     RenderGraphOfOneCompile {
+      >     graph 19 in order [0, 1, 2, 3] is unsound: buffer 1's writes are not visible to its later readers     RenderGraphOfOneCompile {
+      >     pair 3 is unsound: the later graph: image 1's writes are not visible to its readers     RenderGraphOfOneCompile {

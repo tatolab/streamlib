@@ -1,0 +1,20 @@
+# pixbufscope Summary [   2.068s] 1 test run: 0 passed, 1 failed, 3852 skipped
+    a_list_samples_what_a_pixel_buffer_copy_writes
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error SYNC-HAZARD-READ-AFTER-WRITE: vkQueueSubmit2(): READ_AFTER_WRITE hazard detected. vkCmdDispatch (from VkCommandBuffer 0x738ec4893ec0 submitted on the current VkQueue 0x738f3465f020) reads VkImage 0x2d000000002d, which was previously written during an
+      >     panic in a function that cannot unwind     stack backtrace:
+      * Vulkan validation error SYNC-HAZARD-READ-AFTER-WRITE: vkQueueSubmit2(): READ_AFTER_WRITE hazard detected. vkCmdDispatch (from VkCommandBuffer 0x738ec4893ec0 submitted on the current VkQueue 0x738f3465f020) reads VkImage 0x2d000000002d, which was previously written during an image layout transition initiated by vkCmdPipelineBarrier2 (from VkCommandBuffer 0x738ec8008690 submitted on VkQueue 0x738f3465f020). 
+      ! SYNC-HAZARD-READ-AFTER-WRITE
+# acqbackscope Summary [   0.833s] 1 test run: 1 passed, 3852 skipped
+    
+# convdstscope Summary [   2.088s] 1 test run: 0 passed, 1 failed, 3852 skipped
+    a_list_samples_what_a_color_conversion_writes
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error SYNC-HAZARD-READ-AFTER-WRITE: vkQueueSubmit2(): READ_AFTER_WRITE hazard detected. vkCmdDispatch (from VkCommandBuffer 0x74c1349061b0 submitted on the current VkQueue 0x74c1a865ed90) reads VkImage 0x2d000000002d, which was previously written during an
+      >     panic in a function that cannot unwind     stack backtrace:
+      * Vulkan validation error SYNC-HAZARD-READ-AFTER-WRITE: vkQueueSubmit2(): READ_AFTER_WRITE hazard detected. vkCmdDispatch (from VkCommandBuffer 0x74c1349061b0 submitted on the current VkQueue 0x74c1a865ed90) reads VkImage 0x2d000000002d, which was previously written during an image layout transition initiated by vkCmdPipelineBarrier2 (from VkCommandBuffer 0x74c13801efc0 submitted on VkQueue 0x74c1a865ed90). 
+      ! SYNC-HAZARD-READ-AFTER-WRITE
+# rgbadstscope Summary [   2.103s] 1 test run: 0 passed, 1 failed, 3852 skipped
+    a_pass_list_samples_what_an_rgba_conversion_writes
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error SYNC-HAZARD-READ-AFTER-WRITE: vkQueueSubmit2(): READ_AFTER_WRITE hazard detected. vkCmdDispatch (from VkCommandBuffer 0x71d2386e8b40 submitted on the current VkQueue 0x71d2b465eba0) reads VkImage 0x340000000034, which was previously written during an
+      >     panic in a function that cannot unwind     stack backtrace:
+      * Vulkan validation error SYNC-HAZARD-READ-AFTER-WRITE: vkQueueSubmit2(): READ_AFTER_WRITE hazard detected. vkCmdDispatch (from VkCommandBuffer 0x71d2386e8b40 submitted on the current VkQueue 0x71d2b465eba0) reads VkImage 0x340000000034, which was previously written during an image layout transition initiated by vkCmdPipelineBarrier2 (from VkCommandBuffer 0x71d23c053ba0 submitted on VkQueue 0x71d2b465eba0). 
+      ! SYNC-HAZARD-READ-AFTER-WRITE

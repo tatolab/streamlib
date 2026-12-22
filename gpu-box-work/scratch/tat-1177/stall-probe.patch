@@ -1,0 +1,84 @@
+diff --git a/runtime/streamlib-engine/src/core/compiler/compiler_ops/subprocess_escalate/acquisition/mod.rs b/runtime/streamlib-engine/src/core/compiler/compiler_ops/subprocess_escalate/acquisition/mod.rs
+index 6613dd839..3d6ae9c6d 100644
+--- a/runtime/streamlib-engine/src/core/compiler/compiler_ops/subprocess_escalate/acquisition/mod.rs
++++ b/runtime/streamlib-engine/src/core/compiler/compiler_ops/subprocess_escalate/acquisition/mod.rs
+@@ -454,19 +454,38 @@ pub(super) fn hand_off_node_output_frame(
+     descriptor: &NodeOutputSlotDescriptor,
+ ) -> crate::core::error::Result<NodeOutputFramePublished> {
+     let host = sandbox.host_inner();
++    let debug_t0 = std::time::Instant::now();
+     #[cfg(any(target_os = "linux", target_os = "macos"))]
+     host.let_go_of_pass_list_holds_whose_submission_completed();
++    let debug_t1 = debug_t0.elapsed();
+     host.slots_outliving_their_producers()
+         .release_each_slot_nobody_holds(sandbox);
++    let debug_t2 = debug_t0.elapsed();
+     let (handed_off, slots_a_descriptor_change_released) = registry
+         .node_output_pools()
+         .hand_off_a_reusable_frame(host, &pool_key, rotation_depth as usize, descriptor);
++    let debug_t3 = debug_t0.elapsed();
+     free_the_slots_a_descriptor_change_retired(sandbox, slots_a_descriptor_change_released);
++    let debug_t4 = debug_t0.elapsed();
++    let debug_report = |what: &str, end: std::time::Duration| {
++        if end >= std::time::Duration::from_millis(5) {
++            eprintln!(
++                "[DEBUG-stall] hand_off_node_output_frame {what} let_go_us={} release_unheld_us={} pool_hand_off_us={} free_retired_us={} total_us={}",
++                debug_t1.as_micros(),
++                (debug_t2 - debug_t1).as_micros(),
++                (debug_t3 - debug_t2).as_micros(),
++                (debug_t4 - debug_t3).as_micros(),
++                end.as_micros()
++            );
++        }
++    };
+     if let NodeOutputFrameHandOff::Published(published) = handed_off? {
++        debug_report("reused", debug_t0.elapsed());
+         return Ok(published);
+     }
+     let (pool_slot_key, registered_handle) =
+         sandbox.escalate(|full| allocate_registered_node_output_slot(full, descriptor))?;
++    debug_report("fresh(after-alloc)", debug_t0.elapsed());
+     let fresh_slot_handed_off = registry.node_output_pools().hand_off_a_fresh_slot(
+         host,
+         &pool_key,
+diff --git a/runtime/streamlib-engine/src/core/compiler/compiler_ops/subprocess_escalate/handle_lifecycle/tests/a_consumer_process_holding_node_output_frames_tests.rs b/runtime/streamlib-engine/src/core/compiler/compiler_ops/subprocess_escalate/handle_lifecycle/tests/a_consumer_process_holding_node_output_frames_tests.rs
+index 0d6792e9b..ab5ccd3e5 100644
+--- a/runtime/streamlib-engine/src/core/compiler/compiler_ops/subprocess_escalate/handle_lifecycle/tests/a_consumer_process_holding_node_output_frames_tests.rs
++++ b/runtime/streamlib-engine/src/core/compiler/compiler_ops/subprocess_escalate/handle_lifecycle/tests/a_consumer_process_holding_node_output_frames_tests.rs
+@@ -217,6 +217,8 @@ fn a_consumer_process_stalled_for_three_seconds_delays_no_frame_its_producer_han
+     let stall_began = Instant::now();
+     let mut frames_handed_off = 0_u32;
+     let mut longest_hand_off = Duration::ZERO;
++    let mut debug_slots_seen = std::collections::HashSet::new();
++    debug_slots_seen.insert(pool_slot_key_of_surface_id(&held_frame).to_string());
+     while stall_began.elapsed() < STALL {
+         let hand_off_began = Instant::now();
+         let frame = producer
+@@ -225,6 +227,16 @@ fn a_consumer_process_stalled_for_three_seconds_delays_no_frame_its_producer_han
+         let hand_off_took = hand_off_began.elapsed();
+         longest_hand_off = longest_hand_off.max(hand_off_took);
+         frames_handed_off += 1;
++        let debug_slot = pool_slot_key_of_surface_id(&frame).to_string();
++        let debug_fresh = debug_slots_seen.insert(debug_slot.clone());
++        if hand_off_took >= Duration::from_millis(5) || debug_fresh {
++            eprintln!(
++                "[DEBUG-stall] hand_off#{frames_handed_off} at_ms={} took_us={} fresh_slot={debug_fresh} slot={debug_slot:?} slots_seen={}",
++                stall_began.elapsed().as_millis(),
++                hand_off_took.as_micros(),
++                debug_slots_seen.len()
++            );
++        }
+         assert_ne!(
+             pool_slot_key_of_surface_id(&frame),
+             pool_slot_key_of_surface_id(&held_frame),
+@@ -232,8 +244,8 @@ fn a_consumer_process_stalled_for_three_seconds_delays_no_frame_its_producer_han
+         );
+         std::thread::sleep(FRAME_INTERVAL.saturating_sub(hand_off_took));
+     }
+-    println!(
+-        "frames_handed_off={frames_handed_off} stall_ms={} longest_hand_off_us={}",
++    eprintln!(
++        "[DEBUG-stall] frames_handed_off={frames_handed_off} stall_ms={} longest_hand_off_us={}",
+         stall_began.elapsed().as_millis(),
+         longest_hand_off.as_micros()
+     );

@@ -1,0 +1,18 @@
+{
+  "schema_version": 4,
+  "commit": "686e40863ecf9e684ae12225f7fe9b1771212631",
+  "uncommitted_changes": false,
+  "build_profile": "release",
+  "device": null,
+  "driver": "595.112.07",
+  "stress_projects": {
+    "two-scene-renders": {
+      "outcome": "failed",
+      "why": "tatolabd ended before it answered (exit status: 1); see ~/worktrees/scratch/tat-1095/bench/plain1/a-1/two-scene-renders/tatolabd.log"
+    },
+    "virtual-set-50-materials-cubes-moving": {
+      "outcome": "failed",
+      "why": "tatolabd ended before it answered (exit status: 1); see ~/worktrees/scratch/tat-1095/bench/plain1/a-1/virtual-set-50-materials-cubes-moving/tatolabd.log"
+    }
+  }
+}

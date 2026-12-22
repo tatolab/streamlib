@@ -1,0 +1,8 @@
+== rc=0 18:05:24
+     Summary [   6.786s] 20 tests run: 20 passed, 3828 skipped
+# staging Summary [   0.573s] 1 test run: 0 passed, 1 failed, 3847 skipped
+    a_list_waits_for_a_staging_copy
+      >     assertion `left == right` failed       left: TextureAccessLeft { state: SubresourceState { layout: VulkanLayout(0), last_write: Nothing, visible_to: StagesAndAccesses { stages: VulkanStage(0), accesses: VulkanAccess(0) }, reads: StagesAndAccesses { stages: VulkanStage(0), accesses: VulkanAccess(0) } } }
+# closing Summary [   1.069s] 1 test run: 0 passed, 1 failed, 3847 skipped
+    a_list_samples_the_export_a_list_before_it_cleared
+      >     assertion `left == right` failed: the validation layer found an error in the list or in the work around it       left: Some(2)

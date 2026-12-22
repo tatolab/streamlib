@@ -1,0 +1,18 @@
+check-boundaries: 193 file(s) scanned, no violations
+[32m INFO[0m PASS  check-boundaries
+[32m INFO[0m check-vendored-trees: all vendored trees match their recorded hashes [3mtrees[0m[2m=[0m3
+[32m INFO[0m PASS  check-vendored-trees
+✓ check-module-host-table-surface: the module host table carries plain data and handles only, and the module SDK depends on no engine crate.
+[32m INFO[0m PASS  check-module-host-table-surface
+[32m INFO[0m sdk/tatolab-module-sdk/include/tatolab_module_host_table.h matches the module host table
+[32m INFO[0m PASS  generate-module-host-table-c-header --check
+[32m INFO[0m every in-tree version pin states [workspace.package] version 0.68.82
+[32m INFO[0m PASS  check-workspace-version-pins
+[32m INFO[0m check-no-tatolab-namespace-package-init: 4523 repository files scanned, no tatolab/__init__.py
+[32m INFO[0m PASS  check-no-tatolab-namespace-package-init
+[32m INFO[0m check-graph-document-node-types: 37 graph documents against 33 node entry points
+[32m INFO[0m PASS  check-graph-document-node-types
+[32m INFO[0m check-american-spelling: 4075 files scanned, no British spelling
+[32m INFO[0m PASS  check-american-spelling
+[32m INFO[0m all 8 source-walking gates passed
+exit 0

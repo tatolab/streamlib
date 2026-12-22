@@ -1,0 +1,39 @@
+TAT-1091 step 6a follow-up 2
+Verified commit: 8ba4f396e on 4d1585e21. Uploaded commit: 7ad19419e, the same change rebased onto main 760a829db (PR 4343), which compiles there (cargo check, engine and wheel with tests).
+
+== verify-run.log (8ba4f396e) ==
+code under test: 8ba4f396e  started 16:41
+stage slang exit=0
+stage lavapipe exit=0 ok
+fmt ok
+clippy lib exit=0
+clippy tests exit=0
+source gates exit=0  INFO all 8 source-walking gates passed
+structure exit=0 PASS  file size
+CI ci profile (bundled lavapipe) exit=0 Summary [  71.175s] 5120 tests run: 5120 passed, 5 skipped
+CI sync-validation (bundled lavapipe) exit=0 Summary [  65.941s] 3534 tests run: 3534 passed, 4 skipped
+validation-error profile exit=0 Summary [   0.068s] 2 tests run: 2 passed, 3536 skipped
+skip-line checker exit=0 
+build-runtime exit=0
+sdk exit=0
+sync exit=0
+test_frame_program.py exit=0 6 passed in 36.12s
+test_scene_render_stepped_pictures.py exit=0 1 passed in 14.87s
+test_picture_read_before_drawn.py exit=0 1 passed in 5.72s
+test_kernel_dispatch_batch.py exit=0 8 passed in 32.04s
+test_core_nodes_color_grade.py exit=0 1 passed in 4.58s
+test_compute_kernel.py exit=0 16 passed in 64.47s (0:01:04)
+test_ocio_transform.py exit=0 2 passed in 9.39s
+test_texture_ring_producer.py exit=0 5 passed in 28.64s
+test_mesh_draw.py exit=0 2 passed in 10.57s
+test_graphics_kernel.py exit=0 19 passed in 80.35s (0:01:20)
+wheel suite: 375 passed, 1 skipped in 25.77s
+core nodes: 334 passed, 3 skipped in 0.67s
+code under test: 8ba4f396e
+sweep 1 started 16:53:35
+sweep 1 exit=0 Summary [ 377.169s] 3534 tests run: 3534 passed, 4 skipped
+sweep 2 started 17:02:55
+sweep 2 exit=0 Summary [ 363.815s] 3534 tests run: 3534 passed, 4 skipped
+sweep 3 started 17:09:00
+sweep 3 exit=0 Summary [ 362.734s] 3534 tests run: 3534 passed, 4 skipped
+VERIFY DONE

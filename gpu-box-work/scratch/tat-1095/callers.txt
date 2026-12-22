@@ -1,0 +1,172 @@
+packages/test-fixtures/nodes/escalate_smoke_test_node.rs:20:    description = "Escalate smoke test fixture — runs wait_device_idle, acquire_pixel_buffer, acquire_output_texture and register_texture_with_layout 
+packages/test-fixtures/nodes/escalate_smoke_test_node.rs:26:    // acquire_output_texture, register_texture_with_layout.
+packages/test-fixtures/nodes/escalate_smoke_test_node.rs:39:    // Returns a Texture we hand to register_texture_with_layout
+packages/test-fixtures/nodes/escalate_smoke_test_node.rs:47:    full.register_texture_with_layout(
+E/core/compiler/compiler_ops/subprocess_escalate/a_texture_acquired_back_signals_its_completion_tests.rs:76:            .current_layout(),
+E/core/compiler/compiler_ops/subprocess_escalate/registered_texture_readback_test_fixture.rs:31:    let known_layout = registration.current_layout();
+E/core/compiler/compiler_ops/subprocess_escalate/an_upload_or_an_input_transition_signals_the_completion_of_what_it_writes_tests.rs:139:        registration.current_layout(),
+E/core/compiler/compiler_ops/subprocess_escalate/surface_bound_kernel_binding.rs:496:                    registration.update_layout(required_layout);
+E/core/compiler/compiler_ops/subprocess_escalate/surface_bound_kernel_binding.rs:527:        if registration.current_layout() == required_layout && !written_by_the_run {
+E/core/compiler/compiler_ops/subprocess_escalate/surface_bound_kernel_binding.rs:562:            registration.current_layout(),
+E/core/compiler/compiler_ops/subprocess_escalate/pass_lists/copy_pass_tests.rs:88:        gpu.register_texture_with_layout(&surface_id, texture, VulkanLayout::UNDEFINED);
+E/core/compiler/compiler_ops/subprocess_escalate/pass_lists/copy_pass_tests.rs:133:    gpu.register_texture_with_layout(&surface_id, texture, resting_layout);
+E/core/compiler/compiler_ops/subprocess_escalate/pass_lists/copy_pass_tests.rs:212:        registration_of(&gpu, &destination_id).current_layout(),
+E/core/compiler/compiler_ops/subprocess_escalate/pass_lists/copy_pass_tests.rs:239:        registration_of(&gpu, &source_id).current_layout(),
+E/core/compiler/compiler_ops/subprocess_escalate/pass_lists/copy_pass_tests.rs:270:        registration_of(&gpu, &destination_id).current_layout(),
+E/core/compiler/compiler_ops/subprocess_escalate/pass_lists/copy_pass_tests.rs:274:        registration_of(&gpu, &source_id).current_layout(),
+E/core/compiler/compiler_ops/subprocess_escalate/pass_lists/copy_pass_tests.rs:404:    gpu.register_texture_with_layout(
+E/core/compiler/compiler_ops/subprocess_escalate/graphics/tests/a_write_being_submitted_is_read_with_its_layout_tests.rs:82:                        .latest_submitted_write_and(|| read
+E/core/compiler/compiler_ops/subprocess_escalate/graphics/tests/a_write_being_submitted_is_read_with_its_layout_tests.rs:101:    let layout_drawn = registration.current_layout();
+E/core/compiler/compiler_ops/subprocess_escalate/graphics/tests/pass_lists_of_one_compile_submitted_together_tests.rs:36:    full.register_texture_with_layout(
+E/core/compiler/compiler_ops/subprocess_escalate/graphics/tests/a_raster_pass_reads_what_a_compute_pass_wrote_tests.rs:105:                full.register_texture_with_layout(
+E/core/compiler/compiler_ops/subprocess_escalate/graphics/tests/a_raster_pass_reads_what_a_compute_pass_wrote_tests.rs:307:            full.register_texture_with_layout(
+E/core/compiler/compiler_ops/subprocess_escalate/graphics/tests/graphics_draw_batch_tests.rs:64:                .current_layout())
+E/core/compiler/compiler_ops/subprocess_escalate/graphics/tests/helpers_sharing_a_kernel_in_one_batch_tests.rs:72:                full.register_texture_with_layout(
+E/core/compiler/compiler_ops/subprocess_escalate/graphics/tests/a_checkout_is_answered_once_its_surface_is_written_tests.rs:157:        .current_layout();
+E/core/compiler/compiler_ops/subprocess_escalate/graphics/tests/graphics_draw_rendering_and_synchronization_tests.rs:87:                .update_layout(crate::core::rhi::VulkanLayout::
+E/core/compiler/compiler_ops/subprocess_escalate/graphics/tests/graphics_draw_rendering_and_synchronization_tests.rs:128:                .current_layout())
+E/core/compiler/compiler_ops/subprocess_escalate/graphics/tests/graphics_draw_rendering_and_synchronization_tests.rs:164:                .current_layout())
+E/core/compiler/compiler_ops/subprocess_escalate/graphics/tests/graphics_draw_rendering_and_synchronization_tests.rs:450:            full.register_texture_with_layout(
+E/core/compiler/compiler_ops/subprocess_escalate/graphics/tests/graphics_draw_rendering_and_synchronization_tests.rs:455:            full.register_texture_with_layout(
+E/core/compiler/compiler_ops/subprocess_escalate/surface_color_conversion/decoded_main10_picture_tests.rs:311:    gpu.register_texture_with_layout(&destination_id, destination, Vulkan
+E/core/compiler/compiler_ops/subprocess_escalate/surface_color_conversion/tests.rs:102:    gpu.register_texture_with_layout(&surface_id, texture, VulkanLayout::UNDEFINED);
+E/core/compiler/compiler_ops/subprocess_escalate/surface_color_conversion/tests.rs:221:            .current_layout(),
+E/core/compiler/compiler_ops/subprocess_escalate/surface_color_conversion/tests.rs:549:            .current_layout(),
+E/core/compiler/compiler_ops/subprocess_escalate/compute/tests/batched_compute_dispatch_layout_and_refusal_tests.rs:40:            let cell_a = TextureRegistration::new(
+E/core/compiler/compiler_ops/subprocess_escalate/compute/tests/batched_compute_dispatch_layout_and_refusal_tests.rs:44:            let cell_b = TextureRegistration::new(
+E/core/compiler/compiler_ops/subprocess_escalate/compute/tests/batched_compute_dispatch_layout_and_refusal_tests.rs:71:                cell_a.current_layout(),
+E/core/compiler/compiler_ops/subprocess_escalate/compute/tests/batched_compute_dispatch_layout_and_refusal_tests.rs:76:                cell_b.current_layout(),
+E/core/compiler/compiler_ops/subprocess_escalate/compute/tests/mod.rs:251:                .current_layout();
+E/core/compiler/compiler_ops/subprocess_escalate/compute/tests/mod.rs:279:                .current_layout())
+E/core/compiler/compiler_ops/subprocess_escalate/ray_tracing/tests/tracing_tests.rs:184:                .current_layout())
+E/core/context/texture_pools_and_rings/texture_ring.rs:293:            .update_texture_registration_layout(slot.surface_id(), upload.final_texture_layout);
+E/core/context/texture_pools_and_rings/texture_ring.rs:674:            reg_pre.current_layout(),
+E/core/context/texture_pools_and_rings/texture_ring.rs:703:            reg_post.current_layout(),
+E/core/context/texture_pools_and_rings/texture_ring.rs:846:        assert_eq!(reg.current_layout(), VulkanLayout::SHADER_READ_ONLY_OPTIMAL);
+E/core/context/texture_pools_and_rings/texture_registration.rs:172:    pub fn current_layout(&self) -> VulkanLayout {
+E/core/context/texture_pools_and_rings/texture_registration.rs:189:    pub fn layout_a_reader_barriers_from(&self) -> VulkanLayout {
+E/core/context/texture_pools_and_rings/texture_registration.rs:190:        let last_known_layout = self.current_layout();
+E/core/context/texture_pools_and_rings/texture_registration.rs:200:    pub fn update_layout(&self, new_layout: VulkanLayout) {
+E/core/context/texture_pools_and_rings/texture_registration.rs:286:            TextureRegistration::new(
+E/core/context/texture_pools_and_rings/texture_registration.rs:308:            TextureRegistration::new(mip_chain_held.texture().clone(), VulkanLayout::UNDEFINED);
+E/core/context/texture_pools_and_rings/texture_registration.rs:326:            TextureRegistration::of_a_texture_staying_in_the_allocating_process(
+E/core/context/texture_pools_and_rings/texture_registration.rs:347:        let reg = TextureRegistration::new(texture, VulkanLayout::UNDEFINED);
+E/core/context/texture_pools_and_rings/texture_registration.rs:348:        assert_eq!(reg.current_layout(), VulkanLayout::UNDEFINED);
+E/core/context/texture_pools_and_rings/texture_registration.rs:349:        reg.update_layout(VulkanLayout::SHADER_READ_ONLY_OPTIMAL);
+E/core/context/texture_pools_and_rings/texture_registration.rs:350:        assert_eq!(reg.current_layout(), VulkanLayout::SHADER_READ_ONLY_OPTIMAL);
+E/core/context/texture_pools_and_rings/texture_registration.rs:351:        reg.update_layout(VulkanLayout::GENERAL);
+E/core/context/texture_pools_and_rings/texture_registration.rs:352:        assert_eq!(reg.current_layout(), VulkanLayout::GENERAL);
+E/core/context/texture_pools_and_rings/texture_registration.rs:362:        let reg = TextureRegistration::new(texture, VulkanLayout::UNDEFINED);
+E/core/context/texture_pools_and_rings/texture_registration.rs:369:            reg.layout_a_reader_barriers_from(),
+E/core/context/texture_pools_and_rings/texture_registration.rs:372:        reg.update_layout(VulkanLayout::SHADER_READ_ONLY_OPTIMAL);
+E/core/context/texture_pools_and_rings/texture_registration.rs:374:            reg.layout_a_reader_barriers_from(),
+E/core/context/texture_pools_and_rings/texture_registration.rs:385:        let reg = TextureRegistration::new(texture, VulkanLayout::UNDEFINED);
+E/core/context/texture_pools_and_rings/texture_registration.rs:399:                        reg.update_layout(layout);
+E/core/context/texture_pools_and_rings/texture_registration.rs:408:        let final_layout = reg.current_layout();
+E/core/context/texture_pools_and_rings/texture_pool/texture_pool_reuse_tests.rs:66:    gpu.register_texture_with_layout(&surface_id, handle.texture_clone(), VulkanLayout::UNDEFINED);
+E/core/context/gpu_context/pass_recording.rs:60:            Self::AsRegistered => registration.current_layout(),
+E/core/context/gpu_context/pass_recording.rs:61:            Self::AsAReaderBarriersFrom => registration.layout_a_reader_barriers_from(),
+E/core/context/gpu_context/pixel_buffers.rs:254:        Ok(TextureRegistration::new(
+E/core/context/gpu_context/pixel_buffers.rs:323:        self.register_texture_with_layout(surface_id, texture, upload.final_texture_layout);
+E/core/context/gpu_context/pixel_buffers.rs:380:                        registration.update_layout(upload.final_texture_layout);
+E/core/context/gpu_context/full_access.rs:193:    /// See [`GpuContext::register_texture_with_layout`].
+E/core/context/gpu_context/full_access.rs:195:    pub fn register_texture_with_layout(
+E/core/context/gpu_context/full_access.rs:202:            .register_texture_with_layout(id, texture, initial_layout)
+E/core/context/gpu_context/full_access.rs:206:    /// See [`GpuContext::update_texture_registration_layout`].
+E/core/context/gpu_context/full_access.rs:208:    pub fn update_texture_registration_layout(&self, id: &str, layout: VulkanLayout) {
+E/core/context/gpu_context/full_access.rs:210:            .update_texture_registration_layout(id, layout)
+E/core/context/gpu_context/resource_acquisition.rs:172:            self.register_texture_with_layout(
+E/core/context/gpu_context/texture_acquired_back_by_two_resolvers_tests.rs:54:            .current_layout(),
+E/core/context/gpu_context/texture_acquired_back_by_two_resolvers_tests.rs:99:            .map(|registration| registration.current_layout())
+E/core/context/gpu_context/texture_acquired_back_by_two_resolvers_tests.rs:166:        .current_layout();
+E/core/context/gpu_context/texture_acquired_back_by_two_resolvers_tests.rs:181:            .current_layout(),
+E/core/context/gpu_context/texture_acquired_back_by_two_resolvers_tests.rs:197:        resolved.current_layout(),
+E/core/context/gpu_context/texture_registration.rs:18:    /// [`Self::register_texture_with_layout`] instead so consumers
+E/core/context/gpu_context/texture_registration.rs:23:        let registration = TextureRegistration::new(texture, VulkanLayout::UNDEFINED);
+E/core/context/gpu_context/texture_registration.rs:25:        let registration = TextureRegistration::new(texture);
+E/core/context/gpu_context/texture_registration.rs:30:    pub fn register_texture_with_layout(
+E/core/context/gpu_context/texture_registration.rs:36:        let registration = TextureRegistration::new(texture, initial_layout);
+E/core/context/gpu_context/texture_registration.rs:52:        let registration = TextureRegistration::with_completion_timeline(
+E/core/context/gpu_context/texture_registration.rs:70:        let registration = TextureRegistration::of_a_texture_staying_in_the_allocating_process(
+E/core/context/gpu_context/texture_registration.rs:283:            registration.update_layout(layout_the_helper_released_in);
+E/core/context/gpu_context/texture_registration.rs:296:            |_| registration.update_layout(layout_the_helper_released_in),
+E/core/context/gpu_context/texture_registration.rs:395:            completion_timeline.latest_submitted_write_and(|| registration.current_layout())
+E/core/context/gpu_context/texture_registration.rs:469:    pub fn update_texture_registration_layout(&self, id: &str, layout: VulkanLayout) {
+E/core/context/gpu_context/texture_registration.rs:475:            reg.update_layout(layout);
+E/core/context/gpu_context/texture_registration.rs:575:                return Ok(TextureRegistration::new(texture, resolved_layout));
+E/core/context/gpu_context/pass_list_submission.rs:327:        settled.registration.update_layout(settled.settled_layout);
+E/core/context/gpu_context/pass_list_submission.rs:337:            registration.update_layout(*layout_landed_in);
+E/core/context/gpu_context/limited_access.rs:320:    /// See [`GpuContext::register_texture_with_layout`].
+E/core/context/gpu_context/limited_access.rs:322:    pub fn register_texture_with_layout(
+E/core/context/gpu_context/limited_access.rs:329:            .register_texture_with_layout(id, texture, initial_layout)
+E/core/context/gpu_context/limited_access.rs:333:    /// See [`GpuContext::update_texture_registration_layout`].
+E/core/context/gpu_context/limited_access.rs:335:    pub fn update_texture_registration_layout(&self, id: &str, layout: VulkanLayout) {
+E/core/context/gpu_context/limited_access.rs:337:            .update_texture_registration_layout(id, layout)
+E/core/context/gpu_context/surface_export_staging/staging_copy_submission_and_refusals.rs:78:                        settled.registration.update_layout(settled.settled_layout);
+E/core/context/gpu_context/surface_export_staging/surface_export_staging_refill.rs:129:                        .unwrap_or_else(|| registration.current_layout()),
+E/core/context/gpu_context/surface_export_staging/surface_export_staging_refill.rs:214:                        .unwrap_or_else(|| registration.current_layout()),
+E/core/context/gpu_context/surface_export_staging/surface_export_staging_copy_back.rs:274:                    registration.current_layout(),
+E/core/context/gpu_context/surface_export_staging/tests/mod.rs:194:        gpu.register_texture_with_layout(
+E/core/context/gpu_context/surface_export_staging/tests/cpu_readback_residency_and_display_importable_tests.rs:37:    gpu.register_texture_with_layout(
+E/core/context/gpu_context/surface_export_staging/tests/cpu_readback_residency_and_display_importable_tests.rs:707:    gpu.register_texture_with_layout(&surface_id, viewed_texture.clo
+E/core/context/gpu_context/surface_export_staging/tests/cpu_readback_residency_and_display_importable_tests.rs:768:    gpu.register_texture_with_layout(&surface_id, viewed_texture.clo
+E/core/context/gpu_context/surface_export_staging/tests/cpu_readback_residency_and_display_importable_tests.rs:894:    gpu.register_texture_with_layout(&surface_id, render_target, Vul
+E/core/context/gpu_context/surface_export_staging/tests/device_export_and_write_back_tests.rs:148:    gpu.register_texture_with_layout(
+E/core/context/gpu_context/surface_export_staging/tests/device_export_and_write_back_tests.rs:179:    gpu.register_texture_with_layout(
+E/core/context/gpu_context/surface_export_staging/tests/device_export_and_write_back_tests.rs:227:    gpu.register_texture_with_layout(
+E/core/context/gpu_context/surface_export_staging/tests/device_export_and_write_back_tests.rs:276:    gpu.register_texture_with_layout(
+E/core/context/gpu_context/surface_export_staging/tests/device_export_and_write_back_tests.rs:302:    gpu.register_texture_with_layout(
+E/core/context/gpu_context/surface_export_staging/tests/device_export_and_write_back_tests.rs:345:    gpu.register_texture_with_layout(&surface_id, float_texture, VulkanLayout::UNDEFI
+E/core/context/gpu_context/surface_export_staging/tests/device_export_and_write_back_tests.rs:375:    gpu.register_texture_with_layout(
+E/core/context/gpu_context/surface_export_staging/tests/device_export_and_write_back_tests.rs:389:    gpu.register_texture_with_layout(
+E/core/context/gpu_context/surface_export_staging/tests/device_export_and_write_back_tests.rs:411:    gpu.register_texture_with_layout(
+E/core/context/gpu_context/surface_export_staging/tests/device_export_and_write_back_tests.rs:444:    gpu.register_texture_with_layout(&surface_id, sampled_only_texture, VulkanLayout:
+E/core/context/gpu_context/surface_export_staging/tests/device_export_and_write_back_tests.rs:473:    gpu.register_texture_with_layout(&surface_id, readable_only_texture, VulkanLayout
+E/core/context/gpu_context/surface_export_staging/tests/device_export_and_write_back_tests.rs:510:    gpu.register_texture_with_layout(&surface_id, float_texture, VulkanLayout::UNDEFI
+E/core/context/gpu_context/surface_export_staging/tests/device_export_and_write_back_tests.rs:586:        gpu.register_texture_with_layout(&surface_id, texture, VulkanLayout::UNDEFINE
+E/core/context/gpu_context/pass_lowering/tests/lowering_refusal_and_target_start_tests.rs:270:        TextureRegistration::new(held.texture().clone(), VulkanLayout::UNDEFINED);
+E/core/context/gpu_context/pass_lowering/tests/mod.rs:105:    let registration = TextureRegistration::new(held.texture().clone(), VulkanLayout::UNDEFINED);
+E/core/context/gpu_context/tests/texture_cache_and_pixel_buffer_registration.rs:64:        registration.current_layout(),
+E/core/context/gpu_context/tests/on_linux/cross_process_leases.rs:238:    gpu.register_texture_with_layout(
+E/core/context/gpu_context/tests/on_linux/texture_cache_and_pixel_buffer_registration.rs:194:fn test_register_texture_with_layout_round_trip() {
+E/core/context/gpu_context/tests/on_linux/texture_cache_and_pixel_buffer_registration.rs:211:    gpu.register_texture_with_layout(surface_id, texture, VulkanLayout::SHADER_READ_ONLY_O
+E/core/context/gpu_context/tests/on_linux/texture_cache_and_pixel_buffer_registration.rs:217:        registration.current_layout(),
+E/core/context/gpu_context/tests/on_linux/texture_cache_and_pixel_buffer_registration.rs:223:    registration.update_layout(VulkanLayout::TRANSFER_SRC_OPTIMAL);
+E/core/context/gpu_context/tests/on_linux/texture_cache_and_pixel_buffer_registration.rs:228:        registration2.current_layout(),
+E/core/context/gpu_context/tests/on_linux/texture_cache_and_pixel_buffer_registration.rs:243:        registration3.current_layout(),
+E/core/context/gpu_context/tests/on_linux/texture_cache_and_pixel_buffer_registration.rs:248:    println!("register_texture_with_layout + resolve_texture_registration_by_surface_id: O
+E/core/context/gpu_context/tests/on_linux/texture_cache_and_pixel_buffer_registration.rs:414:        gpu.register_texture_with_layout(&surface_id, texture.clone(), VulkanLayout::UNDEF
+E/core/context/gpu_context/tests/on_linux/texture_cache_and_pixel_buffer_registration.rs:437:            registration.current_layout(),
+E/core/context/gpu_context/tests/on_linux/texture_cache_and_pixel_buffer_registration.rs:486:    gpu.register_texture_with_layout(&surface_id, texture.clone(), VulkanLayout::UNDEFINED
+E/core/context/gpu_context/tests/on_linux/texture_cache_and_pixel_buffer_registration.rs:503:    let published_layout = registration.current_layout();
+E/core/context/surfaces_and_their_stores/rgba_or_bgra_image_frame_to_pooled_rgba_conversion_stage_tests.rs:283:        self.gpu.register_texture_with_layout(
+E/core/context/surfaces_and_their_stores/rgba_or_bgra_image_frame_to_pooled_rgba_conversion_stage_tests.rs:338:            .current_layout()
+E/core/context/surfaces_and_their_stores/surface_to_surface_copy.rs:48:            && registration.layout_a_reader_barriers_from() == VulkanLayout::UNDEFINED
+E/core/context/surfaces_and_their_stores/surface_to_surface_copy.rs:249:                    destination_registration.current_layout(),
+E/core/context/surfaces_and_their_stores/surface_to_surface_copy.rs:275:                    source_registration.layout_a_reader_barriers_from(),
+E/core/context/surfaces_and_their_stores/surface_to_surface_copy.rs:298:                    source_registration.layout_a_reader_barriers_from(),
+E/core/context/surfaces_and_their_stores/surface_to_surface_copy.rs:304:                    destination_registration.current_layout(),
+E/core/context/surfaces_and_their_stores/rgba_or_bgra_image_frame_to_pooled_rgba_conversion_stage.rs:128:                    registration.layout_a_reader_barriers_from(),
+E/core/context/surfaces_and_their_stores/rgba_or_bgra_image_frame_to_pooled_rgba_conversion_stage.rs:162:                    known_layout: registration.layout_a_reader_barriers_from()
+E/core/context/surfaces_and_their_stores/rgba_or_bgra_image_frame_to_pooled_rgba_conversion_stage.rs:219:            registration.update_layout(LAYOUT_THE_IMAGE_TO_IMAGE_KERNEL_SAMPLE
+E/core/context/surfaces_and_their_stores/texture_layouts_published_to_the_surface_store.rs:42:        let image_layout = registration.current_layout();
+E/core/context/surfaces_and_their_stores/surface_color_conversion/yuyv_pixel_buffer_conversion_recording.rs:121:                    source.current_layout(),
+E/core/context/surfaces_and_their_stores/surface_color_conversion/yuyv_pixel_buffer_conversion_recording.rs:145:            || source.update_layout(LAYOUT_THE_CONVERSION_SAMPLES_IN),
+E/core/context/surfaces_and_their_stores/surface_color_conversion/adopted_nv12_iosurface_conversion_recording.rs:159:                    source.current_layout(),
+E/core/context/surfaces_and_their_stores/surface_color_conversion/adopted_nv12_iosurface_conversion_recording.rs:175:            || source.update_layout(LAYOUT_THE_CONVERSION_SAMPLES_
+E/core/context/surfaces_and_their_stores/surface_color_conversion/rgba_texture_conversion_recording.rs:61:            TextureRegistration::new(texture, layout_the_producer_left_it_in)
+E/core/context/surfaces_and_their_stores/surface_color_conversion/rgba_texture_conversion_recording.rs:110:                        layout: source.current_layout(),
+E/core/context/surfaces_and_their_stores/surface_color_conversion/rgba_texture_conversion_recording.rs:115:                    destination.current_layout(),
+E/core/context/surfaces_and_their_stores/surface_color_conversion/rgba_texture_conversion_recording.rs:128:                source.update_layout(LAYOUT_THE_IMAGE_TO_IMAGE_KERNEL_SAMPLE
+E/core/context/surfaces_and_their_stores/surface_color_conversion/rgba_texture_conversion_recording.rs:129:                destination.update_layout(VulkanLayout::SHADER_READ_ONLY_OPT
+E/core/context/surfaces_and_their_stores/surface_color_conversion/mod.rs:285:                    destination.current_layout(),
+E/core/context/surfaces_and_their_stores/surface_color_conversion/mod.rs:356:            || destination.update_layout(VulkanLayout::SHADER_READ_ONLY_OPTIMAL),
+E/core/runtime/projects_loaded_in_this_runtime/output_port_viewer/rgba16_float_frame_viewer_tests.rs:85:    gpu.register_texture_with_layout(POOL_SLOT_KEY, texture.clone(), VulkanLayo
+E/apple/surface_share/mach_surface_share_service/surface_share_request_dispatch_and_gpu_pool_handlers.rs:171:            handle_update_layout(state, request, lease_holder),
+E/apple/surface_share/mach_surface_share_service/surface_share_request_decoding_and_answers.rs:259:pub(super) fn handle_update_layout(
+E/linux/surface_share/unix_socket_service/mod.rs:342:            "update_layout" => handle_update_layout(&state, &request, lease_holder),
+E/linux/surface_share/unix_socket_service/request_handlers/surface_registration_handlers.rs:277:pub(in crate::linux::surface_share::unix_socket_service) fn handle_update_layout(
+E/vulkan/rhi/frame_conversion/vulkan_color_converter/image_to_yuyv_buffer_tests.rs:126:            registration.current_layout(),
+E/vulkan/rhi/frame_conversion/vulkan_color_converter/image_to_nv12_buffer_tests.rs:153:                registration.current_layout(),
+E/vulkan/rhi/frame_conversion/vulkan_color_converter/image_to_nv12_buffer_tests.rs:179:        registration.update_layout(VulkanLayout::SHADER_READ_ONLY_OPTIMAL);
+E/vulkan/rhi/command_recording_and_sync/vulkan_command_recorder/command_recorder_barriers_and_layout_transitions.rs:23:    /// `registration.current_layout()` from `TextureRegistratio

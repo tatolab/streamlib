@@ -1,0 +1,149 @@
+Gate results, part B of TAT-1095, commit c9ff60ece, on main 232c30aae
+Times are US Eastern. The GPU is an RTX 3090; lavapipe is the CPU driver.
+
+== Gates and graph tests, every commit (graph tests on lavapipe, synchronization validation, first error aborts)
+ec5b80afd: GATES fail=0 (gated as 4eae19953, the same tree before the rebase; tat-1095-b-4eae19953-gate.log, 2026-12-22 04:02:37, commit 4eae19953, 0 changed files)
+    Summary [ 1.560s] 134 tests run: 134 passed, 3737 skipped (tat-1095-b-4eae19953-graph.log, 2026-12-22 05:03:27, commit ec5b80afd, 0 changed files)
+532712236: GATES fail=0 (tat-1095-b-532712236-gate.log, 2026-12-22 05:05:58, commit 532712236, 0 changed files)
+    Summary [ 1.706s] 140 tests run: 140 passed, 3737 skipped (tat-1095-b-532712236-graph.log, 2026-12-22 05:08:32, commit 532712236, 0 changed files)
+b78e91dcd: GATES fail=0 (tat-1095-b-b78e91dcd-gate.log, 2026-12-22 05:10:28, commit b78e91dcd, 0 changed files)
+    Summary [ 1.864s] 144 tests run: 144 passed, 3737 skipped (tat-1095-b-b78e91dcd-graph.log, 2026-12-22 05:12:31, commit b78e91dcd, 0 changed files)
+61014f824: GATES fail=0 (tat-1095-b-61014f824-gate.log, 2026-12-22 05:14:22, commit 61014f824, 0 changed files)
+    Summary [ 2.035s] 153 tests run: 153 passed, 3737 skipped (tat-1095-b-61014f824-graph.log, 2026-12-22 05:16:56, commit 61014f824, 0 changed files)
+c1f1d9727: GATES fail=0 (gated as 467d410aa, the same tree before the rebase; tat-1095-b-467d410aa-gate.log, 2026-12-22 04:06:56, commit 467d410aa, 0 changed files)
+    Summary [ 2.001s] 153 tests run: 153 passed, 3737 skipped (tat-1095-b-467d410aa-graph.log, 2026-12-22 05:19:28, commit c1f1d9727, 0 changed files)
+9ee894ca7: GATES fail=0 (tat-1095-b-9ee894ca7-gate.log, 2026-12-22 05:21:57, commit 9ee894ca7, 0 changed files)
+    Summary [ 2.010s] 155 tests run: 155 passed, 3737 skipped (tat-1095-b-9ee894ca7-graph.log, 2026-12-22 05:24:29, commit 9ee894ca7, 0 changed files)
+1b3455acf: GATES fail=0 (tat-1095-b-1b3455acf-gate.log, 2026-12-22 05:26:20, commit 1b3455acf, 0 changed files)
+    Summary [ 2.024s] 157 tests run: 157 passed, 3737 skipped (tat-1095-b-1b3455acf-graph.log, 2026-12-22 05:28:22, commit 1b3455acf, 0 changed files)
+c9ff60ece: GATES fail=0 (tat-1095-b-c9ff60ece-gate.log, 2026-12-22 04:38:37, commit c9ff60ece, 0 changed files)
+    Summary [ 2.071s] 158 tests run: 158 passed, 3737 skipped (tat-1095-b-c9ff60ece-graph.log, 2026-12-22 05:00:57, commit c9ff60ece, 0 changed files)
+Each gate run: cargo fmt --check, two workspace clippy runs, cargo xtask check-all-source-gates, scripts/run-structure-lints.sh, the word check.
+Not counted: one gate run on 68929dc19, an earlier form of the last commit, failed the structure lints and was corrected; one start of the graph tests on c9ff60ece was stopped for the CI runner and run again in full; the first try of the producer and consumer tests on the 3090, which built nothing on either commit because the test tree lacked the Slang compiler library, so no test ran.
+
+== Full engine library, synchronization validation, first error aborts
+RTX 3090, hardware tests: Summary [ 213.516s] 3890 tests run: 3890 passed, 5 skipped (tat-1095-b-c9ff60ece-hw.log, 2026-12-22 05:32:37, commit c9ff60ece, 0 changed files)
+lavapipe, first run: FAIL [ 1.235s] (3390/3634) streamlib-engine core::shared_native_services::tests::a_lease_taken_while_the_unleased_service_stops_starts_it_once_it_has_stopped (tat-1095-b-c9ff60ece-lvp.log, 2026-12-22 05:30:06, commit c9ff60ece, 0 changed files)
+    failed: shared_native_services::tests::a_lease_taken_while_the_unleased_service_stops_starts_it_once_it_has_stopped
+    cause: an existing race this change does not touch: stop_the_service_and_remove_its_socket clears previous_supervisor_is_stopping before the old supervisor, which holds the lock file, is dropped. That is TAT-1189, fixed separately.
+Skips: 5 on the 3090 (3 measurement tests marked ignored, 2 that raise a validation error on purpose); lavapipe also skips the 256 tests that need the hardware feature.
+
+== Run on the coordinator's machine, not here: lavapipe, validation layer 1.3.275 (here it is 1.4.341), synchronization validation, commit 941c12c4, which is c9ff60ece's patch applied there. From the coordinator's summary; the logs are not here.
+Full engine library, second lavapipe run, first error aborts: 3808 passed, 10 failed, 75 skipped
+    1 failed on the layer's own message "timeout waiting for timeline semaphore state, most likely a validation bug"; it passes 3 of 3 alone.
+    9 failed in surface_export_staging's device_export_and_write_back_tests: 5 SYNC-HAZARD-READ-AFTER-WRITE, 4 SYNC-HAZARD-WRITE-AFTER-WRITE.
+    All nine give the same hazard kind on main 232c30aae in the same setup, and part B does not touch that code. All 15 tests of that file pass here with layer 1.4.341, on lavapipe and on the 3090.
+    The host waits for the first copy between the two submissions. That the older layer cannot see this wait is the likely cause, not confirmed.
+    a_lease_taken_while_the_unleased_service_stops_starts_it_once_it_has_stopped (TAT-1189) did not fail there.
+
+== Stepped pictures of the recorded scene, hashes unchanged (tat-1095-b-c9ff60ece-pictures.log, 2026-12-22 07:23:15, commit c9ff60ece, 0 changed files)
+  pictures 3090 exit0  1 passed in 22.01s 
+  pictures lavapipe exit0  1 passed in 18.58s 
+
+== Stepped pictures of the two 50-material stress scenes, RTX 3090, 1920x1080, anti-aliasing off, part A (c6f9091ac) against part B (c9ff60ece)
+  a1: 2 passed in 247.95s (0:04:07) (tat-1095-gputime-pictures-a1.log, 2026-12-22 10:04:36, commit c6f9091ac, 0 changed files)
+  b1: 2 passed in 249.14s (0:04:09) (tat-1095-gputime-pictures-b1.log, 2026-12-22 10:12:37, commit c9ff60ece, 0 changed files)
+  a2: 2 passed in 247.41s (0:04:07) (tat-1095-gputime-pictures-a2.log, 2026-12-22 09:28:50, commit c6f9091ac, 0 changed files)
+  b2: 2 passed in 248.96s (0:04:08) (tat-1095-gputime-pictures-b2.log, 2026-12-22 09:36:50, commit c9ff60ece, 0 changed files)
+  camera orbiting: 241 time codes, one picture each on both loops of all four runs, the same hash in every run
+  cubes moving: the same 25 pictures in every run. The cubes are held at six poses for 12 steps each in place of the project's swing.
+  Not counted: one run stopped by CI after its project had already failed, one that failed on a mistake in the test, and one of part B with anti-aliasing on, where no picture repeats and so nothing can be compared.
+
+== Reverts, synchronization validation, on the RTX 3090 except the last, storedeclared2: each undoes one behavior, and the file is restored afterwards
+  moveup: 3 of 43 tests fail, by assertion
+      a_draw_that_needs_a_scope_of_its_own_opens_one | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared
+  overlaps: 2 of 43 tests fail, by assertion
+      an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared
+  nosplit: 5 of 43 tests fail, by assertion
+      a_filled_chain_is_sampled_whole_once_its_levels_rest_in_one_layout | a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+  collapse: 2 of 43 tests fail, by assertion
+      an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared
+  partaswhole: 6 of 43 tests fail, by assertion
+      a_filled_chain_is_sampled_whole_once_its_levels_rest_in_one_layout | a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | an_image_a_pass_names_in_two_layouts_is_refused_naming_the_level | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+  scopestate: 4 of 43 tests fail, by assertion
+      a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+  scopebarrier: 5 of 43 tests fail, by assertion
+      a_draw_that_needs_a_scope_of_its_own_opens_one | a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+  scopeextent: 2 of 43 tests fail, by assertion
+      a_depth_target_kept_across_draws_waits_in_the_fragment_tests | a_draw_that_needs_a_scope_of_its_own_opens_one
+  neverjoin: 5 of 48 tests fail, by assertion
+      a_draw_moves_up_past_what_it_shares_nothing_with_to_join_its_targets_scope | a_draw_over_part_of_an_earlier_draws_target_keeps_the_rest_across_a_draw_elsewhere | a_scope_stores_what_is_read_after_its_last_draw | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | draws_over_one_target_share_a_scope_behind_one_barrier
+  storeall: 2 of 43 tests fail, by assertion
+      a_scope_stores_what_is_read_after_its_last_draw | a_target_is_stored_where_something_reads_it_after
+  dontcare: 6 of 61 tests fail, by assertion
+      a_filled_chain_is_sampled_whole_once_its_levels_rest_in_one_layout | a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | a_target_whose_contents_do_not_matter_is_neither_loaded_nor_cleared | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+  transiententry: 5 of 43 tests fail, by assertion
+      a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound | what_an_earlier_graph_left_in_a_transient_is_not_read
+  gputimeplace: 1 of 8 tests fail, by assertion
+      a_pass_whose_writes_nothing_reads_answers_no_gpu_time
+  scopeeach: 1 of 1 tests fail, by assertion
+      a_draw_over_part_of_an_earlier_draws_target_keeps_the_rest_across_a_draw_elsewhere
+  opstore: 1 of 1 tests fail, by assertion
+      each_start_and_store_of_an_attachment_is_the_op_it_names
+  opload: 1 of 1 tests fail, by assertion
+      each_start_and_store_of_an_attachment_is_the_op_it_names
+  cullread: 10 of 43 tests fail, by assertion
+      a_draw_cleared_over_before_anything_reads_it_is_culled | a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | a_never_written_source_a_tick_left_uncopied_is_refused_by_the_next_that_copies_it | a_pass_that_writes_anything_read_after_it_runs | a_target_is_stored_where_something_reads_it_after | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound | scene_render_compiles_to_barriers_the_reference_finds_sound | what_an_earlier_graph_left_in_a_transient_is_not_read
+  cullnone: 7 of 43 tests fail, by assertion
+      a_chain_of_passes_nothing_reads_the_end_of_is_culled_whole | a_draw_cleared_over_before_anything_reads_it_is_culled | a_never_written_source_a_tick_left_uncopied_is_refused_by_the_next_that_copies_it | a_never_written_source_of_a_culled_copy_is_left_never_written | a_pass_whose_writes_nothing_reads_answers_no_gpu_time | an_export_only_a_culled_pass_reads_is_still_left_for_its_readers | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared
+  cullkept: 2 of 43 tests fail, by assertion
+      a_draw_into_a_kept_image_runs_though_the_next_clears_over_it | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared
+  cullclose: 5 of 43 tests fail, by assertion
+      a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | an_export_only_a_culled_pass_reads_is_still_left_for_its_readers | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+  cullnever: 6 of 43 tests fail, by assertion
+      a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | a_never_written_source_a_tick_left_uncopied_is_refused_by_the_next_that_copies_it | a_never_written_source_of_a_culled_copy_is_left_never_written | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+  clearpart: 2 of 6 tests fail, by assertion
+      a_clear_naming_one_level_writes_every_level_of_every_face | a_draw_into_a_level_a_clear_does_not_name_is_culled_where_the_clear_overwrites_it
+  copywhole: 4 of 6 tests fail, by assertion
+      a_copy_to_a_buffer_from_a_level_nothing_wrote_is_refused_though_another_was_drawn | a_copy_with_a_buffer_reaches_one_level_of_one_face_and_one_between_textures_every_one | a_draw_into_a_level_no_buffer_copy_reads_is_culled | a_level_a_buffer_copy_does_not_reach_is_still_never_written
+  copyrefused: 1 of 49 tests fail, by assertion
+      a_copy_to_a_buffer_from_a_level_nothing_wrote_is_refused_though_another_was_drawn
+  keptentry: 3 of 43 tests fail, by assertion
+      a_kept_compile_never_serves_a_graph_entering_in_another_state | a_surface_touched_between_a_tick_s_plan_and_its_submit_is_planned_for_again | a_tick_whose_surface_was_written_since_takes_no_compile_from_before_it
+  keptlevels: 2 of 43 tests fail, by assertion
+      a_kept_compile_never_serves_a_graph_over_another_shape_or_another_part_of_it | only_the_compiles_used_longest_ago_are_let_go_of
+  keptlayers: 1 of 43 tests fail, by assertion
+      a_kept_compile_never_serves_a_graph_over_another_shape_or_another_part_of_it
+  keptaspect: 1 of 43 tests fail, by assertion
+      a_kept_compile_never_serves_a_graph_over_another_shape_or_another_part_of_it
+  keptrestsin: 1 of 43 tests fail, by assertion
+      a_kept_compile_never_serves_a_graph_over_another_shape_or_another_part_of_it
+  keptafter: 1 of 43 tests fail, by assertion
+      a_kept_compile_never_serves_a_graph_over_another_shape_or_another_part_of_it
+  keptpasses: 1 of 43 tests fail, by assertion
+      a_kept_compile_never_serves_a_graph_over_another_shape_or_another_part_of_it
+  keptcount: 1 of 43 tests fail, by assertion
+      a_kept_compile_never_serves_a_graph_over_another_shape_or_another_part_of_it
+  refusedlevel: 3 of 25 tests fail, by assertion
+      a_binding_past_the_levels_of_an_imported_texture_is_refused | a_target_past_the_levels_or_layers_of_an_imported_texture_is_refused | a_tick_naming_a_level_its_surface_no_longer_has_is_refused_with_its_compile_kept
+  kepthandle: 1 of 43 tests fail, by assertion
+      a_graph_alike_in_all_but_its_images_takes_the_kept_compile
+  keptnone: 4 of 7 tests fail, by assertion
+      a_surface_touched_between_a_tick_s_plan_and_its_submit_is_planned_for_again | a_tick_naming_a_level_its_surface_no_longer_has_is_refused_with_its_compile_kept | a_tick_whose_surface_was_written_since_takes_no_compile_from_before_it | ticks_of_an_unchanged_topology_share_one_compile
+  keptlatest: 1 of 43 tests fail, by assertion
+      only_the_compiles_used_longest_ago_are_let_go_of
+  recheck: 1 of 7 tests fail, by assertion
+      a_surface_touched_between_a_tick_s_plan_and_its_submit_is_planned_for_again
+  replan: 1 of 7 tests fail, by assertion
+      a_source_written_between_a_tick_s_plan_and_its_submit_is_copied
+  enteredin: 5 of 115 tests fail, by assertion
+      a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | a_texture_copies_into_a_texture_and_the_source_keeps_its_layout_and_pixels | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+  togetherrecord: 2 of 354 tests fail, stopped by the validation layer: SYNC-HAZARD-WRITE-AFTER-WRITE
+      a_list_that_found_an_image_where_a_list_ahead_of_it_moves_it_from_is_recorded_again | a_list_waits_for_a_write_in_the_same_layout_by_the_list_recorded_with_it
+  storedeclared2: 5 of 43 tests fail, by assertion (lavapipe, on the coordinator's machine, first error aborts)
+      a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | a_target_is_stored_where_something_reads_it_after | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+      a_target_is_stored_where_something_reads_it_after says: the reference finds it sound: an export at (0, 0, 0): it reads what a discard threw away
+  Not counted as red:
+  storedeclared did not compile, so it tested nothing; storedeclared2 is the corrected one.
+  keptname did not compile and is dropped: it compared pass names, and a pass has a name only in test builds, so production code has none to compare.
+
+== A producer and its consumer in one compile, the same two test files on each commit
+  lavapipe, on the coordinator's machine, part B and main 232c30aae: every printed line is identical, and no SYNC-HAZARD in either.
+    A linked consumer sees the producer's new picture.
+    In a loop the reader sees this compile's picture when the producer comes first in node order, else the one before.
+    Two nodes in a chain behind a loop have the same depth.
+    One test fails on both the same way: a consumer copying a surface its producer first writes in the same compile is refused (RunRefused). Main already does this; it goes to TAT-1182.
+  RTX 3090, part B (c9ff60ece): Summary [ 2.454s] 12 tests run: 11 passed, 1 failed, 3893 skipped (tat-1095-which-c9ff60ece-hw.log, 2026-12-22 12:06:34, commit c9ff60ece, 4 changed files)
+  RTX 3090, main (232c30aae): Summary [ 2.378s] 12 tests run: 11 passed, 1 failed, 3859 skipped (tat-1095-which-232c30aae-hw.log, 2026-12-22 12:09:22, commit 232c30aae, 4 changed files)
+    The 4 changed files are the two test files and the two lines that name them. The one failure is the same test on both, a_consumer_copying_a_surface_its_producer_first_writes_in_the_same_compile_runs (RunRefused), and neither log has a SYNC-HAZARD.
+    What each node saw is identical. Two printed lines differ, only in which node of the chain handed in first, which is thread timing.

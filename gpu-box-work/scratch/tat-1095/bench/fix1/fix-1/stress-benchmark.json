@@ -1,0 +1,402 @@
+{
+  "schema_version": 4,
+  "commit": "686e40863ecf9e684ae12225f7fe9b1771212631",
+  "uncommitted_changes": true,
+  "build_profile": "release",
+  "device": "NVIDIA GeForce RTX 3090",
+  "driver": "595.112.07",
+  "stress_projects": {
+    "two-scene-renders": {
+      "outcome": "measured",
+      "stress_project": "two-scene-renders",
+      "pacing": "paced",
+      "device": "NVIDIA GeForce RTX 3090",
+      "measured_seconds": 10.0,
+      "scene_renders": [
+        {
+          "scene_render": 1,
+          "frames": 601,
+          "ticks_not_run": 0,
+          "most_frames_in_flight": 1,
+          "frame_period": {
+            "median_ms": 16.909078985918313,
+            "p99_ms": 17.427855054847896,
+            "worst_ms": 17.57662498857826
+          },
+          "gaps": 0,
+          "gap_threshold_ms": 25.0,
+          "cpu_wait": {
+            "median_ms": 0.0,
+            "p99_ms": 0.0,
+            "worst_ms": 0.0
+          },
+          "cpu_through_the_submit": {
+            "median_ms": 0.371389,
+            "p99_ms": 0.931484,
+            "worst_ms": 1.082668
+          },
+          "whole_frame": {
+            "median_ms": 4.945328983012587,
+            "p99_ms": 11.454591993242502,
+            "worst_ms": 14.53862601192668
+          },
+          "cpu_off_the_wait": {
+            "median_ms": 4.945328983012587,
+            "p99_ms": 11.454591993242502,
+            "worst_ms": 14.53862601192668
+          },
+          "gpu_time": {
+            "median_ms": 5.992064,
+            "p99_ms": 6.225664,
+            "worst_ms": 6.348064
+          },
+          "cpu_wait_over_gpu_time": 0.0,
+          "frame_program": {
+            "first_epoch": 2,
+            "last_epoch": 2,
+            "rises": 0,
+            "frames": 601
+          },
+          "submission_split": [
+            {
+              "part": "pass building",
+              "median_ms": 1.4886919990544916,
+              "p99_ms": 2.1237869753350913,
+              "worst_ms": 3.6632850028028487
+            },
+            {
+              "part": "wire and hand-off",
+              "median_ms": 0.04659800000000014,
+              "p99_ms": 0.06547300000000034,
+              "worst_ms": 0.10446700000000007
+            },
+            {
+              "part": "engine typed decode",
+              "median_ms": 0.002124,
+              "p99_ms": 0.004729,
+              "worst_ms": 0.016241
+            },
+            {
+              "part": "binding resolution",
+              "median_ms": 0.916255,
+              "p99_ms": 1.468995,
+              "worst_ms": 1.568633
+            },
+            {
+              "part": "recording",
+              "median_ms": 0.371389,
+              "p99_ms": 0.931484,
+              "worst_ms": 1.082668
+            },
+            {
+              "part": "GPU execution",
+              "median_ms": 5.992992,
+              "p99_ms": 6.226688,
+              "worst_ms": 6.349088
+            },
+            {
+              "part": "engine other",
+              "median_ms": 0.17523999999999984,
+              "p99_ms": 6.026196,
+              "worst_ms": 8.151996
+            }
+          ]
+        },
+        {
+          "scene_render": 2,
+          "frames": 600,
+          "ticks_not_run": 0,
+          "most_frames_in_flight": 2,
+          "frame_period": {
+            "median_ms": 16.91563200438395,
+            "p99_ms": 17.435028974432498,
+            "worst_ms": 17.57487200666219
+          },
+          "gaps": 0,
+          "gap_threshold_ms": 25.0,
+          "cpu_wait": {
+            "median_ms": 0.0,
+            "p99_ms": 0.0,
+            "worst_ms": 0.0
+          },
+          "cpu_through_the_submit": {
+            "median_ms": 0.375126,
+            "p99_ms": 0.673187,
+            "worst_ms": 0.862905
+          },
+          "whole_frame": {
+            "median_ms": 4.94492903817445,
+            "p99_ms": 11.496481020003555,
+            "worst_ms": 14.53995000338182
+          },
+          "cpu_off_the_wait": {
+            "median_ms": 4.94492903817445,
+            "p99_ms": 11.496481020003555,
+            "worst_ms": 14.53995000338182
+          },
+          "gpu_time": {
+            "median_ms": 5.973632,
+            "p99_ms": 6.191168,
+            "worst_ms": 6.3103679999999995
+          },
+          "cpu_wait_over_gpu_time": 0.0,
+          "frame_program": {
+            "first_epoch": 2,
+            "last_epoch": 2,
+            "rises": 0,
+            "frames": 600
+          },
+          "submission_split": [
+            {
+              "part": "pass building",
+              "median_ms": 1.501818012465954,
+              "p99_ms": 1.9905869916476309,
+              "worst_ms": 2.5455920250270965
+            },
+            {
+              "part": "wire and hand-off",
+              "median_ms": 0.04635699999999998,
+              "p99_ms": 0.07827699999999993,
+              "worst_ms": 1.114729
+            },
+            {
+              "part": "engine typed decode",
+              "median_ms": 0.001713,
+              "p99_ms": 0.003547,
+              "worst_ms": 0.006933
+            },
+            {
+              "part": "binding resolution",
+              "median_ms": 0.871952,
+              "p99_ms": 1.363216,
+              "worst_ms": 1.496868
+            },
+            {
+              "part": "recording",
+              "median_ms": 0.375126,
+              "p99_ms": 0.673187,
+              "worst_ms": 0.862905
+            },
+            {
+              "part": "GPU execution",
+              "median_ms": 5.974656,
+              "p99_ms": 6.192192,
+              "worst_ms": 6.311392
+            },
+            {
+              "part": "engine other",
+              "median_ms": 0.23263899999999996,
+              "p99_ms": 6.008419000000001,
+              "worst_ms": 7.579989000000001
+            }
+          ]
+        }
+      ],
+      "scene_render_gpu_busy_share": 0.7028128512000005,
+      "inference_overlap": [],
+      "gpu_shared_with": []
+    },
+    "virtual-set-50-materials-camera-orbiting": {
+      "outcome": "measured",
+      "stress_project": "virtual-set-50-materials-camera-orbiting",
+      "pacing": "paced",
+      "device": "NVIDIA GeForce RTX 3090",
+      "measured_seconds": 10.0,
+      "scene_renders": [
+        {
+          "scene_render": 1,
+          "frames": 601,
+          "ticks_not_run": 0,
+          "most_frames_in_flight": 1,
+          "frame_period": {
+            "median_ms": 16.81914902292192,
+            "p99_ms": 19.384398008696735,
+            "worst_ms": 23.971593007445335
+          },
+          "gaps": 0,
+          "gap_threshold_ms": 25.0,
+          "cpu_wait": {
+            "median_ms": 0.0,
+            "p99_ms": 0.0,
+            "worst_ms": 0.0
+          },
+          "cpu_through_the_submit": {
+            "median_ms": 0.830433,
+            "p99_ms": 1.014069,
+            "worst_ms": 1.376711
+          },
+          "whole_frame": {
+            "median_ms": 11.057034018449484,
+            "p99_ms": 19.313244963996112,
+            "worst_ms": 23.866053961683065
+          },
+          "cpu_off_the_wait": {
+            "median_ms": 11.057034018449484,
+            "p99_ms": 19.313244963996112,
+            "worst_ms": 23.866053961683065
+          },
+          "gpu_time": {
+            "median_ms": 6.852352,
+            "p99_ms": 7.277088,
+            "worst_ms": 7.298304
+          },
+          "cpu_wait_over_gpu_time": 0.0,
+          "frame_program": {
+            "first_epoch": 2,
+            "last_epoch": 2,
+            "rises": 0,
+            "frames": 601
+          },
+          "submission_split": [
+            {
+              "part": "pass building",
+              "median_ms": 2.4566440378329157,
+              "p99_ms": 3.7347899991514386,
+              "worst_ms": 4.464493966157496
+            },
+            {
+              "part": "wire and hand-off",
+              "median_ms": 0.04294100000000034,
+              "p99_ms": 0.06825899999999985,
+              "worst_ms": 0.07606299999999999
+            },
+            {
+              "part": "engine typed decode",
+              "median_ms": 0.002625,
+              "p99_ms": 0.008075,
+              "worst_ms": 0.01559
+            },
+            {
+              "part": "binding resolution",
+              "median_ms": 2.391551,
+              "p99_ms": 2.847079,
+              "worst_ms": 3.419146
+            },
+            {
+              "part": "recording",
+              "median_ms": 0.830433,
+              "p99_ms": 1.014069,
+              "worst_ms": 1.376711
+            },
+            {
+              "part": "GPU execution",
+              "median_ms": 6.853376,
+              "p99_ms": 7.277088,
+              "worst_ms": 7.299328
+            },
+            {
+              "part": "engine other",
+              "median_ms": 0.07505199999999987,
+              "p99_ms": 0.16480900000000043,
+              "worst_ms": 0.20013700000000045
+            }
+          ]
+        }
+      ],
+      "scene_render_gpu_busy_share": 0.4149757760000003,
+      "inference_overlap": [],
+      "gpu_shared_with": []
+    },
+    "virtual-set-50-materials-cubes-moving": {
+      "outcome": "measured",
+      "stress_project": "virtual-set-50-materials-cubes-moving",
+      "pacing": "paced",
+      "device": "NVIDIA GeForce RTX 3090",
+      "measured_seconds": 10.0,
+      "scene_renders": [
+        {
+          "scene_render": 1,
+          "frames": 599,
+          "ticks_not_run": 0,
+          "most_frames_in_flight": 1,
+          "frame_period": {
+            "median_ms": 16.4077760418877,
+            "p99_ms": 25.269096018746495,
+            "worst_ms": 26.085262012202293
+          },
+          "gaps": 10,
+          "gap_threshold_ms": 25.0,
+          "cpu_wait": {
+            "median_ms": 0.0,
+            "p99_ms": 0.0,
+            "worst_ms": 0.0
+          },
+          "cpu_through_the_submit": {
+            "median_ms": 0.893682,
+            "p99_ms": 1.358006,
+            "worst_ms": 1.530371
+          },
+          "whole_frame": {
+            "median_ms": 15.712157008238137,
+            "p99_ms": 25.196729984600097,
+            "worst_ms": 25.995103002060205
+          },
+          "cpu_off_the_wait": {
+            "median_ms": 15.712157008238137,
+            "p99_ms": 25.196729984600097,
+            "worst_ms": 25.995103002060205
+          },
+          "gpu_time": {
+            "median_ms": 10.371584,
+            "p99_ms": 10.523488,
+            "worst_ms": 10.576832
+          },
+          "cpu_wait_over_gpu_time": 0.0,
+          "frame_program": {
+            "first_epoch": 2,
+            "last_epoch": 2,
+            "rises": 0,
+            "frames": 599
+          },
+          "submission_split": [
+            {
+              "part": "pass building",
+              "median_ms": 4.7947749740869705,
+              "p99_ms": 6.869320975707441,
+              "worst_ms": 14.451412970816255
+            },
+            {
+              "part": "wire and hand-off",
+              "median_ms": 0.046348000000000056,
+              "p99_ms": 0.07664399999999993,
+              "worst_ms": 0.0947680000000002
+            },
+            {
+              "part": "engine typed decode",
+              "median_ms": 0.003296,
+              "p99_ms": 0.012243,
+              "worst_ms": 0.014818
+            },
+            {
+              "part": "binding resolution",
+              "median_ms": 2.530343,
+              "p99_ms": 4.042499,
+              "worst_ms": 4.519046
+            },
+            {
+              "part": "recording",
+              "median_ms": 0.893682,
+              "p99_ms": 1.358006,
+              "worst_ms": 1.530371
+            },
+            {
+              "part": "GPU execution",
+              "median_ms": 10.384608,
+              "p99_ms": 10.529184,
+              "worst_ms": 10.577856
+            },
+            {
+              "part": "engine other",
+              "median_ms": 0.09828600000000026,
+              "p99_ms": 0.22869000000000048,
+              "worst_ms": 0.2627950000000006
+            }
+          ]
+        }
+      ],
+      "scene_render_gpu_busy_share": 0.4745406912000002,
+      "inference_overlap": [],
+      "gpu_shared_with": []
+    }
+  }
+}

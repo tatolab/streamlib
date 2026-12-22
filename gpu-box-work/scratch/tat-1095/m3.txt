@@ -1,0 +1,17 @@
+refactor(engine): pass lists record the barriers their render graph plans (TAT-1095)
+
+A pass list compiles its render graph and records each pass behind the
+barriers planned for it, then the graph's closing barrier. No barrier
+between passes, and none as a list closes, waits on every command: each
+names the stages and accesses that wrote or read the resource and the ones
+about to.
+
+A registration holds the state its texture was last left in, not its layout
+alone. Every writer outside a pass list (uploads, staging copies, color
+conversions, traces, imports, textures acquired back) names what it leaves,
+so the next list waits on that and nothing else.
+
+A source nothing wrote is refused by what was written, not by its layout, so
+sampling it first no longer hides it.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

@@ -1,0 +1,87 @@
+    Checking streamlib-node-schema v0.68.82 (~/worktrees/streamlib/t1091s6cfix/sdk/streamlib-node-schema)
+    Checking crossbeam-utils v0.8.21
+    Checking streamlib-slang-shader-compiler v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/streamlib-slang-shader-compiler)
+   Compiling tatolab-vulkanalia-vma v0.9.0 (~/worktrees/streamlib/t1091s6cfix/vendor/tatolab-vulkanalia-vma)
+    Checking tatolab-vulkanalia-sys v0.35.0 (~/worktrees/streamlib/t1091s6cfix/vendor/tatolab-vulkanalia-sys)
+    Checking streamlib-surface-client v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/streamlib-surface-client)
+   Compiling nix v0.31.2
+    Checking streamlib-scope v0.68.82 (~/worktrees/streamlib/t1091s6cfix/sdk/streamlib-scope)
+   Compiling pyo3 v0.29.1
+    Checking streamlib-surface-adapter v0.68.82 (~/worktrees/streamlib/t1091s6cfix/adapters/streamlib-surface-adapter)
+    Checking sdd v3.0.10
+   Compiling serial_test_derive v3.4.0
+    Checking streamlib-video-bitstream v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/streamlib-video-bitstream)
+    Checking either v1.15.0
+    Checking plotters-backend v0.3.7
+    Checking ciborium-io v0.2.2
+    Checking cast v0.3.0
+    Checking tinytemplate v1.2.1
+    Checking is-terminal v0.4.17
+    Checking oorandom v11.1.5
+    Checking anes v0.1.6
+    Checking hound v3.5.1
+   Compiling rmcp v3.5.1
+    Checking ciborium-ll v0.2.2
+    Checking toml_edit v0.25.4+spec-1.1.0
+    Checking itertools v0.10.5
+    Checking scc v2.4.0
+    Checking ciborium v0.2.2
+    Checking plotters-svg v0.3.7
+    Checking streamlib-relay-track-reader v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/streamlib-relay-track-reader)
+    Checking tatolab-module-sdk-macros v1.17.0 (~/worktrees/streamlib/t1091s6cfix/sdk/tatolab-module-sdk-macros)
+    Checking plotters v0.3.7
+    Checking concurrent-queue v2.5.0
+    Checking crossbeam-channel v0.5.15
+    Checking crossbeam-queue v0.3.12
+    Checking crossbeam-epoch v0.9.18
+    Checking tatolab-read-track v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/tatolab-read-track)
+    Checking event-listener v5.4.1
+    Checking async-io v2.6.0
+    Checking async-executor v1.14.0
+    Checking proc-macro-crate v3.5.0
+   Compiling streamlib-engine v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/streamlib-engine)
+   Compiling streamlib-vulkan-video v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/streamlib-vulkan-video)
+   Compiling streamlib-test-fixtures v0.68.82 (~/worktrees/streamlib/t1091s6cfix/packages/test-fixtures)
+    Checking crossbeam-deque v0.8.6
+    Checking async-signal v0.2.14
+    Checking event-listener-strategy v0.5.4
+    Checking async-channel v2.5.0
+    Checking async-lock v3.4.2
+    Checking async-broadcast v0.7.2
+    Checking serial_test v3.4.0
+    Checking blocking v1.6.2
+    Checking rayon-core v1.13.0
+    Checking async-process v2.5.0
+    Checking ctrlc v3.5.2
+    Checking process-wrap v10.0.1
+    Checking zbus v5.15.0
+    Checking criterion-plot v0.5.0
+    Checking rayon v1.12.0
+    Checking streamlib-runtime-client-contract v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/streamlib-runtime-client-contract)
+    Checking streamlib-macros v0.68.82 (~/worktrees/streamlib/t1091s6cfix/sdk/streamlib-macros)
+    Checking criterion v0.5.1
+    Checking tatolab-module-sdk v1.17.0 (~/worktrees/streamlib/t1091s6cfix/sdk/tatolab-module-sdk)
+    Checking tatolab-vulkanalia v0.35.0 (~/worktrees/streamlib/t1091s6cfix/vendor/tatolab-vulkanalia)
+    Checking streamlib-consumer-rhi v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/streamlib-consumer-rhi)
+    Checking streamlib-error v0.68.82 (~/worktrees/streamlib/t1091s6cfix/sdk/streamlib-error)
+    Checking streamlib-adapter-vulkan v0.68.82 (~/worktrees/streamlib/t1091s6cfix/adapters/streamlib-adapter-vulkan)
+    Checking streamlib-adapter-cpu-readback v0.68.82 (~/worktrees/streamlib/t1091s6cfix/adapters/streamlib-adapter-cpu-readback)
+    Checking streamlib-adapter-opengl v0.68.82 (~/worktrees/streamlib/t1091s6cfix/adapters/streamlib-adapter-opengl)
+    Checking streamlib-adapter-cuda v0.68.82 (~/worktrees/streamlib/t1091s6cfix/adapters/streamlib-adapter-cuda)
+    Checking streamlib-project-repository v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/streamlib-project-repository)
+    Checking streamlib-ipc-types v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/streamlib-ipc-types)
+    Checking streamlib-asset-media-facts v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/streamlib-asset-media-facts)
+    Checking streamlib-gpu-frame-import-client v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/streamlib-gpu-frame-import-client)
+    Checking tatolab-cli v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/tatolab-cli)
+    Checking streamlib-owned-device-video-codec-nodes v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/streamlib-owned-device-video-codec-nodes)
+    Checking tatolab-video-poster-frame v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/tatolab-video-poster-frame)
+    Checking streamlib-control-contract v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/streamlib-control-contract)
+    Checking tatolab-video-codec-host v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/tatolab-video-codec-host)
+    Checking xtask v0.1.0 (~/worktrees/streamlib/t1091s6cfix/xtask)
+    Checking streamlib v0.68.82 (~/worktrees/streamlib/t1091s6cfix/sdk/streamlib-sdk)
+    Checking streamlib-media-builtins v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/streamlib-media-builtins)
+    Checking streamlib-api-server v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/streamlib-api-server)
+    Checking streamlib-python-wheel v0.68.82 (~/worktrees/streamlib/t1091s6cfix/sdk/streamlib-python-wheel)
+    Checking tatolabd v0.68.82 (~/worktrees/streamlib/t1091s6cfix/runtime/tatolabd)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 37s
+exit 0

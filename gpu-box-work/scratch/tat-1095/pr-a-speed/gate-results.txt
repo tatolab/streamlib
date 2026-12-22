@@ -1,0 +1,80 @@
+GATES (BASE=686e40863)   tat-1095-a-c6f9091ac-gate: 2026-12-22 03:07:18 HEAD c6f9091ac changed files 0
+  --- rc=0: cargo fmt --check
+  --- rc=0: cargo clippy --locked --keep-going
+  --- rc=0: cargo clippy --locked --keep-going
+  --- rc=0: cargo xtask check-all-source-gates
+  --- rc=0: bash scripts/run-structure-lints.sh
+  --- rc=0: processor grep
+  GATES fail=0
+
+Full engine lib, lavapipe, sync validation, abort on error   tat-1095-a-c6f9091ac-lvp: 2026-12-22 03:23:51 HEAD c6f9091ac changed files 0
+  Summary [  63.207s] 3600 tests run: 3600 passed, 261 skipped
+
+Full engine lib, RTX 3090, hardware tests, sync validation, abort on error   tat-1095-a-c6f9091ac-hw: 2026-12-22 03:26:25 HEAD c6f9091ac changed files 0
+  Summary [ 208.631s] 3856 tests run: 3856 passed, 5 skipped
+
+Stepped picture hashes   tat-1095-a-c6f9091ac-pictures: 2026-12-22 03:55:51 HEAD c6f9091ac changed files 0
+  build-runtime exit=0
+  pictures 3090 exit=0 ============================== 1 passed in 22.39s ==============================
+  pictures lavapipe exit=0 ============================== 1 passed in 19.29s ==============================
+
+Old and new planning compared over random graphs (a temporary test, its 4 files removed after the run)   tat-1095-a-c6f9091ac-oldnew: 2026-12-22 03:09:52 HEAD c6f9091ac changed files 4
+  Summary [   2.773s] 1 test run: 1 passed, 3861 skipped
+  OLDNEW equal over 47381 compiled and 12619 refused graphs, 30761 mixing whole and partial samples of one image
+
+Reverts, lavapipe, sync validation: each breaks one behavior, and every one is caught by an assertion   tat-1095-a-c6f9091ac-reverts: 2026-12-22 03:12:22 HEAD c6f9091ac changed files 0
+  nosplit: Summary [   1.215s] 124 tests run: 120 passed, 4 failed, 3737 skipped
+      a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers
+      an_image_named_whole_compiles_as_one_named_level_by_level_does
+      every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+      a_filled_chain_is_sampled_whole_once_its_levels_rest_in_one_layout
+  partaswhole: Summary [   1.171s] 124 tests run: 119 passed, 5 failed, 3737 skipped
+      a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers
+      an_image_named_whole_compiles_as_one_named_level_by_level_does
+      every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+      an_image_a_pass_names_in_two_layouts_is_refused_naming_the_level
+      a_filled_chain_is_sampled_whole_once_its_levels_rest_in_one_layout
+  collapse: Summary [   1.256s] 124 tests run: 122 passed, 2 failed, 3737 skipped
+      an_image_named_whole_compiles_as_one_named_level_by_level_does
+      a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers
+  wholeforgotten: Summary [   1.279s] 124 tests run: 122 passed, 2 failed, 3737 skipped
+      an_image_named_whole_compiles_as_one_named_level_by_level_does
+      an_image_a_pass_names_in_two_layouts_is_refused_naming_the_level
+  togetherlost: Summary [   1.265s] 124 tests run: 123 passed, 1 failed, 3737 skipped
+      an_image_named_whole_compiles_as_one_named_level_by_level_does
+  mergebyresource: Summary [   1.409s] 124 tests run: 123 passed, 1 failed, 3737 skipped
+      a_texture_sampled_again_over_the_same_levels_is_one_access_in_every_stage
+  mergestages: Summary [   1.411s] 124 tests run: 123 passed, 1 failed, 3737 skipped
+      a_texture_sampled_again_over_the_same_levels_is_one_access_in_every_stage
+  mergewrites: Summary [   1.384s] 124 tests run: 123 passed, 1 failed, 3737 skipped
+      a_texture_sampled_again_over_the_same_levels_is_one_access_in_every_stage
+  layoutconflict: Summary [   1.400s] 124 tests run: 123 passed, 1 failed, 3737 skipped
+      an_image_a_pass_names_in_two_layouts_is_refused_naming_the_level
+  entrycheck: Summary [   1.370s] 124 tests run: 121 passed, 3 failed, 3737 skipped
+      a_list_waits_for_a_write_in_the_same_layout_by_the_list_recorded_with_it
+      a_list_that_found_an_image_where_a_list_ahead_of_it_moves_it_from_
+      a_clear_waits_for_what_moved_its_image_and_kept_the_layout_since_it_was_planned
+  entrywriter: Summary [   1.386s] 124 tests run: 123 passed, 1 failed, 3737 skipped
+      a_clear_waits_for_what_moved_its_image_and_kept_the_layout_since_it_was_planned
+  entrywritten: Summary [   1.386s] 124 tests run: 123 passed, 1 failed, 3737 skipped
+      a_clear_waits_for_what_moved_its_image_and_kept_the_layout_since_it_was_planned
+  entryvisible: Summary [   1.408s] 124 tests run: 123 passed, 1 failed, 3737 skipped
+      a_clear_waits_for_what_moved_its_image_and_kept_the_layout_since_it_was_planned
+  entryreads: Summary [   1.366s] 124 tests run: 123 passed, 1 failed, 3737 skipped
+      a_clear_waits_for_what_moved_its_image_and_kept_the_layout_since_it_was_planned
+  entrylayoutonly: Summary [   1.391s] 124 tests run: 122 passed, 2 failed, 3737 skipped
+      a_list_waits_for_a_write_in_the_same_layout_by_the_list_recorded_with_it
+      a_clear_waits_for_what_moved_its_image_and_kept_the_layout_since_it_was_planned
+
+Skips: 3 ignored measurement tests and 2 tests the profile excludes, which raise a validation error on purpose; lavapipe also skips the 256 hardware tests. No test was rerun to make a run pass.
+
+Superseded runs, on earlier versions of this commit
+  tat-1095-chk-speed1: 2026-12-22 01:15:15 HEAD 686e40863 changed files 11  rc=101  clippy  (clippy stopped on vendored crates; run again without them)
+  tat-1095-a-gate1: 2026-12-22 02:47:52 HEAD 1afd95933 changed files 0  rc=0  GATES fail=0
+  tat-1095-a-reverts: 2026-12-22 02:39:19 HEAD 1afd95933 changed files 0  rc=0  10 reverts, 9 failing  (entrylayoutonly stayed green: no test compared the entry state; the test added since fails under it)
+  tat-1095-a-state1: 2026-12-22 02:51:36 HEAD 1afd95933 changed files 4  rc=0  Summary [   1.404s] 123 tests run: 123 passed, 3737 skipped  (the first entry-state test)
+  tat-1095-a-reverts-entry: 2026-12-22 02:53:19 HEAD 1afd95933 changed files 4  rc=0  6 reverts, 6 failing
+  tat-1095-a-4a64c3a78-gate: 2026-12-22 02:58:21 HEAD 4a64c3a78 changed files 0  rc=1  GATES fail=1  (the module files lint failed; the module moved into its folder)
+  tat-1095-a-4a64c3a78-lvp-stopped: 2026-12-22 03:00:24 HEAD 4a64c3a78 changed files 0  rc=0  Summary [  64.071s] 3599 tests run: 3599 passed, 261 skipped  (the hardware run after it was stopped, since the gate had failed)
+  tat-1095-a-review1: 2026-12-22 03:03:35 HEAD 4a64c3a78 changed files 10  rc=101  clippy  (did not compile)
+  tat-1095-a-review2: 2026-12-22 03:05:16 HEAD 4a64c3a78 changed files 11  rc=0  clippy

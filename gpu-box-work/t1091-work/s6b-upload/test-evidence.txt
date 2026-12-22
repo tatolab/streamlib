@@ -1,0 +1,51 @@
+TAT-1091 step 6b: test evidence
+code under test: 58482a48a (on the 6a follow-up 70a240d25, on origin/main 66edcd0a8)
+
+code under test: 58482a48a  started 01:50
+fmt ok
+clippy lib exit=0
+clippy tests exit=0
+[32m INFO[0m all 8 source-walking gates passed
+structure exit=0
+CI ci profile (bundled lavapipe) exit=0 Summary [  61.908s] 5100 tests run: 5100 passed, 5 skipped
+CI sync-validation (bundled lavapipe) exit=0 Summary [  61.606s] 3519 tests run: 3519 passed, 4 skipped
+validation-error profile exit=0 Summary [   0.065s] 2 tests run: 2 passed, 3521 skipped
+skip-line checker exit=0 
+build-runtime exit=0
+sdk exit=0
+sync exit=0
+test_frame_program.py exit=0 6 passed in 34.54s
+test_scene_render_stepped_pictures.py exit=0 1 passed in 14.39s
+test_picture_read_before_drawn.py exit=0 1 passed in 5.72s
+test_kernel_dispatch_batch.py exit=0 8 passed in 29.78s
+test_core_nodes_color_grade.py exit=0 1 passed in 4.45s
+test_compute_kernel.py exit=0 16 passed in 60.27s (0:01:00)
+test_ocio_transform.py exit=0 2 passed in 8.76s
+test_texture_ring_producer.py exit=0 5 passed in 26.41s
+test_mesh_draw.py exit=0 2 passed in 9.57s
+test_graphics_kernel.py exit=0 19 passed in 75.11s (0:01:15)
+wheel suite: 375 passed, 1 skipped in 25.03s
+core nodes: 334 passed, 3 skipped in 0.67s
+code under test: 58482a48a
+sweep 1 started 03:16:22
+sweep 1 exit=0 Summary [ 352.177s] 3519 tests run: 3519 passed, 4 skipped
+sweep 2 started 03:24:48
+sweep 2 exit=0 Summary [ 351.537s] 3519 tests run: 3519 passed, 4 skipped
+sweep 3 started 03:30:41
+sweep 3 exit=0 Summary [ 351.099s] 3519 tests run: 3519 passed, 4 skipped
+
+
+== structure lints (file size, ast-grep) ==
+PASS  ast-grep sees every tracked source
+PASS  ast-grep rules
+test result: ok. 28 passed; 0 failed;
+PASS  ast-grep rule tests
+PASS  scripts/test_check_ast_grep_suppressions.py
+PASS  scripts/test_check_ast_grep_required_matches.py
+PASS  scripts/ci/test_check_in_tree_projects_node_code.py
+PASS  scripts/ci/test_check_hardware_test_skip_lines.py
+PASS  ast-grep suppressions
+PASS  ast-grep required matches
+PASS  file size
+PASS  module files
+PASS  workspace lint table

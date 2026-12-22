@@ -1,0 +1,62 @@
+TAT-1115 verification
+
+== full verification
+code under test: f95391d4c  started 13:19
+stage slang exit=0
+stage lavapipe exit=0 ok
+fmt ok
+clippy lib exit=0
+clippy tests exit=0
+source gates exit=0  INFO all 8 source-walking gates passed
+structure exit=0 PASS  file size
+CI ci profile (bundled lavapipe) exit=0 Summary [ 134.602s] 5181 tests run: 5181 passed, 5 skipped
+CI sync-validation (bundled lavapipe) exit=0 Summary [ 725.101s] 3566 tests run: 3566 passed (4 slow), 4 skipped
+validation-error profile exit=0 Summary [   0.057s] 2 tests run: 2 passed, 3568 skipped
+skip-line checker exit=0 
+build-runtime exit=0
+sdk exit=0
+sync exit=0
+test_scene_render_frame_program.py exit=0 6 passed in 75.56s (0:01:15)
+test_frame_program.py exit=0 6 passed in 31.47s
+test_scene_render_stepped_pictures.py exit=0 1 passed in 13.52s
+test_picture_read_before_drawn.py exit=0 1 passed in 5.73s
+test_kernel_dispatch_batch.py exit=0 8 passed in 29.90s
+test_core_nodes_color_grade.py exit=0 1 passed in 4.31s
+test_compute_kernel.py exit=0 16 passed in 60.31s (0:01:00)
+test_ocio_transform.py exit=0 2 passed in 8.69s
+test_texture_ring_producer.py exit=0 5 passed in 26.53s
+test_mesh_draw.py exit=0 2 passed in 9.46s
+test_graphics_kernel.py exit=0 19 passed in 74.54s (0:01:14)
+wheel suite: 375 passed, 1 skipped in 25.77s
+core nodes: 334 passed, 3 skipped in 0.66s
+scene cargo test exit=0
+scene clippy exit=0
+scene stubtest exit=0
+scene suite: 371 passed, 27 skipped in 22.45s
+code under test: f95391d4c
+sweep 1 started 15:06:21
+sweep 1 exit=0 Summary [ 373.685s] 3566 tests run: 3566 passed, 4 skipped
+sweep 2 started 15:20:32
+sweep 2 exit=0 Summary [ 361.310s] 3566 tests run: 3566 passed, 4 skipped
+sweep 3 started 15:27:35
+sweep 3 exit=0 Summary [ 361.081s] 3566 tests run: 3566 passed, 4 skipped
+VERIFY DONE
+
+== GPU proofs: each test run with its fix undone (a failure is the wanted result)
+r22_writes_before_end.sh                Summary [   0.955s] 1 test run: 0 passed, 1 failed, 353 skipped
+r27_drop_orders_writes.sh               Summary [   0.959s] 1 test run: 0 passed, 1 failed, 353 skipped
+r28_last_share_orders_writes.sh         Summary [   0.969s] 1 test run: 0 passed, 1 failed, 353 skipped
+r30_last_share_detached.sh              Summary [   0.953s] 1 test run: 0 passed, 1 failed, 353 skipped
+r33_handle_drop_last_share_once.sh      Summary [   0.959s] 1 test run: 0 passed, 1 failed, 353 skipped
+r34_close_orders_once.sh                Summary [   0.981s] 1 test run: 0 passed, 1 failed, 353 skipped
+r35_import_alone_waits.sh               Summary [   0.988s] 1 test run: 0 passed, 1 failed, 353 skipped
+r37_close_forgets_a_live_capsule.sh      Summary [   0.984s] 1 test run: 0 passed, 1 failed, 353 skipped
+
+== CPU proofs
+r17_capsule_begins: Summary [   0.147s] 1 test run: 0 passed, 1 failed, 353 skipped
+r19_close_ends: Summary [   0.151s] 1 test run: 0 passed, 1 failed, 353 skipped
+r20_writable_guard: Summary [   0.149s] 1 test run: 0 passed, 1 failed, 353 skipped
+r21_drop_round_trip: Summary [   0.151s] 1 test run: 0 passed, 1 failed, 353 skipped
+r31_claimed_generation: Summary [   0.005s] 1 test run: 0 passed, 1 failed, 82 skipped
+r32_retiring_hides_the_claim: Summary [   0.004s] 1 test run: 0 passed, 1 failed, 82 skipped
+r36_release_past_the_interpreter: Summary [   1.140s] 1 test run: 0 passed, 1 failed, 353 skipped

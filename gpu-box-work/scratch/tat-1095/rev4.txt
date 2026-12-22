@@ -1,0 +1,12 @@
+# slice Summary [   0.763s] 1 test run: 0 passed, 1 failed, 3851 skipped
+    a_draw_over_one_slice_or_part_of_a_level_leaves_the_rest_alone
+      >     assertion failed: leaves_texels_alone(target(SIDE).with_volume_depth(2))     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# slicescope Summary [   0.443s] 15 tests run: 14 passed, 1 failed, 3837 skipped
+    a_cleared_target_a_draw_reaches_only_part_of_keeps_the_rest
+      >     assertion `left == right` failed       left: ["before paint a slice: image 1 levels 0..1 layers 0..1 UNDEFINED -> COLOR: NONE:NONE -> COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE", "before sample the volume: image 1 levels 0..1 layers 0..1 COLOR -> READ_ONLY: COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE -> FRAGMENT_SHADER:SAMPLED_READ", "befo
+# bufentry Summary [   1.047s] 1 test run: 0 passed, 1 failed, 3851 skipped
+    a_list_reads_the_buffer_a_dispatch_outside_any_list_wrote
+      >     assertion `left == right` failed: the validation layer found an error in the list or in the work around it       left: Some(1)
+# tracebuf Summary [   1.071s] 1 test run: 0 passed, 1 failed, 3851 skipped
+    a_pass_list_reads_the_buffer_a_trace_wrote
+      >     assertion `left == right` failed: the validation layer found an error in the list or in the work around it       left: Some(1)

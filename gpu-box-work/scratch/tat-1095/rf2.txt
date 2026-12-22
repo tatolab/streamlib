@@ -1,0 +1,12 @@
+== rc=100 18:54:17
+error: test run failed
+     SIGABRT [   6.904s] (113/202) streamlib-engine core::context::gpu_context::a_pass_list_waits_for_the_list_before_it_tests::a_list_copies_the_pixel_buffer_a_dispatch_outside_any_list_wrote
+     Summary [  32.898s] 202 tests run: 201 passed, 1 failed, 3651 skipped
+    (test aborted with signal 6: SIGABRT)
+== rc=100 18:54:17
+# bufentry Summary [   1.041s] 1 test run: 0 passed, 1 failed, 3852 skipped
+    a_list_reads_the_buffer_a_dispatch_outside_any_list_wrote
+      >     assertion `left == right` failed: the validation layer found an error in the list or in the work around it       left: Some(1)
+# pixentry Summary [   1.019s] 1 test run: 0 passed, 1 failed, 3852 skipped
+    a_list_copies_the_pixel_buffer_a_dispatch_outside_any_list_wrote
+      >     assertion `left == right` failed: the validation layer found an error in the list or in the work around it       left: Some(1)

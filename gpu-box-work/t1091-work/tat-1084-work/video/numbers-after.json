@@ -1,0 +1,14 @@
+{
+ "label": "AFTER  main now (4d1585e21)",
+ "frames": 238,
+ "seconds": 15.0,
+ "average_fps": 15.866666666666667,
+ "p95_frame_ms": 72.75899999999957,
+ "median_cpu_ms_per_frame": 42.16451249215846,
+ "program_epochs_in_window": [
+  1453,
+  1707,
+  255,
+  256
+ ]
+}

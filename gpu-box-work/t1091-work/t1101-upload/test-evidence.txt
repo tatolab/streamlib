@@ -1,0 +1,79 @@
+Code under test: 4e1871bda on origin/main fefcd2d1f
+
+code under test: 4e1871bda  started 21:59
+stage slang exit=0
+stage lavapipe exit=0 ok
+fmt ok
+clippy lib exit=0
+clippy tests exit=0
+source gates exit=0 [32m INFO[0m all 8 source-walking gates passed
+structure exit=0 PASS  file size
+CI ci profile (bundled lavapipe) exit=0 Summary [ 127.393s] 5206 tests run: 5206 passed, 5 skipped
+CI sync-validation (bundled lavapipe) exit=0 Summary [ 115.294s] 3590 tests run: 3590 passed, 4 skipped
+validation-error profile exit=0 Summary [   0.052s] 2 tests run: 2 passed, 3592 skipped
+skip-line checker exit=0 
+build-runtime exit=0
+sdk exit=0
+sync exit=0
+test_scene_render_frame_program.py exit=0 6 passed in 73.14s (0:01:13)
+test_frame_program.py exit=0 6 passed in 30.53s
+test_scene_render_stepped_pictures.py exit=0 1 passed in 13.41s
+test_picture_read_before_drawn.py exit=0 1 passed in 5.51s
+test_kernel_dispatch_batch.py exit=0 8 passed in 28.88s
+test_core_nodes_color_grade.py exit=0 1 passed in 4.10s
+test_compute_kernel.py exit=0 16 passed in 57.95s
+test_ocio_transform.py exit=0 2 passed in 8.18s
+test_texture_ring_producer.py exit=0 5 passed in 25.63s
+test_mesh_draw.py exit=0 2 passed in 9.23s
+test_graphics_kernel.py exit=0 19 passed in 71.92s (0:01:11)
+wheel suite: 375 passed, 1 skipped in 25.24s
+core nodes: 334 passed, 3 skipped in 0.66s
+scene cargo test exit=0
+scene clippy exit=0
+scene stubtest exit=0
+scene suite: 378 passed, 27 skipped in 22.85s
+code under test: 4e1871bda
+sweep 1 started 22:29:59
+sweep 1 exit=0 Summary [ 370.976s] 3590 tests run: 3590 passed, 4 skipped
+VERIFY DONE
+
+Targeted engine tests (RTX 3090, before the review's file split):
+PASS [   0.623s] ( 1/34) graphics::tests::a_texture_that_stays_in_the_node_tests::a_texture_that_stays_in_the_node_is_not_shared_and_its_cpu_still_reaches_its_pixels
+PASS [   0.418s] ( 2/34) graphics::tests::a_texture_that_stays_in_the_node_tests::a_texture_that_stays_in_the_node_is_refused_from_a_node_output_pool
+PASS [   0.420s] ( 3/34) graphics::tests::textures_the_engine_holds_for_a_list_tests::a_texture_the_engine_holds_for_a_list_takes_no_export
+PASS [   0.421s] ( 4/34) graphics::tests::textures_the_engine_holds_for_a_list_tests::where_no_texture_can_cross_the_engine_still_holds_one_and_a_helper_is_refused_it
+PASS [   0.008s] ( 5/34) handle_lifecycle::tests::one_off_acquisition_count_and_memory_budget_tests::a_nodes_one_off_acquisitions_are_refused_at_its_own_count_by_name
+PASS [   0.469s] ( 6/34) handle_lifecycle::tests::one_off_acquisition_count_and_memory_budget_tests::an_acquisition_at_the_budget_refuses_at_once_and_never_waits
+PASS [   0.518s] ( 7/34) handle_lifecycle::tests::one_off_acquisition_count_and_memory_budget_tests::one_nodes_held_frames_never_refuse_another_nodes_frames_of_the_same_shape
+PASS [   0.008s] ( 8/34) handle_lifecycle::tests::one_off_acquisition_count_and_memory_budget_tests::the_textures_a_frame_program_copies_into_are_refused_by_name_past_a_limit_of_their_own
+test core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_wire_encoding_tests::escalate_request_vectors_round_trip ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3593 filtered out; finished in 0.00s
+FAIL [   0.007s] ( 9/34) streamlib-engine core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_wire_encoding_tests::escalate_request_vectors_round_trip
+PASS [   0.006s] (10/34) one_off_acquisitions_counted_for_one_native_node::tests::a_native_nodes_failed_allocation_hands_its_count_back
+PASS [   0.006s] (11/34) one_off_acquisitions_counted_for_one_native_node::tests::a_native_nodes_one_off_of_another_shape_is_counted_on_its_own
+PASS [   0.007s] (12/34) one_off_acquisitions_counted_for_one_native_node::tests::a_native_nodes_seventeenth_held_one_off_of_one_shape_is_refused_by_name_before_it_allocates
+PASS [   0.006s] (13/34) one_off_acquisitions_counted_for_one_native_node::tests::an_acquisition_for_no_node_is_never_counted
+PASS [   0.006s] (14/34) one_off_acquisitions_counted_for_one_native_node::tests::dropping_a_native_nodes_one_off_hands_its_count_back
+PASS [   0.008s] (15/34) one_off_acquisitions_counted_for_one_native_node::tests::one_native_node_holding_sixteen_one_offs_does_not_refuse_another_nodes_acquisition_of_the_same_shape
+PASS [   0.006s] (16/34) one_off_acquisitions_held_for_one_node::tests::a_one_off_acquisition_of_another_shape_is_counted_on_its_own
+PASS [   0.007s] (17/34) one_off_acquisitions_held_for_one_node::tests::a_one_off_shape_reads_its_extent_format_and_usage
+PASS [   0.007s] (18/34) one_off_acquisitions_held_for_one_node::tests::held_for_the_pass_lists_tests::a_change_of_kind_alone_lets_go_before_it_reserves
+PASS [   0.006s] (19/34) one_off_acquisitions_held_for_one_node::tests::held_for_the_pass_lists_tests::a_history_s_previous_reads_as_never_written_until_a_list_writes_its_current_view_and_flips
+PASS [   0.007s] (20/34) one_off_acquisitions_held_for_one_node::tests::held_for_the_pass_lists_tests::a_kept_texture_gives_way_at_the_shape_s_limit
+PASS [   0.007s] (21/34) one_off_acquisitions_held_for_one_node::tests::held_for_the_pass_lists_tests::a_name_replaced_twice_by_a_refused_tick_holds_what_it_held_before
+PASS [   0.007s] (22/34) one_off_acquisitions_held_for_one_node::tests::held_for_the_pass_lists_tests::a_refused_allocation_holds_nothing_new_and_lets_go_of_the_half_made_history
+PASS [   0.007s] (23/34) one_off_acquisitions_held_for_one_node::tests::held_for_the_pass_lists_tests::a_shape_change_allocates_again_and_lets_go_of_what_it_held_once_submitted
+PASS [   0.006s] (24/34) one_off_acquisitions_held_for_one_node::tests::held_for_the_pass_lists_tests::a_shape_change_refused_puts_back_what_the_name_held
+PASS [   0.006s] (25/34) one_off_acquisitions_held_for_one_node::tests::held_for_the_pass_lists_tests::a_temporal_history_reads_last_frames_texture_once_the_frame_is_flipped
+PASS [   0.007s] (26/34) one_off_acquisitions_held_for_one_node::tests::held_for_the_pass_lists_tests::a_transient_is_allocated_on_first_use_and_kept_while_its_shape_holds
+PASS [   0.007s] (27/34) one_off_acquisitions_held_for_one_node::tests::held_for_the_pass_lists_tests::a_transient_reallocated_bumps_its_generation
+PASS [   0.006s] (28/34) one_off_acquisitions_held_for_one_node::tests::held_for_the_pass_lists_tests::each_tick_in_flight_settles_only_what_it_replaced
+PASS [   0.006s] (29/34) one_off_acquisitions_held_for_one_node::tests::held_for_the_pass_lists_tests::the_helpers_teardown_lets_go_of_what_its_pass_lists_held
+PASS [   0.006s] (30/34) one_off_acquisitions_held_for_one_node::tests::held_for_the_pass_lists_tests::two_names_of_one_shape_never_share_a_texture
+PASS [   0.006s] (31/34) one_off_acquisitions_held_for_one_node::tests::holding_a_one_off_under_a_handle_id_already_held_hands_back_the_replaced_ones_count
+PASS [   0.007s] (32/34) one_off_acquisitions_held_for_one_node::tests::holding_a_reserved_one_off_keeps_its_count_until_it_is_released
+PASS [   0.007s] (33/34) one_off_acquisitions_held_for_one_node::tests::releasing_every_held_one_off_hands_back_every_count_it_held
+PASS [   0.007s] (34/34) one_off_acquisitions_held_for_one_node::tests::textures_kept_in_the_engine_are_counted_but_never_capped
+Summary [   3.061s] 34 tests run: 33 passed, 1 failed, 3560 skipped
+FAIL [   0.007s] ( 9/34) streamlib-engine core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_wire_encoding_tests::escalate_request_vectors_round_trip
+(the golden-vector failure there was the field order in the new expected string; fixed, and the vector passes in the ci profile above)

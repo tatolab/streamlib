@@ -1,0 +1,92 @@
+TAT-1091 step 6c: test evidence
+code under test: 2b9fec472 on 47688f1a8 (on origin/main 29d91d0c2)
+
+== Verification run ==
+code under test: 2b9fec472  started 11:46
+stage slang exit=0
+stage lavapipe exit=0 ok
+fmt ok
+clippy lib exit=0
+clippy tests exit=0
+source gates exit=0 [32m INFO[0m all 8 source-walking gates passed
+structure exit=0 PASS  file size
+CI ci profile (bundled lavapipe) exit=100 Summary [ 128.844s] 5111 tests run: 5100 passed (1 slow), 11 failed, 5 skipped
+CI sync-validation (bundled lavapipe) exit=0 Summary [  78.931s] 3525 tests run: 3525 passed, 4 skipped
+validation-error profile exit=0 Summary [   0.081s] 2 tests run: 2 passed, 3527 skipped
+skip-line checker exit=0 
+build-runtime exit=0
+sdk exit=0
+sync exit=0
+test_scene_render_frame_program.py exit=0 4 passed in 45.74s
+test_frame_program.py exit=0 6 passed in 40.19s
+test_scene_render_stepped_pictures.py exit=0 1 passed in 16.65s
+test_picture_read_before_drawn.py exit=0 1 passed in 6.62s
+test_kernel_dispatch_batch.py exit=0 8 passed in 34.41s
+test_core_nodes_color_grade.py exit=0 1 passed in 4.87s
+test_compute_kernel.py exit=0 16 passed in 84.12s (0:01:24)
+test_ocio_transform.py exit=0 2 passed in 10.29s
+test_texture_ring_producer.py exit=0 5 passed in 29.29s
+test_mesh_draw.py exit=0 2 passed in 10.06s
+test_graphics_kernel.py exit=0 19 passed in 80.48s (0:01:20)
+wheel suite: 375 passed, 1 skipped in 26.64s
+core nodes: 334 passed, 3 skipped in 0.72s
+scene cargo test exit=0
+scene clippy exit=0
+scene stubtest exit=0
+scene suite: 377 passed in 39.96s
+code under test: 2b9fec472
+sweep 1 started 12:15:56
+sweep 1 exit=0 Summary [ 390.129s] 3525 tests run: 3525 passed, 4 skipped
+sweep 2 started 12:27:19
+sweep 2 exit=0 Summary [ 360.721s] 3525 tests run: 3525 passed, 4 skipped
+sweep 3 started 12:33:40
+sweep 3 exit=0 Summary [ 355.270s] 3525 tests run: 3525 passed, 4 skipped
+VERIFY DONE
+
+== First ci-profile run: the 11 failures ==
+        FAIL [   0.395s] (3653/5111) streamlib-engine::a_node_thread_that_ignores_shutdown_is_abandoned_and_named stopping_the_comp_abandons_the_thread_and_names_the_node
+        FAIL [   0.748s] (3691/5111) streamlib-engine::alsa_arm_stamps_blocks_with_the_devices_own_timing the_default_device_stamps_its_blocks_with_the_devices_own_timing
+        FAIL [   0.794s] (3694/5111) streamlib-engine::alsa_arm_stamps_blocks_with_the_devices_own_timing a_stopped_project_is_silent_and_a_restart_replaces_the_hand_off
+        FAIL [   0.916s] (3690/5111) streamlib-engine::alsa_arm_stamps_blocks_with_the_devices_own_timing a_live_capture_stream_reports_no_failure_and_neither_does_a_stopped_one
+        FAIL [   0.920s] (3692/5111) streamlib-engine::alsa_arm_stamps_blocks_with_the_devices_own_timing a_raw_hardware_device_stamps_its_blocks_with_the_drivers_own_timing
+        FAIL [  10.103s] (5107/5111) streamlib-engine::pipewire_arm_stamps_blocks_with_the_devices_own_timing a_real_session_stamps_its_blocks_with_the_devices_own_timing
+        FAIL [  10.130s] (5109/5111) streamlib-engine::pipewire_arm_stamps_blocks_with_the_devices_own_timing a_stopped_project_is_silent_and_a_restart_replaces_the_hand_off
+        FAIL [  10.159s] (5108/5111) streamlib-engine::pipewire_arm_stamps_blocks_with_the_devices_own_timing a_live_capture_stream_reports_no_failure_and_neither_does_a_stopped_one
+        FAIL [  10.359s] (5106/5111) streamlib-engine::audio_arm_opens_each_capture_device_it_lists every_capture_device_the_arm_lists_opens_by_its_id_and_delivers
+        FAIL [   5.190s] (5101/5111) streamlib-python-wheel python_module_host_table::tests::audio_and_virtual_camera_stream_tests::a_capture_opened_again_on_a_device_takes_it_over_from_the_stream_that_had_it
+        FAIL [   5.358s] (5103/5111) streamlib-python-wheel python_module_host_table::tests::audio_and_virtual_camera_stream_tests::a_module_captures_blocks_through_the_engines_audio_device_backend
+
+== The same audio tests alone on origin/main 29d91d0c2, before the microphone was restored ==
+        FAIL [   0.632s] ( 4/24) streamlib-engine::alsa_arm_stamps_blocks_with_the_devices_own_timing a_raw_hardware_device_stamps_its_blocks_with_the_drivers_own_timing
+        FAIL [   0.646s] ( 5/24) streamlib-engine::alsa_arm_stamps_blocks_with_the_devices_own_timing a_stopped_project_is_silent_and_a_restart_replaces_the_hand_off
+        FAIL [   0.657s] ( 6/24) streamlib-engine::alsa_arm_stamps_blocks_with_the_devices_own_timing the_default_device_stamps_its_blocks_with_the_devices_own_timing
+        FAIL [  10.024s] (12/24) streamlib-engine::pipewire_arm_stamps_blocks_with_the_devices_own_timing a_real_session_stamps_its_blocks_with_the_devices_own_timing
+        FAIL [  10.028s] (11/24) streamlib-engine::pipewire_arm_stamps_blocks_with_the_devices_own_timing a_live_capture_stream_reports_no_failure_and_neither_does_a_stopped_one
+        FAIL [  10.028s] (13/24) streamlib-engine::pipewire_arm_stamps_blocks_with_the_devices_own_timing a_stopped_project_is_silent_and_a_restart_replaces_the_hand_off
+        FAIL [  10.113s] ( 9/24) streamlib-engine::audio_arm_opens_each_capture_device_it_lists every_capture_device_the_arm_lists_opens_by_its_id_and_delivers
+        FAIL [   5.066s] (19/24) streamlib-python-wheel python_module_host_table::tests::audio_and_virtual_camera_stream_tests::a_module_captures_blocks_through_the_engines_audio_device_backend
+        FAIL [   5.073s] (14/24) streamlib-python-wheel python_module_host_table::tests::audio_and_virtual_camera_stream_tests::a_capture_opened_again_on_a_device_takes_it_over_from_the_stream_that_had_it
+        FAIL [   5.320s] ( 3/24) streamlib-engine::alsa_arm_stamps_blocks_with_the_devices_own_timing a_live_capture_stream_reports_no_failure_and_neither_does_a_stopped_one
+     Summary [  71.845s] 24 tests run: 14 passed, 10 failed, 3936 skipped
+
+== Box state: Wave XLR profile 'off' after a re-plug; restored by systemctl --user restart wireplumber (approved by the owner) ==
+
+== The audio tests alone on 6c after restoring ==
+     Summary [  16.737s] 24 tests run: 24 passed, 3946 skipped
+
+== Full ci profile rerun on 6c ==
+     Summary [  68.791s] 5111 tests run: 5111 passed, 5 skipped
+
+== Structure lints ==
+PASS  ast-grep sees every tracked source
+PASS  ast-grep rules
+PASS  ast-grep rule tests
+PASS  scripts/test_check_ast_grep_suppressions.py
+PASS  scripts/test_check_ast_grep_required_matches.py
+PASS  scripts/ci/test_check_in_tree_projects_node_code.py
+PASS  scripts/ci/test_check_hardware_test_skip_lines.py
+PASS  ast-grep suppressions
+PASS  ast-grep required matches
+PASS  file size
+PASS  module files
+PASS  workspace lint table

@@ -1,0 +1,181 @@
+# moveup Summary [   2.023s] 43 tests run: 40 passed, 3 failed, 3852 skipped
+    a_draw_that_needs_a_scope_of_its_own_opens_one | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared
+      >     graph 21 is unsound: pass 3, over pass 1 reads other than it does as declared     RenderGraphOfOneCompile {
+      >     graph 6 is unsound: pass 2, over pass 1 reads other than it does as declared     RenderGraphOfOneCompile {
+      >     the reference finds it sound: "sample it reads other than it does as declared"     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# overlaps Summary [   2.081s] 43 tests run: 41 passed, 2 failed, 3852 skipped
+    an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared
+      >     assertion `left == right` failed: graph 21 compiles otherwise named level by level     RenderGraphOfOneCompile {
+      >     graph 40 is unsound: pass 4, over pass 0 reads other than it does as declared     RenderGraphOfOneCompile {
+# nosplit Summary [   2.066s] 43 tests run: 38 passed, 5 failed, 3852 skipped
+    a_filled_chain_is_sampled_whole_once_its_levels_rest_in_one_layout | a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+      >     graph 0 is unsound: closing: (1, 1, 0): the barrier moves it from VulkanLayout(2), but it is in VulkanLayout(7)     RenderGraphOfOneCompile {
+      >     graph 1 in order [0, 1, 2] is unsound: closing: (1, 1, 0): moving it from VulkanLayout(6) to VulkanLayout(1) races an earlier access     RenderGraphOfOneCompile {
+      >     pair 0 is unsound: the earlier graph: closing: (1, 1, 0): moving it from VulkanLayout(2) to VulkanLayout(5) races an earlier access     RenderGraphOfOneCompile {
+# collapse Summary [   2.068s] 43 tests run: 41 passed, 2 failed, 3852 skipped
+    an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared
+      >     assertion `left == right` failed: graph 15 compiles otherwise named level by level     RenderGraphOfOneCompile {
+      >     graph 1240 is unsound: closing: (3, 1, 0): moving it from VulkanLayout(5) to VulkanLayout(1) races an earlier access     RenderGraphOfOneCompile {
+# partaswhole Summary [   2.080s] 43 tests run: 37 passed, 6 failed, 3852 skipped
+    a_filled_chain_is_sampled_whole_once_its_levels_rest_in_one_layout | a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | an_image_a_pass_names_in_two_layouts_is_refused_naming_the_level | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+      >     assertion `left == right` failed       left: "level 0 of layer 0 of \"picture\" is named in two layouts"
+      >     graph 13 is unsound: image 2 ends holding nothing, and no pass declared it so     RenderGraphOfOneCompile {
+      >     graph 2 in order [0, 1, 2, 3, 4] is refused for nothing: RenderGraphRefused { pass: 1, why: WhyAPassIsRefused { resource: 2, what: NamedInTwoLayouts { level: 0, layer: 0 } } }     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# scopestate Summary [   2.092s] 43 tests run: 39 passed, 4 failed, 3852 skipped
+    a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+      >     graph 180 is unsound: before pass 5: (1, 0, 0): moving it from VulkanLayout(0) to VulkanLayout(2) races an earlier access     RenderGraphOfOneCompile {
+      >     graph 2078 is unsound: before pass 5: (0, 0, 0): moving it from VulkanLayout(5) to VulkanLayout(6) races an earlier access     RenderGraphOfOneCompile {
+      >     graph 259 in order [0, 1, 2, 3, 4, 5] is unsound: before pass 3: (2, 0, 0): moving it from VulkanLayout(0) to VulkanLayout(2) races an earlier access     RenderGraphOfOneCompile {
+# scopebarrier Summary [   2.088s] 43 tests run: 38 passed, 5 failed, 3852 skipped
+    a_draw_that_needs_a_scope_of_its_own_opens_one | a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+      >     graph 28 is unsound: pass 3, over pass 2 at (0, 0, 0): it needs VulkanLayout(5) but is in VulkanLayout(7)     RenderGraphOfOneCompile {
+      >     graph 6 is unsound: pass 2, over pass 1 at (3, 0, 0): it needs VulkanLayout(5) but is in VulkanLayout(1)     RenderGraphOfOneCompile {
+      >     graph 7 in order [0, 1, 2, 3, 4] is unsound: pass 2, over pass 1 at (1, 0, 0): it needs VulkanLayout(5) but is in VulkanLayout(2)     RenderGraphOfOneCompile {
+# scopeextent Summary [   2.096s] 43 tests run: 41 passed, 2 failed, 3852 skipped
+    a_depth_target_kept_across_draws_waits_in_the_fragment_tests | a_draw_that_needs_a_scope_of_its_own_opens_one
+      >     the reference finds it sound: "draw over a part draws elsewhere than its scope"     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+      >     the reference finds it sound: "draw over draws elsewhere than its scope"     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# neverjoin Summary [   2.602s] 48 tests run: 43 passed, 5 failed, 3847 skipped
+    a_draw_moves_up_past_what_it_shares_nothing_with_to_join_its_targets_scope | a_draw_over_part_of_an_earlier_draws_target_keeps_the_rest_across_a_draw_elsewhere | a_scope_stores_what_is_read_after_its_last_draw | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | draws_over_one_target_share_a_scope_behind_one_barrier
+      >     assertion `left == right` failed       left: [0, 1, 2, 3]
+      >     assertion `left == right` failed       left: [[0], [1], [2]]
+      >     assertion `left == right` failed       left: [[Stored, Stored], [NotStored, Stored]]
+# storeall Summary [   2.127s] 43 tests run: 41 passed, 2 failed, 3852 skipped
+    a_scope_stores_what_is_read_after_its_last_draw | a_target_is_stored_where_something_reads_it_after
+      >     assertion `left == right` failed       left: [[Stored, Stored]]
+      >     assertion `left == right` failed       left: [[Stored], [Stored, Stored], [Stored]]
+# storedeclared error[E0004]: non-exhaustive patterns: `(ReadAfter::ByAKnownReader, TargetStore::Discard)` not covered
+  --> runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/rendering_scopes.rs:75:48
+   |
+75 |                     |(access, _, store)| match (read_after.what(access), store) {
+   |                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ pattern `(ReadAfter::ByAKnownReader, TargetStore::Discard)` not covered
+   |
+   = note: the matched value is of type `(ReadAfter, TargetStore)`
+    
+# dontcare Summary [   6.208s] 61 tests run: 55 passed, 6 failed, 3834 skipped
+    a_filled_chain_is_sampled_whole_once_its_levels_rest_in_one_layout | a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | a_target_whose_contents_do_not_matter_is_neither_loaded_nor_cleared | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+      >     graph 1 is unsound: pass 1: its targets start [ClearedToItsValue], not [NotCaredFor]     RenderGraphOfOneCompile {
+      >     graph 10 is unsound: pass 3: its targets start [ClearedToItsValue], not [NotCaredFor]     RenderGraphOfOneCompile {
+      >     graph 2 in order [0, 1, 2, 3, 4] is unsound: pass 3: its targets start [ClearedToItsValue], not [NotCaredFor]     RenderGraphOfOneCompile {
+# transiententry Summary [   2.047s] 43 tests run: 38 passed, 5 failed, 3852 skipped
+    a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound | what_an_earlier_graph_left_in_a_transient_is_not_read
+      >     graph 154 in order [0, 1, 2, 3, 4] is unsound: pass 1: its targets start [Loaded, Loaded], not [ClearedAsNeverWritten, Loaded]     RenderGraphOfOneCompile {
+      >     graph 16 is unsound: pass 0: its targets start [Loaded, ClearedToItsValue], not [ClearedAsNeverWritten, ClearedToItsValue]     RenderGraphOfOneCompile {
+      >     graph 8 is unsound: pass 0: its targets start [Loaded, ClearedToItsValue], not [ClearedAsNeverWritten, ClearedToItsValue]     RenderGraphOfOneCompile {
+# gputimeplace Summary [   2.250s] 8 tests run: 7 passed, 1 failed, 3887 skipped
+    a_pass_whose_writes_nothing_reads_answers_no_gpu_time
+      >     assertion `left == right` failed: only the pass that ran is timed       left: [0]
+# scopeeach Summary [   0.802s] 1 test run: 0 passed, 1 failed, 3894 skipped
+    a_draw_over_part_of_an_earlier_draws_target_keeps_the_rest_across_a_draw_elsewhere
+      >     assertion `left == right` failed: one scope for the two draws into the shared target, one for the other       left: 5
+# opstore Summary [   0.011s] 1 test run: 0 passed, 1 failed, 3894 skipped
+    each_start_and_store_of_an_attachment_is_the_op_it_names
+      >     assertion `left == right` failed       left: [STORE, STORE]
+# opload Summary [   0.011s] 1 test run: 0 passed, 1 failed, 3894 skipped
+    each_start_and_store_of_an_attachment_is_the_op_it_names
+      >     assertion `left == right` failed       left: [(CLEAR, Some(0.5)), (CLEAR, Some(0.25)), (LOAD, None), (LOAD, None)]
+# cullread Summary [   2.059s] 43 tests run: 33 passed, 10 failed, 3852 skipped
+    a_draw_cleared_over_before_anything_reads_it_is_culled | a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | a_never_written_source_a_tick_left_uncopied_is_refused_by_the_next_that_copies_it | a_pass_that_writes_anything_read_after_it_runs | a_target_is_stored_where_something_reads_it_after | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound | scene_render_compiles_to_barriers_the_reference_finds_sound | what_an_earlier_graph_left_in_a_transient_is_not_read
+      >     Scene Render's frame compiles: RenderGraphRefused { pass: 20, why: WhyAPassIsRefused { resource: 6, what: NoPixelsToCopy } }     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+      >     assertion `left == right` failed       left: Some(Completed)
+      >     graph 20 in order [0, 1] is unsound: pass 1 reads other than it does as declared     RenderGraphOfOneCompile {
+# cullnone Summary [   2.091s] 43 tests run: 36 passed, 7 failed, 3852 skipped
+    a_chain_of_passes_nothing_reads_the_end_of_is_culled_whole | a_draw_cleared_over_before_anything_reads_it_is_culled | a_never_written_source_a_tick_left_uncopied_is_refused_by_the_next_that_copies_it | a_never_written_source_of_a_culled_copy_is_left_never_written | a_pass_whose_writes_nothing_reads_answers_no_gpu_time | an_export_only_a_culled_pass_reads_is_still_left_for_its_readers | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared
+      >     assertion `left == right` failed       left: [0, 1, 2]
+      >     assertion `left == right` failed: only the pass that ran is timed       left: [0, 1]
+      >     assertion failed: compiled.order.is_empty()     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# cullkept Summary [   2.095s] 43 tests run: 41 passed, 2 failed, 3852 skipped
+    a_draw_into_a_kept_image_runs_though_the_next_clears_over_it | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared
+      >     assertion `left == right` failed       left: [1]
+      >     graph 2: culled 1 wrote image 1, which is kept     RenderGraphOfOneCompile {
+# cullclose Summary [   2.098s] 43 tests run: 38 passed, 5 failed, 3852 skipped
+    a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | an_export_only_a_culled_pass_reads_is_still_left_for_its_readers | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+      >     graph 13 in order [0, 1, 2] is unsound: image 0's writes are not visible to its readers     RenderGraphOfOneCompile {
+      >     graph 2 is unsound: buffer 0's writes are not visible to its later readers     RenderGraphOfOneCompile {
+      >     graph 23 is unsound: image 3 is left in VulkanLayout(1), not VulkanLayout(5)     RenderGraphOfOneCompile {
+# cullnever Summary [   2.056s] 43 tests run: 37 passed, 6 failed, 3852 skipped
+    a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | a_never_written_source_a_tick_left_uncopied_is_refused_by_the_next_that_copies_it | a_never_written_source_of_a_culled_copy_is_left_never_written | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+      >     assertion `left == right` failed       left: Some(Completed)
+      >     graph 27 is unsound: image 2 is left as though written, and no pass touched it     RenderGraphOfOneCompile {
+      >     graph 3 in order [0, 1, 2] is unsound: image 0 is left as though written, and no pass touched it     RenderGraphOfOneCompile {
+# clearpart Summary [   1.833s] 6 tests run: 4 passed, 2 failed, 3889 skipped
+    a_clear_naming_one_level_writes_every_level_of_every_face | a_draw_into_a_level_a_clear_does_not_name_is_culled_where_the_clear_overwrites_it
+      >     assertion `left == right` failed       left: [(0..1, 0..1)]
+      >     assertion `left == right` failed       left: [0, 1, 2]
+# copywhole Summary [   1.882s] 6 tests run: 2 passed, 4 failed, 3889 skipped
+    a_copy_to_a_buffer_from_a_level_nothing_wrote_is_refused_though_another_was_drawn | a_copy_with_a_buffer_reaches_one_level_of_one_face_and_one_between_textures_every_one | a_draw_into_a_level_no_buffer_copy_reads_is_culled | a_level_a_buffer_copy_does_not_reach_is_still_never_written
+      >     assertion `left == right` failed       left: [0, 1, 2]
+      >     assertion `left == right` failed       left: [Loaded]
+      >     assertion `left == right` failed       left: [[(0..2, 0..6)], [(0..2, 0..6)], [(0..2, 0..6), (0..2, 0..6)]]
+# copyrefused Summary [   3.531s] 49 tests run: 48 passed, 1 failed, 3846 skipped
+    a_copy_to_a_buffer_from_a_level_nothing_wrote_is_refused_though_another_was_drawn
+      >     level 0 holds no pixels: CompiledRenderGraph { order: [0, 1], barriers_before: [BarrierBatch { images: [ImageBarrierOfABatch { image: 0, aspect: Color, levels: 1..2, layers: 2..3, src: StagesAndAccesses { stages: VulkanStage(0), accesses: VulkanAccess(0) }, dst: StagesAndAccesses { stages: VulkanStage(1024), accesses: Vulkan
+# keptentry Summary [   2.139s] 43 tests run: 40 passed, 3 failed, 3852 skipped
+    a_kept_compile_never_serves_a_graph_entering_in_another_state | a_surface_touched_between_a_tick_s_plan_and_its_submit_is_planned_for_again | a_tick_whose_surface_was_written_since_takes_no_compile_from_before_it
+      >     SubresourceState { layout: VulkanLayout(5), last_write: VisibleToEveryLaterCommand, visible_to: StagesAndAccesses { stages: VulkanStage(0), accesses: VulkanAccess(0) }, reads: StagesAndAccesses { stages: VulkanStage(2048), accesses: VulkanAccess(4294967296) } } was entered in by no graph before     note: run with `RUST_BACKT
+      >     assertion `left == right` failed       left: (0, 1)
+      >     assertion `left == right` failed       left: (2, 3)
+# keptlevels Summary [   2.106s] 43 tests run: 41 passed, 2 failed, 3852 skipped
+    a_kept_compile_never_serves_a_graph_over_another_shape_or_another_part_of_it | only_the_compiles_used_longest_ago_are_let_go_of
+      >     assertion failed: !was_kept(levels)     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+      >     more levels: the graphs compile alike     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# keptlayers Summary [   2.114s] 43 tests run: 42 passed, 1 failed, 3852 skipped
+    a_kept_compile_never_serves_a_graph_over_another_shape_or_another_part_of_it
+      >     more layers: the graphs compile alike     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# keptaspect Summary [   2.169s] 43 tests run: 42 passed, 1 failed, 3852 skipped
+    a_kept_compile_never_serves_a_graph_over_another_shape_or_another_part_of_it
+      >     another aspect: the graphs compile alike     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# keptrestsin Summary [   2.106s] 43 tests run: 42 passed, 1 failed, 3852 skipped
+    a_kept_compile_never_serves_a_graph_over_another_shape_or_another_part_of_it
+      >     another layout to rest in: the graphs compile alike     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# keptafter Summary [   2.063s] 43 tests run: 42 passed, 1 failed, 3852 skipped
+    a_kept_compile_never_serves_a_graph_over_another_shape_or_another_part_of_it
+      >     another end: the graphs compile alike     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# keptpasses Summary [   2.125s] 43 tests run: 42 passed, 1 failed, 3852 skipped
+    a_kept_compile_never_serves_a_graph_over_another_shape_or_another_part_of_it
+      >     another level named: the graphs compile alike     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# keptcount Summary [   2.106s] 43 tests run: 42 passed, 1 failed, 3852 skipped
+    a_kept_compile_never_serves_a_graph_over_another_shape_or_another_part_of_it
+      >     another resource: the graphs compile alike     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# keptname error[E0609]: no field `name` on type `&PassOfTheGraph`
+   --> runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/mod.rs:274:28
+    |
+274 |         self.name == other.name && *kind == other.kind && *accesses == other.accesses
+    |                            ^^^^ unknown field
+    |
+    = note: available fields are: `kind`, `accesses`
+    
+# refusedlevel Summary [   6.242s] 25 tests run: 22 passed, 3 failed, 3870 skipped
+    a_binding_past_the_levels_of_an_imported_texture_is_refused | a_target_past_the_levels_or_layers_of_an_imported_texture_is_refused | a_tick_naming_a_level_its_surface_no_longer_has_is_refused_with_its_compile_kept
+      >     assertion `left == right` failed       left: (4, 2)
+      >     the accesses lowered, where a refusal was expected     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+      >     the list lowered into 1 passes, where a refusal was expected     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# kepthandle Summary [   2.129s] 43 tests run: 42 passed, 1 failed, 3852 skipped
+    a_graph_alike_in_all_but_its_images_takes_the_kept_compile
+      >     assertion failed: !compiled.was_kept && again.was_kept     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# keptnone Summary [   2.038s] 7 tests run: 3 passed, 4 failed, 3888 skipped
+    a_surface_touched_between_a_tick_s_plan_and_its_submit_is_planned_for_again | a_tick_naming_a_level_its_surface_no_longer_has_is_refused_with_its_compile_kept | a_tick_whose_surface_was_written_since_takes_no_compile_from_before_it | ticks_of_an_unchanged_topology_share_one_compile
+      >     every tick compiles its graph again     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# keptlatest Summary [   2.156s] 43 tests run: 42 passed, 1 failed, 3852 skipped
+    only_the_compiles_used_longest_ago_are_let_go_of
+      >     the latest used stays     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# recheck Summary [   2.085s] 7 tests run: 6 passed, 1 failed, 3888 skipped
+    a_surface_touched_between_a_tick_s_plan_and_its_submit_is_planned_for_again
+      >     assertion `left == right` failed       left: (3, 2)
+# replan Summary [   2.019s] 7 tests run: 6 passed, 1 failed, 3888 skipped
+    a_source_written_between_a_tick_s_plan_and_its_submit_is_copied
+      >     the tick ran: Any { .. } 
+      >     tick 1 did not run: Some(Refused) for Some(RunRefused), pass 4294967295, subject 4294967295     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# enteredin Summary [  15.621s] 115 tests run: 110 passed, 5 failed, 3780 skipped
+    a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_readers | a_texture_copies_into_a_texture_and_the_source_keeps_its_layout_and_pixels | an_image_named_whole_compiles_as_one_named_level_by_level_does | draws_moved_up_and_passes_culled_leave_the_rest_reading_what_they_read_as_declared | every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_sound
+      >     assertion `left == right` failed       left: VulkanLayout(5)
+      >     graph 0 in order [0, 1, 2] is unsound: image 1 is left in VulkanLayout(1), not VulkanLayout(7)     RenderGraphOfOneCompile {
+      >     graph 0 is unsound: image 3 is left in VulkanLayout(1), not VulkanLayout(2)     RenderGraphOfOneCompile {
+# togetherrecord Summary [  65.452s] 354 tests run: 352 passed, 2 failed, 3541 skipped
+    a_list_that_found_an_image_where_a_list_ahead_of_it_moves_it_from_is_recorded_again | a_list_waits_for_a_write_in_the_same_layout_by_the_list_recorded_with_it
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error SYNC-HAZARD-WRITE-AFTER-WRITE: vkQueueSubmit2(): WRITE_AFTER_WRITE hazard detected. vkCmdClearColorImage (from VkCommandBuffer 0x7af4d8cd19e0 submitted on the current VkQueue 0x7af52865a910) writes to resource, which was previously written by another
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error SYNC-HAZARD-WRITE-AFTER-WRITE: vkQueueSubmit2(): WRITE_AFTER_WRITE hazard detected. vkCmdPipelineBarrier2 (from VkCommandBuffer 0x7cdd9841c800 submitted on the current VkQueue 0x7cde0465cad0) writes to VkImage 0x390000000039, which was previously wri
+      >     panic in a function that cannot unwind     stack backtrace:
+      * Vulkan validation error SYNC-HAZARD-WRITE-AFTER-WRITE: vkQueueSubmit2(): WRITE_AFTER_WRITE hazard detected. vkCmdClearColorImage (from VkCommandBuffer 0x7af4d8cd19e0 submitted on the current VkQueue 0x7af52865a910) writes to resource, which was previously written by another vkCmdClearColorImage command (from VkCommandBuffer 0x7af4d8c41250 submitted on VkQueue 0x7af52865a910). 
+      * Vulkan validation error SYNC-HAZARD-WRITE-AFTER-WRITE: vkQueueSubmit2(): WRITE_AFTER_WRITE hazard detected. vkCmdPipelineBarrier2 (from VkCommandBuffer 0x7cdd9841c800 submitted on the current VkQueue 0x7cde0465cad0) writes to VkImage 0x390000000039, which was previously written by vkCmdEndRendering (from VkCommandBuffer 0x7cdd98549590 submitted on VkQueue 0x7cde0465cad0). 
+      ! SYNC-HAZARD-WRITE-AFTER-WRITE

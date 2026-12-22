@@ -1,0 +1,1293 @@
+diff --git a/runtime/streamlib-engine/src/core/context/gpu_context/pass_lowering/accesses_of_a_lowered_pass.rs b/runtime/streamlib-engine/src/core/context/gpu_context/pass_lowering/accesses_of_a_lowered_pass.rs
+index ef1bea9b7..bba34f474 100644
+--- a/runtime/streamlib-engine/src/core/context/gpu_context/pass_lowering/accesses_of_a_lowered_pass.rs
++++ b/runtime/streamlib-engine/src/core/context/gpu_context/pass_lowering/accesses_of_a_lowered_pass.rs
+@@ -8,16 +8,16 @@ use super::super::pass_declaration::{AccessUsage, PassDeclaration, PassKind, Res
+ use super::super::render_graph_compile::{
+     GraphAccessKind, GraphPassKind, kind_of_the_access, shader_stages_of,
+ };
+-use super::{BoundResource, PassListBoundForOneSubmission};
++use super::{BoundResource, PassListBoundForOneSubmission, ResourceBoundUnderItsSurfaceId};
+ use crate::core::error::{Error, Result};
+ use crate::host_rhi::HostTextureExt;
+ use crate::vulkan::rhi::VulkanStage;
+ use std::ops::Range;
++use std::sync::Arc;
+ 
+ /// One access a lowered pass makes, of the resource it is bound to.
+ pub(crate) struct LoweredAccess {
+-    pub(crate) surface_id: String,
+-    pub(crate) resource: BoundResource,
++    bound: Arc<ResourceBoundUnderItsSurfaceId>,
+     pub(crate) kind: GraphAccessKind,
+     pub(crate) shader_stages: VulkanStage,
+     pub(crate) levels: Range<u32>,
+@@ -26,8 +26,21 @@ pub(crate) struct LoweredAccess {
+     pub(crate) leaves_texels_alone: bool,
+ }
+ 
++impl LoweredAccess {
++    pub(crate) fn surface_id(&self) -> &str {
++        &self.bound.0
++    }
++
++    pub(crate) fn resource(&self) -> &BoundResource {
++        &self.bound.1
++    }
++}
++
+ /// Every access `pass` declares, bound by `bound`, its targets last: the
+ /// color targets by the location each is drawn at, then the depth target.
++/// A resource sampled again over the same levels and layers, as each element
++/// of a texture array left at its default is, is one access in every stage
++/// that samples it.
+ pub(super) fn the_accesses_of(
+     bound: &PassListBoundForOneSubmission,
+     pass: &PassDeclaration,
+@@ -39,23 +52,43 @@ pub(super) fn the_accesses_of(
+         AccessUsage::DepthTarget => (2, 0),
+         _ => (0, 0),
+     });
+-    declared
+-        .into_iter()
+-        .map(|access| {
+-            let (surface_id, resource) = bound.bound_of_the_access(access)?;
+-            refuse_subresources_the_bound_texture_does_not_hold(surface_id, access, resource)?;
+-            let (levels, layers) = the_subresources_reached(access, resource, pass_kind);
+-            Ok(LoweredAccess {
+-                surface_id: surface_id.clone(),
+-                resource: resource.clone(),
+-                kind: kind_of_the_access(access, pass_kind),
+-                shader_stages: shader_stages_of(access.stages),
+-                levels,
+-                layers,
+-                leaves_texels_alone: a_draw_leaves_texels_alone(access, resource, &pass.kind),
+-            })
+-        })
+-        .collect()
++    let mut lowered: Vec<LoweredAccess> = Vec::with_capacity(declared.len());
++    // By the resource's index: its first sampled read, and that one's place
++    // in `lowered`.
++    let mut first_sampled_read_of: Vec<Option<(&ResourceAccess, usize)>> =
++        vec![None; bound.bound.len()];
++    for access in declared {
++        let first_sampled_read = match access.usage {
++            AccessUsage::SampledRead { .. } => {
++                first_sampled_read_of.get_mut(access.resource.value() as usize)
++            }
++            _ => None,
++        };
++        if let Some(Some((first, place))) = &first_sampled_read
++            && first.history == access.history
++            && first.subresources == access.subresources
++        {
++            let first = &mut lowered[*place];
++            first.shader_stages |= shader_stages_of(access.stages);
++            continue;
++        }
++        if let Some(first_sampled_read) = first_sampled_read {
++            first_sampled_read.get_or_insert((access, lowered.len()));
++        }
++        let bound_to = bound.shared_bound_of_the_access(access)?;
++        let (surface_id, resource) = bound_to.as_ref();
++        refuse_subresources_the_bound_texture_does_not_hold(surface_id, access, resource)?;
++        let (levels, layers) = the_subresources_reached(access, resource, pass_kind);
++        lowered.push(LoweredAccess {
++            bound: Arc::clone(bound_to),
++            kind: kind_of_the_access(access, pass_kind),
++            shader_stages: shader_stages_of(access.stages),
++            levels,
++            layers,
++            leaves_texels_alone: a_draw_leaves_texels_alone(access, resource, &pass.kind),
++        });
++    }
++    Ok(lowered)
+ }
+ 
+ /// Refuse `access` where it names a level or layer the texture `surface_id`
+diff --git a/runtime/streamlib-engine/src/core/context/gpu_context/pass_lowering/mod.rs b/runtime/streamlib-engine/src/core/context/gpu_context/pass_lowering/mod.rs
+index 2ad6eceef..08ede38b9 100644
+--- a/runtime/streamlib-engine/src/core/context/gpu_context/pass_lowering/mod.rs
++++ b/runtime/streamlib-engine/src/core/context/gpu_context/pass_lowering/mod.rs
+@@ -43,6 +43,9 @@ pub(crate) enum BoundResource {
+     PixelBuffer(crate::core::rhi::PixelBuffer),
+ }
+ 
++/// A resource a list binds, and the surface id it was resolved for.
++type ResourceBoundUnderItsSurfaceId = (String, BoundResource);
++
+ impl BoundResource {
+     /// The kind of resource a table declares this as.
+     pub(crate) fn kind(&self) -> DeclaredResourceKind {
+@@ -132,7 +135,7 @@ enum BoundAllocation {
+ #[derive(Default)]
+ pub(crate) struct PassListBoundForOneSubmission {
+     list: PassList,
+-    bound: Vec<(String, BoundResource)>,
++    bound: Vec<Arc<ResourceBoundUnderItsSurfaceId>>,
+     index_of_each_surface_allocation: HashMap<(String, BoundAllocation), NamedResource>,
+     /// The kernel each kernel id a pass names runs, for this submission.
+     kernels: HashMap<String, BoundKernel>,
+@@ -143,7 +146,7 @@ pub(crate) struct PassListBoundForOneSubmission {
+     /// by its name.
+     index_of_each_history: HashMap<String, ResourceIndex>,
+     /// The resource each view of a temporal history names.
+-    each_history_view: HashMap<(ResourceIndex, HistoryView), (String, BoundResource)>,
++    each_history_view: HashMap<(ResourceIndex, HistoryView), Arc<ResourceBoundUnderItsSurfaceId>>,
+ }
+ 
+ /// How the engine holds a surface it holds for one pass list, rather than
+@@ -237,7 +240,7 @@ impl PassListBoundForOneSubmission {
+         resource: BoundResource,
+     ) -> NamedResource {
+         let index = self.list.declare_resource(surface_id, declared);
+-        self.bound.push((surface_id.to_owned(), resource));
++        self.bound.push(Arc::new((surface_id.to_owned(), resource)));
+         index.into()
+     }
+ 
+@@ -264,13 +267,14 @@ impl PassListBoundForOneSubmission {
+                 let index = self
+                     .list
+                     .declare_resource(name.clone(), DeclaredResource::TemporalHistory(descriptor));
+-                self.bound.push((surface_id.to_owned(), resource.clone()));
++                self.bound
++                    .push(Arc::new((surface_id.to_owned(), resource.clone())));
+                 self.index_of_each_history.insert(name, index);
+                 index
+             }
+         };
+         self.each_history_view
+-            .insert((index, view), (surface_id.to_owned(), resource));
++            .insert((index, view), Arc::new((surface_id.to_owned(), resource)));
+         NamedResource {
+             index,
+             history: Some(view),
+@@ -299,7 +303,18 @@ impl PassListBoundForOneSubmission {
+ 
+     /// The resource `access` names: for a temporal history, the texture of
+     /// the view it names.
+-    fn bound_of_the_access(&self, access: &ResourceAccess) -> Result<&(String, BoundResource)> {
++    fn bound_of_the_access(
++        &self,
++        access: &ResourceAccess,
++    ) -> Result<&ResourceBoundUnderItsSurfaceId> {
++        self.shared_bound_of_the_access(access).map(Arc::as_ref)
++    }
++
++    /// [`Self::bound_of_the_access`], shared with the table to outlive it.
++    fn shared_bound_of_the_access(
++        &self,
++        access: &ResourceAccess,
++    ) -> Result<&Arc<ResourceBoundUnderItsSurfaceId>> {
+         match access.history {
+             Some(view) => self
+                 .each_history_view
+@@ -311,7 +326,7 @@ impl PassListBoundForOneSubmission {
+                         access.resource
+                     ))
+                 }),
+-            None => self.bound(access.resource),
++            None => self.shared_bound(access.resource),
+         }
+     }
+ 
+@@ -356,7 +371,11 @@ impl PassListBoundForOneSubmission {
+ 
+     /// The resource `index` names; refused by name for one the table does
+     /// not hold, which a pushed pass never names.
+-    fn bound(&self, index: ResourceIndex) -> Result<&(String, BoundResource)> {
++    fn bound(&self, index: ResourceIndex) -> Result<&ResourceBoundUnderItsSurfaceId> {
++        self.shared_bound(index).map(Arc::as_ref)
++    }
++
++    fn shared_bound(&self, index: ResourceIndex) -> Result<&Arc<ResourceBoundUnderItsSurfaceId>> {
+         self.bound.get(index.value() as usize).ok_or_else(|| {
+             Error::GpuError(format!(
+                 "{index} is bound to nothing for this submission; the table binds {}",
+@@ -370,12 +389,12 @@ impl PassListBoundForOneSubmission {
+     pub(crate) fn storage_buffers_bound_with_their_surface_ids(
+         &self,
+     ) -> impl Iterator<Item = (&str, &crate::core::rhi::Buffer)> {
+-        self.bound
+-            .iter()
+-            .filter_map(|(surface_id, resource)| match resource {
+-                BoundResource::StorageBuffer(buffer) => Some((surface_id.as_str(), buffer)),
+-                _ => None,
+-            })
++        self.bound.iter().filter_map(|bound| match bound.as_ref() {
++            (surface_id, BoundResource::StorageBuffer(buffer)) => {
++                Some((surface_id.as_str(), buffer))
++            }
++            _ => None,
++        })
+     }
+ 
+     /// Every texture some pass draws, binds or copies into, with the surface
+diff --git a/runtime/streamlib-engine/src/core/context/gpu_context/pass_lowering/tests/mod.rs b/runtime/streamlib-engine/src/core/context/gpu_context/pass_lowering/tests/mod.rs
+index 5fc562beb..276ba16bf 100644
+--- a/runtime/streamlib-engine/src/core/context/gpu_context/pass_lowering/tests/mod.rs
++++ b/runtime/streamlib-engine/src/core/context/gpu_context/pass_lowering/tests/mod.rs
+@@ -5,6 +5,7 @@
+ //! target starts.
+ 
+ mod lowering_refusal_and_target_start_tests;
++mod repeated_sampled_reads_tests;
+ 
+ use std::sync::Arc;
+ 
+diff --git a/runtime/streamlib-engine/src/core/context/gpu_context/pass_lowering/tests/repeated_sampled_reads_tests.rs b/runtime/streamlib-engine/src/core/context/gpu_context/pass_lowering/tests/repeated_sampled_reads_tests.rs
+new file mode 100644
+index 000000000..0b4e58a34
+--- /dev/null
++++ b/runtime/streamlib-engine/src/core/context/gpu_context/pass_lowering/tests/repeated_sampled_reads_tests.rs
+@@ -0,0 +1,97 @@
++// Copyright (c) 2025 Tatolab LLC
++// SPDX-License-Identifier: GPL-3.0-only
++
++//! A resource a pass samples through several bindings or array elements, as
++//! the one access the render graph plans from.
++
++use super::super::super::render_graph_compile::GraphAccessKind;
++use super::*;
++use crate::core::rhi::TextureDescriptor;
++use crate::vulkan::rhi::VulkanStage;
++
++/// Fail-without-fix: merge by resource alone, and the sample of one level or
++/// the write goes missing from what the graph plans.
++#[test]
++fn a_texture_sampled_again_over_the_same_levels_is_one_access_in_every_stage() {
++    let Some(gpu) = a_device() else {
++        println!("a_texture_sampled_again_over_the_same_levels: no GPU, skipping");
++        return;
++    };
++    let mut bound = PassListBoundForOneSubmission::default();
++    let mut texture_of_two_levels = |surface_id| {
++        let texture = gpu
++            .device()
++            .create_texture_local(
++                &TextureDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm)
++                    .with_usage(TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING)
++                    .with_mip_level_count(2),
++            )
++            .expect("a texture of two levels");
++        let registration = TextureRegistration::new(texture, TextureAccessLeft::never_written());
++        bound_texture(&mut bound, surface_id, &registration)
++    };
++    let base_color = texture_of_two_levels("base color");
++    let normals = texture_of_two_levels("normals");
++    let sampled = |resource, element, stages, mip_levels| {
++        ResourceAccess::of(
++            resource,
++            AccessUsage::SampledRead {
++                binding: 0,
++                element,
++            },
++            stages,
++        )
++        .of_subresources(SubresourceRange {
++            mip_levels,
++            array_layers: 0..1,
++        })
++    };
++    let draw = full_screen_raster_pass(
++        "draw",
++        "never run",
++        vec![
++            sampled(base_color, 0, PassStages::FRAGMENT_SHADER, 0..2),
++            sampled(normals, 1, PassStages::FRAGMENT_SHADER, 0..2),
++            sampled(base_color, 2, PassStages::VERTEX_SHADER, 0..2),
++            sampled(base_color, 3, PassStages::FRAGMENT_SHADER, 1..2),
++            ResourceAccess::of(
++                base_color,
++                AccessUsage::StorageImage {
++                    binding: 1,
++                    access: StorageAccess::Write,
++                },
++                PassStages::FRAGMENT_SHADER,
++            ),
++        ],
++    );
++
++    let accesses: Vec<_> = the_accesses_of(&bound, &draw)
++        .expect("every access is bound")
++        .into_iter()
++        .map(|access| {
++            (
++                access.surface_id().to_owned(),
++                access.kind,
++                access.shader_stages,
++                access.levels,
++            )
++        })
++        .collect();
++
++    let fragment = VulkanStage::FRAGMENT_SHADER;
++    let in_both = VulkanStage::VERTEX_SHADER | fragment;
++    let written = GraphAccessKind::StorageImage {
++        reads: false,
++        writes: true,
++    };
++    let read = GraphAccessKind::SampledRead;
++    assert_eq!(
++        accesses,
++        [
++            ("base color".to_owned(), read, in_both, 0..2),
++            ("normals".to_owned(), read, fragment, 0..2),
++            ("base color".to_owned(), read, fragment, 1..2),
++            ("base color".to_owned(), written, fragment, 0..1),
++        ]
++    );
++}
+diff --git a/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/barrier_planning.rs b/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/barrier_planning.rs
+index 07f521ce3..329ee2696 100644
+--- a/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/barrier_planning.rs
++++ b/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/barrier_planning.rs
+@@ -25,13 +25,22 @@ pub(crate) struct OneTransition {
+     pub(crate) layouts: (VulkanLayout, VulkanLayout),
+ }
+ 
++/// The subresources of its image one transition covers.
++enum SubresourcesCovered {
++    /// Every one, as these levels of these layers.
++    Whole {
++        levels: Range<u32>,
++        layers: Range<u32>,
++    },
++    /// Each by its layer and level, in rising order.
++    Each(Vec<(u32, u32)>),
++}
++
+ /// The barriers one batch gathers as subresources are found to need them,
+ /// in the order the first of each kind is found.
+ #[derive(Default)]
+ pub(crate) struct BarrierBatchBeingPlanned {
+-    /// Each transition, with the layer and level of every subresource it
+-    /// covers in rising order.
+-    image_transitions: Vec<(OneTransition, Vec<(u32, u32)>)>,
++    image_transitions: Vec<(OneTransition, SubresourcesCovered)>,
+     buffers: Vec<BufferBarrierOfABatch>,
+ }
+ 
+@@ -43,14 +52,28 @@ impl BarrierBatchBeingPlanned {
+         transition: OneTransition,
+         subresource: (u32, u32),
+     ) {
+-        match self
+-            .image_transitions
+-            .iter_mut()
+-            .find(|(planned, _)| *planned == transition)
+-        {
+-            Some((_, subresources)) => subresources.push(subresource),
+-            None => self.image_transitions.push((transition, vec![subresource])),
++        for (planned, covered) in &mut self.image_transitions {
++            if let SubresourcesCovered::Each(subresources) = covered
++                && *planned == transition
++            {
++                subresources.push(subresource);
++                return;
++            }
+         }
++        self.image_transitions
++            .push((transition, SubresourcesCovered::Each(vec![subresource])));
++    }
++
++    /// Add `transition` for the whole of its image, which is `levels` of
++    /// `layers`, and which the batch adds nothing else for.
++    pub(crate) fn add_whole_image(
++        &mut self,
++        transition: OneTransition,
++        levels: Range<u32>,
++        layers: Range<u32>,
++    ) {
++        self.image_transitions
++            .push((transition, SubresourcesCovered::Whole { levels, layers }));
+     }
+ 
+     /// Add `needed` for the whole of `buffer`, which a batch adds once.
+@@ -66,8 +89,12 @@ impl BarrierBatchBeingPlanned {
+     /// levels, and runs alike in neighboring layers into one range.
+     pub(crate) fn planned(self) -> BarrierBatch {
+         let mut images = Vec::new();
+-        for (transition, subresources) in self.image_transitions {
+-            for (levels, layers) in ranges_covering(&subresources) {
++        for (transition, covered) in self.image_transitions {
++            let ranges = match covered {
++                SubresourcesCovered::Whole { levels, layers } => vec![(levels, layers)],
++                SubresourcesCovered::Each(subresources) => ranges_covering(&subresources),
++            };
++            for (levels, layers) in ranges {
+                 images.push(ImageBarrierOfABatch {
+                     image: transition.image,
+                     aspect: transition.aspect,
+diff --git a/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/mod.rs b/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/mod.rs
+index 73642bc98..320b20c59 100644
+--- a/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/mod.rs
++++ b/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/mod.rs
+@@ -17,17 +17,18 @@ mod kind_of_a_declared_access;
+ #[cfg(test)]
+ mod pass_order;
+ mod scope_of_an_access;
++mod state_of_each_resource;
+ mod subresource_states;
++mod what_a_pass_needs;
+ 
+ #[cfg(test)]
+ mod tests;
+ 
+-use std::collections::{BTreeMap, btree_map::Entry};
+ use std::ops::Range;
+ 
+ use streamlib_consumer_rhi::VulkanLayout;
+ 
+-use barrier_planning::{BarrierBatchBeingPlanned, OneTransition};
++use barrier_planning::BarrierBatchBeingPlanned;
+ pub(crate) use kind_of_a_declared_access::{kind_of_the_access, shader_stages_of};
+ #[cfg(test)]
+ pub(crate) use pass_order::{dependencies_between_the_passes, keeps_every_dependency};
+@@ -36,7 +37,9 @@ pub(crate) use scope_of_an_access::{
+     GraphAccessKind, TargetLoad, scope_of, where_a_later_reader_reads_a_buffer,
+     where_a_later_reader_reads_an_image_in,
+ };
++use state_of_each_resource::StateOfOneResource;
+ pub(crate) use subresource_states::{BarrierNeeded, SubresourceState};
++use what_a_pass_needs::{NeedsOfOneResource, what_each_resource_needs};
+ 
+ use crate::vulkan::rhi::{BarrierBatch, ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage};
+ 
+@@ -89,6 +92,13 @@ impl GraphResource {
+     fn subresource_index(&self, level: u32, layer: u32) -> usize {
+         (layer * self.mip_levels + level) as usize
+     }
++
++    /// Each layer and level, layer by layer.
++    fn every_subresource(&self) -> impl Iterator<Item = (u32, u32)> + use<> {
++        let mip_levels = self.mip_levels;
++        (0..self.array_layers)
++            .flat_map(move |layer| (0..mip_levels).map(move |level| (layer, level)))
++    }
+ }
+ 
+ /// One access a pass makes, over `levels` of `layers` of the resource at
+@@ -118,6 +128,14 @@ impl GraphAccess {
+         }
+     }
+ 
++    /// Whether the access names every level and layer of `resource`, as every
++    /// access of a buffer does.
++    fn covers_the_whole_of(&self, resource: &GraphResource) -> bool {
++        !resource.is_an_image()
++            || (self.levels == (0..resource.mip_levels)
++                && self.layers == (0..resource.array_layers))
++    }
++
+     /// Each layer and level of `resource` the access names, layer by layer;
+     /// the one there is for a buffer.
+     pub(crate) fn subresources_of(
+@@ -227,16 +245,10 @@ pub(crate) fn compile_the_render_graph_in_order(
+     graph: &RenderGraphOfOneCompile,
+     order: &[usize],
+ ) -> Result<CompiledRenderGraph, RenderGraphRefused> {
+-    let mut states: Vec<Vec<SubresourceState>> = graph
++    let mut states: Vec<StateOfOneResource> = graph
+         .resources
+         .iter()
+-        .map(|resource| vec![resource.entry; resource.subresource_count()])
+-        .collect();
+-    // Kept beside the states: a read moves a layout and writes nothing.
+-    let mut written: Vec<Vec<bool>> = graph
+-        .resources
+-        .iter()
+-        .map(|resource| vec![!resource.entry.was_never_written(); resource.subresource_count()])
++        .map(StateOfOneResource::as_it_enters)
+         .collect();
+     let mut touched = vec![false; graph.resources.len()];
+     let mut barriers_before = Vec::with_capacity(order.len());
+@@ -247,21 +259,23 @@ pub(crate) fn compile_the_render_graph_in_order(
+             pass: pass_index,
+             why,
+         };
+-        refuse_what_nothing_wrote(graph, pass, &written).map_err(refused)?;
+-        attachment_starts.push(how_each_target_starts(graph, pass, &written));
+-        let needs = what_each_subresource_needs(graph, pass).map_err(refused)?;
++        refuse_what_nothing_wrote(graph, pass, &states).map_err(refused)?;
++        attachment_starts.push(how_each_target_starts(graph, pass, &states));
+         let mut batch = BarrierBatchBeingPlanned::default();
+-        for ((resource_index, layer, level), scope) in &needs {
+-            let resource = &graph.resources[*resource_index];
+-            touched[*resource_index] = true;
+-            let subresource_index = resource.subresource_index(*level, *layer);
+-            written[*resource_index][subresource_index] |= scope.writes_anything();
+-            let state = &mut states[*resource_index][subresource_index];
+-            let barrier = state.barrier_before(scope);
+-            if let Some(barrier) = &barrier {
+-                add_to_the_batch(&mut batch, resource, *layer, *level, barrier);
++        for (resource_index, needs) in what_each_resource_needs(graph, pass).map_err(refused)? {
++            let resource = &graph.resources[resource_index];
++            touched[resource_index] = true;
++            let state = &mut states[resource_index];
++            match needs {
++                NeedsOfOneResource::OfTheWhole(scope) => {
++                    state.access_the_whole(resource, &scope, &mut batch);
++                }
++                NeedsOfOneResource::OfEachSubresource(scopes) => {
++                    for ((layer, level), scope) in &scopes {
++                        state.access_one_subresource(resource, (*layer, *level), scope, &mut batch);
++                    }
++                }
+             }
+-            state.after(scope, barrier.as_ref());
+         }
+         if pass.kind == GraphPassKind::MipChainFill {
+             leave_the_filled_chain_as_its_fill_does(graph, pass, &mut states);
+@@ -271,7 +285,7 @@ pub(crate) fn compile_the_render_graph_in_order(
+     let closing_barriers = close_the_graph(graph, &touched, &mut states);
+     let states_left = states
+         .iter()
+-        .map(|subresource_states| SubresourceState::standing_for_every_one_of(subresource_states))
++        .map(StateOfOneResource::standing_for_every_subresource)
+         .collect();
+     Ok(CompiledRenderGraph {
+         order: order.to_vec(),
+@@ -282,83 +296,12 @@ pub(crate) fn compile_the_render_graph_in_order(
+     })
+ }
+ 
+-/// Add `barrier` for `level` of `layer` of `resource` to `batch`.
+-fn add_to_the_batch(
+-    batch: &mut BarrierBatchBeingPlanned,
+-    resource: &GraphResource,
+-    layer: u32,
+-    level: u32,
+-    barrier: &BarrierNeeded,
+-) {
+-    match (resource.key, barrier.layouts) {
+-        (GraphResourceKey::Image(image), Some(layouts)) => batch.add_image_subresource(
+-            OneTransition {
+-                image,
+-                aspect: resource.aspect,
+-                src: barrier.src,
+-                dst: barrier.dst,
+-                layouts,
+-            },
+-            (layer, level),
+-        ),
+-        (GraphResourceKey::Image(image), None) => debug_assert!(
+-            false,
+-            "a barrier over image {image} with no layout, refused before any is planned"
+-        ),
+-        (GraphResourceKey::Buffer(buffer), _) => batch.add_buffer(buffer, barrier),
+-    }
+-}
+-
+-/// Each subresource `pass` names, by resource, layer and level, with what
+-/// its accesses need of it together; refused where two of them need one
+-/// subresource in two layouts, and where one names an image as a buffer or a
+-/// buffer as an image.
+-fn what_each_subresource_needs(
+-    graph: &RenderGraphOfOneCompile,
+-    pass: &PassOfTheGraph,
+-) -> Result<BTreeMap<(usize, u32, u32), AccessScope>, String> {
+-    let mut needs: BTreeMap<(usize, u32, u32), AccessScope> = BTreeMap::new();
+-    for access in &pass.accesses {
+-        let resource = &graph.resources[access.resource];
+-        let scope = access.scope_over(resource);
+-        if resource.is_an_image() != scope.layout.is_some() {
+-            let (is, named_as) = if resource.is_an_image() {
+-                ("an image", "a buffer")
+-            } else {
+-                ("a buffer", "an image")
+-            };
+-            return Err(format!(
+-                "{:?} is {is}, and the pass names it as {named_as}",
+-                resource.name
+-            ));
+-        }
+-        for (layer, level) in access.subresources_of(resource) {
+-            match needs.entry((access.resource, layer, level)) {
+-                Entry::Vacant(first) => {
+-                    first.insert(scope);
+-                }
+-                Entry::Occupied(earlier) if earlier.get().layout != scope.layout => {
+-                    return Err(format!(
+-                        "level {level} of layer {layer} of {:?} is named in two layouts",
+-                        resource.name
+-                    ));
+-                }
+-                Entry::Occupied(mut earlier) => {
+-                    let together = earlier.get().together_with(scope);
+-                    earlier.insert(together);
+-                }
+-            }
+-        }
+-    }
+-    Ok(needs)
+-}
+-
+ /// Refuse a copy or a mip-chain fill from an image no level or layer of
+-/// which `written` says anything wrote: it holds no pixels to read.
++/// which `states` says anything wrote: it holds no pixels to read.
+ fn refuse_what_nothing_wrote(
+     graph: &RenderGraphOfOneCompile,
+     pass: &PassOfTheGraph,
+-    written: &[Vec<bool>],
++    states: &[StateOfOneResource],
+ ) -> Result<(), String> {
+     for access in pass
+         .accesses
+@@ -369,7 +312,7 @@ fn refuse_what_nothing_wrote(
+         if !resource.is_an_image() {
+             continue;
+         }
+-        if !written[access.resource].contains(&true) {
++        if !states[access.resource].holds_anything_written() {
+             return Err(match pass.kind {
+                 GraphPassKind::MipChainFill => format!(
+                     "surface {} has never been written, so its level 0 holds nothing to fill \
+@@ -386,13 +329,13 @@ fn refuse_what_nothing_wrote(
+     Ok(())
+ }
+ 
+-/// How each target of `pass` starts, as `written` finds it: a kept target
++/// How each target of `pass` starts, as `states` finds it: a kept target
+ /// nothing has written is cleared as never written, and one whose contents
+ /// do not matter is too.
+ fn how_each_target_starts(
+     graph: &RenderGraphOfOneCompile,
+     pass: &PassOfTheGraph,
+-    written: &[Vec<bool>],
++    states: &[StateOfOneResource],
+ ) -> Vec<AttachmentStart> {
+     pass.accesses
+         .iter()
+@@ -409,7 +352,7 @@ fn how_each_target_starts(
+                 TargetLoad::Keep => {
+                     let index =
+                         resource.subresource_index(access.levels.start, access.layers.start);
+-                    if !written[access.resource][index] {
++                    if !states[access.resource].was_written_at(index) {
+                         AttachmentStart::ClearedAsNeverWritten
+                     } else {
+                         AttachmentStart::Loaded
+@@ -426,7 +369,7 @@ fn how_each_target_starts(
+ fn leave_the_filled_chain_as_its_fill_does(
+     graph: &RenderGraphOfOneCompile,
+     pass: &PassOfTheGraph,
+-    states: &mut [Vec<SubresourceState>],
++    states: &mut [StateOfOneResource],
+ ) {
+     let transfer_read =
+         StagesAndAccesses::of(VulkanStage::ALL_TRANSFER, VulkanAccess::TRANSFER_READ);
+@@ -438,14 +381,17 @@ fn leave_the_filled_chain_as_its_fill_does(
+         let last_level = access.levels.end - 1;
+         for layer in access.layers.clone() {
+             for level in access.levels.start..last_level {
+-                states[access.resource][resource.subresource_index(level, layer)] =
++                states[access.resource].leave_one_subresource_in(
++                    resource,
++                    (layer, level),
+                     SubresourceState {
+                         reads: transfer_read,
+                         ..SubresourceState::visible_to(
+                             VulkanLayout::TRANSFER_SRC_OPTIMAL,
+                             transfer_read,
+                         )
+-                    };
++                    },
++                );
+             }
+         }
+     }
+@@ -458,25 +404,21 @@ fn leave_the_filled_chain_as_its_fill_does(
+ fn close_the_graph(
+     graph: &RenderGraphOfOneCompile,
+     touched: &[bool],
+-    states: &mut [Vec<SubresourceState>],
++    states: &mut [StateOfOneResource],
+ ) -> BarrierBatch {
+     let mut batch = BarrierBatchBeingPlanned::default();
+     for (index, resource) in graph.resources.iter().enumerate() {
+         if !touched[index] {
+             continue;
+         }
+-        let subresource_states = &mut states[index];
++        let state = &mut states[index];
+         let closing_access = match (resource.after_the_graph, resource.is_an_image()) {
+             (AfterTheGraph::LeftForLaterReaders, false) => Some(AccessScope::only_reading(
+                 where_a_later_reader_reads_a_buffer(),
+                 None,
+             )),
+             (AfterTheGraph::LeftForLaterReaders, true) => Some(resting_for_its_readers(resource)),
+-            (AfterTheGraph::KeptAsLeft, true)
+-                if subresource_states
+-                    .iter()
+-                    .any(|state| state.layout != subresource_states[0].layout) =>
+-            {
++            (AfterTheGraph::KeptAsLeft, true) if state.is_in_more_than_one_layout() => {
+                 Some(resting_for_its_readers(resource))
+             }
+             _ => None,
+@@ -484,18 +426,9 @@ fn close_the_graph(
+         let Some(closing_access) = closing_access else {
+             continue;
+         };
+-        for layer in 0..resource.array_layers {
+-            for level in 0..resource.mip_levels {
+-                let state = &mut subresource_states[resource.subresource_index(level, layer)];
+-                let barrier = state.barrier_before(&closing_access);
+-                if let Some(barrier) = &barrier {
+-                    add_to_the_batch(&mut batch, resource, layer, level, barrier);
+-                }
+-                // A later reader reads without telling the graph, so its read
+-                // is counted here for the next write to wait on.
+-                state.after(&closing_access, barrier.as_ref());
+-            }
+-        }
++        // A later reader reads without telling the graph, so its read is
++        // counted here for the next write to wait on.
++        state.access_the_whole(resource, &closing_access, &mut batch);
+     }
+     batch.planned()
+ }
+diff --git a/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/state_of_each_resource.rs b/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/state_of_each_resource.rs
+new file mode 100644
+index 000000000..40dc4c537
+--- /dev/null
++++ b/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/state_of_each_resource.rs
+@@ -0,0 +1,198 @@
++// Copyright (c) 2025 Tatolab LLC
++// SPDX-License-Identifier: GPL-3.0-only
++
++//! What the passes so far left one resource in: once for the whole of it
++//! while its levels and layers are all alike, and of each once a pass
++//! reaches only some of them.
++
++use super::barrier_planning::{BarrierBatchBeingPlanned, OneTransition};
++use super::scope_of_an_access::AccessScope;
++use super::{BarrierNeeded, GraphResource, GraphResourceKey, SubresourceState};
++
++/// What the passes so far left one subresource in.
++#[derive(Clone, Copy, PartialEq, Eq)]
++pub(super) struct StateOfOneSubresource {
++    state: SubresourceState,
++    /// Kept beside the state: a read moves a layout and writes nothing.
++    written: bool,
++}
++
++impl StateOfOneSubresource {
++    /// Take the barrier `scope` needs, and leave it as the access does.
++    fn accessed_by(&mut self, scope: &AccessScope) -> Option<BarrierNeeded> {
++        self.written |= scope.writes_anything();
++        let barrier = self.state.barrier_before(scope);
++        self.state.after(scope, barrier.as_ref());
++        barrier
++    }
++}
++
++/// What the passes so far left one resource in.
++pub(super) enum StateOfOneResource {
++    AlikeThroughout(StateOfOneSubresource),
++    /// By [`GraphResource::subresource_index`].
++    OfEachSubresource(Vec<StateOfOneSubresource>),
++}
++
++impl StateOfOneResource {
++    pub(super) fn as_it_enters(resource: &GraphResource) -> Self {
++        Self::AlikeThroughout(StateOfOneSubresource {
++            state: resource.entry,
++            written: !resource.entry.was_never_written(),
++        })
++    }
++
++    fn each(&self) -> &[StateOfOneSubresource] {
++        match self {
++            Self::AlikeThroughout(alike) => std::slice::from_ref(alike),
++            Self::OfEachSubresource(each) => each,
++        }
++    }
++
++    /// The state of the `(layer, level)` `subresource` of `resource`, told
++    /// apart from any others from here on.
++    fn told_apart(
++        &mut self,
++        resource: &GraphResource,
++        (layer, level): (u32, u32),
++    ) -> &mut StateOfOneSubresource {
++        if let Self::AlikeThroughout(alike) = *self
++            && resource.subresource_count() > 1
++        {
++            *self = Self::OfEachSubresource(vec![alike; resource.subresource_count()]);
++        }
++        match self {
++            Self::AlikeThroughout(alike) => alike,
++            Self::OfEachSubresource(each) => &mut each[resource.subresource_index(level, layer)],
++        }
++    }
++
++    /// Add to `batch` the barriers `scope`, an access of the whole of
++    /// `resource`, needs, and leave the resource as the access does.
++    pub(super) fn access_the_whole(
++        &mut self,
++        resource: &GraphResource,
++        scope: &AccessScope,
++        batch: &mut BarrierBatchBeingPlanned,
++    ) {
++        match self {
++            Self::AlikeThroughout(alike) => {
++                if let Some(barrier) = alike.accessed_by(scope) {
++                    add_for_the_whole(batch, resource, &barrier);
++                }
++            }
++            Self::OfEachSubresource(each) => {
++                for (layer, level) in resource.every_subresource() {
++                    let state = &mut each[resource.subresource_index(level, layer)];
++                    if let Some(barrier) = state.accessed_by(scope) {
++                        add_for_one_subresource(batch, resource, (layer, level), &barrier);
++                    }
++                }
++                if let [first, rest @ ..] = each.as_slice()
++                    && rest.iter().all(|state| state == first)
++                {
++                    *self = Self::AlikeThroughout(*first);
++                }
++            }
++        }
++    }
++
++    /// Add to `batch` the barrier `scope`, an access of the `(layer, level)`
++    /// `subresource` of `resource`, needs, and leave it as the access does.
++    pub(super) fn access_one_subresource(
++        &mut self,
++        resource: &GraphResource,
++        subresource: (u32, u32),
++        scope: &AccessScope,
++        batch: &mut BarrierBatchBeingPlanned,
++    ) {
++        if let Some(barrier) = self.told_apart(resource, subresource).accessed_by(scope) {
++            add_for_one_subresource(batch, resource, subresource, &barrier);
++        }
++    }
++
++    pub(super) fn leave_one_subresource_in(
++        &mut self,
++        resource: &GraphResource,
++        subresource: (u32, u32),
++        state: SubresourceState,
++    ) {
++        self.told_apart(resource, subresource).state = state;
++    }
++
++    pub(super) fn holds_anything_written(&self) -> bool {
++        self.each().iter().any(|subresource| subresource.written)
++    }
++
++    /// Whether anything wrote the subresource at `index`, by
++    /// [`GraphResource::subresource_index`].
++    pub(super) fn was_written_at(&self, index: usize) -> bool {
++        match self {
++            Self::AlikeThroughout(alike) => alike.written,
++            Self::OfEachSubresource(each) => each[index].written,
++        }
++    }
++
++    pub(super) fn is_in_more_than_one_layout(&self) -> bool {
++        let each = self.each();
++        each.iter()
++            .any(|subresource| subresource.state.layout != each[0].state.layout)
++    }
++
++    pub(super) fn standing_for_every_subresource(&self) -> SubresourceState {
++        SubresourceState::standing_for_every_one_of(self.each().iter().map(|each| each.state))
++    }
++}
++
++fn add_for_the_whole(
++    batch: &mut BarrierBatchBeingPlanned,
++    resource: &GraphResource,
++    barrier: &BarrierNeeded,
++) {
++    match transition_of(resource, barrier) {
++        Some(transition) => {
++            batch.add_whole_image(transition, 0..resource.mip_levels, 0..resource.array_layers)
++        }
++        None => add_for_a_buffer(batch, resource, barrier),
++    }
++}
++
++fn add_for_one_subresource(
++    batch: &mut BarrierBatchBeingPlanned,
++    resource: &GraphResource,
++    subresource: (u32, u32),
++    barrier: &BarrierNeeded,
++) {
++    match transition_of(resource, barrier) {
++        Some(transition) => batch.add_image_subresource(transition, subresource),
++        None => add_for_a_buffer(batch, resource, barrier),
++    }
++}
++
++/// `barrier` as a transition of `resource`'s image; `None` for a buffer.
++fn transition_of(resource: &GraphResource, barrier: &BarrierNeeded) -> Option<OneTransition> {
++    let GraphResourceKey::Image(image) = resource.key else {
++        return None;
++    };
++    Some(OneTransition {
++        image,
++        aspect: resource.aspect,
++        src: barrier.src,
++        dst: barrier.dst,
++        layouts: barrier.layouts?,
++    })
++}
++
++fn add_for_a_buffer(
++    batch: &mut BarrierBatchBeingPlanned,
++    resource: &GraphResource,
++    barrier: &BarrierNeeded,
++) {
++    match resource.key {
++        GraphResourceKey::Buffer(buffer) => batch.add_buffer(buffer, barrier),
++        GraphResourceKey::Image(image) => debug_assert!(
++            false,
++            "a barrier over image {image} with no layout, refused before any is planned"
++        ),
++    }
++}
+diff --git a/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/subresource_states.rs b/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/subresource_states.rs
+index 52cd0ee2e..3c99cdee1 100644
+--- a/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/subresource_states.rs
++++ b/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/subresource_states.rs
+@@ -177,11 +177,12 @@ impl SubresourceState {
+     /// One state standing for every one of `states`, as a registration
+     /// holds one for its whole image: their one layout, every write and read
+     /// any left, visible only where it is visible in all.
+-    pub(crate) fn standing_for_every_one_of(states: &[Self]) -> Self {
+-        let Some((first, rest)) = states.split_first() else {
++    pub(crate) fn standing_for_every_one_of(states: impl IntoIterator<Item = Self>) -> Self {
++        let mut states = states.into_iter();
++        let Some(first) = states.next() else {
+             return Self::never_written();
+         };
+-        rest.iter().fold(*first, |merged, state| Self {
++        states.fold(first, |merged, state| Self {
+             layout: merged.layout,
+             last_write: match (merged.last_write, state.last_write) {
+                 (LastWrite::In(first), LastWrite::In(second)) => LastWrite::In(first.and(second)),
+diff --git a/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/tests/every_topological_order_tests.rs b/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/tests/every_topological_order_tests.rs
+index 06ced2d93..d3d773671 100644
+--- a/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/tests/every_topological_order_tests.rs
++++ b/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/tests/every_topological_order_tests.rs
+@@ -499,3 +499,124 @@ fn a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_
+         "only {pairs_checked} pairs were checked"
+     );
+ }
++
++/// `pass` sampling again, where it samples an image whole: the whole of it in
++/// another stage, or one level of one layer of it, up to three times over.
++fn with_samples_repeated(
++    random: &mut Xorshift,
++    resources: &[GraphResource],
++    mut pass: PassOfTheGraph,
++) -> PassOfTheGraph {
++    let Some(sampled) = pass
++        .accesses
++        .first()
++        .filter(|access| access.kind == GraphAccessKind::SampledRead)
++        .cloned()
++    else {
++        return pass;
++    };
++    let resource = &resources[sampled.resource];
++    for _ in 0..random.below(4) {
++        let again = if random.one_in(2) {
++            GraphAccess {
++                shader_stages: random.pick(&[VulkanStage::VERTEX_SHADER, sampled.shader_stages]),
++                ..sampled.clone()
++            }
++        } else {
++            let level = random.below(u64::from(resource.mip_levels)) as u32;
++            let layer = random.below(u64::from(resource.array_layers)) as u32;
++            GraphAccess {
++                levels: level..level + 1,
++                layers: layer..layer + 1,
++                ..sampled.clone()
++            }
++        };
++        pass.accesses.insert(random.below(2) as usize, again);
++    }
++    pass
++}
++
++/// `graph` with every access of several levels or layers made one access of
++/// each, but for the mip-chain fills, whose source and levels filled are read
++/// off their two accesses.
++fn naming_each_subresource_apart(graph: &RenderGraphOfOneCompile) -> RenderGraphOfOneCompile {
++    let mut apart = graph.clone();
++    for pass in &mut apart.passes {
++        if pass.kind == GraphPassKind::MipChainFill {
++            continue;
++        }
++        pass.accesses = pass
++            .accesses
++            .iter()
++            .flat_map(|access| {
++                access
++                    .subresources_of(&graph.resources[access.resource])
++                    .map(|(layer, level)| GraphAccess {
++                        levels: level..level + 1,
++                        layers: layer..layer + 1,
++                        ..access.clone()
++                    })
++            })
++            .collect();
++    }
++    apart
++}
++
++/// Whether a pass of `graph` samples the whole of an image of more than one
++/// level or layer, and part of it again.
++fn samples_an_image_whole_and_in_part(graph: &RenderGraphOfOneCompile) -> bool {
++    graph.passes.iter().any(|pass| {
++        let names = |access: &GraphAccess| {
++            access
++                .subresources_of(&graph.resources[access.resource])
++                .count()
++        };
++        pass.accesses.iter().any(|whole| {
++            pass.accesses.iter().any(|part| {
++                (whole.resource, whole.kind) == (part.resource, part.kind)
++                    && names(whole) == graph.resources[whole.resource].subresource_count()
++                    && names(part) < names(whole)
++            })
++        })
++    })
++}
++
++/// An image's state is kept once while its passes name all of it, and the
++/// plan is the one keeping it for every level and layer makes.
++#[test]
++fn an_image_named_whole_compiles_as_one_named_level_by_level_does() {
++    let mut random = Xorshift(0x2545_f491_4f6c_dd1d);
++    let mut graphs_compiled = 0;
++    let mut graphs_mixing_whole_and_part = 0;
++    for graph_number in 0..4000 {
++        let resources = random_resources(&mut random);
++        let passes = (0..2 + random.below(6) as usize)
++            .map(|number| {
++                let pass = random_pass(&mut random, &resources, number);
++                with_samples_repeated(&mut random, &resources, pass)
++            })
++            .collect();
++        let graph = RenderGraphOfOneCompile { resources, passes };
++
++        let compiled = compile_the_render_graph(&graph);
++
++        assert_eq!(
++            compiled,
++            compile_the_render_graph(&naming_each_subresource_apart(&graph)),
++            "graph {graph_number} compiles otherwise named level by level\n{graph:#?}"
++        );
++        let Ok(compiled) = compiled else {
++            continue;
++        };
++        if let Err(why) = check_against_the_reference(&graph, &compiled) {
++            panic!("graph {graph_number} is unsound: {why}\n{graph:#?}\n{compiled:#?}");
++        }
++        graphs_compiled += 1;
++        graphs_mixing_whole_and_part += usize::from(samples_an_image_whole_and_in_part(&graph));
++    }
++    assert!(
++        graphs_compiled > 2000 && graphs_mixing_whole_and_part > 500,
++        "only {graphs_compiled} graphs compiled, {graphs_mixing_whole_and_part} of them naming an \
++         image whole and in part"
++    );
++}
+diff --git a/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/what_a_pass_needs.rs b/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/what_a_pass_needs.rs
+new file mode 100644
+index 000000000..c9784d674
+--- /dev/null
++++ b/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_compile/what_a_pass_needs.rs
+@@ -0,0 +1,134 @@
++// Copyright (c) 2025 Tatolab LLC
++// SPDX-License-Identifier: GPL-3.0-only
++
++//! What the accesses of one pass need of each resource together: once for a
++//! whole resource where every one of them covers all of it, else of each
++//! level and layer they name.
++
++use std::collections::{BTreeMap, btree_map::Entry};
++
++use super::scope_of_an_access::AccessScope;
++use super::{GraphAccess, GraphResource, PassOfTheGraph, RenderGraphOfOneCompile};
++
++/// What one pass needs of one resource.
++pub(super) enum NeedsOfOneResource {
++    /// Of every level and layer alike.
++    OfTheWhole(AccessScope),
++    /// Of just these subresources, each by its layer and level.
++    OfEachSubresource(BTreeMap<(u32, u32), AccessScope>),
++}
++
++/// Each resource `pass` names, in rising order of its place among the
++/// graph's, with what the pass's accesses need of it together; refused where
++/// two of them need one subresource in two layouts, and where one names an
++/// image as a buffer or a buffer as an image.
++pub(super) fn what_each_resource_needs(
++    graph: &RenderGraphOfOneCompile,
++    pass: &PassOfTheGraph,
++) -> Result<Vec<(usize, NeedsOfOneResource)>, String> {
++    let mut needs: Vec<(usize, NeedsOfOneResource)> = Vec::with_capacity(pass.accesses.len());
++    for access in &pass.accesses {
++        let resource = &graph.resources[access.resource];
++        let scope = access.scope_over(resource);
++        refuse_an_image_named_as_a_buffer_or_a_buffer_as_an_image(resource, &scope)?;
++        match needs
++            .iter_mut()
++            .find(|(named, _)| *named == access.resource)
++        {
++            None => needs.push((
++                access.resource,
++                needs_of_one_access(access, resource, scope),
++            )),
++            Some((_, NeedsOfOneResource::OfTheWhole(earlier)))
++                if access.covers_the_whole_of(resource) =>
++            {
++                *earlier = both_in_one_layout(resource, (0, 0), earlier, scope)?;
++            }
++            Some((_, earlier)) => add_to_each_subresource(earlier, access, resource, scope)?,
++        }
++    }
++    needs.sort_unstable_by_key(|(resource, _)| *resource);
++    Ok(needs)
++}
++
++fn needs_of_one_access(
++    access: &GraphAccess,
++    resource: &GraphResource,
++    scope: AccessScope,
++) -> NeedsOfOneResource {
++    if access.covers_the_whole_of(resource) {
++        NeedsOfOneResource::OfTheWhole(scope)
++    } else {
++        NeedsOfOneResource::OfEachSubresource(
++            access
++                .subresources_of(resource)
++                .map(|subresource| (subresource, scope))
++                .collect(),
++        )
++    }
++}
++
++/// Add `scope` to what `earlier` needs of each subresource `access` names,
++/// told apart from here on where `earlier` needed the whole alike.
++fn add_to_each_subresource(
++    earlier: &mut NeedsOfOneResource,
++    access: &GraphAccess,
++    resource: &GraphResource,
++    scope: AccessScope,
++) -> Result<(), String> {
++    let mut scopes = match earlier {
++        NeedsOfOneResource::OfTheWhole(whole) => resource
++            .every_subresource()
++            .map(|subresource| (subresource, *whole))
++            .collect(),
++        NeedsOfOneResource::OfEachSubresource(scopes) => std::mem::take(scopes),
++    };
++    for subresource in access.subresources_of(resource) {
++        match scopes.entry(subresource) {
++            Entry::Vacant(first) => {
++                first.insert(scope);
++            }
++            Entry::Occupied(mut noted) => {
++                let together = both_in_one_layout(resource, subresource, noted.get(), scope)?;
++                noted.insert(together);
++            }
++        }
++    }
++    *earlier = NeedsOfOneResource::OfEachSubresource(scopes);
++    Ok(())
++}
++
++/// What `earlier` and `scope` need together of the `(layer, level)`
++/// `subresource` of `resource`; refused where they need it in two layouts.
++fn both_in_one_layout(
++    resource: &GraphResource,
++    (layer, level): (u32, u32),
++    earlier: &AccessScope,
++    scope: AccessScope,
++) -> Result<AccessScope, String> {
++    if earlier.layout != scope.layout {
++        return Err(format!(
++            "level {level} of layer {layer} of {:?} is named in two layouts",
++            resource.name
++        ));
++    }
++    Ok(earlier.together_with(scope))
++}
++
++fn refuse_an_image_named_as_a_buffer_or_a_buffer_as_an_image(
++    resource: &GraphResource,
++    scope: &AccessScope,
++) -> Result<(), String> {
++    if resource.is_an_image() == scope.layout.is_some() {
++        return Ok(());
++    }
++    let (is, named_as) = if resource.is_an_image() {
++        ("an image", "a buffer")
++    } else {
++        ("a buffer", "an image")
++    };
++    Err(format!(
++        "{:?} is {is}, and the pass names it as {named_as}",
++        resource.name
++    ))
++}
+diff --git a/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_of_the_lowered_passes.rs b/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_of_the_lowered_passes.rs
+index 00b880f37..3b5f3640f 100644
+--- a/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_of_the_lowered_passes.rs
++++ b/runtime/streamlib-engine/src/core/context/gpu_context/render_graph_of_the_lowered_passes.rs
+@@ -121,14 +121,14 @@ impl RenderGraphOfAPassList {
+         place_of_each_resource: &mut HashMap<GraphResourceKey, usize>,
+         access: &LoweredAccess,
+     ) -> Option<usize> {
+-        let registration = access.resource.texture_registration();
++        let registration = access.resource().texture_registration();
+         let key = match registration {
+             Some(registration) => key_of_the_image_of(registration)?,
+-            None => GraphResourceKey::Buffer(access.resource.vulkan_buffer()?.as_raw()),
++            None => GraphResourceKey::Buffer(access.resource().vulkan_buffer()?.as_raw()),
+         };
+         let place = *place_of_each_resource.entry(key).or_insert_with(|| {
+             self.graph.resources.push(match registration {
+-                Some(registration) => an_image_of_the_graph(key, &access.surface_id, registration),
++                Some(registration) => an_image_of_the_graph(key, access.surface_id(), registration),
+                 None => a_buffer_of_the_graph(key, access),
+             });
+             self.registrations_of_each_image.push(Vec::new());
+@@ -226,7 +226,7 @@ fn an_image_of_the_graph(
+ /// buffer either can write waits for them, and makes visible what another
+ /// process wrote.
+ fn a_buffer_of_the_graph(key: GraphResourceKey, access: &LoweredAccess) -> GraphResource {
+-    let written_by_dispatches_or_copies = match &access.resource {
++    let written_by_dispatches_or_copies = match access.resource() {
+         BoundResource::StorageBuffer(buffer) | BoundResource::GeometryBuffer(buffer) => {
+             buffer.usages().contains(BufferUsages::STORAGE)
+         }
+@@ -248,7 +248,7 @@ fn a_buffer_of_the_graph(key: GraphResourceKey, access: &LoweredAccess) -> Graph
+     };
+     GraphResource {
+         key,
+-        name: access.surface_id.clone(),
++        name: access.surface_id().to_owned(),
+         mip_levels: 1,
+         array_layers: 1,
+         aspect: ImageAspect::Color,
+@@ -274,7 +274,7 @@ fn come_back_to_the_layout_it_entered_in(resource: &mut GraphResource) {
+ 
+ /// Why `pass` cannot run with `access`, whose texture has no image.
+ fn refusal_of_a_texture_with_no_image(pass: &LoweredPass, access: &LoweredAccess) -> Error {
+-    let surface_id = &access.surface_id;
++    let surface_id = access.surface_id();
+     Error::GpuError(match pass {
+         LoweredPass::MipChainFill(_) => {
+             format!(

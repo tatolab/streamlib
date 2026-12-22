@@ -1,0 +1,8 @@
+Sweeps on 2b9fec472
+  ci profile, bundled lavapipe (rerun with the microphone restored): Summary [  68.791s] 5111 tests run: 5111 passed, 5 skipped
+  ci-synchronization-validation, bundled lavapipe: Summary [  78.931s] 3525 tests run: 3525 passed, 4 skipped
+  ci-the-validation-layer-reports-an-error, bundled lavapipe: Summary [   0.081s] 2 tests run: 2 passed, 3527 skipped
+  skip-line checker: exit 0
+  rig sweep 1 (ci-synchronization-validation, RTX 3090): Summary [ 390.129s] 3525 tests run: 3525 passed, 4 skipped
+  rig sweep 2 (ci-synchronization-validation, RTX 3090): Summary [ 360.721s] 3525 tests run: 3525 passed, 4 skipped
+  rig sweep 3 (ci-synchronization-validation, RTX 3090): Summary [ 355.270s] 3525 tests run: 3525 passed, 4 skipped

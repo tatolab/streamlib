@@ -1,0 +1,8 @@
+root=/tmp/tl-rHWXwX start 11:34:07
+Rbmndbaq5udcmzftaiqx3pp3l-1 queued: open of ~/worktrees/t1091-work/tat-1084-work/video/after/project
+  follow it: tatolab logs -f --dir ~/worktrees/t1091-work/tat-1084-work/video/after/project
+first frame 11:34:14
+read from 1797438954.987933468
+read-track exit=1 to 1797438971.999298783
+Rbmndbaq5udcmzftaiqx3pp3l-2 queued: remove of ~/worktrees/t1091-work/tat-1084-work/video/after/project
+tatolabd exit=0 11:36:16

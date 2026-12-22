@@ -1,0 +1,8 @@
+Sweeps on 58482a48a
+  ci profile, bundled lavapipe: Summary [  61.908s] 5100 tests run: 5100 passed, 5 skipped
+  ci-synchronization-validation, bundled lavapipe: Summary [  61.606s] 3519 tests run: 3519 passed, 4 skipped
+  ci-the-validation-layer-reports-an-error, bundled lavapipe: Summary [   0.065s] 2 tests run: 2 passed, 3521 skipped
+  skip-line checker: exit 0
+  rig sweep 1 (ci-synchronization-validation, RTX 3090): Summary [ 352.177s] 3519 tests run: 3519 passed, 4 skipped
+  rig sweep 2 (ci-synchronization-validation, RTX 3090): Summary [ 351.537s] 3519 tests run: 3519 passed, 4 skipped
+  rig sweep 3 (ci-synchronization-validation, RTX 3090): Summary [ 351.099s] 3519 tests run: 3519 passed, 4 skipped

@@ -1,0 +1,82 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What each lowered pass reads and writes, as the render graph plans its
+//! barriers from it.
+
+use super::super::pass_declaration::{AccessUsage, PassDeclaration, ResourceAccess};
+use super::super::render_graph_compile::{
+    GraphAccessKind, GraphPassKind, kind_of_the_access, shader_stages_of,
+};
+use super::{BoundResource, PassListBoundForOneSubmission};
+use crate::core::error::Result;
+use crate::host_rhi::HostTextureExt;
+use crate::vulkan::rhi::VulkanStage;
+use std::ops::Range;
+
+/// One access a lowered pass makes, of the resource it is bound to.
+pub(crate) struct LoweredAccess {
+    pub(crate) surface_id: String,
+    pub(crate) resource: BoundResource,
+    pub(crate) kind: GraphAccessKind,
+    pub(crate) shader_stages: VulkanStage,
+    pub(crate) levels: Range<u32>,
+    pub(crate) layers: Range<u32>,
+}
+
+/// Every access `pass` declares, bound by `bound`, its targets last: the
+/// color targets by the location each is drawn at, then the depth target.
+pub(super) fn the_accesses_of(
+    bound: &PassListBoundForOneSubmission,
+    pass: &PassDeclaration,
+) -> Result<Vec<LoweredAccess>> {
+    let pass_kind = GraphPassKind::of_the_declared(&pass.kind);
+    let mut declared: Vec<&ResourceAccess> = pass.accesses.iter().collect();
+    declared.sort_by_key(|access| match access.usage {
+        AccessUsage::ColorTarget { location } => (1, location),
+        AccessUsage::DepthTarget => (2, 0),
+        _ => (0, 0),
+    });
+    declared
+        .into_iter()
+        .map(|access| {
+            let (surface_id, resource) = bound.bound_of_the_access(access)?;
+            let (levels, layers) = the_subresources_reached(access, resource, pass_kind);
+            Ok(LoweredAccess {
+                surface_id: surface_id.clone(),
+                resource: resource.clone(),
+                kind: kind_of_the_access(access, pass_kind),
+                shader_stages: shader_stages_of(access.stages),
+                levels,
+                layers,
+            })
+        })
+        .collect()
+}
+
+/// The levels and array layers of `resource`'s image that `access` reaches.
+/// A copy names one level of its sides but reaches every level and face the
+/// two share, and a volume's slices are drawn as layers though its image has
+/// one.
+fn the_subresources_reached(
+    access: &ResourceAccess,
+    resource: &BoundResource,
+    pass_kind: GraphPassKind,
+) -> (Range<u32>, Range<u32>) {
+    let BoundResource::Texture(registration) = resource else {
+        return (0..1, 0..1);
+    };
+    let texture = registration.texture().vulkan_inner();
+    let every_level = 0..texture.mip_level_count();
+    let every_layer = 0..texture.array_layer_count();
+    if pass_kind == GraphPassKind::Copy {
+        return (every_level, every_layer);
+    }
+    if every_layer.end == 1 {
+        return (access.subresources.mip_levels.clone(), every_layer);
+    }
+    (
+        access.subresources.mip_levels.clone(),
+        access.subresources.array_layers.clone(),
+    )
+}

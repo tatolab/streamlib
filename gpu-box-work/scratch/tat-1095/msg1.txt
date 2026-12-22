@@ -1,0 +1,11 @@
+feat(engine): one compile's lists are ordered across nodes, checked against the states the lists before them leave, and submitted in one batch (TAT-1095)
+
+The lists of one compile are ordered at their joint submit: a list that only
+reads what another writes runs after the writer. Two writers of one
+subresource keep the order given, and where lists would wait for each other in
+a ring, the first of them reads what was there before. The states each list's
+images enter in are then checked in that order, as before, and the command
+buffers go to the queue in one SubmitInfo2, which signals each completion
+timeline once.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

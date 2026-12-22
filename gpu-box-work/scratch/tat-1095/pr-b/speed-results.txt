@@ -1,0 +1,169 @@
+Speed results, part B of TAT-1095, RTX 3090, release builds, 10 s measured a run.
+main is 852be048f, from before part A. Part A is c6f9091ac, the same tree as main 232c30aae. Part B is c9ff60ece.
+The three alternate within each round; values are in round order.
+From about round 4 of cubes moving, all three got about 0.5 ms slower: Chrome was in use on the desktop. So compare within a round: the "B minus" lines do.
+No containers ran. No run was stopped or left out.
+
+virtual-set-50-materials-cubes-moving, scene render 1, 8 rounds (ms; gaps are a count)
+  whole frame
+    main 852be048f      16.00  15.99  15.93  16.52  16.51  16.65  16.95  16.95 | median 16.52 range 15.93-16.95
+    part A c6f9091ac    16.00  16.30  16.28  16.93  16.28  17.03  16.10  16.71 | median 16.29 range 16.00-17.03
+    part B c9ff60ece    15.96  15.69  16.72  16.50  16.30  16.34  16.47  16.26 | median 16.32 range 15.69-16.72
+    B minus main        -0.04  -0.31  +0.79  -0.02  -0.21  -0.31  -0.48  -0.68 | median -0.26
+    B minus part A      -0.04  -0.62  +0.44  -0.43  +0.02  -0.69  +0.37  -0.45 | median -0.23
+  recording
+    main 852be048f       0.98   0.98   0.96   1.01   1.02   1.03   1.03   1.04 | median 1.01 range 0.96-1.04
+    part A c6f9091ac     0.91   0.91   0.93   0.96   0.94   0.96   0.92   0.96 | median 0.93 range 0.91-0.96
+    part B c9ff60ece     0.78   0.75   0.83   0.81   0.80   0.80   0.81   0.80 | median 0.80 range 0.75-0.83
+    B minus main        -0.20  -0.23  -0.14  -0.20  -0.22  -0.22  -0.23  -0.24 | median -0.22
+    B minus part A      -0.13  -0.16  -0.10  -0.15  -0.15  -0.16  -0.12  -0.16 | median -0.15
+  binding resolution
+    main 852be048f       2.44   2.46   2.48   2.48   2.49   2.45   2.55   2.53 | median 2.48 range 2.44-2.55
+    part A c6f9091ac     2.51   2.58   2.59   2.61   2.53   2.67   2.56   2.59 | median 2.58 range 2.51-2.67
+    part B c9ff60ece     2.55   2.54   2.59   2.58   2.63   2.59   2.61   2.54 | median 2.58 range 2.54-2.63
+    B minus main        +0.12  +0.08  +0.11  +0.10  +0.13  +0.13  +0.06  +0.01 | median +0.11
+    B minus part A      +0.04  -0.04  +0.01  -0.03  +0.09  -0.09  +0.05  -0.05 | median -0.01
+  GPU time
+    main 852be048f      10.32  10.41  10.41  10.36  10.45  10.46  10.46  10.48 | median 10.43 range 10.32-10.48
+    part A c6f9091ac    10.32  10.38  10.41  10.44  10.43  10.44  10.42  10.44 | median 10.43 range 10.32-10.44
+    part B c9ff60ece     8.55   8.58   8.62   8.62   8.63   8.61   8.64   8.63 | median 8.62 range 8.55-8.64
+    B minus main        -1.78  -1.83  -1.79  -1.73  -1.82  -1.85  -1.82  -1.85 | median -1.82
+    B minus part A      -1.77  -1.80  -1.79  -1.82  -1.80  -1.84  -1.79  -1.81 | median -1.80
+  frame period p99
+    main 852be048f      23.88  23.93  24.25  25.69  25.70  25.69  25.87  25.99 | median 25.69 range 23.88-25.99
+    part A c6f9091ac    24.62  24.85  24.46  25.41  24.16  26.69  25.86  27.17 | median 25.13 range 24.16-27.17
+    part B c9ff60ece    25.74  23.28  25.95  24.71  24.54  24.66  25.93  24.84 | median 24.77 range 23.28-25.95
+    B minus main        +1.85  -0.65  +1.70  -0.99  -1.16  -1.02  +0.06  -1.15 | median -0.82
+    B minus part A      +1.12  -1.57  +1.49  -0.70  +0.38  -2.02  +0.08  -2.33 | median -0.31
+  frame gaps
+    main 852be048f          2      1      3      8      7      8      8     15 | median 7.50 range 1.00-15.00
+    part A c6f9091ac        5      5      1      9      0     21     14     17 | median 7.00 range 0.00-21.00
+    part B c9ff60ece       15      2     13      4      4      4     16      4 | median 4.00 range 2.00-16.00
+    B minus main          +13     +1    +10     -4     -3     -4     +8    -11 | median -1.00
+    B minus part A        +10     -3    +12     -5     +4    -17     +2    -13 | median -0.50
+
+two-scene-renders, scene render 1, 3 rounds (ms; gaps are a count)
+  whole frame
+    main 852be048f       5.49   5.38   5.63 | median 5.49 range 5.38-5.63
+    part A c6f9091ac     5.65   5.34   5.68 | median 5.65 range 5.34-5.68
+    part B c9ff60ece     5.65   5.80   5.70 | median 5.70 range 5.65-5.80
+    B minus main        +0.16  +0.42  +0.08 | median +0.16
+    B minus part A      -0.01  +0.46  +0.03 | median +0.03
+  recording
+    main 852be048f       0.40   0.39   0.41 | median 0.40 range 0.39-0.41
+    part A c6f9091ac     0.41   0.42   0.43 | median 0.42 range 0.41-0.43
+    part B c9ff60ece     0.39   0.38   0.40 | median 0.39 range 0.38-0.40
+    B minus main        -0.01  -0.02  -0.01 | median -0.01
+    B minus part A      -0.02  -0.04  -0.03 | median -0.03
+  binding resolution
+    main 852be048f       0.88   0.88   0.86 | median 0.88 range 0.86-0.88
+    part A c6f9091ac     0.93   0.89   0.93 | median 0.93 range 0.89-0.93
+    part B c9ff60ece     0.95   0.98   1.03 | median 0.98 range 0.95-1.03
+    B minus main        +0.07  +0.10  +0.17 | median +0.10
+    B minus part A      +0.03  +0.09  +0.09 | median +0.09
+  GPU time
+    main 852be048f       6.03   6.06   6.06 | median 6.06 range 6.03-6.06
+    part A c6f9091ac     6.03   6.04   6.08 | median 6.04 range 6.03-6.08
+    part B c9ff60ece     5.86   5.91   5.87 | median 5.87 range 5.86-5.91
+    B minus main        -0.18  -0.16  -0.20 | median -0.18
+    B minus part A      -0.18  -0.14  -0.21 | median -0.18
+  frame period p99
+    main 852be048f      17.53  17.51  17.57 | median 17.53 range 17.51-17.57
+    part A c6f9091ac    17.48  17.52  17.56 | median 17.52 range 17.48-17.56
+    part B c9ff60ece    17.55  17.51  17.52 | median 17.52 range 17.51-17.55
+    B minus main        +0.01  +0.00  -0.05 | median +0.00
+    B minus part A      +0.07  -0.01  -0.05 | median -0.01
+  frame gaps
+    main 852be048f          0      0      0 | median 0.00 range 0.00-0.00
+    part A c6f9091ac        0      0      0 | median 0.00 range 0.00-0.00
+    part B c9ff60ece        0      0      1 | median 0.00 range 0.00-1.00
+    B minus main           +0     +0     +1 | median +0.00
+    B minus part A         +0     +0     +1 | median +0.00
+
+two-scene-renders, scene render 2, 3 rounds (ms; gaps are a count)
+  whole frame
+    main 852be048f       5.48   5.37   5.63 | median 5.48 range 5.37-5.63
+    part A c6f9091ac     5.66   5.32   5.68 | median 5.66 range 5.32-5.68
+    part B c9ff60ece     5.66   5.77   5.70 | median 5.70 range 5.66-5.77
+    B minus main        +0.18  +0.40  +0.08 | median +0.18
+    B minus part A      +0.00  +0.45  +0.03 | median +0.03
+  recording
+    main 852be048f       0.42   0.42   0.42 | median 0.42 range 0.42-0.42
+    part A c6f9091ac     0.45   0.38   0.41 | median 0.41 range 0.38-0.45
+    part B c9ff60ece     0.37   0.40   0.37 | median 0.37 range 0.37-0.40
+    B minus main        -0.04  -0.02  -0.05 | median -0.04
+    B minus part A      -0.08  +0.02  -0.04 | median -0.04
+  binding resolution
+    main 852be048f       0.88   0.91   0.95 | median 0.91 range 0.88-0.95
+    part A c6f9091ac     0.97   0.96   0.95 | median 0.96 range 0.95-0.97
+    part B c9ff60ece     0.99   1.00   0.94 | median 0.99 range 0.94-1.00
+    B minus main        +0.11  +0.09  -0.01 | median +0.09
+    B minus part A      +0.02  +0.04  -0.01 | median +0.02
+  GPU time
+    main 852be048f       6.06   6.06   6.08 | median 6.06 range 6.06-6.08
+    part A c6f9091ac     6.05   6.04   6.07 | median 6.05 range 6.04-6.07
+    part B c9ff60ece     5.75   5.86   5.91 | median 5.86 range 5.75-5.91
+    B minus main        -0.31  -0.20  -0.17 | median -0.20
+    B minus part A      -0.30  -0.17  -0.16 | median -0.17
+  frame period p99
+    main 852be048f      17.54  17.53  17.52 | median 17.53 range 17.52-17.54
+    part A c6f9091ac    17.60  17.49  17.56 | median 17.56 range 17.49-17.60
+    part B c9ff60ece    17.53  17.51  17.54 | median 17.53 range 17.51-17.54
+    B minus main        -0.01  -0.01  +0.01 | median -0.01
+    B minus part A      -0.07  +0.02  -0.03 | median -0.03
+  frame gaps
+    main 852be048f          0      0      0 | median 0.00 range 0.00-0.00
+    part A c6f9091ac        0      0      0 | median 0.00 range 0.00-0.00
+    part B c9ff60ece        0      0      0 | median 0.00 range 0.00-0.00
+    B minus main           +0     +0     +0 | median +0.00
+    B minus part A         +0     +0     +0 | median +0.00
+
+virtual-set-50-materials-camera-orbiting, scene render 1, 3 rounds (ms; gaps are a count)
+  whole frame
+    main 852be048f      11.89  11.71  12.07 | median 11.89 range 11.71-12.07
+    part A c6f9091ac    12.03  11.86  12.03 | median 12.03 range 11.86-12.03
+    part B c9ff60ece    11.46  12.01  11.90 | median 11.90 range 11.46-12.01
+    B minus main        -0.43  +0.30  -0.17 | median -0.17
+    B minus part A      -0.58  +0.16  -0.13 | median -0.13
+  recording
+    main 852be048f       0.95   0.95   0.98 | median 0.95 range 0.95-0.98
+    part A c6f9091ac     0.92   0.90   0.91 | median 0.91 range 0.90-0.92
+    part B c9ff60ece     0.72   0.77   0.77 | median 0.77 range 0.72-0.77
+    B minus main        -0.24  -0.19  -0.21 | median -0.21
+    B minus part A      -0.20  -0.13  -0.14 | median -0.14
+  binding resolution
+    main 852be048f       2.40   2.34   2.41 | median 2.40 range 2.34-2.41
+    part A c6f9091ac     2.53   2.49   2.51 | median 2.51 range 2.49-2.53
+    part B c9ff60ece     2.51   2.56   2.51 | median 2.51 range 2.51-2.56
+    B minus main        +0.11  +0.22  +0.10 | median +0.11
+    B minus part A      -0.02  +0.07  -0.01 | median -0.01
+  GPU time
+    main 852be048f       7.18   7.19   7.21 | median 7.19 range 7.18-7.21
+    part A c6f9091ac     7.17   7.18   7.18 | median 7.18 range 7.17-7.18
+    part B c9ff60ece     5.81   5.78   5.75 | median 5.78 range 5.75-5.81
+    B minus main        -1.37  -1.42  -1.46 | median -1.42
+    B minus part A      -1.35  -1.40  -1.44 | median -1.40
+  frame period p99
+    main 852be048f      20.25  21.05  20.77 | median 20.77 range 20.25-21.05
+    part A c6f9091ac    20.89  21.02  21.67 | median 21.02 range 20.89-21.67
+    part B c9ff60ece    21.11  21.42  20.43 | median 21.11 range 20.43-21.42
+    B minus main        +0.86  +0.37  -0.34 | median +0.37
+    B minus part A      +0.23  +0.40  -1.24 | median +0.23
+  frame gaps
+    main 852be048f          0      0      1 | median 0.00 range 0.00-1.00
+    part A c6f9091ac        0      0      0 | median 0.00 range 0.00-0.00
+    part B c9ff60ece        0      0      0 | median 0.00 range 0.00-0.00
+    B minus main           +0     +0     -1 | median +0.00
+    B minus part A         +0     +0     +0 | median +0.00
+
+== Where the GPU time goes: one instrumented run per commit and scene, medians of 600 frames, microseconds
+cubes moving      part A: frame 10446, MaterialX draws 4700    part B: frame 8628, MaterialX draws 2925
+camera orbiting   part A: frame  7102, MaterialX draws 4605    part B: frame 5820, MaterialX draws 3130
+Per frame of 54 passes, part A to part B: rendering scopes 53 to 22, targets loaded 68 to 6, barriers before passes 120 to 58, targets not stored 0 to 2, passes culled 0 and 0.
+
+== Kept compiles, one instrumented 32 s run a scene
+scene              compiles of retained programs, last at    hits after that
+two scenes         16, 6.1 s                                 2924 in 24.4 s, no miss
+camera orbiting    8, 14.9 s                                 1095 in 18.2 s, no miss
+cubes moving       10, 16.3 s                                813 in 14.1 s, no miss
+With cubes moving, 1376 one-shot lists of one pass each were also compiled in those 14.1 s, about 2 a frame. A one-shot list never keeps its compile. They were not traced or timed on their own.

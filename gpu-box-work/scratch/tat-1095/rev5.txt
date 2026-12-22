@@ -1,0 +1,77 @@
+# pixbuf Summary [   1.892s] 1 test run: 0 passed, 1 failed, 3852 skipped
+    a_list_samples_what_a_pixel_buffer_copy_writes
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error VUID-vkCmdDraw-None-09600: vkQueueSubmit2(): pSubmits[0] command buffer VkCommandBuffer 0x7cc418726300 expects VkImage 0x2d000000002d (subresource: aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, mipLevel = 0, arrayLayer = 0) to be in layout VK_IMAGE_LAYOUT_
+      * Vulkan validation error VUID-vkCmdDraw-None-09600: vkQueueSubmit2(): pSubmits[0] command buffer VkCommandBuffer 0x7cc418726300 expects VkImage 0x2d000000002d (subresource: aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, mipLevel = 0, arrayLayer = 0) to be in layout VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL--instead, current layout is VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL.
+      ! VUID-vkCmdDraw-None-09600
+# convdst Summary [   1.885s] 1 test run: 0 passed, 1 failed, 3852 skipped
+    a_list_samples_what_a_color_conversion_writes
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error VUID-vkCmdDraw-None-09600: vkQueueSubmit2(): pSubmits[0] command buffer VkCommandBuffer 0x7dada087f500 expects VkImage 0x2d000000002d (subresource: aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, mipLevel = 0, arrayLayer = 0) to be in layout VK_IMAGE_LAYOUT_
+      * Vulkan validation error VUID-vkCmdDraw-None-09600: vkQueueSubmit2(): pSubmits[0] command buffer VkCommandBuffer 0x7dada087f500 expects VkImage 0x2d000000002d (subresource: aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, mipLevel = 0, arrayLayer = 0) to be in layout VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL--instead, current layout is VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL.
+      ! VUID-vkCmdDraw-None-09600
+# convsrc Summary [   1.895s] 1 test run: 0 passed, 1 failed, 3852 skipped
+    a_list_samples_a_texture_a_color_conversion_read
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error VUID-vkCmdDraw-None-09600: vkQueueSubmit2(): pSubmits[0] command buffer VkCommandBuffer 0x7229c0817cb0 expects VkImage 0x2d000000002d (subresource: aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, mipLevel = 0, arrayLayer = 0) to be in layout VK_IMAGE_LAYOUT_
+      * Vulkan validation error VUID-vkCmdDraw-None-09600: vkQueueSubmit2(): pSubmits[0] command buffer VkCommandBuffer 0x7229c0817cb0 expects VkImage 0x2d000000002d (subresource: aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, mipLevel = 0, arrayLayer = 0) to be in layout VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL--instead, current layout is VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL.
+      ! VUID-vkCmdDraw-None-09600
+# acqback Summary [   2.374s] 4 tests run: 0 passed, 4 failed, 3849 skipped
+    a_list_samples_a_texture_acquired_back | a_second_resolver_waits_for_the_acquire_back_the_first_runs | a_texture_acquired_back_from_a_helper_signals_its_completion_timeline | an_acquire_back_refused_before_its_submit_leaves_the_release_for_the_next_resolver
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error VUID-vkCmdDraw-None-09600: vkQueueSubmit2(): pSubmits[0] command buffer VkCommandBuffer 0x7e0f7887f200 expects VkImage 0x2d000000002d (subresource: aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, mipLevel = 0, arrayLayer = 0) to be in layout VK_IMAGE_LAYOUT_
+      >     assertion `left == right` failed       left: VulkanLayout(0)
+      >     assertion `left == right` failed: the next resolver reads the layout the helper left the texture in       left: VulkanLayout(0)
+      * Vulkan validation error VUID-vkCmdDraw-None-09600: vkQueueSubmit2(): pSubmits[0] command buffer VkCommandBuffer 0x7e0f7887f200 expects VkImage 0x2d000000002d (subresource: aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, mipLevel = 0, arrayLayer = 0) to be in layout VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL--instead, current layout is VK_IMAGE_LAYOUT_GENERAL.
+      ! VUID-vkCmdDraw-None-09600
+# rgbadst Summary [   1.902s] 1 test run: 0 passed, 1 failed, 3852 skipped
+    a_pass_list_samples_what_an_rgba_conversion_writes
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error VUID-vkCmdDraw-None-09600: vkQueueSubmit2(): pSubmits[0] command buffer VkCommandBuffer 0x79d40c87ead0 expects VkImage 0x340000000034 (subresource: aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, mipLevel = 0, arrayLayer = 0) to be in layout VK_IMAGE_LAYOUT_
+      * Vulkan validation error VUID-vkCmdDraw-None-09600: vkQueueSubmit2(): pSubmits[0] command buffer VkCommandBuffer 0x79d40c87ead0 expects VkImage 0x340000000034 (subresource: aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, mipLevel = 0, arrayLayer = 0) to be in layout VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL--instead, current layout is VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL.
+      ! VUID-vkCmdDraw-None-09600
+# stage Summary [   1.895s] 1 test run: 0 passed, 1 failed, 3852 skipped
+    a_pass_list_samples_the_texture_a_conversion_read
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error VUID-vkCmdDraw-None-09600: vkQueueSubmit2(): pSubmits[0] command buffer VkCommandBuffer 0x702d4c793270 expects VkImage 0x4d000000004d (subresource: aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, mipLevel = 0, arrayLayer = 0) to be in layout VK_IMAGE_LAYOUT_
+      * Vulkan validation error VUID-vkCmdDraw-None-09600: vkQueueSubmit2(): pSubmits[0] command buffer VkCommandBuffer 0x702d4c793270 expects VkImage 0x4d000000004d (subresource: aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, mipLevel = 0, arrayLayer = 0) to be in layout VK_IMAGE_LAYOUT_GENERAL--instead, current layout is VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL.
+      ! VUID-vkCmdDraw-None-09600
+# rtstage Summary [   5.762s] 11 tests run: 8 passed, 3 failed, 3842 skipped
+    a_pass_list_waits_for_a_trace_writing_its_image | a_trace_signals_the_completion_timeline_of_the_storage_image_it_writes | a_trace_waits_for_a_pass_list_writing_its_image
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error SYNC-HAZARD-WRITE-AFTER-WRITE: vkQueueSubmit2(): WRITE_AFTER_WRITE hazard detected. vkCmdTraceRaysKHR (from VkCommandBuffer 0x710e00722420 submitted on the current VkQueue 0x710e7065e2a0) writes to VkImage 0x560000000056, which was previously written
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error SYNC-HAZARD-WRITE-AFTER-WRITE: vkQueueSubmit2(): WRITE_AFTER_WRITE hazard detected. vkCmdTraceRaysKHR (from VkCommandBuffer 0x7850088e52e0 submitted on the current VkQueue 0x78507865e830) writes to VkImage 0x560000000056, which was previously written
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error SYNC-HAZARD-WRITE-AFTER-WRITE: vkSignalSemaphore(): WRITE_AFTER_WRITE hazard detected. vkCmdPipelineBarrier2 (from VkCommandBuffer 0x7484b09282a0 submitted on the current VkQueue 0x74852465eb80) writes to VkImage 0x560000000056, which was previously 
+      * Vulkan validation error SYNC-HAZARD-WRITE-AFTER-WRITE: vkQueueSubmit2(): WRITE_AFTER_WRITE hazard detected. vkCmdTraceRaysKHR (from VkCommandBuffer 0x710e00722420 submitted on the current VkQueue 0x710e7065e2a0) writes to VkImage 0x560000000056, which was previously written during an image layout transition initiated by vkCmdPipelineBarrier2 (from VkCommandBuffer 0x710e04002c60 submitted on VkQueue 0x710e7065e2a0). 
+      * Vulkan validation error SYNC-HAZARD-WRITE-AFTER-WRITE: vkQueueSubmit2(): WRITE_AFTER_WRITE hazard detected. vkCmdTraceRaysKHR (from VkCommandBuffer 0x7850088e52e0 submitted on the current VkQueue 0x78507865e830) writes to VkImage 0x560000000056, which was previously written during an image layout transition initiated by vkCmdPipelineBarrier2 (from VkCommandBuffer 0x7850086c45f0 submitted on VkQueue 0x78507865e830). 
+      * Vulkan validation error SYNC-HAZARD-WRITE-AFTER-WRITE: vkSignalSemaphore(): WRITE_AFTER_WRITE hazard detected. vkCmdPipelineBarrier2 (from VkCommandBuffer 0x7484b09282a0 submitted on the current VkQueue 0x74852465eb80) writes to VkImage 0x560000000056, which was previously written by vkCmdTraceRaysKHR (from VkCommandBuffer 0x7484b08514a0 submitted on VkQueue 0x74852465eb80). 
+      ! SYNC-HAZARD-WRITE-AFTER-WRITE
+# tracenote Summary [   4.061s] 11 tests run: 10 passed, 1 failed, 3842 skipped
+    a_pass_list_waits_for_a_trace_writing_its_image
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error SYNC-HAZARD-WRITE-AFTER-WRITE: vkSignalSemaphore(): WRITE_AFTER_WRITE hazard detected. vkCmdPipelineBarrier2 (from VkCommandBuffer 0x7035409279f0 submitted on the current VkQueue 0x7035b465dc10) writes to VkImage 0x560000000056, which was previously 
+      >     panic in a function that cannot unwind     stack backtrace:
+      * Vulkan validation error SYNC-HAZARD-WRITE-AFTER-WRITE: vkSignalSemaphore(): WRITE_AFTER_WRITE hazard detected. vkCmdPipelineBarrier2 (from VkCommandBuffer 0x7035409279f0 submitted on the current VkQueue 0x7035b465dc10) writes to VkImage 0x560000000056, which was previously written by vkCmdTraceRaysKHR (from VkCommandBuffer 0x703540676880 submitted on VkQueue 0x7035b465dc10). 
+      ! SYNC-HAZARD-WRITE-AFTER-WRITE
+# traceentry Summary [   4.501s] 11 tests run: 10 passed, 1 failed, 3842 skipped
+    a_trace_waits_for_a_pass_list_writing_its_image
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error SYNC-HAZARD-WRITE-AFTER-WRITE: vkSignalSemaphore(): WRITE_AFTER_WRITE hazard detected. vkCmdPipelineBarrier2 (from VkCommandBuffer 0x770f88949720 submitted on the current VkQueue 0x770ff8659f50) writes to VkImage 0x560000000056, which was previously 
+      >     panic in a function that cannot unwind     stack backtrace:
+      * Vulkan validation error SYNC-HAZARD-WRITE-AFTER-WRITE: vkSignalSemaphore(): WRITE_AFTER_WRITE hazard detected. vkCmdPipelineBarrier2 (from VkCommandBuffer 0x770f88949720 submitted on the current VkQueue 0x770ff8659f50) writes to VkImage 0x560000000056, which was previously written by vkCmdClearColorImage (from VkCommandBuffer 0x770f88924730 submitted on VkQueue 0x770ff8659f50). 
+      ! SYNC-HAZARD-WRITE-AFTER-WRITE
+# closing Summary [   2.834s] 1 test run: 0 passed, 1 failed, 3852 skipped
+    a_list_samples_the_export_a_list_before_it_cleared
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error SYNC-HAZARD-READ-AFTER-WRITE: vkSignalSemaphore(): READ_AFTER_WRITE hazard detected. vkCmdDispatch (from VkCommandBuffer 0x7728387e9aa0 submitted on the current VkQueue 0x77289865ec10) reads VkImage 0x2d000000002d, which was previously written by vkC
+      >     panic in a function that cannot unwind     stack backtrace:
+      * Vulkan validation error SYNC-HAZARD-READ-AFTER-WRITE: vkSignalSemaphore(): READ_AFTER_WRITE hazard detected. vkCmdDispatch (from VkCommandBuffer 0x7728387e9aa0 submitted on the current VkQueue 0x77289865ec10) reads VkImage 0x2d000000002d, which was previously written by vkCmdClearColorImage (from VkCommandBuffer 0x772838896f00 submitted on VkQueue 0x77289865ec10). 
+      ! SYNC-HAZARD-READ-AFTER-WRITE
+# bufentry Summary [   2.102s] 1 test run: 0 passed, 1 failed, 3852 skipped
+    a_list_reads_the_buffer_a_dispatch_outside_any_list_wrote
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error SYNC-HAZARD-READ-AFTER-WRITE: vkQueueSubmit2(): READ_AFTER_WRITE hazard detected. vkCmdDispatch (from VkCommandBuffer 0x792ffc6caae0 submitted on the current VkQueue 0x79306865eba0) reads VkBuffer 0x2d000000002d, which was previously written by anoth
+      >     panic in a function that cannot unwind     stack backtrace:
+      * Vulkan validation error SYNC-HAZARD-READ-AFTER-WRITE: vkQueueSubmit2(): READ_AFTER_WRITE hazard detected. vkCmdDispatch (from VkCommandBuffer 0x792ffc6caae0 submitted on the current VkQueue 0x79306865eba0) reads VkBuffer 0x2d000000002d, which was previously written by another vkCmdDispatch command (from VkCommandBuffer 0x792ffc4c4290 submitted on VkQueue 0x79306865eba0). 
+      ! SYNC-HAZARD-READ-AFTER-WRITE
+# tracebuf Summary [   2.091s] 1 test run: 0 passed, 1 failed, 3852 skipped
+    a_pass_list_reads_the_buffer_a_trace_wrote
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error SYNC-HAZARD-READ-AFTER-WRITE: vkQueueSubmit2(): READ_AFTER_WRITE hazard detected. vkCmdDispatch (from VkCommandBuffer 0x7e55bc1758a0 submitted on the current VkQueue 0x7e562465e700) reads VkBuffer 0x2d000000002d, which was previously written by vkCmd
+      >     panic in a function that cannot unwind     stack backtrace:
+      * Vulkan validation error SYNC-HAZARD-READ-AFTER-WRITE: vkQueueSubmit2(): READ_AFTER_WRITE hazard detected. vkCmdDispatch (from VkCommandBuffer 0x7e55bc1758a0 submitted on the current VkQueue 0x7e562465e700) reads VkBuffer 0x2d000000002d, which was previously written by vkCmdTraceRaysKHR (from VkCommandBuffer 0x7e55bc1cf3e0 submitted on VkQueue 0x7e562465e700). 
+      ! SYNC-HAZARD-READ-AFTER-WRITE
+# pixentry Summary [   2.402s] 1 test run: 0 passed, 1 failed, 3852 skipped
+    a_list_copies_the_pixel_buffer_a_dispatch_outside_any_list_wrote
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error SYNC-HAZARD-READ-AFTER-WRITE: vkSignalSemaphore(): READ_AFTER_WRITE hazard detected. vkCmdCopyBufferToImage (from VkCommandBuffer 0x734640805e90 submitted on the current VkQueue 0x7346ac65e900) reads VkBuffer 0x2d000000002d, which was previously writ
+      >     panic in a function that cannot unwind     stack backtrace:
+      * Vulkan validation error SYNC-HAZARD-READ-AFTER-WRITE: vkSignalSemaphore(): READ_AFTER_WRITE hazard detected. vkCmdCopyBufferToImage (from VkCommandBuffer 0x734640805e90 submitted on the current VkQueue 0x7346ac65e900) reads VkBuffer 0x2d000000002d, which was previously written by vkCmdDispatch (from VkCommandBuffer 0x73464020e8a0 submitted on VkQueue 0x7346ac65e900). 
+      ! SYNC-HAZARD-READ-AFTER-WRITE

@@ -1,0 +1,9 @@
+{
+ "label": "BEFORE  main pre-TAT-1091 (29d91d0c2)",
+ "frames": 397,
+ "seconds": 15.0,
+ "average_fps": 26.466666666666665,
+ "p95_frame_ms": 45.50399999999932,
+ "median_cpu_ms_per_frame": 25.036220037845553,
+ "program_epochs_in_window": null
+}

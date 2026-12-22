@@ -1,0 +1,35 @@
+TAT-1091 step 6a follow-up: test evidence
+code under test: 70a240d25 (on origin/main 66edcd0a8)
+
+code under test: 70a240d25  started 01:19
+fmt ok
+clippy lib exit=0
+clippy tests exit=0
+[32m INFO[0m all 8 source-walking gates passed
+structure exit=0
+CI ci profile (bundled lavapipe) exit=0 Summary [  64.354s] 5093 tests run: 5093 passed, 5 skipped
+CI sync-validation (bundled lavapipe) exit=0 Summary [  64.310s] 3515 tests run: 3515 passed, 4 skipped
+validation-error profile exit=0 Summary [   0.074s] 2 tests run: 2 passed, 3517 skipped
+skip-line checker exit=0 
+build-runtime exit=0
+sdk exit=0
+sync exit=0
+test_frame_program.py exit=0 6 passed in 38.99s
+test_scene_render_stepped_pictures.py exit=0 1 passed in 17.90s
+test_picture_read_before_drawn.py exit=0 1 passed in 6.60s
+test_kernel_dispatch_batch.py exit=0 8 passed in 31.74s
+test_core_nodes_color_grade.py exit=0 1 passed in 4.65s
+test_compute_kernel.py exit=0 16 passed in 65.09s (0:01:05)
+test_ocio_transform.py exit=0 2 passed in 9.53s
+test_texture_ring_producer.py exit=0 5 passed in 27.45s
+test_mesh_draw.py exit=0 2 passed in 10.07s
+test_graphics_kernel.py exit=0 19 passed in 78.87s (0:01:18)
+wheel suite: 375 passed, 1 skipped in 27.34s
+core nodes: 334 passed, 3 skipped in 0.78s
+code under test: 70a240d25
+sweep 1 started 01:37:59
+sweep 1 exit=0 Summary [ 436.154s] 3515 tests run: 3515 passed, 4 skipped
+
+
+== Earlier partial run on 761576627 (before the review refactor), stopped after the gates ==
+fmt, clippy x2, source gates and structure lints passed there too; the run above is the one on the final commit.

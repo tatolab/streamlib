@@ -1,0 +1,8 @@
+code under test: 8ba4f396e
+sweep 1 started 16:53:35
+sweep 1 exit=0 Summary [ 377.169s] 3534 tests run: 3534 passed, 4 skipped
+sweep 2 started 17:02:55
+sweep 2 exit=0 Summary [ 363.815s] 3534 tests run: 3534 passed, 4 skipped
+sweep 3 started 17:09:00
+sweep 3 exit=0 Summary [ 362.734s] 3534 tests run: 3534 passed, 4 skipped
+VERIFY DONE

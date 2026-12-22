@@ -1,0 +1,13 @@
+# acqbackscope Summary [   2.116s] 1 test run: 0 passed, 1 failed, 3853 skipped
+    a_list_samples_a_texture_acquired_back
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error SYNC-HAZARD-READ-AFTER-WRITE: vkQueueSubmit2(): READ_AFTER_WRITE hazard detected. vkCmdDispatch (from VkCommandBuffer 0x7583e087ac90 submitted on the current VkQueue 0x75845865e8d0) reads VkImage 0x2d000000002d, which was previously written during an
+      >     panic in a function that cannot unwind     stack backtrace:
+      * Vulkan validation error SYNC-HAZARD-READ-AFTER-WRITE: vkQueueSubmit2(): READ_AFTER_WRITE hazard detected. vkCmdDispatch (from VkCommandBuffer 0x7583e087ac90 submitted on the current VkQueue 0x75845865e8d0) reads VkImage 0x2d000000002d, which was previously written during an image layout transition initiated by vkCmdPipelineBarrier2 (from VkCommandBuffer 0x7583e4001a20 submitted on VkQueue 0x75845865e8d0). 
+      ! SYNC-HAZARD-READ-AFTER-WRITE
+# acqback Summary [   2.326s] 4 tests run: 0 passed, 4 failed, 3850 skipped
+    a_list_samples_a_texture_acquired_back | a_second_resolver_waits_for_the_acquire_back_the_first_runs | a_texture_acquired_back_from_a_helper_signals_its_completion_timeline | an_acquire_back_refused_before_its_submit_leaves_the_release_for_the_next_resolver
+      >     STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set — Vulkan validation error VUID-vkCmdDraw-None-09600: vkQueueSubmit2(): pSubmits[0] command buffer VkCommandBuffer 0x7a06386dea40 expects VkImage 0x2d000000002d (subresource: aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, mipLevel = 0, arrayLayer = 0) to be in layout VK_IMAGE_LAYOUT_
+      >     assertion `left == right` failed       left: VulkanLayout(0)
+      >     assertion `left == right` failed: the next resolver reads the layout the helper left the texture in       left: VulkanLayout(0)
+      * Vulkan validation error VUID-vkCmdDraw-None-09600: vkQueueSubmit2(): pSubmits[0] command buffer VkCommandBuffer 0x7a06386dea40 expects VkImage 0x2d000000002d (subresource: aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, mipLevel = 0, arrayLayer = 0) to be in layout VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL--instead, current layout is VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL.
+      ! VUID-vkCmdDraw-None-09600

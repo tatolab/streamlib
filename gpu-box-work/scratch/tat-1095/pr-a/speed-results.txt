@@ -1,0 +1,379 @@
+SPEED: a helper's wait for its tick answer, RTX 3090, no validation. Branch 436d1d0c0, main 852be048f, alternating in one session.
+Medians and p95s are in microseconds, one value per round, in the order run. off/on = members off or on the project's beat.
+SLOWER: debug build, off the beat. No separation in the other three cases. No speed gain is claimed.
+
+Debug build (5 runs, 2 rounds each):
+speed-f4 2026-12-21 20:35:07
+  off branch n=10 median mean 768 (731-833) p95 mean 1170 (1023-1357)  medians [815, 731, 761, 785, 749, 833, 739, 746, 773, 751]  p95s [1254, 1023, 1064, 1174, 1156, 1357, 1172, 1133, 1206, 1162]
+  off main   n=10 median mean 679 (640-725) p95 mean 1042 (953-1142)  medians [673, 693, 684, 725, 671, 640, 665, 695, 688, 652]  p95s [953, 1088, 1045, 1142, 980, 953, 1088, 1061, 1056, 1050]
+  on  branch n=10 median mean 786 (697-916) p95 mean 1126 (1040-1342)  medians [809, 772, 697, 916, 710, 908, 903, 744, 703, 697]  p95s [1068, 1062, 1040, 1342, 1104, 1318, 1062, 1161, 1065, 1040]
+  on  main   n=10 median mean 779 (643-854) p95 mean 1056 (979-1167)  medians [840, 820, 681, 742, 854, 643, 815, 836, 715, 845]  p95s [1070, 1042, 1048, 1040, 1052, 979, 1095, 1076, 987, 1167]
+
+Optimized build (5 runs, 2 rounds each):
+speedopt-f4b 2026-12-21 22:05:44
+  off branch n=10 median mean 240 (212-266) p95 mean 525 (484-565)  medians [264, 226, 212, 266, 235, 237, 253, 237, 257, 218]  p95s [560, 533, 519, 549, 536, 484, 565, 514, 496, 491]
+  off main   n=10 median mean 273 (213-389) p95 mean 550 (504-621)  medians [257, 389, 256, 354, 243, 213, 281, 239, 241, 254]  p95s [504, 608, 529, 621, 603, 515, 546, 538, 530, 506]
+  on  branch n=10 median mean 308 (213-448) p95 mean 573 (548-604)  medians [312, 280, 305, 253, 213, 303, 392, 448, 344, 227]  p95s [562, 561, 559, 584, 604, 548, 556, 599, 588, 565]
+  on  main   n=10 median mean 279 (190-428) p95 mean 563 (500-618)  medians [416, 232, 213, 279, 232, 331, 190, 428, 200, 270]  p95s [568, 540, 565, 618, 528, 597, 500, 601, 528, 585]
+
+Not counted: tat-1095-speedopt-f4, the first optimized attempt. All its runs failed on both trees because the Slang libraries were missing from the release folder.
+
+Breakdown with temporary timers (3 runs, 2 rounds each; not in the commit; the timers add a little to every figure). Raw lines:
+--- timed-dbg1
+=== round 1 tat-1095-main load 3.90
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=135.4 p95_us=380.1
+TIMER off 2-record-under-lock n=720 median_us=107.6 p95_us=143.6
+TIMER off 3-queue-submit n=720 median_us=16.9 p95_us=26.1
+TIMER off 4-lock-held n=720 median_us=149.6 p95_us=190.5
+TIMER off 5-submit-the-lowered-passes n=720 median_us=308.8 p95_us=551.3
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=677 p95_us=982 p99_us=1203 max_us=1746
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=656 p95_us=1006 p99_us=1159 max_us=1754
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=143.2 p95_us=369.1
+TIMER off 2-record-under-lock n=720 median_us=105.6 p95_us=144.0
+TIMER off 3-queue-submit n=720 median_us=16.6 p95_us=26.0
+TIMER off 4-lock-held n=720 median_us=146.9 p95_us=193.1
+TIMER off 5-submit-the-lowered-passes n=720 median_us=313.2 p95_us=554.2
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=644 p95_us=1010 p99_us=1194 max_us=1298
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=636 p95_us=972 p99_us=1127 max_us=1486
+=== round 1 tat-1095 load 3.26
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=197.2 p95_us=439.1
+TIMER off 2-record-under-lock n=720 median_us=143.7 p95_us=189.2
+TIMER off 2a-build-graph n=720 median_us=14.1 p95_us=22.2
+TIMER off 2b-compile n=720 median_us=26.5 p95_us=39.4
+TIMER off 2c-record-passes n=720 median_us=96.8 p95_us=133.0
+TIMER off 3-queue-submit n=720 median_us=16.6 p95_us=24.8
+TIMER off 4-lock-held n=720 median_us=178.2 p95_us=233.3
+TIMER off 5-submit-the-lowered-passes n=720 median_us=397.5 p95_us=658.7
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=753 p95_us=1120 p99_us=1250 max_us=2551
+TIMER on 2a-build-graph n=720 median_us=13.2 p95_us=15.1
+TIMER on 2b-compile n=720 median_us=26.5 p95_us=31.4
+TIMER on 2c-record-passes n=720 median_us=89.6 p95_us=119.3
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=692 p95_us=1036 p99_us=1126 max_us=1196
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=165.4 p95_us=430.8
+TIMER off 2-record-under-lock n=720 median_us=144.4 p95_us=178.9
+TIMER off 2a-build-graph n=720 median_us=13.5 p95_us=18.6
+TIMER off 2b-compile n=720 median_us=26.3 p95_us=40.1
+TIMER off 2c-record-passes n=720 median_us=97.8 p95_us=129.1
+TIMER off 3-queue-submit n=720 median_us=16.6 p95_us=23.9
+TIMER off 4-lock-held n=720 median_us=178.6 p95_us=219.3
+TIMER off 5-submit-the-lowered-passes n=720 median_us=365.5 p95_us=635.3
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=744 p95_us=1035 p99_us=1231 max_us=1441
+TIMER on 2a-build-graph n=720 median_us=13.1 p95_us=14.8
+TIMER on 2b-compile n=720 median_us=26.4 p95_us=33.5
+TIMER on 2c-record-passes n=720 median_us=89.4 p95_us=131.5
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=685 p95_us=1031 p99_us=1133 max_us=3318
+=== round 2 tat-1095-main load 2.62
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=115.3 p95_us=365.3
+TIMER off 2-record-under-lock n=720 median_us=107.4 p95_us=145.7
+TIMER off 3-queue-submit n=720 median_us=16.8 p95_us=25.1
+TIMER off 4-lock-held n=720 median_us=149.2 p95_us=196.5
+TIMER off 5-submit-the-lowered-passes n=720 median_us=289.1 p95_us=540.1
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=675 p95_us=999 p99_us=1521 max_us=1933
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=841 p95_us=1083 p99_us=1215 max_us=1865
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=138.6 p95_us=382.2
+TIMER off 2-record-under-lock n=720 median_us=110.1 p95_us=156.8
+TIMER off 3-queue-submit n=720 median_us=16.8 p95_us=26.0
+TIMER off 4-lock-held n=720 median_us=150.3 p95_us=204.0
+TIMER off 5-submit-the-lowered-passes n=720 median_us=310.4 p95_us=567.4
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=684 p95_us=1050 p99_us=1238 max_us=1892
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=654 p95_us=1011 p99_us=1132 max_us=1269
+=== round 2 tat-1095 load 2.26
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=189.7 p95_us=455.8
+TIMER off 2-record-under-lock n=720 median_us=143.0 p95_us=204.3
+TIMER off 2a-build-graph n=720 median_us=14.7 p95_us=22.0
+TIMER off 2b-compile n=720 median_us=26.5 p95_us=41.2
+TIMER off 2c-record-passes n=720 median_us=95.2 p95_us=142.3
+TIMER off 3-queue-submit n=720 median_us=16.6 p95_us=25.4
+TIMER off 4-lock-held n=720 median_us=177.3 p95_us=239.5
+TIMER off 5-submit-the-lowered-passes n=720 median_us=395.7 p95_us=662.7
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=829 p95_us=1331 p99_us=1643 max_us=2194
+TIMER on 2a-build-graph n=720 median_us=14.3 p95_us=29.7
+TIMER on 2b-compile n=720 median_us=28.4 p95_us=59.3
+TIMER on 2c-record-passes n=720 median_us=94.3 p95_us=151.7
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=761 p95_us=1280 p99_us=1327 max_us=1557
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=190.3 p95_us=434.5
+TIMER off 2-record-under-lock n=720 median_us=140.7 p95_us=183.5
+TIMER off 2a-build-graph n=720 median_us=13.6 p95_us=18.5
+TIMER off 2b-compile n=720 median_us=26.4 p95_us=38.6
+TIMER off 2c-record-passes n=720 median_us=94.8 p95_us=128.4
+TIMER off 3-queue-submit n=720 median_us=16.5 p95_us=21.3
+TIMER off 4-lock-held n=720 median_us=174.7 p95_us=221.5
+TIMER off 5-submit-the-lowered-passes n=720 median_us=383.5 p95_us=627.6
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=744 p95_us=1074 p99_us=1258 max_us=1992
+TIMER on 2a-build-graph n=720 median_us=13.2 p95_us=17.9
+TIMER on 2b-compile n=720 median_us=26.5 p95_us=36.6
+TIMER on 2c-record-passes n=720 median_us=87.4 p95_us=135.2
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=758 p95_us=1056 p99_us=1178 max_us=3032
+=== round 3 tat-1095-main load 2.10
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=107.1 p95_us=378.9
+TIMER off 2-record-under-lock n=720 median_us=110.0 p95_us=141.7
+TIMER off 3-queue-submit n=720 median_us=16.9 p95_us=25.3
+TIMER off 4-lock-held n=720 median_us=151.2 p95_us=196.2
+TIMER off 5-submit-the-lowered-passes n=720 median_us=282.7 p95_us=560.0
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=689 p95_us=1000 p99_us=1189 max_us=1792
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=708 p95_us=1069 p99_us=1187 max_us=1580
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=173.2 p95_us=385.0
+TIMER off 2-record-under-lock n=720 median_us=109.7 p95_us=157.8
+TIMER off 3-queue-submit n=720 median_us=16.8 p95_us=26.8
+TIMER off 4-lock-held n=720 median_us=149.6 p95_us=206.8
+TIMER off 5-submit-the-lowered-passes n=720 median_us=342.7 p95_us=582.3
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=693 p95_us=1030 p99_us=1170 max_us=1471
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=647 p95_us=991 p99_us=1128 max_us=1194
+=== round 3 tat-1095 load 1.85
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=160.6 p95_us=428.5
+TIMER off 2-record-under-lock n=720 median_us=141.0 p95_us=187.5
+TIMER off 2a-build-graph n=720 median_us=14.1 p95_us=18.2
+TIMER off 2b-compile n=720 median_us=25.8 p95_us=37.2
+TIMER off 2c-record-passes n=720 median_us=95.1 p95_us=135.7
+TIMER off 3-queue-submit n=720 median_us=16.4 p95_us=23.6
+TIMER off 4-lock-held n=720 median_us=174.3 p95_us=224.5
+TIMER off 5-submit-the-lowered-passes n=720 median_us=354.8 p95_us=633.6
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=723 p95_us=1079 p99_us=1256 max_us=1655
+TIMER on 2a-build-graph n=720 median_us=13.1 p95_us=16.3
+TIMER on 2b-compile n=720 median_us=26.3 p95_us=32.5
+TIMER on 2c-record-passes n=720 median_us=87.4 p95_us=103.0
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=762 p95_us=1085 p99_us=1210 max_us=1545
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=179.0 p95_us=423.1
+TIMER off 2-record-under-lock n=720 median_us=140.0 p95_us=177.9
+TIMER off 2a-build-graph n=720 median_us=13.2 p95_us=18.7
+TIMER off 2b-compile n=720 median_us=25.9 p95_us=36.6
+TIMER off 2c-record-passes n=720 median_us=93.8 p95_us=119.4
+TIMER off 3-queue-submit n=720 median_us=16.3 p95_us=19.7
+TIMER off 4-lock-held n=720 median_us=173.3 p95_us=217.7
+TIMER off 5-submit-the-lowered-passes n=720 median_us=374.4 p95_us=621.1
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=724 p95_us=1085 p99_us=1252 max_us=2882
+TIMER on 2a-build-graph n=720 median_us=13.1 p95_us=15.6
+TIMER on 2b-compile n=720 median_us=26.3 p95_us=30.9
+TIMER on 2c-record-passes n=720 median_us=87.8 p95_us=110.6
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=687 p95_us=1023 p99_us=1107 max_us=1317
+--- timed-opt1
+=== round 1 tat-1095-main load 4.20
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=1.8 p95_us=107.0
+TIMER off 2-record-under-lock n=720 median_us=28.5 p95_us=50.8
+TIMER off 3-queue-submit n=720 median_us=7.2 p95_us=16.1
+TIMER off 4-lock-held n=720 median_us=39.8 p95_us=72.3
+TIMER off 5-submit-the-lowered-passes n=720 median_us=58.4 p95_us=171.5
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=239 p95_us=550 p99_us=1133 max_us=1420
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=379 p95_us=612 p99_us=1011 max_us=1549
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=2.1 p95_us=89.6
+TIMER off 2-record-under-lock n=720 median_us=27.1 p95_us=38.1
+TIMER off 3-queue-submit n=720 median_us=7.2 p95_us=12.9
+TIMER off 4-lock-held n=720 median_us=36.9 p95_us=50.8
+TIMER off 5-submit-the-lowered-passes n=720 median_us=57.1 p95_us=139.8
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=231 p95_us=532 p99_us=673 max_us=1448
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=185 p95_us=492 p99_us=631 max_us=1196
+=== round 1 tat-1095 load 3.29
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=32.1 p95_us=99.9
+TIMER off 2-record-under-lock n=720 median_us=31.2 p95_us=46.1
+TIMER off 2a-build-graph n=720 median_us=1.6 p95_us=3.2
+TIMER off 2b-compile n=720 median_us=3.1 p95_us=5.3
+TIMER off 2c-record-passes n=720 median_us=25.5 p95_us=36.6
+TIMER off 3-queue-submit n=720 median_us=7.2 p95_us=13.9
+TIMER off 4-lock-held n=720 median_us=41.4 p95_us=62.0
+TIMER off 5-submit-the-lowered-passes n=720 median_us=85.0 p95_us=155.9
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=231 p95_us=541 p99_us=700 max_us=1300
+TIMER on 2a-build-graph n=720 median_us=1.9 p95_us=5.0
+TIMER on 2b-compile n=720 median_us=3.5 p95_us=6.1
+TIMER on 2c-record-passes n=720 median_us=26.5 p95_us=45.8
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=336 p95_us=624 p99_us=790 max_us=1353
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=18.1 p95_us=99.3
+TIMER off 2-record-under-lock n=720 median_us=31.2 p95_us=42.2
+TIMER off 2a-build-graph n=720 median_us=1.6 p95_us=3.2
+TIMER off 2b-compile n=720 median_us=3.0 p95_us=4.7
+TIMER off 2c-record-passes n=720 median_us=25.5 p95_us=35.8
+TIMER off 3-queue-submit n=720 median_us=7.1 p95_us=12.3
+TIMER off 4-lock-held n=720 median_us=40.3 p95_us=54.0
+TIMER off 5-submit-the-lowered-passes n=720 median_us=73.4 p95_us=153.0
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=179 p95_us=428 p99_us=610 max_us=1311
+TIMER on 2a-build-graph n=720 median_us=1.8 p95_us=3.2
+TIMER on 2b-compile n=720 median_us=3.3 p95_us=5.2
+TIMER on 2c-record-passes n=720 median_us=25.9 p95_us=41.2
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=197 p95_us=562 p99_us=667 max_us=734
+=== round 2 tat-1095-main load 2.85
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=19.8 p95_us=87.4
+TIMER off 2-record-under-lock n=720 median_us=27.3 p95_us=39.3
+TIMER off 3-queue-submit n=720 median_us=7.1 p95_us=12.6
+TIMER off 4-lock-held n=720 median_us=37.1 p95_us=52.6
+TIMER off 5-submit-the-lowered-passes n=720 median_us=71.1 p95_us=139.5
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=208 p95_us=525 p99_us=628 max_us=890
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=224 p95_us=571 p99_us=669 max_us=927
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=24.7 p95_us=96.4
+TIMER off 2-record-under-lock n=720 median_us=27.3 p95_us=37.7
+TIMER off 3-queue-submit n=720 median_us=7.2 p95_us=12.0
+TIMER off 4-lock-held n=720 median_us=36.9 p95_us=49.9
+TIMER off 5-submit-the-lowered-passes n=720 median_us=72.2 p95_us=142.9
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=257 p95_us=596 p99_us=1121 max_us=1473
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=280 p95_us=608 p99_us=702 max_us=995
+=== round 2 tat-1095 load 2.32
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=40.9 p95_us=116.7
+TIMER off 2-record-under-lock n=720 median_us=35.3 p95_us=66.0
+TIMER off 2a-build-graph n=720 median_us=1.9 p95_us=3.9
+TIMER off 2b-compile n=720 median_us=3.3 p95_us=7.2
+TIMER off 2c-record-passes n=720 median_us=28.0 p95_us=50.8
+TIMER off 3-queue-submit n=720 median_us=7.6 p95_us=15.2
+TIMER off 4-lock-held n=720 median_us=45.6 p95_us=83.3
+TIMER off 5-submit-the-lowered-passes n=720 median_us=97.5 p95_us=196.9
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=239 p95_us=515 p99_us=585 max_us=1153
+TIMER on 2a-build-graph n=720 median_us=1.8 p95_us=3.7
+TIMER on 2b-compile n=720 median_us=3.4 p95_us=5.5
+TIMER on 2c-record-passes n=720 median_us=25.9 p95_us=34.2
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=219 p95_us=536 p99_us=694 max_us=1737
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=1.5 p95_us=91.2
+TIMER off 2-record-under-lock n=720 median_us=31.4 p95_us=44.0
+TIMER off 2a-build-graph n=720 median_us=1.6 p95_us=3.3
+TIMER off 2b-compile n=720 median_us=3.1 p95_us=4.7
+TIMER off 2c-record-passes n=720 median_us=25.7 p95_us=35.5
+TIMER off 3-queue-submit n=720 median_us=7.1 p95_us=13.3
+TIMER off 4-lock-held n=720 median_us=40.7 p95_us=55.4
+TIMER off 5-submit-the-lowered-passes n=720 median_us=59.8 p95_us=146.2
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=285 p95_us=549 p99_us=675 max_us=1349
+TIMER on 2a-build-graph n=720 median_us=1.8 p95_us=3.9
+TIMER on 2b-compile n=720 median_us=3.5 p95_us=5.8
+TIMER on 2c-record-passes n=720 median_us=26.4 p95_us=47.7
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=361 p95_us=565 p99_us=655 max_us=1519
+=== round 3 tat-1095-main load 2.03
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=14.3 p95_us=96.4
+TIMER off 2-record-under-lock n=720 median_us=27.3 p95_us=39.4
+TIMER off 3-queue-submit n=720 median_us=7.0 p95_us=13.8
+TIMER off 4-lock-held n=720 median_us=37.0 p95_us=57.4
+TIMER off 5-submit-the-lowered-passes n=720 median_us=70.0 p95_us=144.3
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=330 p95_us=611 p99_us=1203 max_us=1467
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=403 p95_us=567 p99_us=666 max_us=1489
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=1.1 p95_us=82.9
+TIMER off 2-record-under-lock n=720 median_us=27.2 p95_us=34.5
+TIMER off 3-queue-submit n=720 median_us=7.0 p95_us=10.6
+TIMER off 4-lock-held n=720 median_us=36.6 p95_us=46.6
+TIMER off 5-submit-the-lowered-passes n=720 median_us=50.0 p95_us=129.9
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=265 p95_us=527 p99_us=637 max_us=708
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=189 p95_us=506 p99_us=571 max_us=622
+=== round 3 tat-1095 load 1.80
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=41.0 p95_us=106.4
+TIMER off 2-record-under-lock n=720 median_us=32.1 p95_us=47.2
+TIMER off 2a-build-graph n=720 median_us=1.9 p95_us=3.4
+TIMER off 2b-compile n=720 median_us=3.4 p95_us=5.1
+TIMER off 2c-record-passes n=720 median_us=26.2 p95_us=38.9
+TIMER off 3-queue-submit n=720 median_us=7.3 p95_us=13.5
+TIMER off 4-lock-held n=720 median_us=42.0 p95_us=60.9
+TIMER off 5-submit-the-lowered-passes n=720 median_us=96.0 p95_us=158.2
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=284 p95_us=513 p99_us=627 max_us=1082
+TIMER on 2a-build-graph n=720 median_us=1.9 p95_us=4.9
+TIMER on 2b-compile n=720 median_us=3.5 p95_us=7.5
+TIMER on 2c-record-passes n=720 median_us=26.1 p95_us=34.1
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=270 p95_us=608 p99_us=702 max_us=1268
+TIMER off 1-wait-for-lock-and-slots n=720 median_us=3.0 p95_us=96.7
+TIMER off 2-record-under-lock n=720 median_us=32.0 p95_us=41.0
+TIMER off 2a-build-graph n=720 median_us=1.6 p95_us=3.6
+TIMER off 2b-compile n=720 median_us=3.2 p95_us=5.5
+TIMER off 2c-record-passes n=720 median_us=26.0 p95_us=32.8
+TIMER off 3-queue-submit n=720 median_us=7.1 p95_us=13.2
+TIMER off 4-lock-held n=720 median_us=41.6 p95_us=53.4
+TIMER off 5-submit-the-lowered-passes n=720 median_us=67.4 p95_us=147.3
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=233 p95_us=535 p99_us=626 max_us=3098
+TIMER on 2a-build-graph n=720 median_us=1.8 p95_us=4.4
+TIMER on 2b-compile n=720 median_us=3.4 p95_us=6.0
+TIMER on 2c-record-passes n=720 median_us=26.3 p95_us=46.6
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=397 p95_us=614 p99_us=672 max_us=1255
+
+Raw lines, clean runs:
+--- speed-f4
+=== round 1 tat-1095 20:37:08 load 2.99
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=815 p95_us=1254 p99_us=1483 max_us=2043
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=809 p95_us=1068 p99_us=1180 max_us=1655
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=731 p95_us=1023 p99_us=1223 max_us=1412
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=772 p95_us=1062 p99_us=1216 max_us=1720
+=== round 1 tat-1095-main 20:37:26 load 2.61
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=673 p95_us=953 p99_us=1121 max_us=1518
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=840 p95_us=1070 p99_us=1141 max_us=1200
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=693 p95_us=1088 p99_us=1219 max_us=1301
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=820 p95_us=1042 p99_us=1133 max_us=1517
+=== round 2 tat-1095 20:37:43 load 2.33
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=761 p95_us=1064 p99_us=1486 max_us=2034
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=697 p95_us=1040 p99_us=1156 max_us=1658
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=785 p95_us=1174 p99_us=1470 max_us=2099
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=916 p95_us=1342 p99_us=1403 max_us=1703
+=== round 2 tat-1095-main 20:38:01 load 1.95
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=684 p95_us=1045 p99_us=1199 max_us=1818
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=681 p95_us=1048 p99_us=1232 max_us=1664
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=725 p95_us=1142 p99_us=1562 max_us=2099
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=742 p95_us=1040 p99_us=1155 max_us=1849
+=== round 3 tat-1095 20:38:19 load 1.74
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=749 p95_us=1156 p99_us=1327 max_us=1555
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=710 p95_us=1104 p99_us=1272 max_us=3592
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=833 p95_us=1357 p99_us=1428 max_us=1537
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=908 p95_us=1318 p99_us=1373 max_us=1562
+=== round 3 tat-1095-main 20:38:37 load 1.67
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=671 p95_us=980 p99_us=1500 max_us=2494
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=854 p95_us=1052 p99_us=1206 max_us=1847
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=640 p95_us=953 p99_us=1133 max_us=1324
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=643 p95_us=979 p99_us=1105 max_us=1518
+=== round 4 tat-1095 20:38:55 load 1.52
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=739 p95_us=1172 p99_us=1344 max_us=2038
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=903 p95_us=1062 p99_us=1128 max_us=1515
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=746 p95_us=1133 p99_us=1261 max_us=1555
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=744 p95_us=1161 p99_us=1456 max_us=3589
+=== round 4 tat-1095-main 20:39:12 load 1.58
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=665 p95_us=1088 p99_us=1465 max_us=1915
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=815 p95_us=1095 p99_us=1524 max_us=1696
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=695 p95_us=1061 p99_us=1174 max_us=1642
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=836 p95_us=1076 p99_us=1138 max_us=1441
+=== round 5 tat-1095 20:39:30 load 1.50
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=773 p95_us=1206 p99_us=1492 max_us=2009
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=703 p95_us=1065 p99_us=1161 max_us=1628
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=751 p95_us=1162 p99_us=1272 max_us=2299
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=697 p95_us=1040 p99_us=1158 max_us=1236
+=== round 5 tat-1095-main 20:39:48 load 1.39
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=688 p95_us=1056 p99_us=1576 max_us=1842
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=715 p95_us=987 p99_us=1188 max_us=1633
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=652 p95_us=1050 p99_us=1459 max_us=1804
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=845 p95_us=1167 p99_us=1417 max_us=2737
+--- speedopt-f4b
+=== round 1 tat-1095-main 22:11:16 load 4.16
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=257 p95_us=504 p99_us=667 max_us=1465
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=416 p95_us=568 p99_us=671 max_us=1322
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=389 p95_us=608 p99_us=1181 max_us=1511
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=232 p95_us=540 p99_us=669 max_us=1076
+=== round 1 tat-1095 22:11:34 load 3.46
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=264 p95_us=560 p99_us=959 max_us=1284
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=312 p95_us=562 p99_us=716 max_us=1314
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=226 p95_us=533 p99_us=632 max_us=799
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=280 p95_us=561 p99_us=637 max_us=862
+=== round 2 tat-1095 22:11:52 load 2.76
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=212 p95_us=519 p99_us=634 max_us=1319
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=305 p95_us=559 p99_us=1280 max_us=1481
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=266 p95_us=549 p99_us=1009 max_us=2992
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=253 p95_us=584 p99_us=667 max_us=998
+=== round 2 tat-1095-main 22:12:10 load 2.37
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=256 p95_us=529 p99_us=672 max_us=1327
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=213 p95_us=565 p99_us=671 max_us=1173
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=354 p95_us=621 p99_us=715 max_us=1385
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=279 p95_us=618 p99_us=1119 max_us=1199
+=== round 3 tat-1095-main 22:12:27 load 1.98
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=243 p95_us=603 p99_us=1135 max_us=1397
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=232 p95_us=528 p99_us=1246 max_us=1424
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=213 p95_us=515 p99_us=648 max_us=1380
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=331 p95_us=597 p99_us=709 max_us=1131
+=== round 3 tat-1095 22:12:45 load 1.76
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=235 p95_us=536 p99_us=921 max_us=1359
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=213 p95_us=604 p99_us=1032 max_us=2709
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=237 p95_us=484 p99_us=569 max_us=658
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=303 p95_us=548 p99_us=644 max_us=833
+=== round 4 tat-1095 22:13:03 load 1.61
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=253 p95_us=565 p99_us=900 max_us=1200
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=392 p95_us=556 p99_us=633 max_us=1255
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=237 p95_us=514 p99_us=564 max_us=625
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=448 p95_us=599 p99_us=650 max_us=1026
+=== round 4 tat-1095-main 22:13:21 load 1.55
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=281 p95_us=546 p99_us=970 max_us=1273
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=190 p95_us=500 p99_us=586 max_us=1037
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=239 p95_us=538 p99_us=620 max_us=749
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=428 p95_us=601 p99_us=1139 max_us=2019
+=== round 5 tat-1095-main 22:13:38 load 1.58
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=241 p95_us=530 p99_us=1115 max_us=1425
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=200 p95_us=528 p99_us=649 max_us=1935
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=254 p95_us=506 p99_us=619 max_us=1113
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=270 p95_us=585 p99_us=680 max_us=1192
+=== round 5 tat-1095 22:13:56 load 1.58
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=257 p95_us=496 p99_us=583 max_us=967
+device=NVIDIA GeForce RTX 3090 round=0 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=344 p95_us=588 p99_us=679 max_us=750
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=false samples=660 submitted=660 completed=0 median_us=218 p95_us=491 p99_us=643 max_us=1158
+device=NVIDIA GeForce RTX 3090 round=1 members_on_the_beat=true samples=660 submitted=660 completed=0 median_us=227 p95_us=565 p99_us=682 max_us=796

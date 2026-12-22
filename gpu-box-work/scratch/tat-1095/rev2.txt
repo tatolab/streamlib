@@ -1,0 +1,30 @@
+# import Summary [   1.097s] 1 test run: 0 passed, 1 failed, 3846 skipped
+    a_pass_list_samples_what_an_rgba_conversion_writes
+      >     assertion `left == right` failed       left: TextureAccessLeft { state: SubresourceState { layout: VulkanLayout(0), last_write: Nothing, visible_to: StagesAndAccesses { stages: VulkanStage(0), accesses: VulkanAccess(0) }, reads: StagesAndAccesses { stages: VulkanStage(0), accesses: VulkanAccess(0) } } }
+# staging Summary [  13.281s] 62 tests run: 62 passed, 3785 skipped
+    
+# ring Summary [   0.793s] 1 test run: 0 passed, 1 failed, 3846 skipped
+    a_pass_list_samples_what_an_upload_into_a_slot_wrote
+      >     assertion `left == right` failed       left: TextureAccessLeft { state: SubresourceState { layout: VulkanLayout(0), last_write: Nothing, visible_to: StagesAndAccesses { stages: VulkanStage(0), accesses: VulkanAccess(0) }, reads: StagesAndAccesses { stages: VulkanStage(0), accesses: VulkanAccess(0) } } }
+# upload Summary [   0.566s] 1 test run: 0 passed, 1 failed, 3846 skipped
+    a_list_samples_a_pixel_buffer_uploaded_as_a_texture
+      >     assertion `left == right` failed       left: TextureAccessLeft { state: SubresourceState { layout: VulkanLayout(0), last_write: Nothing, visible_to: StagesAndAccesses { stages: VulkanStage(0), accesses: VulkanAccess(0) }, reads: StagesAndAccesses { stages: VulkanStage(0), accesses: VulkanAccess(0) } } }
+# fallback Summary [   0.566s] 1 test run: 0 passed, 1 failed, 3846 skipped
+    a_list_samples_a_pixel_buffer_uploaded_as_a_texture
+      >     assertion `left == right` failed       left: TextureAccessLeft { state: SubresourceState { layout: VulkanLayout(0), last_write: Nothing, visible_to: StagesAndAccesses { stages: VulkanStage(0), accesses: VulkanAccess(0) }, reads: StagesAndAccesses { stages: VulkanStage(0), accesses: VulkanAccess(0) } } }
+# traceentry Summary [   2.852s] 10 tests run: 9 passed, 1 failed, 3837 skipped
+    a_trace_waits_for_a_pass_list_writing_its_image
+      >     assertion `left == right` failed: the validation layer found a hazard between the list and the work outside it       left: Some(1)
+# closing Summary [  62.255s] 340 tests run: 340 passed, 3507 skipped
+    
+# before Summary [  62.607s] 351 tests run: 350 passed, 1 failed, 3496 skipped
+    a_list_that_found_an_image_where_a_list_ahead_of_it_moves_it_from_is_recorded_again
+      >     assertion `left == right` failed: the second list is recorded again at the submit       left: 0
+# holds Summary [  62.617s] 351 tests run: 350 passed, 1 failed, 3496 skipped
+    a_list_that_found_an_image_where_a_list_ahead_of_it_moves_it_from_is_recorded_again
+      >     assertion `left == right` failed: the second list is recorded again at the submit       left: 0
+# host Summary [   1.190s] 5 tests run: 5 passed, 3842 skipped
+    
+# foreign Summary [   0.465s] 14 tests run: 13 passed, 1 failed, 3833 skipped
+    what_was_written_outside_every_queue_is_made_visible_waiting_on_nothing
+      >     assertion `left == right` failed       left: []

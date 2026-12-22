@@ -1,0 +1,420 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling cfg-if v1.0.5
+   Compiling simd-adler32 v0.3.10
+   Compiling target-lexicon v0.13.6
+   Compiling autocfg v1.5.1
+   Compiling libm v0.2.16
+   Compiling crc32fast v1.5.6
+   Compiling libc v0.2.191
+   Compiling adler2 v2.0.1
+   Compiling rustversion v1.0.23
+   Compiling memchr v2.8.3
+   Compiling zmij v1.0.23
+   Compiling serde_core v1.0.229
+   Compiling heck v0.5.0
+   Compiling target-features v0.1.6
+   Compiling zlib-rs v0.6.9
+   Compiling zerocopy v0.8.66
+   Compiling bitflags v2.13.2
+   Compiling regex-syntax v0.8.12
+   Compiling getrandom v0.4.3
+   Compiling serde v1.0.229
+   Compiling fnv v1.0.7
+   Compiling serde_json v1.0.154
+   Compiling itoa v1.0.19
+   Compiling miniz_oxide v0.9.1
+   Compiling miniz_oxide v0.8.9
+   Compiling log v0.4.35
+   Compiling bumpalo v3.20.4
+   Compiling hashbrown v0.17.2
+   Compiling equivalent v1.0.3
+   Compiling thiserror v2.0.21
+   Compiling inflections v1.1.1
+   Compiling fdeflate v0.3.7
+   Compiling pxfm v0.1.30
+   Compiling num-traits v0.2.19
+   Compiling rustix v1.1.6
+   Compiling typed-path v0.13.0
+   Compiling zopfli v0.8.4
+   Compiling zune-core v0.5.4
+   Compiling twox-hash v2.1.5
+   Compiling once_cell v1.21.4
+   Compiling lz4_flex v0.14.2
+   Compiling zune-inflate v0.2.54
+   Compiling glam v0.15.2
+   Compiling aho-corasick v1.1.5
+   Compiling pyo3-build-config v0.29.3
+   Compiling zune-jpeg v0.5.15
+   Compiling lazy_static v1.5.1
+   Compiling byteorder-lite v0.1.0
+   Compiling byteorder v1.5.1
+   Compiling linux-raw-sys v0.12.1
+   Compiling indexmap v2.14.2
+   Compiling regex-lite v0.1.9
+   Compiling rustc-hash v2.1.4
+   Compiling constant_time_eq v0.6.2
+   Compiling lebe v0.5.3
+   Compiling bit_field v0.10.4
+   Compiling smallvec v1.16.6
+   Compiling quick-xml v0.37.5
+   Compiling fastrand v2.5.0
+   Compiling base64 v0.22.1
+   Compiling syn v2.0.119
+   Compiling syn v3.0.10
+   Compiling pyo3-ffi v0.29.3
+   Compiling pyo3 v0.29.3
+   Compiling regex-automata v0.4.19
+   Compiling mikktspace v0.3.0
+   Compiling tempfile v3.27.0
+   Compiling bytemuck_derive v1.12.1
+   Compiling thiserror-impl v2.0.21
+   Compiling serde_derive v1.0.229
+   Compiling moxcms v0.8.1
+   Compiling flate2 v1.1.11
+   Compiling png v0.18.1
+   Compiling bytemuck v1.25.2
+   Compiling logos-codegen v0.16.1
+   Compiling pyo3-macros-backend v0.29.3
+   Compiling zerocopy-derive v0.8.66
+   Compiling zeroize_derive v1.5.0
+   Compiling gltf-derive v1.4.1
+   Compiling derive_more-impl v2.1.1
+   Compiling multiversion-macros v0.8.1
+   Compiling strum_macros v0.28.0
+   Compiling gltf-json v1.4.1
+   Compiling zeroize v1.9.2
+   Compiling zip v9.9.0
+   Compiling logos-derive v0.16.1
+   Compiling multiversion v0.8.1
+   Compiling logos v0.16.1
+   Compiling strum v0.28.0
+   Compiling image v0.25.10
+   Compiling derive_more v2.1.1
+   Compiling pyo3-macros v0.29.3
+   Compiling gltf v1.4.1
+   Compiling half v2.7.1
+   Compiling exr v1.74.3
+   Compiling openusd v0.9.0
+   Compiling tatolab-scene v0.68.82 (~/worktrees/streamlib/t1091s6cfix/packages/tatolab-scene)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 36.36s
+     Running unittests src/lib.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/_native-49e56b6547851dba)
+
+running 77 tests
+test drawing_textures::instanced_tests::an_instanced_mesh_whose_material_is_partly_transparent_is_never_laid_out_as_see_through ... ok
+test drawing_textures::instanced_tests::an_instanced_meshs_record_names_its_object_from_one_and_a_mesh_drawn_once_names_none ... ok
+test drawing_textures::instanced_tests::an_instanced_object_with_no_mesh_has_no_corners ... ok
+test drawing_textures::instanced_tests::each_instanced_objects_meshes_are_laid_out_together_after_the_meshes_drawn_once ... ok
+test drawing_textures::see_through_tests::a_blended_mesh_driven_to_fully_opaque_is_drawn_in_stage_order_again ... ok
+test drawing_textures::face_grid_tests::a_face_is_laid_out_only_through_a_perspective_camera ... ok
+test drawing_textures::see_through_tests::a_double_sided_see_through_mesh_is_laid_out_twice_its_faces_turned_away_first ... ok
+test drawing_textures::see_through_tests::a_drawing_with_no_see_through_mesh_names_none ... ok
+test drawing_textures::see_through_tests::a_partly_transparent_blended_mesh_is_drawn_after_the_opaque_ones_in_stage_order ... ok
+test drawing_textures::see_through_tests::a_material_record_says_whether_its_opacity_fades_all_of_its_light ... ok
+test drawing_textures::see_through_tests::a_drawing_whose_see_through_mesh_turns_opaque_keeps_the_deformations_laid_out_before ... ok
+test drawing_textures::see_through_tests::a_single_sided_see_through_mesh_is_laid_out_once ... ok
+test drawing_textures::see_through_tests::a_see_through_meshs_deformations_stay_where_the_stage_order_lays_them_out ... ok
+test drawing_textures::see_through_tests::each_corner_names_the_record_of_its_mesh_where_that_mesh_is_drawn ... ok
+test drawing_textures::see_through_tests::a_drawing_whose_see_through_mesh_turns_opaque_lays_its_vertices_out_again ... ok
+test drawing_textures::see_through_tests::each_see_through_mesh_names_its_corners_and_where_it_stands ... ok
+test drawing_textures::skinning_tests::the_check_counts_a_skins_points_and_joints ... ok
+test drawing_textures::skinning_tests::a_skinned_mesh_record_names_its_points_joints_after_its_blend_shapes_and_its_joints_after_the_weights ... ok
+test drawing_textures::skinning_tests::a_mesh_without_a_skin_has_none_in_its_record ... ok
+test drawing_textures::tests::a_drawing_with_more_records_than_fit_is_refused_saying_how_many_fit ... ok
+test drawing_textures::tests::a_camera_frame_wider_than_the_picture_is_fitted_across_it ... ok
+test drawing_textures::skinning_tests::a_drawing_of_the_same_skin_posed_anew_keeps_the_earlier_deformations ... ok
+test drawing_textures::tests::a_float_image_stays_float_beside_an_eight_bit_one ... ok
+test drawing_textures::tests::a_framing_kept_from_an_earlier_drawing_shows_a_moved_scene_moved ... ok
+test drawing_textures::tests::a_light_record_says_where_the_light_faces ... ok
+test drawing_textures::tests::a_material_record_holds_each_input_as_a_value_or_a_texture_read ... ok
+test drawing_textures::skinning_tests::a_drawing_of_the_same_geometry_generation_keeps_the_earlier_deformations_without_laying_them_out ... ok
+test drawing_textures::tests::a_drawing_with_more_triangles_than_drawn_is_refused_saying_how_many_are_drawn ... ok
+test drawing_textures::tests::a_stage_camera_is_looked_through_with_up_on_top ... ok
+test drawing_textures::tests::a_triangles_front_under_a_mirroring_transform_stays_on_the_side_its_corners_wind_around ... ok
+test drawing_textures::tests::an_editor_view_looks_through_its_view_camera_and_leaves_the_stage_camera_as_it_was ... ok
+test drawing_textures::tests::a_mesh_record_holds_its_transforms_its_material_and_its_color ... ok
+test drawing_textures::tests::a_drawing_of_the_same_blend_shapes_keeps_the_earlier_deformations_whatever_their_weights ... ok
+test drawing_textures::tests::geometry_behind_the_camera_leaves_its_own_near_plane ... ok
+test drawing_textures::tests::an_image_keeps_its_full_resolution ... ok
+test drawing_textures::tests::a_mesh_without_blend_shapes_has_none_in_its_record ... ok
+test drawing_textures::tests::the_check_refuses_more_blend_shape_texels_than_the_deformations_texture_holds ... ok
+test drawing_textures::tests::the_check_counts_each_background_and_occluder ... ok
+test drawing_textures::tests::each_corner_names_the_point_it_is_at_and_a_mesh_record_where_its_blend_shapes_are ... ok
+test drawing_textures::tests::each_image_keeps_its_own_resolution_and_texels_in_the_order_the_records_name ... ok
+test drawing_textures::tests::a_scene_without_a_camera_is_framed_whole_from_its_front ... ok
+test drawing_textures::tests::a_scene_outside_the_camera_clip_range_stays_clipped ... ok
+test drawing_textures::tests::each_corner_holds_its_position_mesh_normal_coordinates_its_triangles_front_its_point_and_its_tangent ... ok
+test drawing_textures::tests::the_check_counts_each_card_and_the_shadow_of_each_that_casts_one ... ok
+test gltf_scene_layer::tests::a_quoted_data_uri_stops_at_a_character_boundary ... ok
+test scene_drawing::face_filter::tests::an_attachment_no_token_names_is_the_head_center ... ok
+test scene_drawing::face_filter::tests::every_attached_point_but_the_head_center_and_the_temples_stand_outside_the_default_occluder ... ok
+test gltf_scene_layer::tests::a_prim_name_keeps_to_usd_identifiers_and_stays_unique ... ok
+test scene_drawing::face_filter::tests::the_near_arm_stays_outside_the_occluder ... ok
+test drawing_textures::tests::the_view_and_projection_multiply_to_the_matrix_the_shader_reads ... ok
+test scene_drawing::face_filter::tests::the_far_arm_hides_behind_the_head_from_the_temple_back_with_the_head_turned ... ok
+test drawing_textures::face_grid_tests::a_face_is_laid_out_after_its_occluder_as_a_face_grid_taking_camera_centimeters_into_the_stage ... ok
+test scene_drawing::materialx_source::tests::a_document_that_is_not_xml_is_refused_with_why ... ok
+test scene_drawing::materialx_source::tests::a_documents_image_files_are_named_after_the_fileprefix_in_force_each_once ... ok
+test scene_drawing::mesh_tangents::tests::a_triangle_mapping_no_area_of_its_texture_takes_a_tangent_at_a_right_angle_to_its_normal ... ok
+test scene_drawing::mesh_tangents::tests::a_tangent_runs_the_way_s_does_and_its_sign_says_which_way_t_runs ... ok
+test drawing_textures::face_grid_tests::each_corner_of_a_face_grid_holds_its_place_and_its_cells_middle ... ok
+test drawing_textures::tests::the_depth_the_shader_reads_is_the_distance_ahead_of_either_camera ... ok
+test scene_stage_layers::tests::a_relative_shape_is_named_by_its_whole_path ... ok
+test scene_stage_layers::tests::a_shape_that_is_missing_or_holds_an_at_sign_or_a_placement_not_finite_is_refused ... ok
+test drawing_textures::tests::the_stage_camera_placed_elsewhere_looks_from_there_through_its_own_lens ... ok
+test scene_drawing::prim_transform::tests::a_reset_transform_stack_drops_the_parents_transform ... ok
+test scene_drawing::face_filter::tests::the_occluders_corners_lie_on_its_surface ... ok
+test scene_drawing::prim_transform::tests::an_orient_turns_by_its_quaternion ... ok
+test scene_drawing::prim_transform::tests::an_inverted_operation_undoes_itself_about_a_pivot ... ok
+test scene_drawing::prim_transform::tests::the_last_listed_operation_applies_first_and_a_parent_applies_after_its_child ... ok
+test scene_drawing::prim_transform::tests::a_time_sampled_transform_is_read_at_a_time_code_and_spans_its_samples_and_its_parents ... ok
+test drawing_textures::see_through_tests::a_camera_card_is_drawn_with_the_see_through_meshes_after_its_shadow ... ok
+test drawing_textures::see_through_tests::a_camera_card_is_laid_out_once_however_it_is_sided ... ok
+test drawing_textures::tests::a_background_is_drawn_first_then_each_occluder_then_the_meshes_and_cards ... ok
+test drawing_textures::see_through_tests::a_camera_card_names_its_corners_and_where_it_stands ... ok
+test drawing_textures::tests::a_card_in_a_z_up_stage_stands_along_z_and_faces_minus_y ... ok
+test drawing_textures::tests::the_bounds_reach_as_wide_as_a_wide_video_and_as_far_out_as_a_cards_relief ... ok
+test drawing_textures::tests::each_camera_card_is_a_grid_drawn_last_after_the_meshes_and_each_shadow ... ok
+test drawing_textures::tests::a_card_stands_on_its_origin_as_tall_as_its_height_with_its_video_upright ... ok
+test drawing_textures::tests::a_shadow_is_left_out_of_the_bounds_the_scene_is_framed_by ... ok
+test drawing_textures::tests::neither_a_background_nor_an_occluder_is_framed ... ok
+
+test result: ok. 77 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/a_camera_card_is_matched_to_the_set.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/a_camera_card_is_matched_to_the_set-bcea82418868399b)
+
+running 3 tests
+test a_wire_into_a_cards_exposure_changes_its_gain_live ... ok
+test each_card_multiplies_its_video_by_its_exposure_white_balance_and_tint ... ok
+test a_wire_into_a_card_that_authors_no_tint_tints_all_three_channels ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/a_dome_light_lights_the_scene_from_its_image.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/a_dome_light_lights_the_scene_from_its_image-bfc2d5a319aabf8b)
+
+running 4 tests
+test a_turned_dome_turns_its_image_with_it ... ok
+test only_the_first_dome_with_an_image_says_it_is_lit_from_it ... ok
+test a_dome_image_that_cannot_be_read_is_named_with_why_and_lights_nothing ... ok
+test a_dome_whose_pole_is_its_z_axis_has_its_image_top_along_it ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/a_material_says_what_its_opacity_fades.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/a_material_says_what_its_opacity_fades-7e2dd75427688d1d)
+
+running 1 test
+test each_material_hands_on_the_opacity_mode_it_names_and_transparent_where_it_names_none ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/a_materialx_material_reaches_the_drawing.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/a_materialx_material_reaches_the_drawing-b3cb2648d5c2f9a8)
+
+running 3 tests
+test a_material_drawn_through_materialx_names_its_document_material_and_decoded_images ... ok
+test the_drawing_textures_hold_the_corners_of_each_mesh_bound_to_a_materialx_material ... ok
+test a_material_with_a_universal_surface_keeps_it_as_what_it_draws_with_otherwise ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/a_model_drives_a_part.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/a_model_drives_a_part-876bfaeb5a252466)
+
+running 4 tests
+test a_part_that_is_no_prims_path_is_refused ... ok
+test a_driven_part_is_stronger_than_an_edit_and_an_edit_of_its_place_is_refused ... ok
+test a_driven_part_is_placed_hidden_and_let_go_of_without_a_new_object ... ok
+test a_face_anchor_part_placed_by_a_head_transform_draws_the_glasses_where_the_typed_path_did ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.64s
+
+     Running tests/a_preview_surface_is_translated_to_materialx.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/a_preview_surface_is_translated_to_materialx-ca55cb23e6b8e6dd)
+
+running 3 tests
+test a_gltf_file_s_material_keeps_the_color_pass_s_shading ... ok
+test each_translated_surface_s_meshes_are_gathered_and_its_record_says_so ... ok
+test a_preview_surface_hands_on_its_specular_workflow_clearcoat_and_index_of_refraction ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/a_rect_or_disk_light_shines_from_its_face.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/a_rect_or_disk_light_shines_from_its_face-3d4c108b09025b3b)
+
+running 5 tests
+test a_rect_light_s_image_is_named_by_its_index_in_its_record ... ok
+test a_light_that_normalizes_its_power_holds_its_intensity_over_its_area ... ok
+test a_rect_light_s_image_that_cannot_be_read_is_named_and_the_light_shines_plain ... ok
+test a_rect_light_holds_its_face_turned_and_scaled_as_it_stands ... ok
+test a_sphere_light_shines_its_radiance_times_its_disk_or_a_quarter_of_its_intensity_normalized ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/gltf_materials_reach_the_drawing.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/gltf_materials_reach_the_drawing-7d469124e2af4cb9)
+
+running 2 tests
+test an_image_beside_a_gltf_is_found_by_its_escaped_name_and_a_missing_one_is_reported ... ok
+test a_glb_image_is_read_back_from_the_scratch_folder_and_each_factor_maps_as_gltf_defines ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/scene_characters_pose_their_skeletons.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/scene_characters_pose_their_skeletons-f3d19f9389b65e11)
+
+running 4 tests
+test a_usd_skeleton_poses_its_mesh_in_its_own_space_by_the_mesh_s_own_joint_order ... ok
+test a_wire_poses_a_usd_joint_over_its_rest_transform ... ok
+test a_gltf_skin_binds_its_mesh_to_a_skeleton_resting_where_it_was_bound ... ok
+test a_wire_poses_a_gltf_joint_and_its_mesh_follows_until_it_lets_go ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/scene_characters_weigh_their_blend_shapes.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/scene_characters_weigh_their_blend_shapes-55f79e46665774ae)
+
+running 5 tests
+test a_wire_on_the_animation_drives_the_blend_shape_of_every_mesh_its_skeleton_binds ... ok
+test a_usd_meshs_blend_shapes_are_weighed_by_its_skeletons_animation_until_a_wire_drives_one ... ok
+test a_gltf_meshs_morph_targets_are_its_blend_shapes_weighed_by_its_node ... ok
+test a_wire_drives_a_gltf_blend_shapes_weight_on_its_node_and_letting_go_restores_it ... ok
+test a_wired_weight_keeps_the_meshes_geometry_and_a_wire_on_anything_else_reads_it_again ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/scene_stage_adds_objects.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/scene_stage_adds_objects-e6bc829821fdd346)
+
+running 6 tests
+test a_file_whose_default_prim_is_a_mesh_is_drawn_and_one_with_no_default_prim_is_refused ... ok
+test a_hidden_object_is_not_drawn_and_replacing_the_added_objects_lets_go_of_the_earlier_ones ... ok
+test two_added_objects_are_drawn_with_the_scenes_own_each_where_its_node_puts_it ... ok
+test an_object_added_to_be_drawn_as_copies_names_its_prim_and_lets_go_of_it_once_drawn_once ... ok
+test a_gltf_object_is_read_into_usd_and_added_as_a_usd_object_is ... ok
+test moving_an_added_object_keeps_the_stages_geometry_and_hiding_or_adding_one_changes_it ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/scene_stage_drives_wired_attributes.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/scene_stage_drives_wired_attributes-7ead8a8e706e0fce)
+
+running 8 tests
+test a_wire_into_a_prim_the_scene_lacks_is_refused_and_letting_it_go_is_no_failure ... ok
+test a_wire_into_an_attribute_no_number_drives_is_refused_naming_its_type ... ok
+test a_wired_number_drives_a_color_over_the_override_layer_and_letting_go_restores_it ... ok
+test an_attribute_the_prim_lacks_is_driven_as_a_double_and_gone_once_let_go ... ok
+test a_wired_number_drives_a_bool_on_from_one_half ... ok
+test a_wired_number_drives_scalar_and_array_attributes_by_their_type ... ok
+test a_translate_the_prim_lacks_is_driven_as_a_triple_and_a_move_still_composes_under_it ... ok
+test an_edit_made_while_a_wire_drives_the_prim_saves_the_edit_and_not_the_wired_value ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/scene_stage_edits_a_prims_pose_and_material.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/scene_stage_edits_a_prims_pose_and_material-9759fc048b2b4854)
+
+running 17 tests
+test a_rotation_a_quarter_turn_about_y_is_reported_as_one_that_composes_to_the_same_matrix ... ok
+test an_xform_holding_a_mesh_reports_its_own_origin_and_axes_in_the_stage_at_their_scaled_lengths ... ok
+test a_prim_with_no_transform_of_its_own_reports_none_and_refuses_a_pose ... ok
+test a_prim_with_the_common_operations_reports_them_as_they_are_authored ... ok
+test an_axis_scaled_to_nothing_points_along_the_stages_own_and_a_prim_with_no_transform_or_none_at_all_reports_none ... ok
+test a_material_input_that_cannot_take_the_value_is_refused_saying_why ... ok
+test a_mirroring_matrix_keeps_mirroring_after_an_edit ... ok
+test a_quarter_turn_about_y_stored_as_floats_reads_as_one ... ok
+test a_prim_with_a_matrix_reports_the_pose_the_matrix_composes_to ... ok
+test an_edit_of_an_operation_that_holds_no_triple_or_of_an_order_a_wire_drives_is_refused_and_writes_nothing ... ok
+test a_prim_reports_the_inputs_of_the_material_its_parent_binds_and_which_a_texture_feeds ... ok
+test moving_a_prim_that_resets_its_parents_transforms_keeps_the_reset ... ok
+test scaling_a_prim_with_a_matrix_writes_its_whole_pose_as_the_common_operations ... ok
+test an_edit_that_would_rewrite_operations_a_wire_drives_is_refused ... ok
+test turning_a_prim_with_the_common_operations_keeps_its_other_parts_and_lists_the_rotation_in_its_place ... ok
+test a_material_input_set_on_a_prim_is_drawn_and_survives_a_reopen ... ok
+test moving_a_prim_whose_matrix_scales_an_axis_to_nothing_keeps_the_rest_of_its_matrix ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/scene_stage_follows_a_face.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/scene_stage_follows_a_face-218fc093860cfd7f)
+
+running 6 tests
+test a_wired_transform_is_read_back_as_it_was_driven_and_refused_by_an_attribute_of_another_type ... ok
+test before_a_face_is_seen_the_anchor_is_half_a_meter_in_front_of_the_camera ... ok
+test what_is_under_a_face_anchor_moves_with_the_head_as_the_stage_camera_sees_it ... ok
+test a_head_occluder_under_an_anchor_sits_behind_the_heads_center_wherever_the_anchor_is_attached ... ok
+test a_camera_background_is_handed_on_by_its_path ... ok
+test a_head_occluder_under_an_anchor_hands_on_its_live_face_where_the_head_is ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/scene_stage_hands_on_what_a_renderer_draws.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/scene_stage_hands_on_what_a_renderer_draws-0ffe01ed8d24da56)
+
+running 10 tests
+test a_mesh_authoring_its_tangents_keeps_them ... ok
+test a_left_handed_mesh_is_wound_counter_clockwise_and_keeps_its_indexed_normals ... ok
+test a_camera_card_prim_hands_on_where_it_stands_and_its_height_relief_and_shadow ... ok
+test a_stage_says_which_axis_is_up ... ok
+test a_replaced_override_layer_moves_a_prim_without_reading_the_scene_again ... ok
+test a_wire_turns_off_the_shadow_of_a_card_that_authors_no_cast_shadow ... ok
+test a_usdz_hands_on_its_quad_as_two_triangles_textured_from_inside_the_package ... ok
+test a_texture_is_decoded_once_however_often_the_stage_is_drawn ... ok
+test a_gltf_hands_on_its_triangle_its_textured_material_its_light_and_its_camera ... ok
+test a_gltf_primitives_tangents_reach_the_drawing_as_the_ones_it_would_be_generated ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/scene_stage_keeps_its_meshes_laid_out.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/scene_stage_keeps_its_meshes_laid_out-ac5b2e152931fa4b)
+
+running 4 tests
+test a_drawing_of_the_same_geometry_shares_each_meshs_triangles ... ok
+test a_moved_mesh_keeps_the_vertices_and_its_bounds_move_with_it ... ok
+test changed_corners_are_laid_out_again_with_a_new_number ... ok
+test an_edit_that_leaves_the_corners_as_they_were_keeps_the_vertices_number ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/scene_stage_opens_each_scene_file.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/scene_stage_opens_each_scene_file-a1f7ab651122713e)
+
+running 16 tests
+test a_file_that_is_no_scene_is_refused ... ok
+test a_missing_file_is_refused_naming_it ... ok
+test a_broken_override_layer_is_refused_as_the_override_layer_and_not_the_file ... ok
+test a_broken_file_is_refused_with_the_parsers_reason ... ok
+test an_edit_of_a_prim_the_scene_lacks_is_refused ... ok
+test a_usdz_opens_as_the_layer_it_packages ... ok
+test a_float_translate_is_read_as_well_as_a_double_one ... ok
+test a_usda_opens_with_every_prim_in_order ... ok
+test an_over_the_scene_file_itself_holds_is_no_prim_and_no_edit_it_lacks ... ok
+test a_glb_opens_as_xforms_and_meshes_under_the_scene_prim ... ok
+test a_scene_with_every_prim_its_edits_name_lacks_none ... ok
+test edits_of_prims_the_scene_lacks_are_kept_apart_and_the_rest_apply ... ok
+test a_prim_whose_translate_is_a_float_one_is_moved_and_survives_a_reopen ... ok
+test a_translate_authored_on_a_glb_prim_survives_a_reopen ... ok
+test an_edit_survives_a_reopen_from_the_override_layer_and_leaves_the_file_as_it_was ... ok
+test a_gltf_whose_node_hierarchy_loops_is_refused_rather_than_recursing_forever ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/scene_stage_opens_through_a_linked_folder.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/scene_stage_opens_through_a_linked_folder-1c712c2683955306)
+
+running 1 test
+test a_stage_opens_from_a_scratch_folder_reached_through_a_link ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scene_textures_decode_openexr_and_radiance_hdr.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/scene_textures_decode_openexr_and_radiance_hdr-70b19c548031bcd3)
+
+running 6 tests
+test a_texture_that_cannot_be_decoded_is_named_with_why ... ok
+test an_openexr_texture_decodes_to_linear_floats_that_keep_values_above_one ... ok
+test an_openexr_texture_of_one_depth_channel_is_named_with_its_channels ... ok
+test a_float_texture_a_material_says_is_srgb_is_read_as_srgb ... ok
+test an_openexr_texture_of_one_luminance_channel_reads_it_in_red_green_and_blue ... ok
+test a_radiance_hdr_texture_decodes_to_linear_floats_that_keep_values_above_one ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/the_virtual_set_example_scene_draws.rs (~/worktrees/streamlib/t1091s6cfix/target/scene-native/debug/deps/the_virtual_set_example_scene_draws-48393ecc1b98f7ff)
+
+running 2 tests
+test the_virtual_set_draws_its_studio_with_the_key_light_first ... ok
+test the_virtual_set_s_strips_and_screen_light_it_as_rect_lights_that_normalize_their_power ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 19.02s
+
+   Doc-tests _native
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

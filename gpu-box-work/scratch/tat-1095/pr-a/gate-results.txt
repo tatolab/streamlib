@@ -1,0 +1,153 @@
+GATES (BASE=origin/main 852be048f)   tat-1095-gate-f4: 2026-12-21 20:05:41 HEAD 436d1d0c0 changed files 0
+  --- rc=0: cargo fmt --check
+  --- rc=0: cargo clippy --locked --keep-going
+  --- rc=0: cargo clippy --locked --keep-going
+  --- rc=0: cargo xtask check-all-source-gates
+  --- rc=0: bash scripts/run-structure-lints.sh
+  --- rc=0: processor grep
+  GATES fail=0
+
+Full engine lib, lavapipe, sync validation, abort on error   tat-1095-lvp-f4: 2026-12-21 20:07:43 HEAD 436d1d0c0 changed files 0
+  Summary [  62.877s] 3593 tests run: 3593 passed, 261 skipped
+
+Full engine lib, RTX 3090, hardware tests, sync validation, abort on error   tat-1095-hw-f4: 2026-12-21 20:10:10 HEAD 436d1d0c0 changed files 0
+  Summary [ 209.276s] 3849 tests run: 3849 passed, 5 skipped
+
+Skips: 3 ignored measurement tests and 2 tests the profile excludes (they raise a validation error on purpose); lavapipe also skips the 256 hardware tests.
+No test was rerun to make a run pass. Superseded: beat-branch-f4 ran no tests (a wrong nextest flag), replaced by beat-branch-f4b; lvp-f3 on 2914c7b15 had 1 failure, members_on_the_beat (TAT-1187).
+
+Stepped picture hashes   tat-1095-pictures-f4: 2026-12-21 20:22:19 HEAD 436d1d0c0 changed files 0
+  build-runtime exit=0
+  pictures 3090 exit=0 ============================== 1 passed in 22.44s ==============================
+  pictures lavapipe exit=0 ============================== 1 passed in 19.47s ==============================
+
+Repeats, lavapipe   tat-1095-repeat-f4: 2026-12-21 20:20:17 HEAD 436d1d0c0 changed files 0
+  RUN alone-1 rc=0      Summary [   0.259s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-2 rc=0      Summary [   0.256s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-3 rc=0      Summary [   0.260s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-4 rc=0      Summary [   0.261s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-5 rc=0      Summary [   0.260s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-6 rc=0      Summary [   0.263s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-7 rc=0      Summary [   0.258s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-8 rc=0      Summary [   0.262s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-9 rc=0      Summary [   0.257s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-10 rc=0      Summary [   0.264s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-11 rc=0      Summary [   0.258s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-12 rc=0      Summary [   0.258s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-13 rc=0      Summary [   0.261s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-14 rc=0      Summary [   0.263s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-15 rc=0      Summary [   0.294s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-16 rc=0      Summary [   0.260s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-17 rc=0      Summary [   0.259s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-18 rc=0      Summary [   0.259s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-19 rc=0      Summary [   0.257s] 1 test run: 1 passed, 3853 skipped
+  RUN alone-20 rc=0      Summary [   0.254s] 1 test run: 1 passed, 3853 skipped
+  RUN wide-1 rc=0      Summary [   8.314s] 447 tests run: 447 passed, 3407 skipped
+  RUN wide-2 rc=0      Summary [   8.514s] 447 tests run: 447 passed, 3407 skipped
+  RUN wide-3 rc=0      Summary [   8.505s] 447 tests run: 447 passed, 3407 skipped
+  RUN wide-4 rc=0      Summary [   8.674s] 447 tests run: 447 passed, 3407 skipped
+  RUN wide-5 rc=0      Summary [   8.544s] 447 tests run: 447 passed, 3407 skipped
+
+Graphics and frame program tests together, lavapipe, branch   tat-1095-beat-branch-f4b: 2026-12-21 21:31:32 HEAD 436d1d0c0 changed files 0
+  20 runs, 0 with a failure
+  RUN 1 rc=0 load 3.70      Summary [   7.360s] 329 tests run: 329 passed, 3525 skipped
+  RUN 2 rc=0 load 7.00      Summary [   7.552s] 329 tests run: 329 passed, 3525 skipped
+  RUN 3 rc=0 load 8.44      Summary [   7.547s] 329 tests run: 329 passed, 3525 skipped
+  RUN 4 rc=0 load 11.64      Summary [   7.680s] 329 tests run: 329 passed, 3525 skipped
+  RUN 5 rc=0 load 12.45      Summary [   7.568s] 329 tests run: 329 passed, 3525 skipped
+  RUN 6 rc=0 load 13.05      Summary [   7.517s] 329 tests run: 329 passed, 3525 skipped
+  RUN 7 rc=0 load 14.52      Summary [   7.532s] 329 tests run: 329 passed, 3525 skipped
+  RUN 8 rc=0 load 15.28      Summary [   7.542s] 329 tests run: 329 passed, 3525 skipped
+  RUN 9 rc=0 load 15.48      Summary [   7.521s] 329 tests run: 329 passed, 3525 skipped
+  RUN 10 rc=0 load 22.73      Summary [   7.563s] 329 tests run: 329 passed, 3525 skipped
+  RUN 11 rc=0 load 22.91      Summary [   7.527s] 329 tests run: 329 passed, 3525 skipped
+  RUN 12 rc=0 load 22.43      Summary [   7.558s] 329 tests run: 329 passed, 3525 skipped
+  RUN 13 rc=0 load 22.63      Summary [   7.555s] 329 tests run: 329 passed, 3525 skipped
+  RUN 14 rc=0 load 21.38      Summary [   7.517s] 329 tests run: 329 passed, 3525 skipped
+  RUN 15 rc=0 load 25.13      Summary [   7.571s] 329 tests run: 329 passed, 3525 skipped
+  RUN 16 rc=0 load 25.28      Summary [   7.575s] 329 tests run: 329 passed, 3525 skipped
+  RUN 17 rc=0 load 26.37      Summary [   7.802s] 329 tests run: 329 passed, 3525 skipped
+  RUN 18 rc=0 load 26.36      Summary [   7.611s] 329 tests run: 329 passed, 3525 skipped
+  RUN 19 rc=0 load 26.25      Summary [   7.542s] 329 tests run: 329 passed, 3525 skipped
+  RUN 20 rc=0 load 25.47      Summary [   7.563s] 329 tests run: 329 passed, 3525 skipped
+
+Graphics and frame program tests together, lavapipe, main   tat-1095-beat-main-f4b: 2026-12-21 21:35:38 HEAD 852be048f changed files 0
+  20 runs, 1 with a failure
+  RUN 1 rc=100 load 15.25      Summary [   7.354s] 329 tests run: 328 passed, 1 failed, 3493 skipped
+  RUN 2 rc=0 load 15.87      Summary [   7.493s] 329 tests run: 329 passed, 3493 skipped
+  RUN 3 rc=0 load 17.20      Summary [   7.604s] 329 tests run: 329 passed, 3493 skipped
+  RUN 4 rc=0 load 16.80      Summary [   7.589s] 329 tests run: 329 passed, 3493 skipped
+  RUN 5 rc=0 load 17.22      Summary [   7.531s] 329 tests run: 329 passed, 3493 skipped
+  RUN 6 rc=0 load 18.19      Summary [   7.572s] 329 tests run: 329 passed, 3493 skipped
+  RUN 7 rc=0 load 18.66      Summary [   7.566s] 329 tests run: 329 passed, 3493 skipped
+  RUN 8 rc=0 load 18.26      Summary [   7.533s] 329 tests run: 329 passed, 3493 skipped
+  RUN 9 rc=0 load 19.08      Summary [   7.600s] 329 tests run: 329 passed, 3493 skipped
+  RUN 10 rc=0 load 19.40      Summary [   7.584s] 329 tests run: 329 passed, 3493 skipped
+  RUN 11 rc=0 load 20.37      Summary [   7.560s] 329 tests run: 329 passed, 3493 skipped
+  RUN 12 rc=0 load 19.45      Summary [   7.637s] 329 tests run: 329 passed, 3493 skipped
+  RUN 13 rc=0 load 19.98      Summary [   7.548s] 329 tests run: 329 passed, 3493 skipped
+  RUN 14 rc=0 load 24.53      Summary [   7.556s] 329 tests run: 329 passed, 3493 skipped
+  RUN 15 rc=0 load 25.69      Summary [   7.708s] 329 tests run: 329 passed, 3493 skipped
+  RUN 16 rc=0 load 23.81      Summary [   7.506s] 329 tests run: 329 passed, 3493 skipped
+  RUN 17 rc=0 load 23.78      Summary [   7.557s] 329 tests run: 329 passed, 3493 skipped
+  RUN 18 rc=0 load 23.87      Summary [   7.559s] 329 tests run: 329 passed, 3493 skipped
+  RUN 19 rc=0 load 23.32      Summary [   7.666s] 329 tests run: 329 passed, 3493 skipped
+  RUN 20 rc=0 load 21.43      Summary [   7.540s] 329 tests run: 329 passed, 3493 skipped
+  ticks of the two members are compiled together: FrameProgramCompilesCounted { compiles: 8, compiles_at_their_cutoff: 7, compiles_once_the_rest_finished_the_step: 0, ticks_compiled: 8, ticks_withdrawn: 0, workers_left: 0 }
+
+Graphics and frame program tests together, lavapipe, main, earlier round   tat-1095-beat-main-f4: 2026-12-21 20:16:29 HEAD 852be048f changed files 0
+  20 runs, 1 with a failure
+  RUN 1 rc=0 load 15.13      Summary [   7.715s] 329 tests run: 329 passed, 3493 skipped
+  RUN 2 rc=0 load 19.45      Summary [   7.587s] 329 tests run: 329 passed, 3493 skipped
+  RUN 3 rc=0 load 20.78      Summary [   7.589s] 329 tests run: 329 passed, 3493 skipped
+  RUN 4 rc=0 load 25.76      Summary [   7.477s] 329 tests run: 329 passed, 3493 skipped
+  RUN 5 rc=0 load 25.83      Summary [   7.684s] 329 tests run: 329 passed, 3493 skipped
+  RUN 6 rc=0 load 26.01      Summary [   7.702s] 329 tests run: 329 passed, 3493 skipped
+  RUN 7 rc=0 load 25.27      Summary [   7.697s] 329 tests run: 329 passed, 3493 skipped
+  RUN 8 rc=0 load 25.09      Summary [   7.517s] 329 tests run: 329 passed, 3493 skipped
+  RUN 9 rc=0 load 25.38      Summary [   7.517s] 329 tests run: 329 passed, 3493 skipped
+  RUN 10 rc=0 load 26.58      Summary [   7.578s] 329 tests run: 329 passed, 3493 skipped
+  RUN 11 rc=0 load 26.37      Summary [   7.536s] 329 tests run: 329 passed, 3493 skipped
+  RUN 12 rc=0 load 25.85      Summary [   7.585s] 329 tests run: 329 passed, 3493 skipped
+  RUN 13 rc=0 load 29.09      Summary [   7.600s] 329 tests run: 329 passed, 3493 skipped
+  RUN 14 rc=0 load 28.36      Summary [   7.563s] 329 tests run: 329 passed, 3493 skipped
+  RUN 15 rc=100 load 27.92      Summary [   7.650s] 329 tests run: 328 passed, 1 failed, 3493 skipped
+  RUN 16 rc=0 load 27.93      Summary [   7.567s] 329 tests run: 329 passed, 3493 skipped
+  RUN 17 rc=0 load 26.10      Summary [   7.559s] 329 tests run: 329 passed, 3493 skipped
+  RUN 18 rc=0 load 26.25      Summary [   7.550s] 329 tests run: 329 passed, 3493 skipped
+  RUN 19 rc=0 load 26.07      Summary [   7.602s] 329 tests run: 329 passed, 3493 skipped
+  RUN 20 rc=0 load 26.16      Summary [   7.781s] 329 tests run: 329 passed, 3493 skipped
+  ticks of the two members are compiled together: FrameProgramCompilesCounted { compiles: 8, compiles_at_their_cutoff: 7, compiles_once_the_rest_finished_the_step: 0, ticks_compiled: 8, ticks_withdrawn: 0, workers_left: 0 }
+
+REVERTS on 436d1d0c0, each alone, RTX 3090, sync validation, abort on error; every file restored after (changed files 0)
+  pixbuf         RED   VUID-vkCmdDraw-None-09600   a_list_samples_what_a_pixel_buffer_copy_writes
+  convdst        RED   VUID-vkCmdDraw-None-09600   a_list_samples_what_a_color_conversion_writes
+  convsrc        RED   VUID-vkCmdDraw-None-09600   a_list_samples_a_texture_a_color_conversion_read
+  staging        RED   assertion   a_list_waits_for_a_staging_copy
+  acqback        RED   VUID-vkCmdDraw-None-09600   a_list_samples_a_texture_acquired_back | a_second_resolver_waits_for_the_acquire_back_the_first_runs | a_texture_acquired_back_from_a_helper_signals_its_completion_timeline | an_acquire_back_refused_b
+  rgbadst        RED   VUID-vkCmdDraw-None-09600   a_pass_list_samples_what_an_rgba_conversion_writes
+  import         RED   assertion   a_pass_list_samples_what_an_rgba_conversion_writes
+  ring           RED   assertion   a_pass_list_samples_what_an_upload_into_a_slot_wrote
+  stage          RED   VUID-vkCmdDraw-None-09600   a_pass_list_samples_the_texture_a_conversion_read
+  upload         RED   assertion   a_list_samples_a_pixel_buffer_uploaded_as_a_texture
+  fallback       RED   assertion   a_list_samples_a_pixel_buffer_uploaded_as_a_texture
+  rtstage        RED   SYNC-HAZARD-WRITE-AFTER-WRITE   a_pass_list_waits_for_a_trace_writing_its_image | a_trace_waits_for_a_pass_list_writing_its_image
+  tracenote      RED   SYNC-HAZARD-WRITE-AFTER-WRITE   a_pass_list_waits_for_a_trace_writing_its_image
+  traceentry     RED   SYNC-HAZARD-WRITE-AFTER-WRITE   a_trace_waits_for_a_pass_list_writing_its_image
+  closing        RED   SYNC-HAZARD-READ-AFTER-WRITE   a_list_samples_the_export_a_list_before_it_cleared
+  before         RED   SYNC-HAZARD-WRITE-AFTER-WRITE   a_list_that_found_an_image_where_a_list_ahead_of_it_moves_it_from_is_recorded_again
+  holds          RED   SYNC-HAZARD-WRITE-AFTER-WRITE   a_list_that_found_an_image_where_a_list_ahead_of_it_moves_it_from_is_recorded_again
+  host           RED   VUID-VkBufferMemoryBarrier2-dstAccessMask-03916   an_rgba_texture_converts_into_a_yuyv_pixel_buffer_the_cpu_reads   (NOT PROOF: the revert leaves an invalid barrier; see hostfull and hostnarrow)
+  foreign        RED   assertion   what_was_written_outside_every_queue_is_made_visible_waiting_on_nothing
+  slice          RED   assertion   a_draw_over_one_slice_or_part_of_a_level_leaves_the_rest_alone
+  slicescope     RED   assertion   a_cleared_target_a_draw_reaches_only_part_of_keeps_the_rest
+  bufentry       RED   SYNC-HAZARD-READ-AFTER-WRITE   a_list_reads_the_buffer_a_dispatch_outside_any_list_wrote
+  pixentry       RED   SYNC-HAZARD-READ-AFTER-WRITE   a_list_copies_the_pixel_buffer_a_dispatch_outside_any_list_wrote
+  tracebuf       RED   SYNC-HAZARD-READ-AFTER-WRITE   a_pass_list_reads_the_buffer_a_trace_wrote
+  pixbufscope    RED   SYNC-HAZARD-READ-AFTER-WRITE   a_list_samples_what_a_pixel_buffer_copy_writes
+  acqbackscope   RED   SYNC-HAZARD-READ-AFTER-WRITE   a_list_samples_a_texture_acquired_back
+  convdstscope   RED   SYNC-HAZARD-READ-AFTER-WRITE   a_list_samples_what_a_color_conversion_writes
+  rgbadstscope   RED   SYNC-HAZARD-READ-AFTER-WRITE   a_pass_list_samples_what_an_rgba_conversion_writes
+  kindname       RED   assertion   a_resource_named_as_the_other_kind_is_refused_by_name
+  hostfull       GREEN no test fails   
+  hostnarrow     GREEN no test fails   

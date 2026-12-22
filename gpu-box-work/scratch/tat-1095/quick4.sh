@@ -1,0 +1,4 @@
+cd ~/worktrees/scratch/tat-1095
+w(){ ./w.sh "$@"; while ! grep -q "^== rc\|^no turn" ~/worktrees/logs/tat-1095-$1.log; do sleep 3; done; }
+w rf4-hw env STREAMLIB_VULKAN_SYNC_VALIDATION=1 STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR=1 cargo nextest run --locked --profile ci-synchronization-validation -p streamlib-engine --lib --no-fail-fast --features streamlib-engine/hardware-tests -E 'test(render_graph) | test(a_list_) | test(a_pass_list) | test(a_trace) | test(outside_it_left) | test(waits_for_the_list)'
+w rf4-lvp env VK_DRIVER_FILES=~/worktrees/scratch/tat-1154/lvp/lvp_icd.x86_64.json LD_LIBRARY_PATH=~/worktrees/scratch/tat-1154/lvp STREAMLIB_VULKAN_SYNC_VALIDATION=1 STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR=1 cargo nextest run --locked --profile ci-synchronization-validation -p streamlib-engine --lib --no-fail-fast -E 'test(render_graph) | test(a_list_) | test(a_pass_list) | test(a_trace) | test(outside_it_left) | test(waits_for_the_list)'

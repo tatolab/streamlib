@@ -1,0 +1,9 @@
+Sweeps on f62192569
+  CI ci profile (bundled lavapipe) exit=0 Summary [ 743.873s] 5204 tests run: 5204 passed (1 slow), 5 skipped
+  CI sync-validation (bundled lavapipe) exit=0 Summary [ 115.856s] 3588 tests run: 3588 passed, 4 skipped
+  validation-error profile exit=0 Summary [   0.051s] 2 tests run: 2 passed, 3590 skipped
+  skip-line checker exit=0 
+  rig, RTX 3090: code under test: f62192569
+  rig, RTX 3090: sweep 1 started 20:36:59
+  rig, RTX 3090: sweep 1 exit=0 Summary [ 370.943s] 3588 tests run: 3588 passed, 4 skipped
+  rig, RTX 3090: VERIFY DONE
