@@ -1,0 +1,6 @@
+start 2026-12-22 10:59:14
+232c30aae891f7c8e0ab6ccbabaab06e0efb8e2c
+0
+claude-desktop 9.9%; gnome-shell 4.0%; localsearch-3 4.0%; claude-desktop 4.0%; chrome 2.0%; chrome 2.0%; 
+P8, 210 MHz, 1165 MiB
+end 2026-12-22 10:59:18 rc=1 ci=none

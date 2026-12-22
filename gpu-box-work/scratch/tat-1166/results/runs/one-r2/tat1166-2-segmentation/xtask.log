@@ -1,0 +1,25 @@
+tat1166-2-segmentation: waiting for its 1 Scene Render(s) to draw
+tat1166-2-segmentation: every node running after 7 s; warming up for 30s
+tat1166-2-segmentation on NVIDIA GeForce RTX 3090: 60.0 s measured, the GPU busy on Scene Render 37%
+  Scene Render 1 (3601 frames), median / p99 / worst ms:
+    ticks not run         0
+    most frames in flight 1
+    gaps over 25 ms       0
+    frame period          16.72 / 17.48 / 17.65
+    CPU wait on the GPU   0.00 / 0.00 / 0.00
+    CPU through submit    0.37 / 0.62 / 2.79
+    whole frame           5.00 / 11.23 / 15.65
+    CPU off the wait      5.00 / 11.23 / 15.65
+    GPU time              6.05 / 7.86 / 9.69
+    CPU wait / GPU time   0.000
+    frame program epoch   3 to 3, rising on 0 of 3601 frames
+    where each frame's submission spent its time:
+      pass building       1.43 / 2.22 / 3.53
+      wire and hand-off   0.05 / 0.08 / 1.80
+      engine typed decode 0.02 / 0.05 / 0.09
+      binding resolution  0.90 / 1.36 / 1.85
+      recording           0.37 / 0.62 / 2.79
+      GPU execution       6.05 / 7.86 / 9.69
+      engine other        0.05 / 0.15 / 0.25
+  segment body parts 1 beside Scene Render 1 (1818 inferences, 10.59 / 19.22 / 21.15 ms): during 1718 of its 3601 submissions, 1.41 / 2.41 / 4.06 ms of each, 10% of its inference time
+written to ~/worktrees/scratch/tat-1166/runs/one-r2/tat1166-2-segmentation/bench/stress-benchmark.json and ~/worktrees/scratch/tat-1166/runs/one-r2/tat1166-2-segmentation/bench/stress-benchmark.md

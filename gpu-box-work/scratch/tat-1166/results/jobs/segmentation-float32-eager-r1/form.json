@@ -1,0 +1,66 @@
+{
+ "model": "segmentation",
+ "dtype": "float32",
+ "form": "eager",
+ "torch": "2.16.0+cu132",
+ "compile_cache_before_mib": 0.0,
+ "python_torch_cuda_and_input_s": 1.17,
+ "load_s": 0.11,
+ "first_inference_s": 3.12,
+ "next_four_ms": [
+  4.5,
+  4.3,
+  4.3,
+  4.2
+ ],
+ "ready_from_process_start_s": 4.41,
+ "clock_while_running": "1935 MHz, P2, 65",
+ "n": 500,
+ "median_ms": 4.241,
+ "p95_ms": 4.419,
+ "p99_ms": 4.484,
+ "max_ms": 4.535,
+ "process_gpu_mib": 560,
+ "torch_peak_mib": 233,
+ "kernels_each": 334.0,
+ "longest_kernel_ms_median": 0.081,
+ "longest_kernel_ms_max": 0.081,
+ "longest_kernel": "void cutlass__5x_cudnn::Kernel<cutlass_tensorop_s1688fprop_optimized_tf32_128x64_16x6_nhwc",
+ "gpu_busy_ms_each": 2.44,
+ "gpu_busy_share_of_median": 0.575,
+ "against_today": [
+  {
+   "person_share_today": 0.2223663330078125,
+   "person_pixels_changed_share": 0.0,
+   "person_largest_difference": 0.0,
+   "person_mean_difference": 0.0,
+   "class_changed_share": 0.0,
+   "finite": true
+  },
+  {
+   "person_share_today": 0.4278564453125,
+   "person_pixels_changed_share": 0.0,
+   "person_largest_difference": 0.0,
+   "person_mean_difference": 0.0,
+   "class_changed_share": 0.0,
+   "finite": true
+  },
+  {
+   "person_share_today": 0.276947021484375,
+   "person_pixels_changed_share": 0.0,
+   "person_largest_difference": 0.0,
+   "person_mean_difference": 0.0,
+   "class_changed_share": 0.0,
+   "finite": true
+  },
+  {
+   "person_share_today": 0.0,
+   "person_pixels_changed_share": 0.0,
+   "person_largest_difference": 0.0,
+   "person_mean_difference": 0.0,
+   "class_changed_share": 0.0,
+   "finite": true
+  }
+ ],
+ "compile_cache_after_mib": 0.0
+}

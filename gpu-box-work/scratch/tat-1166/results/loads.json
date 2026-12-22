@@ -1,0 +1,99 @@
+{
+ "A": {
+  "spec": {
+   "width": 1024,
+   "tokens": 1024,
+   "batch": 1,
+   "layers": 159,
+   "layers_per_chunk": 5
+  },
+  "step_ms_median": 100.97,
+  "step_ms_p95": 101.68,
+  "steps_per_s_alone": 9.896,
+  "steps_timed": 59,
+  "kernels_per_step": 1594.0,
+  "longest_kernel_of_a_step_ms_median": 0.446,
+  "longest_kernel_ms_max": 0.608,
+  "kernel_ms_median": 0.0243,
+  "kernel_ms_p99": 0.153,
+  "kernel_union_ms_per_step": 101.31,
+  "peak_allocated_mib": 3852,
+  "chunks": 32,
+  "chunk_ms_median": 3.19,
+  "chunk_ms_p95": 3.48,
+  "chunk_ms_max": 3.67,
+  "steps_per_s_alone_chunked": 9.718
+ },
+ "B": {
+  "spec": {
+   "n": 8192,
+   "layers": 3
+  },
+  "step_ms_median": 89.56,
+  "step_ms_p95": 96.11,
+  "steps_per_s_alone": 11.04,
+  "steps_timed": 65,
+  "kernels_per_step": 3.0,
+  "longest_kernel_of_a_step_ms_median": 29.853,
+  "longest_kernel_ms_max": 32.285,
+  "kernel_ms_median": 29.8419,
+  "kernel_ms_p99": 32.285,
+  "kernel_union_ms_per_step": 89.59,
+  "peak_allocated_mib": 1032,
+  "chunks": 3,
+  "chunk_ms_median": 29.87,
+  "chunk_ms_p95": 32.56,
+  "chunk_ms_max": 32.76,
+  "steps_per_s_alone_chunked": 11.018
+ },
+ "C": {
+  "spec": {
+   "width": 1024,
+   "tokens": 1024,
+   "batch": 1,
+   "layers": 47,
+   "layers_per_chunk": 5
+  },
+  "step_ms_median": 30.14,
+  "step_ms_p95": 30.44,
+  "steps_per_s_alone": 33.219,
+  "steps_timed": 200,
+  "kernels_per_step": 474.0,
+  "longest_kernel_of_a_step_ms_median": 0.409,
+  "longest_kernel_ms_max": 0.453,
+  "kernel_ms_median": 0.0239,
+  "kernel_ms_p99": 0.154,
+  "kernel_union_ms_per_step": 29.71,
+  "peak_allocated_mib": 1161,
+  "chunks": 10,
+  "chunk_ms_median": 3.19,
+  "chunk_ms_p95": 3.45,
+  "chunk_ms_max": 3.65,
+  "steps_per_s_alone_chunked": 32.901
+ },
+ "D": {
+  "spec": {
+   "width": 512,
+   "tokens": 512,
+   "batch": 4,
+   "layers": 14,
+   "layers_per_chunk": 1
+  },
+  "step_ms_median": 48.56,
+  "step_ms_p95": 49.11,
+  "steps_per_s_alone": 20.524,
+  "steps_timed": 124,
+  "kernels_per_step": 623.0,
+  "longest_kernel_of_a_step_ms_median": 1.128,
+  "longest_kernel_ms_max": 1.203,
+  "kernel_ms_median": 0.0336,
+  "kernel_ms_p99": 0.886,
+  "kernel_union_ms_per_step": 48.03,
+  "peak_allocated_mib": 1477,
+  "chunks": 42,
+  "chunk_ms_median": 0.93,
+  "chunk_ms_p95": 2.44,
+  "chunk_ms_max": 2.78,
+  "steps_per_s_alone_chunked": 19.413
+ }
+}

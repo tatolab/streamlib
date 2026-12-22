@@ -1,0 +1,70 @@
+{
+ "model": "depth",
+ "dtype": "float16",
+ "form": "reduce-overhead",
+ "torch": "2.16.0+cu132",
+ "compile_cache_before_mib": 15.9,
+ "python_torch_cuda_and_input_s": 1.21,
+ "load_s": 3.45,
+ "first_inference_s": 2.72,
+ "next_four_ms": [
+  47.2,
+  5.1,
+  5.0,
+  4.9
+ ],
+ "ready_from_process_start_s": 7.39,
+ "clock_while_running": "1905 MHz, P2, 70",
+ "n": 500,
+ "median_ms": 3.593,
+ "p95_ms": 3.614,
+ "p99_ms": 3.628,
+ "max_ms": 3.799,
+ "process_gpu_mib": 410,
+ "torch_peak_mib": 86,
+ "kernels_each": 213.0,
+ "longest_kernel_ms_median": 0.089,
+ "longest_kernel_ms_max": 0.091,
+ "longest_kernel": "sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x",
+ "gpu_busy_ms_each": 3.338,
+ "gpu_busy_share_of_median": 0.929,
+ "against_today": [
+  {
+   "relative_median": 0.0006468305364251137,
+   "relative_p99": 0.0029498524963855743,
+   "relative_max": 0.019815994426608086,
+   "handed_on_0_to_1_mean": 0.00019898306345567107,
+   "handed_on_0_to_1_max": 0.0034739673137664795,
+   "raw_max": 0.02734375,
+   "finite": true
+  },
+  {
+   "relative_median": 0.0007633587811142206,
+   "relative_p99": 0.00327332247979939,
+   "relative_max": 0.014534884132444859,
+   "handed_on_0_to_1_mean": 0.00019695139781106263,
+   "handed_on_0_to_1_max": 0.005746781826019287,
+   "raw_max": 0.0234375,
+   "finite": true
+  },
+  {
+   "relative_median": 0.000725163146853447,
+   "relative_p99": 0.0023108029272407293,
+   "relative_max": 0.009085402823984623,
+   "handed_on_0_to_1_mean": 0.0006132900016382337,
+   "handed_on_0_to_1_max": 0.005511373281478882,
+   "raw_max": 0.0146484375,
+   "finite": true
+  },
+  {
+   "relative_median": 0.0006002400768920779,
+   "relative_p99": 0.00374531839042902,
+   "relative_max": 0.02522522583603859,
+   "handed_on_0_to_1_mean": 0.00033329479629173875,
+   "handed_on_0_to_1_max": 0.003938443958759308,
+   "raw_max": 0.0205078125,
+   "finite": true
+  }
+ ],
+ "compile_cache_after_mib": 15.9
+}

@@ -1,0 +1,3 @@
+2026-12-22 12:18:43
+localsearch-3 91.7%; systemd 0.0%; kthreadd 0.0%; pool_workqueue_release 0.0%; kworker/R-rcu_gp 0.0%; 
+P3, 585 MHz, 1126 MiB

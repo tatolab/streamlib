@@ -1,0 +1,93 @@
+{
+ "run": "one-r1/tat1166-4-locked",
+ "seconds": 60.0,
+ "frames": 3601,
+ "gpu_p50": 6.229184,
+ "gpu_p95": 7.875648,
+ "gpu_p99": 10.54752,
+ "gpu_max": 11.326432,
+ "gpu_n": 3599,
+ "late": 67,
+ "beats_missed": 0,
+ "unmatched": 0,
+ "lat_p50": 12.0001943125,
+ "lat_p95": 14.3474676875,
+ "lat_p99": 18.5716546875,
+ "lat_max": 24.3631626875,
+ "submit_to_done_p50": 6.305002,
+ "submit_to_done_p99": 9.648076,
+ "start_after_beat_p99": 1.0193779904323872,
+ "widest_empty_arc_ms": 14.800477666664863,
+ "periods_over_25": 0,
+ "two_in_flight": 1,
+ "wait_ms_max": 0.0,
+ "calls_that_held_a_chunk": 0,
+ "held_chunk_expected_ms": null,
+ "estimate depth": {
+  "per_s": 24.93,
+  "run_p50": 16.395561,
+  "run_p95": 17.963985,
+  "lock_wait_p50": 16.362088,
+  "lock_wait_p95": 34.981249,
+  "pace_wait_p50": 6.448412,
+  "pace_wait_p95": 15.655117,
+  "skipped": 1,
+  "distinct_frames": 1496,
+  "pids": [
+   3364394
+  ],
+  "how": [
+   "locked"
+  ]
+ },
+ "segment body parts": {
+  "per_s": 24.92,
+  "run_p50": 15.91135,
+  "run_p95": 17.71234,
+  "lock_wait_p50": 17.289494,
+  "lock_wait_p95": 32.765897,
+  "pace_wait_p50": 4.44005,
+  "pace_wait_p95": 20.094225,
+  "skipped": 1,
+  "distinct_frames": 1495,
+  "pids": [
+   3364380
+  ],
+  "how": [
+   "locked"
+  ]
+ },
+ "overlap_lock_spans": [
+  0,
+  0.0
+ ],
+ "overlap_run_spans": [
+  0,
+  0.0
+ ],
+ "device": [
+  "NVIDIA GeForce RTX 3090 (type: Discrete "
+ ],
+ "high": [
+  "/python] streamlib::polyglot::python \u2014 TAT-1166 still r8_unorm: slot fe94ec6b-19f8-45d4-93b2-ceff7241e82d filled, 1 in all node_run_id=Prfuoo16t1wy0mw6aiiemvse9",
+  "/python] streamlib::polyglot::python \u2014 TAT-1166 still r8_unorm: slot 11fa45c0-3095-4dc5-9045-b5961351b88f filled, 2 in all node_run_id=Prfuoo16t1wy0mw6aiiemvse9"
+ ],
+ "shared": [
+  "gnome-shell (pid 5618) at 10% GPU utilization",
+  "--cr (pid 4160537) at 6% GPU utilization"
+ ],
+ "cuda": [
+  "cuda",
+  "cuda"
+ ],
+ "warnings": [
+  "\rLoading weights:   0%|          | 0/287 [00:00<?, ?it/s]\rLoading weights: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 287/287 [00:00<00:00, 8128.00it/s]",
+  "      Built tatolab-ai @ file://~/worktrees/tat-1166-gpu-sharing/packages/tatolab-ai",
+  "      Built tatolab-scene @ file://~/worktrees/tat-1166-gpu-sharing/packages/tatolab-scene",
+  "      Built tatolab-sdk @ file://~/worktrees/tat-1166-gpu-sharing/sdk/tatolab-sdk",
+  "      Built tatolab-testpattern @ file://~/worktrees/tat-1166-gpu-sharing/packages/tatolab-testpattern",
+  "   Building tatolab-ai @ file://~/worktrees/tat-1166-gpu-sharing/packages/tatolab-ai",
+  "   Building tatolab-scene @ file://~/worktrees/tat-1166-gpu-sharing/packages/tatolab-scene",
+  "   Building tatolab-sdk @ file://~/worktrees/tat-1166-gpu-sharing/sdk/tatolab-sdk"
+ ]
+}

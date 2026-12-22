@@ -1,0 +1,50 @@
+start 2026-12-22 10:43:08 load 0.54 1.90 3.38
+commit 232c30aae891f7c8e0ab6ccbabaab06e0efb8e2c diff 970eaf5d96ea
+docker ps: none
+top cpu: claude-desktop 3.5%; claude-desktop 3.0%; gnome-shell 2.5%; chrome 2.5%; chrome 2.0%; chrome 1.5%; 
+P8, 210 MHz, 42, 4 %, 1168 MiB
+end 2026-12-22 10:44:51 rc=0 ci=none
+start 2026-12-22 10:44:53 load 0.92 1.69 3.15
+commit 232c30aae891f7c8e0ab6ccbabaab06e0efb8e2c diff 970eaf5d96ea
+docker ps: none
+top cpu: localsearch-3 76.7%; claude-desktop 4.5%; claude-desktop 3.5%; gnome-shell 3.0%; claude-desktop 3.0%; chrome 2.0%; 
+P8, 210 MHz, 53, 4 %, 1166 MiB
+end 2026-12-22 10:46:37 rc=0 ci=none
+start 2026-12-22 10:46:39 load 1.22 1.60 2.96
+commit 232c30aae891f7c8e0ab6ccbabaab06e0efb8e2c diff 970eaf5d96ea
+docker ps: none
+top cpu: localsearch-3 99.5%; claude-desktop 3.5%; gnome-shell 2.5%; claude-desktop 2.5%; chrome 2.0%; chrome 1.5%; 
+P8, 210 MHz, 61, 4 %, 1194 MiB
+end 2026-12-22 10:48:25 rc=0 ci=none
+start 2026-12-22 10:48:27 load 2.75 2.56 3.19
+commit 232c30aae891f7c8e0ab6ccbabaab06e0efb8e2c diff 970eaf5d96ea
+docker ps: none
+top cpu: localsearch-3 101.5%; claude-desktop 3.0%; claude-desktop 2.5%; gnome-shell 2.0%; chrome 1.5%; chrome 1.0%; 
+P5, 210 MHz, 63, 4 %, 1195 MiB
+end 2026-12-22 10:50:12 rc=0 ci=none
+== done
+start 2026-12-22 10:51:12 load 0.89 2.02 2.89
+commit 232c30aae891f7c8e0ab6ccbabaab06e0efb8e2c diff 970eaf5d96ea
+docker ps: none
+top cpu: claude-desktop 3.5%; claude-desktop 3.0%; gnome-shell 2.5%; chrome 2.0%; chrome 1.0%; claude-desktop 1.0%; 
+P8, 210 MHz, 56, 4 %, 1187 MiB
+end 2026-12-22 10:52:57 rc=0 ci=none
+start 2026-12-22 10:53:00 load 1.93 2.19 2.87
+commit 232c30aae891f7c8e0ab6ccbabaab06e0efb8e2c diff 970eaf5d96ea
+docker ps: none
+top cpu: localsearch-3 100.5%; claude-desktop 7.9%; chrome 5.4%; claude-desktop 5.4%; gnome-shell 4.5%; chrome 2.0%; 
+P5, 210 MHz, 64, 4 %, 1167 MiB
+end 2026-12-22 10:54:45 rc=0 ci=none
+start 2026-12-22 10:54:47 load 2.85 2.36 2.85
+commit 232c30aae891f7c8e0ab6ccbabaab06e0efb8e2c diff 970eaf5d96ea
+docker ps: none
+top cpu: localsearch-3 78.7%; gnome-shell 4.5%; claude-desktop 4.5%; claude-desktop 4.5%; chrome 1.5%; claude-desktop 1.5%; 
+P5, 210 MHz, 66, 3 %, 1149 MiB
+end 2026-12-22 10:56:29 rc=0 ci=none
+start 2026-12-22 10:56:31 load 1.51 2.06 2.69
+commit 232c30aae891f7c8e0ab6ccbabaab06e0efb8e2c diff 970eaf5d96ea
+docker ps: none
+top cpu: localsearch-3 101.0%; claude-desktop 11.3%; chrome 9.9%; gnome-shell 5.9%; claude-desktop 5.4%; claude-desktop 1.5%; 
+P5, 210 MHz, 66, 7 %, 1182 MiB
+end 2026-12-22 10:58:13 rc=0 ci=none
+== done

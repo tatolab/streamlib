@@ -1,0 +1,151 @@
+Traceback (most recent call last):
+  File "~/worktrees/scratch/tat-1166/forms.py", line 26, in <module>
+    q=[once() for _ in range(5)]; r.update(first_inference_s=round(q[0]/1e3,2),next_four_ms=[round(v,1) for v in q[1:]],ready_from_process_start_s=round(before+b-T0+q[0]/1e3,2))
+       ^^^^^^
+  File "~/worktrees/scratch/tat-1166/forms.py", line 23, in once
+    def once(): t=time.perf_counter_ns(); f(x); torch.cuda.synchronize(); return (time.perf_counter_ns()-t)/1e6
+                                          ^^^^
+  File "~/worktrees/scratch/tat-1166/forms.py", line 21, in f
+    def f(x): torch.compiler.cudagraph_mark_step_begin(); return g(x)
+                                                                 ^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/eval_frame.py", line 661, in __call__
+    return super().__call__(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1788, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1799, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/eval_frame.py", line 1364, in compile_wrapper
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1788, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1799, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/convert_frame.py", line 2782, in __call__
+    result = self._torchdynamo_orig_backend(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/convert_frame.py", line 2445, in __call__
+    result = self._inner_convert(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/convert_frame.py", line 800, in __call__
+    result = _compile(
+             ^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/convert_frame.py", line 2211, in _compile
+    guarded_code, tracer_output = compile_inner(code, one_graph, hooks)
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_utils_internal.py", line 169, in wrapper_function
+    return function(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/convert_frame.py", line 1783, in compile_inner
+    result = _compile_inner(code, one_graph, hooks)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/convert_frame.py", line 1843, in _compile_inner
+    dynamo_output = compile_frame(
+                    ^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/convert_frame.py", line 1674, in compile_frame
+    bytecode, tracer_output = transform_code_object(code, transform)
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/bytecode_transformation.py", line 1703, in transform_code_object
+    tracer_output = transformations(instructions, code_options)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/convert_frame.py", line 1645, in transform
+    tracer_output = trace_frame(
+                    ^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/convert_frame.py", line 379, in _fn
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/convert_frame.py", line 1003, in trace_frame
+    run_tracer()
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/convert_frame.py", line 984, in run_tracer
+    tracer.run()
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py", line 2272, in run
+    while self.step():
+          ^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py", line 1933, in step
+    self.dispatch_table[inst.opcode](self, inst)
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py", line 1182, in wrapper
+    return inner_fn(self, inst)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py", line 4944, in CALL
+    self._call(inst)
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py", line 4935, in _call
+    self.call_function(fn, args, kwargs)
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py", line 1822, in call_function
+    self.push(fn.call_function(self, args, kwargs))  # type: ignore[arg-type]
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/lazy.py", line 741, in realize_and_forward
+    return getattr(self.realize(), name)(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/user_defined.py", line 3759, in call_function
+    return self.call_method(tx, "__call__", args, kwargs)  # type: ignore[arg-type]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/user_defined.py", line 3560, in call_method
+    ).call_function(tx, args, kwargs)  # type: ignore[arg-type]
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py", line 2121, in call_function
+    return super().call_function(tx, args, kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/functions.py", line 586, in call_function
+    return tx.inline_user_function_return(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py", line 1850, in inline_user_function_return
+    return InliningInstructionTranslator.inline_call(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py", line 6198, in inline_call
+    return tracer.inline_call_()
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py", line 6440, in inline_call_
+    self.run()
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py", line 2272, in run
+    while self.step():
+          ^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py", line 1933, in step
+    self.dispatch_table[inst.opcode](self, inst)
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py", line 3396, in GET_ITER
+    self.push(generic_getiter(self, self.pop()))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/contextlib.py", line 81, in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/object_protocol.py", line 1194, in generic_getiter
+    T = maybe_get_python_type(obj)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/base.py", line 315, in maybe_get_python_type
+    return obj.python_type()
+           ^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/lazy.py", line 741, in realize_and_forward
+    return getattr(self.realize(), name)(*args, **kwargs)
+                   ^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/lazy.py", line 188, in realize
+    self._cache.realize()
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/lazy.py", line 52, in realize
+    self.vt = builder.VariableBuilder(
+              ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/builder.py", line 1192, in __call__
+    return self._call_impl(value)
+           ^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/builder.py", line 1213, in _call_impl
+    vt = self._wrap(value)
+         ^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/builder.py", line 1526, in _wrap
+    return type_dispatch(self, value)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/builder.py", line 3815, in wrap_numpy_ndarray
+    raise AssertionError(
+AssertionError: Expected np.nditer base, got <class 'numpy.ndarray'>
+
+from user code:
+   File "~/worktrees/scratch/tat-1166/models.py", line 18, in forward
+    def forward(s,pixel_values): return s.g(pixel_values)
+                                        ~~~^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/tatolab/ai/tflite_graph_in_torch.py", line 342, in __call__
+    shape = [int(side) for side in constant_of[inputs[1]]]
+                                   ~~~~~~~~~~~^^^^^^^^^^^
+
+Set TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS="+dynamo"
+

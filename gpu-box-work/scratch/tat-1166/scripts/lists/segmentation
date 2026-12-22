@@ -1,0 +1,21 @@
+segmentation-float32-export export.py segmentation float32
+segmentation-float32-build build_engine.py engines/segmentation-float32.onnx
+segmentation-float32-build0 build_engine.py engines/segmentation-float32.onnx 0
+segmentation-float16-export export.py segmentation float16
+segmentation-float16-build build_engine.py engines/segmentation-float16.onnx
+segmentation-float32-eager-r1 forms.py segmentation float32 eager
+segmentation-float32-default-r1 forms.py segmentation float32 default
+segmentation-float32-reduce-overhead-r1 forms.py segmentation float32 reduce-overhead
+segmentation-float32-tensorrt-r1 forms.py segmentation float32 tensorrt
+segmentation-float32-tensorrt-level0-r1 forms.py segmentation float32 tensorrt-level0
+segmentation-float16-eager-r1 forms.py segmentation float16 eager
+segmentation-float16-reduce-overhead-r1 forms.py segmentation float16 reduce-overhead
+segmentation-float16-tensorrt-r1 forms.py segmentation float16 tensorrt
+segmentation-float16-tensorrt-r2 forms.py segmentation float16 tensorrt
+segmentation-float16-reduce-overhead-r2 forms.py segmentation float16 reduce-overhead
+segmentation-float16-eager-r2 forms.py segmentation float16 eager
+segmentation-float32-tensorrt-level0-r2 forms.py segmentation float32 tensorrt-level0
+segmentation-float32-tensorrt-r2 forms.py segmentation float32 tensorrt
+segmentation-float32-reduce-overhead-r2 forms.py segmentation float32 reduce-overhead
+segmentation-float32-default-r2 forms.py segmentation float32 default
+segmentation-float32-eager-r2 forms.py segmentation float32 eager

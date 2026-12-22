@@ -1,0 +1,153 @@
+{
+  "schema_version": 4,
+  "commit": "232c30aae891f7c8e0ab6ccbabaab06e0efb8e2c",
+  "uncommitted_changes": true,
+  "build_profile": "release",
+  "device": "NVIDIA GeForce RTX 3090",
+  "driver": "595.112.07",
+  "stress_projects": {
+    "tat1166-4-locked": {
+      "outcome": "measured",
+      "stress_project": "tat1166-4-locked",
+      "pacing": "paced",
+      "device": "NVIDIA GeForce RTX 3090",
+      "measured_seconds": 60.0,
+      "scene_renders": [
+        {
+          "scene_render": 1,
+          "frames": 3598,
+          "ticks_not_run": 0,
+          "most_frames_in_flight": 1,
+          "frame_period": {
+            "median_ms": 16.63277397165075,
+            "p99_ms": 17.51586701720953,
+            "worst_ms": 29.69569602282718
+          },
+          "gaps": 3,
+          "gap_threshold_ms": 25.0,
+          "cpu_wait": {
+            "median_ms": 0.0,
+            "p99_ms": 0.0,
+            "worst_ms": 0.0
+          },
+          "cpu_through_the_submit": {
+            "median_ms": 0.392619,
+            "p99_ms": 0.646417,
+            "worst_ms": 2.540012
+          },
+          "whole_frame": {
+            "median_ms": 5.387994053307921,
+            "p99_ms": 12.141147977672516,
+            "worst_ms": 29.47684400714934
+          },
+          "cpu_off_the_wait": {
+            "median_ms": 5.387994053307921,
+            "p99_ms": 12.141147977672516,
+            "worst_ms": 29.47684400714934
+          },
+          "gpu_time": {
+            "median_ms": 6.353248,
+            "p99_ms": 10.96976,
+            "worst_ms": 11.558848
+          },
+          "cpu_wait_over_gpu_time": 0.0,
+          "frame_program": {
+            "first_epoch": 4,
+            "last_epoch": 4,
+            "rises": 0,
+            "frames": 3598
+          },
+          "submission_split": [
+            {
+              "part": "pass building",
+              "median_ms": 1.5492460078160764,
+              "p99_ms": 2.4463959992919864,
+              "worst_ms": 3.361830004707724
+            },
+            {
+              "part": "wire and hand-off",
+              "median_ms": 0.05339999999999989,
+              "p99_ms": 0.10158099999999992,
+              "worst_ms": 5.181374
+            },
+            {
+              "part": "engine typed decode",
+              "median_ms": 0.019387,
+              "p99_ms": 0.046928,
+              "worst_ms": 0.163437
+            },
+            {
+              "part": "binding resolution",
+              "median_ms": 0.952033,
+              "p99_ms": 1.424582,
+              "worst_ms": 2.507231
+            },
+            {
+              "part": "recording",
+              "median_ms": 0.392619,
+              "p99_ms": 0.646417,
+              "worst_ms": 2.540012
+            },
+            {
+              "part": "GPU execution",
+              "median_ms": 6.354272,
+              "p99_ms": 10.970784,
+              "worst_ms": 11.559872
+            },
+            {
+              "part": "engine other",
+              "median_ms": 0.050967000000000026,
+              "p99_ms": 0.15264700000000003,
+              "worst_ms": 0.3303920000000001
+            }
+          ]
+        }
+      ],
+      "scene_render_gpu_busy_share": 0.3923394655999996,
+      "inference_overlap": [
+        {
+          "model": "estimate depth",
+          "model_node": 1,
+          "scene_render": 1,
+          "inferences": 1380,
+          "inference_time": {
+            "median_ms": 16.796442,
+            "p99_ms": 19.655545,
+            "worst_ms": 30.609676
+          },
+          "submissions": 3598,
+          "submissions_overlapped": 1357,
+          "overlap_per_overlapped_submission": {
+            "median_ms": 1.567611,
+            "p99_ms": 2.547747,
+            "worst_ms": 7.0966
+          },
+          "share_of_inference_time_overlapping": 0.10124331533855356
+        },
+        {
+          "model": "segment body parts",
+          "model_node": 1,
+          "scene_render": 1,
+          "inferences": 1378,
+          "inference_time": {
+            "median_ms": 16.377142,
+            "p99_ms": 19.087565,
+            "worst_ms": 74.378331
+          },
+          "submissions": 3598,
+          "submissions_overlapped": 1348,
+          "overlap_per_overlapped_submission": {
+            "median_ms": 1.569735,
+            "p99_ms": 2.559879,
+            "worst_ms": 11.928807
+          },
+          "share_of_inference_time_overlapping": 0.10260952993930847
+        }
+      ],
+      "gpu_shared_with": [
+        "gnome-shell (pid 5618) at 19% GPU utilization",
+        "--cr (pid 4160537) at 12% GPU utilization"
+      ]
+    }
+  }
+}

@@ -1,0 +1,1 @@
+{"model": "depth", "dtype": "float16", "load_s": 3.2, "export_s": 4.4, "onnx_mib": 48.9}

@@ -1,0 +1,111 @@
+{
+  "schema_version": 4,
+  "commit": "232c30aae891f7c8e0ab6ccbabaab06e0efb8e2c",
+  "uncommitted_changes": true,
+  "build_profile": "release",
+  "device": "NVIDIA GeForce RTX 3090",
+  "driver": "595.112.07",
+  "stress_projects": {
+    "tat1166-1-no-ai": {
+      "outcome": "measured",
+      "stress_project": "tat1166-1-no-ai",
+      "pacing": "paced",
+      "device": "NVIDIA GeForce RTX 3090",
+      "measured_seconds": 60.0,
+      "scene_renders": [
+        {
+          "scene_render": 1,
+          "frames": 3600,
+          "ticks_not_run": 0,
+          "most_frames_in_flight": 1,
+          "frame_period": {
+            "median_ms": 16.661172034218907,
+            "p99_ms": 17.55849999608472,
+            "worst_ms": 17.662425991147757
+          },
+          "gaps": 0,
+          "gap_threshold_ms": 25.0,
+          "cpu_wait": {
+            "median_ms": 0.0,
+            "p99_ms": 0.0,
+            "worst_ms": 0.0
+          },
+          "cpu_through_the_submit": {
+            "median_ms": 0.315814,
+            "p99_ms": 0.492938,
+            "worst_ms": 2.734226
+          },
+          "whole_frame": {
+            "median_ms": 4.590931988786906,
+            "p99_ms": 10.881141002755612,
+            "worst_ms": 15.359100012574345
+          },
+          "cpu_off_the_wait": {
+            "median_ms": 4.590931988786906,
+            "p99_ms": 10.881141002755612,
+            "worst_ms": 15.359100012574345
+          },
+          "gpu_time": {
+            "median_ms": 6.558176,
+            "p99_ms": 6.664064,
+            "worst_ms": 7.101856
+          },
+          "cpu_wait_over_gpu_time": 0.0,
+          "frame_program": {
+            "first_epoch": 2,
+            "last_epoch": 2,
+            "rises": 0,
+            "frames": 3600
+          },
+          "submission_split": [
+            {
+              "part": "pass building",
+              "median_ms": 1.3260959630146028,
+              "p99_ms": 2.000815003132224,
+              "worst_ms": 3.247502975742847
+            },
+            {
+              "part": "wire and hand-off",
+              "median_ms": 0.03998499999999994,
+              "p99_ms": 0.07438000000000011,
+              "worst_ms": 1.9122600000000003
+            },
+            {
+              "part": "engine typed decode",
+              "median_ms": 0.015159,
+              "p99_ms": 0.038573,
+              "worst_ms": 0.087134
+            },
+            {
+              "part": "binding resolution",
+              "median_ms": 0.847986,
+              "p99_ms": 1.178759,
+              "worst_ms": 2.931107
+            },
+            {
+              "part": "recording",
+              "median_ms": 0.315814,
+              "p99_ms": 0.492938,
+              "worst_ms": 2.734226
+            },
+            {
+              "part": "GPU execution",
+              "median_ms": 6.559104,
+              "p99_ms": 6.664864,
+              "worst_ms": 7.101856
+            },
+            {
+              "part": "engine other",
+              "median_ms": 0.058498999999999995,
+              "p99_ms": 0.1606110000000001,
+              "worst_ms": 0.266332
+            }
+          ]
+        }
+      ],
+      "scene_render_gpu_busy_share": 0.3918657103999997,
+      "inference_overlap": [],
+      "gpu_shared_with": []
+    }
+  }
+}

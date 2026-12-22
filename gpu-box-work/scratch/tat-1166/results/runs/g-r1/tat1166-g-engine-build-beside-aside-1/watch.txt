@@ -1,0 +1,26 @@
+1797960405 P8, 210 MHz, 0 %, 60, 31.51 W load 0.63
+    0       5618     G      -      -      -      -      -      -    237      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      7      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    183      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -     53      0    ghostty        
+    0    4160537   C+G      -      -      -      -      -      -    254      0    renderD128 --cr
+1797960409 P0, 1695 MHz, 0 %, 62, 103.40 W load 0.66
+    0       5618     G      -      -      -      -      -      -    237      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      7      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    183      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -     53      0    ghostty        
+    0    3640044   C+G      1      1      -      -      -      -     46      0    tatolabd       
+    0    3640581     G      -      -      -      -      -      -      5      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    252      0    renderD128 --cr
+1797960413 P8, 240 MHz, 0 %, 60, 32.24 W load 0.68
+    0       5618     G      -      -      -      -      -      -    237      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      7      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    183      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -     53      0    ghostty        
+    0    4160537   C+G      -      -      -      -      -      -    252      0    renderD128 --cr
+1797960417 P8, 210 MHz, 0 %, 59, 25.07 W load 0.71
+    0       5618     G      -      -      -      -      -      -    237      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      7      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    183      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -     53      0    ghostty        
+    0    4160537   C+G      -      -      -      -      -      -    252      0    renderD128 --cr

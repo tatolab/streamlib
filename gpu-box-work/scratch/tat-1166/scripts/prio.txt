@@ -1,0 +1,7 @@
+euid 1000
+NVIDIA GeForce RTX 3090 family 0 flags 0xf offers: 256 | 256 -> VkResult 0 | 512 -> VkResult -1000174001 | 1024 -> VkResult -1000174001
+NVIDIA GeForce RTX 3090 family 1 flags 0xc offers: 256 | 256 -> VkResult 0 | 512 -> VkResult -1000174001 | 1024 -> VkResult -1000174001
+NVIDIA GeForce RTX 3090 family 2 flags 0xe offers: 256 | 256 -> VkResult 0 | 512 -> VkResult -1000174001 | 1024 -> VkResult -1000174001
+NVIDIA GeForce RTX 3090 family 3 flags 0x2c offers: 256 | 256 -> VkResult 0 | 512 -> VkResult -1000174001 | 1024 -> VkResult -1000174001
+NVIDIA GeForce RTX 3090 family 4 flags 0x4c offers: 256 | 256 -> VkResult 0 | 512 -> VkResult -1000174001 | 1024 -> VkResult -1000174001
+NVIDIA GeForce RTX 3090 family 5 flags 0x10c offers: 256 | 256 -> VkResult 0 | 512 -> VkResult -1000174001 | 1024 -> VkResult -1000174001

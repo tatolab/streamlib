@@ -1,0 +1,37 @@
+start 2026-12-22 11:21:32
+Using CPython 3.12.13
+Creating virtual environment at: tensorrt-venv
+Activate with: source tensorrt-venv/bin/activate
+Using Python 3.12.13 environment at: tensorrt-venv
+Resolved 13 packages in 404ms
+   Building tensorrt-cu13==11.5.0.63
+   Building tensorrt-cu13-libs==11.5.0.63
+Downloading tensorrt-cu13-bindings (1.2MiB)
+Downloading onnx (4.0MiB)
+ Downloaded tensorrt-cu13-bindings
+ Downloaded onnx
+      Built tensorrt-cu13==11.5.0.63
+      Built tensorrt-cu13-libs==11.5.0.63
+Prepared 8 packages in 2m 22s
+Installed 13 packages in 43ms
+ + ml-dtypes==0.7.0
+ + mpmath==1.3.0
+ + numpy==2.5.5
+ + onnx==1.24.0
+ + onnx-ir==1.2.0
+ + onnxscript==0.7.2
+ + packaging==26.4
+ + protobuf==7.37.1
+ + sympy==1.14.0
+ + tensorrt-cu13==11.5.0.63
+ + tensorrt-cu13-bindings==11.5.0.63
+ + tensorrt-cu13-libs==11.5.0.63
+ + typing-extensions==4.16.0
+
+real	2m22.586s
+user	0m16.231s
+sys	0m9.376s
+rc=0 11:23:55
+4.6G	tensorrt-venv
+trt 11.5.0.63 onnx 1.24.0 onnxscript 0.7.2
+installed

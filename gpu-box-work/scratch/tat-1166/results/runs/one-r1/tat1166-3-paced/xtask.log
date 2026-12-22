@@ -1,0 +1,26 @@
+tat1166-3-paced: waiting for its 1 Scene Render(s) to draw
+tat1166-3-paced: every node running after 11 s; warming up for 30s
+tat1166-3-paced on NVIDIA GeForce RTX 3090: 60.0 s measured, the GPU busy on Scene Render 41%
+  Scene Render 1 (3600 frames), median / p99 / worst ms:
+    ticks not run         0
+    most frames in flight 2
+    gaps over 25 ms       0
+    frame period          16.63 / 17.52 / 18.98
+    CPU wait on the GPU   0.00 / 0.00 / 0.00
+    CPU through submit    0.39 / 0.63 / 1.78
+    whole frame           5.24 / 12.17 / 18.55
+    CPU off the wait      5.24 / 12.17 / 18.55
+    GPU time              6.43 / 13.72 / 14.45
+    CPU wait / GPU time   0.000
+    frame program epoch   4 to 4, rising on 0 of 3600 frames
+    where each frame's submission spent its time:
+      pass building       1.52 / 2.40 / 3.30
+      wire and hand-off   0.05 / 0.08 / 1.54
+      engine typed decode 0.02 / 0.04 / 0.07
+      binding resolution  0.93 / 1.43 / 1.71
+      recording           0.39 / 0.63 / 1.78
+      GPU execution       6.43 / 13.72 / 14.45
+      engine other        0.05 / 0.13 / 0.23
+  estimate depth 1 beside Scene Render 1 (1708 inferences, 18.71 / 21.09 / 26.75 ms): during 1725 of its 3600 submissions, 1.60 / 2.58 / 4.63 ms of each, 9% of its inference time
+  segment body parts 1 beside Scene Render 1 (1673 inferences, 19.87 / 26.60 / 29.39 ms): during 1746 of its 3600 submissions, 1.60 / 2.52 / 4.63 ms of each, 9% of its inference time
+written to ~/worktrees/scratch/tat-1166/runs/one-r1/tat1166-3-paced/bench/stress-benchmark.json and ~/worktrees/scratch/tat-1166/runs/one-r1/tat1166-3-paced/bench/stress-benchmark.md

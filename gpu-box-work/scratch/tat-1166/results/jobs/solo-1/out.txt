@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "~/worktrees/scratch/tat-1166/solo.py", line 9, in <module>
+    segmenter=seg.loaded_body_parts_segmenter(); depth=dep.loaded_depth_model("small")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/worktrees/scratch/tat-1166/runs/smoke/tat1166-4-locked/bench/tat1166-4-locked/project/.venv/lib/python3.12/site-packages/tatolab/ai/segment_body_parts.py", line 75, in loaded_body_parts_segmenter
+    log.info(
+  File "~/worktrees/tat-1166-gpu-sharing/sdk/tatolab-sdk/tatolab/sdk/log.py", line 65, in info
+    _emit("info", message, attrs or None, "log.info")
+  File "~/worktrees/tat-1166-gpu-sharing/sdk/tatolab-sdk/tatolab/sdk/log.py", line 45, in _emit
+    raise RuntimeIsNotLentToThisInterpreterError(
+tatolab.sdk._runtime_lend.RuntimeIsNotLentToThisInterpreterError: log.info() runs only in the interpreter the runtime starts for a node, which hands its records to the runtime; this interpreter has nowhere to send them

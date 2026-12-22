@@ -1,0 +1,310 @@
+1797954674 P8, 210 MHz, 4 %, 56, 35.65 W load 0.89
+    0       5618     G      -      -      -      -      -      -    276      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    165      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    4160537   C+G      -      -      -      -      -      -    247      0    renderD128 --cr
+1797954678 P0, 1740 MHz, 1 %, 58, 97.93 W load 2.42
+    0       5618     G      1      0      -      -      -      -    278      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    177      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G      -      -      -      -      -      -     46      0    tatolabd       
+    0    3367608   C+G      0      0      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    275      0    renderD128 --cr
+1797954683 P2, 1920 MHz, 61 %, 64, 279.48 W load 2.55
+    0       5618     G      -      -      -      -      -      -    277      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    165      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     37      6      -      -      -      -   1510      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G     11      1      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    273      0    renderD128 --cr
+1797954687 P2, 1920 MHz, 53 %, 66, 305.33 W load 2.58
+    0       5618     G      -      -      -      -      -      -    277      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    165      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     35      4      -      -      -      -   1597      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G      9      1      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G      8      0      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    269      0    renderD128 --cr
+1797954691 P2, 1920 MHz, 63 %, 66, 289.80 W load 2.46
+    0       5618     G      -      -      -      -      -      -    277      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    126      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     51     10      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G      -      -      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G     10      2      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    256      0    renderD128 --cr
+1797954695 P2, 1920 MHz, 60 %, 66, 292.48 W load 2.46
+    0       5618     G      -      -      -      -      -      -    276      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    126      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     60     13      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G      -      -      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G      -      -      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    248      0    renderD128 --cr
+1797954699 P2, 1920 MHz, 65 %, 68, 297.06 W load 2.34
+    0       5618     G      -      -      -      -      -      -    277      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    126      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     62     13      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G      -      -      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G      -      -      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    255      0    renderD128 --cr
+1797954703 P2, 1920 MHz, 68 %, 69, 299.88 W load 2.39
+    0       5618     G      -      -      -      -      -      -    278      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    126      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     63     13      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G      -      -      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G      -      -      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    255      0    renderD128 --cr
+1797954707 P2, 1920 MHz, 61 %, 69, 296.24 W load 2.28
+    0       5618     G      -      -      -      -      -      -    277      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    126      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     62     13      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G      -      -      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G      -      -      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    259      0    renderD128 --cr
+1797954711 P2, 1905 MHz, 64 %, 69, 291.03 W load 2.26
+    0       5618     G      -      -      -      -      -      -    278      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    126      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     25      5      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G     26      5      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G      6      1      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    259      0    renderD128 --cr
+1797954715 P2, 1905 MHz, 63 %, 70, 292.10 W load 2.24
+    0       5618     G      -      -      -      -      -      -    276      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    126      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     12      2      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G     34      7      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367615   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G     12      2      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    249      0    renderD128 --cr
+1797954720 P2, 1905 MHz, 65 %, 71, 299.02 W load 2.24
+    0       5618     G      -      -      -      -      -      -    276      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    126      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     12      2      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G     48     10      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367615   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G      -      -      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    245      0    renderD128 --cr
+1797954724 P2, 1905 MHz, 66 %, 71, 298.05 W load 2.22
+    0       5618     G      -      -      -      -      -      -    276      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    126      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     23      5      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G      -      -      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367615   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G     37      7      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    244      0    renderD128 --cr
+1797954728 P2, 1905 MHz, 59 %, 71, 298.09 W load 2.28
+    0       5618     G      -      -      -      -      -      -    276      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    125      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     10      2      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G     20      4      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367615   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G     29      6      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    265      0    renderD128 --cr
+1797954732 P2, 1905 MHz, 66 %, 72, 298.65 W load 2.10
+    0       5618     G      -      -      -      -      -      -    276      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    130      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     50     10      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G      -      -      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367615   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G      8      1      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    244      0    renderD128 --cr
+1797954736 P2, 1905 MHz, 55 %, 72, 299.01 W load 1.93
+    0       5618     G      -      -      -      -      -      -    276      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    129      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     50     10      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G      -      -      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367615   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G      8      1      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    254      0    renderD128 --cr
+1797954740 P2, 1905 MHz, 62 %, 72, 302.30 W load 1.93
+    0       5618     G      -      -      -      -      -      -    276      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    129      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     22      4      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G     31      6      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367615   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G      7      1      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    249      0    renderD128 --cr
+1797954744 P2, 1905 MHz, 66 %, 73, 295.05 W load 1.86
+    0       5618     G      -      -      -      -      -      -    276      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    129      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     53     11      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G      -      -      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367615   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G      6      1      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    251      0    renderD128 --cr
+1797954748 P2, 1905 MHz, 65 %, 73, 298.74 W load 1.71
+    0       5618     G      -      -      -      -      -      -    276      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    129      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     58     11      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G      -      -      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367615   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G      -      -      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    246      0    renderD128 --cr
+1797954752 P2, 1905 MHz, 62 %, 73, 300.63 W load 1.73
+    0       5618     G      7      1      -      -      -      -    277      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    130      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     46      9      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G      -      -      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367615   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G      -      -      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      6      1      -      -      -      -    250      0    renderD128 --cr
+1797954756 P2, 1905 MHz, 65 %, 73, 295.15 W load 2.31
+    0       5618     G      -      -      -      -      -      -    277      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    129      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     34      6      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G     11      2      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367615   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G     12      2      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    274      0    renderD128 --cr
+1797954761 P2, 1905 MHz, 66 %, 74, 303.25 W load 2.29
+    0       5618     G     12      2      -      -      -      -    276      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    129      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     48     10      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G      -      -      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367615   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G      -      -      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    264      0    renderD128 --cr
+1797954765 P2, 1905 MHz, 66 %, 74, 299.31 W load 2.29
+    0       5618     G     19      4      -      -      -      -    276      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    129      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G      -      -      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G     29      5      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367615   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G     10      2      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    251      0    renderD128 --cr
+1797954769 P2, 1905 MHz, 50 %, 74, 304.63 W load 2.18
+    0       5618     G      -      -      -      -      -      -    276      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    129      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G     10      2      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G     39      8      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367615   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G     10      2      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    264      0    renderD128 --cr
+1797954773 P2, 1905 MHz, 66 %, 74, 303.66 W load 2.01
+    0       5618     G      -      -      -      -      -      -    276      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    129      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    3367319   C+G      8      1      -      -      -      -   1642      0    tatolabd       
+    0    3367598   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367601   C+G     17      3      -      -      -      -    562      0    python         
+    0    3367608   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367615   C+G      -      -      -      -      -      -      6      0    python         
+    0    3367622   C+G     35      7      -      -      -      -    524      0    python         
+    0    3367636   C+G      -      -      -      -      -      -      6      0    python         
+    0    4160537   C+G      -      -      -      -      -      -    256      0    renderD128 --cr
+1797954777 P0, 1905 MHz, 16 %, 70, 167.67 W load 1.93
+    0       5618     G     14      1      -      -      -      -    276      0    gnome-shell    
+    0       6008     G      -      -      -      -      -      -      6      0    Xwayland       
+    0    1932877   C+G      -      -      -      -      -      -    129      0    renderD128 --cr
+    0    2540330     G      -      -      -      -      -      -    121      0    ghostty        
+    0    4160537   C+G      -      -      -      -      -      -    265      0    renderD128 --cr

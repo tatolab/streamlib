@@ -1,0 +1,134 @@
+{
+  "schema_version": 4,
+  "commit": "232c30aae891f7c8e0ab6ccbabaab06e0efb8e2c",
+  "uncommitted_changes": true,
+  "build_profile": "release",
+  "device": "NVIDIA GeForce RTX 3090",
+  "driver": "595.112.07",
+  "stress_projects": {
+    "tat1166-2-segmentation": {
+      "outcome": "measured",
+      "stress_project": "tat1166-2-segmentation",
+      "pacing": "paced",
+      "device": "NVIDIA GeForce RTX 3090",
+      "measured_seconds": 60.0,
+      "scene_renders": [
+        {
+          "scene_render": 1,
+          "frames": 3601,
+          "ticks_not_run": 0,
+          "most_frames_in_flight": 1,
+          "frame_period": {
+            "median_ms": 16.723120003007352,
+            "p99_ms": 17.48386101098731,
+            "worst_ms": 17.64608797384426
+          },
+          "gaps": 0,
+          "gap_threshold_ms": 25.0,
+          "cpu_wait": {
+            "median_ms": 0.0,
+            "p99_ms": 0.0,
+            "worst_ms": 0.0
+          },
+          "cpu_through_the_submit": {
+            "median_ms": 0.365177,
+            "p99_ms": 0.623013,
+            "worst_ms": 2.786676
+          },
+          "whole_frame": {
+            "median_ms": 4.998148011509329,
+            "p99_ms": 11.23184198513627,
+            "worst_ms": 15.646654006559402
+          },
+          "cpu_off_the_wait": {
+            "median_ms": 4.998148011509329,
+            "p99_ms": 11.23184198513627,
+            "worst_ms": 15.646654006559402
+          },
+          "gpu_time": {
+            "median_ms": 6.047296,
+            "p99_ms": 7.862048,
+            "worst_ms": 9.692512
+          },
+          "cpu_wait_over_gpu_time": 0.0,
+          "frame_program": {
+            "first_epoch": 3,
+            "last_epoch": 3,
+            "rises": 0,
+            "frames": 3601
+          },
+          "submission_split": [
+            {
+              "part": "pass building",
+              "median_ms": 1.4324969798617662,
+              "p99_ms": 2.22416698545459,
+              "worst_ms": 3.5284610249918997
+            },
+            {
+              "part": "wire and hand-off",
+              "median_ms": 0.04744000000000015,
+              "p99_ms": 0.08183400000000018,
+              "worst_ms": 1.801381
+            },
+            {
+              "part": "engine typed decode",
+              "median_ms": 0.018876,
+              "p99_ms": 0.046617,
+              "worst_ms": 0.093206
+            },
+            {
+              "part": "binding resolution",
+              "median_ms": 0.89772,
+              "p99_ms": 1.358467,
+              "worst_ms": 1.851375
+            },
+            {
+              "part": "recording",
+              "median_ms": 0.365177,
+              "p99_ms": 0.623013,
+              "worst_ms": 2.786676
+            },
+            {
+              "part": "GPU execution",
+              "median_ms": 6.048128,
+              "p99_ms": 7.862048,
+              "worst_ms": 9.692512
+            },
+            {
+              "part": "engine other",
+              "median_ms": 0.045115000000000016,
+              "p99_ms": 0.14976199999999998,
+              "worst_ms": 0.24880799999999997
+            }
+          ]
+        }
+      ],
+      "scene_render_gpu_busy_share": 0.3725174650666657,
+      "inference_overlap": [
+        {
+          "model": "segment body parts",
+          "model_node": 1,
+          "scene_render": 1,
+          "inferences": 1818,
+          "inference_time": {
+            "median_ms": 10.589645,
+            "p99_ms": 19.216142,
+            "worst_ms": 21.150694
+          },
+          "submissions": 3601,
+          "submissions_overlapped": 1718,
+          "overlap_per_overlapped_submission": {
+            "median_ms": 1.410495,
+            "p99_ms": 2.407091,
+            "worst_ms": 4.064761
+          },
+          "share_of_inference_time_overlapping": 0.09519604855409086
+        }
+      ],
+      "gpu_shared_with": [
+        "gnome-shell (pid 5618) at 8% GPU utilization",
+        "--cr (pid 4160537) at 16% GPU utilization"
+      ]
+    }
+  }
+}

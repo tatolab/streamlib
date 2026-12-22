@@ -1,0 +1,24 @@
+tat1166-1-no-ai: waiting for its 1 Scene Render(s) to draw
+tat1166-1-no-ai: every node running after 7 s; warming up for 30s
+tat1166-1-no-ai on NVIDIA GeForce RTX 3090: 60.0 s measured, the GPU busy on Scene Render 39%
+  Scene Render 1 (3600 frames), median / p99 / worst ms:
+    ticks not run         0
+    most frames in flight 1
+    gaps over 25 ms       0
+    frame period          16.66 / 17.56 / 17.66
+    CPU wait on the GPU   0.00 / 0.00 / 0.00
+    CPU through submit    0.32 / 0.49 / 2.73
+    whole frame           4.59 / 10.88 / 15.36
+    CPU off the wait      4.59 / 10.88 / 15.36
+    GPU time              6.56 / 6.66 / 7.10
+    CPU wait / GPU time   0.000
+    frame program epoch   2 to 2, rising on 0 of 3600 frames
+    where each frame's submission spent its time:
+      pass building       1.33 / 2.00 / 3.25
+      wire and hand-off   0.04 / 0.07 / 1.91
+      engine typed decode 0.02 / 0.04 / 0.09
+      binding resolution  0.85 / 1.18 / 2.93
+      recording           0.32 / 0.49 / 2.73
+      GPU execution       6.56 / 6.66 / 7.10
+      engine other        0.06 / 0.16 / 0.27
+written to ~/worktrees/scratch/tat-1166/runs/g-r1/tat1166-1-no-ai/bench/stress-benchmark.json and ~/worktrees/scratch/tat-1166/runs/g-r1/tat1166-1-no-ai/bench/stress-benchmark.md

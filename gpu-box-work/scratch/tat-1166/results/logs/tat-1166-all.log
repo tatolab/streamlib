@@ -1,0 +1,56 @@
+resume-1
+Tue Dec 22 12:06:34 PM EST 2026
+depth-download end 12:09:22 rc=0 ci=none {"download_s": 4.91, "mib": 94.6}
+depth-float16-export end 12:11:04 rc=0 ci=none {"model": "depth", "dtype": "float16", "load_s": 3.2, "export_s": 4.4, "onnx_mib": 48.9}
+depth-float16-build end 12:12:28 rc=0 ci=none {"engine": "~/worktrees/scratch/tat-1166/jobs/depth-float16-build/depth-float16.engine", "level": 
+depth-float16-build0 end 12:12:37 rc=0 ci=none {"engine": "~/worktrees/scratch/tat-1166/jobs/depth-float16-build0/depth-float16-level0.engine", "
+depth-float16-eager-r1 end 12:12:56 rc=0 ci=none {"model": "depth", "dtype": "float16", "form": "eager", "torch": "2.16.0+cu132", "compile_cache_before_mib": 0.0, "pytho
+depth-float16-default-r1 end 12:13:26 rc=0 ci=none {"model": "depth", "dtype": "float16", "form": "default", "torch": "2.16.0+cu132", "compile_cache_before_mib": 0.0, "pyt
+depth-float16-reduce-overhead-r1 end 12:13:54 rc=0 ci=none {"model": "depth", "dtype": "float16", "form": "reduce-overhead", "torch": "2.16.0+cu132", "compile_cache_before_mib": 0
+depth-float16-tensorrt-r1 end 12:14:06 rc=0 ci=none {"model": "depth", "dtype": "float16", "form": "tensorrt", "torch": "2.16.0+cu132", "compile_cache_before_mib": 0.0, "py
+depth-float16-tensorrt-level0-r1 end 12:14:19 rc=0 ci=none {"model": "depth", "dtype": "float16", "form": "tensorrt-level0", "torch": "2.16.0+cu132", "compile_cache_before_mib": 0
+depth-float16-tensorrt-level0-r2 end 12:14:33 rc=0 ci=none {"model": "depth", "dtype": "float16", "form": "tensorrt-level0", "torch": "2.16.0+cu132", "compile_cache_before_mib": 0
+depth-float16-tensorrt-r2 end 12:14:45 rc=0 ci=none {"model": "depth", "dtype": "float16", "form": "tensorrt", "torch": "2.16.0+cu132", "compile_cache_before_mib": 0.0, "py
+depth-float16-reduce-overhead-r2 end 12:15:05 rc=0 ci=none {"model": "depth", "dtype": "float16", "form": "reduce-overhead", "torch": "2.16.0+cu132", "compile_cache_before_mib": 1
+depth-float16-default-r2 end 12:15:26 rc=0 ci=none {"model": "depth", "dtype": "float16", "form": "default", "torch": "2.16.0+cu132", "compile_cache_before_mib": 15.7, "py
+depth-float16-eager-r2 end 12:15:45 rc=0 ci=none {"model": "depth", "dtype": "float16", "form": "eager", "torch": "2.16.0+cu132", "compile_cache_before_mib": 0.0, "pytho
+== batch done
+segmentation-float32-export end 12:16:52 rc=0 ci=none {"model": "segmentation", "dtype": "float32", "load_s": 1.3, "export_s": 4.5, "onnx_mib": 16.1}
+segmentation-float32-build end 12:18:40 rc=0 ci=none {"engine": "~/worktrees/scratch/tat-1166/jobs/segmentation-float32-build/segmentation-float32.engi
+segmentation-float32-build0 end 12:18:47 rc=0 ci=none {"engine": "~/worktrees/scratch/tat-1166/jobs/segmentation-float32-build0/segmentation-float32-lev
+segmentation-float16-export end 12:18:56 rc=0 ci=none {"model": "segmentation", "dtype": "float16", "load_s": 1.3, "export_s": 4.4, "onnx_mib": 8.4}
+segmentation-float16-build end 12:19:45 rc=0 ci=none {"engine": "~/worktrees/scratch/tat-1166/jobs/segmentation-float16-build/segmentation-float16.engi
+segmentation-float32-eager-r1 end 12:20:02 rc=0 ci=none {"model": "segmentation", "dtype": "float32", "form": "eager", "torch": "2.16.0+cu132", "compile_cache_before_mib": 0.0,
+segmentation-float32-default-r1 end 12:20:09 rc=1 ci=none 
+segmentation-float32-reduce-overhead-r1 end 12:20:17 rc=1 ci=none 
+segmentation-float32-tensorrt-r1 end 12:20:30 rc=0 ci=none {"model": "segmentation", "dtype": "float32", "form": "tensorrt", "torch": "2.16.0+cu132", "compile_cache_before_mib": 0
+segmentation-float32-tensorrt-level0-r1 end 12:21:15 rc=0 ci=none {"model": "segmentation", "dtype": "float32", "form": "tensorrt-level0", "torch": "2.16.0+cu132", "compile_cache_before_
+segmentation-float16-eager-r1 end 12:21:32 rc=0 ci=none {"model": "segmentation", "dtype": "float16", "form": "eager", "torch": "2.16.0+cu132", "compile_cache_before_mib": 0.0,
+segmentation-float16-reduce-overhead-r1 end 12:21:39 rc=1 ci=none 
+segmentation-float16-tensorrt-r1 end 12:21:52 rc=0 ci=none {"model": "segmentation", "dtype": "float16", "form": "tensorrt", "torch": "2.16.0+cu132", "compile_cache_before_mib": 0
+segmentation-float16-tensorrt-r2 end 12:22:05 rc=0 ci=none {"model": "segmentation", "dtype": "float16", "form": "tensorrt", "torch": "2.16.0+cu132", "compile_cache_before_mib": 0
+segmentation-float16-reduce-overhead-r2 end 12:22:12 rc=1 ci=none 
+segmentation-float16-eager-r2 end 12:22:29 rc=0 ci=none {"model": "segmentation", "dtype": "float16", "form": "eager", "torch": "2.16.0+cu132", "compile_cache_before_mib": 0.0,
+segmentation-float32-tensorrt-level0-r2 end 12:23:14 rc=0 ci=none {"model": "segmentation", "dtype": "float32", "form": "tensorrt-level0", "torch": "2.16.0+cu132", "compile_cache_before_
+segmentation-float32-tensorrt-r2 end 12:23:27 rc=0 ci=none {"model": "segmentation", "dtype": "float32", "form": "tensorrt", "torch": "2.16.0+cu132", "compile_cache_before_mib": 0
+segmentation-float32-reduce-overhead-r2 end 12:23:35 rc=1 ci=none 
+segmentation-float32-default-r2 end 12:23:42 rc=1 ci=none 
+segmentation-float32-eager-r2 end 12:23:59 rc=0 ci=none {"model": "segmentation", "dtype": "float32", "form": "eager", "torch": "2.16.0+cu132", "compile_cache_before_mib": 0.0,
+== batch done
+depth {'tensorrt': 2.552, 'default': 3.7510000000000003, 'tensorrt-level0': 3.9785, 'reduce-overhead': 3.591} ~/worktrees/scratch/tat-1166/engines/depth-float16.engine
+segmentation {'tensorrt': 2.2055, 'tensorrt-level0': 33.310500000000005} ~/worktrees/scratch/tat-1166/engines/segmentation-float32.engine
+mask covers 0.26310918888659685
+start 2026-12-22 12:24:59 load 0.41 0.97 1.81
+commit 232c30aae891f7c8e0ab6ccbabaab06e0efb8e2c diff 1af73e2407e1
+docker ps: none
+top cpu: chrome 2.0%; chrome 1.0%; chrome 0.5%; top 0.5%; claude-desktop 0.5%; claude 0.5%; 
+P8, 210 MHz, 53, 0 %, 1125 MiB
+end 2026-12-22 12:26:40 rc=0 ci=none
+start 2026-12-22 12:26:43 load 0.63 0.87 1.68
+commit 232c30aae891f7c8e0ab6ccbabaab06e0efb8e2c diff 1af73e2407e1
+docker ps: none
+top cpu: localsearch-3 101.5%; chrome 2.0%; claude-desktop 2.0%; chrome 1.5%; claude-desktop 1.0%; top 0.5%; 
+P8, 210 MHz, 60, 0 %, 1125 MiB
+CI started 12:26:48
+./run.sh: line 36: 3639976 Killed                     nice -n 0 target/release/xtask stress-benchmark $project --runtime-unit target/unit-1166 --seconds $secs --warm-up-seconds $warm --out $out/bench 9>&- > $out/xtask.log 2>&1
+end 2026-12-22 12:27:00 rc=137 ci=ci

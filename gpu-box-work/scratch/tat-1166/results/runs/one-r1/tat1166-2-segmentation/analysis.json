@@ -1,0 +1,67 @@
+{
+ "run": "one-r1/tat1166-2-segmentation",
+ "seconds": 60.0,
+ "frames": 3600,
+ "gpu_p50": 5.988288,
+ "gpu_p95": 6.4436480000000005,
+ "gpu_p99": 7.815552,
+ "gpu_max": 9.746976,
+ "gpu_n": 3597,
+ "late": 45,
+ "beats_missed": 0,
+ "unmatched": 0,
+ "lat_p50": 11.701878625,
+ "lat_p95": 13.358968625,
+ "lat_p99": 17.651286625,
+ "lat_max": 22.755664625,
+ "submit_to_done_p50": 6.09518,
+ "submit_to_done_p99": 7.466612,
+ "start_after_beat_p99": 1.0477256362572815,
+ "widest_empty_arc_ms": 14.320341666667595,
+ "periods_over_25": 0,
+ "two_in_flight": 1,
+ "wait_ms_max": 0.0,
+ "calls_that_held_a_chunk": 0,
+ "held_chunk_expected_ms": null,
+ "segment body parts": {
+  "per_s": 30.28,
+  "run_p50": 10.554278,
+  "run_p95": 17.678777,
+  "lock_wait_p50": 0.000831,
+  "lock_wait_p95": 0.001322,
+  "pace_wait_p50": 6.436173,
+  "pace_wait_p95": 18.123213,
+  "skipped": 1,
+  "distinct_frames": 1817,
+  "pids": [
+   3359255
+  ],
+  "how": [
+   "paced"
+  ]
+ },
+ "device": [
+  "NVIDIA GeForce RTX 3090 (type: Discrete "
+ ],
+ "high": [
+  "python] streamlib::polyglot::python \u2014 TAT-1166 still r32_float: slot d25b2425-de09-4ae2-9af5-028a94d22871 filled, 1 in all node_run_id=Ple0gz892ryqdaw5pdso5lg09",
+  "/python] streamlib::polyglot::python \u2014 TAT-1166 still r8_unorm: slot 6559bafb-4402-4df4-a35d-3e1ccbec16e8 filled, 1 in all node_run_id=Pbw6ef0795tz87rnik3yolsth"
+ ],
+ "shared": [
+  "gnome-shell (pid 5618) at 10% GPU utilization",
+  "--cr (pid 4160537) at 6% GPU utilization"
+ ],
+ "cuda": [
+  "cuda"
+ ],
+ "warnings": [
+  "      Built tatolab-ai @ file://~/worktrees/tat-1166-gpu-sharing/packages/tatolab-ai",
+  "      Built tatolab-scene @ file://~/worktrees/tat-1166-gpu-sharing/packages/tatolab-scene",
+  "      Built tatolab-sdk @ file://~/worktrees/tat-1166-gpu-sharing/sdk/tatolab-sdk",
+  "      Built tatolab-testpattern @ file://~/worktrees/tat-1166-gpu-sharing/packages/tatolab-testpattern",
+  "   Building tatolab-ai @ file://~/worktrees/tat-1166-gpu-sharing/packages/tatolab-ai",
+  "   Building tatolab-scene @ file://~/worktrees/tat-1166-gpu-sharing/packages/tatolab-scene",
+  "   Building tatolab-sdk @ file://~/worktrees/tat-1166-gpu-sharing/sdk/tatolab-sdk",
+  "   Building tatolab-testpattern @ file://~/worktrees/tat-1166-gpu-sharing/packages/tatolab-testpattern"
+ ]
+}

@@ -1,0 +1,1 @@
+{"engine": "~/worktrees/scratch/tat-1166/jobs/segmentation-float32-build/segmentation-float32.engine", "level": 3, "import_and_start_s": 0.06, "parse_s": 0.29, "build_s": 45.71, "engine_mib": 183.1, "trt": "11.5.0.63"}

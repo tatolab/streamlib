@@ -1,0 +1,86 @@
+{
+ "model": "segmentation",
+ "dtype": "float32",
+ "form": "tensorrt",
+ "torch": "2.16.0+cu132",
+ "compile_cache_before_mib": 0.0,
+ "python_torch_cuda_and_input_s": 1.21,
+ "io": {
+  "pixel_values": [
+   [
+    1,
+    256,
+    256,
+    3
+   ],
+   "torch.float32"
+  ],
+  "answer": [
+   [
+    1,
+    256,
+    256,
+    6
+   ],
+   "torch.float32"
+  ]
+ },
+ "load_s": 0.21,
+ "first_inference_s": 0.05,
+ "next_four_ms": [
+  2.4,
+  2.4,
+  2.4,
+  2.4
+ ],
+ "ready_from_process_start_s": 1.47,
+ "clock_while_running": "1920 MHz, P2, 69",
+ "n": 500,
+ "median_ms": 2.202,
+ "p95_ms": 2.266,
+ "p99_ms": 2.276,
+ "max_ms": 2.282,
+ "process_gpu_mib": 540,
+ "torch_peak_mib": 5,
+ "kernels_each": 265.0,
+ "longest_kernel_ms_median": 0.068,
+ "longest_kernel_ms_max": 0.075,
+ "longest_kernel": "void CUTENSOR_NAMESPACE::permutationKernelPLC3<CUTENSOR_NAMESPACE::VectorWrite2DTensorView",
+ "gpu_busy_ms_each": 2.08,
+ "gpu_busy_share_of_median": 0.945,
+ "against_today": [
+  {
+   "person_share_today": 0.2223663330078125,
+   "person_pixels_changed_share": 0.0001983642578125,
+   "person_largest_difference": 0.007917404174804688,
+   "person_mean_difference": 0.00013627935550175607,
+   "class_changed_share": 0.000152587890625,
+   "finite": true
+  },
+  {
+   "person_share_today": 0.4278564453125,
+   "person_pixels_changed_share": 1.52587890625e-05,
+   "person_largest_difference": 0.004766643047332764,
+   "person_mean_difference": 8.506023732479662e-05,
+   "class_changed_share": 0.0005340576171875,
+   "finite": true
+  },
+  {
+   "person_share_today": 0.276947021484375,
+   "person_pixels_changed_share": 1.52587890625e-05,
+   "person_largest_difference": 0.0030192136764526367,
+   "person_mean_difference": 4.285371323931031e-05,
+   "class_changed_share": 0.000274658203125,
+   "finite": true
+  },
+  {
+   "person_share_today": 0.0,
+   "person_pixels_changed_share": 0.0,
+   "person_largest_difference": 0.0006483197212219238,
+   "person_mean_difference": 2.7626994778984226e-05,
+   "class_changed_share": 0.0,
+   "finite": true
+  }
+ ],
+ "compile_cache_after_mib": 0.0
+}

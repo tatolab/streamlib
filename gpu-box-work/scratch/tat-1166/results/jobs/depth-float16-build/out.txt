@@ -1,0 +1,1 @@
+{"engine": "~/worktrees/scratch/tat-1166/jobs/depth-float16-build/depth-float16.engine", "level": 3, "import_and_start_s": 0.52, "parse_s": 0.31, "build_s": 80.43, "engine_mib": 55.9, "trt": "11.5.0.63"}

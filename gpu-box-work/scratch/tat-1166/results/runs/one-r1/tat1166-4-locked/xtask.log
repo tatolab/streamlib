@@ -1,0 +1,26 @@
+tat1166-4-locked: waiting for its 1 Scene Render(s) to draw
+tat1166-4-locked: every node running after 11 s; warming up for 30s
+tat1166-4-locked on NVIDIA GeForce RTX 3090: 60.0 s measured, the GPU busy on Scene Render 39%
+  Scene Render 1 (3601 frames), median / p99 / worst ms:
+    ticks not run         0
+    most frames in flight 2
+    gaps over 25 ms       0
+    frame period          16.63 / 17.52 / 17.82
+    CPU wait on the GPU   0.00 / 0.00 / 0.00
+    CPU through submit    0.38 / 0.61 / 2.82
+    whole frame           5.20 / 12.06 / 17.68
+    CPU off the wait      5.20 / 12.06 / 17.68
+    GPU time              6.23 / 10.58 / 11.33
+    CPU wait / GPU time   0.000
+    frame program epoch   4 to 4, rising on 0 of 3601 frames
+    where each frame's submission spent its time:
+      pass building       1.49 / 2.32 / 4.62
+      wire and hand-off   0.05 / 0.08 / 0.51
+      engine typed decode 0.02 / 0.04 / 0.12
+      binding resolution  0.94 / 1.40 / 3.07
+      recording           0.38 / 0.61 / 2.82
+      GPU execution       6.23 / 10.58 / 11.33
+      engine other        0.05 / 0.10 / 0.20
+  estimate depth 1 beside Scene Render 1 (1496 inferences, 16.49 / 19.34 / 24.14 ms): during 1471 of its 3601 submissions, 1.54 / 2.39 / 3.93 ms of each, 10% of its inference time
+  segment body parts 1 beside Scene Render 1 (1496 inferences, 16.00 / 18.74 / 69.22 ms): during 1460 of its 3601 submissions, 1.52 / 2.52 / 4.36 ms of each, 10% of its inference time
+written to ~/worktrees/scratch/tat-1166/runs/one-r1/tat1166-4-locked/bench/stress-benchmark.json and ~/worktrees/scratch/tat-1166/runs/one-r1/tat1166-4-locked/bench/stress-benchmark.md

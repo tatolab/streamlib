@@ -1,0 +1,47 @@
+{
+ "run": "one-r2/tat1166-1-no-ai",
+ "seconds": 60.0,
+ "frames": 3601,
+ "gpu_p50": 6.42064,
+ "gpu_p95": 6.891968,
+ "gpu_p99": 6.933248,
+ "gpu_max": 7.487296,
+ "gpu_n": 3600,
+ "late": 55,
+ "beats_missed": 0,
+ "unmatched": 0,
+ "lat_p50": 11.778390375,
+ "lat_p95": 13.12481,
+ "lat_p99": 17.9680546875,
+ "lat_max": 22.7521716875,
+ "submit_to_done_p50": 6.464418,
+ "submit_to_done_p99": 6.946516,
+ "start_after_beat_p99": 1.0401056779501512,
+ "widest_empty_arc_ms": 15.610844000001162,
+ "periods_over_25": 0,
+ "two_in_flight": 0,
+ "wait_ms_max": 0.0,
+ "calls_that_held_a_chunk": 0,
+ "held_chunk_expected_ms": null,
+ "device": [
+  "NVIDIA GeForce RTX 3090 (type: Discrete "
+ ],
+ "high": [
+  "/python] streamlib::polyglot::python \u2014 TAT-1166 still r8_unorm: slot 66b73cc4-acbf-4444-bf6e-75624fc55cda filled, 1 in all node_run_id=Pvf6pi56t8ipt7auynxhdy06q",
+  "python] streamlib::polyglot::python \u2014 TAT-1166 still r32_float: slot 732d6cff-26a3-488b-b673-25c6aec55b2e filled, 1 in all node_run_id=Pm12439538p7avv7nsir6f5pv"
+ ],
+ "shared": [
+  "gnome-shell (pid 5618) at 11% GPU utilization"
+ ],
+ "cuda": [],
+ "warnings": [
+  "      Built tatolab-ai @ file://~/worktrees/tat-1166-gpu-sharing/packages/tatolab-ai",
+  "      Built tatolab-scene @ file://~/worktrees/tat-1166-gpu-sharing/packages/tatolab-scene",
+  "      Built tatolab-sdk @ file://~/worktrees/tat-1166-gpu-sharing/sdk/tatolab-sdk",
+  "      Built tatolab-testpattern @ file://~/worktrees/tat-1166-gpu-sharing/packages/tatolab-testpattern",
+  "   Building tatolab-ai @ file://~/worktrees/tat-1166-gpu-sharing/packages/tatolab-ai",
+  "   Building tatolab-scene @ file://~/worktrees/tat-1166-gpu-sharing/packages/tatolab-scene",
+  "   Building tatolab-sdk @ file://~/worktrees/tat-1166-gpu-sharing/sdk/tatolab-sdk",
+  "   Building tatolab-testpattern @ file://~/worktrees/tat-1166-gpu-sharing/packages/tatolab-testpattern"
+ ]
+}

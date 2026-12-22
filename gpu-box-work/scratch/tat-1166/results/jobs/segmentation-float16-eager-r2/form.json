@@ -1,0 +1,66 @@
+{
+ "model": "segmentation",
+ "dtype": "float16",
+ "form": "eager",
+ "torch": "2.16.0+cu132",
+ "compile_cache_before_mib": 0.0,
+ "python_torch_cuda_and_input_s": 1.21,
+ "load_s": 0.11,
+ "first_inference_s": 3.08,
+ "next_four_ms": [
+  5.2,
+  4.8,
+  4.8,
+  4.7
+ ],
+ "ready_from_process_start_s": 4.4,
+ "clock_while_running": "1755 MHz, P2, 62",
+ "n": 500,
+ "median_ms": 4.514,
+ "p95_ms": 4.838,
+ "p99_ms": 4.985,
+ "max_ms": 5.084,
+ "process_gpu_mib": 448,
+ "torch_peak_mib": 118,
+ "kernels_each": 325.0,
+ "longest_kernel_ms_median": 0.038,
+ "longest_kernel_ms_max": 0.04,
+ "longest_kernel": "void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native:",
+ "gpu_busy_ms_each": 1.607,
+ "gpu_busy_share_of_median": 0.356,
+ "against_today": [
+  {
+   "person_share_today": 0.2223663330078125,
+   "person_pixels_changed_share": 0.00042724609375,
+   "person_largest_difference": 0.01773148775100708,
+   "person_mean_difference": 0.0003383684379514307,
+   "class_changed_share": 0.0003662109375,
+   "finite": true
+  },
+  {
+   "person_share_today": 0.4278564453125,
+   "person_pixels_changed_share": 0.0001678466796875,
+   "person_largest_difference": 0.017815053462982178,
+   "person_mean_difference": 0.0001951027225004509,
+   "class_changed_share": 0.000579833984375,
+   "finite": true
+  },
+  {
+   "person_share_today": 0.276947021484375,
+   "person_pixels_changed_share": 4.57763671875e-05,
+   "person_largest_difference": 0.01419985294342041,
+   "person_mean_difference": 0.00011407627607695758,
+   "class_changed_share": 0.000762939453125,
+   "finite": true
+  },
+  {
+   "person_share_today": 0.0,
+   "person_pixels_changed_share": 0.0,
+   "person_largest_difference": 0.003422677516937256,
+   "person_mean_difference": 6.942632899153978e-05,
+   "class_changed_share": 0.0,
+   "finite": true
+  }
+ ],
+ "compile_cache_after_mib": 0.0
+}

@@ -1,0 +1,14 @@
+depth-download download.py
+depth-float16-export export.py depth float16
+depth-float16-build build_engine.py engines/depth-float16.onnx
+depth-float16-build0 build_engine.py engines/depth-float16.onnx 0
+depth-float16-eager-r1 forms.py depth float16 eager
+depth-float16-default-r1 forms.py depth float16 default
+depth-float16-reduce-overhead-r1 forms.py depth float16 reduce-overhead
+depth-float16-tensorrt-r1 forms.py depth float16 tensorrt
+depth-float16-tensorrt-level0-r1 forms.py depth float16 tensorrt-level0
+depth-float16-tensorrt-level0-r2 forms.py depth float16 tensorrt-level0
+depth-float16-tensorrt-r2 forms.py depth float16 tensorrt
+depth-float16-reduce-overhead-r2 forms.py depth float16 reduce-overhead
+depth-float16-default-r2 forms.py depth float16 default
+depth-float16-eager-r2 forms.py depth float16 eager

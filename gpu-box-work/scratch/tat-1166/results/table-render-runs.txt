@@ -1,0 +1,28 @@
+one-r1/tat1166-1-no-ai                     gpu 6.38 6.86 6.90 7.14 late 56/3601 missed 0 gap25 0 lat99 17.77 max 24.04 done99 6.91 MHz 1770 mem 1903
+      overlap None held 0 None warnings []
+one-r1/tat1166-2-segmentation              gpu 5.99 6.44 7.82 9.75 late 45/3600 missed 0 gap25 0 lat99 17.65 max 22.76 done99 7.47 MHz 1905 mem 2561
+      segment body parts /s 30.28 share - step p50/p95 10.55 17.68 skipped 1 lockwait 0.00 0.00 pacewait 6.44 {}
+      overlap None held 0 None warnings []
+one-r1/tat1166-3-paced                     gpu 6.43 9.73 13.71 14.45 late 171/3600 missed 0 gap25 0 lat99 19.28 max 25.64 done99 12.00 MHz 1905 mem 3161
+      estimate depth /s 28.47 share - step p50/p95 18.61 19.68 skipped 5 lockwait 0.00 0.00 pacewait 13.10 {}
+      segment body parts /s 27.88 share - step p50/p95 19.77 21.58 skipped 5 lockwait 0.00 0.00 pacewait 12.82 {}
+      overlap [1918, 27273.649] held 0 None warnings []
+one-r1/tat1166-4-locked                    gpu 6.23 7.88 10.55 11.33 late 67/3601 missed 0 gap25 0 lat99 18.57 max 24.36 done99 9.65 MHz 1905 mem 3155
+      estimate depth /s 24.93 share - step p50/p95 16.40 17.96 skipped 1 lockwait 16.36 34.98 pacewait 6.45 {}
+      segment body parts /s 24.92 share - step p50/p95 15.91 17.71 skipped 1 lockwait 17.29 32.77 pacewait 4.44 {}
+      overlap [0, 0.0] held 0 None warnings []
+one-r2/tat1166-1-no-ai                     gpu 6.42 6.89 6.93 7.49 late 55/3601 missed 0 gap25 0 lat99 17.97 max 22.75 done99 6.95 MHz 1770 mem 1898
+      overlap None held 0 None warnings []
+one-r2/tat1166-2-segmentation              gpu 6.05 6.53 7.85 9.69 late 52/3601 missed 0 gap25 0 lat99 17.70 max 22.57 done99 7.70 MHz 1905 mem 2557
+      segment body parts /s 30.3 share - step p50/p95 10.49 17.80 skipped 0 lockwait 0.00 0.00 pacewait 6.51 {}
+      overlap None held 0 None warnings []
+one-r2/tat1166-3-paced                     gpu 6.49 10.30 13.80 14.73 late 203/3601 missed 0 gap25 0 lat99 19.00 max 23.10 done99 12.20 MHz 1890 mem 3157
+      segment body parts /s 26.75 share - step p50/p95 19.91 22.24 skipped 1 lockwait 0.00 0.00 pacewait 13.36 {}
+      estimate depth /s 27.62 share - step p50/p95 18.75 19.80 skipped 1 lockwait 0.00 0.00 pacewait 14.04 {}
+      overlap [1791, 26344.902] held 0 None warnings []
+one-r2/tat1166-4-locked                    gpu 6.35 8.11 10.82 11.56 late 78/3598 missed 2 gap25 3 lat99 18.64 max 46.24 done99 9.35 MHz 1905 mem 3156
+      segment body parts /s 22.97 share - step p50/p95 16.27 17.98 skipped 0 lockwait 17.45 33.97 pacewait 0.03 {}
+      estimate depth /s 22.98 share - step p50/p95 16.68 18.22 skipped 0 lockwait 16.60 46.89 pacewait 6.17 {}
+      overlap [0, 0.0] held 0 None warnings []
+g-r1/tat1166-1-no-ai                       gpu 6.56 6.64 6.66 7.10 late 55/3600 missed 0 gap25 0 lat99 17.99 max 22.89 done99 6.78 MHz 1710 mem 1797
+      overlap None held 0 None warnings []

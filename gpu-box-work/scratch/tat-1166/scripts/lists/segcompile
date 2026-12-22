@@ -1,0 +1,6 @@
+segplain-float32-default-r1 forms.py segmentation float32 default
+segplain-float32-reduce-overhead-r1 forms.py segmentation float32 reduce-overhead
+segplain-float32-eager-r1 forms.py segmentation float32 eager
+segplain-float32-eager-r2 forms.py segmentation float32 eager
+segplain-float32-reduce-overhead-r2 forms.py segmentation float32 reduce-overhead
+segplain-float32-default-r2 forms.py segmentation float32 default

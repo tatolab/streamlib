@@ -1,0 +1,3 @@
+2026-12-22 12:18:58
+localsearch-3 100.0%; systemd 9.1%; chrome 9.1%; kthreadd 0.0%; pool_workqueue_release 0.0%; 
+P5, 345 MHz, 1126 MiB
