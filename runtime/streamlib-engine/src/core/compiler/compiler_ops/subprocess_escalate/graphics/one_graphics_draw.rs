@@ -10,6 +10,7 @@ use std::sync::Arc;
 use super::super::clear_value_of_the_wire::clear_value_of_the_wire;
 use super::super::handle_lifecycle::{
     EscalateHandleRegistry, GeometryRefillGeneration, HelperBuffersReadOrWritten,
+    KernelTheHelperRuns,
 };
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::pass_lists::{
@@ -57,10 +58,7 @@ use crate::host_rhi::HostTextureExt as _;
 /// uniform buffers decoded.
 pub(in super::super) struct GraphicsDrawResolvedOnce {
     kernel_id: String,
-    kernel: Arc<crate::vulkan::rhi::VulkanGraphicsKernel>,
-    /// Whether `kernel` is the helper's own, over its own descriptor ring,
-    /// rather than the one the cache shares among helpers.
-    kernel_is_the_helpers_own: bool,
+    kernel: KernelTheHelperRuns<crate::vulkan::rhi::VulkanGraphicsKernel>,
     declared_specs: Vec<GraphicsBindingSpec>,
     interface: Arc<KernelInterface>,
     bindings: Vec<KernelBindingPlannedOverTheListsResources>,
@@ -82,18 +80,15 @@ pub(in super::super) struct GraphicsDrawResolvedOnce {
 
 impl GraphicsDrawResolvedOnce {
     /// Draw through the helper's own kernel from now on where the helper has
-    /// registered the draw's kernel since the draw was resolved. Both are over
-    /// one pipeline, so nothing else resolved for the draw changes.
+    /// registered the draw's kernel since the draw was resolved. Both are of
+    /// one kernel id, so of one shader and its bindings, and nothing else
+    /// resolved for the draw changes.
     pub(in super::super) fn draw_through_the_helpers_own_kernel_once_registered(
         &mut self,
         registry: &EscalateHandleRegistry,
     ) {
-        if !self.kernel_is_the_helpers_own
-            && let Some(own) = registry.the_helpers_own_graphics_kernel(&self.kernel_id)
-        {
-            self.kernel = own;
-            self.kernel_is_the_helpers_own = true;
-        }
+        self.kernel
+            .run_the_helpers_own(|| registry.the_helpers_own_graphics_kernel(&self.kernel_id));
     }
 
     /// The values of this draw `slots` takes per frame, each uniform buffer
@@ -567,9 +562,6 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
         &declared_specs,
     ));
     Ok(GraphicsDrawResolvedOnce {
-        kernel_is_the_helpers_own: registry
-            .the_helpers_own_graphics_kernel(&kernel_id)
-            .is_some_and(|own| Arc::ptr_eq(&own, &kernel)),
         kernel_id,
         kernel,
         declared_specs,

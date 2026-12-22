@@ -342,6 +342,11 @@ impl SharedNativeServicesOfTheEngine {
             endpoint_socket_path: self.endpoint_socket_path_of(service_name),
         };
         loop {
+            if no_longer_wanted.load(Ordering::Acquire) {
+                drop(services_by_name);
+                drop(lease);
+                return Err(the_lease_is_no_longer_wanted(service_name));
+            }
             let state = services_by_name
                 .get(service_name)
                 .map(|service| service.state.clone());
@@ -357,11 +362,6 @@ impl SharedNativeServicesOfTheEngine {
                     )));
                 }
                 _ => return Ok(lease),
-            }
-            if no_longer_wanted.load(Ordering::Acquire) {
-                drop(services_by_name);
-                drop(lease);
-                return Err(the_lease_is_no_longer_wanted(service_name));
             }
             let now = Instant::now();
             if now >= readiness_deadline {
@@ -953,7 +953,18 @@ mod tests {
                 let waiting = scope.spawn(|| {
                     services.lease_unless_no_longer_wanted(service_name, &no_longer_wanted)
                 });
-                std::thread::sleep(Duration::from_millis(300));
+                // A lease on the starting service is counted as its wait
+                // begins; one behind a stopping service is counted only after
+                // that wait, so it is given time to begin.
+                if service_name == "starting" {
+                    let deadline = Instant::now() + Duration::from_secs(10);
+                    while services.lock_services()[service_name].leases_held == 0 {
+                        assert!(Instant::now() < deadline, "no lease waits");
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                } else {
+                    std::thread::sleep(Duration::from_millis(300));
+                }
                 assert!(!waiting.is_finished(), "{service_name}");
                 let given_up_at = Instant::now();
                 no_longer_wanted.store(true, Ordering::Release);
