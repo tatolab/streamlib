@@ -25,8 +25,10 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-pub(crate) use super::frame_program_ticks_submitted_together::FrameProgramTickTurnToSubmit;
 use super::frame_program_ticks_submitted_together::TurnsOfOneCompile;
+pub(crate) use super::frame_program_ticks_submitted_together::{
+    FrameProgramTickTurnToSubmit, TickOfTheBeatAtOneDepth,
+};
 #[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -302,6 +304,7 @@ impl WhatTheCompilePointHolds {
         );
         let turns = TurnsOfOneCompile::of_ticks(
             ticks.len(),
+            TickOfTheBeatAtOneDepth::numbered(depth, number),
             #[cfg(test)]
             Arc::clone(&self.ticks_that_waited_for_the_rest_of_their_compile),
         );

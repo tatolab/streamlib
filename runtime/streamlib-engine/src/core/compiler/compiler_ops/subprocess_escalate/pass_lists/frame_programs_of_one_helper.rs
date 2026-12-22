@@ -62,6 +62,9 @@ struct FrameProgramRetained {
     /// Why the program runs no more: a registration it was resolved against
     /// was released.
     invalidated: Option<DeltaRefused>,
+    /// The latest tick a delta of its current declaration named; `None` until
+    /// one does.
+    latest_tick: Option<u64>,
     ticks_awaiting_their_gpu_times: VecDeque<TickAwaitingItsGpuTimes>,
 }
 
@@ -404,6 +407,7 @@ fn retain_a_declaration(
                 current: None,
                 pending: None,
                 invalidated: None,
+                latest_tick: None,
                 ticks_awaiting_their_gpu_times: VecDeque::new(),
             };
             install(
@@ -624,6 +628,7 @@ fn the_tick_answered(
         name,
         current,
         invalidated,
+        latest_tick,
         ticks_awaiting_their_gpu_times,
         ..
     } = &mut *program;
@@ -639,6 +644,12 @@ fn the_tick_answered(
         answered.current_epoch = latest_epoch;
         answered
     };
+    if latest_tick.is_some_and(|latest| delta.tick <= latest) {
+        return with_the_latest_epoch(refused(DeltaRefused::naming_nothing(
+            FrameProgramTickRefusal::TickAlreadyPast,
+        )));
+    }
+    *latest_tick = Some(delta.tick);
     if invalidated.is_none()
         && let Some(released) = current.resolved.a_registration_released_since(registry)
     {

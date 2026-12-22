@@ -325,6 +325,8 @@ pub enum FrameProgramTickRefusal {
     /// memory; the engine's log names why, and `refused_subject` is the
     /// resource.
     ResourceNotHeld = 13,
+    /// The delta's tick is not later than the latest the program was handed.
+    TickAlreadyPast = 14,
 }
 
 impl TryFrom<u32> for FrameProgramTickRefusal {
@@ -346,6 +348,7 @@ impl TryFrom<u32> for FrameProgramTickRefusal {
             Self::ViewportOrScissorRefused,
             Self::ImportedSlotNamesNoFrame,
             Self::ResourceNotHeld,
+            Self::TickAlreadyPast,
         ]
         .into_iter()
         .find(|refusal| *refusal as u32 == code)

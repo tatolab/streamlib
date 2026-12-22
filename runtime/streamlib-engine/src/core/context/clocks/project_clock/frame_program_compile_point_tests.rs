@@ -656,3 +656,16 @@ fn a_tick_refused_or_panicking_before_its_turn_holds_back_no_member_after_it() {
     );
     assert_eq!(ran.taken(), ["a_render", "d_mix"]);
 }
+
+/// Fail-without-fix: ask each member in turn, and the second is answered as
+/// the GPU stands by then.
+#[test]
+fn every_member_of_a_tick_is_answered_alike_whether_it_is_skipped() {
+    let tick = super::TickOfTheBeatAtOneDepth::numbered(0, 7);
+    assert_eq!(
+        tick.is_skipped(|| Err("the GPU was not read")),
+        Err("the GPU was not read")
+    );
+    assert_eq!(tick.is_skipped(|| Ok::<_, &str>(true)), Ok(true));
+    assert_eq!(tick.is_skipped(|| Ok::<_, &str>(false)), Ok(true));
+}

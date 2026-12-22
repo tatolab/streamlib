@@ -17,8 +17,13 @@
 //! the project's clock runs on its own; while it runs behind the step barrier
 //! none is, and the step coordinator holds the next step open while any node
 //! is at its budget.
+//!
+//! A tick the project's compile point compiled is skipped whole instead: its
+//! members submit together, so either every one of them runs or none does, and
+//! no consumer reads one node's new frame beside another's old one. The same
+//! budget holds: a tick is skipped while that many earlier ones still run.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Instant;
@@ -28,10 +33,10 @@ use parking_lot::Mutex;
 use super::GpuContext;
 use super::whether_a_batch_completed::BatchCompletionRead;
 use crate::core::Result;
-use crate::core::context::ProjectClock;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
     SurfaceCompletionSignaled, a_value_signaled_is_reached,
 };
+use crate::core::context::{ProjectClock, TickOfTheBeatAtOneDepth};
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
 
 /// The frames each node of a project may have in flight on the GPU.
@@ -45,14 +50,27 @@ pub(crate) struct GraphicsFramesInFlightBudgetOfOneProject {
     /// budget is dropped only while it runs on its own.
     project_clock: OnceLock<Arc<ProjectClock>>,
     nodes: Mutex<Vec<Weak<GraphicsFramesInFlightOfOneNode>>>,
+    /// The ticks of the beat the members at each depth run, counted as the
+    /// frames of a node are, each by its number at that depth.
+    ticks_of_the_beat_at_each_depth: Mutex<BTreeMap<u32, Arc<GraphicsFramesInFlightOfOneNode>>>,
     frames_dropped: AtomicUsize,
+    ticks_skipped: AtomicUsize,
+}
+
+/// Whether the budget may drop a frame past it, or it goes with a tick of the
+/// beat already admitted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AFramePastTheBudget {
+    IsDropped,
+    GoesWithItsTickOfTheBeat,
 }
 
 /// Whether a node's frame may submit its graphics work.
 pub(crate) enum GraphicsFrameAdmission {
     /// It may: the frame is counted from now on, through `reservation`.
     Admitted(GraphicsFrameReservation),
-    /// Dropped: the node already had `frames_in_flight` frames on the GPU.
+    /// Dropped: the node, or for a tick of the beat its members at one depth,
+    /// already had `frames_in_flight` frames on the GPU.
     DroppedAtTheFramesInFlightBudget { frames_in_flight: usize },
 }
 
@@ -254,7 +272,9 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
             frames_each_node_may_have_in_flight: GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT,
             project_clock: OnceLock::new(),
             nodes: Mutex::default(),
+            ticks_of_the_beat_at_each_depth: Mutex::default(),
             frames_dropped: AtomicUsize::new(0),
+            ticks_skipped: AtomicUsize::new(0),
         }
     }
 
@@ -289,8 +309,9 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
     /// Whether `node`'s frame `frame_number` may submit its graphics work,
     /// decided and reserved under the node's one lock: a frame already tracked
     /// always may, and a new one may while the node has fewer frames than the
-    /// budget still running, or while the project's clock runs behind the
-    /// step barrier. Read without blocking. A dropped frame is counted;
+    /// budget still running, while the project's clock runs behind the step
+    /// barrier, or where `past_the_budget` has it go with its tick. Read
+    /// without blocking. A dropped frame is counted;
     /// refused as [`GraphicsFramesInFlightOfOneNode::frames_still_running`]
     /// refuses.
     pub(crate) fn admit(
@@ -298,6 +319,7 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
         gpu: &GpuContext,
         node: &Arc<GraphicsFramesInFlightOfOneNode>,
         frame_number: u64,
+        past_the_budget: AFramePastTheBudget,
     ) -> Result<GraphicsFrameAdmission> {
         let mut frames = node.frames.lock();
         GraphicsFramesInFlightOfOneNode::let_go_of_the_completed(&mut frames, gpu)?;
@@ -307,6 +329,7 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
         let frames_in_flight =
             GraphicsFramesInFlightOfOneNode::frames_counted_against_the_budget(&frames);
         if !already_counted
+            && past_the_budget == AFramePastTheBudget::IsDropped
             && frames_in_flight >= self.frames_each_node_may_have_in_flight
             && !self.holds_the_next_step_rather_than_drop()
         {
@@ -328,6 +351,60 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
             admitted_the_frame: !already_counted,
             submitted: false,
         }))
+    }
+
+    /// Whether a member's frame of `tick` may submit, which every member of
+    /// the tick is answered alike: the tick is skipped where the members at its
+    /// depth, or any deeper, still have the budget's count of earlier ticks
+    /// running. Deeper ones are read too, so a tick is skipped from its roots
+    /// on rather than half way down. None is skipped behind the step barrier.
+    /// A tick skipped is counted once, and each member's frame of it as one
+    /// dropped. Read without blocking, refused as
+    /// [`GraphicsFramesInFlightOfOneNode::frames_still_running`] refuses.
+    pub(crate) fn admit_a_member_of(
+        &self,
+        gpu: &GpuContext,
+        tick: &TickOfTheBeatAtOneDepth,
+    ) -> Result<GraphicsFrameAdmission> {
+        let ticks_from_its_depth_down: Vec<_> = {
+            let mut at_each_depth = self.ticks_of_the_beat_at_each_depth.lock();
+            at_each_depth.entry(tick.depth).or_insert_with(|| {
+                Arc::new(GraphicsFramesInFlightOfOneNode {
+                    frames: Mutex::default(),
+                    // Each member's own frames fail it.
+                    tell_the_node_it_failed: Box::new(|_| {}),
+                })
+            });
+            at_each_depth
+                .range(tick.depth..)
+                .map(|(_, ticks)| Arc::clone(ticks))
+                .collect()
+        };
+        let most_still_running = || {
+            ticks_from_its_depth_down.iter().try_fold(0, |most, ticks| {
+                Ok::<_, crate::core::Error>(ticks.frames_still_running(gpu)?.max(most))
+            })
+        };
+        let skipped = tick.is_skipped(|| {
+            let skipped = !self.holds_the_next_step_rather_than_drop()
+                && most_still_running()? >= self.frames_each_node_may_have_in_flight;
+            if skipped {
+                self.ticks_skipped.fetch_add(1, Ordering::Relaxed);
+            }
+            Ok::<_, crate::core::Error>(skipped)
+        })?;
+        if skipped {
+            self.frames_dropped.fetch_add(1, Ordering::Relaxed);
+            return Ok(GraphicsFrameAdmission::DroppedAtTheFramesInFlightBudget {
+                frames_in_flight: most_still_running()?,
+            });
+        }
+        self.admit(
+            gpu,
+            &ticks_from_its_depth_down[0],
+            tick.number,
+            AFramePastTheBudget::GoesWithItsTickOfTheBeat,
+        )
     }
 
     /// Whether the project's clock runs behind the step barrier now, so a
@@ -373,7 +450,27 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
         self.nodes.lock().iter().filter_map(Weak::upgrade).collect()
     }
 
-    /// How many frames past the budget the project has dropped.
+    /// How many ticks of the beat the project has skipped.
+    pub(crate) fn ticks_skipped(&self) -> usize {
+        self.ticks_skipped.load(Ordering::Relaxed)
+    }
+
+    /// The most ticks of the beat the members at any one depth have running.
+    #[cfg(test)]
+    pub(crate) fn most_ticks_of_the_beat_running(&self, gpu: &GpuContext) -> Result<usize> {
+        let at_each_depth: Vec<_> = self
+            .ticks_of_the_beat_at_each_depth
+            .lock()
+            .values()
+            .map(Arc::clone)
+            .collect();
+        at_each_depth.iter().try_fold(0, |most, ticks| {
+            Ok(ticks.frames_still_running(gpu)?.max(most))
+        })
+    }
+
+    /// How many frames past the budget the project has dropped, those of the
+    /// ticks it skipped among them.
     pub(crate) fn frames_dropped(&self) -> usize {
         self.frames_dropped.load(Ordering::Relaxed)
     }

@@ -621,8 +621,14 @@ fn a_hung_frame_of_a_quiet_node_on_a_real_clock_fails_the_node() {
     let node = budget.count_the_frames_of_a_new_node(Box::new(move |reason| {
         let _ = tell.send(reason);
     }));
-    let GraphicsFrameAdmission::Admitted(frame) =
-        budget.admit(&gpu, &node, 0).expect("the frame is admitted")
+    let GraphicsFrameAdmission::Admitted(frame) = budget
+        .admit(
+            &gpu,
+            &node,
+            0,
+            crate::core::context::AFramePastTheBudget::IsDropped,
+        )
+        .expect("the frame is admitted")
     else {
         panic!("a node's first frame is within its budget");
     };

@@ -15,8 +15,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateResponseGpuTimeOfOnePass, EscalateResponseGpuTimesOfACompletedBatch,
 };
 use crate::core::context::{
-    GpuContext, GraphicsFrameAdmission, GraphicsFrameReservation, GraphicsFramesInFlightOfOneNode,
-    PassListCompletionRead, PassListGpuTimes, PassListInFlight,
+    AFramePastTheBudget, GpuContext, GraphicsFrameAdmission, GraphicsFrameReservation,
+    GraphicsFramesInFlightOfOneNode, PassListCompletionRead, PassListGpuTimes, PassListInFlight,
 };
 use crate::core::error::{Error, Result};
 
@@ -132,11 +132,13 @@ impl PassListsOfOneHelper {
     /// Whether `numbered`'s frame may submit, by the budget of the project
     /// `gpu` serves, reserving the frame where it may; a batch that names no
     /// frame always may, and reserves nothing. The node is failed through what
-    /// `tells_the_node_it_failed` makes should a frame of it hang.
+    /// `tells_the_node_it_failed` makes should a frame of it hang. A frame
+    /// past the budget goes as `past_the_budget` says.
     pub(crate) fn admit(
         &mut self,
         gpu: &GpuContext,
         numbered: PassListNumbered,
+        past_the_budget: AFramePastTheBudget,
         tells_the_node_it_failed: impl FnOnce() -> crate::core::context::TellTheNodeItFailed,
     ) -> Result<PassListAdmission> {
         let Some(frame_number) = numbered.frame_number else {
@@ -149,6 +151,7 @@ impl PassListsOfOneHelper {
                 gpu,
                 &frames_of_this_node,
                 frame_number,
+                past_the_budget,
             )? {
                 GraphicsFrameAdmission::Admitted(reservation) => {
                     PassListAdmission::Admitted(Some(reservation))
