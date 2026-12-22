@@ -14,10 +14,9 @@ use super::pass_declaration::{
 };
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
-use crate::vulkan::rhi::{OffscreenDraw, StagedKernelBindings};
+use crate::vulkan::rhi::{OffscreenDraw, StagedGraphicsDrawBindings};
 
 mod accesses_of_a_lowered_pass;
-mod exports_left_for_their_readers;
 mod lowered_passes;
 mod mip_chain_fill;
 mod raster_pass;
@@ -26,10 +25,6 @@ mod whole_texture_clear;
 
 pub(crate) use accesses_of_a_lowered_pass::LoweredAccess;
 use accesses_of_a_lowered_pass::the_accesses_of;
-use exports_left_for_their_readers::the_exports_left_for_their_readers;
-pub(crate) use exports_left_for_their_readers::{
-    LoweredExportsLeftForTheirReaders, the_layout_a_texture_rests_in_for_its_readers,
-};
 use lowered_passes::refused_in_the_pass_named;
 pub(crate) use lowered_passes::{
     LoweredBoundStorageBuffer, LoweredBoundTexture, LoweredComputeBinding, LoweredComputePass,
@@ -440,14 +435,12 @@ impl PassListBoundForOneSubmission {
 
 impl GpuContext {
     /// Lower every pass of `bound`'s list against the resources it binds, in
-    /// order, closing with the pass that leaves each export the list writes
-    /// in the layout its readers read it in; a refusal names the pass it came
-    /// from.
+    /// order; a refusal names the pass it came from.
     pub(crate) fn lower_the_pass_list(
         &self,
         bound: &PassListBoundForOneSubmission,
     ) -> Result<Vec<LoweredPassNamed>> {
-        let mut lowered = bound
+        bound
             .list()
             .passes()
             .iter()
@@ -462,9 +455,7 @@ impl GpuContext {
                     })
                     .map_err(|refusal| refused_in_the_pass_named(&pass.name, refusal))
             })
-            .collect::<Result<Vec<_>>>()?;
-        lowered.extend(the_exports_left_for_their_readers(bound));
-        Ok(lowered)
+            .collect()
     }
 
     fn lower_one_pass(
@@ -620,7 +611,9 @@ fn refuse_one_image_written_under_two_resources(
         if let Some((earlier, _)) = images_named.iter().find(|(earlier, earlier_image)| {
             *earlier_image == image
                 && (earlier.resource, earlier.history) != (access.resource, access.history)
-                && (earlier.usage.writes() || access.usage.writes())
+                && [earlier.usage, access.usage]
+                    .into_iter()
+                    .any(AccessUsage::writes_or_is_attachment)
                 && !(matches!(earlier.usage, AccessUsage::StorageImage { .. })
                     && matches!(access.usage, AccessUsage::StorageImage { .. }))
                 && earlier.subresources.overlaps(&access.subresources)

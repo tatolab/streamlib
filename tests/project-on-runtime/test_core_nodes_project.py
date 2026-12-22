@@ -25,6 +25,7 @@ from typing import Any
 import pytest
 
 from conftest import TatolabdUnderTest
+from project_clock_of_a_suite_comp import stepped_project_clock
 from project_runs_on_tatolabd import (
     TatolabRunOfAProject,
     write_the_project_file_unless_there,
@@ -532,3 +533,115 @@ def test_a_zip_of_an_opened_project_is_imported_and_unpacked_without_its_core_no
 
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
+
+
+#: Project seconds between the firings of the `Every`, and before the one of the `After`, on a
+#: clock that steps a second at a time.
+EVERY_FIRES_AFTER_SECONDS = 3
+AFTER_FIRES_AFTER_SECONDS = 4
+
+FIRINGS_OF_THE_EVERY_REPORTED = 3
+
+A_REACTIVE_NODE_THAT_REPORTS_THE_STEP_OF_EACH_FIRING = f"""\
+import json
+
+from tatolab.sdk import InputPin, Trigger, log, node
+
+
+@node(execution="reactive")
+def FiringReporter(*, every: InputPin[Trigger], after: InputPin[Trigger]):
+    runs = []
+
+    def each_firing(ctx):
+        run = {{"step": ctx.project_clock.step_index}}
+        for name, fired in (("every", every), ("after", after)):
+            message = fired.read_message()
+            if message is not None:
+                run[name] = message.timestamp_ns
+        runs.append(run)
+        if sum("every" in each for each in runs) == {FIRINGS_OF_THE_EVERY_REPORTED}:
+            log.info("MARKER:STEPS_FIRED_ON " + json.dumps({{"runs": runs}}))
+
+    return each_firing
+"""
+
+
+def test_every_and_after_run_a_reactive_node_once_a_firing_on_exact_steps_of_a_stepped_clock(
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
+    tmp_path: Path,
+):
+    project_directory = tmp_path / "a-schedule"
+    (project_directory / "comps").mkdir(parents=True)
+    (project_directory / "nodes").mkdir()
+    write_the_project_file_unless_there(
+        project_directory, clock=stepped_project_clock(step_ns=1_000_000_000)
+    )
+    (project_directory / "pyproject.toml").write_text(
+        PYPROJECT_OF_A_PROJECT_WITH_NO_NODE_OF_ITS_OWN, encoding="utf-8"
+    )
+    (project_directory / ".python-version").write_text("3.12\n", encoding="utf-8")
+    (project_directory / "nodes" / "firing_reporter.py").write_text(
+        A_REACTIVE_NODE_THAT_REPORTS_THE_STEP_OF_EACH_FIRING, encoding="utf-8"
+    )
+    every, after, reporter = (str(uuid.uuid4()) for _ in range(3))
+    schedule_module = f"{CORE_NODES_IMPORT_FOLDER}/core_nodes.every_and_after"
+    comp_document = {
+        "asset": str(uuid.uuid4()),
+        "display_name": "Main",
+        "nodes": [
+            {
+                "id": every,
+                "name": "every",
+                "type": f"{schedule_module}:Every",
+                "config": {"seconds": float(EVERY_FIRES_AFTER_SECONDS)},
+            },
+            {
+                "id": after,
+                "name": "after",
+                "type": f"{schedule_module}:After",
+                "config": {"seconds": float(AFTER_FIRES_AFTER_SECONDS)},
+            },
+            {
+                "id": reporter,
+                "name": "reporter",
+                "type": "nodes.firing_reporter:FiringReporter",
+                "config": {},
+            },
+        ],
+        "links": [
+            {
+                "source": {"node": source, "port": "fired"},
+                "target": {"node": reporter, "port": port},
+            }
+            for source, port in ((every, "every"), (after, "after"))
+        ],
+    }
+    (project_directory / "comps" / "main.comp.json").write_text(
+        json.dumps(comp_document, indent=2) + "\n", encoding="utf-8"
+    )
+
+    tatolabd = start_tatolabd_running_project(
+        TatolabRunOfAProject(working_directory=project_directory)
+    )
+    reported = tatolabd.await_marker("STEPS_FIRED_ON", timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
+    tatolabd.interrupt()
+    tatolabd.await_clean_exit()
+
+    runs = reported["runs"]
+    fired_on = {
+        name: [run["step"] for run in runs if name in run] for name in ("every", "after")
+    }
+    assert fired_on == {
+        "every": [
+            EVERY_FIRES_AFTER_SECONDS * firing
+            for firing in range(1, FIRINGS_OF_THE_EVERY_REPORTED + 1)
+        ],
+        "after": [AFTER_FIRES_AFTER_SECONDS],
+    }, runs
+    assert len(runs) == FIRINGS_OF_THE_EVERY_REPORTED + 1, (
+        f"the node runs once a firing and at no other time: {runs}"
+    )
+    first, last = runs[0], runs[-1]
+    assert last["every"] - first["every"] == (last["step"] - first["step"]) * 1_000_000_000, (
+        f"each firing is stamped with its step's project time: {runs}"
+    )

@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::stress_benchmark::baseline::BASELINE_SCHEMA_VERSION;
 use crate::stress_benchmark::baseline::BaselineStressProject;
 use crate::stress_benchmark::baseline::tests::{measured, render};
+use crate::stress_benchmark::baseline::{BASELINE_SCHEMA_VERSION, CpuWaitCounted};
 use streamlib_runtime_client_contract::local_api_wire_contract::ProjectBeat;
 
 const RELEASE: MeasuredOnForTheGate<'static> = MeasuredOnForTheGate {
@@ -22,6 +22,7 @@ fn metrics(frames: f64, cpu_wait_median_ms: f64) -> GatedMetrics {
         cpu_wait_median_ms,
         cpu_wait_over_gpu_time: Some(1.02),
         cpu_off_the_wait_median_ms: Some(4.5),
+        ticks_not_run_a_frame: Some(0.0),
     }
 }
 
@@ -38,6 +39,7 @@ fn baseline(label: &str, gpu_shared: bool, renders: Vec<GatedMetrics>) -> Baseli
         gpu_shared,
         measured_seconds: 10.0,
         runs: 3,
+        cpu_wait_counts: Some(CpuWaitCounted::EveryWaitOnTheGpu),
         stress_projects: BTreeMap::from([(
             "virtual-set-1080p".to_owned(),
             BaselineStressProject {
@@ -94,18 +96,20 @@ fn verdict(run: &GatedRuns, baselines: &[Baseline]) -> StressProjectVerdict {
 fn each_tolerance_fails_only_past_its_limit_and_its_floor_keeps_small_metrics_from_noise() {
     let cpu_wait = SpeedGateMetric::CpuWaitMedian.tolerance(ProjectBeat::DEFAULT);
     assert_eq!(cpu_wait.metric, SpeedGateMetric::CpuWaitMedian);
-    assert!((cpu_wait.limit(6.0) - 7.1).abs() < 1e-9);
-    assert!(cpu_wait.within(7.1, 6.0));
-    assert!(!cpu_wait.within(7.11, 6.0));
+    let limit = cpu_wait.limit(&metrics(600.0, 6.0)).unwrap();
+    assert!((limit - 7.1).abs() < 1e-9);
+    assert!(cpu_wait.within(limit, limit));
+    assert!(!cpu_wait.within(7.11, limit));
     assert!(
-        cpu_wait.within(0.6, 0.1),
+        cpu_wait.within(0.6, cpu_wait.limit(&metrics(600.0, 0.1)).unwrap()),
         "six times a tenth of a millisecond is noise"
     );
     let frames = SpeedGateMetric::Frames.tolerance(ProjectBeat::DEFAULT);
-    assert_eq!(frames.limit(600.0), 540.0);
-    assert!(frames.within(540.0, 600.0) && !frames.within(539.0, 600.0));
+    assert_eq!(frames.limit(&metrics(600.0, 6.0)), Some(540.0));
+    assert!(frames.within(540.0, 540.0) && !frames.within(539.0, 540.0));
     let ratio = SpeedGateMetric::CpuWaitOverGpuTime.tolerance(ProjectBeat::DEFAULT);
-    assert!(ratio.within(1.07, 1.02) && !ratio.within(1.0701, 1.02));
+    let limit = ratio.limit(&metrics(600.0, 6.0)).unwrap();
+    assert!(ratio.within(1.07, limit) && !ratio.within(1.0701, limit));
 }
 
 /// Mental-revert: a gate that only reports passes a 20% slower CPU wait.
@@ -344,6 +348,31 @@ fn a_fail_against_any_baseline_fails_and_a_metric_a_baseline_lacks_is_not_compar
             .metrics
             .iter()
             .all(|comparison| comparison.metric != SpeedGateMetric::CpuOffTheWaitMedian)
+    );
+}
+
+/// A metric the baseline holds and the run could not measure is named in the verdict.
+///
+/// Mental-revert: skip it without a word, and a run whose records lost a metric passes as one that
+/// was compared on everything.
+#[test]
+fn a_metric_the_run_lacks_and_the_baseline_holds_is_named() {
+    let mut without = metrics(624.0, 6.6);
+    without.cpu_off_the_wait_median_ms = None;
+    let measured = verdict(
+        &measured_run(vec![without], false),
+        &[baseline("main", false, vec![metrics(624.0, 6.6)])],
+    );
+    assert_eq!(
+        measured.standing,
+        StressProjectStandingAgainstBaselines::Pass
+    );
+    assert_eq!(
+        measured.against[0].notes,
+        [
+            "the baseline holds its CPU off the wait median ms and the run measured none, so it is not \
+          compared"
+        ]
     );
 }
 
@@ -669,4 +698,75 @@ fn a_run_on_a_shared_gpu_still_votes_on_its_frame_program() {
     let read = GatedRuns::of_measurements(&runs.iter().collect::<Vec<_>>(), Vec::new());
     assert_eq!(read.idle_runs, 1);
     assert_eq!(read.redeclared_on_most_frames, vec![Some(true)], "{read:?}");
+}
+
+/// A baseline whose CPU wait counts other waits than a measurement's, or does not say which, is
+/// compared on every other metric, and the text says its CPU wait is not.
+///
+/// Mental-revert: a run that waits nowhere in its submission and 3 ms elsewhere fails against a
+/// baseline that never counted the waits elsewhere.
+#[test]
+fn the_cpu_wait_is_compared_only_with_a_baseline_counting_the_same_waits() {
+    let every_wait = baseline("main", false, vec![metrics(600.0, 0.0)]);
+    let slower_waits = measured_run(vec![metrics(600.0, 3.0)], false);
+    assert_eq!(
+        verdict(&slower_waits, std::slice::from_ref(&every_wait)).standing,
+        StressProjectStandingAgainstBaselines::Fail
+    );
+    for counts in [None, Some(CpuWaitCounted::EachFramesSubmissionAlone)] {
+        let baselines = [Baseline {
+            cpu_wait_counts: counts,
+            ..every_wait.clone()
+        }];
+        let read = verdict(&slower_waits, &baselines);
+        assert_eq!(
+            read.standing,
+            StressProjectStandingAgainstBaselines::Pass,
+            "{counts:?}"
+        );
+        let compared: Vec<SpeedGateMetric> = read.against[0]
+            .metrics
+            .iter()
+            .map(|comparison| comparison.metric)
+            .collect();
+        assert_eq!(
+            compared,
+            [
+                SpeedGateMetric::Frames,
+                SpeedGateMetric::FramePeriodMedian,
+                SpeedGateMetric::FramePeriodP99,
+                SpeedGateMetric::CpuOffTheWaitMedian,
+            ]
+        );
+        let text = Verdict {
+            stress_projects: vec![read],
+        }
+        .markdown(&baselines);
+        assert!(text.contains("Its CPU wait is not compared"), "{text}");
+    }
+    let text = Verdict::default().markdown(&[every_wait]);
+    assert!(!text.contains("not compared"), "{text}");
+}
+
+/// An unchanged run whose median frame period landed a beat later passes where the baseline's
+/// frames missed beats, whichever beat the baseline's own median landed on.
+///
+/// Mental-revert: decided from the baseline's median, 17.3 ms gets no extra beat and the run
+/// fails.
+#[test]
+fn a_run_of_a_scene_that_misses_beats_passes_with_its_median_a_beat_later() {
+    let at_4k = |median_ms| GatedMetrics {
+        frame_period_median_ms: median_ms,
+        frame_period_p99_ms: 34.2,
+        ticks_not_run_a_frame: Some(0.5),
+        ..metrics(399.0, 0.0)
+    };
+    assert_eq!(
+        verdict(
+            &measured_run(vec![at_4k(32.5)], false),
+            &[baseline("main", false, vec![at_4k(17.3)])]
+        )
+        .standing,
+        StressProjectStandingAgainstBaselines::Pass
+    );
 }

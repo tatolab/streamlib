@@ -30,6 +30,9 @@ use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
 const PROCESS_FROM_THE_SCHEDULING_LOOP_METHOD: &str = "process_from_the_scheduling_loop";
 
+const BETWEEN_TWO_FRAMES_OF_THE_SCHEDULING_LOOP_METHOD: &str =
+    "between_two_frames_of_the_scheduling_loop";
+
 /// The calls of the node's per-frame function this helper has begun, each
 /// numbered by the count so far.
 static CALLS_OF_THE_PER_FRAME_FUNCTION_BEGUN: AtomicU64 = AtomicU64::new(0);
@@ -316,6 +319,25 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
     }
 
     fn take_arrived_control(&mut self) -> NodeSchedulingLoopControl {
+        if self.stopped {
+            return NodeSchedulingLoopControl::Stop;
+        }
+        // Every loop looks for a command on each pass, idle ones included, and
+        // once a step it ran is noted finished.
+        let called = Python::attach(|python| {
+            self.node_interpreter
+                .call_method0(python, BETWEEN_TWO_FRAMES_OF_THE_SCHEDULING_LOOP_METHOD)
+                .map(drop)
+        });
+        if let Err(raised) = called {
+            return self.stop_on(raised);
+        }
+        self.wait_for_a_lifecycle_command(Duration::ZERO)
+    }
+
+    /// Leaves what runs between two frames, a full collection among it, for
+    /// once the run is done.
+    fn take_arrived_control_with_a_run_owed(&mut self) -> NodeSchedulingLoopControl {
         if self.stopped {
             return NodeSchedulingLoopControl::Stop;
         }

@@ -511,6 +511,49 @@ fn a_clear_value_of_another_target_is_refused() {
 }
 
 #[test]
+fn a_depth_only_tested_that_is_not_kept_or_is_sampled_too_is_refused() {
+    let (mut list, declared) = a_list();
+    let tested = |load, store| ResourceAccess {
+        store: Some(store),
+        ..ResourceAccess::target(declared.depth, AccessUsage::DepthTargetOnlyTested, load)
+    };
+    for (load, store) in [
+        (LoadOp::Clear(ClearValue::Depth(1.0)), StoreOp::Store),
+        (LoadOp::DontCare, StoreOp::Store),
+        (LoadOp::Load, StoreOp::Discard),
+    ] {
+        let refusal = refused(
+            &mut list,
+            sampling_pass("tested, not kept", vec![tested(load, store)]),
+        );
+        assert!(
+            matches!(
+                refusal,
+                PassDeclarationRefused::DepthOnlyTestedAndNotKept { .. }
+            ),
+            "{refusal}"
+        );
+    }
+    let refusal = refused(
+        &mut list,
+        sampling_pass(
+            "tested and sampled",
+            vec![
+                sampled_by_the_fragment_shader(declared.depth, 0),
+                tested(LoadOp::Load, StoreOp::Store),
+            ],
+        ),
+    );
+    assert!(
+        matches!(
+            refusal,
+            PassDeclarationRefused::ReadAndWriteOfOneSubresource { .. }
+        ),
+        "{refusal}"
+    );
+}
+
+#[test]
 fn a_copy_without_one_source_and_one_destination_is_refused() {
     let (mut list, declared) = a_list();
     let mut copy = copy_pass("copy of two", declared.imported, declared.picture);

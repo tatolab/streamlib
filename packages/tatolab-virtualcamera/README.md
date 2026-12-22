@@ -34,7 +34,7 @@ camera = comp_builder.add(VirtualCameraSink, config={"name": "Desk Camera"})
 ```bash
 uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install ../../sdk/tatolab-sdk pytest mypy
 VIRTUAL_ENV=.venv uvx maturin@1.9.6 develop
-.venv/bin/python -m mypy.stubtest tatolab.virtualcamera._native
+.venv/bin/python -m mypy.stubtest tatolab.virtualcamera._virtualcamera_native
 .venv/bin/pytest tests && uvx pyright@1.1.411
 ```
 

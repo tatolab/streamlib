@@ -8,6 +8,7 @@
 //! `setup` is the process's own. Before it adopts one, project time is the
 //! machine's monotonic clock.
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -16,7 +17,8 @@ use streamlib::sdk::context::{
     BeatTickPublishedAfter, ProjectBeat, ProjectBeatAsItIsDriven, ProjectClockReading,
     beat_of_a_published_clock, machine_time_ns_a_published_clock_reaches,
     pace_time_ns_on_a_published_clock, project_clock_reading_of_a_published_clock,
-    project_time_ns_on_a_published_clock, step_open_to_depth_on_a_published_clock,
+    project_time_ns_at_a_pace_time_on_a_published_clock, project_time_ns_on_a_published_clock,
+    step_open_to_depth_on_a_published_clock,
 };
 use streamlib::sdk::execution::continuous_schedule::{TickOfARun, tick_of_the_run_in_progress};
 use streamlib::sdk::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
@@ -81,7 +83,22 @@ fn on_the_adopted_board_or_the_machine_clock<T>(
     on_the_board: impl FnOnce(&ProjectClockBoardEntry, i64) -> T,
     before_a_board: impl FnOnce(i64) -> T,
 ) -> T {
-    match PROJECT_CLOCK_BOARD_THIS_HELPER_READS.get() {
+    on_a_board_or_the_machine_clock(
+        PROJECT_CLOCK_BOARD_THIS_HELPER_READS.get(),
+        machine_ns,
+        on_the_board,
+        before_a_board,
+    )
+}
+
+/// [`on_the_adopted_board_or_the_machine_clock`], of `board`.
+fn on_a_board_or_the_machine_clock<T>(
+    board: Option<&ProjectClockBoardReader>,
+    machine_ns: impl Fn() -> i64,
+    on_the_board: impl FnOnce(&ProjectClockBoardEntry, i64) -> T,
+    before_a_board: impl FnOnce(i64) -> T,
+) -> T {
+    match board {
         Some(board) => board.read_at_a_machine_time(machine_ns, on_the_board),
         None => before_a_board(machine_ns()),
     }
@@ -262,13 +279,49 @@ impl PythonProjectClockReading {
 #[pyclass(name = "TickOfARun", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonTickOfARun {
     tick: TickOfARun,
+    time_ns: i64,
+}
+
+thread_local! {
+    /// The tick this thread's run last read, and the project time it was due at.
+    static TICK_LAST_READ_AND_ITS_TIME_NS: Cell<Option<(TickOfARun, i64)>> =
+        const { Cell::new(None) };
+}
+
+/// The project time `tick` was due at on `board`, worked out once for a run, so a hold or a
+/// release while it runs changes no later read of it.
+fn time_ns_of_the_tick(tick: TickOfARun, board: Option<&ProjectClockBoardReader>) -> i64 {
+    TICK_LAST_READ_AND_ITS_TIME_NS.with(|last_read| {
+        if let Some((read, time_ns)) = last_read.get()
+            && read == tick
+        {
+            return time_ns;
+        }
+        let time_ns = on_a_board_or_the_machine_clock(
+            board,
+            machine_monotonic_now_ns,
+            |published, _| {
+                project_time_ns_at_a_pace_time_on_a_published_clock(published, tick.pace_ns)
+            },
+            |_| tick.pace_ns,
+        );
+        last_read.set(Some((tick, time_ns)));
+        time_ns
+    })
 }
 
 impl PythonTickOfARun {
     /// The tick of the run in progress on this thread, or `None` outside a
     /// continuous run.
     pub(crate) fn of_the_run_in_progress() -> Option<Self> {
-        tick_of_the_run_in_progress().map(|tick| Self { tick })
+        Self::of_the_run_in_progress_on(PROJECT_CLOCK_BOARD_THIS_HELPER_READS.get())
+    }
+
+    fn of_the_run_in_progress_on(board: Option<&ProjectClockBoardReader>) -> Option<Self> {
+        tick_of_the_run_in_progress().map(|tick| Self {
+            tick,
+            time_ns: time_ns_of_the_tick(tick, board),
+        })
     }
 }
 
@@ -282,14 +335,15 @@ impl PythonTickOfARun {
     }
 
     /// The project time the run was due at, in nanoseconds: the same for every
-    /// node on this tick, however late a node starts.
+    /// node on this tick, however late a node starts, and where project time
+    /// was held for a run due while it is held.
     #[getter]
     fn time_ns(&self) -> i64 {
-        self.tick.pace_ns
+        self.time_ns
     }
 
-    /// Project nanoseconds since this node's previous run was due, skipped
-    /// ticks included.
+    /// Nanoseconds since this node's previous run was due, skipped ticks
+    /// included, at the project's pace: it goes on while project time is held.
     #[getter]
     fn dt_ns(&self) -> i64 {
         self.tick.dt_ns
@@ -366,3 +420,6 @@ impl PythonRenderSubmissionsReading {
         self.published.frames_in_flight_at_the_newest
     }
 }
+
+#[cfg(test)]
+mod tests;

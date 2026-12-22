@@ -100,6 +100,27 @@ jobs:
       - name: License headers (Rust + Python)
         run: bash scripts/check-license-headers.sh
 
+      - name: The check on what the stress speed gate judges by
+        run: bash scripts/check-speed-gate-changes-ship-alone.test.sh
+
+      # The base branch's copy of the check decides, so a pull request cannot loosen it; this step
+      # is the pull request's own, which this workflow's code owner guards. A base without a copy
+      # has no check yet. The checkout is the merge commit alone, whose first parent
+      # is the base it was merged onto.
+      - name: What the stress speed gate judges by changes in a pull request of its own
+        if: github.event_name == 'pull_request'
+        run: |
+          base="$(git cat-file commit HEAD | sed -n 's/^parent //p' | head -n 1)"
+          git fetch -q --depth=1 origin "$base"
+          check=scripts/check-speed-gate-changes-ship-alone.sh
+          of_the_base="$(git ls-tree --name-only "$base" -- "$check")"
+          if [ -z "$of_the_base" ]; then
+            echo "the base branch has no $check yet"
+            exit 0
+          fi
+          git show "$base:$check" > "$RUNNER_TEMP/check-speed-gate-changes-ship-alone.sh"
+          bash "$RUNNER_TEMP/check-speed-gate-changes-ship-alone.sh" "$base"
+
       # iceoryx2's PAL crates run bindgen. The image's own cmake and ninja build
       # aws-lc-sys's C. The engine loads the Vulkan loader at run time and VMA
       # builds against its vendored headers, so no Vulkan package is installed.
@@ -1305,7 +1326,7 @@ jobs:
           VIRTUAL_ENV="$PWD/.venv" uv pip install "$RUNNER_TEMP"/tatolab-sdk-dist/*.whl
           uvx maturin@1.9.6 build --out "$RUNNER_TEMP/tatolab-h264-dist"
           VIRTUAL_ENV="$PWD/.venv" uv pip install "$RUNNER_TEMP"/tatolab-h264-dist/*.whl
-          .venv/bin/python -m mypy.stubtest tatolab.h264._native
+          .venv/bin/python -m mypy.stubtest tatolab.h264._h264_native
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             .venv/bin/python -m pytest tests/ -v -m "not requires_gpu"
 
@@ -1342,7 +1363,7 @@ jobs:
       - name: "Extension: stubs and tests, GPU-free"
         working-directory: packages/streamlib-webrtc
         run: |
-          .venv/bin/python -m mypy.stubtest tatolab.webrtc._native
+          .venv/bin/python -m mypy.stubtest tatolab.webrtc._webrtc_native
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             .venv/bin/python -m pytest tests/ -v -m "not requires_gpu"
 
@@ -1365,7 +1386,7 @@ jobs:
       - name: "Extension: tatolab-microphone stubs and tests"
         working-directory: packages/tatolab-microphone
         run: |
-          .venv/bin/python -m mypy.stubtest tatolab.microphone._native
+          .venv/bin/python -m mypy.stubtest tatolab.microphone._microphone_native
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             .venv/bin/python -m pytest tests/ -v
 
@@ -1388,7 +1409,7 @@ jobs:
       - name: "Extension: tatolab-speaker stubs and tests"
         working-directory: packages/tatolab-speaker
         run: |
-          .venv/bin/python -m mypy.stubtest tatolab.speaker._native
+          .venv/bin/python -m mypy.stubtest tatolab.speaker._speaker_native
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             .venv/bin/python -m pytest tests/ -v
 
@@ -1413,7 +1434,7 @@ jobs:
       - name: "Extension: tatolab-opus stubs and tests"
         working-directory: packages/tatolab-opus
         run: |
-          .venv/bin/python -m mypy.stubtest tatolab.opus._native
+          .venv/bin/python -m mypy.stubtest tatolab.opus._opus_native
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             .venv/bin/python -m pytest tests/ -v
 

@@ -33,7 +33,7 @@ Outputs main(float4 fragment_position : SV_Position) {
 ";
 
 /// The full-screen triangle, every vertex at depth `z`.
-fn full_screen_triangle_at_depth(z: f32) -> String {
+pub(super) fn full_screen_triangle_at_depth(z: f32) -> String {
     format!(
         "float4 main(uint vertex_index : SV_VulkanVertexID) : SV_Position {{\n    \
          float2 corner = float2((vertex_index << 1) & 2, vertex_index & 2);\n    \
@@ -42,7 +42,7 @@ fn full_screen_triangle_at_depth(z: f32) -> String {
 }
 
 /// Paints every fragment `rgba`.
-fn solid_color_fragment(rgba: [u8; 4]) -> String {
+pub(super) fn solid_color_fragment(rgba: [u8; 4]) -> String {
     let [r, g, b, a] = rgba.map(|channel| f32::from(channel) / 255.0);
     format!(
         "float4 main(float4 fragment_position : SV_Position) : SV_Target {{ return float4({r:.1}, {g:.1}, {b:.1}, {a:.1}); }}\n"

@@ -235,6 +235,9 @@ pub struct FrameRecord {
     /// How long the engine blocked on the GPU's work for the node since the frame before: in the
     /// frame's submission, and in everything else the node asked of it.
     pub cpu_wait_ms: Option<f64>,
+    /// Of `cpu_wait_ms`, how long the frame's own submission blocked the engine; absent from the
+    /// records of a version that did not time it apart.
+    pub blocked_in_its_submission_ms: Option<f64>,
     /// From just before the frame's submit until the engine answered it: a wait on the GPU where
     /// the answer waited for the submission to complete, the CPU's own time where it did not.
     pub submit_to_answer_ms: Option<f64>,
@@ -252,14 +255,6 @@ pub struct FrameRecord {
     /// The epoch of the frame program Scene Render ran the frame with, which rises each time it
     /// declares the program again; absent from a record of a Scene Render that names none.
     pub frame_program_epoch: Option<u64>,
-}
-
-impl FrameRecord {
-    /// How long the frame's submission blocked on the GPU: no longer than it took to answer, nor
-    /// than every wait the engine counted.
-    pub fn blocked_in_its_submission_ms(&self) -> Option<f64> {
-        Some(self.submit_to_answer_ms?.min(self.cpu_wait_ms?))
-    }
 }
 
 impl LogRecord for FrameRecord {
@@ -285,6 +280,8 @@ impl LogRecord for FrameRecord {
             whole_frame_ms: parsed.number("whole_frame_ms"),
             cpu_ms_through_the_submit: parsed.number("cpu_ms_through_the_submit"),
             cpu_wait_ms: parsed.number("host_waits_on_gpu_work_ms"),
+            blocked_in_its_submission_ms: parsed
+                .number("host_waits_on_gpu_work_in_the_submission_ms"),
             submit_to_answer_ms: parsed.number("gpu_wait_ms"),
             frames_in_flight: parsed.whole_number("frames_in_flight"),
             frame_program_tick: parsed.whole_number("frame_program_tick"),

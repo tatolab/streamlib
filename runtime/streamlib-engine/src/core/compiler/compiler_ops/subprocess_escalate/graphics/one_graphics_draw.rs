@@ -7,9 +7,9 @@
 
 use std::sync::Arc;
 
-use super::super::clear_value_of_the_wire::clear_value_of_the_wire;
 use super::super::handle_lifecycle::{
     EscalateHandleRegistry, GeometryRefillGeneration, HelperBuffersReadOrWritten,
+    KernelTheHelperRuns,
 };
 use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::pass_lists::{
@@ -27,14 +27,14 @@ use super::geometry_buffers::{
     GeometryBoundForOneDraw, GeometryOfOneDrawNamed, resolve_and_check_the_geometry_of_one_draw,
 };
 use super::linux_and_macos::{graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind};
+use super::target_of_one_draw::{TargetResolvedOnce, target_load_op, target_resolved_once};
 use super::uniform_buffer_patched_at::{patched_at_checked, patched_for_one_tick};
 use super::viewport_and_scissor_checked::why_a_viewport_and_scissor_are_refused;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDrawPass, EscalateRequestDrawPassDrawKind, EscalateRequestDrawPassIndexBuffer,
     EscalateRequestDrawPassSlots, EscalateRequestDrawPassUniformBuffer,
-    EscalateRequestDrawPassVertexBuffer, EscalateRequestExtent, EscalateRequestPassTarget,
+    EscalateRequestDrawPassVertexBuffer, EscalateRequestExtent,
     EscalateRequestPerFrameUniformBuffer, EscalateRequestSelectorChooses,
-    EscalateRequestTargetLoadOp, EscalateRequestTargetStoreOp,
 };
 use crate::core::context::pass_declaration::{
     AccessUsage, ClearValue, DeclaredKernel, KernelInterface, LoadOp, PassDeclaration, PassKind,
@@ -57,7 +57,7 @@ use crate::host_rhi::HostTextureExt as _;
 /// uniform buffers decoded.
 pub(in super::super) struct GraphicsDrawResolvedOnce {
     kernel_id: String,
-    kernel: Arc<crate::vulkan::rhi::VulkanGraphicsKernel>,
+    kernel: KernelTheHelperRuns<crate::vulkan::rhi::VulkanGraphicsKernel>,
     declared_specs: Vec<GraphicsBindingSpec>,
     interface: Arc<KernelInterface>,
     bindings: Vec<KernelBindingPlannedOverTheListsResources>,
@@ -78,6 +78,18 @@ pub(in super::super) struct GraphicsDrawResolvedOnce {
 }
 
 impl GraphicsDrawResolvedOnce {
+    /// Draw through the helper's own kernel from now on where the helper has
+    /// registered the draw's kernel since the draw was resolved. Both are of
+    /// one kernel id, so of one shader and its bindings, and nothing else
+    /// resolved for the draw changes.
+    pub(in super::super) fn draw_through_the_helpers_own_kernel_once_registered(
+        &mut self,
+        registry: &EscalateHandleRegistry,
+    ) {
+        self.kernel
+            .run_the_helpers_own(|| registry.the_helpers_own_graphics_kernel(&self.kernel_id));
+    }
+
     /// The values of this draw `slots` takes per frame, each uniform buffer
     /// by the binding the shaders declare it at; refused for push constants
     /// where the kernel declares none, for a uniform buffer the kernel does
@@ -298,17 +310,6 @@ struct GeometryChecked {
     geometry: GeometryBoundForOneDraw,
     under_refill_generation: GeometryRefillGeneration,
     counts: DrawCountsForOneTick,
-}
-
-/// One target of a draw resolved once: the resource it renders into, by its
-/// place in the list, the level and layer it renders into, and what it loads
-/// and stores.
-struct TargetResolvedOnce {
-    resource: u32,
-    mip_level: u32,
-    array_layer: u32,
-    load: LoadOp,
-    store: StoreOp,
 }
 
 /// The bytes of each uniform buffer `kernel` declares, from `supplied`: one
@@ -571,18 +572,6 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
         push_constants,
         uniform_buffers,
     })
-}
-
-/// `target`, which renders into the list's resource it names, resolved once
-/// with its load op `load`.
-fn target_resolved_once(target: &EscalateRequestPassTarget, load: LoadOp) -> TargetResolvedOnce {
-    TargetResolvedOnce {
-        resource: target.resource,
-        mip_level: target.mip_level,
-        array_layer: target.array_layer,
-        load,
-        store: target_store_op(target),
-    }
 }
 
 /// The uniform buffers `resolved` runs with for one tick: each it was
@@ -910,10 +899,17 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
     if let Some((surface_id, registration, target)) = &depth_target {
         let resource =
             bound.resource_of_the_surface(surface_id, BoundResource::Texture(registration.clone()));
+        let is_only_tested = !kernel.depth_stencil().writes_depth()
+            && (target.load, target.store) == (LoadOp::Load, StoreOp::Store);
+        let usage = if is_only_tested {
+            AccessUsage::DepthTargetOnlyTested
+        } else {
+            AccessUsage::DepthTarget
+        };
         accesses.push(
             ResourceAccess {
                 store: Some(target.store),
-                ..ResourceAccess::target(resource, AccessUsage::DepthTarget, target.load)
+                ..ResourceAccess::target(resource, usage, target.load)
             }
             .of_subresources(SubresourceRange::level_of_layer(
                 target.mip_level,
@@ -959,41 +955,4 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
         }),
         accesses,
     })
-}
-
-/// The load op `target`, the draw's `role`, starts from: its clear value,
-/// read as one of the aspect of `cleared_to_where_it_names_none`, else that
-/// value.
-fn target_load_op(
-    target: &EscalateRequestPassTarget,
-    role: &str,
-    cleared_to_where_it_names_none: ClearValue,
-) -> Result<LoadOp> {
-    match (target.load, &target.clear_value) {
-        (EscalateRequestTargetLoadOp::Clear, None) => {
-            Ok(LoadOp::Clear(cleared_to_where_it_names_none))
-        }
-        (EscalateRequestTargetLoadOp::Clear, Some(values)) => {
-            let is_depth = matches!(cleared_to_where_it_names_none, ClearValue::Depth(_));
-            clear_value_of_the_wire(values, is_depth)
-                .map(LoadOp::Clear)
-                .map_err(|wrong_count| Error::GpuError(format!("{role} {wrong_count}")))
-        }
-        (EscalateRequestTargetLoadOp::Load, None) => Ok(LoadOp::Load),
-        (EscalateRequestTargetLoadOp::DontCare, None) => Ok(LoadOp::DontCare),
-        (EscalateRequestTargetLoadOp::Load | EscalateRequestTargetLoadOp::DontCare, Some(_)) => {
-            Err(Error::GpuError(format!(
-                "{role} names a clear value and is not cleared; only a target whose load is \
-                 `clear` takes one"
-            )))
-        }
-    }
-}
-
-/// The store op `target` names.
-fn target_store_op(target: &EscalateRequestPassTarget) -> StoreOp {
-    match target.store {
-        EscalateRequestTargetStoreOp::Store => StoreOp::Store,
-        EscalateRequestTargetStoreOp::Discard => StoreOp::Discard,
-    }
 }

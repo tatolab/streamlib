@@ -148,7 +148,7 @@ if ! "$VENV_PYTHON" -c 'import tatolab.microphone, tatolab.speaker, tatolab.h264
         || cannot_run "the audio, H.264, test pattern and MoQ modules did not build into $PACKAGE_DIR/.venv"
 fi
 
-# This arm scores whatever `_native.so` that venv holds, so a stale extension
+# This arm scores whatever `_webrtc_native.so` that venv holds, so a stale extension
 # would be measured and reported as a PASS for code that is not in the tree.
 if ! IMPORT_FAILURE="$("$VENV_PYTHON" -c '
 import tatolab.h264

@@ -420,9 +420,7 @@ pub(super) fn refuse_one_image_bound_as_two_kinds(
 /// storage buffer for the shader's reads and writes — and publish what the
 /// run leaves each texture in.
 ///
-/// Neither `VulkanGraphicsKernel::offscreen_render` nor
-/// `VulkanRayTracingKernel::trace_rays` barriers a bound input — the draw
-/// path transitions its color targets and nothing else — so a surface
+/// `VulkanRayTracingKernel::trace_rays` barriers no bound input, so a surface
 /// arriving in the wrong layout would be read or written through a
 /// descriptor its layout does not satisfy, and its registration
 /// would keep claiming a layout the run has left behind. A run whose sampled
@@ -501,9 +499,12 @@ pub(super) fn transition_bound_kernel_inputs_into_descriptor_layouts(
                 // registration per resolve, so two slots naming one surface
                 // hold two notes of the one image.
                 for bound in &barriers_before_the_run.bound_textures {
-                    bound
-                        .registration
-                        .note_the_access_left(bound.left_by_the_run.into());
+                    let left = bound.left_by_the_run.into();
+                    if bound.may_be_written {
+                        bound.registration.note_the_access_left(left);
+                    } else {
+                        bound.registration.note_the_access_a_read_left(left);
+                    }
                 }
             },
         )
@@ -531,6 +532,8 @@ pub(super) struct BoundTextureOfARun<'binding> {
     /// of one image, which that one's barrier covers.
     pub(super) barrier: Option<BarrierNeeded>,
     left_by_the_run: SubresourceState,
+    /// Whether the run may write it: a storage image it may, a sampled texture not.
+    may_be_written: bool,
 }
 
 /// Every texture `bound_inputs` bind, read and written in `consuming_stage`,
@@ -554,6 +557,7 @@ pub(super) fn bound_textures_of_a_run<'binding>(
             ),
             SurfaceBoundKernelBindingResource::StorageBuffer(_) => continue,
         };
+        let may_be_written = kind != GraphAccessKind::SampledRead;
         let image = registration.texture().vulkan_inner().image();
         // One texture bound at two slots is one image and one barrier: the
         // two agree on the layout, or the kind clash would have been refused
@@ -575,6 +579,7 @@ pub(super) fn bound_textures_of_a_run<'binding>(
             registration,
             barrier,
             left_by_the_run,
+            may_be_written,
         });
     }
     bound_textures

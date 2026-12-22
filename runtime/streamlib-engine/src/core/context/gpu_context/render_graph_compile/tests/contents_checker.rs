@@ -45,7 +45,7 @@ fn run(
         for layer in 0..resource.array_layers {
             for level in 0..resource.mip_levels {
                 let key = (index, level, layer);
-                let entering = if holds_something_as_it_enters(resource) {
+                let entering = if holds_something_as_it_enters(resource, level, layer) {
                     hashed(&key)
                 } else {
                     NOTHING_SAID

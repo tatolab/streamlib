@@ -18,6 +18,7 @@ use tokio::net::UnixStream;
 use tokio_tungstenite::tungstenite::Message as WebSocketMessage;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
+use super::{CallsTakenInTheOrderRead, is_taken_in_the_order_read};
 use crate::control_plane_stub_support::{
     LocalApiServedOnAFreshSocket, the_stub_runtimes_description,
 };
@@ -863,4 +864,36 @@ async fn the_typescript_client_is_served_and_hears_a_change_another_client_made(
     assert_eq!(heard["heard"]["transaction"]["author_name"], "Dana");
     assert_eq!(next_step().await, json!({ "closed": true }));
     assert!(typescript_client.wait().await.unwrap().success());
+}
+
+/// Calls taken in the order read are, though each runs on a task of its own and a later one is
+/// quicker.
+///
+/// Fail-without-fix: let each task take its call as it runs, and a burst's last report lands first
+/// and the rest are dropped as older.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_burst_of_calls_taken_in_order_is_taken_in_the_order_read() {
+    let taken = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut calls_in_order = CallsTakenInTheOrderRead::default();
+    let mut calls = tokio::task::JoinSet::new();
+    for place in 0..8_u64 {
+        let mut turn = calls_in_order.the_turn_of_the_next();
+        let taken = Arc::clone(&taken);
+        calls.spawn(async move {
+            turn.comes().await;
+            tokio::time::sleep(std::time::Duration::from_millis(8 - place)).await;
+            taken.lock().unwrap().push(place);
+        });
+    }
+    while calls.join_next().await.is_some() {}
+    assert_eq!(*taken.lock().unwrap(), (0..8).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_reported_presentation_is_taken_in_the_order_read_and_no_other_call_waits_on_another() {
+    let a_call_of = |method: &str| json!({ "jsonrpc": "2.0", "id": 1, "method": method });
+    assert!(is_taken_in_the_order_read(&a_call_of(
+        "report_presentation"
+    )));
+    assert!(!is_taken_in_the_order_read(&a_call_of("list_projects")));
 }

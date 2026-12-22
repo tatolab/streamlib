@@ -325,7 +325,7 @@ fn a_timed_recorder_reads_its_submissions_gpu_time_once_it_has_completed() {
     assert_eq!(untimed.gpu_time_of_the_latest_submission(), None);
 
     let mut timed = RhiCommandRecorder::new(&device, "timed").expect("create");
-    if !timed.time_each_recording_on_the_gpu().expect("timing") {
+    if !timed.time_each_recording_on_the_gpu(1).expect("timing") {
         println!("Skipping - this queue writes no timestamps");
         return;
     }
@@ -362,11 +362,15 @@ fn a_timed_recorder_reads_one_gpu_time_per_mark() {
     };
     let buf = make_storage_buffer(&device, 1024);
     let mut timed = RhiCommandRecorder::new(&device, "marked").expect("create");
-    if !timed.time_each_recording_on_the_gpu().expect("timing") {
+    if !timed.time_each_recording_on_the_gpu(1).expect("timing") {
         println!("Skipping - this queue writes no timestamps");
         return;
     }
-    for marks in [3usize, 1] {
+    // More marks than a recorder's first pool has room for, so it makes room.
+    for marks in [3usize, 1, 200, 2] {
+        timed
+            .time_each_recording_on_the_gpu(marks as u32)
+            .expect("make room for the marks");
         timed.begin().expect("begin");
         for _ in 0..marks {
             timed
@@ -396,6 +400,33 @@ fn a_timed_recorder_reads_one_gpu_time_per_mark() {
     }
 }
 
+/// A recording abandoned before its submit leaves none in progress.
+///
+/// Fail-without-fix: keep counting the abandoned recording's timestamps, and
+/// room for more marks is refused as if it were still in progress.
+#[test]
+fn a_recorder_makes_room_for_more_marks_after_a_recording_is_abandoned() {
+    let device = match try_vulkan_device() {
+        Some(device) => device,
+        None => {
+            println!("Skipping - no Vulkan device available");
+            return;
+        }
+    };
+    let mut timed = RhiCommandRecorder::new(&device, "abandoned").expect("create");
+    if !timed.time_each_recording_on_the_gpu(1).expect("timing") {
+        println!("Skipping - this queue writes no timestamps");
+        return;
+    }
+    timed.begin().expect("begin");
+    timed.abort_recording();
+    assert!(
+        timed
+            .time_each_recording_on_the_gpu(200)
+            .expect("room for more marks is made")
+    );
+}
+
 /// A host may see a submission's fence signal before its queue completion
 /// timeline value: once the recorder has waited out its fence, the
 /// submission's mark times and whole time read however far the timeline lags.
@@ -411,7 +442,7 @@ fn a_waited_out_timed_submission_reads_its_marks_while_the_completion_timeline_l
     };
     let buf = make_storage_buffer(&device, 1024);
     let mut timed = RhiCommandRecorder::new(&device, "timeline lags the fence").expect("create");
-    if !timed.time_each_recording_on_the_gpu().expect("timing") {
+    if !timed.time_each_recording_on_the_gpu(1).expect("timing") {
         println!("Skipping - this queue writes no timestamps");
         return;
     }
@@ -447,5 +478,20 @@ fn a_waited_out_timed_submission_reads_its_marks_while_the_completion_timeline_l
     assert!(
         timed.gpu_time_of_the_latest_submission().is_some(),
         "and its whole time"
+    );
+}
+
+/// Fail-without-fix: give every recording a batch of its own, and recordings
+/// that wait for nothing are split over several.
+#[test]
+fn recordings_share_a_batch_but_for_one_that_waits_for_a_timeline() {
+    use super::command_recorder_submission_with_others::recordings_of_each_batch;
+    assert_eq!(
+        recordings_of_each_batch(&[false, false, false]),
+        std::slice::from_ref(&(0..3))
+    );
+    assert_eq!(
+        recordings_of_each_batch(&[false, false, true, true, false]),
+        [0..2, 2..3, 3..4, 4..5]
     );
 }

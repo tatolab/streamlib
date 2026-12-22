@@ -238,7 +238,7 @@ fn a_copy_to_a_buffer_from_a_level_nothing_wrote_is_refused_though_another_was_d
     assert_eq!(refused.pass, 1);
     assert_eq!(
         refused.why.said_of("cube"),
-        "surface cube has never been written, so it holds no pixels to copy"
+        "surface cube has never been written where the pass reads it, so it holds no pixels to copy"
     );
 }
 

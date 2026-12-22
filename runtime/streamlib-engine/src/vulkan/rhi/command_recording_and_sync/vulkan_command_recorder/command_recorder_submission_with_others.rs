@@ -2,15 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Recordings each ended on a thread of its own, then handed to the queue
-//! together in one `vkQueueSubmit2`, one batch each, in the order given.
+//! together in one batch of one `vkQueueSubmit2`, in the order given.
+
+use std::ops::Range;
 
 use super::*;
 
 /// One recording handed to the queue with others: its recorder, ended
 /// through [`RhiCommandRecorder::end_to_submit_with_others`], the value of a
-/// timeline its batch waits for before it runs, where it waits for one, and
-/// each timeline its batch signals once it is done, with the value it
-/// signals.
+/// timeline it waits for before it runs, where it waits for one, and each
+/// timeline signaled once it is done, with the value signaled.
 pub(crate) struct ARecordingSubmittedWithOthers<'recording> {
     pub(crate) recorder: &'recording mut RhiCommandRecorder,
     pub(crate) wait: Option<(&'recording HostVulkanTimelineSemaphore, u64)>,
@@ -57,9 +58,10 @@ impl RhiCommandRecorderInner {
 
 /// Hand every recording of `recordings`, each ended through
 /// [`RhiCommandRecorder::end_to_submit_with_others`], to the queue in one
-/// `vkQueueSubmit2`, one batch each and in their order, each batch waiting
-/// and signaling as its recording says; the queue completion timeline is
-/// signaled after the last. Answers the submission, which each recorder then
+/// `vkQueueSubmit2`, in their order and in one batch, which signals each
+/// timeline any of them does once all are done; one that waits for a timeline
+/// has a batch of its own. The queue completion timeline is signaled after
+/// the last. Answers the submission, which each recorder then
 /// holds as its latest: it is waited out on the queue completion timeline,
 /// since no fence is signaled, before the recorder records again.
 ///
@@ -88,30 +90,40 @@ pub(crate) fn submit_each_recording_with_the_others(
             )));
         }
     }
-    let command_buffers: Vec<[vk::CommandBufferSubmitInfo; 1]> = recordings
+    let command_buffers: Vec<vk::CommandBufferSubmitInfo> = recordings
         .iter()
         .map(|recording| {
-            [vk::CommandBufferSubmitInfo::builder()
+            vk::CommandBufferSubmitInfo::builder()
                 .command_buffer(recording.recorder.host_inner().command_buffer)
-                .build()]
+                .build()
         })
         .collect();
-    let semaphores: Vec<(Vec<vk::SemaphoreSubmitInfo>, Vec<vk::SemaphoreSubmitInfo>)> = recordings
-        .iter()
-        .map(|recording| {
-            crate::vulkan::rhi::timeline_wait_and_signal_submit_infos(
-                recording.wait,
-                &recording.signals,
-            )
-        })
-        .collect();
-    let batches: Vec<vk::SubmitInfo2> = command_buffers
+    let waits: Vec<bool> = recordings.iter().map(|one| one.wait.is_some()).collect();
+    let recordings_of_each_batch = recordings_of_each_batch(&waits);
+    let semaphores: Vec<(Vec<vk::SemaphoreSubmitInfo>, Vec<vk::SemaphoreSubmitInfo>)> =
+        recordings_of_each_batch
+            .iter()
+            .map(|batch| {
+                let batch = &recordings[batch.clone()];
+                crate::vulkan::rhi::timeline_wait_and_signal_submit_infos(
+                    batch[0].wait,
+                    &each_timeline_once_at_its_highest_value(
+                        batch
+                            .iter()
+                            .flat_map(|recording| &recording.signals)
+                            .copied(),
+                        |one, other| one.semaphore() == other.semaphore(),
+                    ),
+                )
+            })
+            .collect();
+    let batches: Vec<vk::SubmitInfo2> = recordings_of_each_batch
         .iter()
         .zip(&semaphores)
-        .map(|(command_buffer, (waits, signals))| {
+        .map(|(batch, (waits, signals))| {
             vk::SubmitInfo2::builder()
                 .wait_semaphore_infos(waits)
-                .command_buffer_infos(command_buffer)
+                .command_buffer_infos(&command_buffers[batch.clone()])
                 .signal_semaphore_infos(signals)
                 .build()
         })
@@ -139,4 +151,37 @@ pub(crate) fn submit_each_recording_with_the_others(
             )))
         }
     }
+}
+
+/// The recordings of each batch of a submission, `waits` saying of each
+/// recording whether it waits for a timeline first: every one that does has a
+/// batch of its own, so it holds no other back, and those between share one.
+pub(super) fn recordings_of_each_batch(waits: &[bool]) -> Vec<Range<usize>> {
+    waits
+        .chunk_by(|one, next| !one && !next)
+        .scan(0, |start, batch| {
+            let from = *start;
+            *start += batch.len();
+            Some(from..*start)
+        })
+        .collect()
+}
+
+/// Each timeline of `signals`, once, with the highest value signaled on it,
+/// `is_the_same` telling whether two are one: a batch signals a timeline once.
+pub(crate) fn each_timeline_once_at_its_highest_value<Timeline>(
+    signals: impl IntoIterator<Item = (Timeline, u64)>,
+    is_the_same: impl Fn(&Timeline, &Timeline) -> bool,
+) -> Vec<(Timeline, u64)> {
+    let mut once: Vec<(Timeline, u64)> = Vec::new();
+    for (timeline, value) in signals {
+        match once
+            .iter_mut()
+            .find(|(signaled, _)| is_the_same(signaled, &timeline))
+        {
+            Some((_, highest)) => *highest = value.max(*highest),
+            None => once.push((timeline, value)),
+        }
+    }
+    once
 }

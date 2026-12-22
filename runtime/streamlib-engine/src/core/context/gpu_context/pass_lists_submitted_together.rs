@@ -7,12 +7,12 @@
 //! outside the lock every pass list submits under: it reserves the slots of
 //! its kernels' descriptor rings under the lock, records through them with
 //! the lock let go, and ends its recording. The lists are then submitted
-//! together under the lock, in node order, in one queue submission, one
-//! batch each. A list whose recorded barriers no longer hold, once
-//! a list before it or a submission since has touched an image it found, is
-//! recorded again first, under the lock.
-//! A list that found a slot it needs reserved by another list is recorded
-//! and submitted once the rest are, on its own.
+//! together under the lock in one batch of one queue submission, in the order
+//! [`order_of_the_lists`] gives them. A list whose recorded barriers no longer
+//! hold, once a list before it or a submission since has touched an image it
+//! found, is recorded again first, under the lock. A list that found a slot it
+//! needs reserved by another list is recorded and submitted once the rest are,
+//! on its own.
 
 use super::*;
 
@@ -27,13 +27,14 @@ use super::pass_list_submission::{
 };
 use super::pass_lists_in_flight::{PassListInFlight, SurfacesAPassListWrites};
 use super::pass_lowering::LoweredPassNamed;
-use super::render_graph_compile::RenderGraphCompilesKept;
+use super::render_graph_compile::{RenderGraphCompilesKept, order_of_the_lists};
 use super::render_graph_of_the_lowered_passes::StatesTheListsBeforeLeave;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
     SurfaceCompletionSignaled, hold_readers_back_while_submitting,
 };
 use crate::vulkan::rhi::{
-    ARecordingSubmittedWithOthers, RhiCommandRecorder, submit_each_recording_with_the_others,
+    ARecordingSubmittedWithOthers, RhiCommandRecorder, each_timeline_once_at_its_highest_value,
+    submit_each_recording_with_the_others,
 };
 
 /// One pass list of a compile, prepared on its own tick's thread to be
@@ -74,7 +75,7 @@ struct PassListRecorded {
     /// The place among the list's timed passes of the pass each GPU timestamp
     /// mark of the recording follows.
     timed_passes_in_the_order_marked: Vec<usize>,
-    /// The value its batch signals on the completion timeline of each
+    /// The value the submission signals on the completion timeline of each
     /// surface it writes, once taken at the submit.
     writes: Option<SurfacesAPassListWrites>,
     /// Surface ids of the bound tensors a helper was rewriting when the list
@@ -320,23 +321,25 @@ impl GpuContext {
             locked.reserve(*descriptor_set);
         }
         drop(locked);
-        let recorded = self.an_idle_pass_list_recorder().and_then(|mut recorder| {
-            match record_to_submit_with_others(&mut recorder, passes, &slots, &planned) {
-                Ok(timed_passes_in_the_order_marked) => Ok(PassListRecorded {
-                    recorder,
-                    slots,
-                    reserved: reserved.clone(),
-                    planned,
-                    timed_passes_in_the_order_marked,
-                    writes: None,
-                    tensors_being_rewritten: Vec::new(),
-                }),
-                Err(refusal) => {
-                    self.hand_a_pass_list_recorder_that_submitted_nothing_back(recorder);
-                    Err(refusal)
+        let recorded = self
+            .an_idle_pass_list_recorder_for(passes)
+            .and_then(|mut recorder| {
+                match record_to_submit_with_others(&mut recorder, passes, &slots, &planned) {
+                    Ok(timed_passes_in_the_order_marked) => Ok(PassListRecorded {
+                        recorder,
+                        slots,
+                        reserved: reserved.clone(),
+                        planned,
+                        timed_passes_in_the_order_marked,
+                        writes: None,
+                        tensors_being_rewritten: Vec::new(),
+                    }),
+                    Err(refusal) => {
+                        self.hand_a_pass_list_recorder_that_submitted_nothing_back(recorder);
+                        Err(refusal)
+                    }
                 }
-            }
-        });
+            });
         if recorded.is_err() {
             self.let_go_of_the_reservations(&reserved);
         }
@@ -364,17 +367,19 @@ impl GpuContext {
         )
     }
 
-    /// Submit every list of `prepared`, prepared on its own tick's thread, in
-    /// one queue submission, one batch each in their order, under the lock
-    /// every pass list submits under; answer each list, in its order. A list
-    /// prepared on a context that submits under another lock lets go of what
-    /// it reserved and is submitted once the rest are, on its own. Each
-    /// surface's completion value rises through the lists in their order. A
-    /// list whose barriers no longer hold once the lists before it in the
-    /// submission, or a submission since, have touched an image it found is
-    /// then recorded again. A list left until the rest are submitted is recorded and
-    /// submitted on its own once they are, and a submission the queue refuses
-    /// refuses every list in it.
+    /// Submit every list of `lists` in one batch of one queue submission,
+    /// under the lock every pass list submits under, in the order
+    /// [`order_of_the_lists`] gives them; answer each, in the order given.
+    /// Each surface's completion value rises through the lists in their
+    /// order. A list whose barriers no longer hold is recorded again first. A
+    /// submission the queue refuses refuses every list in it.
+    ///
+    /// A list that found no free slot, or was prepared on a context
+    /// submitting under another lock, is planned again and submitted on its
+    /// own once the rest are. Its first plan is let go of with what it
+    /// reserved, so it holds no list back: one of the rest reading what it
+    /// writes reads what was there before, and it writes over what a list
+    /// given after it wrote to the same surface.
     pub(crate) fn submit_the_pass_lists_prepared_together(
         &self,
         mut lists: Vec<PassListPrepared>,
@@ -383,6 +388,11 @@ impl GpuContext {
             if !self.submits_under_the_lock_of(&list.prepared_on) {
                 list.leave_until_the_rest_are_submitted();
             }
+        }
+        let order = the_order_to_submit_in(&lists);
+        let runs_as_given = order.is_sorted();
+        if !runs_as_given {
+            lists = in_the_order(lists, &order);
         }
         let mut locked = self.latest_submission_per_kernel_descriptor_set.lock();
         take_the_completion_values_of_each_list(&mut locked, &mut lists);
@@ -440,10 +450,13 @@ impl GpuContext {
         drop(locked);
         self.latest_submission_per_kernel_descriptor_set
             .tell_a_reservation_was_let_go();
-        lists
-            .into_iter()
-            .map(|list| list.answered(submitting))
-            .collect()
+        let answered = lists.into_iter().map(|list| list.answered(submitting));
+        if runs_as_given {
+            return answered.collect();
+        }
+        let mut answered: Vec<_> = order.into_iter().zip(answered).collect();
+        answered.sort_unstable_by_key(|(place, _)| *place);
+        answered.into_iter().map(|(_, list)| list).collect()
     }
 
     /// Record again, under the lock every pass list submits under, each
@@ -456,8 +469,13 @@ impl GpuContext {
     ) {
         let mut states_the_lists_before_leave: StatesTheListsBeforeLeave = HashMap::new();
         for list in lists.iter_mut() {
-            let compiles_kept = list.compiles_kept.clone();
-            let Some((passes, recorded)) = list.passes_and_the_list_recorded() else {
+            let PassListPrepared {
+                passes,
+                compiles_kept,
+                prepared: HowAPassListWasPrepared::Recorded(recorded),
+                ..
+            } = &mut *list
+            else {
                 continue;
             };
             let settled = self
@@ -492,9 +510,9 @@ impl GpuContext {
         }
     }
 
-    /// Hand every recorded list of `lists` to the queue in one submission,
-    /// one batch each in their order, each signaling the values it took;
-    /// `None` where no list is recorded.
+    /// Hand every recorded list of `lists` to the queue in one submission, in
+    /// their order, signaling the values they took; `None` where no list is
+    /// recorded.
     fn submit_each_recorded_list_at_once(
         &self,
         lists: &mut [PassListPrepared],
@@ -525,6 +543,29 @@ impl GpuContext {
         }
         Some(submit_each_recording_with_the_others(&mut recordings))
     }
+}
+
+/// The places of `lists` in the order to submit them in, by what the recorded
+/// ones read and write.
+fn the_order_to_submit_in(lists: &[PassListPrepared]) -> Vec<usize> {
+    let touched: Vec<_> = lists
+        .iter()
+        .map(|list| {
+            list.recorded()
+                .map(|recorded| recorded.planned.reads_and_writes())
+        })
+        .collect();
+    order_of_the_lists(&touched)
+}
+
+/// `lists`, the one at each place of `order` in turn, which names each once.
+fn in_the_order(lists: Vec<PassListPrepared>, order: &[usize]) -> Vec<PassListPrepared> {
+    debug_assert_eq!(lists.len(), order.len(), "an order names each list once");
+    let mut lists: Vec<Option<PassListPrepared>> = lists.into_iter().map(Some).collect();
+    order
+        .iter()
+        .filter_map(|place| lists[*place].take())
+        .collect()
 }
 
 /// Take the value each recorded list of `lists` signals on the completion
@@ -573,19 +614,16 @@ fn take_a_value_past_the_lists_before(
 /// Each completion timeline the recorded lists of `lists` signal, once,
 /// with the highest value any of them signals on it.
 fn each_completion_signaled_once(lists: &[PassListPrepared]) -> Vec<SurfaceCompletionSignaled> {
-    let mut once: Vec<SurfaceCompletionSignaled> = Vec::new();
-    for signaled in lists
+    let signaled = lists
         .iter()
         .filter_map(|list| list.recorded()?.writes.as_ref())
         .flat_map(|writes| &writes.completions_signaled)
-    {
-        match once
-            .iter_mut()
-            .find(|taken| taken.is_on(&signaled.completion_timeline))
-        {
-            Some(taken) => taken.value = taken.value.max(signaled.value),
-            None => once.push(signaled.clone()),
-        }
-    }
-    once
+        .map(|signaled| (&signaled.completion_timeline, signaled.value));
+    each_timeline_once_at_its_highest_value(signaled, |one, other| Arc::ptr_eq(one, other))
+        .into_iter()
+        .map(|(completion_timeline, value)| SurfaceCompletionSignaled {
+            completion_timeline: Arc::clone(completion_timeline),
+            value,
+        })
+        .collect()
 }

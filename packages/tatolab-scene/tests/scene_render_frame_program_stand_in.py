@@ -20,20 +20,14 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
+from tatolab.sdk import FrameProgramRefused
+
 
 #: What the engine refuses a declaration for whose per-frame values pass a delta's arena.
 ARENA_OVERFLOW = (
     "the per-frame uniform buffer `values` of pass `lit` (pass 0), 20480 bytes at byte 0, ends at "
     "byte 20480, past the 16384 bytes of a delta's arena"
 )
-
-
-class FrameProgramRefusedStandIn(RuntimeError):
-    """`FrameProgramRefused`, with its `reason` and the `refused_resource` it names."""
-
-    def __init__(self, program: str, reason: str, refused_resource: "str | None" = None) -> None:
-        super().__init__(f"frame program {program!r}: {reason}")
-        self.reason, self.refused_resource = reason, refused_resource
 
 
 class FrameDroppedStandIn(BaseException):
@@ -186,6 +180,7 @@ class FrameStandIn:
         self.bytes_the_engine_read_from_this_helper: "int | None" = None
         self.bytes_of_the_requests_the_engine_read_from_this_helper: "int | None" = None
         self.host_waits_on_gpu_work_ms: "float | None" = None
+        self.host_waits_on_gpu_work_in_the_submission_ms: "float | None" = None
         self.frames_in_flight: "int | None" = None
 
     def __enter__(self) -> "FrameStandIn":
@@ -267,8 +262,8 @@ class FrameProgramStandIn:
             raise RuntimeError(f"frame program {self.name!r} exported nothing through {ring.output_pool_key!r} since it was declared")
         return self.exported_frames[ring.output_pool_key]
 
-    def _refused(self, reason: str, refused_resource: "str | None" = None) -> FrameProgramRefusedStandIn:
-        return FrameProgramRefusedStandIn(self.name, reason, refused_resource)
+    def _refused(self, reason: str, refused_resource: "str | None" = None) -> FrameProgramRefused:
+        return FrameProgramRefused(self.name, reason, refused_resource)
 
     def _install(self, declaration: DeclarationStandIn) -> None:
         """Let go of every texture held under a name `declaration` names no more."""
@@ -413,6 +408,7 @@ class FrameProgramStandIn:
             SimpleNamespace(
                 tick=self.ticks,
                 gpu_time_of_each_pass=[(name, self.times.DRAW_MS) for name in names],
+                passes_without_a_time=self.times.PASSES_WITHOUT_A_TIME,
                 gpu_execution_ms=self.times.GPU_EXECUTION_MS,
             )
         ]
@@ -429,4 +425,5 @@ class FrameProgramStandIn:
         frame.bytes_the_engine_read_from_this_helper = len(self.declarations)
         frame.bytes_of_the_requests_the_engine_read_from_this_helper = len(self.declarations)
         frame.host_waits_on_gpu_work_ms = 0.25
+        frame.host_waits_on_gpu_work_in_the_submission_ms = 0.125
         frame.frames_in_flight = 2

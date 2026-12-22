@@ -40,23 +40,24 @@ fn a_graphics_kernel_released_while_another_streams_work_runs_waits_for_none_of_
         )
         .expect("a color target"),
     );
-    kernel
-        .set_push_constants_value(0, &[0.0f32, 1.0, 0.0, 1.0])
+    let mut draw = kernel.begin_draw();
+    draw.set_push_constants_value(&[0.0f32, 1.0, 0.0, 1.0])
         .expect("the color stages");
-    kernel
-        .offscreen_render(
-            0,
-            &[OffscreenColorTarget {
-                texture: &target,
-                mip_level: 0,
-                array_layer: 0,
-                start: OffscreenAttachmentStart::ClearTo([0.0; 4]),
-            }],
-            None,
-            (SIDE, SIDE),
-            full_screen_triangle(),
-        )
-        .expect("the kernel draws");
+    draw_and_wait(
+        &device,
+        &draw,
+        OffscreenColorTarget {
+            texture: &target,
+            mip_level: 0,
+            array_layer: 0,
+            start: OffscreenAttachmentStart::ClearTo([0.0; 4]),
+        },
+        (SIDE, SIDE),
+        full_screen_triangle(),
+    )
+    .expect("the kernel draws");
+    // The draw holds the kernel too, which would outlive the release below.
+    drop(draw);
 
     release_while_another_streams_work_is_held_back(&device, move || drop(kernel))
         .assert_neither_waited_on_the_other("a graphics kernel");

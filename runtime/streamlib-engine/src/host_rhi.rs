@@ -55,9 +55,10 @@ pub use crate::vulkan::rhi::{
     AccelerationStructureKind, ComputeKernelDispatch, HostMarker, HostVulkanBuffer,
     HostVulkanDevice, HostVulkanTexture, HostVulkanTimelineSemaphore, IDENTITY_TRANSFORM,
     ImageCopyRegion, OffscreenAttachmentStart, OffscreenColorTarget, OffscreenDepthTarget,
-    OffscreenDraw, RayTracingPipelineProperties, RhiCommandRecorder, TlasInstanceDesc,
-    VulkanAccelerationStructure, VulkanAccess, VulkanBufferLike, VulkanComputeKernel,
-    VulkanGraphicsKernel, VulkanRayTracingKernel, VulkanStage, VulkanTextureReadback,
+    OffscreenDraw, RayTracingPipelineProperties, RhiCommandRecorder, StagedGraphicsDrawBindings,
+    TlasInstanceDesc, VulkanAccelerationStructure, VulkanAccess, VulkanBufferLike,
+    VulkanComputeKernel, VulkanGraphicsKernel, VulkanRayTracingKernel, VulkanStage,
+    VulkanTextureReadback,
 };
 
 /// The EGL/DRM modifier probe. Linux-bound by its mechanism, not by its

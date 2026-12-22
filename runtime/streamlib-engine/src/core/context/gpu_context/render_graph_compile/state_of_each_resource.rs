@@ -6,7 +6,9 @@
 use super::barrier_planning::{BarrierBatchBeingPlanned, OneTransition};
 use super::kept_for_each_subresource::{KeptForEachSubresource, Reached};
 use super::scope_of_an_access::AccessScope;
-use super::{BarrierNeeded, GraphResource, RenderGraphOfOneCompile, SubresourceState};
+use super::{
+    BarrierNeeded, GraphResource, RenderGraphOfOneCompile, SubresourceState, SubresourcesWritten,
+};
 
 /// What the passes so far left one subresource in.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -31,12 +33,21 @@ pub(super) struct StateOfOneResource(KeptForEachSubresource<SubresourceStateAndW
 
 impl StateOfOneResource {
     pub(super) fn as_it_enters(resource: &GraphResource) -> Self {
-        Self(KeptForEachSubresource::AlikeThroughout(
-            SubresourceStateAndWhetherWritten {
-                state: resource.entry,
-                written: resource.holds_something_as_it_enters(),
-            },
-        ))
+        let entering = |written| SubresourceStateAndWhetherWritten {
+            state: resource.entry,
+            written: written && resource.may_be_read_as_it_enters(),
+        };
+        Self(match &resource.written_before {
+            SubresourcesWritten::AsTheirStateSays => KeptForEachSubresource::AlikeThroughout(
+                entering(!resource.entry.was_never_written()),
+            ),
+            SubresourcesWritten::Each(each_written) => {
+                debug_assert_eq!(each_written.len(), resource.subresource_count());
+                KeptForEachSubresource::of_each(
+                    each_written.iter().copied().map(entering).collect(),
+                )
+            }
+        })
     }
 
     /// Add to `batch` the barriers `scope`, an access of what is `reached` of
@@ -102,6 +113,27 @@ impl StateOfOneResource {
             .over(resource, Reached::OneSubresource(subresource))
             .iter()
             .any(|kept| kept.written)
+    }
+
+    /// Which subresources anything wrote, for the next graph that names the
+    /// resource: told apart only where a state standing for them all would
+    /// say that one nothing wrote was written.
+    pub(super) fn subresources_written(&self, resource: &GraphResource) -> SubresourcesWritten {
+        let subresource_count = resource.subresource_count();
+        let each_written: Vec<bool> = match &self.0 {
+            KeptForEachSubresource::AlikeThroughout(alike)
+                if alike.written != alike.state.was_never_written() =>
+            {
+                return SubresourcesWritten::AsTheirStateSays;
+            }
+            KeptForEachSubresource::AlikeThroughout(alike) => {
+                vec![alike.written; subresource_count]
+            }
+            KeptForEachSubresource::ToldApart(each) => {
+                each.iter().map(|kept| kept.written).collect()
+            }
+        };
+        SubresourcesWritten::of_each(each_written)
     }
 
     /// Whether it entered as nothing had written it, and nothing has touched

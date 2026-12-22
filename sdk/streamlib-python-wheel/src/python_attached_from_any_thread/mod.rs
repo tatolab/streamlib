@@ -3,7 +3,7 @@
 
 //! Running Python from a `Drop` or a comparison that can happen on any thread.
 
-use pyo3::Python;
+use pyo3::{PyErr, Python};
 
 /// Run `f` attached to the interpreter, from any thread; once the interpreter is gone, `f` is
 /// dropped uncalled, with whatever it captured.
@@ -33,9 +33,17 @@ pub(crate) fn attached_from_any_thread<R>(f: impl FnOnce(Python<'_>) -> R) -> Op
 /// Run `wait`, which blocks and touches no Python, with the interpreter released, from any thread,
 /// as [`attached_from_any_thread`] attaches from any: a `Drop` that waits holds no other Python
 /// thread up. Once the interpreter is gone there is nothing to release, and `wait` just runs.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn detached_from_any_thread<R: Send>(wait: impl Fn() -> R + Sync) -> R {
     attached_from_any_thread(|python| python.detach(&wait)).unwrap_or_else(&wait)
+}
+
+/// What `raised` says, for a `Drop` to log from any thread: reading a Python error's words runs
+/// Python, so once the interpreter is gone they are not there to read.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn words_of_an_error_from_any_thread(raised: &PyErr) -> String {
+    attached_from_any_thread(|_| raised.to_string())
+        .unwrap_or_else(|| "it failed after the Python interpreter was gone".to_string())
 }
 
 /// One `PyGILState_Ensure`, released once on drop, also when `f` unwinds.

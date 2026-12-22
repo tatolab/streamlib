@@ -69,6 +69,20 @@ pub(crate) struct AbandonedNodeThreadStillRunning {
     pub(crate) join_handle: JoinHandle<()>,
 }
 
+/// The node threads one project abandoned, shared with the engine, which
+/// outlives them.
+pub(crate) type NodeThreadsAProjectAbandoned = Arc<Mutex<Vec<AbandonedNodeThreadStillRunning>>>;
+
+/// Each of `abandoned_node_threads` that has not returned; one that has is
+/// forgotten.
+pub(crate) fn the_abandoned_node_threads_still_running(
+    abandoned_node_threads: &Mutex<Vec<AbandonedNodeThreadStillRunning>>,
+) -> Vec<NodeDisplayNameAndId> {
+    let mut abandoned = abandoned_node_threads.lock();
+    abandoned.retain(|thread| !thread.join_handle.is_finished());
+    abandoned.iter().map(|thread| thread.node.clone()).collect()
+}
+
 /// `'Name' (id), 'Other' (id)`, in the order given.
 struct NodeDisplayNamesAndIds<'a>(&'a [NodeDisplayNameAndId]);
 

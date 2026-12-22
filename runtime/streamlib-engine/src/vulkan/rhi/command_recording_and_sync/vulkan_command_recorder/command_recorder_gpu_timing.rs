@@ -12,6 +12,9 @@ use super::*;
 /// A timestamp pool and what one of its ticks is worth.
 pub(super) struct RecorderGpuTimestamps {
     query_pool: vk::QueryPool,
+    /// The most marks one recording writes; a mark past them writes nothing.
+    /// The pool holds an opening and a closing timestamp beside them.
+    most_marks: u32,
     nanoseconds_per_tick: f64,
     /// The bits of a timestamp the queue writes; the rest are undefined.
     valid_bits_mask: u64,
@@ -25,12 +28,15 @@ pub(super) struct RecorderGpuTimestamps {
     written_by_the_latest_submission: u32,
 }
 
-/// The most timestamps one recording writes: its opening one, up to
-/// [`MOST_GPU_TIMESTAMP_MARKS`] marks, and its closing one.
-const TIMESTAMPS_A_RECORDING: u32 = MOST_GPU_TIMESTAMP_MARKS + 2;
+/// How many timestamps a pool holds for recordings of up to `most_marks` marks:
+/// the opening one, the marks and the closing one.
+const fn timestamps_of_a_recording_of(most_marks: u32) -> u32 {
+    most_marks + 2
+}
 
-/// The most marks one recording writes; a mark past them writes nothing.
-pub(crate) const MOST_GPU_TIMESTAMP_MARKS: u32 = 64;
+/// The fewest marks a pool is made for, so a recorder handed lists of a few
+/// passes more each time makes a new pool seldom.
+const FEWEST_MARKS_A_POOL_IS_MADE_FOR: u32 = 64;
 
 impl RhiCommandRecorderInner {
     /// Write a timestamp at the start and the end of every later recording, so
@@ -40,11 +46,26 @@ impl RhiCommandRecorderInner {
     /// [`Self::gpu_times_between_the_latest_submissions_marks`] can say how
     /// long each part took. One timestamp write each is all it costs.
     ///
+    /// Each recording has room for `marks` marks at least: a recorder timing
+    /// with room for fewer makes a larger pool, letting go of the times of its
+    /// latest submission, which must have completed.
+    ///
     /// `false` when this queue writes no timestamps, which Vulkan allows; the
     /// recorder then records as it did before.
-    pub(crate) fn time_each_recording_on_the_gpu(&mut self) -> Result<bool> {
-        if self.gpu_timestamps.is_some() {
-            return Ok(true);
+    pub(crate) fn time_each_recording_on_the_gpu(&mut self, marks: u32) -> Result<bool> {
+        if let Some(timestamps) = &self.gpu_timestamps {
+            if marks <= timestamps.most_marks {
+                return Ok(true);
+            }
+            if timestamps.written_in_this_recording > 0
+                || !self.the_latest_submission_has_completed()
+            {
+                return Err(Error::GpuError(format!(
+                    "RhiCommandRecorder '{}': room for {marks} GPU timestamp marks is made only \
+                     between recordings, once the latest submission has completed",
+                    self.label
+                )));
+            }
         }
         let instance = self.vulkan_device.instance();
         let physical_device = self.vulkan_device.physical_device();
@@ -60,9 +81,12 @@ impl RhiCommandRecorderInner {
         if valid_bits == 0 || nanoseconds_per_tick <= 0.0 {
             return Ok(false);
         }
+        let most_marks = marks
+            .max(FEWEST_MARKS_A_POOL_IS_MADE_FOR)
+            .next_power_of_two();
         let pool_info = vk::QueryPoolCreateInfo::builder()
             .query_type(vk::QueryType::TIMESTAMP)
-            .query_count(TIMESTAMPS_A_RECORDING)
+            .query_count(timestamps_of_a_recording_of(most_marks))
             .build();
         let query_pool =
             unsafe { self.device.create_query_pool(&pool_info, None) }.map_err(|e| {
@@ -71,8 +95,10 @@ impl RhiCommandRecorderInner {
                     self.label
                 ))
             })?;
+        self.destroy_the_gpu_timestamps();
         self.gpu_timestamps = Some(RecorderGpuTimestamps {
             query_pool,
+            most_marks,
             nanoseconds_per_tick,
             valid_bits_mask: if valid_bits >= 64 {
                 u64::MAX
@@ -96,7 +122,7 @@ impl RhiCommandRecorderInner {
                 self.command_buffer,
                 timestamps.query_pool,
                 0,
-                TIMESTAMPS_A_RECORDING,
+                timestamps_of_a_recording_of(timestamps.most_marks),
             );
             self.device.cmd_write_timestamp2(
                 self.command_buffer,
@@ -111,13 +137,13 @@ impl RhiCommandRecorderInner {
     /// [`Self::gpu_times_between_the_latest_submissions_marks`] reads the time
     /// from the previous mark, or the recording's start, to here. Does nothing
     /// when timing is off, the recording wrote no opening timestamp, or it has
-    /// written [`MOST_GPU_TIMESTAMP_MARKS`] marks already.
+    /// written as many marks as it has room for.
     pub(crate) fn record_a_gpu_timestamp_mark(&mut self) {
         let Some(timestamps) = &mut self.gpu_timestamps else {
             return;
         };
         let written = timestamps.written_in_this_recording;
-        if written == 0 || written > MOST_GPU_TIMESTAMP_MARKS {
+        if written == 0 || written > timestamps.most_marks {
             return;
         }
         timestamps.written_in_this_recording = written + 1;
@@ -149,6 +175,14 @@ impl RhiCommandRecorderInner {
                 timestamps.query_pool,
                 written,
             );
+        }
+    }
+
+    /// Forget the timestamps of a recording abandoned before its submit: it is
+    /// in progress no more, and none of them is ever written.
+    pub(super) fn forget_the_gpu_timestamps_of_the_recording(&mut self) {
+        if let Some(timestamps) = &mut self.gpu_timestamps {
+            timestamps.written_in_this_recording = 0;
         }
     }
 
@@ -235,7 +269,8 @@ impl RhiCommandRecorderInner {
         Duration::from_secs_f64(elapsed_ticks as f64 * timestamps.nanoseconds_per_tick / 1e9)
     }
 
-    /// Free the timestamp pool, once the recorder's work has drained.
+    /// Free the timestamp pool, if there is one, once the recorder's work has
+    /// drained.
     pub(super) fn destroy_the_gpu_timestamps(&mut self) {
         if let Some(timestamps) = self.gpu_timestamps.take() {
             unsafe { self.device.destroy_query_pool(timestamps.query_pool, None) };

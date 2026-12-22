@@ -587,6 +587,41 @@ fn a_held_clock_publishes_its_held_project_time_to_every_reader() {
     );
 }
 
+/// A tick's project time stands still while project time is held and carries on from there, as
+/// the clock's own does, though its pace runs on.
+///
+/// Fail-without-fix: read a tick's time as its pace time, and Every keeps firing while project
+/// time is held.
+#[test]
+fn a_ticks_project_time_stands_while_project_time_is_held_and_carries_on_from_there() {
+    let clock = a_half_speed_clock_started_at(0);
+    let project_time_of_the_tick_at = |machine_ns| {
+        let published = clock.published();
+        let pace_ns = pace_time_ns_on_a_published_clock(&published, machine_ns);
+        project_time_ns_at_a_pace_time_on_a_published_clock(&published, pace_ns)
+    };
+    assert_eq!(project_time_of_the_tick_at(1_000), 500);
+    clock.hold_where_it_stands_at(2_000);
+    assert_eq!(
+        project_time_of_the_tick_at(1_000),
+        500,
+        "a tick due before the hold keeps its time"
+    );
+    assert_eq!(project_time_of_the_tick_at(8_000), 1_000);
+    assert_eq!(project_time_of_the_tick_at(50_000), 1_000);
+    let due_during_the_hold = pace_time_ns_on_a_published_clock(&clock.published(), 49_000);
+    clock.carry_on_from_where_it_was_held_at(50_000);
+    assert_eq!(
+        project_time_ns_at_a_pace_time_on_a_published_clock(
+            &clock.published(),
+            due_during_the_hold
+        ),
+        1_000,
+        "a tick due during the hold and read after it stays where time was held"
+    );
+    assert_eq!(project_time_of_the_tick_at(52_000), 2_000);
+}
+
 #[test]
 fn holding_or_releasing_twice_changes_nothing_the_first_did_not() {
     let clock = a_half_speed_clock_started_at(0);

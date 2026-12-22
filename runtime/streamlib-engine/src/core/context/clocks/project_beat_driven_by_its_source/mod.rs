@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What drives a project's beat on its real clock: the beat's own timer, or the frames the device
-//! of the node its clock names delivers, each frame one tick.
+//! of the node its clock names delivers, each frame one tick. A clock may name a presenter
+//! instead: each picture it shows is then a frame, its place among the presenter's in the place
+//! of the device's sequence and the time it was shown in the place of the capture.
 //!
 //! A timer's ticks are a pure function of pace time and the anchor they are counted from, so every
 //! node reads them itself and no thread publishes each one. A device frame's tick is counted from
@@ -23,13 +25,14 @@
 
 use streamlib_ipc_types::{
     PROJECT_BEAT_DRIVEN_BY_DEVICE_FRAMES, PROJECT_BEAT_DRIVEN_BY_ITS_TIMER,
-    PROJECT_BEAT_DRIVEN_BY_ITS_TIMER_UNTIL_ITS_SOURCE_DELIVERS, ProjectClockBoardBeatTick,
-    ProjectClockBoardEntry, RECENT_BEAT_TICKS_ON_A_PROJECT_CLOCK_BOARD,
+    PROJECT_BEAT_DRIVEN_BY_ITS_TIMER_UNTIL_ITS_SOURCE_DELIVERS,
+    PROJECT_BEAT_DRIVEN_BY_PRESENTATIONS, ProjectClockBoardBeatTick, ProjectClockBoardEntry,
+    RECENT_BEAT_TICKS_ON_A_PROJECT_CLOCK_BOARD,
 };
 use streamlib_node_schema::cast_exposed_name_to_url_safe;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    AnchoredProjectBeat, ProjectBeat, ProjectBeatAnchor, ProjectBeatSource, ProjectBeatTick,
-    ProjectClockSpec, ticks_passed_over_between,
+    AnchoredProjectBeat, ProjectBeat, ProjectBeatAnchor, ProjectBeatTick, ProjectClockSpec,
+    ticks_passed_over_between,
 };
 
 use super::project_clock::beat_of_a_published_clock;
@@ -73,6 +76,17 @@ pub struct DeviceFrameAnchor {
     pub device_frame_sequence: u64,
 }
 
+/// What the frames of a beat's source are, which decides what the time between two of them says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FramesOfABeatSource {
+    /// Frames a node's device captured at the beat's own rate, their capture times jittering
+    /// about it.
+    CapturedByADevice,
+    /// Pictures a presenter showed at its display's own rate, whatever rate the beat names, each
+    /// at a refresh of the display.
+    ShownByAPresenter,
+}
+
 /// What drives a project's beat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DrivenBy {
@@ -82,9 +96,11 @@ pub enum DrivenBy {
         anchor: ProjectBeatAnchor,
         waits_for_its_source: bool,
     },
-    /// The frames of its source's device, counted from `anchor`: `newest` is the newest tick
-    /// published, `recent` the ones before it, newest first, `i64::MIN` where none is.
+    /// The frames of its source's device, `frames` saying what they are, counted from `anchor`:
+    /// `newest` is the newest tick published, `recent` the ones before it, newest first,
+    /// `i64::MIN` where none is.
     DeviceFrames {
+        frames: FramesOfABeatSource,
         anchor: DeviceFrameAnchor,
         newest: ProjectBeatTick,
         recent: [ProjectBeatTick; RECENT_BEAT_TICKS_ON_A_PROJECT_CLOCK_BOARD],
@@ -132,8 +148,14 @@ impl ProjectBeatAsItIsDriven {
             index: board_tick.index,
             pace_ns: board_tick.pace_ns,
         };
-        let driven_by = if published.beat_source_kind == PROJECT_BEAT_DRIVEN_BY_DEVICE_FRAMES {
+        let frames_driving_it = match published.beat_source_kind {
+            PROJECT_BEAT_DRIVEN_BY_DEVICE_FRAMES => Some(FramesOfABeatSource::CapturedByADevice),
+            PROJECT_BEAT_DRIVEN_BY_PRESENTATIONS => Some(FramesOfABeatSource::ShownByAPresenter),
+            _ => None,
+        };
+        let driven_by = if let Some(frames) = frames_driving_it {
             DrivenBy::DeviceFrames {
+                frames,
                 anchor: DeviceFrameAnchor {
                     tick: ProjectBeatTick {
                         index: published.beat_anchor_tick_index,
@@ -192,11 +214,15 @@ impl ProjectBeatAsItIsDriven {
                 ..with_its_epoch
             },
             DrivenBy::DeviceFrames {
+                frames,
                 anchor,
                 newest,
                 recent,
             } => ProjectClockBoardEntry {
-                beat_source_kind: PROJECT_BEAT_DRIVEN_BY_DEVICE_FRAMES,
+                beat_source_kind: match frames {
+                    FramesOfABeatSource::CapturedByADevice => PROJECT_BEAT_DRIVEN_BY_DEVICE_FRAMES,
+                    FramesOfABeatSource::ShownByAPresenter => PROJECT_BEAT_DRIVEN_BY_PRESENTATIONS,
+                },
                 beat_anchor_tick_index: anchor.tick.index,
                 beat_anchor_pace_ns: anchor.tick.pace_ns,
                 beat_anchor_device_frame_sequence: anchor.device_frame_sequence,
@@ -235,6 +261,14 @@ impl ProjectBeatAsItIsDriven {
     /// Whether the frames of its source drive it.
     pub fn is_driven_by_device_frames(&self) -> bool {
         matches!(self.driven_by, DrivenBy::DeviceFrames { .. })
+    }
+
+    /// What the frames driving it are; `None` while its timer drives it.
+    pub fn frames_driving_it(&self) -> Option<FramesOfABeatSource> {
+        match self.driven_by {
+            DrivenBy::DeviceFrames { frames, .. } => Some(frames),
+            DrivenBy::ItsTimer { .. } => None,
+        }
     }
 
     /// The beat counted from where it is counted from now: the timer's anchor, or the anchor frame
@@ -284,10 +318,15 @@ impl ProjectBeatAsItIsDriven {
         }
     }
 
-    /// This beat with device frames driving it from `anchor` on, a new epoch. Ticks published
-    /// already are kept, so a frame written before the anchor is still published; from the
-    /// timer, the newest tick is the one before the anchor's, where the timer stood.
-    pub fn anchored_on_a_device_frame(&self, anchor: DeviceFrameAnchor) -> Self {
+    /// This beat driven from `anchor` on by a source's frames, captured by a device or shown by a
+    /// presenter as `frames` says, a new epoch. Ticks published already are kept, so a frame
+    /// written before the anchor is still published; from the timer, the newest tick is the one
+    /// before the anchor's, where the timer stood.
+    pub fn anchored_on_a_device_frame(
+        &self,
+        frames: FramesOfABeatSource,
+        anchor: DeviceFrameAnchor,
+    ) -> Self {
         let (newest, recent) = match self.driven_by {
             DrivenBy::DeviceFrames { newest, recent, .. } => (newest, recent),
             DrivenBy::ItsTimer { .. } => {
@@ -305,6 +344,7 @@ impl ProjectBeatAsItIsDriven {
             epoch: self.epoch.next(),
             beat: self.beat,
             driven_by: DrivenBy::DeviceFrames {
+                frames,
                 anchor,
                 newest,
                 recent,
@@ -316,6 +356,7 @@ impl ProjectBeatAsItIsDriven {
     /// it and `tick` is newer than the newest published.
     pub fn with_the_tick_of_a_device_frame_published(&self, tick: ProjectBeatTick) -> Option<Self> {
         let DrivenBy::DeviceFrames {
+            frames,
             anchor,
             newest,
             mut recent,
@@ -330,6 +371,7 @@ impl ProjectBeatAsItIsDriven {
         recent[0] = newest;
         Some(Self {
             driven_by: DrivenBy::DeviceFrames {
+                frames,
                 anchor,
                 newest: tick,
                 recent,
@@ -390,10 +432,10 @@ pub struct BeatSourceNameCast {
 }
 
 impl BeatSourceNameCast {
-    /// The cast of the node name `source` gives.
-    pub fn of(source: &ProjectBeatSource) -> Self {
+    /// The cast of `node_name`, the node name a clock's beat source gives.
+    pub fn of(node_name: &str) -> Self {
         Self {
-            cast: cast_exposed_name_to_url_safe(source.node_name())
+            cast: cast_exposed_name_to_url_safe(node_name)
                 .ok()
                 .map(std::borrow::Cow::into_owned),
         }

@@ -7,7 +7,8 @@
 //! them skipped rather than catching up.
 //!
 //! Its `dt` is the beat's period times the ticks since its previous run, so motion keeps an even
-//! step whatever the jitter of the frames' captures; the tick's time is its frame's capture. Its
+//! step whatever the jitter of the frames' captures; on a presenter's pictures, shown at its
+//! display's rate, it is the time between the two. The tick's time is its frame's capture. Its
 //! `newest` reads take no message written on a later tick than its run's, so a run that starts
 //! late never mixes in the next frame.
 
@@ -73,7 +74,7 @@ pub(crate) fn run_continuous_scheduling_on_device_frame_ticks(
             }
         };
         // A stop that arrived while it waited is taken before the tick that woke it is run.
-        if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
+        if host.take_arrived_control_with_a_run_owed() == NodeSchedulingLoopControl::Stop {
             return WhyTheRunsOnDeviceFrameTicksEnded::Stopped;
         }
         let ticks_skipped = last_beat_tick_run.map_or(0, |last_beat_tick_run| {

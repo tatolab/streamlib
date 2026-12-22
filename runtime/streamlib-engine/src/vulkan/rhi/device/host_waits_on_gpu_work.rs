@@ -18,11 +18,24 @@ thread_local! {
 }
 
 /// How long this thread has blocked on the GPU's work since it began: a span's
-/// waits are its reading at the end less that at the start. A time, where
+/// waits are what [`timing_this_threads_host_waits_on_gpu_work`] answers. A time, where
 /// `HostVulkanDevice::counted_host_waits_on_gpu_work_count` is the number of
 /// the stalls made through its counted seams.
-pub(crate) fn this_threads_host_waits_on_gpu_work() -> Duration {
+fn this_threads_host_waits_on_gpu_work() -> Duration {
     THIS_THREADS_HOST_WAITS_ON_GPU_WORK.get()
+}
+
+/// Do `work` on this thread, answering its outcome and how long this thread
+/// blocked on the GPU's work in it.
+pub(crate) fn timing_this_threads_host_waits_on_gpu_work<Outcome>(
+    work: impl FnOnce() -> Outcome,
+) -> (Outcome, Duration) {
+    let waited_before = this_threads_host_waits_on_gpu_work();
+    let outcome = work();
+    (
+        outcome,
+        this_threads_host_waits_on_gpu_work() - waited_before,
+    )
 }
 
 /// Make `wait`, which blocks this thread on the GPU's work, timed into

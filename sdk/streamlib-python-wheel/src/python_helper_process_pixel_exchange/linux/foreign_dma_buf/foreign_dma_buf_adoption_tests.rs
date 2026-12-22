@@ -4,6 +4,7 @@
 use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
 
 use super::*;
+use crate::python_helper_process_pixel_exchange::release_once_the_interpreter_is_gone_tests::end_the_interpreter_of_this_tests_process;
 use crate::python_surface_share_service_for_tests::SurfaceShareUnderTest;
 
 const ADOPTED_WIDTH: u32 = 64;
@@ -124,6 +125,36 @@ fn releasing_an_adoption_removes_the_registration() {
     assert!(
         second_release.is_err(),
         "a second release must report nothing left to remove"
+    );
+}
+
+/// An adoption let go of once the interpreter is gone, as a capsule's deleter
+/// at the process's exit does, still tells the service, and one the service
+/// refuses is logged: a panic in either would abort the process from inside
+/// the deleter.
+#[test]
+fn an_adoption_let_go_of_once_the_interpreter_is_gone_still_unregisters() {
+    let share = SurfaceShareUnderTest::start("adoption-past-the-interpreter");
+    let exchange_client = share.exchange_client_labeled("adoption-under-test");
+    let adopted_surface_id =
+        a_pixel_registration_of(&exchange_client, "dma_buf", 1, serde_json::json!({}));
+    let debt_of = |surface_id: &str| HelperForeignSurfaceUnregisterDebt {
+        exchange_client: Arc::clone(&exchange_client),
+        surface_id: surface_id.to_string(),
+    };
+    let adopted = debt_of(&adopted_surface_id);
+    let never_adopted = debt_of("never-adopted");
+    end_the_interpreter_of_this_tests_process();
+
+    drop(adopted);
+    drop(never_adopted);
+
+    let (after_release, _no_fds) = exchange_client
+        .check_out_surface(&adopted_surface_id)
+        .unwrap_or_else(|_| panic!("the socket round trip still completes"));
+    assert!(
+        after_release.get("error").is_some(),
+        "the adoption still resolves: {after_release}"
     );
 }
 

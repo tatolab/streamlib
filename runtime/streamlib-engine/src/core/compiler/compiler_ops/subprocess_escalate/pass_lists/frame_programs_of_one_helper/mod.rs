@@ -11,7 +11,9 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::super::FrameProgramEpochsOfOneNode;
-use super::super::graphics::{PassListsOfOneHelper, why_a_viewport_and_scissor_are_refused};
+#[cfg(test)]
+use super::super::graphics::PassListsOfOneHelper;
+use super::super::graphics::why_a_viewport_and_scissor_are_refused;
 use super::super::handle_lifecycle::{
     EscalateHandleRegistry, let_go_of_what_the_pass_lists_hold_under,
 };
@@ -23,7 +25,7 @@ use super::frame_program_resolved::{
     RegistrationReleased, resolve_a_frame_program,
 };
 use super::imported_versions_leased::{
-    ImportedVersionNamedByOneSlot, ImportedVersionsLeasedByEachSlot,
+    ImportedVersionReadByOneSlot, ImportedVersionsLeasedByEachSlot,
 };
 use super::linux_and_macos::{
     OneTickAnswered, OneTickDropped, OneTickRefused, PassListRun, WhatRefusedATick, run_one_tick,
@@ -38,10 +40,14 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::context::{FrameProgramTickTurnToSubmit, GpuContextLimitedAccess};
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::{
-    FrameProgramAnsweredExportedFrame, FrameProgramAnsweredGpuTime,
-    FrameProgramChannelServiceNames, FrameProgramDelta, FrameProgramDeltaImportedSlot,
-    FrameProgramTickAnswered, FrameProgramTickOutcome, FrameProgramTickRefusal,
+    FrameProgramAnsweredExportedFrame, FrameProgramChannelServiceNames, FrameProgramDelta,
+    FrameProgramDeltaImportedSlot, FrameProgramTickAnswered, FrameProgramTickOutcome,
+    FrameProgramTickRefusal,
 };
+
+mod gpu_times_an_answer_carries;
+
+use gpu_times_an_answer_carries::carry_the_gpu_times_found_complete;
 
 /// The frame programs one helper declared under a name, by id, and the
 /// names each holds textures under, which one program's re-declaration lets
@@ -62,6 +68,9 @@ struct FrameProgramRetained {
     /// Why the program runs no more: a registration it was resolved against
     /// was released.
     invalidated: Option<DeltaRefused>,
+    /// The latest tick a delta of any of its declarations named; `None` until
+    /// one does.
+    latest_tick: Option<u64>,
     ticks_awaiting_their_gpu_times: VecDeque<TickAwaitingItsGpuTimes>,
 }
 
@@ -202,7 +211,7 @@ impl FrameProgramsOfOneHelper {
         pass_lists: &mut PassListsOfOneHelper,
     ) {
         if let Some(program) = self.program(program_id) {
-            stop_waiting_for_the_ticks_past(
+            gpu_times_an_answer_carries::stop_waiting_for_the_ticks_past(
                 &mut locked(&program).ticks_awaiting_their_gpu_times,
                 0,
                 pass_lists,
@@ -227,21 +236,37 @@ impl FrameProgramsOfOneHelper {
     }
 
     /// Note the names the program `program_id` now holds textures under,
-    /// answering those it held before that neither it nor any other program
-    /// of the helper names now.
-    fn note_the_names_held_by(&self, program_id: u64, names: Vec<String>) -> Vec<String> {
-        let mut names_held_by_program_id = self.locked_names_held_by_program_id();
-        let held_before = names_held_by_program_id
-            .insert(program_id, names)
-            .unwrap_or_default();
-        held_before
-            .into_iter()
-            .filter(|name| {
-                !names_held_by_program_id
-                    .values()
-                    .any(|names| names.contains(name))
-            })
-            .collect()
+    /// having `let_go_of` release what is held under those it held before
+    /// that neither it nor any other program of the helper names now. Each
+    /// of those stays the program's until its textures are let go of, so a
+    /// one-shot on the escalate worker takes none of them up in between.
+    fn note_the_names_held_by(
+        &self,
+        program_id: u64,
+        names: Vec<String>,
+        let_go_of: impl FnOnce(&[String]),
+    ) {
+        let no_longer_named: Vec<String> = {
+            let mut names_held_by_program_id = self.locked_names_held_by_program_id();
+            let held_before = names_held_by_program_id
+                .insert(program_id, names.clone())
+                .unwrap_or_default();
+            let no_longer_named: Vec<String> = held_before
+                .into_iter()
+                .filter(|name| {
+                    !names_held_by_program_id
+                        .values()
+                        .any(|names| names.contains(name))
+                })
+                .collect();
+            if let Some(held) = names_held_by_program_id.get_mut(&program_id) {
+                held.extend(no_longer_named.iter().cloned());
+            }
+            no_longer_named
+        };
+        let_go_of(&no_longer_named);
+        self.locked_names_held_by_program_id()
+            .insert(program_id, names);
     }
 }
 
@@ -388,6 +413,7 @@ fn retain_a_declaration(
                 current: None,
                 pending: None,
                 invalidated: None,
+                latest_tick: None,
                 ticks_awaiting_their_gpu_times: VecDeque::new(),
             };
             install(
@@ -497,17 +523,19 @@ fn install(
     program: &mut FrameProgramRetained,
     declaration: FrameProgramOfOneEpoch,
 ) {
-    let no_longer_named = registry
+    registry
         .frame_programs_of_the_helper()
         .note_the_names_held_by(
             program_id,
             declaration.resolved.names_the_engine_holds_textures_under(),
+            |no_longer_named| {
+                let_go_of_what_the_pass_lists_hold_under(
+                    sandbox,
+                    registry,
+                    no_longer_named.iter().map(String::as_str),
+                );
+            },
         );
-    let_go_of_what_the_pass_lists_hold_under(
-        sandbox,
-        registry,
-        no_longer_named.iter().map(String::as_str),
-    );
     program.current = Some(declaration);
     program.invalidated = None;
 }
@@ -536,9 +564,9 @@ pub(crate) fn refused_naming_no_program(delta: &FrameProgramDelta) -> FrameProgr
 /// [`tick_of_the_delta`] refuses a delta, leaving the program as it was
 /// apart from installing the declaration the delta's epoch names. A tick
 /// refused as it runs names the pass that refused it. The program leases
-/// the version each imported slot names only once the tick runs: a tick
+/// the version each imported slot reads only once the tick runs: a tick
 /// refused or dropped leaves it leasing the versions the last tick that ran
-/// named, and a version the tick claimed is held on only by its submission,
+/// read, and a version the tick claimed is held on only by its submission,
 /// where one was queued before the refusal. The answer names the frame each
 /// export published, the CPU's timings, and the GPU time of each pass of
 /// the program's earlier ticks found complete since its last answer that
@@ -606,6 +634,7 @@ fn the_tick_answered(
         name,
         current,
         invalidated,
+        latest_tick,
         ticks_awaiting_their_gpu_times,
         ..
     } = &mut *program;
@@ -621,6 +650,12 @@ fn the_tick_answered(
         answered.current_epoch = latest_epoch;
         answered
     };
+    if latest_tick.is_some_and(|latest| delta.tick <= latest) {
+        return with_the_latest_epoch(refused(DeltaRefused::naming_nothing(
+            FrameProgramTickRefusal::TickAlreadyPast,
+        )));
+    }
+    *latest_tick = Some(delta.tick);
     if invalidated.is_none()
         && let Some(released) = current.resolved.a_registration_released_since(registry)
     {
@@ -648,14 +683,17 @@ fn the_tick_answered(
             invalidated.written_into(answer(FrameProgramTickOutcome::Invalidated)),
         );
     }
+    current
+        .resolved
+        .run_through_the_kernels_the_helper_registered_since(registry);
     let decode_started = std::time::Instant::now();
     let read_from_the_delta = tick_of_the_delta(sandbox, current, delta);
     let decode_ns = nanoseconds_of(decode_started.elapsed());
-    let (tick, version_each_slot_named) = match read_from_the_delta {
+    let (tick, version_each_slot_reads) = match read_from_the_delta {
         Ok(TickOfTheDelta {
             tick,
-            version_each_slot_named,
-        }) => (tick, version_each_slot_named),
+            version_each_slot_reads,
+        }) => (tick, version_each_slot_reads),
         Err(refusal) => {
             tracing::debug!(
                 program = name.as_str(),
@@ -672,7 +710,7 @@ fn the_tick_answered(
         Ok(OneTickAnswered::Run(run)) => {
             current
                 .imported_versions_leased
-                .lease_the_versions_named(version_each_slot_named);
+                .lease_the_versions_read(version_each_slot_reads);
             let answered = answer_of_a_run(delta, &run);
             ticks_awaiting_their_gpu_times.push_back(TickAwaitingItsGpuTimes {
                 batch_number: run.batch_number,
@@ -751,7 +789,7 @@ fn the_tick_answered(
 /// the program cannot follow, which the tick carries for [`run_one_tick`]
 /// to follow. Each imported frame is held against its producer's reuse by
 /// the one lease on its version, taken by the first tick naming it, and the
-/// tick answers the version each import named, for the program to lease in
+/// tick answers the version each import reads, for the program to lease in
 /// place of those it leased before once the tick runs; an imported
 /// slot that is all zero names no frame, and the tick imports nothing for it.
 fn tick_of_the_delta<'delta>(
@@ -765,7 +803,7 @@ fn tick_of_the_delta<'delta>(
     let resolved = &current.resolved;
     if delta.flags != 0
         || delta.pad != 0
-        || delta.imported.iter().any(|slot| slot.pad != 0)
+        || delta.imported.iter().any(|slot| slot.ready_or_previous > 1)
         || delta.layout_version != FRAME_PROGRAM_DELTA_LAYOUT_VERSION
         || delta.arena_bytes_used != layout.arena_bytes
     {
@@ -797,16 +835,16 @@ fn tick_of_the_delta<'delta>(
         }
     }
     refuse_a_viewport_or_scissor_of_the_tick(resolved, &values_by_pass)?;
-    let mut version_each_slot_named = Vec::with_capacity(resolved.imports.len());
+    let mut version_each_slot_reads = Vec::with_capacity(resolved.imports.len());
     for (import, ((_, expected), slot)) in resolved.imports.iter().zip(&delta.imported).enumerate()
     {
-        version_each_slot_named.push(if *slot == FrameProgramDeltaImportedSlot::NONE {
+        version_each_slot_reads.push(if *slot == FrameProgramDeltaImportedSlot::NONE {
             None
         } else {
             Some(
                 current
                     .imported_versions_leased
-                    .version_named(sandbox, import, *slot, expected)
+                    .version_read(sandbox, import, *slot, expected)
                     .map_err(|refusal| DeltaRefused::naming_the_subject(refusal, import))?,
             )
         });
@@ -814,11 +852,14 @@ fn tick_of_the_delta<'delta>(
     let (imported_surface_ids, imported_frames_claimed) = resolved
         .imports
         .iter()
-        .zip(&version_each_slot_named)
+        .zip(&version_each_slot_reads)
         .filter_map(|((place, _), named)| {
-            named
-                .as_ref()
-                .map(|named| ((*place, named.surface_id.clone()), Arc::clone(&named.lease)))
+            named.as_ref().map(|slot| {
+                (
+                    (*place, slot.read.surface_id.clone()),
+                    Arc::clone(&slot.read.lease),
+                )
+            })
         })
         .unzip();
     let extent_to_follow = follows_an_extent.then_some(EscalateRequestExtent { width, height });
@@ -839,16 +880,16 @@ fn tick_of_the_delta<'delta>(
     };
     Ok(TickOfTheDelta {
         tick,
-        version_each_slot_named,
+        version_each_slot_reads,
     })
 }
 
-/// A tick read from its delta, and the version each imported slot named,
+/// A tick read from its delta, and the version each imported slot reads,
 /// by the slot's place among the program's imports, for the program to
 /// lease once the tick runs.
 struct TickOfTheDelta<'delta> {
     tick: FrameProgramTick<'delta>,
-    version_each_slot_named: Vec<Option<ImportedVersionNamedByOneSlot>>,
+    version_each_slot_reads: Vec<Option<ImportedVersionReadByOneSlot>>,
 }
 
 /// Refuse a viewport and scissor among `values_by_pass` that
@@ -898,6 +939,8 @@ fn answer_of_a_run(delta: &FrameProgramDelta, run: &PassListRun) -> FrameProgram
     answered.batch_number = run.batch_number;
     answered.cpu_ns_through_the_submit = nanoseconds_of(run.times.cpu_time_until_the_submit);
     answered.gpu_wait_ns = nanoseconds_of(run.times.gpu_wait);
+    answered.host_waits_on_gpu_work_in_the_submission_ns =
+        nanoseconds_of(run.times.blocked_on_the_gpu);
     answered.binding_resolution_ns = nanoseconds_of(run.binding_resolution);
     let mut exported_count = 0u32;
     for (entry, exported) in answered.exported.iter_mut().zip(&run.exported_frames) {
@@ -914,78 +957,10 @@ fn answer_of_a_run(delta: &FrameProgramDelta, run: &PassListRun) -> FrameProgram
     answered
 }
 
-/// Carry in `answered` the GPU time of each pass of each tick of
-/// `ticks_awaiting` whose batch has completed since, by tick and pass, as
-/// many as an answer holds, counting those past them as lost; then stop
-/// waiting for the oldest ticks past the
-/// [`TICKS_AWAITING_THEIR_GPU_TIMES`] a program keeps waiting for.
-fn carry_the_gpu_times_found_complete(
-    pass_lists: &mut PassListsOfOneHelper,
-    ticks_awaiting: &mut VecDeque<TickAwaitingItsGpuTimes>,
-    answered: &mut FrameProgramTickAnswered,
-) {
-    let mut carried = 0usize;
-    let mut lost = 0u32;
-    ticks_awaiting.retain(|awaiting| {
-        let Some(completed) =
-            pass_lists.take_the_gpu_times_kept_for_its_program(awaiting.batch_number)
-        else {
-            return true;
-        };
-        let mut each_pass = Vec::with_capacity(awaiting.passes_run.len());
-        for timed in completed.gpu_time_of_each_pass.iter().flatten() {
-            let Some(pass) = awaiting.passes_run.get(timed.place) else {
-                continue;
-            };
-            // A place an answer cannot name, at or past the whole tick's
-            // sentinel, is counted lost.
-            match u16::try_from(*pass).ok().and_then(|pass| {
-                FrameProgramAnsweredGpuTime::of_a_pass(
-                    awaiting.tick,
-                    pass,
-                    nanoseconds_of(timed.time),
-                )
-            }) {
-                Some(entry) => each_pass.push(entry),
-                None => lost += 1,
-            }
-        }
-        let whole_tick = completed.gpu_execution.map(|execution| {
-            FrameProgramAnsweredGpuTime::of_the_whole_tick(awaiting.tick, nanoseconds_of(execution))
-        });
-        for entry in each_pass.into_iter().chain(whole_tick) {
-            match answered.gpu_times.get_mut(carried) {
-                Some(carried_entry) => {
-                    *carried_entry = entry;
-                    carried += 1;
-                }
-                None => lost += 1,
-            }
-        }
-        false
-    });
-    stop_waiting_for_the_ticks_past(ticks_awaiting, TICKS_AWAITING_THEIR_GPU_TIMES, pass_lists);
-    answered.gpu_times_count = u32::try_from(carried).unwrap_or(u32::MAX);
-    answered.gpu_times_lost = lost;
-}
-
-/// Stop waiting for the GPU times of the oldest of `ticks_awaiting` past
-/// the newest `kept`, the helper forgetting the batch of each, so neither
-/// the batch nor its times are kept for an answer no tick will give.
-fn stop_waiting_for_the_ticks_past(
-    ticks_awaiting: &mut VecDeque<TickAwaitingItsGpuTimes>,
-    kept: usize,
-    pass_lists: &mut PassListsOfOneHelper,
-) {
-    let past = ticks_awaiting.len().saturating_sub(kept);
-    pass_lists.forget_the_batches(
-        ticks_awaiting
-            .drain(..past)
-            .map(|awaiting| awaiting.batch_number),
-    );
-}
-
 /// `duration` in nanoseconds, the most a `u64` holds where it is longer.
 pub(crate) fn nanoseconds_of(duration: std::time::Duration) -> u64 {
     u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
 }
+
+#[cfg(test)]
+mod tests;

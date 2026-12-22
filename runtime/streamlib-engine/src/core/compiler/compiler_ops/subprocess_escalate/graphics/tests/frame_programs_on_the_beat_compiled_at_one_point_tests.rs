@@ -23,9 +23,13 @@ use crate::core::compiler::compiler_ops::subprocess_bridge::{
     FrameProgramTickDispatch, FrameProgramTicksOfOneNode, FrameProgramWorkerUnderTest,
     LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER, the_engines_frame_program_tick, the_helpers_side_of,
 };
+use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseFrameProgramRetained;
-use crate::core::context::{HowACollectionCompiles, ProjectClock, ProjectClockSpec};
-use crate::iceoryx2::{FrameProgramChannelServiceNames, FrameProgramTickOutcome};
+use crate::core::context::{HowACollectionCompiles, ProjectBeat, ProjectClock, ProjectClockSpec};
+use crate::iceoryx2::{
+    FrameProgramChannelServiceNames, FrameProgramDelta, FrameProgramTickAnswered,
+    FrameProgramTickOutcome,
+};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const SIDE: u32 = 16;
@@ -33,10 +37,10 @@ const SIDE: u32 = 16;
 /// A member on the beat: its helper, the program it declared, drawing the
 /// color each delta carries into `surface_id`, and its frame program worker.
 pub(super) struct MemberOnTheBeat {
-    helper: HelperDeclaringPrograms,
+    pub(super) helper: HelperDeclaringPrograms,
     pub(super) retained: EscalateResponseFrameProgramRetained,
     pub(super) channel: FrameProgramChannelServiceNames,
-    surface_id: String,
+    pub(super) surface_id: String,
     _target: TargetOfAMember,
     worker: FrameProgramWorkerUnderTest,
 }
@@ -65,7 +69,7 @@ struct TargetOfAMember {
 impl MemberOnTheBeat {
     /// The node `node`, drawing once into a small target, its ticks
     /// compiled at `project_clock`'s compile point.
-    fn of(node: &str, project_clock: &Arc<ProjectClock>) -> Self {
+    pub(super) fn of(node: &str, project_clock: &Arc<ProjectClock>) -> Self {
         Self::of_ticking_through(node, project_clock, |tick_dispatch| tick_dispatch)
     }
 
@@ -107,27 +111,7 @@ impl MemberOnTheBeat {
         what: WhatAMemberDraws,
         around: impl FnOnce(FrameProgramTickDispatch) -> FrameProgramTickDispatch,
     ) -> Self {
-        let sandbox = the_projects_gpu_sandbox();
-        let registry = EscalateHandleRegistry::new();
-        let ticks_of_the_node = FrameProgramTicksOfOneNode::of_a_new_worker(
-            node.to_string(),
-            Some(Arc::clone(project_clock)),
-        );
-        let worker = FrameProgramWorkerUnderTest::of_the_registry_ticking_through_for(
-            Arc::clone(&registry),
-            around(the_engines_frame_program_tick(
-                sandbox.clone(),
-                Arc::downgrade(&registry),
-                None,
-                ticks_of_the_node.clone(),
-            )),
-            ticks_of_the_node,
-        );
-        let helper = HelperDeclaringPrograms::of_the_node_keeping_its_handles_in(
-            node,
-            sandbox,
-            Arc::clone(&registry),
-        );
+        let (helper, worker) = a_helper_and_its_worker(node, project_clock, around);
         let paint = helper.a_paint_kernel_whose_ring_holds(what.slots_of_its_kernel_ring);
         let surface_id = format!("{node}-target");
         let target = if what.target_handed_off_at_its_submit {
@@ -179,25 +163,14 @@ impl MemberOnTheBeat {
 
     /// Have the helper tick `tick` in `color` on a thread of its own; the
     /// thread answers how long it waited for the answer, and the answer.
-    fn tick_on_its_thread(
+    pub(super) fn tick_on_its_thread(
         &self,
         tick: u64,
         color: [f32; 4],
-    ) -> std::thread::JoinHandle<(Duration, crate::iceoryx2::FrameProgramTickAnswered)> {
-        let channel = self.channel.clone();
-        let mut delta = *a_delta_of(&self.retained, tick);
+    ) -> std::thread::JoinHandle<(Duration, FrameProgramTickAnswered)> {
+        let mut delta = a_delta_of(&self.retained, tick);
         with_the_color(&mut delta, &self.retained, 0, color);
-        std::thread::spawn(move || {
-            let channel = the_helpers_side_of(channel);
-            let sent_at = Instant::now();
-            let answered = channel
-                .send_a_delta_and_wait_for_its_answer(
-                    |sent| *sent = delta,
-                    LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER,
-                )
-                .expect("the worker answers the tick");
-            (sent_at.elapsed(), answered)
-        })
+        send_on_a_thread(self.channel.clone(), delta)
     }
 
     /// Have the helper send the tick `tick` on a thread of its own, which
@@ -213,6 +186,57 @@ impl MemberOnTheBeat {
                 );
         })
     }
+}
+
+/// Have a helper send `delta` over `channel` on a thread of its own, which
+/// answers how long it waited for the answer, and the answer.
+pub(super) fn send_on_a_thread(
+    channel: FrameProgramChannelServiceNames,
+    delta: Box<FrameProgramDelta>,
+) -> std::thread::JoinHandle<(Duration, FrameProgramTickAnswered)> {
+    std::thread::spawn(move || {
+        let channel = the_helpers_side_of(channel);
+        let sent_at = Instant::now();
+        let answered = channel
+            .send_a_delta_and_wait_for_its_answer(
+                |sent| *sent = *delta,
+                LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER,
+            )
+            .expect("the worker answers the tick");
+        (sent_at.elapsed(), answered)
+    })
+}
+
+/// The helper of the node `node`, with the worker its ticks run on, compiled
+/// at `project_clock`'s compile point through what `around` makes of the
+/// engine's tick dispatch.
+pub(super) fn a_helper_and_its_worker(
+    node: &str,
+    project_clock: &Arc<ProjectClock>,
+    around: impl FnOnce(FrameProgramTickDispatch) -> FrameProgramTickDispatch,
+) -> (HelperDeclaringPrograms, FrameProgramWorkerUnderTest) {
+    let sandbox = the_projects_gpu_sandbox();
+    let registry = EscalateHandleRegistry::new();
+    let ticks_of_the_node = FrameProgramTicksOfOneNode::of_a_new_worker(
+        node.to_string(),
+        Some(Arc::clone(project_clock)),
+    );
+    let worker = FrameProgramWorkerUnderTest::of_the_registry_ticking_through_for(
+        Arc::clone(&registry),
+        around(the_engines_frame_program_tick(
+            sandbox.clone(),
+            Arc::downgrade(&registry),
+            None,
+            ticks_of_the_node.clone(),
+        )),
+        ticks_of_the_node,
+    );
+    let helper = HelperDeclaringPrograms::of_the_node_keeping_its_handles_in(
+        node,
+        sandbox,
+        Arc::clone(&registry),
+    );
+    (helper, worker)
 }
 
 /// A sandbox over the one GPU context every member of the test's project
@@ -233,7 +257,7 @@ pub(super) fn a_free_clock_with_on_its_beat(depths: &[(&str, u32)]) -> Arc<Proje
 
 /// A clock stepping behind the step barrier, with `depths` placed on its
 /// beat: a collection compiles once every member is in, or by the ledger.
-fn a_stepped_clock_with_on_its_beat(depths: &[(&str, u32)]) -> Arc<ProjectClock> {
+pub(super) fn a_stepped_clock_with_on_its_beat(depths: &[(&str, u32)]) -> Arc<ProjectClock> {
     a_clock_with_on_its_beat(
         ProjectClockSpec::Stepped {
             step_ns: 16_666_667,
@@ -305,7 +329,7 @@ fn assert_it_runs_free_of_the_barrier(project_clock: &ProjectClock) {
     );
 }
 
-fn assert_it_ran(answered: &crate::iceoryx2::FrameProgramTickAnswered) {
+pub(super) fn assert_it_ran(answered: &FrameProgramTickAnswered) {
     assert!(
         matches!(
             answered.outcome(),
@@ -317,16 +341,21 @@ fn assert_it_ran(answered: &crate::iceoryx2::FrameProgramTickAnswered) {
 
 /// Two members at one depth tick together: once each is expected, a tick is
 /// compiled with the other's, both draw what their deltas carry, and the
-/// compile point counts every tick it compiled.
+/// compile point counts every tick it compiled. Behind the barrier no cutoff
+/// parts a pair whose second tick comes late.
 ///
 /// Red with each worker ticking on its own: the compile point counts nothing.
 #[test]
 fn members_on_the_beat_are_compiled_at_the_clocks_compile_point() {
-    let project_clock = a_free_clock_with_on_its_beat(&[("a_render", 0), ("b_grade", 0)]);
+    let project_clock = a_stepped_clock_with_on_its_beat(&[("a_render", 0), ("b_grade", 0)]);
     let render = MemberOnTheBeat::of("a_render", &project_clock);
     let grade = MemberOnTheBeat::of("b_grade", &project_clock);
 
-    for (tick, color) in [(1, RED), (2, RED), (3, GREEN), (4, GREEN)] {
+    each_ticks_twice_together(&project_clock, &[&render, &grade]);
+    let compile_point = project_clock.frame_program_compile_point();
+    let before = compile_point.counted();
+
+    for (tick, color) in [(3, RED), (4, GREEN)] {
         let both = [
             render.tick_on_its_thread(tick, color),
             grade.tick_on_its_thread(tick, color),
@@ -345,11 +374,14 @@ fn members_on_the_beat_are_compiled_at_the_clocks_compile_point() {
             "each member draws the color of its latest delta",
         );
     }
-    let counted = project_clock.frame_program_compile_point().counted();
-    assert_eq!(counted.ticks_compiled, 8, "{counted:?}");
-    assert!(
-        counted.compiles < counted.ticks_compiled,
-        "ticks of the two members are compiled together: {counted:?}"
+    let after = compile_point.counted();
+    assert_eq!(
+        (
+            after.compiles - before.compiles,
+            after.ticks_compiled - before.ticks_compiled,
+        ),
+        (2, 4),
+        "each pair of ticks is compiled together: {after:?}"
     );
 }
 
@@ -511,6 +543,84 @@ fn the_lists_of_the_members_of_one_compile_go_to_the_queue_in_one_submission() {
             "tick {tick} of the pair is collected in one compile"
         );
     }
+}
+
+/// Two members, their GPU held back from the first tick they run together,
+/// tick on. The ticks running on the GPU never pass the budget, every tick
+/// past it is skipped for both members alike and counted once, and once the
+/// GPU catches up the next tick runs.
+///
+/// Fail-without-fix: count each member's frames alone, and no tick is skipped
+/// though frames are dropped.
+#[test]
+fn a_tick_is_skipped_whole_while_the_budget_of_earlier_ticks_runs() {
+    const TICKS: u64 = 8;
+    // Half its period is the cutoff: both members are in long before it.
+    let one_a_second = ProjectClockSpec::Real {
+        beat: ProjectBeat::new(1, 1).expect("a beat"),
+        beat_source: None,
+    };
+    let project_clock = a_clock_with_on_its_beat(one_a_second, &[("near", 0), ("far", 0)]);
+    let [near, far] = ["near", "far"].map(|node| {
+        MemberOnTheBeat::drawing(
+            node,
+            &project_clock,
+            WhatAMemberDraws {
+                target_side: SIDE,
+                draws_each_tick: 1,
+                slots_of_its_kernel_ring: TICKS as u32,
+                target_handed_off_at_its_submit: true,
+            },
+        )
+    });
+    each_ticks_twice_together(&project_clock, &[&near, &far]);
+    let host = near.helper.sandbox.host_inner();
+    let budget = host.graphics_frames_in_flight_budget();
+    let may_be_running = budget.frames_each_node_may_have_in_flight();
+    let ticks_running = || {
+        budget
+            .most_ticks_of_the_beat_running(host)
+            .expect("the ticks running are read")
+    };
+    assert!(comes_to_hold(LONGEST_A_TEARDOWN_TAKES, || ticks_running() == 0));
+
+    let host_device = Arc::clone(&host.device().inner);
+    let gate = Arc::new(
+        HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+    );
+    host.hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
+    let (skipped_before, dropped_before) = (budget.ticks_skipped(), budget.frames_dropped());
+    let tick_together = |tick: u64| {
+        [&near, &far]
+            .map(|member| member.tick_on_its_thread(tick, GREEN))
+            .map(|ticking| ticking.join().unwrap().1.outcome())
+    };
+    let mut skipped = 0;
+    let mut deepest = 0;
+    for tick in 3..3 + TICKS {
+        let outcomes = tick_together(tick);
+        assert_eq!(
+            outcomes[0], outcomes[1],
+            "tick {tick} runs for both or neither"
+        );
+        if outcomes[0] == Some(FrameProgramTickOutcome::DroppedAtTheFramesInFlightBudget) {
+            skipped += 1;
+        }
+        deepest = deepest.max(ticks_running());
+    }
+    assert_eq!(deepest, may_be_running, "the most ticks running at once");
+    assert_eq!(skipped, TICKS as usize - may_be_running);
+    assert_eq!(budget.ticks_skipped() - skipped_before, skipped);
+    assert_eq!(budget.frames_dropped() - dropped_before, 2 * skipped);
+
+    gpu.let_go();
+    assert!(comes_to_hold(LONGEST_A_TEARDOWN_TAKES, || ticks_running() == 0));
+    assert_eq!(
+        tick_together(3 + TICKS),
+        [Some(FrameProgramTickOutcome::Submitted); 2],
+        "the next tick runs once the GPU caught up"
+    );
 }
 
 /// A worker past its look at whether its helper was given up on, as its

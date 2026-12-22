@@ -40,6 +40,8 @@ mod tick_in_flight;
 pub(super) mod tick_test_hooks;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod what_a_runs_reply_names;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod what_a_selectors_place_takes;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use frame_program_channel_of_one_helper::FrameProgramChannelOfOneHelper;
@@ -53,7 +55,7 @@ pub(super) use frame_program_resolved::PerFrameSlotsOfOnePass;
 pub(super) use frame_program_resolved::{
     DispatchValuesForOneTick, DrawCountsForOneTick, DrawValuesForOneTick,
     PerFrameSlotsOfOneDispatch, PerFrameSlotsOfOneDraw, PerFrameUniformBufferOfOneDraw,
-    UniformBufferBytesForOneTick, UniformBufferPatchedAt, WhatASelectorsPlaceTakes,
+    UniformBufferBytesForOneTick, UniformBufferPatchedAt,
     refuse_a_push_constants_slot_on_a_kernel_declaring_none,
 };
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
@@ -72,3 +74,5 @@ pub(super) use linux_and_macos::handle_declare_frame_program;
 pub(super) use linux_and_macos::handle_one_tick;
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(super) use neither_linux_nor_macos::handle_declare_frame_program;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) use what_a_selectors_place_takes::WhatASelectorsPlaceTakes;

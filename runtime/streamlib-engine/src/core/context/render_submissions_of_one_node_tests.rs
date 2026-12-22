@@ -44,7 +44,7 @@ fn a_tick_answered(
     if let Some(gpu_ns) = whole_tick_gpu_ns_of_an_earlier_tick {
         answered.gpu_times[0] = FrameProgramAnsweredGpuTime::of_a_pass(tick - 1, 0, 1_000)
             .expect("a pass's place an answer names");
-        answered.gpu_times[1] = FrameProgramAnsweredGpuTime::of_the_whole_tick(tick - 1, gpu_ns);
+        answered.gpu_times[1] = FrameProgramAnsweredGpuTime::of_the_whole_tick(tick - 1, gpu_ns, 0);
         answered.gpu_times_count = 2;
     }
     answered

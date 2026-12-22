@@ -391,6 +391,8 @@ fn compared_with(
             of_the_baseline.len()
         ));
     }
+    let mut held_by_the_baseline_alone = Vec::new();
+    let cpu_wait_compared = baseline.why_its_cpu_wait_is_not_compared().is_none();
     let mut metrics = Vec::new();
     let of_the_baseline = ranked(of_the_baseline);
     for (index, (measured, baseline_metrics)) in
@@ -400,11 +402,18 @@ fn compared_with(
             .map(|metric| metric.tolerance(THE_BEAT_OF_THE_RUNS_GATED))
             .iter()
             .filter(|tolerance| tolerance.metric.is_gated_at(index + 1))
+            .filter(|tolerance| cpu_wait_compared || !tolerance.metric.is_of_the_cpu_wait())
         {
-            let (Some(measured), Some(baseline_value)) = (
-                tolerance.metric.of(measured),
+            let (Some(baseline_value), Some(limit)) = (
                 tolerance.metric.of(baseline_metrics),
+                tolerance.limit(baseline_metrics),
             ) else {
+                continue;
+            };
+            let Some(measured) = tolerance.metric.of(measured) else {
+                if !held_by_the_baseline_alone.contains(&tolerance.metric) {
+                    held_by_the_baseline_alone.push(tolerance.metric);
+                }
                 continue;
             };
             metrics.push(MetricComparison {
@@ -412,11 +421,17 @@ fn compared_with(
                 metric: tolerance.metric,
                 measured,
                 baseline: baseline_value,
-                limit: tolerance.limit(baseline_value),
-                within: tolerance.within(measured, baseline_value),
+                limit,
+                within: tolerance.within(measured, limit),
             });
         }
     }
+    notes.extend(held_by_the_baseline_alone.iter().map(|metric| {
+        format!(
+            "the baseline holds its {} and the run measured none, so it is not compared",
+            metric.name()
+        )
+    }));
     let past_a_limit = metrics.iter().any(|comparison| !comparison.within);
     let mut unlike = Vec::new();
     if compared_on.not_built_for_release {
@@ -523,7 +538,7 @@ impl Verdict {
         lines.push(String::new());
         for baseline in baselines {
             lines.push(format!(
-                "- **{}**: {} at {}, {} run(s), driver {}{}. {}",
+                "- **{}**: {} at {}, {} run(s), driver {}{}. {}{}",
                 baseline.label,
                 baseline
                     .captured_on
@@ -540,7 +555,10 @@ impl Verdict {
                 } else {
                     ""
                 },
-                baseline.reason
+                baseline.reason,
+                baseline
+                    .why_its_cpu_wait_is_not_compared()
+                    .map_or_else(String::new, |why| format!(" {why}."))
             ));
         }
         let mut header = "| stress project | runs | verdict |".to_owned();

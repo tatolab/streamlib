@@ -9,7 +9,7 @@ license = "GPL-3.0-only"
 publish = false
 
 [lib]
-name = "_native"
+name = "_rust_function_node_fixture_native"
 crate-type = ["cdylib"]
 
 [dependencies]

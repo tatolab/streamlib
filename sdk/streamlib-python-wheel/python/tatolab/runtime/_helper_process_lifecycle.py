@@ -31,6 +31,7 @@ from tatolab.runtime._engine import (
     wait_until_readable,
     why_each_function_node_its_islands_call_is_raising,
 )
+from tatolab.runtime._full_collections_between_frames import FullCollectionsBetweenFrames
 from tatolab.runtime._function_node_compilation import (
     FunctionNodeIslandsFedToTheirPorts,
     feed_each_input_port_from_its_function_node_island,
@@ -66,7 +67,11 @@ from tatolab.runtime._node_hosting import (
 from tatolab.runtime._node_the_wheel_hosts import the_settings_a_node_the_wheel_builds_takes
 from tatolab.runtime._parent_process_bridge import EscalateRequestError, ParentProcessBridge
 from tatolab.runtime._node_class_description import load_node_class
-from tatolab.runtime._place_on_the_beat import COMMANDS_TELLING_A_PLACE_ON_THE_BEAT, take_the_place_told
+from tatolab.runtime._place_on_the_beat import (
+    COMMANDS_TELLING_A_PLACE_ON_THE_BEAT,
+    take_the_beat_inbound_links_the_setup_command_carried,
+    take_the_place_told,
+)
 from tatolab.runtime._hosted_node import (
     HostedNode,
     construct_hosted_node,
@@ -112,6 +117,7 @@ class HelperProcessLifecycle:
         self._torn_down = False
         self._project_clock = ProjectClockAHelperAdopted()
         self._scheduling_loop_runs = False
+        self._full_collections = FullCollectionsBetweenFrames()
         self._function_node_islands_it_reads: "Optional[FunctionNodeIslandsFedToTheirPorts]" = None
         self._pin_group_slots_followed: "Optional[NodeFunctionPinGroupSlotsFollowed]" = None
         self._inputs_waited_for_as_it_starts: "frozenset[str]" = frozenset()
@@ -154,7 +160,7 @@ class HelperProcessLifecycle:
         function's wires gave since the last, as a frame of any other node does,
         telling the parent when a function node that read called starts or stops
         raising; and, while it is not ready, sends a transparent frame on each of
-        its Image outputs."""
+        its Image outputs. Python's full collections run at a tick too."""
         tick_seconds = 1.0 / PLACEHOLDER_FRAMES_PER_SECOND_OF_A_MANUAL_NODE
         while self._a_manual_node_runs():
             self._bridge.clear_lifecycle_command_arrivals()
@@ -165,6 +171,7 @@ class HelperProcessLifecycle:
             self._take_the_new_values_at_a_tick()
             self._tell_the_parent_when_a_function_node_starts_or_stops_raising()
             self._send_transparent_frames_while_the_node_is_not_ready()
+            self._full_collections.collect_when_due()
             wait_until_readable(self._bridge.lifecycle_command_arrival_fd(), tick_seconds)
         return self._bridge.next_lifecycle_command()
 
@@ -392,6 +399,7 @@ class HelperProcessLifecycle:
                 command.get("project_clock") or {},
                 paced_by_real_time=self._paced_by_real_time(),
             )
+            take_the_beat_inbound_links_the_setup_command_carried(port_wiring)
             wire_link_data_access(self._link_data_access, port_wiring)
             self._inputs_waited_for_as_it_starts = the_inputs_their_sources_write_as_they_set_up(
                 port_wiring
@@ -508,6 +516,7 @@ class HelperProcessLifecycle:
             self._hosted.call_hook_letting_failure_propagate(
                 "start", self._hosted.full_access_context
             )
+            self._full_collections.start()
             self._tell_the_parent_whether_the_node_is_ready()
         except KeyboardInterrupt:
             log.warn(
@@ -540,6 +549,7 @@ class HelperProcessLifecycle:
             self._link_data_access, execution_mode
         )
         self._scheduling_loop_runs = True
+        self._full_collections.start()
         try:
             run_the_scheduling_loop_of_this_helper(
                 node_interpreter=self,
@@ -552,6 +562,7 @@ class HelperProcessLifecycle:
             )
         finally:
             self._scheduling_loop_runs = False
+            self._full_collections.stop()
 
     def _paced_by_real_time(self) -> bool:
         return getattr(self._node_class, NODE_DECLARATION_PACED_BY_REAL_TIME_STAMP, False) is True
@@ -566,6 +577,12 @@ class HelperProcessLifecycle:
         self._tell_the_parent_when_process_starts_or_stops_raising(raising_because)
         self._tell_the_parent_when_a_function_node_starts_or_stops_raising()
         self._tell_the_parent_whether_the_node_is_ready()
+
+    def between_two_frames_of_the_scheduling_loop(self) -> None:
+        """Do what must not run inside a frame. The engine's scheduling loop calls it on each pass,
+        before it looks for a command: once `process` returned and the step it ran in, where
+        there is one, is noted finished, and each time a wait with nothing to run ends."""
+        self._full_collections.collect_when_due()
 
     def _tell_the_parent_when_process_starts_or_stops_raising(
         self, raising_because: "Optional[str]"
@@ -690,6 +707,7 @@ class HelperProcessLifecycle:
 
     def _stop(self, command: "Optional[dict[str, Any]]") -> None:
         self._running = False
+        self._full_collections.stop()
         if self._hosted is not None:
             note_stop_request_from_parent_on_runtime_context(
                 self._hosted.full_access_context, True
@@ -701,6 +719,7 @@ class HelperProcessLifecycle:
     def _teardown(self, command: "Optional[dict[str, Any]]") -> None:
         self._running = False
         self._torn_down = True
+        self._full_collections.stop()
         if self._hosted is not None:
             note_stop_request_from_parent_on_runtime_context(
                 self._hosted.full_access_context, True

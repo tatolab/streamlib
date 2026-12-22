@@ -29,7 +29,7 @@ tatolab dev
 | Composite | `composite.py` | Mix, Over, Blend Add, Blend Multiply, Blend Screen, Blend Difference, Mask, Wipe |
 | Math | `math_nodes.py`, `texture_info.py` | Add, Subtract, Multiply, Divide, Power, Minimum, Maximum, Absolute, Modulo, Lerp, Clamp, Remap, Smoothstep, Step, Random, Perlin Noise, Texture Info |
 | Animation | `animation.py` | Lfo, Timer, Lag, Ramp, Pulse, Speed, Envelope |
-| Logic | `logic.py` | Compare, Switch, Select, Gate, Trigger, Counter, Sample And Hold, Hold Frame |
+| Logic | `logic.py`, `every_and_after.py` | Compare, Switch, Select, Gate, Trigger, Counter, Sample And Hold, Hold Frame, Every, After |
 | Audio | `oscillator.py` | Oscillator |
 | 3D | `depth_to_points.py` | Depth To Points |
 

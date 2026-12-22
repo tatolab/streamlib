@@ -27,7 +27,7 @@ from tatolab.sdk import (
     node,
 )
 
-from . import _native
+from . import _microphone_native
 
 __all__ = ["AUDIO_OUTPUT_PORT", "MicrophoneSource"]
 
@@ -90,14 +90,14 @@ def MicrophoneSource(
     del audio  # Lent to the native half, which publishes on it.
     module_host_table = ctx.open_module_host_table(output_ports=[AUDIO_OUTPUT_PORT])
 
-    open_now: "list[_native.MicrophoneCapture]" = []
+    open_now: "list[_microphone_native.MicrophoneCapture]" = []
 
-    def open_the_microphone() -> _native.MicrophoneCapture:
+    def open_the_microphone() -> _microphone_native.MicrophoneCapture:
         named = device_id.get() or None
         # The capture this one replaces closes first, so two devices never publish at once.
         while open_now:
             open_now.pop().close()
-        capture = _native.MicrophoneCapture(module_host_table, named)
+        capture = _microphone_native.MicrophoneCapture(module_host_table, named)
         open_now.append(capture)
         log.info(
             f"MicrophoneSource: capture stream opened on {named or '<default>'} at "

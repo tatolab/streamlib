@@ -88,6 +88,12 @@ pub(crate) const ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL: &str = "register_compute
 /// keeps for its life, so it owes no release.
 pub(crate) const ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL: &str = "register_graphics_kernel";
 
+/// The `op` tag of the escalate request that runs a pass list once or declares
+/// a retained one, [`EscalateRequest::DeclareFrameProgram`]: the helper's
+/// escalate worker answers it, in order with the rest of its GPU work, and no
+/// other thread may.
+pub(crate) const ESCALATE_OP_DECLARING_A_FRAME_PROGRAM: &str = "declare_frame_program";
+
 /// The `op` tags of the escalate requests that build a kernel — the bridge
 /// answers them on a worker of its own, so a frame's dispatch or draw never
 /// waits out a shader compile and pipeline build queued ahead of it.

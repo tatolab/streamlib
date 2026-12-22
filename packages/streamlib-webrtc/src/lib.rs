@@ -43,43 +43,43 @@ use crate::whep_session::WhepPlayingSession;
 use crate::whip_session::{PublishedMediaSet, WhipPublishingSession};
 
 create_exception!(
-    _native,
+    _webrtc_native,
     WhipSessionNotOpened,
     PyRuntimeError,
     "A WHIP session did not open; the session already publishing keeps publishing."
 );
 create_exception!(
-    _native,
+    _webrtc_native,
     WhipSignalingFailed,
     WhipSessionNotOpened,
     "The WHIP endpoint refused the offer or did not answer it."
 );
 create_exception!(
-    _native,
+    _webrtc_native,
     WhipPeerConnectionFailed,
     WhipSessionNotOpened,
     "The WHIP endpoint answered, and the peer connection to it did not come up."
 );
 create_exception!(
-    _native,
+    _webrtc_native,
     WhepSessionNotOpened,
     PyRuntimeError,
     "A WHEP session did not open; the endpoint already playing keeps playing."
 );
 create_exception!(
-    _native,
+    _webrtc_native,
     WhepSignalingFailed,
     WhepSessionNotOpened,
     "The WHEP endpoint refused the offer or did not answer it."
 );
 create_exception!(
-    _native,
+    _webrtc_native,
     WhepPeerConnectionFailed,
     WhepSessionNotOpened,
     "The WHEP endpoint answered, and the peer connection to it did not come up."
 );
 create_exception!(
-    _native,
+    _webrtc_native,
     WhepPlayerThreadEnded,
     PyRuntimeError,
     "The WHEP player's reading thread has ended, so no session opens on it."
@@ -587,7 +587,7 @@ fn this_wheels_monotonic_now_ns() -> i64 {
 }
 
 #[pymodule]
-fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _webrtc_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(this_wheels_monotonic_now_ns, module)?)?;
     module.add_class::<WhipSession>()?;
     module.add_class::<WhepPlayerThread>()?;

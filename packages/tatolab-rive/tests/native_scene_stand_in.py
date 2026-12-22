@@ -13,15 +13,15 @@ WHAT_THE_SCENES_DID: "list[tuple[str, str, int, int]]" = []
 
 
 class RiveSceneNotBuilt(RuntimeError):
-    """Stands in for `_native.RiveSceneNotBuilt`."""
+    """Stands in for `_rive_native.RiveSceneNotBuilt`."""
 
 
 class RiveFileRefused(RiveSceneNotBuilt):
-    """Stands in for `_native.RiveFileRefused`."""
+    """Stands in for `_rive_native.RiveFileRefused`."""
 
 
 class SceneRecordingItsOpenAndClose:
-    """Stands in for `_native.RiveSceneRendering`: refuses a `.riv` file holding `refused`, as
+    """Stands in for `_rive_native.RiveSceneRendering`: refuses a `.riv` file holding `refused`, as
     the native scene refuses a file rive-runtime cannot read."""
 
     def __init__(
@@ -48,4 +48,4 @@ class SceneRecordingItsOpenAndClose:
 
 
 RiveSceneRendering = SceneRecordingItsOpenAndClose
-"""What `tatolab.rive._native` names the scene the node opens."""
+"""What `tatolab.rive._rive_native` names the scene the node opens."""

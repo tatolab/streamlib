@@ -102,6 +102,12 @@ pub trait NodeSchedulingLoopHost {
     /// Take whatever control arrived, without waiting.
     fn take_arrived_control(&mut self) -> NodeSchedulingLoopControl;
 
+    /// Take whatever control arrived, without waiting, while the node owes a
+    /// run: a host does nothing more here, since the project waits on it.
+    fn take_arrived_control_with_a_run_owed(&mut self) -> NodeSchedulingLoopControl {
+        self.take_arrived_control()
+    }
+
     /// Take the control whose arrival turned the control arrival fd readable.
     fn take_the_control_its_fd_announced(&mut self) -> NodeSchedulingLoopControl;
 

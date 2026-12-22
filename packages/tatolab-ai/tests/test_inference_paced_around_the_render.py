@@ -36,6 +36,13 @@ class Renders:
 RENDERS = Renders()
 
 
+@dataclass(frozen=True)
+class Clock:
+    """The project's clock, as far as an inference's wait reads it."""
+
+    step_ns: "int | None" = None
+
+
 def test_an_inference_runs_at_once_where_no_render_submits() -> None:
     assert the_inference_s_turn(None, 100 * MS, False).runs_now
     assert the_inference_s_turn(
@@ -91,6 +98,7 @@ class TheEngineAndItsClock:
         self.published = published
         self.now_ns = now_ns
         self.waits_ns: "list[int]" = []
+        self.project_clock = Clock()
 
     @property
     def render_submissions(self) -> Renders:
@@ -226,3 +234,20 @@ def test_an_inference_waits_no_longer_than_two_render_frames_when_the_render_is_
 
     assert inferences.wait_for_the_turn_of_an_inference(engine, False)
     assert engine.now_ns == (101 + 2 * 16) * MS
+
+
+def test_on_a_clock_that_steps_no_frame_is_skipped_or_waits_for_the_render(
+    monkeypatch: pytest.MonkeyPatch, records: list
+) -> None:
+    """Fail-without-fix: a step's frame is skipped or held by how busy the GPU was, so two runs
+    of one stepped project differ."""
+    piling_up = replace(RENDERS, frames_in_flight_at_the_newest=2)
+    for renders in (piling_up, RENDERS):
+        engine = the_engine_at(monkeypatch, [(0, renders)], 101 * MS)
+        engine.project_clock = Clock(step_ns=16 * MS)
+        inferences = InferencePacedAroundTheRender("estimate depth")
+
+        assert inferences.wait_for_the_turn_of_an_inference(engine, True)
+        assert inferences.wait_for_the_turn_of_an_inference(engine, True)
+        assert engine.waits_ns == []
+    assert records == []

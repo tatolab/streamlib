@@ -52,6 +52,10 @@ pub(crate) use gpu_context::StagingCopyAnswered;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use gpu_context::StorageBufferAllocationFlavor;
 pub(crate) use gpu_context::pass_declaration;
+pub(crate) use gpu_context::{
+    AFramePastTheBudget, GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT, GraphicsFrameAdmission,
+    GraphicsFrameReservation, GraphicsFramesInFlightOfOneNode, TellTheNodeItFailed,
+};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_context::{
     BatchedComputeKernelDispatch, BatchedComputeKernelDispatchBinding, PassListTimes,
@@ -61,10 +65,6 @@ pub use gpu_context::{
 pub(crate) use gpu_context::{
     BoundKernel, BoundResource, CompletionsOfAWrite, LoweredPassNamed,
     PassListBoundForOneSubmission, SurfaceHeldByTheEngine,
-};
-pub(crate) use gpu_context::{
-    GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT, GraphicsFrameAdmission, GraphicsFrameReservation,
-    GraphicsFramesInFlightOfOneNode,
 };
 pub use gpu_context::{
     GpuContext, GpuContextFullAccess, GpuContextLimitedAccess, OutputTextureRegisteredUntilDropped,
@@ -119,8 +119,8 @@ pub use capture_and_playback_devices::video_device_backend::{
 pub use clocks::project_beat_driven_by_its_source::{
     BeatSourceNameCast, BeatTickPublishedAfter, DeviceFrameAnchor,
     DeviceFrameCapturesOfABeatSource, DeviceFrameOfABeatSource, DeviceFrameTick, DrivenBy,
-    PERIODS_A_SILENT_BEAT_SOURCE_IS_WAITED_FOR, ProjectBeatAsItIsDriven, ProjectBeatEpoch,
-    WhoseFramesTheAnchorCounts, the_tick_a_device_frame_is_written_on,
+    FramesOfABeatSource, PERIODS_A_SILENT_BEAT_SOURCE_IS_WAITED_FOR, ProjectBeatAsItIsDriven,
+    ProjectBeatEpoch, WhoseFramesTheAnchorCounts, the_tick_a_device_frame_is_written_on,
 };
 #[cfg(test)]
 pub(crate) use clocks::project_clock::HowACollectionCompiles;
@@ -132,13 +132,16 @@ pub use clocks::project_clock::{
     ProjectBeatSource, ProjectBeatTick, ProjectClock, ProjectClockReading, ProjectClockSpec,
     beat_of_a_published_clock, machine_time_ns_a_published_clock_reaches,
     pace_time_ns_on_a_published_clock, project_clock_reading_of_a_published_clock,
-    project_time_ns_on_a_published_clock, refuse_a_project_clock_this_runtime_cannot_run,
-    step_open_to_depth_on_a_published_clock, ticks_passed_over_between,
+    project_time_ns_at_a_pace_time_on_a_published_clock, project_time_ns_on_a_published_clock,
+    refuse_a_project_clock_this_runtime_cannot_run, step_open_to_depth_on_a_published_clock,
+    ticks_passed_over_between,
 };
-pub use clocks::project_clock::{DeviceFrameReport, DeviceFrameWritesHeldOff};
+pub use clocks::project_clock::{
+    DeviceFrameReport, DeviceFrameWritesHeldOff, PresentationReported,
+};
 pub(crate) use clocks::project_clock::{
     FrameProgramTickAtTheCompilePoint, FrameProgramTickTurnToSubmit, FrameProgramWorkerNumber,
-    RenderSubmission, machine_monotonic_now_ns,
+    RenderSubmission, TickOfTheBeatAtOneDepth, WhetherATickOfTheBeatRuns, machine_monotonic_now_ns,
 };
 pub(crate) use clocks::video_capture_instant_resolver::{
     DeviceReportedCaptureStamp, VideoCaptureInstantResolver,

@@ -12,6 +12,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use pyo3::exceptions::{PyKeyboardInterrupt, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use streamlib::sdk::iceoryx2::{
@@ -22,8 +23,9 @@ use streamlib::sdk::iceoryx2::{
 use super::super::PythonGpuContextLimitedAccess;
 use super::super::kernels::{PythonComputeKernel, PythonGraphicsKernel, ReflectedKernelBinding};
 use super::super::pass_list_gpu_times::FrameDroppedAtTheFramesInFlightBudget;
-use super::{FrameProgramRefused, PythonFrameProgram};
+use super::{PythonFrameProgram, a_refusal_raised_as, frame_program_refused_class};
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
+use crate::python_node_link_data_access::tests::put_the_project_distribution_source_on_sys_path;
 
 /// Longest the test waits on the stand-in engine.
 const LONGEST_A_TEST_WAITS: Duration = Duration::from_secs(5);
@@ -38,7 +40,7 @@ pub(super) const THE_SLOT_OF_A_FRAME_THIS_HELPER_READ: FrameProgramDeltaImported
     FrameProgramDeltaImportedSlot {
         pool: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
         slot: 3,
-        pad: 0,
+        ready_or_previous: 0,
         generation: 7,
     };
 
@@ -158,7 +160,7 @@ pub(super) fn answered(
     let mut answered =
         FrameProgramTickAnswered::of(delta.program_id, delta.epoch, delta.tick, outcome);
     answered.batch_number = 7;
-    answered.bytes_read_from_the_helpers_socket = 1234;
+    answered.bytes_read_from_the_helpers_sockets = 1234;
     answered
 }
 
@@ -302,10 +304,11 @@ pub(super) fn run_against_a_stand_in_parent_preparing(
                 .unwrap(),
             )
             .unwrap();
+        put_the_project_distribution_source_on_sys_path(python);
         globals
             .set_item(
                 "FrameProgramRefused",
-                python.get_type::<FrameProgramRefused>(),
+                frame_program_refused_class(python).unwrap(),
             )
             .unwrap();
         globals
@@ -599,4 +602,53 @@ with program.frame() as frame:
         (4, 2, 16)
     );
     assert_eq!(&after.arena[..16], &[1u8; 16]);
+}
+
+/// A project may hold an SDK older than `FrameProgramRefused`: a package of it
+/// still catches the refusal as the `RuntimeError` it was, with why.
+#[test]
+fn a_refusal_without_the_sdk_s_class_is_a_runtime_error_saying_why() {
+    Python::initialize();
+    Python::attach(|python| {
+        let no_such_class = python.import("tatolab_sdk_older_than_the_class");
+        let refusal = a_refusal_raised_as(
+            python,
+            no_such_class.map(Bound::into_any),
+            "blur",
+            "the GPU refused a texture",
+            Some("light"),
+        );
+        assert!(
+            refusal.is_instance_of::<PyRuntimeError>(python),
+            "{refusal}"
+        );
+        let raised = refusal.value(python);
+        assert_eq!(
+            raised.to_string(),
+            "frame program \"blur\": the GPU refused a texture"
+        );
+        let attribute = |name| raised.getattr(name).unwrap().extract::<String>().unwrap();
+        assert_eq!(attribute("reason"), "the GPU refused a texture");
+        assert_eq!(attribute("refused_resource"), "light");
+    });
+}
+
+/// Fail-without-fix: raise every failure to reach the class as a refusal, and
+/// an interrupt while it is imported is swallowed.
+#[test]
+fn a_failure_that_is_no_missing_class_is_raised_as_it_is() {
+    Python::initialize();
+    Python::attach(|python| {
+        let raised = a_refusal_raised_as(
+            python,
+            Err(PyKeyboardInterrupt::new_err("stopped")),
+            "blur",
+            "the GPU refused a texture",
+            None,
+        );
+        assert!(
+            raised.is_instance_of::<PyKeyboardInterrupt>(python),
+            "{raised}"
+        );
+    });
 }

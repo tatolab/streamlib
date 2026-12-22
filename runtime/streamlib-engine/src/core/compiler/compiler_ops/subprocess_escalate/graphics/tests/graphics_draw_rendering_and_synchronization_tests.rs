@@ -120,8 +120,7 @@ fn a_draw_reads_the_surface_its_binding_names_and_publishes_the_targets_layout()
     }
 
     // Asserted before the readback, which transitions the image itself:
-    // `offscreen_render` leaves every color target in
-    // COLOR_ATTACHMENT_OPTIMAL and tells no registration, so an
+    // the draw leaves its color target in COLOR_ATTACHMENT_OPTIMAL, and an
     // unpublished layout would leave the next consumer's barrier
     // naming an oldLayout the image has already left.
     let published = sandbox

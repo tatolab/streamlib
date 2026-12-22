@@ -13,6 +13,7 @@ pub mod check_boundaries;
 pub mod check_control_contract_compatibility;
 pub mod check_graph_document_node_types;
 pub mod check_module_host_table_surface;
+pub mod check_native_library_names;
 pub mod check_no_tatolab_namespace_package_init;
 pub mod check_vendored_trees;
 pub mod check_workspace_version_pins;
@@ -158,6 +159,10 @@ const ALL_SOURCE_WALKING_GATES: &[(&str, SourceWalkingGate)] = &[
     (
         "check-graph-document-node-types",
         check_graph_document_node_types::run,
+    ),
+    (
+        "check-native-library-names",
+        check_native_library_names::run,
     ),
     ("check-american-spelling", check_american_spelling::run),
 ];
@@ -508,6 +513,10 @@ enum Commands {
     /// See [`check_american_spelling`].
     CheckAmericanSpelling,
 
+    /// CI gate refusing two crates that build a native library of one name, and a Python
+    /// module named otherwise than the library it is. See [`check_native_library_names`].
+    CheckNativeLibraryNames,
+
     /// CI gate holding every graph document's package node types to the module
     /// that defines each class, as the packages' `tatolab.nodes` entry points
     /// state it. A type naming a node through its package's re-export
@@ -714,6 +723,7 @@ fn main() -> Result<()> {
             }
         }
         Commands::CheckAmericanSpelling => check_american_spelling::run(&workspace_root()?)?,
+        Commands::CheckNativeLibraryNames => check_native_library_names::run(&workspace_root()?)?,
         Commands::CheckNoTatolabNamespacePackageInit => {
             check_no_tatolab_namespace_package_init::run(&workspace_root()?)?
         }

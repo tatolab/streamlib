@@ -5,12 +5,13 @@
 
 use super::super::{
     AccessUsage, DeclaredResource, DeclaredResourceKind, DeclaredTextureDescriptor,
-    DependencyHazard, ExportedTexture, HistoryView, PassDeclaration, PassKind, PassList,
+    DependencyHazard, ExportedTexture, HistoryView, LoadOp, PassDeclaration, PassKind, PassList,
     PassStages, ResourceAccess, SubresourceRange,
 };
 use super::{
-    color_target_cleared, drawn_and_sampled, edge, edge_over_history, full_screen_raster_pass,
-    kernel_sampling_in_its_fragment_shader, sampled_by_the_fragment_shader,
+    color_target_cleared, depth_attachment, depth_target_cleared, drawn_and_sampled, edge,
+    edge_over_history, full_screen_raster_pass, kernel_sampling_in_its_fragment_shader,
+    sampled_by_the_fragment_shader,
 };
 use crate::core::rhi::TextureFormat;
 
@@ -197,6 +198,37 @@ fn an_edge_over_temporal_history_names_the_view_it_is_over() {
         vec![
             edge_over_history(0, 1, history, HistoryView::Current, ReadAfterWrite),
             edge_over_history(1, 2, history, HistoryView::Current, WriteAfterRead),
+        ]
+    );
+}
+
+/// Fail-without-fix: count a depth target only tested as written, and each
+/// test waits on the one before it.
+#[test]
+fn a_depth_only_tested_depends_on_what_wrote_it_and_on_no_other_reader() {
+    use DependencyHazard::{ReadAfterWrite, WriteAfterRead};
+    let mut list = PassList::default();
+    let depth = list.declare_resource(
+        "depth",
+        DeclaredResource::Transient(depth_attachment(64, 64)),
+    );
+    let tested = ResourceAccess::target(depth, AccessUsage::DepthTargetOnlyTested, LoadOp::Load);
+    for (name, reads, writes) in [
+        ("write", vec![], vec![depth_target_cleared(depth)]),
+        ("test", vec![], vec![tested.clone()]),
+        ("test again", vec![], vec![tested]),
+        ("write again", vec![], vec![depth_target_cleared(depth)]),
+    ] {
+        list.push(reading_and_drawing(name, &reads, &writes))
+            .expect("the pass is declared");
+    }
+    assert_eq!(
+        list.dependency_edges(),
+        [
+            edge(0, 1, depth, ReadAfterWrite),
+            edge(0, 2, depth, ReadAfterWrite),
+            edge(1, 3, depth, WriteAfterRead),
+            edge(2, 3, depth, WriteAfterRead),
         ]
     );
 }

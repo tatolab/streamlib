@@ -96,7 +96,9 @@ pub use open_project_listing_wire_types::{
 pub use project_beat::{
     AnchoredProjectBeat, ProjectBeat, ProjectBeatAnchor, ProjectBeatTick, ticks_passed_over_between,
 };
-pub use project_beat_source::ProjectBeatSource;
+pub use project_beat_source::{
+    BeatAsAPresenterFindsIt, ProjectBeatSource, ReportPresentationToolResult,
+};
 pub use project_clock_spec::{DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS, ProjectClockSpec};
 pub use project_code_check_wire_types::{
     ProjectCodeCheckFinding, ProjectCodeCheckKind, ProjectCodeCheckResult, ProjectCodeCheckRun,

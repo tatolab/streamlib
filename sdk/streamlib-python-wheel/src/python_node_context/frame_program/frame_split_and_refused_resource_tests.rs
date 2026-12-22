@@ -40,17 +40,19 @@ fn a_frame_answers_its_submission_split_and_each_tick_s_whole_gpu_time() {
         answer.cpu_ns_through_the_submit = 1_000_000;
         answer.gpu_wait_ns = 2_000_000;
         answer.handled_ns = 4_000_000;
-        answer.bytes_of_requests_read_from_the_helpers_socket = 512;
+        answer.bytes_of_requests_read_from_the_helpers_sockets = 512;
         answer.host_waits_on_gpu_work_ns = 1_500_000;
+        answer.host_waits_on_gpu_work_in_the_submission_ns = 500_000;
         answer.frames_in_flight = 2;
         if delta.tick == 2 {
             answer.gpu_times[0] = FrameProgramAnsweredGpuTime {
                 tick: 1,
                 pass: 0,
-                pad: [0; 6],
+                pad: [0; 2],
+                passes_left_out: 0,
                 gpu_ns: 2_000_000,
             };
-            answer.gpu_times[1] = FrameProgramAnsweredGpuTime::of_the_whole_tick(1, 3_000_000);
+            answer.gpu_times[1] = FrameProgramAnsweredGpuTime::of_the_whole_tick(1, 3_000_000, 5);
             answer.gpu_times_count = 2;
         }
         answer
@@ -68,12 +70,14 @@ assert first.building_ms is not None and first.building_ms >= 0.0, first.buildin
 assert first.sent_ns is not None and first.returned_ns >= first.sent_ns, (first.sent_ns, first.returned_ns)
 assert first.bytes_of_the_requests_the_engine_read_from_this_helper == 512
 assert (first.host_waits_on_gpu_work_ms, first.frames_in_flight) == (1.5, 2)
+assert first.host_waits_on_gpu_work_in_the_submission_ms == 0.5
 with program.frame() as second:
     pass
 (times,) = second.gpu_times_of_completed_ticks
 assert (times.tick, times.gpu_time_of_each_pass, times.gpu_execution_ms) == (1, [("lit", 2.0)], 3.0), (
     times.tick, times.gpu_time_of_each_pass, times.gpu_execution_ms
 )
+assert times.passes_without_a_time == 5, times.passes_without_a_time
 "#
         ),
     );

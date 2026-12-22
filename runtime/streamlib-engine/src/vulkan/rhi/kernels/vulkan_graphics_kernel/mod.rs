@@ -7,13 +7,12 @@
 //! Mirrors [`crate::vulkan::rhi::kernels::vulkan_compute_kernel::VulkanComputeKernel`] for graphics
 //! pipelines: declare the stages and binding shape once, the kernel reflects
 //! every stage's SPIR-V on construction, validates the merged declaration
-//! against the shaders, and exposes typed setters by slot.
+//! against the shaders, and exposes typed setters by draw.
 //!
-//! A draw stages a descriptor-ring slot through the `set_*` setters, then
-//! renders into offscreen color attachments with
-//! [`VulkanGraphicsKernel::offscreen_render`], which owns its command buffer,
-//! the render-pass scope and the submit. Layout transitions on inputs stay the
-//! caller's.
+//! A draw stages its bindings on the value [`VulkanGraphicsKernel::begin_draw`]
+//! answers, and a [`crate::vulkan::rhi::RhiCommandRecorder`] records it: the
+//! kernel records and submits nothing of its own. Layout transitions on inputs
+//! stay the caller's.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -46,8 +45,6 @@ pub(crate) struct VulkanGraphicsKernelInner {
     label: String,
     vulkan_device: Arc<HostVulkanDevice>,
     device: vulkanalia::Device,
-    queue: vk::Queue,
-    queue_family_index: u32,
     bindings: Vec<GraphicsBindingSpec>,
     push_constant_size: u32,
     push_constant_stages: vk::ShaderStageFlags,
@@ -60,22 +57,16 @@ pub(crate) struct VulkanGraphicsKernelInner {
     descriptor_pool: vk::DescriptorPool,
     /// Ring of descriptor sets, one per `descriptor_sets_in_flight` slot.
     descriptor_sets: Vec<vk::DescriptorSet>,
-    /// Per-slot pending state for staged setters; a draw flushes
-    /// for the slot it's targeting.
-    pending: Mutex<Vec<PendingState>>,
-    /// Lazy offscreen scaffolding (cmd pool/buffer/fence) used by
-    /// [`Self::offscreen_render`]; not allocated until first call.
-    offscreen: Mutex<Option<OffscreenScaffold>>,
     /// The bytes each uniform buffer the shaders declare holds, by binding.
     uniform_block_sizes: BTreeMap<u32, u32>,
     /// The host-visible buffer this kernel fills for each uniform buffer of
-    /// each descriptor-ring slot, by `(frame_index, binding)`: made on its
+    /// each descriptor-ring slot, by `(slot, binding)`: made on its
     /// first fill, and rewritten only by a later draw through the same slot.
     uniform_buffers_filled: Mutex<HashMap<(u32, u32), crate::core::rhi::Buffer>>,
     /// Every submission that recorded this kernel's pipeline or descriptor
-    /// sets: its own offscreen renders', and those of each command recorder
-    /// that recorded a pass of it. Its drop waits for these alone, and lets
-    /// go of the shared pipeline only then.
+    /// sets, noted by each command recorder that recorded a pass of it. Its
+    /// drop waits for these alone, and lets go of the shared pipeline only
+    /// then.
     submissions_using_it: HostVulkanQueueSubmissionsUsingAResource,
     /// How many rendering scopes were begun with a pass of this kernel first.
     #[cfg(test)]
@@ -132,15 +123,9 @@ struct BoundIndexBuffer {
     index_type: vk::IndexType,
 }
 
-struct OffscreenScaffold {
-    command_pool: vk::CommandPool,
-    command_buffer: vk::CommandBuffer,
-    fence: vk::Fence,
-}
-
-/// One color attachment for [`VulkanGraphicsKernel::offscreen_render`]: one
-/// mip level of one array layer of a texture of the color format the
-/// pipeline declares at its position, that level at least the pass's extent.
+/// One color attachment of an offscreen pass: one mip level of one array
+/// layer of a texture of the color format the pipeline declares at its
+/// position, that level at least the pass's extent.
 pub struct OffscreenColorTarget<'a> {
     pub texture: &'a Texture,
     /// The mip level the pass draws into: 0 for the full-size image, or a
@@ -154,9 +139,8 @@ pub struct OffscreenColorTarget<'a> {
     pub start: OffscreenAttachmentStart<[f32; 4]>,
 }
 
-/// The depth attachment for [`VulkanGraphicsKernel::offscreen_render`]: a
-/// texture of the depth format the kernel's pipeline declares, at least the
-/// pass's extent.
+/// The depth attachment of an offscreen pass: a texture of the depth format
+/// the kernel's pipeline declares, at least the pass's extent.
 pub struct OffscreenDepthTarget<'a> {
     pub texture: &'a Texture,
     /// What the attachment holds when the pass starts drawing: cleared to a
@@ -188,6 +172,20 @@ pub enum OffscreenAttachmentStart<V> {
     DontCare { layout_now: VulkanLayout },
 }
 
+impl<V> OffscreenAttachmentStart<V> {
+    /// The layout an attachment starting so enters its pass from: UNDEFINED
+    /// for one the pass clears whole, which discards what it held, and the
+    /// layout it is in for any other.
+    pub(crate) fn layout_it_enters_from(&self) -> VulkanLayout {
+        match self {
+            Self::ClearTo(_) => VulkanLayout::UNDEFINED,
+            Self::Keep { layout_now }
+            | Self::ClearLevelTo { layout_now, .. }
+            | Self::DontCare { layout_now } => *layout_now,
+        }
+    }
+}
+
 /// What a rendering scope leaves of an attachment as it ends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum AttachmentStore {
@@ -195,9 +193,12 @@ pub(crate) enum AttachmentStore {
     Stored,
     /// What was drawn is not kept: nothing reads it.
     NotStored,
+    /// No draw of the scope wrote it, so it holds what it did, and other work
+    /// may read it meanwhile.
+    LeftAsItWas,
 }
 
-/// Draw variant for [`VulkanGraphicsKernel::offscreen_render`].
+/// Draw variant of an offscreen pass.
 #[derive(Clone, Copy)]
 pub enum OffscreenDraw {
     Draw(DrawCall),
@@ -211,11 +212,11 @@ mod offscreen_drawing;
 mod pipeline_creation;
 mod pipeline_state_conversions;
 mod spirv_validation;
-mod staged_kernel_bindings;
+mod staged_graphics_draw_bindings;
 
 use crate::vulkan::rhi::kernels::kernel_pipeline_shared_by_its_descriptor_rings::KernelPipelineSharedByItsDescriptorRings;
 pub(crate) use offscreen_drawing::OffscreenPassChecked;
-pub(crate) use staged_kernel_bindings::StagedKernelBindings;
+pub use staged_graphics_draw_bindings::StagedGraphicsDrawBindings;
 
 impl VulkanGraphicsKernelInner {
     /// Bindings declared at construction time.
@@ -237,31 +238,6 @@ impl VulkanGraphicsKernelInner {
     /// Number of descriptor sets in the ring.
     pub(crate) fn descriptor_sets_in_flight(&self) -> u32 {
         self.descriptor_sets_in_flight
-    }
-
-    /// Bind a sampled texture at `(frame_index, binding)`, read through the
-    /// binding's sampler.
-    pub(crate) fn set_sampled_texture(
-        &self,
-        frame_index: u32,
-        binding: u32,
-        texture: &Texture,
-    ) -> Result<()> {
-        self.set_sampled_texture_element(frame_index, binding, 0, texture)
-    }
-
-    /// Bind a sampled texture as element `element` of the array at
-    /// `(frame_index, binding)`; see [`Self::stage_sampled_texture_element`].
-    pub(crate) fn set_sampled_texture_element(
-        &self,
-        frame_index: u32,
-        binding: u32,
-        element: u32,
-        texture: &Texture,
-    ) -> Result<()> {
-        self.with_slot(frame_index, |slot| {
-            self.stage_sampled_texture_element(slot, binding, element, texture)
-        })
     }
 
     /// Stage a sampled texture into `staged` as element `element` of the
@@ -293,19 +269,6 @@ impl VulkanGraphicsKernelInner {
         Ok(())
     }
 
-    /// Bind a storage buffer at `(frame_index, binding)`; see
-    /// [`Self::stage_storage_buffer`].
-    pub(crate) fn set_storage_buffer(
-        &self,
-        frame_index: u32,
-        binding: u32,
-        buffer: &(impl VulkanBufferLike + ?Sized),
-    ) -> Result<()> {
-        self.with_slot(frame_index, |slot| {
-            self.stage_storage_buffer(slot, binding, buffer)
-        })
-    }
-
     /// Stage a storage buffer into `staged` at `binding`: a
     /// [`crate::core::rhi::Buffer`] created for storage, or a
     /// [`crate::core::rhi::PixelBuffer`].
@@ -328,19 +291,6 @@ impl VulkanGraphicsKernelInner {
         Ok(())
     }
 
-    /// Bind a uniform buffer at `(frame_index, binding)`: a
-    /// [`crate::core::rhi::Buffer`] created for uniforms.
-    pub(crate) fn set_uniform_buffer(
-        &self,
-        frame_index: u32,
-        binding: u32,
-        buffer: &(impl VulkanBufferLike + ?Sized),
-    ) -> Result<()> {
-        self.with_slot(frame_index, |slot| {
-            self.stage_uniform_buffer(slot, binding, buffer)
-        })
-    }
-
     fn stage_uniform_buffer(
         &self,
         staged: &mut PendingState,
@@ -358,19 +308,6 @@ impl VulkanGraphicsKernelInner {
             },
         );
         Ok(())
-    }
-
-    /// Bind a storage image at `(frame_index, binding)`; see
-    /// [`Self::stage_storage_image`].
-    pub(crate) fn set_storage_image(
-        &self,
-        frame_index: u32,
-        binding: u32,
-        texture: &Texture,
-    ) -> Result<()> {
-        self.with_slot(frame_index, |slot| {
-            self.stage_storage_image(slot, binding, texture)
-        })
     }
 
     /// Stage a storage image into `staged` at `binding`: level 0 of
@@ -419,32 +356,6 @@ impl VulkanGraphicsKernelInner {
         Ok(())
     }
 
-    /// Fill the uniform buffer at `(frame_index, binding)` with `bytes`, at
-    /// least the bytes the shaders lay it out over, and bind it there; see
-    /// [`Self::fill_and_stage_the_uniform_buffer_of_slot`].
-    pub(crate) fn set_uniform_bytes(
-        &self,
-        frame_index: u32,
-        binding: u32,
-        bytes: &[u8],
-    ) -> Result<()> {
-        self.expect_kind(binding, GraphicsBindingKind::UniformBuffer)?;
-        self.refuse_a_short_uniform_fill(binding, bytes.len())?;
-        // The slot is checked before anything is made for it.
-        self.with_slot(frame_index, |_| Ok(()))?;
-        let mut staged_here = PendingState::new();
-        self.fill_and_stage_the_uniform_buffer_of_slot(
-            frame_index,
-            binding,
-            bytes,
-            &mut staged_here,
-        )?;
-        self.with_slot(frame_index, |slot| {
-            slot.bindings.extend(staged_here.bindings);
-            Ok(())
-        })
-    }
-
     /// Fill the buffer this kernel holds for the uniform buffer at `binding`
     /// of descriptor-ring slot `slot` with `bytes`, and stage it into
     /// `staged`. The slot's previous draw has retired before the slot is
@@ -477,12 +388,6 @@ impl VulkanGraphicsKernelInner {
         self.stage_uniform_buffer(staged, binding, buffer)
     }
 
-    /// Stage push constants for `frame_index`; see
-    /// [`Self::stage_push_constants`].
-    pub(crate) fn set_push_constants(&self, frame_index: u32, bytes: &[u8]) -> Result<()> {
-        self.with_slot(frame_index, |slot| self.stage_push_constants(slot, bytes))
-    }
-
     /// Stage push constants into `staged`. Size must match the kernel's
     /// declared `push_constants.size`.
     pub(crate) fn stage_push_constants(
@@ -500,33 +405,6 @@ impl VulkanGraphicsKernelInner {
         }
         staged.push_constants = bytes.to_vec();
         Ok(())
-    }
-
-    /// Convenience: stage a `Copy` value as push constants by reinterpreting
-    /// its bytes. The value's size in bytes must match the declared push
-    /// constant size.
-    pub(crate) fn set_push_constants_value<T: Copy>(
-        &self,
-        frame_index: u32,
-        value: &T,
-    ) -> Result<()> {
-        let size = std::mem::size_of::<T>();
-        let bytes = unsafe { std::slice::from_raw_parts(value as *const T as *const u8, size) };
-        self.set_push_constants(frame_index, bytes)
-    }
-
-    /// Bind a vertex buffer at `(frame_index, binding)`; see
-    /// [`Self::stage_vertex_buffer`].
-    pub(crate) fn set_vertex_buffer(
-        &self,
-        frame_index: u32,
-        binding: u32,
-        buffer: &(impl VulkanBufferLike + ?Sized),
-        offset: u64,
-    ) -> Result<()> {
-        self.with_slot(frame_index, |slot| {
-            self.stage_vertex_buffer(slot, binding, buffer, offset)
-        })
     }
 
     /// Stage a vertex buffer into `staged` at `binding`. `binding` must match
@@ -565,20 +443,6 @@ impl VulkanGraphicsKernelInner {
             },
         );
         Ok(())
-    }
-
-    /// Bind an index buffer at `frame_index`; see
-    /// [`Self::stage_index_buffer`].
-    pub(crate) fn set_index_buffer(
-        &self,
-        frame_index: u32,
-        buffer: &(impl VulkanBufferLike + ?Sized),
-        offset: u64,
-        index_type: IndexType,
-    ) -> Result<()> {
-        self.with_slot(frame_index, |slot| {
-            self.stage_index_buffer(slot, buffer, offset, index_type)
-        })
     }
 
     /// Stage an index buffer into `staged`: a [`crate::core::rhi::Buffer`]
@@ -636,21 +500,11 @@ impl VulkanGraphicsKernelInner {
     fn refuse_a_slot_past_the_ring(&self, slot: u32) -> Result<()> {
         if slot >= self.descriptor_sets_in_flight {
             return Err(Error::GpuError(format!(
-                "Graphics kernel '{}': frame_index {slot} out of range (ring depth {})",
+                "Graphics kernel '{}': descriptor-ring slot {slot} out of range (ring depth {})",
                 self.label, self.descriptor_sets_in_flight
             )));
         }
         Ok(())
-    }
-
-    fn with_slot<R>(
-        &self,
-        frame_index: u32,
-        f: impl FnOnce(&mut PendingState) -> Result<R>,
-    ) -> Result<R> {
-        self.refuse_a_slot_past_the_ring(frame_index)?;
-        let mut guard = self.pending.lock();
-        f(&mut guard[frame_index as usize])
     }
 }
 
@@ -667,11 +521,6 @@ impl Drop for VulkanGraphicsKernelInner {
             return;
         };
         unsafe {
-            if let Some(scaffold) = self.offscreen.lock().take() {
-                self.device.destroy_fence(scaffold.fence, None);
-                self.device
-                    .destroy_command_pool(scaffold.command_pool, None);
-            }
             self.device
                 .destroy_descriptor_pool(self.descriptor_pool, None);
         }
@@ -685,10 +534,9 @@ impl Drop for VulkanGraphicsKernelInner {
 //   - `descriptor_pool` is only updated through `update_descriptor_sets`,
 //     which the spec permits as long as the set being updated isn't being
 //     used by an in-flight command buffer (caller's responsibility — that's
-//     why the ring is keyed by `frame_index`).
-//   - `descriptor_sets[i]` is logically owned by frame slot `i`; serialized
-//     across threads by `pending` mutex.
-//   - `offscreen` scaffold is fence-protected for serial use.
+//     why a recording draws through a slot it picked).
+//   - `descriptor_sets[i]` is owned by whichever recording draws through slot
+//     `i`, which its caller answers for.
 unsafe impl Send for VulkanGraphicsKernelInner {}
 unsafe impl Sync for VulkanGraphicsKernelInner {}
 
@@ -794,131 +642,16 @@ impl VulkanGraphicsKernel {
         &self.host_inner().pipeline_state.attachment_formats
     }
 
-    pub fn set_sampled_texture(
-        &self,
-        frame_index: u32,
-        binding: u32,
-        texture: &Texture,
-    ) -> Result<()> {
-        self.host_inner()
-            .set_sampled_texture(frame_index, binding, texture)
-    }
-
-    /// Bind `texture` as element `element` of the texture array at
-    /// `(frame_index, binding)`. Element 0 is set before a draw, and an element
-    /// left unset reads element 0's texture.
-    pub fn set_sampled_texture_element(
-        &self,
-        frame_index: u32,
-        binding: u32,
-        element: u32,
-        texture: &Texture,
-    ) -> Result<()> {
-        self.host_inner()
-            .set_sampled_texture_element(frame_index, binding, element, texture)
-    }
-
-    /// Bind a storage buffer (SSBO) at `(frame_index, binding)`: a
-    /// [`crate::core::rhi::Buffer`] created for storage, or a
-    /// [`crate::core::rhi::PixelBuffer`].
-    pub fn set_storage_buffer(
-        &self,
-        frame_index: u32,
-        binding: u32,
-        buffer: &(impl VulkanBufferLike + ?Sized),
-    ) -> Result<()> {
-        self.host_inner()
-            .set_storage_buffer(frame_index, binding, buffer)
-    }
-
     /// The bytes the uniform buffer at `binding` holds, as the shaders lay it
     /// out; `None` for a binding that is no uniform buffer.
     pub fn uniform_block_size(&self, binding: u32) -> Option<u32> {
         self.host_inner().uniform_block_size(binding)
     }
 
-    /// Fill the uniform buffer at `(frame_index, binding)` with `bytes` and
-    /// bind it there; see [`VulkanGraphicsKernelInner::set_uniform_bytes`].
-    pub fn set_uniform_bytes(&self, frame_index: u32, binding: u32, bytes: &[u8]) -> Result<()> {
-        self.host_inner()
-            .set_uniform_bytes(frame_index, binding, bytes)
-    }
-
     /// Refuse filling the uniform buffer at `binding` with `len` bytes; see
     /// [`VulkanGraphicsKernelInner::refuse_a_short_uniform_fill`].
     pub fn refuse_a_short_uniform_fill(&self, binding: u32, len: usize) -> Result<()> {
         self.host_inner().refuse_a_short_uniform_fill(binding, len)
-    }
-
-    /// Bind a uniform buffer (UBO) at `(frame_index, binding)`: a
-    /// [`crate::core::rhi::Buffer`] created for uniforms.
-    pub fn set_uniform_buffer(
-        &self,
-        frame_index: u32,
-        binding: u32,
-        buffer: &(impl VulkanBufferLike + ?Sized),
-    ) -> Result<()> {
-        self.host_inner()
-            .set_uniform_buffer(frame_index, binding, buffer)
-    }
-
-    pub fn set_storage_image(
-        &self,
-        frame_index: u32,
-        binding: u32,
-        texture: &Texture,
-    ) -> Result<()> {
-        self.host_inner()
-            .set_storage_image(frame_index, binding, texture)
-    }
-
-    pub fn set_push_constants(&self, frame_index: u32, bytes: &[u8]) -> Result<()> {
-        self.host_inner().set_push_constants(frame_index, bytes)
-    }
-
-    pub fn set_push_constants_value<T: Copy>(&self, frame_index: u32, value: &T) -> Result<()> {
-        self.host_inner()
-            .set_push_constants_value(frame_index, value)
-    }
-
-    /// Bind a vertex buffer at `(frame_index, binding)`: a
-    /// [`crate::core::rhi::Buffer`] created for vertices. `binding` must match
-    /// a `VertexInputBinding` declared in the pipeline's vertex input state.
-    pub fn set_vertex_buffer(
-        &self,
-        frame_index: u32,
-        binding: u32,
-        buffer: &(impl VulkanBufferLike + ?Sized),
-        offset: u64,
-    ) -> Result<()> {
-        self.host_inner()
-            .set_vertex_buffer(frame_index, binding, buffer, offset)
-    }
-
-    /// Bind an index buffer at `frame_index`: a [`crate::core::rhi::Buffer`]
-    /// created for indices.
-    pub fn set_index_buffer(
-        &self,
-        frame_index: u32,
-        buffer: &(impl VulkanBufferLike + ?Sized),
-        offset: u64,
-        index_type: IndexType,
-    ) -> Result<()> {
-        self.host_inner()
-            .set_index_buffer(frame_index, buffer, offset, index_type)
-    }
-
-    /// Offscreen render. See [`VulkanGraphicsKernelInner::offscreen_render`].
-    pub fn offscreen_render(
-        &self,
-        frame_index: u32,
-        color_targets: &[crate::vulkan::rhi::OffscreenColorTarget<'_>],
-        depth_target: Option<crate::vulkan::rhi::OffscreenDepthTarget<'_>>,
-        extent: (u32, u32),
-        draw: crate::vulkan::rhi::OffscreenDraw,
-    ) -> Result<()> {
-        self.host_inner()
-            .offscreen_render(frame_index, color_targets, depth_target, extent, draw)
     }
 }
 

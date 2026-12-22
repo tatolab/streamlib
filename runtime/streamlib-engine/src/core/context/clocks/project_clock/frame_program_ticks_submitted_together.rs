@@ -67,8 +67,56 @@ impl TicksOfOneCompile {
     }
 }
 
+/// One tick of the beat, as the members at one depth run it, over each
+/// collection a compile took ticks of it from. Skipped for all of them or for
+/// none, as the first of them to ask is answered.
+pub(crate) struct TickOfTheBeatAtOneDepth {
+    /// How deep on the beat its members are.
+    pub(crate) depth: u32,
+    /// The number of the first collection compiled of it, among those
+    /// compiled at that depth.
+    pub(crate) number: u64,
+    /// Whether it is skipped; `None` until a member asks.
+    whether_it_runs: Mutex<Option<WhetherATickOfTheBeatRuns>>,
+}
+
+/// Whether the members at one depth run a tick of the beat, or skip it over
+/// the earlier ticks still running on the GPU.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WhetherATickOfTheBeatRuns {
+    Runs,
+    IsSkipped { earlier_ticks_running: usize },
+}
+
+impl TickOfTheBeatAtOneDepth {
+    /// The tick whose first collection is `number` of the members `depth` deep
+    /// on the beat.
+    pub(crate) fn numbered(depth: u32, number: u64) -> Self {
+        Self {
+            depth,
+            number,
+            whether_it_runs: Mutex::new(None),
+        }
+    }
+
+    /// Whether the tick runs, as `decided` answers the first member to ask; the
+    /// others wait for it, and are answered the same. A refusal decides
+    /// nothing: the next to ask, asks again.
+    pub(crate) fn whether_it_runs<Refusal>(
+        &self,
+        decided: impl FnOnce() -> std::result::Result<WhetherATickOfTheBeatRuns, Refusal>,
+    ) -> std::result::Result<WhetherATickOfTheBeatRuns, Refusal> {
+        let mut whether_it_runs = self.whether_it_runs.lock();
+        match *whether_it_runs {
+            Some(decided) => Ok(decided),
+            None => Ok(*whether_it_runs.insert(decided()?)),
+        }
+    }
+}
+
 /// The ticks of one compile, which submit together.
 pub(super) struct TurnsOfOneCompile {
+    tick_of_the_beat: Arc<TickOfTheBeatAtOneDepth>,
     ticks: Mutex<TicksOfOneCompile>,
     a_tick_moved_on: Condvar,
     #[cfg(test)]
@@ -76,12 +124,15 @@ pub(super) struct TurnsOfOneCompile {
 }
 
 impl TurnsOfOneCompile {
-    /// The turns of a compile of `ticks` ticks, none of them in yet.
+    /// The turns of a compile of `ticks` ticks, collected as
+    /// `tick_of_the_beat`, none of them in yet.
     pub(super) fn of_ticks(
         ticks: usize,
+        tick_of_the_beat: Arc<TickOfTheBeatAtOneDepth>,
         #[cfg(test)] ticks_that_waited_for_the_rest_of_their_compile: Arc<AtomicU64>,
     ) -> Arc<Self> {
         Arc::new(Self {
+            tick_of_the_beat,
             ticks: Mutex::new(TicksOfOneCompile {
                 places: (0..ticks)
                     .map(|_| WhereATickOfTheCompileIs::Preparing)
@@ -138,6 +189,13 @@ impl FrameProgramTickTurnToSubmit {
     /// Whether the tick submits with the other ticks of a compile.
     pub(crate) fn submits_with_the_rest_of_its_compile(&self) -> bool {
         self.place_in_its_compile.is_some()
+    }
+
+    /// The tick of the beat its compile runs; `None` for a tick run alone.
+    pub(crate) fn tick_of_the_beat(&self) -> Option<&TickOfTheBeatAtOneDepth> {
+        self.place_in_its_compile
+            .as_ref()
+            .map(|(turns, _)| turns.tick_of_the_beat.as_ref())
     }
 
     /// Hand `handed_in` in, and answer what `submit_together` made of it once

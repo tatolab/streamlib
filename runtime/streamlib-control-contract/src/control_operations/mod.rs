@@ -25,8 +25,8 @@ use crate::control_operation_requests::{
     OpenOrReloadProjectRequest, OpenViewerRequest, ReadAssetPreviewRequest, ReadProjectFileRequest,
     RefreshFragmentsRequest, RelocateAssetRequest, RemoveDependencyRequest, RemoveGroupRequest,
     RemoveNoteRequest, RenameNodeRequest, RenameProjectRequest, ReplaceAssetRequest,
-    SetAssetSettingsRequest, SetCompDisplayNameRequest, SetGroupFieldsRequest,
-    SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
+    ReportPresentationRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
+    SetGroupFieldsRequest, SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
     SetProjectClockScaleRequest, SetProjectCoverRequest, SetProjectDescriptionRequest,
     SetProjectOcioRequest, SetProjectTimeHeldRequest, SetStudioFieldsRequest,
     SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
@@ -67,7 +67,8 @@ pub use graph_edits::{
 };
 pub use node_types::{DescribeNodeTypes, ListNodeTypes, ListPinTypes, SetNodeTypeGroup};
 pub use project_actions::{
-    CancelProjectAction, DescribeProjectAction, SetProjectClockScale, SetProjectTimeHeld,
+    CancelProjectAction, DescribeProjectAction, ReportPresentation, SetProjectClockScale,
+    SetProjectTimeHeld,
 };
 pub use project_files_and_views::{
     CheckProjectCode, CloseViewer, CreateNodeFile, CreateNodeUiElement, ListProjectFiles,
@@ -84,7 +85,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 7;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 2;
+pub const CONTROL_CONTRACT_REVISION: u32 = 3;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -178,6 +179,7 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<CloseViewer>(),
     ControlOperationDeclaration::of::<SetProjectClockScale>(),
     ControlOperationDeclaration::of::<SetProjectTimeHeld>(),
+    ControlOperationDeclaration::of::<ReportPresentation>(),
     ControlOperationDeclaration::of::<CreateProject>(),
     ControlOperationDeclaration::of::<ListSamples>(),
     ControlOperationDeclaration::of::<RefreshFragments>(),
@@ -346,6 +348,8 @@ pub enum ControlOperationCall {
     SetProjectClockScale(SetProjectClockScaleRequest),
     /// A `set_project_time_held` call.
     SetProjectTimeHeld(SetProjectTimeHeldRequest),
+    /// A `report_presentation` call.
+    ReportPresentation(ReportPresentationRequest),
     /// A `create_project` call.
     CreateProject(CreateProjectRequest),
     /// A `list_samples` call.
@@ -613,6 +617,9 @@ impl ControlOperationCall {
             SetProjectTimeHeld::METHOD_NAME => {
                 the_request_of::<SetProjectTimeHeld>(params).map(Self::SetProjectTimeHeld)
             }
+            ReportPresentation::METHOD_NAME => {
+                the_request_of::<ReportPresentation>(params).map(Self::ReportPresentation)
+            }
             CreateProject::METHOD_NAME => {
                 the_request_of::<CreateProject>(params).map(Self::CreateProject)
             }
@@ -712,6 +719,7 @@ impl ControlOperationCall {
             Self::CloseViewer(_) => CloseViewer::METHOD_NAME,
             Self::SetProjectClockScale(_) => SetProjectClockScale::METHOD_NAME,
             Self::SetProjectTimeHeld(_) => SetProjectTimeHeld::METHOD_NAME,
+            Self::ReportPresentation(_) => ReportPresentation::METHOD_NAME,
             Self::CreateProject(_) => CreateProject::METHOD_NAME,
             Self::ListSamples(_) => ListSamples::METHOD_NAME,
             Self::RefreshFragments(_) => RefreshFragments::METHOD_NAME,

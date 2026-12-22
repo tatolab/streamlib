@@ -15,7 +15,7 @@ use super::super::super::pass_declaration::{
 };
 use super::super::{
     AfterTheGraph, GraphAccess, GraphPassKind, GraphResource, GraphResourceKey, PassOfTheGraph,
-    RenderGraphOfOneCompile, SubresourceState, compile_the_render_graph,
+    RenderGraphOfOneCompile, SubresourceState, SubresourcesWritten, compile_the_render_graph,
     dependencies_between_the_passes, keeps_every_dependency, kind_of_the_access, shader_stages_of,
 };
 use super::reference_checker::check_against_the_reference;
@@ -99,6 +99,7 @@ fn scene_render_graph() -> RenderGraphOfOneCompile {
                 mip_levels,
                 array_layers,
                 aspect,
+                written_before: SubresourcesWritten::default(),
                 entry,
                 rests_in: VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
                 after_the_graph: match declared {

@@ -406,7 +406,7 @@ impl RhiCommandRecorder {
     /// refused pass records nothing.
     pub(crate) fn check_an_offscreen_graphics_pass<'draw>(
         &mut self,
-        draw_bindings: &'draw crate::vulkan::rhi::StagedKernelBindings,
+        draw_bindings: &'draw crate::vulkan::rhi::StagedGraphicsDrawBindings,
         slot: u32,
         color_targets: &[crate::vulkan::rhi::OffscreenColorTarget<'_>],
         depth_target: Option<crate::vulkan::rhi::OffscreenDepthTarget<'_>>,
@@ -462,10 +462,11 @@ impl RhiCommandRecorder {
         self.host_inner_mut().wait_for_completion()
     }
 
-    /// Write a timestamp at the start and end of every later recording. See
+    /// Write a timestamp at the start and end of every later recording, with
+    /// room for `marks` marks between them at least. See
     /// [`RhiCommandRecorderInner::time_each_recording_on_the_gpu`].
-    pub fn time_each_recording_on_the_gpu(&mut self) -> Result<bool> {
-        self.host_inner_mut().time_each_recording_on_the_gpu()
+    pub fn time_each_recording_on_the_gpu(&mut self, marks: u32) -> Result<bool> {
+        self.host_inner_mut().time_each_recording_on_the_gpu(marks)
     }
 
     /// How long the GPU spent on the latest submission, once it has completed.

@@ -38,6 +38,7 @@ use streamlib_surface_client::{
 use crate::apple::iosurface::{
     RetainedIOSurfaceSharedAcrossThreads, create_iosurface_mach_send_right,
 };
+use crate::core::bytes_read_from_a_helper_process::BytesReadFromAHelperProcess;
 use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
     RefusalOfACheckOutThatWaitedForItsWrites, SURFACE_RESOURCE_TYPE_PIXEL_BUFFER,
     SURFACE_RESOURCE_TYPE_TEXTURE, answer_release_check_out, answer_unregister,
@@ -410,6 +411,9 @@ struct ConnectedSurfaceSharePeer {
     observed_runtime_id: Option<String>,
     pool_slot_keys_handed_an_iosurface: PoolSlotKeysHandedAnIOSurfaceOnThisConnection,
     claimant_process_handed_a_column: Option<GpuPoolClaimantProcess>,
+    /// What the engine reads from the peer's process over all of its sockets
+    /// and ports.
+    bytes_read_from_the_peer: Arc<BytesReadFromAHelperProcess>,
 }
 
 impl ConnectedSurfaceSharePeer {

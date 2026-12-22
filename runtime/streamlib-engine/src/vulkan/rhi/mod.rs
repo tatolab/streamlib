@@ -29,7 +29,7 @@ pub(crate) use command_recording_and_sync::vulkan_command_queue::VulkanCommandQu
 pub(crate) use command_recording_and_sync::vulkan_queue_submission_completion::HostVulkanQueueSubmissionsSnapshot;
 pub(crate) use command_recording_and_sync::vulkan_queue_submissions_using_a_resource::HostVulkanQueueSubmissionsUsingAResource;
 pub use device::host_marker::HostMarker;
-pub(crate) use device::host_waits_on_gpu_work::this_threads_host_waits_on_gpu_work;
+pub(crate) use device::host_waits_on_gpu_work::timing_this_threads_host_waits_on_gpu_work;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use device::vulkan_device::OneShotSubmissionInFlight;
 pub use device::vulkan_device::PixelBufferUploadFinalTextureLayout;
@@ -81,7 +81,8 @@ pub(crate) use device::vulkan_validation_messenger::VulkanValidationMessageCount
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::RhiCommandRecorderInner;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
-    ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,
+    ARecordingSubmittedWithOthers, each_timeline_once_at_its_highest_value,
+    submit_each_recording_with_the_others,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use command_recording_and_sync::vulkan_command_recorder::{
@@ -107,11 +108,11 @@ pub use kernels::vulkan_compute_kernel::{ComputeKernelDispatch, VulkanComputeKer
 pub(crate) use streamlib_consumer_rhi::SampledImageReadLayout;
 
 pub(crate) use kernels::vulkan_graphics_kernel::{
-    AttachmentStore, OffscreenPassChecked, StagedKernelBindings, VulkanGraphicsKernelInner,
+    AttachmentStore, OffscreenPassChecked, VulkanGraphicsKernelInner,
 };
 pub use kernels::vulkan_graphics_kernel::{
     OffscreenAttachmentStart, OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw,
-    VulkanGraphicsKernel,
+    StagedGraphicsDrawBindings, VulkanGraphicsKernel,
 };
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

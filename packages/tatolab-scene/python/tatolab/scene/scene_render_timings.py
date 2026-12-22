@@ -146,7 +146,9 @@ class EachFrameRecorded:
                 attributes["cpu_ms_through_the_submit"] = passes.cpu_ms_through_the_submit
             if passes.gpu_wait_ms is not None:
                 attributes["gpu_wait_ms"] = passes.gpu_wait_ms
-            if passes.gpu_time_of_each_pass:
+            if passes.passes_without_a_gpu_time and passes.gpu_execution_ms is not None:
+                attributes["gpu_ms"] = passes.gpu_execution_ms
+            elif passes.gpu_time_of_each_pass:
                 attributes["gpu_ms"] = sum(milliseconds for _, milliseconds in passes.gpu_time_of_each_pass)
             attributes.update(the_frames_submission_split(passes, pass_list_ms))
             for name, count in (
@@ -156,6 +158,10 @@ class EachFrameRecorded:
                     passes.bytes_of_the_requests_the_engine_read_from_this_helper,
                 ),
                 ("host_waits_on_gpu_work_ms", passes.host_waits_on_gpu_work_ms),
+                (
+                    "host_waits_on_gpu_work_in_the_submission_ms",
+                    passes.host_waits_on_gpu_work_in_the_submission_ms,
+                ),
                 ("frames_in_flight", passes.frames_in_flight),
                 ("frame_program_tick", passes.frame_program_tick),
                 ("frame_program_epoch", passes.frame_program_epoch),

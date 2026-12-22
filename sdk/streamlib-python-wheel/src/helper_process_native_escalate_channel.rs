@@ -25,6 +25,10 @@ const NATIVE_ESCALATE_ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
 /// The escalate frame tag the parent dispatches on.
 const ESCALATE_REQUEST_RPC: &str = "escalate_request";
 
+/// The op running a pass list, which the bridge's own socket carries, in order
+/// with the node's other pass lists; the parent refuses it here.
+const ESCALATE_OP_DECLARING_A_FRAME_PROGRAM: &str = "declare_frame_program";
+
 /// This helper's native escalate socket, once a round trip broke it `None`:
 /// a socket that timed out may still deliver the late answer, which would be
 /// read as the next request's.
@@ -65,7 +69,8 @@ impl HelperProcessNativeEscalateChannel {
     }
 
     /// Send `op` (an object naming its `op`) and return the parent's `ok`
-    /// answer, or the parent's refusal or the channel's failure as text.
+    /// answer, or the parent's refusal or the channel's failure as text. A pass
+    /// list is refused unsent.
     pub(crate) fn request_from_parent(
         &self,
         mut op: serde_json::Value,
@@ -75,6 +80,11 @@ impl HelperProcessNativeEscalateChannel {
             .and_then(|op_name| op_name.as_str())
             .unwrap_or("unnamed")
             .to_string();
+        if op_name == ESCALATE_OP_DECLARING_A_FRAME_PROGRAM {
+            return Err(format!(
+                "{op_name:?} goes to the parent over the bridge, never the native escalate channel"
+            ));
+        }
         let request_id = format!(
             "native-{}-{}",
             std::process::id(),
@@ -192,6 +202,22 @@ mod tests {
             .expect_err("the parent refuses");
         assert_eq!(refusal, "no such surface");
         parent.join().expect("the parent stand-in");
+    }
+
+    #[test]
+    fn a_pass_list_is_never_sent() {
+        let (child_end, mut parent_end) = UnixStream::pair().expect("socketpair");
+        let channel = HelperProcessNativeEscalateChannel::over(child_end);
+        let refusal = channel
+            .request_from_parent(serde_json::json!({"op": "declare_frame_program"}))
+            .expect_err("a pass list is refused");
+        assert!(refusal.contains("over the bridge"), "{refusal}");
+        drop(channel);
+        let mut sent = Vec::new();
+        parent_end
+            .read_to_end(&mut sent)
+            .expect("what was sent reads");
+        assert!(sent.is_empty(), "{sent:?}");
     }
 
     #[test]

@@ -40,7 +40,7 @@ from tatolab.sdk import (
 )
 from tatolab.sdk.stream_facts import PacketsStreamFacts, PortStreamFacts
 
-from . import _native
+from . import _webrtc_native
 
 TRACKS_INPUT_PORT = "tracks"
 ENCODED_VIDEO_OUTPUT_PORT = "encoded_video"
@@ -193,7 +193,7 @@ class WhipSessionPublishing:
     def __init__(self, url: str, bearer_token: "str | None") -> None:
         self._url = url
         self._bearer_token = bearer_token
-        self._session: "_native.WhipSession | None" = None
+        self._session: "_webrtc_native.WhipSession | None" = None
         self._inbound_links: "list[str]" = []
         self._track_by_inbound_link: "dict[str, PublishedTrack]" = {}
         self._inbound_links_awaiting_a_group_start: "set[str]" = set()
@@ -230,7 +230,7 @@ class WhipSessionPublishing:
             )
         self._inbound_links_awaiting_a_group_start = set(self._inbound_links)
 
-        self._session = _native.WhipSession(self._url, self._bearer_token)
+        self._session = _webrtc_native.WhipSession(self._url, self._bearer_token)
         if tracks_of_a_connected_session is not None and all(
             inbound_link in tracks_of_a_connected_session for inbound_link in self._inbound_links
         ):
@@ -362,7 +362,7 @@ class WhipSessionPublishing:
         )
         log.info("WhipPublisher: the relay accepted the session")
 
-    def _connected_session(self) -> "_native.WhipSession":
+    def _connected_session(self) -> "_webrtc_native.WhipSession":
         if self._session is None:
             raise RuntimeError(
                 "WhipPublisher: process() ran before setup() opened the session"
@@ -514,7 +514,7 @@ def WhepPlayer(
     del encoded_video, encoded_audio
     # Both outputs go to a reading thread of this wheel's Rust, which writes every frame with no
     # Python attached.
-    reading_thread = _native.WhepPlayerThread(
+    reading_thread = _webrtc_native.WhepPlayerThread(
         ctx.open_module_host_table(
             output_ports=[ENCODED_VIDEO_OUTPUT_PORT, ENCODED_AUDIO_OUTPUT_PORT]
         )

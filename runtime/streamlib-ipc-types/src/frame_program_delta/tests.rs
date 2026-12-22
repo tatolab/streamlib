@@ -31,7 +31,7 @@ fn a_frame_program_delta_is_its_header_resets_imports_and_arena_at_their_offsets
         [
             offset_of!(FrameProgramDeltaImportedSlot, pool),
             offset_of!(FrameProgramDeltaImportedSlot, slot),
-            offset_of!(FrameProgramDeltaImportedSlot, pad),
+            offset_of!(FrameProgramDeltaImportedSlot, ready_or_previous),
             offset_of!(FrameProgramDeltaImportedSlot, generation),
         ],
         [0, 16, 20, 24]
@@ -47,7 +47,7 @@ fn a_frame_program_delta_is_its_header_resets_imports_and_arena_at_their_offsets
 fn a_frame_program_tick_answer_is_its_outcome_refusal_timings_socket_bytes_exports_and_gpu_times_at_their_offsets()
  {
     use std::mem::offset_of;
-    assert_eq!(std::mem::size_of::<FrameProgramTickAnswered>(), 2_016);
+    assert_eq!(std::mem::size_of::<FrameProgramTickAnswered>(), 2_024);
     assert_eq!(std::mem::align_of::<FrameProgramTickAnswered>(), 8);
     assert_eq!(
         [
@@ -67,20 +67,27 @@ fn a_frame_program_tick_answer_is_its_outcome_refusal_timings_socket_bytes_expor
             offset_of!(FrameProgramTickAnswered, cpu_ns_through_the_submit),
             offset_of!(FrameProgramTickAnswered, gpu_wait_ns),
             offset_of!(FrameProgramTickAnswered, binding_resolution_ns),
-            offset_of!(FrameProgramTickAnswered, bytes_read_from_the_helpers_socket),
+            offset_of!(
+                FrameProgramTickAnswered,
+                bytes_read_from_the_helpers_sockets
+            ),
             offset_of!(FrameProgramTickAnswered, handled_ns),
             offset_of!(FrameProgramTickAnswered, decode_ns),
             offset_of!(
                 FrameProgramTickAnswered,
-                bytes_of_requests_read_from_the_helpers_socket
+                bytes_of_requests_read_from_the_helpers_sockets
             ),
             offset_of!(FrameProgramTickAnswered, host_waits_on_gpu_work_ns),
+            offset_of!(
+                FrameProgramTickAnswered,
+                host_waits_on_gpu_work_in_the_submission_ns
+            ),
             offset_of!(FrameProgramTickAnswered, exported),
             offset_of!(FrameProgramTickAnswered, gpu_times),
         ],
         [
             0, 8, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 64, 72, 80, 88, 96, 104, 112, 120,
-            128, 480
+            128, 136, 488
         ]
     );
     assert_eq!(
@@ -96,9 +103,10 @@ fn a_frame_program_tick_answer_is_its_outcome_refusal_timings_socket_bytes_expor
             std::mem::size_of::<FrameProgramAnsweredGpuTime>(),
             offset_of!(FrameProgramAnsweredGpuTime, tick),
             offset_of!(FrameProgramAnsweredGpuTime, pass),
+            offset_of!(FrameProgramAnsweredGpuTime, passes_left_out),
             offset_of!(FrameProgramAnsweredGpuTime, gpu_ns),
         ],
-        [24, 0, 8, 16]
+        [24, 0, 8, 12, 16]
     );
     assert_eq!(
         // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
@@ -171,10 +179,10 @@ fn a_refusal_names_its_pass_and_subject_or_the_sentinel() {
 /// entry naming the sentinel place, which no entry of a pass names.
 #[test]
 fn a_whole_tick_s_gpu_time_is_an_entry_naming_the_whole_tick_sentinel_pass() {
-    let whole = FrameProgramAnsweredGpuTime::of_the_whole_tick(9, 1_500);
+    let whole = FrameProgramAnsweredGpuTime::of_the_whole_tick(9, 1_500, 4);
     assert_eq!(
-        (whole.tick, whole.pass, whole.gpu_ns),
-        (9, FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS, 1_500)
+        (whole.tick, whole.pass, whole.gpu_ns, whole.passes_left_out),
+        (9, FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS, 1_500, 4)
     );
     assert!(whole.is_of_the_whole_tick());
     let one_pass = FrameProgramAnsweredGpuTime::of_a_pass(9, 3, 700).expect("a pass's place");
@@ -205,7 +213,7 @@ fn an_exported_frame_and_an_imported_slot_carry_a_pool_slot_frame() {
     let imported = FrameProgramDeltaImportedSlot {
         pool: [9; 16],
         slot: 3,
-        pad: 0,
+        ready_or_previous: 0,
         generation: 41,
     };
     assert_eq!(
@@ -242,7 +250,7 @@ fn an_answer_s_outcome_and_refusal_codes_read_back_as_what_they_name() {
         FrameProgramTickOutcome::try_from(0),
         Err(UnknownFrameProgramCode(0))
     );
-    for code in 0..=13 {
+    for code in 0..=14 {
         let refusal = FrameProgramTickRefusal::try_from(code).expect("a refusal's code");
         assert_eq!(refusal as u32, code);
         let mut answered = FrameProgramTickAnswered::of(1, 2, 3, FrameProgramTickOutcome::Refused);
@@ -250,8 +258,8 @@ fn an_answer_s_outcome_and_refusal_codes_read_back_as_what_they_name() {
         assert_eq!(answered.refusal(), Some(refusal));
     }
     assert_eq!(
-        FrameProgramTickRefusal::try_from(14),
-        Err(UnknownFrameProgramCode(14))
+        FrameProgramTickRefusal::try_from(15),
+        Err(UnknownFrameProgramCode(15))
     );
 }
 

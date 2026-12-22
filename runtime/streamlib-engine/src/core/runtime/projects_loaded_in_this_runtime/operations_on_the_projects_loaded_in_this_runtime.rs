@@ -7,9 +7,9 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    AudioCaptureDeviceKindOnTheWire, AudioCaptureDeviceOnTheWire, DescribeRuntimeToolResult,
-    ListAudioCaptureDevicesToolResult, ListSamplesToolResult, ListVideoCaptureDevicesToolResult,
-    VideoCaptureDeviceOnTheWire,
+    AudioCaptureDeviceKindOnTheWire, AudioCaptureDeviceOnTheWire, BeatAsAPresenterFindsIt,
+    DescribeRuntimeToolResult, ListAudioCaptureDevicesToolResult, ListSamplesToolResult,
+    ListVideoCaptureDevicesToolResult, VideoCaptureDeviceOnTheWire,
 };
 
 use crate::core::NodeDescriptor;
@@ -17,9 +17,9 @@ use crate::core::compiler::compiler_ops::extension_code_checked_against_the_kit:
     ExtensionCodeCheck, ExtensionSdkKitTemplate,
 };
 use crate::core::context::{
-    AudioCaptureDevice, AudioCaptureDeviceKind, AudioDeviceBackend, ProjectClockReading,
-    VideoCaptureDevice, VideoDeviceBackend, list_audio_capture_devices, probe_audio_device_backend,
-    probe_video_device_backend,
+    AudioCaptureDevice, AudioCaptureDeviceKind, AudioDeviceBackend, PresentationReported,
+    ProjectClockReading, VideoCaptureDevice, VideoDeviceBackend, list_audio_capture_devices,
+    probe_audio_device_backend, probe_video_device_backend,
 };
 use crate::core::descriptors::PinConversion;
 use crate::core::error::Result;
@@ -210,6 +210,14 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
 
     /// [`Runner::set_project_time_held`].
     fn set_project_time_held(&self, project_id: &str, held: bool) -> Result<()>;
+
+    /// [`Runner::report_presentation`].
+    fn report_presentation(
+        &self,
+        project_id: &str,
+        presenter: &str,
+        presentation: PresentationReported,
+    ) -> Result<BeatAsAPresenterFindsIt>;
 
     /// [`Runner::lock_the_python_requirements_of_the_project_in`].
     fn lock_the_python_requirements_of_the_project_in(
@@ -456,6 +464,15 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
 
     fn set_project_time_held(&self, project_id: &str, held: bool) -> Result<()> {
         Runner::set_project_time_held(self, project_id, held)
+    }
+
+    fn report_presentation(
+        &self,
+        project_id: &str,
+        presenter: &str,
+        presentation: PresentationReported,
+    ) -> Result<BeatAsAPresenterFindsIt> {
+        Runner::report_presentation(self, project_id, presenter, presentation)
     }
 
     fn lock_the_python_requirements_of_the_project_in(

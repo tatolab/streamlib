@@ -26,9 +26,9 @@ use crate::core::context::{
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::{
     FrameProgramChannelOfTheEngine, FrameProgramChannelWorkerWake, FrameProgramDelta,
-    FrameProgramTickAnswered, Iceoryx2Node,
+    FrameProgramTickAnswered, FrameProgramTickOutcome, FrameProgramTickRefusal, Iceoryx2Node,
 };
-use crate::vulkan::rhi::this_threads_host_waits_on_gpu_work;
+use crate::vulkan::rhi::timing_this_threads_host_waits_on_gpu_work;
 
 /// What fails the helper's node, saying why.
 pub(crate) type FailTheNode = Arc<dyn Fn(String) + Send + Sync>;
@@ -149,9 +149,22 @@ impl WhatANodesFrameProgramTicksRunAgainst {
         delta: &FrameProgramDelta,
         turn: FrameProgramTickTurnToSubmit,
     ) -> FrameProgramTickAnswered {
-        let waited_before = this_threads_host_waits_on_gpu_work();
         let tick_began_at_machine_ns = machine_monotonic_now_ns();
-        let answered = run_a_frame_program_tick(&self.sandbox, registry, delta, turn);
+        let (answered, waited) = timing_this_threads_host_waits_on_gpu_work(|| {
+            run_a_frame_program_tick(&self.sandbox, registry, delta, turn)
+        });
+        if answered.outcome() == Some(FrameProgramTickOutcome::StaleEpoch)
+            || answered.refusal() == Some(FrameProgramTickRefusal::TickAlreadyPast)
+        {
+            tracing::warn!(
+                node = self.node_run_id,
+                program_id = delta.program_id,
+                tick = delta.tick,
+                epoch = delta.epoch,
+                current_epoch = answered.current_epoch,
+                "a frame program's tick is refused: it was built for an epoch or a tick already past"
+            );
+        }
         if let Some(render_submissions) = &self.render_submissions {
             render_submissions.publish_the_tick_answered(
                 &answered,
@@ -159,11 +172,7 @@ impl WhatANodesFrameProgramTicksRunAgainst {
                 machine_monotonic_now_ns(),
             );
         }
-        log_a_host_wait_on_the_gpu(
-            &self.node_run_id,
-            A_FRAME_PROGRAM_TICK,
-            this_threads_host_waits_on_gpu_work() - waited_before,
-        );
+        log_a_host_wait_on_the_gpu(&self.node_run_id, A_FRAME_PROGRAM_TICK, waited);
         answered
     }
 }
@@ -209,7 +218,7 @@ pub(crate) fn the_engines_frame_program_tick(
             .run_in_its_compile(
                 &run_against.node_run_id,
                 *worker_number,
-                delta.program_id,
+                (delta.program_id, delta.frame_number),
                 || project_clock.how_a_collection_of_frame_program_ticks_compiles(),
                 |turn| run_against.run_the_tick(&registry, delta, turn),
             ) {
@@ -309,7 +318,7 @@ fn spawn_the_frame_program_worker(
 }
 
 /// Answer each delta on `channel` with what the tick dispatch makes of it,
-/// carrying the bytes the bridge has read from the helper's socket by then,
+/// carrying the bytes the engine has read from the helper's sockets by then,
 /// in arrival order, waiting on the channel between them with no timeout,
 /// until the subprocess is given up on; its bridge's teardown wakes the
 /// wait. Each tick holds the tick-running lock, and a delta taken or ticked
@@ -336,10 +345,12 @@ fn frame_program_worker_loop(
             }
             match ticked {
                 Ok(answer) => Some(FrameProgramTickAnswered {
-                    bytes_read_from_the_helpers_socket: parent_side
-                        .bytes_read_from_the_subprocess(),
-                    bytes_of_requests_read_from_the_helpers_socket: parent_side
-                        .bytes_of_requests_read_from_the_subprocess(),
+                    bytes_read_from_the_helpers_sockets: parent_side
+                        .bytes_read_from_the_subprocess
+                        .every_byte(),
+                    bytes_of_requests_read_from_the_helpers_sockets: parent_side
+                        .bytes_read_from_the_subprocess
+                        .bytes_of_requests(),
                     handled_ns: nanoseconds_of(handling_started.elapsed()),
                     ..answer
                 }),

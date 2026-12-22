@@ -12,6 +12,7 @@ use std::sync::Arc;
 use super::GpuContext;
 use super::pass_lists_in_flight::PassListInFlight;
 use super::pass_lowering::{LoweredPassNamed, SurfaceHeldByTheEngine};
+use crate::core::Result;
 use crate::core::context::pass_declaration::{
     AccessUsage, ClearValue, ComputePass, DeclaredKernel, DeclaredTextureDescriptor,
     ExportedTexture, KernelInterface, PassDeclaration, PassKind, PassStages, ResourceAccess,
@@ -312,12 +313,42 @@ impl OnePassOverASurface {
         source: &PixelBuffer,
         destination_id: &str,
     ) -> Self {
+        Self::copying(
+            gpu,
+            "a-pixel-buffer",
+            BoundResource::PixelBuffer(source.clone()),
+            destination_id,
+        )
+    }
+
+    /// A copy of the first level of `source_id` into that of `destination_id`.
+    pub(crate) fn copying_the_texture(
+        gpu: &GpuContext,
+        source_id: &str,
+        destination_id: &str,
+    ) -> Self {
+        let source = gpu
+            .producer_registered_texture_for_surface_id(source_id)
+            .expect("the source is registered");
+        Self::copying(
+            gpu,
+            source_id,
+            BoundResource::Texture(source),
+            destination_id,
+        )
+    }
+
+    fn copying(
+        gpu: &GpuContext,
+        source_id: &str,
+        source: BoundResource,
+        destination_id: &str,
+    ) -> Self {
         let destination = gpu
             .producer_registered_texture_for_surface_id(destination_id)
             .expect("the destination is registered");
         let mut bound = PassListBoundForOneSubmission::default();
-        let source = bound
-            .resource_of_the_surface("a-pixel-buffer", BoundResource::PixelBuffer(source.clone()));
+        let source = bound.resource_of_the_surface(source_id, source);
         let destination =
             bound.resource_of_the_surface(destination_id, BoundResource::Texture(destination));
         let side = |resource, usage| {
@@ -326,7 +357,7 @@ impl OnePassOverASurface {
         };
         bound
             .push(PassDeclaration {
-                name: "copy the pixel buffer".to_owned(),
+                name: "copy into the destination".to_owned(),
                 kind: PassKind::Copy,
                 accesses: vec![
                     side(source, AccessUsage::TransferSource),
@@ -447,21 +478,37 @@ impl OnePassOverASurface {
     }
 
     /// Submit the list together with `later`, each recorded before either is
-    /// submitted, and finish both.
-    pub(crate) fn run_together_with(self, later: Self) {
-        let prepared = [self.lowered, later.lowered]
+    /// submitted, and finish both; neither has a pass left to run again.
+    pub(crate) fn run_together_with(&mut self, later: &mut Self) {
+        for ran in self.run_together_with_once_prepared(later, || {}) {
+            ran.expect("the list is submitted and completes");
+        }
+    }
+
+    /// The same, running `once_prepared` once both are recorded and neither is
+    /// submitted: what each came to, this list's first.
+    pub(crate) fn run_together_with_once_prepared(
+        &mut self,
+        later: &mut Self,
+        once_prepared: impl FnOnce(),
+    ) -> Vec<Result<()>> {
+        let prepared = [&mut self.lowered, &mut later.lowered]
             .into_iter()
-            .map(|passes| {
+            .map(|lowered| {
+                let passes = std::mem::take(lowered);
                 self.gpu
                     .prepare_the_lowered_passes_to_submit_with_others(passes, None)
             })
             .collect();
-        for list in self.gpu.submit_the_pass_lists_prepared_together(prepared) {
-            self.gpu
-                .wait_for_the_pass_list(list.in_flight.expect("the list is submitted"))
-                .expect("the list completes");
-        }
+        once_prepared();
+        let ran = self
+            .gpu
+            .submit_the_pass_lists_prepared_together(prepared)
+            .into_iter()
+            .map(|list| self.gpu.wait_for_the_pass_list(list.in_flight?).map(|_| ()))
+            .collect();
         expect_no_validation_error_since(&self.gpu, self.validation_errors_before);
+        ran
     }
 
     /// Submit the list, answered before the GPU has run it.

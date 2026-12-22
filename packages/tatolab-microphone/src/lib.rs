@@ -52,7 +52,10 @@ struct CapturedAudioBlockDelivery {
 
 /// One node's microphone: a capture stream opened through the module host
 /// table, published on the node's lent `audio` port.
-#[pyclass(name = "MicrophoneCapture", module = "tatolab.microphone._native")]
+#[pyclass(
+    name = "MicrophoneCapture",
+    module = "tatolab.microphone._microphone_native"
+)]
 struct MicrophoneCapture {
     module_host: ModuleHost,
     /// `None` once closed, its device given back.
@@ -319,7 +322,7 @@ impl Drop for MicrophoneCapture {
 }
 
 #[pymodule]
-fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _microphone_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<MicrophoneCapture>()?;
     Ok(())
 }

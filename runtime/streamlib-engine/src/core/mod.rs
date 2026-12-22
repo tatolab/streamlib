@@ -21,6 +21,7 @@ pub(crate) mod test_support;
 // Customer-facing modules. Module-path stays `pub` so consumers
 // can reach `streamlib::sdk::<name>` via the SDK's per-module
 // re-exports.
+pub(crate) mod bytes_read_from_a_helper_process;
 pub mod child_process_lifetime;
 pub mod child_process_restart_backoff;
 pub mod color;
@@ -78,7 +79,8 @@ pub use context::{
     open_capture_stream_in_requested_format, open_playback_stream_in_requested_format,
     pace_time_ns_on_a_published_clock, platform_audio_clock_for_one_stream,
     probe_audio_device_backend, probe_video_device_backend,
-    project_clock_reading_of_a_published_clock, project_time_ns_on_a_published_clock,
+    project_clock_reading_of_a_published_clock,
+    project_time_ns_at_a_pace_time_on_a_published_clock, project_time_ns_on_a_published_clock,
     step_open_to_depth_on_a_published_clock, texture_pool,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]

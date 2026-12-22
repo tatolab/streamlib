@@ -97,7 +97,7 @@ fn a_pass_whose_writes_nothing_reads_answers_no_gpu_time() {
         .sandbox
         .host_inner()
         .create_command_recorder("culled pass timing support")
-        .and_then(|mut recorder| recorder.time_each_recording_on_the_gpu())
+        .and_then(|mut recorder| recorder.time_each_recording_on_the_gpu(1))
         .expect("whether the queue writes timestamps");
     let expected: &[u16] = if the_queue_writes_timestamps {
         &[1]
@@ -373,4 +373,63 @@ fn a_source_written_between_a_tick_s_plan_and_its_submit_is_copied() {
         source.note_the_access_left(as_painted);
     });
     helper.assert_every_pixel_of_is("in-time-seen", GREEN_RGBA, "the source, painted green");
+}
+
+/// A tick of more passes than an answer has room for answers the times of as
+/// many as fit, its whole time among them, and how many are left out.
+///
+/// Fail-without-fix: mark no more passes than a recorder's first timestamp
+/// pool has room for, and the tick answers no pass's time and leaves none out.
+#[test]
+fn a_tick_of_more_passes_than_an_answer_times_says_how_many_are_left_out() {
+    const PASSES: u32 = 70;
+    let helper = HelperDeclaringPrograms::of_the_node("many_passes_node");
+    let surfaces: Vec<String> = (0..PASSES).map(|pass| format!("many-{pass}")).collect();
+    let _held: Vec<_> = surfaces
+        .iter()
+        .map(|surface| a_registered_texture(&helper.sandbox, surface, SIDE))
+        .collect();
+    let kept = helper.declare_ok(a_program(
+        "many passes",
+        surfaces.iter().map(|surface| a_surface(surface)).collect(),
+        // One draw, and copies of what it drew: a kernel runs in no more
+        // passes of a list than its descriptor ring has slots.
+        std::iter::once(a_draw_pass(a_draw(
+            &helper.paint,
+            0,
+            None,
+            Some(GREEN),
+            a_fixed_square(SIDE),
+        )))
+        .chain((1..PASSES).map(|destination| a_copy(0, destination, None)))
+        .collect(),
+        Vec::new(),
+    ));
+    let the_queue_writes_timestamps = helper
+        .sandbox
+        .host_inner()
+        .create_command_recorder("many passes timing support")
+        .and_then(|mut recorder| recorder.time_each_recording_on_the_gpu(1))
+        .expect("whether the queue writes timestamps");
+    if !the_queue_writes_timestamps {
+        println!("Skipping - this queue writes no timestamps");
+        return;
+    }
+    let mut carried = Vec::new();
+    for tick in 1..=4 {
+        carried.extend_from_slice(
+            helper
+                .tick_ran(&a_delta_of(&kept, tick))
+                .gpu_times_carried(),
+        );
+        read_until_no_list_runs(&helper);
+    }
+    let of_the_first: Vec<_> = carried.iter().filter(|time| time.tick == 1).collect();
+    let whole = of_the_first
+        .iter()
+        .find(|time| time.is_of_the_whole_tick())
+        .expect("the whole tick is timed");
+    let passes_timed = of_the_first.len() - 1;
+    assert!(passes_timed >= 60, "{passes_timed} passes timed");
+    assert_eq!(passes_timed as u32 + whole.passes_left_out, PASSES);
 }

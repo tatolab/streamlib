@@ -51,7 +51,7 @@ fn fill_every_field(delta: &mut FrameProgramDelta) {
         *slot = FrameProgramDeltaImportedSlot {
             pool: [place as u8 + 1; 16],
             slot: place as u32 * 3,
-            pad: 0,
+            ready_or_previous: 0,
             generation: place as u64 + 100,
         };
     }
@@ -87,7 +87,8 @@ fn the_answer_to(delta: &FrameProgramDelta) -> FrameProgramTickAnswered {
         *time = FrameProgramAnsweredGpuTime {
             tick: delta.tick - 1,
             pass: place as u16,
-            pad: [0; 6],
+            pad: [0; 2],
+            passes_left_out: 0,
             gpu_ns: place as u64 * 11,
         };
     }

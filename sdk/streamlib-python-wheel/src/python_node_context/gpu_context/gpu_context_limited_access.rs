@@ -88,16 +88,21 @@ impl PythonGpuContextLimitedAccess {
         &self,
         python: Python<'_>,
         pooled_frame: streamlib::sdk::context::GpuPoolSlotFrameDescriptorBody,
+        beat_tick: Option<i64>,
     ) -> PyResult<Option<PooledGpuFrameClaimHeldByARead>> {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             return python
                 .detach(|| {
-                    exchange_client.note_and_claim_the_pooled_gpu_frame_a_read_carries(pooled_frame)
+                    let claim = exchange_client
+                        .note_and_claim_the_pooled_gpu_frame_a_read_carries(pooled_frame)?;
+                    exchange_client
+                        .note_the_message_that_brought_a_pooled_gpu_frame(&pooled_frame, beat_tick);
+                    Ok(claim)
                 })
                 .map(|claim| claim.map(PooledGpuFrameClaimHeldByARead));
         }
-        let _ = (python, pooled_frame);
+        let _ = (python, pooled_frame, beat_tick);
         Ok(None)
     }
 

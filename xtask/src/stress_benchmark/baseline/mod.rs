@@ -18,7 +18,23 @@ use crate::build_runtime::RuntimeUnitBuildProfile;
 
 /// The version of a baseline's layout, written in it so the gate refuses a layout it does not
 /// read.
-pub const BASELINE_SCHEMA_VERSION: u32 = 3;
+pub const BASELINE_SCHEMA_VERSION: u32 = 4;
+
+/// The layout before, still read: it does not say which waits its CPU wait counts. The gate takes
+/// its baselines from the base branch, so the pull request that brings a layout is judged against
+/// baselines of the one before.
+const BASELINE_SCHEMA_VERSION_BEFORE: u32 = 3;
+
+/// Which waits on the GPU a baseline's CPU wait counts. Only like counts are compared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CpuWaitCounted {
+    /// Every wait of the engine on the GPU for the node from one frame to the next, as a
+    /// measurement counts.
+    EveryWaitOnTheGpu,
+    /// The time from each frame's submit to its answer, and no other wait.
+    EachFramesSubmissionAlone,
+}
 
 /// One stress project in a baseline: its Scene Renders' gated metrics, ranked, and whether they
 /// are of runs on a shared GPU.
@@ -52,6 +68,9 @@ pub struct Baseline {
     pub measured_seconds: f64,
     /// How many runs each stress project's metrics are the medians of.
     pub runs: usize,
+    /// Which waits its CPU wait counts; absent from the layout before, which did not say.
+    #[serde(default)]
+    pub cpu_wait_counts: Option<CpuWaitCounted>,
     pub stress_projects: BTreeMap<String, BaselineStressProject>,
 }
 
@@ -65,6 +84,22 @@ impl Baseline {
             .unwrap_or(self.gpu_shared)
     }
 
+    /// Why a measurement's CPU wait is not compared with this baseline's; `None` where both count
+    /// every wait on the GPU.
+    pub fn why_its_cpu_wait_is_not_compared(&self) -> Option<&'static str> {
+        match self.cpu_wait_counts {
+            Some(CpuWaitCounted::EveryWaitOnTheGpu) => None,
+            Some(CpuWaitCounted::EachFramesSubmissionAlone) => Some(
+                "Its CPU wait is not compared: it counts each frame's submission alone, and a \
+                 measurement counts every wait on the GPU",
+            ),
+            None => Some(
+                "Its CPU wait is not compared: it does not say which waits it counts, and a \
+                 measurement counts every wait on the GPU",
+            ),
+        }
+    }
+
     /// The baseline at `path`, refused for a layout it does not read or a missing reason.
     pub fn read(path: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(path)
@@ -72,8 +107,11 @@ impl Baseline {
         let version: serde_json::Value = serde_json::from_str(&text)
             .with_context(|| format!("the baseline {} is not JSON", path.display()))?;
         anyhow::ensure!(
-            version["schema_version"] == BASELINE_SCHEMA_VERSION,
-            "the baseline {} has schema version {}; this benchmark reads {BASELINE_SCHEMA_VERSION}",
+            [BASELINE_SCHEMA_VERSION, BASELINE_SCHEMA_VERSION_BEFORE]
+                .iter()
+                .any(|read| version["schema_version"] == *read),
+            "the baseline {} has schema version {}; this benchmark reads {BASELINE_SCHEMA_VERSION} \
+             and {BASELINE_SCHEMA_VERSION_BEFORE}",
             path.display(),
             version["schema_version"]
         );
@@ -82,6 +120,12 @@ impl Baseline {
         anyhow::ensure!(
             !baseline.reason.trim().is_empty(),
             "the baseline {} gives no reason it was taken",
+            path.display()
+        );
+        anyhow::ensure!(
+            baseline.schema_version == BASELINE_SCHEMA_VERSION_BEFORE
+                || baseline.cpu_wait_counts.is_some(),
+            "the baseline {} does not say which waits its CPU wait counts, as cpu_wait_counts",
             path.display()
         );
         Ok(baseline)
@@ -160,6 +204,7 @@ impl Baseline {
             gpu_shared,
             measured_seconds: measured_seconds.context("no stress project measured")?,
             runs: most_runs,
+            cpu_wait_counts: Some(CpuWaitCounted::EveryWaitOnTheGpu),
             stress_projects,
         })
     }

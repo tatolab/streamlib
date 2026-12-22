@@ -14,33 +14,33 @@ use tatolab_module_sdk::color_space_names::color_space_named_for_python;
 use tatolab_module_sdk::{ModuleHost, ModuleHostCallTooSlowForAFrame};
 
 create_exception!(
-    _native,
+    _h265_native,
     VideoCodingSessionRefused,
     PyRuntimeError,
     "The codec refused a session: its settings, the device, or the video codec host. The \
      sessions already open keep coding."
 );
 create_exception!(
-    _native,
+    _h265_native,
     VideoCodingSessionRefusedForNow,
     VideoCodingSessionRefused,
     "The GPU lacked something another of its clients may free, such as a video session; a \
      later try may open the session. The sessions already open keep coding."
 );
 create_exception!(
-    _native,
+    _h265_native,
     VideoCodingThreadNotStarted,
     PyRuntimeError,
     "The coding thread did not start: a port it is lent was refused, or the thread itself."
 );
 create_exception!(
-    _native,
+    _h265_native,
     VideoCodingThreadEnded,
     PyRuntimeError,
     "The coding thread has ended, so no session opens on it."
 );
 create_exception!(
-    _native,
+    _h265_native,
     VideoCodingSessionUnanswered,
     PyTimeoutError,
     "The coding thread did not open a session in time; it closes the session if it opens after."
@@ -259,7 +259,7 @@ impl H265DecodeSession {
 }
 
 #[pymodule]
-fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _h265_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<H265EncoderThread>()?;
     module.add_class::<H265EncodeSession>()?;
     module.add_class::<H265DecoderThread>()?;

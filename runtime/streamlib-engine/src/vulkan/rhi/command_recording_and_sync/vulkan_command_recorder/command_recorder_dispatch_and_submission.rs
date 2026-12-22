@@ -61,7 +61,7 @@ impl RhiCommandRecorderInner {
     /// [`crate::vulkan::rhi::VulkanGraphicsKernelInner::check_an_offscreen_pass`].
     pub(crate) fn check_an_offscreen_graphics_pass<'draw>(
         &mut self,
-        draw_bindings: &'draw crate::vulkan::rhi::StagedKernelBindings,
+        draw_bindings: &'draw crate::vulkan::rhi::StagedGraphicsDrawBindings,
         slot: u32,
         color_targets: &[crate::vulkan::rhi::OffscreenColorTarget<'_>],
         depth_target: Option<crate::vulkan::rhi::OffscreenDepthTarget<'_>>,
@@ -70,19 +70,17 @@ impl RhiCommandRecorderInner {
     ) -> Result<OffscreenPassOfARecording<'draw>> {
         self.expect_recording("check_an_offscreen_graphics_pass")?;
         let staged = draw_bindings.staged_through_slot(slot)?;
-        self.keep_a_kernel_recorded(AKernelBeingRecorded::Graphics(draw_bindings.kernel()));
         let kernel = draw_bindings.kernel().host_inner();
-        Ok(OffscreenPassOfARecording {
-            kernel,
-            checked: kernel.check_an_offscreen_pass(
-                slot,
-                staged,
-                color_targets,
-                depth_target,
-                extent,
-                draw,
-            )?,
-        })
+        let checked = kernel.check_an_offscreen_pass(
+            slot,
+            staged,
+            color_targets,
+            depth_target,
+            extent,
+            draw,
+        )?;
+        self.keep_a_kernel_recorded(AKernelBeingRecorded::Graphics(draw_bindings.kernel()));
+        Ok(OffscreenPassOfARecording { kernel, checked })
     }
 
     /// Record `passes`, which draw into the same targets, in one rendering
@@ -437,6 +435,26 @@ impl RhiCommandRecorderInner {
         if !kept_already {
             self.kernels_recorded_since_begin.push(kernel.kept());
         }
+    }
+
+    /// Refuse `kernel` when the open recording recorded it already.
+    pub(super) fn refuse_a_graphics_kernel_already_recorded(
+        &self,
+        kernel: &VulkanGraphicsKernel,
+    ) -> Result<()> {
+        let using_it = kernel.host_inner().submissions_using_it();
+        if self
+            .kernels_recorded_since_begin
+            .iter()
+            .any(|recorded| std::ptr::eq(recorded.submissions_using_it(), using_it))
+        {
+            return Err(Error::GpuError(format!(
+                "RhiCommandRecorder '{}': a kernel drawn on its own is recorded once in a \
+                 recording, and this one was recorded already",
+                self.label
+            )));
+        }
+        Ok(())
     }
 
     /// Note the latest submission on every kernel it recorded, so each one's

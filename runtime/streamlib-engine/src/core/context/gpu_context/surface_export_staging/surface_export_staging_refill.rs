@@ -139,6 +139,7 @@ impl GpuContext {
                 Some(TextureLayoutSettledByThisCopy {
                     registration: registration.clone(),
                     settled_layout,
+                    wrote_the_texture: false,
                 })
             }
             ResolvedSurfaceBacking::PixelBuffer(pixel_buffer) => {

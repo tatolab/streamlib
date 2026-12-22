@@ -10,7 +10,8 @@ the render's frame stretches. So each inference waits for its turn: until the GP
 renders' newest submission, and, when too little of the render's frame is left before its next
 submission, until that one is done too. A frame that finds the render behind, its frames piling
 up on the GPU, is skipped, though never two in a row, so the model keeps running whatever the
-render does.
+render does. A project whose clock steps, a stepped one or a scaled one above 1x, waits for the
+model at each step, so there every frame is inferred at once and none is skipped.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import time
 from dataclasses import dataclass
 from typing import Protocol
 
-from tatolab.sdk import RenderSubmissionsReading, log, monotonic_now_ns
+from tatolab.sdk import ProjectClockReading, RenderSubmissionsReading, log, monotonic_now_ns
 
 __all__ = ["InferencePacedAroundTheRender", "InferenceTurn", "the_inference_s_turn"]
 
@@ -43,7 +44,10 @@ FRAME_SKIPPED_RECORD_MESSAGE = "A model skipped a frame while the render ran beh
 
 
 class ReadsTheRenderSubmissions(Protocol):
-    """What an inference's wait reads the project's renders through: a node's context."""
+    """What an inference's wait reads the project's clock and renders through: a node's context."""
+
+    @property
+    def project_clock(self) -> "ProjectClockReading": ...
 
     @property
     def render_submissions(self) -> "RenderSubmissionsReading | None": ...
@@ -138,7 +142,11 @@ class InferencePacedAroundTheRender:
         frame is to be skipped. A wait asks again each time it ends, as the renders have
         submitted meanwhile, and ends at the latest `LONGEST_AN_INFERENCE_WAITS_IN_THE_RENDER_S_FRAMES`
         of the render's frames after it began, or as `the_longest_an_inference_waits_ns` says
-        while the render's cadence is not known yet."""
+        while the render's cadence is not known yet. On a clock that steps, the turn is now: what
+        a step gives may not depend on how busy the GPU was."""
+        if ctx.project_clock.step_ns is not None:
+            self.skipped_the_frame_before = False
+            return True
         began_ns = monotonic_now_ns()
         longest_wait_until_ns: "int | None" = None
         while True:

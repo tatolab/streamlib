@@ -15,8 +15,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateResponseGpuTimeOfOnePass, EscalateResponseGpuTimesOfACompletedBatch,
 };
 use crate::core::context::{
-    GpuContext, GraphicsFrameAdmission, GraphicsFrameReservation, GraphicsFramesInFlightOfOneNode,
-    PassListCompletionRead, PassListGpuTimes, PassListInFlight,
+    AFramePastTheBudget, GpuContext, GraphicsFrameAdmission, GraphicsFrameReservation,
+    GraphicsFramesInFlightOfOneNode, PassListCompletionRead, PassListGpuTimes, PassListInFlight,
 };
 use crate::core::error::{Error, Result};
 
@@ -49,6 +49,8 @@ pub(crate) struct PassListsOfOneHelper {
     /// them.
     gpu_times_kept_for_their_programs: HashMap<u64, PassListGpuTimes>,
     frames_in_flight: Option<Arc<GraphicsFramesInFlightOfOneNode>>,
+    /// The frame of the node a batch was last admitted for.
+    latest_frame_admitted: Option<u64>,
 }
 
 /// Whether a batch may submit: admitted, with its frame's reservation where it
@@ -119,6 +121,12 @@ impl PassListsOfOneHelper {
             .map(|handed_off| (handed_off.batch_number, handed_off.in_flight))
     }
 
+    /// Whether a batch of the node's frame `frame_number` was admitted already;
+    /// never for one that names no frame.
+    pub(crate) fn the_frame_was_begun(&self, frame_number: Option<u64>) -> bool {
+        frame_number.is_some() && frame_number == self.latest_frame_admitted
+    }
+
     /// Number the next batch, counted in `frame_number`.
     pub(crate) fn number_the_next_batch(&mut self, frame_number: Option<u64>) -> PassListNumbered {
         let batch_number = self.next_batch_number;
@@ -131,23 +139,30 @@ impl PassListsOfOneHelper {
 
     /// Whether `numbered`'s frame may submit, by the budget of the project
     /// `gpu` serves, reserving the frame where it may; a batch that names no
-    /// frame always may, and reserves nothing.
+    /// frame always may, and reserves nothing. The node is failed through what
+    /// `tells_the_node_it_failed` makes should a frame of it hang. A frame
+    /// past the budget goes as `past_the_budget` says.
     pub(crate) fn admit(
         &mut self,
         gpu: &GpuContext,
         numbered: PassListNumbered,
+        past_the_budget: AFramePastTheBudget,
+        tells_the_node_it_failed: impl FnOnce() -> crate::core::context::TellTheNodeItFailed,
     ) -> Result<PassListAdmission> {
         let Some(frame_number) = numbered.frame_number else {
             return Ok(PassListAdmission::Admitted(None));
         };
-        let frames_of_this_node = Arc::clone(self.frames_of_this_node(gpu));
+        let frames_of_this_node =
+            Arc::clone(self.frames_of_this_node(gpu, tells_the_node_it_failed));
         Ok(
             match gpu.graphics_frames_in_flight_budget().admit(
                 gpu,
                 &frames_of_this_node,
                 frame_number,
+                past_the_budget,
             )? {
                 GraphicsFrameAdmission::Admitted(reservation) => {
+                    self.latest_frame_admitted = Some(frame_number);
                     PassListAdmission::Admitted(Some(reservation))
                 }
                 GraphicsFrameAdmission::DroppedAtTheFramesInFlightBudget { frames_in_flight } => {
@@ -159,10 +174,14 @@ impl PassListsOfOneHelper {
 
     /// The node's frames counted against the budget of the project `gpu`
     /// serves, counted from the helper's first batch that names a frame.
-    fn frames_of_this_node(&mut self, gpu: &GpuContext) -> &Arc<GraphicsFramesInFlightOfOneNode> {
+    fn frames_of_this_node(
+        &mut self,
+        gpu: &GpuContext,
+        tells_the_node_it_failed: impl FnOnce() -> crate::core::context::TellTheNodeItFailed,
+    ) -> &Arc<GraphicsFramesInFlightOfOneNode> {
         self.frames_in_flight.get_or_insert_with(|| {
             gpu.graphics_frames_in_flight_budget()
-                .count_the_frames_of_a_new_node()
+                .count_the_frames_of_a_new_node(tells_the_node_it_failed())
         })
     }
 

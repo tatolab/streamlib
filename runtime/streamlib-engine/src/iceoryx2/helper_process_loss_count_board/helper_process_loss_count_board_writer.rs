@@ -4,7 +4,7 @@
 //! The board as its helper writes it, and the mirrors each link and output port writes through.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use iceoryx2::port::writer::{EntryHandleMut, Writer};
 use iceoryx2::prelude::*;
@@ -21,6 +21,7 @@ use streamlib_ipc_types::{
 use crate::core::error::{Error, Result};
 use crate::core::graph::NodeTimingsAveragedOverASecond;
 use crate::core::media_clock::MediaClock;
+use crate::iceoryx2::ProjectStepProgressNotifier;
 
 use super::{
     HelperProcessLossCountBoardService, INBOUND_LINK_SLOTS_PER_LOSS_COUNT_BOARD,
@@ -37,6 +38,9 @@ use super::{
 pub struct HelperProcessLossCountBoardWriter {
     service_name: String,
     board_write_handles: HelperProcessLossCountBoardWriteHandles,
+    /// Wakes the project's step coordinator as step progress is written, once
+    /// the helper adopted a clock that may step.
+    step_progress_notifier: OnceLock<ProjectStepProgressNotifier>,
 }
 
 /// One inbound-link slot, and what was last written on it.
@@ -219,6 +223,7 @@ impl HelperProcessLossCountBoardWriter {
                 _writer: writer,
                 _service: service,
             },
+            step_progress_notifier: OnceLock::new(),
         })
     }
 
@@ -292,6 +297,22 @@ impl HelperProcessLossCountBoardWriter {
         })
     }
 
+    /// Wake the project's step coordinator through `step_progress_notifier` as
+    /// the helper's node finishes a callback or takes its depth from here on;
+    /// the first one given is kept.
+    pub fn wake_the_step_coordinator_through(
+        &self,
+        step_progress_notifier: ProjectStepProgressNotifier,
+    ) {
+        let _ = self.step_progress_notifier.set(step_progress_notifier);
+    }
+
+    fn wake_the_step_coordinator(&self) {
+        if let Some(step_progress_notifier) = self.step_progress_notifier.get() {
+            step_progress_notifier.note_step_progress();
+        }
+    }
+
     /// Note a callback of the helper's node started; a step cannot close until
     /// [`Self::note_a_callback_returned`] notes it returned.
     pub fn note_a_callback_started(&self) {
@@ -311,6 +332,7 @@ impl HelperProcessLossCountBoardWriter {
                     .max(finished_step_index.saturating_add(1));
             }
         });
+        self.wake_the_step_coordinator();
     }
 
     /// Note the depth the helper's node waits at in each step among the project's nodes that
@@ -320,6 +342,7 @@ impl HelperProcessLossCountBoardWriter {
         self.write_on_the_step_progress_entry(|last_written| {
             last_written.waits_at_depth = depth;
         });
+        self.wake_the_step_coordinator();
     }
 
     /// Note whether the helper's reactive node follows the steps of the

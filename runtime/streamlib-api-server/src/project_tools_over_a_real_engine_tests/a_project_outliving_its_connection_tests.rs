@@ -276,6 +276,20 @@ impl OperationsOnTheProjectsLoadedInThisRuntime
             held,
         )
     }
+    fn report_presentation(
+        &self,
+        project_id: &str,
+        presenter: &str,
+        presentation: streamlib::sdk::context::PresentationReported,
+    ) -> Result<streamlib_runtime_client_contract::local_api_wire_contract::BeatAsAPresenterFindsIt>
+    {
+        OperationsOnTheProjectsLoadedInThisRuntime::report_presentation(
+            self.engine.as_ref(),
+            project_id,
+            presenter,
+            presentation,
+        )
+    }
     fn lock_the_python_requirements_of_the_project_in(
         &self,
         project_directory: &Path,

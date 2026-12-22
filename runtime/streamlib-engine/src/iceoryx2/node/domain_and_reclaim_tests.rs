@@ -3,6 +3,7 @@
 
 use super::tests::unique_service_name;
 use super::*;
+use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_within_the_socket_path_budget;
 use crate::iceoryx2::channel_sample_test_support::TestChannelSample;
 use streamlib_runtime_client_contract::streamlib_runtime_directory::current_process_uid;
 
@@ -54,26 +55,6 @@ fn a_domain_root_past_the_socket_path_budget_is_refused_by_name() {
     );
 }
 
-/// A temporary directory short enough that a domain root under it still
-/// fits the socket-path budget.
-///
-/// macOS resolves `TMPDIR` to a per-session `/var/folders/…` path of
-/// roughly fifty bytes, which spends the whole budget before a domain name
-/// is appended. `/tmp` is where the runtime directory resolves there
-/// anyway, so a test domain built under it matches what a real run gets.
-fn domain_root_parent_within_the_socket_path_budget() -> tempfile::TempDir {
-    #[cfg(target_os = "macos")]
-    return crate::core::test_support::at_owner_only_mode(
-        tempfile::Builder::new()
-            .tempdir_in("/tmp")
-            .expect("a temp directory under /tmp"),
-    )
-    .expect("a temp directory under /tmp");
-    #[cfg(not(target_os = "macos"))]
-    return crate::core::test_support::a_temporary_directory_at_owner_only_mode()
-        .expect("a temp directory");
-}
-
 /// Set only in the child process the dead-node test re-runs itself in.
 const DEAD_NODE_CHILD_DOMAIN_ROOT_ENVIRONMENT_VARIABLE: &str =
     "STREAMLIB_TEST_DEAD_NODE_CHILD_ICEORYX2_DOMAIN_ROOT";
@@ -95,7 +76,7 @@ fn a_node_whose_process_was_killed_is_reclaimed_by_the_sweep() {
         unreachable!("SIGKILL to self does not return");
     }
 
-    let domain = domain_root_parent_within_the_socket_path_budget();
+    let domain = a_temporary_directory_within_the_socket_path_budget().expect("a temp directory");
     let domain_root = domain.path().join("iox2");
 
     let child = std::process::Command::new(std::env::current_exe().unwrap())
@@ -200,7 +181,7 @@ fn a_deeper_open_survives_a_shallow_service_a_dead_holder_left_behind() {
         unreachable!("SIGKILL to self does not return");
     }
 
-    let domain = domain_root_parent_within_the_socket_path_budget();
+    let domain = a_temporary_directory_within_the_socket_path_budget().expect("a temp directory");
     let domain_root = domain.path().join("iox2");
 
     // This node is created BEFORE the holder dies and is never replaced, so
@@ -270,7 +251,8 @@ fn an_open_reclaiming_a_dead_holder_logs_its_builder_bounded() {
     let Some(domain_root) =
         std::env::var_os(BOUNDED_RECLAIM_RECORD_CHILD_DOMAIN_ROOT_ENVIRONMENT_VARIABLE)
     else {
-        let domain = domain_root_parent_within_the_socket_path_budget();
+        let domain =
+            a_temporary_directory_within_the_socket_path_budget().expect("a temp directory");
         let domain_root = domain.path().join("iox2");
         let observer =
             crate::core::test_support::rerun_this_test_in_a_child_process_with_environment(
@@ -422,7 +404,7 @@ fn an_iceoryx2_toml_in_the_working_directory_has_no_effect_on_a_node() {
         ),
     )
     .unwrap();
-    let domain = domain_root_parent_within_the_socket_path_budget();
+    let domain = a_temporary_directory_within_the_socket_path_budget().expect("a temp directory");
     let domain_root = domain.path().join("iox2");
 
     let child = std::process::Command::new(std::env::current_exe().unwrap())
@@ -525,8 +507,10 @@ impl Drop for TestDomainPrefixNamingALiveChildProcess {
 
 #[test]
 fn two_test_process_domains_share_neither_files_nor_shared_memory() {
-    let first_domain_root_parent = domain_root_parent_within_the_socket_path_budget();
-    let second_domain_root_parent = domain_root_parent_within_the_socket_path_budget();
+    let first_domain_root_parent =
+        a_temporary_directory_within_the_socket_path_budget().expect("a temp directory");
+    let second_domain_root_parent =
+        a_temporary_directory_within_the_socket_path_budget().expect("a temp directory");
     let first_root = first_domain_root_parent.path().join("iox2");
     let second_root = second_domain_root_parent.path().join("iox2");
     let first_domain_prefix = TestDomainPrefixNamingALiveChildProcess::new();
@@ -589,8 +573,10 @@ fn two_test_process_domains_share_neither_files_nor_shared_memory() {
 fn two_domains_sharing_a_prefix_never_share_a_channel() {
     use crate::iceoryx2::DeliveryProfile;
 
-    let first_domain_root_parent = domain_root_parent_within_the_socket_path_budget();
-    let second_domain_root_parent = domain_root_parent_within_the_socket_path_budget();
+    let first_domain_root_parent =
+        a_temporary_directory_within_the_socket_path_budget().expect("a temp directory");
+    let second_domain_root_parent =
+        a_temporary_directory_within_the_socket_path_budget().expect("a temp directory");
     let first_root = first_domain_root_parent.path().join("iox2");
     let second_root = second_domain_root_parent.path().join("iox2");
     let shared_domain_prefix = TestDomainPrefixNamingALiveChildProcess::new();

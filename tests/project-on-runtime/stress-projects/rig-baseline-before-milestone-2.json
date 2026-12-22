@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "label": "before milestone 2",
   "reason": "The rig's first stress benchmark, one run of each stress project on main before any change to the batch wait, moved to this layout. It records no driver or build profile and no CPU time off the wait, which is not compared with it; two-scene-renders' Scene Renders are placed in the order the run listed them. Its CPU wait is each frame's submission's alone, so a wait anywhere else in the frame is not in it.",
   "captured_at_commit": "ae9dcd8c6",
@@ -10,6 +10,7 @@
   "gpu_shared": false,
   "measured_seconds": 10.0,
   "runs": 1,
+  "cpu_wait_counts": "each_frames_submission_alone",
   "stress_projects": {
     "two-scene-renders": {
       "scene_renders": [

@@ -4,6 +4,8 @@
 //! Which draws share a rendering scope, and how each scope's targets start
 //! and are stored.
 
+use streamlib_consumer_rhi::VulkanLayout;
+
 use super::super::{
     AfterTheGraph, AttachmentStart, CompiledRenderGraph, GraphAccessKind, GraphPassKind,
     PassOfTheGraph, RenderGraphOfOneCompile, SubresourceState, TargetLoad, TargetStore,
@@ -11,9 +13,11 @@ use super::super::{
 };
 use super::reference_checker::check_against_the_reference;
 use super::{
-    RASTER, color_image, color_target, copy, dispatch, draw, golden_lines_of, imported_and_sampled,
+    RASTER, access, color_image, color_target, copy, dispatch, draw, golden_lines_of,
+    imported_and_sampled,
 };
-use crate::vulkan::rhi::AttachmentStore::{self, NotStored, Stored};
+use crate::vulkan::rhi::AttachmentStore::{self, LeftAsItWas, NotStored, Stored};
+use crate::vulkan::rhi::{ImageAspect, VulkanStage};
 
 /// Images 1, 2, 3 and so on, each entering as its state says.
 fn images(entering: &[(SubresourceState, AfterTheGraph)]) -> Vec<super::super::GraphResource> {
@@ -99,6 +103,71 @@ fn draws_over_one_target_share_a_scope_behind_one_barrier() {
         golden_lines_of(&graph),
         [
             "before clear and draw: image 1 levels 0..1 layers 0..1 UNDEFINED -> COLOR: NONE:NONE -> COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE"
+        ]
+    );
+}
+
+/// A color draw over the first image and the depth at 1, of `depth`'s kind.
+fn draw_with_depth(name: &str, color: TargetLoad, depth: GraphAccessKind) -> PassOfTheGraph {
+    let mut pass = draw(name, &[], 0, color);
+    pass.accesses.push(access(1, depth, VulkanStage::NONE));
+    pass
+}
+
+/// A draw that only tests depth joins the scope of one that writes it, whose
+/// store keeps it. In a scope of its own it stores nothing, and a draw that
+/// writes depth opens the next scope behind a barrier.
+///
+/// Fail-without-fix: let the writing draw join, and it writes behind a
+/// barrier that waited on no write; store the depth of the scope that only
+/// tests it, and that is a write nothing is ordered after.
+#[test]
+fn a_draw_that_only_tests_depth_shares_a_scope_but_opens_none_for_a_draw_that_writes_it() {
+    let writes = |load| super::depth_target(load);
+    let tests = GraphAccessKind::DepthTargetOnlyTested;
+    let kept = (SubresourceState::never_written(), AfterTheGraph::KeptAsLeft);
+    let over = |passes| {
+        compiled(RenderGraphOfOneCompile {
+            resources: vec![
+                images(&[kept]).remove(0),
+                super::super::GraphResource {
+                    aspect: ImageAspect::Depth,
+                    rests_in: VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                    ..color_image(2, "depth", kept.0, kept.1)
+                },
+                color_image(3, "elsewhere", kept.0, kept.1),
+            ],
+            passes,
+        })
+        .1
+    };
+
+    let joined = over(vec![
+        draw_with_depth("write", TargetLoad::Clear, writes(TargetLoad::Clear)),
+        draw_with_depth("test", TargetLoad::Keep, tests),
+        draw_with_depth("write again", TargetLoad::Keep, writes(TargetLoad::Keep)),
+    ]);
+    assert_eq!(passes_of_each_scope(&joined), [[0, 1, 2]]);
+    assert_eq!(stores_of_each_scope(&joined), [[Stored, Stored]]);
+
+    let opened_by_a_test = over(vec![
+        draw_with_depth("write", TargetLoad::Clear, writes(TargetLoad::Clear)),
+        draw("sample", &[0], 2, TargetLoad::Clear),
+        draw_with_depth("test", TargetLoad::Keep, tests),
+        draw_with_depth("test again", TargetLoad::Keep, tests),
+        draw_with_depth("write again", TargetLoad::Keep, writes(TargetLoad::Keep)),
+    ]);
+    assert_eq!(
+        passes_of_each_scope(&opened_by_a_test),
+        [vec![0], vec![1], vec![2, 3], vec![4]]
+    );
+    assert_eq!(
+        stores_of_each_scope(&opened_by_a_test),
+        [
+            vec![Stored, Stored],
+            vec![Stored],
+            vec![Stored, LeftAsItWas],
+            vec![Stored, Stored]
         ]
     );
 }

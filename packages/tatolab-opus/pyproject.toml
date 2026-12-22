@@ -38,7 +38,7 @@ Source = "https://github.com/tatolab/streamlib"
 
 [tool.maturin]
 python-source = "python"
-module-name = "tatolab.opus._native"
+module-name = "tatolab.opus._opus_native"
 features = ["pyo3/extension-module"]
 
 # The engine wheel's macOS floor, so this wheel installs wherever that one does.
@@ -56,7 +56,7 @@ pythonVersion = "3.12"
 typeCheckingMode = "standard"
 venvPath = "."
 venv = ".venv"
-# `_native` is a compiled artifact, so a checkout has the stub and not the `.so`
+# `_opus_native` is a compiled artifact, so a checkout has the stub and not the `.so`
 # it describes. `mypy.stubtest` is what checks the stub against the real binary.
 reportMissingModuleSource = "none"
 

@@ -40,7 +40,7 @@ const SMOKE_SURFACE_SIZE: u32 = 64;
     input("output_path", description = "The file the node writes its result to.", value = String, default = String::new()),
 )]
 #[meta(
-    description = "Graphics-kernel smoke test fixture — in its body, creates a graphics kernel via FullAccess, acquires a render-target Texture and runs a single offscreen_render() to assert the binding methods don't panic, then writes the result to the file its output_path names. Smoke-only; pixel correctness not asserted."
+    description = "Graphics-kernel smoke test fixture — in its body, creates a graphics kernel via FullAccess, acquires a render-target Texture and records and submits a single offscreen draw to assert the binding methods don't panic, then writes the result to the file its output_path names. Smoke-only; pixel correctness not asserted."
 )]
 pub fn graphics_kernel_smoke_test(output_path: Input<String>, ctx: &RuntimeContextFullAccess<'_>) {
     // The kernel is built and run once, in the body, with FullAccess.
@@ -117,8 +117,9 @@ fn run_graphics_kernel_smoke(ctx: &RuntimeContextFullAccess<'_>) -> Result<()> {
     };
 
     let variant: u32 = 0;
-    kernel
-        .set_push_constants_value(0, &variant)
+    let mut staged = kernel.begin_draw();
+    staged
+        .set_push_constants_value(&variant)
         .map_err(|e| Error::Runtime(format!("set_push_constants_value: {e}")))?;
 
     let draw = OffscreenDraw::Draw(DrawCall {
@@ -129,20 +130,28 @@ fn run_graphics_kernel_smoke(ctx: &RuntimeContextFullAccess<'_>) -> Result<()> {
         viewport: None,
         scissor: None,
     });
-    kernel
-        .offscreen_render(
-            0,
-            &[OffscreenColorTarget {
-                texture: texture_handle.texture(),
-                mip_level: 0,
-                array_layer: 0,
-                start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 1.0]),
-            }],
-            None,
-            (SMOKE_SURFACE_SIZE, SMOKE_SURFACE_SIZE),
-            draw,
-        )
-        .map_err(|e| Error::Runtime(format!("offscreen_render: {e}")))?;
+    let target = OffscreenColorTarget {
+        texture: texture_handle.texture(),
+        mip_level: 0,
+        array_layer: 0,
+        start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 1.0]),
+    };
+    let mut recorder = full
+        .create_command_recorder("graphics_kernel_smoke")
+        .map_err(|e| Error::Runtime(format!("create_command_recorder: {e}")))?;
+    recorder
+        .begin()
+        .and_then(|()| {
+            recorder.record_an_offscreen_draw(
+                &staged,
+                &[target],
+                None,
+                (SMOKE_SURFACE_SIZE, SMOKE_SURFACE_SIZE),
+                draw,
+            )
+        })
+        .and_then(|()| recorder.submit_and_wait())
+        .map_err(|e| Error::Runtime(format!("the offscreen draw: {e}")))?;
 
     Ok(())
 }

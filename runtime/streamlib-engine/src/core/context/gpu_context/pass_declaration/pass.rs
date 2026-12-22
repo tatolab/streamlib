@@ -239,6 +239,10 @@ pub(crate) enum AccessUsage {
         location: u32,
     },
     DepthTarget,
+    /// The depth target of a draw whose pipeline tests against it and never
+    /// writes it: kept as it is, so other passes may test and sample it in
+    /// any order.
+    DepthTargetOnlyTested,
     /// What a copy or a mip-chain fill reads.
     TransferSource,
     /// What a copy or a mip-chain fill writes.
@@ -258,6 +262,7 @@ impl AccessUsage {
             Self::SampledRead { .. }
             | Self::VertexBuffer { .. }
             | Self::IndexBuffer { .. }
+            | Self::DepthTargetOnlyTested
             | Self::TransferSource => true,
             Self::StorageImage { access, .. } | Self::StorageBuffer { access, .. } => {
                 access.reads()
@@ -275,6 +280,7 @@ impl AccessUsage {
             Self::SampledRead { .. }
             | Self::VertexBuffer { .. }
             | Self::IndexBuffer { .. }
+            | Self::DepthTargetOnlyTested
             | Self::TransferSource => false,
         }
     }
@@ -286,7 +292,16 @@ impl AccessUsage {
 
     /// Whether this is a target a raster pass loads and stores.
     pub(crate) fn is_attachment(self) -> bool {
-        matches!(self, Self::ColorTarget { .. } | Self::DepthTarget)
+        matches!(
+            self,
+            Self::ColorTarget { .. } | Self::DepthTarget | Self::DepthTargetOnlyTested
+        )
+    }
+
+    /// Whether this writes its subresources, or is a target, which a raster
+    /// pass stores even where it only tests it.
+    pub(crate) fn writes_or_is_attachment(self) -> bool {
+        self.writes() || self.is_attachment()
     }
 
     /// The kernel binding this usage names; `None` for one no binding names.
@@ -299,6 +314,7 @@ impl AccessUsage {
             | Self::IndexBuffer { .. }
             | Self::ColorTarget { .. }
             | Self::DepthTarget
+            | Self::DepthTargetOnlyTested
             | Self::TransferSource
             | Self::TransferDestination => None,
         }
@@ -312,7 +328,7 @@ impl AccessUsage {
             }
             Self::VertexBuffer { .. } | Self::IndexBuffer { .. } => PassStages::VERTEX_INPUT,
             Self::ColorTarget { .. } => PassStages::COLOR_ATTACHMENT_OUTPUT,
-            Self::DepthTarget => PassStages::FRAGMENT_TESTS,
+            Self::DepthTarget | Self::DepthTargetOnlyTested => PassStages::FRAGMENT_TESTS,
             Self::TransferSource | Self::TransferDestination => PassStages::TRANSFER,
         }
     }
@@ -333,6 +349,7 @@ impl AccessUsage {
             Self::IndexBuffer { .. } => "the index buffer".to_string(),
             Self::ColorTarget { location } => format!("color target {location}"),
             Self::DepthTarget => "the depth target".to_string(),
+            Self::DepthTargetOnlyTested => "the depth target it only tests".to_string(),
             Self::TransferSource => "the transfer source".to_string(),
             Self::TransferDestination => "the transfer destination".to_string(),
         }

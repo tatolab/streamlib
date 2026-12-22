@@ -26,6 +26,7 @@ mod output;
 mod payload;
 mod posix_shared_memory_headroom;
 mod project_clock_board;
+mod project_step_progress_event;
 mod read_mode;
 
 #[cfg(test)]
@@ -139,5 +140,8 @@ pub use posix_shared_memory_headroom::warn_when_posix_shared_memory_is_short_for
 pub use project_clock_board::{
     ProjectClockBoard, ProjectClockBoardPublishListener, ProjectClockBoardReader,
 };
+pub use project_step_progress_event::ProjectStepProgressNotifier;
 pub use read_mode::ReadMode;
-pub use streamlib_ipc_types::{ProjectClockBoardEntry, ProjectRenderSubmissionsBoardEntry};
+pub use streamlib_ipc_types::{
+    PROJECT_CLOCK_BOARD_MODE_REAL, ProjectClockBoardEntry, ProjectRenderSubmissionsBoardEntry,
+};

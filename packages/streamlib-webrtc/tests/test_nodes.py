@@ -34,8 +34,8 @@ from tatolab.webrtc.nodes import (
     EndpointUrlNotSet,
     PublishedTrack,
     VideoOrAudio,
-    _native,
     _required_url,
+    _webrtc_native,
     published_track_from_upstream_stream_facts,
     refuse_audio_rtp_cannot_carry,
     resolve_track_kind,
@@ -345,7 +345,7 @@ A_REFUSING_ENDPOINT = "https://refusing.example.invalid/whip"
 
 
 class RecordingWhipSession:
-    """A `_native.WhipSession` stand-in keeping what the publisher offered and sent."""
+    """A `_webrtc_native.WhipSession` stand-in keeping what the publisher offered and sent."""
 
     constructed: "list[RecordingWhipSession]" = []
 
@@ -364,7 +364,7 @@ class RecordingWhipSession:
     ) -> None:
         self.offered = (video, audio, audio_channels)
         if self.endpoint_url == A_REFUSING_ENDPOINT:
-            raise _native.WhipSessionNotOpened("WHIP signaling failed: 403 Forbidden")
+            raise _webrtc_native.WhipSessionNotOpened("WHIP signaling failed: 403 Forbidden")
         self.is_connected = True
 
     def write_video_access_unit(self, annex_b_access_unit: Buffer, timestamp_ns: int) -> None:
@@ -393,7 +393,7 @@ def discard_log_record(message: str, **attributes: Any) -> None:
 @pytest.fixture
 def recording_whip_session(monkeypatch) -> "type[RecordingWhipSession]":
     RecordingWhipSession.constructed = []
-    monkeypatch.setattr(_native, "WhipSession", RecordingWhipSession)
+    monkeypatch.setattr(_webrtc_native, "WhipSession", RecordingWhipSession)
     route_every_log_level_to(monkeypatch, discard_log_record)
     return RecordingWhipSession
 
@@ -730,7 +730,7 @@ def test_an_endpoint_opened_while_none_plays_goes_to_the_thread_with_no_dial_in_
     """A WHEP endpoint refuses until its publisher starts, so with none playing the thread dials
     and redials the newest endpoint, and its opening neither waits on a dial nor raises."""
     context = player_wired_to_both_decoders.player_context
-    reading_thread = _native.WhepPlayerThread(
+    reading_thread = _webrtc_native.WhepPlayerThread(
         context.open_module_host_table(
             output_ports=[ENCODED_VIDEO_OUTPUT_PORT, ENCODED_AUDIO_OUTPUT_PORT]
         )
@@ -749,10 +749,10 @@ def test_an_endpoint_opened_while_none_plays_goes_to_the_thread_with_no_dial_in_
 
 
 def test_each_way_a_session_does_not_open_is_its_own_kind():
-    assert issubclass(_native.WhepSignalingFailed, _native.WhepSessionNotOpened)
-    assert issubclass(_native.WhepPeerConnectionFailed, _native.WhepSessionNotOpened)
-    assert issubclass(_native.WhipSignalingFailed, _native.WhipSessionNotOpened)
-    assert issubclass(_native.WhipPeerConnectionFailed, _native.WhipSessionNotOpened)
+    assert issubclass(_webrtc_native.WhepSignalingFailed, _webrtc_native.WhepSessionNotOpened)
+    assert issubclass(_webrtc_native.WhepPeerConnectionFailed, _webrtc_native.WhepSessionNotOpened)
+    assert issubclass(_webrtc_native.WhipSignalingFailed, _webrtc_native.WhipSessionNotOpened)
+    assert issubclass(_webrtc_native.WhipPeerConnectionFailed, _webrtc_native.WhipSessionNotOpened)
 
 
 def test_the_distribution_declares_both_nodes_for_the_node_catalog():

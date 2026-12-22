@@ -143,6 +143,9 @@ impl MachSurfaceShareServiceLoop {
                         pool_slot_keys_handed_an_iosurface:
                             PoolSlotKeysHandedAnIOSurfaceOnThisConnection::default(),
                         claimant_process_handed_a_column: None,
+                        bytes_read_from_the_peer: BytesReadFromAHelperProcess::of_the_process(
+                            sender.pid as u32,
+                        ),
                     },
                 );
             }
@@ -241,6 +244,8 @@ impl MachSurfaceShareServiceLoop {
             );
             return;
         }
+        peer.bytes_read_from_the_peer
+            .count_a_request_read(message.json_payload.len() as u64);
         let (response, reply_ports) =
             match serde_json::from_slice::<serde_json::Value>(&message.json_payload) {
                 Ok(request) => {

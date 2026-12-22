@@ -13,6 +13,7 @@ use super::node_contents_reports::NodeContentsReports;
 use super::node_not_ready_reports::NodeNotReadyReports;
 use super::process_raising_the_node_reports::ProcessRaisingTheNodeReports;
 use super::shared_native_service_lease::SharedNativeServiceLeasesOfOneHelper;
+use crate::core::bytes_read_from_a_helper_process::BytesReadFromAHelperProcess;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestReadInboundLinkStreamFacts, EscalateRequestSetOutputPortStreamFacts,
@@ -57,6 +58,8 @@ pub(crate) struct WhatAHelperPlacedNodeReaches {
     /// The clock of the node's project, whose compile point compiles the node's frame program
     /// ticks while the node is on its beat; `None` for a helper no node's context spawned.
     pub(crate) project_clock_of_the_node: Option<Arc<crate::core::context::ProjectClock>>,
+    /// What the engine reads from the helper's process over all of its sockets.
+    pub(crate) bytes_read_from_the_helper: Arc<BytesReadFromAHelperProcess>,
 }
 
 /// Replace the stream facts the helper's output port carries.

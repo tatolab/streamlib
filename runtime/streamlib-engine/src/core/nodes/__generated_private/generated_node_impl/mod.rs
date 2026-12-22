@@ -72,6 +72,12 @@ pub trait OutOfProcessFarSideLinkDelivery: Send {
         told: &PlaceOnTheBeatToldToAFarSide,
     ) -> Result<()>;
 
+    /// Note the beat inbound links the far side's setup command carried, held as if told them.
+    fn note_the_beat_inbound_links_its_setup_command_carried(
+        &self,
+        beat_inbound_link_ids: Arc<[String]>,
+    );
+
     /// The beat inbound links the far side was last told and took; `None` until it is.
     fn beat_inbound_link_ids_it_was_told(&self) -> Option<Arc<[String]>>;
 
@@ -133,6 +139,10 @@ struct RecordedLinksAndHowTheNextReachesTheFarSide {
     /// The value each of its inputs reads while no link feeds it, by input
     /// name.
     unlinked_input_values: serde_json::Map<String, JsonValue>,
+    /// The beat inbound links of its reactive node as last told on a clock running free of the
+    /// step barrier, which a setup command carries so the node follows the beat from its first
+    /// frame; `None` until told them, and behind the barrier, where each step tells them.
+    beat_inbound_link_ids_told_on_a_free_clock: Option<Arc<[String]>>,
     /// Each function node its islands call, by the breadcrumb number its far
     /// side writes while calling it.
     function_nodes_by_breadcrumb_number: Vec<FunctionNodeNumberedOnTheBreadcrumb>,
@@ -270,12 +280,16 @@ impl RecordedLinksAndHowTheNextReachesTheFarSide {
     }
 
     fn as_setup_command_ports(&self) -> JsonValue {
-        serde_json::json!({
+        let mut ports = serde_json::json!({
             "inputs": self.input_links,
             "outputs": self.output_links,
             "islands": self.function_node_islands_feeding_its_input_ports,
             "input_values": self.unlinked_input_values,
-        })
+        });
+        if let Some(beat_inbound_link_ids) = &self.beat_inbound_link_ids_told_on_a_free_clock {
+            ports["beat_inbound_link_ids"] = serde_json::json!(beat_inbound_link_ids.as_ref());
+        }
+        ports
     }
 }
 
@@ -444,6 +458,7 @@ impl OutOfProcessLinkWiringEnvelope {
                     output_links: Vec::new(),
                     function_node_islands_feeding_its_input_ports: Vec::new(),
                     unlinked_input_values: serde_json::Map::new(),
+                    beat_inbound_link_ids_told_on_a_free_clock: None,
                     function_nodes_by_breadcrumb_number: Vec::new(),
                     stateful_function_node_its_far_side_runs: None,
                     answers_owed_for_link_ends_handed_over_past_the_setup_command: Vec::new(),
@@ -709,21 +724,6 @@ impl OutOfProcessLinkWiringEnvelope {
         recorded
             .delivery_past_its_setup_command()?
             .hand_over_the_unlinked_input_values(&recorded.unlinked_input_values, fired)
-            .map_err(NotHandedToTheFarSide::Refused)
-    }
-
-    /// Tell a far side past its setup command its node's place on its project's beat. Refused,
-    /// as its node not running yet, while the far side has not been sent its setup command.
-    pub(crate) fn tell_a_far_side_past_its_setup_command_its_place_on_the_beat(
-        &self,
-        told: &PlaceOnTheBeatToldToAFarSide,
-    ) -> std::result::Result<(), NotHandedToTheFarSide> {
-        let recorded = self
-            .recorded_links_and_how_the_next_reaches_the_far_side
-            .lock();
-        recorded
-            .delivery_past_its_setup_command()?
-            .tell_the_far_side_its_place_on_the_beat(told)
             .map_err(NotHandedToTheFarSide::Refused)
     }
 
@@ -1174,6 +1174,11 @@ impl OutOfProcessLinkWiringEnvelope {
                 }
             };
 
+        if let Some(beat_inbound_link_ids) = &recorded.beat_inbound_link_ids_told_on_a_free_clock {
+            later_link_delivery.note_the_beat_inbound_links_its_setup_command_carried(Arc::clone(
+                beat_inbound_link_ids,
+            ));
+        }
         for waiting_link in waiting {
             let handed_over = later_link_delivery.hand_over_a_link_wired_after_setup(
                 waiting_link.port_direction,

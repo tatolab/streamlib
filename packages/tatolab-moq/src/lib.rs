@@ -18,6 +18,6 @@ pub mod moq_track_send;
 
 /// The module `tatolab.moq` imports.
 #[pyo3::pymodule]
-fn _native(module: &pyo3::Bound<'_, pyo3::types::PyModule>) -> pyo3::PyResult<()> {
+fn _moq_native(module: &pyo3::Bound<'_, pyo3::types::PyModule>) -> pyo3::PyResult<()> {
     moq_python_bindings::add_the_node_classes_to(module)
 }

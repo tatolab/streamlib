@@ -519,12 +519,14 @@ mod hardware_tests {
 
     use super::{VulkanValidationConfiguration, VulkanValidationMessageCounts};
     use crate::core::rhi::{
-        Texture, TextureDescriptor, TextureFormat, TextureUsages, VulkanLayout,
+        ComputeBindingSpec, ComputeKernelDescriptor, Texture, TextureDescriptor, TextureFormat,
+        TextureUsages, VulkanLayout,
     };
+    use crate::core::test_support::CapturedTracingEvents;
     use crate::host_rhi::HostTextureExt;
     use crate::vulkan::rhi::{
         HostVulkanBuffer, HostVulkanDevice, HostVulkanTexture, ImageCopyRegion, RhiCommandRecorder,
-        VulkanAccess, VulkanStage,
+        VulkanAccess, VulkanComputeKernel, VulkanStage,
     };
 
     /// A device whose validation findings can actually be counted, plus the
@@ -560,9 +562,9 @@ mod hardware_tests {
     )]
     #[test]
     fn a_deliberately_invalid_vulkan_call_moves_the_validation_error_count() {
-        // Abort-on-error is the whole-sweep gate; this test is the one
-        // place that raises a finding on purpose, so under that mode it
-        // would kill the sweep it is meant to keep honest.
+        // Abort-on-error is the whole-sweep gate; this test raises a finding
+        // on purpose, so under that mode it would kill the sweep it is meant
+        // to keep honest.
         if VulkanValidationConfiguration::from_environment().abort_process_on_validation_error {
             println!(
                 "Skipping — STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set, and this test \
@@ -827,5 +829,99 @@ mod hardware_tests {
             after, before,
             "a clean upload → image → readback round trip raised validation findings"
         );
+    }
+
+    /// One dispatch writes a storage buffer and the next reads it with no
+    /// barrier between them: a read-after-write hazard synchronization
+    /// validation sees only through its shader accesses heuristic, since each
+    /// access is made in a shader through a descriptor. So a sweep that raises
+    /// nothing under synchronization validation looked at what shaders do. A
+    /// layer that does not offer the setting fails here.
+    ///
+    /// Fail-without-fix: turn the heuristic off, and nothing is reported.
+    #[cfg_attr(
+        not(feature = "hardware-tests"),
+        ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+    )]
+    #[test]
+    fn a_dispatch_reading_what_another_wrote_with_no_barrier_between_is_reported_under_synchronization_validation()
+     {
+        let configuration = VulkanValidationConfiguration::from_environment();
+        if configuration.abort_process_on_validation_error {
+            println!(
+                "Skipping — STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR is set, and this test \
+                 provokes a validation error on purpose."
+            );
+            return;
+        }
+        let Some((device, _)) = device_counting_validation_messages() else {
+            return;
+        };
+        const ELEMENT_COUNT: u32 = 64;
+        let storage_buffer = || {
+            HostVulkanBuffer::new(&device, u64::from(ELEMENT_COUNT) * 4).expect("a storage buffer")
+        };
+        let (read_first, written_then_read, written_last) =
+            (storage_buffer(), storage_buffer(), storage_buffer());
+        let kernel_copying = |source: &HostVulkanBuffer, destination: &HostVulkanBuffer| {
+            let kernel = VulkanComputeKernel::new(
+                &device,
+                &ComputeKernelDescriptor {
+                    entry_point: "main",
+                    label: "dispatches-with-no-barrier-between",
+                    spv: include_bytes!(concat!(env!("OUT_DIR"), "/test_blend_1.spv")),
+                    bindings: &[
+                        ComputeBindingSpec::storage_buffer(0),
+                        ComputeBindingSpec::storage_buffer(8),
+                    ],
+                    push_constant_size: 4,
+                    specialization_constants: &[],
+                },
+            )
+            .expect("kernel");
+            kernel.set_storage_buffer(0, source).expect("the source");
+            kernel
+                .set_storage_buffer(8, destination)
+                .expect("the destination");
+            kernel
+                .set_push_constants_value(&ELEMENT_COUNT)
+                .expect("push constants");
+            kernel
+        };
+        let writes = kernel_copying(&read_first, &written_then_read);
+        let reads = kernel_copying(&written_then_read, &written_last);
+
+        let ((), errors_logged) = CapturedTracingEvents::errors_captured_while_telling(
+            || (),
+            || {
+                let mut recorder =
+                    RhiCommandRecorder::new(&device, "dispatches-with-no-barrier-between")
+                        .expect("command recorder");
+                recorder.begin().expect("begin");
+                for kernel in [&writes, &reads] {
+                    recorder
+                        .record_dispatch(kernel, 1, 1, 1)
+                        .expect("the dispatch records");
+                }
+                recorder.submit_and_wait().expect("submit and wait");
+            },
+        );
+
+        if configuration.enable_synchronization_validation {
+            assert!(
+                errors_logged.iter().any(|error| error
+                    .split_whitespace()
+                    .any(|field| field == "vuid=SYNC-HAZARD-READ-AFTER-WRITE")),
+                "synchronization validation reported no read-after-write hazard between two \
+                 dispatches, so a sweep under it says nothing of what shaders read and write: \
+                 it reported {errors_logged:?}"
+            );
+        } else {
+            assert!(
+                errors_logged.is_empty(),
+                "core validation alone reported {errors_logged:?}, so it cannot tell \
+                 synchronization validation is on"
+            );
+        }
     }
 }

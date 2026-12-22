@@ -2,19 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    CancelProjectActionToolResult, DescribeProjectActionToolResult, SetProjectClockScaleToolResult,
-    SetProjectTimeHeldToolResult,
+    CancelProjectActionToolResult, DescribeProjectActionToolResult, ReportPresentationToolResult,
+    SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
 };
 
-use super::EVERY_SURFACE;
 use super::worked_examples;
+use super::{EVERY_SURFACE, EVERY_SURFACE_BUT_THE_AGENT_SURFACE};
 use crate::control_operation::{
     ControlOperation, ControlOperationAgentToolListing, ControlOperationEffect,
     ControlOperationExample, ControlOperationExposure, ControlOperationGroup,
     ControlOperationStability,
 };
 use crate::control_operation_requests::{
-    OneProjectActionRequest, SetProjectClockScaleRequest, SetProjectTimeHeldRequest,
+    OneProjectActionRequest, ReportPresentationRequest, SetProjectClockScaleRequest,
+    SetProjectTimeHeldRequest,
 };
 
 /// `describe_project_action`: describe one project action by its id: its state, its step and the project it reached.
@@ -96,4 +97,24 @@ impl ControlOperation for SetProjectTimeHeld {
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::SET_PROJECT_TIME_HELD);
+}
+
+/// `report_presentation`: tell an open project when a presenter showed its picture, which drives
+/// the beat of a project whose clock names a presenter.
+pub struct ReportPresentation;
+
+impl ControlOperation for ReportPresentation {
+    type Request = ReportPresentationRequest;
+    type Result = ReportPresentationToolResult;
+    const METHOD_NAME: &'static str = "report_presentation";
+    const ONE_LINE_DOC: &'static str =
+        "Tell an open project when a presenter showed its picture, which may drive its beat.";
+    const AGENT_USAGE_NOTE: &'static str = "Report that `presenter`, such as a viewer, showed a picture of the project at `presented_at_ns`, as its `sequence`th presentation. In a project whose clock names `\"beat_source\": \"presenter\"`, each presentation reported is one tick of the project's beat, at the time it was shown, so the project runs at the display's own rate and in phase with it; a gap in `sequence` is ticks skipped, counted and never caught up. A presenter reports each picture as it shows it, in order, and stops when it shows no more; its reports drive the beat from its first until it has reported none for four periods of the project's beat, when the beat's own timer carries on at the project's rate. One presenter drives the beat at a time. `beat` in the answer says how the report was taken: `driven_by_this_presenter`, `driven_by_another_presenter`, or `not_driven_by_presenters` for a project whose clock names no presenter, where nothing is to be reported. A report whose `sequence` is not after the presenter's last changes nothing. Refused for a project that is not open, for a nameless presenter and for a picture shown after its report was sent.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Running;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE_BUT_THE_AGENT_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::Changes;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
 }

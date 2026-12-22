@@ -1,6 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::python_attached_from_any_thread::{
+    detached_from_any_thread, words_of_an_error_from_any_thread,
+};
 use crate::python_helper_process_pixel_exchange::AcquiredTextureShape;
 use std::os::fd::{IntoRawFd as _, OwnedFd, RawFd};
 use std::sync::Arc;
@@ -324,55 +327,54 @@ impl Drop for HelperCheckedOutTextureSurface {
     ///
     /// The QFOT release is a fence wait and the publish is a socket round
     /// trip, so both run detached — this can be a capsule deleter running
-    /// under the child's GIL, the same hazard every debt Drop here names.
+    /// under the child's GIL, the same hazard every debt Drop here names, or
+    /// one running once the interpreter is gone, when both still run.
     fn drop(&mut self) {
-        Python::attach(|python| {
-            let release_failures = python.detach(|| {
-                let mut release_failures: Vec<String> = Vec::new();
-                let imported = &self.texture_pool_slot_import;
-                if let Some(consume_done) = &imported.consume_done_timeline {
-                    let signaled = consume_done
-                        .current_value()
-                        .and_then(|value| consume_done.signal_host(value + 1));
-                    if let Err(signal_failure) = signaled {
-                        release_failures
-                            .push(format!("consume_done signal failed: {signal_failure}"));
-                    }
+        let release_failures = detached_from_any_thread(|| {
+            let mut release_failures: Vec<String> = Vec::new();
+            let imported = &self.texture_pool_slot_import;
+            if let Some(consume_done) = &imported.consume_done_timeline {
+                let signaled = consume_done
+                    .current_value()
+                    .and_then(|value| consume_done.signal_host(value + 1));
+                if let Err(signal_failure) = signaled {
+                    release_failures.push(format!("consume_done signal failed: {signal_failure}"));
                 }
-                if self.current_image_layout != VulkanLayout::UNDEFINED {
-                    if let Err(barrier_failure) =
-                        imported.consumer_texture.release_to_foreign_layout(
-                            self.current_image_layout,
-                            self.current_image_layout,
-                        )
-                    {
-                        release_failures.push(format!("QFOT release failed: {barrier_failure}"));
-                    }
-                    let held_by_a_check_out = matches!(
-                        self.held_against_producer_reuse,
-                        HelperSurfaceHeldAgainstProducerReuse::CheckOutLease(_)
-                    );
-                    if held_by_a_check_out
-                        && let Err(publish_failure) =
-                            self.exchange_client.publish_image_layout_to_surface_share(
-                                &self.surface_id,
-                                self.current_image_layout.0,
-                            )
-                    {
-                        release_failures.push(format!("layout publish failed: {publish_failure}"));
-                    }
-                }
-                release_failures
-            });
-            if !release_failures.is_empty() {
-                tracing::warn!(
-                    "releasing texture surface {} left the crossing uncoordinated ({}); the \
-                     service reclaims the claim when this helper's connection closes",
-                    self.surface_id,
-                    release_failures.join("; ")
-                );
             }
+            if self.current_image_layout != VulkanLayout::UNDEFINED {
+                if let Err(barrier_failure) = imported
+                    .consumer_texture
+                    .release_to_foreign_layout(self.current_image_layout, self.current_image_layout)
+                {
+                    release_failures.push(format!("QFOT release failed: {barrier_failure}"));
+                }
+                let held_by_a_check_out = matches!(
+                    self.held_against_producer_reuse,
+                    HelperSurfaceHeldAgainstProducerReuse::CheckOutLease(_)
+                );
+                if held_by_a_check_out
+                    && let Err(publish_failure) =
+                        self.exchange_client.publish_image_layout_to_surface_share(
+                            &self.surface_id,
+                            self.current_image_layout.0,
+                        )
+                {
+                    release_failures.push(format!(
+                        "layout publish failed: {}",
+                        words_of_an_error_from_any_thread(&publish_failure)
+                    ));
+                }
+            }
+            release_failures
         });
+        if !release_failures.is_empty() {
+            tracing::warn!(
+                "releasing texture surface {} left the crossing uncoordinated ({}); the \
+                 service reclaims the claim when this helper's connection closes",
+                self.surface_id,
+                release_failures.join("; ")
+            );
+        }
     }
 }
 

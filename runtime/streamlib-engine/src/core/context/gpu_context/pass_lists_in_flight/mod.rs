@@ -30,7 +30,7 @@ use crate::core::context::texture_pools_and_rings::surface_completion_timeline::
     SurfaceCompletionSignaled, SurfaceCompletionTimeline, a_value_signaled_is_reached,
 };
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
-use crate::vulkan::rhi::RhiCommandRecorder;
+use crate::vulkan::rhi::{RhiCommandRecorder, timing_this_threads_host_waits_on_gpu_work};
 
 /// What one pass list holds, and the submission it waits on.
 pub(super) struct PassListHold {
@@ -56,7 +56,7 @@ impl HeldUntilItsQueueSubmissionsComplete for PassListHold {
 pub(crate) struct PassListWhoseReaderWentAway {
     in_flight: PassListInFlight,
     name_of_the_batch: String,
-    tell_its_node_it_failed: Box<dyn Fn(String) + Send + Sync>,
+    tell_its_node_it_failed: super::TellTheNodeItFailed,
 }
 
 /// Each batch whose reader went away before reading its completion.
@@ -184,8 +184,6 @@ impl SurfacesAPassListWrites {
                 }
                 LoweredPass::MipChainFill(fill) => written_textures.push(&fill.registration),
                 LoweredPass::Clear(clear) => written_textures.push(&clear.registration),
-                // Every export it barriers was written by a pass before it.
-                LoweredPass::ExportsLeftForTheirReaders(_) => {}
                 // A copy's destination that is no texture is a pixel buffer:
                 // a copy refuses a storage buffer on either side when it is
                 // resolved. A source pixel buffer is only read.
@@ -561,7 +559,7 @@ impl GpuContext {
         }
         Self::refuse_a_kernel_run_past_its_ring(passes)?;
 
-        let mut recorder = self.an_idle_pass_list_recorder()?;
+        let mut recorder = self.an_idle_pass_list_recorder_for(passes)?;
         match self.record_and_submit_the_passes(&mut recorder, passes, compiles_kept) {
             Ok(submitted) => {
                 Ok(self.pass_list_in_flight(passes, started, Some((recorder, submitted))))
@@ -575,17 +573,25 @@ impl GpuContext {
     }
 
     /// A pass list recorder whose submission has completed, from the pool, or
-    /// a new one timing each recording on the GPU.
-    pub(super) fn an_idle_pass_list_recorder(&self) -> Result<RhiCommandRecorder> {
+    /// a new one, timing its recording and each pass of `passes` timed on its
+    /// own on the GPU.
+    pub(super) fn an_idle_pass_list_recorder_for(
+        &self,
+        passes: &[LoweredPassNamed],
+    ) -> Result<RhiCommandRecorder> {
         let idle_recorder = self.idle_pass_list_recorders.lock().pop();
-        match idle_recorder {
-            Some(recorder) => Ok(recorder),
-            None => {
-                let mut recorder = self.create_command_recorder("pass_list")?;
-                recorder.time_each_recording_on_the_gpu()?;
-                Ok(recorder)
-            }
+        let mut recorder = match idle_recorder {
+            Some(recorder) => recorder,
+            None => self.create_command_recorder("pass_list")?,
+        };
+        let timed_passes = passes
+            .iter()
+            .filter(|named| named.pass.is_timed_on_its_own())
+            .count();
+        if let Err(no_room) = recorder.time_each_recording_on_the_gpu(timed_passes as u32) {
+            tracing::warn!(%no_room, "a list's passes past the room there is go untimed");
         }
+        Ok(recorder)
     }
 
     /// Hand `recorder`, which submitted nothing since its last submission
@@ -646,15 +652,19 @@ impl GpuContext {
                 PassListTimes {
                     cpu_time_until_the_submit: Duration::ZERO,
                     gpu_wait: Duration::ZERO,
+                    blocked_on_the_gpu: Duration::ZERO,
                 },
                 PassListGpuTimes::of_a_batch_of_nothing(),
             ));
         };
-        if let Err(refusal) = self.wait_for_a_batchs_submission_before(
-            &submitted_through.submission,
-            "a batch of passes",
-            Instant::now(),
-        ) {
+        let (waited, blocked_on_the_gpu) = timing_this_threads_host_waits_on_gpu_work(|| {
+            self.wait_for_a_batchs_submission_before(
+                &submitted_through.submission,
+                "a batch of passes",
+                Instant::now(),
+            )
+        });
+        if let Err(refusal) = waited {
             // Handed back, so the recorder is held until the submission completes.
             in_flight.submitted_through = Some(submitted_through);
             return Err(refusal);
@@ -679,6 +689,7 @@ impl GpuContext {
         let times = PassListTimes {
             cpu_time_until_the_submit: submitted.submitting.duration_since(in_flight.started),
             gpu_wait: submitted.submitting.elapsed(),
+            blocked_on_the_gpu,
         };
         self.hand_a_pass_list_recorder_whose_submission_completed_back(recorder);
         self.let_go_of_pass_list_holds_whose_submission_completed();
@@ -727,15 +738,23 @@ impl GpuContext {
                     },
                 );
         };
-        #[cfg(target_os = "macos")]
-        for signaled in &submitted.writes.completions_signaled {
-            signaled
-                .completion_timeline
-                .wait_for_every_submitted_write_at_most(LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION)?;
-        }
+        let (waited, blocked_on_the_gpu) =
+            timing_this_threads_host_waits_on_gpu_work(|| -> Result<()> {
+                #[cfg(target_os = "macos")]
+                for signaled in &submitted.writes.completions_signaled {
+                    signaled
+                        .completion_timeline
+                        .wait_for_every_submitted_write_at_most(
+                            LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION,
+                        )?;
+                }
+                Ok(())
+            });
+        waited?;
         let times = PassListTimes {
             cpu_time_until_the_submit: submitted.submitting.duration_since(in_flight.started),
             gpu_wait: submitted.submitting.elapsed(),
+            blocked_on_the_gpu,
         };
         tracing::debug!(
             rhi_op = "hand_off_the_pass_list",
@@ -866,7 +885,7 @@ impl GpuContext {
         &self,
         in_flight: PassListInFlight,
         name_of_the_batch: String,
-        tell_its_node_it_failed: Box<dyn Fn(String) + Send + Sync>,
+        tell_its_node_it_failed: super::TellTheNodeItFailed,
     ) {
         if in_flight.submitted_through.is_none() {
             return;

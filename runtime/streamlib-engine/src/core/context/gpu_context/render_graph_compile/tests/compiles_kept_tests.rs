@@ -9,8 +9,9 @@ use std::sync::Arc;
 use streamlib_consumer_rhi::VulkanLayout;
 
 use super::super::{
-    AfterTheGraph, GraphResourceKey, RenderGraphCompilesKept, RenderGraphOfOneCompile,
-    SubresourceState, TargetLoad, compile_the_render_graph,
+    AfterTheGraph, AttachmentStart, GraphResource, GraphResourceKey, RenderGraphCompilesKept,
+    RenderGraphOfOneCompile, SubresourceState, SubresourcesWritten, TargetLoad,
+    compile_the_render_graph,
 };
 use super::{color_image, draw};
 use crate::vulkan::rhi::{ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage};
@@ -94,6 +95,45 @@ fn a_kept_compile_never_serves_a_graph_entering_in_another_state() {
             "entering as {entry:?}"
         );
         assert_eq!(found.compiled.states_left, compiled.states_left);
+    }
+}
+
+/// Two graphs entering in one state are told apart by which levels anything
+/// wrote: a draw keeping the second level loads it in one and clears it in
+/// the other.
+///
+/// Fail-without-fix: leave the levels written out of what two graphs are
+/// compared by, and the second graph loads a level nothing wrote.
+#[test]
+fn a_kept_compile_never_serves_a_graph_whose_levels_were_not_written_alike() {
+    let keeping_the_second_level = |written_before| {
+        let mut kept_level = draw("draw over it", &[], 0, TargetLoad::Keep);
+        kept_level.accesses[0].levels = 1..2;
+        RenderGraphOfOneCompile {
+            resources: vec![GraphResource {
+                mip_levels: 2,
+                written_before,
+                ..color_image(1, "chain", drawn_into(), AfterTheGraph::KeptAsLeft)
+            }],
+            passes: vec![kept_level],
+        }
+    };
+    let kept = RenderGraphCompilesKept::default();
+    for (written_before, start) in [
+        (
+            SubresourcesWritten::AsTheirStateSays,
+            AttachmentStart::Loaded,
+        ),
+        (
+            SubresourcesWritten::Each([true, false].into()),
+            AttachmentStart::ClearedAsNeverWritten,
+        ),
+    ] {
+        let found = kept
+            .compile_of(&keeping_the_second_level(written_before))
+            .expect("the graph compiles");
+        assert!(!found.was_kept);
+        assert_eq!(found.compiled.attachment_starts[0], [start]);
     }
 }
 

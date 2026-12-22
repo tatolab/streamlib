@@ -83,7 +83,7 @@ pub struct StagedStressProject {
 }
 
 /// The folder under the cargo target directory each package the stress projects take from the
-/// checkout is built in, a target directory of its own per package.
+/// checkout is built in, one target directory for them all.
 const PACKAGE_BUILDS_FOLDER: &str = "stress-benchmark-package-builds";
 
 /// Where each package a stress project takes from the checkout builds its compiled library:
@@ -218,15 +218,15 @@ pub fn pyproject_for(
     // Python changed since the last stage would run as it was built then: each is reinstalled
     // at every sync.
     let reinstalled = dependencies.clone();
-    // Several packages name their compiled library `_native`; sharing one target directory, a
-    // package's build can take another's library that cargo counts as fresh.
+    // Each package's compiled library has a name of its own (`check-native-library-names`), so
+    // one target directory builds them all.
+    let target_directory = package_builds.display().to_string();
     let build_variables: toml::Table = dependencies
         .iter()
         .map(|distribution| {
-            let target_directory = package_builds.join(distribution).display().to_string();
             (
                 distribution.clone(),
-                toml::Value::Table(toml::toml! { CARGO_TARGET_DIR = target_directory }),
+                toml::Value::Table(toml::toml! { CARGO_TARGET_DIR = (target_directory.as_str()) }),
             )
         })
         .collect();

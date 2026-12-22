@@ -18,7 +18,7 @@ import numpy
 import pytest
 from helper_process_link_wiring import wire_one_link
 from parent_stream_facts_stand_in import ParentHoldingStreamFacts
-from tatolab.opus import OpusDecoder, OpusEncoder, _native, samples_a_loss_left_out_before
+from tatolab.opus import OpusDecoder, OpusEncoder, _opus_native, samples_a_loss_left_out_before
 from tatolab.runtime._class_node_bound_pins import bind_the_pins_of_a_class_node
 from tatolab.runtime._node_function_running import NodeFunctionRunning
 from tatolab.runtime._node_the_wheel_hosts import link_input_data_reader_of, link_output_data_writer_of
@@ -366,7 +366,7 @@ def test_a_window_whose_channel_count_opus_cannot_place_is_refused_by_name_and_t
 
 
 def test_an_empty_message_on_the_decoders_link_is_refused_by_name():
-    decoder = _native.EncodedPacketToAudioBlockDecoder()
+    decoder = _opus_native.EncodedPacketToAudioBlockDecoder()
     with pytest.raises(ValueError, match="no Opus packet"):
         decoder.decode_one_arriving_message(b"", 0, True, 0, None)
     with pytest.raises(ValueError, match="names codec `mp4a.40.2`"):
