@@ -66,7 +66,11 @@ from tatolab.runtime._node_hosting import (
 from tatolab.runtime._node_the_wheel_hosts import the_settings_a_node_the_wheel_builds_takes
 from tatolab.runtime._parent_process_bridge import EscalateRequestError, ParentProcessBridge
 from tatolab.runtime._node_class_description import load_node_class
-from tatolab.runtime._place_on_the_beat import COMMANDS_TELLING_A_PLACE_ON_THE_BEAT, take_the_place_told
+from tatolab.runtime._place_on_the_beat import (
+    COMMANDS_TELLING_A_PLACE_ON_THE_BEAT,
+    take_the_beat_inbound_links_the_setup_command_carried,
+    take_the_place_told,
+)
 from tatolab.runtime._hosted_node import (
     HostedNode,
     construct_hosted_node,
@@ -392,6 +396,7 @@ class HelperProcessLifecycle:
                 command.get("project_clock") or {},
                 paced_by_real_time=self._paced_by_real_time(),
             )
+            take_the_beat_inbound_links_the_setup_command_carried(port_wiring)
             wire_link_data_access(self._link_data_access, port_wiring)
             self._inputs_waited_for_as_it_starts = the_inputs_their_sources_write_as_they_set_up(
                 port_wiring

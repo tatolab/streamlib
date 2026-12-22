@@ -221,6 +221,7 @@ mod told_to_a_helper_process {
         }
         tell_the_reactive_nodes_their_beat_inbound_links(
             beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
+            how_the_clock_runs,
         );
     }
 
@@ -239,7 +240,17 @@ mod told_to_a_helper_process {
         link_wiring
             .send_the_setup_command_then_hand_every_later_link_over(|_| Ok(()), delivery.clone())
             .expect("the setup command goes out");
-        let the_barriers_part = TheBarriersPartOfTheGraph {
+        let the_barriers_part =
+            a_scene_render_feeding_a_grade_told_through(&link_wiring, the_grade_waits_at_depth);
+        (the_barriers_part, delivery)
+    }
+
+    /// A scene render on the beat feeding a grade told its place through `link_wiring`.
+    fn a_scene_render_feeding_a_grade_told_through(
+        link_wiring: &Arc<OutOfProcessLinkWiringEnvelope>,
+        the_grade_waits_at_depth: u32,
+    ) -> TheBarriersPartOfTheGraph {
+        TheBarriersPartOfTheGraph {
             nodes: vec![
                 OneNodeInsideTheBarrier {
                     node_run_id: "scene_render".to_string(),
@@ -259,13 +270,12 @@ mod told_to_a_helper_process {
                         waits_at_depth: the_grade_waits_at_depth,
                         ..StepProgressReadingOfOneNode::default()
                     },
-                    told_at: Some(WhereANodeIsTold::ItsHelperProcess(link_wiring)),
+                    told_at: Some(WhereANodeIsTold::ItsHelperProcess(Arc::clone(link_wiring))),
                 },
             ],
             links: links(&[("scene_render", "grade")]),
             beat_source: BeatSourceResolution::NoneNamed,
-        };
-        (the_barriers_part, delivery)
+        }
     }
 
     /// The coordinator's telling reaches a reactive node's helper process: its
@@ -291,6 +301,65 @@ mod told_to_a_helper_process {
                 PlaceOnTheBeatToldToAFarSide::ItsDepthInEachStep(1),
                 PlaceOnTheBeatToldToAFarSide::ItsBeatInboundLinks(the_link),
             ]
+        );
+    }
+
+    /// A helper not set up when a compile tells it its beat inbound links takes them with its
+    /// setup command, and so does one started in place of one that died; behind the step
+    /// barrier the setup command carries none.
+    ///
+    /// Fail-without-fix: drop what a helper not set up yet is told, and its setup command
+    /// carries no beat inbound links, so its node runs on arrival until the coordinator's next
+    /// telling.
+    #[test]
+    fn a_helper_not_set_up_yet_takes_its_beat_inbound_links_with_its_setup_command() {
+        let link_wiring = Arc::new(OutOfProcessLinkWiringEnvelope::for_a_far_side_driven_in(
+            ProcessExecution::Reactive,
+        ));
+        let the_barriers_part = a_scene_render_feeding_a_grade_told_through(&link_wiring, 0);
+        let the_links_a_setup_command_carries =
+            |delivery: &RecordingOutOfProcessFarSideLinkDelivery| {
+                let mut ports_carried = None;
+                link_wiring
+                    .send_the_setup_command_then_hand_every_later_link_over(
+                        |ports| {
+                            ports_carried = Some(ports);
+                            Ok(())
+                        },
+                        delivery.clone(),
+                    )
+                    .expect("the setup command goes out");
+                ports_carried.expect("sent")["beat_inbound_link_ids"].clone()
+            };
+
+        tell_the_places_on_the_beat(&the_barriers_part, HowTheProjectsClockRuns::RunningFree);
+        let the_first_helper = RecordingOutOfProcessFarSideLinkDelivery::default();
+        assert_eq!(
+            the_links_a_setup_command_carries(&the_first_helper),
+            serde_json::json!(["scene_render->grade"])
+        );
+        assert_eq!(
+            link_wiring.beat_inbound_link_ids_its_far_side_was_told(),
+            Some(Arc::from(["scene_render->grade".to_string()])),
+            "the helper holds what its setup command carried"
+        );
+
+        link_wiring.reopen_for_a_new_far_side_in_place_of_one_that_died();
+        assert_eq!(
+            the_links_a_setup_command_carries(&RecordingOutOfProcessFarSideLinkDelivery::default()),
+            serde_json::json!(["scene_render->grade"]),
+            "the helper started in its place takes them too"
+        );
+
+        link_wiring.reopen_for_a_new_far_side_in_place_of_one_that_died();
+        tell_the_places_on_the_beat(
+            &the_barriers_part,
+            HowTheProjectsClockRuns::SteppingBehindTheBarrier,
+        );
+        assert_eq!(
+            the_links_a_setup_command_carries(&RecordingOutOfProcessFarSideLinkDelivery::default()),
+            serde_json::Value::Null,
+            "behind the step barrier each step tells them"
         );
     }
 

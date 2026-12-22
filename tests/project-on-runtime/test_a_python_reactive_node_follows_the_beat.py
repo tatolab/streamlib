@@ -48,8 +48,10 @@ def the_runs_reported(stderr_text: str) -> "list[dict]":
 def test_a_python_reactive_node_fed_by_two_nodes_on_the_beat_runs_once_for_each_tick(
     start_tatolabd_running_project: StartTatolabdRunningProject, tmp_path: Path
 ):
-    """Mental-revert: a helper that is never told its beat inbound links runs once for each
-    message that arrives, with `ctx.tick` unset."""
+    """From its first run on: its setup command carries its beat inbound links.
+
+    Mental-revert: a helper that is never told its beat inbound links runs once for each
+    message that arrives, with `ctx.tick` unset; one told them only past its setup starts so."""
     project = write_a_hand_written_graph_project(
         tmp_path / "project", GRAPH_OF_A_FOLLOWER_OF_TWO_NODES_ON_THE_BEAT
     )
@@ -58,6 +60,9 @@ def test_a_python_reactive_node_fed_by_two_nodes_on_the_beat_runs_once_for_each_
     tatolabd.await_marker("FOLLOWER_RAN", occurrence=RUNS_READ * 3)
 
     runs = the_runs_reported(tatolabd.stderr_text)
+    assert all(run["tick"] is not None for run in runs), (
+        f"every run is on a tick, the first ones too: {runs[:10]}"
+    )
     first_on_the_beat = next(
         (
             index

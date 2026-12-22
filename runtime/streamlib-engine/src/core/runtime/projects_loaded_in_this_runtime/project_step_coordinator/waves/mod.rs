@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::the_barriers_part_of_the_graph::{
     OneLinkOfTheGraph, TheBarriersNodesByHowTheyRun, WhereANodeIsTold,
-    tell_a_helper_process_its_place_on_the_beat,
+    tell_a_helper_process_its_place_in_each_step,
 };
 use super::{StepLedgerLinkBaselines, StepLedgerReading};
 use crate::core::nodes::PlaceOnTheBeatToldToAFarSide;
@@ -196,7 +196,7 @@ pub(super) fn tell_the_nodes_their_depths_in_each_step(depths: Vec<DepthToTellOn
             }
             WhereANodeIsTold::ItsHelperProcess(link_wiring) => {
                 if waits_at_depth != depth {
-                    tell_a_helper_process_its_place_on_the_beat(
+                    tell_a_helper_process_its_place_in_each_step(
                         &node_run_id,
                         &link_wiring,
                         &PlaceOnTheBeatToldToAFarSide::ItsDepthInEachStep(depth),
