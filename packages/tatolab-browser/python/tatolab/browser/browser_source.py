@@ -58,7 +58,7 @@ from tatolab.sdk import (
     node,
 )
 
-from . import _native
+from . import _browser_native
 from .page_message import PageMessage
 
 VIDEO_OUTPUT_PORT = "video"
@@ -147,7 +147,7 @@ def page_url_of(url_or_project_path: str) -> str:
 class PageOpenInTheBrowserHost:
     """One tab of the page, publishing until `close()`, which logs what it published."""
 
-    def __init__(self, rendering: "_native.BrowserPageRendering", page_url: str) -> None:
+    def __init__(self, rendering: "_browser_native.BrowserPageRendering", page_url: str) -> None:
         self._rendering = rendering
         self._page_url = page_url
 
@@ -288,7 +288,7 @@ def BrowserSource(
             f"up to {frame_rate.get()} fps, audio at {audio_sample_rate.get()} Hz, "
             f"inputs {wired_video_input_ports + wired_audio_input_ports}"
         )
-        rendering = _native.BrowserPageRendering(
+        rendering = _browser_native.BrowserPageRendering(
             module_host_table,
             VIDEO_OUTPUT_PORT,
             EVENTS_OUTPUT_PORT,

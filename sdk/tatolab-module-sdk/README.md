@@ -77,7 +77,7 @@ back to its native half:
 module_host_table = ctx.open_module_host_table(
     output_ports=["encoded_video", "encoded_audio"]
 )
-self._thread = _native.MyReadingThread(module_host_table)
+self._thread = _my_module_native.MyReadingThread(module_host_table)
 ```
 
 Once a port is lent, a write to it from Python is refused, naming the port. To
@@ -185,7 +185,7 @@ module's `tatolab.nodes` entry points:
 
 ```rust
 #[pymodule]
-fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _my_module_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let declaration = scale_and_offset_function_node_declaration();
     module.add("ScaleAndOffset", declaration.to_python_declaration(module.py())?)
 }
@@ -193,9 +193,9 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
 
 ```python
 from tatolab.sdk import node
-from my_module import _native
+from my_module import _my_module_native
 
-ScaleAndOffset = node.rust_function(_native.ScaleAndOffset)
+ScaleAndOffset = node.rust_function(_my_module_native.ScaleAndOffset)
 ```
 
 The node runs inside the read of each node it feeds, in that node's helper, never

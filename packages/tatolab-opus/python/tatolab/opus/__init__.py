@@ -38,7 +38,7 @@ from tatolab.sdk import (
 )
 from tatolab.sdk.stream_facts import PacketsStreamFacts
 
-from . import _native
+from . import _opus_native
 
 __all__ = ["OpusDecoder", "OpusEncoder"]
 
@@ -138,7 +138,7 @@ def OpusEncoder(
     packet.
     """
     encoding = computed(lambda: _OpusEncoding(bitrate_bps.get(), application.get()))
-    stream_facts_owed_to_the_port: "_native.OpusEncoderPortStreamFacts | None" = None
+    stream_facts_owed_to_the_port: "_opus_native.OpusEncoderPortStreamFacts | None" = None
     encoder_owing_them: "_OpusEncoding | None" = None
 
     def encode_each_window(frame_ctx: RuntimeContextLimitedAccess) -> None:
@@ -192,7 +192,7 @@ class _OpusEncoding:
     when it is closed."""
 
     def __init__(self, bitrate_bps: "int | None", application: str) -> None:
-        self.native = _native.AudioWindowToEncodedPacketEncoder(bitrate_bps, application)
+        self.native = _opus_native.AudioWindowToEncodedPacketEncoder(bitrate_bps, application)
 
     def close(self) -> None:
         log.info("OpusEncoder: encoder closed", packets_encoded=self.native.packets_encoded)
@@ -244,7 +244,7 @@ def OpusDecoder(
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Opus packets in, audio blocks out."""
-    decoder = _native.EncodedPacketToAudioBlockDecoder()
+    decoder = _opus_native.EncodedPacketToAudioBlockDecoder()
     next_start_sample = 0
     next_first_sample_timestamp_ns: "int | None" = None
 
@@ -290,7 +290,7 @@ def OpusDecoder(
 
 
 def samples_a_loss_left_out_before(
-    block: _native.DecodedAudioBlock, next_first_sample_timestamp_ns: "int | None"
+    block: _opus_native.DecodedAudioBlock, next_first_sample_timestamp_ns: "int | None"
 ) -> int:
     """The samples a loss left out between the last published block, whose successor was due
     at `next_first_sample_timestamp_ns`, and `block`, measured from the stamp the decoder

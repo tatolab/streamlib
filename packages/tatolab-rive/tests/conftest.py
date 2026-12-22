@@ -12,4 +12,4 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import native_scene_stand_in  # noqa: E402
 
-sys.modules["tatolab.rive._native"] = native_scene_stand_in  # type: ignore[assignment]
+sys.modules["tatolab.rive._rive_native"] = native_scene_stand_in  # type: ignore[assignment]

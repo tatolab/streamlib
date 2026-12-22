@@ -10,7 +10,7 @@ license = "GPL-3.0-only"
 publish = false
 
 [lib]
-name = "_native"
+name = "_browser_native"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]

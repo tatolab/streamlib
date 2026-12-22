@@ -42,7 +42,7 @@ test = ["pytest>=7.0"]
 
 [tool.maturin]
 python-source = "python"
-module-name = "tatolab.virtualcamera._native"
+module-name = "tatolab.virtualcamera._virtualcamera_native"
 features = ["pyo3/extension-module"]
 
 # The engine wheel's macOS floor, so this wheel installs wherever that one does.
@@ -59,7 +59,7 @@ pythonVersion = "3.12"
 typeCheckingMode = "standard"
 venvPath = "."
 venv = ".venv"
-# `_native` is a compiled artifact; `mypy.stubtest` checks the stub against it.
+# `_virtualcamera_native` is a compiled artifact; `mypy.stubtest` checks the stub against it.
 reportMissingModuleSource = "none"
 
 # What the Marketplace files this module under.

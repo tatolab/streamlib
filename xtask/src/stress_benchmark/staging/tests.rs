@@ -153,10 +153,8 @@ fn every_stress_project_stages_with_its_scene_renders_counted() {
     }
 }
 
-/// Several packages name their compiled library `_native`; built into one target directory, a
-/// package's build can take another's library that cargo counts as fresh.
 #[test]
-fn each_package_taken_from_the_checkout_builds_into_a_target_directory_of_its_own() {
+fn every_package_taken_from_the_checkout_builds_into_one_target_directory() {
     let pyproject = pyproject_of(&[
         "tatolab.scene:Scene",
         "tatolab.scene.scene_render:SceneRender",
@@ -173,14 +171,7 @@ fn each_package_taken_from_the_checkout_builds_into_a_target_directory_of_its_ow
         .into_iter()
         .map(target_directory_of)
         .collect();
-    assert_eq!(
-        target_directories,
-        [
-            "/builds/tatolab-sdk",
-            "/builds/tatolab-scene",
-            "/builds/tatolab-ai"
-        ]
-    );
+    assert_eq!(target_directories, ["/builds"; 3]);
 }
 
 #[test]

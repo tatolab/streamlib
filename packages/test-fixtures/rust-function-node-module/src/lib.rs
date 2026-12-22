@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The native half of `rust-function-node-fixture`, imported as
-//! `rust_function_node_fixture._native`: a stateless, a stateful and a gating
+//! `rust_function_node_fixture._rust_function_node_fixture_native`: a stateless, a stateful and a gating
 //! Rust function node, each handed to the Python half as its declaration.
 
 use pyo3::prelude::*;
@@ -55,7 +55,7 @@ fn rust_gate(value: UnreadMessage, #[pin_default(true)] open: bool) -> Option<Un
 }
 
 #[pymodule]
-fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _rust_function_node_fixture_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let python = module.py();
     module.add(
         "ScaleAndOffset",

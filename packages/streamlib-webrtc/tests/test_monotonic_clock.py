@@ -11,7 +11,7 @@ reading on the wrong clock lands off by every second of that sleep.
 
 import tatolab.sdk
 
-from tatolab.webrtc import _native
+from tatolab.webrtc import _webrtc_native
 
 
 def test_a_stamp_this_wheel_takes_lands_between_two_engine_readings():
@@ -20,7 +20,7 @@ def test_a_stamp_this_wheel_takes_lands_between_two_engine_readings():
     preempted between them."""
     for _ in range(1_000):
         engine_reading_before = tatolab.sdk.monotonic_now_ns()
-        this_wheels_reading = _native.monotonic_now_ns()
+        this_wheels_reading = _webrtc_native.monotonic_now_ns()
         engine_reading_after = tatolab.sdk.monotonic_now_ns()
 
         assert engine_reading_before <= this_wheels_reading <= engine_reading_after, (

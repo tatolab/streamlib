@@ -9,7 +9,7 @@ from typing import Literal
 
 from tatolab.sdk import GpuSurfaceHandle, RuntimeContextLimitedAccess, Texture
 
-from ._native import HostCameraBackend
+from ._virtualcamera_native import HostCameraBackend
 from .v4l2_color_fields import yuyv_picture_color_of
 
 HostCameraFramePresentation = Literal[
