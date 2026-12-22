@@ -107,3 +107,23 @@ fn a_draw_binding_a_shared_storage_buffer_its_shaders_never_write_waits_only_off
          batch is not"
     );
 }
+
+/// Fail-without-fix: name the times in the list's order, and a pass that ran
+/// earlier than the list holds it takes another's time.
+#[test]
+fn a_pass_recorded_out_of_the_lists_order_keeps_its_own_time() {
+    let names = ["first", "second", "third"].map(str::to_owned);
+    let timed = super::gpu_times_of_a_pass_list::each_pass_with_its_time(
+        &names,
+        &[0, 2, 1],
+        [10, 30, 20].map(std::time::Duration::from_micros).to_vec(),
+    );
+    let named: Vec<(usize, &str, u128)> = timed
+        .iter()
+        .map(|pass| (pass.place, pass.name.as_str(), pass.time.as_micros()))
+        .collect();
+    assert_eq!(
+        named,
+        [(0, "first", 10), (1, "second", 20), (2, "third", 30)]
+    );
+}

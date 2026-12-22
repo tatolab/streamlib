@@ -47,9 +47,11 @@ fn a_mip_chain_fill_of_a_texture_of_one_level_is_refused_by_name() {
 }
 
 #[test]
-fn a_color_target_whose_contents_do_not_matter_starts_cleared() {
+fn a_color_target_whose_contents_do_not_matter_clears_to_that_of_one_never_written() {
     let Some(gpu) = a_device() else {
-        println!("a_color_target_whose_contents_do_not_matter_starts_cleared: no GPU, skipping");
+        println!(
+            "a_color_target_whose_contents_do_not_matter_clears_to_that_of_one_never_written: no GPU, skipping"
+        );
         return;
     };
     let kernel_id = red_full_screen_kernel(&gpu);
@@ -77,9 +79,9 @@ fn a_color_target_whose_contents_do_not_matter_starts_cleared() {
     let [target] = the_one_raster_pass(&lowered).color_targets.as_slice() else {
         panic!("the pass lowered into other than one color target");
     };
-    assert!(
-        matches!(target.start, LoweredTargetStart::ClearTo(value) if value == [0.0; 4]),
-        "a target whose contents do not matter starts cleared to transparent black, never kept"
+    assert_eq!(
+        target.cleared_to, [0.0; 4],
+        "a pass naming no value to clear to is cleared to transparent black"
     );
 }
 

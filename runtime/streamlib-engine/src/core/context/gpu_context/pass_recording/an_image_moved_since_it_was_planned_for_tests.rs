@@ -17,7 +17,11 @@ fn planned(passes: &[LoweredPassNamed]) -> RecordedPassList {
     let graph = RenderGraphOfAPassList::of_the_lowered_passes(passes, &HashMap::new())
         .expect("the list has a graph");
     let compiled = compile_the_render_graph(&graph.graph).expect("the graph compiles");
-    RecordedPassList { graph, compiled }
+    RecordedPassList {
+        graph,
+        compiled,
+        timed_passes_in_the_order_marked: Vec::new(),
+    }
 }
 
 /// Every part of the state is compared, not the layout alone: a clear planned

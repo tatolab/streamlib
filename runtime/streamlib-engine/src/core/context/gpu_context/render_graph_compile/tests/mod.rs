@@ -3,16 +3,18 @@
 
 //! The render graph compile's tests, all pure data: no device is opened.
 
+mod contents_checker;
 mod every_topological_order_tests;
 mod golden_barrier_list_tests;
 mod reference_checker;
+mod rendering_scope_tests;
 mod scene_render_graph_tests;
 
 use streamlib_consumer_rhi::VulkanLayout;
 
 use super::{
     AfterTheGraph, GraphAccess, GraphAccessKind, GraphPassKind, GraphResource, GraphResourceKey,
-    PassOfTheGraph, RenderGraphOfOneCompile, SubresourceState, TargetLoad,
+    PassOfTheGraph, RenderGraphOfOneCompile, SubresourceState, TargetLoad, TargetStore,
 };
 use crate::vulkan::rhi::{BarrierBatch, ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage};
 
@@ -59,6 +61,29 @@ fn access(resource: usize, kind: GraphAccessKind, shader_stages: VulkanStage) ->
         levels: 0..1,
         layers: 0..1,
         leaves_texels_alone: false,
+        volume_slice: None,
+    }
+}
+
+/// How many pixels every test draw covers.
+const EXTENT: (u32, u32) = (64, 64);
+
+/// A draw over [`EXTENT`].
+const RASTER: GraphPassKind = GraphPassKind::Raster { extent: EXTENT };
+
+/// A color target starting as `load` says, its contents kept.
+fn color_target(load: TargetLoad) -> GraphAccessKind {
+    GraphAccessKind::ColorTarget {
+        load,
+        store: TargetStore::Keep,
+    }
+}
+
+/// A depth target starting as `load` says, its contents kept.
+fn depth_target(load: TargetLoad) -> GraphAccessKind {
+    GraphAccessKind::DepthTarget {
+        load,
+        store: TargetStore::Keep,
     }
 }
 
@@ -84,12 +109,8 @@ fn draw(name: &str, sampled: &[usize], target: usize, load: TargetLoad) -> PassO
             )
         })
         .collect();
-    accesses.push(access(
-        target,
-        GraphAccessKind::ColorTarget { load },
-        VulkanStage::NONE,
-    ));
-    pass(name, GraphPassKind::Raster, accesses)
+    accesses.push(access(target, color_target(load), VulkanStage::NONE));
+    pass(name, RASTER, accesses)
 }
 
 /// A compute dispatch writing the storage image at `written`, sampling

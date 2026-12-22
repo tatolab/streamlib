@@ -10,6 +10,10 @@
 //! teardown. So whatever else lets go of those meanwhile, a node stopping or a
 //! target resized, none is freed while the GPU still reads it.
 
+mod gpu_times_of_a_pass_list;
+
+pub(crate) use gpu_times_of_a_pass_list::PassListGpuTimes;
+
 use super::*;
 
 use std::time::{Duration, Instant};
@@ -508,44 +512,6 @@ pub(crate) enum PassListCompletionRead {
     StillRunning(PassListInFlight),
 }
 
-/// How long the GPU spent on a completed pass list.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct PassListGpuTimes {
-    /// How long the GPU spent on each pass timed on its own, by the name its
-    /// declaration gave it and in the list's order, read from a timestamp the
-    /// recording writes after each: from the previous such pass finishing, or
-    /// the recording starting, to this one finishing, so a pass's barriers,
-    /// and a clear recorded ahead of it, count as its own.
-    /// `None` when the queue writes no timestamps, or the list holds more
-    /// passes than a recording marks.
-    pub(crate) gpu_time_of_each_pass: Option<Vec<(String, Duration)>>,
-    /// How long the GPU spent on the batch's whole submission, from its
-    /// recording's first timestamp to its last. `None` when the queue writes
-    /// no timestamps.
-    pub(crate) gpu_execution: Option<Duration>,
-}
-
-impl PassListGpuTimes {
-    fn of_a_batch_of_nothing() -> Self {
-        Self {
-            gpu_time_of_each_pass: Some(Vec::new()),
-            gpu_execution: Some(Duration::ZERO),
-        }
-    }
-
-    /// The times the completed recording of the passes named `pass_names`
-    /// wrote on `recorder`.
-    fn read_off_the_recorder(recorder: &mut RhiCommandRecorder, pass_names: &[String]) -> Self {
-        Self {
-            gpu_time_of_each_pass: recorder
-                .gpu_times_between_the_latest_submissions_marks()
-                .filter(|times| times.len() == pass_names.len())
-                .map(|times| pass_names.iter().cloned().zip(times).collect()),
-            gpu_execution: recorder.gpu_time_of_the_latest_submission(),
-        }
-    }
-}
-
 impl GpuContext {
     /// Record every pass of `passes` into one command buffer and submit it
     /// once, without waiting on it: the caller hands the batch what its
@@ -696,6 +662,7 @@ impl GpuContext {
         let gpu_times = PassListGpuTimes::read_off_the_recorder(
             &mut recorder,
             &in_flight.names_of_the_timed_passes,
+            &submitted.timed_passes_in_the_order_marked,
         );
         let times = PassListTimes {
             cpu_time_until_the_submit: submitted.submitting.duration_since(in_flight.started),
@@ -785,7 +752,11 @@ impl GpuContext {
             ));
         };
         let completed = self.whether_a_pass_list_completed(&submitted_through);
-        let PassListSubmittedThroughARecorder { mut recorder, .. } = match completed {
+        let PassListSubmittedThroughARecorder {
+            mut recorder,
+            submitted,
+            ..
+        } = match completed {
             Ok(true) => submitted_through,
             Ok(false) => {
                 in_flight.submitted_through = Some(submitted_through);
@@ -800,6 +771,7 @@ impl GpuContext {
         let gpu_times = PassListGpuTimes::read_off_the_recorder(
             &mut recorder,
             &in_flight.names_of_the_timed_passes,
+            &submitted.timed_passes_in_the_order_marked,
         );
         self.hand_a_pass_list_recorder_whose_submission_completed_back(recorder);
         self.let_go_of_pass_list_holds_whose_submission_completed();

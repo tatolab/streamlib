@@ -11,7 +11,7 @@ use super::*;
 
 use super::pass_lowering::{
     LoweredClear, LoweredComputePass, LoweredMipChainFill, LoweredPass, LoweredPassNamed,
-    LoweredRasterPass, LoweredTarget, LoweredTargetStart,
+    LoweredRasterPass, LoweredTarget,
 };
 use super::render_graph_compile::{
     AttachmentStart, CompiledRenderGraph, RenderGraphRefused, compile_the_render_graph,
@@ -21,8 +21,8 @@ use super::render_graph_of_the_lowered_passes::{
 };
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
 use crate::vulkan::rhi::{
-    BarrierBatch, OffscreenAttachmentStart, OffscreenColorTarget, OffscreenDepthTarget,
-    RhiCommandRecorder,
+    AttachmentStore, BarrierBatch, OffscreenAttachmentStart, OffscreenColorTarget,
+    OffscreenDepthTarget, OffscreenPassOfARecording, RhiCommandRecorder,
 };
 
 /// A pass list as it was recorded: its render graph, with the state it found
@@ -30,6 +30,9 @@ use crate::vulkan::rhi::{
 pub(super) struct RecordedPassList {
     graph: RenderGraphOfAPassList,
     compiled: CompiledRenderGraph,
+    /// The place among the list's timed passes of the pass each GPU timestamp
+    /// mark follows, in the order the marks were recorded.
+    timed_passes_in_the_order_marked: Vec<usize>,
 }
 
 impl RecordedPassList {
@@ -51,36 +54,60 @@ impl RecordedPassList {
             RenderGraphOfAPassList::of_the_lowered_passes(passes, states_the_lists_before_leave)?;
         // The exports a list leaves for its readers close its graph and are
         // no pass of it.
-        let passes_of_the_graph: Vec<(&LoweredPassNamed, Option<u32>)> = passes
+        let passes_of_the_graph: Vec<PassToRecord<'_>> = passes
             .iter()
             .zip(slots)
             .filter(|(named, _)| named.pass.kind_to_the_graph().is_some())
-            .map(|(named, slot)| (named, *slot))
+            .map(|(named, slot)| PassToRecord { named, slot: *slot })
             .collect();
         let compiled = compile_the_render_graph(&graph.graph).map_err(
             |RenderGraphRefused { pass, why }| {
                 passes_of_the_graph[pass]
-                    .0
+                    .named
                     .refusal_in_this_pass(Error::GpuError(why))
             },
         )?;
-        for ((pass, barriers), starts) in compiled
-            .order
-            .iter()
-            .zip(&compiled.barriers_before)
-            .zip(&compiled.attachment_starts)
-        {
-            let (named, slot) = passes_of_the_graph[*pass];
-            record_one_pass(recorder, &named.pass, slot, barriers, starts)
-                .map_err(|refusal| named.refusal_in_this_pass(refusal))?;
-            if named.pass.is_timed_on_its_own() {
-                recorder.record_a_gpu_timestamp_mark();
+        let mut scopes = compiled.rendering_scopes.iter().peekable();
+        let mut place = 0;
+        while place < compiled.order.len() {
+            let barriers = &compiled.barriers_before[place];
+            match scopes.next_if(|scope| scope.passes.start == place) {
+                Some(scope) => {
+                    let passes: Vec<PassToRecord<'_>> = compiled.order[scope.passes.clone()]
+                        .iter()
+                        .map(|pass| passes_of_the_graph[*pass])
+                        .collect();
+                    let starts = &compiled.attachment_starts[scope.passes.clone()];
+                    record_one_rendering_scope(recorder, &passes, starts, &scope.stores, barriers)?;
+                    place = scope.passes.end;
+                }
+                None => {
+                    let pass = passes_of_the_graph[compiled.order[place]];
+                    record_one_pass(recorder, pass, barriers)
+                        .map_err(|refusal| pass.named.refusal_in_this_pass(refusal))?;
+                    if pass.named.pass.is_timed_on_its_own() {
+                        recorder.record_a_gpu_timestamp_mark();
+                    }
+                    place += 1;
+                }
             }
         }
         recorder
             .host_inner_mut()
             .record_barrier_batch(&compiled.closing_barriers)?;
-        Ok(Self { graph, compiled })
+        let timed_passes_in_the_order_marked =
+            places_among_the_timed_passes(&passes_of_the_graph, &compiled.order);
+        Ok(Self {
+            graph,
+            compiled,
+            timed_passes_in_the_order_marked,
+        })
+    }
+
+    /// The place among the list's passes timed on their own, in the order it
+    /// holds them, of the pass each GPU timestamp mark follows.
+    pub(super) fn timed_passes_in_the_order_marked(&self) -> &[usize] {
+        &self.timed_passes_in_the_order_marked
     }
 
     /// Whether the recording still holds with each image in the state it is
@@ -129,33 +156,88 @@ impl RecordedPassList {
     }
 }
 
-/// Record `pass` behind `barriers`, through `slot` of its kernel's
-/// descriptor ring where it runs one, its targets starting as `starts` says.
-/// Whatever the pass refuses is refused before its barriers are recorded: a
-/// barrier into a layout its image's usage does not take is itself invalid.
+/// A lowered pass to record, and the slot of its kernel's descriptor ring it
+/// records through where it runs one.
+#[derive(Clone, Copy)]
+struct PassToRecord<'list> {
+    named: &'list LoweredPassNamed,
+    slot: Option<u32>,
+}
+
+impl PassToRecord<'_> {
+    /// The slot it records through; refused where it was given none.
+    fn slot_of_its_kernels_ring(&self) -> Result<u32> {
+        self.slot.ok_or_else(|| {
+            Error::GpuError("the pass was given no slot of its kernel's descriptor ring".into())
+        })
+    }
+}
+
+/// For each pass of `order` timed on its own, its place among all such passes
+/// as `passes` holds them.
+fn places_among_the_timed_passes(passes: &[PassToRecord<'_>], order: &[usize]) -> Vec<usize> {
+    let mut timed_before = 0;
+    let place_of_each: Vec<Option<usize>> = passes
+        .iter()
+        .map(|pass| {
+            pass.named.pass.is_timed_on_its_own().then(|| {
+                timed_before += 1;
+                timed_before - 1
+            })
+        })
+        .collect();
+    order
+        .iter()
+        .filter_map(|pass| place_of_each[*pass])
+        .collect()
+}
+
+/// Record `pass`, which draws nothing, behind `barriers`. Whatever it refuses
+/// is refused before its barriers are recorded: a barrier into a layout its
+/// image's usage does not take is itself invalid.
 fn record_one_pass(
     recorder: &mut RhiCommandRecorder,
-    pass: &LoweredPass,
-    slot: Option<u32>,
+    pass: PassToRecord<'_>,
     barriers: &BarrierBatch,
-    starts: &[AttachmentStart],
 ) -> Result<()> {
-    match (pass, slot) {
-        (LoweredPass::Copy(copy), _) => record_one_copy(recorder, copy, barriers),
-        (LoweredPass::MipChainFill(fill), _) => record_one_mip_chain_fill(recorder, fill, barriers),
-        (LoweredPass::Clear(clear), _) => record_one_clear(recorder, clear, barriers),
-        // Never recorded as a pass: the graph's closing barrier does its work.
-        (LoweredPass::ExportsLeftForTheirReaders(_), _) => Ok(()),
-        (LoweredPass::Compute(compute), Some(set)) => {
-            record_one_compute_pass(recorder, compute, set, barriers)
+    match &pass.named.pass {
+        LoweredPass::Copy(copy) => record_one_copy(recorder, copy, barriers),
+        LoweredPass::MipChainFill(fill) => record_one_mip_chain_fill(recorder, fill, barriers),
+        LoweredPass::Clear(clear) => record_one_clear(recorder, clear, barriers),
+        LoweredPass::Compute(compute) => record_one_compute_pass(
+            recorder,
+            compute,
+            pass.slot_of_its_kernels_ring()?,
+            barriers,
+        ),
+        LoweredPass::Raster(_) | LoweredPass::ExportsLeftForTheirReaders(_) => {
+            Err(Error::GpuError(
+                "a draw records in a rendering scope, and a list's exports close its graph".into(),
+            ))
         }
-        (LoweredPass::Raster(raster), Some(slot)) => {
-            record_one_raster_pass(recorder, raster, slot, barriers, starts)
-        }
-        (LoweredPass::Raster(_) | LoweredPass::Compute(_), None) => Err(Error::GpuError(
-            "the pass was given no slot of its kernel's descriptor ring".into(),
-        )),
     }
+}
+
+/// Record `passes`, each a draw into the same targets, in one rendering scope
+/// behind `barriers`, the targets starting as `starts` says of the first and
+/// stored as `stores` says. Every pass is checked before the scope opens, a
+/// refusal naming the one it came from.
+fn record_one_rendering_scope(
+    recorder: &mut RhiCommandRecorder,
+    passes: &[PassToRecord<'_>],
+    starts: &[Vec<AttachmentStart>],
+    stores: &[AttachmentStore],
+    barriers: &BarrierBatch,
+) -> Result<()> {
+    let checked = passes
+        .iter()
+        .zip(starts)
+        .map(|(pass, starts)| {
+            check_one_draw(recorder, *pass, starts)
+                .map_err(|refusal| pass.named.refusal_in_this_pass(refusal))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    recorder.record_a_rendering_scope(&checked, stores, barriers)
 }
 
 /// Record `compute`'s dispatch behind `barriers`, through its kernel's batch
@@ -226,15 +308,20 @@ fn record_one_copy(
     copy.record_in_the_transfer_layouts(recorder)
 }
 
-/// Record `raster`'s draw behind `barriers`, through `slot`, its color
-/// targets and then its depth target starting as `starts` says.
-fn record_one_raster_pass(
+/// Check the draw of `pass`, its color targets and then its depth target
+/// starting as `starts` says.
+fn check_one_draw<'list>(
     recorder: &mut RhiCommandRecorder,
-    raster: &LoweredRasterPass,
-    slot: u32,
-    barriers: &BarrierBatch,
+    pass: PassToRecord<'list>,
     starts: &[AttachmentStart],
-) -> Result<()> {
+) -> Result<OffscreenPassOfARecording<'list>> {
+    let LoweredPass::Raster(raster) = &pass.named.pass else {
+        return Err(Error::GpuError(
+            "a rendering scope holds draws alone, and the pass is none".into(),
+        ));
+    };
+    let raster: &LoweredRasterPass = raster;
+    let slot = pass.slot_of_its_kernels_ring()?;
     let target_count = raster.color_targets.len() + usize::from(raster.depth_target.is_some());
     if starts.len() != target_count {
         return Err(Error::GpuError(format!(
@@ -265,14 +352,13 @@ fn record_one_raster_pass(
                 VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
             ),
         });
-    recorder.record_offscreen_graphics_pass(
+    recorder.check_an_offscreen_graphics_pass(
         &raster.draw_bindings,
         slot,
         &color_targets,
         depth_target,
         raster.extent,
         raster.draw,
-        barriers,
     )
 }
 
@@ -283,19 +369,18 @@ fn how_the_target_starts<V: Copy>(
     start: AttachmentStart,
     attachment_layout: VulkanLayout,
 ) -> OffscreenAttachmentStart<V> {
-    let (LoweredTargetStart::ClearTo(value)
-    | LoweredTargetStart::Keep {
-        where_never_written: value,
-    }) = target.start;
     match start {
         AttachmentStart::Loaded => OffscreenAttachmentStart::Keep {
             layout_now: attachment_layout,
         },
         // Its barrier has moved it already, and kept every texel the draw
         // leaves alone.
+        AttachmentStart::NotCaredFor => OffscreenAttachmentStart::DontCare {
+            layout_now: attachment_layout,
+        },
         AttachmentStart::ClearedToItsValue | AttachmentStart::ClearedAsNeverWritten => {
             OffscreenAttachmentStart::ClearLevelTo {
-                value,
+                value: target.cleared_to,
                 layout_now: attachment_layout,
             }
         }

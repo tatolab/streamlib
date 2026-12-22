@@ -13,7 +13,9 @@ impl LoweredPass {
     /// leaves for its readers, which close the graph and are no pass of it.
     pub(crate) fn kind_to_the_graph(&self) -> Option<GraphPassKind> {
         match self {
-            Self::Raster(_) => Some(GraphPassKind::Raster),
+            Self::Raster(raster) => Some(GraphPassKind::Raster {
+                extent: raster.extent,
+            }),
             Self::Compute(_) => Some(GraphPassKind::Compute),
             Self::Copy(_) => Some(GraphPassKind::Copy),
             Self::MipChainFill(_) => Some(GraphPassKind::MipChainFill),

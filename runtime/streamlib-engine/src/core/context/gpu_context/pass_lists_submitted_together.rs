@@ -161,6 +161,7 @@ impl PassListPrepared {
                 let PassListRecorded {
                     recorder,
                     reserved,
+                    recorded,
                     writes,
                     ..
                 } = *recorded;
@@ -168,7 +169,16 @@ impl PassListPrepared {
                     Some(writes) => Ok(self.prepared_on.pass_list_in_flight(
                         &passes,
                         self.started,
-                        Some((recorder, PassListSubmitted { submitting, writes })),
+                        Some((
+                            recorder,
+                            PassListSubmitted {
+                                submitting,
+                                writes,
+                                timed_passes_in_the_order_marked: recorded
+                                    .timed_passes_in_the_order_marked()
+                                    .to_vec(),
+                            },
+                        )),
                     )),
                     None => {
                         self.prepared_on.let_go_of_the_reservations(&reserved);

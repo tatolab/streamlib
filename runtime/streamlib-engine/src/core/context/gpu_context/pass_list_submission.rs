@@ -119,7 +119,11 @@ impl GpuContext {
         // learns where it landed.
         completions_being_submitted
             .note_they_were_submitted_once(|| recorded.publish_the_states_it_leaves());
-        Ok(PassListSubmitted { submitting, writes })
+        Ok(PassListSubmitted {
+            submitting,
+            writes,
+            timed_passes_in_the_order_marked: recorded.timed_passes_in_the_order_marked().to_vec(),
+        })
     }
 
     /// A slot of each raster or compute pass's kernel's ring for each such
@@ -360,4 +364,7 @@ pub(super) struct PassListSubmitted {
     pub(super) submitting: std::time::Instant,
     /// The surfaces the batch writes, and the completion each signals.
     pub(super) writes: super::pass_lists_in_flight::SurfacesAPassListWrites,
+    /// The place among the list's timed passes of the pass each GPU timestamp
+    /// mark follows.
+    pub(super) timed_passes_in_the_order_marked: Vec<usize>,
 }
