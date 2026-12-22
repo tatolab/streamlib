@@ -5,7 +5,7 @@
 //! alone: the other members of its compile are submitted and draw.
 
 use super::frame_programs_on_the_beat_compiled_at_one_point_tests::{
-    MemberOnTheBeat, a_helper_and_its_worker, a_stepped_clock_with_on_its_beat, assert_it_ran,
+    MemberOnTheBeat, ProjectWithNodesOnTheBeat, a_helper_and_its_worker, assert_it_ran,
     send_on_a_thread,
 };
 use super::retained_frame_program_under_test::{
@@ -35,9 +35,9 @@ const PAINT_THE_TRANSIENT: u32 = 0;
 /// and the other member draws nothing.
 #[test]
 fn a_member_the_compile_refuses_leaves_the_others_picture_as_they_drew_it() {
-    let project_clock = a_stepped_clock_with_on_its_beat(&[("a_draws", 0), ("b_refused", 0)]);
-    let draws = MemberOnTheBeat::of("a_draws", &project_clock);
-    let (helper, _worker) = a_helper_and_its_worker("b_refused", &project_clock, |tick| tick);
+    let project = ProjectWithNodesOnTheBeat::stepping(&[("a_draws", 0), ("b_refused", 0)]);
+    let draws = MemberOnTheBeat::of("a_draws", &project);
+    let (helper, _worker) = a_helper_and_its_worker("b_refused", &project, |tick| tick);
     let _seen = a_registered_texture(&helper.sandbox, "b_refused-target", SIDE);
     let mut program = a_program(
         "reads a transient",
@@ -96,7 +96,8 @@ fn a_member_the_compile_refuses_leaves_the_others_picture_as_they_drew_it() {
             tick_the_refused(tick, side, enabled),
         ];
         while !both.iter().all(std::thread::JoinHandle::is_finished) {
-            project_clock
+            project
+                .clock
                 .frame_program_compile_point()
                 .compile_each_collection_the_rest_of_whose_members_finished_the_step(|_| tick <= 2);
             std::thread::sleep(std::time::Duration::from_millis(1));
@@ -110,10 +111,10 @@ fn a_member_the_compile_refuses_leaves_the_others_picture_as_they_drew_it() {
     }
 
     let host = draws.helper.sandbox.host_inner();
-    let compiled_before = project_clock.frame_program_compile_point().counted();
+    let compiled_before = project.clock.frame_program_compile_point().counted();
     let submissions_before = host.queue_submission_count();
     let [drawn, refused] = tick_both(3, GREEN, SIDE * 2, FrameProgramPassEnableBits::NONE);
-    let compiled_after = project_clock.frame_program_compile_point().counted();
+    let compiled_after = project.clock.frame_program_compile_point().counted();
     assert_it_ran(&drawn);
     assert_eq!(
         refusal_of(&refused),
