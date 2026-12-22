@@ -159,6 +159,16 @@ impl GpuContext {
     }
 }
 
+impl PassListPlan {
+    /// The list's graph, and what the passes of it that run read and write.
+    pub(super) fn reads_and_writes(&self) -> (&RenderGraphOfOneCompile, &ReadsAndWritesOfAGraph) {
+        match self {
+            Self::Planned(planned) => planned.reads_and_writes(),
+            Self::RefusedAsItsImagesStood(refused) => refused.reads_and_writes(),
+        }
+    }
+}
+
 impl PassListRefusedAsItsImagesStood {
     /// Its graph, and what the passes of it that would run read and write.
     pub(super) fn reads_and_writes(&self) -> (&RenderGraphOfOneCompile, &ReadsAndWritesOfAGraph) {

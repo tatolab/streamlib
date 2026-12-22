@@ -12,9 +12,9 @@
 //! hold, once a list before it or a submission since has touched an image it
 //! found, is recorded again first, under the lock. A list refused for an image
 //! nothing had written is planned again there, and recorded where a list before
-//! it writes the image. A list that found a slot it
-//! needs reserved by another list is recorded and submitted once the rest are,
-//! on its own.
+//! it writes the image. A list that found a slot it needs reserved by another
+//! list is recorded and submitted once the rest are, on its own, and so is each
+//! list that runs after it.
 
 use super::*;
 
@@ -29,6 +29,7 @@ use super::pass_lists_in_flight::{PassListInFlight, SurfacesAPassListWrites};
 use super::pass_lowering::LoweredPassNamed;
 use super::render_graph_compile::{
     ReadsAndWritesOfAGraph, RenderGraphCompilesKept, RenderGraphOfOneCompile, order_of_the_lists,
+    order_of_the_lists_with_those_run_after,
 };
 use super::render_graph_of_the_lowered_passes::StatesTheListsBeforeLeave;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
@@ -64,8 +65,11 @@ enum HowAPassListWasPrepared {
     /// and refused only where it is refused then too.
     RefusedAsItsImagesStood(Box<PassListToPlanAgain>),
     /// A slot of a kernel's descriptor ring it records through was reserved
-    /// by another list: it is recorded and submitted once the rest are.
-    LeftUntilTheRestAreSubmitted,
+    /// by another list, or it runs after such a list, or it submits under
+    /// another context's lock: it is planned again, recorded and submitted
+    /// once the rest are. It keeps the plan it found its slot reserved with,
+    /// for the lists that run after it to be told by.
+    LeftUntilTheRestAreSubmitted(Option<Box<PassListPlan>>),
 }
 
 /// What a pass list to be submitted with others is submitted through.
@@ -123,8 +127,8 @@ impl PassListPrepared {
         }
     }
 
-    /// What the list reads and writes, where it is recorded or to be planned
-    /// again.
+    /// What the list reads and writes, where it is recorded, to be planned
+    /// again, or left with a plan.
     fn reads_and_writes(&self) -> Option<(&RenderGraphOfOneCompile, &ReadsAndWritesOfAGraph)> {
         match &self.prepared {
             HowAPassListWasPrepared::Recorded(recorded) => {
@@ -133,7 +137,10 @@ impl PassListPrepared {
             HowAPassListWasPrepared::RefusedAsItsImagesStood(to_plan_again) => {
                 Some(to_plan_again.refused.reads_and_writes())
             }
-            _ => None,
+            HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted(plan) => {
+                plan.as_deref().map(PassListPlan::reads_and_writes)
+            }
+            HowAPassListWasPrepared::OfNothing | HowAPassListWasPrepared::Refused(_) => None,
         }
     }
 
@@ -212,7 +219,7 @@ impl PassListPrepared {
     /// was to be submitted through.
     fn leave_until_the_rest_are_submitted(&mut self) {
         if let Some((through, _)) = self.give_up_its_place_in_the_submission() {
-            self.prepared = HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted;
+            self.prepared = HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted(None);
             self.let_go_of(through);
         }
     }
@@ -223,7 +230,9 @@ impl PassListPrepared {
     fn leave_to_the_context_it_was_prepared_on(&mut self) {
         if let Some((through, plan)) = self.give_up_its_place_in_the_submission() {
             self.prepared = match plan {
-                PassListPlan::Planned(_) => HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted,
+                PassListPlan::Planned(_) => {
+                    HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted(None)
+                }
                 PassListPlan::RefusedAsItsImagesStood(refused) => {
                     HowAPassListWasPrepared::Refused(refused.refusal)
                 }
@@ -287,7 +296,7 @@ impl PassListPrepared {
                     }
                 }
             }
-            HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted => self
+            HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted(_) => self
                 .prepared_on
                 .submit_the_lowered_passes(&passes, self.compiles_kept.as_ref()),
         };
@@ -397,7 +406,9 @@ impl GpuContext {
             },
         )?;
         let Some(slots) = slots else {
-            return Ok(HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted);
+            return Ok(HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted(Some(
+                Box::new(plan),
+            )));
         };
         let reserved = descriptor_sets_recorded_through(passes, &slots);
         for descriptor_set in &reserved {
@@ -477,12 +488,12 @@ impl GpuContext {
     /// rest, or stays refused. A submission the queue refuses refuses every
     /// list in it.
     ///
-    /// A list that found no free slot, or was prepared on a context
-    /// submitting under another lock, is planned again and submitted on its
-    /// own once the rest are. Its first plan is let go of with what it
-    /// reserved, so it holds no list back: one of the rest reading what it
-    /// writes reads what was there before, and it writes over what a list
-    /// given after it wrote to the same surface.
+    /// A list that found a slot reserved is planned again and submitted on
+    /// its own once the rest are, and so is each list that runs after it in
+    /// the order, one after another in that order. One prepared on a context
+    /// submitting under another lock is submitted on its own too, in no order
+    /// with the rest: one of them reading what it writes reads what was there
+    /// before.
     pub(crate) fn submit_the_pass_lists_prepared_together(
         &self,
         mut lists: Vec<PassListPrepared>,
@@ -492,7 +503,10 @@ impl GpuContext {
                 list.leave_to_the_context_it_was_prepared_on();
             }
         }
-        let order = the_order_to_submit_in(&lists);
+        let (order, run_after_one_left) = the_order_to_submit_in(&lists);
+        for place in run_after_one_left {
+            lists[place].leave_until_the_rest_are_submitted();
+        }
         let runs_as_given = order.is_sorted();
         if !runs_as_given {
             lists = in_the_order(lists, &order);
@@ -715,14 +729,29 @@ impl GpuContext {
     }
 }
 
-/// The places of `lists` in the order to submit them in, by what each recorded
-/// or to be planned again reads and writes.
-fn the_order_to_submit_in(lists: &[PassListPrepared]) -> Vec<usize> {
+/// The places of `lists` in the order to submit them in, by what each reads
+/// and writes, with the places of those that run after one left until the
+/// rest are submitted.
+fn the_order_to_submit_in(lists: &[PassListPrepared]) -> (Vec<usize>, Vec<usize>) {
     let touched: Vec<_> = lists
         .iter()
         .map(PassListPrepared::reads_and_writes)
         .collect();
-    order_of_the_lists(&touched)
+    let left: Vec<usize> = lists
+        .iter()
+        .enumerate()
+        .filter(|(_, list)| {
+            matches!(
+                list.prepared,
+                HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted(Some(_))
+            )
+        })
+        .map(|(place, _)| place)
+        .collect();
+    if left.is_empty() {
+        return (order_of_the_lists(&touched), Vec::new());
+    }
+    order_of_the_lists_with_those_run_after(&touched, &left)
 }
 
 /// `lists`, the one at each place of `order` in turn, which names each once.

@@ -19,6 +19,7 @@ use crate::core::context::{
     BoundResource, GpuContextFullAccess, OneOffAcquisitionCountedForItsNode,
     PassListBoundForOneSubmission, PooledTextureHandle,
 };
+use crate::core::rhi::ScissorRect;
 
 const CLEARED: LoadOp = LoadOp::Clear(ClearValue::Color([0.0; 4]));
 
@@ -237,5 +238,157 @@ fn a_list_reading_what_another_of_its_compile_first_writes_runs_with_it() {
         assert!(submissions[0].is_some(), "the lists are submitted");
         assert_eq!(submissions[0], submissions[1], "in one submission");
         assert_every_pixel_is_red_by(&sandbox, &copied, red, "the copy holds what was drawn");
+    }
+}
+
+/// Two draws of `helper`'s kernel, each into a target of its own: prepared
+/// first, they hold both slots of its ring, and its next list is left until
+/// the rest are submitted. The targets are held beside them.
+fn two_draws_holding_the_ring(
+    full: &GpuContextFullAccess,
+    helper: &EscalateHandleRegistry,
+    kernel_id: &str,
+) -> Result<
+    [(
+        OneOffAcquisitionCountedForItsNode<PooledTextureHandle>,
+        PassListBoundForOneSubmission,
+    ); 2],
+> {
+    let draw_into = |surface_id| -> Result<_> {
+        let target = a_target(full, surface_id)?;
+        let draws = a_draw_of_the_shade(full, helper, kernel_id, surface_id, 1, CLEARED, None)?;
+        Ok((target, draws))
+    };
+    Ok([draw_into("holds-one-slot")?, draw_into("holds-the-other")?])
+}
+
+/// A copy given before the list drawing what it reads, which is left until
+/// the rest are submitted: the copy goes after it, and holds the new shade,
+/// not the one drawn before the compile.
+///
+/// Fail-without-fix: let a list left hold no other back, and the copy holds
+/// the earlier shade.
+#[test]
+fn a_list_reading_what_a_list_left_writes_reads_it() {
+    let sandbox = a_gpu_sandbox();
+    let helper = EscalateHandleRegistry::new();
+    let kernel_id = the_shaded_kernel(&sandbox, &helper);
+    let (submissions, copied) = sandbox
+        .escalate(|full| {
+            let host = full.host_inner();
+            let _drawn = a_target(full, "drawn-by-the-left")?;
+            let copied = a_copy_s_destination(full, "copied-from-the-left")?;
+            let draw_in = |red| {
+                a_draw_of_the_shade(
+                    full,
+                    &helper,
+                    &kernel_id,
+                    "drawn-by-the-left",
+                    red,
+                    CLEARED,
+                    None,
+                )
+            };
+            for earlier in prepare_each_then_submit_together(full, &[&draw_in(40)?])? {
+                host.wait_for_the_pass_list(earlier.in_flight?)?;
+            }
+            let copies = a_copy_between(full, "drawn-by-the-left", "copied-from-the-left")?;
+            let [(_one, holds_one), (_other, holds_the_other)] =
+                two_draws_holding_the_ring(full, &helper, &kernel_id)?;
+            let left = draw_in(200)?;
+            let mut submissions = Vec::new();
+            for list in prepare_each_then_submit_together(
+                full,
+                &[&copies, &holds_one, &holds_the_other, &left],
+            )? {
+                let in_flight = list.in_flight?;
+                submissions.push(in_flight.submission());
+                host.wait_for_the_pass_list(in_flight)?;
+            }
+            Ok((submissions, copied))
+        })
+        .expect("every list runs");
+
+    assert_eq!(submissions[1], submissions[2], "the rest go together");
+    assert_ne!(
+        submissions[2], submissions[3],
+        "the list left goes on its own"
+    );
+    assert_every_pixel_is_red_by(&sandbox, &copied, 200, "the copy reads the list left");
+}
+
+/// The red of every pixel of a target a list left until the rest are
+/// submitted draws in 60, and a list of another helper, given after it, draws
+/// in 220, starting as `load` says, over `scissor` where one is named.
+fn a_target_drawn_by_a_list_left_then_by_another(
+    load: LoadOp,
+    scissor: Option<ScissorRect>,
+) -> Vec<u8> {
+    let sandbox = a_gpu_sandbox();
+    let (helper, other_helper) = (EscalateHandleRegistry::new(), EscalateHandleRegistry::new());
+    let kernel_id = the_shaded_kernel(&sandbox, &helper);
+    let other_kernel_id = the_shaded_kernel(&sandbox, &other_helper);
+    let (submissions, target) = sandbox
+        .escalate(|full| {
+            let target = a_target(full, "drawn-twice")?;
+            let [(_one, holds_one), (_other, holds_the_other)] =
+                two_draws_holding_the_ring(full, &helper, &kernel_id)?;
+            let left =
+                a_draw_of_the_shade(full, &helper, &kernel_id, "drawn-twice", 60, CLEARED, None)?;
+            let after_it = a_draw_of_the_shade(
+                full,
+                &other_helper,
+                &other_kernel_id,
+                "drawn-twice",
+                220,
+                load,
+                scissor,
+            )?;
+            let mut submissions = Vec::new();
+            for list in prepare_each_then_submit_together(
+                full,
+                &[&holds_one, &holds_the_other, &left, &after_it],
+            )? {
+                let in_flight = list.in_flight?;
+                submissions.push(in_flight.submission());
+                full.host_inner().wait_for_the_pass_list(in_flight)?;
+            }
+            Ok((submissions, target))
+        })
+        .expect("every list runs");
+    assert_eq!(submissions[0], submissions[1], "the rest go together");
+    assert_ne!(
+        submissions[1], submissions[2],
+        "the list left goes on its own"
+    );
+    red_of_every_pixel(&sandbox, &target)
+}
+
+/// Fail-without-fix: let a list left hold no other back, and it draws over
+/// what the list given after it drew.
+#[test]
+fn a_list_given_after_a_list_left_draws_over_it() {
+    let reds = a_target_drawn_by_a_list_left_then_by_another(CLEARED, None);
+    assert!(reds.iter().all(|red| *red == 220), "{reds:?}");
+}
+
+/// A list drawing over the left half of the picture it finds, given after the
+/// list left drawing that picture: the right half keeps the picture.
+///
+/// Fail-without-fix: let a list left hold no other back, and it draws the
+/// whole target over the left half.
+#[test]
+fn a_list_drawing_over_part_of_a_list_left_keeps_the_rest_of_its_picture() {
+    let the_left_half = ScissorRect {
+        x: 0,
+        y: 0,
+        width: SIDE / 2,
+        height: SIDE,
+    };
+    let reds = a_target_drawn_by_a_list_left_then_by_another(LoadOp::Load, Some(the_left_half));
+    for row in reds.chunks(SIDE as usize) {
+        let (over_the_picture, picture) = row.split_at(SIDE as usize / 2);
+        assert!(over_the_picture.iter().all(|red| *red == 220), "{row:?}");
+        assert!(picture.iter().all(|red| *red == 60), "{row:?}");
     }
 }
