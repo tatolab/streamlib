@@ -8,7 +8,7 @@ use super::super::pass_declaration::{
     AccessUsage, DeclaredResource, PassDeclaration, PassKind, ResourceAccess,
 };
 use super::super::render_graph_compile::{
-    GraphAccessKind, GraphPassKind, kind_of_the_access, shader_stages_of,
+    AfterTheGraph, GraphAccessKind, GraphPassKind, kind_of_the_access, shader_stages_of,
 };
 use super::{BoundResource, PassListBoundForOneSubmission, ResourceBoundUnderItsSurfaceId};
 use crate::core::error::{Error, Result};
@@ -28,9 +28,9 @@ pub(crate) struct LoweredAccess {
     pub(crate) leaves_texels_alone: bool,
     /// The slice of a volume it draws into, whose image has the one layer.
     pub(crate) volume_slice: Option<u32>,
-    /// Whether the engine holds the resource for its list alone, a transient:
-    /// written and read within the list.
-    pub(crate) of_a_transient: bool,
+    /// What reads the resource once the list has run, for all this access
+    /// says of it.
+    pub(crate) after_the_list: AfterTheGraph,
 }
 
 impl LoweredAccess {
@@ -85,21 +85,44 @@ pub(super) fn the_accesses_of(
         refuse_subresources_the_bound_texture_does_not_hold(surface_id, access, resource)?;
         let (levels, layers) =
             the_subresources_reached(access, resource, pass_kind, copies_between_two_textures);
+        let kind = kind_of_the_access(access, pass_kind);
         lowered.push(LoweredAccess {
             bound: Arc::clone(bound_to),
-            kind: kind_of_the_access(access, pass_kind),
+            kind,
             shader_stages: shader_stages_of(access.stages),
             levels,
             layers,
             leaves_texels_alone: a_draw_leaves_texels_alone(access, resource, &pass.kind),
             volume_slice: the_volume_slice_drawn(access, resource),
-            of_a_transient: matches!(
+            after_the_list: what_follows_the_list(
                 bound.list().resources().get(access.resource),
-                Some(DeclaredResource::Transient(_))
+                resource,
+                kind,
             ),
         });
     }
     Ok(lowered)
+}
+
+/// What reads `resource`, declared as `declared`, once a list accessing it as
+/// `kind` says has run: a transient nothing, and an export or a buffer the
+/// list writes, its later readers.
+fn what_follows_the_list(
+    declared: Option<&DeclaredResource>,
+    resource: &BoundResource,
+    kind: GraphAccessKind,
+) -> AfterTheGraph {
+    match (declared, resource) {
+        (Some(DeclaredResource::Transient(_)), _) => AfterTheGraph::HeldForThePassesAlone,
+        (Some(DeclaredResource::Exported(_)), _)
+        | (
+            _,
+            BoundResource::StorageBuffer(_)
+            | BoundResource::GeometryBuffer(_)
+            | BoundResource::PixelBuffer(_),
+        ) if kind.writes() => AfterTheGraph::LeftForLaterReaders,
+        _ => AfterTheGraph::KeptAsLeft,
+    }
 }
 
 /// Refuse `access` where it names a level or layer the texture `surface_id`
