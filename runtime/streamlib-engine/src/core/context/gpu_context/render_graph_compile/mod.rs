@@ -47,6 +47,7 @@ pub(crate) use scope_of_an_access::{
 use state_of_each_resource::StateOfOneResource;
 pub(crate) use subresource_states::{BarrierNeeded, SubresourceState};
 use what_a_pass_needs::{NeedsOfAPass, what_the_pass_needs};
+use what_is_read_after::passes_whose_writes_are_read;
 
 use crate::vulkan::rhi::{BarrierBatch, ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage};
 
@@ -237,7 +238,8 @@ pub(crate) enum AttachmentStart {
 /// The graph compiled.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CompiledRenderGraph {
-    /// The passes, by their place among the graph's, in the order they run.
+    /// The passes that run, by their place among the graph's, in the order
+    /// they run: every one but those whose writes nothing reads.
     pub(crate) order: Vec<usize>,
     /// The barriers before each pass, by its place in `order`.
     pub(crate) barriers_before: Vec<BarrierBatch>,
@@ -275,7 +277,8 @@ pub(crate) struct RenderGraphRefused {
 /// Compile `graph` with its passes in the order it holds them, but that a
 /// raster pass that draws over just what the pass before it drew, and needs
 /// no barrier to, runs right after that one, ahead of passes it shares
-/// nothing written with: the two then draw in one rendering scope.
+/// nothing written with: the two then draw in one rendering scope. A pass
+/// whose writes nothing reads does not run.
 pub(crate) fn compile_the_render_graph(
     graph: &RenderGraphOfOneCompile,
 ) -> Result<CompiledRenderGraph, RenderGraphRefused> {
@@ -283,7 +286,8 @@ pub(crate) fn compile_the_render_graph(
     compile_the_passes(graph, declared, MayAPassMoveUp::ToShareARenderingScope)
 }
 
-/// Compile `graph` with its passes run in `order`, which names each once.
+/// Compile `graph` with its passes run in `order`, which names each once,
+/// but for those whose writes nothing reads.
 #[cfg(test)]
 pub(crate) fn compile_the_render_graph_in_order(
     graph: &RenderGraphOfOneCompile,
@@ -302,7 +306,7 @@ enum MayAPassMoveUp {
 
 fn compile_the_passes(
     graph: &RenderGraphOfOneCompile,
-    mut to_run: Vec<usize>,
+    order: Vec<usize>,
     may_move_up: MayAPassMoveUp,
 ) -> Result<CompiledRenderGraph, RenderGraphRefused> {
     let mut place_among_the_needs = vec![None; graph.resources.len()];
@@ -315,6 +319,7 @@ fn compile_the_passes(
                 .map_err(|why| RenderGraphRefused { pass, why })
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let mut to_run = passes_whose_writes_are_read(graph, &needs_of_each_pass, &order);
     let mut compiled = PassesCompiledSoFar::entering(graph, &needs_of_each_pass);
     while !to_run.is_empty() {
         match compiled.place_of_the_pass_joining_the_open_scope(&to_run, may_move_up) {
@@ -332,7 +337,6 @@ struct PassesCompiledSoFar<'graph> {
     needs_of_each_pass: &'graph [NeedsOfAPass],
     /// By the resource's place among the graph's.
     states: Vec<StateOfOneResource>,
-    touched: Vec<bool>,
     order: Vec<usize>,
     barriers_before: Vec<BarrierBatch>,
     attachment_starts: Vec<Vec<AttachmentStart>>,
@@ -353,7 +357,6 @@ impl<'graph> PassesCompiledSoFar<'graph> {
                 .iter()
                 .map(StateOfOneResource::as_it_enters)
                 .collect(),
-            touched: vec![false; graph.resources.len()],
             order: Vec::with_capacity(pass_count),
             barriers_before: Vec::with_capacity(pass_count),
             attachment_starts: Vec::with_capacity(pass_count),
@@ -407,7 +410,6 @@ impl<'graph> PassesCompiledSoFar<'graph> {
         let starts = how_each_target_starts(self.graph, &self.graph.passes[pass], &self.states);
         self.attachment_starts.push(starts);
         for (resource, reached, scope) in self.needs_of_each_pass[pass].each() {
-            self.touched[resource] = true;
             self.states[resource].access_behind_no_barrier(
                 &self.graph.resources[resource],
                 reached,
@@ -434,7 +436,6 @@ impl<'graph> PassesCompiledSoFar<'graph> {
             .push(how_each_target_starts(graph, pass, &self.states));
         let mut batch = BarrierBatchBeingPlanned::default();
         for (resource, reached, scope) in self.needs_of_each_pass[pass_index].each() {
-            self.touched[resource] = true;
             self.states[resource].access(&graph.resources[resource], reached, scope, &mut batch);
         }
         if pass.kind == GraphPassKind::MipChainFill {
@@ -453,7 +454,7 @@ impl<'graph> PassesCompiledSoFar<'graph> {
 
     /// The graph compiled, every pass run.
     fn closed(mut self) -> CompiledRenderGraph {
-        let closing_barriers = close_the_graph(self.graph, &self.touched, &mut self.states);
+        let closing_barriers = close_the_graph(self.graph, &mut self.states);
         store_what_is_read_after(
             self.graph,
             self.needs_of_each_pass,
@@ -572,12 +573,16 @@ fn leave_the_filled_chain_as_its_fill_does(
 /// one.
 fn close_the_graph(
     graph: &RenderGraphOfOneCompile,
-    touched: &[bool],
     states: &mut [StateOfOneResource],
 ) -> BarrierBatch {
     let mut batch = BarrierBatchBeingPlanned::default();
+    // One only a culled pass names is left as its readers find it too.
+    let mut named_by_a_pass = vec![false; graph.resources.len()];
+    for access in graph.passes.iter().flat_map(|pass| &pass.accesses) {
+        named_by_a_pass[access.resource] = true;
+    }
     for (index, resource) in graph.resources.iter().enumerate() {
-        if !touched[index] {
+        if !named_by_a_pass[index] {
             continue;
         }
         let state = &mut states[index];

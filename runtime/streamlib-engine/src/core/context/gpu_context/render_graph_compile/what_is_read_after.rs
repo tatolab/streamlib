@@ -60,6 +60,23 @@ impl<'graph> WhatIsReadAfter<'graph> {
             .unwrap_or(ReadAfter::ByNothing)
     }
 
+    /// Whether the pass needing `needs` writes only what is held for the
+    /// passes alone, and nothing reads any of it; never for a pass that writes
+    /// nothing the graph names.
+    fn nothing_reads_what_it_writes(&self, needs: &NeedsOfAPass) -> bool {
+        let mut writes = needs
+            .each()
+            .filter(|(.., scope)| scope.writes_anything())
+            .peekable();
+        writes.peek().is_some()
+            && writes.all(|(resource, reached, _)| {
+                let written = &self.graph.resources[resource];
+                written.after_the_graph == AfterTheGraph::HeldForThePassesAlone
+                    && most_of(self.of_each_resource[resource].over(written, reached))
+                        == ReadAfter::ByNothing
+            })
+    }
+
     /// Stand before the pass needing `needs`, the walk until now after it.
     pub(super) fn step_back_over(&mut self, needs: &NeedsOfAPass) {
         for (resource, reached, scope) in needs.each() {
@@ -85,4 +102,24 @@ fn most_of(read_after: &[ReadAfter]) -> ReadAfter {
         .copied()
         .max()
         .unwrap_or(ReadAfter::ByNothing)
+}
+
+/// The passes of `order`, in it, but for each that writes only what is held
+/// for the passes alone and no pass left after it reads.
+pub(super) fn passes_whose_writes_are_read(
+    graph: &RenderGraphOfOneCompile,
+    needs_of_each_pass: &[NeedsOfAPass],
+    order: &[usize],
+) -> Vec<usize> {
+    let mut read_after = WhatIsReadAfter::the_graph(graph);
+    let mut run_last_first = Vec::with_capacity(order.len());
+    for &pass in order.iter().rev() {
+        let needs = &needs_of_each_pass[pass];
+        if !read_after.nothing_reads_what_it_writes(needs) {
+            read_after.step_back_over(needs);
+            run_last_first.push(pass);
+        }
+    }
+    run_last_first.reverse();
+    run_last_first
 }

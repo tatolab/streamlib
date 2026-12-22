@@ -10,7 +10,9 @@ use super::super::{
     compile_the_render_graph,
 };
 use super::reference_checker::check_against_the_reference;
-use super::{RASTER, color_image, copy, dispatch, draw, golden_lines_of, imported_and_sampled};
+use super::{
+    RASTER, color_image, color_target, copy, dispatch, draw, golden_lines_of, imported_and_sampled,
+};
 use crate::vulkan::rhi::AttachmentStore::{self, NotStored, Stored};
 
 /// Images 1, 2, 3 and so on, each entering as its state says.
@@ -70,6 +72,21 @@ fn discarding(mut pass: PassOfTheGraph) -> PassOfTheGraph {
     pass
 }
 
+/// `pass`, drawing into the image at `target` too, as it does into its own.
+fn also_into(mut pass: PassOfTheGraph, target: usize) -> PassOfTheGraph {
+    let drawn = pass
+        .accesses
+        .iter()
+        .find(|access| matches!(access.kind, GraphAccessKind::ColorTarget { .. }))
+        .expect("the pass draws into a target");
+    let also_drawn = super::super::GraphAccess {
+        resource: target,
+        ..drawn.clone()
+    };
+    pass.accesses.push(also_drawn);
+    pass
+}
+
 #[test]
 fn draws_over_one_target_share_a_scope_behind_one_barrier() {
     let (graph, compiled) = compiled_over_three_images(vec![
@@ -119,7 +136,9 @@ fn a_draw_that_needs_a_scope_of_its_own_opens_one() {
     ];
     assert_eq!(scopes_of(its_target_is_read_between), [[0], [1], [2]]);
 
-    let it_clears = vec![first(), first()];
+    let mut clears_one_target = also_into(over(&[]), 1);
+    clears_one_target.accesses[0].kind = color_target(TargetLoad::Clear);
+    let it_clears = vec![also_into(first(), 1), clears_one_target];
     assert_eq!(scopes_of(it_clears), [[0], [1]]);
 
     let mut over_fewer_pixels = over(&[]);
@@ -159,14 +178,13 @@ fn a_target_is_stored_where_something_reads_it_after() {
         ]),
         passes: vec![
             discarding(draw("sampled later", &[], 0, TargetLoad::Clear)),
-            draw("read by nothing", &[0], 1, TargetLoad::Clear),
-            discarding(draw("an export", &[0], 2, TargetLoad::Clear)),
+            also_into(discarding(draw("an export", &[0], 2, TargetLoad::Clear)), 1),
             discarding(draw("declared not kept", &[0], 3, TargetLoad::Clear)),
         ],
     });
     assert_eq!(
         stores_of_each_scope(&compiled),
-        [[Stored], [NotStored], [Stored], [NotStored]]
+        [vec![Stored], vec![Stored, NotStored], vec![NotStored]]
     );
 }
 
@@ -177,14 +195,15 @@ fn a_scope_stores_what_is_read_after_its_last_draw() {
         SubresourceState::never_written(),
         AfterTheGraph::HeldForThePassesAlone,
     );
+    let kept = (SubresourceState::never_written(), AfterTheGraph::KeptAsLeft);
     let (_, compiled) = compiled(RenderGraphOfOneCompile {
-        resources: images(&[transient]),
+        resources: images(&[transient, kept]),
         passes: vec![
-            draw("clear and draw", &[], 0, TargetLoad::Clear),
-            draw("draw over", &[], 0, TargetLoad::Keep),
+            also_into(draw("clear and draw", &[], 0, TargetLoad::Clear), 1),
+            also_into(draw("draw over", &[], 0, TargetLoad::Keep), 1),
         ],
     });
-    assert_eq!(stores_of_each_scope(&compiled), [[NotStored]]);
+    assert_eq!(stores_of_each_scope(&compiled), [[NotStored, Stored]]);
 }
 
 /// A resource held for the graph's passes alone may be one an earlier graph
@@ -200,11 +219,17 @@ fn what_an_earlier_graph_left_in_a_transient_is_not_read() {
     ]);
     let (_, compiled) = compiled(RenderGraphOfOneCompile {
         resources: resources.clone(),
-        passes: vec![draw("draw over", &[], 0, TargetLoad::Keep)],
+        passes: vec![
+            draw("draw over", &[], 0, TargetLoad::Keep),
+            draw("sample it", &[0], 1, TargetLoad::Clear),
+        ],
     });
     assert_eq!(
         compiled.attachment_starts,
-        [[AttachmentStart::ClearedAsNeverWritten]]
+        [
+            [AttachmentStart::ClearedAsNeverWritten],
+            [AttachmentStart::ClearedToItsValue]
+        ]
     );
     compile_the_render_graph(&RenderGraphOfOneCompile {
         resources,
