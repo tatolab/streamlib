@@ -821,4 +821,4 @@ fn unwired_port_error(direction: &str, port_name: &str) -> PyErr {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

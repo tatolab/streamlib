@@ -22,8 +22,9 @@ use streamlib::sdk::iceoryx2::{
 use super::super::PythonGpuContextLimitedAccess;
 use super::super::kernels::{PythonComputeKernel, PythonGraphicsKernel, ReflectedKernelBinding};
 use super::super::pass_list_gpu_times::FrameDroppedAtTheFramesInFlightBudget;
-use super::{FrameProgramRefused, PythonFrameProgram};
+use super::{PythonFrameProgram, frame_program_refused_class};
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
+use crate::python_node_link_data_access::tests::put_the_project_distribution_source_on_sys_path;
 
 /// Longest the test waits on the stand-in engine.
 const LONGEST_A_TEST_WAITS: Duration = Duration::from_secs(5);
@@ -302,10 +303,11 @@ pub(super) fn run_against_a_stand_in_parent_preparing(
                 .unwrap(),
             )
             .unwrap();
+        put_the_project_distribution_source_on_sys_path(python);
         globals
             .set_item(
                 "FrameProgramRefused",
-                python.get_type::<FrameProgramRefused>(),
+                frame_program_refused_class(python).unwrap(),
             )
             .unwrap();
         globals
