@@ -14,6 +14,7 @@ use super::concurrent_helper_draw_batch_tests::{
 };
 use super::*;
 use crate::core::Result;
+use crate::core::context::TextureAccessLeft;
 use crate::core::context::pass_declaration::{
     AccessUsage, ClearValue, DeclaredKernel, KernelInterface, LoadOp, PassDeclaration, PassKind,
     RasterDraw, RasterPass, ResourceAccess, UniformBufferFill,
@@ -22,7 +23,7 @@ use crate::core::context::{
     BoundKernel, BoundResource, GpuContextFullAccess, OneOffAcquisitionCountedForItsNode,
     PassListBoundForOneSubmission, PassListSubmittedWithOthers, PooledTextureHandle,
 };
-use crate::core::rhi::{DrawCall, ScissorRect, VulkanLayout};
+use crate::core::rhi::{DrawCall, ScissorRect};
 
 /// A target the tests draw into, registered as `surface_id`, never written.
 fn a_target(
@@ -33,10 +34,10 @@ fn a_target(
         &TexturePoolDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm)
             .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC),
     )?;
-    full.register_texture_with_layout(
+    full.register_texture_left_as(
         surface_id,
         target.texture().clone(),
-        VulkanLayout::UNDEFINED,
+        TextureAccessLeft::never_written(),
     );
     Ok(target)
 }

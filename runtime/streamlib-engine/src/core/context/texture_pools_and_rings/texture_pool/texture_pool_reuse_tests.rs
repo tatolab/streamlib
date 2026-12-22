@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::core::context::GpuContext;
-use streamlib_consumer_rhi::VulkanLayout;
+use crate::core::context::TextureAccessLeft;
 
 fn gpu_context_or_skip() -> Option<GpuContext> {
     match GpuContext::init_for_platform_sync() {
@@ -63,7 +63,11 @@ fn a_texture_resolved_as_its_slot_is_released_is_never_handed_to_another_acquire
     let handle = gpu.acquire_texture(&shape).expect("a texture");
     let released_slot_id = handle.slot_id();
     let surface_id = uuid::Uuid::new_v4().to_string();
-    gpu.register_texture_with_layout(&surface_id, handle.texture_clone(), VulkanLayout::UNDEFINED);
+    gpu.register_texture_left_as(
+        &surface_id,
+        handle.texture_clone(),
+        TextureAccessLeft::never_written(),
+    );
 
     let resolved = gpu
         .resolve_texture_registration_by_surface_id(&surface_id, None, 16, 16)

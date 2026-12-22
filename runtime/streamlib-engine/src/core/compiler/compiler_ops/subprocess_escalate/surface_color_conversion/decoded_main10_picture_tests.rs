@@ -12,6 +12,7 @@
 //! `hevc_vulkan` encoded at QP 2: rows 0–63 hold ten 32-wide bands of luma
 //! codes 400..=409, one code apart, over neutral chroma.
 
+use crate::core::context::TextureAccessLeft;
 use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::bytes_of_a_registered_texture;
 use std::collections::HashMap;
 use std::os::fd::{AsFd as _, AsRawFd as _, OwnedFd};
@@ -35,7 +36,6 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::context::GpuContext;
 use crate::core::rhi::{
     PixelFormat, PixelPlanesWithinOneAllocation, TextureDescriptor, TextureFormat, TextureUsages,
-    VulkanLayout,
 };
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
 use crate::core::test_support::rig_only_capability_skip::{
@@ -308,7 +308,11 @@ fn decode_a_main10_picture_and_convert_it_into_rgba16_float() {
         )
         .expect("a texture of the pool's format");
     let destination_id = uuid::Uuid::new_v4().to_string();
-    gpu.register_texture_with_layout(&destination_id, destination, VulkanLayout::UNDEFINED);
+    gpu.register_texture_left_as(
+        &destination_id,
+        destination,
+        TextureAccessLeft::never_written(),
+    );
 
     convert_through_the_escalate_op(
         &gpu,

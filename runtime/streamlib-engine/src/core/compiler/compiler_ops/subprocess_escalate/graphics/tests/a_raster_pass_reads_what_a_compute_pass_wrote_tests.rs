@@ -8,12 +8,13 @@
 use std::sync::Arc;
 
 use super::*;
+use crate::core::context::TextureAccessLeft;
 use crate::core::context::pass_declaration::{
     AccessUsage, ClearValue, ComputePass, DeclaredKernel, KernelInterface, LoadOp, PassDeclaration,
     PassKind, PassStages, RasterDraw, RasterPass, ResourceAccess, StorageAccess, SubresourceRange,
 };
 use crate::core::context::{BoundKernel, BoundResource, PassListBoundForOneSubmission};
-use crate::core::rhi::{DrawCall, VulkanLayout};
+use crate::core::rhi::DrawCall;
 
 /// The side of both textures, in pixels.
 const PICTURE_SIDE: u32 = 64;
@@ -102,10 +103,10 @@ fn a_raster_pass_reads_a_storage_image_an_earlier_compute_pass_wrote() {
                 (&storage_surface_id, &storage_texture),
                 (&drawn_surface_id, &drawn_texture),
             ] {
-                full.register_texture_with_layout(
+                full.register_texture_left_as(
                     surface_id,
                     texture.texture().clone(),
-                    VulkanLayout::UNDEFINED,
+                    TextureAccessLeft::never_written(),
                 );
             }
             let registration_of = |surface_id: &str| {
@@ -304,10 +305,10 @@ fn the_first_raster_pass_fetches_vertices_an_earlier_compute_pass_wrote() {
                 &TexturePoolDescriptor::new(PICTURE_SIDE, PICTURE_SIDE, TextureFormat::Rgba8Unorm)
                     .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC),
             )?;
-            full.register_texture_with_layout(
+            full.register_texture_left_as(
                 &drawn_surface_id,
                 drawn_texture.texture().clone(),
-                VulkanLayout::UNDEFINED,
+                TextureAccessLeft::never_written(),
             );
             let drawn_registration =
                 full.resolve_texture_registration_by_surface_id(&drawn_surface_id, None, 0, 0)?;

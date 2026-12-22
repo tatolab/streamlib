@@ -1,62 +1,33 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What a lowered pass touches: the textures it names, the kernel ring it
-//! records through and the buffers it binds.
+//! What a lowered pass touches: the kernel ring it records through and the
+//! buffers it binds.
 
 use super::*;
 
+use super::super::render_graph_compile::GraphPassKind;
+
 impl LoweredPass {
+    /// What this pass is to the render graph; `None` for the exports a list
+    /// leaves for its readers, which close the graph and are no pass of it.
+    pub(crate) fn kind_to_the_graph(&self) -> Option<GraphPassKind> {
+        match self {
+            Self::Raster(_) => Some(GraphPassKind::Raster),
+            Self::Compute(_) => Some(GraphPassKind::Compute),
+            Self::Copy(_) => Some(GraphPassKind::Copy),
+            Self::MipChainFill(_) => Some(GraphPassKind::MipChainFill),
+            Self::Clear(_) => Some(GraphPassKind::Clear),
+            Self::ExportsLeftForTheirReaders(_) => None,
+        }
+    }
+
     /// Whether the recording marks this pass's GPU time as its own: every
     /// pass but a clear, which the engine records ahead of the passes a list
     /// declares, its time counted in the pass after it, and the closing
     /// barrier of a list's exports, counted in the time of the whole list.
     pub(crate) fn is_timed_on_its_own(&self) -> bool {
         !matches!(self, Self::Clear(_) | Self::ExportsLeftForTheirReaders(_))
-    }
-
-    /// Every texture this pass names, bound, drawn into or copied, each of
-    /// which learns the layout its image ends the recording in.
-    pub(crate) fn texture_registrations(&self) -> Vec<&TextureRegistration> {
-        match self {
-            Self::Raster(raster) => raster
-                .bound_textures
-                .iter()
-                .map(|bound| &bound.registration)
-                .chain(
-                    raster
-                        .color_targets
-                        .iter()
-                        .map(|target| &target.registration),
-                )
-                .chain(
-                    raster
-                        .depth_target
-                        .iter()
-                        .map(|target| &target.registration),
-                )
-                .collect(),
-            Self::Compute(compute) => compute
-                .bindings
-                .iter()
-                .filter_map(|bound| {
-                    bound
-                        .dispatch_binding
-                        .surface_bound_resource
-                        .texture_and_required_layout()
-                        .map(|(registration, _)| registration)
-                })
-                .collect(),
-            Self::Copy(copy) => copy
-                .source_texture()
-                .into_iter()
-                .chain(copy.destination_texture())
-                .map(|(_, registration)| registration)
-                .collect(),
-            Self::MipChainFill(fill) => vec![&fill.registration],
-            Self::Clear(clear) => vec![&clear.registration],
-            Self::ExportsLeftForTheirReaders(exports) => exports.registrations.iter().collect(),
-        }
     }
 
     /// The key of the kernel this pass runs and how many slots of its

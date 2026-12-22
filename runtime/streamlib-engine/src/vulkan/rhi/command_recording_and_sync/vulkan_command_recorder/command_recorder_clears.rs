@@ -5,6 +5,7 @@
 
 use super::command_recorder_barriers_and_layout_transitions::every_subresource_of_aspect;
 use super::*;
+use crate::vulkan::rhi::BarrierBatch;
 
 /// The value a whole texture is cleared to, of its aspect.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -16,25 +17,38 @@ pub(crate) enum WholeTextureClearedTo {
 }
 
 impl RhiCommandRecorderInner {
-    /// Clear every mip level of every layer of `texture` to `value`, the
-    /// texture in `layout_now` when this is recorded, and leave it in
-    /// `TRANSFER_DST_OPTIMAL`, which [`Self::record_clear_of_a_whole_texture`]
-    /// returns. Whatever the image held is discarded, so it enters from any
-    /// layout; whatever touched it before, on any stage, is waited on.
-    /// Refused for a texture with no image, one allocated without
-    /// `copy_dst` usage, and a value of the other aspect than its format.
-    #[tracing::instrument(level = "trace", skip(self, texture), fields(label = %self.label, now = ?layout_now))]
-    pub(crate) fn record_clear_of_a_whole_texture(
+    /// Record `barriers`, which leave every level and layer of `texture` in
+    /// `TRANSFER_DST_OPTIMAL`, then clear each to `value` and leave it there.
+    /// Refused before anything is recorded for a texture with no image, one
+    /// allocated without `copy_dst` usage, and a value of the other aspect
+    /// than its format.
+    #[tracing::instrument(level = "trace", skip(self, texture, barriers), fields(label = %self.label))]
+    pub(crate) fn record_clear_of_a_whole_texture_behind_its_barriers(
         &mut self,
         texture: &Texture,
-        layout_now: VulkanLayout,
         value: WholeTextureClearedTo,
-    ) -> Result<VulkanLayout> {
-        self.expect_recording("record_clear_of_a_whole_texture")?;
+        barriers: &BarrierBatch,
+    ) -> Result<()> {
+        let (image, every_subresource) = self.refuse_a_clear_it_cannot_record(texture, value)?;
+        self.record_barrier_batch(barriers)?;
+        self.record_the_clear(image, every_subresource, value);
+        Ok(())
+    }
+
+    /// `texture`'s image and every subresource of its aspect, refused for a
+    /// recorder not recording, a texture with no image, one allocated
+    /// without `copy_dst` usage, and a value of the other aspect than its
+    /// format.
+    fn refuse_a_clear_it_cannot_record(
+        &self,
+        texture: &Texture,
+        value: WholeTextureClearedTo,
+    ) -> Result<(vk::Image, vk::ImageSubresourceRange)> {
+        self.expect_recording("record_clear_of_a_whole_texture_behind_its_barriers")?;
         use crate::host_rhi::HostTextureExt;
         let refusal = |reason: String| {
             Error::GpuError(format!(
-                "RhiCommandRecorder '{}': record_clear_of_a_whole_texture: {reason}",
+                "RhiCommandRecorder '{}': record_clear_of_a_whole_texture_behind_its_barriers: {reason}",
                 self.label
             ))
         };
@@ -59,29 +73,24 @@ impl RhiCommandRecorderInner {
                 if is_depth { "color" } else { "depth" },
             )));
         }
-        let every_subresource =
-            every_subresource_of_aspect(streamlib_consumer_rhi::texture_aspect_to_vk(format));
-        let entry = [vk::ImageMemoryBarrier2::builder()
-            .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-            .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
-            .dst_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
-            .dst_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
-            .old_layout(layout_now.as_vk())
-            .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .image(image)
-            .subresource_range(every_subresource)
-            .build()];
-        let dependency = vk::DependencyInfo::builder()
-            .image_memory_barriers(&entry)
-            .build();
-        // SAFETY: the command buffer is recording, which
-        // `expect_recording` checked, and the image outlives the recording,
-        // which holds the texture until its submission completes.
+        Ok((
+            image,
+            every_subresource_of_aspect(streamlib_consumer_rhi::texture_aspect_to_vk(format)),
+        ))
+    }
+
+    /// Clear `every_subresource` of `image`, in `TRANSFER_DST_OPTIMAL`, to
+    /// `value`.
+    fn record_the_clear(
+        &self,
+        image: vk::Image,
+        every_subresource: vk::ImageSubresourceRange,
+        value: WholeTextureClearedTo,
+    ) {
+        // SAFETY: the command buffer is recording, which the caller's refusal
+        // checked, and the image outlives the recording, which holds the
+        // texture until its submission completes.
         unsafe {
-            self.device
-                .cmd_pipeline_barrier2(self.command_buffer, &dependency);
             match value {
                 WholeTextureClearedTo::Color(color) => self.device.cmd_clear_color_image(
                     self.command_buffer,
@@ -99,6 +108,5 @@ impl RhiCommandRecorderInner {
                 ),
             }
         }
-        Ok(VulkanLayout::TRANSFER_DST_OPTIMAL)
     }
 }

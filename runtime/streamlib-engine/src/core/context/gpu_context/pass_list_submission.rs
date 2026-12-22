@@ -6,7 +6,7 @@ use super::*;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::pass_lowering::LoweredPassNamed;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use super::pass_recording::PassRecorder;
+use super::pass_recording::RecordedPassList;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
     SurfaceCompletionSignaled, hold_readers_back_while_submitting,
@@ -84,7 +84,7 @@ impl GpuContext {
                 },
             )
             .and_then(|(locked, slots)| {
-                let recorded = PassRecorder::record(recorder, passes, &slots)?;
+                let recorded = RecordedPassList::record(recorder, passes, &slots, &HashMap::new())?;
                 Ok((locked, slots, recorded))
             })
             .inspect_err(|_| recorder.abort_recording())?;
@@ -115,11 +115,10 @@ impl GpuContext {
         // Published between the submit and the wait: once the queue has taken
         // the recording the transitions are the GPU's, so a wait that fails
         // must not leave the tracked layouts describing a state the hardware
-        // has already left. Per registration, so every layout cell naming one
-        // image learns where it landed.
-        completions_being_submitted.note_they_were_submitted_once(|| {
-            publish_the_layouts_the_passes_leave(passes, &recorded)
-        });
+        // has already left. Per registration, so every one naming one image
+        // learns where it landed.
+        completions_being_submitted
+            .note_they_were_submitted_once(|| recorded.publish_the_states_it_leaves());
         Ok(PassListSubmitted { submitting, writes })
     }
 
@@ -259,7 +258,7 @@ impl GpuContext {
     }
 
     /// How many pass lists of a compile were recorded again at their submit,
-    /// having found an image in a layout it was no longer in.
+    /// whose barriers no longer held for the state an image it found was in.
     #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn pass_lists_recorded_again(&self) -> usize {
         self.pass_lists_recorded_again
@@ -313,30 +312,6 @@ pub(super) fn the_timelines_signaled(
             )
         })
         .collect()
-}
-
-/// Publish, on each texture registration `passes` touch, the layout
-/// `recorded` left its image in, and on each a copy settled, the layout it
-/// settled in.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) fn publish_the_layouts_the_passes_leave(
-    passes: &[LoweredPassNamed],
-    recorded: &PassRecorder,
-) {
-    for settled in &recorded.copied_layouts {
-        settled.registration.update_layout(settled.settled_layout);
-    }
-    for registration in passes
-        .iter()
-        .flat_map(|named| named.pass.texture_registrations())
-    {
-        let Some(image) = registration.texture().vulkan_inner().image() else {
-            continue;
-        };
-        if let Some(layout_landed_in) = recorded.layout_each_image_landed_in.get(&image) {
-            registration.update_layout(*layout_landed_in);
-        }
-    }
 }
 
 /// What a test holds a pass list back behind on the GPU, from

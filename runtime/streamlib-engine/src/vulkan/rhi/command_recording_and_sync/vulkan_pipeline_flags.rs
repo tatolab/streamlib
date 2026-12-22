@@ -28,11 +28,17 @@ impl VulkanStage {
     pub const COPY: Self = Self(vk::PipelineStageFlags2::COPY.bits());
     pub const BLIT: Self = Self(vk::PipelineStageFlags2::BLIT.bits());
     pub const COMPUTE_SHADER: Self = Self(vk::PipelineStageFlags2::COMPUTE_SHADER.bits());
+    /// Named only on a device whose ray tracing pipeline feature is on.
+    pub const RAY_TRACING_SHADER: Self =
+        Self(vk::PipelineStageFlags2::RAY_TRACING_SHADER_KHR.bits());
     pub const VERTEX_INPUT: Self = Self(vk::PipelineStageFlags2::VERTEX_INPUT.bits());
     pub const VERTEX_SHADER: Self = Self(vk::PipelineStageFlags2::VERTEX_SHADER.bits());
     pub const FRAGMENT_SHADER: Self = Self(vk::PipelineStageFlags2::FRAGMENT_SHADER.bits());
     pub const COLOR_ATTACHMENT_OUTPUT: Self =
         Self(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT.bits());
+    pub const EARLY_FRAGMENT_TESTS: Self =
+        Self(vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS.bits());
+    pub const LATE_FRAGMENT_TESTS: Self = Self(vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS.bits());
     pub const HOST: Self = Self(vk::PipelineStageFlags2::HOST.bits());
 
     pub fn as_vk(self) -> vk::PipelineStageFlags2 {
@@ -79,6 +85,12 @@ impl VulkanAccess {
     pub const HOST_WRITE: Self = Self(vk::AccessFlags2::HOST_WRITE.bits());
     pub const COLOR_ATTACHMENT_READ: Self = Self(vk::AccessFlags2::COLOR_ATTACHMENT_READ.bits());
     pub const COLOR_ATTACHMENT_WRITE: Self = Self(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE.bits());
+    pub const DEPTH_STENCIL_ATTACHMENT_READ: Self =
+        Self(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ.bits());
+    pub const DEPTH_STENCIL_ATTACHMENT_WRITE: Self =
+        Self(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE.bits());
+    pub const SHADER_STORAGE_READ: Self = Self(vk::AccessFlags2::SHADER_STORAGE_READ.bits());
+    pub const SHADER_STORAGE_WRITE: Self = Self(vk::AccessFlags2::SHADER_STORAGE_WRITE.bits());
     pub const MEMORY_READ: Self = Self(vk::AccessFlags2::MEMORY_READ.bits());
     pub const MEMORY_WRITE: Self = Self(vk::AccessFlags2::MEMORY_WRITE.bits());
 

@@ -9,9 +9,8 @@ use crate::core::context::texture_pools_and_rings::texture_registration::Texture
 use crate::core::error::{Error, Result};
 
 /// A mip-chain fill lowered: the texture whose levels below level 0 are each
-/// filled from the one before, and the surface id it was bound under.
+/// filled from the one before.
 pub(crate) struct LoweredMipChainFill {
-    pub(crate) surface_id: String,
     pub(crate) registration: TextureRegistration,
 }
 
@@ -26,7 +25,8 @@ pub(super) fn lower_a_mip_chain_fill(
         .iter()
         .find(|access| access.usage == AccessUsage::TransferSource)
         .ok_or_else(|| Error::GpuError("the mip-chain fill names no level to fill from".into()))?;
-    let (surface_id, resource) = bound.bound_of_the_access(source)?;
+    let bound_to = bound.bound_of_the_access(source)?;
+    let (surface_id, resource) = (&bound_to.surface_id, &bound_to.resource);
     let BoundResource::Texture(registration) = resource else {
         return Err(Error::GpuError(format!(
             "surface {surface_id} is no texture, so it has no mip chain to fill"
@@ -57,7 +57,6 @@ pub(super) fn lower_a_mip_chain_fill(
         )));
     }
     Ok(LoweredMipChainFill {
-        surface_id: surface_id.clone(),
         registration: registration.clone(),
     })
 }

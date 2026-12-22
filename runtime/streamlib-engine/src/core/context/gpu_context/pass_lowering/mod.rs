@@ -16,11 +16,14 @@ use crate::core::context::surfaces_and_their_stores::surface_backing_resolution:
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
 use crate::vulkan::rhi::{OffscreenDraw, StagedKernelBindings};
 
+mod accesses_of_a_lowered_pass;
 mod exports_left_for_their_readers;
 mod mip_chain_fill;
 mod what_a_lowered_pass_touches;
 mod whole_texture_clear;
 
+pub(crate) use accesses_of_a_lowered_pass::LoweredAccess;
+use accesses_of_a_lowered_pass::the_accesses_of;
 use exports_left_for_their_readers::the_exports_left_for_their_readers;
 pub(crate) use exports_left_for_their_readers::{
     LoweredExportsLeftForTheirReaders, the_layout_a_texture_rests_in_for_its_readers,
@@ -40,6 +43,12 @@ pub(crate) enum BoundResource {
     PixelBuffer(crate::core::rhi::PixelBuffer),
 }
 
+/// A resource a list binds, and the surface id it was resolved for.
+pub(crate) struct ResourceBoundUnderItsSurfaceId {
+    surface_id: String,
+    resource: BoundResource,
+}
+
 impl BoundResource {
     /// The kind of resource a table declares this as.
     pub(crate) fn kind(&self) -> DeclaredResourceKind {
@@ -48,6 +57,24 @@ impl BoundResource {
             Self::StorageBuffer(_) => DeclaredResourceKind::StorageBuffer,
             Self::GeometryBuffer(_) => DeclaredResourceKind::GeometryBuffer,
             Self::PixelBuffer(_) => DeclaredResourceKind::PixelBuffer,
+        }
+    }
+
+    /// The registration of the texture this names; `None` for a buffer.
+    pub(crate) fn texture_registration(&self) -> Option<&TextureRegistration> {
+        match self {
+            Self::Texture(registration) => Some(registration),
+            Self::StorageBuffer(_) | Self::GeometryBuffer(_) | Self::PixelBuffer(_) => None,
+        }
+    }
+
+    /// The Vulkan buffer this names; `None` for a texture.
+    pub(crate) fn vulkan_buffer(&self) -> Option<vulkanalia::vk::Buffer> {
+        use crate::vulkan::rhi::VulkanBufferLike as _;
+        match self {
+            Self::Texture(_) => None,
+            Self::StorageBuffer(buffer) | Self::GeometryBuffer(buffer) => Some(buffer.vk_buffer()),
+            Self::PixelBuffer(pixel_buffer) => Some(pixel_buffer.vk_buffer()),
         }
     }
 
@@ -111,7 +138,7 @@ enum BoundAllocation {
 #[derive(Default)]
 pub(crate) struct PassListBoundForOneSubmission {
     list: PassList,
-    bound: Vec<(String, BoundResource)>,
+    bound: Vec<Arc<ResourceBoundUnderItsSurfaceId>>,
     index_of_each_surface_allocation: HashMap<(String, BoundAllocation), NamedResource>,
     /// The kernel each kernel id a pass names runs, for this submission.
     kernels: HashMap<String, BoundKernel>,
@@ -122,7 +149,7 @@ pub(crate) struct PassListBoundForOneSubmission {
     /// by its name.
     index_of_each_history: HashMap<String, ResourceIndex>,
     /// The resource each view of a temporal history names.
-    each_history_view: HashMap<(ResourceIndex, HistoryView), (String, BoundResource)>,
+    each_history_view: HashMap<(ResourceIndex, HistoryView), Arc<ResourceBoundUnderItsSurfaceId>>,
 }
 
 /// How the engine holds a surface it holds for one pass list, rather than
@@ -216,7 +243,10 @@ impl PassListBoundForOneSubmission {
         resource: BoundResource,
     ) -> NamedResource {
         let index = self.list.declare_resource(surface_id, declared);
-        self.bound.push((surface_id.to_owned(), resource));
+        self.bound.push(Arc::new(ResourceBoundUnderItsSurfaceId {
+            surface_id: surface_id.to_owned(),
+            resource,
+        }));
         index.into()
     }
 
@@ -237,19 +267,22 @@ impl PassListBoundForOneSubmission {
         surface_id: &str,
         resource: BoundResource,
     ) -> NamedResource {
+        let bound = Arc::new(ResourceBoundUnderItsSurfaceId {
+            surface_id: surface_id.to_owned(),
+            resource,
+        });
         let index = match self.index_of_each_history.get(&name) {
             Some(index) => *index,
             None => {
                 let index = self
                     .list
                     .declare_resource(name.clone(), DeclaredResource::TemporalHistory(descriptor));
-                self.bound.push((surface_id.to_owned(), resource.clone()));
+                self.bound.push(Arc::clone(&bound));
                 self.index_of_each_history.insert(name, index);
                 index
             }
         };
-        self.each_history_view
-            .insert((index, view), (surface_id.to_owned(), resource));
+        self.each_history_view.insert((index, view), bound);
         NamedResource {
             index,
             history: Some(view),
@@ -278,7 +311,10 @@ impl PassListBoundForOneSubmission {
 
     /// The resource `access` names: for a temporal history, the texture of
     /// the view it names.
-    fn bound_of_the_access(&self, access: &ResourceAccess) -> Result<&(String, BoundResource)> {
+    fn bound_of_the_access(
+        &self,
+        access: &ResourceAccess,
+    ) -> Result<&Arc<ResourceBoundUnderItsSurfaceId>> {
         match access.history {
             Some(view) => self
                 .each_history_view
@@ -335,7 +371,7 @@ impl PassListBoundForOneSubmission {
 
     /// The resource `index` names; refused by name for one the table does
     /// not hold, which a pushed pass never names.
-    fn bound(&self, index: ResourceIndex) -> Result<&(String, BoundResource)> {
+    fn bound(&self, index: ResourceIndex) -> Result<&Arc<ResourceBoundUnderItsSurfaceId>> {
         self.bound.get(index.value() as usize).ok_or_else(|| {
             Error::GpuError(format!(
                 "{index} is bound to nothing for this submission; the table binds {}",
@@ -349,12 +385,10 @@ impl PassListBoundForOneSubmission {
     pub(crate) fn storage_buffers_bound_with_their_surface_ids(
         &self,
     ) -> impl Iterator<Item = (&str, &crate::core::rhi::Buffer)> {
-        self.bound
-            .iter()
-            .filter_map(|(surface_id, resource)| match resource {
-                BoundResource::StorageBuffer(buffer) => Some((surface_id.as_str(), buffer)),
-                _ => None,
-            })
+        self.bound.iter().filter_map(|bound| match &bound.resource {
+            BoundResource::StorageBuffer(buffer) => Some((bound.surface_id.as_str(), buffer)),
+            _ => None,
+        })
     }
 
     /// Every texture some pass draws, binds or copies into, with the surface
@@ -386,10 +420,11 @@ impl PassListBoundForOneSubmission {
                     Some(DeclaredResource::Transient(_) | DeclaredResource::TemporalHistory(_))
                 )
             })
-            .filter_map(|index| match self.bound(index).ok()? {
-                (surface_id, BoundResource::Texture(registration)) => {
-                    Some((surface_id.clone(), registration.clone()))
-                }
+            .filter_map(|index| match self.bound(index).ok()?.as_ref() {
+                ResourceBoundUnderItsSurfaceId {
+                    surface_id,
+                    resource: BoundResource::Texture(registration),
+                } => Some((surface_id.clone(), registration.clone())),
                 _ => None,
             })
             .collect()
@@ -413,11 +448,9 @@ pub(crate) struct LoweredTarget<V> {
     pub(crate) start: LoweredTargetStart<V>,
 }
 
-/// A texture a lowered raster pass binds, in the layout its descriptor
-/// requires.
+/// A texture a lowered raster pass binds.
 pub(crate) struct LoweredBoundTexture {
     pub(crate) registration: TextureRegistration,
-    pub(crate) required_layout: VulkanLayout,
     /// Whether the pass writes it, through a storage image.
     pub(crate) written: bool,
 }
@@ -455,7 +488,7 @@ pub(crate) struct LoweredRasterPass {
     pub(crate) draw: OffscreenDraw,
 }
 
-/// One pass lowered, recorded by [`super::pass_recording::PassRecorder`].
+/// One pass lowered, recorded by [`super::pass_recording::RecordedPassList`].
 pub(crate) enum LoweredPass {
     Raster(Box<LoweredRasterPass>),
     Compute(Box<LoweredComputePass>),
@@ -485,6 +518,9 @@ pub(crate) struct LoweredComputePass {
 pub(crate) struct LoweredPassNamed {
     pub(crate) name: String,
     pub(crate) pass: LoweredPass,
+    /// Every access the pass makes, which its barriers are planned from: a
+    /// raster pass's targets last, the color ones in the order it draws them.
+    pub(crate) accesses: Vec<LoweredAccess>,
 }
 
 impl LoweredPassNamed {
@@ -518,9 +554,12 @@ impl GpuContext {
             .iter()
             .map(|pass| {
                 self.lower_one_pass(bound, pass)
-                    .map(|lowered| LoweredPassNamed {
-                        name: pass.name.clone(),
-                        pass: lowered,
+                    .and_then(|lowered| {
+                        Ok(LoweredPassNamed {
+                            name: pass.name.clone(),
+                            pass: lowered,
+                            accesses: the_accesses_of(bound, pass)?,
+                        })
                     })
                     .map_err(|refusal| refused_in_the_pass_named(&pass.name, refusal))
             })
@@ -573,7 +612,10 @@ impl GpuContext {
         let mut depth_target = None;
         let mut color_targets_by_location: Vec<(u32, LoweredTarget<[f32; 4]>)> = Vec::new();
         for access in accesses {
-            let (surface_id, resource) = bound.bound_of_the_access(access)?;
+            let ResourceBoundUnderItsSurfaceId {
+                surface_id,
+                resource,
+            } = bound.bound_of_the_access(access)?.as_ref();
             match (access.usage, resource) {
                 (
                     AccessUsage::SampledRead { binding, element },
@@ -586,8 +628,6 @@ impl GpuContext {
                     )?;
                     bound_textures.push(LoweredBoundTexture {
                         registration: registration.clone(),
-                        required_layout:
-                            SurfaceBoundKernelBindingResource::SAMPLED_TEXTURE_REQUIRED_LAYOUT,
                         written: false,
                     });
                 }
@@ -598,8 +638,6 @@ impl GpuContext {
                     draw_bindings.set_storage_image(binding, registration.texture())?;
                     bound_textures.push(LoweredBoundTexture {
                         registration: registration.clone(),
-                        required_layout:
-                            SurfaceBoundKernelBindingResource::STORAGE_IMAGE_REQUIRED_LAYOUT,
                         written: access.usage.writes(),
                     });
                 }
@@ -767,7 +805,10 @@ fn lower_a_copy(
             .iter()
             .find(|access| access.usage == usage)
             .ok_or_else(|| Error::GpuError(format!("the copy names no {usage}")))?;
-        let (surface_id, resource) = bound.bound_of_the_access(access)?;
+        let ResourceBoundUnderItsSurfaceId {
+            surface_id,
+            resource,
+        } = bound.bound_of_the_access(access)?.as_ref();
         let backing = resource.as_a_surface_backing().ok_or_else(|| {
             Error::GpuError(format!(
                 "surface {surface_id:?} is a geometry buffer, which no copy reads or writes"
@@ -809,7 +850,10 @@ fn lower_a_compute_pass(
     }
     let mut bindings = Vec::with_capacity(accesses.len());
     for access in accesses {
-        let (surface_id, resource) = bound.bound_of_the_access(access)?;
+        let ResourceBoundUnderItsSurfaceId {
+            surface_id,
+            resource,
+        } = bound.bound_of_the_access(access)?.as_ref();
         let (binding, surface_bound_resource) = match (access.usage, resource) {
             (AccessUsage::SampledRead { binding, .. }, BoundResource::Texture(registration)) => (
                 binding,
@@ -853,8 +897,8 @@ fn lower_a_compute_pass(
 /// bindings of one image are let through: both hold it in the one general
 /// layout, and which invocation's write a read sees is the shader's own, as
 /// for one image bound at two storage bindings. Two passes naming one image
-/// under two resources need no refusal: the recording tracks each image's
-/// layout, whatever resource names it, and barriers every access.
+/// under two resources need no refusal: the render graph tracks each
+/// image's state, whatever resource names it.
 ///
 /// A helper process's list never reaches this with such a pass: declaring
 /// it, the escalate refuses a draw binding or targeting an image it draws
@@ -870,7 +914,8 @@ fn refuse_one_image_written_under_two_resources(
 ) -> Result<()> {
     let mut images_named: Vec<(&ResourceAccess, vulkanalia::vk::Image)> = Vec::new();
     for access in accesses {
-        let (_, BoundResource::Texture(registration)) = bound.bound_of_the_access(access)? else {
+        let BoundResource::Texture(registration) = &bound.bound_of_the_access(access)?.resource
+        else {
             continue;
         };
         let Some(image) = registration.texture().vulkan_inner().image() else {

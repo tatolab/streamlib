@@ -76,50 +76,113 @@ pub(super) fn dependency_edges_of(
     resources: &ResourceTable,
     passes: &[PassDeclaration],
 ) -> Vec<PassDependency> {
+    let touched: Vec<Vec<SubresourceTouched<Subresource>>> = passes
+        .iter()
+        .map(|pass| {
+            pass.accesses
+                .iter()
+                .flat_map(|access| {
+                    let (reads, writes) = (access.usage.reads(), access.usage.writes());
+                    subresources_of(resources, access)
+                        .into_iter()
+                        .map(move |subresource| SubresourceTouched {
+                            subresource,
+                            reads,
+                            writes,
+                        })
+                })
+                .collect()
+        })
+        .collect();
+    dependency_edges_over(&touched, |subresource| {
+        (subresource.resource, subresource.history)
+    })
+    .into_iter()
+    .map(|edge| PassDependency {
+        from: edge.from,
+        to: edge.to,
+        resource: edge.over.0,
+        history: edge.over.1,
+        hazard: edge.hazard,
+    })
+    .collect()
+}
+
+/// One subresource a pass touches, and whether it reads and writes it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SubresourceTouched<Subresource> {
+    pub(crate) subresource: Subresource,
+    pub(crate) reads: bool,
+    pub(crate) writes: bool,
+}
+
+/// `to` runs after `from` over what `over` names, for `hazard`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct DependencyOver<Over> {
+    pub(crate) from: PassIndex,
+    pub(crate) to: PassIndex,
+    pub(crate) over: Over,
+    pub(crate) hazard: DependencyHazard,
+}
+
+/// Every dependency between passes that touch `touched_by_each_pass`, in
+/// order of the later pass, then of what it touches, each edge once as
+/// `over_of` names its subresource: the one derivation of read-after-write,
+/// write-after-read and write-after-write edges, for a list's declarations
+/// and for a compiled graph's subresources alike.
+pub(crate) fn dependency_edges_over<Subresource, Over>(
+    touched_by_each_pass: &[Vec<SubresourceTouched<Subresource>>],
+    over_of: impl Fn(&Subresource) -> Over,
+) -> Vec<DependencyOver<Over>>
+where
+    Subresource: Copy + Eq + std::hash::Hash,
+    Over: Copy + Eq,
+{
     let mut so_far: HashMap<Subresource, SubresourceSoFar> = HashMap::new();
-    let mut edges: Vec<PassDependency> = Vec::new();
-    let mut add = |edge: PassDependency| {
+    let mut edges: Vec<DependencyOver<Over>> = Vec::new();
+    let mut add = |edge: DependencyOver<Over>| {
         if edge.from != edge.to && !edges.contains(&edge) {
             edges.push(edge);
         }
     };
-    for (pass_position, pass) in passes.iter().enumerate() {
+    for (pass_position, touched) in touched_by_each_pass.iter().enumerate() {
         let to = PassIndex::new(
             u32::try_from(pass_position).expect("a list holds fewer passes than a u32 counts"),
         );
-        for access in &pass.accesses {
-            let (reads, writes) = (access.usage.reads(), access.usage.writes());
-            for subresource in subresources_of(resources, access) {
-                let subresource_so_far = so_far.entry(subresource).or_default();
-                let edge = |from: PassIndex, hazard: DependencyHazard| PassDependency {
-                    from,
-                    to,
-                    resource: access.resource,
-                    history: access.history,
-                    hazard,
-                };
-                if reads && let Some(writer) = subresource_so_far.latest_writer {
-                    add(edge(writer, DependencyHazard::ReadAfterWrite));
-                }
-                if writes {
-                    let earlier_readers: Vec<PassIndex> = subresource_so_far
-                        .readers_since_the_write
-                        .iter()
-                        .copied()
-                        .filter(|reader| *reader != to)
-                        .collect();
-                    if !earlier_readers.is_empty() {
-                        for reader in earlier_readers {
-                            add(edge(reader, DependencyHazard::WriteAfterRead));
-                        }
-                    } else if !reads && let Some(writer) = subresource_so_far.latest_writer {
-                        add(edge(writer, DependencyHazard::WriteAfterWrite));
+        for touch in touched {
+            let subresource_so_far = so_far.entry(touch.subresource).or_default();
+            let over = over_of(&touch.subresource);
+            let edge = |from: PassIndex, hazard: DependencyHazard| DependencyOver {
+                from,
+                to,
+                over,
+                hazard,
+            };
+            if touch.reads
+                && let Some(writer) = subresource_so_far.latest_writer
+            {
+                add(edge(writer, DependencyHazard::ReadAfterWrite));
+            }
+            if touch.writes {
+                let earlier_readers: Vec<PassIndex> = subresource_so_far
+                    .readers_since_the_write
+                    .iter()
+                    .copied()
+                    .filter(|reader| *reader != to)
+                    .collect();
+                if !earlier_readers.is_empty() {
+                    for reader in earlier_readers {
+                        add(edge(reader, DependencyHazard::WriteAfterRead));
                     }
-                    subresource_so_far.latest_writer = Some(to);
-                    subresource_so_far.readers_since_the_write.clear();
-                } else if subresource_so_far.readers_since_the_write.last() != Some(&to) {
-                    subresource_so_far.readers_since_the_write.push(to);
+                } else if !touch.reads
+                    && let Some(writer) = subresource_so_far.latest_writer
+                {
+                    add(edge(writer, DependencyHazard::WriteAfterWrite));
                 }
+                subresource_so_far.latest_writer = Some(to);
+                subresource_so_far.readers_since_the_write.clear();
+            } else if subresource_so_far.readers_since_the_write.last() != Some(&to) {
+                subresource_so_far.readers_since_the_write.push(to);
             }
         }
     }

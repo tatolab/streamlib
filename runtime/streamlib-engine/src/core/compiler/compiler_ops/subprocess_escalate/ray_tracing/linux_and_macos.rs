@@ -723,7 +723,7 @@ pub(super) fn bind_and_trace_ray_tracing_kernel(
         host_gpu_context,
         input_transition_recorder_slot,
         "escalate_ray_tracing_trace_input_layouts",
-        VulkanStage::ALL_COMMANDS,
+        VulkanStage::RAY_TRACING_SHADER,
         &bound_inputs,
     )?;
 

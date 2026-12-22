@@ -20,6 +20,7 @@ use crate::vulkan::rhi::{
     VulkanGraphicsKernel, VulkanStage,
 };
 
+mod command_recorder_barrier_batches;
 mod command_recorder_barriers_and_layout_transitions;
 mod command_recorder_clears;
 mod command_recorder_copies;
@@ -32,6 +33,7 @@ mod rhi_command_recorder_handle;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use command_recorder_barrier_batches::one_barrier_over_the_whole_of;
 pub(crate) use command_recorder_clears::WholeTextureClearedTo;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use command_recorder_submission_with_others::{

@@ -15,25 +15,27 @@ impl GpuContext {
     /// as its initial layout — callers that know the texture's actual
     /// post-allocation layout (e.g. camera ring textures left in
     /// `SHADER_READ_ONLY_OPTIMAL` after compute) should use
-    /// [`Self::register_texture_with_layout`] instead so consumers
+    /// [`Self::register_texture_left_as`] instead so consumers
     /// reaching the texture via [`Self::resolve_texture_registration_by_surface_id`]
     /// can issue correct layout transitions.
     pub fn register_texture(&self, id: &str, texture: Texture) {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let registration = TextureRegistration::new(texture, VulkanLayout::UNDEFINED);
+        let registration = TextureRegistration::new(texture, TextureAccessLeft::never_written());
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         let registration = TextureRegistration::new(texture);
         self.cache_the_registration(id, registration);
     }
 
+    /// Register a texture with the layout and the access its last writer left
+    /// it in, which the first pass reading it waits on.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn register_texture_with_layout(
+    pub fn register_texture_left_as(
         &self,
         id: &str,
         texture: Texture,
-        initial_layout: VulkanLayout,
+        access_left: TextureAccessLeft,
     ) {
-        let registration = TextureRegistration::new(texture, initial_layout);
+        let registration = TextureRegistration::new(texture, access_left);
         self.cache_the_registration(id, registration);
     }
 
@@ -51,7 +53,7 @@ impl GpuContext {
     ) {
         let registration = TextureRegistration::with_completion_timeline(
             texture,
-            VulkanLayout::UNDEFINED,
+            TextureAccessLeft::never_written(),
             produce_done
                 .map(|produce_done| Arc::new(SurfaceCompletionTimeline::over(produce_done))),
         );
@@ -69,7 +71,7 @@ impl GpuContext {
     ) {
         let registration = TextureRegistration::of_a_texture_staying_in_the_allocating_process(
             texture,
-            VulkanLayout::UNDEFINED,
+            TextureAccessLeft::never_written(),
         );
         self.cache_the_registration(id, registration);
     }
@@ -280,7 +282,9 @@ impl GpuContext {
         // and publishes the layout before its value; answered once it has
         // completed.
         let Some(image) = registration.texture().vulkan_inner().image() else {
-            registration.update_layout(layout_the_helper_released_in);
+            registration.note_the_access_left(TextureAccessLeft::visible_to_every_later_command(
+                layout_the_helper_released_in,
+            ));
             return Ok(());
         };
         let submitted = self.submit_a_write_of_registered_textures(
@@ -293,7 +297,13 @@ impl GpuContext {
                     wait_and_signals.signals,
                 )
             },
-            |_| registration.update_layout(layout_the_helper_released_in),
+            |_| {
+                registration.note_the_access_left(
+                    TextureAccessLeft::visible_to_every_later_command(
+                        layout_the_helper_released_in,
+                    ),
+                )
+            },
         );
         // An acquire back refused before it was submitted published no layout,
         // so the release goes back before the slot stops being marked as
@@ -460,19 +470,23 @@ impl GpuContext {
         self.pixel_buffer_pool_manager.get_from_cache(surface_id)
     }
 
-    /// Refresh the registration's `current_layout` for a given
-    /// `surface_id`. No-op if the surface_id isn't in the cache.
+    /// Note what a submission left the texture registered for `surface_id`
+    /// in. No-op if the surface_id isn't in the cache.
     /// Used by producers after a layout transition (e.g.
     /// [`TextureRing`](crate::core::context::TextureRing)'s per-frame
     /// copy ends in `SHADER_READ_ONLY_OPTIMAL`).
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn update_texture_registration_layout(&self, id: &str, layout: VulkanLayout) {
+    pub fn note_the_access_left_on_a_registered_texture(
+        &self,
+        id: &str,
+        access_left: TextureAccessLeft,
+    ) {
         if let Some(reg) = self
             .texture_cache
             .lock()
             .get(pool_slot_key_of_surface_id(id))
         {
-            reg.update_layout(layout);
+            reg.note_the_access_left(access_left);
         }
     }
 
@@ -572,7 +586,10 @@ impl GpuContext {
                         .inner
                         .acquire_from_foreign(image, resolved_layout.as_vk())?;
                 }
-                return Ok(TextureRegistration::new(texture, resolved_layout));
+                return Ok(TextureRegistration::new(
+                    texture,
+                    TextureAccessLeft::visible_to_every_later_command(resolved_layout),
+                ));
             }
         }
 

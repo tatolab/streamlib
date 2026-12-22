@@ -18,7 +18,7 @@ mod pass;
 mod pass_declaration_refused;
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 #[cfg_attr(
     not(test),
@@ -27,7 +27,9 @@ mod tests;
         reason = "the dependency edges' types, which only the module's tests name"
     )
 )]
-pub(crate) use dependency_edges::{DependencyHazard, PassDependency};
+pub(crate) use dependency_edges::{
+    DependencyHazard, DependencyOver, PassDependency, SubresourceTouched, dependency_edges_over,
+};
 #[cfg(test)]
 pub(crate) use kernel_interface::KernelBindingInterface;
 pub(crate) use kernel_interface::{

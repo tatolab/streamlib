@@ -1,6 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::core::context::TextureAccessLeft;
 use crate::core::context::{
     OneOffAcquisitionCountedForItsNode, OneOffAcquisitionShape,
     OneOffAcquisitionsCountedForOneNativeNode, TextureRegistration,
@@ -44,6 +46,8 @@ use super::texture_pools_and_rings::texture_pool::{
     PooledTextureHandle, TexturePool, TexturePoolDescriptor,
 };
 
+#[cfg(all(test, target_os = "linux"))]
+mod a_pass_list_waits_for_the_list_before_it_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod batch_descriptor_sets;
 mod compute_dispatch_batches;
@@ -62,6 +66,8 @@ mod iosurface_acquisition;
 mod iosurface_check_in_and_out;
 mod kernels;
 mod limited_access;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod one_pass_over_a_surface_test_fixture;
 pub(crate) mod pass_declaration;
 mod pass_list_submission;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -78,6 +84,10 @@ mod pixel_buffers;
 mod ray_tracing;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod released_kernels_and_structures;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) mod render_graph_compile;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod render_graph_of_the_lowered_passes;
 mod resource_acquisition;
 #[cfg(not(target_os = "macos"))]
 mod surface_check_in_and_out_refused_off_macos;
@@ -187,6 +197,15 @@ const NO_SURFACE_STORE_IS_CONNECTED_TO_THIS_GPU_CONTEXT: &str = "no surface stor
 pub(super) struct BatchHeldBackUntil {
     pub(super) timeline: Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>,
     pub(super) value: u64,
+}
+
+/// The write outside a pass list a test holds the thread of: how many are submitted ahead of it,
+/// where the thread says it is held, and where it is told to go on.
+#[cfg(all(test, target_os = "linux"))]
+struct WriteWhoseThreadIsHeld {
+    submissions_ahead: usize,
+    held: std::sync::mpsc::Sender<()>,
+    told_to_go_on: std::sync::mpsc::Receiver<()>,
 }
 
 /// One buffer of the parent-wide map, and the tensor layout of a tensor
@@ -369,6 +388,11 @@ pub struct GpuContext {
     /// the write before it has run.
     #[cfg(all(test, target_os = "linux"))]
     write_outside_a_pass_list_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
+    /// The submission writing registered surfaces outside a pass list whose thread a test holds
+    /// before and after it is made.
+    #[cfg(all(test, target_os = "linux"))]
+    write_outside_a_pass_list_whose_thread_is_held:
+        Arc<parking_lot::Mutex<Option<WriteWhoseThreadIsHeld>>>,
     /// The pass lists running no compute pass this context has submitted, for a test that
     /// watches its own lists reach the queue of a device other tests in its process share.
     #[cfg(all(test, target_os = "linux"))]
@@ -498,6 +522,8 @@ impl GpuContext {
             ),
             #[cfg(all(test, target_os = "linux"))]
             write_outside_a_pass_list_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
+            #[cfg(all(test, target_os = "linux"))]
+            write_outside_a_pass_list_whose_thread_is_held: Arc::default(),
             #[cfg(all(test, target_os = "linux"))]
             graphics_batches_submitted: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(all(test, target_os = "linux"))]

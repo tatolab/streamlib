@@ -5,6 +5,8 @@
 //! how a color target starts.
 
 use super::*;
+use crate::core::context::TextureAccessLeft;
+use crate::core::rhi::TextureDescriptor;
 
 /// A texture of one level holds no chain below it to fill.
 ///
@@ -79,6 +81,62 @@ fn a_color_target_whose_contents_do_not_matter_starts_cleared() {
         matches!(target.start, LoweredTargetStart::ClearTo(value) if value == [0.0; 4]),
         "a target whose contents do not matter starts cleared to transparent black, never kept"
     );
+}
+
+/// Whether the one color target a full-screen draw over [`SIDE`]² clears is
+/// lowered as leaving texels of its level alone, drawn into `target`.
+fn a_clearing_draw_leaves_texels_alone(gpu: &GpuContext, target: &TextureDescriptor) -> bool {
+    let texture = gpu
+        .device()
+        .create_texture_local(target)
+        .expect("a color target");
+    let registration = TextureRegistration::new(texture, TextureAccessLeft::never_written());
+    let kernel_id = red_full_screen_kernel(gpu);
+    let mut bound = PassListBoundForOneSubmission::default();
+    let kernel_id = bind_the_graphics_kernel(gpu, &mut bound, &kernel_id);
+    let picture = bound_texture(&mut bound, "picture", &registration);
+    bound
+        .push(full_screen_raster_pass(
+            "paint",
+            &kernel_id,
+            vec![ResourceAccess::target(
+                picture,
+                AccessUsage::ColorTarget { location: 0 },
+                LoadOp::Clear(ClearValue::Color([0.0; 4])),
+            )],
+        ))
+        .expect("the raster pass declares");
+    let lowered = gpu.lower_the_pass_list(&bound).expect("the list lowers");
+    let [paint] = lowered.as_slice() else {
+        panic!("one pass lowered into {}", lowered.len());
+    };
+    let [target] = paint.accesses.as_slice() else {
+        panic!("the draw makes {} accesses", paint.accesses.len());
+    };
+    target.leaves_texels_alone
+}
+
+/// A draw clears only the slice of a volume, and only the part of a level,
+/// it covers, so its target's barrier may not forget the rest.
+///
+/// Fail-without-fix: answer that no draw leaves texels alone, and painting a
+/// volume's second slice lets the driver discard its first.
+#[test]
+fn a_draw_over_one_slice_or_part_of_a_level_leaves_the_rest_alone() {
+    let Some(gpu) = a_device() else {
+        println!("a_draw_over_one_slice_or_part_of_a_level: no GPU, skipping");
+        return;
+    };
+    let target = |side| {
+        TextureDescriptor::new(side, side, TextureFormat::Rgba8Unorm)
+            .with_usage(TextureUsages::RENDER_ATTACHMENT)
+    };
+    let leaves_texels_alone = |target| a_clearing_draw_leaves_texels_alone(&gpu, &target);
+
+    assert!(!leaves_texels_alone(target(SIDE)));
+    assert!(!leaves_texels_alone(target(SIDE).with_volume_depth(1)));
+    assert!(leaves_texels_alone(target(SIDE).with_volume_depth(2)));
+    assert!(leaves_texels_alone(target(SIDE * 2)));
 }
 
 #[test]
@@ -179,6 +237,107 @@ fn a_target_over_more_than_one_mip_level_is_refused() {
     );
 }
 
+/// What lowering a draw into `subresources` of a [`SIDE`]² target of one
+/// level and one layer refused.
+fn refusal_of_a_draw_into(gpu: &GpuContext, subresources: SubresourceRange) -> String {
+    let kernel_id = red_full_screen_kernel(gpu);
+    let (_held, registration) = a_color_target(gpu);
+    let mut bound = PassListBoundForOneSubmission::default();
+    let kernel_id = bind_the_graphics_kernel(gpu, &mut bound, &kernel_id);
+    let picture = bound_texture(&mut bound, "picture", &registration);
+    bound
+        .push(full_screen_raster_pass(
+            "paint",
+            &kernel_id,
+            vec![
+                ResourceAccess::target(
+                    picture,
+                    AccessUsage::ColorTarget { location: 0 },
+                    LoadOp::Load,
+                )
+                .of_subresources(subresources),
+            ],
+        ))
+        .expect("an imported texture's shape is not known as the pass declares");
+    lowering_refusal(gpu, &bound)
+}
+
+/// An imported texture's shape arrives with it, so a draw into a level or
+/// layer it does not hold is refused as the list lowers.
+///
+/// Fail-without-fix: the list lowers, and compiling its render graph indexes
+/// past the states of the texture's one subresource and panics.
+#[test]
+fn a_target_past_the_levels_or_layers_of_an_imported_texture_is_refused() {
+    let Some(gpu) = a_device() else {
+        println!("a_target_past_the_levels_or_layers_of_an_imported_texture: no GPU, skipping");
+        return;
+    };
+    for past_the_texture in [
+        SubresourceRange::level_of_layer(1, 0),
+        SubresourceRange::level_of_layer(0, 1),
+    ] {
+        let refusal = refusal_of_a_draw_into(&gpu, past_the_texture.clone());
+        assert!(
+            refusal.contains("paint: ")
+                && refusal.contains(&format!("\"picture\" names {past_the_texture}"))
+                && refusal.contains("holds 1 mip level(s) of 1 array layer(s)"),
+            "the refusal names the pass, the surface and what it holds: {refusal}"
+        );
+    }
+}
+
+/// A binding over more levels than an imported texture holds is refused as a
+/// target past them is.
+///
+/// Fail-without-fix: the pass's accesses are lowered over a level the texture
+/// has no state for, which the render graph's compile indexes and panics.
+#[test]
+fn a_binding_past_the_levels_of_an_imported_texture_is_refused() {
+    let Some(gpu) = a_device() else {
+        println!("a_binding_past_the_levels_of_an_imported_texture: no GPU, skipping");
+        return;
+    };
+    let (_held, registration) = a_color_target(&gpu);
+    let mut bound = PassListBoundForOneSubmission::default();
+    let picture = bound_texture(&mut bound, "picture", &registration);
+    let sampled = ResourceAccess::of(
+        picture,
+        AccessUsage::SampledRead {
+            binding: 0,
+            element: 0,
+        },
+        PassStages::COMPUTE_SHADER,
+    )
+    .of_subresources(SubresourceRange {
+        mip_levels: 0..2,
+        array_layers: 0..1,
+    });
+    let blur = pass_of(
+        "blur",
+        PassKind::Compute(ComputePass {
+            kernel: DeclaredKernel {
+                kernel_id: "blur".to_owned(),
+                interface: Arc::new(KernelInterface::default()),
+            },
+            group_count: [1, 1, 1],
+            push_constants: Vec::new(),
+            uniform_buffers: Vec::new(),
+        }),
+        vec![sampled],
+    );
+
+    let refusal = match the_accesses_of(&bound, &blur) {
+        Ok(_) => panic!("the accesses lowered, where a refusal was expected"),
+        Err(refusal) => refusal.to_string(),
+    };
+
+    assert!(
+        refusal.contains("\"picture\" names mip levels 0..2 of array layers 0..1"),
+        "the refusal names the surface and the levels: {refusal}"
+    );
+}
+
 #[test]
 fn a_raster_pass_whose_kernel_is_bound_to_nothing_is_refused_naming_the_pass() {
     let Some(gpu) = a_device() else {
@@ -267,7 +426,7 @@ fn a_dispatch_sampling_one_texture_while_it_writes_it_under_another_resource_is_
     };
     let (held, registration) = a_color_target(&gpu);
     let under_a_second_registration =
-        TextureRegistration::new(held.texture().clone(), VulkanLayout::UNDEFINED);
+        TextureRegistration::new(held.texture().clone(), TextureAccessLeft::never_written());
     let mut bound = PassListBoundForOneSubmission::default();
     let sampled = bound_texture(&mut bound, "sampled-registration", &registration);
     let written = bound_texture(

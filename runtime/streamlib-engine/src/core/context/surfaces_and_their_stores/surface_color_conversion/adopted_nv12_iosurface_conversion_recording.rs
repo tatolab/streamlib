@@ -4,6 +4,7 @@
 //! Recording the conversion of an RGBA texture into an adopted NV12 IOSurface (macOS).
 
 use crate::core::color::{ColorSpaceKind, H273ColorVui};
+use crate::core::context::TextureAccessLeft;
 use crate::core::context::{GpuContext, TextureRegistration};
 use crate::core::rhi::{PixelFormat, RhiColorConverter, VulkanLayout};
 use crate::core::{Error, Result};
@@ -172,7 +173,13 @@ impl SurfaceColorConversionSession {
                     VulkanAccess::HOST_READ,
                 )
             },
-            || source.update_layout(LAYOUT_THE_CONVERSION_SAMPLES_IN),
+            || {
+                source.note_the_access_left(TextureAccessLeft::read_in(
+                    LAYOUT_THE_CONVERSION_SAMPLES_IN,
+                    VulkanStage::COMPUTE_SHADER,
+                    VulkanAccess::SHADER_SAMPLED_READ,
+                ))
+            },
         )?;
         Ok(TextureSettledByAConversion::read(source_surface_id, source))
     }

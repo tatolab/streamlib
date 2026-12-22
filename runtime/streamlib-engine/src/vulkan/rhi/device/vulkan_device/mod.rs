@@ -594,7 +594,8 @@ impl VulkanRhiDevice for HostVulkanDevice {
 /// `SHADER_READ_ONLY_OPTIMAL` for a sampled-capable image, `GENERAL`
 /// otherwise. Callers holding a
 /// [`crate::core::context::TextureRegistration`] write it back via
-/// `update_layout`; callers minting one pass it as the initial layout.
+/// `note_the_access_left`; callers minting one register it as
+/// left in this layout.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[must_use = "the terminal layout must reach the destination's registration — discarding it leaves a registration claiming a layout the image is not in, and the next consumer barriers out of a layout that was never recorded"]

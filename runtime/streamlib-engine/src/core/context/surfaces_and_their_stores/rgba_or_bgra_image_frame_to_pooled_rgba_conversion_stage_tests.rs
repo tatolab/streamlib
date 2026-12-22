@@ -7,6 +7,7 @@ use streamlib_ipc_types::{
 
 use super::rgba_or_bgra_image_frame_to_pooled_rgba_conversion_stage::RgbaOrBgraImageFrameToPooledRgbaConversionStage;
 use crate::core::Error;
+use crate::core::context::TextureAccessLeft;
 use crate::core::context::{
     GpuContext, GpuContextLimitedAccess, GpuPoolClaimTableRowLease, GpuPoolClaimTablesOfOnePool,
     NodeOutputPixelBufferPoolOfOneNativeNode,
@@ -280,10 +281,10 @@ impl ConversionUnderTest {
                 resting_layout
             }
         };
-        self.gpu.register_texture_with_layout(
+        self.gpu.register_texture_left_as(
             to_register.pool_slot_key,
             texture,
-            layout_it_was_left_in,
+            TextureAccessLeft::visible_to_every_later_command(layout_it_was_left_in),
         );
         #[cfg(target_os = "linux")]
         self.live_service
@@ -487,6 +488,41 @@ fn texture_frames_convert_and_leave_their_texture_in_shader_read_only_optimal() 
                 .current_image_layout,
             VulkanLayout::SHADER_READ_ONLY_OPTIMAL.0
         );
+    }
+}
+
+/// A pass list samples a frame's texture after a conversion read it, and the next conversion
+/// reads it after the list, each finding the texture where the other left it.
+///
+/// GPU-gated: prints SKIPPED and passes when no device is present.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_pass_list_samples_the_texture_a_conversion_read() {
+    use crate::core::context::gpu_context::one_pass_over_a_surface_test_fixture::OnePassOverASurface;
+
+    let Some(mut under_test) =
+        a_conversion_under_test("a_pass_list_samples_the_texture_a_conversion_read")
+    else {
+        return;
+    };
+    let extent = (21, 17);
+    let stored = stored_pixels_of(extent.0, extent.1);
+    let frame = under_test.a_texture_frame(TextureFrameToRegister::written_with(
+        "a-texture-slot-a-list-samples",
+        TextureFormat::Rgba8Unorm,
+        extent,
+        &stored,
+    ));
+    let sampling = OnePassOverASurface::sampling(&under_test.gpu, frame.pool_slot_key);
+    for _ in 0..2 {
+        assert_eq!(
+            under_test
+                .convert(&frame.image)
+                .expect("the frame converts"),
+            stored
+        );
+        sampling.finish(sampling.submit());
+        assert_eq!(sampling.sampled_texels(), stored);
     }
 }
 

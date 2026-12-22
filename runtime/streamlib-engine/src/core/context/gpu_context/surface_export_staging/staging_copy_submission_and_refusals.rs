@@ -7,6 +7,7 @@
 
 use super::*;
 
+use crate::core::context::TextureAccessLeft;
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
 
 impl GpuContext {
@@ -75,7 +76,11 @@ impl GpuContext {
                 },
                 |settled, ()| {
                     if let Some(settled) = settled {
-                        settled.registration.update_layout(settled.settled_layout);
+                        settled.registration.note_the_access_left(
+                            TextureAccessLeft::visible_to_every_later_command(
+                                settled.settled_layout,
+                            ),
+                        );
                     }
                 },
             )

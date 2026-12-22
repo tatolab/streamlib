@@ -122,6 +122,37 @@ impl VulkanRayTracingKernelInner {
                 height,
                 depth,
             );
+            let bound_buffers: Vec<vk::BufferMemoryBarrier2> = pending
+                .bindings
+                .values()
+                .filter_map(|bound| match bound {
+                    BindingResource::Buffer { buffer, .. } => Some(*buffer),
+                    _ => None,
+                })
+                .map(|buffer| {
+                    vk::BufferMemoryBarrier2::builder()
+                        .src_stage_mask(vk::PipelineStageFlags2::RAY_TRACING_SHADER_KHR)
+                        .src_access_mask(vk::AccessFlags2::SHADER_STORAGE_WRITE)
+                        .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+                        .dst_access_mask(
+                            vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE,
+                        )
+                        .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                        .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                        .buffer(buffer)
+                        .offset(0)
+                        .size(vk::WHOLE_SIZE)
+                        .build()
+                })
+                .collect();
+            if !bound_buffers.is_empty() {
+                // Nothing keeps what a buffer was last left in for its next
+                // reader to wait on.
+                let dependency =
+                    vk::DependencyInfo::builder().buffer_memory_barriers(&bound_buffers);
+                self.device
+                    .cmd_pipeline_barrier2(self.command_buffer, &dependency);
+            }
 
             self.device
                 .end_command_buffer(self.command_buffer)

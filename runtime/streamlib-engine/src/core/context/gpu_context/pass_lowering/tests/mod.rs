@@ -5,6 +5,7 @@
 //! target starts.
 
 mod lowering_refusal_and_target_start_tests;
+mod repeated_sampled_reads_tests;
 
 use std::sync::Arc;
 
@@ -16,9 +17,10 @@ use super::super::pass_declaration::{
 };
 use super::{
     BoundKernel, BoundResource, LoweredPass, LoweredPassNamed, LoweredTarget, LoweredTargetStart,
-    PassListBoundForOneSubmission, color_clear_value, lowered_target,
+    PassListBoundForOneSubmission, color_clear_value, lowered_target, the_accesses_of,
 };
 use crate::core::Result;
+use crate::core::context::TextureAccessLeft;
 use crate::core::context::{
     GpuContext, PooledTextureHandle, TexturePoolDescriptor, TextureRegistration,
 };
@@ -28,7 +30,6 @@ use crate::core::rhi::{
     MultisampleState, PrimitiveTopology, RasterizationState, ShaderCompilationTargetStage,
     TextureFormat, TextureUsages, VertexInputState,
 };
-use streamlib_consumer_rhi::VulkanLayout;
 
 /// The side of every target a test draws into.
 const SIDE: u32 = 64;
@@ -102,7 +103,8 @@ fn a_color_target(gpu: &GpuContext) -> (PooledTextureHandle, TextureRegistration
                 .with_usage(TextureUsages::RENDER_ATTACHMENT),
         )
         .expect("a color target");
-    let registration = TextureRegistration::new(held.texture().clone(), VulkanLayout::UNDEFINED);
+    let registration =
+        TextureRegistration::new(held.texture().clone(), TextureAccessLeft::never_written());
     (held, registration)
 }
 

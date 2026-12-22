@@ -48,12 +48,14 @@ impl PassListBoundForOneSubmission {
         }
         written
             .into_iter()
-            .filter_map(|index| match self.bound(index).ok()? {
-                (surface_id, BoundResource::Texture(registration))
-                    if matches!(
-                        self.held_by_the_engine.get(surface_id),
-                        Some(SurfaceHeldByTheEngine::Exported(_))
-                    ) =>
+            .filter_map(|index| match self.bound(index).ok()?.as_ref() {
+                ResourceBoundUnderItsSurfaceId {
+                    surface_id,
+                    resource: BoundResource::Texture(registration),
+                } if matches!(
+                    self.held_by_the_engine.get(surface_id),
+                    Some(SurfaceHeldByTheEngine::Exported(_))
+                ) =>
                 {
                     Some(registration.clone())
                 }
@@ -74,5 +76,6 @@ pub(super) fn the_exports_left_for_their_readers(
         pass: LoweredPass::ExportsLeftForTheirReaders(LoweredExportsLeftForTheirReaders {
             registrations,
         }),
+        accesses: Vec::new(),
     })
 }

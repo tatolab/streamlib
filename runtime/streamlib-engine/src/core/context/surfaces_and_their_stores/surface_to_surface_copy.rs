@@ -5,7 +5,6 @@
 //! and extent, no conversion.
 
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
-use crate::core::context::texture_pools_and_rings::texture_registration::TextureLayoutSettledByThisCopy;
 use crate::core::context::{GpuContext, TextureRegistration};
 use crate::core::error::{Error, Result};
 use crate::vulkan::rhi::{ImageCopyRegion, RhiCommandRecorder};
@@ -34,26 +33,6 @@ impl SurfaceToSurfaceCopyEndpoint {
             )));
         }
         Ok(source)
-    }
-
-    /// Refuse a source texture never written, which holds no pixels to copy:
-    /// neither before the recording nor by a pass its pass list records ahead
-    /// of the copy, as `written_earlier_in_the_list` answers. A read earlier
-    /// in the list, which moves the layout too, is no write.
-    fn refuse_a_source_never_written(
-        &self,
-        written_earlier_in_the_list: &dyn Fn(&TextureRegistration) -> bool,
-    ) -> Result<()> {
-        if let ResolvedSurfaceBacking::RegisteredTexture(registration) = &self.backing
-            && registration.layout_a_reader_barriers_from() == VulkanLayout::UNDEFINED
-            && !written_earlier_in_the_list(registration)
-        {
-            return Err(Error::GpuError(format!(
-                "surface {} has never been written, so it holds no pixels to copy",
-                self.surface_id
-            )));
-        }
-        Ok(())
     }
 
     fn resolve_destination(gpu: &GpuContext, surface_id: &str) -> Result<Self> {
@@ -196,120 +175,52 @@ fn refuse_a_pair_whose_pixels_differ(
     Ok(())
 }
 
-/// The layout the recording of a pass list left each texture's image in so
-/// far, where it did.
-type LayoutsDuringTheRecording<'a> = &'a dyn Fn(&TextureRegistration) -> Option<VulkanLayout>;
-
-/// Where a copy finds `registration`'s texture: in the layout the recording
-/// left its image in, where it did, else `registered`, the layout its
-/// registration last recorded.
-fn layout_of(
-    registration: &TextureRegistration,
-    registered: VulkanLayout,
-    during_the_recording: LayoutsDuringTheRecording<'_>,
-) -> VulkanLayout {
-    during_the_recording(registration).unwrap_or(registered)
-}
-
-/// Record the copy the two backings need, answering the destination
-/// texture's settled layout when there is one — a source always comes back
-/// to the layout it was in.
+/// Record the copy the two backings need, each texture in the transfer
+/// layout its side of a copy is read or written in, behind the barriers of
+/// the pass list recording it.
 fn record_surface_to_surface_copy(
     recorder: &mut RhiCommandRecorder,
     source: &SurfaceToSurfaceCopyEndpoint,
     destination: &SurfaceToSurfaceCopyEndpoint,
-    during_the_recording: LayoutsDuringTheRecording<'_>,
-) -> Result<Option<TextureLayoutSettledByThisCopy>> {
+) -> Result<()> {
     let (pixel_width, pixel_height) = source.pixel_extent;
     let whole_image = ImageCopyRegion::tightly_packed(pixel_width, pixel_height);
     match (&source.backing, &destination.backing) {
         (
             ResolvedSurfaceBacking::PixelBuffer(source_buffer),
             ResolvedSurfaceBacking::PixelBuffer(destination_buffer),
-        ) => {
-            recorder.record_buffer_barrier_before_a_transfer_read(source_buffer)?;
-            recorder.record_copy_buffer_to_buffer(
-                source_buffer,
-                destination_buffer,
-                source_buffer.plane_size(0),
-            )?;
-            recorder.record_buffer_barrier_publishing_a_transfer_write(destination_buffer)?;
-            Ok(None)
-        }
+        ) => recorder.record_copy_buffer_to_buffer(
+            source_buffer,
+            destination_buffer,
+            source_buffer.plane_size(0),
+        ),
         (
             ResolvedSurfaceBacking::PixelBuffer(source_buffer),
             ResolvedSurfaceBacking::RegisteredTexture(destination_registration),
-        ) => {
-            let destination_texture = destination_registration.texture();
-            recorder.record_buffer_barrier_before_a_transfer_read(source_buffer)?;
-            let settled_layout = recorder.record_image_write_as_transfer_destination(
-                destination_texture,
-                layout_of(
-                    destination_registration,
-                    destination_registration.current_layout(),
-                    during_the_recording,
-                ),
-                |recorder| {
-                    recorder.record_copy_buffer_to_image(
-                        source_buffer,
-                        destination_texture,
-                        VulkanLayout::TRANSFER_DST_OPTIMAL,
-                        whole_image,
-                    )
-                },
-            )?;
-            Ok(Some(TextureLayoutSettledByThisCopy {
-                registration: destination_registration.clone(),
-                settled_layout,
-            }))
-        }
+        ) => recorder.record_copy_buffer_to_image(
+            source_buffer,
+            destination_registration.texture(),
+            VulkanLayout::TRANSFER_DST_OPTIMAL,
+            whole_image,
+        ),
         (
             ResolvedSurfaceBacking::RegisteredTexture(source_registration),
             ResolvedSurfaceBacking::PixelBuffer(destination_buffer),
-        ) => {
-            let source_texture = source_registration.texture();
-            recorder.record_image_read_as_transfer_source(
-                source_texture,
-                layout_of(
-                    source_registration,
-                    source_registration.layout_a_reader_barriers_from(),
-                    during_the_recording,
-                ),
-                |recorder| {
-                    recorder.record_copy_image_to_buffer(
-                        source_texture,
-                        VulkanLayout::TRANSFER_SRC_OPTIMAL,
-                        destination_buffer,
-                        whole_image,
-                    )
-                },
-            )?;
-            recorder.record_buffer_barrier_publishing_a_transfer_write(destination_buffer)?;
-            Ok(None)
-        }
+        ) => recorder.record_copy_image_to_buffer(
+            source_registration.texture(),
+            VulkanLayout::TRANSFER_SRC_OPTIMAL,
+            destination_buffer,
+            whole_image,
+        ),
         (
             ResolvedSurfaceBacking::RegisteredTexture(source_registration),
             ResolvedSurfaceBacking::RegisteredTexture(destination_registration),
-        ) => {
-            let settled_layout = recorder.record_copy_image_to_image(
+        ) => recorder
+            .host_inner_mut()
+            .record_copy_image_to_image_in_transfer_layouts(
                 source_registration.texture(),
-                layout_of(
-                    source_registration,
-                    source_registration.layout_a_reader_barriers_from(),
-                    during_the_recording,
-                ),
                 destination_registration.texture(),
-                layout_of(
-                    destination_registration,
-                    destination_registration.current_layout(),
-                    during_the_recording,
-                ),
-            )?;
-            Ok(Some(TextureLayoutSettledByThisCopy {
-                registration: destination_registration.clone(),
-                settled_layout,
-            }))
-        }
+            ),
         // `resolve` refuses a storage buffer by its pixel format before any
         // copy is recorded; this names it again rather than copying bytes as
         // an image.
@@ -409,20 +320,35 @@ impl ResolvedSurfaceCopy {
         Ok(())
     }
 
-    /// Record the copy in its pass list's recording, each texture it names
-    /// found where `layout_so_far` says the recording left its image, where
-    /// it did; answers the destination texture's settled layout. Refuses a
-    /// source texture nothing has written, before the list or, as
-    /// `written_earlier_in_the_list` answers, by a pass ahead of the copy.
-    pub(crate) fn record_in_a_pass_list(
+    /// Refuse, before its barriers are recorded, a copy between two textures
+    /// that no recorder may record. Whether the source holds pixels is the
+    /// render graph's to refuse, which knows what the passes ahead of the copy
+    /// wrote.
+    pub(crate) fn refuse_what_no_recorder_copies(
         &self,
         recorder: &mut RhiCommandRecorder,
-        layout_so_far: LayoutsDuringTheRecording<'_>,
-        written_earlier_in_the_list: &dyn Fn(&TextureRegistration) -> bool,
-    ) -> Result<Option<TextureLayoutSettledByThisCopy>> {
-        self.source
-            .refuse_a_source_never_written(written_earlier_in_the_list)?;
-        record_surface_to_surface_copy(recorder, &self.source, &self.destination, layout_so_far)
+    ) -> Result<()> {
+        let (Some((_, source)), Some((_, destination))) =
+            (self.source_texture(), self.destination_texture())
+        else {
+            return Ok(());
+        };
+        recorder
+            .host_inner_mut()
+            .refuse_an_image_to_image_copy_it_cannot_record(
+                source.texture(),
+                VulkanLayout::TRANSFER_SRC_OPTIMAL,
+                destination.texture(),
+            )
+    }
+
+    /// Record the copy behind its pass's barriers, which left each texture it
+    /// names in the transfer layout its side is copied in.
+    pub(crate) fn record_in_the_transfer_layouts(
+        &self,
+        recorder: &mut RhiCommandRecorder,
+    ) -> Result<()> {
+        record_surface_to_surface_copy(recorder, &self.source, &self.destination)
     }
 }
 

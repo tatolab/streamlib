@@ -6,6 +6,7 @@
 //! per refusal. Each fails, naming itself, where the machine produces no GPU
 //! context.
 
+use crate::core::context::TextureAccessLeft;
 use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::bytes_of_a_registered_texture;
 use super::super::gpu_sandbox_test_fixture::a_gpu;
 use super::super::handle_escalate_op;
@@ -85,7 +86,7 @@ fn register_texture_holding(
 ) -> String {
     let surface_id = uuid::Uuid::new_v4().to_string();
     let Some(pixels) = pixels else {
-        gpu.register_texture_with_layout(&surface_id, texture, VulkanLayout::UNDEFINED);
+        gpu.register_texture_left_as(&surface_id, texture, TextureAccessLeft::never_written());
         return surface_id;
     };
     let upload = gpu
@@ -130,7 +131,11 @@ fn register_texture_holding(
         )
         .expect("to resting layout");
     recorder.submit_and_wait().expect("submit the upload");
-    gpu.register_texture_with_layout(&surface_id, texture, resting_layout);
+    gpu.register_texture_left_as(
+        &surface_id,
+        texture,
+        TextureAccessLeft::visible_to_every_later_command(resting_layout),
+    );
     surface_id
 }
 
@@ -401,10 +406,10 @@ fn a_pool_frame_its_producer_still_owns_is_refused_as_taking_no_write_back() {
     let destination_pixels = a_distinct_byte_pattern(60);
     let (destination_id, destination) =
         a_pool_frame_holding(&gpu, PixelFormat::Rgba32, &destination_pixels);
-    gpu.register_texture_with_layout(
+    gpu.register_texture_left_as(
         &destination_id,
         a_texture(&gpu, TextureFormat::Rgba8Unorm, every_copy_usage()),
-        VulkanLayout::UNDEFINED,
+        TextureAccessLeft::never_written(),
     );
 
     assert_refused_saying(

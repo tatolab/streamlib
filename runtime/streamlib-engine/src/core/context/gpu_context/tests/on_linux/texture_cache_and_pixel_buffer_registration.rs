@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::context::TextureAccessLeft;
 
 /// A kernel id names a pipeline, and two pipelines built from one module
 /// against different entry points are different pipelines. Serving the
@@ -191,7 +192,7 @@ fn upload_pixel_buffer_as_texture_rejects_oversized_dimensions() {
 }
 
 #[test]
-fn test_register_texture_with_layout_round_trip() {
+fn test_register_texture_left_as_round_trip() {
     let gpu = match GpuContext::init_for_platform() {
         Ok(g) => g,
         Err(_) => {
@@ -208,7 +209,11 @@ fn test_register_texture_with_layout_round_trip() {
         .expect("texture creation failed");
     let surface_id = "test-surface-with-layout";
 
-    gpu.register_texture_with_layout(surface_id, texture, VulkanLayout::SHADER_READ_ONLY_OPTIMAL);
+    gpu.register_texture_left_as(
+        surface_id,
+        texture,
+        TextureAccessLeft::visible_to_every_later_command(VulkanLayout::SHADER_READ_ONLY_OPTIMAL),
+    );
 
     let registration = gpu
         .resolve_texture_registration_by_surface_id(surface_id, None, 640, 480)
@@ -220,7 +225,9 @@ fn test_register_texture_with_layout_round_trip() {
     );
 
     // Update flow — consumer barriers transition + advance layout.
-    registration.update_layout(VulkanLayout::TRANSFER_SRC_OPTIMAL);
+    registration.note_the_access_left(TextureAccessLeft::visible_to_every_later_command(
+        VulkanLayout::TRANSFER_SRC_OPTIMAL,
+    ));
     let registration2 = gpu
         .resolve_texture_registration_by_surface_id(surface_id, None, 640, 480)
         .expect("second resolve");
@@ -245,7 +252,7 @@ fn test_register_texture_with_layout_round_trip() {
         "register_texture without explicit layout defaults to UNDEFINED"
     );
 
-    println!("register_texture_with_layout + resolve_texture_registration_by_surface_id: OK");
+    println!("register_texture_left_as + resolve_texture_registration_by_surface_id: OK");
 }
 
 /// Where the device exports no DMA-BUF, a pooled pixel buffer registers as
@@ -411,7 +418,11 @@ fn an_upload_publishes_the_terminal_layout_its_destinations_usage_allows() {
             .create_texture_local(&desc)
             .unwrap_or_else(|e| panic!("create the {destination_shape} destination: {e}"));
         let surface_id = uuid::Uuid::new_v4().to_string();
-        gpu.register_texture_with_layout(&surface_id, texture.clone(), VulkanLayout::UNDEFINED);
+        gpu.register_texture_left_as(
+            &surface_id,
+            texture.clone(),
+            TextureAccessLeft::never_written(),
+        );
 
         let (_pool_id, pixel_buffer) = gpu
             .acquire_pixel_buffer(UPLOAD_EXTENT, UPLOAD_EXTENT, PixelFormat::Rgba32)
@@ -483,7 +494,11 @@ fn seeding_a_non_sampled_destination_and_consuming_it_raises_no_validation_findi
         .create_texture_local(&desc)
         .expect("create the storage-only destination");
     let surface_id = uuid::Uuid::new_v4().to_string();
-    gpu.register_texture_with_layout(&surface_id, texture.clone(), VulkanLayout::UNDEFINED);
+    gpu.register_texture_left_as(
+        &surface_id,
+        texture.clone(),
+        TextureAccessLeft::never_written(),
+    );
 
     let (_pool_id, pixel_buffer) = gpu
         .acquire_pixel_buffer(UPLOAD_EXTENT, UPLOAD_EXTENT, PixelFormat::Rgba32)

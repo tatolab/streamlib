@@ -198,18 +198,11 @@ impl StorageAccess {
         if written { Self::ReadWrite } else { Self::Read }
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "read only by the dependency edges, which only the module's tests call"
-        )
-    )]
-    fn reads(self) -> bool {
+    pub(crate) fn reads(self) -> bool {
         matches!(self, Self::Read | Self::ReadWrite)
     }
 
-    fn writes(self) -> bool {
+    pub(crate) fn writes(self) -> bool {
         matches!(self, Self::Write | Self::ReadWrite)
     }
 }

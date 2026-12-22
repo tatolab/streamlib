@@ -9,10 +9,8 @@ use crate::core::context::texture_pools_and_rings::texture_registration::Texture
 use crate::core::error::{Error, Result};
 use crate::vulkan::rhi::WholeTextureClearedTo;
 
-/// A clear lowered: every level and layer of the texture bound under
-/// `surface_id` cleared to `value`.
+/// A clear lowered: every level and layer of its texture cleared to `value`.
 pub(crate) struct LoweredClear {
-    pub(crate) surface_id: String,
     pub(crate) registration: TextureRegistration,
     pub(crate) value: WholeTextureClearedTo,
 }
@@ -37,14 +35,14 @@ pub(super) fn lower_a_clear(
             "a clear names its texture as other than its transfer destination".to_string(),
         ));
     }
-    let (surface_id, resource) = bound.bound_of_the_access(destination)?;
+    let bound_to = bound.bound_of_the_access(destination)?;
+    let (surface_id, resource) = (&bound_to.surface_id, &bound_to.resource);
     let BoundResource::Texture(registration) = resource else {
         return Err(Error::GpuError(format!(
             "surface {surface_id} is no texture, so a clear has nothing to clear"
         )));
     };
     Ok(LoweredClear {
-        surface_id: surface_id.clone(),
         registration: registration.clone(),
         value: value.into(),
     })

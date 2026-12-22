@@ -64,6 +64,9 @@ pub use memory_and_buffers::vulkan_buffer::HostVulkanBuffer;
 
 pub use memory_and_buffers::vulkan_buffer_binding::VulkanBufferLike;
 
+pub(crate) use command_recording_and_sync::barrier_batch::{
+    BarrierBatch, BufferBarrierOfABatch, ImageAspect, ImageBarrierOfABatch, StagesAndAccesses,
+};
 pub use command_recording_and_sync::vulkan_pipeline_flags::{VulkanAccess, VulkanStage};
 
 pub(crate) use device::vulkan_validation_messenger::VulkanValidationMessageCounts;
@@ -72,14 +75,16 @@ pub(crate) use device::vulkan_validation_messenger::VulkanValidationMessageCount
 #[cfg(target_os = "linux")]
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::RhiCommandRecorderInner;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) use command_recording_and_sync::vulkan_command_recorder::WholeTextureClearedTo;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
     ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use command_recording_and_sync::vulkan_command_recorder::{
     ImageCopyRegion, RhiCommandRecorder,
+};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
+    WholeTextureClearedTo, one_barrier_over_the_whole_of,
 };
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

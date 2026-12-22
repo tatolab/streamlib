@@ -6,6 +6,7 @@
 
 use crate::core::color::{ColorSpaceKind, H273ColorVui};
 use crate::core::context::GpuContext;
+use crate::core::context::TextureAccessLeft;
 use crate::core::rhi::{PixelFormat, VulkanLayout};
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::{COLOR_CONVERTER_WORKGROUP_SIZE, VulkanAccess, VulkanStage};
@@ -137,12 +138,18 @@ impl SurfaceColorConversionSession {
                 recorder.record_buffer_barrier(
                     destination,
                     VulkanStage::COMPUTE_SHADER,
-                    VulkanStage::HOST,
+                    VulkanStage::ALL_COMMANDS | VulkanStage::HOST,
                     VulkanAccess::SHADER_WRITE,
-                    VulkanAccess::HOST_READ,
+                    VulkanAccess::MEMORY_READ | VulkanAccess::HOST_READ,
                 )
             },
-            || source.update_layout(LAYOUT_THE_CONVERSION_SAMPLES_IN),
+            || {
+                source.note_the_access_left(TextureAccessLeft::read_in(
+                    LAYOUT_THE_CONVERSION_SAMPLES_IN,
+                    VulkanStage::COMPUTE_SHADER,
+                    VulkanAccess::SHADER_SAMPLED_READ,
+                ))
+            },
         )?;
         Ok(TextureSettledByAConversion::read(source_surface_id, source))
     }

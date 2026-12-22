@@ -141,9 +141,8 @@ struct OffscreenScaffold {
 pub struct OffscreenColorTarget<'a> {
     pub texture: &'a Texture,
     /// The mip level the pass draws into: 0 for the full-size image, or a
-    /// smaller level of a texture with a chain. Every level of the texture
-    /// moves layout together; see
-    /// [`VulkanGraphicsKernelInner::record_offscreen_pass`].
+    /// smaller level of a texture with a chain; see
+    /// [`VulkanGraphicsKernelInner::record_offscreen_pass_behind_its_barriers`].
     pub mip_level: u32,
     /// The array layer the pass draws into: 0 for a flat texture, or one of
     /// a cube's six faces in the order +X, -X, +Y, -Y, +Z, -Z.

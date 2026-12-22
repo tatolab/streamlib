@@ -4,6 +4,7 @@
 use super::*;
 use crate::core::color::{MatrixId, PrimariesId, RangeId, rgb_to_yuv_matrix};
 use crate::core::context::GpuContext;
+use crate::core::context::TextureAccessLeft;
 use crate::core::rhi::VulkanLayout;
 use crate::vulkan::rhi::{VulkanAccess, VulkanStage};
 
@@ -176,7 +177,9 @@ fn the_nv12_pass_writes_every_sample_of_both_planes() {
             )
             .expect("release to host");
         recorder.submit_and_wait().expect("submit");
-        registration.update_layout(VulkanLayout::SHADER_READ_ONLY_OPTIMAL);
+        registration.note_the_access_left(TextureAccessLeft::visible_to_every_later_command(
+            VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+        ));
 
         // SAFETY: the submission was waited for; the mapping is
         // `byte_len` long.

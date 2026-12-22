@@ -51,7 +51,7 @@ impl RhiCommandRecorderInner {
 
     /// Record one offscreen pass of a graphics kernel into the recorder's
     /// command buffer. See
-    /// [`crate::vulkan::rhi::VulkanGraphicsKernel::record_offscreen_pass`].
+    /// [`crate::vulkan::rhi::VulkanGraphicsKernel::record_offscreen_pass_behind_its_barriers`].
     pub(crate) fn record_offscreen_graphics_pass(
         &mut self,
         draw_bindings: &crate::vulkan::rhi::StagedKernelBindings,
@@ -60,19 +60,24 @@ impl RhiCommandRecorderInner {
         depth_target: Option<crate::vulkan::rhi::OffscreenDepthTarget<'_>>,
         extent: (u32, u32),
         draw: crate::vulkan::rhi::OffscreenDraw,
+        barriers: &crate::vulkan::rhi::BarrierBatch,
     ) -> Result<()> {
         self.expect_recording("record_offscreen_graphics_pass")?;
         let staged = draw_bindings.staged_through_slot(slot)?;
         self.keep_a_kernel_recorded(AKernelBeingRecorded::Graphics(draw_bindings.kernel()));
-        draw_bindings.kernel().host_inner().record_offscreen_pass(
-            self.command_buffer,
-            slot,
-            staged,
-            color_targets,
-            depth_target,
-            extent,
-            draw,
-        )
+        draw_bindings
+            .kernel()
+            .host_inner()
+            .record_offscreen_pass_behind_its_barriers(
+                self.command_buffer,
+                slot,
+                staged,
+                color_targets,
+                depth_target,
+                extent,
+                draw,
+                || self.record_barrier_batch(barriers),
+            )
     }
 
     /// Submit with the given semaphore waits and signals. Mirrors

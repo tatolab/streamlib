@@ -189,25 +189,30 @@ impl GpuContextFullAccess {
             .register_texture_with_completion_timeline(id, texture, produce_done)
     }
 
-    /// Register a texture with a declared initial Vulkan image layout.
-    /// See [`GpuContext::register_texture_with_layout`].
+    /// Register a texture with the layout and the access it was left in.
+    /// See [`GpuContext::register_texture_left_as`].
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn register_texture_with_layout(
+    pub fn register_texture_left_as(
         &self,
         id: &str,
         texture: Texture,
-        initial_layout: VulkanLayout,
+        access_left: TextureAccessLeft,
     ) {
         self.host_inner()
-            .register_texture_with_layout(id, texture, initial_layout)
+            .register_texture_left_as(id, texture, access_left)
     }
 
-    /// Update a registered texture's tracked layout after a transition.
-    /// See [`GpuContext::update_texture_registration_layout`].
+    /// Note what a submission left a registered texture in: its layout, and
+    /// the access its next reader or writer waits on.
+    /// See [`GpuContext::note_the_access_left_on_a_registered_texture`].
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn update_texture_registration_layout(&self, id: &str, layout: VulkanLayout) {
+    pub fn note_the_access_left_on_a_registered_texture(
+        &self,
+        id: &str,
+        access_left: TextureAccessLeft,
+    ) {
         self.host_inner()
-            .update_texture_registration_layout(id, layout)
+            .note_the_access_left_on_a_registered_texture(id, access_left)
     }
 
     /// Resolve a VideoFrame's full registration record (texture + layout).

@@ -38,7 +38,7 @@ const WIDTH: u32 = 1920;
 const HEIGHT: u32 = 1080;
 
 /// Every resource of the fixture's list, by the name Scene Render gives it.
-pub(super) struct SceneRenderResources {
+pub(in crate::core::context::gpu_context) struct SceneRenderResources {
     pub(super) card_frame: ResourceIndex,
     pub(super) card_landing: ResourceIndex,
     pub(super) shadow_atlas: ResourceIndex,
@@ -67,7 +67,8 @@ pub(super) struct SceneRenderResources {
 }
 
 /// The fixture's list, every pass pushed, and its resources.
-pub(super) fn scene_render_pass_list() -> (PassList, SceneRenderResources) {
+pub(in crate::core::context::gpu_context) fn scene_render_pass_list()
+-> (PassList, SceneRenderResources) {
     let mut list = PassList::default();
     let resources = declare_the_resources(&mut list);
     for pass in the_passes(&resources) {

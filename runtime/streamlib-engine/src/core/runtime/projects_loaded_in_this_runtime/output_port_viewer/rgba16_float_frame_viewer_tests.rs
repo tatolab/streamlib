@@ -19,6 +19,7 @@ use streamlib_ipc_types::{
 use streamlib_surface_client::ViewedFrameReadBy;
 
 use super::tests::{ARunningCameraWithNoLinks, the_next_message_read};
+use crate::core::context::TextureAccessLeft;
 use crate::core::context::{GpuContext, GpuPoolClaimTablesOfOnePool};
 use crate::core::rhi::{Texture, TextureDescriptor, TextureUsages};
 use crate::core::test_support::rig_only_capability_skip::{
@@ -82,7 +83,11 @@ fn an_rgba16_float_output_frame(gpu: &GpuContext) -> Texture {
             ),
         )
         .expect("the node's rgba16_float output texture");
-    gpu.register_texture_with_layout(POOL_SLOT_KEY, texture.clone(), VulkanLayout::UNDEFINED);
+    gpu.register_texture_left_as(
+        POOL_SLOT_KEY,
+        texture.clone(),
+        TextureAccessLeft::never_written(),
+    );
     let (_, upload_source) = gpu
         .acquire_pixel_buffer(WIDTH, HEIGHT, PixelFormat::Rgba16Float)
         .expect("the frame's upload source");
