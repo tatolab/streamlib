@@ -156,6 +156,10 @@ class EachFrameRecorded:
                     passes.bytes_of_the_requests_the_engine_read_from_this_helper,
                 ),
                 ("host_waits_on_gpu_work_ms", passes.host_waits_on_gpu_work_ms),
+                (
+                    "host_waits_on_gpu_work_in_the_submission_ms",
+                    passes.host_waits_on_gpu_work_in_the_submission_ms,
+                ),
                 ("frames_in_flight", passes.frames_in_flight),
                 ("frame_program_tick", passes.frame_program_tick),
                 ("frame_program_epoch", passes.frame_program_epoch),

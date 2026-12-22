@@ -47,7 +47,7 @@ fn a_frame_program_delta_is_its_header_resets_imports_and_arena_at_their_offsets
 fn a_frame_program_tick_answer_is_its_outcome_refusal_timings_socket_bytes_exports_and_gpu_times_at_their_offsets()
  {
     use std::mem::offset_of;
-    assert_eq!(std::mem::size_of::<FrameProgramTickAnswered>(), 2_016);
+    assert_eq!(std::mem::size_of::<FrameProgramTickAnswered>(), 2_024);
     assert_eq!(std::mem::align_of::<FrameProgramTickAnswered>(), 8);
     assert_eq!(
         [
@@ -78,12 +78,16 @@ fn a_frame_program_tick_answer_is_its_outcome_refusal_timings_socket_bytes_expor
                 bytes_of_requests_read_from_the_helpers_sockets
             ),
             offset_of!(FrameProgramTickAnswered, host_waits_on_gpu_work_ns),
+            offset_of!(
+                FrameProgramTickAnswered,
+                host_waits_on_gpu_work_in_the_submission_ns
+            ),
             offset_of!(FrameProgramTickAnswered, exported),
             offset_of!(FrameProgramTickAnswered, gpu_times),
         ],
         [
             0, 8, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 64, 72, 80, 88, 96, 104, 112, 120,
-            128, 480
+            128, 136, 488
         ]
     );
     assert_eq!(

@@ -211,7 +211,8 @@ fn two_ticks_in_flight_each_draw_their_own_values_and_the_history_before_them() 
 }
 
 /// A wait on the GPU's work made handling another of the helper's requests is
-/// carried by the next tick that runs, once, though no tick itself waited.
+/// carried by the next tick that runs, once, though no tick itself waited,
+/// and is no part of what the tick's own submission blocked for.
 ///
 /// Red with only a tick's own submission timed: the wait is named nowhere.
 #[test]
@@ -232,9 +233,12 @@ fn a_wait_outside_a_tick_is_carried_once_by_the_next_tick_that_runs() {
         Vec::new(),
     ));
     let waited_ns_of = |tick| {
-        let waited_ns = helper
-            .tick_ran(&a_delta_of(&kept, tick))
-            .host_waits_on_gpu_work_ns;
+        let answered = helper.tick_ran(&a_delta_of(&kept, tick));
+        assert_eq!(
+            answered.host_waits_on_gpu_work_in_the_submission_ns, 0,
+            "a tick answered at its submit blocked on nothing of its own"
+        );
+        let waited_ns = answered.host_waits_on_gpu_work_ns;
         read_until_no_list_runs(&helper);
         u128::from(waited_ns)
     };

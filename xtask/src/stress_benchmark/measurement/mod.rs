@@ -100,8 +100,8 @@ pub struct SceneRenderMeasurement {
     pub cpu_through_the_submit: Spread,
     pub whole_frame: Spread,
     /// Each frame's whole frame less what its submission blocked on the GPU. A wait anywhere else
-    /// in the frame stays in it.
-    pub cpu_off_the_wait: Spread,
+    /// in the frame stays in it. None for a version whose records do not time that apart.
+    pub cpu_off_the_wait: Option<Spread>,
     pub gpu_time: Spread,
     /// The median CPU wait on the GPU over the median GPU time.
     pub cpu_wait_over_gpu_time: Option<f64>,
@@ -220,14 +220,16 @@ impl StressProjectMeasurement {
                 ));
             }
             for (label, spread) in [
-                ("frame period", &render.frame_period),
-                ("CPU wait on the GPU", &render.cpu_wait),
-                ("CPU through submit", &render.cpu_through_the_submit),
-                ("whole frame", &render.whole_frame),
-                ("CPU off the wait", &render.cpu_off_the_wait),
-                ("GPU time", &render.gpu_time),
+                ("frame period", Some(&render.frame_period)),
+                ("CPU wait on the GPU", Some(&render.cpu_wait)),
+                ("CPU through submit", Some(&render.cpu_through_the_submit)),
+                ("whole frame", Some(&render.whole_frame)),
+                ("CPU off the wait", render.cpu_off_the_wait.as_ref()),
+                ("GPU time", Some(&render.gpu_time)),
             ] {
-                lines.push(format!("    {label:<22}{spread}"));
+                if let Some(spread) = spread {
+                    lines.push(format!("    {label:<22}{spread}"));
+                }
             }
             if let Some(ratio) = render.cpu_wait_over_gpu_time {
                 lines.push(format!("    {:<22}{ratio:.3}", "CPU wait / GPU time"));
@@ -320,6 +322,16 @@ fn scene_render_over(
                 })
         })
         .collect::<Result<Vec<_>>>()?;
+    anyhow::ensure!(
+        frames.iter().any(|frame| frame.cpu_wait_ms.is_some())
+            || frames
+                .iter()
+                .all(|frame| frame.submit_to_answer_ms.is_none()),
+        "the version measured is too old for this benchmark: {node_run_id}'s records time each \
+         frame's submission (gpu_wait_ms) and not every wait on the GPU \
+         (host_waits_on_gpu_work_ms), which is what the CPU wait counts; measure it with its own \
+         checkout's benchmark"
+    );
     let cpu_wait = spread(
         &values(|frame| frame.cpu_wait_ms),
         "CPU wait on the GPU, host_waits_on_gpu_work_ms in the records",
@@ -347,14 +359,11 @@ fn scene_render_over(
             "CPU time through the submit",
         )?,
         whole_frame: spread(&values(|frame| frame.whole_frame_ms), "whole frame")?,
-        cpu_off_the_wait: spread(
-            // The two are timed apart, so a frame spent wholly waiting can read a hair below
-            // zero.
-            &values(|frame| {
-                Some((frame.whole_frame_ms? - frame.blocked_in_its_submission_ms()?).max(0.0))
-            }),
-            "CPU time off the wait",
-        )?,
+        // The two are timed apart, so a frame spent wholly waiting can read a hair below zero.
+        cpu_off_the_wait: Spread::of_any(&values(|frame| {
+            Some((frame.whole_frame_ms? - frame.blocked_in_its_submission_ms?).max(0.0))
+        }))
+        .with_context(|| format!("{node_run_id}'s CPU time off the wait over the window"))?,
         gpu_time,
         cpu_wait_over_gpu_time: (gpu_time.median_ms > 0.0)
             .then(|| cpu_wait.median_ms / gpu_time.median_ms),

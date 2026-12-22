@@ -466,6 +466,12 @@ class FrameProgramFrame(Protocol):
         ...
 
     @property
+    def host_waits_on_gpu_work_in_the_submission_ms(self) -> float | None:
+        """Of `host_waits_on_gpu_work_ms`, how long the engine blocked on this frame's own
+        submission, in milliseconds: 0 where it answered the frame at its submit."""
+        ...
+
+    @property
     def frames_in_flight(self) -> int | None:
         """How many of the node's frames were on the GPU when the engine answered this one, itself
         among them while it still ran; 0 where none did or the engine could not tell."""

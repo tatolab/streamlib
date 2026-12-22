@@ -29,7 +29,7 @@ pub(crate) fn render(
         cpu_wait: spread(cpu_wait_ms, cpu_wait_ms + 1.0),
         cpu_through_the_submit: spread(0.5, 1.0),
         whole_frame: spread(10.0, 12.0),
-        cpu_off_the_wait: spread(10.0 - cpu_wait_ms, 6.0),
+        cpu_off_the_wait: Some(spread(10.0 - cpu_wait_ms, 6.0)),
         gpu_time: spread(6.0, 6.5),
         cpu_wait_over_gpu_time: Some(cpu_wait_ms / 6.0),
         frame_program: None,
@@ -203,14 +203,63 @@ fn every_committed_baseline_reads_and_names_only_stress_projects_that_exist() {
     );
 }
 
+/// Every committed baseline says which waits its CPU wait counts: every one, in main's, and each
+/// frame's submission's alone in the two taken before.
+#[test]
+fn every_committed_baseline_says_which_waits_its_cpu_wait_counts() {
+    let directory = crate::workspace_root()
+        .expect("the repository root")
+        .join(crate::stress_benchmark::STRESS_PROJECTS_DIRECTORY);
+    for (name, counts) in [
+        ("of-main", CpuWaitCounted::EveryWaitOnTheGpu),
+        (
+            "before-milestone-2",
+            CpuWaitCounted::EachFramesSubmissionAlone,
+        ),
+        (
+            "before-the-retained-frame-program",
+            CpuWaitCounted::EachFramesSubmissionAlone,
+        ),
+    ] {
+        let baseline =
+            Baseline::read(&directory.join(format!("rig-baseline-{name}.json"))).unwrap();
+        assert_eq!(baseline.cpu_wait_counts, Some(counts), "{name}");
+    }
+}
+
+/// A baseline of the layout before is read, as the base branch of the pull request that brings a
+/// layout still holds the one before, and says nothing of what its CPU wait counts; one of this
+/// layout that does not say is refused.
+#[test]
+fn a_baseline_of_the_layout_before_is_read_without_saying_what_its_cpu_wait_counts() {
+    let runs = BTreeMap::from([(
+        "virtual-set-1080p".to_owned(),
+        vec![measured(vec![render(1, 620, 6.0)], false)],
+    )]);
+    let mut silent = serde_json::to_value(Baseline::of_runs(capture(), &runs).unwrap()).unwrap();
+    silent.as_object_mut().unwrap().remove("cpu_wait_counts");
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("baseline.json");
+
+    std::fs::write(&path, silent.to_string()).unwrap();
+    let refused = format!("{:#}", Baseline::read(&path).unwrap_err());
+    assert!(refused.contains("cpu_wait_counts"), "{refused}");
+
+    silent["schema_version"] = 3.into();
+    std::fs::write(&path, silent.to_string()).unwrap();
+    let read = Baseline::read(&path).unwrap();
+    assert_eq!(read.cpu_wait_counts, None);
+    assert!(read.why_its_cpu_wait_is_not_compared().is_some());
+}
+
 /// The baseline's layout is versioned on its own, apart from the results'.
 ///
 /// Mental-revert: a results layout change bumps the one shared version and refuses every
 /// committed baseline, or a baseline change slips past a reader of the old layout.
 #[test]
 fn baselines_and_results_each_carry_their_own_schema_version() {
-    assert_eq!(BASELINE_SCHEMA_VERSION, 3);
-    assert_eq!(crate::stress_benchmark::results::RESULTS_SCHEMA_VERSION, 4);
+    assert_eq!(BASELINE_SCHEMA_VERSION, 4);
+    assert_eq!(crate::stress_benchmark::results::RESULTS_SCHEMA_VERSION, 5);
     let runs = BTreeMap::from([(
         "virtual-set-1080p".to_owned(),
         vec![measured(vec![render(1, 620, 6.0)], false)],

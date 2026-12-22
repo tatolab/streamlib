@@ -391,6 +391,7 @@ fn compared_with(
             of_the_baseline.len()
         ));
     }
+    let cpu_wait_compared = baseline.why_its_cpu_wait_is_not_compared().is_none();
     let mut metrics = Vec::new();
     let of_the_baseline = ranked(of_the_baseline);
     for (index, (measured, baseline_metrics)) in
@@ -400,10 +401,12 @@ fn compared_with(
             .map(|metric| metric.tolerance(THE_BEAT_OF_THE_RUNS_GATED))
             .iter()
             .filter(|tolerance| tolerance.metric.is_gated_at(index + 1))
+            .filter(|tolerance| cpu_wait_compared || !tolerance.metric.is_of_the_cpu_wait())
         {
-            let (Some(measured), Some(baseline_value)) = (
+            let (Some(measured), Some(baseline_value), Some(limit)) = (
                 tolerance.metric.of(measured),
                 tolerance.metric.of(baseline_metrics),
+                tolerance.limit(baseline_metrics),
             ) else {
                 continue;
             };
@@ -412,8 +415,8 @@ fn compared_with(
                 metric: tolerance.metric,
                 measured,
                 baseline: baseline_value,
-                limit: tolerance.limit(baseline_value),
-                within: tolerance.within(measured, baseline_value),
+                limit,
+                within: tolerance.within(measured, limit),
             });
         }
     }
@@ -523,7 +526,7 @@ impl Verdict {
         lines.push(String::new());
         for baseline in baselines {
             lines.push(format!(
-                "- **{}**: {} at {}, {} run(s), driver {}{}. {}",
+                "- **{}**: {} at {}, {} run(s), driver {}{}. {}{}",
                 baseline.label,
                 baseline
                     .captured_on
@@ -540,7 +543,10 @@ impl Verdict {
                 } else {
                     ""
                 },
-                baseline.reason
+                baseline.reason,
+                baseline
+                    .why_its_cpu_wait_is_not_compared()
+                    .map_or_else(String::new, |why| format!(" {why}."))
             ));
         }
         let mut header = "| stress project | runs | verdict |".to_owned();

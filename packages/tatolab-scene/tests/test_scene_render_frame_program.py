@@ -479,6 +479,7 @@ def test_each_frame_s_record_carries_the_epoch_of_the_program_it_ran(tmp_path: P
     assert [record.get("frame_program_epoch") for record in records] == [1, 1, 2]
     for name, as_the_frames_answered in (
         ("host_waits_on_gpu_work_ms", [0.25] * 3),
+        ("host_waits_on_gpu_work_in_the_submission_ms", [0.125] * 3),
         ("frames_in_flight", [2] * 3),
         ("frame_program_tick", [1, 2, 3]),
     ):

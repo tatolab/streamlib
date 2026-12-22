@@ -289,6 +289,9 @@ impl PythonFrameProgram {
                     bytes_of_the_requests_the_engine_read_from_this_helper: answered
                         .bytes_of_requests_read_from_the_helpers_sockets,
                     host_waits_on_gpu_work_ms: milliseconds(answered.host_waits_on_gpu_work_ns),
+                    host_waits_on_gpu_work_in_the_submission_ms: milliseconds(
+                        answered.host_waits_on_gpu_work_in_the_submission_ns,
+                    ),
                     frames_in_flight: answered.frames_in_flight,
                     split: SubmissionSplit {
                         cpu_ms_through_the_submit: Some(milliseconds(

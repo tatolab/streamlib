@@ -919,6 +919,8 @@ fn answer_of_a_run(delta: &FrameProgramDelta, run: &PassListRun) -> FrameProgram
     answered.batch_number = run.batch_number;
     answered.cpu_ns_through_the_submit = nanoseconds_of(run.times.cpu_time_until_the_submit);
     answered.gpu_wait_ns = nanoseconds_of(run.times.gpu_wait);
+    answered.host_waits_on_gpu_work_in_the_submission_ns =
+        nanoseconds_of(run.times.blocked_on_the_gpu);
     answered.binding_resolution_ns = nanoseconds_of(run.binding_resolution);
     let mut exported_count = 0u32;
     for (entry, exported) in answered.exported.iter_mut().zip(&run.exported_frames) {

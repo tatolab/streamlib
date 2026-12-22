@@ -28,7 +28,7 @@ fn scene_render(
         cpu_wait: spread(6.26, 6.41),
         cpu_through_the_submit: spread(0.5, 5.3),
         whole_frame: spread(10.33, 12.0),
-        cpu_off_the_wait: spread(4.07, 5.6),
+        cpu_off_the_wait: Some(spread(4.07, 5.6)),
         gpu_time: spread(6.18, 6.3),
         cpu_wait_over_gpu_time: Some(6.26 / 6.18),
         frame_program,
@@ -97,7 +97,7 @@ fn results() -> StressBenchmarkResults {
 #[test]
 fn the_results_record_what_they_were_measured_on_and_key_each_stress_project_by_name() {
     let written: serde_json::Value = serde_json::to_value(results()).unwrap();
-    assert_eq!(written["schema_version"], 4);
+    assert_eq!(written["schema_version"], 5);
     assert_eq!(written["commit"], "79078b172");
     assert_eq!(written["uncommitted_changes"], false);
     assert_eq!(written["build_profile"], "release");

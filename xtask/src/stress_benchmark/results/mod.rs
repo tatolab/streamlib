@@ -16,7 +16,7 @@ use crate::build_runtime::RuntimeUnitBuildProfile;
 
 /// The version of the results' layout, written beside them so a reader such as a comparison
 /// with a baseline can refuse a layout it does not read.
-pub const RESULTS_SCHEMA_VERSION: u32 = 4;
+pub const RESULTS_SCHEMA_VERSION: u32 = 5;
 
 /// What a run was measured on.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -177,7 +177,7 @@ impl StressBenchmarkResults {
             }
             for render in &measurement.scene_renders {
                 lines.push(format!(
-                    "| {name} | {} | {} | {} | {} | {} | {:.2} | {:.2} | {:.2} | {} | {} | {} | {:.0}% | {} | {} |",
+                    "| {name} | {} | {} | {} | {} | {} | {:.2} | {} | {:.2} | {} | {} | {} | {:.0}% | {} | {} |",
                     render.scene_render,
                     render.frames,
                     median_and_p99(&render.frame_period),
@@ -186,7 +186,9 @@ impl StressBenchmarkResults {
                         .cpu_wait_over_gpu_time
                         .map_or_else(|| "–".to_owned(), |ratio| format!("{ratio:.3}")),
                     render.whole_frame.median_ms,
-                    render.cpu_off_the_wait.median_ms,
+                    render
+                        .cpu_off_the_wait
+                        .map_or_else(|| "–".to_owned(), |spread| format!("{:.2}", spread.median_ms)),
                     render.gpu_time.median_ms,
                     counted_or_a_dash(render.gaps),
                     counted_or_a_dash(render.ticks_not_run),
