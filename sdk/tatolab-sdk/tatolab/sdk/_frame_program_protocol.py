@@ -87,7 +87,15 @@ class FrameProgramGpuTimes(Protocol):
         """Each pass the frame ran, as its name and its milliseconds, in the program's order: from
         the pass before it finishing, or the frame starting, to this one finishing. A pass given
         no name is named by its kind and its place among the program's passes of that kind,
-        `draw 0 of this program`."""
+        `draw 0 of this program`. The last passes of a frame that ran more than about sixty are
+        missing, as many as `passes_without_a_time` counts, so they add up to less than
+        `gpu_execution_ms`."""
+        ...
+
+    @property
+    def passes_without_a_time(self) -> int:
+        """How many passes the frame ran whose GPU times are missing from
+        `gpu_time_of_each_pass`, because the engine's answer had no room for them."""
         ...
 
     @property

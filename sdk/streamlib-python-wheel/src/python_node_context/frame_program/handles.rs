@@ -176,6 +176,7 @@ pub(crate) fn extent_shifted(extent: (u32, u32), shift: u32) -> (u32, u32) {
 pub(crate) struct PythonFrameProgramGpuTimes {
     pub(crate) tick: u64,
     pub(crate) gpu_time_of_each_pass: Vec<(String, f64)>,
+    pub(crate) passes_without_a_time: u32,
     pub(crate) gpu_execution_ms: Option<f64>,
 }
 
@@ -189,10 +190,19 @@ impl PythonFrameProgramGpuTimes {
 
     /// How long the GPU spent on each pass the tick ran, each as its name
     /// and its milliseconds, in the program's order: from the pass before it
-    /// finishing, or the tick starting, to this one finishing.
+    /// finishing, or the tick starting, to this one finishing. The last
+    /// passes are missing where the answer had no room for them, as many as
+    /// `passes_without_a_time` counts.
     #[getter]
     fn gpu_time_of_each_pass(&self) -> Vec<(String, f64)> {
         self.gpu_time_of_each_pass.clone()
+    }
+
+    /// How many passes the tick ran whose GPU times the answer had no room
+    /// for.
+    #[getter]
+    fn passes_without_a_time(&self) -> u32 {
+        self.passes_without_a_time
     }
 
     /// How long the GPU spent on the tick's whole submission, from its first

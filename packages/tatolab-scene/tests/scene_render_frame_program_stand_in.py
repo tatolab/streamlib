@@ -408,6 +408,7 @@ class FrameProgramStandIn:
             SimpleNamespace(
                 tick=self.ticks,
                 gpu_time_of_each_pass=[(name, self.times.DRAW_MS) for name in names],
+                passes_without_a_time=self.times.PASSES_WITHOUT_A_TIME,
                 gpu_execution_ms=self.times.GPU_EXECUTION_MS,
             )
         ]

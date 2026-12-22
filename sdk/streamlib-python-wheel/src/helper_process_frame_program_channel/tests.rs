@@ -87,7 +87,8 @@ fn the_answer_to(delta: &FrameProgramDelta) -> FrameProgramTickAnswered {
         *time = FrameProgramAnsweredGpuTime {
             tick: delta.tick - 1,
             pass: place as u16,
-            pad: [0; 6],
+            pad: [0; 2],
+            passes_left_out: 0,
             gpu_ns: place as u64 * 11,
         };
     }

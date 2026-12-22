@@ -48,10 +48,11 @@ fn a_frame_answers_its_submission_split_and_each_tick_s_whole_gpu_time() {
             answer.gpu_times[0] = FrameProgramAnsweredGpuTime {
                 tick: 1,
                 pass: 0,
-                pad: [0; 6],
+                pad: [0; 2],
+                passes_left_out: 0,
                 gpu_ns: 2_000_000,
             };
-            answer.gpu_times[1] = FrameProgramAnsweredGpuTime::of_the_whole_tick(1, 3_000_000);
+            answer.gpu_times[1] = FrameProgramAnsweredGpuTime::of_the_whole_tick(1, 3_000_000, 5);
             answer.gpu_times_count = 2;
         }
         answer
@@ -76,6 +77,7 @@ with program.frame() as second:
 assert (times.tick, times.gpu_time_of_each_pass, times.gpu_execution_ms) == (1, [("lit", 2.0)], 3.0), (
     times.tick, times.gpu_time_of_each_pass, times.gpu_execution_ms
 )
+assert times.passes_without_a_time == 5, times.passes_without_a_time
 "#
         ),
     );

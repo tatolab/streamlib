@@ -293,7 +293,7 @@ fn an_answer_carries_the_gpu_time_of_a_whole_tick_beside_each_pass() {
         .sandbox
         .host_inner()
         .create_command_recorder("whole tick timing support")
-        .and_then(|mut recorder| recorder.time_each_recording_on_the_gpu())
+        .and_then(|mut recorder| recorder.time_each_recording_on_the_gpu(1))
         .expect("whether the queue writes timestamps");
     if !the_queue_writes_timestamps {
         // A queue writing no timestamps times neither a pass nor a tick.

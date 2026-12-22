@@ -938,17 +938,18 @@ fn answer_of_a_run(delta: &FrameProgramDelta, run: &PassListRun) -> FrameProgram
 }
 
 /// Carry in `answered` the GPU time of each pass of each tick of
-/// `ticks_awaiting` whose batch has completed since, by tick and pass, as
-/// many as an answer holds, counting those past them as lost; then stop
-/// waiting for the oldest ticks past the
+/// `ticks_awaiting` whose batch has completed since, by tick and pass, each
+/// tick's behind the time of the whole tick, which counts the passes of it
+/// the answer has no room for: an answer has room for every whole tick
+/// first, and those left out are counted as lost. Then stop waiting for the
+/// oldest ticks past the
 /// [`TICKS_AWAITING_THEIR_GPU_TIMES`] a program keeps waiting for.
 fn carry_the_gpu_times_found_complete(
     pass_lists: &mut PassListsOfOneHelper,
     ticks_awaiting: &mut VecDeque<TickAwaitingItsGpuTimes>,
     answered: &mut FrameProgramTickAnswered,
 ) {
-    let mut carried = 0usize;
-    let mut lost = 0u32;
+    let mut completed_ticks = Vec::new();
     ticks_awaiting.retain(|awaiting| {
         let Some(completed) =
             pass_lists.take_the_gpu_times_kept_for_its_program(awaiting.batch_number)
@@ -956,12 +957,13 @@ fn carry_the_gpu_times_found_complete(
             return true;
         };
         let mut each_pass = Vec::with_capacity(awaiting.passes_run.len());
+        let mut not_named = 0;
         for timed in completed.gpu_time_of_each_pass.iter().flatten() {
             let Some(pass) = awaiting.passes_run.get(timed.place) else {
                 continue;
             };
             // A place an answer cannot name, at or past the whole tick's
-            // sentinel, is counted lost.
+            // sentinel, is left out.
             match u16::try_from(*pass).ok().and_then(|pass| {
                 FrameProgramAnsweredGpuTime::of_a_pass(
                     awaiting.tick,
@@ -970,26 +972,70 @@ fn carry_the_gpu_times_found_complete(
                 )
             }) {
                 Some(entry) => each_pass.push(entry),
-                None => lost += 1,
+                None => not_named += 1,
             }
         }
-        let whole_tick = completed.gpu_execution.map(|execution| {
-            FrameProgramAnsweredGpuTime::of_the_whole_tick(awaiting.tick, nanoseconds_of(execution))
+        completed_ticks.push(GpuTimesOfACompletedTick {
+            tick: awaiting.tick,
+            whole_tick: completed.gpu_execution.map(nanoseconds_of),
+            each_pass,
+            not_named,
         });
-        for entry in each_pass.into_iter().chain(whole_tick) {
-            match answered.gpu_times.get_mut(carried) {
-                Some(carried_entry) => {
-                    *carried_entry = entry;
-                    carried += 1;
-                }
-                None => lost += 1,
-            }
-        }
         false
     });
+    carry_the_gpu_times_of(&completed_ticks, answered);
     stop_waiting_for_the_ticks_past(ticks_awaiting, TICKS_AWAITING_THEIR_GPU_TIMES, pass_lists);
-    answered.gpu_times_count = u32::try_from(carried).unwrap_or(u32::MAX);
-    answered.gpu_times_lost = lost;
+}
+
+/// The GPU times of one tick whose batch completed, in nanoseconds.
+struct GpuTimesOfACompletedTick {
+    tick: u64,
+    /// The time of its whole submission; `None` when the queue writes no
+    /// timestamps, and then no pass has one either.
+    whole_tick: Option<u64>,
+    /// An entry for each pass timed, in the program's order.
+    each_pass: Vec<FrameProgramAnsweredGpuTime>,
+    /// How many timed passes no entry can name.
+    not_named: usize,
+}
+
+/// Fill `answered` with the times of `completed_ticks`, oldest first: each
+/// whole tick's, then as many of its passes as leave room for the whole ticks
+/// after it.
+fn carry_the_gpu_times_of(
+    completed_ticks: &[GpuTimesOfACompletedTick],
+    answered: &mut FrameProgramTickAnswered,
+) {
+    let mut whole_ticks_to_come = completed_ticks
+        .iter()
+        .filter(|completed| completed.whole_tick.is_some())
+        .count();
+    let mut entries = Vec::with_capacity(answered.gpu_times.len());
+    let mut lost = 0;
+    for completed in completed_ticks {
+        let room = answered
+            .gpu_times
+            .len()
+            .saturating_sub(entries.len() + whole_ticks_to_come);
+        let carried = completed.each_pass.len().min(room);
+        let left_out = completed.each_pass.len() - carried + completed.not_named;
+        lost += left_out;
+        if let Some(gpu_ns) = completed.whole_tick {
+            whole_ticks_to_come -= 1;
+            entries.push(FrameProgramAnsweredGpuTime::of_the_whole_tick(
+                completed.tick,
+                gpu_ns,
+                u32::try_from(left_out).unwrap_or(u32::MAX),
+            ));
+        }
+        entries.extend_from_slice(&completed.each_pass[..carried]);
+    }
+    // Reached only by more whole ticks than an answer has entries.
+    lost += entries.len().saturating_sub(answered.gpu_times.len());
+    entries.truncate(answered.gpu_times.len());
+    answered.gpu_times[..entries.len()].copy_from_slice(&entries);
+    answered.gpu_times_count = entries.len() as u32;
+    answered.gpu_times_lost = u32::try_from(lost).unwrap_or(u32::MAX);
 }
 
 /// Stop waiting for the GPU times of the oldest of `ticks_awaiting` past
@@ -1035,5 +1081,47 @@ mod tests {
         assert_eq!(let_go_of, ["dropped"]);
         assert!(!programs.a_program_holds_textures_under("dropped"));
         assert!(programs.a_program_holds_textures_under("shared"));
+    }
+
+    /// Every whole tick's time is carried, however many passes the ticks
+    /// before it ran, and says how many of its passes are left out.
+    ///
+    /// Fail-without-fix: carry each tick's passes ahead of its whole time, and
+    /// the first tick's passes leave no room for either whole time.
+    #[test]
+    fn an_answer_carries_every_whole_tick_and_counts_the_passes_it_has_no_room_for() {
+        let of_a_tick = |tick: u64, passes: u16| GpuTimesOfACompletedTick {
+            tick,
+            whole_tick: Some(1_000),
+            each_pass: (0..passes)
+                .filter_map(|pass| FrameProgramAnsweredGpuTime::of_a_pass(tick, pass, 10))
+                .collect(),
+            not_named: 0,
+        };
+        let mut answered =
+            FrameProgramTickAnswered::of(1, 1, 3, FrameProgramTickOutcome::Submitted);
+        carry_the_gpu_times_of(&[of_a_tick(1, 100), of_a_tick(2, 3)], &mut answered);
+        let carried = answered.gpu_times_carried();
+        assert_eq!(carried.len(), 64);
+        let whole_ticks: Vec<(u64, u32)> = carried
+            .iter()
+            .filter(|time| time.is_of_the_whole_tick())
+            .map(|time| (time.tick, time.passes_left_out))
+            .collect();
+        assert_eq!(whole_ticks, [(1, 38), (2, 3)]);
+        assert_eq!(
+            carried[1..63]
+                .iter()
+                .map(|time| (time.tick, time.pass))
+                .collect::<Vec<_>>(),
+            (0..62).map(|pass| (1, pass)).collect::<Vec<_>>(),
+            "the first tick's passes, in the program's order, as many as fit"
+        );
+        assert_eq!(answered.gpu_times_lost, 41);
+
+        let more_ticks_than_entries: Vec<_> = (0..70).map(|tick| of_a_tick(tick, 1)).collect();
+        carry_the_gpu_times_of(&more_ticks_than_entries, &mut answered);
+        assert_eq!(answered.gpu_times_carried().len(), 64);
+        assert_eq!(answered.gpu_times_lost, 76, "70 passes and 6 whole ticks");
     }
 }

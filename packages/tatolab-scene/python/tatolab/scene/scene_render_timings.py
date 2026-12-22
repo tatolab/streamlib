@@ -146,7 +146,9 @@ class EachFrameRecorded:
                 attributes["cpu_ms_through_the_submit"] = passes.cpu_ms_through_the_submit
             if passes.gpu_wait_ms is not None:
                 attributes["gpu_wait_ms"] = passes.gpu_wait_ms
-            if passes.gpu_time_of_each_pass:
+            if passes.passes_without_a_gpu_time and passes.gpu_execution_ms is not None:
+                attributes["gpu_ms"] = passes.gpu_execution_ms
+            elif passes.gpu_time_of_each_pass:
                 attributes["gpu_ms"] = sum(milliseconds for _, milliseconds in passes.gpu_time_of_each_pass)
             attributes.update(the_frames_submission_split(passes, pass_list_ms))
             for name, count in (

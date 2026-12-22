@@ -450,6 +450,9 @@ class PassesDrawn:
     #: A diagnostic: the bytes of the per-frame values the frame laid out in its delta's arena;
     #: `None` for a pass list.
     frame_program_value_bytes: "int | None" = None
+    #: How many passes of the submission the GPU's times are of have none, so the times of its
+    #: passes add up to less than the whole.
+    passes_without_a_gpu_time: int = 0
 
 
 #: The most submissions a `PassTimesArrivingLater` awaits the GPU times of.
@@ -563,6 +566,7 @@ def passes_drawn_of_a_frame(
         frame_program_tick=frame.tick,
         frame_program_epoch=epoch,
         frame_program_value_bytes=value_bytes,
+        passes_without_a_gpu_time=0 if latest is None else latest.passes_without_a_time,
     )
 
 

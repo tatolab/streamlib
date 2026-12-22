@@ -16,8 +16,7 @@ pub(crate) struct PassListGpuTimes {
     /// recording writes after each: from the one recorded before it
     /// finishing, or the recording starting, to this one finishing, so a
     /// pass's barriers, and a clear recorded ahead of it, count as its own.
-    /// `None` when the queue writes no timestamps, or the list holds more
-    /// passes than a recording marks.
+    /// `None` when the queue writes no timestamps.
     pub(crate) gpu_time_of_each_pass: Option<Vec<GpuTimeOfAPass>>,
     /// How long the GPU spent on the batch's whole submission, from its
     /// recording's first timestamp to its last. `None` when the queue writes

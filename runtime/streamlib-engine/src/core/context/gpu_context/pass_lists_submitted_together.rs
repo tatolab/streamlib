@@ -314,22 +314,24 @@ impl GpuContext {
             locked.reserve(*descriptor_set);
         }
         drop(locked);
-        let recorded = self.an_idle_pass_list_recorder().and_then(|mut recorder| {
-            match record_to_submit_with_others(&mut recorder, passes, &slots, &planned) {
-                Ok(timed_passes_in_the_order_marked) => Ok(PassListRecorded {
-                    recorder,
-                    slots,
-                    reserved: reserved.clone(),
-                    planned,
-                    timed_passes_in_the_order_marked,
-                    writes: None,
-                }),
-                Err(refusal) => {
-                    self.hand_a_pass_list_recorder_that_submitted_nothing_back(recorder);
-                    Err(refusal)
+        let recorded = self
+            .an_idle_pass_list_recorder_for(passes)
+            .and_then(|mut recorder| {
+                match record_to_submit_with_others(&mut recorder, passes, &slots, &planned) {
+                    Ok(timed_passes_in_the_order_marked) => Ok(PassListRecorded {
+                        recorder,
+                        slots,
+                        reserved: reserved.clone(),
+                        planned,
+                        timed_passes_in_the_order_marked,
+                        writes: None,
+                    }),
+                    Err(refusal) => {
+                        self.hand_a_pass_list_recorder_that_submitted_nothing_back(recorder);
+                        Err(refusal)
+                    }
                 }
-            }
-        });
+            });
         if recorded.is_err() {
             self.let_go_of_the_reservations(&reserved);
         }
