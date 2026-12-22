@@ -15,7 +15,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use streamlib_ipc_types::{
-    DataChannelPayloadDescriptor, DataChannelSampleUserHeader, GpuPoolSlotFrameDescriptorBody,
+    BeatTickAMessageWasWrittenOn, DataChannelPayloadDescriptor, DataChannelSampleUserHeader,
+    GpuPoolSlotFrameDescriptorBody,
 };
 
 use super::MemberTakenAtTheRead;
@@ -54,7 +55,7 @@ pub(crate) struct NewestOfEachMemberPutAtTheRead {
     heavy_members: BTreeMap<String, HeldHeavyMember>,
     /// The tick of the project's beat each member's newest message was written on, by name, for
     /// each written on one.
-    beat_tick_of_each_member: BTreeMap<String, i64>,
+    beat_tick_of_each_member: BTreeMap<String, BeatTickAMessageWasWrittenOn>,
 }
 
 /// A Texture, Audio or encoded member's newest message, and the claim on the frame it names.
@@ -83,7 +84,11 @@ impl NewestOfEachMemberPutAtTheRead {
 
     /// Note `beat_tick` as the tick of the project's beat the newest message of `member` was
     /// written on, or that it was written on none.
-    fn note_the_beat_tick_of_the_member(&mut self, member: &str, beat_tick: Option<i64>) {
+    fn note_the_beat_tick_of_the_member(
+        &mut self,
+        member: &str,
+        beat_tick: Option<BeatTickAMessageWasWrittenOn>,
+    ) {
         match beat_tick {
             Some(beat_tick) => {
                 self.beat_tick_of_each_member
@@ -98,7 +103,7 @@ impl NewestOfEachMemberPutAtTheRead {
     /// The latest tick of the project's beat any member held was written on: the tick of the
     /// message built from them, so a run capped at an earlier tick reads no member of a later
     /// one. `None` when no member held was written on a tick.
-    fn the_latest_beat_tick_of_the_members(&self) -> Option<i64> {
+    fn the_latest_beat_tick_of_the_members(&self) -> Option<BeatTickAMessageWasWrittenOn> {
         self.beat_tick_of_each_member.values().max().copied()
     }
 
@@ -251,7 +256,10 @@ impl MemberPutAtTheRead {
                 },
             )?;
             newest.small_members.insert(self.member.name.clone(), value);
-            newest.note_the_beat_tick_of_the_member(&self.member.name, header.beat_tick());
+            newest.note_the_beat_tick_of_the_member(
+                &self.member.name,
+                header.beat_tick_and_its_time(),
+            );
             return Ok(());
         }
         refuse_a_heavy_member_message_of_another_kind(
@@ -265,7 +273,7 @@ impl MemberPutAtTheRead {
             payload,
             claim_of_a_pooled_gpu_frame,
         );
-        newest.note_the_beat_tick_of_the_member(&self.member.name, header.beat_tick());
+        newest.note_the_beat_tick_of_the_member(&self.member.name, header.beat_tick_and_its_time());
         Ok(())
     }
 

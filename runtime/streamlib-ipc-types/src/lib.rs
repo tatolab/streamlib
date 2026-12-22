@@ -59,9 +59,10 @@ pub use channel_service_slot_limits::{
     RESERVED_PUBLISHER_SUBSCRIBER_SLOTS_PER_CHANNEL,
 };
 pub use data_channel_sample::{
-    DATA_CHANNEL_PAYLOAD_ALIGNMENT_BYTES, DATA_CHANNEL_PAYLOAD_DESCRIPTOR_BODY_BYTES,
-    DATA_CHANNEL_SAMPLE_FLAG_CARRIES_A_BEAT_TICK, DATA_CHANNEL_SAMPLE_FLAG_STARTS_GROUP,
-    DataChannelPayloadCacheLine, DataChannelPayloadDescriptor, DataChannelPayloadDescriptorKind,
+    BeatTickAMessageWasWrittenOn, DATA_CHANNEL_PAYLOAD_ALIGNMENT_BYTES,
+    DATA_CHANNEL_PAYLOAD_DESCRIPTOR_BODY_BYTES, DATA_CHANNEL_SAMPLE_FLAG_CARRIES_A_BEAT_TICK,
+    DATA_CHANNEL_SAMPLE_FLAG_STARTS_GROUP, DataChannelPayloadCacheLine,
+    DataChannelPayloadDescriptor, DataChannelPayloadDescriptorKind,
     DataChannelSamplePayloadRefusal, DataChannelSampleUserHeader, MessageGroupBoundary,
     data_channel_payload_bytes_of, data_channel_payload_cache_lines_for,
 };

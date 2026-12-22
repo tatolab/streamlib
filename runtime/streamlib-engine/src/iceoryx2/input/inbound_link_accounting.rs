@@ -68,6 +68,7 @@ impl InputMailboxesInner {
                 bags_the_ring_overwrote: Default::default(),
                 samples_this_link_holds: SamplesOneInboundLinkHolds::default(),
                 beat_ticks_brought: None,
+                times_of_the_beat_ticks_brought: Default::default(),
             });
     }
 
