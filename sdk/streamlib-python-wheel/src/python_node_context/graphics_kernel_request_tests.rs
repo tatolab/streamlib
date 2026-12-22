@@ -19,7 +19,8 @@ use crate::python_node_scope::add_the_node_scope_to;
 
 /// The parent as the helper's exchange client reaches it: a graphics kernel registration waits
 /// until `let_the_build_finish` is set, then is answered with a kernel named for its label, or
-/// refused for the label `refused`. Each registration must ask for a descriptor set for every
+/// refused for the label `refused`. With `answered_after_any_deadline` set, it is answered
+/// later than any wait with a deadline lasts, and such a wait gives up as the bridge's does. Each registration must ask for a descriptor set for every
 /// draw of the kernel each batch in flight may hold, or the engine would refuse a batch's second
 /// draw, or hold a second batch until the first's work ran.
 const STAND_IN_PARENT: &str = r#"
@@ -27,13 +28,16 @@ import threading
 import time
 
 let_the_build_finish = threading.Event()
+answered_after_any_deadline = False
 registered = []
 
-def escalate_request_to_parent(op):
+def escalate_request_to_parent(op, timeout_seconds=60.0):
     assert op["op"] == "register_graphics_kernel", op
     assert op["descriptor_sets_in_flight"] == DESCRIPTOR_SETS_OF_A_KERNEL, op
     registered.append((op["label"], threading.get_ident()))
     assert let_the_build_finish.wait(5.0), "the test never let the build finish"
+    if answered_after_any_deadline and timeout_seconds is not None:
+        raise RuntimeError(f"the parent did not answer {op['op']!r} within {timeout_seconds}s")
     if op["label"] == "refused":
         raise RuntimeError("the fragment stage does not compile: no entry point `main`")
     return {
@@ -200,6 +204,29 @@ run_frames_until(scope, lambda: first.state == "ready" and other.state == "ready
 assert again.kernel() is first.kernel(), "the same request reads the same kernel"
 assert other.kernel() is not first.kernel()
 assert sorted(label for label, _ in registered) == ["another material", "material"], registered
+"#,
+    );
+}
+
+/// A build queued behind the helper's other builds in the parent is answered however long after
+/// it was asked, and the frame draws with it then.
+///
+/// Fail-without-fix: wait on the build under the bridge's bound on an escalate and the answer
+/// lands after the wait gave up, so the request reads as refused for good.
+#[test]
+fn a_kernel_the_parent_builds_after_any_deadline_on_its_ask_is_still_drawn_with() {
+    run_against_a_stand_in_parent(
+        r#"
+declared = NodeScopeBeingDeclared()
+declared.declare(lambda: None)
+scope = declared.start()
+
+answered_after_any_deadline = True
+request = requested_in_a_frame(scope, "material queued behind many")
+let_the_build_finish.set()
+run_frames_until(scope, lambda: request.state != "building")
+assert request.state == "ready", request.refusal
+assert request.kernel().binding_names == ["albedo"]
 "#,
     );
 }

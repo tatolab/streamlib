@@ -4,7 +4,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::core::child_process_lifetime::a_child_process_has_exited_without_being_reaped;
+use crate::core::child_process_lifetime::{
+    a_child_process_has_exited_without_being_reaped, a_child_process_is_writing_its_core_dump,
+};
 use crate::core::compiler::compiler_ops::node_interpreter_shutdown_ladder::HelperProcessShutdownOutcome;
 use crate::core::context::{RuntimeContextFullAccess, RuntimeContextLimitedAccess};
 use crate::core::descriptors::NodeDescriptor;
@@ -139,12 +141,19 @@ impl DynGeneratedNode for NodeInterpreterSpawnHost {
             );
             return;
         }
+        // A helper still writing its core dump reads as alive, so a crash can
+        // outlast the watchdog's budget. Read before the ladder, whose SIGKILL
+        // would replace the signal the helper crashed on.
+        let the_helper_crashed_and_is_writing_its_core_dump =
+            !the_helper_died && a_child_process_is_writing_its_core_dump(helper_process_id);
         tracing::error!(
             "[{}] its helper process (pid={helper_process_id}) {}; taking its process group \
              down with it",
             self.node_display_name,
             if the_helper_died {
                 "died"
+            } else if the_helper_crashed_and_is_writing_its_core_dump {
+                "crashed and is writing its core dump"
             } else {
                 "stalled in a function node"
             },
@@ -154,12 +163,13 @@ impl DynGeneratedNode for NodeInterpreterSpawnHost {
             .as_ref()
             .map(HelperProcessShutdownOutcome::how_the_helper_process_ended)
             .unwrap_or_else(|| "its helper process ended".to_string());
-        // A helper still writing its core dump reads as alive, so a crash can
-        // outlast the watchdog's budget; the signal it died of says it crashed.
+        // A dump that finished before the ladder's SIGKILL leaves the signal the
+        // helper crashed on in its exit status.
         let stalled_function_node_call = stalled_function_node_call.filter(|_| {
-            !helper_process_shutdown_outcome
-                .as_ref()
-                .is_some_and(HelperProcessShutdownOutcome::ended_on_a_signal_the_ladder_never_sends)
+            !the_helper_crashed_and_is_writing_its_core_dump
+                && !helper_process_shutdown_outcome.as_ref().is_some_and(
+                    HelperProcessShutdownOutcome::ended_on_a_signal_the_ladder_never_sends,
+                )
         });
         let why_the_helper_was_lost =
             match (&function_node_call_under_way, &stalled_function_node_call) {

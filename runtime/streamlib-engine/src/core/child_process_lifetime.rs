@@ -163,6 +163,29 @@ pub fn a_child_process_has_exited_without_being_reaped(process_id: u32) -> bool 
     waited == 0 && reported_process_id(&reported) == process_id as libc::pid_t
 }
 
+/// Whether child `process_id` crashed and the kernel is still writing its core
+/// dump, through which it reads as alive. A `SIGKILL` sent meanwhile replaces
+/// the signal it crashed on in its exit status, so ask before sending one.
+#[cfg(target_os = "linux")]
+pub fn a_child_process_is_writing_its_core_dump(process_id: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{process_id}/status"))
+        .is_ok_and(|status| a_proc_status_shows_a_core_dump_under_way(&status))
+}
+
+/// macOS names no process as writing its core dump.
+#[cfg(not(target_os = "linux"))]
+pub fn a_child_process_is_writing_its_core_dump(_process_id: u32) -> bool {
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn a_proc_status_shows_a_core_dump_under_way(status: &str) -> bool {
+    status
+        .lines()
+        .filter_map(|line| line.strip_prefix("CoreDumping:"))
+        .any(|under_way| under_way.trim() == "1")
+}
+
 #[cfg(target_os = "linux")]
 fn reported_process_id(reported: &libc::siginfo_t) -> libc::pid_t {
     // SAFETY: `si_pid` reads the union arm a `SIGCHLD`-shaped report fills.
@@ -172,4 +195,29 @@ fn reported_process_id(reported: &libc::siginfo_t) -> libc::pid_t {
 #[cfg(not(target_os = "linux"))]
 fn reported_process_id(reported: &libc::siginfo_t) -> libc::pid_t {
     reported.si_pid
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    /// Fail-without-fix: a crash whose core dump outlasts the watchdog's budget
+    /// is ended by SIGKILL and reported as a stall.
+    #[test]
+    fn a_proc_status_shows_whether_a_core_dump_is_under_way() {
+        assert!(a_proc_status_shows_a_core_dump_under_way(
+            "Name:\tpython3\nState:\tD (disk sleep)\nCoreDumping:\t1\nThreads:\t4\n"
+        ));
+        assert!(!a_proc_status_shows_a_core_dump_under_way(
+            "Name:\tpython3\nState:\tS (sleeping)\nCoreDumping:\t0\nThreads:\t1\n"
+        ));
+        assert!(!a_proc_status_shows_a_core_dump_under_way(
+            "Name:\tpython3\n"
+        ));
+    }
+
+    #[test]
+    fn a_process_that_is_running_is_not_writing_its_core_dump() {
+        assert!(!a_child_process_is_writing_its_core_dump(std::process::id()));
+    }
 }

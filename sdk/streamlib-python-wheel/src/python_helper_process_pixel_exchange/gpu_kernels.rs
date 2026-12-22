@@ -6,8 +6,9 @@ use pyo3::types::PyDict;
 use pyo3::types::PyList;
 
 use super::{
-    HelperProcessGpuExchangeClient, escalate_round_trip_to_parent,
-    hand_a_release_handle_to_the_release_worker, pooled_frame_an_acquire_answered, response_field,
+    HelperProcessGpuExchangeClient, escalate_round_trip_answered_whenever_the_parent_gets_to_it,
+    escalate_round_trip_to_parent, hand_a_release_handle_to_the_release_worker,
+    pooled_frame_an_acquire_answered, response_field,
 };
 use crate::python_node_context::{
     Exchanged, PassListTimesTheParentReplied, PythonPassListGpuTimes, ReflectedKernelBinding,
@@ -592,16 +593,37 @@ impl HelperProcessGpuExchangeClient {
 
     /// Build a graphics kernel in the parent from `op`, a registration as
     /// [`graphics_kernel_registration_op`] writes it, and take back its id plus
-    /// the binding shape reflection found across both stages. Waits only the
-    /// calling thread, which may be one other than the frame's.
+    /// the binding shape reflection found across both stages, waiting at most
+    /// the bridge's bound on any escalate.
     pub(crate) fn registered_graphics_kernel(
         &self,
         python: Python<'_>,
         op: &Bound<'_, PyDict>,
     ) -> PyResult<(String, Vec<ReflectedKernelBinding>)> {
-        let response = escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, op)?;
-        let kernel_id: String = response_field(&response, "handle_id")?.extract()?;
-        Ok((kernel_id, reflected_kernel_bindings_in(&response)?))
+        graphics_kernel_registered_in(escalate_round_trip_to_parent(
+            python,
+            &self.escalate_request_to_parent,
+            op,
+        )?)
+    }
+
+    /// [`Self::registered_graphics_kernel`] for a build asked off the frame,
+    /// waited on until the parent answers it however long that takes: the
+    /// parent builds one helper's kernels one at a time, so a build asked
+    /// with many others waits out every build ahead of it, and a deadline
+    /// counted from the ask would give up on one the parent is still to get
+    /// to. The waiting thread is the build's own; a channel that closes still
+    /// ends the wait.
+    pub(crate) fn graphics_kernel_registered_whenever_the_parent_builds_it(
+        &self,
+        python: Python<'_>,
+        op: &Bound<'_, PyDict>,
+    ) -> PyResult<(String, Vec<ReflectedKernelBinding>)> {
+        graphics_kernel_registered_in(escalate_round_trip_answered_whenever_the_parent_gets_to_it(
+            python,
+            &self.escalate_request_to_parent,
+            op,
+        )?)
     }
 
     /// Record `passes`, each built by one of the `*_pass_wire_entry`
@@ -914,4 +936,12 @@ pub(crate) fn graphics_kernel_registration_op<'py>(
         DESCRIPTOR_SETS_OF_ONE_GRAPHICS_KERNEL,
     )?;
     Ok(op)
+}
+
+/// The kernel id and binding shape a `register_graphics_kernel` answer names.
+fn graphics_kernel_registered_in(
+    response: Bound<'_, PyAny>,
+) -> PyResult<(String, Vec<ReflectedKernelBinding>)> {
+    let kernel_id: String = response_field(&response, "handle_id")?.extract()?;
+    Ok((kernel_id, reflected_kernel_bindings_in(&response)?))
 }

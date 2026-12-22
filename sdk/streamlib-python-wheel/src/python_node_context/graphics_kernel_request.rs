@@ -71,7 +71,9 @@ impl PythonGraphicsKernelRequest {
     /// Start building the kernel `registration` names on a thread of its own, and hand back the
     /// request at once. The thread waits on the parent's answer with the interpreter released, as
     /// any escalate round trip does, and the parent builds it on its kernel build worker, so
-    /// neither the frame nor its draws wait for the compile.
+    /// neither the frame nor its draws wait for the compile. The thread waits however long the
+    /// builds queued ahead of it take, so a build is refused only by the engine's own words or a
+    /// channel to the parent that closed.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn building(
         registration: Py<PyDict>,
@@ -89,7 +91,10 @@ impl PythonGraphicsKernelRequest {
                     let client = helper_process_exchange_client;
                     let registration = registration;
                     client
-                        .registered_graphics_kernel(python, registration.bind(python))
+                        .graphics_kernel_registered_whenever_the_parent_builds_it(
+                            python,
+                            registration.bind(python),
+                        )
                         .and_then(|(kernel_id, reflected_binding_kinds)| {
                             Py::new(
                                 python,

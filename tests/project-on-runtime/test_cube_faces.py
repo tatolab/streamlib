@@ -50,4 +50,5 @@ def test_a_cube_or_face_draw_that_cannot_be_is_refused_by_name(
     refusal = observed["faces_for_fewer_targets"]
     assert "names 2 faces for 1 color targets" in refusal, refusal
     refusal = observed["a_seventh_face"]
-    assert "names array layer 6" in refusal, refusal
+    assert "of array layers 6..7" in refusal, refusal
+    assert "of 6 array layer(s)" in refusal, refusal
