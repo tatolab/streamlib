@@ -4,7 +4,9 @@
 //! What each lowered pass reads and writes, as the render graph plans its
 //! barriers from it.
 
-use super::super::pass_declaration::{AccessUsage, PassDeclaration, PassKind, ResourceAccess};
+use super::super::pass_declaration::{
+    AccessUsage, DeclaredResource, PassDeclaration, PassKind, ResourceAccess,
+};
 use super::super::render_graph_compile::{
     GraphAccessKind, GraphPassKind, kind_of_the_access, shader_stages_of,
 };
@@ -24,6 +26,11 @@ pub(crate) struct LoweredAccess {
     pub(crate) layers: Range<u32>,
     /// Whether those levels and layers hold texels the pass does not reach.
     pub(crate) leaves_texels_alone: bool,
+    /// The slice of a volume it draws into, whose image has the one layer.
+    pub(crate) volume_slice: Option<u32>,
+    /// Whether the engine holds the resource for its list alone, a transient:
+    /// written and read within the list.
+    pub(crate) of_a_transient: bool,
 }
 
 impl LoweredAccess {
@@ -82,6 +89,11 @@ pub(super) fn the_accesses_of(
             levels,
             layers,
             leaves_texels_alone: a_draw_leaves_texels_alone(access, resource, &pass.kind),
+            volume_slice: the_volume_slice_drawn(access, resource),
+            of_a_transient: matches!(
+                bound.list().resources().get(access.resource),
+                Some(DeclaredResource::Transient(_))
+            ),
         });
     }
     Ok(lowered)
@@ -157,9 +169,24 @@ fn a_draw_leaves_texels_alone(
         return false;
     };
     let texture = registration.texture();
-    texture.shape().drawable_layer_count() > texture.shape().array_layer_count()
+    the_volume_slice_drawn(access, resource).is_some()
         || texture
             .vulkan_inner()
             .mip_level_extent(access.subresources.mip_levels.start)
             != raster.extent
+}
+
+/// The slice `access` draws into of a volume of more than one, whose image
+/// has the one layer; `None` for any other access.
+fn the_volume_slice_drawn(access: &ResourceAccess, resource: &BoundResource) -> Option<u32> {
+    let (
+        AccessUsage::ColorTarget { .. } | AccessUsage::DepthTarget,
+        BoundResource::Texture(registration),
+    ) = (access.usage, resource)
+    else {
+        return None;
+    };
+    let shape = registration.texture().shape();
+    (shape.drawable_layer_count() > shape.array_layer_count())
+        .then_some(access.subresources.array_layers.start)
 }

@@ -69,6 +69,7 @@ impl RenderGraphOfAPassList {
                     levels: access.levels.clone(),
                     layers: access.layers.clone(),
                     leaves_texels_alone: access.leaves_texels_alone,
+                    volume_slice: access.volume_slice,
                 });
                 if !built.graph.resources[resource].is_an_image() && access.kind.writes() {
                     built.graph.resources[resource].after_the_graph =
@@ -88,7 +89,10 @@ impl RenderGraphOfAPassList {
             .iter_mut()
             .zip(touched_by_more_than_copies)
         {
-            if !touched_by_more_than_copies && resource.is_an_image() {
+            if !touched_by_more_than_copies
+                && resource.is_an_image()
+                && resource.after_the_graph != AfterTheGraph::HeldForThePassesAlone
+            {
                 come_back_to_the_layout_it_entered_in(resource);
             }
         }
@@ -128,7 +132,7 @@ impl RenderGraphOfAPassList {
         };
         let place = *place_of_each_resource.entry(key).or_insert_with(|| {
             self.graph.resources.push(match registration {
-                Some(registration) => an_image_of_the_graph(key, access.surface_id(), registration),
+                Some(registration) => an_image_of_the_graph(key, access, registration),
                 None => a_buffer_of_the_graph(key, access),
             });
             self.registrations_of_each_image.push(Vec::new());
@@ -195,24 +199,28 @@ fn key_of_the_image_of(registration: &TextureRegistration) -> Option<GraphResour
     Some(GraphResourceKey::Image(image.as_raw()))
 }
 
-/// `registration`'s image as a resource of the graph, resolved for
-/// `surface_id`; its entry is read once every pass is named.
+/// `registration`'s image, which `access` names, as a resource of the graph;
+/// its entry is read once every pass is named.
 fn an_image_of_the_graph(
     key: GraphResourceKey,
-    surface_id: &str,
+    access: &LoweredAccess,
     registration: &TextureRegistration,
 ) -> GraphResource {
     let texture = registration.texture();
     let host_texture = texture.vulkan_inner();
     GraphResource {
         key,
-        name: surface_id.to_owned(),
+        name: access.surface_id().to_owned(),
         mip_levels: host_texture.mip_level_count(),
         array_layers: host_texture.array_layer_count(),
         aspect: ImageAspect::of_the_format(texture.format()),
         entry: SubresourceState::never_written(),
         rests_in: the_layout_a_texture_rests_in_for_its_readers(texture),
-        after_the_graph: AfterTheGraph::KeptAsLeft,
+        after_the_graph: if access.of_a_transient {
+            AfterTheGraph::HeldForThePassesAlone
+        } else {
+            AfterTheGraph::KeptAsLeft
+        },
     }
 }
 

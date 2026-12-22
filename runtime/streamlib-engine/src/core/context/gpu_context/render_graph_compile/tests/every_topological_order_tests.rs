@@ -10,10 +10,11 @@ use streamlib_consumer_rhi::VulkanLayout;
 
 use super::super::{
     AfterTheGraph, GraphAccess, GraphAccessKind, GraphPassKind, GraphResource, GraphResourceKey,
-    PassOfTheGraph, RenderGraphOfOneCompile, SubresourceState, TargetLoad,
+    PassOfTheGraph, RenderGraphOfOneCompile, SubresourceState, TargetLoad, TargetStore,
     compile_the_render_graph, compile_the_render_graph_in_order, dependencies_between_the_passes,
     keeps_every_dependency,
 };
+use super::RASTER;
 use super::reference_checker::{
     check_against_the_reference, check_one_graph_after_another, reads_what_nothing_wrote,
 };
@@ -99,6 +100,7 @@ fn random_resources(random: &mut Xorshift) -> Vec<GraphResource> {
             after_the_graph: random.pick(&[
                 AfterTheGraph::KeptAsLeft,
                 AfterTheGraph::LeftForLaterReaders,
+                AfterTheGraph::HeldForThePassesAlone,
             ]),
         });
     }
@@ -148,6 +150,7 @@ fn whole(
         levels: 0..resources[resource].mip_levels,
         layers: 0..resources[resource].array_layers,
         leaves_texels_alone: false,
+        volume_slice: None,
     }
 }
 
@@ -160,6 +163,7 @@ fn first(resource: usize, kind: GraphAccessKind, stages: VulkanStage) -> GraphAc
         levels: 0..1,
         layers: 0..1,
         leaves_texels_alone: false,
+        volume_slice: None,
     }
 }
 
@@ -192,6 +196,7 @@ fn random_pass(
     let load = |random: &mut Xorshift| {
         random.pick(&[TargetLoad::Clear, TargetLoad::Keep, TargetLoad::DontCare])
     };
+    let store = |random: &mut Xorshift| random.pick(&[TargetStore::Keep, TargetStore::Discard]);
     let (kind, accesses) = match random.below(5) {
         0 => {
             let images = distinct_images(random, 2);
@@ -201,7 +206,10 @@ fn random_pass(
                     leaves_texels_alone: random.one_in(2),
                     ..first(
                         images[1],
-                        GraphAccessKind::ColorTarget { load: load(random) },
+                        GraphAccessKind::ColorTarget {
+                            load: load(random),
+                            store: store(random),
+                        },
                         VulkanStage::NONE,
                     )
                 },
@@ -209,7 +217,10 @@ fn random_pass(
             if random.one_in(2) {
                 accesses.push(first(
                     DEPTH_IMAGE,
-                    GraphAccessKind::DepthTarget { load: load(random) },
+                    GraphAccessKind::DepthTarget {
+                        load: load(random),
+                        store: store(random),
+                    },
                     VulkanStage::NONE,
                 ));
             }
@@ -226,7 +237,7 @@ fn random_pass(
                     VulkanStage::VERTEX_SHADER | fragment,
                 ));
             }
-            (GraphPassKind::Raster, accesses)
+            (RASTER, accesses)
         }
         1 => {
             let images = distinct_images(random, 2);
@@ -244,6 +255,7 @@ fn random_pass(
                     levels: 0..1,
                     layers: 0..written.array_layers,
                     leaves_texels_alone: false,
+                    volume_slice: None,
                 },
             ];
             if random.one_in(2) {
@@ -294,6 +306,7 @@ fn random_pass(
                             levels: 0..1,
                             layers: layers.clone(),
                             leaves_texels_alone: false,
+                            volume_slice: None,
                         },
                         GraphAccess {
                             resource: image,
@@ -302,6 +315,7 @@ fn random_pass(
                             levels: 1..resource.mip_levels,
                             layers,
                             leaves_texels_alone: false,
+                            volume_slice: None,
                         },
                     ],
                 )
@@ -323,6 +337,68 @@ fn random_pass(
     PassOfTheGraph {
         name,
         kind,
+        accesses,
+    }
+}
+
+/// `count` passes, a third of them drawing over what an earlier draw drew.
+fn random_passes(
+    random: &mut Xorshift,
+    resources: &[GraphResource],
+    count: usize,
+) -> Vec<PassOfTheGraph> {
+    let mut passes: Vec<PassOfTheGraph> = Vec::new();
+    for number in 0..count {
+        let drawn: Vec<usize> = (0..passes.len())
+            .filter(|pass| passes[*pass].kind == RASTER)
+            .collect();
+        let pass = if !drawn.is_empty() && random.one_in(3) {
+            let earlier = &passes[random.pick(&drawn)];
+            draw_over(random, resources, earlier, number)
+        } else {
+            random_pass(random, resources, number)
+        };
+        passes.push(pass);
+    }
+    passes
+}
+
+/// A draw keeping each target `earlier` drew into, sampling at random one
+/// image that is none of them.
+fn draw_over(
+    random: &mut Xorshift,
+    resources: &[GraphResource],
+    earlier: &PassOfTheGraph,
+    number: usize,
+) -> PassOfTheGraph {
+    let mut accesses: Vec<GraphAccess> = earlier
+        .accesses
+        .iter()
+        .filter_map(|access| {
+            let (load, store) = (TargetLoad::Keep, TargetStore::Keep);
+            let kind = match access.kind {
+                GraphAccessKind::ColorTarget { .. } => GraphAccessKind::ColorTarget { load, store },
+                GraphAccessKind::DepthTarget { .. } => GraphAccessKind::DepthTarget { load, store },
+                _ => return None,
+            };
+            Some(GraphAccess {
+                kind,
+                ..access.clone()
+            })
+        })
+        .collect();
+    let sampled = random.below(COLOR_IMAGES as u64) as usize;
+    if accesses.iter().all(|target| target.resource != sampled) {
+        accesses.push(whole(
+            sampled,
+            resources,
+            GraphAccessKind::SampledRead,
+            VulkanStage::FRAGMENT_SHADER,
+        ));
+    }
+    PassOfTheGraph {
+        name: format!("pass {number}, over {}", earlier.name),
+        kind: RASTER,
         accesses,
     }
 }
@@ -381,9 +457,7 @@ fn every_order_a_random_graph_allows_compiles_to_barriers_the_reference_finds_so
     for graph_number in 0..600 {
         let resources = random_resources(&mut random);
         let pass_count = 2 + random.below(5) as usize;
-        let passes = (0..pass_count)
-            .map(|number| random_pass(&mut random, &resources, number))
-            .collect();
+        let passes = random_passes(&mut random, &resources, pass_count);
         let graph = RenderGraphOfOneCompile { resources, passes };
         let dependencies = dependencies_between_the_passes(&graph);
         let declared: Vec<usize> = (0..pass_count).collect();
@@ -461,14 +535,13 @@ fn a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_
     let mut random = Xorshift(0xd1b5_4a32_d192_ed03);
     let mut pairs_checked = 0;
     for pair in 0..1500 {
-        let random_passes = |random: &mut Xorshift, resources: &[GraphResource]| {
-            (0..1 + random.below(4) as usize)
-                .map(|number| random_pass(random, resources, number))
-                .collect()
+        let up_to_four_passes = |random: &mut Xorshift, resources: &[GraphResource]| {
+            let count = 1 + random.below(4) as usize;
+            random_passes(random, resources, count)
         };
         let resources = random_resources(&mut random);
         let earlier_graph = RenderGraphOfOneCompile {
-            passes: random_passes(&mut random, &resources),
+            passes: up_to_four_passes(&mut random, &resources),
             resources,
         };
         let Ok(earlier) = compile_the_render_graph(&earlier_graph) else {
@@ -479,7 +552,7 @@ fn a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_
             resource.entry = *left;
         }
         let later_graph = RenderGraphOfOneCompile {
-            passes: random_passes(&mut random, &resources),
+            passes: up_to_four_passes(&mut random, &resources),
             resources,
         };
         let Ok(later) = compile_the_render_graph(&later_graph) else {
@@ -590,11 +663,10 @@ fn an_image_named_whole_compiles_as_one_named_level_by_level_does() {
     let mut graphs_mixing_whole_and_part = 0;
     for graph_number in 0..4000 {
         let resources = random_resources(&mut random);
-        let passes = (0..2 + random.below(6) as usize)
-            .map(|number| {
-                let pass = random_pass(&mut random, &resources, number);
-                with_samples_repeated(&mut random, &resources, pass)
-            })
+        let pass_count = 2 + random.below(6) as usize;
+        let passes = random_passes(&mut random, &resources, pass_count)
+            .into_iter()
+            .map(|pass| with_samples_repeated(&mut random, &resources, pass))
             .collect();
         let graph = RenderGraphOfOneCompile { resources, passes };
 
@@ -618,5 +690,45 @@ fn an_image_named_whole_compiles_as_one_named_level_by_level_does() {
         graphs_compiled > 2000 && graphs_mixing_whole_and_part > 500,
         "only {graphs_compiled} graphs compiled, {graphs_mixing_whole_and_part} of them naming an \
          image whole and in part"
+    );
+}
+
+/// A graph compiled in its declared order may still move a draw up to join
+/// the scope of one it draws over.
+///
+/// Fail-without-fix: let a draw move up past a pass that writes what it reads,
+/// and the order breaks a dependency.
+#[test]
+fn draws_moved_up_to_share_a_rendering_scope_keep_every_dependency() {
+    let mut random = Xorshift(0x2545_f491_4f6c_dd1d);
+    let mut moved_up = 0;
+    let mut joined = 0;
+    for graph_number in 0..3000 {
+        let resources = random_resources(&mut random);
+        let pass_count = 2 + random.below(6) as usize;
+        let passes = random_passes(&mut random, &resources, pass_count);
+        let graph = RenderGraphOfOneCompile { resources, passes };
+        let Ok(compiled) = compile_the_render_graph(&graph) else {
+            continue;
+        };
+        let dependencies = dependencies_between_the_passes(&graph);
+        assert!(
+            keeps_every_dependency(pass_count, &dependencies, &compiled.order),
+            "graph {graph_number}: {:?} breaks a dependency\n{graph:#?}",
+            compiled.order
+        );
+        if let Err(why) = check_against_the_reference(&graph, &compiled) {
+            panic!("graph {graph_number} is unsound: {why}\n{graph:#?}\n{compiled:#?}");
+        }
+        moved_up += usize::from(!compiled.order.is_sorted());
+        joined += compiled
+            .rendering_scopes
+            .iter()
+            .map(|scope| scope.passes.len() - 1)
+            .sum::<usize>();
+    }
+    assert!(
+        moved_up > 50 && joined > 300,
+        "only {moved_up} graphs moved a draw up and {joined} draws joined a scope"
     );
 }

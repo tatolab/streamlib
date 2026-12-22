@@ -14,7 +14,8 @@ use super::super::{
 };
 use super::reference_checker::check_against_the_reference;
 use super::{
-    access, buffer, color_image, copy, dispatch, draw, golden_lines_of, imported_and_sampled, pass,
+    RASTER, access, buffer, color_image, color_target, copy, depth_target, dispatch, draw,
+    golden_lines_of, imported_and_sampled, pass,
 };
 use crate::vulkan::rhi::{ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage};
 
@@ -60,16 +61,12 @@ fn a_draw_over_what_it_keeps_reads_it_back_as_a_color_target() {
     );
     let graph = RenderGraphOfOneCompile {
         resources: vec![color_image(1, "kept", drawn, AfterTheGraph::KeptAsLeft)],
-        passes: vec![
-            draw("draw over", &[], 0, TargetLoad::Keep),
-            draw("draw over again", &[], 0, TargetLoad::Keep),
-        ],
+        passes: vec![draw("draw over", &[], 0, TargetLoad::Keep)],
     };
     assert_eq!(
         barriers_of(&graph),
         [
             "before draw over: image 1 levels 0..1 layers 0..1 in COLOR: COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE -> COLOR_ATTACHMENT_OUTPUT:COLOR_READ|COLOR_WRITE",
-            "before draw over again: image 1 levels 0..1 layers 0..1 in COLOR: COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE -> COLOR_ATTACHMENT_OUTPUT:COLOR_READ|COLOR_WRITE",
         ]
     );
 }
@@ -137,7 +134,7 @@ fn passes_reading_what_arrived_ready_need_no_barrier() {
         passes: vec![
             pass(
                 "sample in a fragment shader",
-                GraphPassKind::Raster,
+                RASTER,
                 vec![
                     access(
                         0,
@@ -278,6 +275,7 @@ fn a_filled_chain_is_sampled_whole_once_its_levels_rest_in_one_layout() {
         levels: 0..3,
         layers: 0..1,
         leaves_texels_alone: false,
+        volume_slice: None,
     };
     let graph = RenderGraphOfOneCompile {
         resources: vec![
@@ -306,16 +304,10 @@ fn a_filled_chain_is_sampled_whole_once_its_levels_rest_in_one_layout() {
             ),
             pass(
                 "sample the chain",
-                GraphPassKind::Raster,
+                RASTER,
                 vec![
                     whole_chain(GraphAccessKind::SampledRead),
-                    access(
-                        1,
-                        GraphAccessKind::ColorTarget {
-                            load: TargetLoad::DontCare,
-                        },
-                        VulkanStage::NONE,
-                    ),
+                    access(1, color_target(TargetLoad::DontCare), VulkanStage::NONE),
                 ],
             ),
         ],
@@ -349,25 +341,17 @@ fn a_depth_target_kept_across_draws_waits_in_the_fragment_tests() {
         passes: vec![
             pass(
                 "clear and draw",
-                GraphPassKind::Raster,
+                RASTER,
                 vec![access(
                     0,
-                    GraphAccessKind::DepthTarget {
-                        load: TargetLoad::Clear,
-                    },
+                    depth_target(TargetLoad::Clear),
                     VulkanStage::NONE,
                 )],
             ),
             pass(
-                "draw over",
-                GraphPassKind::Raster,
-                vec![access(
-                    0,
-                    GraphAccessKind::DepthTarget {
-                        load: TargetLoad::Keep,
-                    },
-                    VulkanStage::NONE,
-                )],
+                "draw over a part",
+                GraphPassKind::Raster { extent: (32, 32) },
+                vec![access(0, depth_target(TargetLoad::Keep), VulkanStage::NONE)],
             ),
         ],
     };
@@ -375,7 +359,7 @@ fn a_depth_target_kept_across_draws_waits_in_the_fragment_tests() {
         barriers_of(&graph),
         [
             "before clear and draw: image 1 levels 0..1 layers 0..1 UNDEFINED -> DEPTH: NONE:NONE -> EARLY_FRAGMENT_TESTS|LATE_FRAGMENT_TESTS:DEPTH_READ|DEPTH_WRITE",
-            "before draw over: image 1 levels 0..1 layers 0..1 in DEPTH: EARLY_FRAGMENT_TESTS|LATE_FRAGMENT_TESTS:DEPTH_WRITE -> EARLY_FRAGMENT_TESTS|LATE_FRAGMENT_TESTS:DEPTH_READ|DEPTH_WRITE",
+            "before draw over a part: image 1 levels 0..1 layers 0..1 in DEPTH: EARLY_FRAGMENT_TESTS|LATE_FRAGMENT_TESTS:DEPTH_WRITE -> EARLY_FRAGMENT_TESTS|LATE_FRAGMENT_TESTS:DEPTH_READ|DEPTH_WRITE",
         ]
     );
 }
@@ -434,8 +418,8 @@ fn a_resource_named_as_the_other_kind_is_refused_by_name() {
     for only_of_an_image in [
         GraphAccessKind::SampledRead,
         GraphAccessKind::StorageImage { reads, writes },
-        GraphAccessKind::ColorTarget { load },
-        GraphAccessKind::DepthTarget { load },
+        color_target(load),
+        depth_target(load),
     ] {
         assert_eq!(
             refusal_of(

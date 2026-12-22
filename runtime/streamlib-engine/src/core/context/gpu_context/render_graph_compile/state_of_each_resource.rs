@@ -1,17 +1,16 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What the passes so far left one resource in: once for the whole of it
-//! while its levels and layers are all alike, and of each once a pass
-//! reaches only some of them.
+//! What the passes so far left one resource in.
 
 use super::barrier_planning::{BarrierBatchBeingPlanned, OneTransition};
+use super::kept_for_each_subresource::{KeptForEachSubresource, Reached};
 use super::scope_of_an_access::AccessScope;
 use super::{BarrierNeeded, GraphResource, GraphResourceKey, SubresourceState};
 
 /// What the passes so far left one subresource in.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct SubresourceStateAndWhetherWritten {
+struct SubresourceStateAndWhetherWritten {
     state: SubresourceState,
     /// Kept beside the state: a read moves a layout and writes nothing.
     written: bool,
@@ -27,106 +26,59 @@ impl SubresourceStateAndWhetherWritten {
     }
 }
 
-/// What of its resource one barrier covers.
-#[derive(Clone, Copy)]
-enum Reached {
-    TheWhole,
-    /// By its layer and level.
-    OneSubresource((u32, u32)),
-}
-
 /// What the passes so far left one resource in.
-pub(super) enum StateOfOneResource {
-    AlikeThroughout(SubresourceStateAndWhetherWritten),
-    /// By [`GraphResource::subresource_index`].
-    OfEachSubresource(Vec<SubresourceStateAndWhetherWritten>),
-}
+pub(super) struct StateOfOneResource(KeptForEachSubresource<SubresourceStateAndWhetherWritten>);
 
 impl StateOfOneResource {
     pub(super) fn as_it_enters(resource: &GraphResource) -> Self {
-        Self::AlikeThroughout(SubresourceStateAndWhetherWritten {
-            state: resource.entry,
-            written: !resource.entry.was_never_written(),
-        })
+        Self(KeptForEachSubresource::AlikeThroughout(
+            SubresourceStateAndWhetherWritten {
+                state: resource.entry,
+                written: resource.holds_something_as_it_enters(),
+            },
+        ))
     }
 
-    fn each(&self) -> &[SubresourceStateAndWhetherWritten] {
-        match self {
-            Self::AlikeThroughout(alike) => std::slice::from_ref(alike),
-            Self::OfEachSubresource(each) => each,
-        }
-    }
-
-    /// The state of the `(layer, level)` `subresource` of `resource`, told
-    /// apart from any others from here on.
-    fn told_apart(
+    /// Add to `batch` the barriers `scope`, an access of what is `reached` of
+    /// `resource`, needs, and leave it as the access does.
+    pub(super) fn access(
         &mut self,
         resource: &GraphResource,
-        (layer, level): (u32, u32),
-    ) -> &mut SubresourceStateAndWhetherWritten {
-        if let Self::AlikeThroughout(alike) = *self
-            && resource.subresource_count() > 1
-        {
-            *self = Self::OfEachSubresource(vec![alike; resource.subresource_count()]);
-        }
-        match self {
-            Self::AlikeThroughout(alike) => alike,
-            Self::OfEachSubresource(each) => &mut each[resource.subresource_index(level, layer)],
-        }
-    }
-
-    /// Add to `batch` the barriers `scope`, an access of the whole of
-    /// `resource`, needs, and leave the resource as the access does.
-    pub(super) fn access_the_whole(
-        &mut self,
-        resource: &GraphResource,
+        reached: Reached,
         scope: &AccessScope,
         batch: &mut BarrierBatchBeingPlanned,
     ) {
-        match self {
-            Self::AlikeThroughout(alike) => {
-                if let Some(barrier) = alike.accessed_by(scope) {
-                    add_to_the_batch(batch, resource, Reached::TheWhole, &barrier);
-                }
+        self.0.change_over(resource, reached, |reached, kept| {
+            if let Some(barrier) = kept.accessed_by(scope) {
+                add_to_the_batch(batch, resource, reached, &barrier);
             }
-            Self::OfEachSubresource(each) => {
-                for (layer, level) in resource.every_subresource() {
-                    let state = &mut each[resource.subresource_index(level, layer)];
-                    if let Some(barrier) = state.accessed_by(scope) {
-                        add_to_the_batch(
-                            batch,
-                            resource,
-                            Reached::OneSubresource((layer, level)),
-                            &barrier,
-                        );
-                    }
-                }
-                if let [first, rest @ ..] = each.as_slice()
-                    && rest.iter().all(|state| state == first)
-                {
-                    *self = Self::AlikeThroughout(*first);
-                }
-            }
-        }
+        });
     }
 
-    /// Add to `batch` the barrier `scope`, an access of the `(layer, level)`
-    /// `subresource` of `resource`, needs, and leave it as the access does.
-    pub(super) fn access_one_subresource(
+    /// Leave what is `reached` of `resource` as an access needing `scope`
+    /// does behind no barrier.
+    pub(super) fn access_behind_no_barrier(
         &mut self,
         resource: &GraphResource,
-        subresource: (u32, u32),
+        reached: Reached,
         scope: &AccessScope,
-        batch: &mut BarrierBatchBeingPlanned,
     ) {
-        if let Some(barrier) = self.told_apart(resource, subresource).accessed_by(scope) {
-            add_to_the_batch(
-                batch,
-                resource,
-                Reached::OneSubresource(subresource),
-                &barrier,
-            );
-        }
+        self.0.change_over(resource, reached, |_, kept| {
+            kept.written |= scope.writes_anything();
+            kept.state.after(scope, None);
+        });
+    }
+
+    pub(super) fn needs_a_barrier_before(
+        &self,
+        resource: &GraphResource,
+        reached: Reached,
+        scope: &AccessScope,
+    ) -> bool {
+        self.0
+            .over(resource, reached)
+            .iter()
+            .any(|kept| kept.state.barrier_before(scope).is_some())
     }
 
     pub(super) fn leave_one_subresource_in(
@@ -135,33 +87,32 @@ impl StateOfOneResource {
         subresource: (u32, u32),
         state: SubresourceState,
     ) {
-        self.told_apart(resource, subresource).state = state;
+        self.0
+            .change_over(resource, Reached::OneSubresource(subresource), |_, kept| {
+                kept.state = state;
+            });
     }
 
     pub(super) fn holds_anything_written(&self) -> bool {
-        self.each().iter().any(|subresource| subresource.written)
+        self.0.each().iter().any(|kept| kept.written)
     }
 
-    /// Whether anything wrote the `(layer, level)` subresource of `resource`.
-    pub(super) fn was_written_at(
-        &self,
-        resource: &GraphResource,
-        (layer, level): (u32, u32),
-    ) -> bool {
-        match self {
-            Self::AlikeThroughout(alike) => alike.written,
-            Self::OfEachSubresource(each) => each[resource.subresource_index(level, layer)].written,
-        }
+    /// Whether anything wrote the `(layer, level)` `subresource` of `resource`.
+    pub(super) fn was_written_at(&self, resource: &GraphResource, subresource: (u32, u32)) -> bool {
+        self.0
+            .over(resource, Reached::OneSubresource(subresource))
+            .iter()
+            .any(|kept| kept.written)
     }
 
     pub(super) fn is_in_more_than_one_layout(&self) -> bool {
-        let each = self.each();
+        let each = self.0.each();
         each.iter()
-            .any(|subresource| subresource.state.layout != each[0].state.layout)
+            .any(|kept| kept.state.layout != each[0].state.layout)
     }
 
     pub(super) fn standing_for_every_subresource(&self) -> SubresourceState {
-        SubresourceState::standing_for_every_one_of(self.each().iter().map(|each| each.state))
+        SubresourceState::standing_for_every_one_of(self.0.each().iter().map(|kept| kept.state))
     }
 }
 

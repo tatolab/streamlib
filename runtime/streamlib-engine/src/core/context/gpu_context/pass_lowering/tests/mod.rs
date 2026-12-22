@@ -16,7 +16,7 @@ use super::super::pass_declaration::{
     SubresourceRange,
 };
 use super::{
-    BoundKernel, BoundResource, LoweredPass, LoweredPassNamed, LoweredTarget, LoweredTargetStart,
+    BoundKernel, BoundResource, LoweredPass, LoweredPassNamed, LoweredTarget,
     PassListBoundForOneSubmission, color_clear_value, lowered_target, the_accesses_of,
 };
 use crate::core::Result;

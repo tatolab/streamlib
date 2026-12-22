@@ -233,15 +233,16 @@ impl VulkanGraphicsKernelInner {
 }
 
 /// The layout an attachment's entry barrier leaves: UNDEFINED for one the
-/// pass clears whole, which discards what it held, and the layout it is in
-/// for one the pass keeps or clears one level of.
+/// pass clears whole, which discards what it held, and the layout it is in for
+/// any other.
 pub(super) fn layout_the_attachment_enters_from<V>(
     start: &OffscreenAttachmentStart<V>,
 ) -> vk::ImageLayout {
     match start {
         OffscreenAttachmentStart::ClearTo(_) => vk::ImageLayout::UNDEFINED,
         OffscreenAttachmentStart::Keep { layout_now }
-        | OffscreenAttachmentStart::ClearLevelTo { layout_now, .. } => layout_now.as_vk(),
+        | OffscreenAttachmentStart::ClearLevelTo { layout_now, .. }
+        | OffscreenAttachmentStart::DontCare { layout_now } => layout_now.as_vk(),
     }
 }
 

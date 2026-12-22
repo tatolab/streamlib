@@ -431,21 +431,15 @@ impl PassListBoundForOneSubmission {
     }
 }
 
-/// What a lowered target holds when its pass starts.
-pub(crate) enum LoweredTargetStart<V> {
-    /// Every pixel starts at the value.
-    ClearTo(V),
-    /// Drawn over what it holds; cleared to `where_never_written` when nothing
-    /// has written it yet, which holds no pixels to keep.
-    Keep { where_never_written: V },
-}
-
 /// One attachment of a lowered raster pass: one mip level of one array layer.
 pub(crate) struct LoweredTarget<V> {
     pub(crate) registration: TextureRegistration,
     pub(crate) mip_level: u32,
     pub(crate) array_layer: u32,
-    pub(crate) start: LoweredTargetStart<V>,
+    /// What it is cleared to where its graph clears it: the value its pass
+    /// names, or for one that names none, that of a target nothing has
+    /// written.
+    pub(crate) cleared_to: V,
 }
 
 /// A texture a lowered raster pass binds.
@@ -753,10 +747,9 @@ fn depth_clear_value(clear: ClearValue) -> Option<f32> {
 }
 
 /// The target `access` of `registration`, resolved for `surface_id`, names:
-/// one mip level of one array layer, starting from its load op. A kept target
-/// nothing has written is cleared to `where_never_written`. A target whose
-/// contents do not matter is cleared too, which any start satisfies, and every
-/// target is stored, which satisfies one whose contents nothing reads after.
+/// one mip level of one array layer. How it starts and what is stored of it is
+/// its graph's to say; where the graph clears one its pass does not, it is
+/// cleared to `where_never_written`.
 fn lowered_target<V: Copy>(
     surface_id: &str,
     registration: &TextureRegistration,
@@ -772,25 +765,20 @@ fn lowered_target<V: Copy>(
             access.usage
         )));
     }
-    let start = match access.load {
-        Some(LoadOp::Clear(clear)) => {
-            LoweredTargetStart::ClearTo(value_of(clear).ok_or_else(|| {
-                Error::GpuError(format!(
-                    "{} of surface {surface_id:?} is cleared to a value of another kind of target",
-                    access.usage
-                ))
-            })?)
-        }
-        Some(LoadOp::Load) => LoweredTargetStart::Keep {
-            where_never_written,
-        },
-        Some(LoadOp::DontCare) | None => LoweredTargetStart::ClearTo(where_never_written),
+    let cleared_to = match access.load {
+        Some(LoadOp::Clear(clear)) => value_of(clear).ok_or_else(|| {
+            Error::GpuError(format!(
+                "{} of surface {surface_id:?} is cleared to a value of another kind of target",
+                access.usage
+            ))
+        })?,
+        Some(LoadOp::Load | LoadOp::DontCare) | None => where_never_written,
     };
     Ok(LoweredTarget {
         registration: registration.clone(),
         mip_level: subresources.mip_levels.start,
         array_layer: subresources.array_layers.start,
-        start,
+        cleared_to,
     })
 }
 

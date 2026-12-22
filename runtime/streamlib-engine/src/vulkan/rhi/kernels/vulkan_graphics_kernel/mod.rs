@@ -142,7 +142,7 @@ pub struct OffscreenColorTarget<'a> {
     pub texture: &'a Texture,
     /// The mip level the pass draws into: 0 for the full-size image, or a
     /// smaller level of a texture with a chain; see
-    /// [`VulkanGraphicsKernelInner::record_offscreen_pass_behind_its_barriers`].
+    /// [`VulkanGraphicsKernelInner::check_an_offscreen_pass`].
     pub mip_level: u32,
     /// The array layer the pass draws into: 0 for a flat texture, or one of
     /// a cube's six faces in the order +X, -X, +Y, -Y, +Z, -Z.
@@ -180,6 +180,17 @@ pub enum OffscreenAttachmentStart<V> {
     /// without discarding any level; UNDEFINED when the texture holds nothing
     /// yet.
     ClearLevelTo { value: V, layout_now: VulkanLayout },
+    /// The pass draws every pixel it means to keep, so what the drawn level
+    /// held is not kept. `layout_now` is as for [`Self::ClearLevelTo`].
+    DontCare { layout_now: VulkanLayout },
+}
+
+/// What a rendering scope leaves of an attachment as it ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AttachmentStore {
+    Stored,
+    /// What was drawn is not kept: nothing reads it.
+    NotStored,
 }
 
 /// Draw variant for [`VulkanGraphicsKernel::offscreen_render`].
@@ -199,6 +210,7 @@ mod spirv_validation;
 mod staged_kernel_bindings;
 
 use crate::vulkan::rhi::kernels::kernel_pipeline_shared_by_its_descriptor_rings::KernelPipelineSharedByItsDescriptorRings;
+pub(crate) use offscreen_drawing::OffscreenPassChecked;
 pub(crate) use staged_kernel_bindings::StagedKernelBindings;
 
 impl VulkanGraphicsKernelInner {
