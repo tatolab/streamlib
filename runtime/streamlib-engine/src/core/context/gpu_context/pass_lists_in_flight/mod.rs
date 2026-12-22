@@ -56,7 +56,7 @@ impl HeldUntilItsQueueSubmissionsComplete for PassListHold {
 pub(crate) struct PassListWhoseReaderWentAway {
     in_flight: PassListInFlight,
     name_of_the_batch: String,
-    tell_its_node_it_failed: Box<dyn Fn(String) + Send + Sync>,
+    tell_its_node_it_failed: super::TellTheNodeItFailed,
 }
 
 /// Each batch whose reader went away before reading its completion.
@@ -855,7 +855,7 @@ impl GpuContext {
         &self,
         in_flight: PassListInFlight,
         name_of_the_batch: String,
-        tell_its_node_it_failed: Box<dyn Fn(String) + Send + Sync>,
+        tell_its_node_it_failed: super::TellTheNodeItFailed,
     ) {
         if in_flight.submitted_through.is_none() {
             return;
