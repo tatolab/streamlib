@@ -27,6 +27,11 @@ use streamlib_engine::core::{ProjectClockSpec, Result, RuntimeContextLimitedAcce
 /// Project nanoseconds per step, and the source's interval.
 const STEP_NS: u64 = 50_000_000;
 
+/// Project nanoseconds per step of the unpaced project, whose steps span far
+/// longer than the test waits for them, so no load on the machine makes a
+/// project left unpaced look paced.
+const UNPACED_STEP_NS: u64 = 60_000_000_000;
+
 /// The steps the project runs before it stops itself.
 const STEPS_THE_PROJECT_RUNS: u64 = 12;
 
@@ -235,7 +240,6 @@ fn a_stepped_project_runs_exactly_its_steps_faster_than_real_time_stamped_on_eac
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new().expect("Runner::new");
-    let started = Instant::now();
 
     let project = load(
         &runner,
@@ -243,7 +247,7 @@ fn a_stepped_project_runs_exactly_its_steps_faster_than_real_time_stamped_on_eac
         serde_json::json!({
             "project_id": "stepped",
             "clock": serde_json::to_value(ProjectClockSpec::Stepped {
-                step_ns: STEP_NS,
+                step_ns: UNPACED_STEP_NS,
                 pace: None,
                 stop_after_steps: Some(STEPS_THE_PROJECT_RUNS),
             }).expect("a clock spec serializes"),
@@ -260,8 +264,8 @@ fn a_stepped_project_runs_exactly_its_steps_faster_than_real_time_stamped_on_eac
     )
     .expect("a stepped project of native nodes loads");
     project.start().expect("the stepped project starts");
+    // Twelve minutes of project time.
     wait_for_the_project_to_end(&project, Duration::from_secs(30));
-    let ran_for = started.elapsed();
 
     let ticks_the_sink_took = TICKS_THE_SINK_TOOK.lock().clone();
     assert_eq!(
@@ -276,16 +280,10 @@ fn a_stepped_project_runs_exactly_its_steps_faster_than_real_time_stamped_on_eac
     for (tick, stamp) in &ticks_the_sink_took {
         assert_eq!(
             stamp - first_stamp,
-            *tick as i64 * STEP_NS as i64,
+            *tick as i64 * UNPACED_STEP_NS as i64,
             "tick {tick} carries its step's time: {ticks_the_sink_took:?}"
         );
     }
-    let the_steps_in_real_time = Duration::from_nanos(STEP_NS * STEPS_THE_PROJECT_RUNS);
-    assert!(
-        ran_for < the_steps_in_real_time,
-        "{STEPS_THE_PROJECT_RUNS} unpaced steps took {ran_for:?}, no faster than the \
-         {the_steps_in_real_time:?} they span"
-    );
 }
 
 #[test]
