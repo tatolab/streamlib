@@ -30,6 +30,9 @@ use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
 const PROCESS_FROM_THE_SCHEDULING_LOOP_METHOD: &str = "process_from_the_scheduling_loop";
 
+const BETWEEN_TWO_FRAMES_OF_THE_SCHEDULING_LOOP_METHOD: &str =
+    "between_two_frames_of_the_scheduling_loop";
+
 /// The calls of the node's per-frame function this helper has begun, each
 /// numbered by the count so far.
 static CALLS_OF_THE_PER_FRAME_FUNCTION_BEGUN: AtomicU64 = AtomicU64::new(0);
@@ -288,6 +291,13 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
         if let Some(step_ledger) = step_ledger {
             step_ledger.note_a_callback_returned(None);
         }
+        let called = called.and_then(|()| {
+            Python::attach(|python| {
+                self.node_interpreter
+                    .call_method0(python, BETWEEN_TWO_FRAMES_OF_THE_SCHEDULING_LOOP_METHOD)
+                    .map(drop)
+            })
+        });
         if let Err(raised) = called {
             self.stop_on(raised);
         }
