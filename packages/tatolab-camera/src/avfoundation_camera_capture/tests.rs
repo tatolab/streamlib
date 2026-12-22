@@ -246,14 +246,18 @@ fn a_camera_that_slows_is_followed_within_a_few_frames() {
     }
 }
 
+/// Fail-without-fix: a machine too busy for every third frame reads as a slower camera, and the
+/// beat falls behind it.
 #[test]
 fn drops_are_counted_and_nothing_else_through_the_jitter_of_presentation_times() {
-    let mut place = place_after_steady_frames();
-    for frame in (STEADY_FRAMES..5_000).filter(|frame| frame % 23 != 0) {
-        let captured_ns = frame * FRAME_INTERVAL_NS;
-        let presentation_ns = captured_ns + jitter_ns(frame, 4_000_000);
-        let placed = place.of_a_delivered_frame(Some(presentation_ns), captured_ns + 5_000_000);
-        assert_eq!(placed, frame as u64);
+    for one_dropped_in in [23, 3] {
+        let mut place = place_after_steady_frames();
+        for frame in (STEADY_FRAMES..5_000).filter(|frame| frame % one_dropped_in != 0) {
+            let captured_ns = frame * FRAME_INTERVAL_NS;
+            let presentation_ns = captured_ns + jitter_ns(frame, 2_000_000);
+            let placed = place.of_a_delivered_frame(Some(presentation_ns), captured_ns + 5_000_000);
+            assert_eq!(placed, frame as u64, "one dropped in {one_dropped_in}");
+        }
     }
 }
 

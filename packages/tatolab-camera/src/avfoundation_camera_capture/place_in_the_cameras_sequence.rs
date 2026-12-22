@@ -92,17 +92,17 @@ impl PlaceInTheCamerasSequence {
             .unwrap_or(0)
     }
 
-    /// The camera's frame interval: the mean of the latest gaps within half of their median, which
-    /// leaves out those a few drops or slips stretched or shortened. `None` before
-    /// [`LATEST_FRAMES_KEPT`] gaps are known.
+    /// The camera's frame interval: the mean of the latest gaps within half of a short one among
+    /// them, which leaves out those drops stretched, though one frame in three is dropped, and
+    /// those a slip shortened. `None` before [`LATEST_FRAMES_KEPT`] gaps are known.
     fn frame_interval_ns(&self) -> Option<i64> {
         if self.latest_gaps_ns.len() < LATEST_FRAMES_KEPT {
             return None;
         }
         let mut shortest_first: Vec<i64> = self.latest_gaps_ns.iter().copied().collect();
         shortest_first.sort_unstable();
-        let median_ns = shortest_first[LATEST_FRAMES_KEPT / 2];
-        shortest_first.retain(|gap_ns| gap_ns.abs_diff(median_ns) <= median_ns.unsigned_abs() / 2);
+        let short_ns = shortest_first[LATEST_FRAMES_KEPT / 3];
+        shortest_first.retain(|gap_ns| gap_ns.abs_diff(short_ns) <= short_ns.unsigned_abs() / 2);
         let gaps_kept = i64::try_from(shortest_first.len()).ok()?;
         Some(shortest_first.iter().sum::<i64>() / gaps_kept).filter(|mean_ns| *mean_ns > 0)
     }
