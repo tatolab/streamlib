@@ -17,9 +17,10 @@
 //! A compile hands each tick collected its turn to submit, in node order.
 //! Each member then runs its own tick on its own worker's thread, all of
 //! them at once, so each prepares its work while the others prepare theirs,
-//! and the work of every tick that hands any in is submitted together, in
-//! node order, once none is still preparing. No thread is started for it,
-//! and nothing here waits on a value a helper signals.
+//! and the work of every tick that hands any in is submitted together, once
+//! none is still preparing: handed over in node order, and submitted in the
+//! order `order_of_the_lists` gives it. No thread is started for it, and
+//! nothing here waits on a value a helper signals.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;

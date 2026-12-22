@@ -94,6 +94,8 @@ mod a_raster_pass_reads_what_a_compute_pass_wrote_tests;
 #[cfg(target_os = "linux")]
 mod a_raw_handle_export_tests;
 #[cfg(target_os = "linux")]
+mod a_refused_member_of_one_compile_tests;
+#[cfg(target_os = "linux")]
 mod a_refused_tick_keeps_its_histories_tests;
 mod a_resolved_list_runs_ticks_with_new_values_tests;
 mod a_retained_frame_program_tests;
