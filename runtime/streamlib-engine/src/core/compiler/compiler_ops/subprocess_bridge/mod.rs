@@ -722,13 +722,19 @@ impl SubprocessBridge {
         self.lifecycle_commands.abandon_the_reply_to(sent);
     }
 
-    /// Send `stop` then `teardown`, after abandoning every reply still owed.
+    /// Send `stop` then `teardown`, after abandoning every reply still owed, and
+    /// refuse the shared native service lease the helper's callback may be
+    /// waiting on, so that callback returns to the `stop` behind it.
     pub(crate) fn send_the_shutdown_commands(
         &self,
         shutdown_commands_sent: &mut ShutdownCommandsSent,
     ) -> Result<()> {
-        self.lifecycle_commands
-            .send_the_shutdown_commands(shutdown_commands_sent)
+        let sent = self
+            .lifecycle_commands
+            .send_the_shutdown_commands(shutdown_commands_sent);
+        self.shared_native_service_leases
+            .give_up_waiting_as_the_helper_stops();
+        sent
     }
 
     /// Wait up to `slice` for the reply to `command`; waiting on `teardown`
@@ -834,6 +840,10 @@ impl Drop for SubprocessBridge {
         // The frame program worker is woken from its wait to see the give-up, and
         // runs no tick after the wait for its running one below.
         self.parent_side.shut_the_socket_down();
+        // The escalate worker may be waiting on a service for a helper that is
+        // gone, and whoever joins that worker would wait with it.
+        self.shared_native_service_leases
+            .give_up_waiting_as_the_helper_stops();
         // Woken to find the helper given up on, and any tick it runs waited
         // out, so no tick runs while the release below lets go of what ticks
         // read.

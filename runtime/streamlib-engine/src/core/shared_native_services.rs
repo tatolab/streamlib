@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
@@ -258,15 +259,36 @@ impl SharedNativeServicesOfTheEngine {
     /// Lease `service_name` on the process of it a new lease goes to,
     /// starting that process when no lease holds it, and wait for a process
     /// starting, for the first time or again, to accept.
-    pub(crate) fn lease(self: &Arc<Self>, service_name: &str) -> Result<SharedNativeServiceLease> {
+    /// Refused as soon as `no_longer_wanted` is set and
+    /// [`Self::wake_every_waiting_lease`] called.
+    pub(crate) fn lease_unless_no_longer_wanted(
+        self: &Arc<Self>,
+        service_name: &str,
+        no_longer_wanted: &AtomicBool,
+    ) -> Result<SharedNativeServiceLease> {
         let process_name = self.the_process_a_new_lease_of_the_service_goes_to(service_name);
-        self.lease_the_process(&process_name)
+        self.lease_the_process(&process_name, no_longer_wanted)
     }
 
-    fn lease_the_process(self: &Arc<Self>, service_name: &str) -> Result<SharedNativeServiceLease> {
+    /// Wake every lease waiting on a service, so each looks again at whether
+    /// it is still wanted.
+    pub(crate) fn wake_every_waiting_lease(&self) {
+        // Taken so a lease between its look and its wait is not missed.
+        let _services_by_name = self.lock_services();
+        self.state_changed.notify_all();
+    }
+
+    fn lease_the_process(
+        self: &Arc<Self>,
+        service_name: &str,
+        no_longer_wanted: &AtomicBool,
+    ) -> Result<SharedNativeServiceLease> {
         let readiness_deadline = Instant::now() + self.first_readiness_budget;
         let mut services_by_name = self.lock_services();
         loop {
+            if no_longer_wanted.load(Ordering::Acquire) {
+                return Err(the_lease_is_no_longer_wanted(service_name));
+            }
             let service = services_by_name.get(service_name).ok_or_else(|| {
                 Error::Runtime(format!(
                     "no shared native service named {service_name} is offered by this runtime's \
@@ -335,6 +357,11 @@ impl SharedNativeServicesOfTheEngine {
                     )));
                 }
                 _ => return Ok(lease),
+            }
+            if no_longer_wanted.load(Ordering::Acquire) {
+                drop(services_by_name);
+                drop(lease);
+                return Err(the_lease_is_no_longer_wanted(service_name));
             }
             let now = Instant::now();
             if now >= readiness_deadline {
@@ -591,6 +618,13 @@ fn the_environment_a_shared_native_service_inherits() -> Vec<(OsString, OsString
         .collect()
 }
 
+fn the_lease_is_no_longer_wanted(service_name: &str) -> Error {
+    Error::Runtime(format!(
+        "the lease of the shared native service {service_name} was given up, the node asking \
+         for it being stopped"
+    ))
+}
+
 /// The name of the `process_number`th process of `service_name`.
 fn further_process_name(service_name: &str, process_number: usize) -> String {
     format!("{service_name}-{process_number}")
@@ -678,6 +712,13 @@ mod tests {
             })
             .unwrap();
         services
+    }
+
+    impl SharedNativeServicesOfTheEngine {
+        /// A lease nothing gives up on.
+        fn lease(self: &Arc<Self>, service_name: &str) -> Result<SharedNativeServiceLease> {
+            self.lease_unless_no_longer_wanted(service_name, &AtomicBool::new(false))
+        }
     }
 
     fn wait_until(budget: Duration, mut condition: impl FnMut() -> bool) -> bool {
@@ -885,6 +926,48 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(refusal.contains("already offered"), "{refusal}");
+    }
+
+    #[test]
+    fn a_lease_given_up_waits_for_neither_a_starting_nor_a_stopping_service() {
+        let directory = a_temporary_directory_at_owner_only_mode().unwrap();
+        let services = SharedNativeServicesOfTheEngine::in_directory(directory.path().join("s"));
+        for service_name in ["starting", "stopping"] {
+            services
+                .offer(SharedNativeServiceOffer {
+                    service_name: service_name.to_string(),
+                    executable: directory.path().join("no-such-executable"),
+                    state_directory: directory.path().join("state"),
+                    most_leases_per_process: None,
+                })
+                .unwrap();
+        }
+        services
+            .lock_services()
+            .get_mut("stopping")
+            .unwrap()
+            .previous_supervisor_is_stopping = true;
+        for service_name in ["starting", "stopping"] {
+            let no_longer_wanted = AtomicBool::new(false);
+            std::thread::scope(|scope| {
+                let waiting = scope.spawn(|| {
+                    services.lease_unless_no_longer_wanted(service_name, &no_longer_wanted)
+                });
+                std::thread::sleep(Duration::from_millis(300));
+                assert!(!waiting.is_finished(), "{service_name}");
+                let given_up_at = Instant::now();
+                no_longer_wanted.store(true, Ordering::Release);
+                services.wake_every_waiting_lease();
+                let refusal = waiting.join().unwrap().unwrap_err().to_string();
+                assert!(refusal.contains("was given up"), "{refusal}");
+                assert!(
+                    given_up_at.elapsed() < Duration::from_secs(5),
+                    "{service_name}"
+                );
+            });
+            assert_eq!(services.lock_services()[service_name].leases_held, 0);
+        }
+        services.stop_every_service();
     }
 
     #[test]
