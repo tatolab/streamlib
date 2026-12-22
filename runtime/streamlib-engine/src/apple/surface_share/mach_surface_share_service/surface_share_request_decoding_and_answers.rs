@@ -363,3 +363,49 @@ pub(super) fn handle_check_out(
         Err(refusal) => (refusal, Vec::new()),
     }
 }
+
+/// The pair and the value on its `produce_done` that `request`, a `check_out`,
+/// is held until: the latest write of the surface submitted before it, where
+/// that has not completed. A checkout names no value its reader could wait for,
+/// so it is answered only once the surface it hands out is written.
+pub(super) fn write_a_check_out_is_held_until(
+    state: &IOSurfaceShareState,
+    request: &serde_json::Value,
+) -> Option<(Arc<CrossProcessTimelinePair>, u64)> {
+    if request.get("op").and_then(serde_json::Value::as_str) != Some("check_out") {
+        return None;
+    }
+    let surface_id = requested_surface_id(request)?;
+    let timeline_pair = state.cross_process_timeline_pairs().pair_of(surface_id)?;
+    let completion_timeline = timeline_pair.completion_timeline();
+    let value = completion_timeline.latest_submitted_write()?;
+    if matches!(completion_timeline.has_reached(value), Ok(true)) {
+        return None;
+    }
+    Some((timeline_pair, value))
+}
+
+/// The refusal of a held checkout whose write did not complete, or whose
+/// surface was released or registered anew while it was held: what was waited
+/// for is not what the ports would name.
+pub(super) fn refusal_of_a_check_out_settled(
+    state: &IOSurfaceShareState,
+    settled: &CheckOutHeldUntilItsSurfaceIsWritten,
+) -> Option<serde_json::Value> {
+    let surface_id = requested_surface_id(&settled.request)?;
+    if let Err(unwritten) = &settled.written {
+        return Some(serde_json::json!({"error": format!(
+            "surface {surface_id:?} is not handed out before its writes complete: {unwritten}"
+        )}));
+    }
+    let what_happened = match state.cross_process_timeline_pairs().pair_of(surface_id) {
+        Some(registered_now) if Arc::ptr_eq(&registered_now, &settled.timeline_pair) => {
+            return None;
+        }
+        Some(_) => "registered anew",
+        None => "released",
+    };
+    Some(serde_json::json!({"error": format!(
+        "surface {surface_id:?} was {what_happened} while its checkout waited for its writes"
+    )}))
+}

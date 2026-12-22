@@ -85,12 +85,11 @@ pub struct SharedTimelineSendRights {
 
 /// Thread-safe IOSurface table for the runtime-internal Mach surface-share
 /// service.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct IOSurfaceShareState {
     inner: Arc<IOSurfaceShareStateInner>,
 }
 
-#[derive(Default)]
 struct IOSurfaceShareStateInner {
     surfaces: RwLock<HashMap<String, IOSurfaceShareRegistration>>,
     check_out_leases: Arc<SurfaceCheckOutLeaseRegistry>,
@@ -98,9 +97,18 @@ struct IOSurfaceShareStateInner {
 }
 
 impl IOSurfaceShareState {
-    /// An empty table.
-    pub fn new() -> Self {
-        Self::default()
+    /// An empty table, with the watch its surfaces' timeline pairs register
+    /// their waits with started.
+    pub fn new() -> crate::core::Result<Self> {
+        Ok(Self {
+            inner: Arc::new(IOSurfaceShareStateInner {
+                surfaces: RwLock::default(),
+                check_out_leases: Arc::default(),
+                cross_process_timeline_pairs: Arc::new(
+                    CrossProcessTimelinePairsBySurface::with_their_watch_started()?,
+                ),
+            }),
+        })
     }
 
     /// Insert `registration`, refusing — and handing back — one whose id is
@@ -161,8 +169,8 @@ impl IOSurfaceShareState {
         &self.inner.check_out_leases
     }
 
-    /// The engine's timeline pairs by surface, shared with the surface store
-    /// that registers them.
+    /// The engine's timeline pairs by surface and the one watch they register
+    /// their waits with, shared with the surface store that registers them.
     pub fn cross_process_timeline_pairs(&self) -> &Arc<CrossProcessTimelinePairsBySurface> {
         &self.inner.cross_process_timeline_pairs
     }

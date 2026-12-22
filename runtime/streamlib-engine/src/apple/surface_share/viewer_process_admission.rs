@@ -61,7 +61,7 @@ mod tests {
 
     fn a_rendezvous() -> MachSurfaceShareServiceRendezvous {
         MachSurfaceShareService::new(
-            IOSurfaceShareState::new(),
+            IOSurfaceShareState::new().expect("the share state's watch starts"),
             "com.tatolab.streamlib.viewer-admission-test".to_string(),
         )
         .rendezvous()

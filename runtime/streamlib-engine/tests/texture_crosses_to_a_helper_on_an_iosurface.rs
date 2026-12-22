@@ -23,8 +23,7 @@ use std::time::Duration;
 use iosurface_texture_test_pattern::engine_pattern_byte;
 use streamlib_consumer_rhi::VulkanLayout;
 use streamlib_engine::apple_surface_share::{
-    ConsumerReleaseOutcome, CrossProcessTimelinePair, HelperSignaledValueWatch,
-    IOSurfaceShareState, MachSurfaceShareService,
+    ConsumerReleaseOutcome, CrossProcessTimelinePair, IOSurfaceShareState, MachSurfaceShareService,
 };
 use streamlib_engine::core::context::{GpuContext, SurfaceStore};
 use streamlib_engine::core::rhi::{Texture, TextureDescriptor, TextureFormat, TextureUsages};
@@ -93,7 +92,7 @@ impl EngineWithOneRegisteredTexture {
         };
         let pair = Arc::new(CrossProcessTimelinePair::new(timeline(), timeline()));
 
-        let state = IOSurfaceShareState::new();
+        let state = IOSurfaceShareState::new().expect("the share state's watch starts");
         let mut service = MachSurfaceShareService::new(
             state.clone(),
             format!(
@@ -263,14 +262,19 @@ fn read_back_through_a_helper(label: &str, write_the_pattern: bool) -> Option<St
 
     let read = helper.next_line();
     assert_eq!(helper.next_line(), "RELEASED");
-    let watch = HelperSignaledValueWatch::start("texture-test-watch")
-        .expect("the helper-signaled value watch starts");
     let (released, release) = mpsc::channel();
     engine
         .pair
-        .release_once_the_consumer_does_or_force_past_the_bound(&watch, 1, move |outcome| {
-            let _ = released.send(outcome);
-        });
+        .release_once_the_consumer_does_or_force_past_the_bound(
+            engine
+                .state
+                .cross_process_timeline_pairs()
+                .helper_signaled_value_watch(),
+            1,
+            move |outcome| {
+                let _ = released.send(outcome);
+            },
+        );
     assert!(matches!(
         release
             .recv()
@@ -344,7 +348,7 @@ fn a_texture_whose_timeline_pair_will_not_export_is_refused_and_registers_nothin
         local_timeline(),
     ));
 
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new().expect("the share state's watch starts");
     let mut service = MachSurfaceShareService::new(
         state.clone(),
         format!(

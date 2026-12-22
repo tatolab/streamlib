@@ -147,7 +147,7 @@ fn a_registration_with_a_timeline_pair_looks_up_with_both_ports_after_the_surfac
     ) else {
         return;
     };
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new().expect("the share state's watch starts");
     let iosurface = a_small_iosurface();
     let holder = state.check_out_leases().mint_holder_id();
     let mut request = register_request("slot-timelines");
@@ -177,7 +177,7 @@ fn a_registration_with_a_timeline_pair_looks_up_with_both_ports_after_the_surfac
 
 #[test]
 fn a_storage_buffer_registration_checks_out_with_its_shape_and_dtype() {
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new().expect("the share state's watch starts");
     let iosurface = create_private_iosurface_with_packed_rows(16384, 1, 1, PixelFormat::Unknown)
         .expect("a byte-shaped IOSurface");
     let holder = state.check_out_leases().mint_holder_id();
@@ -210,7 +210,7 @@ fn a_storage_buffer_registration_checks_out_with_its_shape_and_dtype() {
 
 #[test]
 fn a_storage_buffer_registration_its_surface_cannot_hold_is_refused() {
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new().expect("the share state's watch starts");
     let iosurface = a_small_iosurface();
     let (refused, _) = answer_surface_share_request(
         &state,
@@ -240,7 +240,7 @@ fn a_registration_announcing_one_timeline_port_is_refused() {
     else {
         return;
     };
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new().expect("the share state's watch starts");
     let iosurface = a_small_iosurface();
     let mut request = register_request("slot-half-pair");
     request[SURFACE_SHARE_HAS_PRODUCE_DONE_PORT] = true.into();
@@ -262,7 +262,7 @@ fn a_registration_announcing_one_timeline_port_is_refused() {
 
 #[test]
 fn a_host_side_report_against_a_surface_with_no_engine_pair_is_refused() {
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new().expect("the share state's watch starts");
     for op in [
         SURFACE_SHARE_OP_SIGNAL_CONSUME_DONE,
         SURFACE_SHARE_OP_TIMELINE_IMPORT_REFUSED,
@@ -296,7 +296,7 @@ fn a_helpers_host_side_reports_move_the_engines_own_pair() {
         Arc::new(HostVulkanTimelineSemaphore::new_exportable(device.device(), 0).unwrap()),
         Arc::new(HostVulkanTimelineSemaphore::new_exportable(device.device(), 0).unwrap()),
     ));
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new().expect("the share state's watch starts");
     state
         .cross_process_timeline_pairs()
         .insert("slot-paired", Arc::clone(&pair));
@@ -334,7 +334,7 @@ fn a_helpers_host_side_reports_move_the_engines_own_pair() {
 
 #[test]
 fn a_registered_surface_looks_up_as_a_port_to_the_same_surface() {
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new().expect("the share state's watch starts");
     let iosurface = a_small_iosurface();
     let holder = state.check_out_leases().mint_holder_id();
 
@@ -369,7 +369,7 @@ fn a_registered_surface_looks_up_as_a_port_to_the_same_surface() {
 
 #[test]
 fn registrations_are_refused_without_exactly_one_iosurface_port_or_with_a_generation_suffix() {
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new().expect("the share state's watch starts");
     let holder = state.check_out_leases().mint_holder_id();
     let (portless, _) =
         answer_surface_share_request(&state, &register_request("slot-b"), Vec::new(), holder);
@@ -406,7 +406,7 @@ fn registrations_are_refused_without_exactly_one_iosurface_port_or_with_a_genera
 
 #[test]
 fn a_check_out_leases_the_slot_until_its_holder_releases_it() {
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new().expect("the share state's watch starts");
     let iosurface = a_small_iosurface();
     let holder = state.check_out_leases().mint_holder_id();
     answer_surface_share_request(
@@ -456,7 +456,7 @@ fn a_check_out_leases_the_slot_until_its_holder_releases_it() {
 
 #[test]
 fn a_retired_frame_id_is_refused_before_any_port_crosses() {
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new().expect("the share state's watch starts");
     let iosurface = a_small_iosurface();
     let holder = state.check_out_leases().mint_holder_id();
     answer_surface_share_request(
@@ -482,7 +482,7 @@ fn a_retired_frame_id_is_refused_before_any_port_crosses() {
 
 #[test]
 fn a_registration_is_released_only_by_the_runtime_that_made_it() {
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new().expect("the share state's watch starts");
     let iosurface = a_small_iosurface();
     let holder = state.check_out_leases().mint_holder_id();
     answer_surface_share_request(
@@ -509,7 +509,7 @@ fn a_registration_is_released_only_by_the_runtime_that_made_it() {
 }
 
 fn started_service(label: &str) -> (IOSurfaceShareState, MachSurfaceShareService) {
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new().expect("the share state's watch starts");
     let mut service = MachSurfaceShareService::new(state.clone(), a_unique_service_name(label));
     service.start().expect("the service starts");
     (state, service)
@@ -639,7 +639,7 @@ fn a_texture_registration_round_trips_its_recipe_layout_and_timeline_ports() {
 /// A pixel buffer has no image, so no recipe or layout to publish.
 #[test]
 fn a_layout_update_for_a_pixel_buffer_is_answered_unsuccessful() {
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new().expect("the share state's watch starts");
     let iosurface = a_small_iosurface();
     let holder = state.check_out_leases().mint_holder_id();
     answer_surface_share_request(
@@ -715,8 +715,10 @@ fn a_closed_connection_releases_its_leases_but_not_this_processs_registrations()
 #[test]
 fn a_second_service_under_a_live_name_is_refused() {
     let (_state, service) = started_service("duplicate");
-    let mut second =
-        MachSurfaceShareService::new(IOSurfaceShareState::new(), service.service_name().into());
+    let mut second = MachSurfaceShareService::new(
+        IOSurfaceShareState::new().expect("the share state's watch starts"),
+        service.service_name().into(),
+    );
     let refused = second.start().unwrap_err();
     assert_eq!(refused.kind(), io::ErrorKind::AddrInUse);
 }
@@ -738,8 +740,201 @@ fn a_stopped_service_is_seen_going_away_by_its_clients_and_its_name_frees() {
         .send_request_with_ports(&serde_json::json!({"op": "lookup"}), Vec::new())
         .unwrap_err();
     assert_eq!(refused.kind(), io::ErrorKind::BrokenPipe);
-    let mut restarted = MachSurfaceShareService::new(IOSurfaceShareState::new(), service_name);
+    let mut restarted = MachSurfaceShareService::new(
+        IOSurfaceShareState::new().expect("the share state's watch starts"),
+        service_name,
+    );
     restarted
         .start()
         .expect("the name is free once the service stops");
+}
+
+/// A running service holding one registered surface whose timeline pair has a
+/// write submitted that signals 1 and has not completed.
+struct ServiceSharingASurfaceStillBeingWritten {
+    state: IOSurfaceShareState,
+    service: MachSurfaceShareService,
+    pair: Arc<CrossProcessTimelinePair>,
+    registering_connection: SurfaceShareMachServiceConnection,
+    device: Arc<crate::vulkan::rhi::HostVulkanDevice>,
+}
+
+/// How long a checkout is watched to stay unanswered, or to be answered.
+const A_HELD_CHECK_OUT_IS_WATCHED_FOR: Duration = Duration::from_millis(100);
+const A_CHECK_OUT_IS_ANSWERED_WITHIN: Duration = Duration::from_secs(10);
+
+impl ServiceSharingASurfaceStillBeingWritten {
+    fn start(label: &str, surface_id: &str) -> Self {
+        let device = crate::vulkan::rhi::HostVulkanDevice::new()
+            .expect("the rig must produce a Vulkan device");
+        let state = IOSurfaceShareState::new().expect("the share state's watch starts");
+        let mut service = MachSurfaceShareService::new(state.clone(), a_unique_service_name(label));
+        service.start().expect("the service starts");
+        let registering_connection = connected_to(&service);
+        let pair = a_pair_on(&device);
+        let sharing = Self {
+            state,
+            service,
+            pair,
+            registering_connection,
+            device,
+        };
+        sharing.register(surface_id, &sharing.pair);
+        note_a_write_submitted_signaling_one(&sharing.pair);
+        sharing
+    }
+
+    fn register(&self, surface_id: &str, pair: &Arc<CrossProcessTimelinePair>) {
+        let (registered, _) = self
+            .registering_connection
+            .send_request_with_ports(
+                &register_request(surface_id),
+                vec![a_port_to(&a_small_iosurface())],
+            )
+            .expect("register round-trip");
+        assert_eq!(registered, serde_json::json!({"success": true}));
+        self.state
+            .cross_process_timeline_pairs()
+            .insert(surface_id, Arc::clone(pair));
+    }
+
+    /// Check `surface_id` out on a connection of its own, answering a receiver
+    /// of the reply and how many ports it carried.
+    fn check_out(&self, surface_id: &str) -> mpsc::Receiver<(serde_json::Value, usize)> {
+        let reader = connected_to(&self.service);
+        let request = serde_json::json!({"op": "check_out", "surface_id": surface_id});
+        let (answered, answer) = mpsc::channel();
+        thread::spawn(move || {
+            if let Ok((response, ports)) = reader.send_request_with_ports(&request, Vec::new()) {
+                let _ = answered.send((response, ports.len()));
+            }
+        });
+        assert!(
+            answer
+                .recv_timeout(A_HELD_CHECK_OUT_IS_WATCHED_FOR)
+                .is_err(),
+            "a surface whose write has not completed was handed out"
+        );
+        answer
+    }
+
+    fn check_outs_of(&self, surface_id: &str) -> u32 {
+        self.state
+            .check_out_leases()
+            .outstanding_check_out_count(surface_id)
+            .expect("the lease table reads")
+    }
+}
+
+fn connected_to(service: &MachSurfaceShareService) -> SurfaceShareMachServiceConnection {
+    SurfaceShareMachServiceConnection::connect(service.service_name(), Duration::from_secs(10))
+        .expect("this process connects to its own service")
+}
+
+fn a_pair_on(device: &crate::vulkan::rhi::HostVulkanDevice) -> Arc<CrossProcessTimelinePair> {
+    use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
+    let timeline =
+        || Arc::new(HostVulkanTimelineSemaphore::new(device.device(), 0).expect("a timeline"));
+    Arc::new(CrossProcessTimelinePair::new(timeline(), timeline()))
+}
+
+/// Record on `pair`, as a batch does at its submit, a write signaling 1.
+fn note_a_write_submitted_signaling_one(pair: &CrossProcessTimelinePair) {
+    use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
+        SurfaceCompletionSignaled, hold_readers_back_while_submitting,
+    };
+    let signaled = [SurfaceCompletionSignaled {
+        completion_timeline: Arc::clone(pair.completion_timeline()),
+        value: 1,
+    }];
+    hold_readers_back_while_submitting(&signaled).note_they_were_submitted_once(|| {});
+}
+
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn a_check_out_is_held_until_its_surface_is_written_while_every_other_peer_is_answered() {
+    let sharing = ServiceSharingASurfaceStillBeingWritten::start("held", "slot-held");
+    let answer = sharing.check_out("slot-held");
+    assert_eq!(sharing.check_outs_of("slot-held"), 0);
+
+    let asked_beside_it_at = Instant::now();
+    let (beside_it, _) = connected_to(&sharing.service)
+        .send_request_with_ports(
+            &serde_json::json!({"op": "lookup", "surface_id": "nothing-registered"}),
+            Vec::new(),
+        )
+        .expect("another peer is answered");
+    assert_eq!(beside_it, serde_json::json!({"error": "surface not found"}));
+    assert!(
+        asked_beside_it_at.elapsed() < Duration::from_secs(1),
+        "another peer waited {:?} behind the held checkout",
+        asked_beside_it_at.elapsed()
+    );
+
+    sharing
+        .pair
+        .produce_done()
+        .signal_host(1)
+        .expect("the write completes");
+    let (checked_out, ports) = answer
+        .recv_timeout(A_CHECK_OUT_IS_ANSWERED_WITHIN)
+        .expect("the checkout is answered once the write completes");
+    assert!(checked_out.get("error").is_none(), "{checked_out}");
+    assert_eq!(ports, 1);
+}
+
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn a_check_out_whose_write_never_completes_is_refused_past_the_bound_and_leases_nothing() {
+    let sharing = ServiceSharingASurfaceStillBeingWritten::start("unwritten", "slot-unwritten");
+    let (refused, ports) = sharing
+        .check_out("slot-unwritten")
+        .recv_timeout(A_CHECK_OUT_IS_ANSWERED_WITHIN)
+        .expect("the checkout is refused");
+    assert!(
+        refused["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("is not handed out before its writes complete")),
+        "{refused}"
+    );
+    assert_eq!(ports, 0);
+    assert_eq!(sharing.check_outs_of("slot-unwritten"), 0);
+}
+
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn a_surface_released_or_registered_anew_while_its_check_out_is_held_is_not_handed_out() {
+    use crate::core::context::SurfaceShareRegistrationsByRuntime as _;
+    for (registered_anew, what_happened) in [(false, "was released"), (true, "registered anew")] {
+        let sharing = ServiceSharingASurfaceStillBeingWritten::start("replaced", "slot-replaced");
+        let answer = sharing.check_out("slot-replaced");
+        assert!(sharing.state.release_surface("slot-replaced", "R-test"));
+        if registered_anew {
+            sharing.register("slot-replaced", &a_pair_on(&sharing.device));
+        }
+        sharing
+            .pair
+            .produce_done()
+            .signal_host(1)
+            .expect("the write completes");
+        let (refused, ports) = answer
+            .recv_timeout(A_CHECK_OUT_IS_ANSWERED_WITHIN)
+            .expect("the checkout is refused");
+        assert!(
+            refused["error"]
+                .as_str()
+                .is_some_and(|error| error.contains(what_happened)),
+            "{refused}"
+        );
+        assert_eq!(ports, 0);
+    }
 }

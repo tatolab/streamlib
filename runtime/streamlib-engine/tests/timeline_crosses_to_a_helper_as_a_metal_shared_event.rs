@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use streamlib_engine::HostGpuDeviceExt;
 use streamlib_engine::apple_surface_share::{
-    ConsumerReleaseOutcome, CrossProcessTimelinePair, HelperSignaledValueWatch,
+    CROSS_PROCESS_TIMELINE_WAIT_BOUND, ConsumerReleaseOutcome, CrossProcessTimelinePair,
     IOSurfaceShareState, MachSurfaceShareService,
 };
 use streamlib_engine::core::context::GpuContext;
@@ -49,13 +49,13 @@ const FRAME_WIDTH: u32 = 2048;
 const FRAME_HEIGHT: u32 = 1024;
 const FRAME_BYTES: u64 = FRAME_WIDTH as u64 * FRAME_HEIGHT as u64 * 4;
 
-/// An engine: a GPU context, a running surface-share service, the watch it
-/// holds a helper's values on, and one pooled frame registered with a
+/// An engine: a GPU context, a running surface-share service over a state whose
+/// watch holds a helper's values, and one pooled frame registered with a
 /// timeline pair. Fields drop in order, so the GPU context — and the device
 /// every timeline was made on — goes last.
 struct EngineWithOneFrameAndItsTimelinePair {
-    watch: HelperSignaledValueWatch,
     service: MachSurfaceShareService,
+    state: IOSurfaceShareState,
     pair: Arc<CrossProcessTimelinePair>,
     frame: PixelBuffer,
     frame_staging: HostVulkanBuffer,
@@ -90,7 +90,7 @@ impl EngineWithOneFrameAndItsTimelinePair {
         let frame_staging = HostVulkanBuffer::new_storage_buffer_host_visible(&device, FRAME_BYTES)
             .expect("a staging buffer");
 
-        let state = IOSurfaceShareState::new();
+        let state = IOSurfaceShareState::new().expect("the share state's watch starts");
         let mut service = MachSurfaceShareService::new(
             state.clone(),
             format!(
@@ -131,9 +131,8 @@ impl EngineWithOneFrameAndItsTimelinePair {
         assert_eq!(registered, serde_json::json!({"success": true}));
 
         Some(Self {
-            watch: HelperSignaledValueWatch::start("timeline-test-watch")
-                .expect("the helper-signaled value watch starts"),
             service,
+            state,
             pair,
             frame,
             frame_staging,
@@ -152,7 +151,9 @@ impl EngineWithOneFrameAndItsTimelinePair {
         let (released, release) = mpsc::channel();
         self.pair
             .release_once_the_consumer_does_or_force_past_the_bound(
-                &self.watch,
+                self.state
+                    .cross_process_timeline_pairs()
+                    .helper_signaled_value_watch(),
                 value,
                 move |outcome| {
                     let _ = released.send(outcome);
@@ -173,10 +174,15 @@ impl EngineWithOneFrameAndItsTimelinePair {
     /// The test's own wait until the frame at `value` may go to the helper.
     fn wait_until_the_frame_may_be_handed_off(&self, value: u64) {
         let (handed_off, hand_off) = mpsc::channel();
-        self.pair
-            .hand_off_once_production_completes(&self.watch, value, move |outcome| {
+        self.pair.hand_off_once_production_completes(
+            self.state
+                .cross_process_timeline_pairs()
+                .helper_signaled_value_watch(),
+            value,
+            move |outcome| {
                 let _ = handed_off.send(outcome);
-            });
+            },
+        );
         hand_off
             .recv()
             .expect("the watch settles every hand-off it holds")
@@ -367,8 +373,8 @@ fn frames_order_host_side_when_the_timeline_export_fails() {
 /// the frame for 3 s and is then killed. The engine holds the helper's
 /// release on its watch and goes on producing a frame each 60 Hz tick
 /// through the stall, none of them late; the release is forced past within
-/// the bound, the engine never waits on the helper device-side, and it is
-/// still producing on a live device after the ~5 s at which a device-side
+/// the bound, the killed helper's slot comes back within it too, the engine
+/// never waits on the helper device-side, and it is still producing on a live device after the ~5 s at which a device-side
 /// wait would have lost it.
 #[cfg_attr(
     not(feature = "hardware-tests"),
@@ -403,7 +409,8 @@ fn a_stalled_then_killed_helper_delays_no_frame_and_leaves_the_engine_on_a_live_
             .wait_for_completion()
             .expect("the engine's device is alive");
         longest_frame = longest_frame.max(frame_began.elapsed());
-        std::thread::sleep(FRAME_INTERVAL.saturating_sub(frame_began.elapsed()));
+        let next_frame_due = stall_began + FRAME_INTERVAL * round as u32;
+        std::thread::sleep(next_frame_due.saturating_duration_since(Instant::now()));
     }
     println!(
         "frames_during_the_stall={} longest_frame_ms={:.3}",
@@ -424,8 +431,37 @@ fn a_stalled_then_killed_helper_delays_no_frame_and_leaves_the_engine_on_a_live_
         ConsumerReleaseOutcome::ForcedPastAStalledConsumer
     );
 
+    let check_outs_the_helper_holds = || {
+        engine
+            .state
+            .check_out_leases()
+            .outstanding_check_out_count("slot-stall")
+            .expect("the lease table reads")
+    };
+    assert_eq!(
+        check_outs_the_helper_holds(),
+        1,
+        "the stalled helper still holds its frame"
+    );
+
+    let killed_at = Instant::now();
     helper.child.kill().expect("kill the helper");
     helper.child.wait().expect("reap the helper");
+    while check_outs_the_helper_holds() > 0
+        && killed_at.elapsed() < CROSS_PROCESS_TIMELINE_WAIT_BOUND
+    {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    println!(
+        "slot_released_after_kill_ms={:.3}",
+        killed_at.elapsed().as_secs_f64() * 1000.0
+    );
+    assert_eq!(
+        check_outs_the_helper_holds(),
+        0,
+        "the killed helper's slot was still held {:?} after the kill",
+        killed_at.elapsed()
+    );
 
     while stall_began.elapsed() < Duration::from_secs(7) {
         round += 1;

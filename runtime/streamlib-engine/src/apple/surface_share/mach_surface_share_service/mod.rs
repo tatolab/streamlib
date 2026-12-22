@@ -12,6 +12,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::sync::Arc;
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -47,6 +48,7 @@ use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
 };
 use crate::core::context::{GpuPoolClaimantProcessId, SurfaceCheckOutLeaseHolderId};
 
+use super::cross_process_timeline_pair::CrossProcessTimelinePair;
 use super::gpu_pool_claimant_process::GpuPoolClaimantProcess;
 use super::state::{
     IOSurfaceShareRegistration, IOSurfaceShareState, RegisteredTextureImage,
@@ -77,7 +79,7 @@ const REPLY_SEND_TIMEOUT: Duration = Duration::from_secs(1);
 const CONNECT_ANSWER_SEND_TIMEOUT: Duration = Duration::ZERO;
 
 const SERVICE_STOP_MESSAGE_ID: i32 = 0x534C_5310;
-const SERVICE_ADMISSIONS_CHANGED_MESSAGE_ID: i32 = 0x534C_5311;
+const SERVICE_WAKE_MESSAGE_ID: i32 = 0x534C_5311;
 
 /// Wire value of `handle_type` for a surface whose handle is an IOSurface
 /// Mach port.
@@ -188,8 +190,9 @@ impl SurfaceShareHelperProcessAdmissions {
         }
     }
 
-    /// Where an admission wakes the service thread, so a connect already
-    /// waiting on it is answered at once; `None` once the service stops.
+    /// Where an admission, or a checkout whose write completed, wakes the
+    /// service thread, so what waits on it is answered at once; `None` once the
+    /// service stops.
     fn set_service_to_wake(&self, service_control_send_right: Option<OwnedMachSendRight>) {
         *self.inner.service_to_wake.lock() = service_control_send_right;
     }
@@ -201,7 +204,7 @@ impl SurfaceShareHelperProcessAdmissions {
             let _ = send_surface_share_mach_message(
                 service,
                 None,
-                SERVICE_ADMISSIONS_CHANGED_MESSAGE_ID,
+                SERVICE_WAKE_MESSAGE_ID,
                 b"{}",
                 Vec::new(),
                 Some(Duration::ZERO),
@@ -304,6 +307,7 @@ impl MachSurfaceShareService {
         self.helper_process_admissions
             .set_service_to_wake(Some(service_control_send_right.try_clone()?));
 
+        let (check_out_settled, check_outs_settled) = mpsc::channel();
         let service_loop = MachSurfaceShareServiceLoop {
             state: self.state.clone(),
             helper_process_admissions: self.helper_process_admissions.clone(),
@@ -315,6 +319,8 @@ impl MachSurfaceShareService {
             peer_death_notification_receive_right,
             connected_peers: HashMap::new(),
             connections_waiting_for_admission: Vec::new(),
+            check_out_settled,
+            check_outs_settled,
             receive_buffer: SurfaceShareMachMessageReceiveBuffer::new(),
         };
         let service_thread = thread::Builder::new()
@@ -449,6 +455,18 @@ struct ConnectionWaitingForAdmission {
     admission_deadline: Instant,
 }
 
+/// A `check_out` held until the write of its surface submitted before it
+/// completed, and how that wait was settled.
+struct CheckOutHeldUntilItsSurfaceIsWritten {
+    request_port: mach_port_name_t,
+    /// The connection that asked, which `request_port` may no longer name.
+    lease_holder: SurfaceCheckOutLeaseHolderId,
+    request: serde_json::Value,
+    /// The pair whose write was waited for.
+    timeline_pair: Arc<CrossProcessTimelinePair>,
+    written: crate::core::Result<()>,
+}
+
 struct MachSurfaceShareServiceLoop {
     state: IOSurfaceShareState,
     helper_process_admissions: SurfaceShareHelperProcessAdmissions,
@@ -460,5 +478,7 @@ struct MachSurfaceShareServiceLoop {
     peer_death_notification_receive_right: OwnedMachReceiveRight,
     connected_peers: HashMap<mach_port_name_t, ConnectedSurfaceSharePeer>,
     connections_waiting_for_admission: Vec<ConnectionWaitingForAdmission>,
+    check_out_settled: mpsc::Sender<CheckOutHeldUntilItsSurfaceIsWritten>,
+    check_outs_settled: mpsc::Receiver<CheckOutHeldUntilItsSurfaceIsWritten>,
     receive_buffer: SurfaceShareMachMessageReceiveBuffer,
 }

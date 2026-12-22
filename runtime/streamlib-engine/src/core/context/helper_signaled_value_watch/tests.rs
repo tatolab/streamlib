@@ -141,7 +141,8 @@ fn a_consumer_stalled_for_three_seconds_delays_no_frame_handed_off_beside_it() {
         );
         longest_release_after_production =
             longest_release_after_production.max(released_at.duration_since(produced_at));
-        std::thread::sleep(FRAME_INTERVAL.saturating_sub(called_at.elapsed()));
+        let next_frame_due = stall_began + FRAME_INTERVAL * frames as u32;
+        std::thread::sleep(next_frame_due.saturating_duration_since(Instant::now()));
     }
     println!(
         "frames={frames} longest_hold_call_us={} longest_release_after_production_us={}",
@@ -229,6 +230,20 @@ fn dropping_the_watch_stops_its_thread_and_drops_what_it_held_unrun() {
         matches!(settlement.recv(), Err(mpsc::RecvError)),
         "a value held at the drop is never settled"
     );
+}
+
+#[test]
+fn a_stopped_watch_drops_what_it_held_and_what_it_is_handed_after_unrun() {
+    let watch = HelperSignaledValueWatch::start("watch-stop").expect("the watch starts");
+    let timeline = Arc::new(TimelineATestSignals::default());
+    let held_at_the_stop = hold(&watch, &timeline, 1, Duration::from_secs(60));
+
+    watch.stop();
+    let handed_after = hold(&watch, &timeline, 0, Duration::from_secs(60));
+    watch.stop();
+
+    assert!(matches!(held_at_the_stop.recv(), Err(mpsc::RecvError)));
+    assert!(matches!(handed_after.recv(), Err(mpsc::RecvError)));
 }
 
 #[test]

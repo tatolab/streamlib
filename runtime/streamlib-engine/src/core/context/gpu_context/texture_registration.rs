@@ -51,11 +51,27 @@ impl GpuContext {
         texture: Texture,
         produce_done: Option<Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>>,
     ) {
+        self.register_texture_whose_writes_signal(
+            id,
+            texture,
+            produce_done
+                .map(|produce_done| Arc::new(SurfaceCompletionTimeline::over(produce_done))),
+        );
+    }
+
+    /// [`Self::register_texture_with_completion_timeline`] over a completion
+    /// timeline its caller reads too.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn register_texture_whose_writes_signal(
+        &self,
+        id: &str,
+        texture: Texture,
+        completion_timeline: Option<Arc<SurfaceCompletionTimeline>>,
+    ) {
         let registration = TextureRegistration::with_completion_timeline(
             texture,
             TextureAccessLeft::never_written(),
-            produce_done
-                .map(|produce_done| Arc::new(SurfaceCompletionTimeline::over(produce_done))),
+            completion_timeline,
         );
         self.cache_the_registration(id, registration);
     }

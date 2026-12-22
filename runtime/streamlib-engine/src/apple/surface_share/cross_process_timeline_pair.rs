@@ -27,6 +27,7 @@ pub use crate::core::context::helper_signaled_value_watch::CROSS_PROCESS_TIMELIN
 use crate::core::context::helper_signaled_value_watch::{
     HelperSignaledValueSettled, HelperSignaledValueWatch,
 };
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::core::rhi::pool_slot_key_of_surface_id;
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
@@ -44,7 +45,9 @@ pub enum ConsumerReleaseOutcome {
 
 /// One surface's engine-owned timeline pair, and whether it orders host-side.
 pub struct CrossProcessTimelinePair {
-    produce_done: Arc<HostVulkanTimelineSemaphore>,
+    /// `produce_done`, with the value the engine's latest submitted write of
+    /// the surface signals on it.
+    completion_timeline: Arc<SurfaceCompletionTimeline>,
     consume_done: Arc<HostVulkanTimelineSemaphore>,
     orders_host_side: AtomicBool,
     /// Serializes the engine's host signals of `consume_done`: the service
@@ -62,7 +65,7 @@ impl CrossProcessTimelinePair {
         consume_done: Arc<HostVulkanTimelineSemaphore>,
     ) -> Self {
         Self {
-            produce_done,
+            completion_timeline: Arc::new(SurfaceCompletionTimeline::over(produce_done)),
             consume_done,
             orders_host_side: AtomicBool::new(false),
             consume_done_host_signal: Mutex::new(()),
@@ -71,7 +74,12 @@ impl CrossProcessTimelinePair {
 
     /// The timeline the engine's GPU work signals when a frame is produced.
     pub fn produce_done(&self) -> &Arc<HostVulkanTimelineSemaphore> {
-        &self.produce_done
+        self.completion_timeline.timeline()
+    }
+
+    /// `produce_done` as the engine's batches writing the surface signal it.
+    pub(crate) fn completion_timeline(&self) -> &Arc<SurfaceCompletionTimeline> {
+        &self.completion_timeline
     }
 
     /// The timeline a helper signals when it has released a frame.
@@ -125,7 +133,7 @@ impl CrossProcessTimelinePair {
     /// the reason either will not export — with no fallback, for a registrant
     /// that cannot cross without the pair.
     pub fn exported_mach_send_rights(&self) -> Result<(OwnedMachSendRight, OwnedMachSendRight)> {
-        self.produce_done
+        self.produce_done()
             .export_metal_shared_event_mach_send_right()
             .and_then(|produce_done| {
                 self.consume_done
@@ -149,12 +157,25 @@ impl CrossProcessTimelinePair {
             hand_off(Ok(()));
             return;
         }
+        self.run_once_produce_done_reaches(watch, value, hand_off);
+    }
+
+    /// Run `produced` on `watch`'s thread once `produce_done` reaches `value`,
+    /// or with the refusal when it does not within the bound, however the pair
+    /// orders: for a reader told no value it could wait for itself. Returns at
+    /// once.
+    pub(crate) fn run_once_produce_done_reaches(
+        &self,
+        watch: &HelperSignaledValueWatch,
+        value: u64,
+        produced: impl FnOnce(Result<()>) + Send + 'static,
+    ) {
         watch.settle_once_reached_or_past_the_bound(
-            Arc::clone(&self.produce_done),
+            Arc::clone(self.produce_done()),
             value,
             CROSS_PROCESS_TIMELINE_WAIT_BOUND,
             move |settled| {
-                hand_off(match settled {
+                produced(match settled {
                     HelperSignaledValueSettled::Reached => Ok(()),
                     HelperSignaledValueSettled::PastItsBound { value_reached } => {
                         Err(Error::GpuError(format!(
@@ -220,7 +241,7 @@ impl CrossProcessTimelinePair {
     /// stall — is not signaled again; a value past what the engine has
     /// produced is refused, since no frame can be released before it exists.
     pub fn record_consumer_release_reported_over_the_channel(&self, value: u64) -> Result<()> {
-        let produced = self.produce_done.current_value()?;
+        let produced = self.produce_done().current_value()?;
         if value > produced {
             return Err(Error::Configuration(format!(
                 "a release reported at {value} is past the {produced} frames produced"
@@ -249,13 +270,29 @@ impl CrossProcessTimelinePair {
 
 /// The engine's timeline pairs by surface id, shared between the surface
 /// store that registers them and the Mach service that answers helpers'
-/// host-side reports against them.
-#[derive(Default)]
+/// requests against them, and the one watch every wait on any of them is
+/// registered with.
 pub struct CrossProcessTimelinePairsBySurface {
     pairs: RwLock<HashMap<String, Arc<CrossProcessTimelinePair>>>,
+    helper_signaled_value_watch: HelperSignaledValueWatch,
 }
 
 impl CrossProcessTimelinePairsBySurface {
+    /// No pairs yet, with their watch started.
+    pub(super) fn with_their_watch_started() -> Result<Self> {
+        Ok(Self {
+            pairs: RwLock::default(),
+            helper_signaled_value_watch: HelperSignaledValueWatch::start(
+                "surface-share-timeline-pair-watch",
+            )?,
+        })
+    }
+
+    /// The watch a wait on any of these pairs is registered with.
+    pub fn helper_signaled_value_watch(&self) -> &HelperSignaledValueWatch {
+        &self.helper_signaled_value_watch
+    }
+
     /// Record `pair` as `surface_id`'s, replacing any earlier one.
     pub fn insert(&self, surface_id: &str, pair: Arc<CrossProcessTimelinePair>) {
         self.pairs
@@ -272,9 +309,11 @@ impl CrossProcessTimelinePairsBySurface {
             .cloned()
     }
 
-    /// Forget every pair, destroying the engine semaphores no other owner
-    /// holds. The runtime calls this at stop, while its device still exists.
-    pub fn clear(&self) {
+    /// Stop the watch, releasing every wait it holds unsettled, and forget
+    /// every pair, destroying the engine semaphores no other owner holds. The
+    /// runtime calls this at stop, while its device still exists.
+    pub fn stop_their_watch_and_forget_every_pair(&self) {
+        self.helper_signaled_value_watch.stop();
         self.pairs.write().clear();
     }
 

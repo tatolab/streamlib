@@ -247,7 +247,7 @@ impl SurfaceShareUnderTest {
         use streamlib::sdk::engine::apple_surface_share::{
             IOSurfaceShareState, MachSurfaceShareService,
         };
-        let state = IOSurfaceShareState::new();
+        let state = IOSurfaceShareState::new().expect("the share state's watch starts");
         let check_out_leases = Arc::clone(state.check_out_leases());
         let service_name = format!(
             "com.tatolab.streamlib.wheel-surface-share-test.{label}.{}",
