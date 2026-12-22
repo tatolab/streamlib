@@ -16,7 +16,8 @@ use streamlib::sdk::context::{
     BeatTickPublishedAfter, ProjectBeat, ProjectBeatAsItIsDriven, ProjectClockReading,
     beat_of_a_published_clock, machine_time_ns_a_published_clock_reaches,
     pace_time_ns_on_a_published_clock, project_clock_reading_of_a_published_clock,
-    project_time_ns_on_a_published_clock, step_open_to_depth_on_a_published_clock,
+    project_time_ns_at_a_pace_time_on_a_published_clock, project_time_ns_on_a_published_clock,
+    step_open_to_depth_on_a_published_clock,
 };
 use streamlib::sdk::execution::continuous_schedule::{TickOfARun, tick_of_the_run_in_progress};
 use streamlib::sdk::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
@@ -282,10 +283,17 @@ impl PythonTickOfARun {
     }
 
     /// The project time the run was due at, in nanoseconds: the same for every
-    /// node on this tick, however late a node starts.
+    /// node on this tick, however late a node starts, and where project time
+    /// was held for a run due while it is held.
     #[getter]
     fn time_ns(&self) -> i64 {
-        self.tick.pace_ns
+        on_the_adopted_board_or_the_machine_clock(
+            machine_monotonic_now_ns,
+            |published, _| {
+                project_time_ns_at_a_pace_time_on_a_published_clock(published, self.tick.pace_ns)
+            },
+            |_| self.tick.pace_ns,
+        )
     }
 
     /// Project nanoseconds since this node's previous run was due, skipped

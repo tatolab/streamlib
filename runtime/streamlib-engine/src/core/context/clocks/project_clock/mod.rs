@@ -142,6 +142,20 @@ pub fn project_time_ns_on_a_published_clock(
         .saturating_sub(published.project_ns_behind_the_pace)
 }
 
+/// Project time at the pace time `pace_ns` a tick was due at: where project time was held, for a
+/// tick due while it is held, and the pace time less the time project time spent held otherwise.
+pub fn project_time_ns_at_a_pace_time_on_a_published_clock(
+    published: &ProjectClockBoardEntry,
+    pace_ns: i64,
+) -> i64 {
+    let had_it_run_on = pace_ns.saturating_sub(published.project_ns_behind_the_pace);
+    if published.project_time_is_held() {
+        had_it_run_on.min(published.held_at_project_ns)
+    } else {
+        had_it_run_on
+    }
+}
+
 /// Pace time on a published clock, at machine monotonic time `machine_now_ns`: where its scale
 /// and steps have run it, whether or not its project time is held. Every node's scheduling runs
 /// on it, so a held project time stops no node.

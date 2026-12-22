@@ -42,9 +42,10 @@ pub(super) struct DeviceFramesDrivingTheBeatOfAProjectClock {
     beat_source_node_run_id: RwLock<Option<String>>,
     /// The newest tick a frame was written on; held while a frame is written.
     pub(super) newest_written: Mutex<Option<ProjectBeatTick>>,
-    /// The node run id of the node whose frame set the beat's anchor, so only its device's
-    /// sequence is counted from it; read and written only while `newest_written` is held.
-    node_run_id_whose_frame_anchors_the_beat: Mutex<Option<String>>,
+    /// The source whose frame set the beat's anchor, a node by its node run id or a presenter by
+    /// its name, so only its own sequence is counted from it; read and written only while
+    /// `newest_written` is held.
+    source_id_whose_frame_anchors_the_beat: Mutex<Option<String>>,
     /// The report of the frame a helper-placed source was told the tick of and has not yet said
     /// it wrote.
     report_awaiting_its_helpers_write: Mutex<Option<DeviceFrameReport>>,
@@ -234,30 +235,30 @@ impl ProjectClock {
         Some((newest_written, tick_of_the_write, report))
     }
 
-    /// Decide the tick of the frame, which `frames` says what it is, of place `sequence` of the
-    /// source `node_run_id`, a node's run or a presenter, captured at machine monotonic `capture_machine_ns`, after the newest written, at machine
-    /// monotonic `machine_now_ns` read with the clock held: anchor the beat on it when its count
-    /// cannot go on, as when another node's frame set the anchor, and note it as the newest
-    /// written. The tick a write of it runs on, and its report.
+    /// Decide the tick of the frame of place `sequence` of the source `source_id`, a node's run
+    /// id or a presenter's name as `frames` says, captured at machine monotonic
+    /// `capture_machine_ns`, after the newest written, at machine monotonic `machine_now_ns` read
+    /// with the clock held: anchor the beat on it when its count cannot go on, as when another
+    /// source's frame set the anchor, and note it as the newest written. The tick a write of it
+    /// runs on, and its report.
     pub(super) fn decide_the_tick_of_a_device_frame(
         &self,
         newest_written: &mut Option<ProjectBeatTick>,
         frames: FramesOfABeatSource,
-        node_run_id: &str,
+        source_id: &str,
         sequence: u64,
         capture_machine_ns: i64,
         machine_now_ns: impl FnOnce() -> i64,
     ) -> (TickOfARun, DeviceFrameReport) {
-        let mut node_run_id_whose_frame_anchors_the_beat = self
+        let mut source_id_whose_frame_anchors_the_beat = self
             .device_frames_driving_the_beat
-            .node_run_id_whose_frame_anchors_the_beat
+            .source_id_whose_frame_anchors_the_beat
             .lock();
-        let whose_frames =
-            if node_run_id_whose_frame_anchors_the_beat.as_deref() == Some(node_run_id) {
-                WhoseFramesTheAnchorCounts::TheFramesOwnDevice
-            } else {
-                WhoseFramesTheAnchorCounts::AnotherDevice
-            };
+        let whose_frames = if source_id_whose_frame_anchors_the_beat.as_deref() == Some(source_id) {
+            WhoseFramesTheAnchorCounts::TheFramesOwnDevice
+        } else {
+            WhoseFramesTheAnchorCounts::AnotherDevice
+        };
         let (frame_tick, period_ns, anchored) = {
             let mut published = self.published.write();
             let machine_now_ns = machine_now_ns();
@@ -296,8 +297,8 @@ impl ProjectClock {
             (frame_tick, driven.beat.period_ns_rounded(), anchored)
         };
         if anchored {
-            *node_run_id_whose_frame_anchors_the_beat = Some(node_run_id.to_owned());
-            drop(node_run_id_whose_frame_anchors_the_beat);
+            *source_id_whose_frame_anchors_the_beat = Some(source_id.to_owned());
+            drop(source_id_whose_frame_anchors_the_beat);
             self.device_frames_driving_the_beat.beat_publishes.note();
         }
         let tick = frame_tick.tick();

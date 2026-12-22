@@ -17,6 +17,8 @@
 /tests/project-on-runtime/stress-projects/stress-set.json      @tato123
 /xtask/src/stress_benchmark/baseline/                          @tato123
 /xtask/src/stress_benchmark/gate/                              @tato123
+/xtask/src/stress_benchmark/gpu_sharing/                       @tato123
+/xtask/src/stress_benchmark/mod.rs                             @tato123
 /xtask/src/stress_benchmark/speed_gate_metric/                 @tato123
 /xtask/src/stress_benchmark/stress_set/                        @tato123
 /xtask/src/stress_benchmark/verdict/                           @tato123

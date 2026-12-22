@@ -84,16 +84,23 @@ impl ProjectClock {
         presenter: &str,
         presentation: PresentationReported,
     ) -> BeatAsAPresenterFindsIt {
-        self.take_a_presentation_reported_when(presenter, presentation, machine_monotonic_now_ns())
+        self.take_a_presentation_reported_when(
+            presenter,
+            presentation,
+            machine_monotonic_now_ns(),
+            machine_monotonic_now_ns,
+        )
     }
 
     /// [`Self::take_a_presentation_reported`], received at machine monotonic
-    /// `received_machine_ns`.
+    /// `received_machine_ns`, its tick decided at machine monotonic `machine_now_ns`, read with
+    /// the clock held.
     pub(super) fn take_a_presentation_reported_when(
         &self,
         presenter: &str,
         presentation: PresentationReported,
         received_machine_ns: i64,
+        machine_now_ns: impl FnOnce() -> i64,
     ) -> BeatAsAPresenterFindsIt {
         let names_a_presenter =
             self.spec.read().beat_source() == Some(&ProjectBeatSource::Presenter);
@@ -127,7 +134,7 @@ impl ProjectClock {
             presenter,
             presentation.sequence,
             driving.machine_ns_of(presentation, received_machine_ns),
-            || received_machine_ns,
+            machine_now_ns,
         );
         self.report_a_device_frame(report);
         BeatAsAPresenterFindsIt::DrivenByThisPresenter

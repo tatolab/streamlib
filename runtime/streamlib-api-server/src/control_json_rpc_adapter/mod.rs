@@ -24,7 +24,7 @@ use streamlib_control_contract::{
     JSON_RPC_PARSE_ERROR_CODE, PROJECT_LOG_RECORDS_PER_NOTIFICATION,
     ProjectActionChangeKindOnTheWire, ProjectActionChanged, ProjectActionChangedNotificationParams,
     ProjectChangeKindOnTheWire, ProjectChanged, ProjectChangedNotificationParams,
-    ProjectLogRecordsWritten, ProjectLogRecordsWrittenNotificationParams,
+    ProjectLogRecordsWritten, ProjectLogRecordsWrittenNotificationParams, ReportPresentation,
 };
 use streamlib_project_repository::{
     ProjectChangeFeedAnnouncement, ProjectChangeOnTheFeed, ProjectRepositoriesOpenInThisRuntime,
@@ -34,7 +34,7 @@ use streamlib_runtime_client_contract::project_log_records::{
     ProjectLogRecordsPage, project_log_records_after,
 };
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -228,7 +228,50 @@ async fn serve_control_json_rpc_over_a_websocket(
     }
 }
 
+/// The calls of one connection that are taken in the order they were read, though each is answered
+/// on a task of its own.
+#[derive(Default)]
+struct CallsTakenInTheOrderRead {
+    /// Resolves once the call read last is taken, as its sender is dropped then.
+    the_last_is_taken: Option<oneshot::Receiver<()>>,
+}
+
+/// One call's turn among those of its connection taken in order; the next has its turn once this
+/// is dropped.
+struct TurnInTheOrderRead {
+    the_one_before_is_taken: Option<oneshot::Receiver<()>>,
+    _taken_once_dropped: oneshot::Sender<()>,
+}
+
+impl CallsTakenInTheOrderRead {
+    /// The turn of the call read now, after that of every call read before it.
+    fn the_turn_of_the_next(&mut self) -> TurnInTheOrderRead {
+        let (taken_once_dropped, this_one_is_taken) = oneshot::channel();
+        TurnInTheOrderRead {
+            the_one_before_is_taken: self.the_last_is_taken.replace(this_one_is_taken),
+            _taken_once_dropped: taken_once_dropped,
+        }
+    }
+}
+
+impl TurnInTheOrderRead {
+    /// Wait until the call read before is taken.
+    async fn comes(&mut self) {
+        if let Some(the_one_before_is_taken) = self.the_one_before_is_taken.take() {
+            // Nothing is ever sent: the sender dropped is what says it was taken.
+            let _ = the_one_before_is_taken.await;
+        }
+    }
+}
+
+/// Whether `message` is a call taken in the order read: a presentation reported out of its turn
+/// is dropped as older than the one after it, and its tick counted as skipped.
+fn is_taken_in_the_order_read(message: &Value) -> bool {
+    message.get("method").and_then(Value::as_str) == Some(ReportPresentation::METHOD_NAME)
+}
+
 /// Read requests, one per text frame, until the client closes, answering each on its own task,
+/// a presentation's report once the one before it is taken,
 /// then cancel `requests_answered` once every answer is queued, which ends the change
 /// notifications and, once the queue drains, the writer.
 async fn read_and_answer_requests_until_the_client_closes(
@@ -241,6 +284,7 @@ async fn read_and_answer_requests_until_the_client_closes(
 ) {
     let request_origin = Arc::new(request_origin);
     let mut answers_in_flight = tokio::task::JoinSet::new();
+    let mut calls_in_order = CallsTakenInTheOrderRead::default();
     loop {
         let received = tokio::select! {
             () = local_api_stopping_token.cancelled() => break,
@@ -263,7 +307,14 @@ async fn read_and_answer_requests_until_the_client_closes(
         let dispatcher = dispatcher.clone();
         let request_origin = Arc::clone(&request_origin);
         let outgoing_message_sender = outgoing_message_sender.clone();
+        let mut turn = parsed
+            .as_ref()
+            .is_ok_and(is_taken_in_the_order_read)
+            .then(|| calls_in_order.the_turn_of_the_next());
         answers_in_flight.spawn(async move {
+            if let Some(turn) = &mut turn {
+                turn.comes().await;
+            }
             let answer = match parsed {
                 Ok(message) => {
                     the_answer_to_one_json_rpc_message(&dispatcher, &request_origin, message).await
@@ -273,6 +324,7 @@ async fn read_and_answer_requests_until_the_client_closes(
                     ControlCallError::new(JSON_RPC_PARSE_ERROR_CODE, why_not_a_message, None),
                 )),
             };
+            drop(turn);
             if let Some(answer) = answer {
                 drop(outgoing_message_sender.send(answer).await);
             }
