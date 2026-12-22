@@ -173,7 +173,8 @@ fn a_doubler_of_imported_points(
 }
 
 /// A dispatch reads the tensor frame an imported storage buffer names: each
-/// element the producer wrote, doubled.
+/// element the producer wrote, doubled. Answered once its submission
+/// completed, the tick carries how long that kept the engine waiting.
 ///
 /// Red with the tensor buffers a helper acquires registered with no tensor
 /// layout: the frame is refused as of another shape.
@@ -199,6 +200,12 @@ fn a_dispatch_reads_the_tensor_frame_an_imported_storage_buffer_names() {
     delta.imported[0] = importing(&points, generation_of(&points));
     let ran = helper.tick_ran(&delta);
     assert_eq!(ran.outcome(), Some(FrameProgramTickOutcome::Completed));
+    let blocked_ns = ran.host_waits_on_gpu_work_in_the_submission_ns;
+    assert!(
+        blocked_ns > 0 && blocked_ns <= ran.host_waits_on_gpu_work_ns,
+        "a tick waited on carries its own submission's wait, {blocked_ns} of {} ns",
+        ran.host_waits_on_gpu_work_ns
+    );
 
     let expected: Vec<f32> = (0..ELEMENTS)
         .map(|index| (index as f32 + 0.5) * 2.0)

@@ -67,11 +67,11 @@ pub const FRAME_PROGRAM_DELTA_ARENA_OFFSET: usize = 592;
 pub const FRAME_PROGRAM_DELTA_BYTES: usize = 16_976;
 
 /// Byte offset of [`FrameProgramTickAnswered::exported`].
-pub const FRAME_PROGRAM_ANSWER_EXPORTED_OFFSET: usize = 128;
+pub const FRAME_PROGRAM_ANSWER_EXPORTED_OFFSET: usize = 136;
 /// Byte offset of [`FrameProgramTickAnswered::gpu_times`].
-pub const FRAME_PROGRAM_ANSWER_GPU_TIMES_OFFSET: usize = 480;
+pub const FRAME_PROGRAM_ANSWER_GPU_TIMES_OFFSET: usize = 488;
 /// Bytes of one [`FrameProgramTickAnswered`].
-pub const FRAME_PROGRAM_ANSWER_BYTES: usize = 2_016;
+pub const FRAME_PROGRAM_ANSWER_BYTES: usize = 2_024;
 
 /// The pass an entry of [`FrameProgramTickAnswered::gpu_times`] names when it
 /// carries the GPU's time on its tick's whole submission rather than on one
@@ -525,6 +525,10 @@ pub struct FrameProgramTickAnswered {
     /// helper, in nanoseconds: in this tick, and in every request and tick it
     /// handled for the helper since it last answered one that ran.
     pub host_waits_on_gpu_work_ns: u64,
+    /// Of `host_waits_on_gpu_work_ns`, how long the engine blocked on this
+    /// tick's own submission, in nanoseconds: 0 where the tick was answered
+    /// at its submit.
+    pub host_waits_on_gpu_work_in_the_submission_ns: u64,
     pub exported: [FrameProgramAnsweredExportedFrame; FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES],
     pub gpu_times: [FrameProgramAnsweredGpuTime; FRAME_PROGRAM_ANSWER_GPU_TIMES],
 }
@@ -560,6 +564,7 @@ impl FrameProgramTickAnswered {
             decode_ns: 0,
             bytes_of_requests_read_from_the_helpers_sockets: 0,
             host_waits_on_gpu_work_ns: 0,
+            host_waits_on_gpu_work_in_the_submission_ns: 0,
             exported: [FrameProgramAnsweredExportedFrame::NONE;
                 FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES],
             gpu_times: [FrameProgramAnsweredGpuTime::NONE; FRAME_PROGRAM_ANSWER_GPU_TIMES],

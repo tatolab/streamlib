@@ -30,7 +30,7 @@ use crate::core::context::texture_pools_and_rings::surface_completion_timeline::
     SurfaceCompletionSignaled, SurfaceCompletionTimeline, a_value_signaled_is_reached,
 };
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
-use crate::vulkan::rhi::RhiCommandRecorder;
+use crate::vulkan::rhi::{RhiCommandRecorder, this_threads_host_waits_on_gpu_work};
 
 /// What one pass list holds, and the submission it waits on.
 pub(super) struct PassListHold {
@@ -635,10 +635,12 @@ impl GpuContext {
                 PassListTimes {
                     cpu_time_until_the_submit: Duration::ZERO,
                     gpu_wait: Duration::ZERO,
+                    blocked_on_the_gpu: Duration::ZERO,
                 },
                 PassListGpuTimes::of_a_batch_of_nothing(),
             ));
         };
+        let blocked_before = this_threads_host_waits_on_gpu_work();
         if let Err(refusal) = self.wait_for_a_batchs_submission_before(
             &submitted_through.submission,
             "a batch of passes",
@@ -648,6 +650,7 @@ impl GpuContext {
             in_flight.submitted_through = Some(submitted_through);
             return Err(refusal);
         }
+        let blocked_on_the_gpu = this_threads_host_waits_on_gpu_work() - blocked_before;
         let PassListSubmittedThroughARecorder {
             mut recorder,
             submitted,
@@ -668,6 +671,7 @@ impl GpuContext {
         let times = PassListTimes {
             cpu_time_until_the_submit: submitted.submitting.duration_since(in_flight.started),
             gpu_wait: submitted.submitting.elapsed(),
+            blocked_on_the_gpu,
         };
         self.hand_a_pass_list_recorder_whose_submission_completed_back(recorder);
         self.let_go_of_pass_list_holds_whose_submission_completed();
@@ -716,15 +720,18 @@ impl GpuContext {
                     },
                 );
         };
+        let blocked_before = this_threads_host_waits_on_gpu_work();
         #[cfg(target_os = "macos")]
         for signaled in &submitted.writes.completions_signaled {
             signaled
                 .completion_timeline
                 .wait_for_every_submitted_write_at_most(LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION)?;
         }
+        let blocked_on_the_gpu = this_threads_host_waits_on_gpu_work() - blocked_before;
         let times = PassListTimes {
             cpu_time_until_the_submit: submitted.submitting.duration_since(in_flight.started),
             gpu_wait: submitted.submitting.elapsed(),
+            blocked_on_the_gpu,
         };
         tracing::debug!(
             rhi_op = "hand_off_the_pass_list",

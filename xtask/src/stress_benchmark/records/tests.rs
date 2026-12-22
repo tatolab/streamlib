@@ -5,7 +5,7 @@ use super::*;
 
 #[test]
 fn a_frame_record_is_read_from_its_project_log_line_split_and_submission_included() {
-    let line = r#"{"schema_version":3,"host_ts":1797049217765069428,"message":"Scene Render drew a frame","node_run_id":"P1","attrs":{"cpu_ms_through_the_submit":3.0,"frame_period_ms":16.5,"gpu_ms":8.0,"gpu_wait_ms":9.0,"host_waits_on_gpu_work_ms":9.25,"frames_in_flight":2,"frame_program_tick":7,"whole_frame_ms":15.0,"pass_building_ms":2.5,"wire_ms":1.5,"parent_decode_ms":0.75,"binding_resolution_ms":0.625,"recording_ms":0.375,"queue_wait_ms":0.125,"gpu_execution_ms":8.5,"parent_other_ms":0.0625,"submission_began_ns":100,"submission_ended_ns":160}}"#;
+    let line = r#"{"schema_version":3,"host_ts":1797049217765069428,"message":"Scene Render drew a frame","node_run_id":"P1","attrs":{"cpu_ms_through_the_submit":3.0,"frame_period_ms":16.5,"gpu_ms":8.0,"gpu_wait_ms":9.0,"host_waits_on_gpu_work_ms":9.25,"host_waits_on_gpu_work_in_the_submission_ms":8.75,"frames_in_flight":2,"frame_program_tick":7,"whole_frame_ms":15.0,"pass_building_ms":2.5,"wire_ms":1.5,"parent_decode_ms":0.75,"binding_resolution_ms":0.625,"recording_ms":0.375,"queue_wait_ms":0.125,"gpu_execution_ms":8.5,"parent_other_ms":0.0625,"submission_began_ns":100,"submission_ended_ns":160}}"#;
     let record = FrameRecord::from_log_line(line).unwrap().unwrap();
     assert_eq!(record.node_run_id, "P1");
     assert_eq!(record.host_ns, 1_797_049_217_765_069_428);
@@ -15,6 +15,7 @@ fn a_frame_record_is_read_from_its_project_log_line_split_and_submission_include
         Some(9.25),
         "every wait counts, not only the submission's"
     );
+    assert_eq!(record.blocked_in_its_submission_ms, Some(8.75));
     assert_eq!(record.submit_to_answer_ms, Some(9.0));
     assert_eq!(record.frames_in_flight, Some(2));
     assert_eq!(record.frame_program_tick, Some(7));

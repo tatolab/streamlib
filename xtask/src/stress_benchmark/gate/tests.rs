@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use super::*;
 use crate::build_runtime::RuntimeUnitBuildProfile;
 use crate::stress_benchmark::RESULTS_SUMMARY_FILE_NAME;
-use crate::stress_benchmark::baseline::BASELINE_SCHEMA_VERSION;
 use crate::stress_benchmark::baseline::BaselineStressProject;
 use crate::stress_benchmark::baseline::tests::{measured, render};
+use crate::stress_benchmark::baseline::{BASELINE_SCHEMA_VERSION, CpuWaitCounted};
 use crate::stress_benchmark::results::MeasuredOn;
 use crate::stress_benchmark::speed_gate_metric::GatedMetrics;
 use crate::stress_benchmark::stress_set::StressSetEntry;
@@ -81,6 +81,7 @@ fn baseline_of(stress_projects: &[&str], cpu_wait_median_ms: f64) -> Baseline {
         gpu_shared: false,
         measured_seconds: 10.0,
         runs: 3,
+        cpu_wait_counts: Some(CpuWaitCounted::EveryWaitOnTheGpu),
         stress_projects: stress_projects
             .iter()
             .map(|name| {

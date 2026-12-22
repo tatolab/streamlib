@@ -180,6 +180,7 @@ class FrameStandIn:
         self.bytes_the_engine_read_from_this_helper: "int | None" = None
         self.bytes_of_the_requests_the_engine_read_from_this_helper: "int | None" = None
         self.host_waits_on_gpu_work_ms: "float | None" = None
+        self.host_waits_on_gpu_work_in_the_submission_ms: "float | None" = None
         self.frames_in_flight: "int | None" = None
 
     def __enter__(self) -> "FrameStandIn":
@@ -423,4 +424,5 @@ class FrameProgramStandIn:
         frame.bytes_the_engine_read_from_this_helper = len(self.declarations)
         frame.bytes_of_the_requests_the_engine_read_from_this_helper = len(self.declarations)
         frame.host_waits_on_gpu_work_ms = 0.25
+        frame.host_waits_on_gpu_work_in_the_submission_ms = 0.125
         frame.frames_in_flight = 2
