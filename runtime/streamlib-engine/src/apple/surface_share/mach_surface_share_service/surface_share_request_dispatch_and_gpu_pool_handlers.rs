@@ -35,7 +35,7 @@ pub(super) fn answer_a_connected_peers_request(
         _ => {
             let (response, reply_ports) =
                 answer_surface_share_request(state, request, received_ports, peer.lease_holder);
-            if op == "check_out"
+            if op == SURFACE_SHARE_OP_CHECK_OUT
                 && !reply_ports.is_empty()
                 && let Some((pool_slot_key, _)) =
                     requested_surface_id(request).and_then(split_pool_slot_and_frame_generation)
@@ -161,7 +161,7 @@ pub(super) fn answer_surface_share_request(
         // `lookup` and `check_out` answer with the same surface; only
         // `check_out` claims the frame.
         "lookup" => handle_lookup(state, request),
-        "check_out" => handle_check_out(state, request, lease_holder),
+        SURFACE_SHARE_OP_CHECK_OUT => handle_check_out(state, request, lease_holder),
         "release_check_out" => (
             answer_release_check_out(state.check_out_leases(), request, lease_holder),
             Vec::new(),

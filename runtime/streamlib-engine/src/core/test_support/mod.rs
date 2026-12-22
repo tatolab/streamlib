@@ -562,9 +562,9 @@ impl LiveSurfaceShareServiceForATest {
         }
     }
 
-    /// The socket a helper process connects to.
-    pub(crate) fn socket_path(&self) -> &std::path::Path {
-        &self.socket_path
+    /// What a consumer process connects to the service by: its socket's path.
+    pub(crate) fn address_a_consumer_process_connects_to(&self) -> &std::ffi::OsStr {
+        self.socket_path.as_os_str()
     }
 
     /// The service's lease table.
@@ -598,7 +598,7 @@ impl LiveSurfaceShareServiceForATest {
         use crate::apple::surface_share::{IOSurfaceShareState, MachSurfaceShareService};
         use crate::core::context::SurfaceStore;
 
-        let state = IOSurfaceShareState::new();
+        let state = IOSurfaceShareState::new().expect("the share state's watch starts");
         let mut service = MachSurfaceShareService::new(
             state.clone(),
             format!(
@@ -620,6 +620,19 @@ impl LiveSurfaceShareServiceForATest {
         gpu.install_the_engines_surface_store(store)
             .expect("the engine's surface store installs once");
         Self { state, service }
+    }
+
+    /// What a consumer process connects to the service by: its bootstrap name.
+    pub(crate) fn address_a_consumer_process_connects_to(&self) -> &std::ffi::OsStr {
+        std::ffi::OsStr::new(self.service.service_name())
+    }
+
+    /// Admit the consumer process `process_id`, as a spawner admits its helper.
+    pub(crate) fn admit_consumer_process(
+        &self,
+        process_id: u32,
+    ) -> crate::apple::surface_share::SurfaceShareHelperProcessAdmission {
+        self.service.rendezvous().admit_helper_process(process_id)
     }
 
     /// The service's lease table.

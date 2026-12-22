@@ -86,10 +86,4 @@ impl LoweredPass {
                 }
             }))
     }
-
-    /// Whether this pass binds a storage buffer another process may import.
-    pub(crate) fn binds_a_storage_buffer_that_may_cross_a_process(&self) -> bool {
-        self.storage_buffers_bound()
-            .any(crate::core::rhi::Buffer::may_cross_a_process)
-    }
 }

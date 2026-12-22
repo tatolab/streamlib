@@ -226,7 +226,7 @@ impl GpuContext {
         &self,
         passes: &[LoweredPassNamed],
     ) -> PassListHeldBack {
-        #[cfg(all(test, target_os = "linux"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
         {
             let held_back = match self.compute_batches_held_back_until.lock().as_ref() {
                 Some(held_back) if runs_a_compute_pass(passes) => Some(super::BatchHeldBackUntil {
@@ -238,7 +238,7 @@ impl GpuContext {
             };
             PassListHeldBack(held_back)
         }
-        #[cfg(not(all(test, target_os = "linux")))]
+        #[cfg(not(all(test, any(target_os = "linux", target_os = "macos"))))]
         {
             let _ = passes;
             PassListHeldBack(())
@@ -289,7 +289,7 @@ impl GpuContext {
     /// Hold the next batch of graphics draws back on the GPU until `timeline`
     /// reaches `value`: it is submitted as any batch is, and runs once the
     /// test signals the timeline.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
     pub(crate) fn hold_the_next_pass_list_back_until(
         &self,
         timeline: Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>,
@@ -311,7 +311,7 @@ impl GpuContext {
 }
 
 /// Whether a pass of `passes` is a compute pass.
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 fn runs_a_compute_pass(passes: &[LoweredPassNamed]) -> bool {
     passes
         .iter()
@@ -337,26 +337,23 @@ pub(super) fn the_timelines_signaled(
 
 /// What a test holds a pass list back behind on the GPU, from
 /// [`GpuContext::the_hold_a_pass_list_is_submitted_behind`].
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub(super) struct PassListHeldBack(Option<super::BatchHeldBackUntil>);
 /// Nothing holds a pass list back outside the engine's own tests.
-#[cfg(all(
-    any(target_os = "linux", target_os = "macos"),
-    not(all(test, target_os = "linux"))
-))]
+#[cfg(all(not(test), any(target_os = "linux", target_os = "macos")))]
 pub(super) struct PassListHeldBack(());
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 impl PassListHeldBack {
     /// The timeline the list waits on, with the value it waits for.
     pub(super) fn wait(&self) -> Option<(&crate::vulkan::rhi::HostVulkanTimelineSemaphore, u64)> {
-        #[cfg(all(test, target_os = "linux"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
         {
             self.0
                 .as_ref()
                 .map(|held_back| (held_back.timeline.as_ref(), held_back.value))
         }
-        #[cfg(not(all(test, target_os = "linux")))]
+        #[cfg(not(all(test, any(target_os = "linux", target_os = "macos"))))]
         {
             None
         }

@@ -41,7 +41,7 @@ fn a_helpers_texture_crosses_on_an_iosurface_and_its_slot_is_held_until_teardown
         println!("no GPU device — skipping");
         return;
     };
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new().expect("the share state's watch starts");
     let mut service = MachSurfaceShareService::new(
         state.clone(),
         format!(
@@ -184,7 +184,7 @@ fn a_node_output_pool_never_rewrites_a_frame_a_consumer_holds() {
         println!("no GPU device — skipping");
         return;
     };
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new().expect("the share state's watch starts");
     let mut service = MachSurfaceShareService::new(
         state.clone(),
         format!(

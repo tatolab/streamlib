@@ -299,7 +299,7 @@ impl GpuContext {
     /// Hold every later batch running a compute pass back on the GPU until
     /// `timeline` reaches `value`: each is submitted as any batch is, and runs
     /// once the test signals the timeline.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
     pub(crate) fn hold_every_compute_batch_back_until(
         &self,
         timeline: std::sync::Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>,

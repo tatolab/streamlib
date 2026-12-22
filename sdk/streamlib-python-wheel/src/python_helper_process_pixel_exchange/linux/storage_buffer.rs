@@ -8,7 +8,6 @@
 //! signal, where it carries one.
 
 use std::os::fd::OwnedFd;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
@@ -17,11 +16,10 @@ use pyo3::prelude::*;
 use streamlib::sdk::rhi::TensorStorageBufferLayout;
 use streamlib_consumer_rhi::ConsumerVulkanTimelineSemaphore;
 
-use super::super::storage_buffer::tensor_layout_of_a_check_out;
+use super::super::storage_buffer::{WritableCapsuleGoneOut, tensor_layout_of_a_check_out};
 use super::super::tensor_steps_taken::{THE_TENSORS_WRITES_ORDERED, note_a_step_taken};
 use super::super::{
-    HelperProcessGpuExchangeClient, HelperSurfaceHeldAgainstProducerReuse,
-    HelperSurfaceReleaseDebt, TensorRewrite,
+    HelperProcessGpuExchangeClient, HelperSurfaceHeldAgainstProducerReuse, HelperSurfaceReleaseDebt,
 };
 use super::export_staging::device_tensor_refused_on_a_software_device;
 use super::parse_device_uuid;
@@ -60,7 +58,7 @@ pub(crate) struct HelperCheckedOutStorageBuffer {
     /// every settle, every kernel bound to the tensor and every share let go
     /// of must order. Cleared only once its writes are ordered and no capsule
     /// is left to take another.
-    a_writable_capsule_went_out: AtomicBool,
+    pub(crate) writable_capsule: WritableCapsuleGoneOut,
     storage_buffer_pool_slot_import: Arc<HelperStorageBufferPoolSlotImport>,
     /// Present only on an acquired one-off — a pooled tensor belongs to its
     /// pool, and a resolved one to its acquirer.
@@ -84,26 +82,6 @@ impl HelperCheckedOutStorageBuffer {
 }
 
 impl HelperCheckedOutStorageBuffer {
-    /// Note that a writable capsule over this tensor goes out.
-    pub(crate) fn note_a_writable_capsule_goes_out(&self) {
-        self.a_writable_capsule_went_out
-            .store(true, Ordering::SeqCst);
-    }
-
-    /// Whether a writable capsule over this tensor went out, so writes the
-    /// engine knows nothing of may be on the device.
-    pub(crate) fn a_writable_capsule_went_out(&self) -> bool {
-        self.a_writable_capsule_went_out.load(Ordering::SeqCst)
-    }
-
-    /// Note that every write taken through a writable capsule over this
-    /// tensor is ordered and no capsule is left to take another, so its last
-    /// share has none to order.
-    pub(crate) fn note_every_capsule_gone_and_its_writes_ordered(&self) {
-        self.a_writable_capsule_went_out
-            .store(false, Ordering::SeqCst);
-    }
-
     /// Order the writes a writable capsule may have left on the device, as a
     /// share of the tensor is let go of; nothing where none went out. It can
     /// run in a garbage collector's finalizer or a capsule's deleter, on any
@@ -111,7 +89,7 @@ impl HelperCheckedOutStorageBuffer {
     /// from the interpreter, so no other Python thread waits with it, and
     /// logs a failure rather than raising it.
     pub(crate) fn order_the_writes_as_a_share_is_let_go_of(&self) {
-        if !self.a_writable_capsule_went_out() {
+        if !self.writable_capsule.went_out() {
             return;
         }
         if let Err(not_ordered) = detached_from_any_thread(|| self.order_the_device_writes()) {
@@ -219,43 +197,6 @@ impl HelperCheckedOutStorageBuffer {
             .get()
             .cloned()
     }
-
-    /// Order `rewrite` of this tensor with the engine, as
-    /// [`HelperProcessGpuExchangeClient::order_a_tensor_rewrite`] orders it,
-    /// and, as it begins, wait detached from the interpreter for the value
-    /// the engine names on the tensor's `produce_done` timeline, so the
-    /// writes it lets through land after every batch of the engine binding
-    /// the tensor. A wait that fails ends the rewrite again before it raises.
-    /// Only a handle handing out a writable view of the tensor orders one.
-    pub(crate) fn order_a_rewrite(
-        &self,
-        python: Python<'_>,
-        rewrite: TensorRewrite,
-    ) -> PyResult<()> {
-        let Some(value_to_wait_for) =
-            self.exchange_client
-                .order_a_tensor_rewrite(python, &self.surface_id, rewrite)?
-        else {
-            return Ok(());
-        };
-        let waited =
-            python.detach(|| self.wait_for_the_engines_batches_binding_it(value_to_wait_for));
-        if let Err(unwaited) = waited {
-            if let Err(not_ended) = self.exchange_client.order_a_tensor_rewrite(
-                python,
-                &self.surface_id,
-                TensorRewrite::Ends,
-            ) {
-                tracing::warn!(
-                    surface_id = %self.surface_id,
-                    %not_ended,
-                    "a rewrite whose wait failed was not ended"
-                );
-            }
-            return Err(crate::python_node_context::gpu_operation_error(unwaited));
-        }
-        Ok(())
-    }
 }
 
 impl Drop for HelperCheckedOutStorageBuffer {
@@ -356,7 +297,7 @@ impl HelperProcessGpuExchangeClient {
             surface_id: surface_id.to_string(),
             tensor_layout: storage_buffer_pool_slot_import.tensor_layout.clone(),
             writable: false,
-            a_writable_capsule_went_out: AtomicBool::new(false),
+            writable_capsule: WritableCapsuleGoneOut::default(),
             storage_buffer_pool_slot_import,
             release_to_parent: None,
             held_against_producer_reuse,

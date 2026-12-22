@@ -42,6 +42,7 @@ from device_nodes_on_a_mac_projects import (
     a_camera_naming_the_replugged_camera,
     a_microphone_and_a_speaker,
 )
+from helper_process_observation import the_helper_processes_each_node_started
 
 if sys.platform == "darwin":
     sys.path.insert(
@@ -93,9 +94,6 @@ HEALTHY_AGAIN_POLL_SECONDS = 0.1
 #: speaker.
 REPLUGGED_MICROPHONE_UID = "com.tatolab.device-suite.replugged-microphone"
 REPLUGGED_SPEAKER_UID = "com.tatolab.device-suite.replugged-speaker"
-HELPER_PROCESS_STARTED = re.compile(
-    r"\[(?P<node>[^\]]+)\] helper process started: pid=(?P<pid>\d+)"
-)
 
 
 def the_devices_each_node_opened(stderr_text: str) -> "dict[str, list[str]]":
@@ -111,13 +109,6 @@ def the_devices_each_node_opened(stderr_text: str) -> "dict[str, list[str]]":
             if prefix in line:
                 opened[node_name].append(line.split(prefix, 1)[1].split(" at ", 1)[0])
     return opened
-
-
-def the_helper_processes_each_node_started(stderr_text: str) -> "dict[str, list[int]]":
-    started: "dict[str, list[int]]" = {}
-    for match in HELPER_PROCESS_STARTED.finditer(stderr_text):
-        started.setdefault(match.group("node"), []).append(int(match.group("pid")))
-    return started
 
 
 class DeviceStreamOnAMac:

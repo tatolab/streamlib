@@ -10,7 +10,7 @@ use crate::core::test_support::rig_only_capability_skip::{
     RigOnlyCapability, skip_unless_this_machine_has,
 };
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod a_consumer_process_holding_node_output_frames_tests;
 mod index_bytes_kept_on_the_host_tests;
 mod node_output_pool_slot_tests;

@@ -8,9 +8,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::a_picture_handed_off_at_its_submit_tests::{
-    drawing_into, kernels_drawing_frames, picture_whose_writes_signal,
-};
+use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
+use super::batches_held_back_under_test::{drawing_into, kernels_drawing_frames};
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_bridge::{
     BridgeWithAFrameProgramChannel, a_stale_delta_of, the_helpers_side_of,

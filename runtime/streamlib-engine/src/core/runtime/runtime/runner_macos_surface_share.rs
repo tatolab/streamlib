@@ -37,7 +37,7 @@ pub(super) fn bring_up_mach_surface_share_service(
     use crate::apple::surface_share::{IOSurfaceShareState, MachSurfaceShareService};
 
     let service_name = MachSurfaceShareService::service_name_for_runtime(runtime_id.as_str());
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new()?;
     let check_out_leases = Arc::clone(state.check_out_leases());
     let cross_process_timeline_pairs = Arc::clone(state.cross_process_timeline_pairs());
     let registrations_by_owner: Arc<
@@ -69,10 +69,10 @@ pub(super) fn bring_up_mach_surface_share_service(
     ))
 }
 
-/// Stop the Mach service and drop the timeline pairs. The Mach service thread
-/// answers helpers' reports against the timeline pairs, so it is joined before
-/// the pairs go, and both go while the device that made their semaphores still
-/// exists.
+/// Stop the Mach service, then the timeline pairs' watch, and drop the pairs.
+/// The Mach service thread answers helpers against the timeline pairs, so it is
+/// joined before the pairs go, and all of them go while the device that made
+/// their semaphores still exists.
 pub(super) fn stop_the_surface_share_service(engine: &EngineResourcesSharedByEveryProject) {
     crate::core::runtime::note_what_the_engine_teardown_is_waiting_on(
         "the surface-sharing service",
@@ -80,5 +80,7 @@ pub(super) fn stop_the_surface_share_service(engine: &EngineResourcesSharedByEve
     if let Some(mut mach_surface_share_service) = engine.mach_surface_share_service.lock().take() {
         mach_surface_share_service.stop();
     }
-    engine.surface_share_cross_process_timeline_pairs.clear();
+    engine
+        .surface_share_cross_process_timeline_pairs
+        .stop_their_watch_and_forget_every_pair();
 }

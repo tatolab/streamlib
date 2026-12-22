@@ -195,7 +195,7 @@ const NO_SURFACE_STORE_IS_CONNECTED_TO_THIS_GPU_CONTEXT: &str = "no surface stor
 
 /// The timeline, and the value on it, that a batch a test holds back waits on before the GPU
 /// runs it.
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub(super) struct BatchHeldBackUntil {
     pub(super) timeline: Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>,
     pub(super) value: u64,
@@ -380,7 +380,7 @@ pub struct GpuContext {
     /// The timeline value the next batch of graphics draws waits on before the GPU runs it, set
     /// by a test that holds the GPU back to see who reads a batch's pictures before it has drawn
     /// them.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
     pass_list_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
     /// Whether a test refuses noting what the next write outside a pass list writes.
     #[cfg(all(test, target_os = "linux"))]
@@ -421,12 +421,12 @@ pub struct GpuContext {
     pass_list_submitted_hook: Arc<parking_lot::Mutex<Option<Box<dyn FnOnce() + Send>>>>,
     /// The bound a test sets in place of the one every wait on a batch's
     /// submission takes, to see a wait it holds the GPU back from refused.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
     longest_a_wait_on_a_batchs_submission_a_test_set:
         Arc<parking_lot::Mutex<Option<std::time::Duration>>>,
     /// The timeline value every later batch of compute dispatches waits on before the GPU runs
     /// it, set by a test that holds the GPU back to see what reaches the queue meanwhile.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
     compute_batches_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
     /// Whether a tensor a helper acquires later carries no completion
     /// timeline, as on a device that exports none, set by a test of a tensor
@@ -519,7 +519,7 @@ impl GpuContext {
             pass_list_holds,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             pass_lists_whose_readers_went_away: Arc::default(),
-            #[cfg(all(test, target_os = "linux"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
             pass_list_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]
             the_next_write_outside_a_pass_list_is_refused_its_noting: Arc::new(
@@ -541,11 +541,11 @@ impl GpuContext {
             the_next_batch_completion_read: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]
             pass_list_submitted_hook: Arc::new(parking_lot::Mutex::new(None)),
-            #[cfg(all(test, target_os = "linux"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
             longest_a_wait_on_a_batchs_submission_a_test_set: Arc::new(parking_lot::Mutex::new(
                 None,
             )),
-            #[cfg(all(test, target_os = "linux"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
             compute_batches_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]
             tensors_acquired_carry_no_completion_timeline: Arc::new(

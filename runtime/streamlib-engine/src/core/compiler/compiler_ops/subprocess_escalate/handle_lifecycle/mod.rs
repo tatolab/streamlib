@@ -22,7 +22,7 @@ mod textures_the_pass_lists_let_go_of;
 pub(crate) use compute_kernel_registrations_of_one_helper::ComputeKernelHold;
 use compute_kernel_registrations_of_one_helper::ComputeKernelRegistrationsOfOneHelper;
 pub(crate) use helper_buffers_read_or_written::{
-    GeometryRefillGeneration, HelperBufferKind, HelperBuffersReadOrWritten,
+    GeometryRefillGeneration, HelperBuffersReadOrWritten,
 };
 use host_waits_on_gpu_work_of_one_helper::HostWaitsOnGpuWorkOfOneHelper;
 pub(crate) use index_bytes_kept_on_the_host::{IndexBytesKeptOnTheHost, IndexRangeChecked};
@@ -301,8 +301,7 @@ pub(crate) struct EscalateHandleRegistry {
         kernels_over_the_helpers_own_descriptor_rings::KernelsOverTheHelpersOwnDescriptorRings,
     >,
     /// Held by a batch of draws from its geometry check through its submit,
-    /// by a refill, and by a rewrite of a storage buffer another process may
-    /// import once no submission reads one.
+    /// and by a refill.
     helper_buffers_read_or_written: Mutex<HelperBuffersReadOrWritten>,
     /// The helper's batches of graphics draws answered at their submit and not
     /// yet found complete, their GPU times no reply carried yet, and its

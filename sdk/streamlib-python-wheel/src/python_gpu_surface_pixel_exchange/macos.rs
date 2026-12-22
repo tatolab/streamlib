@@ -11,6 +11,9 @@ use pyo3::prelude::*;
 use streamlib_adapter_cuda::dlpack::{self, Device, DeviceType};
 
 use crate::python_helper_process_pixel_exchange::HelperCheckedOutSurface;
+use crate::python_helper_process_pixel_exchange::tensor_steps_taken::{
+    THE_TENSORS_WRITES_ORDERED, note_a_step_taken,
+};
 
 use super::gpu_surface_owned_memory::GpuSurfaceOwnedMemory;
 use super::pixel_exchange_tensor_layout::PixelExchangeTensorLayout;
@@ -234,7 +237,12 @@ fn metal_dlpack_capsule_over_the_iosurface_base<'py>(
 /// write contract names.
 pub(crate) fn publish_tensor_storage_buffer_device_writes(
     python: Python<'_>,
-    _owned_memory: &Arc<GpuSurfaceOwnedMemory>,
+    owned_memory: &Arc<GpuSurfaceOwnedMemory>,
 ) -> PyResult<()> {
-    crate::python_metal_framework_queue_synchronization::drain_torch_mps_queue_if_imported(python)
+    let Some(storage_buffer) = owned_memory.tensor_storage_buffer() else {
+        return Ok(());
+    };
+    crate::python_metal_framework_queue_synchronization::drain_torch_mps_queue_if_imported(python)?;
+    note_a_step_taken(&storage_buffer.surface_id, THE_TENSORS_WRITES_ORDERED);
+    Ok(())
 }

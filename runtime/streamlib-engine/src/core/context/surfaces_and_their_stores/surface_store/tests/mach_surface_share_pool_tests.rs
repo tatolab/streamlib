@@ -36,7 +36,7 @@ fn a_pooled_frame_crosses_the_mach_service_as_the_iosurface_holding_its_pixels()
     let Some(gpu) = gpu_or_skip() else {
         return;
     };
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new().expect("the share state's watch starts");
     let mut service = MachSurfaceShareService::new(
         state.clone(),
         format!(
@@ -101,7 +101,7 @@ fn a_store_connected_to_a_started_service(
     gpu: &GpuContext,
     label: &str,
 ) -> (IOSurfaceShareState, MachSurfaceShareService) {
-    let state = IOSurfaceShareState::new();
+    let state = IOSurfaceShareState::new().expect("the share state's watch starts");
     let mut service = MachSurfaceShareService::new(
         state.clone(),
         format!(

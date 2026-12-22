@@ -206,7 +206,7 @@ pub(crate) struct HelperSurfaceReleaseDebt {
     pub(super) handle_id: String,
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 impl HelperSurfaceReleaseDebt {
     /// The release of `handle_id` owed through `release_to_parent_without_waiting`.
     pub(crate) fn owed_through(

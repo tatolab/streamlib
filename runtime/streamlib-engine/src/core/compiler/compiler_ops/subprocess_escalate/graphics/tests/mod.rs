@@ -57,12 +57,13 @@ use crate::core::rhi::{
 #[cfg(target_os = "linux")]
 mod a_batch_found_failed_after_its_reply_tests;
 mod a_batch_s_reply_splits_its_time_tests;
-#[cfg(target_os = "linux")]
 mod a_batch_writing_a_shared_storage_buffer_tests;
 #[cfg(target_os = "linux")]
 mod a_batch_written_before_its_queue_signal_lands_tests;
 #[cfg(target_os = "linux")]
 mod a_checkout_is_answered_once_its_surface_is_written_tests;
+#[cfg(target_os = "macos")]
+mod a_checkout_of_an_acquired_texture_waits_for_its_write_tests;
 #[cfg(target_os = "linux")]
 mod a_copy_or_a_mip_chain_fill_alone_is_answered_at_its_submit_tests;
 #[cfg(target_os = "linux")]
@@ -116,9 +117,7 @@ mod a_retained_program_s_texture_not_held_tests;
 #[cfg(target_os = "linux")]
 mod a_retained_program_s_unnamed_import_tests;
 mod a_retained_program_ticked_over_its_channel_tests;
-#[cfg(target_os = "linux")]
 mod a_tensor_let_go_of_while_written_tests;
-#[cfg(target_os = "linux")]
 mod a_tensor_rewritten_while_a_batch_reads_it_tests;
 mod a_texture_that_stays_in_the_node_tests;
 #[cfg(target_os = "linux")]
@@ -127,6 +126,7 @@ mod a_tick_refused_for_its_values_tests;
 #[cfg(target_os = "linux")]
 mod a_write_being_submitted_is_read_with_its_layout_tests;
 mod an_export_left_in_the_layout_its_readers_read_it_in_tests;
+mod batches_held_back_under_test;
 mod binding_planner_tests;
 #[cfg(target_os = "linux")]
 mod concurrent_helper_draw_batch_tests;

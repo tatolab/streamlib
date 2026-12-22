@@ -7,7 +7,6 @@
 //! and MLX read and write.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -17,7 +16,7 @@ use streamlib_consumer_rhi::ConsumerVulkanBuffer;
 use streamlib_gpu_frame_import_client::SurfaceShareTransferredHandle;
 
 use super::super::HelperProcessGpuExchangeClient;
-use super::super::storage_buffer::tensor_layout_of_a_check_out;
+use super::super::storage_buffer::{WritableCapsuleGoneOut, tensor_layout_of_a_check_out};
 use super::super::{HelperSurfaceHeldAgainstProducerReuse, HelperSurfaceReleaseDebt};
 use super::{HelperIOSurfaceUseCountClaim, HelperPoolSlotImport};
 
@@ -48,8 +47,9 @@ pub(crate) struct HelperCheckedOutStorageBuffer {
     pub(crate) writable: bool,
     /// Whether a writable capsule over this tensor went out, whose Metal writes
     /// every settle, every kernel bound to the tensor and the drop of its
-    /// unclosed handle must order. Never cleared.
-    a_writable_capsule_went_out: AtomicBool,
+    /// unclosed handle must order. Cleared only once its writes are ordered
+    /// and no capsule is left to take another.
+    pub(crate) writable_capsule: WritableCapsuleGoneOut,
     storage_buffer_pool_slot_import: Arc<HelperIOSurfaceStorageBufferPoolSlotImport>,
     /// Present only on an acquired one-off — a pooled tensor belongs to its
     /// pool, and a resolved one to its acquirer.
@@ -64,19 +64,23 @@ pub(crate) struct HelperCheckedOutStorageBuffer {
         reason = "settled by its own Drop; nothing reads it, and that is the point"
     )]
     held_against_producer_reuse: HelperSurfaceHeldAgainstProducerReuse,
+    pub(in super::super) exchange_client: Arc<HelperProcessGpuExchangeClient>,
 }
 
 impl HelperCheckedOutStorageBuffer {
-    /// Note that a writable capsule over this tensor goes out.
-    pub(crate) fn note_a_writable_capsule_goes_out(&self) {
-        self.a_writable_capsule_went_out
-            .store(true, Ordering::SeqCst);
-    }
-
-    /// Whether a writable capsule over this tensor went out, so writes the
-    /// engine knows nothing of may be on the device.
-    pub(crate) fn a_writable_capsule_went_out(&self) -> bool {
-        self.a_writable_capsule_went_out.load(Ordering::SeqCst)
+    /// Refuse a wait for `value` by name: the engine names one only on a
+    /// tensor's completion timeline, and a macOS tensor crosses with none, so
+    /// the engine waits for the batches binding the tensor itself.
+    pub(in super::super) fn wait_for_the_engines_batches_binding_it(
+        &self,
+        value: u64,
+    ) -> Result<(), String> {
+        streamlib_consumer_rhi::wait_for_the_producers_write_at_most(
+            None,
+            value,
+            streamlib_consumer_rhi::LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE,
+        )
+        .map_err(|unwaited| format!("tensor {:?}: {unwaited}", self.surface_id))
     }
 
     /// The tensor's IOSurface.
@@ -159,6 +163,7 @@ impl HelperProcessGpuExchangeClient {
 /// One tensor frame over its pool slot's import, read-only until the acquire
 /// path claims it.
 pub(super) fn storage_buffer_frame_over_a_pool_slot_import(
+    exchange_client: Arc<HelperProcessGpuExchangeClient>,
     surface_id: &str,
     storage_buffer_pool_slot_import: Arc<HelperIOSurfaceStorageBufferPoolSlotImport>,
     held_against_producer_reuse: HelperSurfaceHeldAgainstProducerReuse,
@@ -167,12 +172,13 @@ pub(super) fn storage_buffer_frame_over_a_pool_slot_import(
         surface_id: surface_id.to_string(),
         tensor_layout: storage_buffer_pool_slot_import.tensor_layout.clone(),
         writable: false,
-        a_writable_capsule_went_out: AtomicBool::new(false),
+        writable_capsule: WritableCapsuleGoneOut::default(),
         iosurface_use_count_claim: HelperIOSurfaceUseCountClaim::claiming(
             HelperPoolSlotImport::StorageBuffer(Arc::clone(&storage_buffer_pool_slot_import)),
         ),
         storage_buffer_pool_slot_import,
         release_to_parent: None,
         held_against_producer_reuse,
+        exchange_client,
     }
 }
