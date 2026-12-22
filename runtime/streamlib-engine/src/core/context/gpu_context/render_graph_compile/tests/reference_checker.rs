@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use streamlib_consumer_rhi::VulkanLayout;
 
 use super::super::scope_of_an_access::{
-    AccessScope, scope_of, where_a_later_reader_reads_a_buffer,
+    AccessScope, FRAGMENT_TESTS, scope_of, where_a_later_reader_reads_a_buffer,
     where_a_later_reader_reads_an_image_in,
 };
 use super::super::subresource_states::LastWrite;
@@ -281,8 +281,15 @@ fn run_the_compiled_graph(
         run_the_barriers(&compiled.barriers_before[place], subresources)
             .map_err(|why| format!("before {}: {why}", pass.name))?;
         let mut accesses_of_the_pass: BTreeMap<SubresourceKey, Vec<AccessScope>> = BTreeMap::new();
+        let depth_it_clears = depth_only_tested_that_starts_cleared(pass, compiled, place);
         for access in &pass.accesses {
-            let (scope, keys) = subresources_named(graph, access);
+            let (mut scope, keys) = subresources_named(graph, access);
+            if depth_it_clears.is_some_and(|cleared| std::ptr::eq(cleared, access)) {
+                scope.writes = StagesAndAccesses::of(
+                    scope.reads.stages,
+                    VulkanAccess::DEPTH_STENCIL_ATTACHMENT_WRITE,
+                );
+            }
             for key in keys {
                 accesses_of_the_pass.entry(key).or_default().push(scope);
             }
@@ -722,9 +729,43 @@ pub(super) fn targets_named(pass: &PassOfTheGraph) -> Vec<(&GraphAccess, TargetL
         .filter_map(|access| match access.kind {
             GraphAccessKind::ColorTarget { load, store }
             | GraphAccessKind::DepthTarget { load, store } => Some((access, load, store)),
+            GraphAccessKind::DepthTargetOnlyTested => {
+                Some((access, TargetLoad::Keep, TargetStore::Keep))
+            }
             _ => None,
         })
         .collect()
+}
+
+/// The depth target `pass`, at `place` of the compiled order, only tests and
+/// yet clears, nothing having written it: the clear is a write.
+fn depth_only_tested_that_starts_cleared<'pass>(
+    pass: &'pass PassOfTheGraph,
+    compiled: &CompiledRenderGraph,
+    place: usize,
+) -> Option<&'pass GraphAccess> {
+    targets_named(pass)
+        .into_iter()
+        .zip(&compiled.attachment_starts[place])
+        .map(|((access, ..), start)| (access, start))
+        .find(|(access, start)| {
+            access.kind == GraphAccessKind::DepthTargetOnlyTested
+                && **start == AttachmentStart::ClearedAsNeverWritten
+        })
+        .map(|(access, _)| access)
+}
+
+/// Whether `pass`, at `place` of the compiled order, writes `target`, one of
+/// its targets.
+fn writes_its_target(
+    pass: &PassOfTheGraph,
+    compiled: &CompiledRenderGraph,
+    place: usize,
+    target: &GraphAccess,
+) -> bool {
+    target.kind != GraphAccessKind::DepthTargetOnlyTested
+        || depth_only_tested_that_starts_cleared(pass, compiled, place)
+            .is_some_and(|cleared| std::ptr::eq(cleared, target))
 }
 
 /// The subresource a target draws into.
@@ -762,6 +803,28 @@ fn check_the_rendering_scopes(
         }
         for place in scope.passes.clone() {
             scopes_holding[place] += 1;
+        }
+        for (at, stored) in scope.stores.iter().enumerate() {
+            let written_by: Vec<bool> = scope
+                .passes
+                .clone()
+                .zip(&passes)
+                .map(|(place, pass)| {
+                    writes_its_target(pass, compiled, place, targets_named(pass)[at].0)
+                })
+                .collect();
+            if (*stored == AttachmentStore::LeftAsItWas) == written_by.contains(&true) {
+                return Err(format!(
+                    "{}'s scope leaves target {at} as {stored:?}, and its passes write it {written_by:?}",
+                    first.name
+                ));
+            }
+            if !written_by[0] && written_by.contains(&true) {
+                return Err(format!(
+                    "a pass writes target {at} behind {}, whose barrier waited on no write",
+                    first.name
+                ));
+            }
         }
         for (place, pass) in scope.passes.clone().zip(&passes).skip(1) {
             if compiled.barriers_before[place] != GraphBarrierBatch::default() {
@@ -829,10 +892,21 @@ fn draw_a_pass_of(
             .get_mut(&subresource_drawn(target))
             .expect("every subresource is tracked");
         if !is_the_last {
-            let write = subresource
+            let its_stages = match target.kind {
+                GraphAccessKind::ColorTarget { .. } => VulkanStage::COLOR_ATTACHMENT_OUTPUT.0,
+                _ => FRAGMENT_TESTS.0,
+            };
+            // A read here is in rasterization order before the next draw.
+            if let Some(read) = subresource.reads_since.last_mut() {
+                read.ordered_before |= its_stages;
+            }
+            let Some(write) = subresource
                 .latest_write
                 .as_mut()
-                .expect("a draw writes its targets");
+                .filter(|write| write.stages & its_stages != 0 && !write.available)
+            else {
+                continue;
+            };
             write.available = true;
             write.ordered_before |= write.stages;
             write.visible_to.push((

@@ -268,6 +268,17 @@ pub(crate) enum PassDeclarationRefused {
     },
 
     #[error(
+        "{pass}, access {access}, names {usage} of {resource}, and does not keep what it holds; a \
+         depth target that is only tested is loaded and stored"
+    )]
+    DepthOnlyTestedAndNotKept {
+        pass: PassNamed,
+        access: usize,
+        resource: String,
+        usage: AccessUsage,
+    },
+
+    #[error(
         "{pass}, access {access}, clears {usage} of {resource} to a {given} value; a color target \
          clears to a color and a depth target to a depth"
     )]

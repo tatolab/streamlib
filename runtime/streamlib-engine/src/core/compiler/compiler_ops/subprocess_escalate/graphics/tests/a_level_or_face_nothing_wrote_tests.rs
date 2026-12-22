@@ -233,7 +233,7 @@ fn a_chain_is_not_filled_from_a_level_0_nothing_wrote_though_an_earlier_list_wro
         a_mip_chain_fill_of("fill", "chain"),
     ));
     assert!(
-        refusal.contains("surface chain has never been written, so its level 0 holds nothing"),
+        refusal.contains("surface chain has never been written where the pass reads it, so its level 0 holds nothing"),
         "{refusal}"
     );
 }

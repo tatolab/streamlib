@@ -931,10 +931,17 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
     if let Some((surface_id, registration, target)) = &depth_target {
         let resource =
             bound.resource_of_the_surface(surface_id, BoundResource::Texture(registration.clone()));
+        let is_only_tested = !kernel.depth_stencil().writes_depth()
+            && (target.load, target.store) == (LoadOp::Load, StoreOp::Store);
+        let usage = if is_only_tested {
+            AccessUsage::DepthTargetOnlyTested
+        } else {
+            AccessUsage::DepthTarget
+        };
         accesses.push(
             ResourceAccess {
                 store: Some(target.store),
-                ..ResourceAccess::target(resource, AccessUsage::DepthTarget, target.load)
+                ..ResourceAccess::target(resource, usage, target.load)
             }
             .of_subresources(SubresourceRange::level_of_layer(
                 target.mip_level,
