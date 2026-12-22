@@ -13,6 +13,9 @@ use std::time::Instant;
 use parking_lot::Mutex;
 use streamlib_runtime_client_contract::streamlib_runtime_directory::StreamlibRuntimeDirectory;
 
+use crate::core::compiler::node_thread_shutdown::{
+    NodeThreadsAProjectAbandoned, the_abandoned_node_threads_still_running,
+};
 use crate::core::context::GpuContext;
 use crate::core::runtime::MachineName;
 use crate::core::runtime::RuntimeUniqueId;
@@ -47,6 +50,7 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
         Mutex<Vec<LoadedProjectOutOfTheTableUntilItsEndIsRecorded>>,
     /// The one GPU context, created by the first project that starts.
     pub(super) gpu_context_created_by_the_first_project_start: Mutex<Option<GpuContext>>,
+    pub(super) threads_ended_projects_abandoned: Mutex<ThreadsEndedProjectsAbandoned>,
     pub(super) setup_hooks: Mutex<SetupHooksOfTheEngine>,
     /// The lend directory the host handed this runtime.
     pub(crate) node_interpreter_lend_directory: RuntimeUnitPathTheHostHandsTheEngineOnce,
@@ -127,7 +131,63 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
     pub(super) process_logging_pathway_hold: crate::core::logging::ProcessLoggingPathwayHold,
 }
 
+/// The threads the projects that ended in this engine abandoned, each of which
+/// still holds the engine.
+#[derive(Default)]
+pub(crate) struct ThreadsEndedProjectsAbandoned {
+    node_threads: Vec<NodeThreadsAProjectAbandoned>,
+    a_teardown_was_abandoned: bool,
+}
+
+impl ThreadsEndedProjectsAbandoned {
+    /// Whether one of them may still be running.
+    fn may_one_still_run(&self) -> bool {
+        self.a_teardown_was_abandoned
+            || self
+                .node_threads
+                .iter()
+                .any(|threads| !the_abandoned_node_threads_still_running(threads).is_empty())
+    }
+}
+
 impl EngineResourcesSharedByEveryProject {
+    /// Note the threads a project that ends abandoned: `node_threads`, and the
+    /// one tearing it down where `its_teardown_was_abandoned`.
+    pub(crate) fn note_the_threads_an_ended_project_abandoned(
+        &self,
+        node_threads: NodeThreadsAProjectAbandoned,
+        its_teardown_was_abandoned: bool,
+    ) {
+        let still_running = !the_abandoned_node_threads_still_running(&node_threads).is_empty();
+        let mut abandoned = self.threads_ended_projects_abandoned.lock();
+        abandoned.a_teardown_was_abandoned |= its_teardown_was_abandoned;
+        if still_running {
+            abandoned.node_threads.push(node_threads);
+        }
+    }
+
+    /// Keep this engine for the life of the process where a thread a project
+    /// abandoned may still hold it, so that thread's return never tears the GPU
+    /// down as the process exits.
+    pub(super) fn outlive_every_abandoned_thread_still_running(self: &Arc<Self>) {
+        if !self
+            .threads_ended_projects_abandoned
+            .lock()
+            .may_one_still_run()
+        {
+            return;
+        }
+        tracing::warn!(
+            "a thread a project abandoned is still running, so the engine is kept until this \
+             process exits"
+        );
+        // An engine never dropped never gives the standard streams back.
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        self.process_logging_pathway_hold
+            .stop_intercepting_the_standard_streams();
+        std::mem::forget(Arc::clone(self));
+    }
+
     pub(crate) fn gpu_context_view_for_a_starting_project(
         &self,
         make_the_starting_projects_view: impl FnOnce(&GpuContext) -> Result<GpuContext>,

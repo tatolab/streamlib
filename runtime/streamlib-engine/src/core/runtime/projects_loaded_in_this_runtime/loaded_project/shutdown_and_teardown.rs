@@ -177,6 +177,14 @@ impl LoadedProjectInThisRuntime {
                     .keep_the_states_of_a_project_that_ended(self.project_id())
             }
         }
+        self.engine_resources_shared_by_every_project
+            .note_the_threads_an_ended_project_abandoned(
+                self.compiler.node_threads_it_abandoned(),
+                matches!(
+                    how_it_ended,
+                    HowALoadedProjectEnded::AbandonedByItsTeardownWatchdog { .. }
+                ),
+            );
         let the_end_of_this_project = Arc::clone(&self.the_end_of_this_project);
         drop(self);
         the_end_of_this_project.mark(how_it_ended);

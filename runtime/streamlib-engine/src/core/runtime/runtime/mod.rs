@@ -248,6 +248,8 @@ impl Drop for Runner {
         if let Err(shut_down_failure) = self.shut_down() {
             tracing::error!("the engine shut down with a failure: {shut_down_failure}");
         }
+        self.engine_resources_shared_by_every_project
+            .outlive_every_abandoned_thread_still_running();
     }
 }
 

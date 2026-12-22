@@ -787,7 +787,7 @@ fn a_forced_machine_shutdown_abandons_a_held_native_callback_an_unload_is_waitin
     let (unload_returned, the_unload_has_returned) = std::sync::mpsc::channel();
     let unloading_runner = Arc::clone(&runner);
     let unload_began = std::time::Instant::now();
-    std::thread::spawn(move || {
+    let unload = std::thread::spawn(move || {
         let outcome = unloading_runner.unload_project("holding");
         let _ = unload_returned.send((outcome, unload_began.elapsed()));
     });
@@ -804,6 +804,8 @@ fn a_forced_machine_shutdown_abandons_a_held_native_callback_an_unload_is_waitin
 
     let (_ended_reporting, unloaded_in) =
         unload_outcome.expect("the unload never returned after the machine's shutdown was forced");
+    unload.join().expect("the unload's thread ends");
+    wait_until_every_abandoned_thread_returned(&holding);
     assert_eq!(
         holding.this_projects_shutdown_escalation().escalation(),
         RuntimeShutdownEscalation::Forced
@@ -818,6 +820,84 @@ fn a_forced_machine_shutdown_abandons_a_held_native_callback_an_unload_is_waitin
         "the held callback's thread is abandoned, not joined"
     );
     assert!(runner.ids_of_the_loaded_projects().is_empty());
+}
+
+fn wait_until_every_abandoned_thread_returned(project: &LoadedProjectInThisRuntime) {
+    let returned_by = std::time::Instant::now() + Duration::from_secs(10);
+    while !project
+        .node_threads_abandoned_and_still_running()
+        .is_empty()
+    {
+        assert!(
+            std::time::Instant::now() < returned_by,
+            "the abandoned thread never returned"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// An engine dropped above a node thread it abandoned outlives that thread:
+/// the thread's return, which may come as the process exits, drops neither the
+/// engine nor its GPU context. One whose abandoned threads have all returned is
+/// torn down as any other.
+#[test]
+#[serial]
+fn an_engine_outlives_a_node_thread_it_abandoned() {
+    use crate::core::nodes::{NODE_REGISTRY, NodeSpec};
+
+    for the_thread_returns_before_the_engine_drops in [false, true] {
+        let _machine_level_cleared =
+            crate::core::runtime::TheMachinesShutdownEscalationClearedOnDrop::clear_now_and_on_drop(
+            );
+        THE_HELD_CALLBACK_HAS_BEGUN.store(false, Ordering::SeqCst);
+        THE_HELD_CALLBACK_MAY_RETURN.store(false, Ordering::SeqCst);
+        NODE_REGISTRY.register::<CallbackHeldUntilTheTestLetsGo::Node>();
+        let project_directory = a_project_directory_this_test_owns();
+        let runner = Runner::new().expect("Runner::new");
+        let engine = Arc::downgrade(&runner.engine_resources_shared_by_every_project);
+        let holding = an_empty_project_loaded_into(&runner, project_directory.path(), "holding");
+        holding
+            .add_node(NodeSpec::new(
+                CallbackHeldUntilTheTestLetsGo::node_class_import_path(),
+                serde_json::json!({}),
+            ))
+            .expect("the holding source is added");
+        holding.start().expect("the project starts");
+        let callback_begun_by = std::time::Instant::now() + Duration::from_secs(30);
+        while !THE_HELD_CALLBACK_HAS_BEGUN.load(Ordering::SeqCst) {
+            assert!(
+                std::time::Instant::now() < callback_begun_by,
+                "the holding source never entered its callback"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        crate::core::runtime::escalate_the_machines_shutdown_for_a_delivered_signal("unit test");
+        crate::core::runtime::escalate_the_machines_shutdown_for_a_delivered_signal("unit test");
+        let _reported = runner.unload_project("holding");
+        assert_eq!(holding.node_threads_abandoned_and_still_running().len(), 1);
+        let abandoned = holding.compiler.node_threads_it_abandoned();
+        if the_thread_returns_before_the_engine_drops {
+            THE_HELD_CALLBACK_MAY_RETURN.store(true, Ordering::SeqCst);
+            wait_until_every_abandoned_thread_returned(&holding);
+        }
+        drop(holding);
+        drop(runner);
+        THE_HELD_CALLBACK_MAY_RETURN.store(true, Ordering::SeqCst);
+        for thread in abandoned.lock().drain(..) {
+            thread
+                .join_handle
+                .join()
+                .expect("the abandoned thread returns");
+        }
+
+        assert_eq!(
+            engine.upgrade().is_some(),
+            !the_thread_returns_before_the_engine_drops,
+            "the_thread_returns_before_the_engine_drops: \
+             {the_thread_returns_before_the_engine_drops}"
+        );
+    }
 }
 
 /// A project loaded while the machine is shutting every project down is
