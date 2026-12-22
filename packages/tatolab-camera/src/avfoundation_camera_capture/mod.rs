@@ -40,7 +40,7 @@ use tatolab_module_sdk::{
 use self::camera_access::{
     CameraAccess, CameraAccessPrompting, authorize_the_camera_without_waiting_for_the_user,
 };
-use self::place_in_the_cameras_sequence::{DeliveredCameraFrame, PlaceInTheCamerasSequence};
+use self::place_in_the_cameras_sequence::PlaceInTheCamerasSequence;
 use crate::avfoundation_video_output_settings::{
     ensure_core_video_pixel_format_dictionary_is_built, video_settings_delivering,
 };
@@ -571,14 +571,7 @@ impl AvFoundationFrameDelivery {
         };
         let place = capture_progress
             .place_in_the_cameras_sequence
-            .of_a_delivered_frame(DeliveredCameraFrame {
-                presentation_ns: device_stamp_ns,
-                // SAFETY: a live sample buffer the output handed the delegate.
-                stated_duration_ns: nanoseconds_of_a_core_media_time(unsafe {
-                    sample_buffer.duration()
-                }),
-                arrival_ns: dequeue_instant_ns,
-            });
+            .of_a_delivered_frame(device_stamp_ns, dequeue_instant_ns);
         let published =
             self.module_host
                 .write_on_a_device_frame(place, timestamp.timestamp_ns(), || {
@@ -836,17 +829,18 @@ impl AvFoundationFrameDelivery {
                 &CMClock::host_time_clock(),
             )
         };
-        nanoseconds_of_a_core_media_time(host_time)
+        nanoseconds_of_a_host_time(host_time)
     }
 }
 
-/// A valid time in nanoseconds. The host clock's times are `mach_absolute_time`
-/// scaled to seconds, so one of them is the instant `CLOCK_UPTIME_RAW` reads.
-fn nanoseconds_of_a_core_media_time(time: CMTime) -> Option<i64> {
-    if !time.flags.contains(CMTimeFlags::Valid) || time.timescale <= 0 {
+/// A valid host-clock time in nanoseconds. The host clock's times are
+/// `mach_absolute_time` scaled to seconds, so this is the instant
+/// `CLOCK_UPTIME_RAW` reads.
+fn nanoseconds_of_a_host_time(host_time: CMTime) -> Option<i64> {
+    if !host_time.flags.contains(CMTimeFlags::Valid) || host_time.timescale <= 0 {
         return None;
     }
-    let nanoseconds = i128::from(time.value) * 1_000_000_000 / i128::from(time.timescale);
+    let nanoseconds = i128::from(host_time.value) * 1_000_000_000 / i128::from(host_time.timescale);
     i64::try_from(nanoseconds).ok()
 }
 
