@@ -1,6 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use objc2::ClassType;
+
 use super::*;
 
 fn a_format(
@@ -99,4 +101,27 @@ fn listing_cameras_succeeds_with_or_without_one_attached() {
     let unique: std::collections::HashSet<&str> =
         devices.iter().map(|(id, _)| id.as_str()).collect();
     assert_eq!(unique.len(), devices.len());
+}
+
+#[test]
+fn a_frame_the_session_dropped_takes_its_place_in_the_cameras_sequence() {
+    let mut place = PlaceInTheCamerasSequence::default();
+    let first_delivered = place.take_the_next_frames();
+    let _dropped = place.take_the_next_frames();
+    let delivered_after_the_drop = place.take_the_next_frames();
+    assert_eq!((first_delivered, delivered_after_the_drop), (0, 2));
+}
+
+#[test]
+fn the_delegate_answers_for_each_frame_the_session_delivers_and_each_it_drops() {
+    let delegate_class = TatolabCameraSampleBufferDelegate::class();
+    for selector in [
+        sel!(captureOutput:didOutputSampleBuffer:fromConnection:),
+        sel!(captureOutput:didDropSampleBuffer:fromConnection:),
+    ] {
+        assert!(
+            delegate_class.instance_method(selector).is_some(),
+            "AVFoundation calls {selector} only on a delegate that implements it"
+        );
+    }
 }

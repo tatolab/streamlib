@@ -18,8 +18,7 @@ use objc2::{AnyThread, DefinedClass, define_class, msg_send, sel};
 use objc2_av_foundation::{
     AVAuthorizationStatus, AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceDiscoverySession,
     AVCaptureDeviceFormat, AVCaptureDeviceInput, AVCaptureDevicePosition,
-    AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureDeviceWasDisconnectedNotification,
-    AVCaptureOutput, AVCaptureSession, AVCaptureSessionRuntimeErrorNotification,
+    AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureOutput, AVCaptureSession,
     AVCaptureVideoDataOutput, AVCaptureVideoDataOutputSampleBufferDelegate, AVMediaTypeVideo,
 };
 use objc2_core_foundation::CFRetained;
@@ -573,6 +572,24 @@ struct AvFoundationCaptureProgress {
     /// Logged once while it repeats.
     last_refusal_logged: Option<String>,
     delivered_extent: CameraDeliveredExtent,
+    place_in_the_cameras_sequence: PlaceInTheCamerasSequence,
+}
+
+/// The place of the session's next frame among every frame it said it captured, delivered or
+/// dropped. AVFoundation numbers no frame but calls its delegate once for each, so counting those
+/// calls is the camera's own sequence, which no jitter or slip of a presentation time moves.
+#[derive(Debug, Default)]
+struct PlaceInTheCamerasSequence {
+    next_frame: u64,
+}
+
+impl PlaceInTheCamerasSequence {
+    /// The place of the frame the session just delivered or dropped.
+    fn take_the_next_frames(&mut self) -> u64 {
+        let place = self.next_frame;
+        self.next_frame += 1;
+        place
+    }
 }
 
 /// What the sample-buffer delegate delivers each frame through.
@@ -597,7 +614,7 @@ unsafe impl Sync for SynchronizationClockOfTheSession {}
 
 impl AvFoundationFrameDelivery {
     /// Adopt one sample buffer's IOSurface, convert it into a texture from the
-    /// node's output pool and publish it. Runs on the session's serial
+    /// node's output pool and publish it, on the project's beat. Runs on the session's serial
     /// sample-buffer queue.
     fn deliver(&self, sample_buffer: &CMSampleBuffer) {
         let dequeue_instant_ns = monotonic_now_ns();
@@ -611,11 +628,19 @@ impl AvFoundationFrameDelivery {
         let Ok(mut capture_progress) = self.capture_progress.lock() else {
             return;
         };
-        match self.publish_one_frame(
-            &mut capture_progress,
-            sample_buffer,
-            timestamp.timestamp_ns(),
-        ) {
+        let place = capture_progress
+            .place_in_the_cameras_sequence
+            .take_the_next_frames();
+        let published =
+            self.module_host
+                .write_on_a_device_frame(place, timestamp.timestamp_ns(), || {
+                    self.publish_one_frame(
+                        &mut capture_progress,
+                        sample_buffer,
+                        timestamp.timestamp_ns(),
+                    )
+                });
+        match published {
             Ok(()) => {
                 capture_progress.reporting_window.frames_published += 1;
                 capture_progress.frames_published_in_total += 1;
@@ -643,7 +668,27 @@ impl AvFoundationFrameDelivery {
                 }
             }
         }
-        let reporting_window = &mut capture_progress.reporting_window;
+        self.report_a_full_window(&mut capture_progress.reporting_window);
+    }
+
+    /// Count a frame the session dropped before delivering it, so the project's beat skips its
+    /// tick. Runs on the session's serial sample-buffer queue.
+    fn pass_over_a_dropped_frame(&self) {
+        if !self.is_delivering.load(Ordering::Acquire) {
+            return;
+        }
+        let Ok(mut capture_progress) = self.capture_progress.lock() else {
+            return;
+        };
+        capture_progress
+            .place_in_the_cameras_sequence
+            .take_the_next_frames();
+        capture_progress.reporting_window.frames_dropped += 1;
+        self.report_a_full_window(&mut capture_progress.reporting_window);
+    }
+
+    /// Log what a reporting window saw once it is full, and start the next.
+    fn report_a_full_window(&self, reporting_window: &mut CaptureLoopReportingWindow) {
         if reporting_window.frames_published + reporting_window.frames_dropped
             >= FRAMES_BETWEEN_REPORTS
         {
@@ -859,8 +904,8 @@ fn nanoseconds_of_a_host_time(host_time: CMTime) -> Option<i64> {
 }
 
 define_class!(
-    /// The data output's delegate: hands every sample buffer to the capture's
-    /// frame delivery.
+    /// The data output's delegate: hands every sample buffer, and every drop, to
+    /// the capture's frame delivery.
     #[unsafe(super(NSObject))]
     #[name = "TatolabCameraSampleBufferDelegate"]
     #[ivars = Arc<AvFoundationFrameDelivery>]
@@ -877,6 +922,16 @@ define_class!(
             _connection: &AVCaptureConnection,
         ) {
             self.ivars().deliver(sample_buffer);
+        }
+
+        #[unsafe(method(captureOutput:didDropSampleBuffer:fromConnection:))]
+        fn capture_output_did_drop_sample_buffer(
+            &self,
+            _output: &AVCaptureOutput,
+            _sample_buffer: &CMSampleBuffer,
+            _connection: &AVCaptureConnection,
+        ) {
+            self.ivars().pass_over_a_dropped_frame();
         }
     }
 );
@@ -960,6 +1015,7 @@ impl AvFoundationZeroCopyCameraCapture {
                 frames_published_in_total: 0,
                 last_refusal_logged: None,
                 delivered_extent: CameraDeliveredExtent::negotiated(format.width, format.height),
+                place_in_the_cameras_sequence: PlaceInTheCamerasSequence::default(),
             }),
         });
         let capture_session_control = Arc::new(Mutex::new(AvFoundationCaptureSessionControl {
