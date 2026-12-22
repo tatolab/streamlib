@@ -25,7 +25,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 
 use super::contents_edits_awaiting_their_answer::ContentsEditAnswerNoted;
 use super::{
-    ESCALATE_REQUESTS_QUEUED_PER_HELPER, EscalateRequestDispatch, IncomingSubprocessFrame,
+    ESCALATE_OP_DECLARING_A_FRAME_PROGRAM, ESCALATE_REQUESTS_QUEUED_PER_HELPER,
+    EscalateRequestDispatch, IncomingSubprocessFrame,
     ParentSideOfOneSubprocessBridgeSharedByItsThreads, classify_an_incoming_subprocess_frame,
     read_frame, read_frame_and_its_bytes, write_frame,
 };
@@ -440,8 +441,9 @@ pub(super) fn spawn_the_native_escalate_worker(
 /// Answer each escalate request the helper's native code sends, in arrival
 /// order, until the socket closes or the subprocess is given up on.
 ///
-/// Only escalate requests travel here; any other frame is refused with an
-/// answer, so a native caller never waits on one that cannot come.
+/// Only escalate requests travel here, and no pass list, whose order among
+/// the node's ticks the escalate worker keeps; anything else is refused with
+/// an answer, so a native caller never waits on one that cannot come.
 fn native_escalate_worker_loop(
     native_escalate_project: UnixStream,
     parent_side: &ParentSideOfOneSubprocessBridgeSharedByItsThreads,
@@ -472,6 +474,18 @@ fn native_escalate_worker_loop(
             return;
         }
         let answer = match classify_an_incoming_subprocess_frame(&request) {
+            IncomingSubprocessFrame::EscalateRequestAwaitingAnAnswer
+                if request["op"] == ESCALATE_OP_DECLARING_A_FRAME_PROGRAM =>
+            {
+                Some(refusal_of_an_escalate_request(
+                    &request,
+                    format!(
+                        "the native escalate socket does not carry \
+                         {ESCALATE_OP_DECLARING_A_FRAME_PROGRAM}: a node's pass lists run in \
+                         the order its bridge's own socket carries them"
+                    ),
+                ))
+            }
             IncomingSubprocessFrame::EscalateRequestAwaitingAnAnswer
             | IncomingSubprocessFrame::EscalateRequestBuildingAKernel => {
                 escalate_request_dispatch(&request)

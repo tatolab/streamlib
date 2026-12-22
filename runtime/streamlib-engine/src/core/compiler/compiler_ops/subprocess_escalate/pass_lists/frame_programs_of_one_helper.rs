@@ -227,21 +227,37 @@ impl FrameProgramsOfOneHelper {
     }
 
     /// Note the names the program `program_id` now holds textures under,
-    /// answering those it held before that neither it nor any other program
-    /// of the helper names now.
-    fn note_the_names_held_by(&self, program_id: u64, names: Vec<String>) -> Vec<String> {
-        let mut names_held_by_program_id = self.locked_names_held_by_program_id();
-        let held_before = names_held_by_program_id
-            .insert(program_id, names)
-            .unwrap_or_default();
-        held_before
-            .into_iter()
-            .filter(|name| {
-                !names_held_by_program_id
-                    .values()
-                    .any(|names| names.contains(name))
-            })
-            .collect()
+    /// having `let_go_of` release what is held under those it held before
+    /// that neither it nor any other program of the helper names now. Each
+    /// of those stays the program's until its textures are let go of, so a
+    /// one-shot on the escalate worker takes none of them up in between.
+    fn note_the_names_held_by(
+        &self,
+        program_id: u64,
+        names: Vec<String>,
+        let_go_of: impl FnOnce(&[String]),
+    ) {
+        let no_longer_named: Vec<String> = {
+            let mut names_held_by_program_id = self.locked_names_held_by_program_id();
+            let held_before = names_held_by_program_id
+                .insert(program_id, names.clone())
+                .unwrap_or_default();
+            let no_longer_named: Vec<String> = held_before
+                .into_iter()
+                .filter(|name| {
+                    !names_held_by_program_id
+                        .values()
+                        .any(|names| names.contains(name))
+                })
+                .collect();
+            if let Some(held) = names_held_by_program_id.get_mut(&program_id) {
+                held.extend(no_longer_named.iter().cloned());
+            }
+            no_longer_named
+        };
+        let_go_of(&no_longer_named);
+        self.locked_names_held_by_program_id()
+            .insert(program_id, names);
     }
 }
 
@@ -497,17 +513,19 @@ fn install(
     program: &mut FrameProgramRetained,
     declaration: FrameProgramOfOneEpoch,
 ) {
-    let no_longer_named = registry
+    registry
         .frame_programs_of_the_helper()
         .note_the_names_held_by(
             program_id,
             declaration.resolved.names_the_engine_holds_textures_under(),
+            |no_longer_named| {
+                let_go_of_what_the_pass_lists_hold_under(
+                    sandbox,
+                    registry,
+                    no_longer_named.iter().map(String::as_str),
+                );
+            },
         );
-    let_go_of_what_the_pass_lists_hold_under(
-        sandbox,
-        registry,
-        no_longer_named.iter().map(String::as_str),
-    );
     program.current = Some(declaration);
     program.invalidated = None;
 }
@@ -991,4 +1009,29 @@ fn stop_waiting_for_the_ticks_past(
 /// `duration` in nanoseconds, the most a `u64` holds where it is longer.
 pub(crate) fn nanoseconds_of(duration: std::time::Duration) -> u64 {
     u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_a_program_drops_stays_its_own_until_its_textures_are_let_go_of() {
+        let programs = FrameProgramsOfOneHelper::default();
+        let names = |names: &[&str]| names.iter().map(|name| name.to_string()).collect();
+        programs.note_the_names_held_by(1, names(&["kept", "dropped", "shared"]), |none| {
+            assert!(none.is_empty(), "{none:?}");
+        });
+        programs.note_the_names_held_by(2, names(&["shared"]), |_| {});
+        let mut let_go_of = Vec::new();
+        programs.note_the_names_held_by(1, names(&["kept", "added"]), |no_longer_named| {
+            let_go_of = no_longer_named.to_vec();
+            for name in ["kept", "added", "dropped", "shared"] {
+                assert!(programs.a_program_holds_textures_under(name), "{name}");
+            }
+        });
+        assert_eq!(let_go_of, ["dropped"]);
+        assert!(!programs.a_program_holds_textures_under("dropped"));
+        assert!(programs.a_program_holds_textures_under("shared"));
+    }
 }
