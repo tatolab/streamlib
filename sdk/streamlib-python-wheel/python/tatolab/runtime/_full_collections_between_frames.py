@@ -1,7 +1,8 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A helper runs Python's full garbage collections between its node's frames, never inside one."""
+"""A helper runs Python's full garbage collections between its node's frames, where its scheduling
+loop runs them, and once a tick of its own for a node that runs itself."""
 
 from __future__ import annotations
 
@@ -31,11 +32,15 @@ class FullCollectionsBetweenFrames:
 
     def start(self) -> None:
         """Take over the full collections, scanning everything made so far; does nothing for a
-        node that turned the collector off."""
+        node that turned the collector off, nor on a Python that has no full collections of its own
+        and scans its oldest objects a little at a time, as 3.14.0 does: its threshold for them is
+        0."""
         if self._thresholds_before is not None or not gc.isenabled():
             return
-        self._thresholds_before = gc.get_threshold()
-        youngest, middle, _ = self._thresholds_before
+        youngest, middle, oldest = gc.get_threshold()
+        if oldest == 0:
+            return
+        self._thresholds_before = (youngest, middle, oldest)
         gc.set_threshold(youngest, middle, NO_FULL_COLLECTION_STARTS_BY_ITSELF)
         self._collect_everything()
 

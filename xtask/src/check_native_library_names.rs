@@ -21,6 +21,15 @@ pub struct NativeLibraryNameScan {
     pub violations: Vec<String>,
 }
 
+/// One crate's manifest as the gate reads it.
+#[derive(Debug, Clone)]
+pub struct CrateManifest {
+    pub manifest_path: String,
+    pub cargo_toml: String,
+    /// The text of the `pyproject.toml` beside it, where one is.
+    pub pyproject_toml: Option<String>,
+}
+
 /// Run the gate over every crate that builds a cdylib.
 pub fn run(workspace_root: &Path) -> Result<()> {
     let mut manifests = Vec::new();
@@ -43,7 +52,11 @@ pub fn run(workspace_root: &Path) -> Result<()> {
             .is_file()
             .then(|| read(&pyproject_path))
             .transpose()?;
-        manifests.push((manifest_path.clone(), read(&manifest_path)?, pyproject));
+        manifests.push(CrateManifest {
+            cargo_toml: read(&manifest_path)?,
+            pyproject_toml: pyproject,
+            manifest_path,
+        });
     }
     let scan = scan(&manifests)?;
     crate::ensure_source_walking_gate_read_source(
@@ -65,20 +78,24 @@ pub fn run(workspace_root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Every cdylib among `manifests` — a `Cargo.toml` path, its text, and the text of the
-/// `pyproject.toml` beside it — whose name another has, or whose Python module is not
+/// Every cdylib among `manifests` whose name another has, or whose Python module is not
 /// imported by that name.
-pub fn scan(manifests: &[(String, String, Option<String>)]) -> Result<NativeLibraryNameScan> {
+pub fn scan(manifests: &[CrateManifest]) -> Result<NativeLibraryNameScan> {
     let mut scan = NativeLibraryNameScan::default();
     let mut manifests_by_library_name: BTreeMap<String, Vec<&str>> = BTreeMap::new();
-    for (manifest_path, manifest, pyproject) in manifests {
+    for CrateManifest {
+        manifest_path,
+        cargo_toml,
+        pyproject_toml,
+    } in manifests
+    {
         let manifest: toml::Value =
-            toml::from_str(manifest).with_context(|| format!("parse {manifest_path}"))?;
+            toml::from_str(cargo_toml).with_context(|| format!("parse {manifest_path}"))?;
         let Some(library_name) = cdylib_name_of(&manifest) else {
             continue;
         };
         scan.cdylib_manifests_scanned += 1;
-        if let Some(pyproject) = pyproject {
+        if let Some(pyproject) = pyproject_toml {
             let pyproject: toml::Value = toml::from_str(pyproject)
                 .with_context(|| format!("parse the pyproject.toml beside {manifest_path}"))?;
             if let Some(module_name) = maturin_module_name_of(&pyproject)
@@ -141,19 +158,15 @@ fn maturin_module_name_of(pyproject: &toml::Value) -> Option<&str> {
 mod tests {
     use super::*;
 
-    fn a_package(
-        folder: &str,
-        library_name: &str,
-        module_name: &str,
-    ) -> (String, String, Option<String>) {
-        (
-            format!("packages/{folder}/Cargo.toml"),
-            format!(
+    fn a_package(folder: &str, library_name: &str, module_name: &str) -> CrateManifest {
+        CrateManifest {
+            manifest_path: format!("packages/{folder}/Cargo.toml"),
+            cargo_toml: format!(
                 "[package]\nname = \"{folder}\"\n[lib]\nname = \"{library_name}\"\n\
                  crate-type = [\"cdylib\", \"rlib\"]\n"
             ),
-            Some(format!("[tool.maturin]\nmodule-name = \"{module_name}\"\n")),
-        )
+            pyproject_toml: Some(format!("[tool.maturin]\nmodule-name = \"{module_name}\"\n")),
+        }
     }
 
     #[test]
@@ -183,10 +196,13 @@ mod tests {
     #[test]
     fn a_crate_that_builds_no_cdylib_is_not_named() {
         let rlib = "[package]\nname = \"a\"\n[lib]\nname = \"same\"\ncrate-type = [\"rlib\"]\n";
-        let scan = scan(&[
-            ("a/Cargo.toml".to_owned(), rlib.to_owned(), None),
-            ("b/Cargo.toml".to_owned(), rlib.to_owned(), None),
-        ])
+        let scan = scan(
+            &["a/Cargo.toml", "b/Cargo.toml"].map(|manifest_path| CrateManifest {
+                manifest_path: manifest_path.to_owned(),
+                cargo_toml: rlib.to_owned(),
+                pyproject_toml: None,
+            }),
+        )
         .unwrap();
         assert_eq!(scan.cdylib_manifests_scanned, 0);
         assert!(scan.violations.is_empty());

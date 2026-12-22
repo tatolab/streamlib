@@ -526,7 +526,7 @@ impl Iceoryx2Node {
                          '{board_service_name}' notifies: {refusal:?}"
                     ))
                 })
-            })??;
+            })?;
         let listener =
             crate::iceoryx2::bind_an_iceoryx2_listener_outside_every_child_process_start(
                 &step_progress_event_service,
@@ -561,7 +561,7 @@ impl Iceoryx2Node {
                          '{board_service_name}' notifies: {refusal:?}"
                     ))
                 })
-            })??;
+            })?;
         ProjectStepProgressNotifier::notifying(board_service_name, step_progress_event_service)
     }
 
@@ -575,17 +575,17 @@ impl Iceoryx2Node {
         create_or_open: impl FnOnce(
             iceoryx2::service::builder::event::Builder<ipc_threadsafe::Service>,
         ) -> Result<ProjectStepProgressEventService>,
-    ) -> Result<Result<ProjectStepProgressEventService>> {
+    ) -> Result<ProjectStepProgressEventService> {
         let node = self.inner.lock();
-        let iceoryx2_service_name =
-            iceoryx2_service_name_of(&format!("{board_service_name}/step-progress"))?;
-        Ok(create_or_open(
-            node.service_builder(&iceoryx2_service_name)
-                .event()
-                .max_notifiers(PROJECT_CLOCK_BOARD_MAX_READERS + 1)
-                .max_listeners(1)
-                .max_nodes(PROJECT_CLOCK_BOARD_MAX_NODES),
-        ))
+        create_or_open(event_service_builder(
+            &node,
+            &format!("{board_service_name}/step-progress"),
+            EventServiceLimits {
+                max_notifiers: PROJECT_CLOCK_BOARD_MAX_READERS + 1,
+                max_listeners: 1,
+                max_nodes: PROJECT_CLOCK_BOARD_MAX_NODES,
+            },
+        )?)
     }
 
     /// Listen for each publish on the clock board a helper's project published.
@@ -632,7 +632,7 @@ impl Iceoryx2Node {
         Ok(create_or_open(each_publish_event_service_builder(
             &node,
             board_service_name,
-            EachPublishEventLimits {
+            EventServiceLimits {
                 max_notifiers: 1,
                 max_listeners: PROJECT_CLOCK_BOARD_MAX_READERS,
                 max_nodes: PROJECT_CLOCK_BOARD_MAX_NODES,
@@ -668,10 +668,10 @@ fn event_service_name_each_publish_on_notifies(service_name: &str) -> String {
     format!("{service_name}/each-publish")
 }
 
-/// The notifiers, listeners and nodes the event each publish on a service
-/// notifies admits, which every opener presents.
+/// The notifiers, listeners and nodes an event service admits, which every
+/// opener presents.
 #[derive(Debug, Clone, Copy)]
-struct EachPublishEventLimits {
+struct EventServiceLimits {
     max_notifiers: usize,
     max_listeners: usize,
     max_nodes: usize,
@@ -682,12 +682,23 @@ struct EachPublishEventLimits {
 fn each_publish_event_service_builder(
     node: &Node<ipc_threadsafe::Service>,
     published_service_name: &str,
-    limits: EachPublishEventLimits,
+    limits: EventServiceLimits,
+) -> Result<iceoryx2::service::builder::event::Builder<ipc_threadsafe::Service>> {
+    event_service_builder(
+        node,
+        &event_service_name_each_publish_on_notifies(published_service_name),
+        limits,
+    )
+}
+
+/// The builder of the event service named `event_service_name`, with `limits`.
+fn event_service_builder(
+    node: &Node<ipc_threadsafe::Service>,
+    event_service_name: &str,
+    limits: EventServiceLimits,
 ) -> Result<iceoryx2::service::builder::event::Builder<ipc_threadsafe::Service>> {
     Ok(node
-        .service_builder(&iceoryx2_service_name_of(
-            &event_service_name_each_publish_on_notifies(published_service_name),
-        )?)
+        .service_builder(&iceoryx2_service_name_of(event_service_name)?)
         .event()
         .max_notifiers(limits.max_notifiers)
         .max_listeners(limits.max_listeners)

@@ -829,7 +829,7 @@ impl Drop for SubprocessBridge {
         // The frame program worker is woken from its wait to see the give-up, and
         // runs no tick after the wait for its running one below.
         self.parent_side.shut_the_socket_down();
-        // The escalate worker may be waiting on a service for a helper that is
+        // The native escalate worker may be waiting on a service for a helper that is
         // gone, and whoever joins that worker would wait with it.
         self.shared_native_service_leases
             .give_up_waiting_as_the_helper_stops();
