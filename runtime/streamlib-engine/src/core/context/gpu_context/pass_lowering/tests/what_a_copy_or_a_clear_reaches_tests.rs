@@ -1,8 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What a copy between a buffer and a cube with a mip chain counts as
-//! touching: the one level of the one face its pixels are, and no other.
+//! What a copy and a clear of a cube with a mip chain count as touching: one
+//! with a buffer the one level of the one face its pixels are and no other, one
+//! between textures and a clear every level of every face.
 
 use std::ops::Range;
 
@@ -13,7 +14,8 @@ use super::super::super::render_graph_compile::{
 use super::super::super::render_graph_of_the_lowered_passes::RenderGraphOfAPassList;
 use super::super::SurfaceHeldByTheEngine;
 use super::*;
-use crate::core::rhi::{PixelFormat, TextureDescriptor};
+use crate::core::rhi::{PixelFormat, TextureDescriptor, VulkanLayout};
+use crate::vulkan::rhi::{StagesAndAccesses, VulkanAccess, VulkanStage};
 
 /// The levels of the cube, whose second is [`SIDE`]² for a draw to cover.
 const LEVELS: u32 = 2;
@@ -85,6 +87,23 @@ impl ListOverACubeAndABuffer {
                 ],
             ))
             .expect("the copy declares");
+    }
+
+    /// Clear the cube, naming the first level of its first face alone.
+    fn clear_naming_one_level(&mut self) {
+        let cleared = ResourceAccess::of(
+            self.cube,
+            AccessUsage::TransferDestination,
+            PassStages::TRANSFER,
+        )
+        .of_subresources(SubresourceRange::level_of_layer(0, 0));
+        self.bound
+            .push(pass_of(
+                "clear",
+                PassKind::Clear(ClearValue::Color([0.0; 4])),
+                vec![cleared],
+            ))
+            .expect("the clear declares");
     }
 
     /// Draw over the second level of the cube's third face, `load`ing it.
@@ -246,4 +265,52 @@ fn a_draw_into_a_level_no_buffer_copy_reads_is_culled() {
     list.copy("download", list.cube, landing);
 
     assert_eq!(list.compiled().expect("the graph compiles").order, [0, 2]);
+}
+
+/// Fail-without-fix: have a clear reach the level it names alone, and the draw
+/// keeping another waits for nothing and starts as over one nothing wrote.
+#[test]
+fn a_clear_naming_one_level_writes_every_level_of_every_face() {
+    let Some(mut list) = ListOverACubeAndABuffer::new(false) else {
+        println!("a_clear_naming_one_level_writes_every_level: no GPU, skipping");
+        return;
+    };
+    list.clear_naming_one_level();
+    list.draw_into_a_level_no_buffer_copy_reaches(LoadOp::Load);
+
+    assert_eq!(
+        reached_by_the_textures_of(&list.lowered()),
+        [(0..LEVELS, 0..6)]
+    );
+    let compiled = list.compiled().expect("the graph compiles");
+    assert_eq!(compiled.attachment_starts[1], [AttachmentStart::Loaded]);
+    let [barrier] = &compiled.barriers_before[1].images[..] else {
+        panic!("the draw is behind other than one barrier");
+    };
+    assert_eq!(
+        (barrier.levels.clone(), barrier.layers.clone()),
+        (1..2, 2..3)
+    );
+    assert_eq!(barrier.old_layout, VulkanLayout::TRANSFER_DST_OPTIMAL);
+    assert!(barrier.src.covers(StagesAndAccesses::of(
+        VulkanStage::ALL_TRANSFER,
+        VulkanAccess::TRANSFER_WRITE
+    )));
+}
+
+/// Fail-without-fix: have a clear reach the level it names alone, and the draw
+/// runs for the copy that reads its level after the clear overwrote it.
+#[test]
+fn a_draw_into_a_level_a_clear_does_not_name_is_culled_where_the_clear_overwrites_it() {
+    let Some(mut list) = ListOverACubeAndABuffer::new(true) else {
+        println!("a_draw_into_a_level_a_clear_does_not_name: no GPU, skipping");
+        return;
+    };
+    list.draw_into_a_level_no_buffer_copy_reaches(LoadOp::Clear(ClearValue::Color([0.0; 4])));
+    list.clear_naming_one_level();
+    let twin = a_cube(&list.gpu);
+    let twin = bound_texture(&mut list.bound, "twin", &twin);
+    list.copy("duplicate", list.cube, twin);
+
+    assert_eq!(list.compiled().expect("the graph compiles").order, [1, 2]);
 }
