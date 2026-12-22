@@ -6,7 +6,7 @@ use super::*;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::pass_lowering::LoweredPassNamed;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use super::pass_recording::RecordedPassList;
+use super::render_graph_compile::RenderGraphCompilesKept;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
     SurfaceCompletionSignaled, hold_readers_back_while_submitting,
@@ -63,14 +63,19 @@ impl GpuContext {
         &self,
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
         passes: &[LoweredPassNamed],
+        compiles_kept: Option<&RenderGraphCompilesKept>,
     ) -> Result<PassListSubmitted> {
+        // Planned before the lock is taken, so no other list waits on it, and
+        // brought up to date under it; one refused is planned again there, for
+        // a surface it found never written may have been written since.
+        let planned = self.plan_the_passes(passes, compiles_kept);
         // Begun outside the shared lock. A pooled recorder's submission has
         // completed, so the fence begin() retires is already signaled: one
         // whose wait failed is held until its submission completes, never
         // pooled. From here on every early return closes the recording, or the
         // next begin() refuses.
         recorder.begin()?;
-        let (mut latest_submissions, slots, recorded) = self
+        let (mut latest_submissions, slots, planned) = self
             .lock_once_the_batchs_descriptor_sets_are_free(
                 &self.latest_submission_per_kernel_descriptor_set,
                 "a batch of passes waiting for a free slot of a kernel it runs",
@@ -84,8 +89,15 @@ impl GpuContext {
                 },
             )
             .and_then(|(locked, slots)| {
-                let recorded = RecordedPassList::record(recorder, passes, &slots, &HashMap::new())?;
-                Ok((locked, slots, recorded))
+                let planned = match planned {
+                    Ok(mut planned) => {
+                        self.bring_the_plan_up_to_date(&mut planned, passes, &HashMap::new())?;
+                        planned
+                    }
+                    Err(_) => self.plan_the_passes(passes, compiles_kept)?,
+                };
+                planned.record(recorder, passes, &slots)?;
+                Ok((locked, slots, planned))
             })
             .inspect_err(|_| recorder.abort_recording())?;
         // Taken under the lock every batch submits under, so each surface's
@@ -118,11 +130,11 @@ impl GpuContext {
         // has already left. Per registration, so every one naming one image
         // learns where it landed.
         completions_being_submitted
-            .note_they_were_submitted_once(|| recorded.publish_the_states_it_leaves());
+            .note_they_were_submitted_once(|| planned.publish_the_states_it_leaves());
         Ok(PassListSubmitted {
             submitting,
             writes,
-            timed_passes_in_the_order_marked: recorded.timed_passes_in_the_order_marked().to_vec(),
+            timed_passes_in_the_order_marked: planned.timed_passes_in_the_order_marked(passes),
         })
     }
 

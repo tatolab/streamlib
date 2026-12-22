@@ -14,6 +14,7 @@
 //! earlier command.
 
 mod barrier_planning;
+mod compiles_kept;
 mod kept_for_each_subresource;
 mod kind_of_a_declared_access;
 #[cfg(test)]
@@ -33,6 +34,7 @@ use std::ops::Range;
 use streamlib_consumer_rhi::VulkanLayout;
 
 use barrier_planning::BarrierBatchBeingPlanned;
+pub(crate) use compiles_kept::{CompileFound, RenderGraphCompilesKept};
 use kept_for_each_subresource::Reached;
 pub(crate) use kind_of_a_declared_access::{kind_of_the_access, shader_stages_of};
 #[cfg(test)]
@@ -58,6 +60,15 @@ pub(crate) enum GraphResourceKey {
     Buffer(u64),
 }
 
+impl GraphResourceKey {
+    /// The image's or buffer's raw Vulkan handle.
+    pub(crate) fn handle(self) -> u64 {
+        match self {
+            Self::Image(handle) | Self::Buffer(handle) => handle,
+        }
+    }
+}
+
 /// What follows the graph that reads a resource it wrote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AfterTheGraph {
@@ -72,13 +83,18 @@ pub(crate) enum AfterTheGraph {
     /// host: an image is left in the layout it rests in for its readers, and
     /// an image's or a buffer's writes are made visible where they read it.
     LeftForLaterReaders,
+    /// An image left as [`Self::LeftForLaterReaders`] leaves one, but in the
+    /// layout it entered in, or in `GENERAL` where it entered in none.
+    LeftInTheLayoutItEnteredIn,
 }
 
 /// One resource the graph's passes name.
 #[derive(Clone, Debug)]
 pub(crate) struct GraphResource {
     pub(crate) key: GraphResourceKey,
-    /// The name a refusal calls it by.
+    /// What the reference calls it; a refusal is named by the caller, from its
+    /// place.
+    #[cfg(test)]
     pub(crate) name: String,
     /// 1 for a buffer.
     pub(crate) mip_levels: u32,
@@ -95,6 +111,29 @@ pub(crate) struct GraphResource {
 impl GraphResource {
     pub(crate) fn is_an_image(&self) -> bool {
         matches!(self.key, GraphResourceKey::Image(_))
+    }
+
+    /// The layout an image is left in for its readers.
+    fn layout_its_readers_find_it_in(&self) -> VulkanLayout {
+        match (self.after_the_graph, self.entry.layout) {
+            (AfterTheGraph::LeftInTheLayoutItEnteredIn, VulkanLayout::UNDEFINED) => {
+                VulkanLayout::GENERAL
+            }
+            (AfterTheGraph::LeftInTheLayoutItEnteredIn, entered_in) => entered_in,
+            _ => self.rests_in,
+        }
+    }
+
+    /// Whether the compile finds it as it finds `other`: whether they differ
+    /// at most in the image or buffer they are.
+    fn compiles_as(&self, other: &Self) -> bool {
+        self.is_an_image() == other.is_an_image()
+            && self.mip_levels == other.mip_levels
+            && self.array_layers == other.array_layers
+            && self.aspect == other.aspect
+            && self.entry == other.entry
+            && self.rests_in == other.rests_in
+            && self.after_the_graph == other.after_the_graph
     }
 
     /// Whether what it holds as it enters is what something wrote, for a pass
@@ -199,16 +238,11 @@ pub(crate) enum GraphPassKind {
 }
 
 /// One pass of the graph.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PassOfTheGraph {
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "read only by the tests, whose golden lists name each pass; a refusal is \
-                      named by the caller, from the pass's place"
-        )
-    )]
+    /// What the golden lists call it; a refusal is named by the caller, from
+    /// its place.
+    #[cfg(test)]
     pub(crate) name: String,
     pub(crate) kind: GraphPassKind,
     pub(crate) accesses: Vec<GraphAccess>,
@@ -221,6 +255,25 @@ pub(crate) struct RenderGraphOfOneCompile {
     pub(crate) resources: Vec<GraphResource>,
     pub(crate) passes: Vec<PassOfTheGraph>,
 }
+
+impl RenderGraphOfOneCompile {
+    /// Whether it compiles to what `other` does: the same passes over
+    /// resources alike in all but which image or buffer each is, every one
+    /// entering in the same state.
+    fn compiles_as(&self, other: &Self) -> bool {
+        self.passes == other.passes
+            && self.resources.len() == other.resources.len()
+            && self
+                .resources
+                .iter()
+                .zip(&other.resources)
+                .all(|(resource, other)| resource.compiles_as(other))
+    }
+}
+
+/// Barriers naming each image and buffer by its place among the graph's
+/// resources, so one compile serves every graph alike in all but those.
+pub(crate) type GraphBarrierBatch = BarrierBatch<usize>;
 
 /// How a target starts its pass, in the order the pass names its targets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -242,8 +295,8 @@ pub(crate) struct CompiledRenderGraph {
     /// they run: every one but those whose writes nothing reads.
     pub(crate) order: Vec<usize>,
     /// The barriers before each pass, by its place in `order`.
-    pub(crate) barriers_before: Vec<BarrierBatch>,
-    pub(crate) closing_barriers: BarrierBatch,
+    pub(crate) barriers_before: Vec<GraphBarrierBatch>,
+    pub(crate) closing_barriers: GraphBarrierBatch,
     /// How each target of each pass starts, by its place in `order`.
     pub(crate) attachment_starts: Vec<Vec<AttachmentStart>>,
     /// The rendering scopes, in order, every raster pass in one: a scope of
@@ -271,7 +324,48 @@ impl CompiledRenderGraph {
 pub(crate) struct RenderGraphRefused {
     /// The pass, by its place among the graph's.
     pub(crate) pass: usize,
-    pub(crate) why: String,
+    pub(crate) why: WhyAPassIsRefused,
+}
+
+/// What the graph found wrong with a pass's use of one resource.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WhyAPassIsRefused {
+    /// The resource, by its place among the graph's.
+    pub(crate) resource: usize,
+    what: WhatIsWrongWithAnAccess,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WhatIsWrongWithAnAccess {
+    AnImageNamedAsABuffer,
+    ABufferNamedAsAnImage,
+    NamedInTwoLayouts { level: u32, layer: u32 },
+    NothingToFillTheChainFrom,
+    NoPixelsToCopy,
+}
+
+impl WhyAPassIsRefused {
+    /// The refusal in words, its resource the surface `surface_id`.
+    pub(crate) fn said_of(self, surface_id: &str) -> String {
+        match self.what {
+            WhatIsWrongWithAnAccess::AnImageNamedAsABuffer => {
+                format!("{surface_id:?} is an image, and the pass names it as a buffer")
+            }
+            WhatIsWrongWithAnAccess::ABufferNamedAsAnImage => {
+                format!("{surface_id:?} is a buffer, and the pass names it as an image")
+            }
+            WhatIsWrongWithAnAccess::NamedInTwoLayouts { level, layer } => {
+                format!("level {level} of layer {layer} of {surface_id:?} is named in two layouts")
+            }
+            WhatIsWrongWithAnAccess::NothingToFillTheChainFrom => format!(
+                "surface {surface_id} has never been written, so its level 0 holds nothing to \
+                 fill the chain from"
+            ),
+            WhatIsWrongWithAnAccess::NoPixelsToCopy => format!(
+                "surface {surface_id} has never been written, so it holds no pixels to copy"
+            ),
+        }
+    }
 }
 
 /// Compile `graph` with its passes in the order it holds them, but that a
@@ -338,7 +432,7 @@ struct PassesCompiledSoFar<'graph> {
     /// By the resource's place among the graph's.
     states: Vec<StateOfOneResource>,
     order: Vec<usize>,
-    barriers_before: Vec<BarrierBatch>,
+    barriers_before: Vec<GraphBarrierBatch>,
     attachment_starts: Vec<Vec<AttachmentStart>>,
     rendering_scopes: Vec<RenderingScope>,
 }
@@ -416,7 +510,7 @@ impl<'graph> PassesCompiledSoFar<'graph> {
                 scope,
             );
         }
-        self.barriers_before.push(BarrierBatch::default());
+        self.barriers_before.push(GraphBarrierBatch::default());
         self.order.push(pass);
         if let Some(scope) = self.rendering_scopes.last_mut() {
             scope.passes.end = self.order.len();
@@ -436,7 +530,7 @@ impl<'graph> PassesCompiledSoFar<'graph> {
             .push(how_each_target_starts(graph, pass, &self.states));
         let mut batch = BarrierBatchBeingPlanned::default();
         for (resource, reached, scope) in self.needs_of_each_pass[pass_index].each() {
-            self.states[resource].access(&graph.resources[resource], reached, scope, &mut batch);
+            self.states[resource].access(graph, resource, reached, scope, &mut batch);
         }
         if pass.kind == GraphPassKind::MipChainFill {
             leave_the_filled_chain_as_its_fill_does(graph, pass, &mut self.states);
@@ -482,7 +576,7 @@ fn refuse_what_nothing_wrote(
     graph: &RenderGraphOfOneCompile,
     pass: &PassOfTheGraph,
     states: &[StateOfOneResource],
-) -> Result<(), String> {
+) -> Result<(), WhyAPassIsRefused> {
     for access in pass
         .accesses
         .iter()
@@ -496,16 +590,14 @@ fn refuse_what_nothing_wrote(
             .subresources_of(resource)
             .any(|subresource| states[access.resource].was_written_at(resource, subresource));
         if !any_it_reads_is_written {
-            return Err(match pass.kind {
-                GraphPassKind::MipChainFill => format!(
-                    "surface {} has never been written, so its level 0 holds nothing to fill \
-                     the chain from",
-                    resource.name
-                ),
-                _ => format!(
-                    "surface {} has never been written, so it holds no pixels to copy",
-                    resource.name
-                ),
+            return Err(WhyAPassIsRefused {
+                resource: access.resource,
+                what: match pass.kind {
+                    GraphPassKind::MipChainFill => {
+                        WhatIsWrongWithAnAccess::NothingToFillTheChainFrom
+                    }
+                    _ => WhatIsWrongWithAnAccess::NoPixelsToCopy,
+                },
             });
         }
     }
@@ -577,7 +669,7 @@ fn leave_the_filled_chain_as_its_fill_does(
 fn close_the_graph(
     graph: &RenderGraphOfOneCompile,
     states: &mut [StateOfOneResource],
-) -> BarrierBatch {
+) -> GraphBarrierBatch {
     let mut batch = BarrierBatchBeingPlanned::default();
     // One only a culled pass names is left as its readers find it too.
     let mut named_by_a_pass = vec![false; graph.resources.len()];
@@ -594,7 +686,10 @@ fn close_the_graph(
                 where_a_later_reader_reads_a_buffer(),
                 None,
             )),
-            (AfterTheGraph::LeftForLaterReaders, true) => Some(resting_for_its_readers(resource)),
+            (
+                AfterTheGraph::LeftForLaterReaders | AfterTheGraph::LeftInTheLayoutItEnteredIn,
+                true,
+            ) => Some(resting_for_its_readers(resource)),
             (AfterTheGraph::KeptAsLeft | AfterTheGraph::HeldForThePassesAlone, true)
                 if state.is_in_more_than_one_layout() =>
             {
@@ -607,7 +702,7 @@ fn close_the_graph(
         };
         // A later reader reads without telling the graph, so its read is
         // counted here for the next write to wait on.
-        state.access(resource, Reached::TheWhole, &closing_access, &mut batch);
+        state.access(graph, index, Reached::TheWhole, &closing_access, &mut batch);
     }
     batch.planned()
 }
@@ -615,8 +710,6 @@ fn close_the_graph(
 /// `resource` read where a later reader reads it, in the layout it rests in
 /// for them.
 fn resting_for_its_readers(resource: &GraphResource) -> AccessScope {
-    AccessScope::only_reading(
-        where_a_later_reader_reads_an_image_in(resource.rests_in),
-        Some(resource.rests_in),
-    )
+    let layout = resource.layout_its_readers_find_it_in();
+    AccessScope::only_reading(where_a_later_reader_reads_an_image_in(layout), Some(layout))
 }

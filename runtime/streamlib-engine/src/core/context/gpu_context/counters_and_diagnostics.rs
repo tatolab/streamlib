@@ -29,6 +29,30 @@ impl GpuContext {
         self.slang_shader_source_compiler.invocation_count()
     }
 
+    /// How many render graphs this context has compiled into barriers and
+    /// rendering scopes, refused ones among them and a retained program's reused
+    /// compiles not.
+    ///
+    /// What an assertion that a program's ticks share a compile counts:
+    /// elapsed time cannot stand in for it on a loaded machine.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[must_use]
+    pub fn render_graph_compile_count(&self) -> u64 {
+        self.render_graph_compiles_counted
+            .compiled
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// How many times a tick of a retained program ran through a compile an
+    /// earlier one's graph made, beside [`Self::render_graph_compile_count`].
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[must_use]
+    pub fn render_graph_compiles_reused_count(&self) -> u64 {
+        self.render_graph_compiles_counted
+            .reused
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// How many queue submissions this context's device has made.
     ///
     /// What a batching assertion counts. Elapsed time cannot stand in for it:

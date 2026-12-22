@@ -112,7 +112,7 @@ fn two_helpers_drawing_one_kernel_through_every_slot_of_their_rings_share_one_ba
                 targets.push(target);
             }
             let passes = host.lower_the_pass_list(&bound)?;
-            let in_flight = host.submit_the_lowered_passes(&passes)?;
+            let in_flight = host.submit_the_lowered_passes(&passes, None)?;
             host.wait_for_the_pass_list(in_flight)?;
             Ok(targets)
         })

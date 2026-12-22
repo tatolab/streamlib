@@ -6,7 +6,7 @@
 use super::barrier_planning::{BarrierBatchBeingPlanned, OneTransition};
 use super::kept_for_each_subresource::{KeptForEachSubresource, Reached};
 use super::scope_of_an_access::AccessScope;
-use super::{BarrierNeeded, GraphResource, GraphResourceKey, SubresourceState};
+use super::{BarrierNeeded, GraphResource, RenderGraphOfOneCompile, SubresourceState};
 
 /// What the passes so far left one subresource in.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,17 +40,20 @@ impl StateOfOneResource {
     }
 
     /// Add to `batch` the barriers `scope`, an access of what is `reached` of
-    /// `resource`, needs, and leave it as the access does.
+    /// the resource at `place` among `graph`'s, needs, and leave it as the
+    /// access does.
     pub(super) fn access(
         &mut self,
-        resource: &GraphResource,
+        graph: &RenderGraphOfOneCompile,
+        place: usize,
         reached: Reached,
         scope: &AccessScope,
         batch: &mut BarrierBatchBeingPlanned,
     ) {
+        let resource = &graph.resources[place];
         self.0.change_over(resource, reached, |reached, kept| {
             if let Some(barrier) = kept.accessed_by(scope) {
-                add_to_the_batch(batch, resource, reached, &barrier);
+                add_to_the_batch(batch, (place, resource), reached, &barrier);
             }
         });
     }
@@ -112,17 +115,18 @@ impl StateOfOneResource {
     }
 }
 
-/// Add `barrier`, over what `reached` says of `resource`, to `batch`.
+/// Add `barrier`, over what `reached` says of `resource`, which is at `place`
+/// among the graph's, to `batch`.
 fn add_to_the_batch(
     batch: &mut BarrierBatchBeingPlanned,
-    resource: &GraphResource,
+    (place, resource): (usize, &GraphResource),
     reached: Reached,
     barrier: &BarrierNeeded,
 ) {
-    match (resource.key, barrier.layouts) {
-        (GraphResourceKey::Image(image), Some(layouts)) => {
+    match (resource.is_an_image(), barrier.layouts) {
+        (true, Some(layouts)) => {
             let transition = OneTransition {
-                image,
+                image: place,
                 aspect: resource.aspect,
                 src: barrier.src,
                 dst: barrier.dst,
@@ -139,10 +143,10 @@ fn add_to_the_batch(
                 }
             }
         }
-        (GraphResourceKey::Image(image), None) => debug_assert!(
+        (true, None) => debug_assert!(
             false,
-            "a barrier over image {image} with no layout, refused before any is planned"
+            "a barrier over the image at {place} with no layout, refused before any is planned"
         ),
-        (GraphResourceKey::Buffer(buffer), _) => batch.add_buffer(buffer, barrier),
+        (false, _) => batch.add_buffer(place, barrier),
     }
 }

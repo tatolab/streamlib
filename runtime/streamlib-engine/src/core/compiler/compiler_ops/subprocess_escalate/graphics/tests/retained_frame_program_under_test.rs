@@ -208,15 +208,28 @@ pub(super) fn a_registered_texture(
     surface_id: &str,
     side: u32,
 ) -> crate::core::context::PooledTextureHandle {
+    a_registered_texture_of_levels(sandbox, surface_id, side, 1)
+}
+
+/// One of `mip_level_count` levels, registered as [`a_registered_texture`]
+/// registers it.
+pub(super) fn a_registered_texture_of_levels(
+    sandbox: &GpuContextLimitedAccess,
+    surface_id: &str,
+    side: u32,
+    mip_level_count: u32,
+) -> crate::core::context::PooledTextureHandle {
     sandbox
         .escalate(|full| {
             let texture = full.host_inner().acquire_texture(
-                &TexturePoolDescriptor::new(side, side, TextureFormat::Rgba8Unorm).with_usage(
-                    TextureUsages::RENDER_ATTACHMENT
-                        | TextureUsages::TEXTURE_BINDING
-                        | TextureUsages::COPY_SRC
-                        | TextureUsages::COPY_DST,
-                ),
+                &TexturePoolDescriptor::new(side, side, TextureFormat::Rgba8Unorm)
+                    .with_mip_level_count(mip_level_count)
+                    .with_usage(
+                        TextureUsages::RENDER_ATTACHMENT
+                            | TextureUsages::TEXTURE_BINDING
+                            | TextureUsages::COPY_SRC
+                            | TextureUsages::COPY_DST,
+                    ),
             )?;
             full.register_texture(surface_id, texture.texture().clone());
             Ok(texture)

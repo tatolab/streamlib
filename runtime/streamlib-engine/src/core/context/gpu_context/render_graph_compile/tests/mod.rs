@@ -3,6 +3,7 @@
 
 //! The render graph compile's tests, all pure data: no device is opened.
 
+mod compiles_kept_tests;
 mod contents_checker;
 mod culled_pass_tests;
 mod every_topological_order_tests;
@@ -14,8 +15,9 @@ mod scene_render_graph_tests;
 use streamlib_consumer_rhi::VulkanLayout;
 
 use super::{
-    AfterTheGraph, GraphAccess, GraphAccessKind, GraphPassKind, GraphResource, GraphResourceKey,
-    PassOfTheGraph, RenderGraphOfOneCompile, SubresourceState, TargetLoad, TargetStore,
+    AfterTheGraph, GraphAccess, GraphAccessKind, GraphBarrierBatch, GraphPassKind, GraphResource,
+    GraphResourceKey, PassOfTheGraph, RenderGraphOfOneCompile, RenderGraphRefused,
+    SubresourceState, TargetLoad, TargetStore,
 };
 use crate::vulkan::rhi::{BarrierBatch, ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage};
 
@@ -286,6 +288,12 @@ fn lines_of(batch: &BarrierBatch) -> Vec<String> {
 fn golden_lines_of(graph: &RenderGraphOfOneCompile) -> Vec<String> {
     let compiled = super::compile_the_render_graph(graph)
         .unwrap_or_else(|refused| panic!("the graph is refused: {refused:?}"));
+    // By each resource's key, which is all a recording names it by.
+    let lines_of = |planned: &GraphBarrierBatch| {
+        let mut batch = BarrierBatch::default();
+        planned.rename_into(&mut batch, |place| graph.resources[*place].key.handle());
+        lines_of(&batch)
+    };
     let mut lines = Vec::new();
     for (position, batch) in compiled.barriers_before.iter().enumerate() {
         let name = &graph.passes[compiled.order[position]].name;
@@ -301,4 +309,12 @@ fn golden_lines_of(graph: &RenderGraphOfOneCompile) -> Vec<String> {
             .map(|line| format!("closing: {line}")),
     );
     lines
+}
+
+/// What `refused`, the refusal of `graph`, says, its resource named as
+/// `graph` names it.
+fn said_of(graph: &RenderGraphOfOneCompile, refused: RenderGraphRefused) -> String {
+    refused
+        .why
+        .said_of(&graph.resources[refused.why.resource].name)
 }

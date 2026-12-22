@@ -2,17 +2,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The render graph a retained program's ticks run: a pass whose writes
-//! nothing reads left out, and the rest answered for by their own places.
+//! nothing reads left out, the rest answered for by their own places, and one
+//! compile shared by every tick whose surfaces enter in the same states.
+
+use std::time::{Duration, Instant};
 
 use super::a_retained_program_s_batches_tests::read_until_no_list_runs;
 use super::retained_frame_program_under_test::{
-    BLUE, BLUE_RGBA, GREEN, HelperDeclaringPrograms, a_delta_of, a_draw, a_draw_pass,
-    a_drawn_sampled_and_copied_shape, a_fixed_square, a_program, a_registered_texture, a_surface,
+    BLUE, BLUE_RGBA, GREEN, GREEN_RGBA, HelperDeclaringPrograms, MAGENTA_RGBA, YELLOW_RGBA, a_copy,
+    a_delta_of, a_draw, a_draw_pass, a_drawn_sampled_and_copied_shape, a_fixed_square, a_program,
+    a_registered_texture, a_registered_texture_of_levels, a_surface, paint_once, refusal_of,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestFrameProgramResource, EscalateRequestTextureHeldByTheEngine,
 };
-use crate::iceoryx2::FrameProgramTickAnswered;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseFrameProgramRetained;
+use crate::core::context::{PooledTextureHandle, TextureAccessLeft};
+use crate::core::rhi::VulkanLayout;
+use crate::iceoryx2::{FrameProgramTickAnswered, FrameProgramTickOutcome, FrameProgramTickRefusal};
+use crate::vulkan::rhi::{VulkanAccess, VulkanStage};
 
 const SIDE: u32 = 64;
 
@@ -93,4 +101,232 @@ fn a_pass_whose_writes_nothing_reads_answers_no_gpu_time() {
         &[]
     };
     assert_eq!(timed, expected, "only the pass that ran is timed");
+}
+
+/// A program inverting the registered texture `source`, painted green, into
+/// the last level of the one at `seen`, ticked until a tick compiles nothing.
+struct SettledProgram {
+    helper: HelperDeclaringPrograms,
+    kept: EscalateResponseFrameProgramRetained,
+    source: String,
+    seen: String,
+    /// The tick to run next.
+    next_tick: u64,
+    _held: [PooledTextureHandle; 2],
+}
+
+impl SettledProgram {
+    fn of_the_node(node: &str) -> Self {
+        Self::drawing_into_the_last_of_levels(node, 1)
+    }
+
+    fn drawing_into_the_last_of_levels(node: &str, level_count: u32) -> Self {
+        let helper = HelperDeclaringPrograms::of_the_node(node);
+        let (source, seen) = (format!("{node}-source"), format!("{node}-seen"));
+        let held = [
+            a_registered_texture(&helper.sandbox, &source, SIDE),
+            a_registered_texture_of_levels(&helper.sandbox, &seen, SIDE, level_count),
+        ];
+        paint_once(&helper, a_surface(&source), GREEN, SIDE);
+        let level = level_count - 1;
+        let mut invert = a_draw(
+            &helper.invert,
+            1,
+            Some(0),
+            None,
+            a_fixed_square(SIDE >> level),
+        );
+        invert.color_targets[0].mip_level = level;
+        let kept = helper.declare_ok(a_program(
+            node,
+            vec![a_surface(&source), a_surface(&seen)],
+            vec![a_draw_pass(invert)],
+            Vec::new(),
+        ));
+        let mut settled = Self {
+            helper,
+            kept,
+            source,
+            seen,
+            next_tick: 1,
+            _held: held,
+        };
+        while settled.compiled_and_reused_by(1).0 != 0 {
+            assert!(settled.next_tick < 5, "every tick compiles its graph again");
+        }
+        settled
+    }
+
+    /// How many render graphs the context compiled, and how many compiles it
+    /// reused, so far.
+    fn compiled_and_reused(&self) -> (u64, u64) {
+        let gpu = self.helper.sandbox.host_inner();
+        (
+            gpu.render_graph_compile_count(),
+            gpu.render_graph_compiles_reused_count(),
+        )
+    }
+
+    /// How many render graphs `ticks` more ticks compiled, and how many
+    /// compiles they reused.
+    fn compiled_and_reused_by(&mut self, ticks: u64) -> (u64, u64) {
+        let before = self.compiled_and_reused();
+        for tick in self.next_tick..self.next_tick + ticks {
+            self.helper.tick_ran(&a_delta_of(&self.kept, tick));
+        }
+        self.next_tick += ticks;
+        let after = self.compiled_and_reused();
+        (after.0 - before.0, after.1 - before.1)
+    }
+}
+
+/// Fail-without-fix: keep no compile, and each of the 30 ticks compiles.
+#[test]
+fn ticks_of_an_unchanged_topology_share_one_compile() {
+    let mut settled = SettledProgram::of_the_node("shared_compile_node");
+    assert_eq!(settled.compiled_and_reused_by(30), (0, 30));
+    settled.helper.assert_every_pixel_of_is(
+        &settled.seen,
+        MAGENTA_RGBA,
+        "the source, green, inverted",
+    );
+}
+
+/// A surface painted again between two ticks enters the second as a draw left
+/// it, not as the tick before did.
+///
+/// Fail-without-fix: match a kept compile whatever its graph's entry states,
+/// and the tick samples the source behind no barrier, in the layout it was
+/// drawn in.
+#[test]
+fn a_tick_whose_surface_was_written_since_takes_no_compile_from_before_it() {
+    let mut settled = SettledProgram::of_the_node("written_since_node");
+    // The first tick sampled the source as a paint left it, over a target
+    // nothing had written; no tick has sampled it so over one drawn into.
+    paint_once(&settled.helper, a_surface(&settled.source), BLUE, SIDE);
+    assert_eq!(settled.compiled_and_reused_by(1), (1, 0));
+    settled.helper.assert_every_pixel_of_is(
+        &settled.seen,
+        YELLOW_RGBA,
+        "the source, painted blue since, inverted",
+    );
+}
+
+/// A surface registered again with fewer levels is met by ticks whose compile
+/// is kept: the one naming a level it no longer has is refused as it lowers,
+/// before a graph is made of it or a compile looked for.
+///
+/// Fail-without-fix: lower the pass without asking what its texture holds,
+/// and the tick compiles over a level there is none of, and panics.
+#[test]
+fn a_tick_naming_a_level_its_surface_no_longer_has_is_refused_with_its_compile_kept() {
+    let mut settled = SettledProgram::drawing_into_the_last_of_levels("fewer_levels_node", 2);
+    assert_eq!(settled.compiled_and_reused_by(1), (0, 1));
+    let before = settled.compiled_and_reused();
+
+    let _of_one_level = a_registered_texture(&settled.helper.sandbox, &settled.seen, SIDE);
+    let answered = settled
+        .helper
+        .tick(&a_delta_of(&settled.kept, settled.next_tick));
+
+    assert_eq!(answered.outcome(), Some(FrameProgramTickOutcome::Refused));
+    assert_eq!(
+        refusal_of(&answered),
+        Some(FrameProgramTickRefusal::RunRefused)
+    );
+    assert_eq!(settled.compiled_and_reused(), before);
+}
+
+/// How long the test waits for the tick to plan its passes.
+const THE_TICK_PLANS_WITHIN: Duration = Duration::from_secs(10);
+
+/// Run tick `tick` of the program `kept` names, `touch_a_surface` run once
+/// it has planned its passes and before it holds the lock lists submit under.
+fn tick_touching_a_surface_once_it_is_planned(
+    helper: &HelperDeclaringPrograms,
+    kept: &EscalateResponseFrameProgramRetained,
+    tick: u64,
+    touch_a_surface: impl FnOnce(),
+) {
+    let gpu = helper.sandbox.host_inner();
+    let planned = || gpu.render_graph_compile_count() + gpu.render_graph_compiles_reused_count();
+    let before = planned();
+    std::thread::scope(|threads| {
+        let held_back = gpu.hold_the_lock_every_pass_list_submits_under();
+        let ticking = threads.spawn(|| helper.tick_ran(&a_delta_of(kept, tick)));
+        let waiting_since = Instant::now();
+        while planned() == before {
+            assert!(
+                waiting_since.elapsed() < THE_TICK_PLANS_WITHIN,
+                "the tick planned nothing before it held the lock"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        touch_a_surface();
+        drop(held_back);
+        ticking.join().expect("the tick ran");
+    });
+}
+
+/// A tick plans its passes before it holds the lock lists submit under, so a
+/// surface may be touched in between.
+///
+/// Fail-without-fix: record the plan as it was made before the lock, and the
+/// tick compiles nothing for the state the source is in by then.
+#[test]
+fn a_surface_touched_between_a_tick_s_plan_and_its_submit_is_planned_for_again() {
+    let settled = SettledProgram::of_the_node("planned_again_node");
+    let (compiled, reused) = settled.compiled_and_reused();
+    tick_touching_a_surface_once_it_is_planned(
+        &settled.helper,
+        &settled.kept,
+        settled.next_tick,
+        || {
+            settled
+                .helper
+                .sandbox
+                .host_inner()
+                .note_the_access_left_on_a_registered_texture(
+                    &settled.source,
+                    TextureAccessLeft::written_in(
+                        VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+                        VulkanStage::ALL_TRANSFER,
+                        VulkanAccess::TRANSFER_WRITE,
+                    ),
+                );
+        },
+    );
+    assert_eq!(settled.compiled_and_reused(), (compiled + 1, reused + 1));
+    settled.helper.assert_every_pixel_of_is(
+        &settled.seen,
+        MAGENTA_RGBA,
+        "the source, green, inverted",
+    );
+}
+
+/// Fail-without-fix: answer the refusal of the plan made before the lock, and
+/// the tick is refused for a source written by the time it submits.
+#[test]
+fn a_source_written_between_a_tick_s_plan_and_its_submit_is_copied() {
+    let helper = HelperDeclaringPrograms::of_the_node("written_in_time_node");
+    let [_source, _seen] = ["in-time-source", "in-time-seen"]
+        .map(|id| a_registered_texture(&helper.sandbox, id, SIDE));
+    paint_once(&helper, a_surface("in-time-source"), GREEN, SIDE);
+    let kept = helper.declare_ok(a_program(
+        "written in time",
+        vec![a_surface("in-time-source"), a_surface("in-time-seen")],
+        vec![a_copy(0, 1, None)],
+        Vec::new(),
+    ));
+    // Said to be written by nothing until the tick has planned its copy.
+    let gpu = helper.sandbox.host_inner();
+    let source = gpu
+        .resolve_texture_registration_by_surface_id("in-time-source", None, SIDE, SIDE)
+        .expect("the source is registered");
+    let as_painted = source.access_left();
+    source.note_the_access_left(TextureAccessLeft::never_written());
+    tick_touching_a_surface_once_it_is_planned(&helper, &kept, 1, || {
+        source.note_the_access_left(as_painted);
+    });
+    helper.assert_every_pixel_of_is("in-time-seen", GREEN_RGBA, "the source, painted green");
 }

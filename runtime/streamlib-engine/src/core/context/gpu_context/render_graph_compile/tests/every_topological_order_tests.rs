@@ -102,6 +102,7 @@ fn random_resources(random: &mut Xorshift) -> Vec<GraphResource> {
                 AfterTheGraph::KeptAsLeft,
                 AfterTheGraph::LeftForLaterReaders,
                 AfterTheGraph::HeldForThePassesAlone,
+                AfterTheGraph::LeftInTheLayoutItEnteredIn,
             ]),
         });
     }

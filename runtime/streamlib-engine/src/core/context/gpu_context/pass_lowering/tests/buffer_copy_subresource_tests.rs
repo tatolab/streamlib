@@ -108,11 +108,8 @@ impl ListOverACubeAndABuffer {
     }
 
     fn compiled(&self) -> std::result::Result<CompiledRenderGraph, RenderGraphRefused> {
-        let built = RenderGraphOfAPassList::of_the_lowered_passes(
-            &self.lowered(),
-            &std::collections::HashMap::new(),
-        )
-        .expect("every texture has an image");
+        let built = RenderGraphOfAPassList::of_the_lowered_passes(&self.lowered())
+            .expect("every texture has an image");
         compile_the_render_graph(&built.graph)
     }
 }
@@ -221,7 +218,7 @@ fn a_copy_to_a_buffer_from_a_level_nothing_wrote_is_refused_though_another_was_d
 
     assert_eq!(refused.pass, 1);
     assert_eq!(
-        refused.why,
+        refused.why.said_of("cube"),
         "surface cube has never been written, so it holds no pixels to copy"
     );
 }

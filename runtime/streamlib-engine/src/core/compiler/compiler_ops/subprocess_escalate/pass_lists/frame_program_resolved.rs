@@ -26,6 +26,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestDeclareFrameProgram, EscalateRequestDrawPassDraw, EscalateRequestExtent,
     EscalateRequestExtentRule, EscalateRequestSelectorChooses, PerFrameValueNumber,
 };
+use crate::core::context::gpu_context::render_graph_compile::RenderGraphCompilesKept;
 use crate::core::context::{GpuContextLimitedAccess, OneOffRegistration};
 use crate::core::error::{Error, Result};
 use crate::core::rhi::{ScissorRect, TextureFormat, TextureUsages, Viewport};
@@ -69,6 +70,8 @@ pub(in super::super) struct FrameProgramResolved {
     /// each compute kernel a pass runs and each surface it names, as held
     /// when it was resolved.
     pub(super) resolved_against: Vec<RegistrationResolvedAgainst>,
+    /// The render graph compiles its ticks share; `None` for a one-shot.
+    pub(super) compiles_kept: Option<RenderGraphCompilesKept>,
 }
 
 /// One registration a program was resolved against, by the hold it was.
@@ -734,6 +737,7 @@ pub(in super::super) fn resolve_a_frame_program(
     }
     let previous_views_by_reset_bit = previous_views_by_reset_bit(&resources, &histories);
     Ok(FrameProgramResolved {
+        compiles_kept: program.is_some().then(RenderGraphCompilesKept::default),
         program,
         extent,
         resources,
