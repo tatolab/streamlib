@@ -153,32 +153,6 @@ pub(super) fn allocate_descriptor_sets(
     Ok(sets)
 }
 
-pub(super) fn create_command_pool(
-    device: &vulkanalia::Device,
-    queue_family_index: u32,
-) -> Result<vk::CommandPool> {
-    let info = vk::CommandPoolCreateInfo::builder()
-        .queue_family_index(queue_family_index)
-        .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER)
-        .build();
-    unsafe { device.create_command_pool(&info, None) }
-        .map_err(|e| Error::GpuError(format!("Failed to create command pool: {e}")))
-}
-
-pub(super) fn allocate_command_buffer(
-    device: &vulkanalia::Device,
-    pool: vk::CommandPool,
-) -> Result<vk::CommandBuffer> {
-    let info = vk::CommandBufferAllocateInfo::builder()
-        .command_pool(pool)
-        .level(vk::CommandBufferLevel::PRIMARY)
-        .command_buffer_count(1)
-        .build();
-    let buffers = unsafe { device.allocate_command_buffers(&info) }
-        .map_err(|e| Error::GpuError(format!("Failed to allocate command buffer: {e}")))?;
-    Ok(buffers[0])
-}
-
 pub(super) fn create_graphics_pipeline_with_cache(
     device: &vulkanalia::Device,
     shader_modules: &[(GraphicsShaderStage, vk::ShaderModule)],

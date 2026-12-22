@@ -10,7 +10,7 @@
 //! Pattern matches `VulkanComputeKernel`: declare the binding shape and
 //! pipeline state once as data; the RHI reflects the SPIR-V at kernel
 //! creation, validates the declaration matches, and from that point on the
-//! caller binds resources by slot via simple typed setters.
+//! caller stages each draw's resources by binding via simple typed setters.
 
 use std::borrow::Cow;
 
@@ -693,8 +693,8 @@ pub struct GraphicsKernelDescriptor<'a> {
     pub pipeline_state: GraphicsPipelineState,
     /// Number of descriptor sets in the ring.
     ///
-    /// Callers pass `frame_index ∈ [0, descriptor_sets_in_flight)` to `set_*`
-    /// and to the draw. Must be ≥ 1.
+    /// A recording draws through one slot of it, in
+    /// `[0, descriptor_sets_in_flight)`. Must be ≥ 1.
     pub descriptor_sets_in_flight: u32,
 }
 

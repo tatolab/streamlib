@@ -27,6 +27,7 @@ mod command_recorder_copies;
 mod command_recorder_dispatch_and_submission;
 mod command_recorder_gpu_timing;
 mod command_recorder_mip_chain;
+mod command_recorder_offscreen_draw;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod command_recorder_submission_with_others;
 mod rhi_command_recorder_handle;
