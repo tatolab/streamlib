@@ -5,8 +5,10 @@
 Surface's MaterialX kernel being ready, never only some of them."""
 
 from scene_render_frame_program_records import (
+    FRAMES_HANDED_A_NEW_SLOT,
     PREVIEW_SURFACES_IN_THEIR_OWN_SHADING,
     frames_since_every_preview_surface_kernel_is_ready,
+    requests_past_those_for_new_pool_slots,
     why_the_measured_frames_cannot_come,
 )
 
@@ -26,6 +28,18 @@ def test_no_frame_counts_until_every_generated_shader_s_kernel_is_ready():
     assert frames_since_every_preview_surface_kernel_is_ready(both) == [A_FRAME, A_FRAME], (
         "the frames after the last of them"
     )
+
+
+def test_new_pool_slots_are_told_apart_from_what_else_a_frame_asks():
+    one_slot = 78
+    three_pools_new_slots = [483026 + 3 * one_slot * frame for frame in range(11)]
+    assert requests_past_those_for_new_pool_slots([*three_pools_new_slots, three_pools_new_slots[-1]]) == []
+    assert requests_past_those_for_new_pool_slots([450133, 450133 + 22254, 450133 + 22254 + one_slot]) == [22254]
+
+
+def test_a_request_every_frame_is_never_taken_for_new_pool_slots():
+    every_frame = [78 * frame for frame in range(FRAMES_HANDED_A_NEW_SLOT + 2)]
+    assert requests_past_those_for_new_pool_slots(every_frame) == [78] * (FRAMES_HANDED_A_NEW_SLOT + 1)
 
 
 class _ProcessExitedWith:

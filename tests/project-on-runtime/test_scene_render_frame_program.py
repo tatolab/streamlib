@@ -50,6 +50,7 @@ from scene_render_frame_program_records import (
     PREVIEW_SURFACES_IN_THEIR_OWN_SHADING,
     REQUEST_BYTES_IN_A_RECORD,
     frames_since_every_preview_surface_kernel_is_ready,
+    requests_past_those_for_new_pool_slots,
     why_the_measured_frames_cannot_come,
 )
 from scene_render_stepped_probes import PICTURES_HASHED
@@ -65,9 +66,9 @@ PICTURES_REPORTED_TIMEOUT_SECONDS = 600.0
 #: The fewest pictures of the final stretch a video still playing into a camera card changes:
 #: more than the one change a single frame landing and then holding makes.
 CHANGES_OF_A_VIDEO_STILL_PLAYING = 3
-#: The later frames of a run whose records must all carry one count: a declaration the frame
+#: The later frames of a run that ask only for slots new to the node: a declaration the frame
 #: program takes up once a kernel built off the frame is ready lands before them.
-LATER_FRAMES_HOLDING_ONE_COUNT = 30
+LATER_FRAMES_ASKING_NOTHING_ELSE = 30
 
 
 #: The count each frame's record carries of the face points it drew its live faces over.
@@ -112,11 +113,11 @@ def test_the_frames_after_the_first_ask_the_engine_nothing_while_each_picture_is
 
     counts = request_bytes_of_each_frame(tatolabd.stderr_text.splitlines())
     assert len(counts) >= PICTURES_HASHED, f"Scene Render recorded {len(counts)} frames"
-    later = counts[-LATER_FRAMES_HOLDING_ONE_COUNT:]
-    assert len(set(later)) == 1, (
+    later = counts[-LATER_FRAMES_ASKING_NOTHING_ELSE:]
+    assert requests_past_those_for_new_pool_slots(later) == [], (
         f"a later frame asked the engine something over the node's socket: {later}"
     )
-    assert len(set(counts[1:])) <= 2, (
+    assert len(requests_past_those_for_new_pool_slots(counts[1:])) <= 1, (
         "past the first frame, the program is declared again at most once, as a kernel built off "
         f"the frame is taken up: {counts}"
     )
@@ -223,9 +224,9 @@ def test_a_video_playing_into_a_camera_card_lands_each_frame_asking_the_engine_n
         f"{PICTURES_OF_THE_FINAL_STRETCH} pictures counted: {reported}"
     )
     counts = request_bytes_of_each_frame(tatolabd.stderr_text.splitlines())
-    later = counts[-LATER_FRAMES_HOLDING_ONE_COUNT:]
-    assert len(later) == LATER_FRAMES_HOLDING_ONE_COUNT, f"Scene Render recorded {len(counts)} frames"
-    assert len(set(later)) == 1, (
+    later = counts[-LATER_FRAMES_ASKING_NOTHING_ELSE:]
+    assert len(later) == LATER_FRAMES_ASKING_NOTHING_ELSE, f"Scene Render recorded {len(counts)} frames"
+    assert requests_past_those_for_new_pool_slots(later) == [], (
         f"a later frame asked the engine something over the node's socket while the video played: {later}"
     )
 
@@ -247,17 +248,17 @@ def test_face_points_arriving_each_tick_are_imported_asking_the_engine_nothing(
 
     assert reported["pictures"] == PICTURES_COUNTED
     counts = request_bytes_of_each_frame(tatolabd.stderr_text.splitlines())
-    later = counts[-LATER_FRAMES_HOLDING_ONE_COUNT:]
-    assert len(later) == LATER_FRAMES_HOLDING_ONE_COUNT, f"Scene Render recorded {len(counts)} frames"
-    assert len(set(later)) == 1, (
+    later = counts[-LATER_FRAMES_ASKING_NOTHING_ELSE:]
+    assert len(later) == LATER_FRAMES_ASKING_NOTHING_ELSE, f"Scene Render recorded {len(counts)} frames"
+    assert requests_past_those_for_new_pool_slots(later) == [], (
         f"a later frame asked the engine something over the node's socket as face points arrived: {later}"
     )
-    assert len(set(counts[1:])) <= 2, (
+    assert len(requests_past_those_for_new_pool_slots(counts[1:])) <= 1, (
         "past the first frame, the program is declared again at most once, as a kernel built off the "
         f"frame is taken up, and never as points first arrive: {counts}"
     )
     drawn_over = face_point_counts_of_each_frame(tatolabd.stderr_text.splitlines())
-    assert drawn_over[-LATER_FRAMES_HOLDING_ONE_COUNT:] == [FACE_POINT_COUNT] * LATER_FRAMES_HOLDING_ONE_COUNT, (
+    assert drawn_over[-LATER_FRAMES_ASKING_NOTHING_ELSE:] == [FACE_POINT_COUNT] * LATER_FRAMES_ASKING_NOTHING_ELSE, (
         f"each later frame drew its live faces over the {FACE_POINT_COUNT} points imported: {drawn_over}"
     )
 
@@ -307,7 +308,7 @@ def test_fifty_materials_seen_from_an_orbiting_camera_run_each_frame_from_one_de
     )
     assert "Scene Render declares its frame program again" not in tatolabd.stderr_text
     counts = request_bytes_of_each_frame(measured)
-    assert len(set(counts)) == 1, (
+    assert requests_past_those_for_new_pool_slots(counts) == [], (
         f"a frame of the orbiting camera asked the engine something over the node's socket, as "
         f"declaring the program again does: {counts}"
     )
