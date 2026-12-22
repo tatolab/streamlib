@@ -159,6 +159,8 @@ mod mip_chain_draw_fill_and_sampler_tests;
 mod one_surface_backed_by_a_pool_frame_and_a_texture_tests;
 mod pass_list_under_test;
 #[cfg(target_os = "linux")]
+mod pass_lists_not_submitted_with_the_rest_of_their_compile_tests;
+#[cfg(target_os = "linux")]
 mod pass_lists_of_one_compile_submitted_together_tests;
 mod retained_frame_program_under_test;
 mod texture_array_draw_tests;

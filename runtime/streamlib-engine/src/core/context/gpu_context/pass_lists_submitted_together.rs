@@ -519,7 +519,24 @@ impl GpuContext {
         if recordings.is_empty() {
             return None;
         }
+        #[cfg(all(test, target_os = "linux"))]
+        if self
+            .the_next_submission_of_lists_together_is_refused
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
+            return Some(Err(Error::GpuError(
+                "a test refused the submission of the lists of a compile".into(),
+            )));
+        }
         Some(submit_each_recording_with_the_others(&mut recordings))
+    }
+
+    /// Refuse the next submission of the pass lists of a compile together, as
+    /// a queue refusing it would, before anything of it is submitted.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn refuse_the_next_submission_of_lists_together(&self) {
+        self.the_next_submission_of_lists_together_is_refused
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 }
 

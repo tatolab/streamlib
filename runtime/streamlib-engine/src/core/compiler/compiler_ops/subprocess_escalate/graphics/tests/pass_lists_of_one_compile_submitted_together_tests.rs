@@ -26,7 +26,7 @@ use crate::core::context::{
 use crate::core::rhi::{DrawCall, ScissorRect};
 
 /// A target the tests draw into, registered as `surface_id`, never written.
-fn a_target(
+pub(super) fn a_target(
     full: &GpuContextFullAccess,
     surface_id: &str,
 ) -> Result<OneOffAcquisitionCountedForItsNode<PooledTextureHandle>> {
@@ -45,7 +45,7 @@ fn a_target(
 /// One draw of `helper`'s shaded kernel `kernel_id` in `red` into the
 /// texture registered as `surface_id`, starting as `load` says, over
 /// `scissor` where one is named: bound, ready to lower.
-fn a_draw_of_the_shade(
+pub(super) fn a_draw_of_the_shade(
     full: &GpuContextFullAccess,
     helper: &EscalateHandleRegistry,
     kernel_id: &str,
@@ -98,7 +98,7 @@ fn a_draw_of_the_shade(
 
 /// Prepare each of `lists` in turn, each recorded before any is submitted,
 /// then submit them together and wait for each: what each became.
-fn prepare_each_then_submit_together(
+pub(super) fn prepare_each_then_submit_together(
     full: &GpuContextFullAccess,
     lists: &[&PassListBoundForOneSubmission],
 ) -> Result<Vec<PassListSubmittedWithOthers>> {
