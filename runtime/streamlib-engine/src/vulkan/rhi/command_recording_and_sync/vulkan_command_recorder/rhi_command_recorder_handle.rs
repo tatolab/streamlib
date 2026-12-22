@@ -406,7 +406,7 @@ impl RhiCommandRecorder {
     /// refused pass records nothing.
     pub(crate) fn check_an_offscreen_graphics_pass<'draw>(
         &mut self,
-        draw_bindings: &'draw crate::vulkan::rhi::StagedKernelBindings,
+        draw_bindings: &'draw crate::vulkan::rhi::StagedGraphicsDrawBindings,
         slot: u32,
         color_targets: &[crate::vulkan::rhi::OffscreenColorTarget<'_>],
         depth_target: Option<crate::vulkan::rhi::OffscreenDepthTarget<'_>>,

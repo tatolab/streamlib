@@ -15,14 +15,13 @@ use crate::core::rhi::GraphicsBindingSpec;
 use crate::vulkan::rhi::{HostVulkanQueueSubmissionsSnapshot, KernelOverASharedPipeline};
 
 use super::pipeline_creation::{allocate_descriptor_sets, create_descriptor_pool};
-use super::{PendingState, VulkanGraphicsKernel, VulkanGraphicsKernelInner};
+use super::{VulkanGraphicsKernel, VulkanGraphicsKernelInner};
 
 /// The descriptor sets one graphics kernel draws through, one per slot of its
-/// ring, the pool they are allocated from and each slot's staged state.
+/// ring, and the pool they are allocated from.
 pub(super) struct GraphicsKernelDescriptorRing {
     pub(super) descriptor_pool: vk::DescriptorPool,
     pub(super) descriptor_sets: Vec<vk::DescriptorSet>,
-    pub(super) pending: Vec<PendingState>,
 }
 
 impl GraphicsKernelDescriptorRing {
@@ -46,9 +45,6 @@ impl GraphicsKernelDescriptorRing {
         Ok(Self {
             descriptor_pool,
             descriptor_sets,
-            pending: (0..descriptor_sets_in_flight)
-                .map(|_| PendingState::new())
-                .collect(),
         })
     }
 }
@@ -61,7 +57,6 @@ impl VulkanGraphicsKernelInner {
         let GraphicsKernelDescriptorRing {
             descriptor_pool,
             descriptor_sets,
-            pending,
         } = GraphicsKernelDescriptorRing::allocate(
             &self.device,
             &self.bindings,
@@ -72,8 +67,6 @@ impl VulkanGraphicsKernelInner {
             label: self.label.clone(),
             vulkan_device: Arc::clone(&self.vulkan_device),
             device: self.device.clone(),
-            queue: self.queue,
-            queue_family_index: self.queue_family_index,
             bindings: self.bindings.clone(),
             push_constant_size: self.push_constant_size,
             push_constant_stages: self.push_constant_stages,
@@ -82,8 +75,6 @@ impl VulkanGraphicsKernelInner {
             shared_pipeline: Arc::clone(&self.shared_pipeline),
             descriptor_pool,
             descriptor_sets,
-            pending: Mutex::new(pending),
-            offscreen: Mutex::new(None),
             uniform_block_sizes: self.uniform_block_sizes.clone(),
             uniform_buffers_filled: Mutex::new(Default::default()),
             submissions_using_it: Default::default(),

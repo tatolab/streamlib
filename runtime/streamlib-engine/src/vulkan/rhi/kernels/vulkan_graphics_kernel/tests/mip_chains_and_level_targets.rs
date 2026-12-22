@@ -258,23 +258,22 @@ fn grazing_floor_drawn_through(
         )
         .expect("the floor target"),
     );
-    kernel
-        .set_sampled_texture(0, 0, floor_texture)
+    let mut draw = kernel.begin_draw();
+    draw.set_sampled_texture(0, floor_texture)
         .expect("the floor texture binds");
-    kernel
-        .offscreen_render(
-            0,
-            &[OffscreenColorTarget {
-                texture: &target,
-                mip_level: 0,
-                array_layer: 0,
-                start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 1.0]),
-            }],
-            None,
-            (FLOOR_SIDE, FLOOR_SIDE),
-            full_screen_triangle(),
-        )
-        .expect("the floor draws");
+    draw_and_wait(
+        device,
+        &draw,
+        OffscreenColorTarget {
+            texture: &target,
+            mip_level: 0,
+            array_layer: 0,
+            start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 1.0]),
+        },
+        (FLOOR_SIDE, FLOOR_SIDE),
+        full_screen_triangle(),
+    )
+    .expect("the floor draws");
     read_back(
         device,
         &target,
@@ -352,26 +351,24 @@ pub(super) fn sampled_at_level(
         )
         .expect("the sample target"),
     );
-    kernel
-        .set_sampled_texture(0, 0, texture)
+    let mut draw = kernel.begin_draw();
+    draw.set_sampled_texture(0, texture)
         .expect("the chain binds");
-    kernel
-        .set_push_constants_value(0, &[uv[0], uv[1], level as f32, 0.0])
+    draw.set_push_constants_value(&[uv[0], uv[1], level as f32, 0.0])
         .expect("the chosen level stages");
-    kernel
-        .offscreen_render(
-            0,
-            &[OffscreenColorTarget {
-                texture: &target,
-                mip_level: 0,
-                array_layer: 0,
-                start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 0.0]),
-            }],
-            None,
-            (SAMPLE_TARGET_SIDE, SAMPLE_TARGET_SIDE),
-            full_screen_triangle(),
-        )
-        .expect("the chosen level draws");
+    draw_and_wait(
+        device,
+        &draw,
+        OffscreenColorTarget {
+            texture: &target,
+            mip_level: 0,
+            array_layer: 0,
+            start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 0.0]),
+        },
+        (SAMPLE_TARGET_SIDE, SAMPLE_TARGET_SIDE),
+        full_screen_triangle(),
+    )
+    .expect("the chosen level draws");
     let pixels = read_back(
         device,
         &target,
@@ -592,17 +589,18 @@ fn a_pass_renders_into_a_chosen_level_and_the_other_levels_keep_their_contents()
     let draw_into_level =
         |level: u32, color: [u8; 4], start: OffscreenAttachmentStart<[f32; 4]>| {
             let (width, height) = texture.vulkan_inner().mip_level_extent(level);
-            fill.set_push_constants_value(0, &as_unit(color))
+            let mut draw = fill.begin_draw();
+            draw.set_push_constants_value(&as_unit(color))
                 .expect("the color stages");
-            fill.offscreen_render(
-                0,
-                &[OffscreenColorTarget {
+            draw_and_wait(
+                &device,
+                &draw,
+                OffscreenColorTarget {
                     texture: &texture,
                     mip_level: level,
                     array_layer: 0,
                     start,
-                }],
-                None,
+                },
                 (width, height),
                 full_screen_triangle(),
             )
@@ -682,23 +680,22 @@ fn a_pass_renders_into_a_chosen_level_and_the_other_levels_keep_their_contents()
     .to_string();
     assert!(refusal.contains("ClearLevelTo"), "{refusal}");
     // A level the chain does not have is refused too.
-    let refusal = fill
-        .offscreen_render(
-            0,
-            &[OffscreenColorTarget {
-                texture: &texture,
-                mip_level: level_count,
-                array_layer: 0,
-                start: OffscreenAttachmentStart::Keep {
-                    layout_now: VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
-                },
-            }],
-            None,
-            (1, 1),
-            full_screen_triangle(),
-        )
-        .expect_err("a level past the chain is refused")
-        .to_string();
+    let refusal = draw_and_wait(
+        &device,
+        &fill.begin_draw(),
+        OffscreenColorTarget {
+            texture: &texture,
+            mip_level: level_count,
+            array_layer: 0,
+            start: OffscreenAttachmentStart::Keep {
+                layout_now: VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+            },
+        },
+        (1, 1),
+        full_screen_triangle(),
+    )
+    .expect_err("a level past the chain is refused")
+    .to_string();
     assert!(refusal.contains("mip level 7"), "{refusal}");
 }
 

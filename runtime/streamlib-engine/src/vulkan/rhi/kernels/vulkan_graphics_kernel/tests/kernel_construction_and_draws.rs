@@ -151,7 +151,8 @@ fn a_sampled_texture_with_an_anisotropic_repeating_sampler_constructs() {
         crate::vulkan::rhi::HostVulkanTexture::new_device_local(&device, &texture_descriptor)
             .expect("test texture allocation");
     kernel
-        .set_sampled_texture(0, 0, &crate::core::rhi::Texture::from_vulkan(texture))
+        .begin_draw()
+        .set_sampled_texture(0, &crate::core::rhi::Texture::from_vulkan(texture))
         .expect("the binding's sampler is created and bound");
 }
 
@@ -294,7 +295,8 @@ fn a_buffer_made_for_storage_and_vertex_use_binds_at_a_vertex_binding() {
     .expect("a storage-and-vertex buffer allocates");
 
     kernel
-        .set_vertex_buffer(0, 0, &storage_and_vertex, 0)
+        .begin_draw()
+        .set_vertex_buffer(0, &storage_and_vertex, 0)
         .expect("a buffer made for vertices binds as a vertex buffer");
 }
 
@@ -317,7 +319,8 @@ fn a_buffer_made_without_vertex_usage_is_refused_at_a_vertex_binding_by_name() {
     .expect("a storage buffer allocates");
 
     let message = kernel
-        .set_vertex_buffer(0, 0, &storage_only, 0)
+        .begin_draw()
+        .set_vertex_buffer(0, &storage_only, 0)
         .expect_err("a storage-only buffer must not bind as a vertex buffer")
         .to_string();
 
@@ -334,7 +337,7 @@ fn a_buffer_made_without_vertex_usage_is_refused_at_a_vertex_binding_by_name() {
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
 #[test]
-fn frame_index_out_of_range_fails_loud() {
+fn a_descriptor_ring_slot_past_the_ring_is_refused() {
     let device = match try_vulkan_device() {
         Some(d) => d,
         None => return,
@@ -351,24 +354,15 @@ fn frame_index_out_of_range_fails_loud() {
     let descriptor = offscreen_blit_descriptor(&stages, &bindings, &pipeline_state);
     let kernel = VulkanGraphicsKernel::new(&device, &descriptor).expect("kernel construction");
 
-    // Allocate a dummy texture for the call. Doesn't matter what it is —
-    // the frame_index check happens before the texture is dereferenced.
-    let dummy_desc = crate::core::rhi::TextureDescriptor::new(16, 16, TextureFormat::Bgra8Unorm)
-        .with_usage(
-            crate::core::rhi::TextureUsages::TEXTURE_BINDING
-                | crate::core::rhi::TextureUsages::COPY_DST,
-        );
-    let texture = crate::vulkan::rhi::HostVulkanTexture::new_device_local(&device, &dummy_desc)
-        .expect("test texture allocation");
-    let stream_texture = crate::core::rhi::Texture::from_vulkan(texture);
-
-    // Ring depth is 2; index 2 must fail.
+    // Ring depth is 2; slot 2 must fail.
     let err = kernel
-        .set_sampled_texture(2, 0, &stream_texture)
-        .expect_err("expected out-of-range error");
+        .begin_draw()
+        .staged_through_slot(2)
+        .err()
+        .expect("expected out-of-range error");
     let msg = format!("{err}");
     assert!(
-        msg.contains("frame_index 2 out of range"),
+        msg.contains("descriptor-ring slot 2 out of range"),
         "expected out-of-range error, got: {msg}"
     );
 }
@@ -412,15 +406,15 @@ fn dispatch_without_setting_bindings_fails_loud() {
         scissor: Some(ScissorRect::full(16, 16)),
     };
     let draw_with_nothing_staged = || {
-        kernel.offscreen_render(
-            0,
-            &[OffscreenColorTarget {
+        draw_and_wait(
+            &device,
+            &kernel.begin_draw(),
+            OffscreenColorTarget {
                 texture: &color_target,
                 mip_level: 0,
                 array_layer: 0,
                 start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 0.0]),
-            }],
-            None,
+            },
             (16, 16),
             OffscreenDraw::Draw(draw),
         )
@@ -431,13 +425,82 @@ fn dispatch_without_setting_bindings_fails_loud() {
         msg.contains("not set before draw"),
         "expected missing-binding error, got: {msg}"
     );
-    // A pass refused while it was recorded leaves the kernel's fence
-    // signaled, so the next pass is answered rather than waiting forever.
+    // A refused draw leaves the kernel free for the next one, refused alike.
     let err = draw_with_nothing_staged().expect_err("expected missing-binding error again");
     assert!(
         format!("{err}").contains("not set before draw"),
         "expected missing-binding error, got: {err}"
     );
+}
+
+/// A draw recorded on its own takes its kernel's one slot for the recording,
+/// so a second of the same kernel is refused and the first still draws; the
+/// next recording draws the kernel again.
+///
+/// Fail-without-fix: record both, and the target shows the second.
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn a_kernel_recorded_already_is_refused_a_second_draw_of_its_own() {
+    use super::mip_chains_and_level_targets::{
+        FILL_FRAGMENT_SLANG, full_screen_kernel, full_screen_triangle, read_back,
+    };
+    use crate::core::rhi::{Texture, TextureDescriptor, TextureSourceLayout, TextureUsages};
+    use crate::vulkan::rhi::{HostVulkanTexture, RhiCommandRecorder};
+
+    const SIDE: u32 = 8;
+    let Some(device) = try_vulkan_device() else {
+        return;
+    };
+    let fill = full_screen_kernel(&device, "drawn-twice", FILL_FRAGMENT_SLANG, None, 16);
+    let target = Texture::from_vulkan(
+        HostVulkanTexture::new_device_local(
+            &device,
+            &TextureDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm)
+                .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC),
+        )
+        .expect("a color target"),
+    );
+    let mut recorder = RhiCommandRecorder::new(&device, "drawn-twice").expect("a recorder");
+    let draw_in = |recorder: &mut RhiCommandRecorder, color: [f32; 4]| {
+        let mut draw = fill.begin_draw();
+        draw.set_push_constants_value(&color)
+            .expect("the color stages");
+        recorder.record_an_offscreen_draw(
+            &draw,
+            &[OffscreenColorTarget {
+                texture: &target,
+                mip_level: 0,
+                array_layer: 0,
+                start: OffscreenAttachmentStart::ClearTo([0.0; 4]),
+            }],
+            None,
+            (SIDE, SIDE),
+            full_screen_triangle(),
+        )
+    };
+    let assert_drawn_in = |color: [u8; 4]| {
+        let pixels = read_back(&device, &target, SIDE, TextureSourceLayout::ColorAttachment);
+        for pixel in pixels.as_chunks::<4>().0 {
+            assert_eq!(*pixel, color);
+        }
+    };
+
+    recorder.begin().expect("the recording begins");
+    draw_in(&mut recorder, [0.0, 1.0, 0.0, 1.0]).expect("the first draw records");
+    let refusal = draw_in(&mut recorder, [1.0, 0.0, 0.0, 1.0])
+        .expect_err("a second draw of the kernel")
+        .to_string();
+    assert!(refusal.contains("was recorded already"), "{refusal}");
+    recorder.submit_and_wait().expect("the first draw runs");
+    assert_drawn_in([0, 255, 0, 255]);
+
+    recorder.begin().expect("the next recording begins");
+    draw_in(&mut recorder, [1.0, 0.0, 0.0, 1.0]).expect("the kernel draws again");
+    recorder.submit_and_wait().expect("the draw runs");
+    assert_drawn_in([255, 0, 0, 255]);
 }
 
 /// A pass refused for its target leaves what the draw staged in place: the
@@ -478,18 +541,19 @@ fn a_refused_target_leaves_the_draw_staged_for_a_corrected_target() {
     };
     let wrong_format = target_of(TextureFormat::Bgra8Unorm);
     let target = target_of(TextureFormat::Rgba8Unorm);
-    fill.set_push_constants_value(0, &[0.0f32, 1.0, 0.0, 1.0])
+    let mut draw = fill.begin_draw();
+    draw.set_push_constants_value(&[0.0f32, 1.0, 0.0, 1.0])
         .expect("the color stages");
     let drawn_into = |texture: &Texture| {
-        fill.offscreen_render(
-            0,
-            &[OffscreenColorTarget {
+        draw_and_wait(
+            &device,
+            &draw,
+            OffscreenColorTarget {
                 texture,
                 mip_level: 0,
                 array_layer: 0,
                 start: OffscreenAttachmentStart::ClearTo([0.0; 4]),
-            }],
-            None,
+            },
             (SIDE, SIDE),
             full_screen_triangle(),
         )
