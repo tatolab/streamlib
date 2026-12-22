@@ -223,7 +223,7 @@ class ParentProcessBridge:
             self.send({"rpc": "escalate_request", "request_id": request_id, **op})
             waiting_since = time.monotonic()
             arrived = slot.arrived.wait(timeout=timeout_seconds)
-            while not arrived and builds_a_kernel:
+            while not arrived and builds_a_kernel and timeout_seconds is not None:
                 if self._a_kernel_build_was_answered_at <= waiting_since:
                     break
                 waiting_since = self._a_kernel_build_was_answered_at
