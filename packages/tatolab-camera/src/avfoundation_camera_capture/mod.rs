@@ -6,6 +6,7 @@
 //! GPU into the node's output texture, on the session's own sample-buffer queue.
 
 mod camera_access;
+mod frame_published_while_delivering;
 mod place_in_the_cameras_sequence;
 mod session_ends;
 
@@ -39,6 +40,9 @@ use tatolab_module_sdk::{
 
 use self::camera_access::{
     CameraAccess, CameraAccessPrompting, authorize_the_camera_without_waiting_for_the_user,
+};
+use self::frame_published_while_delivering::{
+    NoFramePublished, publish_unless_the_capture_stopped,
 };
 use self::place_in_the_cameras_sequence::PlaceInTheCamerasSequence;
 use crate::avfoundation_video_output_settings::{
@@ -555,36 +559,6 @@ unsafe impl Send for SynchronizationClockOfTheSession {}
 // SAFETY: as above.
 unsafe impl Sync for SynchronizationClockOfTheSession {}
 
-/// Why a frame the camera delivered was not published.
-#[derive(Debug, PartialEq)]
-enum NoFramePublished {
-    /// The capture stopped while the frame was converted.
-    TheCaptureStopped,
-    Refused(String),
-}
-
-impl From<String> for NoFramePublished {
-    fn from(refusal: String) -> Self {
-        Self::Refused(refusal)
-    }
-}
-
-impl From<&str> for NoFramePublished {
-    fn from(refusal: &str) -> Self {
-        Self::Refused(refusal.to_string())
-    }
-}
-
-/// Refuse to publish a frame once `is_delivering` was cleared: a frame not
-/// written is never reported written, which would advance the project's beat.
-fn refuse_once_stopped(is_delivering: &AtomicBool) -> Result<(), NoFramePublished> {
-    if is_delivering.load(Ordering::Acquire) {
-        Ok(())
-    } else {
-        Err(NoFramePublished::TheCaptureStopped)
-    }
-}
-
 impl AvFoundationFrameDelivery {
     /// Adopt one sample buffer's IOSurface, convert it into a texture from the
     /// node's output pool and publish it, on the project's beat. Runs on the
@@ -719,20 +693,21 @@ impl AvFoundationFrameDelivery {
                 },
             )
             .map_err(|refusal| refusal.to_string())?;
-        refuse_once_stopped(&self.is_delivering)?;
-        let timestamp_ns = self
-            .module_host
-            .project_time_ns_of_a_machine_instant(capture_instant_ns);
-        let image_frame = image_frame_payload_descriptor_of_a_converted_frame(
-            &converted_frame_texture,
-            width,
-            height,
-            &color,
-            self.settings.input_color_space,
-        )?;
-        self.video_output_port
-            .write_described(&[], Some(timestamp_ns), true, &image_frame)
-            .map_err(|refusal| NoFramePublished::Refused(refusal.to_string()))
+        publish_unless_the_capture_stopped(&self.is_delivering, || {
+            let timestamp_ns = self
+                .module_host
+                .project_time_ns_of_a_machine_instant(capture_instant_ns);
+            let image_frame = image_frame_payload_descriptor_of_a_converted_frame(
+                &converted_frame_texture,
+                width,
+                height,
+                &color,
+                self.settings.input_color_space,
+            )?;
+            self.video_output_port
+                .write_described(&[], Some(timestamp_ns), true, &image_frame)
+                .map_err(|refusal| refusal.to_string())
+        })
     }
 
     /// The extent a frame arrived at, which frames follow when another app

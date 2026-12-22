@@ -151,10 +151,10 @@ fn order_a_storage_buffer_rewrite(
     };
     match (request.rewrite, tensor.completion_timeline()) {
         (EscalateStorageBufferRewrite::Begins, Some(completion_timeline)) => {
-            // Read once the rewrite is noted: a batch binding the tensor
-            // records the value it signals before it is noted, so each is
-            // counted in the value, or sees the rewrite and is waited on
-            // before its reply.
+            // Read once the rewrite is noted: a batch noted before it holds the
+            // timeline from before its submit until it records the value it
+            // signals, which this read waits for; one noted after it sees the
+            // rewrite and is waited on before its reply.
             note_a_rewrite_begun(sandbox, registry, surface_id, &tensor);
             Ok(completion_timeline.latest_submitted_write())
         }
