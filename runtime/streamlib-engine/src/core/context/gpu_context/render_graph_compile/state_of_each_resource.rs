@@ -104,6 +104,15 @@ impl StateOfOneResource {
             .any(|kept| kept.written)
     }
 
+    /// Whether it entered as nothing had written it, and nothing has touched
+    /// it since.
+    pub(super) fn is_as_never_touched(&self) -> bool {
+        self.0
+            .each()
+            .iter()
+            .all(|kept| kept.state == SubresourceState::never_written())
+    }
+
     pub(super) fn is_in_more_than_one_layout(&self) -> bool {
         let each = self.0.each();
         each.iter()

@@ -665,22 +665,19 @@ fn leave_the_filled_chain_as_its_fill_does(
 /// The barriers that close the graph: each resource later work reads left
 /// in the layout it rests in for its readers, its writes visible where they
 /// read it, and each image left in more than one layout brought to rest in
-/// one.
+/// one. An image or buffer that holds nothing and that no pass that ran
+/// touched is left as it entered: a barrier over it would have later work
+/// take it for written.
 fn close_the_graph(
     graph: &RenderGraphOfOneCompile,
     states: &mut [StateOfOneResource],
 ) -> GraphBarrierBatch {
     let mut batch = BarrierBatchBeingPlanned::default();
-    // One only a culled pass names is left as its readers find it too.
-    let mut named_by_a_pass = vec![false; graph.resources.len()];
-    for access in graph.passes.iter().flat_map(|pass| &pass.accesses) {
-        named_by_a_pass[access.resource] = true;
-    }
     for (index, resource) in graph.resources.iter().enumerate() {
-        if !named_by_a_pass[index] {
+        let state = &mut states[index];
+        if state.is_as_never_touched() {
             continue;
         }
-        let state = &mut states[index];
         let closing_access = match (resource.after_the_graph, resource.is_an_image()) {
             (AfterTheGraph::LeftForLaterReaders, false) => Some(AccessScope::only_reading(
                 where_a_later_reader_reads_a_buffer(),
