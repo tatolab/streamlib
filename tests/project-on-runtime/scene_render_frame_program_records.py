@@ -8,6 +8,7 @@ ready."""
 import json
 import re
 from collections.abc import Callable
+from itertools import pairwise
 from typing import Protocol
 
 #: The count each frame's record carries of the bytes of requests the engine read from the node.
@@ -37,7 +38,7 @@ def requests_past_those_for_new_pool_slots(counts: "list[int]") -> "list[int]":
     """The bytes each frame after the first of `counts`, cumulative counts of request bytes, asked
     the engine beyond the one request each slot new to the node costs. All that was asked is
     returned once more frames were handed a new slot than a pool's growth accounts for."""
-    asked = [count - before for before, count in zip(counts, counts[1:]) if count != before]
+    asked = [count - before for before, count in pairwise(counts) if count != before]
     past_new_slots = [
         size
         for size in asked
