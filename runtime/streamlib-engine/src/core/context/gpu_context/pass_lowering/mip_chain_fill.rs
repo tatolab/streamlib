@@ -25,7 +25,8 @@ pub(super) fn lower_a_mip_chain_fill(
         .iter()
         .find(|access| access.usage == AccessUsage::TransferSource)
         .ok_or_else(|| Error::GpuError("the mip-chain fill names no level to fill from".into()))?;
-    let (surface_id, resource) = bound.bound_of_the_access(source)?;
+    let bound_to = bound.bound_of_the_access(source)?;
+    let (surface_id, resource) = (&bound_to.surface_id, &bound_to.resource);
     let BoundResource::Texture(registration) = resource else {
         return Err(Error::GpuError(format!(
             "surface {surface_id} is no texture, so it has no mip chain to fill"

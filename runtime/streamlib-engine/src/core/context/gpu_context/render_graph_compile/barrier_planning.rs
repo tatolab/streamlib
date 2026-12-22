@@ -25,13 +25,37 @@ pub(crate) struct OneTransition {
     pub(crate) layouts: (VulkanLayout, VulkanLayout),
 }
 
+impl OneTransition {
+    fn over(&self, levels: Range<u32>, layers: Range<u32>) -> ImageBarrierOfABatch {
+        ImageBarrierOfABatch {
+            image: self.image,
+            aspect: self.aspect,
+            levels,
+            layers,
+            src: self.src,
+            dst: self.dst,
+            old_layout: self.layouts.0,
+            new_layout: self.layouts.1,
+        }
+    }
+}
+
+/// The subresources of its image one transition covers.
+enum SubresourcesCovered {
+    /// Every one, as these levels of these layers.
+    Whole {
+        levels: Range<u32>,
+        layers: Range<u32>,
+    },
+    /// Each by its layer and level, in rising order.
+    Each(Vec<(u32, u32)>),
+}
+
 /// The barriers one batch gathers as subresources are found to need them,
 /// in the order the first of each kind is found.
 #[derive(Default)]
 pub(crate) struct BarrierBatchBeingPlanned {
-    /// Each transition, with the layer and level of every subresource it
-    /// covers in rising order.
-    image_transitions: Vec<(OneTransition, Vec<(u32, u32)>)>,
+    image_transitions: Vec<(OneTransition, SubresourcesCovered)>,
     buffers: Vec<BufferBarrierOfABatch>,
 }
 
@@ -43,14 +67,28 @@ impl BarrierBatchBeingPlanned {
         transition: OneTransition,
         subresource: (u32, u32),
     ) {
-        match self
-            .image_transitions
-            .iter_mut()
-            .find(|(planned, _)| *planned == transition)
-        {
-            Some((_, subresources)) => subresources.push(subresource),
-            None => self.image_transitions.push((transition, vec![subresource])),
+        for (planned, covered) in &mut self.image_transitions {
+            if let SubresourcesCovered::Each(subresources) = covered
+                && *planned == transition
+            {
+                subresources.push(subresource);
+                return;
+            }
         }
+        self.image_transitions
+            .push((transition, SubresourcesCovered::Each(vec![subresource])));
+    }
+
+    /// Add `transition` for the whole of its image, which is `levels` of
+    /// `layers`, and which the batch adds nothing else for.
+    pub(crate) fn add_whole_image(
+        &mut self,
+        transition: OneTransition,
+        levels: Range<u32>,
+        layers: Range<u32>,
+    ) {
+        self.image_transitions
+            .push((transition, SubresourcesCovered::Whole { levels, layers }));
     }
 
     /// Add `needed` for the whole of `buffer`, which a batch adds once.
@@ -66,18 +104,16 @@ impl BarrierBatchBeingPlanned {
     /// levels, and runs alike in neighboring layers into one range.
     pub(crate) fn planned(self) -> BarrierBatch {
         let mut images = Vec::new();
-        for (transition, subresources) in self.image_transitions {
-            for (levels, layers) in ranges_covering(&subresources) {
-                images.push(ImageBarrierOfABatch {
-                    image: transition.image,
-                    aspect: transition.aspect,
-                    levels,
-                    layers,
-                    src: transition.src,
-                    dst: transition.dst,
-                    old_layout: transition.layouts.0,
-                    new_layout: transition.layouts.1,
-                });
+        for (transition, covered) in self.image_transitions {
+            match covered {
+                SubresourcesCovered::Whole { levels, layers } => {
+                    images.push(transition.over(levels, layers));
+                }
+                SubresourcesCovered::Each(subresources) => images.extend(
+                    ranges_covering(&subresources)
+                        .into_iter()
+                        .map(|(levels, layers)| transition.over(levels, layers)),
+                ),
             }
         }
         BarrierBatch {

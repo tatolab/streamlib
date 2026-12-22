@@ -5,6 +5,7 @@
 //! target starts.
 
 mod lowering_refusal_and_target_start_tests;
+mod repeated_sampled_reads_tests;
 
 use std::sync::Arc;
 

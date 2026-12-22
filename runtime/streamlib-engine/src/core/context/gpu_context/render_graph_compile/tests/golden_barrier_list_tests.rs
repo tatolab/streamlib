@@ -9,8 +9,8 @@ use streamlib_consumer_rhi::VulkanLayout;
 
 use super::super::{
     AfterTheGraph, AttachmentStart, GraphAccess, GraphAccessKind, GraphPassKind, GraphResource,
-    GraphResourceKey, PassOfTheGraph, RenderGraphOfOneCompile, SubresourceState, TargetLoad,
-    compile_the_render_graph,
+    GraphResourceKey, PassOfTheGraph, RenderGraphOfOneCompile, RenderGraphRefused,
+    SubresourceState, TargetLoad, compile_the_render_graph,
 };
 use super::reference_checker::check_against_the_reference;
 use super::{
@@ -443,6 +443,68 @@ fn a_resource_named_as_the_other_kind_is_refused_by_name() {
                 only_of_an_image,
             ),
             "\"values\" is a buffer, and the pass names it as an image"
+        );
+    }
+}
+
+/// A pass cannot hold one level in two layouts, whether its accesses name the
+/// whole image or part of it; the first level they disagree on is named.
+///
+/// Fail-without-fix: join what two accesses need without comparing their
+/// layouts, and the pass compiles with one of them in the other's layout.
+#[test]
+fn an_image_a_pass_names_in_two_layouts_is_refused_naming_the_level() {
+    let sampled = GraphAccessKind::SampledRead;
+    let stored = GraphAccessKind::StorageImage {
+        reads: true,
+        writes: false,
+    };
+    let whole = (0..2, 0..2);
+    let last_level_of_the_last_layer = (1..2, 1..2);
+    for (first, second, level, layer) in [
+        (whole.clone(), whole.clone(), 0, 0),
+        (whole.clone(), last_level_of_the_last_layer.clone(), 1, 1),
+        (last_level_of_the_last_layer.clone(), whole, 1, 1),
+        (
+            last_level_of_the_last_layer.clone(),
+            last_level_of_the_last_layer,
+            1,
+            1,
+        ),
+    ] {
+        let over = |kind, (levels, layers)| GraphAccess {
+            levels,
+            layers,
+            ..access(0, kind, VulkanStage::COMPUTE_SHADER)
+        };
+        let graph = RenderGraphOfOneCompile {
+            resources: vec![GraphResource {
+                mip_levels: 2,
+                array_layers: 2,
+                ..color_image(
+                    1,
+                    "picture",
+                    SubresourceState::never_written(),
+                    AfterTheGraph::KeptAsLeft,
+                )
+            }],
+            passes: vec![
+                pass("empty", GraphPassKind::Compute, Vec::new()),
+                pass(
+                    "dispatch",
+                    GraphPassKind::Compute,
+                    vec![over(sampled, first), over(stored, second)],
+                ),
+            ],
+        };
+        assert_eq!(
+            compile_the_render_graph(&graph),
+            Err(RenderGraphRefused {
+                pass: 1,
+                why: format!(
+                    "level {level} of layer {layer} of \"picture\" is named in two layouts"
+                ),
+            })
         );
     }
 }

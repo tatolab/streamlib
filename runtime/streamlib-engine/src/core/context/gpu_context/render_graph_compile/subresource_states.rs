@@ -177,11 +177,12 @@ impl SubresourceState {
     /// One state standing for every one of `states`, as a registration
     /// holds one for its whole image: their one layout, every write and read
     /// any left, visible only where it is visible in all.
-    pub(crate) fn standing_for_every_one_of(states: &[Self]) -> Self {
-        let Some((first, rest)) = states.split_first() else {
+    pub(crate) fn standing_for_every_one_of(states: impl IntoIterator<Item = Self>) -> Self {
+        let mut states = states.into_iter();
+        let Some(first) = states.next() else {
             return Self::never_written();
         };
-        rest.iter().fold(*first, |merged, state| Self {
+        states.fold(first, |merged, state| Self {
             layout: merged.layout,
             last_write: match (merged.last_write, state.last_write) {
                 (LastWrite::In(first), LastWrite::In(second)) => LastWrite::In(first.and(second)),

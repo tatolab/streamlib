@@ -4,6 +4,9 @@
 //! The one recorder every lowered pass is recorded by: a list's render graph
 //! compiled, then each pass recorded behind the barriers planned for it.
 
+#[cfg(all(test, target_os = "linux"))]
+mod an_image_moved_since_it_was_planned_for_tests;
+
 use super::*;
 
 use super::pass_lowering::{

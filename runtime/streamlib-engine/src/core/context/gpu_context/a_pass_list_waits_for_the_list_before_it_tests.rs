@@ -68,6 +68,50 @@ fn a_list_samples_the_export_a_list_before_it_cleared() {
     );
 }
 
+/// Two lists recorded before either is submitted clear one image in the layout
+/// it is already in, so the first moves no layout and leaves a write behind:
+/// the second is recorded again, waiting for that write.
+///
+/// Fail-without-fix: compare only the layout an image is found in, and
+/// synchronization validation finds the second clear racing the first.
+#[test]
+fn a_list_waits_for_a_write_in_the_same_layout_by_the_list_recorded_with_it() {
+    const CLEARED_SURFACE_ID: &str = "what-two-lists-clear-in-one-layout";
+    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
+        println!("two lists clearing one image in one layout: no GPU — skipping");
+        return;
+    };
+    let cleared = gpu
+        .device()
+        .create_texture_local(
+            &TextureDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm)
+                .with_usage(TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST),
+        )
+        .expect("a texture whose memory cannot leave the process");
+    gpu.register_texture_left_as(
+        CLEARED_SURFACE_ID,
+        cleared,
+        TextureAccessLeft::never_written(),
+    );
+    let clearing_to = |color| OnePassOverASurface::clearing(&gpu, CLEARED_SURFACE_ID, color);
+    let ahead_of_both = clearing_to([0.0; 4]);
+    ahead_of_both.finish(ahead_of_both.submit());
+    // As a submission outside any list leaves it behind its own barrier.
+    gpu.note_the_access_left_on_a_registered_texture(
+        CLEARED_SURFACE_ID,
+        TextureAccessLeft::visible_to_every_later_command(VulkanLayout::TRANSFER_DST_OPTIMAL),
+    );
+    let recorded_again_before = gpu.pass_lists_recorded_again();
+    clearing_to([1.0, 0.0, 0.0, 1.0]).run_together_with(clearing_to([0.0, 1.0, 0.0, 1.0]));
+    assert_eq!(gpu.pass_lists_recorded_again() - recorded_again_before, 1);
+    let sampling = OnePassOverASurface::sampling(&gpu, CLEARED_SURFACE_ID);
+    sampling.finish(sampling.submit());
+    assert_eq!(
+        sampling.sampled_texels(),
+        [0, 255, 0, 255].repeat((SIDE * SIDE) as usize)
+    );
+}
+
 /// A storage buffer of [`SIDE`] values, whose memory cannot leave the process.
 fn a_buffer_of_values(gpu: &GpuContext) -> Buffer {
     let layout =

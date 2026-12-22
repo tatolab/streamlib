@@ -121,14 +121,14 @@ impl RenderGraphOfAPassList {
         place_of_each_resource: &mut HashMap<GraphResourceKey, usize>,
         access: &LoweredAccess,
     ) -> Option<usize> {
-        let registration = access.resource.texture_registration();
+        let registration = access.resource().texture_registration();
         let key = match registration {
             Some(registration) => key_of_the_image_of(registration)?,
-            None => GraphResourceKey::Buffer(access.resource.vulkan_buffer()?.as_raw()),
+            None => GraphResourceKey::Buffer(access.resource().vulkan_buffer()?.as_raw()),
         };
         let place = *place_of_each_resource.entry(key).or_insert_with(|| {
             self.graph.resources.push(match registration {
-                Some(registration) => an_image_of_the_graph(key, &access.surface_id, registration),
+                Some(registration) => an_image_of_the_graph(key, access.surface_id(), registration),
                 None => a_buffer_of_the_graph(key, access),
             });
             self.registrations_of_each_image.push(Vec::new());
@@ -226,7 +226,7 @@ fn an_image_of_the_graph(
 /// buffer either can write waits for them, and makes visible what another
 /// process wrote.
 fn a_buffer_of_the_graph(key: GraphResourceKey, access: &LoweredAccess) -> GraphResource {
-    let written_by_dispatches_or_copies = match &access.resource {
+    let written_by_dispatches_or_copies = match access.resource() {
         BoundResource::StorageBuffer(buffer) | BoundResource::GeometryBuffer(buffer) => {
             buffer.usages().contains(BufferUsages::STORAGE)
         }
@@ -248,7 +248,7 @@ fn a_buffer_of_the_graph(key: GraphResourceKey, access: &LoweredAccess) -> Graph
     };
     GraphResource {
         key,
-        name: access.surface_id.clone(),
+        name: access.surface_id().to_owned(),
         mip_levels: 1,
         array_layers: 1,
         aspect: ImageAspect::Color,
@@ -274,7 +274,7 @@ fn come_back_to_the_layout_it_entered_in(resource: &mut GraphResource) {
 
 /// Why `pass` cannot run with `access`, whose texture has no image.
 fn refusal_of_a_texture_with_no_image(pass: &LoweredPass, access: &LoweredAccess) -> Error {
-    let surface_id = &access.surface_id;
+    let surface_id = access.surface_id();
     Error::GpuError(match pass {
         LoweredPass::MipChainFill(_) => {
             format!(

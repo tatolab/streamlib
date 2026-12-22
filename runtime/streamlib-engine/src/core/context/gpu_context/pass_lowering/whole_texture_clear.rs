@@ -35,7 +35,8 @@ pub(super) fn lower_a_clear(
             "a clear names its texture as other than its transfer destination".to_string(),
         ));
     }
-    let (surface_id, resource) = bound.bound_of_the_access(destination)?;
+    let bound_to = bound.bound_of_the_access(destination)?;
+    let (surface_id, resource) = (&bound_to.surface_id, &bound_to.resource);
     let BoundResource::Texture(registration) = resource else {
         return Err(Error::GpuError(format!(
             "surface {surface_id} is no texture, so a clear has nothing to clear"

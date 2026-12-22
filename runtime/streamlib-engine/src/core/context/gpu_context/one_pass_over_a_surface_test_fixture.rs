@@ -442,6 +442,28 @@ impl OnePassOverASurface {
         answer
     }
 
+    pub(crate) fn lowered(&self) -> &[LoweredPassNamed] {
+        &self.lowered
+    }
+
+    /// Submit the list together with `later`, each recorded before either is
+    /// submitted, and finish both.
+    pub(crate) fn run_together_with(self, later: Self) {
+        let prepared = [self.lowered, later.lowered]
+            .into_iter()
+            .map(|passes| {
+                self.gpu
+                    .prepare_the_lowered_passes_to_submit_with_others(passes)
+            })
+            .collect();
+        for list in self.gpu.submit_the_pass_lists_prepared_together(prepared) {
+            self.gpu
+                .wait_for_the_pass_list(list.in_flight.expect("the list is submitted"))
+                .expect("the list completes");
+        }
+        expect_no_validation_error_since(&self.gpu, self.validation_errors_before);
+    }
+
     /// Submit the list, answered before the GPU has run it.
     pub(crate) fn submit(&self) -> PassListInFlight {
         self.gpu
@@ -455,11 +477,7 @@ impl OnePassOverASurface {
         self.gpu
             .wait_for_the_pass_list(in_flight)
             .expect("the list completes");
-        assert_eq!(
-            validation_errors_so_far(&self.gpu),
-            self.validation_errors_before,
-            "the validation layer found an error in the list or in the work around it"
-        );
+        expect_no_validation_error_since(&self.gpu, self.validation_errors_before);
     }
 
     /// The picture's RGBA8 texels, once a sampling list finished.
@@ -480,6 +498,14 @@ impl OnePassOverASurface {
             })
             .expect("the picture reads back")
     }
+}
+
+fn expect_no_validation_error_since(gpu: &GpuContext, errors_before: Option<usize>) {
+    assert_eq!(
+        validation_errors_so_far(gpu),
+        errors_before,
+        "the validation layer found an error in the list or in the work around it"
+    );
 }
 
 /// How many errors the validation layer reported, where one is on.

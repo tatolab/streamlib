@@ -17,17 +17,18 @@ mod kind_of_a_declared_access;
 #[cfg(test)]
 mod pass_order;
 mod scope_of_an_access;
+mod state_of_each_resource;
 mod subresource_states;
+mod what_a_pass_needs;
 
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, btree_map::Entry};
 use std::ops::Range;
 
 use streamlib_consumer_rhi::VulkanLayout;
 
-use barrier_planning::{BarrierBatchBeingPlanned, OneTransition};
+use barrier_planning::BarrierBatchBeingPlanned;
 pub(crate) use kind_of_a_declared_access::{kind_of_the_access, shader_stages_of};
 #[cfg(test)]
 pub(crate) use pass_order::{dependencies_between_the_passes, keeps_every_dependency};
@@ -36,7 +37,9 @@ pub(crate) use scope_of_an_access::{
     GraphAccessKind, TargetLoad, scope_of, where_a_later_reader_reads_a_buffer,
     where_a_later_reader_reads_an_image_in,
 };
+use state_of_each_resource::StateOfOneResource;
 pub(crate) use subresource_states::{BarrierNeeded, SubresourceState};
+use what_a_pass_needs::{NeedsOfOneResource, what_each_resource_needs};
 
 use crate::vulkan::rhi::{BarrierBatch, ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage};
 
@@ -89,6 +92,19 @@ impl GraphResource {
     fn subresource_index(&self, level: u32, layer: u32) -> usize {
         (layer * self.mip_levels + level) as usize
     }
+
+    /// Each layer and level, layer by layer.
+    fn every_subresource(&self) -> impl Iterator<Item = (u32, u32)> + use<> {
+        each_layer_and_level(0..self.mip_levels, 0..self.array_layers)
+    }
+}
+
+/// Each of `levels` of each of `layers`, as `(layer, level)`, layer by layer.
+fn each_layer_and_level(
+    levels: Range<u32>,
+    layers: Range<u32>,
+) -> impl Iterator<Item = (u32, u32)> {
+    layers.flat_map(move |layer| levels.clone().map(move |level| (layer, level)))
 }
 
 /// One access a pass makes, over `levels` of `layers` of the resource at
@@ -118,18 +134,25 @@ impl GraphAccess {
         }
     }
 
+    /// Whether the access names every level and layer of `resource`, as every
+    /// access of a buffer does.
+    fn covers_the_whole_of(&self, resource: &GraphResource) -> bool {
+        !resource.is_an_image()
+            || (self.levels == (0..resource.mip_levels)
+                && self.layers == (0..resource.array_layers))
+    }
+
     /// Each layer and level of `resource` the access names, layer by layer;
     /// the one there is for a buffer.
     pub(crate) fn subresources_of(
         &self,
         resource: &GraphResource,
     ) -> impl Iterator<Item = (u32, u32)> + use<> {
-        let (levels, layers) = if resource.is_an_image() {
-            (self.levels.clone(), self.layers.clone())
+        if resource.is_an_image() {
+            each_layer_and_level(self.levels.clone(), self.layers.clone())
         } else {
-            (0..1, 0..1)
-        };
-        layers.flat_map(move |layer| levels.clone().map(move |level| (layer, level)))
+            each_layer_and_level(0..1, 0..1)
+        }
     }
 }
 
@@ -227,18 +250,13 @@ pub(crate) fn compile_the_render_graph_in_order(
     graph: &RenderGraphOfOneCompile,
     order: &[usize],
 ) -> Result<CompiledRenderGraph, RenderGraphRefused> {
-    let mut states: Vec<Vec<SubresourceState>> = graph
+    let mut states: Vec<StateOfOneResource> = graph
         .resources
         .iter()
-        .map(|resource| vec![resource.entry; resource.subresource_count()])
-        .collect();
-    // Kept beside the states: a read moves a layout and writes nothing.
-    let mut written: Vec<Vec<bool>> = graph
-        .resources
-        .iter()
-        .map(|resource| vec![!resource.entry.was_never_written(); resource.subresource_count()])
+        .map(StateOfOneResource::as_it_enters)
         .collect();
     let mut touched = vec![false; graph.resources.len()];
+    let mut place_among_the_needs = vec![None; graph.resources.len()];
     let mut barriers_before = Vec::with_capacity(order.len());
     let mut attachment_starts = Vec::with_capacity(order.len());
     for &pass_index in order {
@@ -247,21 +265,25 @@ pub(crate) fn compile_the_render_graph_in_order(
             pass: pass_index,
             why,
         };
-        refuse_what_nothing_wrote(graph, pass, &written).map_err(refused)?;
-        attachment_starts.push(how_each_target_starts(graph, pass, &written));
-        let needs = what_each_subresource_needs(graph, pass).map_err(refused)?;
+        refuse_what_nothing_wrote(graph, pass, &states).map_err(refused)?;
+        attachment_starts.push(how_each_target_starts(graph, pass, &states));
         let mut batch = BarrierBatchBeingPlanned::default();
-        for ((resource_index, layer, level), scope) in &needs {
-            let resource = &graph.resources[*resource_index];
-            touched[*resource_index] = true;
-            let subresource_index = resource.subresource_index(*level, *layer);
-            written[*resource_index][subresource_index] |= scope.writes_anything();
-            let state = &mut states[*resource_index][subresource_index];
-            let barrier = state.barrier_before(scope);
-            if let Some(barrier) = &barrier {
-                add_to_the_batch(&mut batch, resource, *layer, *level, barrier);
+        for (resource_index, needs) in
+            what_each_resource_needs(graph, pass, &mut place_among_the_needs).map_err(refused)?
+        {
+            let resource = &graph.resources[resource_index];
+            touched[resource_index] = true;
+            let state = &mut states[resource_index];
+            match needs {
+                NeedsOfOneResource::OfTheWhole(scope) => {
+                    state.access_the_whole(resource, &scope, &mut batch);
+                }
+                NeedsOfOneResource::OfEachSubresource(scopes) => {
+                    for ((layer, level), scope) in &scopes {
+                        state.access_one_subresource(resource, (*layer, *level), scope, &mut batch);
+                    }
+                }
             }
-            state.after(scope, barrier.as_ref());
         }
         if pass.kind == GraphPassKind::MipChainFill {
             leave_the_filled_chain_as_its_fill_does(graph, pass, &mut states);
@@ -271,7 +293,7 @@ pub(crate) fn compile_the_render_graph_in_order(
     let closing_barriers = close_the_graph(graph, &touched, &mut states);
     let states_left = states
         .iter()
-        .map(|subresource_states| SubresourceState::standing_for_every_one_of(subresource_states))
+        .map(StateOfOneResource::standing_for_every_subresource)
         .collect();
     Ok(CompiledRenderGraph {
         order: order.to_vec(),
@@ -282,83 +304,12 @@ pub(crate) fn compile_the_render_graph_in_order(
     })
 }
 
-/// Add `barrier` for `level` of `layer` of `resource` to `batch`.
-fn add_to_the_batch(
-    batch: &mut BarrierBatchBeingPlanned,
-    resource: &GraphResource,
-    layer: u32,
-    level: u32,
-    barrier: &BarrierNeeded,
-) {
-    match (resource.key, barrier.layouts) {
-        (GraphResourceKey::Image(image), Some(layouts)) => batch.add_image_subresource(
-            OneTransition {
-                image,
-                aspect: resource.aspect,
-                src: barrier.src,
-                dst: barrier.dst,
-                layouts,
-            },
-            (layer, level),
-        ),
-        (GraphResourceKey::Image(image), None) => debug_assert!(
-            false,
-            "a barrier over image {image} with no layout, refused before any is planned"
-        ),
-        (GraphResourceKey::Buffer(buffer), _) => batch.add_buffer(buffer, barrier),
-    }
-}
-
-/// Each subresource `pass` names, by resource, layer and level, with what
-/// its accesses need of it together; refused where two of them need one
-/// subresource in two layouts, and where one names an image as a buffer or a
-/// buffer as an image.
-fn what_each_subresource_needs(
-    graph: &RenderGraphOfOneCompile,
-    pass: &PassOfTheGraph,
-) -> Result<BTreeMap<(usize, u32, u32), AccessScope>, String> {
-    let mut needs: BTreeMap<(usize, u32, u32), AccessScope> = BTreeMap::new();
-    for access in &pass.accesses {
-        let resource = &graph.resources[access.resource];
-        let scope = access.scope_over(resource);
-        if resource.is_an_image() != scope.layout.is_some() {
-            let (is, named_as) = if resource.is_an_image() {
-                ("an image", "a buffer")
-            } else {
-                ("a buffer", "an image")
-            };
-            return Err(format!(
-                "{:?} is {is}, and the pass names it as {named_as}",
-                resource.name
-            ));
-        }
-        for (layer, level) in access.subresources_of(resource) {
-            match needs.entry((access.resource, layer, level)) {
-                Entry::Vacant(first) => {
-                    first.insert(scope);
-                }
-                Entry::Occupied(earlier) if earlier.get().layout != scope.layout => {
-                    return Err(format!(
-                        "level {level} of layer {layer} of {:?} is named in two layouts",
-                        resource.name
-                    ));
-                }
-                Entry::Occupied(mut earlier) => {
-                    let together = earlier.get().together_with(scope);
-                    earlier.insert(together);
-                }
-            }
-        }
-    }
-    Ok(needs)
-}
-
 /// Refuse a copy or a mip-chain fill from an image no level or layer of
-/// which `written` says anything wrote: it holds no pixels to read.
+/// which `states` says anything wrote: it holds no pixels to read.
 fn refuse_what_nothing_wrote(
     graph: &RenderGraphOfOneCompile,
     pass: &PassOfTheGraph,
-    written: &[Vec<bool>],
+    states: &[StateOfOneResource],
 ) -> Result<(), String> {
     for access in pass
         .accesses
@@ -369,7 +320,7 @@ fn refuse_what_nothing_wrote(
         if !resource.is_an_image() {
             continue;
         }
-        if !written[access.resource].contains(&true) {
+        if !states[access.resource].holds_anything_written() {
             return Err(match pass.kind {
                 GraphPassKind::MipChainFill => format!(
                     "surface {} has never been written, so its level 0 holds nothing to fill \
@@ -386,13 +337,13 @@ fn refuse_what_nothing_wrote(
     Ok(())
 }
 
-/// How each target of `pass` starts, as `written` finds it: a kept target
+/// How each target of `pass` starts, as `states` finds it: a kept target
 /// nothing has written is cleared as never written, and one whose contents
 /// do not matter is too.
 fn how_each_target_starts(
     graph: &RenderGraphOfOneCompile,
     pass: &PassOfTheGraph,
-    written: &[Vec<bool>],
+    states: &[StateOfOneResource],
 ) -> Vec<AttachmentStart> {
     pass.accesses
         .iter()
@@ -407,9 +358,8 @@ fn how_each_target_starts(
                 TargetLoad::Clear => AttachmentStart::ClearedToItsValue,
                 TargetLoad::DontCare => AttachmentStart::ClearedAsNeverWritten,
                 TargetLoad::Keep => {
-                    let index =
-                        resource.subresource_index(access.levels.start, access.layers.start);
-                    if !written[access.resource][index] {
+                    let drawn = (access.layers.start, access.levels.start);
+                    if !states[access.resource].was_written_at(resource, drawn) {
                         AttachmentStart::ClearedAsNeverWritten
                     } else {
                         AttachmentStart::Loaded
@@ -426,7 +376,7 @@ fn how_each_target_starts(
 fn leave_the_filled_chain_as_its_fill_does(
     graph: &RenderGraphOfOneCompile,
     pass: &PassOfTheGraph,
-    states: &mut [Vec<SubresourceState>],
+    states: &mut [StateOfOneResource],
 ) {
     let transfer_read =
         StagesAndAccesses::of(VulkanStage::ALL_TRANSFER, VulkanAccess::TRANSFER_READ);
@@ -438,14 +388,17 @@ fn leave_the_filled_chain_as_its_fill_does(
         let last_level = access.levels.end - 1;
         for layer in access.layers.clone() {
             for level in access.levels.start..last_level {
-                states[access.resource][resource.subresource_index(level, layer)] =
+                states[access.resource].leave_one_subresource_in(
+                    resource,
+                    (layer, level),
                     SubresourceState {
                         reads: transfer_read,
                         ..SubresourceState::visible_to(
                             VulkanLayout::TRANSFER_SRC_OPTIMAL,
                             transfer_read,
                         )
-                    };
+                    },
+                );
             }
         }
     }
@@ -458,25 +411,21 @@ fn leave_the_filled_chain_as_its_fill_does(
 fn close_the_graph(
     graph: &RenderGraphOfOneCompile,
     touched: &[bool],
-    states: &mut [Vec<SubresourceState>],
+    states: &mut [StateOfOneResource],
 ) -> BarrierBatch {
     let mut batch = BarrierBatchBeingPlanned::default();
     for (index, resource) in graph.resources.iter().enumerate() {
         if !touched[index] {
             continue;
         }
-        let subresource_states = &mut states[index];
+        let state = &mut states[index];
         let closing_access = match (resource.after_the_graph, resource.is_an_image()) {
             (AfterTheGraph::LeftForLaterReaders, false) => Some(AccessScope::only_reading(
                 where_a_later_reader_reads_a_buffer(),
                 None,
             )),
             (AfterTheGraph::LeftForLaterReaders, true) => Some(resting_for_its_readers(resource)),
-            (AfterTheGraph::KeptAsLeft, true)
-                if subresource_states
-                    .iter()
-                    .any(|state| state.layout != subresource_states[0].layout) =>
-            {
+            (AfterTheGraph::KeptAsLeft, true) if state.is_in_more_than_one_layout() => {
                 Some(resting_for_its_readers(resource))
             }
             _ => None,
@@ -484,18 +433,9 @@ fn close_the_graph(
         let Some(closing_access) = closing_access else {
             continue;
         };
-        for layer in 0..resource.array_layers {
-            for level in 0..resource.mip_levels {
-                let state = &mut subresource_states[resource.subresource_index(level, layer)];
-                let barrier = state.barrier_before(&closing_access);
-                if let Some(barrier) = &barrier {
-                    add_to_the_batch(&mut batch, resource, layer, level, barrier);
-                }
-                // A later reader reads without telling the graph, so its read
-                // is counted here for the next write to wait on.
-                state.after(&closing_access, barrier.as_ref());
-            }
-        }
+        // A later reader reads without telling the graph, so its read is
+        // counted here for the next write to wait on.
+        state.access_the_whole(resource, &closing_access, &mut batch);
     }
     batch.planned()
 }

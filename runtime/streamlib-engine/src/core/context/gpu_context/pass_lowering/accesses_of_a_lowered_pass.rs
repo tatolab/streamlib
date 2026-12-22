@@ -8,16 +8,16 @@ use super::super::pass_declaration::{AccessUsage, PassDeclaration, PassKind, Res
 use super::super::render_graph_compile::{
     GraphAccessKind, GraphPassKind, kind_of_the_access, shader_stages_of,
 };
-use super::{BoundResource, PassListBoundForOneSubmission};
+use super::{BoundResource, PassListBoundForOneSubmission, ResourceBoundUnderItsSurfaceId};
 use crate::core::error::{Error, Result};
 use crate::host_rhi::HostTextureExt;
 use crate::vulkan::rhi::VulkanStage;
 use std::ops::Range;
+use std::sync::Arc;
 
 /// One access a lowered pass makes, of the resource it is bound to.
 pub(crate) struct LoweredAccess {
-    pub(crate) surface_id: String,
-    pub(crate) resource: BoundResource,
+    bound: Arc<ResourceBoundUnderItsSurfaceId>,
     pub(crate) kind: GraphAccessKind,
     pub(crate) shader_stages: VulkanStage,
     pub(crate) levels: Range<u32>,
@@ -26,8 +26,21 @@ pub(crate) struct LoweredAccess {
     pub(crate) leaves_texels_alone: bool,
 }
 
+impl LoweredAccess {
+    pub(crate) fn surface_id(&self) -> &str {
+        &self.bound.surface_id
+    }
+
+    pub(crate) fn resource(&self) -> &BoundResource {
+        &self.bound.resource
+    }
+}
+
 /// Every access `pass` declares, bound by `bound`, its targets last: the
 /// color targets by the location each is drawn at, then the depth target.
+/// A resource sampled again over the same levels and layers, as each element
+/// of a texture array left at its default is, is one access in every stage
+/// that samples it.
 pub(super) fn the_accesses_of(
     bound: &PassListBoundForOneSubmission,
     pass: &PassDeclaration,
@@ -39,23 +52,39 @@ pub(super) fn the_accesses_of(
         AccessUsage::DepthTarget => (2, 0),
         _ => (0, 0),
     });
-    declared
-        .into_iter()
-        .map(|access| {
-            let (surface_id, resource) = bound.bound_of_the_access(access)?;
-            refuse_subresources_the_bound_texture_does_not_hold(surface_id, access, resource)?;
-            let (levels, layers) = the_subresources_reached(access, resource, pass_kind);
-            Ok(LoweredAccess {
-                surface_id: surface_id.clone(),
-                resource: resource.clone(),
-                kind: kind_of_the_access(access, pass_kind),
-                shader_stages: shader_stages_of(access.stages),
-                levels,
-                layers,
-                leaves_texels_alone: a_draw_leaves_texels_alone(access, resource, &pass.kind),
-            })
-        })
-        .collect()
+    let mut lowered: Vec<LoweredAccess> = Vec::with_capacity(declared.len());
+    // By the resource's index: its first sampled read, and that one's place
+    // in `lowered`.
+    let mut first_sampled_read_of: Vec<Option<(&ResourceAccess, usize)>> =
+        vec![None; bound.bound.len()];
+    for access in declared {
+        let is_sampled = matches!(access.usage, AccessUsage::SampledRead { .. });
+        let resource_index = access.resource.value() as usize;
+        if is_sampled
+            && let Some(Some((first, place))) = first_sampled_read_of.get(resource_index)
+            && first.history == access.history
+            && first.subresources == access.subresources
+        {
+            lowered[*place].shader_stages |= shader_stages_of(access.stages);
+            continue;
+        }
+        if is_sampled && let Some(first) = first_sampled_read_of.get_mut(resource_index) {
+            first.get_or_insert((access, lowered.len()));
+        }
+        let bound_to = bound.bound_of_the_access(access)?;
+        let (surface_id, resource) = (&bound_to.surface_id, &bound_to.resource);
+        refuse_subresources_the_bound_texture_does_not_hold(surface_id, access, resource)?;
+        let (levels, layers) = the_subresources_reached(access, resource, pass_kind);
+        lowered.push(LoweredAccess {
+            bound: Arc::clone(bound_to),
+            kind: kind_of_the_access(access, pass_kind),
+            shader_stages: shader_stages_of(access.stages),
+            levels,
+            layers,
+            leaves_texels_alone: a_draw_leaves_texels_alone(access, resource, &pass.kind),
+        });
+    }
+    Ok(lowered)
 }
 
 /// Refuse `access` where it names a level or layer the texture `surface_id`

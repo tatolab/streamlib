@@ -499,3 +499,124 @@ fn a_graph_entering_in_the_states_an_earlier_one_left_is_sound_after_it_and_its_
         "only {pairs_checked} pairs were checked"
     );
 }
+
+/// `pass` sampling again, where it samples an image whole: the whole of it in
+/// another stage, or one level of one layer of it, up to three times over.
+fn with_samples_repeated(
+    random: &mut Xorshift,
+    resources: &[GraphResource],
+    mut pass: PassOfTheGraph,
+) -> PassOfTheGraph {
+    let Some(sampled) = pass
+        .accesses
+        .first()
+        .filter(|access| access.kind == GraphAccessKind::SampledRead)
+        .cloned()
+    else {
+        return pass;
+    };
+    let resource = &resources[sampled.resource];
+    for _ in 0..random.below(4) {
+        let again = if random.one_in(2) {
+            GraphAccess {
+                shader_stages: random.pick(&[VulkanStage::VERTEX_SHADER, sampled.shader_stages]),
+                ..sampled.clone()
+            }
+        } else {
+            let level = random.below(u64::from(resource.mip_levels)) as u32;
+            let layer = random.below(u64::from(resource.array_layers)) as u32;
+            GraphAccess {
+                levels: level..level + 1,
+                layers: layer..layer + 1,
+                ..sampled.clone()
+            }
+        };
+        pass.accesses.insert(random.below(2) as usize, again);
+    }
+    pass
+}
+
+/// `graph` with every access of several levels or layers made one access of
+/// each, but for the mip-chain fills, whose source and levels filled are read
+/// off their two accesses.
+fn naming_each_subresource_apart(graph: &RenderGraphOfOneCompile) -> RenderGraphOfOneCompile {
+    let mut apart = graph.clone();
+    for pass in &mut apart.passes {
+        if pass.kind == GraphPassKind::MipChainFill {
+            continue;
+        }
+        pass.accesses = pass
+            .accesses
+            .iter()
+            .flat_map(|access| {
+                access
+                    .subresources_of(&graph.resources[access.resource])
+                    .map(|(layer, level)| GraphAccess {
+                        levels: level..level + 1,
+                        layers: layer..layer + 1,
+                        ..access.clone()
+                    })
+            })
+            .collect();
+    }
+    apart
+}
+
+/// Whether a pass of `graph` samples the whole of an image of more than one
+/// level or layer, and part of it again.
+fn samples_an_image_whole_and_in_part(graph: &RenderGraphOfOneCompile) -> bool {
+    graph.passes.iter().any(|pass| {
+        let names = |access: &GraphAccess| {
+            access
+                .subresources_of(&graph.resources[access.resource])
+                .count()
+        };
+        pass.accesses.iter().any(|whole| {
+            pass.accesses.iter().any(|part| {
+                (whole.resource, whole.kind) == (part.resource, part.kind)
+                    && names(whole) == graph.resources[whole.resource].subresource_count()
+                    && names(part) < names(whole)
+            })
+        })
+    })
+}
+
+/// An image's state is kept once while its passes name all of it, and the
+/// plan is the one keeping it for every level and layer makes.
+#[test]
+fn an_image_named_whole_compiles_as_one_named_level_by_level_does() {
+    let mut random = Xorshift(0x2545_f491_4f6c_dd1d);
+    let mut graphs_compiled = 0;
+    let mut graphs_mixing_whole_and_part = 0;
+    for graph_number in 0..4000 {
+        let resources = random_resources(&mut random);
+        let passes = (0..2 + random.below(6) as usize)
+            .map(|number| {
+                let pass = random_pass(&mut random, &resources, number);
+                with_samples_repeated(&mut random, &resources, pass)
+            })
+            .collect();
+        let graph = RenderGraphOfOneCompile { resources, passes };
+
+        let compiled = compile_the_render_graph(&graph);
+
+        assert_eq!(
+            compiled,
+            compile_the_render_graph(&naming_each_subresource_apart(&graph)),
+            "graph {graph_number} compiles otherwise named level by level\n{graph:#?}"
+        );
+        let Ok(compiled) = compiled else {
+            continue;
+        };
+        if let Err(why) = check_against_the_reference(&graph, &compiled) {
+            panic!("graph {graph_number} is unsound: {why}\n{graph:#?}\n{compiled:#?}");
+        }
+        graphs_compiled += 1;
+        graphs_mixing_whole_and_part += usize::from(samples_an_image_whole_and_in_part(&graph));
+    }
+    assert!(
+        graphs_compiled > 2000 && graphs_mixing_whole_and_part > 500,
+        "only {graphs_compiled} graphs compiled, {graphs_mixing_whole_and_part} of them naming an \
+         image whole and in part"
+    );
+}
