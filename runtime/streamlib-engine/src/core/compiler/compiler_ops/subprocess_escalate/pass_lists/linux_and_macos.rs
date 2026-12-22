@@ -326,9 +326,10 @@ struct WhatAPassListReads {
 ///
 /// Everything up to the recording is the tick's own work; it records and
 /// submits in `turn`, waiting for it first and letting go of it once the
-/// queue has the submission, so ticks compiled together prepare at once and
-/// submit in node order. A tick that ends before it submits lets go of its
-/// turn as it ends.
+/// queue has the submission, so ticks compiled together prepare at once, hand
+/// their lists in in node order, and submit together in the order
+/// `order_of_the_lists` gives those. A tick that ends before it submits lets
+/// go of its turn as it ends.
 ///
 /// The tick follows the extent it carries, and is held by a
 /// [`TickInFlight`] until its submission is queued: from there the extent

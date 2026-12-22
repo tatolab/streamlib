@@ -11,7 +11,8 @@ use super::*;
 
 use super::pass_lowering::LoweredPassNamed;
 use super::render_graph_compile::{
-    CompileFound, CompiledRenderGraph, RenderGraphCompilesKept, compile_the_render_graph,
+    CompileFound, CompiledRenderGraph, ReadsAndWritesOfAGraph, RenderGraphCompilesKept,
+    RenderGraphOfOneCompile, compile_the_render_graph,
 };
 use super::render_graph_of_the_lowered_passes::{
     RenderGraphOfAPassList, StatesTheListsBeforeLeave,
@@ -101,6 +102,11 @@ impl GpuContext {
 }
 
 impl PlannedPassList {
+    /// Its graph, and what the passes of it that run read and write.
+    pub(super) fn reads_and_writes(&self) -> (&RenderGraphOfOneCompile, &ReadsAndWritesOfAGraph) {
+        (&self.graph.graph, &self.compiled.reads_and_writes)
+    }
+
     /// Note in `states_left` the state the list leaves each of its images in.
     pub(super) fn note_the_states_it_leaves(&self, states_left: &mut StatesTheListsBeforeLeave) {
         states_left.extend(

@@ -17,6 +17,7 @@ mod barrier_planning;
 mod compiles_kept;
 mod kept_for_each_subresource;
 mod kind_of_a_declared_access;
+mod order_of_the_lists;
 #[cfg(test)]
 mod pass_order;
 mod rendering_scopes;
@@ -37,6 +38,7 @@ use barrier_planning::BarrierBatchBeingPlanned;
 pub(crate) use compiles_kept::{CompileFound, RenderGraphCompilesKept};
 use kept_for_each_subresource::Reached;
 pub(crate) use kind_of_a_declared_access::{kind_of_the_access, shader_stages_of};
+pub(crate) use order_of_the_lists::{ReadsAndWritesOfAGraph, order_of_the_lists};
 #[cfg(test)]
 pub(crate) use pass_order::{dependencies_between_the_passes, keeps_every_dependency};
 pub(crate) use rendering_scopes::RenderingScope;
@@ -337,6 +339,9 @@ pub(crate) struct CompiledRenderGraph {
     pub(crate) rendering_scopes: Vec<RenderingScope>,
     /// The state each resource is left in, by its place among the graph's.
     pub(crate) states_left: Vec<SubresourceState>,
+    /// What the passes that run read and write, for the lists of one compile
+    /// to be ordered by.
+    pub(crate) reads_and_writes: ReadsAndWritesOfAGraph,
 }
 
 impl CompiledRenderGraph {
@@ -351,6 +356,7 @@ impl CompiledRenderGraph {
             attachment_starts,
             rendering_scopes,
             states_left: _,
+            reads_and_writes: _,
         } = self;
         *order == other.order
             && *barriers_before == other.barriers_before
@@ -596,6 +602,11 @@ impl<'graph> PassesCompiledSoFar<'graph> {
             self.rendering_scopes,
         );
         CompiledRenderGraph {
+            reads_and_writes: ReadsAndWritesOfAGraph::of_the_passes(
+                self.graph,
+                self.needs_of_each_pass,
+                &self.order,
+            ),
             order: self.order,
             barriers_before: self.barriers_before,
             closing_barriers,

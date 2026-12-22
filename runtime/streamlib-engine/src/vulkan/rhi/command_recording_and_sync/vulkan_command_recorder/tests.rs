@@ -449,3 +449,18 @@ fn a_waited_out_timed_submission_reads_its_marks_while_the_completion_timeline_l
         "and its whole time"
     );
 }
+
+/// Fail-without-fix: give every recording a batch of its own, and recordings
+/// that wait for nothing are split over several.
+#[test]
+fn recordings_share_a_batch_but_for_one_that_waits_for_a_timeline() {
+    use super::command_recorder_submission_with_others::recordings_of_each_batch;
+    assert_eq!(
+        recordings_of_each_batch(&[false, false, false]),
+        std::slice::from_ref(&(0..3))
+    );
+    assert_eq!(
+        recordings_of_each_batch(&[false, false, true, true, false]),
+        [0..2, 2..3, 3..4, 4..5]
+    );
+}
