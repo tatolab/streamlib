@@ -191,6 +191,39 @@ fn a_frame_its_row_is_retiring_is_refused_as_retired() {
     );
 }
 
+/// A frame another process claims while its pool tests the slot for reuse, its row marked
+/// retiring until the pool looks for a claim the second time and takes the mark back, is read.
+///
+/// Red with the mark alone refusing a frame: the claimed frame is refused as retired, one frame
+/// dropped.
+#[test]
+fn a_claimed_frame_is_read_while_its_row_is_marked_retiring() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let helper = HelperDeclaringPrograms::of_the_node_over(
+        "claimed_reader",
+        GpuContextLimitedAccess::new(gpu),
+    );
+    let _seen = a_registered_texture(&helper.sandbox, "claimed-seen", SIDE);
+    let frame = a_camera_frame_painted(&helper, GREEN);
+    let kept =
+        a_reader_of_a_camera_frame_in(&helper, "claimed reader", "rgba8_unorm", "claimed-seen");
+    assert!(
+        helper
+            .sandbox
+            .host_inner()
+            .claim_the_frame_a_gpu_pool_slot_row_is_marked_retiring(
+                &body_of(&frame),
+                streamlib_ipc_types::GpuPoolClaimantColumn::at(9).expect("a column of the row"),
+            ),
+        "a frame just published is claimed"
+    );
+    let mut delta = a_delta_of(&kept, 1);
+    delta.imported[0] = importing(&frame, generation_of(&frame));
+    helper.tick_ran(&delta);
+    helper.assert_every_pixel_of_is("claimed-seen", MAGENTA_RGBA, "the camera's green, inverted");
+}
+
 /// A frame created for less than the usage its slot declares is refused as
 /// of another shape: a bgra8 frame drawn into and exported for sampling, a
 /// format no device widens to a storage image as it exports it, read by a

@@ -169,7 +169,7 @@ impl GpuContext {
     /// [`Self::published_frame_id_of_the_gpu_pool_slot_frame`] reads it, the
     /// generation checked against the one the slot's claim-table row
     /// publishes: refused as retired where the row publishes a later
-    /// generation or is retiring the frame, and as not published where no
+    /// generation or is retiring a frame no claim holds, and as not published where no
     /// claim table here names the pool, the row is past the table's, leased
     /// to no slot, or publishes an earlier generation.
     pub(crate) fn frame_id_of_a_gpu_pool_slot_frame_still_published(
@@ -194,7 +194,13 @@ impl GpuContext {
                     "GPU pool {pool_wire_name} holds no row {row}"
                 ))
             })?;
-        if published > generation || (published == generation && retiring) {
+        // A pool marks a row retiring before it looks for a claim the second time, and takes the
+        // mark back when it finds one, so a claimed frame is read through the mark.
+        let is_retired = published > generation
+            || (published == generation
+                && retiring
+                && !claim_table.whether_a_claim_holds_the_frame(row, generation));
+        if is_retired {
             return Err(FrameOfAGpuPoolSlotNotRead::Retired(format!(
                 "row {row} of GPU pool {pool_wire_name} has retired the frame of generation \
                  {generation}: it publishes generation {published}{}",
@@ -221,6 +227,47 @@ impl GpuContext {
             .check_out_leases()?
             .gpu_pool_claim_tables()
             .table_named(&gpu_pool_slot_frame.pool)
+    }
+
+    /// Claim, for `column`, the frame the row of `gpu_pool_slot_frame` publishes, and mark the
+    /// row retiring over the claim: the row as it stands while its pool, about to hand the slot
+    /// out again, has yet to see a claim another process took between its two looks for one.
+    /// `false` when no table here names the pool, or the frame is claimable no more.
+    #[cfg(test)]
+    pub(crate) fn claim_the_frame_a_gpu_pool_slot_row_is_marked_retiring(
+        &self,
+        gpu_pool_slot_frame: &streamlib_ipc_types::GpuPoolSlotFrameDescriptorBody,
+        column: streamlib_ipc_types::GpuPoolClaimantColumn,
+    ) -> bool {
+        let Some(claim_table) = self.the_claim_table_in_this_process_of(gpu_pool_slot_frame) else {
+            return false;
+        };
+        let Some(row) = claim_table
+            .shared_rows()
+            .rows()
+            .get(gpu_pool_slot_frame.slot as usize)
+        else {
+            return false;
+        };
+        if row
+            .claim_frame(column, gpu_pool_slot_frame.generation)
+            .is_err()
+        {
+            return false;
+        }
+        // SAFETY: the row is `repr(C)`, and the word at this offset is the atomic it publishes
+        // its generation in, which other threads and processes reach only as an atomic.
+        let published_generation = unsafe {
+            &*std::ptr::from_ref(row)
+                .cast::<u8>()
+                .add(streamlib_ipc_types::GPU_POOL_CLAIM_TABLE_ROW_PUBLISHED_GENERATION_OFFSET)
+                .cast::<std::sync::atomic::AtomicU64>()
+        };
+        published_generation.fetch_or(
+            streamlib_ipc_types::GPU_POOL_CLAIM_TABLE_RETIRING_GENERATION_BIT,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        true
     }
 
     /// Retire the frame the row of `gpu_pool_slot_frame` publishes for a
