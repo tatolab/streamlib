@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 
@@ -44,6 +44,8 @@ pub(crate) struct SharedNativeServiceLeasesOfOneHelper {
     tenant_project_id: String,
     leases_by_id: Mutex<BTreeMap<String, SharedNativeServiceLease>>,
     next_lease_number: AtomicU64,
+    /// Set once the helper is asked to stop: no lease is granted from then on.
+    the_helper_is_stopping: AtomicBool,
 }
 
 impl SharedNativeServiceLeasesOfOneHelper {
@@ -57,7 +59,15 @@ impl SharedNativeServiceLeasesOfOneHelper {
             tenant_project_id,
             leases_by_id: Mutex::new(BTreeMap::new()),
             next_lease_number: AtomicU64::new(1),
+            the_helper_is_stopping: AtomicBool::new(false),
         }
+    }
+
+    /// Refuse the lease the helper is waiting on, if any, and every later one,
+    /// so a helper asked to stop is not held by a service still starting.
+    pub(crate) fn give_up_waiting_as_the_helper_stops(&self) {
+        self.the_helper_is_stopping.store(true, Ordering::Release);
+        self.shared_native_services.wake_every_waiting_lease();
     }
 
     /// Give back every lease the helper still holds.
@@ -104,7 +114,10 @@ pub(super) fn handle_acquire_shared_native_service_lease(
             ),
         );
     }
-    let lease = match leases.shared_native_services.lease(&request.service_name) {
+    let lease = match leases
+        .shared_native_services
+        .lease_unless_no_longer_wanted(&request.service_name, &leases.the_helper_is_stopping)
+    {
         Ok(lease) => lease,
         Err(refusal) => return refused(rid, refusal.to_string()),
     };
