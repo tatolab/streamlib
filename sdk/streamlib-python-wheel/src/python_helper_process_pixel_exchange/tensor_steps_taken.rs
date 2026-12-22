@@ -31,7 +31,10 @@ pub(crate) const THE_RELEASE_HANDED_TO_THE_PARENT: &str = "the release handed to
 #[cfg(test)]
 struct StepTaken {
     step: &'static str,
-    #[cfg_attr(not(target_os = "linux"), expect(dead_code))]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "only the Linux tests read it back")
+    )]
     while_attached_to_the_interpreter: bool,
 }
 

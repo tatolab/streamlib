@@ -562,11 +562,6 @@ impl LiveSurfaceShareServiceForATest {
         }
     }
 
-    /// The socket a helper process connects to.
-    pub(crate) fn socket_path(&self) -> &std::path::Path {
-        &self.socket_path
-    }
-
     /// What a consumer process connects to the service by: its socket's path.
     pub(crate) fn address_a_consumer_process_connects_to(&self) -> &std::ffi::OsStr {
         self.socket_path.as_os_str()

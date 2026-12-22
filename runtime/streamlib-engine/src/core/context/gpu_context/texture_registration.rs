@@ -44,7 +44,7 @@ impl GpuContext {
     /// writing the texture then signals as part of its submission, so a reader
     /// there waits on the GPU rather than on this process. Its layout starts
     /// `UNDEFINED`.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     pub(crate) fn register_texture_with_completion_timeline(
         &self,
         id: &str,
@@ -59,8 +59,9 @@ impl GpuContext {
         );
     }
 
-    /// [`Self::register_texture_with_completion_timeline`] over a completion
-    /// timeline its caller reads too.
+    /// Register a texture another process imports, its layout `UNDEFINED`,
+    /// together with the completion timeline every batch writing it signals,
+    /// which the caller reads too.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn register_texture_whose_writes_signal(
         &self,
