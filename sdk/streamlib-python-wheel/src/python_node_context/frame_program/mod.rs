@@ -39,8 +39,8 @@ mod layout;
 mod tests;
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Once};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 use pyo3::exceptions::{PyAttributeError, PyImportError, PyRuntimeError, PyValueError};
@@ -82,7 +82,7 @@ fn a_refusal_raised_as(
     reason: &str,
     refused_resource: Option<&str>,
 ) -> PyErr {
-    static WARNED_OF_AN_OLDER_SDK: Once = Once::new();
+    static WARNED_OF_AN_OLDER_SDK: AtomicBool = AtomicBool::new(false);
 
     let not_made = match refused_class {
         Ok(class) => {
@@ -97,14 +97,14 @@ fn a_refusal_raised_as(
     {
         return not_made;
     }
-    WARNED_OF_AN_OLDER_SDK.call_once(|| {
+    if !WARNED_OF_AN_OLDER_SDK.swap(true, Ordering::Relaxed) {
         tracing::warn!(
             program,
             %not_made,
             "a frame program's refusal is raised as a RuntimeError, as each after it: this \
              project's SDK has no FrameProgramRefused"
         );
-    });
+    }
     let refusal = PyRuntimeError::new_err(format!("frame program {program:?}: {reason}"));
     let raised = refusal.value(python);
     if let Err(attribute_refused) = raised

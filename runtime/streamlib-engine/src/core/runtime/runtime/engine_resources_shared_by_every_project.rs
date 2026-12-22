@@ -143,13 +143,17 @@ pub(crate) struct ThreadsEndedProjectsAbandoned {
 impl ThreadsEndedProjectsAbandoned {
     /// Whether one of them may still be running.
     pub(super) fn may_one_still_run(&self) -> bool {
-        self.teardown_threads
-            .iter()
-            .any(|teardown| !teardown.is_finished())
+        self.may_a_teardown_still_run()
             || self
                 .node_threads
                 .iter()
                 .any(|threads| !the_abandoned_node_threads_still_running(threads).is_empty())
+    }
+
+    pub(super) fn may_a_teardown_still_run(&self) -> bool {
+        self.teardown_threads
+            .iter()
+            .any(|teardown| !teardown.is_finished())
     }
 }
 

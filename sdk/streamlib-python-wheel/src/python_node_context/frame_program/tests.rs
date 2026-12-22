@@ -12,7 +12,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use pyo3::exceptions::PyRuntimeError;
+use pyo3::exceptions::{PyKeyboardInterrupt, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use streamlib::sdk::iceoryx2::{
@@ -630,5 +630,25 @@ fn a_refusal_without_the_sdk_s_class_is_a_runtime_error_saying_why() {
         let attribute = |name| raised.getattr(name).unwrap().extract::<String>().unwrap();
         assert_eq!(attribute("reason"), "the GPU refused a texture");
         assert_eq!(attribute("refused_resource"), "light");
+    });
+}
+
+/// Fail-without-fix: raise every failure to reach the class as a refusal, and
+/// an interrupt while it is imported is swallowed.
+#[test]
+fn a_failure_that_is_no_missing_class_is_raised_as_it_is() {
+    Python::initialize();
+    Python::attach(|python| {
+        let raised = a_refusal_raised_as(
+            python,
+            Err(PyKeyboardInterrupt::new_err("stopped")),
+            "blur",
+            "the GPU refused a texture",
+            None,
+        );
+        assert!(
+            raised.is_instance_of::<PyKeyboardInterrupt>(python),
+            "{raised}"
+        );
     });
 }

@@ -83,7 +83,22 @@ fn on_the_adopted_board_or_the_machine_clock<T>(
     on_the_board: impl FnOnce(&ProjectClockBoardEntry, i64) -> T,
     before_a_board: impl FnOnce(i64) -> T,
 ) -> T {
-    match PROJECT_CLOCK_BOARD_THIS_HELPER_READS.get() {
+    on_a_board_or_the_machine_clock(
+        PROJECT_CLOCK_BOARD_THIS_HELPER_READS.get(),
+        machine_ns,
+        on_the_board,
+        before_a_board,
+    )
+}
+
+/// [`on_the_adopted_board_or_the_machine_clock`], of `board`.
+fn on_a_board_or_the_machine_clock<T>(
+    board: Option<&ProjectClockBoardReader>,
+    machine_ns: impl Fn() -> i64,
+    on_the_board: impl FnOnce(&ProjectClockBoardEntry, i64) -> T,
+    before_a_board: impl FnOnce(i64) -> T,
+) -> T {
+    match board {
         Some(board) => board.read_at_a_machine_time(machine_ns, on_the_board),
         None => before_a_board(machine_ns()),
     }
@@ -273,16 +288,17 @@ thread_local! {
         const { Cell::new(None) };
 }
 
-/// The project time `tick` was due at, worked out once for a run, so a hold or a
+/// The project time `tick` was due at on `board`, worked out once for a run, so a hold or a
 /// release while it runs changes no later read of it.
-fn time_ns_of_the_tick(tick: TickOfARun) -> i64 {
+fn time_ns_of_the_tick(tick: TickOfARun, board: Option<&ProjectClockBoardReader>) -> i64 {
     TICK_LAST_READ_AND_ITS_TIME_NS.with(|last_read| {
         if let Some((read, time_ns)) = last_read.get()
             && read == tick
         {
             return time_ns;
         }
-        let time_ns = on_the_adopted_board_or_the_machine_clock(
+        let time_ns = on_a_board_or_the_machine_clock(
+            board,
             machine_monotonic_now_ns,
             |published, _| {
                 project_time_ns_at_a_pace_time_on_a_published_clock(published, tick.pace_ns)
@@ -298,9 +314,13 @@ impl PythonTickOfARun {
     /// The tick of the run in progress on this thread, or `None` outside a
     /// continuous run.
     pub(crate) fn of_the_run_in_progress() -> Option<Self> {
+        Self::of_the_run_in_progress_on(PROJECT_CLOCK_BOARD_THIS_HELPER_READS.get())
+    }
+
+    fn of_the_run_in_progress_on(board: Option<&ProjectClockBoardReader>) -> Option<Self> {
         tick_of_the_run_in_progress().map(|tick| Self {
             tick,
-            time_ns: time_ns_of_the_tick(tick),
+            time_ns: time_ns_of_the_tick(tick, board),
         })
     }
 }

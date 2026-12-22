@@ -217,7 +217,7 @@ impl RgbaOrBgraImageFrameToPooledRgbaConversionStage {
         // belongs to the GPU, and a failed wait must not leave the tracked or the published
         // layout behind it.
         if let ResolvedSurfaceBacking::RegisteredTexture(registration) = source_backing {
-            registration.note_the_access_left(TextureAccessLeft::read_in(
+            registration.note_the_access_a_read_left(TextureAccessLeft::read_in(
                 LAYOUT_THE_IMAGE_TO_IMAGE_KERNEL_SAMPLES_IN,
                 VulkanStage::COMPUTE_SHADER,
                 VulkanAccess::SHADER_SAMPLED_READ,

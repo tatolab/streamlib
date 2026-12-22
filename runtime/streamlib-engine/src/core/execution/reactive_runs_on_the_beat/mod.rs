@@ -530,7 +530,9 @@ impl ReactiveRunsOnTheBeat {
                     if !mailboxes.an_in_order_port_holds_a_message_of(&queued_as_the_step_began) {
                         break;
                     }
-                    if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
+                    if host.take_arrived_control_with_a_run_owed()
+                        == NodeSchedulingLoopControl::Stop
+                    {
                         break 'following NodeSchedulingLoopControl::Stop;
                     }
                     run_on_a_tick(tick, || host.process(true));

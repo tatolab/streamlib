@@ -8,9 +8,13 @@ use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_direc
 
 use super::*;
 
-/// What `ctx.tick.time_ns` reads in a run due at the pace time `pace_ns`, before
-/// and after `meanwhile` happens to the clock.
-fn time_ns_read_before_and_after(pace_ns: i64, meanwhile: impl FnOnce()) -> (i64, i64) {
+/// What `ctx.tick.time_ns` reads off `board` in a run due at the pace time
+/// `pace_ns`, before and after `meanwhile` happens to the clock.
+fn time_ns_read_before_and_after(
+    board: &ProjectClockBoardReader,
+    pace_ns: i64,
+    meanwhile: impl FnOnce(),
+) -> (i64, i64) {
     let tick = TickOfARun {
         index: pace_ns,
         pace_ns,
@@ -20,7 +24,7 @@ fn time_ns_read_before_and_after(pace_ns: i64, meanwhile: impl FnOnce()) -> (i64
     };
     run_on_a_tick(tick, || {
         let read = || {
-            PythonTickOfARun::of_the_run_in_progress()
+            PythonTickOfARun::of_the_run_in_progress_on(Some(board))
                 .expect("a run on a tick is in progress")
                 .time_ns()
         };
@@ -40,7 +44,7 @@ fn time_ns_read_before_and_after(pace_ns: i64, meanwhile: impl FnOnce()) -> (i64
 fn a_run_reads_one_project_time_across_a_hold_and_its_release() {
     let domain = a_temporary_directory_at_owner_only_mode().expect("an iceoryx2 domain");
     let node = Iceoryx2Node::new(domain.path(), "held-tick-test").expect("an iceoryx2 node");
-    let clock = ProjectClock::starting_at(ProjectClockSpec::Real, 1_000);
+    let clock = ProjectClock::starting_at(ProjectClockSpec::real(), 1_000);
     let board = node
         .create_project_clock_board("held-tick-test-board", clock.published())
         .expect("a board");
@@ -48,20 +52,19 @@ fn a_run_reads_one_project_time_across_a_hold_and_its_release() {
         .open_project_clock_board_reader("held-tick-test-board")
         .expect("a reader");
     let clock = clock.published_on(board);
-    adopt_the_project_clock_board(reader).expect("this process adopts no board before");
 
-    let held_as_it_ran = time_ns_read_before_and_after(3_000, || {
+    let held_as_it_ran = time_ns_read_before_and_after(&reader, 3_000, || {
         clock.hold_where_it_stands_at(4_000);
     });
     assert_eq!(held_as_it_ran, (3_000, 3_000));
 
-    let released_as_it_ran = time_ns_read_before_and_after(9_000, || {
+    let released_as_it_ran = time_ns_read_before_and_after(&reader, 9_000, || {
         clock.carry_on_from_where_it_was_held_at(10_000);
     });
     assert_eq!(released_as_it_ran, (4_000, 4_000));
 
-    let due_in_the_hold_and_run_after_it = time_ns_read_before_and_after(9_990, || {});
+    let due_in_the_hold_and_run_after_it = time_ns_read_before_and_after(&reader, 9_990, || {});
     assert_eq!(due_in_the_hold_and_run_after_it, (4_000, 4_000));
-    let due_after_it = time_ns_read_before_and_after(12_000, || {});
+    let due_after_it = time_ns_read_before_and_after(&reader, 12_000, || {});
     assert_eq!(due_after_it, (6_000, 6_000));
 }

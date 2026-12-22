@@ -400,13 +400,8 @@ fn a_timed_recorder_reads_one_gpu_time_per_mark() {
     }
 }
 
-/// A host may see a submission's fence signal before its queue completion
-/// timeline value: once the recorder has waited out its fence, the
-/// submission's mark times and whole time read however far the timeline lags.
-#[cfg_attr(
-    not(feature = "hardware-tests"),
-    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
-)]
+/// A recording abandoned before its submit leaves none in progress.
+///
 /// Fail-without-fix: keep counting the abandoned recording's timestamps, and
 /// room for more marks is refused as if it were still in progress.
 #[test]
@@ -432,6 +427,13 @@ fn a_recorder_makes_room_for_more_marks_after_a_recording_is_abandoned() {
     );
 }
 
+/// A host may see a submission's fence signal before its queue completion
+/// timeline value: once the recorder has waited out its fence, the
+/// submission's mark times and whole time read however far the timeline lags.
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
 #[test]
 fn a_waited_out_timed_submission_reads_its_marks_while_the_completion_timeline_lags() {
     let device = match try_vulkan_device() {

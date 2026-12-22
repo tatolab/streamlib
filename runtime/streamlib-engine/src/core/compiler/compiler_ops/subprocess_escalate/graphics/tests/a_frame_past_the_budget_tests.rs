@@ -616,11 +616,12 @@ fn a_tick_is_skipped_from_its_roots_on_while_deeper_members_are_behind() {
 }
 
 /// A member whose frame an earlier program of it already began goes on with it
-/// in a tick skipped for a member that had begun none, and one that begins the
-/// tick with a frame already begun has it run for them all.
+/// in a tick skipped for a member that had begun none, whichever of them asks
+/// first.
 ///
 /// Fail-without-fix: answer a begun frame as the tick is answered, and a node
-/// draws its frame's first programs and drops its last.
+/// draws its frame's first programs and drops its last; have it run the tick
+/// for them all, and the others submit past the budget.
 #[test]
 fn a_frame_already_begun_goes_on_in_a_tick_the_others_skip() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -646,8 +647,8 @@ fn a_frame_already_begun_goes_on_in_a_tick_the_others_skip() {
     assert!(admitted(&skipped, true).is_some());
     assert!(admitted(&skipped, false).is_none());
 
-    let run = TickOfTheBeatAtOneDepth::numbered(0, 3);
-    assert!(admitted(&run, true).is_some());
-    assert!(admitted(&run, false).is_some());
-    assert_eq!(budget.ticks_skipped(), 1);
+    let begun_first = TickOfTheBeatAtOneDepth::numbered(0, 3);
+    assert!(admitted(&begun_first, true).is_some());
+    assert!(admitted(&begun_first, false).is_none());
+    assert_eq!(budget.ticks_skipped(), 2);
 }

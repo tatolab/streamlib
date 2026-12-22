@@ -335,6 +335,15 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
         self.wait_for_a_lifecycle_command(Duration::ZERO)
     }
 
+    /// Leaves what runs between two frames, a full collection among it, for
+    /// once the run is done.
+    fn take_arrived_control_with_a_run_owed(&mut self) -> NodeSchedulingLoopControl {
+        if self.stopped {
+            return NodeSchedulingLoopControl::Stop;
+        }
+        self.wait_for_a_lifecycle_command(Duration::ZERO)
+    }
+
     fn take_the_control_its_fd_announced(&mut self) -> NodeSchedulingLoopControl {
         let taken = Python::attach(|python| {
             self.node_interpreter

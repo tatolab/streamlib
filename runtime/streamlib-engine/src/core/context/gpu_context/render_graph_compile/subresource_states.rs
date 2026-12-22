@@ -113,13 +113,6 @@ impl SubresourceState {
         }
     }
 
-    /// Whether the last access was a read behind a barrier, which wrote
-    /// nothing: [`Self::visible_to`] with the read noted.
-    pub(crate) fn is_left_by_a_read(&self) -> bool {
-        !self.reads.is_nothing()
-            && matches!(self.last_write, LastWrite::In(written) if written.accesses == VulkanAccess::NONE)
-    }
-
     /// A subresource in `layout` that `written` wrote, made visible to nothing yet.
     pub(crate) const fn written_in(layout: VulkanLayout, written: StagesAndAccesses) -> Self {
         Self {

@@ -313,7 +313,7 @@ impl TextureRegistration {
     /// across a barrier from `GENERAL`, so it enters in that.
     fn state_the_graph_finds_it_in(&self) -> (SubresourceState, SubresourcesWritten) {
         let (state, written) = self.state_left_and_subresources_written();
-        if cfg!(target_os = "macos") && state.was_never_written() && self.may_cross_a_process() {
+        if state.was_never_written() && !self.holds_nothing_left_in(state) {
             let filled_without_vulkan = SubresourceState {
                 reads: where_a_later_reader_reads_an_image_in(VulkanLayout::GENERAL),
                 ..SubresourceState::written_outside_every_queue(VulkanLayout::GENERAL)

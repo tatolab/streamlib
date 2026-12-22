@@ -28,7 +28,9 @@ may_change_beside='^(tests/project-on-runtime/stress-projects/.*|xtask/src/stres
 # not judge by; refused where the workflow no longer has the gate's job, which a new name for it
 # would otherwise leave unread.
 workflow_without_its_other_jobs() {
-  if [ -n "$(git ls-tree --name-only "$1" -- "$gate_workflow")" ]; then
+  local listed
+  listed="$(git ls-tree --name-only "$1" -- "$gate_workflow")" || return
+  if [ -n "$listed" ]; then
     git show "$1:$gate_workflow" | awk -v gate_job="$gate_job" '
       /^ *(#|$)/ { next }
       /^[^ ]/ { in_jobs = /^jobs:/; keep = 1 }

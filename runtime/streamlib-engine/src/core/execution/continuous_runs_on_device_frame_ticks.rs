@@ -74,7 +74,7 @@ pub(crate) fn run_continuous_scheduling_on_device_frame_ticks(
             }
         };
         // A stop that arrived while it waited is taken before the tick that woke it is run.
-        if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
+        if host.take_arrived_control_with_a_run_owed() == NodeSchedulingLoopControl::Stop {
             return WhyTheRunsOnDeviceFrameTicksEnded::Stopped;
         }
         let ticks_skipped = last_beat_tick_run.map_or(0, |last_beat_tick_run| {

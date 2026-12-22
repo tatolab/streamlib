@@ -11,6 +11,8 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::super::FrameProgramEpochsOfOneNode;
+#[cfg(test)]
+use super::super::graphics::PassListsOfOneHelper;
 use super::super::graphics::why_a_viewport_and_scissor_are_refused;
 use super::super::handle_lifecycle::{
     EscalateHandleRegistry, let_go_of_what_the_pass_lists_hold_under,
@@ -206,7 +208,7 @@ impl FrameProgramsOfOneHelper {
     pub(crate) fn stop_waiting_for_the_gpu_times_of_every_tick(
         &self,
         program_id: u64,
-        pass_lists: &mut super::super::graphics::PassListsOfOneHelper,
+        pass_lists: &mut PassListsOfOneHelper,
     ) {
         if let Some(program) = self.program(program_id) {
             gpu_times_an_answer_carries::stop_waiting_for_the_ticks_past(

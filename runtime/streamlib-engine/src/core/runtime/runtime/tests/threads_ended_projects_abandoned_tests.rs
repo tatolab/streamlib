@@ -276,16 +276,24 @@ fn a_node_thread_an_abandoned_teardown_abandons_later_is_counted() {
         }),
     });
     drop(let_the_teardown_end);
-    let the_node_thread_is_counted_until = std::time::Instant::now() + Duration::from_millis(200);
-    while std::time::Instant::now() < the_node_thread_is_counted_until {
+    let waiting_since = std::time::Instant::now();
+    while resources
+        .threads_ended_projects_abandoned
+        .lock()
+        .may_a_teardown_still_run()
+    {
         assert!(
-            resources
-                .threads_ended_projects_abandoned
-                .lock()
-                .may_one_still_run(),
-            "the node thread the ended teardown abandoned is not counted"
+            waiting_since.elapsed() < Duration::from_secs(10),
+            "the teardown never ended"
         );
-        std::thread::sleep(Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(1));
     }
+    assert!(
+        resources
+            .threads_ended_projects_abandoned
+            .lock()
+            .may_one_still_run(),
+        "the node thread the ended teardown abandoned is not counted"
+    );
     drop(let_the_node_return);
 }

@@ -369,8 +369,9 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
     /// running. Deeper ones are read too, so a tick is skipped from its roots
     /// on rather than half way down. None is skipped behind the step barrier.
     /// A member whose frame `was_begun`, an earlier batch of it submitted, goes
-    /// on with it whatever the tick is answered, so it never draws a part of a
-    /// frame.
+    /// on with it whatever the tick is answered, and has the tick answered as
+    /// any other member would, so it never draws a part of a frame and brings
+    /// no other member past the budget.
     /// A tick skipped is counted once, and each member's frame of it as one
     /// dropped. Read without blocking, refused as
     /// [`GraphicsFramesInFlightOfOneNode::frames_still_running`] refuses.
@@ -400,7 +401,7 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
             })
         };
         let whether_it_runs = tick.whether_it_runs(|| {
-            if was_begun || self.holds_the_next_step_rather_than_drop() {
+            if self.holds_the_next_step_rather_than_drop() {
                 return Ok(WhetherATickOfTheBeatRuns::Runs);
             }
             let earlier_ticks_running = most_still_running()?;
