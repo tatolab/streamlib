@@ -142,6 +142,9 @@ pub struct GpuPoolClaimTablesOfThisImporter {
     pools_whose_claim_table_was_refused: Mutex<HashSet<[u8; 16]>>,
     leased_slot_by_pool_and_row: Mutex<HashMap<([u8; 16], u32), PoolSlotLeasedARow>>,
     newest_frame_by_pool_slot_key: Mutex<HashMap<String, GpuPoolSlotFrameDescriptorBody>>,
+    /// The generation of the frame of each slot a message last brought this
+    /// importer, and the tick of the project's beat the message was written on.
+    message_that_brought_a_frame_by_pool_slot_key: Mutex<HashMap<String, (u64, Option<i64>)>>,
     live_claims_by_published_frame_id:
         Mutex<HashMap<String, Weak<GpuPoolSlotFrameClaimOfThisImporter>>>,
 }
@@ -278,6 +281,37 @@ impl GpuPoolClaimTablesOfThisImporter {
             .get(pool_slot_key)
             .filter(|frame| frame.generation == generation)
             .copied()
+    }
+
+    /// Remember that a message written on tick `beat_tick` of the project's
+    /// beat, or on none, brought this importer `frame`; nothing for a frame
+    /// whose slot this importer does not know.
+    pub fn note_the_message_that_brought_a_frame(
+        &self,
+        frame: &GpuPoolSlotFrameDescriptorBody,
+        beat_tick: Option<i64>,
+    ) {
+        if let Some(pool_slot_key) = self.pool_slot_key_of(frame) {
+            self.message_that_brought_a_frame_by_pool_slot_key
+                .lock()
+                .insert(pool_slot_key, (frame.generation, beat_tick));
+        }
+    }
+
+    /// The tick of the project's beat the message that brought this importer
+    /// the frame `published_frame_id` names was written on, `Some(None)` for
+    /// one written on none; `None` for a frame no message brought it, as one it
+    /// acquired itself.
+    pub fn beat_tick_of_the_message_that_brought(
+        &self,
+        published_frame_id: &str,
+    ) -> Option<Option<i64>> {
+        let (pool_slot_key, generation) = split_pool_slot_and_frame_generation(published_frame_id)?;
+        self.message_that_brought_a_frame_by_pool_slot_key
+            .lock()
+            .get(pool_slot_key)
+            .filter(|(brought, _)| *brought == generation)
+            .map(|(_, beat_tick)| *beat_tick)
     }
 
     /// Record the layout a run left the frame `published_frame_id` names in.
@@ -777,5 +811,34 @@ mod tests {
 
         assert!(tables.descriptor_of_the_frame_named("slot-d#6").is_some());
         assert!(tables.descriptor_of_the_frame_named("slot-d#5").is_none());
+    }
+
+    #[test]
+    fn a_frame_a_message_brought_names_the_tick_it_was_written_on() {
+        let (tables, _engine_side, pool) = a_table_and_its_engine_side();
+        tables.note_a_pooled_frame(the_frame(pool, 3, 6));
+        assert_eq!(
+            tables.beat_tick_of_the_message_that_brought("slot-d#6"),
+            None,
+            "no message brought it yet"
+        );
+
+        tables.note_the_message_that_brought_a_frame(&the_frame(pool, 3, 6), Some(40));
+        assert_eq!(
+            tables.beat_tick_of_the_message_that_brought("slot-d#6"),
+            Some(Some(40))
+        );
+        assert_eq!(
+            tables.beat_tick_of_the_message_that_brought("slot-d#7"),
+            None,
+            "another frame of the slot is not the one the message brought"
+        );
+
+        tables.note_the_message_that_brought_a_frame(&the_frame(pool, 3, 7), None);
+        assert_eq!(
+            tables.beat_tick_of_the_message_that_brought("slot-d#7"),
+            Some(None),
+            "a message written on no tick"
+        );
     }
 }

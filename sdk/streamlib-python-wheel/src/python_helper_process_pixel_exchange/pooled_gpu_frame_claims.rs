@@ -76,6 +76,28 @@ impl HelperProcessGpuExchangeClient {
             .map_err(String::from)
     }
 
+    /// Remember that a message written on tick `beat_tick` of the project's
+    /// beat, or on none, brought this helper `pooled_frame`.
+    pub(crate) fn note_the_message_that_brought_a_pooled_gpu_frame(
+        &self,
+        pooled_frame: &GpuPoolSlotFrameDescriptorBody,
+        beat_tick: Option<i64>,
+    ) {
+        self.gpu_pool_claim_tables
+            .note_the_message_that_brought_a_frame(pooled_frame, beat_tick);
+    }
+
+    /// The tick of the project's beat the message that brought this helper
+    /// the frame `published_frame_id` names was written on, `Some(None)` for
+    /// one written on none; `None` for a frame no message brought.
+    pub(crate) fn beat_tick_of_the_message_that_brought(
+        &self,
+        published_frame_id: &str,
+    ) -> Option<Option<i64>> {
+        self.gpu_pool_claim_tables
+            .beat_tick_of_the_message_that_brought(published_frame_id)
+    }
+
     /// Remember `pooled_frame`, the descriptor an acquire from this helper's
     /// own output pool answered, which its writes of the frame carry; an
     /// acquire from no pool answers none.

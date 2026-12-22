@@ -51,7 +51,7 @@ fn fill_every_field(delta: &mut FrameProgramDelta) {
         *slot = FrameProgramDeltaImportedSlot {
             pool: [place as u8 + 1; 16],
             slot: place as u32 * 3,
-            pad: 0,
+            ready_or_previous: 0,
             generation: place as u64 + 100,
         };
     }

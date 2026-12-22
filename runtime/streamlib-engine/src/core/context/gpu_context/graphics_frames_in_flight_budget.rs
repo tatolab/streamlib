@@ -409,7 +409,7 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
 
     /// Whether the project's clock runs behind the step barrier now, so a
     /// frame past the budget is submitted and the next step held instead.
-    fn holds_the_next_step_rather_than_drop(&self) -> bool {
+    pub(crate) fn holds_the_next_step_rather_than_drop(&self) -> bool {
         self.project_clock
             .get()
             .is_some_and(|project_clock| project_clock.runs_behind_the_step_barrier())

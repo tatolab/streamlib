@@ -89,8 +89,11 @@ pub const FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS: u16 = u16::MAX;
 pub struct FrameProgramDeltaImportedSlot {
     pub pool: [u8; 16],
     pub slot: u32,
-    /// Zero.
-    pub pad: u32,
+    /// 1 where the frame comes from a node on another rate, so a tick it isn't
+    /// ready for reads the frame the slot read before; 0 where the tick
+    /// reads this frame, ordered after its writes. A delta naming anything
+    /// else is refused.
+    pub ready_or_previous: u32,
     pub generation: u64,
 }
 
@@ -99,7 +102,7 @@ impl FrameProgramDeltaImportedSlot {
     pub const NONE: Self = Self {
         pool: [0; 16],
         slot: 0,
-        pad: 0,
+        ready_or_previous: 0,
         generation: 0,
     };
 }

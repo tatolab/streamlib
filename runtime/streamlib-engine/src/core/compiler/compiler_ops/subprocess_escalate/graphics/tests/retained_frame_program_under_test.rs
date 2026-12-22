@@ -524,7 +524,7 @@ pub(super) fn importing(
         pool: streamlib_surface_client::gpu_pool_uuid_of_its_wire_name(&frame.pool)
             .expect("a pool's wire name"),
         slot: frame.slot,
-        pad: 0,
+        ready_or_previous: 0,
         generation,
     }
 }

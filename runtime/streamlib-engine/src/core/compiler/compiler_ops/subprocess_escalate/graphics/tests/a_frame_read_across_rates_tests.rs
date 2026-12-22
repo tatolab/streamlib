@@ -7,6 +7,7 @@
 //! names it and then by the submissions still sampling it, and each tick
 //! reads exactly the version it names.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
@@ -27,11 +28,15 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseFrameProgramRetained, EscalateResponseGpuPoolSlotFrame,
 };
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
+    SurfaceCompletionSignaled, hold_readers_back_while_submitting,
+};
 use crate::core::context::{ClaimsOfOneFrame, SurfaceClaimedAgainstProducerReuse};
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
 use crate::iceoryx2::{
     FrameProgramDelta, FrameProgramPassEnableBits, FrameProgramTickOutcome, FrameProgramTickRefusal,
 };
+use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const SIDE: u32 = 64;
 
@@ -210,6 +215,209 @@ fn a_fast_reader_claims_each_version_of_a_slow_producer_once_and_reads_no_newer(
         SurfaceClaimedAgainstProducerReuse::claims_of_the_frame(&last.surface_id),
         ClaimsOfOneFrame { taken: 1, held: 1 },
         "the version the reader still names stays leased"
+    );
+}
+
+/// A frame of the node output pool `camera` whose latest write the GPU has yet
+/// to finish, as its completion timeline says, until the test finishes it.
+struct FrameTheGpuStillWrites {
+    frame: EscalateResponseGpuPoolSlotFrame,
+    surface_id: String,
+    its_writes: SurfaceCompletionSignaled,
+}
+
+impl FrameTheGpuStillWrites {
+    /// `version` painted by `producer`. Its pixels are in place, so a tick
+    /// reading it draws it, and only its completion timeline tells it is
+    /// unfinished: a driver exporting no timeline registers a pool's frames
+    /// without one.
+    fn painted_as(producer: &HelperDeclaringPrograms, version: u64) -> Self {
+        let frame = a_camera_frame_painted(producer, painted_as_the_version(version));
+        read_until_no_list_runs(producer);
+        let surface_id = surface_id_of(producer, &frame);
+        let host = producer.sandbox.host_inner();
+        let registered = host
+            .producer_registered_texture_for_surface_id(&surface_id)
+            .expect("the frame's texture is registered");
+        let timeline = HostVulkanTimelineSemaphore::new(host.device().inner.device(), 0)
+            .expect("a host timeline");
+        host.register_texture_with_completion_timeline(
+            &surface_id,
+            registered.texture().clone(),
+            Some(Arc::new(timeline)),
+        );
+        let unfinished = host
+            .producer_registered_texture_for_surface_id(&surface_id)
+            .expect("the frame's texture is registered again");
+        unfinished.note_the_access_left(registered.access_left());
+        let its_writes = SurfaceCompletionSignaled {
+            completion_timeline: Arc::clone(
+                unfinished
+                    .completion_timeline()
+                    .expect("the timeline it was registered with"),
+            ),
+            value: 1,
+        };
+        hold_readers_back_while_submitting(std::slice::from_ref(&its_writes))
+            .note_they_were_submitted_once(|| {});
+        Self {
+            frame,
+            surface_id,
+            its_writes,
+        }
+    }
+
+    fn finish(&self) {
+        self.its_writes
+            .completion_timeline
+            .timeline()
+            .signal_host(self.its_writes.value)
+            .expect("the frame's timeline is signaled");
+    }
+}
+
+/// The delta of tick `tick` of `reader`, naming `frame` as one of a node on
+/// another rate.
+fn naming_as_it_is_ready(
+    reader: &EscalateResponseFrameProgramRetained,
+    tick: u64,
+    frame: &EscalateResponseGpuPoolSlotFrame,
+) -> Box<FrameProgramDelta> {
+    let mut delta = naming(reader, tick, frame);
+    delta.imported[0].ready_or_previous = 1;
+    delta
+}
+
+/// A 15 Hz producer and a 60 Hz reader, each a node of its own, with every
+/// version of the producer still on the GPU for the first two ticks naming it:
+/// both ticks are answered at their submit, blocked on nothing, and draw the
+/// version before; the ticks after draw the version named. Each version is
+/// claimed once across its four ticks.
+///
+/// Red with a frame not ready read as it is named: the ticks draw the version
+/// their producer has not finished, held back on the GPU with it.
+#[test]
+fn a_fast_reader_draws_the_version_before_until_a_slow_producer_s_next_is_ready() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let sandbox = GpuContextLimitedAccess::new(gpu);
+    let producer = HelperDeclaringPrograms::of_the_node_over("slow_producer", sandbox.clone());
+    let helper = HelperDeclaringPrograms::of_the_node_over("fast_reader", sandbox);
+    let _seen = picture_whose_writes_signal(&helper.sandbox, "ready-or-previous-seen");
+    let reader = an_inverting_reader_into(&helper, "ready-or-previous-seen");
+    let version_drawn = || {
+        read_until_no_list_runs(&helper);
+        version_whose_inverse_is(helper.pixels_of("ready-or-previous-seen")[0])
+    };
+
+    let first = a_camera_frame_painted(&producer, painted_as_the_version(1));
+    read_until_no_list_runs(&producer);
+    let mut tick = 1;
+    helper.tick_ran(&naming_as_it_is_ready(&reader, tick, &first));
+    assert_eq!(version_drawn(), 1, "a finished version is read as named");
+    let mut version_ids = vec![surface_id_of(&helper, &first)];
+
+    for version in 2..=FRAMES_PRODUCED {
+        let frame = FrameTheGpuStillWrites::painted_as(&producer, version);
+        version_ids.push(frame.surface_id.clone());
+        for _ in 0..2 {
+            tick += 1;
+            let answered = helper.tick_ran(&naming_as_it_is_ready(&reader, tick, &frame.frame));
+            assert_eq!(
+                (answered.outcome(), answered.host_waits_on_gpu_work_ns),
+                (Some(FrameProgramTickOutcome::Submitted), 0),
+                "tick {tick} is submitted without waiting on its producer"
+            );
+            assert_eq!(
+                version_drawn(),
+                version - 1,
+                "tick {tick} draws the version before the one the GPU still writes"
+            );
+        }
+        frame.finish();
+        for _ in 0..2 {
+            tick += 1;
+            helper.tick_ran(&naming_as_it_is_ready(&reader, tick, &frame.frame));
+            assert_eq!(version_drawn(), version, "tick {tick} draws it, finished");
+        }
+    }
+    let last = version_ids.pop().expect("versions were published");
+    for version_id in &version_ids {
+        assert_eq!(
+            SurfaceClaimedAgainstProducerReuse::claims_of_the_frame(version_id),
+            ClaimsOfOneFrame { taken: 1, held: 0 },
+            "{version_id} is claimed once, and let go as its reader reads the next"
+        );
+    }
+    assert_eq!(
+        SurfaceClaimedAgainstProducerReuse::claims_of_the_frame(&last),
+        ClaimsOfOneFrame { taken: 1, held: 1 }
+    );
+}
+
+/// A producer that names a newer version on each of its reader's ticks, each
+/// still on the GPU as it is named, never leaves the reader at the version it
+/// began with: a tick reads the version it awaited once that one completes,
+/// though the one it names is not ready.
+///
+/// Red with the version awaited passed over: the reader draws the first
+/// version for as long as its producer keeps ahead of it.
+#[test]
+fn a_reader_moves_on_to_each_version_that_completes_while_newer_ones_run() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let sandbox = GpuContextLimitedAccess::new(gpu);
+    let producer = HelperDeclaringPrograms::of_the_node_over("busy_producer", sandbox.clone());
+    let helper = HelperDeclaringPrograms::of_the_node_over("busy_reader", sandbox);
+    let _seen = picture_whose_writes_signal(&helper.sandbox, "always-behind-seen");
+    let reader = an_inverting_reader_into(&helper, "always-behind-seen");
+    let first = a_camera_frame_painted(&producer, painted_as_the_version(1));
+    read_until_no_list_runs(&producer);
+    helper.tick_ran(&naming_as_it_is_ready(&reader, 1, &first));
+    read_until_no_list_runs(&helper);
+
+    let mut unfinished: Option<FrameTheGpuStillWrites> = None;
+    for version in 2..=FRAMES_PRODUCED {
+        let frame = FrameTheGpuStillWrites::painted_as(&producer, version);
+        if let Some(before) = &unfinished {
+            before.finish();
+        }
+        helper.tick_ran(&naming_as_it_is_ready(&reader, version, &frame.frame));
+        read_until_no_list_runs(&helper);
+        assert_eq!(
+            version_whose_inverse_is(helper.pixels_of("always-behind-seen")[0]),
+            version - 1,
+            "the tick naming version {version} draws the newest one finished as it ran"
+        );
+        unfinished = Some(frame);
+    }
+}
+
+/// A frame of the tick's own rate is read as it is named, still on the GPU or
+/// not.
+///
+/// Red with every frame not ready passed over: a node fed on its own beat
+/// draws a frame behind it.
+#[test]
+fn a_frame_of_the_tick_s_own_rate_is_read_though_the_gpu_still_writes_it() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let sandbox = GpuContextLimitedAccess::new(gpu);
+    let producer = HelperDeclaringPrograms::of_the_node_over("same_rate_producer", sandbox.clone());
+    let helper = HelperDeclaringPrograms::of_the_node_over("same_rate_reader", sandbox);
+    let _seen = picture_whose_writes_signal(&helper.sandbox, "same-rate-seen");
+    let reader = an_inverting_reader_into(&helper, "same-rate-seen");
+    let first = a_camera_frame_painted(&producer, painted_as_the_version(1));
+    helper.tick_ran(&naming(&reader, 1, &first));
+    read_until_no_list_runs(&helper);
+
+    let next = FrameTheGpuStillWrites::painted_as(&producer, 2);
+    helper.tick_ran(&naming(&reader, 2, &next.frame));
+    read_until_no_list_runs(&helper);
+    assert_eq!(
+        version_whose_inverse_is(helper.pixels_of("same-rate-seen")[0]),
+        2,
+        "the tick draws the frame of its own rate, ordered after its writes"
     );
 }
 
