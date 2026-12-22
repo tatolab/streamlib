@@ -417,6 +417,80 @@ fn a_reused_node_output_slot_skips_the_escalate_gate_and_growth_enters_it() {
     assert!(refusal.contains("torn down"), "got: {refusal}");
 }
 
+/// A producer's first frame, and the frame its pool grows for, are handed off
+/// while the GPU is held back from running unrelated work: allocating a slot
+/// submits nothing and waits for nothing on the device.
+///
+/// Red with the allocation behind an escalate that drains the device: the
+/// hand-off waits until the held-back work is let go.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn growing_a_node_output_pool_waits_for_no_unrelated_gpu_work() {
+    use std::sync::{Arc, mpsc};
+    use std::time::Duration;
+
+    use uuid::Uuid;
+
+    use super::super::release_everything_a_torn_down_helper_held;
+    use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
+    use crate::core::context::{GpuContext, GpuContextLimitedAccess};
+    use crate::core::rhi::pool_slot_key_of_surface_id;
+    use crate::vulkan::rhi::{HostVulkanTimelineSemaphore, RhiCommandRecorder};
+
+    const FAR_PAST_TWO_SLOT_ALLOCATIONS: Duration = Duration::from_secs(5);
+
+    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
+        println!("no GPU device — skipping");
+        return;
+    };
+    let host_device = Arc::clone(&gpu.device().inner);
+    let sandbox = GpuContextLimitedAccess::new(gpu);
+    let registry = EscalateHandleRegistry::new();
+    let pool_key = format!("growth-beside-gpu-work-test-{}", Uuid::new_v4().simple());
+    let gate = HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline");
+    let mut unrelated_work =
+        RhiCommandRecorder::new(&host_device, "work unrelated to the pool").expect("a recorder");
+
+    let handed_off_while_held_back = std::thread::scope(|scope| {
+        // Let go however this ends, before the scope joins the hand-offs.
+        let gpu_held_back = GpuLetGoOnDrop::holding_back(&host_device, &gate);
+        unrelated_work.begin().expect("begin");
+        unrelated_work
+            .host_inner_mut()
+            .submit_waiting_and_signaling_timeline(Some((&gate, 1)), None)
+            .expect("the unrelated work is held back");
+        let (handed_off, hand_offs) = mpsc::channel();
+        scope.spawn(|| {
+            let handed_off = handed_off;
+            let frames = [1, 2].map(|rotation_depth| {
+                next_node_output_frame_over_the_escalate_op(
+                    &sandbox,
+                    &registry,
+                    &pool_key,
+                    rotation_depth,
+                )
+            });
+            let _ = handed_off.send(frames);
+        });
+        let while_held_back = hand_offs.recv_timeout(FAR_PAST_TWO_SLOT_ALLOCATIONS);
+        gpu_held_back.let_go();
+        while_held_back
+    });
+    unrelated_work
+        .wait_for_completion()
+        .expect("the unrelated work completes once let go");
+    release_everything_a_torn_down_helper_held(&sandbox, &registry);
+
+    let [first_frame, grown_frame] = handed_off_while_held_back
+        .expect("the pool grows while unrelated GPU work is held back")
+        .map(|frame| frame.expect("a frame is handed off"));
+    assert_ne!(
+        pool_slot_key_of_surface_id(&grown_frame),
+        pool_slot_key_of_surface_id(&first_frame),
+        "the second hand-off grew the pool"
+    );
+}
+
 /// A node output pool whose frame size changes frees the old size's slots in
 /// the shared texture pool once nothing holds them, rather than leaving them
 /// allocated beside the new size's until the project stops.

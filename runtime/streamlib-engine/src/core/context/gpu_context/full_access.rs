@@ -42,7 +42,8 @@ impl GpuContextFullAccess {
     /// [`GpuContextLimitedAccess::escalate`]'s host-mode body can
     /// construct one. Other engine code that wants FullAccess goes
     /// through `escalate(|full| ...)`; the privilege gate enforces
-    /// serialization + `wait_device_idle`.
+    /// serialization, and `wait_device_idle` after all but an allocation that
+    /// submits no GPU work.
     pub(in crate::core::context) fn counting_one_offs_against_the_node(
         inner: GpuContext,
         one_off_acquisitions_of_the_node: Option<Arc<OneOffAcquisitionsCountedForOneNativeNode>>,
