@@ -6,7 +6,7 @@
 use super::{
     AccessUsage, ClearValue, DeclaredResource, DeclaredResourceKind, HistoryView,
     KernelBindingKind, LoadOp, PassDeclaration, PassDeclarationRefused, PassKind, PassNamed,
-    ResourceAccess, ResourceTable, SubresourceRange,
+    ResourceAccess, ResourceTable, StoreOp, SubresourceRange,
 };
 
 /// Refuse what `pass`, named `named`, cannot declare over `resources`: each
@@ -80,7 +80,8 @@ impl OneAccessUnderCheck<'_> {
             // The clear of a previous view no frame has written is the one
             // write a previous view takes, recorded before any pass reads it.
             (DeclaredResource::TemporalHistory(_), Some(HistoryView::Previous))
-                if self.access.usage.writes() && !matches!(self.pass.kind, PassKind::Clear(_)) =>
+                if (self.access.usage.writes() || self.access.usage.is_attachment())
+                    && !matches!(self.pass.kind, PassKind::Clear(_)) =>
             {
                 Err(PassDeclarationRefused::WriteOfThePreviousFramesHistory {
                     pass: self.named.clone(),
@@ -111,7 +112,8 @@ impl OneAccessUnderCheck<'_> {
             AccessUsage::SampledRead { .. }
             | AccessUsage::StorageImage { .. }
             | AccessUsage::ColorTarget { .. }
-            | AccessUsage::DepthTarget => kind == Texture,
+            | AccessUsage::DepthTarget
+            | AccessUsage::DepthTargetOnlyTested => kind == Texture,
             AccessUsage::StorageBuffer { .. } => kind == StorageBuffer,
             AccessUsage::VertexBuffer { .. } | AccessUsage::IndexBuffer { .. } => {
                 kind == GeometryBuffer
@@ -331,6 +333,16 @@ impl OneAccessUnderCheck<'_> {
                 missing,
             });
         }
+        if usage == AccessUsage::DepthTargetOnlyTested
+            && (self.access.load, self.access.store) != (Some(LoadOp::Load), Some(StoreOp::Store))
+        {
+            return Err(PassDeclarationRefused::DepthOnlyTestedAndNotKept {
+                pass: self.named.clone(),
+                access: self.access_index,
+                resource: self.resource(),
+                usage,
+            });
+        }
         let given_of_another_target = match (usage, self.access.load) {
             (AccessUsage::ColorTarget { .. }, Some(LoadOp::Clear(ClearValue::Depth(_)))) => {
                 Some("depth")
@@ -392,7 +404,9 @@ impl PassSlot {
                 element: 0,
             }),
             AccessUsage::ColorTarget { location } => Some(Self::ColorTarget { location }),
-            AccessUsage::DepthTarget => Some(Self::DepthTarget),
+            AccessUsage::DepthTarget | AccessUsage::DepthTargetOnlyTested => {
+                Some(Self::DepthTarget)
+            }
             AccessUsage::IndexBuffer { .. } => Some(Self::IndexBuffer),
             AccessUsage::VertexBuffer { binding, .. } => Some(Self::VertexBuffer { binding }),
             AccessUsage::TransferSource | AccessUsage::TransferDestination => None,
@@ -441,7 +455,8 @@ fn refuse_one_slot_named_twice(
 }
 
 /// Refuse two accesses of `pass` to overlapping subresources of one resource
-/// and one history view where either writes them. Two reads of one
+/// and one history view where either writes them, or draws into them as a
+/// target: a target is in a layout nothing else reads. Two reads of one
 /// subresource, as two bindings of one texture, are one read. Two storage
 /// bindings of one subresource are one storage access: each reaches it in the
 /// one layout every storage binding takes, and the shader orders its own loads
@@ -461,7 +476,11 @@ fn refuse_one_subresource_read_and_written(
             {
                 continue;
             }
-            let (first_writes, second_writes) = (first.usage.writes(), second.usage.writes());
+            let writes_or_targets = |usage: AccessUsage| usage.writes() || usage.is_attachment();
+            let (first_writes, second_writes) = (
+                writes_or_targets(first.usage),
+                writes_or_targets(second.usage),
+            );
             let subresources = format!("{}", overlap_of(&first.subresources, &second.subresources));
             let resource = resource_named(resources, first.resource);
             if first_writes && second_writes {

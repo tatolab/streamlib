@@ -31,6 +31,9 @@ pub(super) fn targets_of(
     pass.accesses.iter().filter_map(|access| match access.kind {
         GraphAccessKind::ColorTarget { load, store }
         | GraphAccessKind::DepthTarget { load, store } => Some((access, load, store)),
+        GraphAccessKind::DepthTargetOnlyTested => {
+            Some((access, TargetLoad::Keep, TargetStore::Keep))
+        }
         _ => None,
     })
 }
@@ -55,6 +58,23 @@ pub(super) fn draws_over_what_the_other_drew(
     extent == drawn && any && each_kept && targets_drawn.next().is_none()
 }
 
+/// Whether `later`, which draws into the targets of `opens_the_scope`, writes
+/// a depth target that one only tests: the barrier before the scope waits on
+/// nothing a write would overwrite.
+pub(super) fn writes_depth_the_scope_only_tests(
+    later: &PassOfTheGraph,
+    opens_the_scope: &PassOfTheGraph,
+) -> bool {
+    let has = |pass: &PassOfTheGraph, is_the_kind: fn(GraphAccessKind) -> bool| {
+        pass.accesses.iter().any(|access| is_the_kind(access.kind))
+    };
+    has(opens_the_scope, |kind| {
+        kind == GraphAccessKind::DepthTargetOnlyTested
+    }) && has(later, |kind| {
+        matches!(kind, GraphAccessKind::DepthTarget { .. })
+    })
+}
+
 /// Each of `scopes`, the places in `order` its passes run at, with what it
 /// stores of its targets, `graph`'s passes run in `order`: what a known reader
 /// reads after it, whatever its last pass declared, and what later work
@@ -70,17 +90,24 @@ pub(super) fn storing_what_is_read_after(
     let mut scopes_left = scopes.into_iter().rev().peekable();
     for (place, &pass_index) in order.iter().enumerate().rev() {
         if let Some(passes) = scopes_left.next_if(|passes| passes.end == place + 1) {
+            let opens_it = &graph.passes[order[passes.start]];
             let stores = targets_of(&graph.passes[pass_index])
-                .map(
-                    |(access, _, store)| match (read_after.what(access), store) {
+                .zip(targets_of(opens_it))
+                .map(|((access, _, store), (as_it_opens, ..))| {
+                    // No draw that writes depth joins a scope opened by one
+                    // that only tests it.
+                    if as_it_opens.kind == GraphAccessKind::DepthTargetOnlyTested {
+                        return AttachmentStore::LeftAsItWas;
+                    }
+                    match (read_after.what(access), store) {
                         (ReadAfter::ByAKnownReader, _)
                         | (ReadAfter::PerhapsOnceTheGraphIsDone, TargetStore::Keep) => {
                             AttachmentStore::Stored
                         }
                         (ReadAfter::PerhapsOnceTheGraphIsDone, TargetStore::Discard)
                         | (ReadAfter::ByNothing, _) => AttachmentStore::NotStored,
-                    },
-                )
+                    }
+                })
                 .collect();
             storing_last_first.push(RenderingScope { passes, stores });
         }

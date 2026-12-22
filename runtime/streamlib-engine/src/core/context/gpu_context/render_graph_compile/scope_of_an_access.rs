@@ -64,6 +64,9 @@ pub(crate) enum GraphAccessKind {
         load: TargetLoad,
         store: TargetStore,
     },
+    /// A depth target the draw tests against and never writes, loaded and left
+    /// as it is.
+    DepthTargetOnlyTested,
     TransferSource,
     /// Written by a transfer; `discards` where the transfer replaces every
     /// texel of each subresource it names, so what they held is not kept.
@@ -219,6 +222,14 @@ pub(crate) fn scope_of(
                 Some(VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL),
             )
         },
+        // In the layout a draw that writes depth finds it in, so the two share
+        // a rendering scope. A pass that samples it moves it out of any
+        // attachment layout, so the read-only one would save no barrier.
+        GraphAccessKind::DepthTargetOnlyTested => only_reads(
+            FRAGMENT_TESTS,
+            VulkanAccess::DEPTH_STENCIL_ATTACHMENT_READ,
+            Some(VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL),
+        ),
         GraphAccessKind::TransferSource => only_reads(
             VulkanStage::ALL_TRANSFER,
             VulkanAccess::TRANSFER_READ,

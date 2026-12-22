@@ -55,6 +55,7 @@ pub(crate) fn kind_of_the_access(
         AccessUsage::IndexBuffer { .. } => GraphAccessKind::IndexBuffer,
         AccessUsage::ColorTarget { .. } => GraphAccessKind::ColorTarget { load, store },
         AccessUsage::DepthTarget => GraphAccessKind::DepthTarget { load, store },
+        AccessUsage::DepthTargetOnlyTested => GraphAccessKind::DepthTargetOnlyTested,
         AccessUsage::TransferSource => GraphAccessKind::TransferSource,
         AccessUsage::TransferDestination => GraphAccessKind::TransferDestination {
             discards: matches!(

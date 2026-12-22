@@ -58,7 +58,7 @@ pub(super) fn the_accesses_of(
     let mut declared: Vec<&ResourceAccess> = pass.accesses.iter().collect();
     declared.sort_by_key(|access| match access.usage {
         AccessUsage::ColorTarget { location } => (1, location),
-        AccessUsage::DepthTarget => (2, 0),
+        AccessUsage::DepthTarget | AccessUsage::DepthTargetOnlyTested => (2, 0),
         _ => (0, 0),
     });
     let mut lowered: Vec<LoweredAccess> = Vec::with_capacity(declared.len());
@@ -120,7 +120,9 @@ fn what_follows_the_list(
             BoundResource::StorageBuffer(_)
             | BoundResource::GeometryBuffer(_)
             | BoundResource::PixelBuffer(_),
-        ) if kind.writes() => AfterTheGraph::LeftForLaterReaders,
+        ) if kind.writes() || kind == GraphAccessKind::DepthTargetOnlyTested => {
+            AfterTheGraph::LeftForLaterReaders
+        }
         _ => AfterTheGraph::KeptAsLeft,
     }
 }
@@ -207,7 +209,9 @@ fn a_draw_leaves_texels_alone(
 ) -> bool {
     let (
         PassKind::Raster(raster),
-        AccessUsage::ColorTarget { .. } | AccessUsage::DepthTarget,
+        AccessUsage::ColorTarget { .. }
+        | AccessUsage::DepthTarget
+        | AccessUsage::DepthTargetOnlyTested,
         BoundResource::Texture(registration),
     ) = (pass_kind, access.usage, resource)
     else {
@@ -225,7 +229,9 @@ fn a_draw_leaves_texels_alone(
 /// has the one layer; `None` for any other access.
 fn the_volume_slice_drawn(access: &ResourceAccess, resource: &BoundResource) -> Option<u32> {
     let (
-        AccessUsage::ColorTarget { .. } | AccessUsage::DepthTarget,
+        AccessUsage::ColorTarget { .. }
+        | AccessUsage::DepthTarget
+        | AccessUsage::DepthTargetOnlyTested,
         BoundResource::Texture(registration),
     ) = (access.usage, resource)
     else {

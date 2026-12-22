@@ -220,14 +220,17 @@ fn random_pass(
                 },
             ];
             if random.one_in(2) {
-                accesses.push(first(
-                    DEPTH_IMAGE,
+                let kind = if random.one_in(2) {
+                    GraphAccessKind::DepthTargetOnlyTested
+                } else {
                     GraphAccessKind::DepthTarget {
                         load: load(random),
                         store: store(random),
-                    },
-                    VulkanStage::NONE,
-                ));
+                    }
+                };
+                accesses.push(first(DEPTH_IMAGE, kind, VulkanStage::NONE));
+            } else if random.one_in(2) {
+                accesses.push(first(DEPTH_IMAGE, GraphAccessKind::SampledRead, fragment));
             }
             if random.one_in(2) {
                 accesses.push(first(
@@ -383,7 +386,13 @@ fn draw_over(
             let (load, store) = (TargetLoad::Keep, TargetStore::Keep);
             let kind = match access.kind {
                 GraphAccessKind::ColorTarget { .. } => GraphAccessKind::ColorTarget { load, store },
-                GraphAccessKind::DepthTarget { .. } => GraphAccessKind::DepthTarget { load, store },
+                GraphAccessKind::DepthTarget { .. } | GraphAccessKind::DepthTargetOnlyTested => {
+                    if random.one_in(2) {
+                        GraphAccessKind::DepthTargetOnlyTested
+                    } else {
+                        GraphAccessKind::DepthTarget { load, store }
+                    }
+                }
                 _ => return None,
             };
             Some(GraphAccess {

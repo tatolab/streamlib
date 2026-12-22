@@ -234,5 +234,6 @@ pub(super) fn store_op_of(store: AttachmentStore) -> vk::AttachmentStoreOp {
     match store {
         AttachmentStore::Stored => vk::AttachmentStoreOp::STORE,
         AttachmentStore::NotStored => vk::AttachmentStoreOp::DONT_CARE,
+        AttachmentStore::LeftAsItWas => vk::AttachmentStoreOp::NONE,
     }
 }

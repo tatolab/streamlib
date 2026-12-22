@@ -15,6 +15,7 @@
 
 mod barrier_planning;
 mod compiles_kept;
+mod depth_nothing_wrote;
 mod kept_for_each_subresource;
 mod kind_of_a_declared_access;
 mod order_of_the_lists;
@@ -36,13 +37,17 @@ use streamlib_consumer_rhi::VulkanLayout;
 
 use barrier_planning::BarrierBatchBeingPlanned;
 pub(crate) use compiles_kept::{CompileFound, RenderGraphCompilesKept};
+use depth_nothing_wrote::with_each_clear_of_depth_nothing_wrote_a_write;
 use kept_for_each_subresource::Reached;
 pub(crate) use kind_of_a_declared_access::{kind_of_the_access, shader_stages_of};
 pub(crate) use order_of_the_lists::{ReadsAndWritesOfAGraph, order_of_the_lists};
 #[cfg(test)]
 pub(crate) use pass_order::{dependencies_between_the_passes, keeps_every_dependency};
 pub(crate) use rendering_scopes::RenderingScope;
-use rendering_scopes::{draws_over_what_the_other_drew, storing_what_is_read_after, targets_of};
+use rendering_scopes::{
+    draws_over_what_the_other_drew, storing_what_is_read_after, targets_of,
+    writes_depth_the_scope_only_tests,
+};
 use scope_of_an_access::AccessScope;
 pub(crate) use scope_of_an_access::{
     GraphAccessKind, TargetLoad, TargetStore, scope_of, where_a_later_reader_reads_a_buffer,
@@ -411,11 +416,12 @@ impl WhyAPassIsRefused {
                 format!("level {level} of layer {layer} of {surface_id:?} is named in two layouts")
             }
             WhatIsWrongWithAnAccess::NothingToFillTheChainFrom => format!(
-                "surface {surface_id} has never been written, so its level 0 holds nothing to \
+                "surface {surface_id} has never been written where the pass reads it, so its level 0 holds nothing to \
                  fill the chain from"
             ),
             WhatIsWrongWithAnAccess::NoPixelsToCopy => format!(
-                "surface {surface_id} has never been written, so it holds no pixels to copy"
+                "surface {surface_id} has never been written where the pass reads it, so it holds \
+                 no pixels to copy"
             ),
         }
     }
@@ -456,6 +462,7 @@ fn compile_the_passes(
     order: Vec<usize>,
     may_move_up: MayAPassMoveUp,
 ) -> Result<CompiledRenderGraph, RenderGraphRefused> {
+    let graph = &*with_each_clear_of_depth_nothing_wrote_a_write(graph, &order);
     let mut place_among_the_needs = vec![None; graph.resources.len()];
     let needs_of_each_pass = graph
         .passes
@@ -522,6 +529,7 @@ impl<'graph> PassesCompiledSoFar<'graph> {
         may_move_up: MayAPassMoveUp,
     ) -> Option<usize> {
         let latest = &self.graph.passes[*self.order.last()?];
+        let opened_it = &self.graph.passes[self.order[self.rendering_scopes.last()?.start]];
         let candidates = match may_move_up {
             MayAPassMoveUp::ToShareARenderingScope => to_run,
             #[cfg(test)]
@@ -529,6 +537,7 @@ impl<'graph> PassesCompiledSoFar<'graph> {
         };
         candidates.iter().enumerate().position(|(place, &pass)| {
             draws_over_what_the_other_drew(&self.graph.passes[pass], latest)
+                && !writes_depth_the_scope_only_tests(&self.graph.passes[pass], opened_it)
                 && self.needs_no_barrier_but_on_its_targets(pass)
                 && to_run[..place].iter().all(|&passed| {
                     self.needs_of_each_pass[passed]

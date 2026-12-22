@@ -7,17 +7,20 @@
 
 use streamlib_consumer_rhi::VulkanLayout;
 
+use super::super::pass_order::index_of;
 use super::super::{
     AfterTheGraph, AttachmentStart, GraphAccess, GraphAccessKind, GraphPassKind, GraphResource,
     GraphResourceKey, PassOfTheGraph, RenderGraphOfOneCompile, SubresourceState,
-    SubresourcesWritten, TargetLoad, compile_the_render_graph,
+    SubresourcesWritten, TargetLoad, compile_the_render_graph, dependencies_between_the_passes,
 };
 use super::reference_checker::check_against_the_reference;
 use super::{
     RASTER, access, buffer, color_image, color_target, copy, depth_target, dispatch, draw,
     golden_lines_of, imported_and_sampled, pass, said_of,
 };
-use crate::vulkan::rhi::{ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage};
+use crate::vulkan::rhi::{
+    AttachmentStore, ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage,
+};
 
 /// `graph`'s barriers, after checking it against the reference.
 fn barriers_of(graph: &RenderGraphOfOneCompile) -> Vec<String> {
@@ -380,7 +383,7 @@ fn a_copy_from_what_nothing_wrote_is_refused_with_the_surface_named() {
     assert_eq!(refused.pass, 0);
     assert_eq!(
         said_of(&graph, refused),
-        "surface empty has never been written, so it holds no pixels to copy"
+        "surface empty has never been written where the pass reads it, so it holds no pixels to copy"
     );
 }
 
@@ -593,8 +596,127 @@ fn a_level_nothing_wrote_is_still_one_once_an_earlier_graph_wrote_another() {
     let refused = compile_the_render_graph(&of_the_other_level).expect_err("nothing wrote level 1");
     assert_eq!(
         said_of(&of_the_other_level, refused),
-        "surface chain has never been written, so it holds no pixels to copy"
+        "surface chain has never been written where the pass reads it, so it holds no pixels to copy"
     );
+}
+
+/// The passes that only test a depth another wrote, and one that samples it,
+/// depend on that write alone and not on each other. Between a test and a
+/// sample the image changes its layout and nothing is written.
+///
+/// Fail-without-fix: count a depth target only tested as written, and the
+/// second test and the sample wait on the first test.
+#[test]
+fn passes_that_only_test_or_sample_a_depth_depend_only_on_what_wrote_it() {
+    let never = SubresourceState::never_written();
+    let into = |target: usize, depth: Option<GraphAccessKind>| {
+        let mut accesses = vec![access(
+            target,
+            color_target(TargetLoad::Clear),
+            VulkanStage::NONE,
+        )];
+        accesses.extend(depth.map(|kind| access(0, kind, VulkanStage::FRAGMENT_SHADER)));
+        pass("draw", RASTER, accesses)
+    };
+    let tests = Some(GraphAccessKind::DepthTargetOnlyTested);
+    let image = |handle: u64| color_image(handle, "color", never, AfterTheGraph::KeptAsLeft);
+    let graph = RenderGraphOfOneCompile {
+        resources: vec![
+            GraphResource {
+                aspect: ImageAspect::Depth,
+                rests_in: VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                ..color_image(1, "depth", never, AfterTheGraph::KeptAsLeft)
+            },
+            image(2),
+            image(3),
+            image(4),
+            image(5),
+        ],
+        passes: vec![
+            into(1, Some(depth_target(TargetLoad::Clear))),
+            into(2, tests),
+            into(3, tests),
+            into(4, Some(GraphAccessKind::SampledRead)),
+        ],
+    };
+    let depends: Vec<(usize, usize)> = dependencies_between_the_passes(&graph)
+        .iter()
+        .map(|edge| (index_of(edge.from), index_of(edge.to)))
+        .collect();
+    assert_eq!(depends, [(0, 1), (0, 2), (0, 3)]);
+
+    let of_the_depth: Vec<String> = barriers_of(&graph)
+        .into_iter()
+        .filter(|line| line.contains("image 1 "))
+        .map(|line| {
+            line.split_once("image 1 ")
+                .expect("just matched")
+                .1
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(
+        of_the_depth,
+        [
+            "levels 0..1 layers 0..1 UNDEFINED -> DEPTH: NONE:NONE -> EARLY_FRAGMENT_TESTS|LATE_FRAGMENT_TESTS:DEPTH_READ|DEPTH_WRITE",
+            "levels 0..1 layers 0..1 in DEPTH: EARLY_FRAGMENT_TESTS|LATE_FRAGMENT_TESTS:DEPTH_WRITE -> EARLY_FRAGMENT_TESTS|LATE_FRAGMENT_TESTS:DEPTH_READ",
+            "levels 0..1 layers 0..1 DEPTH -> READ_ONLY: EARLY_FRAGMENT_TESTS|LATE_FRAGMENT_TESTS:DEPTH_WRITE -> FRAGMENT_SHADER:SAMPLED_READ",
+        ]
+    );
+}
+
+/// A draw that only tests a depth nothing wrote clears it, so a second one
+/// is ordered after that clear and finds it written.
+///
+/// Fail-without-fix: leave the first one a read, and the two run in either
+/// order while one of them clears what the other tests.
+#[test]
+fn a_draw_that_only_tests_a_depth_nothing_wrote_clears_it_as_a_write() {
+    let never = SubresourceState::never_written();
+    let testing_into = |target: usize| {
+        pass(
+            "test",
+            RASTER,
+            vec![
+                access(target, color_target(TargetLoad::Clear), VulkanStage::NONE),
+                access(0, GraphAccessKind::DepthTargetOnlyTested, VulkanStage::NONE),
+            ],
+        )
+    };
+    let graph = RenderGraphOfOneCompile {
+        resources: vec![
+            GraphResource {
+                aspect: ImageAspect::Depth,
+                rests_in: VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                ..color_image(1, "depth", never, AfterTheGraph::KeptAsLeft)
+            },
+            color_image(2, "first", never, AfterTheGraph::KeptAsLeft),
+            color_image(3, "second", never, AfterTheGraph::KeptAsLeft),
+        ],
+        passes: vec![testing_into(1), testing_into(2)],
+    };
+    let compiled = compile_the_render_graph(&graph).expect("the graph compiles");
+    check_against_the_reference(&graph, &compiled).expect("the reference finds it sound");
+    assert_eq!(
+        compiled.attachment_starts,
+        [
+            [
+                AttachmentStart::ClearedToItsValue,
+                AttachmentStart::ClearedAsNeverWritten
+            ],
+            [AttachmentStart::ClearedToItsValue, AttachmentStart::Loaded],
+        ]
+    );
+    let stores: Vec<_> = compiled
+        .rendering_scopes
+        .iter()
+        .map(|scope| scope.stores[1])
+        .collect();
+    assert_eq!(
+        stores,
+        [AttachmentStore::Stored, AttachmentStore::LeftAsItWas]
+    );
+    assert!(!compiled.states_left[0].was_never_written());
 }
 
 /// A write of another device or of the host is in no command of this queue:
