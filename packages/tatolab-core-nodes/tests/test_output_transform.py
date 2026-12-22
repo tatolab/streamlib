@@ -16,7 +16,7 @@ import pytest
 
 from tatolab.sdk.color_config import STUDIO_CONFIG
 
-from tatolab.sdk import ocio_gpu
+from tatolab.sdk import FrameProgramRefused, ocio_gpu
 from tatolab.sdk._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
 
 from core_nodes import color_grade, output_transform
@@ -46,10 +46,129 @@ class Request:
         return self._kernel
 
 
+class FrameDropped(BaseException):
+    """As the runtime's `FrameDroppedAtTheFramesInFlightBudget`, which is no `Exception`."""
+
+
+class RecordingDeclaration:
+    """The scope a `RecordingProgram` is declared in, kept by the program once left normally."""
+
+    #: What a draw names its import, its export and its extent by, until a frame says what each is.
+    PICTURE, EXPORT, EXTENT = "the import", "the export", "the extent"
+
+    def __init__(self, program: "RecordingProgram", extent: "tuple[int, int]") -> None:
+        self._program = program
+        self.extent = extent
+        self.imports: "list[tuple[str, str, str, list[str]]]" = []
+        self.draws: "list[tuple[RecordingKernel, dict[str, Any]]]" = []
+
+    def __enter__(self) -> "RecordingDeclaration":
+        return self
+
+    def __exit__(self, exception_type: Any, *_: Any) -> bool:
+        if exception_type is None:
+            self._program.declarations.append(self)
+        return False
+
+    def imported(self, name: str, kind: str, texture_format: str, usage: "list[str]") -> str:
+        self.imports.append((name, kind, texture_format, usage))
+        return self.PICTURE
+
+    def export_of_the_extent(self, ring: NamingTextureRing) -> str:
+        self.ring = ring
+        return self.EXPORT
+
+    def of_the_extent(self) -> str:
+        return self.EXTENT
+
+    def draw(self, kernel: RecordingKernel, **arguments: Any) -> None:
+        self.draws.append((kernel, arguments))
+
+
+class RecordingFrame:
+    """One frame of a `RecordingProgram`, refused or dropped as its program is told to."""
+
+    def __init__(self, program: "RecordingProgram") -> None:
+        self._program = program
+        self._extent = program.declarations[-1].extent
+        self._picture: "str | None" = None
+        self.gpu_times_of_completed_ticks: "list[SimpleNamespace]" = []
+
+    def __enter__(self) -> "RecordingFrame":
+        return self
+
+    def __exit__(self, exception_type: Any, *_: Any) -> bool:
+        if exception_type is None:
+            self._run()
+        return False
+
+    def set_extent(self, width: int, height: int) -> None:
+        self._extent = (width, height)
+
+    def import_frame(self, imported: str, frame: str) -> None:
+        assert imported == RecordingDeclaration.PICTURE
+        self._picture = frame
+
+    def _run(self) -> None:
+        program = self._program
+        raised, program.raises_next = program.raises_next, None
+        if raised is not None:
+            raise raised
+        assert self._picture is not None, "an import holds for one frame, so each names its picture"
+        declaration = program.declarations[-1]
+        program.exported_texture = declaration.ring.next_texture_for_this_frame(None, *self._extent)
+        this_frames = {
+            RecordingDeclaration.PICTURE: self._picture,
+            RecordingDeclaration.EXPORT: program.exported_texture,
+        }
+        for kernel, arguments in declaration.draws:
+            assert arguments["extent"] == RecordingDeclaration.EXTENT, "a resize declares nothing again"
+            kernel.draw(
+                **{
+                    **arguments,
+                    "bindings": {
+                        name: this_frames.get(bound, bound) if isinstance(bound, str) else bound
+                        for name, bound in arguments["bindings"].items()
+                    },
+                    "color_targets": [this_frames[target] for target in arguments["color_targets"]],
+                    "extent": self._extent,
+                }
+            )
+        self.gpu_times_of_completed_ticks = program.times_no_answer_carried
+        program.times_no_answer_carried = [
+            SimpleNamespace(gpu_time_of_each_pass=[("a draw", 0.25) for _ in declaration.draws])
+        ]
+
+
+class RecordingProgram:
+    """A frame program that draws each frame's picture as its last declaration says, the GPU
+    times of a frame arriving with the next one's answer as the engine's do."""
+
+    def __init__(self) -> None:
+        self.declarations: "list[RecordingDeclaration]" = []
+        self.raises_next: "BaseException | None" = None
+        self.times_no_answer_carried: "list[SimpleNamespace]" = []
+        self.exported_texture: "str | None" = None
+
+    def declare(self, extent: "tuple[int, int]") -> RecordingDeclaration:
+        return RecordingDeclaration(self, extent)
+
+    def frame(self) -> RecordingFrame:
+        return RecordingFrame(self)
+
+    def exported(self, ring: NamingTextureRing) -> "str | None":
+        assert ring is self.declarations[-1].ring
+        return self.exported_texture
+
+
 class RequestingGpu(RecordingGpu):
     def __init__(self) -> None:
         super().__init__()
         self.requests: "list[Request]" = []
+        self.programs: "dict[str, RecordingProgram]" = {}
+
+    def frame_program(self, name: str) -> RecordingProgram:
+        return self.programs.setdefault(name, RecordingProgram())
 
     def request_graphics_kernel(self, **arguments: Any) -> Request:
         request = Request(arguments, self.draws)
@@ -77,16 +196,27 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
     )
     not_ready: "list[str]" = []
     ready: "list[bool]" = []
-    timings: "list[str]" = []
+    timings: "list[tuple[str, float]]" = []
 
-    def one_frame(space: "str | None" = None, range: "str | None" = None) -> None:
+    def one_frame(
+        space: "str | None" = None,
+        range: "str | None" = None,
+        surface_id: str = "light-1",
+        size: "tuple[int, int]" = (64, 36),
+        picture_format: str = "rgba16_float",
+    ) -> None:
         picture.next_frame = SimpleNamespace(
-            surface_id="light-1", width=64, height=36, timestamp_ns=7, color=SimpleNamespace(space=space, range=range)
+            surface_id=surface_id,
+            width=size[0],
+            height=size[1],
+            format=picture_format,
+            timestamp_ns=7,
+            color=SimpleNamespace(space=space, range=range),
         )
         each_frame(
             SimpleNamespace(
                 gpu_limited_access=gpu,
-                report_timing=lambda name, ms: timings.append(name),
+                report_timing=lambda name, ms: timings.append((name, ms)),
                 report_not_ready=not_ready.append,
                 report_ready=lambda: ready.append(True),
             )
@@ -118,8 +248,83 @@ def test_it_hands_nothing_on_until_its_transform_is_built_then_draws_display_col
     assert running_node.ready == [True]
     assert running_node.timings == [], "a draw's GPU time arrives with a later draw"
     running_node.one_frame("ACEScg")
-    assert running_node.timings == ["output transform"], "the GPU time is reported as its own"
+    assert running_node.timings == [("output transform", 0.25)], "the GPU time is reported as its own"
 
+
+def the_drawn_pictures(running_node: SimpleNamespace) -> "list[tuple[str, str, tuple[int, int]]]":
+    """What each draw of the transform read, drew into and covered."""
+    return [
+        (arguments["bindings"][ocio_gpu.PICTURE_BINDING], arguments["color_targets"][0], arguments["extent"])
+        for label, arguments in running_node.gpu.draws
+        if label == "output-transform"
+    ]
+
+
+def test_its_program_is_declared_once_and_each_frame_names_its_picture_and_size(running_node):
+    """Mental-revert: declare the program in every frame, or have its extent and output fixed at
+    the first picture's size, and the count of declarations or the resized draw differs."""
+    running_node.one_frame("ACEScg")
+    running_node.gpu.build_them_all()
+    running_node.one_frame("ACEScg", surface_id="light-1")
+    running_node.one_frame("ACEScg", surface_id="light-2")
+    running_node.one_frame("ACEScg", surface_id="light-3", size=(32, 18))
+
+    assert the_drawn_pictures(running_node) == [
+        ("light-1", "output-64x36", (64, 36)),
+        ("light-2", "output-64x36", (64, 36)),
+        ("light-3", "output-32x18", (32, 18)),
+    ]
+    assert [written[0] for written, _ in running_node.displayed.writes] == [
+        "output-64x36",
+        "output-64x36",
+        "output-32x18",
+    ]
+    (program,) = running_node.gpu.programs.values()
+    (declaration,) = program.declarations
+    assert declaration.imports == [("picture", "texture", "rgba16_float", ["texture_binding"])]
+
+
+def test_its_program_is_declared_again_for_another_transform_or_picture_format(running_node):
+    """Mental-revert: remember only that the program was declared, and the second color space is
+    drawn through the first one's kernel and tables, or the second format is refused each frame."""
+    running_node.one_frame("ACEScg")
+    running_node.one_frame("ACES2065-1")
+    running_node.gpu.build_them_all()
+    running_node.one_frame("ACEScg")
+    running_node.one_frame("ACES2065-1")
+    running_node.one_frame("ACES2065-1", picture_format="rgba32_float")
+
+    (program,) = running_node.gpu.programs.values()
+    assert [declaration.imports[0][2] for declaration in program.declarations] == [
+        "rgba16_float",
+        "rgba16_float",
+        "rgba32_float",
+    ]
+    first, second, third = [declaration.draws[0][0] for declaration in program.declarations]
+    assert first is not second, "each color space has a kernel of its own"
+    assert second is third
+
+
+def test_a_refused_frame_has_its_program_declared_again_and_a_dropped_one_does_not(running_node):
+    """Mental-revert: keep the declaration on a refusal, and a program the engine invalidated is
+    refused for good; forget it on every raise, and each dropped frame costs a declaration."""
+    running_node.one_frame("ACEScg")
+    running_node.gpu.build_them_all()
+    running_node.one_frame("ACEScg")
+    (program,) = running_node.gpu.programs.values()
+
+    program.raises_next = FrameDropped("two frames are on the GPU")
+    with pytest.raises(FrameDropped):
+        running_node.one_frame("ACEScg")
+    running_node.one_frame("ACEScg")
+    assert len(program.declarations) == 1
+
+    program.raises_next = FrameProgramRefused("output-transform", "a surface it reads was released")
+    with pytest.raises(FrameProgramRefused):
+        running_node.one_frame("ACEScg")
+    running_node.one_frame("ACEScg")
+    assert len(program.declarations) == 2
+    assert len(running_node.displayed.writes) == 3, "neither raised frame hands anything on"
 
 
 def test_each_color_space_a_picture_names_gets_its_own_transform_and_one_naming_none_reads_as_linear_rec709(

@@ -197,31 +197,36 @@ def _a_batch(batch_number: "int | None", completed: "list[tuple[int, list[float]
     )
 
 
+def _milliseconds_arrived_with(awaiting: ocio_gpu.BatchesAwaitingTheirGpuTimes, batch: Any) -> "list[float]":
+    """The GPU's milliseconds on the whole of each list whose times `batch`'s reply carried."""
+    return [sum(ms for _, ms in passes) for passes in awaiting.gpu_times_of_each_pass_arrived_with(batch)]
+
+
 def test_only_the_gpu_times_of_the_batches_one_draw_submitted_are_its_own():
     """A lone draw filling a table is batch 1; the draw's own batches are 0 and 2. The reply of
     batch 2 carries the times of 0 and 1: only batch 0's are the draw's."""
     awaiting = ocio_gpu.BatchesAwaitingTheirGpuTimes()
-    assert awaiting.gpu_milliseconds_arrived_with(_a_batch(0, [])) == []
-    assert awaiting.gpu_milliseconds_arrived_with(_a_batch(2, [(0, [0.25, 0.5]), (1, [9.0])])) == [0.75]
+    assert _milliseconds_arrived_with(awaiting, _a_batch(0, [])) == []
+    assert _milliseconds_arrived_with(awaiting, _a_batch(2, [(0, [0.25, 0.5]), (1, [9.0])])) == [0.75]
 
 
 def test_a_batch_waited_on_reports_its_own_gpu_times_in_its_own_reply():
     awaiting = ocio_gpu.BatchesAwaitingTheirGpuTimes()
-    assert awaiting.gpu_milliseconds_arrived_with(_a_batch(4, [(4, [1.5])])) == [1.5]
-    assert awaiting.gpu_milliseconds_arrived_with(_a_batch(5, [(4, [1.5])])) == [], "reported once"
+    assert _milliseconds_arrived_with(awaiting, _a_batch(4, [(4, [1.5])])) == [1.5]
+    assert _milliseconds_arrived_with(awaiting, _a_batch(5, [(4, [1.5])])) == [], "reported once"
 
 
 def test_a_batch_handed_off_then_one_waited_on_are_each_timed_whichever_reply_carries_them():
     """Batch 0 is handed off and still running when batch 1 is waited on: the times of both may
     come with batch 1's reply, or batch 0's with a later one, and each is reported once."""
     in_one_reply = ocio_gpu.BatchesAwaitingTheirGpuTimes()
-    assert in_one_reply.gpu_milliseconds_arrived_with(_a_batch(0, [])) == []
-    assert in_one_reply.gpu_milliseconds_arrived_with(_a_batch(1, [(0, [0.5]), (1, [2.0])])) == [0.5, 2.0]
+    assert _milliseconds_arrived_with(in_one_reply, _a_batch(0, [])) == []
+    assert _milliseconds_arrived_with(in_one_reply, _a_batch(1, [(0, [0.5]), (1, [2.0])])) == [0.5, 2.0]
 
     the_earlier_later = ocio_gpu.BatchesAwaitingTheirGpuTimes()
-    assert the_earlier_later.gpu_milliseconds_arrived_with(_a_batch(0, [])) == []
-    assert the_earlier_later.gpu_milliseconds_arrived_with(_a_batch(1, [(1, [2.0])])) == [2.0]
-    assert the_earlier_later.gpu_milliseconds_arrived_with(_a_batch(2, [(0, [0.5])])) == [0.5]
+    assert _milliseconds_arrived_with(the_earlier_later, _a_batch(0, [])) == []
+    assert _milliseconds_arrived_with(the_earlier_later, _a_batch(1, [(1, [2.0])])) == [2.0]
+    assert _milliseconds_arrived_with(the_earlier_later, _a_batch(2, [(0, [0.5])])) == [0.5]
 
 
 def test_each_arrived_lists_gpu_times_are_answered_pass_by_pass_by_name():
@@ -235,5 +240,5 @@ def test_each_arrived_lists_gpu_times_are_answered_pass_by_pass_by_name():
 def test_batches_whose_times_never_arrive_are_awaited_at_most_a_bounded_number():
     awaiting = ocio_gpu.BatchesAwaitingTheirGpuTimes()
     for batch_number in range(100):
-        awaiting.gpu_milliseconds_arrived_with(_a_batch(batch_number, []))
+        _milliseconds_arrived_with(awaiting, _a_batch(batch_number, []))
     assert len(awaiting._awaiting) == ocio_gpu.MOST_BATCHES_AWAITING_THEIR_GPU_TIMES

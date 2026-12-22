@@ -92,7 +92,12 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
 
     def one_frame(space: "str | None" = None, range: "str | None" = None) -> None:
         picture.next_frame = SimpleNamespace(
-            surface_id="light-1", width=64, height=36, timestamp_ns=7, color=SimpleNamespace(space=space, range=range)
+            surface_id="light-1",
+            width=64,
+            height=36,
+            format="rgba16_float",
+            timestamp_ns=7,
+            color=SimpleNamespace(space=space, range=range),
         )
         each_frame(
             SimpleNamespace(
