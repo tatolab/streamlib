@@ -103,9 +103,10 @@ fn a_frame_program_tick_answer_is_its_outcome_refusal_timings_socket_bytes_expor
             std::mem::size_of::<FrameProgramAnsweredGpuTime>(),
             offset_of!(FrameProgramAnsweredGpuTime, tick),
             offset_of!(FrameProgramAnsweredGpuTime, pass),
+            offset_of!(FrameProgramAnsweredGpuTime, passes_left_out),
             offset_of!(FrameProgramAnsweredGpuTime, gpu_ns),
         ],
-        [24, 0, 8, 16]
+        [24, 0, 8, 12, 16]
     );
     assert_eq!(
         // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
@@ -178,10 +179,10 @@ fn a_refusal_names_its_pass_and_subject_or_the_sentinel() {
 /// entry naming the sentinel place, which no entry of a pass names.
 #[test]
 fn a_whole_tick_s_gpu_time_is_an_entry_naming_the_whole_tick_sentinel_pass() {
-    let whole = FrameProgramAnsweredGpuTime::of_the_whole_tick(9, 1_500);
+    let whole = FrameProgramAnsweredGpuTime::of_the_whole_tick(9, 1_500, 4);
     assert_eq!(
-        (whole.tick, whole.pass, whole.gpu_ns),
-        (9, FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS, 1_500)
+        (whole.tick, whole.pass, whole.gpu_ns, whole.passes_left_out),
+        (9, FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS, 1_500, 4)
     );
     assert!(whole.is_of_the_whole_tick());
     let one_pass = FrameProgramAnsweredGpuTime::of_a_pass(9, 3, 700).expect("a pass's place");

@@ -516,6 +516,7 @@ fn gpu_times_named(
             let mut grouped = PythonFrameProgramGpuTimes {
                 tick: first.tick,
                 gpu_time_of_each_pass: Vec::new(),
+                passes_without_a_time: 0,
                 gpu_execution_ms: None,
             };
             let pass_names = pass_names_of_recent_ticks
@@ -525,6 +526,7 @@ fn gpu_times_named(
             for time in of_one_tick {
                 if time.is_of_the_whole_tick() {
                     grouped.gpu_execution_ms = Some(milliseconds(time.gpu_ns));
+                    grouped.passes_without_a_time = time.passes_left_out;
                     continue;
                 }
                 let name = pass_names

@@ -416,7 +416,10 @@ pub struct FrameProgramAnsweredGpuTime {
     /// The pass, by its place in the program.
     pub pass: u16,
     /// Zero.
-    pub pad: [u8; 6],
+    pub pad: [u8; 2],
+    /// In the entry of a whole tick, how many passes the tick ran whose times
+    /// the answer had no room for; 0 in the entry of a pass.
+    pub passes_left_out: u32,
     pub gpu_ns: u64,
 }
 
@@ -425,7 +428,8 @@ impl FrameProgramAnsweredGpuTime {
     pub const NONE: Self = Self {
         tick: 0,
         pass: 0,
-        pad: [0; 6],
+        pad: [0; 2],
+        passes_left_out: 0,
         gpu_ns: 0,
     };
 
@@ -439,18 +443,21 @@ impl FrameProgramAnsweredGpuTime {
         Some(Self {
             tick,
             pass,
-            pad: [0; 6],
+            pad: [0; 2],
+            passes_left_out: 0,
             gpu_ns,
         })
     }
 
     /// The entry carrying the GPU's time on the whole submission of `tick`,
-    /// `gpu_ns`, from its first timestamp to its last.
-    pub const fn of_the_whole_tick(tick: u64, gpu_ns: u64) -> Self {
+    /// `gpu_ns`, from its first timestamp to its last, `passes_left_out` of
+    /// whose passes the answer had no room for the times of.
+    pub const fn of_the_whole_tick(tick: u64, gpu_ns: u64, passes_left_out: u32) -> Self {
         Self {
             tick,
             pass: FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS,
-            pad: [0; 6],
+            pad: [0; 2],
+            passes_left_out,
             gpu_ns,
         }
     }

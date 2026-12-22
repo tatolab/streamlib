@@ -325,7 +325,7 @@ fn a_timed_recorder_reads_its_submissions_gpu_time_once_it_has_completed() {
     assert_eq!(untimed.gpu_time_of_the_latest_submission(), None);
 
     let mut timed = RhiCommandRecorder::new(&device, "timed").expect("create");
-    if !timed.time_each_recording_on_the_gpu().expect("timing") {
+    if !timed.time_each_recording_on_the_gpu(1).expect("timing") {
         println!("Skipping - this queue writes no timestamps");
         return;
     }
@@ -362,11 +362,15 @@ fn a_timed_recorder_reads_one_gpu_time_per_mark() {
     };
     let buf = make_storage_buffer(&device, 1024);
     let mut timed = RhiCommandRecorder::new(&device, "marked").expect("create");
-    if !timed.time_each_recording_on_the_gpu().expect("timing") {
+    if !timed.time_each_recording_on_the_gpu(1).expect("timing") {
         println!("Skipping - this queue writes no timestamps");
         return;
     }
-    for marks in [3usize, 1] {
+    // More marks than a recorder's first pool has room for, so it makes room.
+    for marks in [3usize, 1, 200, 2] {
+        timed
+            .time_each_recording_on_the_gpu(marks as u32)
+            .expect("make room for the marks");
         timed.begin().expect("begin");
         for _ in 0..marks {
             timed
@@ -411,7 +415,7 @@ fn a_waited_out_timed_submission_reads_its_marks_while_the_completion_timeline_l
     };
     let buf = make_storage_buffer(&device, 1024);
     let mut timed = RhiCommandRecorder::new(&device, "timeline lags the fence").expect("create");
-    if !timed.time_each_recording_on_the_gpu().expect("timing") {
+    if !timed.time_each_recording_on_the_gpu(1).expect("timing") {
         println!("Skipping - this queue writes no timestamps");
         return;
     }

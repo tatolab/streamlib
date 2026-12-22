@@ -550,7 +550,7 @@ impl GpuContext {
         }
         Self::refuse_a_kernel_run_past_its_ring(passes)?;
 
-        let mut recorder = self.an_idle_pass_list_recorder()?;
+        let mut recorder = self.an_idle_pass_list_recorder_for(passes)?;
         match self.record_and_submit_the_passes(&mut recorder, passes, compiles_kept) {
             Ok(submitted) => {
                 Ok(self.pass_list_in_flight(passes, started, Some((recorder, submitted))))
@@ -564,17 +564,23 @@ impl GpuContext {
     }
 
     /// A pass list recorder whose submission has completed, from the pool, or
-    /// a new one timing each recording on the GPU.
-    pub(super) fn an_idle_pass_list_recorder(&self) -> Result<RhiCommandRecorder> {
+    /// a new one, timing its recording and each pass of `passes` timed on its
+    /// own on the GPU.
+    pub(super) fn an_idle_pass_list_recorder_for(
+        &self,
+        passes: &[LoweredPassNamed],
+    ) -> Result<RhiCommandRecorder> {
         let idle_recorder = self.idle_pass_list_recorders.lock().pop();
-        match idle_recorder {
-            Some(recorder) => Ok(recorder),
-            None => {
-                let mut recorder = self.create_command_recorder("pass_list")?;
-                recorder.time_each_recording_on_the_gpu()?;
-                Ok(recorder)
-            }
-        }
+        let mut recorder = match idle_recorder {
+            Some(recorder) => recorder,
+            None => self.create_command_recorder("pass_list")?,
+        };
+        let timed_passes = passes
+            .iter()
+            .filter(|named| named.pass.is_timed_on_its_own())
+            .count();
+        recorder.time_each_recording_on_the_gpu(timed_passes as u32)?;
+        Ok(recorder)
     }
 
     /// Hand `recorder`, which submitted nothing since its last submission
