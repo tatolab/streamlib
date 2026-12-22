@@ -623,3 +623,23 @@ def test_a_materialx_document_s_uniform_buffer_says_where_its_layout_holds_the_e
         return drawn.arguments["bindings"]["pixelCB"]
 
     the_eye_s_bytes_lie_only_where_marked(drawn_from(near), drawn_from(far), far)
+
+
+@pytest.mark.parametrize("raised_in", ["the declaration", "the frame"])
+def test_an_error_that_only_looks_like_a_refusal_is_raised_as_it_is(
+    raised_in: str, monkeypatch: pytest.MonkeyPatch
+):
+    lookalike = RuntimeError("a bug")
+    lookalike.reason, lookalike.refused_resource = "a bug", "bloom: down 0"  # type: ignore[attr-defined]
+
+    def raises(*_: object) -> None:
+        raise lookalike
+
+    scene_program = SceneFrameProgram(PROGRAM)
+    monkeypatch.setattr(
+        scene_program, "_declare" if raised_in == "the declaration" else "_set_the_values", raises
+    )
+    with pytest.raises(RuntimeError) as raised:
+        scene_program.run(GpuStandIn(), FramePlan(passes=[], extent=(8, 4)))
+
+    assert raised.value is lookalike

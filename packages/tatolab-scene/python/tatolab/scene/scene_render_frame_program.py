@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from itertools import count
 from typing import Any, Callable, Iterator
 
-from tatolab.sdk import log
+from tatolab.sdk import FrameProgramRefused, log
 
 #: The bytes of a delta's arena, which holds a frame's per-frame values and the choice of each
 #: selector after them.
@@ -234,14 +234,6 @@ class _StructureRefused:
     structure: "tuple[Any, ...]"
     reason: str
     frames_since: int = 0
-
-
-def _reason_of_a_refusal(raised: RuntimeError) -> "str | None":
-    """Why the runtime refused a frame program, where `raised` is its `FrameProgramRefused`,
-    which carries its `reason` and `refused_resource`; `None` for any other error."""
-    if not (hasattr(raised, "reason") and hasattr(raised, "refused_resource")):
-        return None
-    return str(getattr(raised, "reason"))
 
 
 class _Same:
@@ -513,25 +505,24 @@ class SceneFrameProgram:
                 self._warn_of_a_value_declared_as_it_is_that_changed(marked)
             try:
                 self._declare(plan, marked)
-            except RuntimeError as raised:
-                reason = _reason_of_a_refusal(raised)
-                if reason is None:
-                    raise
+            except FrameProgramRefused as raised:
                 first = refused is None or refused.structure != structure
-                self._structure_refused = _StructureRefused(structure, reason)
-                raise ProgramDeclarationRefused(reason, first_for_its_structure=first) from raised
+                self._structure_refused = _StructureRefused(structure, raised.reason)
+                raise ProgramDeclarationRefused(
+                    raised.reason, first_for_its_structure=first
+                ) from raised
             self._structure, self._structure_refused = structure, None
             self._as_they_are = marked.as_they_are
         try:
             with self._program.frame() as frame:
                 self._set_the_values(frame, plan, marked)
-        except RuntimeError as refusal:
+        except FrameProgramRefused as refusal:
             self._set = {}
-            resource = getattr(refusal, "refused_resource", None)
+            resource = refusal.refused_resource
             if resource is None:
                 raise
             raise ProgramTextureRefused(
-                plan.owners.get(resource), resource, getattr(refusal, "reason", str(refusal))
+                plan.owners.get(resource), resource, refusal.reason
             ) from refusal
         except BaseException:
             self._set = {}

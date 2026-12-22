@@ -36,9 +36,9 @@ mod submission_split;
 pub(crate) use format_vocabulary::parse_pixel_format_name;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use frame_program::{
-    FrameProgramRefused, PythonFrameProgram, PythonFrameProgramDeclaration,
-    PythonFrameProgramExtentRule, PythonFrameProgramFrame, PythonFrameProgramGpuTimes,
-    PythonFrameProgramPatchedBytes, PythonFrameProgramSelector, PythonFrameProgramValue,
+    PythonFrameProgram, PythonFrameProgramDeclaration, PythonFrameProgramExtentRule,
+    PythonFrameProgramFrame, PythonFrameProgramGpuTimes, PythonFrameProgramPatchedBytes,
+    PythonFrameProgramSelector, PythonFrameProgramValue,
 };
 pub(crate) use geometry_buffer::{
     PythonGeometryBuffer, create_geometry_buffer_through_the_helper_process_exchange,

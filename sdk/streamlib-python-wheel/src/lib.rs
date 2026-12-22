@@ -276,10 +276,5 @@ fn add_the_frame_program_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<python_node_context::PythonFrameProgramSelector>()?;
     module.add_class::<python_node_context::PythonFrameProgramExtentRule>()?;
     module.add_class::<python_node_context::PythonFrameProgramGpuTimes>()?;
-    module.add(
-        "FrameProgramRefused",
-        module
-            .py()
-            .get_type::<python_node_context::FrameProgramRefused>(),
-    )
+    Ok(())
 }

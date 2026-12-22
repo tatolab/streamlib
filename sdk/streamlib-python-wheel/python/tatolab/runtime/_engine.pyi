@@ -33,7 +33,6 @@ __all__ = [
     "ComputeKernelReleased",
     "DeviceOpenedInAFrame",
     "FrameDroppedAtTheFramesInFlightBudget",
-    "FrameProgramRefused",
     "FunctionNodeEvaluatedAsAStandaloneNode",
     "GraphicsKernelNotReady",
     "GraphicsKernelRefused",
@@ -126,12 +125,6 @@ class NodeScopeReadInTheBody(RuntimeError):
 
 class FrameDroppedAtTheFramesInFlightBudget(BaseException):
     """The node already has its project's budget of frames on the GPU, so the engine dropped this frame: nothing of the batch was submitted. The rest of the call of the node's per-frame function is skipped and the drop is counted, without the node being shown raising. A `BaseException`, as `KeyboardInterrupt` is, so an `except Exception` in the frame does not catch it."""
-
-class FrameProgramRefused(RuntimeError):
-    """The engine refused a frame program's declaration, or one of its frames: the message names the program, what was refused and why. A refused declaration leaves the program as it was; a frame stale against the program's latest declaration, or of a program a released kernel or surface invalidated, is refused naming it. `reason` is the message without the program's name, and `refused_resource` the name the declaration gave the transient or temporal history the engine could not hold, where that refused it, `None` otherwise."""
-
-    reason: str
-    refused_resource: str | None
 
 class GraphicsKernelNotReady(RuntimeError):
     """The graphics kernel is still being built; draw with it once `state` is "ready"."""
