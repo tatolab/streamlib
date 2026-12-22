@@ -26,7 +26,7 @@ use crate::core::context::{
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::{
     FrameProgramChannelOfTheEngine, FrameProgramChannelWorkerWake, FrameProgramDelta,
-    FrameProgramTickAnswered, Iceoryx2Node,
+    FrameProgramTickAnswered, FrameProgramTickOutcome, FrameProgramTickRefusal, Iceoryx2Node,
 };
 use crate::vulkan::rhi::this_threads_host_waits_on_gpu_work;
 
@@ -152,6 +152,18 @@ impl WhatANodesFrameProgramTicksRunAgainst {
         let waited_before = this_threads_host_waits_on_gpu_work();
         let tick_began_at_machine_ns = machine_monotonic_now_ns();
         let answered = run_a_frame_program_tick(&self.sandbox, registry, delta, turn);
+        if answered.outcome() == Some(FrameProgramTickOutcome::StaleEpoch)
+            || answered.refusal() == Some(FrameProgramTickRefusal::TickAlreadyPast)
+        {
+            tracing::warn!(
+                node = self.node_run_id,
+                program_id = delta.program_id,
+                tick = delta.tick,
+                epoch = delta.epoch,
+                current_epoch = answered.current_epoch,
+                "a frame program's tick is refused: it was built for an epoch or a tick already past"
+            );
+        }
         if let Some(render_submissions) = &self.render_submissions {
             render_submissions.publish_the_tick_answered(
                 &answered,

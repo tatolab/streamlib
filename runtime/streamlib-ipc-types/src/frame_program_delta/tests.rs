@@ -250,7 +250,7 @@ fn an_answer_s_outcome_and_refusal_codes_read_back_as_what_they_name() {
         FrameProgramTickOutcome::try_from(0),
         Err(UnknownFrameProgramCode(0))
     );
-    for code in 0..=13 {
+    for code in 0..=14 {
         let refusal = FrameProgramTickRefusal::try_from(code).expect("a refusal's code");
         assert_eq!(refusal as u32, code);
         let mut answered = FrameProgramTickAnswered::of(1, 2, 3, FrameProgramTickOutcome::Refused);
@@ -258,8 +258,8 @@ fn an_answer_s_outcome_and_refusal_codes_read_back_as_what_they_name() {
         assert_eq!(answered.refusal(), Some(refusal));
     }
     assert_eq!(
-        FrameProgramTickRefusal::try_from(14),
-        Err(UnknownFrameProgramCode(14))
+        FrameProgramTickRefusal::try_from(15),
+        Err(UnknownFrameProgramCode(15))
     );
 }
 

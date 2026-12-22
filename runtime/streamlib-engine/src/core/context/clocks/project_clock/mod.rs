@@ -32,7 +32,7 @@ mod frame_program_ticks_submitted_together;
 pub(crate) use frame_program_compile_point::HowACollectionCompiles;
 pub(crate) use frame_program_compile_point::{
     FrameProgramCompilePoint, FrameProgramTickAtTheCompilePoint, FrameProgramTickTurnToSubmit,
-    FrameProgramWorkerNumber,
+    FrameProgramWorkerNumber, TickOfTheBeatAtOneDepth,
 };
 mod render_submissions;
 #[cfg(test)]

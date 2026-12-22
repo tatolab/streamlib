@@ -57,6 +57,10 @@ pub(crate) use gpu_context::{
     A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT, PassListCompletionRead,
     PassListGpuTimes, PassListHandedOff, PassListInFlight, PassListSubmittedWithOthers,
 };
+pub(crate) use gpu_context::{
+    AFramePastTheBudget, GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT, GraphicsFrameAdmission,
+    GraphicsFrameReservation, GraphicsFramesInFlightOfOneNode, TellTheNodeItFailed,
+};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_context::{
     BatchedComputeKernelDispatch, BatchedComputeKernelDispatchBinding, PassListTimes,
@@ -66,10 +70,6 @@ pub use gpu_context::{
 pub(crate) use gpu_context::{
     BoundKernel, BoundResource, CompletionsOfAWrite, LoweredPassNamed,
     PassListBoundForOneSubmission, SurfaceHeldByTheEngine,
-};
-pub(crate) use gpu_context::{
-    GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT, GraphicsFrameAdmission, GraphicsFrameReservation,
-    GraphicsFramesInFlightOfOneNode, TellTheNodeItFailed,
 };
 pub use gpu_context::{
     GpuContext, GpuContextFullAccess, GpuContextLimitedAccess, OutputTextureRegisteredUntilDropped,
@@ -140,7 +140,7 @@ pub use clocks::project_clock::{
 };
 pub(crate) use clocks::project_clock::{
     FrameProgramTickAtTheCompilePoint, FrameProgramTickTurnToSubmit, FrameProgramWorkerNumber,
-    RenderSubmission, machine_monotonic_now_ns,
+    RenderSubmission, TickOfTheBeatAtOneDepth, machine_monotonic_now_ns,
 };
 pub(crate) use clocks::video_capture_instant_resolver::{
     DeviceReportedCaptureStamp, VideoCaptureInstantResolver,

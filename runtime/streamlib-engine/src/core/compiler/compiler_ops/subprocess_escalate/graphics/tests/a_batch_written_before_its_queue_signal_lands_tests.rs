@@ -419,9 +419,12 @@ fn admitted_and_not_submitted(
     let mut pass_lists = registry.pass_lists_of_the_helper();
     let numbered = pass_lists.number_the_next_batch(Some(frame_number));
     pass_lists
-        .admit(sandbox.host_inner(), numbered, || {
-            registry.what_tells_the_node_it_failed()
-        })
+        .admit(
+            sandbox.host_inner(),
+            numbered,
+            crate::core::context::AFramePastTheBudget::IsDropped,
+            || registry.what_tells_the_node_it_failed(),
+        )
         .expect("reading the node's frames")
 }
 

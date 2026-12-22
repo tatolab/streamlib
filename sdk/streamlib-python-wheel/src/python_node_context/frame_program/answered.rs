@@ -66,6 +66,9 @@ pub(crate) fn why_a_tick_was_refused(
             "the engine refused it for reason {}, which this helper does not know",
             answered.refusal_reason
         ),
+        Some(FrameProgramTickRefusal::TickAlreadyPast) => {
+            "the engine was already handed this tick or a later one of the program".to_string()
+        }
         Some(FrameProgramTickRefusal::NoSuchProgram) => {
             "the engine keeps no program of this helper by its number".to_string()
         }
@@ -312,7 +315,7 @@ impl PythonFrameProgram {
                 let why = if dropped == FrameProgramTickOutcome::EveryOutputSlotHeld {
                     "every slot of a ring it exports through is held by a consumer"
                 } else {
-                    "the node already has its project's budget of frames on the GPU"
+                    "its project already has its budget of frames on the GPU"
                 };
                 Err(FrameDroppedAtTheFramesInFlightBudget::new_err(format!(
                     "tick {tick} of frame program {:?} was dropped: {why}",

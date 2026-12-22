@@ -23,8 +23,9 @@ use crate::core::compiler::compiler_ops::subprocess_bridge::{
     FrameProgramTickDispatch, FrameProgramTicksOfOneNode, FrameProgramWorkerUnderTest,
     LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER, the_engines_frame_program_tick, the_helpers_side_of,
 };
+use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseFrameProgramRetained;
-use crate::core::context::{HowACollectionCompiles, ProjectClock, ProjectClockSpec};
+use crate::core::context::{HowACollectionCompiles, ProjectBeat, ProjectClock, ProjectClockSpec};
 use crate::iceoryx2::{
     FrameProgramChannelServiceNames, FrameProgramDelta, FrameProgramTickAnswered,
     FrameProgramTickOutcome,
@@ -542,6 +543,84 @@ fn the_lists_of_the_members_of_one_compile_go_to_the_queue_in_one_submission() {
             "tick {tick} of the pair is collected in one compile"
         );
     }
+}
+
+/// Two members, their GPU held back from the first tick they run together,
+/// tick on. The ticks running on the GPU never pass the budget, every tick
+/// past it is skipped for both members alike and counted once, and once the
+/// GPU catches up the next tick runs.
+///
+/// Fail-without-fix: count each member's frames alone, and no tick is skipped
+/// though frames are dropped.
+#[test]
+fn a_tick_is_skipped_whole_while_the_budget_of_earlier_ticks_runs() {
+    const TICKS: u64 = 8;
+    // Half its period is the cutoff: both members are in long before it.
+    let one_a_second = ProjectClockSpec::Real {
+        beat: ProjectBeat::new(1, 1).expect("a beat"),
+        beat_source: None,
+    };
+    let project_clock = a_clock_with_on_its_beat(one_a_second, &[("near", 0), ("far", 0)]);
+    let [near, far] = ["near", "far"].map(|node| {
+        MemberOnTheBeat::drawing(
+            node,
+            &project_clock,
+            WhatAMemberDraws {
+                target_side: SIDE,
+                draws_each_tick: 1,
+                slots_of_its_kernel_ring: TICKS as u32,
+                target_handed_off_at_its_submit: true,
+            },
+        )
+    });
+    each_ticks_twice_together(&project_clock, &[&near, &far]);
+    let host = near.helper.sandbox.host_inner();
+    let budget = host.graphics_frames_in_flight_budget();
+    let may_be_running = budget.frames_each_node_may_have_in_flight();
+    let ticks_running = || {
+        budget
+            .most_ticks_of_the_beat_running(host)
+            .expect("the ticks running are read")
+    };
+    assert!(comes_to_hold(LONGEST_A_TEARDOWN_TAKES, || ticks_running() == 0));
+
+    let host_device = Arc::clone(&host.device().inner);
+    let gate = Arc::new(
+        HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+    );
+    host.hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
+    let (skipped_before, dropped_before) = (budget.ticks_skipped(), budget.frames_dropped());
+    let tick_together = |tick: u64| {
+        [&near, &far]
+            .map(|member| member.tick_on_its_thread(tick, GREEN))
+            .map(|ticking| ticking.join().unwrap().1.outcome())
+    };
+    let mut skipped = 0;
+    let mut deepest = 0;
+    for tick in 3..3 + TICKS {
+        let outcomes = tick_together(tick);
+        assert_eq!(
+            outcomes[0], outcomes[1],
+            "tick {tick} runs for both or neither"
+        );
+        if outcomes[0] == Some(FrameProgramTickOutcome::DroppedAtTheFramesInFlightBudget) {
+            skipped += 1;
+        }
+        deepest = deepest.max(ticks_running());
+    }
+    assert_eq!(deepest, may_be_running, "the most ticks running at once");
+    assert_eq!(skipped, TICKS as usize - may_be_running);
+    assert_eq!(budget.ticks_skipped() - skipped_before, skipped);
+    assert_eq!(budget.frames_dropped() - dropped_before, 2 * skipped);
+
+    gpu.let_go();
+    assert!(comes_to_hold(LONGEST_A_TEARDOWN_TAKES, || ticks_running() == 0));
+    assert_eq!(
+        tick_together(3 + TICKS),
+        [Some(FrameProgramTickOutcome::Submitted); 2],
+        "the next tick runs once the GPU caught up"
+    );
 }
 
 /// A worker past its look at whether its helper was given up on, as its

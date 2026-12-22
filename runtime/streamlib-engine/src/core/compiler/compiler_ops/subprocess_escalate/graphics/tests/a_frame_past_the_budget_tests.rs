@@ -17,7 +17,9 @@ use super::a_picture_handed_off_at_its_submit_tests::{
 use super::concurrent_helper_draw_batch_tests::A_BATCH_REACHES_THE_QUEUE_WITHIN;
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
-use crate::core::context::{ProjectClock, ProjectClockSpec};
+use crate::core::context::{
+    GraphicsFrameAdmission, ProjectClock, ProjectClockSpec, TickOfTheBeatAtOneDepth,
+};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 /// The frames the test draws ahead of the held-back GPU.
@@ -551,4 +553,44 @@ fn a_waiting_step_opens_only_once_no_node_is_at_its_budget() {
     );
     assert_eq!(opening, crate::core::runtime::NextStepOpening::Opened);
     assert_eq!(project_clock.step_open_behind_the_barrier(), Some(0));
+}
+
+/// A tick is skipped at its roots while the members deeper on the beat still
+/// have the budget of earlier ticks running, and runs at a depth whose own
+/// and deeper members are under it, whatever its roots have running.
+///
+/// Fail-without-fix: read the tick's own depth alone, and its roots draw a
+/// tick its followers then skip.
+#[test]
+fn a_tick_is_skipped_from_its_roots_on_while_deeper_members_are_behind() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let gpu = sandbox.host_inner();
+    let budget = gpu.graphics_frames_in_flight_budget();
+    // A tick admitted and not yet submitted counts as running.
+    let admitted = |depth: u32, number: u64| match budget
+        .admit_a_member_of(gpu, &TickOfTheBeatAtOneDepth::numbered(depth, number))
+        .expect("the ticks running are read")
+    {
+        GraphicsFrameAdmission::Admitted(reservation) => Some(reservation),
+        GraphicsFrameAdmission::DroppedAtTheFramesInFlightBudget { .. } => None,
+    };
+    let of_the_followers = [admitted(1, 0), admitted(1, 1)];
+    assert!(of_the_followers.iter().all(Option::is_some));
+    assert!(
+        admitted(0, 2).is_none(),
+        "the followers are two ticks behind"
+    );
+    assert!(admitted(1, 2).is_none());
+    drop(of_the_followers);
+
+    let of_the_roots = [admitted(0, 3), admitted(0, 4)];
+    assert!(of_the_roots.iter().all(Option::is_some));
+    assert!(
+        admitted(1, 3).is_some(),
+        "its roots' own ticks hold no follower"
+    );
+    assert_eq!(budget.ticks_skipped(), 2);
 }
