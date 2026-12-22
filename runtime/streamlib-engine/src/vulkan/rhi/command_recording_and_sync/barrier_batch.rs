@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The barriers one `vkCmdPipelineBarrier2` records, as data: each names an
-//! image or buffer by its raw Vulkan handle and the stages and accesses on
-//! each side, so what plans them never holds a command buffer.
+//! image or buffer, by its raw Vulkan handle where it is recorded, and the
+//! stages and accesses on each side, so what plans them never holds a command
+//! buffer.
 
 use std::ops::Range;
 
@@ -76,9 +77,9 @@ impl ImageAspect {
 
 /// One image barrier of a batch, over `levels` of `layers`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct ImageBarrierOfABatch {
-    /// The image, by its raw Vulkan handle.
-    pub(crate) image: u64,
+pub(crate) struct ImageBarrierOfABatch<Named = u64> {
+    /// The image, by its raw Vulkan handle or as what planned it names it.
+    pub(crate) image: Named,
     pub(crate) aspect: ImageAspect,
     pub(crate) levels: Range<u32>,
     pub(crate) layers: Range<u32>,
@@ -90,22 +91,50 @@ pub(crate) struct ImageBarrierOfABatch {
 
 /// One buffer barrier of a batch, over the whole buffer.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct BufferBarrierOfABatch {
-    /// The buffer, by its raw Vulkan handle.
-    pub(crate) buffer: u64,
+pub(crate) struct BufferBarrierOfABatch<Named = u64> {
+    /// The buffer, by its raw Vulkan handle or as what planned it names it.
+    pub(crate) buffer: Named,
     pub(crate) src: StagesAndAccesses,
     pub(crate) dst: StagesAndAccesses,
 }
 
 /// Every barrier recorded in one call.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct BarrierBatch {
-    pub(crate) images: Vec<ImageBarrierOfABatch>,
-    pub(crate) buffers: Vec<BufferBarrierOfABatch>,
+pub(crate) struct BarrierBatch<Named = u64> {
+    pub(crate) images: Vec<ImageBarrierOfABatch<Named>>,
+    pub(crate) buffers: Vec<BufferBarrierOfABatch<Named>>,
 }
 
-impl BarrierBatch {
+impl<Named> BarrierBatch<Named> {
     pub(crate) fn is_empty(&self) -> bool {
         self.images.is_empty() && self.buffers.is_empty()
+    }
+
+    /// Hold in `into`, in place of what it held, these barriers with each
+    /// image and buffer named as `renamed` names it.
+    pub(crate) fn rename_into<Renamed>(
+        &self,
+        into: &mut BarrierBatch<Renamed>,
+        renamed: impl Fn(&Named) -> Renamed,
+    ) {
+        into.images.clear();
+        into.images
+            .extend(self.images.iter().map(|barrier| ImageBarrierOfABatch {
+                image: renamed(&barrier.image),
+                aspect: barrier.aspect,
+                levels: barrier.levels.clone(),
+                layers: barrier.layers.clone(),
+                src: barrier.src,
+                dst: barrier.dst,
+                old_layout: barrier.old_layout,
+                new_layout: barrier.new_layout,
+            }));
+        into.buffers.clear();
+        into.buffers
+            .extend(self.buffers.iter().map(|barrier| BufferBarrierOfABatch {
+                buffer: renamed(&barrier.buffer),
+                src: barrier.src,
+                dst: barrier.dst,
+            }));
     }
 }

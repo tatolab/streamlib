@@ -10,6 +10,10 @@
 //! teardown. So whatever else lets go of those meanwhile, a node stopping or a
 //! target resized, none is freed while the GPU still reads it.
 
+mod gpu_times_of_a_pass_list;
+
+pub(crate) use gpu_times_of_a_pass_list::PassListGpuTimes;
+
 use super::*;
 
 use std::time::{Duration, Instant};
@@ -17,6 +21,7 @@ use std::time::{Duration, Instant};
 use super::batch_descriptor_sets::LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION;
 use super::pass_list_submission::PassListSubmitted;
 use super::pass_lowering::{LoweredBoundStorageBuffer, LoweredPass, LoweredPassNamed};
+use super::render_graph_compile::RenderGraphCompilesKept;
 use super::whether_a_batch_completed::BatchCompletionRead;
 use crate::core::context::held_until_queue_submissions_complete::{
     HeldUntilItsQueueSubmissionsComplete, HeldUntilQueueSubmissionsComplete,
@@ -508,44 +513,6 @@ pub(crate) enum PassListCompletionRead {
     StillRunning(PassListInFlight),
 }
 
-/// How long the GPU spent on a completed pass list.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct PassListGpuTimes {
-    /// How long the GPU spent on each pass timed on its own, by the name its
-    /// declaration gave it and in the list's order, read from a timestamp the
-    /// recording writes after each: from the previous such pass finishing, or
-    /// the recording starting, to this one finishing, so a pass's barriers,
-    /// and a clear recorded ahead of it, count as its own.
-    /// `None` when the queue writes no timestamps, or the list holds more
-    /// passes than a recording marks.
-    pub(crate) gpu_time_of_each_pass: Option<Vec<(String, Duration)>>,
-    /// How long the GPU spent on the batch's whole submission, from its
-    /// recording's first timestamp to its last. `None` when the queue writes
-    /// no timestamps.
-    pub(crate) gpu_execution: Option<Duration>,
-}
-
-impl PassListGpuTimes {
-    fn of_a_batch_of_nothing() -> Self {
-        Self {
-            gpu_time_of_each_pass: Some(Vec::new()),
-            gpu_execution: Some(Duration::ZERO),
-        }
-    }
-
-    /// The times the completed recording of the passes named `pass_names`
-    /// wrote on `recorder`.
-    fn read_off_the_recorder(recorder: &mut RhiCommandRecorder, pass_names: &[String]) -> Self {
-        Self {
-            gpu_time_of_each_pass: recorder
-                .gpu_times_between_the_latest_submissions_marks()
-                .filter(|times| times.len() == pass_names.len())
-                .map(|times| pass_names.iter().cloned().zip(times).collect()),
-            gpu_execution: recorder.gpu_time_of_the_latest_submission(),
-        }
-    }
-}
-
 impl GpuContext {
     /// Record every pass of `passes` into one command buffer and submit it
     /// once, without waiting on it: the caller hands the batch what its
@@ -570,11 +537,13 @@ impl GpuContext {
     /// and no earlier pass of the list took, picked, recorded and submitted
     /// under one lock shared by every kernel, and waited for with the lock let
     /// go when its kernel has none. A list running one kernel in more passes
-    /// than its ring holds is refused, naming the pass.
+    /// than its ring holds is refused, naming the pass. A list of a retained
+    /// program is planned through the compiles it keeps, `compiles_kept`.
     #[tracing::instrument(level = "trace", skip_all, fields(passes = passes.len()))]
     pub(crate) fn submit_the_lowered_passes(
         &self,
         passes: &[LoweredPassNamed],
+        compiles_kept: Option<&RenderGraphCompilesKept>,
     ) -> Result<PassListInFlight> {
         self.let_go_of_pass_list_holds_whose_submission_completed();
         let started = Instant::now();
@@ -584,7 +553,7 @@ impl GpuContext {
         Self::refuse_a_kernel_run_past_its_ring(passes)?;
 
         let mut recorder = self.an_idle_pass_list_recorder()?;
-        match self.record_and_submit_the_passes(&mut recorder, passes) {
+        match self.record_and_submit_the_passes(&mut recorder, passes, compiles_kept) {
             Ok(submitted) => {
                 Ok(self.pass_list_in_flight(passes, started, Some((recorder, submitted))))
             }
@@ -696,6 +665,7 @@ impl GpuContext {
         let gpu_times = PassListGpuTimes::read_off_the_recorder(
             &mut recorder,
             &in_flight.names_of_the_timed_passes,
+            &submitted.timed_passes_in_the_order_marked,
         );
         let times = PassListTimes {
             cpu_time_until_the_submit: submitted.submitting.duration_since(in_flight.started),
@@ -785,7 +755,11 @@ impl GpuContext {
             ));
         };
         let completed = self.whether_a_pass_list_completed(&submitted_through);
-        let PassListSubmittedThroughARecorder { mut recorder, .. } = match completed {
+        let PassListSubmittedThroughARecorder {
+            mut recorder,
+            submitted,
+            ..
+        } = match completed {
             Ok(true) => submitted_through,
             Ok(false) => {
                 in_flight.submitted_through = Some(submitted_through);
@@ -800,6 +774,7 @@ impl GpuContext {
         let gpu_times = PassListGpuTimes::read_off_the_recorder(
             &mut recorder,
             &in_flight.names_of_the_timed_passes,
+            &submitted.timed_passes_in_the_order_marked,
         );
         self.hand_a_pass_list_recorder_whose_submission_completed_back(recorder);
         self.let_go_of_pass_list_holds_whose_submission_completed();

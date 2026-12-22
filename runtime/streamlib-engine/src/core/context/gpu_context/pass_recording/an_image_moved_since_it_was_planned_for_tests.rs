@@ -5,7 +5,7 @@
 //! kept its layout.
 
 use super::super::one_pass_over_a_surface_test_fixture::OnePassOverASurface;
-use super::super::render_graph_compile::SubresourceState;
+use super::super::render_graph_compile::{RenderGraphCompilesKept, SubresourceState};
 use super::*;
 use crate::core::context::TextureAccessLeft;
 use crate::core::rhi::{TextureDescriptor, TextureUsages, VulkanLayout};
@@ -13,16 +13,9 @@ use crate::vulkan::rhi::{StagesAndAccesses, VulkanAccess, VulkanStage};
 
 const SURFACE_ID: &str = "cleared-in-the-layout-it-is-already-in";
 
-fn planned(passes: &[LoweredPassNamed]) -> RecordedPassList {
-    let graph = RenderGraphOfAPassList::of_the_lowered_passes(passes, &HashMap::new())
-        .expect("the list has a graph");
-    let compiled = compile_the_render_graph(&graph.graph).expect("the graph compiles");
-    RecordedPassList { graph, compiled }
-}
-
 /// Every part of the state is compared, not the layout alone: a clear planned
 /// from one state, and submitted from another in the same layout, waits for
-/// what the image was left with since.
+/// what the image was left with since, though its compile is kept.
 ///
 /// Fail-without-fix: leave any one part of the state out of the comparison,
 /// and the clear keeps a barrier that does not wait for it.
@@ -95,19 +88,27 @@ fn a_clear_waits_for_what_moved_its_image_and_kept_the_layout_since_it_was_plann
         let leave_the_image_in = |state: SubresourceState| {
             gpu.note_the_access_left_on_a_registered_texture(SURFACE_ID, state.into());
         };
-        leave_the_image_in(planned_from);
-        let mut list = planned(clear.lowered());
-        leave_the_image_in(submitted_from);
-        if !list.still_holds_after(&HashMap::new()) {
-            list = planned(clear.lowered());
+        for compiles_kept in [None, Some(RenderGraphCompilesKept::default())] {
+            leave_the_image_in(planned_from);
+            let mut list = gpu
+                .plan_the_passes(clear.lowered(), compiles_kept.as_ref())
+                .expect("the list is planned");
+            leave_the_image_in(submitted_from);
+            gpu.bring_the_plan_up_to_date(
+                &mut list,
+                clear.lowered(),
+                compiles_kept.as_ref(),
+                &HashMap::new(),
+            )
+            .expect("the list is planned again");
+            let [barrier] = &list.compiled.barriers_before[0].images[..] else {
+                panic!("{what_moved}: the clear is behind no barrier of its image");
+            };
+            assert!(
+                barrier.src.covers(waits_for),
+                "{what_moved}: the clear waits for {:?}, not {waits_for:?}",
+                barrier.src
+            );
         }
-        let [barrier] = &list.compiled.barriers_before[0].images[..] else {
-            panic!("{what_moved}: the clear is behind no barrier of its image");
-        };
-        assert!(
-            barrier.src.covers(waits_for),
-            "{what_moved}: the clear waits for {:?}, not {waits_for:?}",
-            barrier.src
-        );
     }
 }

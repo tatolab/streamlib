@@ -9,6 +9,7 @@ use std::ops::Range;
 
 use streamlib_consumer_rhi::VulkanLayout;
 
+use super::GraphBarrierBatch;
 use super::subresource_states::BarrierNeeded;
 use crate::vulkan::rhi::{
     BarrierBatch, BufferBarrierOfABatch, ImageAspect, ImageBarrierOfABatch, StagesAndAccesses,
@@ -17,7 +18,8 @@ use crate::vulkan::rhi::{
 /// What one image barrier is, apart from the subresources it covers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct OneTransition {
-    pub(crate) image: u64,
+    /// The image, by its place among the graph's resources.
+    pub(crate) image: usize,
     pub(crate) aspect: ImageAspect,
     pub(crate) src: StagesAndAccesses,
     pub(crate) dst: StagesAndAccesses,
@@ -26,7 +28,7 @@ pub(crate) struct OneTransition {
 }
 
 impl OneTransition {
-    fn over(&self, levels: Range<u32>, layers: Range<u32>) -> ImageBarrierOfABatch {
+    fn over(&self, levels: Range<u32>, layers: Range<u32>) -> ImageBarrierOfABatch<usize> {
         ImageBarrierOfABatch {
             image: self.image,
             aspect: self.aspect,
@@ -56,7 +58,7 @@ enum SubresourcesCovered {
 #[derive(Default)]
 pub(crate) struct BarrierBatchBeingPlanned {
     image_transitions: Vec<(OneTransition, SubresourcesCovered)>,
-    buffers: Vec<BufferBarrierOfABatch>,
+    buffers: Vec<BufferBarrierOfABatch<usize>>,
 }
 
 impl BarrierBatchBeingPlanned {
@@ -92,7 +94,7 @@ impl BarrierBatchBeingPlanned {
     }
 
     /// Add `needed` for the whole of `buffer`, which a batch adds once.
-    pub(crate) fn add_buffer(&mut self, buffer: u64, needed: &BarrierNeeded) {
+    pub(crate) fn add_buffer(&mut self, buffer: usize, needed: &BarrierNeeded) {
         self.buffers.push(BufferBarrierOfABatch {
             buffer,
             src: needed.src,
@@ -102,7 +104,7 @@ impl BarrierBatchBeingPlanned {
 
     /// The batch, each image transition's subresources gathered into runs of
     /// levels, and runs alike in neighboring layers into one range.
-    pub(crate) fn planned(self) -> BarrierBatch {
+    pub(crate) fn planned(self) -> GraphBarrierBatch {
         let mut images = Vec::new();
         for (transition, covered) in self.image_transitions {
             match covered {

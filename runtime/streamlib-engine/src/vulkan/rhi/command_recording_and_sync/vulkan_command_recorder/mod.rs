@@ -35,6 +35,7 @@ mod tests;
 
 pub(crate) use command_recorder_barrier_batches::one_barrier_over_the_whole_of;
 pub(crate) use command_recorder_clears::WholeTextureClearedTo;
+pub(crate) use command_recorder_dispatch_and_submission::OffscreenPassOfARecording;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use command_recorder_submission_with_others::{
     ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,

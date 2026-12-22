@@ -29,6 +29,14 @@ impl TargetLoad {
     }
 }
 
+/// What a target keeps once its pass ends, as the pass declared it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum TargetStore {
+    Keep,
+    /// Nothing reads what the pass drew.
+    Discard,
+}
+
 /// One kind of access a pass of the graph makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum GraphAccessKind {
@@ -50,9 +58,11 @@ pub(crate) enum GraphAccessKind {
     IndexBuffer,
     ColorTarget {
         load: TargetLoad,
+        store: TargetStore,
     },
     DepthTarget {
         load: TargetLoad,
+        store: TargetStore,
     },
     TransferSource,
     /// Written by a transfer; `discards` where the transfer replaces every
@@ -110,6 +120,17 @@ impl AccessScope {
 
     pub(crate) fn writes_anything(self) -> bool {
         self.writes.accesses.0 != 0
+    }
+
+    /// Whether it is a draw's color or depth target.
+    pub(crate) fn is_a_target(self) -> bool {
+        matches!(
+            self.layout,
+            Some(
+                VulkanLayout::COLOR_ATTACHMENT_OPTIMAL
+                    | VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+            )
+        )
     }
 }
 
@@ -171,7 +192,7 @@ pub(crate) fn scope_of(
         GraphAccessKind::IndexBuffer => {
             only_reads(VulkanStage::VERTEX_INPUT, VulkanAccess::INDEX_READ, None)
         }
-        GraphAccessKind::ColorTarget { load } => AccessScope {
+        GraphAccessKind::ColorTarget { load, .. } => AccessScope {
             discards: !load.reads_what_it_held(),
             ..read_and_written(
                 VulkanStage::COLOR_ATTACHMENT_OUTPUT,
@@ -181,7 +202,7 @@ pub(crate) fn scope_of(
                 Some(VulkanLayout::COLOR_ATTACHMENT_OPTIMAL),
             )
         },
-        GraphAccessKind::DepthTarget { load } => AccessScope {
+        GraphAccessKind::DepthTarget { load, .. } => AccessScope {
             // The depth test reads the attachment however it starts, so its
             // barrier always makes earlier writes visible to the read.
             waits_in: StagesAndAccesses::of(

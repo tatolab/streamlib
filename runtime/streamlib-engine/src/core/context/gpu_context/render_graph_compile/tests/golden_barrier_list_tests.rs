@@ -9,12 +9,13 @@ use streamlib_consumer_rhi::VulkanLayout;
 
 use super::super::{
     AfterTheGraph, AttachmentStart, GraphAccess, GraphAccessKind, GraphPassKind, GraphResource,
-    GraphResourceKey, PassOfTheGraph, RenderGraphOfOneCompile, RenderGraphRefused,
-    SubresourceState, TargetLoad, compile_the_render_graph,
+    GraphResourceKey, PassOfTheGraph, RenderGraphOfOneCompile, SubresourceState, TargetLoad,
+    compile_the_render_graph,
 };
 use super::reference_checker::check_against_the_reference;
 use super::{
-    access, buffer, color_image, copy, dispatch, draw, golden_lines_of, imported_and_sampled, pass,
+    RASTER, access, buffer, color_image, color_target, copy, depth_target, dispatch, draw,
+    golden_lines_of, imported_and_sampled, pass, said_of,
 };
 use crate::vulkan::rhi::{ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage};
 
@@ -60,16 +61,12 @@ fn a_draw_over_what_it_keeps_reads_it_back_as_a_color_target() {
     );
     let graph = RenderGraphOfOneCompile {
         resources: vec![color_image(1, "kept", drawn, AfterTheGraph::KeptAsLeft)],
-        passes: vec![
-            draw("draw over", &[], 0, TargetLoad::Keep),
-            draw("draw over again", &[], 0, TargetLoad::Keep),
-        ],
+        passes: vec![draw("draw over", &[], 0, TargetLoad::Keep)],
     };
     assert_eq!(
         barriers_of(&graph),
         [
             "before draw over: image 1 levels 0..1 layers 0..1 in COLOR: COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE -> COLOR_ATTACHMENT_OUTPUT:COLOR_READ|COLOR_WRITE",
-            "before draw over again: image 1 levels 0..1 layers 0..1 in COLOR: COLOR_ATTACHMENT_OUTPUT:COLOR_WRITE -> COLOR_ATTACHMENT_OUTPUT:COLOR_READ|COLOR_WRITE",
         ]
     );
 }
@@ -137,7 +134,7 @@ fn passes_reading_what_arrived_ready_need_no_barrier() {
         passes: vec![
             pass(
                 "sample in a fragment shader",
-                GraphPassKind::Raster,
+                RASTER,
                 vec![
                     access(
                         0,
@@ -278,6 +275,7 @@ fn a_filled_chain_is_sampled_whole_once_its_levels_rest_in_one_layout() {
         levels: 0..3,
         layers: 0..1,
         leaves_texels_alone: false,
+        volume_slice: None,
     };
     let graph = RenderGraphOfOneCompile {
         resources: vec![
@@ -306,16 +304,10 @@ fn a_filled_chain_is_sampled_whole_once_its_levels_rest_in_one_layout() {
             ),
             pass(
                 "sample the chain",
-                GraphPassKind::Raster,
+                RASTER,
                 vec![
                     whole_chain(GraphAccessKind::SampledRead),
-                    access(
-                        1,
-                        GraphAccessKind::ColorTarget {
-                            load: TargetLoad::DontCare,
-                        },
-                        VulkanStage::NONE,
-                    ),
+                    access(1, color_target(TargetLoad::DontCare), VulkanStage::NONE),
                 ],
             ),
         ],
@@ -349,25 +341,17 @@ fn a_depth_target_kept_across_draws_waits_in_the_fragment_tests() {
         passes: vec![
             pass(
                 "clear and draw",
-                GraphPassKind::Raster,
+                RASTER,
                 vec![access(
                     0,
-                    GraphAccessKind::DepthTarget {
-                        load: TargetLoad::Clear,
-                    },
+                    depth_target(TargetLoad::Clear),
                     VulkanStage::NONE,
                 )],
             ),
             pass(
-                "draw over",
-                GraphPassKind::Raster,
-                vec![access(
-                    0,
-                    GraphAccessKind::DepthTarget {
-                        load: TargetLoad::Keep,
-                    },
-                    VulkanStage::NONE,
-                )],
+                "draw over a part",
+                GraphPassKind::Raster { extent: (32, 32) },
+                vec![access(0, depth_target(TargetLoad::Keep), VulkanStage::NONE)],
             ),
         ],
     };
@@ -375,7 +359,7 @@ fn a_depth_target_kept_across_draws_waits_in_the_fragment_tests() {
         barriers_of(&graph),
         [
             "before clear and draw: image 1 levels 0..1 layers 0..1 UNDEFINED -> DEPTH: NONE:NONE -> EARLY_FRAGMENT_TESTS|LATE_FRAGMENT_TESTS:DEPTH_READ|DEPTH_WRITE",
-            "before draw over: image 1 levels 0..1 layers 0..1 in DEPTH: EARLY_FRAGMENT_TESTS|LATE_FRAGMENT_TESTS:DEPTH_WRITE -> EARLY_FRAGMENT_TESTS|LATE_FRAGMENT_TESTS:DEPTH_READ|DEPTH_WRITE",
+            "before draw over a part: image 1 levels 0..1 layers 0..1 in DEPTH: EARLY_FRAGMENT_TESTS|LATE_FRAGMENT_TESTS:DEPTH_WRITE -> EARLY_FRAGMENT_TESTS|LATE_FRAGMENT_TESTS:DEPTH_READ|DEPTH_WRITE",
         ]
     );
 }
@@ -393,7 +377,7 @@ fn a_copy_from_what_nothing_wrote_is_refused_with_the_surface_named() {
     let refused = compile_the_render_graph(&graph).expect_err("nothing wrote the source");
     assert_eq!(refused.pass, 0);
     assert_eq!(
-        refused.why,
+        said_of(&graph, refused),
         "surface empty has never been written, so it holds no pixels to copy"
     );
 }
@@ -412,9 +396,9 @@ fn a_resource_named_as_the_other_kind_is_refused_by_name() {
                 vec![access(0, kind, VulkanStage::COMPUTE_SHADER)],
             )],
         };
-        compile_the_render_graph(&graph)
-            .expect_err("the resource is of the other kind")
-            .why
+        let refused =
+            compile_the_render_graph(&graph).expect_err("the resource is of the other kind");
+        said_of(&graph, refused)
     };
     let (reads, writes) = (true, false);
     let load = TargetLoad::Clear;
@@ -434,8 +418,8 @@ fn a_resource_named_as_the_other_kind_is_refused_by_name() {
     for only_of_an_image in [
         GraphAccessKind::SampledRead,
         GraphAccessKind::StorageImage { reads, writes },
-        GraphAccessKind::ColorTarget { load },
-        GraphAccessKind::DepthTarget { load },
+        color_target(load),
+        depth_target(load),
     ] {
         assert_eq!(
             refusal_of(
@@ -497,14 +481,11 @@ fn an_image_a_pass_names_in_two_layouts_is_refused_naming_the_level() {
                 ),
             ],
         };
+        let refused = compile_the_render_graph(&graph).expect_err("one level in two layouts");
+        assert_eq!(refused.pass, 1);
         assert_eq!(
-            compile_the_render_graph(&graph),
-            Err(RenderGraphRefused {
-                pass: 1,
-                why: format!(
-                    "level {level} of layer {layer} of \"picture\" is named in two layouts"
-                ),
-            })
+            said_of(&graph, refused),
+            format!("level {level} of layer {layer} of \"picture\" is named in two layouts")
         );
     }
 }

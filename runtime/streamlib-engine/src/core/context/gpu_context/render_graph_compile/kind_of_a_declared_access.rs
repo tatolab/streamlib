@@ -3,15 +3,19 @@
 
 //! What each pass, and each access a pass declares, is to the graph.
 
-use super::super::pass_declaration::{AccessUsage, LoadOp, PassKind, PassStages, ResourceAccess};
-use super::{GraphAccessKind, GraphPassKind, TargetLoad};
+use super::super::pass_declaration::{
+    AccessUsage, LoadOp, PassKind, PassStages, ResourceAccess, StoreOp,
+};
+use super::{GraphAccessKind, GraphPassKind, TargetLoad, TargetStore};
 use crate::vulkan::rhi::VulkanStage;
 
 impl GraphPassKind {
     /// The kind of pass a declared pass of `kind` is to the graph.
     pub(crate) fn of_the_declared(kind: &PassKind) -> Self {
         match kind {
-            PassKind::Raster(_) => Self::Raster,
+            PassKind::Raster(raster) => Self::Raster {
+                extent: raster.extent,
+            },
             PassKind::Compute(_) => Self::Compute,
             PassKind::Copy => Self::Copy,
             PassKind::MipChainFill => Self::MipChainFill,
@@ -33,6 +37,10 @@ pub(crate) fn kind_of_the_access(
         Some(LoadOp::Load) => TargetLoad::Keep,
         Some(LoadOp::DontCare) | None => TargetLoad::DontCare,
     };
+    let store = match access.store {
+        Some(StoreOp::Discard) => TargetStore::Discard,
+        Some(StoreOp::Store) | None => TargetStore::Keep,
+    };
     match access.usage {
         AccessUsage::SampledRead { .. } => GraphAccessKind::SampledRead,
         AccessUsage::StorageImage { access, .. } => GraphAccessKind::StorageImage {
@@ -45,8 +53,8 @@ pub(crate) fn kind_of_the_access(
         },
         AccessUsage::VertexBuffer { .. } => GraphAccessKind::VertexBuffer,
         AccessUsage::IndexBuffer { .. } => GraphAccessKind::IndexBuffer,
-        AccessUsage::ColorTarget { .. } => GraphAccessKind::ColorTarget { load },
-        AccessUsage::DepthTarget => GraphAccessKind::DepthTarget { load },
+        AccessUsage::ColorTarget { .. } => GraphAccessKind::ColorTarget { load, store },
+        AccessUsage::DepthTarget => GraphAccessKind::DepthTarget { load, store },
         AccessUsage::TransferSource => GraphAccessKind::TransferSource,
         AccessUsage::TransferDestination => GraphAccessKind::TransferDestination {
             discards: matches!(

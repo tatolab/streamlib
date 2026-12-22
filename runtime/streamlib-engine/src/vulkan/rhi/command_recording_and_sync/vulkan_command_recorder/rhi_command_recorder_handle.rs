@@ -400,30 +400,39 @@ impl RhiCommandRecorder {
         )
     }
 
-    /// Record one offscreen pass of the draw `draw_bindings` stages, through
-    /// slot `slot` of its kernel's descriptor ring: its uniform buffers
-    /// filled for that slot, then `barriers`, which
-    /// leave each target's drawn level in its attachment layout, its
-    /// rendering scope and its draw. A refused pass records nothing.
-    pub(crate) fn record_offscreen_graphics_pass(
+    /// Check one offscreen pass of the draw `draw_bindings` stages, through
+    /// slot `slot` of its kernel's descriptor ring, its uniform buffers filled
+    /// for that slot, for [`Self::record_a_rendering_scope`] to record. A
+    /// refused pass records nothing.
+    pub(crate) fn check_an_offscreen_graphics_pass<'draw>(
         &mut self,
-        draw_bindings: &crate::vulkan::rhi::StagedKernelBindings,
+        draw_bindings: &'draw crate::vulkan::rhi::StagedKernelBindings,
         slot: u32,
         color_targets: &[crate::vulkan::rhi::OffscreenColorTarget<'_>],
         depth_target: Option<crate::vulkan::rhi::OffscreenDepthTarget<'_>>,
         extent: (u32, u32),
         draw: crate::vulkan::rhi::OffscreenDraw,
-        barriers: &crate::vulkan::rhi::BarrierBatch,
-    ) -> Result<()> {
-        self.host_inner_mut().record_offscreen_graphics_pass(
+    ) -> Result<OffscreenPassOfARecording<'draw>> {
+        self.host_inner_mut().check_an_offscreen_graphics_pass(
             draw_bindings,
             slot,
             color_targets,
             depth_target,
             extent,
             draw,
-            barriers,
         )
+    }
+
+    /// Record `passes` in one rendering scope behind `barriers`. See
+    /// [`RhiCommandRecorderInner::record_a_rendering_scope`].
+    pub(crate) fn record_a_rendering_scope(
+        &mut self,
+        passes: &[OffscreenPassOfARecording<'_>],
+        stores: &[crate::vulkan::rhi::AttachmentStore],
+        barriers: &crate::vulkan::rhi::BarrierBatch,
+    ) -> Result<()> {
+        self.host_inner_mut()
+            .record_a_rendering_scope(passes, stores, barriers)
     }
 
     /// Submit signaling a timeline semaphore.

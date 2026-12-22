@@ -3,16 +3,21 @@
 
 //! The render graph compile's tests, all pure data: no device is opened.
 
+mod compiles_kept_tests;
+mod contents_checker;
+mod culled_pass_tests;
 mod every_topological_order_tests;
 mod golden_barrier_list_tests;
 mod reference_checker;
+mod rendering_scope_tests;
 mod scene_render_graph_tests;
 
 use streamlib_consumer_rhi::VulkanLayout;
 
 use super::{
-    AfterTheGraph, GraphAccess, GraphAccessKind, GraphPassKind, GraphResource, GraphResourceKey,
-    PassOfTheGraph, RenderGraphOfOneCompile, SubresourceState, TargetLoad,
+    AfterTheGraph, GraphAccess, GraphAccessKind, GraphBarrierBatch, GraphPassKind, GraphResource,
+    GraphResourceKey, PassOfTheGraph, RenderGraphOfOneCompile, RenderGraphRefused,
+    SubresourceState, TargetLoad, TargetStore,
 };
 use crate::vulkan::rhi::{BarrierBatch, ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage};
 
@@ -59,6 +64,29 @@ fn access(resource: usize, kind: GraphAccessKind, shader_stages: VulkanStage) ->
         levels: 0..1,
         layers: 0..1,
         leaves_texels_alone: false,
+        volume_slice: None,
+    }
+}
+
+/// How many pixels every test draw covers.
+const EXTENT: (u32, u32) = (64, 64);
+
+/// A draw over [`EXTENT`].
+const RASTER: GraphPassKind = GraphPassKind::Raster { extent: EXTENT };
+
+/// A color target starting as `load` says, its contents kept.
+fn color_target(load: TargetLoad) -> GraphAccessKind {
+    GraphAccessKind::ColorTarget {
+        load,
+        store: TargetStore::Keep,
+    }
+}
+
+/// A depth target starting as `load` says, its contents kept.
+fn depth_target(load: TargetLoad) -> GraphAccessKind {
+    GraphAccessKind::DepthTarget {
+        load,
+        store: TargetStore::Keep,
     }
 }
 
@@ -84,12 +112,8 @@ fn draw(name: &str, sampled: &[usize], target: usize, load: TargetLoad) -> PassO
             )
         })
         .collect();
-    accesses.push(access(
-        target,
-        GraphAccessKind::ColorTarget { load },
-        VulkanStage::NONE,
-    ));
-    pass(name, GraphPassKind::Raster, accesses)
+    accesses.push(access(target, color_target(load), VulkanStage::NONE));
+    pass(name, RASTER, accesses)
 }
 
 /// A compute dispatch writing the storage image at `written`, sampling
@@ -264,6 +288,12 @@ fn lines_of(batch: &BarrierBatch) -> Vec<String> {
 fn golden_lines_of(graph: &RenderGraphOfOneCompile) -> Vec<String> {
     let compiled = super::compile_the_render_graph(graph)
         .unwrap_or_else(|refused| panic!("the graph is refused: {refused:?}"));
+    // By each resource's key, which is all a recording names it by.
+    let lines_of = |planned: &GraphBarrierBatch| {
+        let mut batch = BarrierBatch::default();
+        planned.rename_into(&mut batch, |place| graph.resources[*place].key.handle());
+        lines_of(&batch)
+    };
     let mut lines = Vec::new();
     for (position, batch) in compiled.barriers_before.iter().enumerate() {
         let name = &graph.passes[compiled.order[position]].name;
@@ -279,4 +309,12 @@ fn golden_lines_of(graph: &RenderGraphOfOneCompile) -> Vec<String> {
             .map(|line| format!("closing: {line}")),
     );
     lines
+}
+
+/// What `refused`, the refusal of `graph`, says, its resource named as
+/// `graph` names it.
+fn said_of(graph: &RenderGraphOfOneCompile, refused: RenderGraphRefused) -> String {
+    refused
+        .why
+        .said_of(&graph.resources[refused.why.resource].name)
 }

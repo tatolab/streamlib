@@ -115,7 +115,7 @@ fn two_helpers_dispatching_one_kernel_through_every_set_of_their_own_share_one_b
                 })?;
             }
             let passes = host.lower_the_pass_list(&bound)?;
-            let in_flight = host.submit_the_lowered_passes(&passes)?;
+            let in_flight = host.submit_the_lowered_passes(&passes, None)?;
             host.wait_for_the_pass_list(in_flight)?;
             Ok(())
         })

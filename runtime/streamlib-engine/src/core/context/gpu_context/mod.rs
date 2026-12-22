@@ -69,6 +69,8 @@ mod limited_access;
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) mod one_pass_over_a_surface_test_fixture;
 pub(crate) mod pass_declaration;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod pass_list_planned;
 mod pass_list_submission;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_lists_in_flight;
@@ -401,6 +403,9 @@ pub struct GpuContext {
     /// with no free slot and went to wait for one, for a test that holds a kernel's every slot.
     #[cfg(all(test, target_os = "linux"))]
     batches_waiting_for_a_free_slot: Arc<std::sync::atomic::AtomicUsize>,
+    /// The render graphs this context compiled, and the compiles it reused.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    render_graph_compiles_counted: Arc<pass_list_planned::RenderGraphCompilesCounted>,
     /// The pass lists of a compile recorded again at their submit, having
     /// found an image in a layout it was no longer in.
     #[cfg(all(test, target_os = "linux"))]
@@ -528,6 +533,8 @@ impl GpuContext {
             graphics_batches_submitted: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(all(test, target_os = "linux"))]
             batches_waiting_for_a_free_slot: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            render_graph_compiles_counted: Arc::default(),
             #[cfg(all(test, target_os = "linux"))]
             pass_lists_recorded_again: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(all(test, target_os = "linux"))]

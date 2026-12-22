@@ -6,6 +6,7 @@
 
 mod lowering_refusal_and_target_start_tests;
 mod repeated_sampled_reads_tests;
+mod what_a_copy_or_a_clear_reaches_tests;
 
 use std::sync::Arc;
 
@@ -15,9 +16,10 @@ use super::super::pass_declaration::{
     PassStages, RasterDraw, RasterPass, ResourceAccess, ResourceIndex, StorageAccess,
     SubresourceRange,
 };
+use super::raster_pass::{color_clear_value, lowered_target};
 use super::{
-    BoundKernel, BoundResource, LoweredPass, LoweredPassNamed, LoweredTarget, LoweredTargetStart,
-    PassListBoundForOneSubmission, color_clear_value, lowered_target, the_accesses_of,
+    BoundKernel, BoundResource, LoweredPass, LoweredPassNamed, LoweredTarget,
+    PassListBoundForOneSubmission, the_accesses_of,
 };
 use crate::core::Result;
 use crate::core::context::TextureAccessLeft;
