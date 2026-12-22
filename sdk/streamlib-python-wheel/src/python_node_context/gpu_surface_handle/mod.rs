@@ -188,9 +188,9 @@ impl PythonGpuSurfaceHandle {
     /// or a host request. It needs no lock. A host request goes on to the CPU
     /// door, which on Linux reads the numbers into the readback staging under
     /// a read-only lock. The acquirer's capsule is writable; it is handed out
-    /// once every batch of the helper's still reading the tensor has
-    /// completed, and until the close a batch binding the tensor is answered
-    /// once it is done. The close orders its writes; a resolver's capsule is
+    /// once every batch still reading the tensor, of this helper or another,
+    /// has completed, and until the close a batch of any helper binding the
+    /// tensor is answered once it is done. The close orders its writes; a resolver's capsule is
     /// read-only. A write through the acquirer's tensor after the close is out
     /// of contract, not revoked.
     #[cfg(any(target_os = "linux", target_os = "macos"))]

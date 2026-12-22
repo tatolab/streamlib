@@ -11,6 +11,7 @@ use crate::core::Error;
 
 use crate::vulkan::rhi::HostVulkanDevice;
 
+mod batches_and_rewrites_of_a_buffer_tests;
 mod device_local_geometry_buffer_tests;
 #[cfg(target_os = "linux")]
 mod dma_buf_import_tests;

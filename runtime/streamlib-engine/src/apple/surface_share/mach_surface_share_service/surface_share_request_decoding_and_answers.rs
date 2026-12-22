@@ -372,8 +372,8 @@ pub(super) struct WriteACheckOutIsHeldUntil {
     pub(super) value: u64,
 }
 
-/// What `request`, a `check_out`, is held until: the latest write of the surface submitted before it, where
-/// that has not completed. A checkout names no value its reader could wait for,
+/// What `request`, a `check_out`, is held until: the latest write of the
+/// surface submitted before it, where that has not completed. A checkout names no value its reader could wait for,
 /// so it is answered only once the surface it hands out is written.
 pub(super) fn write_a_check_out_is_held_until(
     state: &IOSurfaceShareState,

@@ -137,6 +137,16 @@ fn a_drop_of_an_unknown_number_of_frames_is_measured_by_the_times_around_it() {
 }
 
 #[test]
+fn a_slip_just_before_a_drop_of_an_unknown_number_of_frames_leaves_the_count_true() {
+    let mut place = PlaceInTheCamerasSequence::default();
+    for frame in [0, 1, 2, 9] {
+        place.of_a_delivered_frame(frame * FRAME_INTERVAL_NS);
+    }
+    place.pass_over_a_drop(FramesOneDropStandsFor::AnUnknownNumber);
+    assert_eq!(place.of_a_delivered_frame(13 * FRAME_INTERVAL_NS), 7);
+}
+
+#[test]
 fn a_drop_of_an_unknown_number_of_frames_before_any_interval_is_known_counts_as_one() {
     let mut place = PlaceInTheCamerasSequence::default();
     place.of_a_delivered_frame(0);

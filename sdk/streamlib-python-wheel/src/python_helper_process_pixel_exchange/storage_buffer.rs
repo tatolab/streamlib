@@ -66,8 +66,8 @@ impl HelperProcessGpuExchangeClient {
     /// engine: as it begins, answer the value on the tensor's `produce_done`
     /// timeline the helper waits for before it writes, where the tensor
     /// carries one, and otherwise return once every batch binding the tensor,
-    /// of this helper or another, has completed; after which every batch binding the tensor is answered
-    /// once it is done, until the rewrite ends.
+    /// of this helper or another, has completed; after which every batch
+    /// binding the tensor is answered once it is done, until the rewrite ends.
     //
     // Every platform where the engine's
     // `A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT`

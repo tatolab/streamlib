@@ -19,8 +19,8 @@ use crate::vulkan::rhi::device::vulkan_device::{
 use crate::vulkan::rhi::memory_and_buffers::vulkan_frame_allocation_device_memory_budget::DeviceMemoryBudgetAdmission;
 
 use super::{
-    HostVisibleAllocationIntent, HostVulkanBuffer, HostVulkanBufferMemoryOrigin,
-    TRANSFER_AND_STORAGE_BUFFER_USAGE, VulkanImportedPlane,
+    BatchesAndRewritesOfABuffer, HostVisibleAllocationIntent, HostVulkanBuffer,
+    HostVulkanBufferMemoryOrigin, TRANSFER_AND_STORAGE_BUFFER_USAGE, VulkanImportedPlane,
 };
 
 impl HostVulkanBuffer {
@@ -171,7 +171,7 @@ impl HostVulkanBuffer {
             size,
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
             completion_timeline: std::sync::OnceLock::new(),
-            batches_of_any_helper_binding_it: parking_lot::Mutex::new(None),
+            batches_and_rewrites: BatchesAndRewritesOfABuffer::default(),
         })
     }
 
@@ -254,7 +254,7 @@ impl HostVulkanBuffer {
             size,
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
             completion_timeline: std::sync::OnceLock::new(),
-            batches_of_any_helper_binding_it: parking_lot::Mutex::new(None),
+            batches_and_rewrites: BatchesAndRewritesOfABuffer::default(),
         })
     }
 
@@ -506,7 +506,7 @@ impl HostVulkanBuffer {
             size: plane0.size,
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
             completion_timeline: std::sync::OnceLock::new(),
-            batches_of_any_helper_binding_it: parking_lot::Mutex::new(None),
+            batches_and_rewrites: BatchesAndRewritesOfABuffer::default(),
         })
     }
 
@@ -602,7 +602,7 @@ impl HostVulkanBuffer {
             size: plane.size,
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
             completion_timeline: std::sync::OnceLock::new(),
-            batches_of_any_helper_binding_it: parking_lot::Mutex::new(None),
+            batches_and_rewrites: BatchesAndRewritesOfABuffer::default(),
         })
     }
 
@@ -650,7 +650,7 @@ impl HostVulkanBuffer {
             size: plane.size,
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
             completion_timeline: std::sync::OnceLock::new(),
-            batches_of_any_helper_binding_it: parking_lot::Mutex::new(None),
+            batches_and_rewrites: BatchesAndRewritesOfABuffer::default(),
         })
     }
 

@@ -6,6 +6,8 @@
 //! calls is the sequence, which no jitter or slip of a presentation time moves. Only a drop of a
 //! number of frames it does not know is measured, by the presentation times around it.
 
+use std::collections::VecDeque;
+
 use objc2_core_foundation::CFString;
 use objc2_core_media::{
     CMGetAttachment, CMSampleBuffer, kCMSampleBufferAttachmentKey_DroppedFrameReason,
@@ -47,15 +49,18 @@ impl FramesOneDropStandsFor {
     }
 }
 
+/// How many of the latest frame intervals the camera's own is the median of.
+const FRAME_INTERVALS_KEPT: usize = 9;
+
 /// The place of the session's next frame among every frame its camera captured, delivered or
 /// dropped.
 #[derive(Debug, Default)]
 pub(super) struct PlaceInTheCamerasSequence {
     next_frame: u64,
     last_delivered: Option<DeliveredFrame>,
-    /// The time from one frame to the next, as the last two delivered frames with a known number
-    /// between them were apart.
-    frame_interval_ns: Option<i64>,
+    /// The time from one frame to the next, as each of the latest pairs of delivered frames with a
+    /// known number between them were apart, the oldest first.
+    latest_frame_intervals_ns: VecDeque<i64>,
     /// Whether a drop since the last delivered frame stands for an unknown number.
     dropped_an_unknown_number: bool,
 }
@@ -74,9 +79,8 @@ impl PlaceInTheCamerasSequence {
             let since_the_last_ns = timestamp_ns.saturating_sub(last.timestamp_ns);
             if !self.dropped_an_unknown_number {
                 let frames_since = i64::try_from(place - last.place).unwrap_or(i64::MAX);
-                self.frame_interval_ns =
-                    Some(since_the_last_ns / frames_since).filter(|interval_ns| *interval_ns > 0);
-            } else if let Some(interval_ns) = self.frame_interval_ns {
+                self.note_a_frame_interval(since_the_last_ns / frames_since);
+            } else if let Some(interval_ns) = self.median_frame_interval_ns() {
                 let frames_since = (since_the_last_ns + interval_ns / 2) / interval_ns;
                 place = place.max(last.place + u64::try_from(frames_since).unwrap_or(0));
             }
@@ -88,6 +92,23 @@ impl PlaceInTheCamerasSequence {
         });
         self.next_frame = place + 1;
         place
+    }
+
+    fn note_a_frame_interval(&mut self, interval_ns: i64) {
+        if interval_ns <= 0 {
+            return;
+        }
+        if self.latest_frame_intervals_ns.len() == FRAME_INTERVALS_KEPT {
+            self.latest_frame_intervals_ns.pop_front();
+        }
+        self.latest_frame_intervals_ns.push_back(interval_ns);
+    }
+
+    /// The median of the latest frame intervals, which one slipped timestamp does not move.
+    fn median_frame_interval_ns(&self) -> Option<i64> {
+        let mut shortest_first: Vec<i64> = self.latest_frame_intervals_ns.iter().copied().collect();
+        shortest_first.sort_unstable();
+        shortest_first.get(shortest_first.len() / 2).copied()
     }
 
     /// Pass over what the session just dropped.

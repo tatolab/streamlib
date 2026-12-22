@@ -20,11 +20,10 @@
 //! lands while a draw reads the buffer.
 
 use super::super::handle_lifecycle::{
-    BufferRewrittenOnceUnread, EscalateHandleRegistry, IndexBytesKeptOnTheHost, IndexRangeChecked,
-    RegisteredHandle,
+    EscalateHandleRegistry, IndexBytesKeptOnTheHost, IndexRangeChecked, RegisteredHandle,
 };
 use super::super::pass_lists::DrawCountsForOneTick;
-use super::helper_buffers_rewritten_once_unread::hold_the_helper_buffers_once_no_submission_reading_them_runs;
+use super::helper_buffers_rewritten_once_unread::hold_the_helper_buffers_once_no_submission_reads_their_geometry;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateGeometryBufferUsage, EscalateRequestCreateGeometryBuffer,
@@ -163,11 +162,8 @@ fn refill_geometry_buffer(
             destination.byte_size()
         )));
     }
-    let mut geometry_buffers = hold_the_helper_buffers_once_no_submission_reading_them_runs(
-        sandbox,
-        registry,
-        BufferRewrittenOnceUnread::AGeometryBuffer,
-    )?;
+    let mut geometry_buffers =
+        hold_the_helper_buffers_once_no_submission_reads_their_geometry(sandbox, registry)?;
     geometry_buffers.note_a_refill_or_a_release();
     let index_bytes_kept_on_the_host = geometry_buffers.index_bytes_kept_on_the_host();
     let host_copy = index_bytes_kept_on_the_host
