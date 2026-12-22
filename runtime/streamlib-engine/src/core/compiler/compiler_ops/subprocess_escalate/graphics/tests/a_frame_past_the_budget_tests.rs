@@ -652,3 +652,43 @@ fn a_frame_already_begun_goes_on_in_a_tick_the_others_skip() {
     assert!(admitted(&begun_first, false).is_none());
     assert_eq!(budget.ticks_skipped(), 2);
 }
+
+/// A tick counts for as long as any member of it may yet submit: the member
+/// that asked first giving up leaves it counted for the others, and it is let
+/// go of with the last of them.
+///
+/// Fail-without-fix: let the first member take the tick with it, and a third
+/// tick runs beside the two still preparing.
+#[test]
+fn a_tick_counts_until_the_last_of_its_members_gives_up() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let gpu = sandbox.host_inner();
+    let budget = gpu.graphics_frames_in_flight_budget();
+    let admitted = |tick: &TickOfTheBeatAtOneDepth| match budget
+        .admit_a_member_of(gpu, tick, false)
+        .expect("the ticks running are read")
+    {
+        GraphicsFrameAdmission::Admitted(reservation) => Some(reservation),
+        GraphicsFrameAdmission::DroppedAtTheFramesInFlightBudget { .. } => None,
+    };
+    let [
+        of_two_members,
+        of_one,
+        past_the_budget,
+        once_one_is_let_go_of,
+    ] = [0, 1, 2, 3].map(|number| TickOfTheBeatAtOneDepth::numbered(0, number));
+    let first_member = admitted(&of_two_members).expect("under the budget");
+    let second_member = admitted(&of_two_members).expect("its tick runs");
+    let _still_preparing = admitted(&of_one).expect("under the budget");
+
+    drop(first_member);
+    assert!(
+        admitted(&past_the_budget).is_none(),
+        "the second member of the first tick may yet submit"
+    );
+    drop(second_member);
+    assert!(admitted(&once_one_is_let_go_of).is_some());
+}
