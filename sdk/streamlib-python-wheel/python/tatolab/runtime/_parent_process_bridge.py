@@ -181,9 +181,13 @@ class ParentProcessBridge:
         self,
         op: "dict[str, Any]",
         *,
-        timeout_seconds: float = ESCALATE_REQUEST_TIMEOUT_SECONDS,
+        timeout_seconds: "Optional[float]" = ESCALATE_REQUEST_TIMEOUT_SECONDS,
     ) -> "dict[str, Any]":
         """Send one escalate request and block until its correlated response.
+
+        `timeout_seconds` of `None` waits until the parent answers or the
+        channel closes, for a request asked off the frame whose answer queues
+        behind others to the same worker in the parent.
 
         Raises [`EscalateRequestError`] on a timeout, a channel that closed
         mid-flight, or a refusal the parent reported — one exception type,
@@ -330,17 +334,30 @@ class ParentProcessBridge:
             return (True, None) if self._the_parent_is_gone.is_set() else (False, None)
 
     def _demultiplex_frames_from_parent(self) -> None:
+        # However the reading ends, a closed channel or a frame this helper
+        # cannot read, the channel is treated as closed: a caller waiting with
+        # no deadline is woken by nothing else.
+        try:
+            self._route_frames_until_the_channel_closes()
+        except Exception as unreadable:
+            log.warn(
+                "this helper cannot read a frame from its parent and stops reading the channel",
+                error=str(unreadable),
+            )
+        finally:
+            self._wake_every_pending_escalate_caller()
+            self._releases_owed_to_the_parent.put(None)
+            # Latched rather than queued once: a mid-run drain consumes
+            # whatever is on the queue, and a single end-of-channel consumed
+            # there would leave the outer read blocked on a queue no writer is
+            # left to fill.
+            self._the_parent_is_gone.set()
+            self._queue_lifecycle_command(None)
+
+    def _route_frames_until_the_channel_closes(self) -> None:
         while True:
             frame = self._read_next_frame()
             if frame is None:
-                self._wake_every_pending_escalate_caller()
-                self._releases_owed_to_the_parent.put(None)
-                # Latched rather than queued once: a mid-run drain consumes
-                # whatever is on the queue, and a single end-of-channel
-                # consumed there would leave the outer read blocked on a
-                # queue no writer is left to fill.
-                self._the_parent_is_gone.set()
-                self._queue_lifecycle_command(None)
                 return
             if frame.get("rpc") == "escalate_response":
                 # Never forwarded to the lifecycle queue: it would be read as
