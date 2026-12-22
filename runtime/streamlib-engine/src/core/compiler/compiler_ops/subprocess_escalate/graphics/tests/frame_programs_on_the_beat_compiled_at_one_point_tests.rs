@@ -226,6 +226,27 @@ impl MemberOnTheBeat {
         send_on_a_thread(self.channel.clone(), delta)
     }
 
+    /// Wait until the GPU ran every tick of the member and the GPU times of
+    /// each are read, so its next tick reads none: a software GPU reads them
+    /// only once its whole queue is idle, which it never is while held back.
+    fn wait_until_the_gpu_times_of_its_ticks_are_read(&self) {
+        let host = self.helper.sandbox.host_inner();
+        assert!(
+            comes_to_hold(LONGEST_A_TEARDOWN_TAKES, || {
+                self.helper
+                    .registry
+                    .read_the_completion_of_each_pass_list_handed_off(host)
+                    .expect("the completion of each batch is read");
+                self.helper
+                    .registry
+                    .pass_lists_of_the_helper()
+                    .batches_still_running()
+                    == 0
+            }),
+            "the GPU runs the member's ticks"
+        );
+    }
+
     /// Have the helper send the tick `tick` on a thread of its own, which
     /// waits for an answer that may never come.
     fn send_a_tick_on_its_thread(&self, tick: u64) -> std::thread::JoinHandle<()> {
@@ -691,12 +712,9 @@ fn a_project_at_its_budget_skips_no_tick_of_another_project() {
     });
     let busy_host = busy.1.helper.sandbox.host_inner();
     let budget = busy_host.graphics_frames_in_flight_budget();
-    let ticks_running = || {
-        budget
-            .most_ticks_of_the_beat_running(busy_host)
-            .expect("the ticks running are read")
-    };
-    assert!(comes_to_hold(LONGEST_A_TEARDOWN_TAKES, || ticks_running() == 0));
+    for (_, member) in [&busy, &idle] {
+        member.wait_until_the_gpu_times_of_its_ticks_are_read();
+    }
 
     let host_device = Arc::clone(&busy_host.device().inner);
     let gate = Arc::new(
