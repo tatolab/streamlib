@@ -18,7 +18,10 @@ fn refused(refusal: impl std::fmt::Display) -> PyErr {
 
 /// One node's camera opened by the engine in its helper, alive until it is
 /// closed.
-#[pyclass(name = "HostCameraBackend", module = "tatolab.virtualcamera._native")]
+#[pyclass(
+    name = "HostCameraBackend",
+    module = "tatolab.virtualcamera._virtualcamera_native"
+)]
 struct HostCameraBackend {
     camera_name: String,
     virtual_camera_stream: Option<ModuleHostVirtualCameraStream>,
@@ -120,7 +123,7 @@ impl HostCameraBackend {
 }
 
 #[pymodule]
-fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _virtualcamera_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<HostCameraBackend>()?;
     Ok(())
 }

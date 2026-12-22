@@ -3,6 +3,7 @@
 
 
 import json
+import threading
 import time
 import weakref
 from typing import Annotated, Any, Callable, TypedDict
@@ -207,6 +208,58 @@ def ContinuousPacingProbe(
         WHEN_THE_PACING_PROBE_PROCESSED_NS.append(time.monotonic_ns())
 
     return each_frame
+
+
+class InACycle:
+    """An object only a garbage collection can let go of."""
+
+    def __init__(self) -> None:
+        self.itself = self
+
+
+CYCLES_THE_CYCLE_MAKING_PROBE_LET_GO_OF: "list[weakref.ref[InACycle]]" = []
+THREADS_RUNNING_A_FRAME_OF_THE_CYCLE_MAKING_PROBE: "set[int]" = set()
+
+
+@node(execution="continuous", interval_ms=1)
+def CycleMakingProbe(
+    *,
+    frames_to_downstream: OutputPin[EncodedVideo],
+) -> Callable[[RuntimeContextLimitedAccess], None]:
+    """Makes enough objects in each frame for Python to come to a full collection
+    inside one, and lets go of one cycle."""
+
+    def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
+        running_on = threading.get_ident()
+        THREADS_RUNNING_A_FRAME_OF_THE_CYCLE_MAKING_PROBE.add(running_on)
+        try:
+            CYCLES_THE_CYCLE_MAKING_PROBE_LET_GO_OF.append(weakref.ref(InACycle()))
+            made = [[index] for index in range(20_000)]
+            made.clear()
+        finally:
+            THREADS_RUNNING_A_FRAME_OF_THE_CYCLE_MAKING_PROBE.discard(running_on)
+
+    return each_frame
+
+
+class CyclesMadeOnAThreadOfItsOwn:
+    """Lets go of one cycle, and makes enough objects for Python to come to a full collection,
+    over and over on a thread no scheduling loop runs."""
+
+    def __init__(self) -> None:
+        self._stopping = threading.Event()
+        self._thread = threading.Thread(target=self._make_cycles, daemon=True)
+        self._thread.start()
+
+    def _make_cycles(self) -> None:
+        while not self._stopping.wait(0.001):
+            CYCLES_THE_CYCLE_MAKING_PROBE_LET_GO_OF.append(weakref.ref(InACycle()))
+            made = [[index] for index in range(20_000)]
+            made.clear()
+
+    def stop(self) -> None:
+        self._stopping.set()
+        self._thread.join()
 
 
 # Whether `RaisesUntilToldNotToProbe.process()` raises on its next call; a

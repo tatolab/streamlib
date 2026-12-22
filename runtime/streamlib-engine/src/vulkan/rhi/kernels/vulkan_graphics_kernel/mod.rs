@@ -193,6 +193,9 @@ pub(crate) enum AttachmentStore {
     Stored,
     /// What was drawn is not kept: nothing reads it.
     NotStored,
+    /// No draw of the scope wrote it, so it holds what it did, and other work
+    /// may read it meanwhile.
+    LeftAsItWas,
 }
 
 /// Draw variant of an offscreen pass.

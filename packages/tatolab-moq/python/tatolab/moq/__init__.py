@@ -52,7 +52,7 @@ from tatolab.sdk import (
     node,
 )
 
-from . import _native
+from . import _moq_native
 
 __all__ = [
     "MoqCatalogEntry",
@@ -291,7 +291,7 @@ def MoqGateway(
     """One relay connection, one broadcast: the session is computed from the relay settings."""
     del settings, connection
     module_host_table = ctx.open_module_host_table(input_ports=[GATEWAY_SETTINGS_INPUT_PORT])
-    settings_input = _native.MoqGatewaySettingsInput(module_host_table)
+    settings_input = _moq_native.MoqGatewaySettingsInput(module_host_table)
     runtime_id, running_project_id, gateway_node = ctx.runtime_id, ctx.project_id, ctx.node_name
     relay_settings = {
         "kind": kind,
@@ -303,8 +303,8 @@ def MoqGateway(
         "signing_key": signing_key,
     }
 
-    def dial_the_relay() -> _native.MoqGatewayThread:
-        return _native.MoqGatewayThread(
+    def dial_the_relay() -> _moq_native.MoqGatewayThread:
+        return _moq_native.MoqGatewayThread(
             module_host_table,
             settings_input,
             runtime_id=runtime_id,
@@ -367,9 +367,9 @@ def MoqTrack(
     module_host_table = ctx.open_module_host_table()
     runtime_id, running_project_id, track_node = ctx.runtime_id, ctx.project_id, ctx.node_name
 
-    def declare_the_track() -> _native.MoqTrackDeclarationThread:
+    def declare_the_track() -> _moq_native.MoqTrackDeclarationThread:
         declared_catalog = catalog.get()
-        return _native.MoqTrackDeclarationThread(
+        return _moq_native.MoqTrackDeclarationThread(
             module_host_table,
             runtime_id=runtime_id,
             project_id=running_project_id,
@@ -425,7 +425,7 @@ def MoqTrackSend(
     module_host_table = ctx.open_module_host_table()
     runtime_id, running_project_id = ctx.runtime_id, ctx.project_id
     publisher = computed(
-        lambda: _native.MoqTrackSendPublisher(
+        lambda: _moq_native.MoqTrackSendPublisher(
             module_host_table,
             runtime_id=runtime_id,
             project_id=running_project_id,
@@ -556,12 +556,12 @@ def MoqTrackReceive(
     module_host_table = ctx.open_module_host_table(output_ports=[RECEIVE_CONTENT_OUTPUT_PORT])
     runtime_id, running_project_id, receive_node = ctx.runtime_id, ctx.project_id, ctx.node_name
 
-    def read_the_track() -> _native.MoqTrackReceiveThread:
+    def read_the_track() -> _moq_native.MoqTrackReceiveThread:
         for key, name in (("broadcast", broadcast.get()), ("track", track.get())):
             if not name:
                 raise ValueError(f"MoqTrackReceive: `{key}` is not set; it takes the {key}'s name")
         carries, codec = _what_a_receive_carries(content_type.get())
-        return _native.MoqTrackReceiveThread(
+        return _moq_native.MoqTrackReceiveThread(
             module_host_table,
             runtime_id=runtime_id,
             project_id=running_project_id,

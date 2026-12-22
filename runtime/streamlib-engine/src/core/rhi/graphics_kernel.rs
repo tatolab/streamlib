@@ -514,6 +514,17 @@ pub enum DepthStencilState {
 }
 
 impl DepthStencilState {
+    /// Whether a draw writes the depth of the fragments that pass.
+    pub fn writes_depth(self) -> bool {
+        matches!(
+            self,
+            Self::Enabled {
+                depth_write: true,
+                ..
+            }
+        )
+    }
+
     /// The depth a depth target nothing has written yet is cleared to: the
     /// depth the test lets every first fragment pass against, and the far
     /// plane, 1.0, with no test.

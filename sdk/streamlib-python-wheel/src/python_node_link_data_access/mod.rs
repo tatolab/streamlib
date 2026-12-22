@@ -31,8 +31,9 @@ use streamlib::sdk::iceoryx2::{
     BundleMembersAtTheRead, ChannelEgressConfig, ChannelTrustTier, DataChannelPayloadDescriptor,
     HelperProcessLossCountBoardWriter, ICEORYX2_DOMAIN_ROOT_ENVIRONMENT_VARIABLE, Iceoryx2Node,
     InboundLinkLossCountBoardSlotAndWiringGeneration, InboundLinkName, InputMailboxesInner,
-    MessageGroupBoundary, OutputWriterInner, ProjectClockBoardPublishListener, ReadMode,
-    ResolvedAudioWindowContract, input_port_borrow_quota as resolve_input_port_borrow_quota,
+    MessageGroupBoundary, OutputWriterInner, PROJECT_CLOCK_BOARD_MODE_REAL,
+    ProjectClockBoardPublishListener, ReadMode, ResolvedAudioWindowContract,
+    input_port_borrow_quota as resolve_input_port_borrow_quota,
 };
 use streamlib::sdk::node_interpreter::NODE_INTERPRETER_NODE_RUN_ID_ENVIRONMENT_VARIABLE;
 
@@ -136,7 +137,9 @@ pub(crate) fn open_node_link_data_access_for_helper_process(
 #[pymethods]
 impl PythonNodeLinkDataAccess {
     /// Read the clock of this helper's project off the board its parent named,
-    /// so `ctx.time` and every write with no stamp follow the project's clock.
+    /// so `ctx.time` and every write with no stamp follow the project's clock,
+    /// and wake its step coordinator as this helper's node makes progress on a
+    /// clock that may step.
     fn adopt_the_project_clock_board(
         &self,
         python: Python<'_>,
@@ -148,6 +151,19 @@ impl PythonNodeLinkDataAccess {
         let board_reader = python
             .detach(|| node.open_project_clock_board_reader(service_name))
             .map_err(|open_failure| PyRuntimeError::new_err(open_failure.to_string()))?;
+        if board_reader.read().mode != PROJECT_CLOCK_BOARD_MODE_REAL
+            && let Some(board_writer) = self.loss_count_board_writer.get()
+        {
+            match python.detach(|| node.open_project_step_progress_notifier(service_name)) {
+                Ok(step_progress_notifier) => {
+                    board_writer.wake_the_step_coordinator_through(step_progress_notifier);
+                }
+                // The coordinator reads the progress at its next recheck.
+                Err(open_failure) => tracing::warn!(
+                    "this helper's step progress wakes no step coordinator: {open_failure}"
+                ),
+            }
+        }
         crate::python_helper_project_clock::adopt_the_project_clock_board(board_reader)
             .map_err(PyRuntimeError::new_err)
     }
@@ -821,4 +837,4 @@ fn unwired_port_error(direction: &str, port_name: &str) -> PyErr {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::super::pass_lists::nanoseconds_of;
 use super::EscalateHandleRegistry;
-use crate::vulkan::rhi::this_threads_host_waits_on_gpu_work;
+use crate::vulkan::rhi::timing_this_threads_host_waits_on_gpu_work;
 
 /// The nanoseconds waited for one helper that no tick carried yet.
 #[derive(Default)]
@@ -23,9 +23,7 @@ impl EscalateHandleRegistry {
         &self,
         handling: impl FnOnce() -> Handled,
     ) -> Handled {
-        let waited_before = this_threads_host_waits_on_gpu_work();
-        let handled = handling();
-        let waited = this_threads_host_waits_on_gpu_work() - waited_before;
+        let (handled, waited) = timing_this_threads_host_waits_on_gpu_work(handling);
         self.host_waits_on_gpu_work
             .no_tick_carried_yet_ns
             .fetch_add(nanoseconds_of(waited), Ordering::Relaxed);

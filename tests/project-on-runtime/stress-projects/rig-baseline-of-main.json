@@ -1,7 +1,7 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "label": "main",
-  "reason": "Three runs of each stress project, taken again as the CPU wait now counts every wait of the engine on the GPU, wherever in the frame; each metric is the median of the runs on an idle GPU. virtual-set-50-materials-cubes-moving was run apart from the others, on the same commit and box, as CI shared the GPU while they ran. The commit captured was rebased before it merged: the engine, packages and SDK measured are those of the change that brought this baseline.",
+  "reason": "Three runs of each stress project, taken again as the CPU wait now counts every wait of the engine on the GPU, wherever in the frame; each metric is the median of the runs on an idle GPU. virtual-set-50-materials-cubes-moving was run apart from the others, on the same commit and box, as CI shared the GPU while they ran. The commit captured was rebased before it merged: the engine, packages and SDK measured are those of the change that brought this baseline. The ticks not run of virtual-set-4k, virtual-set-instanced and virtual-set-50-materials-cubes-moving were added afterwards from what was noted of the same runs, virtual-set-4k's rounded; the other stress projects' were not kept.",
   "captured_at_commit": "f6219256918b3b62aada6114e029a03e9b02fea4",
   "captured_on": "2026-12-17",
   "device": "NVIDIA GeForce RTX 3090",
@@ -10,6 +10,7 @@
   "gpu_shared": false,
   "measured_seconds": 10.0,
   "runs": 3,
+  "cpu_wait_counts": "every_wait_on_the_gpu",
   "stress_projects": {
     "two-scene-renders": {
       "scene_renders": [
@@ -53,7 +54,8 @@
           "frame_period_p99_ms": 34.16911050044291,
           "cpu_wait_median_ms": 0.0,
           "cpu_wait_over_gpu_time": 0.0,
-          "cpu_off_the_wait_median_ms": 4.7711670013086405
+          "cpu_off_the_wait_median_ms": 4.7711670013086405,
+          "ticks_not_run_a_frame": 0.5012531328320802
         }
       ],
       "gpu_shared": false
@@ -79,7 +81,8 @@
           "frame_period_p99_ms": 35.66994599532336,
           "cpu_wait_median_ms": 0.178607,
           "cpu_wait_over_gpu_time": 0.01723622468516654,
-          "cpu_off_the_wait_median_ms": 26.754296003047457
+          "cpu_off_the_wait_median_ms": 26.754296003047457,
+          "ticks_not_run_a_frame": 0.0
         }
       ],
       "gpu_shared": false
@@ -92,7 +95,8 @@
           "frame_period_p99_ms": 84.11117600189755,
           "cpu_wait_median_ms": 0.0,
           "cpu_wait_over_gpu_time": 0.0,
-          "cpu_off_the_wait_median_ms": 8.469677999528358
+          "cpu_off_the_wait_median_ms": 8.469677999528358,
+          "ticks_not_run_a_frame": 3.4518518518518517
         }
       ],
       "gpu_shared": false

@@ -139,7 +139,8 @@ fn gpu_times_carried_by_a_dropped_or_refused_answer_arrive_with_the_next_frame_t
             answer.gpu_times[0] = FrameProgramAnsweredGpuTime {
                 tick,
                 pass: 0,
-                pad: [0; 6],
+                pad: [0; 2],
+                passes_left_out: 0,
                 gpu_ns,
             };
             answer.gpu_times_count = 1;

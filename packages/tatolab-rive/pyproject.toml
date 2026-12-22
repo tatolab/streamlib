@@ -19,7 +19,7 @@ RiveSource = "tatolab.rive.rive_source:RiveSource"
 
 [tool.maturin]
 python-source = "python"
-module-name = "tatolab.rive._native"
+module-name = "tatolab.rive._rive_native"
 features = ["pyo3/extension-module"]
 
 # The engine wheel's macOS floor, so this wheel installs wherever that one does.

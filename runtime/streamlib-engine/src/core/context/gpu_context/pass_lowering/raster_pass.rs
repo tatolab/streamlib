@@ -100,7 +100,19 @@ impl GpuContext {
                         )?,
                     ));
                 }
-                (AccessUsage::DepthTarget, BoundResource::Texture(registration)) => {
+                (
+                    usage @ (AccessUsage::DepthTarget | AccessUsage::DepthTargetOnlyTested),
+                    BoundResource::Texture(registration),
+                ) => {
+                    if usage == AccessUsage::DepthTargetOnlyTested
+                        && kernel.depth_stencil().writes_depth()
+                    {
+                        return Err(Error::GpuError(format!(
+                            "kernel {:?} writes the depth of what it draws, and {usage} is \
+                             surface {surface_id:?}",
+                            raster.kernel.kernel_id
+                        )));
+                    }
                     depth_target = Some(lowered_target(
                         surface_id,
                         registration,

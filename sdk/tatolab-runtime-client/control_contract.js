@@ -5,7 +5,7 @@
 
 export const CONTROL_CONTRACT_VERSION = 7;
 
-export const CONTROL_CONTRACT_REVISION = 2;
+export const CONTROL_CONTRACT_REVISION = 3;
 
 export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "discover",
@@ -87,6 +87,7 @@ export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "close_viewer",
   "set_project_clock_scale",
   "set_project_time_held",
+  "report_presentation",
   "create_project",
   "list_samples",
   "refresh_fragments",

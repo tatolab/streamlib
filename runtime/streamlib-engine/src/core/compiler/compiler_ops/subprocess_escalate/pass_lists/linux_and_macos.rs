@@ -37,9 +37,10 @@ use crate::core::context::pass_declaration::{
 };
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::{
-    A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT, BoundResource,
-    FrameProgramTickTurnToSubmit, GpuContextLimitedAccess, LoweredPassNamed,
-    PassListBoundForOneSubmission, PassListHandedOff, PassListSubmittedWithOthers,
+    A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT, AFramePastTheBudget,
+    BoundResource, FrameProgramTickTurnToSubmit, GpuContextLimitedAccess, GraphicsFrameAdmission,
+    LoweredPassNamed, PassListBoundForOneSubmission, PassListHandedOff,
+    PassListSubmittedWithOthers,
 };
 use crate::core::error::{Error, Result};
 
@@ -358,10 +359,41 @@ pub(super) fn run_one_tick(
     refuse_values_the_passes_do_not_take(resolved, &tick)?;
     let host_gpu_context = sandbox.host_inner();
     registry.read_the_completion_of_each_pass_list_handed_off(host_gpu_context)?;
+    let budget = host_gpu_context.graphics_frames_in_flight_budget();
+    // Asked before the helper's lists are locked: it waits for another member
+    // of the tick where that one is asking.
+    let admission_of_its_tick = turn
+        .tick_of_the_beat()
+        .map(|tick_of_the_beat| {
+            let was_begun = registry
+                .pass_lists_of_the_helper()
+                .the_frame_was_begun(tick.frame_number);
+            budget.admit_a_member_of(host_gpu_context, tick_of_the_beat, was_begun)
+        })
+        .transpose();
+    let mut tick_reservation = None;
     let (numbered, admission) = {
         let mut pass_lists = registry.pass_lists_of_the_helper();
         let numbered = pass_lists.number_the_next_batch(tick.frame_number);
-        (numbered, pass_lists.admit(host_gpu_context, numbered))
+        let admission = match admission_of_its_tick {
+            Ok(Some(GraphicsFrameAdmission::DroppedAtTheFramesInFlightBudget {
+                frames_in_flight,
+            })) => Ok(PassListAdmission::DroppedAtTheFramesInFlightBudget { frames_in_flight }),
+            Ok(admitted) => {
+                let past_the_budget = match admitted {
+                    Some(GraphicsFrameAdmission::Admitted(reservation)) => {
+                        tick_reservation = Some(reservation);
+                        AFramePastTheBudget::GoesWithItsTickOfTheBeat
+                    }
+                    _ => AFramePastTheBudget::IsDropped,
+                };
+                pass_lists.admit(host_gpu_context, numbered, past_the_budget, || {
+                    registry.what_tells_the_node_it_failed()
+                })
+            }
+            Err(gpu_failure) => Err(gpu_failure),
+        };
+        (numbered, admission)
     };
     let gpu_times_kept_for = if resolved.program.is_some() {
         GpuTimesKeptFor::ItsProgram
@@ -381,9 +413,8 @@ pub(super) fn run_one_tick(
             tracing::debug!(
                 batch_number = numbered.batch_number,
                 frames_in_flight,
-                frames_the_project_dropped = host_gpu_context
-                    .graphics_frames_in_flight_budget()
-                    .frames_dropped(),
+                frames_the_project_dropped = budget.frames_dropped(),
+                ticks_the_project_skipped = budget.ticks_skipped(),
                 "a pass list is dropped: its frame is past the project's budget"
             );
             return Ok(OneTickAnswered::Dropped {
@@ -604,9 +635,8 @@ pub(super) fn run_one_tick(
     // Only on the platforms that answer a batch only reading one at its submit.
     let mut binds_a_tensor_written_outside_the_engine = false;
     if let Some(submission) = in_flight.submission() {
-        if let Some(frame_reservation) = frame_reservation {
-            frame_reservation
-                .note_the_submission(submission, in_flight.completions_signaled().to_vec());
+        for reservation in frame_reservation.into_iter().chain(tick_reservation) {
+            reservation.note_the_submission(submission, in_flight.completions_signaled().to_vec());
         }
         if A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT {
             for tensor in passes

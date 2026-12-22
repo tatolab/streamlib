@@ -189,7 +189,6 @@
 1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/projects_loaded_in_this_runtime/local_node_type_registration.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/projects_loaded_in_this_runtime/each_projects_action_queue.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/runtime/projects_loaded_in_this_runtime/project_location_and_id.rs
-1 no-inline-test-module runtime/streamlib-engine/src/core/shared_native_services.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/signals.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/stable_short_id.rs
 1 no-inline-test-module runtime/streamlib-engine/src/core/test_support/mod.rs

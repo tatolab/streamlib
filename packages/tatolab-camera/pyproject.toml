@@ -20,7 +20,7 @@ CaptureToDownstreamLatencyProbe = "tatolab.camera.capture_to_downstream_latency_
 
 [tool.maturin]
 python-source = "python"
-module-name = "tatolab.camera._native"
+module-name = "tatolab.camera._camera_native"
 features = ["pyo3/extension-module"]
 
 # The engine wheel's macOS floor, so this wheel installs wherever that one does.

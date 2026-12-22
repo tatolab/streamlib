@@ -87,7 +87,15 @@ class FrameProgramGpuTimes(Protocol):
         """Each pass the frame ran, as its name and its milliseconds, in the program's order: from
         the pass before it finishing, or the frame starting, to this one finishing. A pass given
         no name is named by its kind and its place among the program's passes of that kind,
-        `draw 0 of this program`."""
+        `draw 0 of this program`. The last passes of a frame that ran more than about sixty are
+        missing, as many as `passes_without_a_time` counts, so they add up to less than
+        `gpu_execution_ms`."""
+        ...
+
+    @property
+    def passes_without_a_time(self) -> int:
+        """How many passes the frame ran whose GPU times are missing from
+        `gpu_time_of_each_pass`, because the engine's answer had no room for them."""
         ...
 
     @property
@@ -389,9 +397,12 @@ class FrameProgramFrame(Protocol):
     ) -> None:
         """Have the imported slot `imported` read `frame` this frame: a pooled frame this node
         read or acquired, as its surface handle, its surface id, or the GPU attribute of a
-        Tensor a read returned. A slot the frame names no
-        frame for imports nothing, and the frame runs where no pass it runs reads the slot: each
-        pass naming it disabled, or reading another candidate its selector chooses."""
+        Tensor a read returned. A frame a node on another rate wrote is read once the GPU has
+        finished it, and the slot's frame before it until then, so this frame never waits for
+        that node; a node that writes one every tick of the beat is on this one's rate, however
+        far behind its frames are read. A slot the frame names no frame for imports nothing, and
+        the frame runs where no pass it runs reads the slot: each pass naming it disabled, or
+        reading another candidate its selector chooses."""
         ...
 
     @property
@@ -466,6 +477,12 @@ class FrameProgramFrame(Protocol):
         ...
 
     @property
+    def host_waits_on_gpu_work_in_the_submission_ms(self) -> float | None:
+        """Of `host_waits_on_gpu_work_ms`, how long the engine blocked on this frame's own
+        submission, in milliseconds: 0 where it answered the frame at its submit."""
+        ...
+
+    @property
     def frames_in_flight(self) -> int | None:
         """How many of the node's frames were on the GPU when the engine answered this one, itself
         among them while it still ran; 0 where none did or the engine could not tell."""
@@ -480,9 +497,9 @@ class FrameProgramFrame(Protocol):
 
     @property
     def bytes_the_engine_read_from_this_helper(self) -> int | None:
-        """A diagnostic: the bytes the engine had read from this node's socket when it answered
-        the frame, counted from the node's start. A frame sends none, so the count holds from one
-        frame to the next while the node sends nothing else."""
+        """A diagnostic: the bytes the engine had read from this node, over every socket it reaches
+        the engine by, when it answered the frame, counted from the node's start. A frame sends
+        none, so the count holds from one frame to the next while the node sends nothing else."""
         ...
 
 

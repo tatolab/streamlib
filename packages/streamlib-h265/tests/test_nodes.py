@@ -20,7 +20,7 @@ import pytest
 
 from helper_process_link_wiring import wire_one_link
 from tatolab.h265 import H265Decoder, H265Encoder, VideoCodingSessionRefused
-from tatolab.h265 import _native
+from tatolab.h265 import _h265_native
 from tatolab.h265.nodes import (
     ENCODED_VIDEO_OUTPUT_PORT,
     VIDEO_INPUT_PORT,
@@ -351,7 +351,7 @@ class EncodeSessionStandIn:
 
 
 class EncoderThreadStandIn:
-    """A `_native.H265EncoderThread` stand-in keeping each session a build asked for."""
+    """A `_h265_native.H265EncoderThread` stand-in keeping each session a build asked for."""
 
     started: "list[EncoderThreadStandIn]" = []
 
@@ -380,7 +380,7 @@ def wait_until(condition: "Callable[[], bool]", what: str, timeout_s: float = 5.
 @pytest.fixture
 def encoder_thread_stand_in(monkeypatch) -> "type[EncoderThreadStandIn]":
     EncoderThreadStandIn.started = []
-    monkeypatch.setattr(_native, "H265EncoderThread", EncoderThreadStandIn)
+    monkeypatch.setattr(_h265_native, "H265EncoderThread", EncoderThreadStandIn)
     return EncoderThreadStandIn
 
 
@@ -430,7 +430,7 @@ def test_a_bitrate_the_codec_refuses_leaves_the_session_coding_open(
 
 
 class DecoderThreadStandIn:
-    """A `_native.H265DecoderThread` stand-in keeping each session a build asked for."""
+    """A `_h265_native.H265DecoderThread` stand-in keeping each session a build asked for."""
 
     started: "list[DecoderThreadStandIn]" = []
 
@@ -460,7 +460,7 @@ def test_an_input_color_space_set_live_opens_a_session_naming_it(decoder_wired, 
     """Mental-revert: leave `input_color_space` out of the session it opens, and the thread is
     never asked for the new color space."""
     DecoderThreadStandIn.started = []
-    monkeypatch.setattr(_native, "H265DecoderThread", DecoderThreadStandIn)
+    monkeypatch.setattr(_h265_native, "H265DecoderThread", DecoderThreadStandIn)
     decoder = a_decoder()
     context = decoder_wired.decoder_context
     decoder.setup(context)

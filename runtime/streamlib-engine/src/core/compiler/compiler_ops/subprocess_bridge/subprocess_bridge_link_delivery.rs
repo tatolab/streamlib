@@ -179,8 +179,8 @@ impl OutOfProcessFarSideLinkDelivery for SubprocessBridgeLinkDelivery {
 
     /// Unanswered, like `set_input_values`: a depth that arrives late only
     /// orders one step's runs, since the helper notes the depth it waits at,
-    /// and beat inbound links that arrive late leave the node running on
-    /// arrival until they do. The same beat inbound links are sent once, and
+    /// and beat inbound links its setup command didn't carry leave the node
+    /// running on arrival until they come. The same beat inbound links are sent once, and
     /// count as told only once written to the subprocess.
     fn tell_the_far_side_its_place_on_the_beat(
         &self,
@@ -210,6 +210,13 @@ impl OutOfProcessFarSideLinkDelivery for SubprocessBridgeLinkDelivery {
                 Ok(())
             }
         }
+    }
+
+    fn note_the_beat_inbound_links_its_setup_command_carried(
+        &self,
+        beat_inbound_link_ids: Arc<[String]>,
+    ) {
+        *self.parent_side.beat_inbound_link_ids_told.lock() = Some(beat_inbound_link_ids);
     }
 
     /// `None` as well once the subprocess was given up on.

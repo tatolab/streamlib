@@ -8,6 +8,9 @@ use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use streamlib::sdk::rhi::{PixelFormat, PixelPlanesWithinOneAllocation, TextureFormat};
 
+use crate::python_attached_from_any_thread::{
+    attached_from_any_thread, detached_from_any_thread, words_of_an_error_from_any_thread,
+};
 use crate::python_helper_process_pixel_exchange::{
     HelperCheckedOutPixelSurface, HelperCheckedOutSurface, HelperProcessGpuExchangeClient,
 };
@@ -24,8 +27,11 @@ impl Drop for HelperForeignSurfaceUnregisterDebt {
     /// Best-effort: a service that is already gone released everything with
     /// its socket, and the crash watchdog covers a child that never gets
     /// here — so a failure is logged, never raised.
+    ///
+    /// Once the interpreter is gone the parent is told nothing, its channel
+    /// having gone with it, and the service is still told.
     fn drop(&mut self) {
-        Python::attach(|python| {
+        attached_from_any_thread(|python| {
             if let Err(release_failure) = self
                 .exchange_client
                 .release_the_color_conversion_source_the_parent_resolved(python, &self.surface_id)
@@ -37,18 +43,19 @@ impl Drop for HelperForeignSurfaceUnregisterDebt {
                     self.surface_id
                 );
             }
-            let released = python.detach(|| {
-                self.exchange_client
-                    .unregister_foreign_surface(&self.surface_id)
-            });
-            if let Err(release_failure) = released {
-                tracing::warn!(
-                    "unregistering adopted surface {} failed ({release_failure}); the service's \
-                     dup of the foreign fd stays open until this node stops",
-                    self.surface_id
-                );
-            }
         });
+        let released = detached_from_any_thread(|| {
+            self.exchange_client
+                .unregister_foreign_surface(&self.surface_id)
+        });
+        if let Err(release_failure) = released {
+            tracing::warn!(
+                "unregistering adopted surface {} failed ({}); the service's dup of the foreign \
+                 fd stays open until this node stops",
+                self.surface_id,
+                words_of_an_error_from_any_thread(&release_failure)
+            );
+        }
     }
 }
 

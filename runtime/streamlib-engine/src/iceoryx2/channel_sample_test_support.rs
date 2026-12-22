@@ -3,6 +3,8 @@
 
 //! Samples a test publishes raw, so it can stamp what a writer never would.
 
+use streamlib_ipc_types::BeatTickAMessageWasWrittenOn;
+
 use super::{
     ChannelDataServicePublisher, DataChannelPayloadDescriptor, DataChannelSampleUserHeader,
     MessageGroupBoundary, data_channel_payload_bytes_of, data_channel_payload_cache_lines_for,
@@ -172,6 +174,19 @@ impl TestLinkIntoAnInputPort {
         &self,
         sample: &TestChannelSample,
         beat_tick: Option<i64>,
+    ) {
+        self.send_written_on_the_timed_beat_tick(
+            sample,
+            beat_tick.map(|index| BeatTickAMessageWasWrittenOn { index, pace_ns: 0 }),
+        );
+    }
+
+    /// Publish `sample` as this link's next numbered send, written on
+    /// `beat_tick` of the project's beat at the time it has, or on none.
+    pub(crate) fn send_written_on_the_timed_beat_tick(
+        &self,
+        sample: &TestChannelSample,
+        beat_tick: Option<BeatTickAMessageWasWrittenOn>,
     ) {
         let sequence_number = self
             .next_sequence_number

@@ -18,11 +18,18 @@ use super::batches_held_back_under_test::drawing_into;
 use super::concurrent_helper_draw_batch_tests::A_BATCH_REACHES_THE_QUEUE_WITHIN;
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
-use crate::core::context::{ProjectClock, ProjectClockSpec};
+use crate::core::context::{
+    GraphicsFrameAdmission, ProjectClock, ProjectClockSpec, TickOfTheBeatAtOneDepth,
+};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 /// The frames the test draws ahead of the held-back GPU.
 const FRAMES_DRAWN_AHEAD: u64 = 8;
+
+/// How often a coordinator waiting on the GPU reads the budget again with no
+/// frame completing, in place of the engine's own 5 ms: long enough to tell a
+/// step opened by a frame completing from one opened by reading again.
+const THE_BUDGET_IS_READ_AGAIN_EVERY: Duration = Duration::from_secs(5);
 
 /// The longest a batch's submission may run, in place of the engine's own,
 /// for a test that holds the GPU back past it to see the hang found.
@@ -252,7 +259,8 @@ impl GpuHeldBackFromTheNextBatch {
 /// On a project whose clock runs behind the step barrier, a node drawing frame
 /// after frame while the GPU is held back has none dropped, and the step
 /// coordinator does not open the next step while the node is at its budget:
-/// let go, it opens it.
+/// let go, it opens it as the frames complete, long before it would read the
+/// budget again.
 #[test]
 fn a_stepped_project_at_its_budget_drops_no_frame_and_opens_its_next_step_once_under_it() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -273,7 +281,7 @@ fn a_stepped_project_at_its_budget_drops_no_frame_and_opens_its_next_step_once_u
 
     let held_back = GpuHeldBackFromTheNextBatch::holding(&sandbox);
     let (stop_requested, stop_request_arrival) = crossbeam_channel::bounded::<()>(1);
-    let (open_while_the_gpu_was_held, opening) = std::thread::scope(|scope| {
+    let (open_while_the_gpu_was_held, opening, opened_after) = std::thread::scope(|scope| {
         // Dropped before the scope joins the coordinator's thread, a panic included.
         let gpu = held_back.let_go_on_drop();
         for step in 0..FRAMES_DRAWN_AHEAD {
@@ -288,6 +296,7 @@ fn a_stepped_project_at_its_budget_drops_no_frame_and_opens_its_next_step_once_u
                 &project_clock,
                 project_gpu,
                 0,
+                THE_BUDGET_IS_READ_AGAIN_EVERY,
                 &stop_request_arrival,
             )
         });
@@ -301,11 +310,12 @@ fn a_stepped_project_at_its_budget_drops_no_frame_and_opens_its_next_step_once_u
         while !opening.is_finished() && let_go_at.elapsed() < A_BATCH_REACHES_THE_QUEUE_WITHIN {
             std::thread::sleep(Duration::from_millis(5));
         }
+        let opened_after = let_go_at.elapsed();
         if !opening.is_finished() {
             let _ = stop_requested.try_send(());
         }
         let opening = opening.join().expect("the coordinator's thread");
-        (open_while_the_gpu_was_held, opening)
+        (open_while_the_gpu_was_held, opening, opened_after)
     });
     assert_eq!(
         open_while_the_gpu_was_held,
@@ -316,6 +326,11 @@ fn a_stepped_project_at_its_budget_drops_no_frame_and_opens_its_next_step_once_u
         opening,
         crate::core::runtime::NextStepOpening::Opened,
         "the next step stayed shut once the GPU caught up"
+    );
+    assert!(
+        opened_after < THE_BUDGET_IS_READ_AGAIN_EVERY / 2,
+        "the next step opened {opened_after:?} after the GPU was let go: at the next reading of \
+         the budget, not as the frame holding the node there completed"
     );
     assert_eq!(project_clock.step_open_behind_the_barrier(), Some(1));
     assert_eq!(
@@ -458,6 +473,7 @@ fn a_hung_gpu_fails_a_stepped_projects_next_step() {
                 &project_clock,
                 project_gpu,
                 0,
+                Duration::from_millis(20),
                 &stop_request_arrival,
             )
         });
@@ -526,6 +542,7 @@ fn a_waiting_step_opens_only_once_no_node_is_at_its_budget() {
             crate::core::runtime::open_the_waiting_step_once_no_node_is_at_its_graphics_budget(
                 &project_clock,
                 project_gpu,
+                THE_BUDGET_IS_READ_AGAIN_EVERY,
                 &stop_request_arrival,
             )
         });
@@ -552,4 +569,86 @@ fn a_waiting_step_opens_only_once_no_node_is_at_its_budget() {
     );
     assert_eq!(opening, crate::core::runtime::NextStepOpening::Opened);
     assert_eq!(project_clock.step_open_behind_the_barrier(), Some(0));
+}
+
+/// A tick is skipped at its roots while the members deeper on the beat still
+/// have the budget of earlier ticks running, and runs at a depth whose own
+/// and deeper members are under it, whatever its roots have running.
+///
+/// Fail-without-fix: read the tick's own depth alone, and its roots draw a
+/// tick its followers then skip.
+#[test]
+fn a_tick_is_skipped_from_its_roots_on_while_deeper_members_are_behind() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let gpu = sandbox.host_inner();
+    let budget = gpu.graphics_frames_in_flight_budget();
+    // A tick admitted and not yet submitted counts as running.
+    let admitted = |depth: u32, number: u64| match budget
+        .admit_a_member_of(
+            gpu,
+            &TickOfTheBeatAtOneDepth::numbered(depth, number),
+            false,
+        )
+        .expect("the ticks running are read")
+    {
+        GraphicsFrameAdmission::Admitted(reservation) => Some(reservation),
+        GraphicsFrameAdmission::DroppedAtTheFramesInFlightBudget { .. } => None,
+    };
+    let of_the_followers = [admitted(1, 0), admitted(1, 1)];
+    assert!(of_the_followers.iter().all(Option::is_some));
+    assert!(
+        admitted(0, 2).is_none(),
+        "the followers are two ticks behind"
+    );
+    assert!(admitted(1, 2).is_none());
+    drop(of_the_followers);
+
+    let of_the_roots = [admitted(0, 3), admitted(0, 4)];
+    assert!(of_the_roots.iter().all(Option::is_some));
+    assert!(
+        admitted(1, 3).is_some(),
+        "its roots' own ticks hold no follower"
+    );
+    assert_eq!(budget.ticks_skipped(), 2);
+}
+
+/// A member whose frame an earlier program of it already began goes on with it
+/// in a tick skipped for a member that had begun none, whichever of them asks
+/// first.
+///
+/// Fail-without-fix: answer a begun frame as the tick is answered, and a node
+/// draws its frame's first programs and drops its last; have it run the tick
+/// for them all, and the others submit past the budget.
+#[test]
+fn a_frame_already_begun_goes_on_in_a_tick_the_others_skip() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let gpu = sandbox.host_inner();
+    let budget = gpu.graphics_frames_in_flight_budget();
+    let admitted = |tick: &TickOfTheBeatAtOneDepth, was_begun| match budget
+        .admit_a_member_of(gpu, tick, was_begun)
+        .expect("the ticks running are read")
+    {
+        GraphicsFrameAdmission::Admitted(reservation) => Some(reservation),
+        GraphicsFrameAdmission::DroppedAtTheFramesInFlightBudget { .. } => None,
+    };
+    let earlier = [0, 1].map(|number| TickOfTheBeatAtOneDepth::numbered(0, number));
+    let _running = earlier
+        .each_ref()
+        .map(|tick| admitted(tick, false).expect("under the budget"));
+
+    let skipped = TickOfTheBeatAtOneDepth::numbered(0, 2);
+    assert!(admitted(&skipped, false).is_none());
+    assert!(admitted(&skipped, true).is_some());
+    assert!(admitted(&skipped, false).is_none());
+
+    let begun_first = TickOfTheBeatAtOneDepth::numbered(0, 3);
+    assert!(admitted(&begun_first, true).is_some());
+    assert!(admitted(&begun_first, false).is_none());
+    assert_eq!(budget.ticks_skipped(), 2);
 }

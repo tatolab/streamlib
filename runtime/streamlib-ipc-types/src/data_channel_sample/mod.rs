@@ -65,7 +65,8 @@ pub fn data_channel_payload_bytes_of(cache_lines: &[DataChannelPayloadCacheLine]
 pub const DATA_CHANNEL_SAMPLE_FLAG_STARTS_GROUP: u32 = 1 << 0;
 
 /// The [`DataChannelSampleUserHeader::flags`] bit set when the message was written by a run on
-/// a tick of its project's beat, which [`DataChannelSampleUserHeader::beat_tick_index`] names.
+/// a tick of its project's beat, which [`DataChannelSampleUserHeader::beat_tick_index`] and
+/// [`DataChannelSampleUserHeader::beat_tick_pace_ns`] name.
 pub const DATA_CHANNEL_SAMPLE_FLAG_CARRIES_A_BEAT_TICK: u32 = 1 << 1;
 
 /// Bytes in a [`DataChannelPayloadDescriptor`]'s kind-specific body.
@@ -83,7 +84,7 @@ pub const DATA_CHANNEL_PAYLOAD_DESCRIPTOR_BODY_BYTES: usize = 60;
 /// and an engine that disagree about the header's bytes are refused the
 /// channel rather than share it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
-#[type_name("DataChannelSampleUserHeaderWithItsBeatTick")]
+#[type_name("DataChannelSampleUserHeaderWithItsBeatTickAndTheTicksTime")]
 #[repr(C)]
 pub struct DataChannelSampleUserHeader {
     /// Counted from zero per publisher; consumed by every send that may have
@@ -105,6 +106,19 @@ pub struct DataChannelSampleUserHeader {
     /// The tick of the project's beat the message was written on, read only while
     /// [`DATA_CHANNEL_SAMPLE_FLAG_CARRIES_A_BEAT_TICK`] is set; zero otherwise.
     pub beat_tick_index: i64,
+    /// The pace time of that tick, in nanoseconds, as the run that wrote the message had it:
+    /// the capture time of the frame a camera drives the beat with. Read as
+    /// `beat_tick_index` is; zero otherwise.
+    pub beat_tick_pace_ns: i64,
+}
+
+/// The tick of a project's beat a message was written on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct BeatTickAMessageWasWrittenOn {
+    /// The tick's place on the beat.
+    pub index: i64,
+    /// The pace time the run that wrote the message had for the tick, in nanoseconds.
+    pub pace_ns: i64,
 }
 
 impl DataChannelSampleUserHeader {
@@ -128,32 +142,45 @@ impl DataChannelSampleUserHeader {
             flags,
             payload_descriptor,
             beat_tick_index: 0,
+            beat_tick_pace_ns: 0,
         }
     }
 
     /// This header, naming `beat_tick` as the tick of the project's beat its message was
     /// written on, or none.
     #[must_use]
-    pub fn written_on_the_beat_tick(self, beat_tick: Option<i64>) -> Self {
+    pub fn written_on_the_beat_tick(self, beat_tick: Option<BeatTickAMessageWasWrittenOn>) -> Self {
         match beat_tick {
-            Some(beat_tick_index) => Self {
+            Some(BeatTickAMessageWasWrittenOn { index, pace_ns }) => Self {
                 flags: self.flags | DATA_CHANNEL_SAMPLE_FLAG_CARRIES_A_BEAT_TICK,
-                beat_tick_index,
+                beat_tick_index: index,
+                beat_tick_pace_ns: pace_ns,
                 ..self
             },
             None => Self {
                 flags: self.flags & !DATA_CHANNEL_SAMPLE_FLAG_CARRIES_A_BEAT_TICK,
                 beat_tick_index: 0,
+                beat_tick_pace_ns: 0,
                 ..self
             },
         }
     }
 
-    /// The tick of the project's beat the message was written on, or `None` for a message
-    /// written outside a run on the beat.
+    /// The index of the tick of the project's beat the message was written on, or `None` for a
+    /// message written outside a run on the beat.
     pub fn beat_tick(&self) -> Option<i64> {
-        (self.flags & DATA_CHANNEL_SAMPLE_FLAG_CARRIES_A_BEAT_TICK != 0)
-            .then_some(self.beat_tick_index)
+        self.beat_tick_and_its_time().map(|tick| tick.index)
+    }
+
+    /// The tick of the project's beat the message was written on, with its time, or `None` for
+    /// a message written outside a run on the beat.
+    pub fn beat_tick_and_its_time(&self) -> Option<BeatTickAMessageWasWrittenOn> {
+        (self.flags & DATA_CHANNEL_SAMPLE_FLAG_CARRIES_A_BEAT_TICK != 0).then_some(
+            BeatTickAMessageWasWrittenOn {
+                index: self.beat_tick_index,
+                pace_ns: self.beat_tick_pace_ns,
+            },
+        )
     }
 
     /// Whether the message opens a group, read from

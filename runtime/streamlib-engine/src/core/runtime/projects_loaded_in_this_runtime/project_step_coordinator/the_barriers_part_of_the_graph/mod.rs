@@ -111,6 +111,8 @@ pub(crate) enum BeatSourceResolution {
     /// The node of this node run id, in this process or placed in a helper, which drives the
     /// beat.
     TheNode { node_run_id: String },
+    /// The clock names a presenter, whose pictures drive the beat, and no node.
+    APresenter,
     /// No node in the graph has the name the clock gives; the timer drives
     /// the beat.
     NamesNoNode { node_name: String },
@@ -135,10 +137,12 @@ impl BeatSourceResolution {
         source: Option<&ProjectBeatSource>,
         nodes: impl Iterator<Item = ANodeABeatSourceMayName<'node>>,
     ) -> Self {
-        let Some(source) = source else {
-            return Self::NoneNamed;
+        let node_name = match source {
+            None => return Self::NoneNamed,
+            Some(ProjectBeatSource::Presenter) => return Self::APresenter,
+            Some(ProjectBeatSource::Node(node_name)) => node_name,
         };
-        let name_cast = BeatSourceNameCast::of(source);
+        let name_cast = BeatSourceNameCast::of(node_name);
         let mut of_that_own_name = Vec::new();
         for node in nodes {
             if name_cast.names_the_node(node.running_name) {
@@ -150,7 +154,7 @@ impl BeatSourceResolution {
                 of_that_own_name.push(node.node_run_id);
             }
         }
-        let node_name = source.node_name().to_owned();
+        let node_name = node_name.to_owned();
         match of_that_own_name.as_slice() {
             [node_run_id] => Self::TheNode {
                 node_run_id: (*node_run_id).to_owned(),
@@ -181,7 +185,7 @@ impl BeatSourceResolution {
                  its beat, but nodes of several comps have that name, so the beat's timer drives \
                  it; name it as `<comp>/{node_name}`"
             ),
-            Self::NoneNamed | Self::TheNode { .. } => {}
+            Self::NoneNamed | Self::TheNode { .. } | Self::APresenter => {}
         }
     }
 }
@@ -427,15 +431,29 @@ pub(super) struct TheBarriersNodesByHowTheyRun<'part> {
 }
 
 /// Tell the helper process of the node `node_run_id`, through `link_wiring`,
-/// its place on the beat: a helper not set up yet is told with its setup
-/// command, and a refusal is logged as `what_it_is_told` not told.
-pub(super) fn tell_a_helper_process_its_place_on_the_beat(
+/// its place in each step: a helper not set up yet is told once it is, as the
+/// next step opens, and a refusal is logged as `what_it_is_told` not told.
+pub(super) fn tell_a_helper_process_its_place_in_each_step(
     node_run_id: &str,
     link_wiring: &OutOfProcessLinkWiringEnvelope,
     told: &PlaceOnTheBeatToldToAFarSide,
     what_it_is_told: &str,
 ) {
-    match link_wiring.tell_a_far_side_past_its_setup_command_its_place_on_the_beat(told) {
+    log_what_a_helper_process_was_not_told(
+        node_run_id,
+        link_wiring.tell_a_far_side_past_its_setup_command_its_place_in_each_step(told),
+        what_it_is_told,
+    );
+}
+
+/// Log a refusal of the helper process of the node `node_run_id` as `what_it_is_told` not told;
+/// a helper not set up yet refused nothing.
+pub(super) fn log_what_a_helper_process_was_not_told(
+    node_run_id: &str,
+    told: std::result::Result<(), NotHandedToTheFarSide>,
+    what_it_is_told: &str,
+) {
+    match told {
         Ok(()) | Err(NotHandedToTheFarSide::NotSetUpYet) => {}
         Err(NotHandedToTheFarSide::Refused(refusal)) => {
             tracing::debug!(

@@ -8,7 +8,9 @@
 
 use std::cell::Cell;
 
-use crate::core::context::{ProjectBeatAsItIsDriven, ProjectBeatTick};
+use streamlib_ipc_types::BeatTickAMessageWasWrittenOn;
+
+use crate::core::context::{FramesOfABeatSource, ProjectBeatAsItIsDriven, ProjectBeatTick};
 
 #[cfg(test)]
 mod tests;
@@ -20,10 +22,10 @@ pub struct TickOfARun {
     /// index behind the step barrier, or the run's count on an interval of the
     /// node's own.
     pub index: i64,
-    /// The project time the run was due at, in nanoseconds: the tick's exact
-    /// time, not when the run began.
+    /// The pace time the run was due at, in nanoseconds: the tick's exact
+    /// time, not when the run began. It goes on while project time is held.
     pub pace_ns: i64,
-    /// Project nanoseconds since the node's previous run was due, so skipped
+    /// Nanoseconds of pace time since the node's previous run was due, so skipped
     /// ticks are included; one period of its pace for its first run.
     pub dt_ns: i64,
     /// Ticks of the project's beat skipped just before this run, because the
@@ -65,18 +67,19 @@ pub enum HowDtIsCounted {
     /// The pace time between the run's tick and the previous run's.
     ByPaceTime,
     /// The beat's period times the ticks between the run's and the previous
-    /// run's, whatever their pace times: on device frames, whose captures jitter.
+    /// run's, whatever their pace times: on a device's frames, whose captures jitter.
     ByTheBeatsPeriodPerTick,
 }
 
 impl HowDtIsCounted {
     /// How a run's `dt` is counted on the beat as `driven` drives it: by the
-    /// beat's period per tick on device frames, by pace time on its timer.
+    /// beat's period per tick on a device's frames, by pace time on its timer
+    /// and on a presenter's pictures, which come at the display's rate and not
+    /// the beat's.
     pub fn on_the_beat_as_it_is_driven(driven: &ProjectBeatAsItIsDriven) -> Self {
-        if driven.is_driven_by_device_frames() {
-            Self::ByTheBeatsPeriodPerTick
-        } else {
-            Self::ByPaceTime
+        match driven.frames_driving_it() {
+            Some(FramesOfABeatSource::CapturedByADevice) => Self::ByTheBeatsPeriodPerTick,
+            Some(FramesOfABeatSource::ShownByAPresenter) | None => Self::ByPaceTime,
         }
     }
 }
@@ -182,12 +185,22 @@ pub fn tick_of_the_run_in_progress() -> Option<TickOfARun> {
     THE_TICK_OF_THE_RUN_IN_PROGRESS.with(Cell::get)
 }
 
-/// The tick of the project's beat the run in progress on this thread is on,
-/// which every message it writes carries; `None` outside a run on the beat.
+/// The index of the tick of the project's beat the run in progress on this
+/// thread is on; `None` outside a run on the beat.
 pub fn beat_tick_of_the_run_in_progress() -> Option<i64> {
+    beat_tick_a_message_written_now_carries().map(|tick| tick.index)
+}
+
+/// The tick of the project's beat the run in progress on this thread is on,
+/// with the time it has there, which every message it writes carries; `None`
+/// outside a run on the beat.
+pub(crate) fn beat_tick_a_message_written_now_carries() -> Option<BeatTickAMessageWasWrittenOn> {
     tick_of_the_run_in_progress()
         .filter(|tick| tick.counts != WhatTheTickCounts::AnIntervalOfItsOwn)
-        .map(|tick| tick.index)
+        .map(|tick| BeatTickAMessageWasWrittenOn {
+            index: tick.index,
+            pace_ns: tick.pace_ns,
+        })
 }
 
 /// The tick of the project's beat the run in progress on this thread is on,

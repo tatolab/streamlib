@@ -4,6 +4,8 @@
 //! What the work so far left one subresource in, and the barrier an access
 //! needs before it.
 
+use std::sync::Arc;
+
 use streamlib_consumer_rhi::VulkanLayout;
 
 use super::scope_of_an_access::AccessScope;
@@ -35,6 +37,50 @@ pub(crate) struct SubresourceState {
     /// Every read since the last write, which a later write or layout
     /// transition waits for.
     pub(crate) reads: StagesAndAccesses,
+}
+
+/// Which of a resource's subresources anything has written. A read moves a
+/// layout and writes nothing, so no state says it once one stands for them all.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SubresourcesWritten {
+    /// Every one of them, or none where the state they are in is that of
+    /// one nothing wrote.
+    #[default]
+    AsTheirStateSays,
+    /// Whether each was, by [`super::GraphResource::subresource_index`].
+    Each(Arc<[bool]>),
+}
+
+impl SubresourcesWritten {
+    /// Which of a resource's `subresource_count` subresources anything wrote
+    /// once a copy touched its first, and `wrote` it or only read it; none was
+    /// before where `none_was_before` and no list says otherwise.
+    pub(crate) fn once_the_first_is(
+        &self,
+        wrote: bool,
+        subresource_count: usize,
+        none_was_before: bool,
+    ) -> Self {
+        let mut each_written: Vec<bool> = match self {
+            Self::AsTheirStateSays if !none_was_before => return Self::AsTheirStateSays,
+            Self::AsTheirStateSays => vec![false; subresource_count],
+            Self::Each(each_written) => each_written.to_vec(),
+        };
+        if let Some(first) = each_written.first_mut() {
+            *first |= wrote;
+        }
+        Self::of_each(each_written)
+    }
+
+    /// Whether each was, told apart only where some was not: the state of one
+    /// touched otherwise says it was written.
+    pub(super) fn of_each(each_written: Vec<bool>) -> Self {
+        if each_written.iter().all(|written| *written) {
+            Self::AsTheirStateSays
+        } else {
+            Self::Each(each_written.into())
+        }
+    }
 }
 
 /// The barrier one subresource needs before an access: wait for `src`, make

@@ -31,7 +31,7 @@ Source = "https://github.com/tatolab/streamlib"
 
 [tool.maturin]
 python-source = "python"
-module-name = "tatolab.browser._native"
+module-name = "tatolab.browser._browser_native"
 features = ["pyo3/extension-module"]
 # A CEF runtime the in-wheel layout once staged here is never packed again.
 exclude = ["python/tatolab/browser/cef/**"]

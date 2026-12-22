@@ -76,11 +76,14 @@ impl GpuContext {
                 },
                 |settled, ()| {
                     if let Some(settled) = settled {
-                        settled.registration.note_the_access_left(
-                            TextureAccessLeft::visible_to_every_later_command(
-                                settled.settled_layout,
-                            ),
-                        );
+                        settled
+                            .registration
+                            .note_the_access_a_copy_of_its_first_level_left(
+                                TextureAccessLeft::visible_to_every_later_command(
+                                    settled.settled_layout,
+                                ),
+                                settled.wrote_the_texture,
+                            );
                     }
                 },
             )

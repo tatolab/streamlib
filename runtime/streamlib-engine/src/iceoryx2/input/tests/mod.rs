@@ -65,7 +65,9 @@ impl TestChannelPublisherNumberingItsSends {
             &self.publisher,
             sample
                 .user_header_numbered(sequence_number)
-                .written_on_the_beat_tick(beat_tick),
+                .written_on_the_beat_tick(beat_tick.map(|index| {
+                    streamlib_ipc_types::BeatTickAMessageWasWrittenOn { index, pace_ns: 0 }
+                })),
         );
     }
 }

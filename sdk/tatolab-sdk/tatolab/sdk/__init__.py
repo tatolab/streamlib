@@ -112,6 +112,7 @@ from ._frame_program_protocol import FrameProgramGpuTimes as FrameProgramGpuTime
 from ._frame_program_protocol import FrameProgramPatchedBytes as FrameProgramPatchedBytes
 from ._frame_program_protocol import FrameProgramSelector as FrameProgramSelector
 from ._frame_program_protocol import FrameProgramValue as FrameProgramValue
+from ._frame_program_refused import FrameProgramRefused as FrameProgramRefused
 from ._pass_list_protocol import PassListGpuTimes as PassListGpuTimes
 from ._pass_list_protocol import PassList as PassList
 from ._pass_list_protocol import PassListTexture as PassListTexture
@@ -312,6 +313,7 @@ __all__ = [
     "FrameProgramFrame",
     "FrameProgramGpuTimes",
     "FrameProgramPatchedBytes",
+    "FrameProgramRefused",
     "FrameProgramSelector",
     "FrameProgramValue",
     "PassList",

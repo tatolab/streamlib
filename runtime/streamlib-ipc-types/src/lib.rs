@@ -59,9 +59,10 @@ pub use channel_service_slot_limits::{
     RESERVED_PUBLISHER_SUBSCRIBER_SLOTS_PER_CHANNEL,
 };
 pub use data_channel_sample::{
-    DATA_CHANNEL_PAYLOAD_ALIGNMENT_BYTES, DATA_CHANNEL_PAYLOAD_DESCRIPTOR_BODY_BYTES,
-    DATA_CHANNEL_SAMPLE_FLAG_CARRIES_A_BEAT_TICK, DATA_CHANNEL_SAMPLE_FLAG_STARTS_GROUP,
-    DataChannelPayloadCacheLine, DataChannelPayloadDescriptor, DataChannelPayloadDescriptorKind,
+    BeatTickAMessageWasWrittenOn, DATA_CHANNEL_PAYLOAD_ALIGNMENT_BYTES,
+    DATA_CHANNEL_PAYLOAD_DESCRIPTOR_BODY_BYTES, DATA_CHANNEL_SAMPLE_FLAG_CARRIES_A_BEAT_TICK,
+    DATA_CHANNEL_SAMPLE_FLAG_STARTS_GROUP, DataChannelPayloadCacheLine,
+    DataChannelPayloadDescriptor, DataChannelPayloadDescriptorKind,
     DataChannelSamplePayloadRefusal, DataChannelSampleUserHeader, MessageGroupBoundary,
     data_channel_payload_bytes_of, data_channel_payload_cache_lines_for,
 };
@@ -141,7 +142,8 @@ pub use payload_descriptor_bodies::{
 pub use port_key::{MAX_PORT_KEY_SIZE, PortKey, PortKeyError};
 pub use project_clock_board::{
     PROJECT_BEAT_DRIVEN_BY_DEVICE_FRAMES, PROJECT_BEAT_DRIVEN_BY_ITS_TIMER,
-    PROJECT_BEAT_DRIVEN_BY_ITS_TIMER_UNTIL_ITS_SOURCE_DELIVERS, PROJECT_CLOCK_BOARD_MODE_REAL,
+    PROJECT_BEAT_DRIVEN_BY_ITS_TIMER_UNTIL_ITS_SOURCE_DELIVERS,
+    PROJECT_BEAT_DRIVEN_BY_PRESENTATIONS, PROJECT_CLOCK_BOARD_MODE_REAL,
     PROJECT_CLOCK_BOARD_MODE_SCALED, PROJECT_CLOCK_BOARD_MODE_STEPPED, ProjectClockBoardBeatTick,
     ProjectClockBoardEntry, ProjectClockBoardKey, ProjectRenderSubmissionsBoardEntry,
     RECENT_BEAT_TICKS_ON_A_PROJECT_CLOCK_BOARD,

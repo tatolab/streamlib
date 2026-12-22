@@ -28,6 +28,24 @@ pub(super) enum KeptForEachSubresource<T> {
 }
 
 impl<T: Copy + PartialEq> KeptForEachSubresource<T> {
+    /// `each`, by [`GraphResource::subresource_index`].
+    pub(super) fn of_each(each: Vec<T>) -> Self {
+        let mut kept = Self::ToldApart(each);
+        kept.stand_for_all_where_alike();
+        kept
+    }
+
+    /// Hold one value for the whole resource where every subresource's is
+    /// alike.
+    fn stand_for_all_where_alike(&mut self) {
+        if let Self::ToldApart(each) = self
+            && let [first, rest @ ..] = each.as_slice()
+            && rest.iter().all(|kept| kept == first)
+        {
+            *self = Self::AlikeThroughout(*first);
+        }
+    }
+
     /// Every value kept, one standing for all where they are alike.
     pub(super) fn each(&self) -> &[T] {
         match self {
@@ -69,11 +87,7 @@ impl<T: Copy + PartialEq> KeptForEachSubresource<T> {
                     let one = Reached::OneSubresource((layer, level));
                     change(one, &mut each[resource.subresource_index(level, layer)]);
                 }
-                if let [first, rest @ ..] = each.as_slice()
-                    && rest.iter().all(|kept| kept == first)
-                {
-                    *self = Self::AlikeThroughout(*first);
-                }
+                self.stand_for_all_where_alike();
             }
         }
     }

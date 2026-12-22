@@ -611,7 +611,9 @@ fn refuse_one_image_written_under_two_resources(
         if let Some((earlier, _)) = images_named.iter().find(|(earlier, earlier_image)| {
             *earlier_image == image
                 && (earlier.resource, earlier.history) != (access.resource, access.history)
-                && (earlier.usage.writes() || access.usage.writes())
+                && [earlier.usage, access.usage]
+                    .into_iter()
+                    .any(AccessUsage::writes_or_is_attachment)
                 && !(matches!(earlier.usage, AccessUsage::StorageImage { .. })
                     && matches!(access.usage, AccessUsage::StorageImage { .. }))
                 && earlier.subresources.overlaps(&access.subresources)

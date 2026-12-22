@@ -16,6 +16,21 @@ pub fn a_temporary_directory_at_owner_only_mode() -> std::io::Result<tempfile::T
     at_owner_only_mode(tempfile::tempdir()?)
 }
 
+/// A temporary directory at exactly owner-only mode whose path leaves room in a
+/// listener's socket path for an iceoryx2 domain.
+///
+/// macOS resolves `TMPDIR` to a per-session `/var/folders/…` path of roughly
+/// fifty bytes, which spends the whole budget before a domain name is
+/// appended. `/tmp` is where the runtime directory resolves there anyway, so a
+/// test domain under it matches what a real run gets.
+pub fn a_temporary_directory_within_the_socket_path_budget() -> std::io::Result<tempfile::TempDir> {
+    if cfg!(target_os = "macos") {
+        at_owner_only_mode(tempfile::Builder::new().tempdir_in("/tmp")?)
+    } else {
+        a_temporary_directory_at_owner_only_mode()
+    }
+}
+
 /// Give `temporary_directory` exactly owner-only mode, whatever umask it was
 /// made under.
 pub fn at_owner_only_mode(

@@ -31,5 +31,5 @@ thread logs its own capture-to-publish latency as often.
 cargo fmt --all --check && cargo test --locked --lib && cargo clippy --locked --lib --all-targets -- -D warnings
 uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install ../../sdk/tatolab-sdk mypy
 VIRTUAL_ENV=.venv uvx maturin@1.9.6 develop
-.venv/bin/python -m mypy.stubtest tatolab.camera._native && uvx pyright@1.1.411
+.venv/bin/python -m mypy.stubtest tatolab.camera._camera_native && uvx pyright@1.1.411
 ```

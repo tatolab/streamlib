@@ -12,7 +12,7 @@ use super::*;
 use super::pass_lowering::LoweredPassNamed;
 use super::render_graph_compile::{
     CompileFound, CompiledRenderGraph, ReadsAndWritesOfAGraph, RenderGraphCompilesKept,
-    RenderGraphOfOneCompile, compile_the_render_graph,
+    RenderGraphOfOneCompile, SubresourceState, SubresourcesWritten, compile_the_render_graph,
 };
 use super::render_graph_of_the_lowered_passes::{
     RenderGraphOfAPassList, StatesTheListsBeforeLeave,
@@ -112,7 +112,7 @@ impl PlannedPassList {
         states_left.extend(
             self.graph
                 .images_with_their_registrations()
-                .map(|(place, key, _)| (key, self.compiled.states_left[place])),
+                .map(|(place, key, _)| (key, self.state_left_in(place))),
         );
     }
 
@@ -121,8 +121,18 @@ impl PlannedPassList {
     pub(super) fn publish_the_states_it_leaves(&self) {
         for (place, _, registrations) in self.graph.images_with_their_registrations() {
             for registration in registrations {
-                registration.note_the_access_left(self.compiled.states_left[place].into());
+                let (state, written) = self.state_left_in(place);
+                registration.note_the_state_left(state, written);
             }
         }
+    }
+
+    /// The state the list leaves the resource at `place` among its graph's
+    /// in, with which of its levels and layers anything has written.
+    fn state_left_in(&self, place: usize) -> (SubresourceState, SubresourcesWritten) {
+        (
+            self.compiled.states_left[place],
+            self.compiled.written_after[place].clone(),
+        )
     }
 }

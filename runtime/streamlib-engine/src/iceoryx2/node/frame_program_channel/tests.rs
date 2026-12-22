@@ -48,7 +48,7 @@ fn fill_every_field(delta: &mut FrameProgramDelta) {
     delta.imported[3] = FrameProgramDeltaImportedSlot {
         pool: [0xAB; 16],
         slot: 5,
-        pad: 0,
+        ready_or_previous: 0,
         generation: 11,
     };
     for (place, byte) in delta.arena.iter_mut().enumerate() {

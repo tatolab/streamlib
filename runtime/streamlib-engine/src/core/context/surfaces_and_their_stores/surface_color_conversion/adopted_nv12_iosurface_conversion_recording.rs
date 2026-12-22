@@ -174,7 +174,7 @@ impl SurfaceColorConversionSession {
                 )
             },
             || {
-                source.note_the_access_left(TextureAccessLeft::read_in(
+                source.note_the_access_a_read_left(TextureAccessLeft::read_in(
                     LAYOUT_THE_CONVERSION_SAMPLES_IN,
                     VulkanStage::COMPUTE_SHADER,
                     VulkanAccess::SHADER_SAMPLED_READ,

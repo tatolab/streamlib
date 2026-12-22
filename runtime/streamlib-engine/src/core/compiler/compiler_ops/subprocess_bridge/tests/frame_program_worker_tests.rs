@@ -672,7 +672,7 @@ fn wait_until_the_bridge_has_read(bridge: &BridgeWithAFrameProgramChannel, bytes
 /// Fail-without-fix: an answer that carries no count reads zero, and a
 /// bridge that counts nothing reads zero after the declaration.
 #[test]
-fn each_tick_is_answered_with_the_bytes_its_bridge_read_from_the_helpers_socket() {
+fn each_tick_is_answered_with_the_bytes_its_bridge_read_from_the_helpers_sockets() {
     let mut bridge = BridgeWithAFrameProgramChannel::over(a_gpu_sandbox());
     let declared = bridge.declare_an_empty_program("counted");
     let declaration = serde_json::json!({
@@ -703,8 +703,8 @@ fn each_tick_is_answered_with_the_bytes_its_bridge_read_from_the_helpers_socket(
     let second = tick(2);
     assert_eq!(
         [
-            first.bytes_read_from_the_helpers_socket,
-            second.bytes_read_from_the_helpers_socket
+            first.bytes_read_from_the_helpers_sockets,
+            second.bytes_read_from_the_helpers_sockets
         ],
         [read_by_the_declaration; 2],
         "a tick travels in shared memory, so it adds no byte to the socket's count"
@@ -712,8 +712,8 @@ fn each_tick_is_answered_with_the_bytes_its_bridge_read_from_the_helpers_socket(
 
     assert_eq!(
         [
-            first.bytes_of_requests_read_from_the_helpers_socket,
-            second.bytes_of_requests_read_from_the_helpers_socket
+            first.bytes_of_requests_read_from_the_helpers_sockets,
+            second.bytes_of_requests_read_from_the_helpers_sockets
         ],
         [read_by_the_declaration; 2],
         "the declaration is a request the helper waits on an answer to"
@@ -725,11 +725,11 @@ fn each_tick_is_answered_with_the_bytes_its_bridge_read_from_the_helpers_socket(
     wait_until_the_bridge_has_read(&bridge, read_with_the_log_record);
     let third = tick(3);
     assert_eq!(
-        third.bytes_read_from_the_helpers_socket, read_with_the_log_record,
+        third.bytes_read_from_the_helpers_sockets, read_with_the_log_record,
         "a frame written between two ticks is counted in the second's answer"
     );
     assert_eq!(
-        third.bytes_of_requests_read_from_the_helpers_socket, read_by_the_declaration,
+        third.bytes_of_requests_read_from_the_helpers_sockets, read_by_the_declaration,
         "a log record is no request: the requests' count holds"
     );
 

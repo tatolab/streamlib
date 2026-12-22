@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import native_page_stand_in  # noqa: E402
 
-sys.modules["tatolab.browser._native"] = native_page_stand_in  # type: ignore[assignment]
+sys.modules["tatolab.browser._browser_native"] = native_page_stand_in  # type: ignore[assignment]
 
 
 @pytest.fixture(autouse=True)

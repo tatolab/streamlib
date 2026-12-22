@@ -11,9 +11,19 @@
 //! its reader names the version, and each tick reading it holds it with what
 //! its submission reads, so once the reader names another version the claim
 //! is let go only as the last submission that sampled the frame completes.
-//! A tick reads exactly the version it names: while the claim is held its
-//! producer cannot hand the slot out again, so the id never names newer
-//! pixels.
+//! A version read is never a newer one's pixels: while the claim is held its
+//! producer cannot hand the slot out again. A tick reads exactly the version it
+//! names, but for a frame named ready-or-previous, as below.
+//!
+//! A frame a delta marks ready-or-previous comes from a node on another rate,
+//! so the tick has nothing to wait for it with: while the GPU still writes it,
+//! the tick reads the version the slot read before instead, and the frame is
+//! leased as the one the slot awaits. The next tick to find the awaited
+//! version complete reads it. A version named while an earlier one is still
+//! awaited is not leased yet, so the slot always comes to a version that
+//! completes, however fast its producer names newer ones. A tick behind the
+//! step barrier reads what it names, so a stepped clock draws the same pictures
+//! every time.
 //!
 //! A program a released registration invalidates lets go of its leases
 //! lazily: at its next delta, which finds it invalidated or installs the
@@ -24,6 +34,7 @@
 use std::sync::Arc;
 
 use super::resources_of_a_list::ResourceKnownAtDeclaration;
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionSignaled;
 use crate::core::context::{
     FrameOfAGpuPoolSlotNotRead, GpuContextLimitedAccess, SurfaceClaimedAgainstProducerReuse,
 };
@@ -43,12 +54,28 @@ pub(super) struct ImportedVersionNamedByOneSlot {
     pub(super) lease: ImportedVersionLease,
 }
 
-/// The version each imported slot of one declaration of a program last
-/// named, by the import's place among the program's imports, each leased
-/// while its reader names it.
+/// A version one imported slot was handed while the GPU still wrote it, and
+/// the completion that ends the writes it had then: later work binding the
+/// frame does not hold it back.
+#[derive(Clone)]
+struct ImportedVersionAwaited {
+    version: ImportedVersionNamedByOneSlot,
+    its_writes: SurfaceCompletionSignaled,
+}
+
+/// The version one imported slot reads in a tick, and the newer one it awaits.
+#[derive(Clone)]
+pub(super) struct ImportedVersionReadByOneSlot {
+    pub(super) read: ImportedVersionNamedByOneSlot,
+    awaited: Option<ImportedVersionAwaited>,
+}
+
+/// The version each imported slot of one declaration of a program last read,
+/// by the import's place among the program's imports, each leased until its
+/// reader reads another.
 #[derive(Default)]
 pub(super) struct ImportedVersionsLeasedByEachSlot {
-    by_import: Vec<Option<ImportedVersionNamedByOneSlot>>,
+    by_import: Vec<Option<ImportedVersionReadByOneSlot>>,
 }
 
 impl ImportedVersionsLeasedByEachSlot {
@@ -56,27 +83,93 @@ impl ImportedVersionsLeasedByEachSlot {
     /// checked to be what `expected` names: the one the slot already leases
     /// where it names the same version, its lease shared and its generation
     /// read again from its claim-table row, or else the frame `named` names,
-    /// claimed as [`imported_frame_claimed`] claims it.
-    pub(super) fn version_named(
+    /// claimed as [`imported_frame_claimed`] claims it. A frame named
+    /// ready-or-previous whose writes the GPU has not completed is read only
+    /// where the slot read nothing of its pool and extent before, or where the
+    /// project's clock runs behind the step barrier: else the tick reads the
+    /// version the slot awaited, where that one has completed, or the one it
+    /// read before.
+    pub(super) fn version_read(
         &self,
         sandbox: &GpuContextLimitedAccess,
         import: usize,
         named: FrameProgramDeltaImportedSlot,
         expected: &ResourceKnownAtDeclaration,
-    ) -> Result<ImportedVersionNamedByOneSlot, FrameProgramTickRefusal> {
-        if let Some(Some(leased)) = self.by_import.get(import)
-            && leased.named == named
-        {
-            if frame_id_still_published(sandbox, named)? != leased.surface_id {
-                return Err(FrameProgramTickRefusal::ImportedFrameRetired);
+    ) -> Result<ImportedVersionReadByOneSlot, FrameProgramTickRefusal> {
+        let leased = self.by_import.get(import).and_then(Option::as_ref);
+        let awaited_before = leased.and_then(|leased| leased.awaited.as_ref());
+        let the_version_named = || {
+            let already_leased = leased
+                .map(|leased| &leased.read)
+                .into_iter()
+                .chain(awaited_before.map(|awaited| &awaited.version))
+                .find(|version| names_the_same_frame(&version.named, &named));
+            match already_leased {
+                Some(version)
+                    if frame_id_still_published(sandbox, named)? == version.surface_id =>
+                {
+                    Ok(version.clone())
+                }
+                Some(_) => Err(FrameProgramTickRefusal::ImportedFrameRetired),
+                None => {
+                    let (surface_id, claim) = imported_frame_claimed(sandbox, named, expected)?;
+                    Ok(ImportedVersionNamedByOneSlot {
+                        named,
+                        surface_id,
+                        lease: Arc::new(claim),
+                    })
+                }
             }
-            return Ok(leased.clone());
+        };
+        let read_as_named = || {
+            Ok(ImportedVersionReadByOneSlot {
+                read: the_version_named()?,
+                awaited: None,
+            })
+        };
+        let named_as_it_is_ready_or_the_previous = named.ready_or_previous != 0
+            && !sandbox
+                .host_inner()
+                .graphics_frames_in_flight_budget()
+                .holds_the_next_step_rather_than_drop();
+        let Some(leased) = leased.filter(|leased| {
+            named_as_it_is_ready_or_the_previous
+                && leased.read.named.pool == named.pool
+                && !names_the_same_frame(&leased.read.named, &named)
+                && frame_id_still_published(sandbox, leased.read.named).is_ok()
+        }) else {
+            return read_as_named();
+        };
+        let surface_id = frame_id_still_published(sandbox, named)?;
+        let Some(its_writes) = writes_the_gpu_has_not_completed(sandbox, &surface_id) else {
+            return read_as_named();
+        };
+        if !are_of_one_extent(sandbox, &leased.read.surface_id, &surface_id) {
+            return read_as_named();
         }
-        let (surface_id, claim) = imported_frame_claimed(sandbox, named, expected)?;
-        Ok(ImportedVersionNamedByOneSlot {
-            named,
-            surface_id,
-            lease: Arc::new(claim),
+        let awaiting_the_version_named = |its_writes| {
+            the_version_named().map(|version| {
+                Some(ImportedVersionAwaited {
+                    version,
+                    its_writes,
+                })
+            })
+        };
+        Ok(match awaited_before {
+            Some(awaited) if is_complete(&awaited.its_writes) => {
+                if names_the_same_frame(&awaited.version.named, &named) {
+                    return read_as_named();
+                }
+                ImportedVersionReadByOneSlot {
+                    read: awaited.version.clone(),
+                    awaited: awaiting_the_version_named(its_writes)?,
+                }
+            }
+            Some(_) => leased.clone(),
+            None => ImportedVersionReadByOneSlot {
+                read: leased.read.clone(),
+                awaited: awaiting_the_version_named(its_writes)?,
+            },
         })
     }
 
@@ -88,20 +181,77 @@ impl ImportedVersionsLeasedByEachSlot {
         self.by_import.clear();
     }
 
-    /// Lease `named_this_tick`, the version each import named in a tick
-    /// that ran, by the import's place, in place of those leased
-    /// before: a version an import no longer names is let go here, and held
+    /// Lease `read_this_tick`, the version each import read in a tick that
+    /// ran and the one it awaits, by the import's place, in place of those
+    /// leased before: a version an import reads no more is let go here, and held
     /// on only by the submissions still reading it. A claim holding no share
     /// of its frame keeps nothing from its producer, so it is not kept.
-    pub(super) fn lease_the_versions_named(
+    pub(super) fn lease_the_versions_read(
         &mut self,
-        named_this_tick: Vec<Option<ImportedVersionNamedByOneSlot>>,
+        read_this_tick: Vec<Option<ImportedVersionReadByOneSlot>>,
     ) {
-        self.by_import = named_this_tick
+        self.by_import = read_this_tick
             .into_iter()
-            .map(|named| named.filter(|leased| leased.lease.holds_a_share_of_the_frame()))
+            .map(|slot| slot.filter(|slot| slot.read.lease.holds_a_share_of_the_frame()))
             .collect();
     }
+}
+
+/// Whether `one` and `other` name one frame, however each may be read.
+fn names_the_same_frame(
+    one: &FrameProgramDeltaImportedSlot,
+    other: &FrameProgramDeltaImportedSlot,
+) -> bool {
+    (one.pool, one.slot, one.generation) == (other.pool, other.slot, other.generation)
+}
+
+/// The completion of the latest write submitted to the frame `surface_id`,
+/// while the GPU has yet to reach it, read without blocking; `None` for a
+/// frame with nothing submitted or no completion timeline, whose writer waited
+/// for it. A timeline that can't be read holds no tick back: the tick's own
+/// submission meets the failure.
+fn writes_the_gpu_has_not_completed(
+    sandbox: &GpuContextLimitedAccess,
+    surface_id: &str,
+) -> Option<SurfaceCompletionSignaled> {
+    let host_gpu_context = sandbox.host_inner();
+    let completion_timeline =
+        match host_gpu_context.producer_registered_texture_for_surface_id(surface_id) {
+            Some(registration) => registration.completion_timeline().cloned(),
+            None => host_gpu_context
+                .buffer_of_the_slot_in_the_parent_wide_map(surface_id)
+                .and_then(|buffer| buffer.completion_timeline().cloned()),
+        }?;
+    let value = completion_timeline.latest_submitted_write()?;
+    let its_writes = SurfaceCompletionSignaled {
+        completion_timeline,
+        value,
+    };
+    (!is_complete(&its_writes)).then_some(its_writes)
+}
+
+/// Whether the GPU has reached `completion`, a timeline that can't be read
+/// taken as reached.
+fn is_complete(completion: &SurfaceCompletionSignaled) -> bool {
+    completion
+        .completion_timeline
+        .has_reached(completion.value)
+        .unwrap_or(true)
+}
+
+/// Whether the frames `one` and `other` are textures of one extent, or
+/// neither is a texture registered here.
+fn are_of_one_extent(sandbox: &GpuContextLimitedAccess, one: &str, other: &str) -> bool {
+    let extent_of = |surface_id| {
+        sandbox
+            .host_inner()
+            .producer_registered_texture_for_surface_id(surface_id)
+            .map(|registration| {
+                let texture = registration.texture();
+                (texture.width(), texture.height())
+            })
+    };
+    extent_of(one) == extent_of(other)
 }
 
 /// The surface id of the frame `slot` names, claimed against its producer's

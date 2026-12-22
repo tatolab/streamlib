@@ -15,6 +15,7 @@
 
 mod barrier_planning;
 mod compiles_kept;
+mod depth_nothing_wrote;
 mod kept_for_each_subresource;
 mod kind_of_a_declared_access;
 mod order_of_the_lists;
@@ -36,20 +37,24 @@ use streamlib_consumer_rhi::VulkanLayout;
 
 use barrier_planning::BarrierBatchBeingPlanned;
 pub(crate) use compiles_kept::{CompileFound, RenderGraphCompilesKept};
+use depth_nothing_wrote::with_each_clear_of_depth_nothing_wrote_a_write;
 use kept_for_each_subresource::Reached;
 pub(crate) use kind_of_a_declared_access::{kind_of_the_access, shader_stages_of};
 pub(crate) use order_of_the_lists::{ReadsAndWritesOfAGraph, order_of_the_lists};
 #[cfg(test)]
 pub(crate) use pass_order::{dependencies_between_the_passes, keeps_every_dependency};
 pub(crate) use rendering_scopes::RenderingScope;
-use rendering_scopes::{draws_over_what_the_other_drew, storing_what_is_read_after, targets_of};
+use rendering_scopes::{
+    draws_over_what_the_other_drew, storing_what_is_read_after, targets_of,
+    writes_depth_the_scope_only_tests,
+};
 use scope_of_an_access::AccessScope;
 pub(crate) use scope_of_an_access::{
     GraphAccessKind, TargetLoad, TargetStore, scope_of, where_a_later_reader_reads_a_buffer,
     where_a_later_reader_reads_an_image_in,
 };
 use state_of_each_resource::StateOfOneResource;
-pub(crate) use subresource_states::{BarrierNeeded, SubresourceState};
+pub(crate) use subresource_states::{BarrierNeeded, SubresourceState, SubresourcesWritten};
 use what_a_pass_needs::{NeedsOfAPass, what_the_pass_needs};
 use what_is_read_after::passes_whose_writes_are_read;
 
@@ -105,6 +110,8 @@ pub(crate) struct GraphResource {
     pub(crate) aspect: ImageAspect,
     /// The state every subresource enters the graph in.
     pub(crate) entry: SubresourceState,
+    /// Which subresources anything wrote before the graph.
+    pub(crate) written_before: SubresourcesWritten,
     /// The layout an image rests in for its readers.
     pub(crate) rests_in: VulkanLayout,
     pub(crate) after_the_graph: AfterTheGraph,
@@ -139,6 +146,7 @@ impl GraphResource {
             array_layers,
             aspect,
             entry,
+            written_before,
             rests_in,
             after_the_graph,
         } = self;
@@ -147,15 +155,14 @@ impl GraphResource {
             && *array_layers == other.array_layers
             && *aspect == other.aspect
             && *entry == other.entry
+            && *written_before == other.written_before
             && *rests_in == other.rests_in
             && *after_the_graph == other.after_the_graph
     }
 
-    /// Whether what it holds as it enters is what something wrote, for a pass
-    /// of the graph to read.
-    fn holds_something_as_it_enters(&self) -> bool {
+    /// Whether a pass of the graph may read what it held before the graph.
+    fn may_be_read_as_it_enters(&self) -> bool {
         self.after_the_graph != AfterTheGraph::HeldForThePassesAlone
-            && !self.entry.was_never_written()
     }
 
     fn subresource_count(&self) -> usize {
@@ -339,6 +346,9 @@ pub(crate) struct CompiledRenderGraph {
     pub(crate) rendering_scopes: Vec<RenderingScope>,
     /// The state each resource is left in, by its place among the graph's.
     pub(crate) states_left: Vec<SubresourceState>,
+    /// Which subresources of each resource anything has written once the
+    /// graph ran, by its place among the graph's.
+    pub(crate) written_after: Vec<SubresourcesWritten>,
     /// What the passes that run read and write, for the lists of one compile
     /// to be ordered by.
     pub(crate) reads_and_writes: ReadsAndWritesOfAGraph,
@@ -356,6 +366,7 @@ impl CompiledRenderGraph {
             attachment_starts,
             rendering_scopes,
             states_left: _,
+            written_after: _,
             reads_and_writes: _,
         } = self;
         *order == other.order
@@ -405,11 +416,12 @@ impl WhyAPassIsRefused {
                 format!("level {level} of layer {layer} of {surface_id:?} is named in two layouts")
             }
             WhatIsWrongWithAnAccess::NothingToFillTheChainFrom => format!(
-                "surface {surface_id} has never been written, so its level 0 holds nothing to \
+                "surface {surface_id} has never been written where the pass reads it, so its level 0 holds nothing to \
                  fill the chain from"
             ),
             WhatIsWrongWithAnAccess::NoPixelsToCopy => format!(
-                "surface {surface_id} has never been written, so it holds no pixels to copy"
+                "surface {surface_id} has never been written where the pass reads it, so it holds \
+                 no pixels to copy"
             ),
         }
     }
@@ -450,6 +462,7 @@ fn compile_the_passes(
     order: Vec<usize>,
     may_move_up: MayAPassMoveUp,
 ) -> Result<CompiledRenderGraph, RenderGraphRefused> {
+    let graph = &*with_each_clear_of_depth_nothing_wrote_a_write(graph, &order);
     let mut place_among_the_needs = vec![None; graph.resources.len()];
     let needs_of_each_pass = graph
         .passes
@@ -516,6 +529,7 @@ impl<'graph> PassesCompiledSoFar<'graph> {
         may_move_up: MayAPassMoveUp,
     ) -> Option<usize> {
         let latest = &self.graph.passes[*self.order.last()?];
+        let opened_it = &self.graph.passes[self.order[self.rendering_scopes.last()?.start]];
         let candidates = match may_move_up {
             MayAPassMoveUp::ToShareARenderingScope => to_run,
             #[cfg(test)]
@@ -523,6 +537,7 @@ impl<'graph> PassesCompiledSoFar<'graph> {
         };
         candidates.iter().enumerate().position(|(place, &pass)| {
             draws_over_what_the_other_drew(&self.graph.passes[pass], latest)
+                && !writes_depth_the_scope_only_tests(&self.graph.passes[pass], opened_it)
                 && self.needs_no_barrier_but_on_its_targets(pass)
                 && to_run[..place].iter().all(|&passed| {
                     self.needs_of_each_pass[passed]
@@ -616,6 +631,12 @@ impl<'graph> PassesCompiledSoFar<'graph> {
                 .states
                 .iter()
                 .map(StateOfOneResource::standing_for_every_subresource)
+                .collect(),
+            written_after: self
+                .states
+                .iter()
+                .zip(&self.graph.resources)
+                .map(|(state, resource)| state.subresources_written(resource))
                 .collect(),
         }
     }

@@ -50,7 +50,7 @@ from tatolab.sdk import (
     node,
 )
 
-from ._native import HostCameraBackend
+from ._virtualcamera_native import HostCameraBackend
 from .host_camera_presentation import HostCameraPresentation
 from .upstream_frame_rate import (
     FirstFrameOfAnExtentAwaitingItsRate,

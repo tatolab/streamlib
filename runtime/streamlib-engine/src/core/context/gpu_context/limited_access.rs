@@ -141,6 +141,30 @@ impl GpuContextLimitedAccess {
     where
         F: FnOnce(&GpuContextFullAccess) -> Result<T>,
     {
+        self.escalate_then(f, GpuContext::wait_device_idle)
+    }
+
+    /// [`Self::escalate`] for an `allocate` that submits no GPU work: once it
+    /// returns there is nothing of its own to wait for, so this waits for no
+    /// other work on the device either, and holds up no queue. One that
+    /// submits any must use [`Self::escalate`].
+    pub(crate) fn escalate_to_allocate_with_no_gpu_work<F, T>(&self, allocate: F) -> Result<T>
+    where
+        F: FnOnce(&GpuContextFullAccess) -> Result<T>,
+    {
+        self.escalate_then(allocate, |_| Ok(()))
+    }
+
+    /// Run `f` with full access behind the escalate gate, then
+    /// `wait_for_the_gpu` before the gate opens.
+    fn escalate_then<F, T>(
+        &self,
+        f: F,
+        wait_for_the_gpu: impl FnOnce(&GpuContext) -> Result<()>,
+    ) -> Result<T>
+    where
+        F: FnOnce(&GpuContextFullAccess) -> Result<T>,
+    {
         let inner = self.host_inner();
         let lock_start = std::time::Instant::now();
         let _gate_guard = inner.escalate_gate().enter_scoped();
@@ -156,7 +180,7 @@ impl GpuContextLimitedAccess {
         let closure_duration_ns = closure_start.elapsed().as_nanos() as u64;
 
         let wait_start = std::time::Instant::now();
-        let wait_result = inner.wait_device_idle();
+        let wait_result = wait_for_the_gpu(inner);
         let wait_idle_ns = wait_start.elapsed().as_nanos() as u64;
 
         tracing::trace!(

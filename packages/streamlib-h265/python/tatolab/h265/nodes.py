@@ -34,7 +34,7 @@ from tatolab.sdk import (
     node,
 )
 
-from . import _native
+from . import _h265_native
 
 VIDEO_INPUT_PORT = "video"
 ENCODED_VIDEO_OUTPUT_PORT = "encoded_video"
@@ -178,7 +178,7 @@ def H265Encoder(
     del video, encoded_video
     # Both ports go to the thread, which creates the owned device itself, so its start-up
     # never spends the helper's start-up budget.
-    encoding_thread = _native.H265EncoderThread(
+    encoding_thread = _h265_native.H265EncoderThread(
         ctx.open_module_host_table(
             input_ports=[VIDEO_INPUT_PORT], output_ports=[ENCODED_VIDEO_OUTPUT_PORT]
         )
@@ -289,13 +289,13 @@ def H265Decoder(
     del encoded_video, video
     # Both ports go to the thread, which creates the owned device itself, so its start-up
     # never spends the helper's start-up budget.
-    decoding_thread = _native.H265DecoderThread(
+    decoding_thread = _h265_native.H265DecoderThread(
         ctx.open_module_host_table(
             input_ports=[ENCODED_VIDEO_OUTPUT_PORT], output_ports=[VIDEO_INPUT_PORT]
         )
     )
 
-    def open_a_session() -> "_native.H265DecodeSession":
+    def open_a_session() -> "_h265_native.H265DecodeSession":
         bound_width, bound_height = decoded_picture_buffer_bound(max_width.get(), max_height.get())
         return decoding_thread.open_session(
             max_width=bound_width, max_height=bound_height, color_space=input_color_space.get()

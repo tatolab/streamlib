@@ -133,7 +133,7 @@ start_the_fixture_relay "$OUTPUT_DIR/relay.log" "$RUNTIME_STATE_HOME/relay" \
 say "Relay:             $FIXTURE_RELAY_URL"
 
 if ! STREAMLIB_FIXTURE_RELAY_URL="$FIXTURE_RELAY_URL" \
-    RUST_LOG="${RUST_LOG:-warn,streamlib=info,streamlib_media_builtins=info,_native=info,tatolab_module=info}" \
+    RUST_LOG="${RUST_LOG:-warn,streamlib=info,streamlib_media_builtins=info,_h264_native=info,tatolab_module=info}" \
         start_the_fixture_runtime "$LOG_FILE" "$RUNTIME_STATE_HOME"; then
     fail "could not start the runtime the project runs on"
 fi

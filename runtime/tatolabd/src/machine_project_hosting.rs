@@ -451,8 +451,9 @@ fn tear_the_engine_down(
     if !teardowns_abandoned_by_their_watchdogs.is_empty() || !abandoned_node_threads.is_empty() {
         // The report goes straight to the real standard error, because the
         // forgotten engine never drops its hold on the process logging
-        // pathway, which is what gives the standard streams back.
-        engine.stop_intercepting_the_standard_streams();
+        // pathway, which is what writes the last records and gives the
+        // standard streams back.
+        engine.let_go_of_the_process_logging();
         std::mem::forget(projects_loaded_at_or_after_the_machine_shutdown_request);
         std::mem::forget(engine);
         return if teardowns_abandoned_by_their_watchdogs.is_empty() {
@@ -476,7 +477,7 @@ fn tear_the_engine_down(
         Err(still_referenced_engine) => {
             // Its stdio interceptor is still installed, so the report would
             // otherwise land in the intercept pipe and die with the process.
-            still_referenced_engine.stop_intercepting_the_standard_streams();
+            still_referenced_engine.let_go_of_the_process_logging();
             std::mem::forget(still_referenced_engine);
             EngineTeardownOutcome::StillReferenced(
                 "engine teardown left a live reference behind, so its threads were not joined"

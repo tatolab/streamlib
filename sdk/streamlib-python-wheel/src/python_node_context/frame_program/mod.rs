@@ -7,6 +7,8 @@
 //! as the declaration's reply lays it out, with nothing sent over the
 //! helper's socket.
 
+#[cfg(test)]
+mod another_rate_tests;
 mod answered;
 mod declaration;
 mod declaration_pass_recording;
@@ -38,11 +40,10 @@ mod tests;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use parking_lot::Mutex;
-use pyo3::create_exception;
-use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyAttributeError, PyImportError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use streamlib::sdk::context::GpuPoolSlotFrameDescriptorBody;
 use streamlib::sdk::iceoryx2::FrameProgramPassEnableBits;
@@ -63,15 +64,61 @@ pub(crate) use handles::{
 use handles::DeclarationOfAProgram;
 use layout::RetainedDeclarationReplied;
 
-create_exception!(
-    tatolab.runtime._engine,
-    FrameProgramRefused,
-    PyRuntimeError,
-    "The engine refused a frame program's declaration, or one of its frames: the message names \
-     the program, what was refused and why. A refused declaration leaves the program as it was; \
-     a frame stale against the program's latest declaration, or of a program a released kernel \
-     or surface invalidated, is refused naming it."
-);
+/// `tatolab.sdk.FrameProgramRefused`, which a refused declaration or frame
+/// raises, so a package catches it by type.
+fn frame_program_refused_class(python: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+    python
+        .import("tatolab.sdk._frame_program_refused")?
+        .getattr("FrameProgramRefused")
+}
+
+/// The refusal of `program` for `reason` as an exception of `refused_class`. A
+/// project's SDK may be older than that class: the refusal is then a
+/// `RuntimeError` with the same message, `reason` and `refused_resource`.
+fn a_refusal_raised_as(
+    python: Python<'_>,
+    refused_class: PyResult<Bound<'_, PyAny>>,
+    program: &str,
+    reason: &str,
+    refused_resource: Option<&str>,
+) -> PyErr {
+    static WARNED_OF_AN_OLDER_SDK: AtomicBool = AtomicBool::new(false);
+
+    let not_made = match refused_class {
+        Ok(class) => {
+            return class
+                .call1((program, reason, refused_resource))
+                .map_or_else(|not_made| not_made, PyErr::from_value);
+        }
+        Err(not_made) => not_made,
+    };
+    if !not_made.is_instance_of::<PyImportError>(python)
+        && !not_made.is_instance_of::<PyAttributeError>(python)
+    {
+        return not_made;
+    }
+    if !WARNED_OF_AN_OLDER_SDK.swap(true, Ordering::Relaxed) {
+        tracing::warn!(
+            program,
+            %not_made,
+            "a frame program's refusal is raised as a RuntimeError, as each after it: this \
+             project's SDK has no FrameProgramRefused"
+        );
+    }
+    let refusal = PyRuntimeError::new_err(format!("frame program {program:?}: {reason}"));
+    let raised = refusal.value(python);
+    if let Err(attribute_refused) = raised
+        .setattr("reason", reason)
+        .and_then(|()| raised.setattr("refused_resource", refused_resource))
+    {
+        tracing::warn!(
+            program,
+            %attribute_refused,
+            "a frame program's refusal is raised without its reason or resource"
+        );
+    }
+    refusal
+}
 
 /// The number the next frame program made in this process is told apart by.
 static NEXT_FRAME_PROGRAM_NUMBER: AtomicU64 = AtomicU64::new(1);
@@ -300,30 +347,21 @@ impl PythonFrameProgram {
 
     /// The refusal of this program for `why`, naming `resource`, the name its
     /// declaration gave the texture the engine refused, where one was: the
-    /// raised `FrameProgramRefused` carries `why` as its `reason` and
-    /// `resource` as its `refused_resource`. Where Python refuses either
-    /// attribute, the refusal is raised without it.
+    /// SDK's `FrameProgramRefused`, or a `RuntimeError` saying the same where
+    /// the project's SDK has no such class.
     pub(crate) fn refused_naming_a_resource(
         &self,
         python: Python<'_>,
         why: impl std::fmt::Display,
         resource: Option<&str>,
     ) -> PyErr {
-        let reason = why.to_string();
-        let refusal =
-            FrameProgramRefused::new_err(format!("frame program {:?}: {reason}", self.name));
-        let raised = refusal.value(python);
-        if let Err(attribute_refused) = raised
-            .setattr("reason", reason.as_str())
-            .and_then(|()| raised.setattr("refused_resource", resource))
-        {
-            tracing::warn!(
-                program = self.name,
-                %attribute_refused,
-                "a frame program's refusal is raised without its reason or resource"
-            );
-        }
-        refusal
+        a_refusal_raised_as(
+            python,
+            frame_program_refused_class(python),
+            &self.name,
+            &why.to_string(),
+            resource,
+        )
     }
 }
 

@@ -67,6 +67,8 @@ mod a_checkout_of_an_acquired_texture_waits_for_its_write_tests;
 #[cfg(target_os = "linux")]
 mod a_copy_or_a_mip_chain_fill_alone_is_answered_at_its_submit_tests;
 #[cfg(target_os = "linux")]
+mod a_depth_target_only_tested_tests;
+#[cfg(target_os = "linux")]
 mod a_dispatch_writing_a_tensor_answered_at_its_submit_tests;
 #[cfg(target_os = "linux")]
 mod a_frame_past_the_budget_tests;
@@ -75,6 +77,8 @@ mod a_frame_program_declared_tests;
 mod a_frame_read_across_rates_tests;
 #[cfg(target_os = "linux")]
 mod a_helper_torn_down_while_its_batch_runs_tests;
+#[cfg(target_os = "linux")]
+mod a_level_or_face_nothing_wrote_tests;
 #[cfg(target_os = "linux")]
 mod a_list_of_draws_dispatches_and_copies_tests;
 mod a_never_written_previous_view_reads_its_fallback_tests;
@@ -90,6 +94,7 @@ mod a_pixel_buffer_handed_out_as_a_raw_handle_tests;
 mod a_pixel_buffer_written_once_the_gpu_read_it_tests;
 #[cfg(target_os = "linux")]
 mod a_pool_slot_a_completed_batch_held_is_rehanded_tests;
+mod a_program_declared_before_its_kernel_is_registered_tests;
 #[cfg(target_os = "linux")]
 mod a_raster_pass_reads_what_a_compute_pass_wrote_tests;
 #[cfg(target_os = "linux")]

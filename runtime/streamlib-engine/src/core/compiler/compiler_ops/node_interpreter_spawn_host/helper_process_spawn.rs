@@ -6,6 +6,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Instant;
 
+use crate::core::bytes_read_from_a_helper_process::BytesReadFromAHelperProcess;
 use crate::core::child_process_lifetime::{
     detach_child_from_the_terminal_and_bind_its_lifetime_to_ours,
     give_the_child_no_descriptor_beyond_stdio,
@@ -420,6 +421,7 @@ impl NodeInterpreterSpawnHost {
             ));
         }
 
+        let bytes_read_from_the_helper = BytesReadFromAHelperProcess::of_the_process(child.id());
         self.child = Some(child);
         let escalate_transport_parent_ends = escalate_transport.into_parent_ends();
         let bridge = SubprocessBridge::new(
@@ -444,6 +446,7 @@ impl NodeInterpreterSpawnHost {
                     )),
                 ),
                 project_clock_of_the_node: Some(Arc::clone(&ctx.host_base().project_clock)),
+                bytes_read_from_the_helper,
                 ..self.what_the_node_reaches.clone()
             },
             Some(ctx.host_base().iceoryx2_node().clone()),

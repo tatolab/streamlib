@@ -145,6 +145,17 @@ fn a_delta_of_a_stale_epoch_is_refused_by_name() {
     assert_eq!((refused.epoch, refused.current_epoch), (1, 2));
     helper.assert_every_pixel_of_is("stale-target", BLUE_RGBA, "a stale delta runs nothing");
 
+    for past in [3, 2] {
+        let mut of_a_past_tick = a_delta_of(&second, past);
+        with_the_color(&mut of_a_past_tick, &second, 0, RED);
+        assert_eq!(
+            refusal_of(&helper.tick(&of_a_past_tick)),
+            Some(FrameProgramTickRefusal::TickAlreadyPast),
+            "tick {past}, handed in after tick 3"
+        );
+    }
+    helper.assert_every_pixel_of_is("stale-target", BLUE_RGBA, "a past tick runs nothing");
+
     let same_again = helper.declare_ok(a_painting_into(&helper, "scene", "stale-target", GREEN));
     assert_eq!(
         same_again.epoch, 2,

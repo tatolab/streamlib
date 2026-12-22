@@ -33,20 +33,22 @@ use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use crate::core::bytes_read_from_a_helper_process::BytesReadFromAHelperProcess;
 use crate::core::context::GpuContextLimitedAccess;
 use crate::core::error::{Error, Result};
 use crate::core::logging::carrying_this_threads_project_log_route_entry_and_reading_a_helper_pipe;
 use crate::core::nodes::{
     LinksAwaitingTheirOutOfProcessWireReply, OutOfProcessCommandId, OutOfProcessLinkWireOutcome,
 };
-use crate::vulkan::rhi::this_threads_host_waits_on_gpu_work;
+use crate::vulkan::rhi::timing_this_threads_host_waits_on_gpu_work;
 
 use super::subprocess_escalate::handle_lifecycle::{
     EscalateHandleRegistry, release_everything_a_torn_down_helper_held,
 };
 use super::subprocess_escalate::{
-    ESCALATE_OP_ANSWERED_BY_NOTHING, ESCALATE_OPS_BUILDING_A_KERNEL, WhatAHelperPlacedNodeReaches,
-    process_bridge_message, shared_native_service_lease::SharedNativeServiceLeasesOfOneHelper,
+    ESCALATE_OP_ANSWERED_BY_NOTHING, ESCALATE_OP_DECLARING_A_FRAME_PROGRAM,
+    ESCALATE_OPS_BUILDING_A_KERNEL, WhatAHelperPlacedNodeReaches, process_bridge_message,
+    shared_native_service_lease::SharedNativeServiceLeasesOfOneHelper,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use subprocess_bridge_frame_program_worker::{
@@ -366,11 +368,8 @@ struct ParentSideOfOneSubprocessBridgeSharedByItsThreads {
     /// The id the next command expecting an answer goes out with, shared by
     /// lifecycle commands and link wiring so one id never names two commands.
     next_out_of_process_command_id: AtomicU64,
-    /// Every byte the reader has read from the subprocess's socket.
-    bytes_read_from_the_subprocess: Arc<AtomicU64>,
-    /// Of those, the bytes of the requests the subprocess waits on an answer
-    /// to, each frame's length prefix and JSON.
-    bytes_of_requests_read_from_the_subprocess: AtomicU64,
+    /// What the engine has read from the subprocess over all of its sockets.
+    bytes_read_from_the_subprocess: Arc<BytesReadFromAHelperProcess>,
     /// The inbound links from nodes on the project's beat last written to this
     /// subprocess as those its node waits on, so the same set is never sent
     /// twice and the step ledger reads what the node was told.
@@ -414,9 +413,18 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
             contents_edits_awaiting_their_answer: ContentsEditsAwaitingTheirAnswer::default(),
             next_out_of_process_command_id: AtomicU64::new(1),
             bytes_read_from_the_subprocess: Arc::default(),
-            bytes_of_requests_read_from_the_subprocess: AtomicU64::new(0),
             beat_inbound_link_ids_told: parking_lot::Mutex::new(None),
         })
+    }
+
+    /// Count what is read from the subprocess on `bytes_read_from_the_subprocess`,
+    /// which whatever else reads from it counts on too.
+    fn counting_what_is_read_on(
+        mut self,
+        bytes_read_from_the_subprocess: Arc<BytesReadFromAHelperProcess>,
+    ) -> Self {
+        self.bytes_read_from_the_subprocess = bytes_read_from_the_subprocess;
+        self
     }
 
     fn mint_an_out_of_process_command_id(&self) -> OutOfProcessCommandId {
@@ -428,24 +436,6 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
 
     fn the_subprocess_was_given_up_on(&self) -> bool {
         self.the_subprocess_was_given_up_on.load(Ordering::SeqCst)
-    }
-
-    /// Every byte the reader has read from the subprocess's socket.
-    fn bytes_read_from_the_subprocess(&self) -> u64 {
-        self.bytes_read_from_the_subprocess.load(Ordering::Relaxed)
-    }
-
-    /// The bytes of the requests awaiting an answer the reader has read from
-    /// the subprocess's socket.
-    fn bytes_of_requests_read_from_the_subprocess(&self) -> u64 {
-        self.bytes_of_requests_read_from_the_subprocess
-            .load(Ordering::Relaxed)
-    }
-
-    /// Count a request of `bytes` on the socket, its length prefix included.
-    fn count_a_request_read(&self, bytes: u64) {
-        self.bytes_of_requests_read_from_the_subprocess
-            .fetch_add(bytes, Ordering::Relaxed);
     }
 
     /// Give the subprocess up and refuse every link it still owed an answer
@@ -605,10 +595,12 @@ impl SubprocessBridge {
                 "failed to clone escalate socketpair for reader: {e}"
             ))
         })?;
-        let parent_side = Arc::new(ParentSideOfOneSubprocessBridgeSharedByItsThreads::over(
-            stream,
-            node_run_id,
-        )?);
+        let parent_side = Arc::new(
+            ParentSideOfOneSubprocessBridgeSharedByItsThreads::over(stream, node_run_id)?
+                .counting_what_is_read_on(Arc::clone(
+                    &what_the_node_reaches.bytes_read_from_the_helper,
+                )),
+        );
         let registry = EscalateHandleRegistry::for_a_helper_whose_output_links_keep(
             Arc::clone(&what_the_node_reaches.output_frames_kept_by_its_output_links),
             Arc::clone(&what_the_node_reaches.failure_the_node_reported_of_itself),
@@ -722,13 +714,19 @@ impl SubprocessBridge {
         self.lifecycle_commands.abandon_the_reply_to(sent);
     }
 
-    /// Send `stop` then `teardown`, after abandoning every reply still owed.
+    /// Send `stop` then `teardown`, after abandoning every reply still owed, and
+    /// refuse the shared native service lease the helper's callback may be
+    /// waiting on, so that callback returns to the `stop` behind it.
     pub(crate) fn send_the_shutdown_commands(
         &self,
         shutdown_commands_sent: &mut ShutdownCommandsSent,
     ) -> Result<()> {
-        self.lifecycle_commands
-            .send_the_shutdown_commands(shutdown_commands_sent)
+        let sent = self
+            .lifecycle_commands
+            .send_the_shutdown_commands(shutdown_commands_sent);
+        self.shared_native_service_leases
+            .give_up_waiting_as_the_helper_stops();
+        sent
     }
 
     /// Wait up to `slice` for the reply to `command`; waiting on `teardown`
@@ -753,11 +751,11 @@ impl SubprocessBridge {
         self.parent_side.the_subprocess_was_given_up_on()
     }
 
-    /// A diagnostic: every byte the bridge's reader has read from its
-    /// helper's socket, the count each frame program tick's answer carries.
+    /// A diagnostic: every byte the engine has read from its helper's
+    /// sockets, the count each frame program tick's answer carries.
     #[cfg(test)]
     fn bytes_read_from_its_helper(&self) -> u64 {
-        self.parent_side.bytes_read_from_the_subprocess()
+        self.parent_side.bytes_read_from_the_subprocess.every_byte()
     }
 
     /// Tear the bridge down as dropping it does, handing back its threads to
@@ -809,13 +807,10 @@ fn the_engines_escalate_request_dispatch(
     node_run_id: String,
 ) -> EscalateRequestDispatch {
     Arc::new(move |frame| {
-        let waited_before = this_threads_host_waits_on_gpu_work();
-        let answered = process_bridge_message(&sandbox, &registry, &what_the_node_reaches, frame);
-        log_a_host_wait_on_the_gpu(
-            &node_run_id,
-            op_of(frame),
-            this_threads_host_waits_on_gpu_work() - waited_before,
-        );
+        let (answered, waited) = timing_this_threads_host_waits_on_gpu_work(|| {
+            process_bridge_message(&sandbox, &registry, &what_the_node_reaches, frame)
+        });
+        log_a_host_wait_on_the_gpu(&node_run_id, op_of(frame), waited);
         answered
     })
 }
@@ -834,6 +829,10 @@ impl Drop for SubprocessBridge {
         // The frame program worker is woken from its wait to see the give-up, and
         // runs no tick after the wait for its running one below.
         self.parent_side.shut_the_socket_down();
+        // The native escalate worker may be waiting on a service for a helper that is
+        // gone, and whoever joins that worker would wait with it.
+        self.shared_native_service_leases
+            .give_up_waiting_as_the_helper_stops();
         // Woken to find the helper given up on, and any tick it runs waited
         // out, so no tick runs while the release below lets go of what ticks
         // read.
@@ -968,6 +967,7 @@ fn write_serialized_frame<W: Write>(writer: &mut W, bytes: &[u8]) -> std::io::Re
     writer.flush()
 }
 
+#[cfg(test)]
 fn read_frame<R: Read>(reader: &mut R) -> Result<serde_json::Value> {
     read_frame_and_its_bytes(reader).map(|(frame, _)| frame)
 }

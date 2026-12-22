@@ -381,7 +381,7 @@ impl GpuContext {
                 },
                 |(upload, _upload_in_flight)| {
                     for registration in &written {
-                        registration.note_the_access_left(
+                        registration.note_the_access_an_upload_of_its_first_level_left(
                             TextureAccessLeft::visible_to_every_later_command(
                                 upload.final_texture_layout,
                             ),

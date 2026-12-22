@@ -164,3 +164,16 @@ def test_asked_to_record_each_frame_a_still_camera_records_its_period_wait_earli
         assert record["pass_building_ms"] >= PassListStandIn.BUILDING_MS, "the list's time and the batch's"
         assert record["submission_began_ns"] == PassListStandIn.SENT_NS
         assert record["submission_ended_ns"] == PassListStandIn.RETURNED_NS
+
+
+def test_a_frame_of_more_passes_than_the_engine_times_records_its_whole_gpu_time(
+    tmp_path: Path, frames_logged: "list[dict[str, Any]]", monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(PassListStandIn, "PASSES_WITHOUT_A_TIME", 9)
+    each_frame, ctx, states, _, _ = a_scene_render(record_each_frame=ValueInput(True))
+    states.waiting.append(SceneState(str(a_room_seen_through(tmp_path, ""))))
+    for _ in range(2):
+        each_frame(ctx)
+
+    assert "gpu_ms" not in frames_logged[0]
+    assert frames_logged[1]["gpu_ms"] == PassListStandIn.GPU_EXECUTION_MS, "not the sum of the passes timed"

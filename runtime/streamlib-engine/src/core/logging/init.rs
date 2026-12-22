@@ -74,28 +74,23 @@ static PROCESS_LOGGING_PATHWAY: Mutex<ProcessLoggingPathwayInstallation> =
 /// to intercept them). Dropping the last hold restores them and waits for the
 /// drain worker to write every queued record.
 pub struct ProcessLoggingPathwayHold {
-    pathway: Option<Arc<ProcessLoggingPathway>>,
+    /// `None` where the host owns logging, and once let go of.
+    pathway: Mutex<Option<Arc<ProcessLoggingPathway>>>,
 }
 
 impl ProcessLoggingPathwayHold {
-    /// Hand fds 1 and 2 back to the process now, before this hold drops.
-    ///
-    /// For an engine that is never dropped, so whatever the process writes to
-    /// its standard streams on its way out — an error naming what kept the
-    /// engine alive — reaches them rather than a reader that may not forward
-    /// it before the process ends. Idempotent.
-    pub fn stop_intercepting_the_standard_streams(&self) {
-        #[cfg(unix)]
-        if let Some(pathway) = &self.pathway {
-            let stdio_interceptor = pathway.holds.lock().stdio_interceptor.take();
-            drop(stdio_interceptor);
-        }
+    /// Whether this hold has not been let go of.
+    #[cfg(test)]
+    pub(crate) fn is_held(&self) -> bool {
+        self.pathway.lock().is_some()
     }
-}
 
-impl Drop for ProcessLoggingPathwayHold {
-    fn drop(&mut self) {
-        let Some(pathway) = self.pathway.take() else {
+    /// Let go of the pathway now, as dropping this hold does, for an engine
+    /// that is never dropped: every other hold keeps the standard streams
+    /// intercepted, and the last gives them back. The later drop, if any, then
+    /// does nothing.
+    pub(crate) fn let_go(&self) {
+        let Some(pathway) = self.pathway.lock().take() else {
             return;
         };
         #[cfg(unix)]
@@ -124,6 +119,12 @@ impl Drop for ProcessLoggingPathwayHold {
     }
 }
 
+impl Drop for ProcessLoggingPathwayHold {
+    fn drop(&mut self) {
+        self.let_go();
+    }
+}
+
 /// Install the process's logging pathway as the **global** tracing
 /// subscriber the first time it is called, and hold it. The pathway is the
 /// process's, kept for its life: a later call holds the one already
@@ -140,7 +141,9 @@ pub fn hold_the_process_logging_pathway(
         match &*installation {
             ProcessLoggingPathwayInstallation::Installed(pathway) => Arc::clone(pathway),
             ProcessLoggingPathwayInstallation::DeferredToTheHost => {
-                return Ok(ProcessLoggingPathwayHold { pathway: None });
+                return Ok(ProcessLoggingPathwayHold {
+                    pathway: Mutex::new(None),
+                });
             }
             ProcessLoggingPathwayInstallation::NotInstalled if host_owns_logging() => {
                 *installation = ProcessLoggingPathwayInstallation::DeferredToTheHost;
@@ -156,7 +159,9 @@ pub fn hold_the_process_logging_pathway(
                         DEFER_LOGGING_TO_HOST_ENV,
                     );
                 }
-                return Ok(ProcessLoggingPathwayHold { pathway: None });
+                return Ok(ProcessLoggingPathwayHold {
+                    pathway: Mutex::new(None),
+                });
             }
             ProcessLoggingPathwayInstallation::NotInstalled => {
                 let pathway = Arc::new(install_the_process_logging_pathway(config)?);
@@ -166,6 +171,12 @@ pub fn hold_the_process_logging_pathway(
         }
     };
 
+    Ok(one_more_hold_on(pathway))
+}
+
+/// Hold `pathway` once more, its first hold intercepting the standard streams
+/// where it was installed to.
+fn one_more_hold_on(pathway: Arc<ProcessLoggingPathway>) -> ProcessLoggingPathwayHold {
     let mut holds = pathway.holds.lock();
     holds.hold_count += 1;
     #[cfg(unix)]
@@ -181,9 +192,9 @@ pub fn hold_the_process_logging_pathway(
         };
     }
     drop(holds);
-    Ok(ProcessLoggingPathwayHold {
-        pathway: Some(pathway),
-    })
+    ProcessLoggingPathwayHold {
+        pathway: Mutex::new(Some(pathway)),
+    }
 }
 
 fn install_the_process_logging_pathway(
@@ -481,5 +492,58 @@ mod secret_carrying_records_tests {
                 ("web_transport_moqx".to_string(), Level::DEBUG),
             ]
         );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use serial_test::serial;
+
+    use super::*;
+
+    /// An engine kept for the life of the process lets go of its hold, so it
+    /// neither ends the capture another engine holds nor keeps a later engine
+    /// from starting its own.
+    #[test]
+    #[serial]
+    fn a_hold_let_go_of_leaves_the_capture_to_the_other_holds() {
+        let config = StreamlibLoggingConfig {
+            service_name: "test".into(),
+            pretty_log_mirror_stream: None,
+            intercept_stdio: true,
+            tunables: Default::default(),
+        };
+        let (drain_worker, dispatch) = build_components(
+            &config,
+            ResolvedTunables::from_config(&config.tunables),
+            config.intercept_stdio,
+        );
+        let pathway = Arc::new(ProcessLoggingPathway {
+            record_queue: drain_worker.record_queue.clone(),
+            _drain_worker: drain_worker,
+            dispatch,
+            intercepts_the_standard_streams: true,
+            holds: Mutex::new(HoldsOnTheProcessLoggingPathway::default()),
+        });
+        let held_and_intercepted = || {
+            let holds = pathway.holds.lock();
+            (holds.hold_count, holds.stdio_interceptor.is_some())
+        };
+
+        let kept = one_more_hold_on(Arc::clone(&pathway));
+        let another = one_more_hold_on(Arc::clone(&pathway));
+        kept.let_go();
+        let beside_another = held_and_intercepted();
+        drop(another);
+        let with_none_left = held_and_intercepted();
+        let later = one_more_hold_on(Arc::clone(&pathway));
+        drop(kept);
+        let with_a_later_one = held_and_intercepted();
+        drop(later);
+
+        assert_eq!(beside_another, (1, true));
+        assert_eq!(with_none_left, (0, false));
+        assert_eq!(with_a_later_one, (1, true));
+        assert_eq!(held_and_intercepted(), (0, false));
     }
 }

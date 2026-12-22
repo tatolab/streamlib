@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The native half of `tatolab-camera`, imported as `tatolab.camera._native`.
+//! The native half of `tatolab-camera`, imported as `tatolab.camera._camera_native`.
 //!
 //! The engine never calls anything here: the wheel's class node hands this module
 //! its module host table, and a thread here captures, converts and publishes
@@ -52,7 +52,7 @@ use crate::v4l2_camera_capture::{
 };
 
 create_exception!(
-    _native,
+    _camera_native,
     CameraCaptureClosed,
     PyOSError,
     "A capture was started after it was closed, or after a later capture took its camera over."
@@ -368,7 +368,7 @@ fn refuse_a_color_space_the_table_lacks(name: Option<&str>) -> PyResult<()> {
 }
 
 #[pymodule]
-fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _camera_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(target_os = "linux")]
     {
         module.add_class::<PythonV4l2ZeroCopyCameraCapture>()?;

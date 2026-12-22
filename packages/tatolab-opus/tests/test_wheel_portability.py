@@ -66,7 +66,7 @@ MACH_O_LINKING_LOAD_COMMANDS = frozenset(
 
 def the_native_extension() -> Path:
     package_directory = Path(tatolab.opus.__file__).parent
-    built = sorted(package_directory.glob("_native*.so"))
+    built = sorted(package_directory.glob("_opus_native*.so"))
     if not built:
         pytest.skip("the native module is not built beside the package")
     return built[0]

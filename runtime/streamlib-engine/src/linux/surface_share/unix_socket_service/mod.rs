@@ -31,6 +31,7 @@ use streamlib_surface_client::{
 };
 
 use super::gpu_pool_claimant_process::GpuPoolClaimantProcess;
+use crate::core::bytes_read_from_a_helper_process::BytesReadFromAHelperProcess;
 use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
     RefusalOfACheckOutThatWaitedForItsWrites, SURFACE_WIRE_FIELD_EXPORTING_DEVICE_UUID,
     SURFACE_WIRE_FIELD_VK_MEMORY_TYPE_INDEX, answer_release_check_out, answer_unregister,
@@ -272,6 +273,7 @@ fn handle_client_connection(
     stream.set_nonblocking(false)?;
     let mut pool_slot_keys_handed_memory = PoolSlotKeysHandedMemoryOnThisConnection::default();
     let peer_pid = peer_process_id(&stream);
+    let bytes_read_from_the_peer = peer_pid.map(BytesReadFromAHelperProcess::of_the_process);
 
     loop {
         let mut len_buf = [0u8; 4];
@@ -293,6 +295,9 @@ fn handle_client_connection(
 
         let (json_bytes, received_fds) =
             recv_message_with_fds(&stream, msg_len, MAX_SCM_RIGHTS_FDS)?;
+        if let Some(bytes_read_from_the_peer) = &bytes_read_from_the_peer {
+            bytes_read_from_the_peer.count_a_request_read((len_buf.len() + msg_len) as u64);
+        }
 
         let request: serde_json::Value = serde_json::from_slice(&json_bytes).map_err(|e| {
             std::io::Error::new(

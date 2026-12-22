@@ -11,15 +11,16 @@ use super::*;
 use super::pass_lowering::{LoweredAccess, LoweredPass, LoweredPassNamed};
 use super::render_graph_compile::{
     AfterTheGraph, GraphAccess, GraphPassKind, GraphResource, GraphResourceKey, PassOfTheGraph,
-    RenderGraphOfOneCompile, RenderGraphRefused, SubresourceState,
+    RenderGraphOfOneCompile, RenderGraphRefused, SubresourceState, SubresourcesWritten,
     where_a_later_reader_reads_a_buffer, where_a_later_reader_reads_an_image_in,
 };
 use crate::core::rhi::BufferUsages;
 use crate::vulkan::rhi::{ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage};
 
 /// The state each image the lists submitted ahead of a list leave behind is
-/// in, by its raw handle.
-pub(super) type StatesTheListsBeforeLeave = HashMap<GraphResourceKey, SubresourceState>;
+/// in, with which of its levels and layers anything wrote, by its raw handle.
+pub(super) type StatesTheListsBeforeLeave =
+    HashMap<GraphResourceKey, (SubresourceState, SubresourcesWritten)>;
 
 /// One list's render graph, with the registrations naming each of its images.
 pub(super) struct RenderGraphOfAPassList {
@@ -161,12 +162,13 @@ impl RenderGraphOfAPassList {
             let Some(registration) = registrations.first() else {
                 continue;
             };
-            let entry = states_the_lists_before_leave
+            let (entry, written_before) = states_the_lists_before_leave
                 .get(&resource.key)
-                .copied()
+                .cloned()
                 .unwrap_or_else(|| registration.state_the_graph_finds_it_in());
-            any_moved |= resource.entry != entry;
+            any_moved |= resource.entry != entry || resource.written_before != written_before;
             resource.entry = entry;
+            resource.written_before = written_before;
         }
         any_moved
     }
@@ -210,6 +212,7 @@ fn an_image_of_the_graph(
         array_layers: host_texture.array_layer_count(),
         aspect: ImageAspect::of_the_format(texture.format()),
         entry: SubresourceState::never_written(),
+        written_before: SubresourcesWritten::default(),
         rests_in: the_layout_a_texture_rests_in_for_its_readers(texture),
         after_the_graph: access.after_the_list,
     }
@@ -268,6 +271,7 @@ fn a_buffer_of_the_graph(key: GraphResourceKey, access: &LoweredAccess) -> Graph
             reads: where_a_later_reader_reads_a_buffer(),
             ..entry
         },
+        written_before: SubresourcesWritten::default(),
         rests_in: VulkanLayout::UNDEFINED,
         after_the_graph: access.after_the_list,
     }
@@ -298,22 +302,24 @@ fn refusal_of_a_texture_with_no_image(pass: &LoweredPass, access: &LoweredAccess
 }
 
 impl TextureRegistration {
-    /// The state a pass list finds the texture in, where no list ahead of it
-    /// in the submission moved it.
+    /// The state a pass list finds the texture in, with which of its levels
+    /// and layers anything wrote, where no list ahead of it in the submission
+    /// moved it.
     ///
     /// A macOS texture another process may hold is an IOSurface, which a CPU
     /// lock or a Metal write fills without Vulkan, so its registration can
     /// still name nothing written while it holds pixels. The IOSurface's
     /// memory has no layout of its own, and MoltenVK keeps what it holds
     /// across a barrier from `GENERAL`, so it enters in that.
-    fn state_the_graph_finds_it_in(&self) -> SubresourceState {
-        let state = self.access_left().state();
-        if cfg!(target_os = "macos") && state.was_never_written() && self.may_cross_a_process() {
-            return SubresourceState {
+    fn state_the_graph_finds_it_in(&self) -> (SubresourceState, SubresourcesWritten) {
+        let (state, written) = self.state_left_and_subresources_written();
+        if state.was_never_written() && !self.holds_nothing_left_in(state) {
+            let filled_without_vulkan = SubresourceState {
                 reads: where_a_later_reader_reads_an_image_in(VulkanLayout::GENERAL),
                 ..SubresourceState::written_outside_every_queue(VulkanLayout::GENERAL)
             };
+            return (filled_without_vulkan, SubresourcesWritten::default());
         }
-        state
+        (state, written)
     }
 }

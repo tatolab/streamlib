@@ -29,6 +29,9 @@ pub struct PassListTimes {
     /// the GPU's own execution too, whatever the queue held ahead of it and
     /// waking this thread.
     pub gpu_wait: std::time::Duration,
+    /// Of `gpu_wait`, how long this thread was blocked on the GPU's work:
+    /// nothing for a list handed off at its submit.
+    pub blocked_on_the_gpu: std::time::Duration,
 }
 
 impl GpuContext {

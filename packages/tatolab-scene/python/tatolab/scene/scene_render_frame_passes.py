@@ -436,6 +436,8 @@ class PassesDrawn:
     #: How long the engine blocked on the GPU's work for this node since the frame before, this
     #: frame's submission and every other request among it; `None` for a pass list.
     host_waits_on_gpu_work_ms: "float | None" = None
+    #: Of that, how long it blocked on this frame's own submission; `None` for a pass list.
+    host_waits_on_gpu_work_in_the_submission_ms: "float | None" = None
     #: How many of the node's frames were on the GPU when this one was answered; `None` for a
     #: pass list.
     frames_in_flight: "int | None" = None
@@ -448,6 +450,9 @@ class PassesDrawn:
     #: A diagnostic: the bytes of the per-frame values the frame laid out in its delta's arena;
     #: `None` for a pass list.
     frame_program_value_bytes: "int | None" = None
+    #: How many passes of the submission the GPU's times are of have none, so the times of its
+    #: passes add up to less than the whole.
+    passes_without_a_gpu_time: int = 0
 
 
 #: The most submissions a `PassTimesArrivingLater` awaits the GPU times of.
@@ -556,10 +561,12 @@ def passes_drawn_of_a_frame(
         frame.bytes_the_engine_read_from_this_helper,
         frame.bytes_of_the_requests_the_engine_read_from_this_helper,
         host_waits_on_gpu_work_ms=frame.host_waits_on_gpu_work_ms,
+        host_waits_on_gpu_work_in_the_submission_ms=frame.host_waits_on_gpu_work_in_the_submission_ms,
         frames_in_flight=frame.frames_in_flight,
         frame_program_tick=frame.tick,
         frame_program_epoch=epoch,
         frame_program_value_bytes=value_bytes,
+        passes_without_a_gpu_time=0 if latest is None else latest.passes_without_a_time,
     )
 
 

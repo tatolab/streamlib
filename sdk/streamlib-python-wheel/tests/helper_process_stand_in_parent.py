@@ -13,6 +13,8 @@ import time
 
 FRAME_LENGTH_PREFIX = struct.Struct(">I")
 
+THE_REST_OF_A_FRAME_ARRIVES_WITHIN_SECONDS = 5.0
+
 # The commands a helper answers, which a parent stamps with the id their answer
 # echoes.
 COMMANDS_ANSWERED_BY_A_REPLY = frozenset(
@@ -53,7 +55,11 @@ class StandInParent:
         if length_prefix is None:
             return None
         (payload_length,) = FRAME_LENGTH_PREFIX.unpack(length_prefix)
-        payload = self._read_exactly(payload_length, deadline)
+        # The rest of a frame begun is waited for past the deadline: given up on, its request
+        # would go unanswered and the next read would start inside it.
+        payload = self._read_exactly(
+            payload_length, time.monotonic() + THE_REST_OF_A_FRAME_ARRIVES_WITHIN_SECONDS
+        )
         if payload is None:
             return None
         frame = json.loads(payload.decode("utf-8"))

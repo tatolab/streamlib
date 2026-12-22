@@ -17,8 +17,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use super::the_barriers_part_of_the_graph::{
-    OneLinkOfTheGraph, TheBarriersNodesByHowTheyRun, WhereANodeIsTold,
-    tell_a_helper_process_its_place_on_the_beat,
+    HowTheProjectsClockRuns, OneLinkOfTheGraph, TheBarriersNodesByHowTheyRun, WhereANodeIsTold,
+    log_what_a_helper_process_was_not_told, tell_a_helper_process_its_place_in_each_step,
 };
 use super::waves::longest_chain_of_members_upstream_of_each_node;
 use crate::core::nodes::PlaceOnTheBeatToldToAFarSide;
@@ -179,9 +179,11 @@ pub(super) fn beat_inbound_links_to_tell_the_reactive_nodes(
 /// Tell each reactive node in `beat_inbound_links` its beat inbound links: a
 /// node on this process's host directly, and a node in a helper process
 /// through its lifecycle commands, which send a set the helper already holds
-/// no more.
+/// no more. On a clock running free of the step barrier, a helper not set up
+/// yet takes them with its setup command.
 pub(super) fn tell_the_reactive_nodes_their_beat_inbound_links(
     beat_inbound_links: Vec<BeatInboundLinksToTellOneReactiveNode>,
+    how_the_clock_runs: HowTheProjectsClockRuns,
 ) {
     for BeatInboundLinksToTellOneReactiveNode {
         node_run_id,
@@ -193,14 +195,23 @@ pub(super) fn tell_the_reactive_nodes_their_beat_inbound_links(
             WhereANodeIsTold::ItsHost(step_progress) => {
                 step_progress.set_beat_inbound_link_ids(beat_inbound_link_ids);
             }
-            WhereANodeIsTold::ItsHelperProcess(link_wiring) => {
-                tell_a_helper_process_its_place_on_the_beat(
+            WhereANodeIsTold::ItsHelperProcess(link_wiring) => match how_the_clock_runs {
+                HowTheProjectsClockRuns::RunningFree => log_what_a_helper_process_was_not_told(
                     &node_run_id,
-                    &link_wiring,
-                    &PlaceOnTheBeatToldToAFarSide::ItsBeatInboundLinks(beat_inbound_link_ids),
+                    link_wiring.tell_the_far_side_its_beat_inbound_links_on_a_free_clock(
+                        beat_inbound_link_ids,
+                    ),
                     "its beat inbound links",
-                );
-            }
+                ),
+                HowTheProjectsClockRuns::SteppingBehindTheBarrier => {
+                    tell_a_helper_process_its_place_in_each_step(
+                        &node_run_id,
+                        &link_wiring,
+                        &PlaceOnTheBeatToldToAFarSide::ItsBeatInboundLinks(beat_inbound_link_ids),
+                        "its beat inbound links",
+                    );
+                }
+            },
         }
     }
 }

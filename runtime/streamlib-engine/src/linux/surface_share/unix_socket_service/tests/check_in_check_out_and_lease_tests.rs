@@ -487,3 +487,28 @@ fn release_every_surface_registered_by_is_scoped_and_idempotent() {
         vec!["survivor".to_string()]
     );
 }
+
+/// A request on a surface-share connection counts among what the engine read
+/// from the process that sent it, here this one, so a helper that asks the
+/// engine something only here is not taken for one that asked nothing.
+#[test]
+fn a_surface_share_request_counts_among_the_requests_read_from_its_process() {
+    let (_socket_dir, socket_path, mut service) = started_service(SurfaceShareState::new());
+    let read_from_this_process =
+        crate::core::bytes_read_from_a_helper_process::BytesReadFromAHelperProcess::of_the_process(
+            std::process::id(),
+        );
+    let stream = connect_to_surface_share_socket(&socket_path).expect("connect");
+    let requests_before = read_from_this_process.bytes_of_requests();
+    let every_byte_before = read_from_this_process.every_byte();
+
+    let request = serde_json::json!({"op": "lookup", "surface_id": "held-by-no-one"});
+    ask(&stream, &request);
+
+    let sent = 4 + serde_json::to_vec(&request).unwrap().len() as u64;
+    assert!(read_from_this_process.bytes_of_requests() >= requests_before + sent);
+    assert!(read_from_this_process.every_byte() >= every_byte_before + sent);
+
+    drop(stream);
+    service.stop();
+}

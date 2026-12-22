@@ -5,10 +5,11 @@
 //! and closes it once every node finished it and nothing written in it is
 //! still in flight. A scaled clock is behind the barrier only while it runs
 //! faster than real time. While the clock runs free, a real clock always, the
-//! thread opens no step and only tells each reactive node which of its inbound
-//! links follow the project's beat, again whenever the graph changes them, and,
-//! on a clock that names a node whose device frames drive its beat, publishes
-//! the tick of each frame that node writes.
+//! thread opens no step. It tells each reactive node which of its inbound links
+//! follow the project's beat, again whenever the graph changes them, fails each
+//! node with a graphics frame the GPU hangs on, and, on a clock that names a
+//! node whose device frames drive its beat, publishes the tick of each frame
+//! that node writes.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Weak};
@@ -386,6 +387,7 @@ fn tell_the_nodes_their_places_in_each_step(
                 .tell_the_depths_on_the_beat(depths);
             tell_the_reactive_nodes_their_beat_inbound_links(
                 beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
+                HowTheProjectsClockRuns::SteppingBehindTheBarrier,
             );
         },
     );
@@ -416,6 +418,7 @@ pub(crate) fn tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
                 .tell_the_depths_on_the_beat(depths);
             tell_the_reactive_nodes_their_beat_inbound_links(
                 beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
+                HowTheProjectsClockRuns::RunningFree,
             );
             the_barriers_part.beat_source.clone()
         },
@@ -465,7 +468,8 @@ fn note_the_node_the_beat_source_names(
 }
 
 /// The thread running the step barrier of one project, which on a clock that
-/// runs free only tells the reactive nodes their beat inbound links.
+/// runs free opens no step: it tells the reactive nodes their beat inbound
+/// links and fails each node whose frame hangs on the GPU.
 pub(crate) struct ProjectStepCoordinatorOfOneProject {
     stop_requested: crossbeam_channel::Sender<()>,
     thread: Option<JoinHandle<()>>,
@@ -547,11 +551,14 @@ pub(crate) fn open_the_step_after_once_no_node_is_at_its_graphics_budget(
     project_clock: &ProjectClock,
     project_gpu: &GpuContext,
     step_index: u64,
+    reads_the_budget_again_every: Duration,
     stop_request_arrival: &crossbeam_channel::Receiver<()>,
 ) -> NextStepOpening {
-    if let Some(not_opened) =
-        wait_while_a_node_is_at_its_graphics_budget(project_gpu, stop_request_arrival)
-    {
+    if let Some(not_opened) = wait_while_a_node_is_at_its_graphics_budget(
+        project_gpu,
+        reads_the_budget_again_every,
+        stop_request_arrival,
+    ) {
         return not_opened;
     }
     if project_clock.open_the_step_after(step_index) {
@@ -569,11 +576,14 @@ pub(crate) fn open_the_step_after_once_no_node_is_at_its_graphics_budget(
 pub(crate) fn open_the_waiting_step_once_no_node_is_at_its_graphics_budget(
     project_clock: &ProjectClock,
     project_gpu: &GpuContext,
+    reads_the_budget_again_every: Duration,
     stop_request_arrival: &crossbeam_channel::Receiver<()>,
 ) -> NextStepOpening {
-    if let Some(not_opened) =
-        wait_while_a_node_is_at_its_graphics_budget(project_gpu, stop_request_arrival)
-    {
+    if let Some(not_opened) = wait_while_a_node_is_at_its_graphics_budget(
+        project_gpu,
+        reads_the_budget_again_every,
+        stop_request_arrival,
+    ) {
         return not_opened;
     }
     match project_clock.open_the_waiting_step() {
@@ -583,27 +593,44 @@ pub(crate) fn open_the_waiting_step_once_no_node_is_at_its_graphics_budget(
 }
 
 /// Wait while a node of the project has its budget of graphics frames still
-/// running on the GPU, reading again every [`STEP_COORDINATOR_LEDGER_RECHECK`]
-/// on this thread, so no frame of a project behind the step barrier is
-/// dropped and nothing else waits on the GPU for it. `None` once no node is at
-/// its budget; otherwise why no step may open.
+/// running on the GPU, reading again as soon as a frame holding one there
+/// completes, and every `reads_the_budget_again_every` on this thread, so no
+/// frame of a project behind the step barrier is dropped and nothing else
+/// waits on the GPU for it. `None` once no node is at its budget; otherwise
+/// why no step may open.
 fn wait_while_a_node_is_at_its_graphics_budget(
     project_gpu: &GpuContext,
+    reads_the_budget_again_every: Duration,
     stop_request_arrival: &crossbeam_channel::Receiver<()>,
 ) -> Option<NextStepOpening> {
     loop {
-        match project_gpu
+        let submission_it_waits_for = match project_gpu
             .graphics_frames_in_flight_budget()
-            .a_node_is_at_its_budget(project_gpu)
+            .a_frame_holding_a_node_at_its_budget(project_gpu)
         {
-            Ok(false) => return None,
-            Ok(true) => {}
+            Ok(None) => return None,
+            Ok(Some(frame)) => frame.submission,
             Err(gpu_failure) => {
                 return Some(NextStepOpening::TheGpuFailed(gpu_failure.to_string()));
             }
-        }
+        };
+        let wait_on_the_stop_request = match submission_it_waits_for {
+            Some(submission) => {
+                if let Err(gpu_failure) = project_gpu
+                    .device()
+                    .wait_for_every_queue_submission_in_snapshot(
+                        &submission,
+                        reads_the_budget_again_every,
+                    )
+                {
+                    return Some(NextStepOpening::TheGpuFailed(gpu_failure.to_string()));
+                }
+                Duration::ZERO
+            }
+            None => reads_the_budget_again_every,
+        };
         if !matches!(
-            stop_request_arrival.recv_timeout(STEP_COORDINATOR_LEDGER_RECHECK),
+            stop_request_arrival.recv_timeout(wait_on_the_stop_request),
             Err(crossbeam_channel::RecvTimeoutError::Timeout)
         ) {
             return Some(NextStepOpening::StopRequested);
@@ -669,6 +696,12 @@ fn run_the_step_barrier(
                 }
                 beat_inbound_links_last_told_at = Some(Instant::now());
             }
+            if runs_free {
+                // No step opens behind the barrier to read the frames before.
+                project_gpu
+                    .graphics_frames_in_flight_budget()
+                    .fail_each_node_with_a_frame_taken_for_hung(project_gpu);
+            }
             let still_runs_free = if runs_free && project_clock.names_a_beat_source() {
                 drop(project_now);
                 following_the_beat_source
@@ -708,6 +741,7 @@ fn run_the_step_barrier(
                 match open_the_waiting_step_once_no_node_is_at_its_graphics_budget(
                     project_clock,
                     project_gpu,
+                    STEP_COORDINATOR_LEDGER_RECHECK,
                     stop_request_arrival,
                 ) {
                     NextStepOpening::Opened => {
@@ -789,6 +823,7 @@ fn run_the_step_barrier(
             project_clock,
             project_gpu,
             step_index,
+            STEP_COORDINATOR_LEDGER_RECHECK,
             stop_request_arrival,
         ) {
             NextStepOpening::Opened => {

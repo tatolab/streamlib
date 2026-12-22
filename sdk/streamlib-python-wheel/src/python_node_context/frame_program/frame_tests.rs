@@ -104,7 +104,8 @@ fn gpu_times_are_grouped_by_tick_and_named_by_the_declaration_each_ran() {
                 *entry = FrameProgramAnsweredGpuTime {
                     tick,
                     pass,
-                    pad: [0; 6],
+                    pad: [0; 2],
+                    passes_left_out: 0,
                     gpu_ns,
                 };
             }

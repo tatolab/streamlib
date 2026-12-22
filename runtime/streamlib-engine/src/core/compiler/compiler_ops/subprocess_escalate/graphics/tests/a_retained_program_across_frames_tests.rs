@@ -402,13 +402,13 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 
 /// Register the compute kernel painting its storage image blue, answered
 /// with its id: the same id each time it is registered.
-fn register_the_blue_paint(helper: &HelperDeclaringPrograms) -> String {
+pub(super) fn register_the_blue_paint(helper: &HelperDeclaringPrograms) -> String {
     a_compute_kernel(helper, PAINT_THE_STORAGE_IMAGE_BLUE_SLANG)
 }
 
 /// The program `name` dispatching `kernel_id` over the storage image
 /// `painted`, a `SIDE`² rgba8 texture registered for it, which is answered.
-fn a_blue_painting(
+pub(super) fn a_blue_painting(
     helper: &HelperDeclaringPrograms,
     name: &str,
     kernel_id: &str,

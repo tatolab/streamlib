@@ -13,17 +13,24 @@ use streamlib_consumer_rhi::VulkanLayout;
 use super::surface_completion_timeline::SurfaceCompletionTimeline;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::texture_access_left::TextureAccessLeft;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::core::context::gpu_context::render_graph_compile::{
+    SubresourceState, SubresourcesWritten,
+};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::host_rhi::HostTextureExt as _;
 
 /// Rich data backing a [`TextureRegistration`], reached through the
 /// registration's opaque handle.
 pub(crate) struct TextureRegistrationInner {
     pub(crate) texture: Texture,
     /// What the latest submission touching the texture left it in: its
-    /// layout, and the stages and accesses the next access waits on. Noted
+    /// layout, and the stages and accesses the next access waits on, with
+    /// which of its levels and layers anything has written. Noted
     /// once the submission is made, under the lock pass lists submit under
     /// where the writer takes it.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    access_left: parking_lot::Mutex<TextureAccessLeft>,
+    access_left: parking_lot::Mutex<(TextureAccessLeft, SubresourcesWritten)>,
     /// The timeline the texture's writes signal as they complete, for a
     /// texture another process imports with one; `None` for every other.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -69,7 +76,7 @@ impl TextureRegistration {
     ) -> Self {
         let inner = TextureRegistrationInner {
             texture,
-            access_left: parking_lot::Mutex::new(access_left),
+            access_left: parking_lot::Mutex::new((access_left, SubresourcesWritten::default())),
             completion_timeline,
             stays_in_the_allocating_process: false,
         };
@@ -86,7 +93,7 @@ impl TextureRegistration {
     ) -> Self {
         let inner = TextureRegistrationInner {
             texture,
-            access_left: parking_lot::Mutex::new(access_left),
+            access_left: parking_lot::Mutex::new((access_left, SubresourcesWritten::default())),
             completion_timeline: None,
             stays_in_the_allocating_process: true,
         };
@@ -175,7 +182,23 @@ impl TextureRegistration {
         if self.handle.is_null() {
             return TextureAccessLeft::never_written();
         }
-        *self.host_inner().access_left.lock()
+        self.host_inner().access_left.lock().0
+    }
+
+    /// The state the latest submission touching the texture left it in, with
+    /// which of its levels and layers anything has written.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn state_left_and_subresources_written(
+        &self,
+    ) -> (SubresourceState, SubresourcesWritten) {
+        if self.handle.is_null() {
+            return (
+                SubresourceState::never_written(),
+                SubresourcesWritten::default(),
+            );
+        }
+        let (access_left, written) = &*self.host_inner().access_left.lock();
+        (access_left.state(), written.clone())
     }
 
     /// The layout a reader barriers the texture from: the last-known one,
@@ -197,14 +220,90 @@ impl TextureRegistration {
         }
     }
 
-    /// Note what a submission touching the texture outside a pass list left
-    /// it in, or what a pass list did.
+    /// Note what a submission writing the texture outside a pass list left it
+    /// in, the texture whole: every level and layer counts as written from
+    /// here on, or none where nothing wrote the texture.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn note_the_access_left(&self, access_left: TextureAccessLeft) {
         if self.handle.is_null() {
             return;
         }
-        *self.host_inner().access_left.lock() = access_left;
+        *self.host_inner().access_left.lock() = (access_left, SubresourcesWritten::default());
+    }
+
+    /// Note what a submission that only read the texture outside a pass list
+    /// left it in: each level and layer counts as written where it did.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn note_the_access_a_read_left(&self, access_left: TextureAccessLeft) {
+        self.note_the_access_a_copy_of_its_first_level_left(access_left, false);
+    }
+
+    /// Note that an upload into level 0 of layer 0, outside a pass list, left
+    /// the texture as `access_left` names, having discarded every other level
+    /// and layer.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn note_the_access_an_upload_of_its_first_level_left(
+        &self,
+        access_left: TextureAccessLeft,
+    ) {
+        if self.handle.is_null() {
+            return;
+        }
+        let written =
+            SubresourcesWritten::default().once_the_first_is(true, self.subresource_count(), true);
+        *self.host_inner().access_left.lock() = (access_left, written);
+    }
+
+    /// How many levels its layers have between them.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn subresource_count(&self) -> usize {
+        let texture = self.texture().vulkan_inner();
+        (texture.mip_level_count() * texture.array_layer_count()) as usize
+    }
+
+    /// Whether `state`, the one it was left in, says no pixels were written to
+    /// it. A macOS texture another process may hold is filled without Vulkan,
+    /// so there none says so.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn holds_nothing_left_in(&self, state: SubresourceState) -> bool {
+        state.was_never_written() && !(cfg!(target_os = "macos") && self.may_cross_a_process())
+    }
+
+    /// Note that a copy of level 0 of layer 0, outside a pass list, left the
+    /// texture as `access_left` names: that one counts as written, where the
+    /// copy `wrote` it, and every other as it did.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn note_the_access_a_copy_of_its_first_level_left(
+        &self,
+        access_left: TextureAccessLeft,
+        wrote: bool,
+    ) {
+        if self.handle.is_null() {
+            return;
+        }
+        let subresources = self.subresource_count();
+        let mut kept = self.host_inner().access_left.lock();
+        let (state_before, written_before) = &*kept;
+        let written = written_before.once_the_first_is(
+            wrote,
+            subresources,
+            self.holds_nothing_left_in(state_before.state()),
+        );
+        *kept = (access_left, written);
+    }
+
+    /// Note the state a pass list left the texture in, and which of its
+    /// levels and layers anything has written.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn note_the_state_left(
+        &self,
+        state: SubresourceState,
+        written: SubresourcesWritten,
+    ) {
+        if self.handle.is_null() {
+            return;
+        }
+        *self.host_inner().access_left.lock() = (state.into(), written);
     }
 }
 
@@ -234,6 +333,8 @@ impl Clone for TextureRegistration {
 pub(crate) struct TextureLayoutSettledByThisCopy {
     pub(crate) registration: TextureRegistration,
     pub(crate) settled_layout: VulkanLayout,
+    /// Whether the copy wrote the texture, not read it.
+    pub(crate) wrote_the_texture: bool,
 }
 
 impl Drop for TextureRegistration {
@@ -357,6 +458,57 @@ mod tests {
             VulkanLayout::GENERAL,
         ));
         assert_eq!(reg.current_layout(), VulkanLayout::GENERAL);
+    }
+
+    /// Which of the two levels of a texture count as written once `touched`
+    /// has noted what it did to one nothing wrote.
+    fn levels_written_once(touched: impl FnOnce(&TextureRegistration)) -> Option<[bool; 2]> {
+        let gpu = GpuContext::init_for_platform().ok()?;
+        let texture = gpu
+            .device()
+            .create_texture_local(
+                &TextureDescriptor::new(64, 64, TextureFormat::Rgba8Unorm)
+                    .with_mip_level_count(2)
+                    .with_usage(TextureUsages::TEXTURE_BINDING),
+            )
+            .expect("a texture of two levels");
+        let registration = TextureRegistration::new(texture, TextureAccessLeft::never_written());
+        touched(&registration);
+        let (state, written) = registration.state_left_and_subresources_written();
+        Some(match written {
+            SubresourcesWritten::AsTheirStateSays => [!state.was_never_written(); 2],
+            SubresourcesWritten::Each(each) => [each[0], each[1]],
+        })
+    }
+
+    /// Fail-without-fix: tell a read by the state it leaves, and one of a
+    /// texture an export left visible to every later command, or of one nothing
+    /// wrote, has every level count as written.
+    #[test]
+    fn a_read_or_an_upload_of_the_first_level_leaves_the_others_unwritten() {
+        let visible = || {
+            TextureAccessLeft::visible_to_every_later_command(
+                VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+            )
+        };
+        let Some(read_alone) =
+            levels_written_once(|one| one.note_the_access_a_read_left(visible()))
+        else {
+            println!("Skipping - no GPU device available");
+            return;
+        };
+        assert_eq!(read_alone, [false, false]);
+        let exported_then_read = levels_written_once(|one| {
+            one.note_the_access_a_copy_of_its_first_level_left(visible(), true);
+            one.note_the_access_a_copy_of_its_first_level_left(visible(), false);
+            one.note_the_access_a_read_left(visible());
+        });
+        assert_eq!(exported_then_read, Some([true, false]));
+        let uploaded_over_a_whole_write = levels_written_once(|one| {
+            one.note_the_access_left(visible());
+            one.note_the_access_an_upload_of_its_first_level_left(visible());
+        });
+        assert_eq!(uploaded_over_a_whole_write, Some([true, false]));
     }
 
     #[test]

@@ -66,6 +66,9 @@ pub(crate) fn why_a_tick_was_refused(
             "the engine refused it for reason {}, which this helper does not know",
             answered.refusal_reason
         ),
+        Some(FrameProgramTickRefusal::TickAlreadyPast) => {
+            "the engine was already handed this tick or a later one of the program".to_string()
+        }
         Some(FrameProgramTickRefusal::NoSuchProgram) => {
             "the engine keeps no program of this helper by its number".to_string()
         }
@@ -285,10 +288,13 @@ impl PythonFrameProgram {
                         gpu_times_kept_for_the_next_frame_that_runs,
                     ),
                     bytes_the_engine_read_from_this_helper: answered
-                        .bytes_read_from_the_helpers_socket,
+                        .bytes_read_from_the_helpers_sockets,
                     bytes_of_the_requests_the_engine_read_from_this_helper: answered
-                        .bytes_of_requests_read_from_the_helpers_socket,
+                        .bytes_of_requests_read_from_the_helpers_sockets,
                     host_waits_on_gpu_work_ms: milliseconds(answered.host_waits_on_gpu_work_ns),
+                    host_waits_on_gpu_work_in_the_submission_ms: milliseconds(
+                        answered.host_waits_on_gpu_work_in_the_submission_ns,
+                    ),
                     frames_in_flight: answered.frames_in_flight,
                     split: SubmissionSplit {
                         cpu_ms_through_the_submit: Some(milliseconds(
@@ -309,7 +315,7 @@ impl PythonFrameProgram {
                 let why = if dropped == FrameProgramTickOutcome::EveryOutputSlotHeld {
                     "every slot of a ring it exports through is held by a consumer"
                 } else {
-                    "the node already has its project's budget of frames on the GPU"
+                    "its project already has its budget of frames on the GPU"
                 };
                 Err(FrameDroppedAtTheFramesInFlightBudget::new_err(format!(
                     "tick {tick} of frame program {:?} was dropped: {why}",
@@ -513,6 +519,7 @@ fn gpu_times_named(
             let mut grouped = PythonFrameProgramGpuTimes {
                 tick: first.tick,
                 gpu_time_of_each_pass: Vec::new(),
+                passes_without_a_time: 0,
                 gpu_execution_ms: None,
             };
             let pass_names = pass_names_of_recent_ticks
@@ -522,6 +529,7 @@ fn gpu_times_named(
             for time in of_one_tick {
                 if time.is_of_the_whole_tick() {
                     grouped.gpu_execution_ms = Some(milliseconds(time.gpu_ns));
+                    grouped.passes_without_a_time = time.passes_left_out;
                     continue;
                 }
                 let name = pass_names

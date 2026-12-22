@@ -146,6 +146,9 @@ pub struct LoadedProjectInThisRuntime {
     pub(in crate::core::runtime) one_input_value_change_at_a_time: Arc<Mutex<()>>,
     /// Set by the one request that starts this project's shutdown thread.
     shutdown_thread_started: AtomicBool,
+    /// The started shutdown thread, which the engine takes over where the
+    /// project's watchdog abandons it.
+    shutdown_thread: Mutex<Option<std::thread::JoinHandle<()>>>,
     /// The step barrier while a stepped project runs.
     step_coordinator: Mutex<Option<ProjectStepCoordinatorOfOneProject>>,
     /// Set by whichever of the shutdown thread and the watchdog ends this
@@ -364,6 +367,7 @@ impl LoadedProjectInThisRuntime {
             one_start_or_stop_at_a_time: Mutex::new(()),
             one_input_value_change_at_a_time: Arc::default(),
             shutdown_thread_started: AtomicBool::new(false),
+            shutdown_thread: Mutex::new(None),
             step_coordinator: Mutex::new(None),
             end_claimed: AtomicBool::new(false),
             the_end_of_this_project: Arc::default(),

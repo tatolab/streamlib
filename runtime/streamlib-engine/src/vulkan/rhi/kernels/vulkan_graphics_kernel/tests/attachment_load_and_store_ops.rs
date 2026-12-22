@@ -34,10 +34,16 @@ fn each_start_and_store_of_an_attachment_is_the_op_it_names() {
         ]
     );
     assert_eq!(
-        [AttachmentStore::Stored, AttachmentStore::NotStored].map(store_op_of),
+        [
+            AttachmentStore::Stored,
+            AttachmentStore::NotStored,
+            AttachmentStore::LeftAsItWas
+        ]
+        .map(store_op_of),
         [
             vk::AttachmentStoreOp::STORE,
-            vk::AttachmentStoreOp::DONT_CARE
+            vk::AttachmentStoreOp::DONT_CARE,
+            vk::AttachmentStoreOp::NONE
         ]
     );
 }

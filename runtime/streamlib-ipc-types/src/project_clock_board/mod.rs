@@ -43,6 +43,10 @@ pub const PROJECT_BEAT_DRIVEN_BY_ITS_TIMER_UNTIL_ITS_SOURCE_DELIVERS: u32 = 1;
 /// drive, each frame one tick, which the engine publishes as it arrives.
 pub const PROJECT_BEAT_DRIVEN_BY_DEVICE_FRAMES: u32 = 2;
 
+/// [`ProjectClockBoardEntry::beat_source_kind`] for a beat the pictures a presenter shows drive,
+/// each presentation one tick, published and counted as a device's frames are.
+pub const PROJECT_BEAT_DRIVEN_BY_PRESENTATIONS: u32 = 3;
+
 /// How many of the ticks it published last a board keeps beside the newest.
 pub const RECENT_BEAT_TICKS_ON_A_PROJECT_CLOCK_BOARD: usize = 8;
 
@@ -81,7 +85,8 @@ impl Default for ProjectClockBoardBeatTick {
 /// The project's beat is `beat_frames` ticks every `beat_per_seconds` seconds of pace time,
 /// counted from tick `beat_anchor_tick_index` at pace time `beat_anchor_pace_ns`, zero and zero
 /// from the project's start; both rate fields are zero on an entry that names none, read as 60/1.
-/// While `beat_source_kind` is [`PROJECT_BEAT_DRIVEN_BY_DEVICE_FRAMES`], the beat's ticks are the
+/// While `beat_source_kind` is [`PROJECT_BEAT_DRIVEN_BY_DEVICE_FRAMES`] or
+/// [`PROJECT_BEAT_DRIVEN_BY_PRESENTATIONS`], the beat's ticks are the
 /// frames its source delivers instead: the frame of device sequence
 /// `beat_anchor_device_frame_sequence + k` is tick `beat_anchor_tick_index + k`, and
 /// `newest_beat_tick` is the newest tick published, the ones before it in `recent_beat_ticks`,
@@ -114,7 +119,8 @@ pub struct ProjectClockBoardEntry {
     pub scale_f64_bits: u64,
     /// Steps paced to this multiple of real time, as `f64::to_bits`; zero when unpaced.
     pub pace_f64_bits: u64,
-    /// Project time while it is held, in nanoseconds; zero unless held.
+    /// Project time while it is held, in nanoseconds; afterwards where it last was, zero before
+    /// any hold.
     pub held_at_project_ns: i64,
     /// How far project time runs behind the pace time: the pace time that passed while comp
     /// time was held, in nanoseconds.

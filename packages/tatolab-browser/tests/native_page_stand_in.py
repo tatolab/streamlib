@@ -16,15 +16,15 @@ URL_THE_HOST_REFUSES = "https://refused.example/"
 
 
 class BrowserPageNotOpened(RuntimeError):
-    """Stands in for `_native.BrowserPageNotOpened`."""
+    """Stands in for `_browser_native.BrowserPageNotOpened`."""
 
 
 class BrowserPageRefusedByTheBrowserHost(BrowserPageNotOpened):
-    """Stands in for `_native.BrowserPageRefusedByTheBrowserHost`."""
+    """Stands in for `_browser_native.BrowserPageRefusedByTheBrowserHost`."""
 
 
 class PageRecordingItsOpenAndClose:
-    """Stands in for `_native.BrowserPageRendering`: refuses `URL_THE_HOST_REFUSES`, as the
+    """Stands in for `_browser_native.BrowserPageRendering`: refuses `URL_THE_HOST_REFUSES`, as the
     browser host refuses a tab it cannot open."""
 
     frames_published = frames_published_from_painted_textures = frames_dropped = 0
@@ -66,4 +66,4 @@ class PageRecordingItsOpenAndClose:
 
 
 BrowserPageRendering = PageRecordingItsOpenAndClose
-"""What `tatolab.browser._native` names the page the node opens."""
+"""What `tatolab.browser._browser_native` names the page the node opens."""

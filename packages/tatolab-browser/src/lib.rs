@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The native half of `tatolab-browser`, imported as `tatolab.browser._native`.
+//! The native half of `tatolab-browser`, imported as `tatolab.browser._browser_native`.
 //!
 //! The engine never calls anything here: the node's body hands this module its
 //! module host table, and each build opens the page as a tab in the machine's
@@ -39,55 +39,55 @@ use crate::browser_host_tab_client::{
 use crate::browser_page_refused::BrowserPageRefused;
 
 create_exception!(
-    tatolab.browser._native,
+    tatolab.browser._browser_native,
     BrowserPageNotOpened,
     PyRuntimeError,
     "A page could not be opened; each reason is its own subclass."
 );
 create_exception!(
-    tatolab.browser._native,
+    tatolab.browser._browser_native,
     BrowserPageNotRenderable,
     BrowserPageNotOpened,
     "The url, size, frame rate, sample rate or pool depth is one CEF cannot render with."
 );
 create_exception!(
-    tatolab.browser._native,
+    tatolab.browser._browser_native,
     BrowserPagePortRefused,
     BrowserPageNotOpened,
     "A port the node lent could not be opened."
 );
 create_exception!(
-    tatolab.browser._native,
+    tatolab.browser._browser_native,
     BrowserHostNotLeased,
     BrowserPageNotOpened,
     "The runtime did not lease the machine's browser host."
 );
 create_exception!(
-    tatolab.browser._native,
+    tatolab.browser._browser_native,
     BrowserHostUnreachable,
     BrowserPageNotOpened,
     "The browser host did not accept the connection, or did not answer the open."
 );
 create_exception!(
-    tatolab.browser._native,
+    tatolab.browser._browser_native,
     BrowserPageRefusedByTheBrowserHost,
     BrowserPageNotOpened,
     "The browser host refused to open the page."
 );
 create_exception!(
-    tatolab.browser._native,
+    tatolab.browser._browser_native,
     BrowserTabProtocolBroken,
     BrowserPageNotOpened,
     "The browser host answered outside the tab protocol, or its frame slots could not be taken."
 );
 create_exception!(
-    tatolab.browser._native,
+    tatolab.browser._browser_native,
     BrowserPageNodeSetUpNothingToOpenItOn,
     BrowserPageNotOpened,
     "What the node sets up on its own side to open a page on could not be set up."
 );
 create_exception!(
-    tatolab.browser._native,
+    tatolab.browser._browser_native,
     BrowserPageThreadNotStarted,
     BrowserPageNotOpened,
     "A thread the page needs could not start."
@@ -317,7 +317,7 @@ impl PythonBrowserPageRendering {
 }
 
 #[pymodule]
-fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _browser_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PythonBrowserPageRendering>()?;
     let python = module.py();
     module.add(

@@ -46,8 +46,11 @@ impl RhiCommandRecorder {
     /// Record `draw`, its bindings staged on `draw_bindings`, over `extent` of
     /// `color_targets` and of the depth target the pipeline declares, through
     /// the first slot of its kernel's descriptor ring, which no submission
-    /// still running may read; a kernel this recording recorded already is
-    /// refused, since the slot holds one draw's bindings at a time. Each
+    /// still running may read, nor any other recording not yet submitted: a
+    /// call writes the slot, a refused one too. A kernel this recording
+    /// recorded already is refused, since the slot holds one draw's bindings at
+    /// a time. The recorder keeps the kernel, and the caller each target, until
+    /// the submission completes. Each
     /// target enters behind a barrier on every earlier command, is stored, and
     /// is left, every level of it, in `COLOR_ATTACHMENT_OPTIMAL` or
     /// `DEPTH_STENCIL_ATTACHMENT_OPTIMAL`, which the caller tracks. A refused

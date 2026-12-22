@@ -479,6 +479,7 @@ def test_each_frame_s_record_carries_the_epoch_of_the_program_it_ran(tmp_path: P
     assert [record.get("frame_program_epoch") for record in records] == [1, 1, 2]
     for name, as_the_frames_answered in (
         ("host_waits_on_gpu_work_ms", [0.25] * 3),
+        ("host_waits_on_gpu_work_in_the_submission_ms", [0.125] * 3),
         ("frames_in_flight", [2] * 3),
         ("frame_program_tick", [1, 2, 3]),
     ):
@@ -623,3 +624,23 @@ def test_a_materialx_document_s_uniform_buffer_says_where_its_layout_holds_the_e
         return drawn.arguments["bindings"]["pixelCB"]
 
     the_eye_s_bytes_lie_only_where_marked(drawn_from(near), drawn_from(far), far)
+
+
+@pytest.mark.parametrize("raised_in", ["the declaration", "the frame"])
+def test_an_error_that_only_looks_like_a_refusal_is_raised_as_it_is(
+    raised_in: str, monkeypatch: pytest.MonkeyPatch
+):
+    lookalike = RuntimeError("a bug")
+    lookalike.reason, lookalike.refused_resource = "a bug", "bloom: down 0"  # type: ignore[attr-defined]
+
+    def raises(*_: object) -> None:
+        raise lookalike
+
+    scene_program = SceneFrameProgram(PROGRAM)
+    monkeypatch.setattr(
+        scene_program, "_declare" if raised_in == "the declaration" else "_set_the_values", raises
+    )
+    with pytest.raises(RuntimeError) as raised:
+        scene_program.run(GpuStandIn(), FramePlan(passes=[], extent=(8, 4)))
+
+    assert raised.value is lookalike
