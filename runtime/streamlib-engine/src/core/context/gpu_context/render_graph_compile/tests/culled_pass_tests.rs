@@ -11,7 +11,7 @@ use super::super::{
     SubresourceState, TargetLoad, compile_the_render_graph,
 };
 use super::reference_checker::check_against_the_reference;
-use super::{access, buffer, color_image, dispatch, draw, pass};
+use super::{access, buffer, color_image, copy, dispatch, draw, pass};
 use crate::vulkan::rhi::{StagesAndAccesses, VulkanAccess, VulkanStage};
 
 /// The passes of `passes` that run, over two transients, an image kept as it
@@ -99,6 +99,35 @@ fn an_export_only_a_culled_pass_reads_is_still_left_for_its_readers() {
         compiled.states_left[0].layout,
         VulkanLayout::SHADER_READ_ONLY_OPTIMAL
     );
+}
+
+/// A source nothing has written is still that once the copy out of it is left
+/// out, whatever later work finds it: taken for written, a later copy of it
+/// would run.
+///
+/// Fail-without-fix: close the graph over every resource a pass names, and the
+/// source is moved to `GENERAL` and left there as though written.
+#[test]
+fn a_never_written_source_of_a_culled_copy_is_left_never_written() {
+    let never = SubresourceState::never_written();
+    for after_the_graph in [
+        AfterTheGraph::KeptAsLeft,
+        AfterTheGraph::LeftForLaterReaders,
+        AfterTheGraph::LeftInTheLayoutItEnteredIn,
+    ] {
+        let graph = RenderGraphOfOneCompile {
+            resources: vec![
+                color_image(1, "source", never, after_the_graph),
+                color_image(2, "transient", never, AfterTheGraph::HeldForThePassesAlone),
+            ],
+            passes: vec![copy("copy it", 0, 1)],
+        };
+        let compiled = compile_the_render_graph(&graph).expect("the graph compiles");
+        check_against_the_reference(&graph, &compiled).expect("the reference finds it sound");
+        assert!(compiled.order.is_empty());
+        assert_eq!(compiled.states_left[0], never, "{after_the_graph:?}");
+        assert!(compiled.closing_barriers.images.is_empty());
+    }
 }
 
 /// Fail-without-fix: count every later read as one of this write, and the

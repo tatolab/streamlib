@@ -11,7 +11,8 @@ use super::a_retained_program_s_batches_tests::read_until_no_list_runs;
 use super::retained_frame_program_under_test::{
     BLUE, BLUE_RGBA, GREEN, GREEN_RGBA, HelperDeclaringPrograms, MAGENTA_RGBA, YELLOW_RGBA, a_copy,
     a_delta_of, a_draw, a_draw_pass, a_drawn_sampled_and_copied_shape, a_fixed_square, a_program,
-    a_registered_texture, a_registered_texture_of_levels, a_surface, paint_once, refusal_of,
+    a_registered_texture, a_registered_texture_of_levels, a_surface, enabled_by, paint_once,
+    refusal_of,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestFrameProgramResource, EscalateRequestTextureHeldByTheEngine,
@@ -19,7 +20,10 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseFrameProgramRetained;
 use crate::core::context::{PooledTextureHandle, TextureAccessLeft};
 use crate::core::rhi::VulkanLayout;
-use crate::iceoryx2::{FrameProgramTickAnswered, FrameProgramTickOutcome, FrameProgramTickRefusal};
+use crate::iceoryx2::{
+    FrameProgramPassEnableBits, FrameProgramTickAnswered, FrameProgramTickOutcome,
+    FrameProgramTickRefusal,
+};
 use crate::vulkan::rhi::{VulkanAccess, VulkanStage};
 
 const SIDE: u32 = 64;
@@ -101,6 +105,46 @@ fn a_pass_whose_writes_nothing_reads_answers_no_gpu_time() {
         &[]
     };
     assert_eq!(timed, expected, "only the pass that ran is timed");
+}
+
+/// A copy out of a surface nothing has written is refused by the first tick
+/// that runs it, though a tick before left it out.
+///
+/// Fail-without-fix: leave the surface the culled copy names in a layout for
+/// its readers, and the next tick takes it for written and copies it.
+#[test]
+fn a_never_written_source_a_tick_left_uncopied_is_refused_by_the_next_that_copies_it() {
+    let helper = HelperDeclaringPrograms::of_the_node("uncopied_source_node");
+    let [_source, _seen] = ["uncopied-source", "uncopied-seen"]
+        .map(|id| a_registered_texture(&helper.sandbox, id, SIDE));
+    let show_the_copy = a_draw(&helper.invert, 2, Some(1), None, a_fixed_square(SIDE));
+    let kept = helper.declare_ok(a_program(
+        "uncopied source",
+        vec![
+            a_surface("uncopied-source"),
+            EscalateRequestFrameProgramResource::Transient(EscalateRequestTextureHeldByTheEngine {
+                name: "uncopied-scratch".to_string(),
+                shape: a_drawn_sampled_and_copied_shape(a_fixed_square(SIDE)),
+            }),
+            a_surface("uncopied-seen"),
+        ],
+        vec![
+            a_copy(0, 1, None),
+            a_draw_pass(enabled_by(show_the_copy, 0)),
+        ],
+        Vec::new(),
+    ));
+
+    let mut not_shown = a_delta_of(&kept, 1);
+    not_shown.pass_enabled = FrameProgramPassEnableBits::NONE;
+    helper.tick_ran(&not_shown);
+    let shown = helper.tick(&a_delta_of(&kept, 2));
+
+    assert_eq!(shown.outcome(), Some(FrameProgramTickOutcome::Refused));
+    assert_eq!(
+        refusal_of(&shown),
+        Some(FrameProgramTickRefusal::RunRefused)
+    );
 }
 
 /// A program inverting the registered texture `source`, painted green, into

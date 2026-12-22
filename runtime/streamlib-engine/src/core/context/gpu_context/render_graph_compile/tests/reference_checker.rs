@@ -183,7 +183,9 @@ pub(super) fn check_one_graph_after_another(
     }
     for ((index, level, layer), subresource) in &mut subresources {
         let resource = &earlier_graph.resources[*index];
-        if !left_for_later_readers(resource) || !touched_by_a_pass(earlier_graph, *index) {
+        if !left_for_later_readers(resource)
+            || !holds_or_was_touched_by(earlier_graph, earlier, *index)
+        {
             continue;
         }
         let (readers, layout) = match resource.key {
@@ -233,12 +235,21 @@ fn layout_later_readers_read_in(resource: &GraphResource) -> VulkanLayout {
     }
 }
 
-/// Whether a pass of `graph` names the resource at `index`.
-fn touched_by_a_pass(graph: &RenderGraphOfOneCompile, index: usize) -> bool {
-    graph
-        .passes
+/// Whether a pass `compiled` runs names the resource at `index` of `graph`, or
+/// one it leaves out does and the resource entered holding something: there is
+/// nothing to leave for a reader in one nothing has written.
+fn holds_or_was_touched_by(
+    graph: &RenderGraphOfOneCompile,
+    compiled: &CompiledRenderGraph,
+    index: usize,
+) -> bool {
+    let names_it =
+        |pass: &PassOfTheGraph| pass.accesses.iter().any(|access| access.resource == index);
+    compiled
+        .order
         .iter()
-        .any(|pass| pass.accesses.iter().any(|access| access.resource == index))
+        .any(|&pass| names_it(&graph.passes[pass]))
+        || (!graph.resources[index].entry.was_never_written() && graph.passes.iter().any(names_it))
 }
 
 /// Every subresource of `graph`'s resources, in the state each enters in.
@@ -306,7 +317,7 @@ fn run_the_compiled_graph(
     }
     run_the_barriers(&compiled.closing_barriers, subresources)
         .map_err(|why| format!("closing: {why}"))?;
-    check_the_graph_closed(graph, subresources)
+    check_the_graph_closed(graph, compiled, subresources)
 }
 
 /// What the reference knows of a subresource of `resource` as it enters.
@@ -568,10 +579,18 @@ fn run_the_mip_chain_fill(
 /// Whether each resource ends as what follows the graph reads it.
 fn check_the_graph_closed(
     graph: &RenderGraphOfOneCompile,
+    compiled: &CompiledRenderGraph,
     subresources: &BTreeMap<SubresourceKey, ReferenceSubresource>,
 ) -> Result<(), String> {
     for (index, resource) in graph.resources.iter().enumerate() {
-        if !touched_by_a_pass(graph, index) {
+        if !holds_or_was_touched_by(graph, compiled, index) {
+            let said_written = !compiled.states_left[index].was_never_written();
+            if resource.entry.was_never_written() && said_written {
+                return Err(format!(
+                    "{} is left as though written, and no pass touched it",
+                    resource.name
+                ));
+            }
             continue;
         }
         let mine: Vec<&ReferenceSubresource> = subresources
