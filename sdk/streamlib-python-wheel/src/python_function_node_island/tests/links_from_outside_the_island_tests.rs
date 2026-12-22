@@ -270,6 +270,7 @@ fn a_pooled_gpu_frame_a_message_names_is_claimed_while_the_island_holds_it_and_r
 
 #[test]
 fn a_copy_of_an_unread_message_a_state_record_keeps_is_the_same_message() {
+    Python::initialize();
     Python::attach(|python| {
         let unread_message = Py::new(
             python,
