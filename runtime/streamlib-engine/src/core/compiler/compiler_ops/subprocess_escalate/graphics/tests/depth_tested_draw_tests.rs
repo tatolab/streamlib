@@ -303,6 +303,22 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
                 descriptor_sets_in_flight: 1,
             })?;
 
+            let mut recorder = full.create_command_recorder("rust-node-depth-tested")?;
+            let mut draw_and_wait = |color: OffscreenColorTarget<'_>,
+                                     depth: OffscreenDepthTarget<'_>,
+                                     extent: (u32, u32),
+                                     draw: OffscreenDraw| {
+                recorder.begin()?;
+                recorder.record_an_offscreen_draw(
+                    &kernel.begin_draw(),
+                    &[color],
+                    Some(depth),
+                    extent,
+                    draw,
+                )?;
+                recorder.submit_and_wait()
+            };
+
             for side in [64u32, 96] {
                 let color = full.host_inner().acquire_texture(
                     &TexturePoolDescriptor::new(side, side, TextureFormat::Rgba8Unorm)
@@ -319,18 +335,17 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
                     TextureFormat::Rgba8Unorm,
                 )?;
                 for far_first in [false, true] {
-                    kernel.offscreen_render(
-                        0,
-                        &[OffscreenColorTarget {
+                    draw_and_wait(
+                        OffscreenColorTarget {
                             texture: color.texture(),
                             mip_level: 0,
                             array_layer: 0,
                             start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 0.0]),
-                        }],
-                        Some(OffscreenDepthTarget {
+                        },
+                        OffscreenDepthTarget {
                             texture: depth.texture(),
                             start: OffscreenAttachmentStart::ClearTo(1.0),
-                        }),
+                        },
                         (side, side),
                         OffscreenDraw::Draw(DrawCall {
                             vertex_count: 3,
@@ -364,38 +379,36 @@ fn a_rust_node_keeps_the_nearer_shape_through_the_host_rhi_and_across_a_resize()
                         scissor: None,
                     })
                 };
-                kernel.offscreen_render(
-                    0,
-                    &[OffscreenColorTarget {
+                draw_and_wait(
+                    OffscreenColorTarget {
                         texture: color.texture(),
                         mip_level: 0,
                         array_layer: 0,
                         start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 0.0]),
-                    }],
-                    Some(OffscreenDepthTarget {
+                    },
+                    OffscreenDepthTarget {
                         texture: depth.texture(),
                         start: OffscreenAttachmentStart::ClearTo(1.0),
-                    }),
+                    },
                     (side, side),
                     one_shape(false),
                 )?;
-                kernel.offscreen_render(
-                    0,
-                    &[OffscreenColorTarget {
+                draw_and_wait(
+                    OffscreenColorTarget {
                         texture: color.texture(),
                         mip_level: 0,
                         array_layer: 0,
                         start: OffscreenAttachmentStart::Keep {
                             layout_now: streamlib_consumer_rhi::VulkanLayout::COLOR_ATTACHMENT_OPTIMAL,
                         },
-                    }],
-                    Some(OffscreenDepthTarget {
+                    },
+                    OffscreenDepthTarget {
                         texture: depth.texture(),
                         start: OffscreenAttachmentStart::Keep {
                             layout_now:
                                 streamlib_consumer_rhi::VulkanLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
                         },
-                    }),
+                    },
                     (side, side),
                     one_shape(true),
                 )?;

@@ -6,6 +6,8 @@
 
 use std::sync::Arc;
 
+use parking_lot::Mutex;
+
 use crate::core::rhi::{
     AttachmentFormats, ColorBlendState, ColorWriteMask, DepthStencilState, DrawCall,
     GraphicsBindingSpec, GraphicsDynamicState, GraphicsKernelDescriptor, GraphicsPipelineState,
@@ -67,8 +69,8 @@ impl OffscreenCompositorScalingMode {
 /// Owns the offscreen-blit graphics kernel for one attachment format and
 /// records "draw this texture onto that destination" as a single call.
 pub struct VulkanOffscreenCompositor {
-    vulkan_device: Arc<HostVulkanDevice>,
     kernel: VulkanGraphicsKernel,
+    recorder: Mutex<RhiCommandRecorder>,
     attachment_format: TextureFormat,
 }
 
@@ -78,10 +80,6 @@ const OFFSCREEN_BLIT_FRAG_SPV: &[u8] = include_bytes!(concat!(
     env!("OUT_DIR"),
     "/offscreen_blit_fragment.slang.spv"
 ));
-
-/// The one descriptor-set slot the kernel has: every composition submits and
-/// waits, so a slot's bindings never outlive the draw that staged them.
-const OFFSCREEN_COMPOSITOR_DESCRIPTOR_SET_SLOT: u32 = 0;
 
 /// Push-constant block of `offscreen_blit_fragment.slang`: `vec2 scale` + `vec2 offset`.
 #[repr(C)]
@@ -146,8 +144,11 @@ impl VulkanOffscreenCompositor {
         attachment_format: TextureFormat,
     ) -> Result<Self> {
         Ok(Self {
-            vulkan_device: Arc::clone(vulkan_device),
             kernel: build_offscreen_blit_kernel(vulkan_device, attachment_format)?,
+            recorder: Mutex::new(RhiCommandRecorder::new(
+                vulkan_device,
+                "offscreen-compositor",
+            )?),
             attachment_format,
         })
     }
@@ -186,50 +187,47 @@ impl VulkanOffscreenCompositor {
                 ));
             }
         }
-        if source_current_layout != VulkanLayout::SHADER_READ_ONLY_OPTIMAL {
-            let mut recorder = RhiCommandRecorder::new(
-                &self.vulkan_device,
-                "offscreen-compositor-source-barrier",
-            )?;
-            recorder.begin()?;
-            recorder.record_image_barrier(
-                source,
-                source_current_layout,
-                VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
-                VulkanStage::ALL_COMMANDS,
-                VulkanStage::FRAGMENT_SHADER,
-                VulkanAccess::MEMORY_WRITE,
-                VulkanAccess::SHADER_SAMPLED_READ,
-            )?;
-            recorder.submit_and_wait()?;
-        }
-
         let destination_extent = (destination.width(), destination.height());
-        self.kernel
-            .set_sampled_texture(OFFSCREEN_COMPOSITOR_DESCRIPTOR_SET_SLOT, 0, source)?;
         let (scale_x, scale_y) = scaling.uv_scale_for_source_in_destination(
             (source.width(), source.height()),
             destination_extent,
         );
-        self.kernel.set_push_constants_value(
-            OFFSCREEN_COMPOSITOR_DESCRIPTOR_SET_SLOT,
-            &OffscreenBlitPushConstants {
-                scale: [scale_x, scale_y],
-                offset: [0.0, 0.0],
-            },
-        )?;
-        self.kernel.offscreen_render(
-            OFFSCREEN_COMPOSITOR_DESCRIPTOR_SET_SLOT,
-            &[OffscreenColorTarget {
-                texture: destination,
-                mip_level: 0,
-                array_layer: 0,
-                start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 1.0]),
-            }],
-            None,
-            destination_extent,
-            OffscreenDraw::Draw(FULLSCREEN_TRIANGLE_DRAW_CALL),
-        )
+        let mut blit = self.kernel.begin_draw();
+        blit.set_sampled_texture(0, source)?;
+        blit.set_push_constants_value(&OffscreenBlitPushConstants {
+            scale: [scale_x, scale_y],
+            offset: [0.0, 0.0],
+        })?;
+
+        let record_the_blit = |recorder: &mut RhiCommandRecorder| {
+            if source_current_layout != VulkanLayout::SHADER_READ_ONLY_OPTIMAL {
+                recorder.record_image_barrier(
+                    source,
+                    source_current_layout,
+                    VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+                    VulkanStage::ALL_COMMANDS,
+                    VulkanStage::FRAGMENT_SHADER,
+                    VulkanAccess::MEMORY_WRITE,
+                    VulkanAccess::SHADER_SAMPLED_READ,
+                )?;
+            }
+            recorder.record_an_offscreen_draw(
+                &blit,
+                &[OffscreenColorTarget {
+                    texture: destination,
+                    mip_level: 0,
+                    array_layer: 0,
+                    start: OffscreenAttachmentStart::ClearTo([0.0, 0.0, 0.0, 1.0]),
+                }],
+                None,
+                destination_extent,
+                OffscreenDraw::Draw(FULLSCREEN_TRIANGLE_DRAW_CALL),
+            )
+        };
+        let mut recorder = self.recorder.lock();
+        recorder.begin()?;
+        record_the_blit(&mut recorder).inspect_err(|_| recorder.abort_recording())?;
+        recorder.submit_and_wait()
     }
 }
 
@@ -377,6 +375,49 @@ mod tests {
             format!("{err}").contains("built for its format"),
             "error names the fix: {err}"
         );
+    }
+
+    /// Fail-without-fix: leave the refused composition's recording open, and
+    /// every later one is refused for it.
+    #[test]
+    fn a_composition_refused_while_it_is_recorded_leaves_the_next_free_to_run() {
+        let Some(device) = try_vulkan_device() else {
+            return;
+        };
+        let compositor =
+            VulkanOffscreenCompositor::new(&device, TextureFormat::Bgra8Unorm).expect("compositor");
+        let source = make_solid_texture(&device, 64, 64, TextureFormat::Bgra8Unorm, [255; 4]);
+        let with_a_mip_chain = <Texture as HostTextureExt>::from_vulkan(
+            HostVulkanTexture::new_device_local(
+                &device,
+                &TextureDescriptor {
+                    mip_level_count: 2,
+                    ..TextureDescriptor::new(64, 64, TextureFormat::Bgra8Unorm)
+                        .with_usage(TextureUsages::RENDER_ATTACHMENT)
+                },
+            )
+            .expect("a texture of two levels"),
+        );
+        let compose_onto = |destination: &Texture| {
+            compositor.compose_to_offscreen_texture(
+                destination,
+                &source,
+                VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+                OffscreenCompositorScalingMode::Stretch,
+            )
+        };
+        let refusal = compose_onto(&with_a_mip_chain)
+            .expect_err("a whole clear of a mip chain is refused")
+            .to_string();
+        assert!(refusal.contains("mip levels"), "{refusal}");
+        compose_onto(&make_solid_texture(
+            &device,
+            64,
+            64,
+            TextureFormat::Bgra8Unorm,
+            [0; 4],
+        ))
+        .expect("the next composition runs");
     }
 
     /// Allocate a sampled+attachment-capable texture and fill it with one

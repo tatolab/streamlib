@@ -103,11 +103,11 @@ pub use kernels::vulkan_compute_kernel::{ComputeKernelDispatch, VulkanComputeKer
 pub(crate) use streamlib_consumer_rhi::SampledImageReadLayout;
 
 pub(crate) use kernels::vulkan_graphics_kernel::{
-    AttachmentStore, OffscreenPassChecked, StagedKernelBindings, VulkanGraphicsKernelInner,
+    AttachmentStore, OffscreenPassChecked, VulkanGraphicsKernelInner,
 };
 pub use kernels::vulkan_graphics_kernel::{
     OffscreenAttachmentStart, OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw,
-    VulkanGraphicsKernel,
+    StagedGraphicsDrawBindings, VulkanGraphicsKernel,
 };
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

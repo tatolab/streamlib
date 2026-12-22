@@ -14,7 +14,7 @@ use super::pass_declaration::{
 };
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
-use crate::vulkan::rhi::{OffscreenDraw, StagedKernelBindings};
+use crate::vulkan::rhi::{OffscreenDraw, StagedGraphicsDrawBindings};
 
 mod accesses_of_a_lowered_pass;
 mod lowered_passes;

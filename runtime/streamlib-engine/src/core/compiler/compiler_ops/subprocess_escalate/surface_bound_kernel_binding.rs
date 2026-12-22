@@ -420,9 +420,7 @@ pub(super) fn refuse_one_image_bound_as_two_kinds(
 /// storage buffer for the shader's reads and writes — and publish what the
 /// run leaves each texture in.
 ///
-/// Neither `VulkanGraphicsKernel::offscreen_render` nor
-/// `VulkanRayTracingKernel::trace_rays` barriers a bound input — the draw
-/// path transitions its color targets and nothing else — so a surface
+/// `VulkanRayTracingKernel::trace_rays` barriers no bound input, so a surface
 /// arriving in the wrong layout would be read or written through a
 /// descriptor its layout does not satisfy, and its registration
 /// would keep claiming a layout the run has left behind. A run whose sampled

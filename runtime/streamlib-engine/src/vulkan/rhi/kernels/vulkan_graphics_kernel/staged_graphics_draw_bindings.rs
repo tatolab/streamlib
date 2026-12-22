@@ -16,7 +16,7 @@ use super::{PendingState, VulkanGraphicsKernel};
 /// [`VulkanGraphicsKernel::begin_draw`], and recorded through whichever slot
 /// of the kernel's descriptor ring the recording picks.
 #[must_use = "a draw runs nothing until it is recorded"]
-pub(crate) struct StagedKernelBindings {
+pub struct StagedGraphicsDrawBindings {
     kernel: VulkanGraphicsKernel,
     staged: PendingState,
     /// The bytes each uniform buffer is filled with, by binding, written into
@@ -25,9 +25,9 @@ pub(crate) struct StagedKernelBindings {
 }
 
 impl VulkanGraphicsKernel {
-    /// Stage one draw of this kernel apart from the kernel's own staging.
-    pub(crate) fn begin_draw(&self) -> StagedKernelBindings {
-        StagedKernelBindings {
+    /// Stage one draw of this kernel, apart from every other.
+    pub fn begin_draw(&self) -> StagedGraphicsDrawBindings {
+        StagedGraphicsDrawBindings {
             kernel: self.clone(),
             staged: PendingState::new(),
             uniform_fills: Vec::new(),
@@ -35,16 +35,21 @@ impl VulkanGraphicsKernel {
     }
 }
 
-impl StagedKernelBindings {
+impl StagedGraphicsDrawBindings {
     /// The kernel this draw runs.
-    pub(crate) fn kernel(&self) -> &VulkanGraphicsKernel {
+    pub fn kernel(&self) -> &VulkanGraphicsKernel {
         &self.kernel
+    }
+
+    /// Bind `texture` as the sampled texture at `binding`.
+    pub fn set_sampled_texture(&mut self, binding: u32, texture: &Texture) -> Result<()> {
+        self.set_sampled_texture_element(binding, 0, texture)
     }
 
     /// Bind `texture` as element `element` of the sampled-texture array at
     /// `binding`; element 0 of a binding of one texture is that texture, and
     /// an element left unset reads element 0's.
-    pub(crate) fn set_sampled_texture_element(
+    pub fn set_sampled_texture_element(
         &mut self,
         binding: u32,
         element: u32,
@@ -59,14 +64,14 @@ impl StagedKernelBindings {
     }
 
     /// Bind level 0 of `texture` as the storage image at `binding`.
-    pub(crate) fn set_storage_image(&mut self, binding: u32, texture: &Texture) -> Result<()> {
+    pub fn set_storage_image(&mut self, binding: u32, texture: &Texture) -> Result<()> {
         self.kernel
             .host_inner()
             .stage_storage_image(&mut self.staged, binding, texture)
     }
 
     /// Bind a storage buffer at `binding`.
-    pub(crate) fn set_storage_buffer(
+    pub fn set_storage_buffer(
         &mut self,
         binding: u32,
         buffer: &(impl VulkanBufferLike + ?Sized),
@@ -78,7 +83,7 @@ impl StagedKernelBindings {
 
     /// Fill the uniform buffer at `binding` with `bytes`, at least the bytes
     /// the shaders lay it out over, once the draw is recorded.
-    pub(crate) fn set_uniform_bytes(&mut self, binding: u32, bytes: Vec<u8>) -> Result<()> {
+    pub fn set_uniform_bytes(&mut self, binding: u32, bytes: Vec<u8>) -> Result<()> {
         let kernel = self.kernel.host_inner();
         kernel.expect_kind(
             binding,
@@ -92,15 +97,25 @@ impl StagedKernelBindings {
     }
 
     /// Stage this draw's push constants, exactly the kernel's declared size.
-    pub(crate) fn set_push_constants(&mut self, bytes: &[u8]) -> Result<()> {
+    pub fn set_push_constants(&mut self, bytes: &[u8]) -> Result<()> {
         self.kernel
             .host_inner()
             .stage_push_constants(&mut self.staged, bytes)
     }
 
+    /// Stage the bytes of `value` as this draw's push constants, its size
+    /// exactly the kernel's declared one.
+    pub fn set_push_constants_value<T: Copy>(&mut self, value: &T) -> Result<()> {
+        // SAFETY: `value` is a live `T`, read as its own bytes.
+        let bytes = unsafe {
+            std::slice::from_raw_parts(std::ptr::from_ref(value).cast::<u8>(), size_of::<T>())
+        };
+        self.set_push_constants(bytes)
+    }
+
     /// Bind the vertex buffer the pipeline's vertex input binding `binding`
     /// pulls from, from `offset`.
-    pub(crate) fn set_vertex_buffer(
+    pub fn set_vertex_buffer(
         &mut self,
         binding: u32,
         buffer: &(impl VulkanBufferLike + ?Sized),
@@ -112,7 +127,7 @@ impl StagedKernelBindings {
     }
 
     /// Bind the index buffer an indexed draw reads, from `offset`.
-    pub(crate) fn set_index_buffer(
+    pub fn set_index_buffer(
         &mut self,
         buffer: &(impl VulkanBufferLike + ?Sized),
         offset: u64,

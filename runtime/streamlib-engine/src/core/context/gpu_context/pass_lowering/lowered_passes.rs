@@ -46,7 +46,7 @@ impl LoweredBoundStorageBuffer {
 /// A raster pass lowered: its draw's bindings staged on a value of their own,
 /// everything it barriers, and its attachments.
 pub(crate) struct LoweredRasterPass {
-    pub(crate) draw_bindings: StagedKernelBindings,
+    pub(crate) draw_bindings: StagedGraphicsDrawBindings,
     pub(crate) bound_textures: Vec<LoweredBoundTexture>,
     pub(crate) bound_storage_buffers: Vec<LoweredBoundStorageBuffer>,
     /// The buffers its vertex input pulls vertices or indices from.
