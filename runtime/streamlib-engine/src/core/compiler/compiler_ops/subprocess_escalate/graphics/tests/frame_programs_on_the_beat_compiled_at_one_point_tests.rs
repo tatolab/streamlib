@@ -340,16 +340,21 @@ pub(super) fn assert_it_ran(answered: &FrameProgramTickAnswered) {
 
 /// Two members at one depth tick together: once each is expected, a tick is
 /// compiled with the other's, both draw what their deltas carry, and the
-/// compile point counts every tick it compiled.
+/// compile point counts every tick it compiled. Behind the barrier no cutoff
+/// parts a pair whose second tick comes late.
 ///
 /// Red with each worker ticking on its own: the compile point counts nothing.
 #[test]
 fn members_on_the_beat_are_compiled_at_the_clocks_compile_point() {
-    let project_clock = a_free_clock_with_on_its_beat(&[("a_render", 0), ("b_grade", 0)]);
+    let project_clock = a_stepped_clock_with_on_its_beat(&[("a_render", 0), ("b_grade", 0)]);
     let render = MemberOnTheBeat::of("a_render", &project_clock);
     let grade = MemberOnTheBeat::of("b_grade", &project_clock);
 
-    for (tick, color) in [(1, RED), (2, RED), (3, GREEN), (4, GREEN)] {
+    each_ticks_twice_together(&project_clock, &[&render, &grade]);
+    let compile_point = project_clock.frame_program_compile_point();
+    let before = compile_point.counted();
+
+    for (tick, color) in [(3, RED), (4, GREEN)] {
         let both = [
             render.tick_on_its_thread(tick, color),
             grade.tick_on_its_thread(tick, color),
@@ -368,11 +373,14 @@ fn members_on_the_beat_are_compiled_at_the_clocks_compile_point() {
             "each member draws the color of its latest delta",
         );
     }
-    let counted = project_clock.frame_program_compile_point().counted();
-    assert_eq!(counted.ticks_compiled, 8, "{counted:?}");
-    assert!(
-        counted.compiles < counted.ticks_compiled,
-        "ticks of the two members are compiled together: {counted:?}"
+    let after = compile_point.counted();
+    assert_eq!(
+        (
+            after.compiles - before.compiles,
+            after.ticks_compiled - before.ticks_compiled,
+        ),
+        (2, 4),
+        "each pair of ticks is compiled together: {after:?}"
     );
 }
 
