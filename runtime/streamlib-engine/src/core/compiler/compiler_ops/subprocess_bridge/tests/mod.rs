@@ -732,6 +732,27 @@ fn the_native_escalate_socket_answers_escalates_and_refuses_everything_else() {
 
     write_frame(
         &mut native_writer,
+        &serde_json::json!({
+            "rpc": "escalate_request",
+            "op": "declare_frame_program",
+            "request_id": "r-pass-list",
+            "resources": [],
+            "passes": [],
+        }),
+    )
+    .expect("write a pass list");
+    let refused = read_frame(&mut native_reader).expect("refusal");
+    assert_eq!(refused["request_id"], "r-pass-list", "{refused}");
+    assert_eq!(refused["result"], "err", "{refused}");
+    assert!(
+        refused["message"]
+            .as_str()
+            .is_some_and(|message| { message.contains("does not carry declare_frame_program") }),
+        "{refused}"
+    );
+
+    write_frame(
+        &mut native_writer,
         &serde_json::json!({"rpc": "ready", "request_id": "r-not-an-escalate"}),
     )
     .expect("write a lifecycle frame");

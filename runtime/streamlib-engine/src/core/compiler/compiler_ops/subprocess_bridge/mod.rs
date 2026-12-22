@@ -45,8 +45,9 @@ use super::subprocess_escalate::handle_lifecycle::{
     EscalateHandleRegistry, release_everything_a_torn_down_helper_held,
 };
 use super::subprocess_escalate::{
-    ESCALATE_OP_ANSWERED_BY_NOTHING, ESCALATE_OPS_BUILDING_A_KERNEL, WhatAHelperPlacedNodeReaches,
-    process_bridge_message, shared_native_service_lease::SharedNativeServiceLeasesOfOneHelper,
+    ESCALATE_OP_ANSWERED_BY_NOTHING, ESCALATE_OP_DECLARING_A_FRAME_PROGRAM,
+    ESCALATE_OPS_BUILDING_A_KERNEL, WhatAHelperPlacedNodeReaches, process_bridge_message,
+    shared_native_service_lease::SharedNativeServiceLeasesOfOneHelper,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use subprocess_bridge_frame_program_worker::{
