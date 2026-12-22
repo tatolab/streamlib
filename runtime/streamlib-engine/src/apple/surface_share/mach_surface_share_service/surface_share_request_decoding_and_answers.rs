@@ -373,7 +373,8 @@ pub(super) struct WriteACheckOutIsHeldUntil {
 }
 
 /// What `request`, a `check_out`, is held until: the latest write of the
-/// surface submitted before it, where that has not completed. A checkout names
+/// surface submitted before it, or reserved and submitted now, where that has
+/// not completed. A checkout names
 /// no value its reader could wait for, so it is answered only once the surface
 /// it hands out is written.
 pub(super) fn write_a_check_out_is_held_until(
@@ -386,7 +387,7 @@ pub(super) fn write_a_check_out_is_held_until(
     let surface_id = requested_surface_id(request)?;
     let timeline_pair = state.cross_process_timeline_pairs().pair_of(surface_id)?;
     let completion_timeline = timeline_pair.completion_timeline();
-    let value = completion_timeline.latest_submitted_write()?;
+    let value = completion_timeline.latest_write_having_those_reserved_submitted()?;
     if matches!(completion_timeline.has_reached(value), Ok(true)) {
         return None;
     }

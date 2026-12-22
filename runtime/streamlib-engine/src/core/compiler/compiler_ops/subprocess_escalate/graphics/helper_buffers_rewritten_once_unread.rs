@@ -156,7 +156,7 @@ fn order_a_storage_buffer_rewrite(
             // counted in the value, or sees the rewrite and is waited on
             // before its reply.
             note_a_rewrite_begun(sandbox, registry, surface_id, &tensor);
-            Ok(completion_timeline.latest_submitted_write())
+            Ok(completion_timeline.latest_write_having_those_reserved_submitted())
         }
         (EscalateStorageBufferRewrite::Begins, None) => {
             let begun = note_a_rewrite_begun(sandbox, registry, surface_id, &tensor);

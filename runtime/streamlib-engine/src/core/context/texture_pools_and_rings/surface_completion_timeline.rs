@@ -84,10 +84,15 @@ struct ValuesOfACompletionTimeline {
     the_device_is_lost: bool,
 }
 
+/// Has the write a value is reserved for submitted now, however often it is
+/// asked, whoever asks holding no lock a submission is made under.
+pub(crate) type HasAReservedWriteSubmittedNow = Arc<dyn Fn() + Send + Sync>;
+
 struct ReservedValue {
     value: u64,
     /// The device that signals the value where it is given up.
     device: Weak<HostVulkanDevice>,
+    have_its_write_submitted_now: HasAReservedWriteSubmittedNow,
     /// Whether no write will signal it any more.
     given_up: bool,
 }
@@ -123,6 +128,22 @@ impl ValuesOfACompletionTimeline {
             .find(|reserved| !reserved.given_up)
             .map(|reserved| reserved.value)
             .filter(|reserved| *reserved < value)
+    }
+
+    fn latest_reserved_for_a_write(&self) -> Option<u64> {
+        self.reserved
+            .iter()
+            .rev()
+            .find(|reserved| !reserved.given_up)
+            .map(|reserved| reserved.value)
+    }
+
+    fn what_has_each_reserved_write_submitted(&self) -> Vec<HasAReservedWriteSubmittedNow> {
+        self.reserved
+            .iter()
+            .filter(|reserved| !reserved.given_up)
+            .map(|reserved| Arc::clone(&reserved.have_its_write_submitted_now))
+            .collect()
     }
 
     /// Take the values given up that no value reserved for a write is before
@@ -383,28 +404,83 @@ impl SurfaceCompletionTimeline {
     }
 }
 
-// Unused while every value is taken as its write is submitted.
-#[cfg_attr(not(all(test, target_os = "linux")), expect(dead_code))]
 impl SurfaceCompletionTimeline {
     /// Reserve the value a write to be submitted later through `device`
-    /// signals, past every value taken before it. Called under the lock that
+    /// signals, past every value taken before it.
+    /// `have_its_write_submitted_now` is asked by whoever outside that
+    /// submission reads or writes the surface. Called under the lock that
     /// write's submission is made under, as
     /// [`Self::value_for_a_write_being_submitted`] is.
+    // Unused while every value is taken as its write is submitted.
+    #[cfg_attr(not(all(test, target_os = "linux")), expect(dead_code))]
     pub(crate) fn reserve_the_value_of_a_later_write(
         self: &Arc<Self>,
         device: &Arc<HostVulkanDevice>,
+        have_its_write_submitted_now: HasAReservedWriteSubmittedNow,
     ) -> Result<SurfaceCompletionReserved> {
         let mut values = self.values.lock();
         let value = self.value_past_every_other(&values)?;
         values.reserved.push_back(ReservedValue {
             value,
             device: Arc::downgrade(device),
+            have_its_write_submitted_now,
             given_up: false,
         });
         Ok(SurfaceCompletionReserved(SurfaceCompletionSignaled {
             completion_timeline: Arc::clone(self),
             value,
         }))
+    }
+
+    /// Whether a value is reserved for a write not submitted yet.
+    pub(crate) fn a_write_is_reserved(&self) -> bool {
+        self.values
+            .lock()
+            .first_reserved_for_a_write_before(u64::MAX)
+            .is_some()
+    }
+
+    /// The latest write submitted or, past it, one reserved, read without
+    /// having it submitted.
+    pub(crate) fn latest_write_submitted_or_reserved(&self) -> Option<u64> {
+        let values = self.values.lock();
+        values
+            .latest_reserved_for_a_write()
+            .or(values.the_latest_submitted_write_signals)
+    }
+
+    /// Have every write reserved so far submitted now, without waiting for it,
+    /// answering the value the latest write signals, those included, for a
+    /// reader that waits for the value itself.
+    pub(crate) fn latest_write_having_those_reserved_submitted(&self) -> Option<u64> {
+        let (latest, have_each_submitted_now) = {
+            let values = self.values.lock();
+            (
+                values.latest_reserved_for_a_write(),
+                values.what_has_each_reserved_write_submitted(),
+            )
+        };
+        for have_it_submitted_now in have_each_submitted_now {
+            have_it_submitted_now();
+        }
+        latest.or_else(|| self.latest_submitted_write())
+    }
+
+    /// Have every write reserved so far submitted now, and block at most
+    /// `longest_wait` until each is submitted or given up; refused by name
+    /// past it. Never called under the lock a submission is made under.
+    pub(crate) fn have_the_reserved_writes_submitted_within(
+        &self,
+        longest_wait: Duration,
+    ) -> Result<()> {
+        if !self.a_write_is_reserved() {
+            return Ok(());
+        }
+        match self.latest_write_having_those_reserved_submitted() {
+            Some(latest) => self
+                .wait_until_none_is_reserved_before_at_most(latest.saturating_add(1), longest_wait),
+            None => Ok(()),
+        }
     }
 
     /// Block at most `longest_wait` until no value before `value` is reserved
@@ -427,8 +503,8 @@ impl SurfaceCompletionTimeline {
                 && values.first_reserved_for_a_write_before(value).is_some()
             {
                 return Err(Error::GpuError(format!(
-                    "a surface's write signaling {value} waited {longest_wait:?} for the one \
-                     signaling {earlier}, reserved before it, to be submitted"
+                    "a surface's write signaling {earlier}, reserved and not submitted, was \
+                     waited for {longest_wait:?} by what reads or writes the surface after it"
                 )));
             }
         }

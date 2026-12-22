@@ -8,9 +8,10 @@ use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::kernel_shader_stage_source::registered_shader_stage_source;
 use super::super::surface_bound_kernel_binding::{
     DeclaredKernelBindingUnderPlanning, SuppliedKernelBindingUnderPlanning, TexturesResolvedOnce,
-    bound_surface_layout_publish_pairs, plan_supplied_surface_bound_kernel_bindings,
-    publish_bound_surface_layouts_to_surface_share, reflected_kernel_binding_response,
-    refuse_a_kernel_binding_name_supplied_twice, resolve_planned_surface_bound_kernel_bindings,
+    bound_surface_layout_publish_pairs, completion_timelines_of_a_run,
+    plan_supplied_surface_bound_kernel_bindings, publish_bound_surface_layouts_to_surface_share,
+    reflected_kernel_binding_response, refuse_a_kernel_binding_name_supplied_twice,
+    resolve_planned_surface_bound_kernel_bindings,
     transition_bound_kernel_inputs_into_descriptor_layouts,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
@@ -769,6 +770,7 @@ pub(super) fn bind_and_trace_ray_tracing_kernel(
     kernel.host_inner().wait_for_the_trace_submitted()?;
     let ((), completions) = host_gpu_context.submit_a_write_of_registered_textures(
         &storage_images_written,
+        &completion_timelines_of_a_run(&bound_inputs).collect::<Vec<_>>(),
         |wait_and_signals| {
             kernel.host_inner().submit_trace_rays(
                 req.width,

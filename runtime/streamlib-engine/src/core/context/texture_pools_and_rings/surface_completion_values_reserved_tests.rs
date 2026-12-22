@@ -50,7 +50,7 @@ impl TimelineOfOneSurface {
 
     fn reserve(&self) -> SurfaceCompletionReserved {
         self.completion
-            .reserve_the_value_of_a_later_write(&self.device)
+            .reserve_the_value_of_a_later_write(&self.device, Arc::new(|| {}))
             .expect("a value is reserved")
     }
 

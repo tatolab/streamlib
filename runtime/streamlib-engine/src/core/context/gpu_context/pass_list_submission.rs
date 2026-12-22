@@ -59,7 +59,8 @@ impl GpuContext {
 
     /// Begin `recorder`, then record `passes` into it and submit it while
     /// holding `latest_submission_per_kernel_descriptor_set`, once every
-    /// descriptor set its raster and compute passes record through is free;
+    /// descriptor set its raster and compute passes record through is free and
+    /// every write reserved of a surface it reads or writes was submitted;
     /// the lock is let go before the caller waits on the submission.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn record_and_submit_the_passes(
@@ -83,6 +84,17 @@ impl GpuContext {
                 &self.latest_submission_per_kernel_descriptor_set,
                 "a batch of passes waiting for a free slot of a kernel it runs",
                 |latest_submissions| {
+                    let touched = passes.iter().flat_map(|named| {
+                        named
+                            .accesses
+                            .iter()
+                            .filter_map(|access| access.resource().completion_timeline())
+                    });
+                    if let Some(reserved) =
+                        super::batch_descriptor_sets::writes_reserved_on_one_of(touched)
+                    {
+                        return Ok(Err(reserved));
+                    }
                     Ok(
                         match self.free_slot_for_each_pass(latest_submissions, passes)? {
                             SlotsOfTheRingsLookedOver::Free(slots) => Ok(slots),

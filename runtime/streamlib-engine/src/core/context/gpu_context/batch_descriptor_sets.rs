@@ -7,8 +7,10 @@
 //! Every wait a batch makes on a submission is bounded, here.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use super::GpuContext;
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot;
@@ -81,7 +83,7 @@ impl BatchDescriptorSetsInUse {
 pub(crate) type LockedLatestSubmissions<'lock> =
     parking_lot::MutexGuard<'lock, LatestSubmissionPerBatchDescriptorSet>;
 
-/// What a batch that found no free set waits for before it looks again.
+/// What a batch waits for before it looks again whether it may be submitted.
 pub(super) enum WhatABatchWaitsFor {
     /// The running submission that completes first among those recording through the sets
     /// it looked at.
@@ -89,6 +91,22 @@ pub(super) enum WhatABatchWaitsFor {
     /// A set reserved by a batch recording through it outside the lock, to be submitted or
     /// let go of.
     AReservedSet,
+    /// The writes reserved on the completion timeline of a surface it reads or writes, to be
+    /// submitted ahead of it.
+    TheWritesReservedOn(Arc<SurfaceCompletionTimeline>),
+}
+
+/// The first of `touched`, the completion timelines of the surfaces a submission reads or
+/// writes, a write is reserved on: waited for before the submission is made.
+pub(super) fn writes_reserved_on_one_of<'timeline>(
+    touched: impl IntoIterator<Item = &'timeline Arc<SurfaceCompletionTimeline>>,
+) -> Option<WhatABatchWaitsFor> {
+    touched
+        .into_iter()
+        .find(|completion_timeline| completion_timeline.a_write_is_reserved())
+        .map(|completion_timeline| {
+            WhatABatchWaitsFor::TheWritesReservedOn(Arc::clone(completion_timeline))
+        })
 }
 
 /// What looking over some of a kernel's descriptor sets found.
@@ -215,8 +233,9 @@ impl GpuContext {
     /// Lock `sets_in_use` once `pick` finds the sets a batch records through free, handing
     /// back what it picked. When `pick` names a running submission instead, wait for it with
     /// the lock let go, counted as `waiting_for`, and pick again; when it names a reserved set,
-    /// wait until a reservation is submitted or let go of, and pick again. Every wait together
-    /// lasts at most [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`].
+    /// wait until a reservation is submitted or let go of, and pick again; when it names the
+    /// writes reserved on a surface, have them submitted with the lock let go, wait until they
+    /// are, and pick again. Every wait together lasts at most [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`].
     pub(super) fn lock_once_the_batchs_descriptor_sets_are_free<'lock, Picked>(
         &self,
         sets_in_use: &'lock BatchDescriptorSetsInUse,
@@ -251,6 +270,14 @@ impl GpuContext {
                              batch reserved, which it neither submitted nor let go of by then"
                         )));
                     }
+                }
+                Err(WhatABatchWaitsFor::TheWritesReservedOn(completion_timeline)) => {
+                    drop(locked);
+                    let left = self
+                        .longest_a_wait_on_a_batchs_submission()
+                        .saturating_sub(waiting_since.elapsed());
+                    completion_timeline.have_the_reserved_writes_submitted_within(left)?;
+                    locked = sets_in_use.lock();
                 }
             }
         }
