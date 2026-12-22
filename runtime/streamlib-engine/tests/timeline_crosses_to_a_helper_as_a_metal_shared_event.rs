@@ -374,8 +374,8 @@ fn frames_order_host_side_when_the_timeline_export_fails() {
 /// release on its watch and goes on producing a frame each 60 Hz tick
 /// through the stall, none of them late; the release is forced past within
 /// the bound, the killed helper's slot comes back within it too, the engine
-/// never waits on the helper device-side, and it is still producing on a live device after the ~5 s at which a device-side
-/// wait would have lost it.
+/// never waits on the helper device-side, and it is still producing on a live
+/// device after the ~5 s at which a device-side wait would have lost it.
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"

@@ -760,9 +760,9 @@ fn a_list_naming_an_unknown_kernel_is_refused_before_it_is_numbered_or_holds_any
 #[cfg(target_os = "linux")]
 #[test]
 fn a_list_drawing_through_a_transient_is_answered_at_its_submit() {
-    use super::a_picture_handed_off_at_its_submit_tests::{
+    use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
+    use super::batches_held_back_under_test::{
         A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, assert_the_batch_waited_on_the_gpu_while_held_back,
-        picture_whose_writes_signal,
     };
     use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
     use crate::vulkan::rhi::HostVulkanTimelineSemaphore;

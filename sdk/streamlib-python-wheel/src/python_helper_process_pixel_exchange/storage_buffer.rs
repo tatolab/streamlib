@@ -5,7 +5,7 @@
 //! escalate op, then a checkout whose platform arm imports the memory.
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -65,9 +65,8 @@ impl HelperProcessGpuExchangeClient {
     /// or a frame of a node output pool this helper acquired, with the
     /// engine: as it begins, answer the value on the tensor's `produce_done`
     /// timeline the helper waits for before it writes, where the tensor
-    /// carries one, and otherwise return once every submission of this
-    /// helper's batches reading a storage buffer another process may import
-    /// has completed; after which every batch binding the tensor is answered
+    /// carries one, and otherwise return once every batch binding the tensor,
+    /// of this helper or another, has completed; after which every batch binding the tensor is answered
     /// once it is done, until the rewrite ends.
     //
     // Every platform where the engine's
@@ -107,27 +106,30 @@ pub(crate) enum TensorRewrite {
     Ends,
 }
 
+/// Whether a writable capsule over a tensor went out whose writes, which the
+/// engine knows nothing of, may still be on the device.
+#[derive(Debug, Default)]
+pub(crate) struct WritableCapsuleGoneOut(AtomicBool);
+
+impl WritableCapsuleGoneOut {
+    /// Note that a writable capsule goes out.
+    pub(crate) fn note_one_goes_out(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether one went out whose writes are not known to be ordered.
+    pub(crate) fn went_out(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    /// Note that every write taken through one is ordered and no capsule is
+    /// left to take another.
+    pub(crate) fn note_every_one_gone_and_its_writes_ordered(&self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
 impl HelperCheckedOutStorageBuffer {
-    /// Note that a writable capsule over this tensor goes out.
-    pub(crate) fn note_a_writable_capsule_goes_out(&self) {
-        self.a_writable_capsule_went_out
-            .store(true, Ordering::SeqCst);
-    }
-
-    /// Whether a writable capsule over this tensor went out, so writes the
-    /// engine knows nothing of may be on the device.
-    pub(crate) fn a_writable_capsule_went_out(&self) -> bool {
-        self.a_writable_capsule_went_out.load(Ordering::SeqCst)
-    }
-
-    /// Note that every write taken through a writable capsule over this
-    /// tensor is ordered and no capsule is left to take another, so its last
-    /// share has none to order.
-    pub(crate) fn note_every_capsule_gone_and_its_writes_ordered(&self) {
-        self.a_writable_capsule_went_out
-            .store(false, Ordering::SeqCst);
-    }
-
     /// Order `rewrite` of this tensor with the engine, as
     /// [`HelperProcessGpuExchangeClient::order_a_tensor_rewrite`] orders it,
     /// and, as it begins, wait detached from the interpreter for the value

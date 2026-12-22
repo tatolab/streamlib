@@ -22,7 +22,7 @@ mod textures_the_pass_lists_let_go_of;
 pub(crate) use compute_kernel_registrations_of_one_helper::ComputeKernelHold;
 use compute_kernel_registrations_of_one_helper::ComputeKernelRegistrationsOfOneHelper;
 pub(crate) use helper_buffers_read_or_written::{
-    GeometryRefillGeneration, HelperBufferKind, HelperBuffersReadOrWritten,
+    BufferRewrittenOnceUnread, GeometryRefillGeneration, HelperBuffersReadOrWritten,
 };
 use host_waits_on_gpu_work_of_one_helper::HostWaitsOnGpuWorkOfOneHelper;
 pub(crate) use index_bytes_kept_on_the_host::{IndexBytesKeptOnTheHost, IndexRangeChecked};

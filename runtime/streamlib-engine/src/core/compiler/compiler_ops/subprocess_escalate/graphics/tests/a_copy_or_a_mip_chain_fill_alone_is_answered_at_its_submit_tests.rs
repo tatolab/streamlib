@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use super::super::super::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
 use super::super::super::pass_lists::one_pass_lists_for_tests::{a_copy_of, a_mip_chain_fill_of};
-use super::a_picture_handed_off_at_its_submit_tests::A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER;
+use super::batches_held_back_under_test::A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER;
 use super::*;
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 

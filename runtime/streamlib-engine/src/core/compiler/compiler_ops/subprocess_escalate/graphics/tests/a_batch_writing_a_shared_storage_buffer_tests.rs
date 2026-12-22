@@ -35,8 +35,7 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 ";
 
 /// A helper that acquired a tensor and registered a kernel drawing frame 1
-/// into a picture, and one filling
-/// the tensor.
+/// into a picture, and one filling the tensor.
 pub(super) struct AHelperDrawingAndFillingATensor {
     pub(super) registry: Arc<EscalateHandleRegistry>,
     pub(super) tensor_surface_id: String,
@@ -189,9 +188,10 @@ impl AHelperDrawingAndFillingATensor {
 }
 
 /// A batch drawing frame 1 into a picture no other process reads, then
-/// dispatching a kernel that fills a tensor the helper acquired carrying no completion timeline, is held back on the GPU: it is
-/// refused once its wait runs out, so it waited for the GPU before its reply.
-/// Let go, the same batch is answered.
+/// dispatching a kernel that fills a tensor the helper acquired carrying no
+/// completion timeline, is held back on the GPU: it is refused once its wait
+/// runs out, so it waited for the GPU before its reply. Let go, the same batch
+/// is answered.
 #[test]
 fn a_batch_writing_a_storage_buffer_another_process_may_import_waits_for_the_gpu() {
     let sandbox = a_gpu_sandbox();

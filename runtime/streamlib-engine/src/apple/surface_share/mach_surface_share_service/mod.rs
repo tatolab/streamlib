@@ -39,12 +39,13 @@ use crate::apple::iosurface::{
     RetainedIOSurfaceSharedAcrossThreads, create_iosurface_mach_send_right,
 };
 use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
-    SURFACE_RESOURCE_TYPE_PIXEL_BUFFER, SURFACE_RESOURCE_TYPE_TEXTURE, answer_release_check_out,
-    answer_unregister, echo_the_tensor_layout_onto_a_lookup_reply,
-    latch_the_first_named_runtime_id, parse_vk_image_create_info_fields,
-    record_check_out_lease_or_refusal, refusal_of_a_retired_frame_id,
-    release_what_a_closed_connection_held, requested_runtime_id, requested_surface_id,
-    stated_current_image_layout, tensor_layout_of_a_storage_buffer_registration,
+    RefusalOfACheckOutThatWaitedForItsWrites, SURFACE_RESOURCE_TYPE_PIXEL_BUFFER,
+    SURFACE_RESOURCE_TYPE_TEXTURE, answer_release_check_out, answer_unregister,
+    echo_the_tensor_layout_onto_a_lookup_reply, latch_the_first_named_runtime_id,
+    parse_vk_image_create_info_fields, record_check_out_lease_or_refusal,
+    refusal_of_a_retired_frame_id, release_what_a_closed_connection_held, requested_runtime_id,
+    requested_surface_id, stated_current_image_layout,
+    tensor_layout_of_a_storage_buffer_registration,
 };
 use crate::core::context::{GpuPoolClaimantProcessId, SurfaceCheckOutLeaseHolderId};
 
@@ -85,6 +86,9 @@ const SERVICE_WAKE_MESSAGE_ID: i32 = 0x534C_5311;
 /// Mach port.
 const SURFACE_HANDLE_TYPE_IOSURFACE: &str = "iosurface";
 
+/// Verb that hands a surface out and claims its frame.
+const SURFACE_SHARE_OP_CHECK_OUT: &str = "check_out";
+
 /// Who may connect besides this process: the helper processes it spawned,
 /// admitted by pid.
 #[derive(Clone, Default)]
@@ -95,7 +99,7 @@ pub(crate) struct SurfaceShareHelperProcessAdmissions {
 #[derive(Default)]
 struct SurfaceShareHelperProcessAdmissionsInner {
     admitted_helper_processes: Mutex<HashMap<libc::pid_t, AdmittedHelperProcess>>,
-    service_to_wake: Mutex<Option<OwnedMachSendRight>>,
+    service_waker: SurfaceShareServiceWaker,
 }
 
 struct AdmittedHelperProcess {
@@ -142,7 +146,7 @@ impl SurfaceShareHelperProcessAdmissions {
                 pinned_pidversion: None,
             })
             .outstanding_admissions += 1;
-        self.wake_the_service();
+        self.inner.service_waker.wake_the_service();
         SurfaceShareHelperProcessAdmission {
             admissions: self.clone(),
             pid,
@@ -190,15 +194,29 @@ impl SurfaceShareHelperProcessAdmissions {
         }
     }
 
-    /// Where an admission, or a checkout whose write completed, wakes the
-    /// service thread, so what waits on it is answered at once; `None` once the
-    /// service stops.
+    /// What wakes the service thread once an admission is made.
+    fn service_waker(&self) -> &SurfaceShareServiceWaker {
+        &self.inner.service_waker
+    }
+}
+
+/// Wakes the service thread, so a connection waiting for its admission, or a
+/// checkout whose write completed, is answered at once. Wakes nothing while
+/// the service is stopped.
+#[derive(Clone, Default)]
+struct SurfaceShareServiceWaker {
+    service_control_send_right: Arc<Mutex<Option<OwnedMachSendRight>>>,
+}
+
+impl SurfaceShareServiceWaker {
+    /// Wake the service answering on `service_control_send_right` from now on,
+    /// or none once it stops.
     fn set_service_to_wake(&self, service_control_send_right: Option<OwnedMachSendRight>) {
-        *self.inner.service_to_wake.lock() = service_control_send_right;
+        *self.service_control_send_right.lock() = service_control_send_right;
     }
 
     fn wake_the_service(&self) {
-        if let Some(service) = self.inner.service_to_wake.lock().as_ref() {
+        if let Some(service) = self.service_control_send_right.lock().as_ref() {
             // A full control queue already holds a wake-up, which is all
             // this would add.
             let _ = send_surface_share_mach_message(
@@ -305,9 +323,10 @@ impl MachSurfaceShareService {
         port_set.insert_member(&peer_death_notification_receive_right)?;
         let service_control_send_right = control_receive_right.make_send_right()?;
         self.helper_process_admissions
+            .service_waker()
             .set_service_to_wake(Some(service_control_send_right.try_clone()?));
 
-        let (check_out_settled, check_outs_settled) = mpsc::channel();
+        let (settled_check_outs_sender, settled_check_outs_receiver) = mpsc::channel();
         let service_loop = MachSurfaceShareServiceLoop {
             state: self.state.clone(),
             helper_process_admissions: self.helper_process_admissions.clone(),
@@ -319,8 +338,8 @@ impl MachSurfaceShareService {
             peer_death_notification_receive_right,
             connected_peers: HashMap::new(),
             connections_waiting_for_admission: Vec::new(),
-            check_out_settled,
-            check_outs_settled,
+            settled_check_outs_sender,
+            settled_check_outs_receiver,
             receive_buffer: SurfaceShareMachMessageReceiveBuffer::new(),
         };
         let service_thread = thread::Builder::new()
@@ -339,7 +358,9 @@ impl MachSurfaceShareService {
     /// Stop serving. The bootstrap name goes, and every connected client
     /// sees the service die.
     pub fn stop(&mut self) {
-        self.helper_process_admissions.set_service_to_wake(None);
+        self.helper_process_admissions
+            .service_waker()
+            .set_service_to_wake(None);
         if let Some(service_control_send_right) = self.service_control_send_right.take()
             && let Err(unsent) = send_surface_share_mach_message(
                 &service_control_send_right,
@@ -462,6 +483,7 @@ struct CheckOutHeldUntilItsSurfaceIsWritten {
     /// The connection that asked, which `request_port` may no longer name.
     lease_holder: SurfaceCheckOutLeaseHolderId,
     request: serde_json::Value,
+    surface_id: String,
     /// The pair whose write was waited for.
     timeline_pair: Arc<CrossProcessTimelinePair>,
     written: crate::core::Result<()>,
@@ -478,7 +500,7 @@ struct MachSurfaceShareServiceLoop {
     peer_death_notification_receive_right: OwnedMachReceiveRight,
     connected_peers: HashMap<mach_port_name_t, ConnectedSurfaceSharePeer>,
     connections_waiting_for_admission: Vec<ConnectionWaitingForAdmission>,
-    check_out_settled: mpsc::Sender<CheckOutHeldUntilItsSurfaceIsWritten>,
-    check_outs_settled: mpsc::Receiver<CheckOutHeldUntilItsSurfaceIsWritten>,
+    settled_check_outs_sender: mpsc::Sender<CheckOutHeldUntilItsSurfaceIsWritten>,
+    settled_check_outs_receiver: mpsc::Receiver<CheckOutHeldUntilItsSurfaceIsWritten>,
     receive_buffer: SurfaceShareMachMessageReceiveBuffer,
 }

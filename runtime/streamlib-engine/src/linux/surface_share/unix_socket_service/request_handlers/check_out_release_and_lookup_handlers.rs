@@ -45,13 +45,11 @@ pub(in crate::linux::surface_share::unix_socket_service) fn handle_check_out(
             match engine_gpu.wait_for_every_write_submitted_to_the_surface(surface_id) {
                 Ok(layout_the_latest_write_left) => layout_the_latest_write_left,
                 Err(unwritten) => {
-                    return (
-                        serde_json::json!({"error": format!(
-                            "surface {surface_id:?} is not handed out before its writes complete: \
-                             {unwritten}"
-                        )}),
-                        Vec::new(),
-                    );
+                    let refusal = RefusalOfACheckOutThatWaitedForItsWrites::Unwritten {
+                        surface_id: surface_id.to_string(),
+                        unwritten,
+                    };
+                    return (refusal_of_a_check_out(refusal.into()), Vec::new());
                 }
             }
         }

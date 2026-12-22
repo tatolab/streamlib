@@ -6,7 +6,7 @@ use super::super::compute::declare_one_dispatch_for_a_tick;
 use super::super::graphics::{
     GpuTimesKeptFor, PassListAdmission, declare_one_graphics_draw_for_a_tick, every_subresource_of,
 };
-use super::super::handle_lifecycle::{EscalateHandleRegistry, HelperBufferKind};
+use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::milliseconds_of;
 use super::super::surface_bound_kernel_binding::{
     TexturesResolvedOnce, publish_bound_surface_layouts_to_surface_share,
@@ -563,8 +563,8 @@ pub(super) fn run_one_tick(
     let passes = host_gpu_context.lower_the_pass_list(&bound)?;
     let binding_resolution = resolution_started.elapsed();
     // A list binding a storage buffer another process may import holds the
-    // helper's buffers through its submit too, and its submission is noted as
-    // one reading such a buffer, which a rewrite of one waits for; only on
+    // helper's buffers through its submit too, and its submission is noted on
+    // each such buffer, whose rewrite by any helper waits for it; only on
     // the platforms that answer a batch only reading one at its submit.
     let tracks_reads_of_a_storage_buffer_another_process_may_import =
         A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT
@@ -625,13 +625,16 @@ pub(super) fn run_one_tick(
                 .iter()
                 .any(|named| named.pass.reads_geometry_buffers())
             {
-                helper_buffers.read_by(HelperBufferKind::Geometry, submission);
+                helper_buffers.geometry_buffers_read_by(submission);
             }
             if tracks_reads_of_a_storage_buffer_another_process_may_import {
-                helper_buffers.read_by(
-                    HelperBufferKind::StorageBufferAnotherProcessMayImport,
-                    submission,
-                );
+                for tensor in passes
+                    .iter()
+                    .flat_map(|named| named.pass.storage_buffers_bound())
+                    .filter(|buffer| buffer.may_cross_a_process())
+                {
+                    tensor.host_inner().note_bound_by(submission);
+                }
             }
             if !pixel_buffers_copied_out_of.is_empty() {
                 helper_buffers.pixel_buffers_read_by(

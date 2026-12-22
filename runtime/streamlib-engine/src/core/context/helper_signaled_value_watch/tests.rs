@@ -287,3 +287,29 @@ fn a_hand_off_that_drops_the_watch_stops_it_from_the_watch_thread_itself() {
         "a value held when the watch was dropped is released unsettled"
     );
 }
+
+#[test]
+fn a_hand_off_that_stops_the_watch_releases_what_it_held_while_the_watch_lives_on() {
+    let watch = Arc::new(HelperSignaledValueWatch::start("watch-self-stop").expect("starts"));
+    let timeline = Arc::new(TimelineATestSignals::default());
+    let still_held = Arc::new(TimelineATestSignals::default());
+    let unsettled = hold(&watch, &still_held, 1, Duration::from_secs(60));
+    watch.settle_once_reached_or_past_the_bound(
+        Arc::clone(&timeline),
+        1,
+        Duration::from_secs(60),
+        {
+            let watch = Arc::clone(&watch);
+            move |_| watch.stop()
+        },
+    );
+    timeline.signal(1);
+
+    assert!(
+        matches!(
+            unsettled.recv_timeout(Duration::from_secs(1)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        ),
+        "a value held when the watch was stopped is released unsettled"
+    );
+}

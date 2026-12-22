@@ -1,11 +1,12 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A helper's rewrite of a buffer its batches read, let through only once
-//! every submission that read buffers of its kind has completed: the engine's
-//! refill of a geometry buffer, and the helper's own write in place of a
-//! tensor storage buffer another process may import, which a batch only
-//! reading it does not wait on before its reply; a tensor carrying a
+//! A helper's rewrite of a buffer batches read, let through only once every
+//! submission reading it has completed: the engine's refill of a geometry
+//! buffer, after the helper's own draws, and the helper's write in place of a
+//! tensor storage buffer another process may import, after the batches of
+//! every helper binding it, which a batch only reading it does not wait on
+//! before its reply; a tensor carrying a
 //! completion timeline is let through at once, the helper waiting on that
 //! timeline instead. While the helper holds a writable view of such a tensor,
 //! a batch binding it is waited on instead.
@@ -17,7 +18,7 @@ use std::sync::MutexGuard;
 use std::time::Instant;
 
 use super::super::handle_lifecycle::{
-    EscalateHandleRegistry, HelperBufferKind, HelperBuffersReadOrWritten, RegisteredHandle,
+    BufferRewrittenOnceUnread, EscalateHandleRegistry, HelperBuffersReadOrWritten, RegisteredHandle,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
@@ -31,8 +32,8 @@ use crate::core::context::GpuContextLimitedAccess;
 use crate::core::error::{Error, Result};
 use crate::core::rhi::Buffer;
 
-/// The helper's buffers, held once every submission that read buffers of
-/// `kind` has completed. The first submission found running is waited for
+/// The helper's buffers, held once every submission a rewrite of `rewritten`
+/// waits for has completed. The first submission found running is waited for
 /// with the buffers let go, so the helper's batches go on meanwhile; one
 /// submitted during that wait is waited for with the buffers held, so
 /// batches arriving after it cannot keep the rewrite from its turn. Both
@@ -40,21 +41,21 @@ use crate::core::rhi::Buffer;
 pub(super) fn hold_the_helper_buffers_once_no_submission_reading_them_runs<'registry>(
     sandbox: &GpuContextLimitedAccess,
     registry: &'registry EscalateHandleRegistry,
-    kind: HelperBufferKind,
+    rewritten: BufferRewrittenOnceUnread<'_>,
 ) -> Result<MutexGuard<'registry, HelperBuffersReadOrWritten>> {
     let host_gpu_context = sandbox.host_inner();
     let waiting_since = Instant::now();
     let mut waited_with_the_buffers_let_go = false;
     loop {
         let mut helper_buffers = registry.hold_the_helper_buffers();
-        let Some(reading_them) = helper_buffers.latest_submissions_reading(kind) else {
+        let Some(reading_them) = helper_buffers.submissions_reading(rewritten) else {
             return Ok(helper_buffers);
         };
         if host_gpu_context
             .device()
             .every_queue_submission_in_snapshot_has_completed(&reading_them)?
         {
-            helper_buffers.note_every_submission_reading_completed(kind);
+            helper_buffers.note_the_submissions_reading_completed(rewritten, &reading_them);
             return Ok(helper_buffers);
         }
         let held_through_the_wait = if waited_with_the_buffers_let_go {
@@ -67,12 +68,12 @@ pub(super) fn hold_the_helper_buffers_once_no_submission_reading_them_runs<'regi
         };
         host_gpu_context.wait_for_a_batchs_submission_before(
             &reading_them,
-            kind.what_a_rewrite_waits_for(),
+            rewritten.what_its_rewrite_waits_for(),
             waiting_since,
         )?;
         match held_through_the_wait {
             Some(mut helper_buffers) => {
-                helper_buffers.note_every_submission_reading_completed(kind);
+                helper_buffers.note_the_submissions_reading_completed(rewritten, &reading_them);
                 return Ok(helper_buffers);
             }
             None => waited_with_the_buffers_let_go = true,
@@ -86,8 +87,8 @@ pub(super) fn hold_the_helper_buffers_once_no_submission_reading_them_runs<'regi
 /// the helper waits for before it writes. A tensor carrying a completion
 /// timeline is answered at once with the value every batch binding it so far
 /// signals on that timeline, which the helper waits for on its import of it;
-/// any other once every submission of the helper's batches that read a
-/// storage buffer another process may import has completed. As it ends, note
+/// any other once every batch binding it so far, of this helper or another,
+/// has completed. As it ends, note
 /// it no longer is. Refused by name for a surface that is no such tensor, and
 /// for a wait that runs out.
 #[tracing::instrument(level = "trace", skip_all, fields(surface_id = %request.surface_id, rewrite = ?request.rewrite))]
@@ -158,7 +159,7 @@ fn order_a_storage_buffer_rewrite(
             hold_the_helper_buffers_once_no_submission_reading_them_runs(
                 sandbox,
                 registry,
-                HelperBufferKind::StorageBufferAnotherProcessMayImport,
+                BufferRewrittenOnceUnread::ATensorAnotherProcessMayImport(&tensor),
             )?
             .note_a_rewrite_outside_the_engine_begun(surface_id, &tensor);
             Ok(None)

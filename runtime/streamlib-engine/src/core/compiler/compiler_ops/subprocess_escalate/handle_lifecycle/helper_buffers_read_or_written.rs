@@ -3,9 +3,8 @@
 
 //! What a helper's batches and its rewrites of the buffers they read share:
 //! the host copy of each index buffer a draw checks its indices against; for
-//! its geometry buffers and for the storage buffers another process may
-//! import, the latest submission that read any of them, which a rewrite of
-//! one lets complete before it writes; for each pixel buffer a batch copied
+//! its geometry buffers, the latest submission that read any of them, which a
+//! refill of one lets complete before it writes; for each pixel buffer a batch copied
 //! out of, the submissions that did, which a write of it through the helper's
 //! own mapping lets complete first; and the buffers the helper writes outside
 //! the engine: each tensor it holds a writable view of, which a batch binding
@@ -21,38 +20,28 @@ use crate::core::context::GpuContext;
 use crate::core::rhi::{Buffer, GpuQueueSubmissionsSnapshot};
 use crate::vulkan::rhi::HostVulkanBuffer;
 
-/// A kind of buffer a helper rewrites while its batches may still read it,
-/// each tracked apart so a rewrite of one kind waits only for the
-/// submissions reading that kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum HelperBufferKind {
-    /// A vertex or index buffer a draw pulls from, which the engine refills.
-    Geometry,
-    /// A storage buffer another process may import, which a helper holding
-    /// one as a tensor writes in place.
-    StorageBufferAnotherProcessMayImport,
+/// What a helper rewrites while batches may still read it.
+#[derive(Clone, Copy)]
+pub(crate) enum BufferRewrittenOnceUnread<'tensor> {
+    /// One of the helper's vertex or index buffers, which the engine refills
+    /// once the helper's own draws reading any of them completed.
+    AGeometryBuffer,
+    /// A storage buffer another process may import, which a helper holding it
+    /// as a tensor writes in place once the batches of every helper binding it
+    /// completed.
+    ATensorAnotherProcessMayImport(&'tensor Buffer),
 }
 
-impl HelperBufferKind {
-    const COUNT: usize = 2;
-
-    fn index(self) -> usize {
+impl BufferRewrittenOnceUnread<'_> {
+    /// What the rewrite waits for, as a refusal of a wait that runs out names
+    /// it.
+    pub(crate) fn what_its_rewrite_waits_for(self) -> &'static str {
         match self {
-            Self::Geometry => 0,
-            Self::StorageBufferAnotherProcessMayImport => 1,
-        }
-    }
-
-    /// What a rewrite of a buffer of this kind waits for, as a refusal of a
-    /// wait that runs out names it.
-    pub(crate) fn what_a_rewrite_waits_for(self) -> &'static str {
-        match self {
-            Self::Geometry => {
+            Self::AGeometryBuffer => {
                 "a refill of a geometry buffer, for the draws reading the helper's geometry buffers"
             }
-            Self::StorageBufferAnotherProcessMayImport => {
-                "a rewrite of a tensor storage buffer, for the batches reading the helper's \
-                 storage buffers another process may import"
+            Self::ATensorAnotherProcessMayImport(_) => {
+                "a rewrite of a tensor storage buffer, for the batches binding it"
             }
         }
     }
@@ -62,10 +51,9 @@ impl HelperBufferKind {
 #[derive(Default)]
 pub(crate) struct HelperBuffersReadOrWritten {
     index_bytes_kept_on_the_host: IndexBytesKeptOnTheHost,
-    /// For each kind, by its index, what covers every submission that read
-    /// buffers of that kind and may still run; `None` once a rewrite saw
-    /// them all complete.
-    latest_submissions_reading: [Option<GpuQueueSubmissionsSnapshot>; HelperBufferKind::COUNT],
+    /// What covers every submission that read any of the geometry buffers and
+    /// may still run; `None` once a refill saw them all complete.
+    submissions_reading_geometry_buffers: Option<GpuQueueSubmissionsSnapshot>,
     /// For each pixel buffer, by its surface id, what covers every
     /// submission that copied out of it and was last seen running.
     submissions_reading_each_pixel_buffer: HashMap<String, GpuQueueSubmissionsSnapshot>,
@@ -133,28 +121,43 @@ impl HelperBuffersReadOrWritten {
         &mut self.index_bytes_kept_on_the_host
     }
 
-    /// Note that `submission` reads buffers of `kind`.
-    pub(crate) fn read_by(
-        &mut self,
-        kind: HelperBufferKind,
-        submission: GpuQueueSubmissionsSnapshot,
-    ) {
-        let latest = &mut self.latest_submissions_reading[kind.index()];
+    /// Note that `submission` reads geometry buffers.
+    pub(crate) fn geometry_buffers_read_by(&mut self, submission: GpuQueueSubmissionsSnapshot) {
+        let latest = &mut self.submissions_reading_geometry_buffers;
         *latest = Some(latest.map_or(submission, |earlier| earlier.covering_both(&submission)));
     }
 
-    /// The submissions that read buffers of `kind` and may still run.
-    pub(crate) fn latest_submissions_reading(
+    /// The submissions a rewrite of `rewritten` waits for, which may still
+    /// run.
+    pub(crate) fn submissions_reading(
         &self,
-        kind: HelperBufferKind,
+        rewritten: BufferRewrittenOnceUnread<'_>,
     ) -> Option<GpuQueueSubmissionsSnapshot> {
-        self.latest_submissions_reading[kind.index()]
+        match rewritten {
+            BufferRewrittenOnceUnread::AGeometryBuffer => self.submissions_reading_geometry_buffers,
+            BufferRewrittenOnceUnread::ATensorAnotherProcessMayImport(tensor) => {
+                tensor.host_inner().batches_binding_it()
+            }
+        }
     }
 
-    /// Note that every submission that read buffers of `kind` so far has
-    /// completed.
-    pub(crate) fn note_every_submission_reading_completed(&mut self, kind: HelperBufferKind) {
-        self.latest_submissions_reading[kind.index()] = None;
+    /// Note that `seen_complete`, the submissions a rewrite of `rewritten`
+    /// waited for, have completed; one noted since is kept.
+    pub(crate) fn note_the_submissions_reading_completed(
+        &mut self,
+        rewritten: BufferRewrittenOnceUnread<'_>,
+        seen_complete: &GpuQueueSubmissionsSnapshot,
+    ) {
+        match rewritten {
+            BufferRewrittenOnceUnread::AGeometryBuffer => {
+                if self.submissions_reading_geometry_buffers.as_ref() == Some(seen_complete) {
+                    self.submissions_reading_geometry_buffers = None;
+                }
+            }
+            BufferRewrittenOnceUnread::ATensorAnotherProcessMayImport(tensor) => tensor
+                .host_inner()
+                .note_the_batches_binding_it_completed(seen_complete),
+        }
     }
 
     /// Note that `submission` copies out of each pixel buffer

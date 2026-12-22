@@ -286,7 +286,7 @@ fn a_list_of_a_draw_a_dispatch_and_a_copy_signals_each_surface_in_queue_order() 
 #[cfg(target_os = "linux")]
 #[test]
 fn a_list_of_a_dispatch_alone_is_answered_at_its_submit() {
-    use super::a_picture_handed_off_at_its_submit_tests::A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER;
+    use super::batches_held_back_under_test::A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER;
     use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
 
     let Some(sandbox) = make_gpu_sandbox_if_available() else {

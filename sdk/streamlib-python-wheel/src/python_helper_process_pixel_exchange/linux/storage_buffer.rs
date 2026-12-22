@@ -8,7 +8,6 @@
 //! signal, where it carries one.
 
 use std::os::fd::OwnedFd;
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
@@ -17,7 +16,7 @@ use pyo3::prelude::*;
 use streamlib::sdk::rhi::TensorStorageBufferLayout;
 use streamlib_consumer_rhi::ConsumerVulkanTimelineSemaphore;
 
-use super::super::storage_buffer::tensor_layout_of_a_check_out;
+use super::super::storage_buffer::{WritableCapsuleGoneOut, tensor_layout_of_a_check_out};
 use super::super::tensor_steps_taken::{THE_TENSORS_WRITES_ORDERED, note_a_step_taken};
 use super::super::{
     HelperProcessGpuExchangeClient, HelperSurfaceHeldAgainstProducerReuse, HelperSurfaceReleaseDebt,
@@ -59,7 +58,7 @@ pub(crate) struct HelperCheckedOutStorageBuffer {
     /// every settle, every kernel bound to the tensor and every share let go
     /// of must order. Cleared only once its writes are ordered and no capsule
     /// is left to take another.
-    pub(in super::super) a_writable_capsule_went_out: AtomicBool,
+    pub(crate) writable_capsule: WritableCapsuleGoneOut,
     storage_buffer_pool_slot_import: Arc<HelperStorageBufferPoolSlotImport>,
     /// Present only on an acquired one-off — a pooled tensor belongs to its
     /// pool, and a resolved one to its acquirer.
@@ -90,7 +89,7 @@ impl HelperCheckedOutStorageBuffer {
     /// from the interpreter, so no other Python thread waits with it, and
     /// logs a failure rather than raising it.
     pub(crate) fn order_the_writes_as_a_share_is_let_go_of(&self) {
-        if !self.a_writable_capsule_went_out() {
+        if !self.writable_capsule.went_out() {
             return;
         }
         if let Err(not_ordered) = detached_from_any_thread(|| self.order_the_device_writes()) {
@@ -298,7 +297,7 @@ impl HelperProcessGpuExchangeClient {
             surface_id: surface_id.to_string(),
             tensor_layout: storage_buffer_pool_slot_import.tensor_layout.clone(),
             writable: false,
-            a_writable_capsule_went_out: AtomicBool::new(false),
+            writable_capsule: WritableCapsuleGoneOut::default(),
             storage_buffer_pool_slot_import,
             release_to_parent: None,
             held_against_producer_reuse,

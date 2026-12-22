@@ -800,7 +800,10 @@ impl ServiceSharingASurfaceStillBeingWritten {
 
     /// Check `surface_id` out on a connection of its own, answering a receiver
     /// of the reply and how many ports it carried.
-    fn check_out(&self, surface_id: &str) -> mpsc::Receiver<(serde_json::Value, usize)> {
+    fn check_out_and_see_it_held(
+        &self,
+        surface_id: &str,
+    ) -> mpsc::Receiver<(serde_json::Value, usize)> {
         let reader = connected_to(&self.service);
         let request = serde_json::json!({"op": "check_out", "surface_id": surface_id});
         let (answered, answer) = mpsc::channel();
@@ -857,7 +860,7 @@ fn note_a_write_submitted_signaling_one(pair: &CrossProcessTimelinePair) {
 #[test]
 fn a_check_out_is_held_until_its_surface_is_written_while_every_other_peer_is_answered() {
     let sharing = ServiceSharingASurfaceStillBeingWritten::start("held", "slot-held");
-    let answer = sharing.check_out("slot-held");
+    let answer = sharing.check_out_and_see_it_held("slot-held");
     assert_eq!(sharing.check_outs_of("slot-held"), 0);
 
     let asked_beside_it_at = Instant::now();
@@ -894,7 +897,7 @@ fn a_check_out_is_held_until_its_surface_is_written_while_every_other_peer_is_an
 fn a_check_out_whose_write_never_completes_is_refused_past_the_bound_and_leases_nothing() {
     let sharing = ServiceSharingASurfaceStillBeingWritten::start("unwritten", "slot-unwritten");
     let (refused, ports) = sharing
-        .check_out("slot-unwritten")
+        .check_out_and_see_it_held("slot-unwritten")
         .recv_timeout(A_CHECK_OUT_IS_ANSWERED_WITHIN)
         .expect("the checkout is refused");
     assert!(
@@ -916,7 +919,7 @@ fn a_surface_released_or_registered_anew_while_its_check_out_is_held_is_not_hand
     use crate::core::context::SurfaceShareRegistrationsByRuntime as _;
     for (registered_anew, what_happened) in [(false, "was released"), (true, "registered anew")] {
         let sharing = ServiceSharingASurfaceStillBeingWritten::start("replaced", "slot-replaced");
-        let answer = sharing.check_out("slot-replaced");
+        let answer = sharing.check_out_and_see_it_held("slot-replaced");
         assert!(sharing.state.release_surface("slot-replaced", "R-test"));
         if registered_anew {
             sharing.register("slot-replaced", &a_pair_on(&sharing.device));

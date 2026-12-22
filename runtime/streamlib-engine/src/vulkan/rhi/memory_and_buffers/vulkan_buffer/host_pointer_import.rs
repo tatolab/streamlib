@@ -152,6 +152,7 @@ impl HostVulkanBuffer {
             size: buffer_byte_len,
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
             completion_timeline: std::sync::OnceLock::new(),
+            batches_of_any_helper_binding_it: parking_lot::Mutex::new(None),
         })
     }
 }

@@ -103,13 +103,110 @@ fn listing_cameras_succeeds_with_or_without_one_attached() {
     assert_eq!(unique.len(), devices.len());
 }
 
+/// The time from one frame to the next at 30 frames per second.
+const FRAME_INTERVAL_NS: i64 = 33_333_333;
+
 #[test]
 fn a_frame_the_session_dropped_takes_its_place_in_the_cameras_sequence() {
     let mut place = PlaceInTheCamerasSequence::default();
-    let first_delivered = place.take_the_next_frames();
-    let _dropped = place.take_the_next_frames();
-    let delivered_after_the_drop = place.take_the_next_frames();
+    let first_delivered = place.of_a_delivered_frame(0);
+    place.pass_over_a_drop(FramesOneDropStandsFor::One);
+    let delivered_after_the_drop = place.of_a_delivered_frame(2 * FRAME_INTERVAL_NS);
     assert_eq!((first_delivered, delivered_after_the_drop), (0, 2));
+}
+
+#[test]
+fn a_slip_of_a_presentation_time_moves_no_frame_in_the_cameras_sequence() {
+    let mut place = PlaceInTheCamerasSequence::default();
+    let places =
+        [0, 1, 2, 9, 10].map(|frame| place.of_a_delivered_frame(frame * FRAME_INTERVAL_NS));
+    assert_eq!(places, [0, 1, 2, 3, 4]);
+}
+
+#[test]
+fn a_drop_of_an_unknown_number_of_frames_is_measured_by_the_times_around_it() {
+    let mut place = PlaceInTheCamerasSequence::default();
+    place.of_a_delivered_frame(0);
+    place.of_a_delivered_frame(FRAME_INTERVAL_NS);
+    place.pass_over_a_drop(FramesOneDropStandsFor::AnUnknownNumber);
+    let jitter_ns = 4_000_000;
+    let delivered_after_three_were_lost =
+        place.of_a_delivered_frame(5 * FRAME_INTERVAL_NS + jitter_ns);
+    let the_one_after_it = place.of_a_delivered_frame(6 * FRAME_INTERVAL_NS);
+    assert_eq!((delivered_after_three_were_lost, the_one_after_it), (5, 6));
+}
+
+#[test]
+fn a_drop_of_an_unknown_number_of_frames_before_any_interval_is_known_counts_as_one() {
+    let mut place = PlaceInTheCamerasSequence::default();
+    place.of_a_delivered_frame(0);
+    place.pass_over_a_drop(FramesOneDropStandsFor::AnUnknownNumber);
+    assert_eq!(place.of_a_delivered_frame(5 * FRAME_INTERVAL_NS), 2);
+}
+
+/// A sample buffer of no image, as AVFoundation hands the delegate a drop,
+/// `reason` attached.
+fn a_dropped_sample_buffer(reason: &objc2_core_foundation::CFString) -> CFRetained<CMSampleBuffer> {
+    use objc2_core_media::{
+        CMSetAttachment, kCMAttachmentMode_ShouldPropagate,
+        kCMSampleBufferAttachmentKey_DroppedFrameReason,
+    };
+    let mut created = std::ptr::null_mut();
+    // SAFETY: an empty sample buffer names no data, format or timing, and
+    // `created` is a valid out-pointer.
+    let status = unsafe {
+        CMSampleBuffer::create(
+            None,
+            None,
+            true,
+            None,
+            std::ptr::null_mut(),
+            None,
+            0,
+            0,
+            std::ptr::null(),
+            0,
+            std::ptr::null(),
+            std::ptr::NonNull::from(&mut created),
+        )
+    };
+    assert_eq!(status, 0);
+    // SAFETY: a successful create returns one retained sample buffer.
+    let sample_buffer =
+        unsafe { CFRetained::from_raw(std::ptr::NonNull::new(created).expect("a sample buffer")) };
+    // SAFETY: a string attached under a CoreMedia-exported key.
+    unsafe {
+        CMSetAttachment(
+            &sample_buffer,
+            kCMSampleBufferAttachmentKey_DroppedFrameReason,
+            Some(reason),
+            kCMAttachmentMode_ShouldPropagate,
+        )
+    };
+    sample_buffer
+}
+
+#[test]
+fn a_drop_stands_for_an_unknown_number_only_at_a_discontinuity() {
+    use objc2_core_media::{
+        kCMSampleBufferDroppedFrameReason_Discontinuity,
+        kCMSampleBufferDroppedFrameReason_FrameWasLate,
+    };
+    // SAFETY: both are CoreMedia-exported constants.
+    let (discontinuity, late) = unsafe {
+        (
+            kCMSampleBufferDroppedFrameReason_Discontinuity,
+            kCMSampleBufferDroppedFrameReason_FrameWasLate,
+        )
+    };
+    assert_eq!(
+        [discontinuity, late]
+            .map(|reason| FramesOneDropStandsFor::stated_by(&a_dropped_sample_buffer(reason))),
+        [
+            FramesOneDropStandsFor::AnUnknownNumber,
+            FramesOneDropStandsFor::One
+        ]
+    );
 }
 
 #[test]

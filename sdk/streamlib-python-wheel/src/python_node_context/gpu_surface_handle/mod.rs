@@ -230,7 +230,7 @@ impl PythonGpuSurfaceHandle {
             // The tensor is written in place, on another API than the
             // engine's queue, so every batch still reading it completes first.
             storage_buffer.order_a_rewrite(python, TensorRewrite::Begins)?;
-            storage_buffer.note_a_writable_capsule_goes_out();
+            storage_buffer.writable_capsule.note_one_goes_out();
         } else {
             // A list of this helper may write a tensor it only resolved; its
             // reads go through CUDA, so they wait for that write first.
@@ -263,9 +263,9 @@ impl PythonGpuSurfaceHandle {
         )
     }
 
-    /// Close a tensor's handle: order the CUDA or Metal writes its writable capsules
-    /// took, end the rewrite they began, and let go of the tensor, whether or
-    /// not the first two succeeded. Idempotent.
+    /// Close a tensor's handle: order the CUDA or Metal writes its writable
+    /// capsules took, end the rewrite they began, and let go of the tensor,
+    /// whether or not the first two succeeded. Idempotent.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn close_the_tensor(&self, python: Python<'_>) -> PyResult<()> {
         // The handle's share is taken first: no capsule is handed out past
@@ -321,12 +321,14 @@ fn end_the_rewrite_a_writable_capsule_began(
     let Some(storage_buffer) = share.tensor_storage_buffer() else {
         return Ok(());
     };
-    if !storage_buffer.a_writable_capsule_went_out() {
+    if !storage_buffer.writable_capsule.went_out() {
         return Ok(());
     }
     publish_tensor_storage_buffer_device_writes(python, share)?;
     if no_capsule_is_left {
-        storage_buffer.note_every_capsule_gone_and_its_writes_ordered();
+        storage_buffer
+            .writable_capsule
+            .note_every_one_gone_and_its_writes_ordered();
     }
     note_a_step_taken(&storage_buffer.surface_id, THE_REWRITES_END_ORDERED);
     storage_buffer.order_a_rewrite(python, TensorRewrite::Ends)
@@ -337,7 +339,7 @@ fn end_the_rewrite_a_writable_capsule_began(
 fn a_writable_tensor_capsule_went_out_over(owned_memory: &GpuSurfaceOwnedMemory) -> bool {
     owned_memory
         .tensor_storage_buffer()
-        .is_some_and(|storage_buffer| storage_buffer.a_writable_capsule_went_out())
+        .is_some_and(|storage_buffer| storage_buffer.writable_capsule.went_out())
 }
 
 impl Drop for PythonGpuSurfaceHandle {

@@ -181,6 +181,11 @@ fn settle_held_values_until_stopped(shared: &SharedWithTheWatchThread) {
     let mut values = shared.values.lock();
     loop {
         if values.stopping {
+            // A hand-off that stopped the watch ran while the values still held
+            // were out of the watch's hands, so the stop released none of them.
+            let released_unsettled = std::mem::take(&mut values.held);
+            drop(values);
+            drop(released_unsettled);
             return;
         }
         if values.held.is_empty() {

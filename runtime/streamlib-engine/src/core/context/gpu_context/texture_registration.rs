@@ -44,7 +44,7 @@ impl GpuContext {
     /// writing the texture then signals as part of its submission, so a reader
     /// there waits on the GPU rather than on this process. Its layout starts
     /// `UNDEFINED`.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
     pub(crate) fn register_texture_with_completion_timeline(
         &self,
         id: &str,

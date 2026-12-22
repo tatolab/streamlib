@@ -11,9 +11,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::a_picture_handed_off_at_its_submit_tests::{
-    A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, HELD_BACK_FOR, picture_whose_writes_signal,
-};
+use super::a_picture_handed_off_at_its_submit_tests::{HELD_BACK_FOR, picture_whose_writes_signal};
+use super::batches_held_back_under_test::A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER;
 use super::retained_frame_program_under_test::{
     HelperDeclaringPrograms, a_copy, a_delta_of, a_program, a_surface,
 };

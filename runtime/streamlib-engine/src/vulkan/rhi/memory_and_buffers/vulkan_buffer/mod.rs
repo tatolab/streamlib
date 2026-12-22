@@ -19,6 +19,7 @@ use vulkanalia::vk;
 use vulkanalia_vma as vma;
 
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
+use crate::core::rhi::GpuQueueSubmissionsSnapshot;
 use crate::vulkan::rhi::HostVulkanDevice;
 #[cfg(target_os = "linux")]
 use linux_opaque_fd_and_dma_buf_export_and_import::teardown_imported_plane;
@@ -94,6 +95,10 @@ pub struct HostVulkanBuffer {
     /// which another process imports with it; unset on a buffer no reader in
     /// another process waits on.
     completion_timeline: std::sync::OnceLock<Arc<SurfaceCompletionTimeline>>,
+    /// What covers every batch, of any helper, that bound the buffer and may
+    /// still run, which a write of it outside the engine lets complete first;
+    /// `None` once such a write saw them all complete.
+    batches_of_any_helper_binding_it: parking_lot::Mutex<Option<GpuQueueSubmissionsSnapshot>>,
 }
 
 /// Where a [`HostVulkanBuffer`]'s memory came from.
@@ -257,6 +262,7 @@ impl HostVulkanBuffer {
             size,
             usage,
             completion_timeline: std::sync::OnceLock::new(),
+            batches_of_any_helper_binding_it: parking_lot::Mutex::new(None),
         }
     }
 
@@ -281,6 +287,30 @@ impl HostVulkanBuffer {
     /// one.
     pub(crate) fn completion_timeline(&self) -> Option<&Arc<SurfaceCompletionTimeline>> {
         self.completion_timeline.get()
+    }
+
+    /// Note that `submission` is a batch binding the buffer.
+    pub(crate) fn note_bound_by(&self, submission: GpuQueueSubmissionsSnapshot) {
+        let mut binding_it = self.batches_of_any_helper_binding_it.lock();
+        *binding_it =
+            Some(binding_it.map_or(submission, |earlier| earlier.covering_both(&submission)));
+    }
+
+    /// The batches, of any helper, that bound the buffer and may still run.
+    pub(crate) fn batches_binding_it(&self) -> Option<GpuQueueSubmissionsSnapshot> {
+        *self.batches_of_any_helper_binding_it.lock()
+    }
+
+    /// Note that `seen_complete`, the batches binding the buffer, have
+    /// completed; one noted since is kept.
+    pub(crate) fn note_the_batches_binding_it_completed(
+        &self,
+        seen_complete: &GpuQueueSubmissionsSnapshot,
+    ) {
+        let mut binding_it = self.batches_of_any_helper_binding_it.lock();
+        if binding_it.as_ref() == Some(seen_complete) {
+            *binding_it = None;
+        }
     }
 
     /// Whether another process may import this buffer's memory: an OPAQUE_FD

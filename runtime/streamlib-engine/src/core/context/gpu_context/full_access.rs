@@ -178,7 +178,7 @@ impl GpuContextFullAccess {
     /// Register a texture another process imports with its `produce_done`
     /// timeline, where it crosses with one. See
     /// [`GpuContext::register_texture_with_completion_timeline`].
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
     pub(crate) fn register_texture_with_completion_timeline(
         &self,
         id: &str,

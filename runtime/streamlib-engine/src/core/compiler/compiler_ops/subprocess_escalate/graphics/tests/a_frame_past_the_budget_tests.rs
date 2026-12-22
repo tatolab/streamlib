@@ -12,8 +12,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::a_picture_handed_off_at_its_submit_tests::{
-    HELD_BACK_FOR, drawing_into, picture_whose_writes_signal, red_of_every_pixel,
+    HELD_BACK_FOR, picture_whose_writes_signal, red_of_every_pixel,
 };
+use super::batches_held_back_under_test::drawing_into;
 use super::concurrent_helper_draw_batch_tests::A_BATCH_REACHES_THE_QUEUE_WITHIN;
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;

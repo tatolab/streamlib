@@ -171,6 +171,7 @@ impl HostVulkanBuffer {
             size,
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
             completion_timeline: std::sync::OnceLock::new(),
+            batches_of_any_helper_binding_it: parking_lot::Mutex::new(None),
         })
     }
 
@@ -253,6 +254,7 @@ impl HostVulkanBuffer {
             size,
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
             completion_timeline: std::sync::OnceLock::new(),
+            batches_of_any_helper_binding_it: parking_lot::Mutex::new(None),
         })
     }
 
@@ -504,6 +506,7 @@ impl HostVulkanBuffer {
             size: plane0.size,
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
             completion_timeline: std::sync::OnceLock::new(),
+            batches_of_any_helper_binding_it: parking_lot::Mutex::new(None),
         })
     }
 
@@ -599,6 +602,7 @@ impl HostVulkanBuffer {
             size: plane.size,
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
             completion_timeline: std::sync::OnceLock::new(),
+            batches_of_any_helper_binding_it: parking_lot::Mutex::new(None),
         })
     }
 
@@ -646,6 +650,7 @@ impl HostVulkanBuffer {
             size: plane.size,
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
             completion_timeline: std::sync::OnceLock::new(),
+            batches_of_any_helper_binding_it: parking_lot::Mutex::new(None),
         })
     }
 

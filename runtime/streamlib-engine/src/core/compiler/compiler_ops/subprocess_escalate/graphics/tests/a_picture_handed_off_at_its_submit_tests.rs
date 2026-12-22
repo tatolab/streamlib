@@ -9,9 +9,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::batches_held_back_under_test::SIDE;
-pub(super) use super::batches_held_back_under_test::{
-    A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, AHelperReadingATensor,
+use super::batches_held_back_under_test::{
+    A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, SIDE,
     assert_the_batch_waited_on_the_gpu_while_held_back, drawing_into, kernels_drawing_frames,
 };
 use super::concurrent_helper_draw_batch_tests::{

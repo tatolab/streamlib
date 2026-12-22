@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A helper's rewrite in place of a tensor storage buffer it acquired waits
-//! for every batch of its that read the tensor and was answered at its submit:
-//! the order of the rewrite is refused while the GPU is held back from the
-//! batch reading it, once its wait runs out, and answered once let go. A
-//! surface that is no tensor the helper acquired is refused by name. While
+//! for every batch, its own or another helper's, that read the tensor and was
+//! answered at its submit: the order of the rewrite is refused while the GPU is
+//! held back from the batch reading it, once its wait runs out, and answered
+//! once let go. A surface that is no tensor the helper acquired is refused by name. While
 //! the helper holds a writable view of the tensor, from the rewrite's start
 //! to its end, a batch reading it is answered only once it is done.
 
@@ -120,18 +120,39 @@ fn a_batch_only_reading_a_storage_buffer_another_process_reads_is_handed_off_at_
 #[test]
 fn a_rewrite_of_a_tensor_a_batch_reads_waits_for_the_batch_to_complete() {
     let sandbox = a_gpu_sandbox();
-    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
     let _picture = a_picture_no_other_process_reads(&sandbox, "picture-beside-a-rewritten-tensor");
     let helper = AHelperReadingATensor::drawing_over(&sandbox, "picture-beside-a-rewritten-tensor");
+    a_rewrite_waits_for_the_batch_of(&helper, &helper, &sandbox);
+}
+
+/// As the helper's own, so a batch of another helper reading the tensor, which
+/// it resolved by the tensor's surface id.
+#[test]
+fn a_rewrite_of_a_tensor_another_helpers_batch_reads_waits_for_the_batch_to_complete() {
+    let sandbox = a_gpu_sandbox();
+    let _picture = a_picture_no_other_process_reads(&sandbox, "picture-two-helpers-draw");
+    let helper = AHelperReadingATensor::drawing_over(&sandbox, "picture-two-helpers-draw");
+    let another = helper.another_helper_reading_the_same_tensor(&sandbox);
+    a_rewrite_waits_for_the_batch_of(&another, &helper, &sandbox);
+}
+
+/// `helper`'s order of a rewrite of its tensor waits for the batch of `reader`
+/// reading it.
+fn a_rewrite_waits_for_the_batch_of(
+    reader: &AHelperReadingATensor,
+    helper: &AHelperReadingATensor,
+    sandbox: &GpuContextLimitedAccess,
+) {
+    let host_device = Arc::clone(&sandbox.host_inner().device().inner);
     let answered_with_nothing_reading = a_rewrite_ordered(
-        &sandbox,
+        sandbox,
         &helper.registry,
         "rewrite-before-any-read",
         &helper.tensor_surface_id,
         EscalateStorageBufferRewrite::Begins,
     );
     let ended_before_any_read = a_rewrite_ordered(
-        &sandbox,
+        sandbox,
         &helper.registry,
         "rewrite-ends-before-any-read",
         &helper.tensor_surface_id,
@@ -148,12 +169,12 @@ fn a_rewrite_of_a_tensor_a_batch_reads_waits_for_the_batch_to_complete() {
     sandbox
         .host_inner()
         .wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
-    let read_while_held_back = draw(&sandbox, &helper.registry, helper.drawing("frame-1"));
+    let read_while_held_back = draw(sandbox, &reader.registry, reader.drawing("frame-1"));
     let rewrites_waiting_before = helper
         .registry
         .rewrites_waiting_for_a_submission_reading_the_buffers();
     let rewrite_while_held_back = a_rewrite_ordered(
-        &sandbox,
+        sandbox,
         &helper.registry,
         "rewrite-while-held-back",
         &helper.tensor_surface_id,
@@ -168,7 +189,7 @@ fn a_rewrite_of_a_tensor_a_batch_reads_waits_for_the_batch_to_complete() {
         .wait_on_a_batchs_submission_at_most(None);
     gpu.let_go();
     let rewrite_once_let_go = a_rewrite_ordered(
-        &sandbox,
+        sandbox,
         &helper.registry,
         "rewrite-once-let-go",
         &helper.tensor_surface_id,

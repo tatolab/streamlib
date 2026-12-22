@@ -164,6 +164,29 @@ impl AHelperReadingATensor {
         let EscalateResponse::Ok(storage) = storage else {
             panic!("acquiring a tensor storage buffer failed: {storage:?}");
         };
+        Self::reading(sandbox, registry, storage.handle_id, picture_surface_id)
+    }
+
+    /// Another helper, which acquired nothing, drawing over the same picture
+    /// and reading the same tensor.
+    pub(super) fn another_helper_reading_the_same_tensor(
+        &self,
+        sandbox: &GpuContextLimitedAccess,
+    ) -> Self {
+        Self::reading(
+            sandbox,
+            EscalateHandleRegistry::new(),
+            self.tensor_surface_id.clone(),
+            &self.picture_surface_id,
+        )
+    }
+
+    fn reading(
+        sandbox: &GpuContextLimitedAccess,
+        registry: Arc<EscalateHandleRegistry>,
+        tensor_surface_id: String,
+        picture_surface_id: &str,
+    ) -> Self {
         let kernel_id = register_graphics_kernel_or_panic(
             sandbox,
             &registry,
@@ -172,7 +195,7 @@ impl AHelperReadingATensor {
         .handle_id;
         Self {
             registry,
-            tensor_surface_id: storage.handle_id,
+            tensor_surface_id,
             kernel_id,
             picture_surface_id: picture_surface_id.to_string(),
         }

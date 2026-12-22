@@ -5,9 +5,9 @@
 //! out over a tensor this helper acquired asks the parent to begin the
 //! rewrite before it returns, and closing the handle orders the capsule's
 //! writes on the device, then asks the parent to end it. Dropping the handle
-//! unclosed asks the parent nothing and orders the writes taken so far. A tensor no
-//! writable capsule went out over has none to order, and a read-only capsule,
-//! over a tensor this helper resolved, asks nothing.
+//! unclosed asks the parent nothing and orders the writes taken so far. A
+//! tensor no writable capsule went out over has none to order, and a read-only
+//! capsule, over a tensor this helper resolved, asks nothing.
 
 #[cfg(target_os = "linux")]
 mod linux;

@@ -6,6 +6,7 @@
 //! GPU into the node's output texture, on the session's own sample-buffer queue.
 
 mod camera_access;
+mod place_in_the_cameras_sequence;
 mod session_ends;
 
 use std::collections::HashMap;
@@ -39,6 +40,7 @@ use tatolab_module_sdk::{
 use self::camera_access::{
     CameraAccess, CameraAccessPrompting, authorize_the_camera_without_waiting_for_the_user,
 };
+use self::place_in_the_cameras_sequence::{FramesOneDropStandsFor, PlaceInTheCamerasSequence};
 use crate::avfoundation_video_output_settings::{
     ensure_core_video_pixel_format_dictionary_is_built, video_settings_delivering,
 };
@@ -533,23 +535,6 @@ struct AvFoundationCaptureProgress {
     place_in_the_cameras_sequence: PlaceInTheCamerasSequence,
 }
 
-/// The place of the session's next frame among every frame it said it captured, delivered or
-/// dropped. AVFoundation numbers no frame but calls its delegate once for each, so counting those
-/// calls is the camera's own sequence, which no jitter or slip of a presentation time moves.
-#[derive(Debug, Default)]
-struct PlaceInTheCamerasSequence {
-    next_frame: u64,
-}
-
-impl PlaceInTheCamerasSequence {
-    /// The place of the frame the session just delivered or dropped.
-    fn take_the_next_frames(&mut self) -> u64 {
-        let place = self.next_frame;
-        self.next_frame += 1;
-        place
-    }
-}
-
 /// What the sample-buffer delegate delivers each frame through.
 struct AvFoundationFrameDelivery {
     module_host: ModuleHost,
@@ -572,8 +557,8 @@ unsafe impl Sync for SynchronizationClockOfTheSession {}
 
 impl AvFoundationFrameDelivery {
     /// Adopt one sample buffer's IOSurface, convert it into a texture from the
-    /// node's output pool and publish it, on the project's beat. Runs on the session's serial
-    /// sample-buffer queue.
+    /// node's output pool and publish it, on the project's beat. Runs on the
+    /// session's serial sample-buffer queue.
     fn deliver(&self, sample_buffer: &CMSampleBuffer) {
         let dequeue_instant_ns = monotonic_now_ns();
         if !self.is_delivering.load(Ordering::Acquire) || self.module_host.stop_requested() {
@@ -588,7 +573,7 @@ impl AvFoundationFrameDelivery {
         };
         let place = capture_progress
             .place_in_the_cameras_sequence
-            .take_the_next_frames();
+            .of_a_delivered_frame(timestamp.timestamp_ns());
         let published =
             self.module_host
                 .write_on_a_device_frame(place, timestamp.timestamp_ns(), || {
@@ -629,9 +614,9 @@ impl AvFoundationFrameDelivery {
         self.report_a_full_window(&mut capture_progress.reporting_window);
     }
 
-    /// Count a frame the session dropped before delivering it, so the project's beat skips its
-    /// tick. Runs on the session's serial sample-buffer queue.
-    fn pass_over_a_dropped_frame(&self) {
+    /// Count what the session dropped before delivering it, so the project's beat skips its
+    /// ticks. Runs on the session's serial sample-buffer queue.
+    fn pass_over_a_drop(&self, dropped: FramesOneDropStandsFor) {
         if !self.is_delivering.load(Ordering::Acquire) {
             return;
         }
@@ -640,7 +625,7 @@ impl AvFoundationFrameDelivery {
         };
         capture_progress
             .place_in_the_cameras_sequence
-            .take_the_next_frames();
+            .pass_over_a_drop(dropped);
         capture_progress.reporting_window.frames_dropped += 1;
         self.report_a_full_window(&mut capture_progress.reporting_window);
     }
@@ -886,10 +871,11 @@ define_class!(
         fn capture_output_did_drop_sample_buffer(
             &self,
             _output: &AVCaptureOutput,
-            _sample_buffer: &CMSampleBuffer,
+            dropped: &CMSampleBuffer,
             _connection: &AVCaptureConnection,
         ) {
-            self.ivars().pass_over_a_dropped_frame();
+            self.ivars()
+                .pass_over_a_drop(FramesOneDropStandsFor::stated_by(dropped));
         }
     }
 );
