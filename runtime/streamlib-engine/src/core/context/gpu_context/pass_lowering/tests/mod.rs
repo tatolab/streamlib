@@ -4,9 +4,9 @@
 //! Pass lists lowered on a device: what lowering refuses by name, and how a
 //! target starts.
 
-mod buffer_copy_subresource_tests;
 mod lowering_refusal_and_target_start_tests;
 mod repeated_sampled_reads_tests;
+mod what_a_copy_or_a_clear_reaches_tests;
 
 use std::sync::Arc;
 

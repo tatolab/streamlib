@@ -143,10 +143,10 @@ fn every_side_is_a_texture(
 }
 
 /// The levels and array layers of `resource`'s image that `access` reaches,
-/// whatever level a copy names. A copy between two textures reaches every
-/// level and face the two share; one with a buffer on a side reaches level 0
-/// of layer 0 alone, all the pixels a buffer holds. A volume's slices are
-/// drawn as layers though its image has one.
+/// whatever level a copy or a clear names. A clear, and a copy between two
+/// textures, reach every level and face; a copy with a buffer on a side
+/// reaches level 0 of layer 0 alone, all the pixels a buffer holds. A volume's
+/// slices are drawn as layers though its image has one.
 fn the_subresources_reached(
     access: &ResourceAccess,
     resource: &BoundResource,
@@ -159,12 +159,11 @@ fn the_subresources_reached(
     let texture = registration.texture().vulkan_inner();
     let every_level = 0..texture.mip_level_count();
     let every_layer = 0..texture.array_layer_count();
-    if pass_kind == GraphPassKind::Copy {
-        return if copies_between_two_textures {
-            (every_level, every_layer)
-        } else {
-            (0..1, 0..1)
-        };
+    match pass_kind {
+        GraphPassKind::Clear => return (every_level, every_layer),
+        GraphPassKind::Copy if copies_between_two_textures => return (every_level, every_layer),
+        GraphPassKind::Copy => return (0..1, 0..1),
+        GraphPassKind::Raster { .. } | GraphPassKind::Compute | GraphPassKind::MipChainFill => {}
     }
     if every_layer.end == 1 {
         return (access.subresources.mip_levels.clone(), every_layer);
