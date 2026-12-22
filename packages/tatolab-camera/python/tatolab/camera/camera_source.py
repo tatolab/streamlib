@@ -33,15 +33,15 @@ from tatolab.sdk import (
     node,
 )
 
-from . import _native
+from . import _camera_native
 
 VIDEO_OUTPUT_PORT = "video"
 CONVERTED_FRAME_TEXTURE_FORMAT = "rgba8_unorm"
 
 if sys.platform == "darwin":
-    _CameraCapture = _native.AvFoundationZeroCopyCameraCapture
+    _CameraCapture = _camera_native.AvFoundationZeroCopyCameraCapture
 else:
-    _CameraCapture = _native.V4l2ZeroCopyCameraCapture
+    _CameraCapture = _camera_native.V4l2ZeroCopyCameraCapture
 
 
 def _log_the_camera_opened(capture: "_CameraCapture") -> None:
@@ -140,7 +140,7 @@ def CameraSource(
 
     def open_the_camera() -> "_CameraCapture":
         # A name the table lacks is refused before the capture running now is closed.
-        _native.refuse_a_color_space_the_table_lacks(input_color_space.get())
+        _camera_native.refuse_a_color_space_the_table_lacks(input_color_space.get())
         # The capture this one replaces closes first, so two cameras never publish on `video`.
         while open_now:
             open_now.pop().close()

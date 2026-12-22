@@ -20,7 +20,7 @@ CountsItsOwnCalls = "rust_function_node_fixture:CountsItsOwnCalls"
 
 [tool.maturin]
 python-source = "python"
-module-name = "rust_function_node_fixture._native"
+module-name = "rust_function_node_fixture._rust_function_node_fixture_native"
 features = ["pyo3/extension-module"]
 
 [tool.maturin.target.aarch64-apple-darwin]

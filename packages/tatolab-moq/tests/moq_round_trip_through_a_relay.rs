@@ -7,13 +7,15 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use _native::moq_gateway::MoqGatewayThread;
-use _native::moq_gateway_relay_settings::MoqGatewayRelaySettings;
-use _native::moq_node_ipc::{MoqNodeIpc, MoqProjectServiceNames};
-use _native::moq_track_receive::{
+use _moq_native::moq_gateway::MoqGatewayThread;
+use _moq_native::moq_gateway_relay_settings::MoqGatewayRelaySettings;
+use _moq_native::moq_node_ipc::{MoqNodeIpc, MoqProjectServiceNames};
+use _moq_native::moq_track_receive::{
     MoqReceivedTrackOutput, MoqTrackReceiveAsked, MoqTrackReceiveThread,
 };
-use _native::moq_track_send::{MoqTrackDeclarationThread, MoqTrackDeclared, MoqTrackSendPublisher};
+use _moq_native::moq_track_send::{
+    MoqTrackDeclarationThread, MoqTrackDeclared, MoqTrackSendPublisher,
+};
 
 /// Every object arrives at the output's one fixed project time, so a re-based
 /// stamp leads it by at most the receive's own bound.

@@ -282,7 +282,7 @@ impl DecodedAudioBlockForPython {
 }
 
 #[pymodule]
-fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _opus_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<AudioWindowToEncodedPacketEncoderForPython>()?;
     module.add_class::<OpusEncoderPortStreamFactsForPython>()?;
     module.add_class::<EncodedPacketToAudioBlockDecoderForPython>()?;

@@ -7,7 +7,7 @@ name: Module Distributions
 # the runtime or `tatolab-sdk`; a module that fails to build is left out
 # and the rest still publish. A module missing from a release is recovered by
 # re-running its failed job in the original run: a new dispatch rebuilds every
-# module, whose compiled `_native` differs byte for byte from the files the
+# module, whose compiled library differs byte for byte from the files the
 # index already holds, so their upload fails on a hash mismatch. Only a run
 # whose `dry_run` is false uploads.
 on:

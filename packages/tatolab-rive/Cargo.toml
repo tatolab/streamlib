@@ -11,7 +11,7 @@ publish = false
 build = "build.rs"
 
 [lib]
-name = "_native"
+name = "_rive_native"
 crate-type = ["cdylib"]
 
 [dependencies]

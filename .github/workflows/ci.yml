@@ -1305,7 +1305,7 @@ jobs:
           VIRTUAL_ENV="$PWD/.venv" uv pip install "$RUNNER_TEMP"/tatolab-sdk-dist/*.whl
           uvx maturin@1.9.6 build --out "$RUNNER_TEMP/tatolab-h264-dist"
           VIRTUAL_ENV="$PWD/.venv" uv pip install "$RUNNER_TEMP"/tatolab-h264-dist/*.whl
-          .venv/bin/python -m mypy.stubtest tatolab.h264._native
+          .venv/bin/python -m mypy.stubtest tatolab.h264._h264_native
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             .venv/bin/python -m pytest tests/ -v -m "not requires_gpu"
 
@@ -1342,7 +1342,7 @@ jobs:
       - name: "Extension: stubs and tests, GPU-free"
         working-directory: packages/streamlib-webrtc
         run: |
-          .venv/bin/python -m mypy.stubtest tatolab.webrtc._native
+          .venv/bin/python -m mypy.stubtest tatolab.webrtc._webrtc_native
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             .venv/bin/python -m pytest tests/ -v -m "not requires_gpu"
 
@@ -1365,7 +1365,7 @@ jobs:
       - name: "Extension: tatolab-microphone stubs and tests"
         working-directory: packages/tatolab-microphone
         run: |
-          .venv/bin/python -m mypy.stubtest tatolab.microphone._native
+          .venv/bin/python -m mypy.stubtest tatolab.microphone._microphone_native
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             .venv/bin/python -m pytest tests/ -v
 
@@ -1388,7 +1388,7 @@ jobs:
       - name: "Extension: tatolab-speaker stubs and tests"
         working-directory: packages/tatolab-speaker
         run: |
-          .venv/bin/python -m mypy.stubtest tatolab.speaker._native
+          .venv/bin/python -m mypy.stubtest tatolab.speaker._speaker_native
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             .venv/bin/python -m pytest tests/ -v
 
@@ -1413,7 +1413,7 @@ jobs:
       - name: "Extension: tatolab-opus stubs and tests"
         working-directory: packages/tatolab-opus
         run: |
-          .venv/bin/python -m mypy.stubtest tatolab.opus._native
+          .venv/bin/python -m mypy.stubtest tatolab.opus._opus_native
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             .venv/bin/python -m pytest tests/ -v
 

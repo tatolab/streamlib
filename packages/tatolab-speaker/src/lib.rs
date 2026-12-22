@@ -100,7 +100,7 @@ struct SilenceCountsOfEndedPlaybacks {
 
 /// One node's speaker: a playback stream opened through the module host table,
 /// fed from the node's lent `audio` port.
-#[pyclass(name = "SpeakerPlayback", module = "tatolab.speaker._native")]
+#[pyclass(name = "SpeakerPlayback", module = "tatolab.speaker._speaker_native")]
 struct SpeakerPlayback {
     module_host: ModuleHost,
     /// `None` once closed, its device given back.
@@ -423,7 +423,7 @@ impl Drop for SpeakerPlayback {
 }
 
 #[pymodule]
-fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _speaker_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<SpeakerPlayback>()?;
     Ok(())
 }

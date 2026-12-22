@@ -39,7 +39,7 @@ from tatolab.sdk import (
     node,
 )
 
-from . import _native
+from . import _rive_native
 from .view_model_values import ViewModelValues
 
 VIDEO_OUTPUT_PORT = "video"
@@ -133,8 +133,8 @@ def RiveSource(
         output_ports=[VIDEO_OUTPUT_PORT], input_ports=[DATA_INPUT_PORT]
     )
 
-    def open_the_scene() -> _native.RiveSceneRendering:
-        return _native.RiveSceneRendering(
+    def open_the_scene() -> _rive_native.RiveSceneRendering:
+        return _rive_native.RiveSceneRendering(
             module_host_table,
             VIDEO_OUTPUT_PORT,
             DATA_INPUT_PORT,

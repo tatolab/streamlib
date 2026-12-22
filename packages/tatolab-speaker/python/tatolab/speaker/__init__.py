@@ -30,7 +30,7 @@ from tatolab.sdk import (
     node,
 )
 
-from . import _native
+from . import _speaker_native
 
 __all__ = [
     "AUDIO_INPUT_PORT",
@@ -119,14 +119,14 @@ def SpeakerSink(
     del audio  # Lent to the native half, which drains it.
     module_host_table = ctx.open_module_host_table(input_ports=[AUDIO_INPUT_PORT])
 
-    open_now: "list[_native.SpeakerPlayback]" = []
+    open_now: "list[_speaker_native.SpeakerPlayback]" = []
 
-    def open_the_speaker() -> _native.SpeakerPlayback:
+    def open_the_speaker() -> _speaker_native.SpeakerPlayback:
         named = device_id.get()
         # The playback this one replaces closes first, so two devices never drain `audio` at once.
         while open_now:
             open_now.pop().close()
-        playback = _native.SpeakerPlayback(
+        playback = _speaker_native.SpeakerPlayback(
             module_host_table,
             sample_rate=SPEAKER_SAMPLE_RATE,
             channels=SPEAKER_CHANNELS,
