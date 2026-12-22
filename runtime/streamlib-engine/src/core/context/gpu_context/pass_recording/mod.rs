@@ -37,12 +37,9 @@ impl PlannedPassList {
         slots: &[Option<u32>],
     ) -> Result<Vec<usize>> {
         let mut timed_before = 0;
-        // The exports a list leaves for its readers close its graph and are
-        // no pass of it.
         let passes_of_the_graph: Vec<PassToRecord<'_>> = passes
             .iter()
             .zip(slots)
-            .filter(|(named, _)| named.pass.kind_to_the_graph().is_some())
             .map(|(named, slot)| {
                 let place_among_the_timed = timed_before;
                 timed_before += usize::from(named.pass.is_timed_on_its_own());
@@ -135,11 +132,9 @@ fn record_one_pass(
             pass.slot_of_its_kernels_ring()?,
             barriers,
         ),
-        LoweredPass::Raster(_) | LoweredPass::ExportsLeftForTheirReaders(_) => {
-            Err(Error::GpuError(
-                "a draw records in a rendering scope, and a list's exports close its graph".into(),
-            ))
-        }
+        LoweredPass::Raster(_) => Err(Error::GpuError(
+            "a draw records in a rendering scope".into(),
+        )),
     }
 }
 

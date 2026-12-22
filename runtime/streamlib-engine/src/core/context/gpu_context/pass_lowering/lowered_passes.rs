@@ -64,7 +64,6 @@ pub(crate) enum LoweredPass {
     Copy(ResolvedSurfaceCopy),
     MipChainFill(LoweredMipChainFill),
     Clear(LoweredClear),
-    ExportsLeftForTheirReaders(LoweredExportsLeftForTheirReaders),
 }
 
 /// One binding of a lowered compute pass, and whether the pass writes it.

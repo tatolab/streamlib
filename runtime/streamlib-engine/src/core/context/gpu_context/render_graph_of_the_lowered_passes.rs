@@ -8,9 +8,7 @@ use vulkanalia::vk::Handle as _;
 
 use super::*;
 
-use super::pass_lowering::{
-    LoweredAccess, LoweredPass, LoweredPassNamed, the_layout_a_texture_rests_in_for_its_readers,
-};
+use super::pass_lowering::{LoweredAccess, LoweredPass, LoweredPassNamed};
 use super::render_graph_compile::{
     AfterTheGraph, GraphAccess, GraphPassKind, GraphResource, GraphResourceKey, PassOfTheGraph,
     RenderGraphOfOneCompile, RenderGraphRefused, SubresourceState,
@@ -43,9 +41,7 @@ impl RenderGraphOfAPassList {
         let mut place_of_each_resource: HashMap<GraphResourceKey, usize> = HashMap::new();
         let mut touched_by_more_than_copies: Vec<bool> = Vec::new();
         for named in passes {
-            let Some(kind) = named.pass.kind_to_the_graph() else {
-                continue;
-            };
+            let kind = named.pass.kind_to_the_graph();
             let mut accesses = Vec::with_capacity(named.accesses.len());
             for access in &named.accesses {
                 let resource = built
@@ -67,9 +63,8 @@ impl RenderGraphOfAPassList {
                     leaves_texels_alone: access.leaves_texels_alone,
                     volume_slice: access.volume_slice,
                 });
-                if !built.graph.resources[resource].is_an_image() && access.kind.writes() {
-                    built.graph.resources[resource].after_the_graph =
-                        AfterTheGraph::LeftForLaterReaders;
+                if access.after_the_list == AfterTheGraph::LeftForLaterReaders {
+                    built.graph.resources[resource].after_the_graph = access.after_the_list;
                 }
             }
             built.graph.passes.push(PassOfTheGraph {
@@ -88,27 +83,9 @@ impl RenderGraphOfAPassList {
         {
             if !touched_by_more_than_copies
                 && resource.is_an_image()
-                && resource.after_the_graph != AfterTheGraph::HeldForThePassesAlone
+                && resource.after_the_graph == AfterTheGraph::KeptAsLeft
             {
                 resource.after_the_graph = AfterTheGraph::LeftInTheLayoutItEnteredIn;
-            }
-        }
-        for registration in passes
-            .iter()
-            .filter_map(|named| match &named.pass {
-                LoweredPass::ExportsLeftForTheirReaders(exports) => Some(&exports.registrations),
-                _ => None,
-            })
-            .flatten()
-        {
-            let Some(key) = key_of_the_image_of(registration) else {
-                continue;
-            };
-            if let Some(place) = place_of_each_resource.get(&key) {
-                let resource = &mut built.graph.resources[*place];
-                resource.after_the_graph = AfterTheGraph::LeftForLaterReaders;
-                resource.rests_in =
-                    the_layout_a_texture_rests_in_for_its_readers(registration.texture());
             }
         }
         Ok(built)
@@ -154,11 +131,7 @@ impl RenderGraphOfAPassList {
         passes: &[LoweredPassNamed],
         refused: RenderGraphRefused,
     ) -> Error {
-        let Some(named) = passes
-            .iter()
-            .filter(|named| named.pass.kind_to_the_graph().is_some())
-            .nth(refused.pass)
-        else {
+        let Some(named) = passes.get(refused.pass) else {
             return Error::GpuError(refused.why.said_of("a surface of no pass"));
         };
         let surface_id = self.graph.passes[refused.pass]
@@ -238,11 +211,19 @@ fn an_image_of_the_graph(
         aspect: ImageAspect::of_the_format(texture.format()),
         entry: SubresourceState::never_written(),
         rests_in: the_layout_a_texture_rests_in_for_its_readers(texture),
-        after_the_graph: if access.of_a_transient {
-            AfterTheGraph::HeldForThePassesAlone
-        } else {
-            AfterTheGraph::KeptAsLeft
-        },
+        after_the_graph: access.after_the_list,
+    }
+}
+
+/// The layout a texture rests in for its readers: read only by a shader where
+/// it can be sampled, else `GENERAL`, which a storage image is read in. A
+/// reader of an export recorded before the list writing it is submitted
+/// knows from this the layout it will find it in.
+fn the_layout_a_texture_rests_in_for_its_readers(texture: &Texture) -> VulkanLayout {
+    if texture.supports_sampled_read() {
+        VulkanLayout::SHADER_READ_ONLY_OPTIMAL
+    } else {
+        VulkanLayout::GENERAL
     }
 }
 
@@ -288,7 +269,7 @@ fn a_buffer_of_the_graph(key: GraphResourceKey, access: &LoweredAccess) -> Graph
             ..entry
         },
         rests_in: VulkanLayout::UNDEFINED,
-        after_the_graph: AfterTheGraph::KeptAsLeft,
+        after_the_graph: access.after_the_list,
     }
 }
 
@@ -310,7 +291,7 @@ fn refusal_of_a_texture_with_no_image(pass: &LoweredPass, access: &LoweredAccess
             "surface {surface_id} names a texture with no image, which a pass can neither bind \
              nor draw into"
         ),
-        LoweredPass::Copy(_) | LoweredPass::ExportsLeftForTheirReaders(_) => {
+        LoweredPass::Copy(_) => {
             format!("surface {surface_id} names a texture with no image, which holds no pixels")
         }
     })
