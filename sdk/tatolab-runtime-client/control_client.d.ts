@@ -332,6 +332,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   set_project_time_held(params: ControlOperations["set_project_time_held"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_project_time_held"]["result"]>;
   /**
+   * Tell an open project when a presenter showed its picture, which may drive its beat.
+   */
+  report_presentation(params: ControlOperations["report_presentation"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["report_presentation"]["result"]>;
+  /**
    * Queue the creation of a project from the starter or a sample.
    */
   create_project(params?: ControlOperations["create_project"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["create_project"]["result"]>;

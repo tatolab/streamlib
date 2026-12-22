@@ -3,12 +3,14 @@
 
 //! The coordinator of a project whose clock names a node whose device frames drive its beat:
 //! it publishes the tick each frame was written on as that node reports it, and hands the beat
-//! to its timer when the node falls silent past the silence bound, until its frames come back.
+//! to its timer when the node falls silent past the silence bound, until its frames come back. A
+//! presenter's pictures are followed the same way, a viewer closed or hidden the usual silence.
 
 use std::time::Duration;
 
 use crate::core::context::{
-    DeviceFrameCapturesOfABeatSource, DeviceFrameReport, DeviceFrameTick, DrivenBy, ProjectClock,
+    DeviceFrameCapturesOfABeatSource, DeviceFrameReport, DeviceFrameTick, DrivenBy,
+    FramesOfABeatSource, ProjectClock,
 };
 
 #[cfg(test)]
@@ -20,6 +22,7 @@ struct SilencePastItsBound {
     silent_for_ns: i64,
     silence_bound_ns: i64,
     last_tick_index: i64,
+    frames: FramesOfABeatSource,
 }
 
 /// What the coordinator keeps of the frames its project's beat source delivered.
@@ -59,7 +62,7 @@ impl FollowingTheBeatSource {
     /// within it or device frames do not drive the beat.
     fn silent_past_its_bound(&self, project_clock: &ProjectClock) -> Option<SilencePastItsBound> {
         let driven = project_clock.beat_as_it_is_driven();
-        let DrivenBy::DeviceFrames { newest, .. } = driven.driven_by else {
+        let DrivenBy::DeviceFrames { frames, newest, .. } = driven.driven_by else {
             return None;
         };
         let silent_for_ns = project_clock.pace_now_ns().saturating_sub(newest.pace_ns);
@@ -68,6 +71,7 @@ impl FollowingTheBeatSource {
             silent_for_ns,
             silence_bound_ns,
             last_tick_index: newest.index,
+            frames,
         })
     }
 
@@ -88,6 +92,15 @@ impl FollowingTheBeatSource {
             project_clock.pace_now_ns(),
         ) {
             self.captures.forget();
+            if silence.frames == FramesOfABeatSource::ShownByAPresenter {
+                tracing::info!(
+                    "the presenter whose pictures drive the project's beat showed none for {} ms, \
+                     so the beat's timer drives it from tick {} until a presenter reports again",
+                    silence.silent_for_ns / 1_000_000,
+                    silence.last_tick_index.saturating_add(1),
+                );
+                return;
+            }
             tracing::warn!(
                 "the node whose frames drive the project's beat delivered none for {} ms, past \
                  its silence bound of {} ms, so the beat's timer drives it from tick {} until its \

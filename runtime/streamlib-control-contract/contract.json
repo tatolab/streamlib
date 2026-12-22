@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 2
+    "x-contract-revision": 3
   },
   "methods": [
     {
@@ -6588,6 +6588,66 @@
       ]
     },
     {
+      "name": "report_presentation",
+      "summary": "Tell an open project when a presenter showed its picture, which may drive its beat.",
+      "description": "Report that `presenter`, such as a viewer, showed a picture of the project at `presented_at_ns`, as its `sequence`th presentation. In a project whose clock names `\"beat_source\": \"presenter\"`, each presentation reported is one tick of the project's beat, at the time it was shown, so the project runs at the display's own rate and in phase with it; a gap in `sequence` is ticks skipped, counted and never caught up. A presenter reports each picture as it shows it, in order, and stops when it shows no more; its reports drive the beat from its first until it has reported none for four frames, when the beat's own timer carries on at the project's rate. One presenter drives the beat at a time. `beat` in the answer says how the report was taken: `driven_by_this_presenter`, `driven_by_another_presenter`, or `not_driven_by_presenters` for a project whose clock names no presenter, where nothing is to be reported. A report whose `sequence` is not after the presenter's last changes nothing. Refused for a project that is not open, for a nameless presenter and for a picture shown after its report was sent.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ReportPresentationRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "report_presentation_result",
+        "schema": {
+          "$ref": "#/components/schemas/ReportPresentationToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "stable",
+      "x-group": "running",
+      "x-exposures": [
+        "studio",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation"
+    },
+    {
       "name": "create_project",
       "summary": "Queue the creation of a project from the starter or a sample.",
       "description": "Create a project — the one `tatolab new` creates: the starter, its `tatolab-project.json`, one comp asset `comps/main.comp.json` holding the test pattern's one source, `pyproject.toml`, `.python-version` and `.gitignore`, or, given a `sample` that `list_samples` lists, a copy of that sample project under a new project UUID — committed as the first commit of the project's history, in `project_directory`, or with none in a folder `<adjective>-<noun>` drawn under `~/tatolab-projects`, and queue its open, answering at once with the action's id as `action`, the project id it runs under as `project_id`, and the resolved `project_directory`. The action writes the project's files, then opens it as `open_project` does — reads its graph documents, makes its `.venv`, however long uv takes, and starts it — the project named after its folder. A directory already holding a file the create writes fails the action with nothing written. Follow it with `describe_project_action` and `logs`; the project is recorded and re-loaded whenever the runtime starts, so a later session finds it in `list_open_projects`. Refused only for a `sample` the runtime unit does not carry, naming the ones it does, a relative `project_directory`, one that cannot be created, or, with none, a `HOME` that is unset or not absolute or a draw that finds no free folder.",
@@ -9313,7 +9373,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "What drives the beat: the frames a node's device delivers, each one tick; the beat's\nown timer when absent, and left out then."
+                "description": "What drives the beat: the frames a node's device delivers, or the pictures a presenter\nshows, each one tick; the beat's own timer when absent, and left out then."
               },
               "mode": {
                 "type": "string",
@@ -9432,10 +9492,16 @@
             "required": [
               "node"
             ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "description": "The frames the device of the node of this name delivers."
+          },
+          {
+            "type": "string",
+            "const": "presenter",
+            "description": "The pictures a presenter shows, as it reports each through `report_presentation`."
           }
         ],
-        "description": "The source a real clock names for its beat, written `{\"node\": \"<node name>\"}`.\n\nWhile the source delivers, each of its frames is one tick of the beat. While it delivers\nnothing, before its first frame or once it falls silent, the beat's own timer drives the\nticks at the beat's rate, counted on from the source's last tick."
+        "description": "The source a real clock names for its beat, written `{\"node\": \"<node name>\"}` or\n`\"presenter\"`.\n\nWhile the source delivers, each of its frames is one tick of the beat. While it delivers\nnothing, before its first frame or once it falls silent, the beat's own timer drives the\nticks at the beat's rate, counted on from the source's last tick."
       },
       "CompThatDoesNotRead": {
         "type": "object",
@@ -20630,6 +20696,82 @@
           "time_held"
         ],
         "description": "The `set_project_time_held` tool's result."
+      },
+      "ReportPresentationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The project whose picture was shown, by the project id `list_open_projects` reports; it is open."
+          },
+          "presenter": {
+            "type": "string",
+            "description": "The presenter, by a name only it goes by for as long as it reports, with one clock and one sequence: a window that shows the project, however many of its pictures are in it."
+          },
+          "sequence": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The presentation's place in the presenter's sequence, one more for each refresh of its display, the refreshes it missed counted: a gap is that many ticks of the beat skipped."
+          },
+          "presented_at_ns": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the picture was shown, in nanoseconds on the presenter's own clock, which never runs backwards; at or before `sent_at_ns`."
+          },
+          "sent_at_ns": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When this report was sent, in nanoseconds on the same clock as `presented_at_ns`."
+          }
+        },
+        "required": [
+          "project_id",
+          "presenter",
+          "sequence",
+          "presented_at_ns",
+          "sent_at_ns"
+        ],
+        "description": "`report_presentation`'s params: one picture of a project a presenter showed. Both times are\nnanoseconds on one clock of the presenter's own that never runs backwards; the runtime reads\nwhere that clock stands against its own off `sent_at_ns`."
+      },
+      "ReportPresentationToolResult": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The project's id."
+          },
+          "beat": {
+            "$ref": "#/components/schemas/BeatAsAPresenterFindsIt",
+            "description": "Whether the presenter's reports drive the project's beat."
+          }
+        },
+        "required": [
+          "project_id",
+          "beat"
+        ],
+        "description": "The `report_presentation` operation's result."
+      },
+      "BeatAsAPresenterFindsIt": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "driven_by_this_presenter",
+            "description": "This presenter's presentations drive it."
+          },
+          {
+            "type": "string",
+            "const": "driven_by_another_presenter",
+            "description": "Another presenter's drive it; this one's may once that one falls silent."
+          },
+          {
+            "type": "string",
+            "const": "not_driven_by_presenters",
+            "description": "The project's clock names no presenter as its beat's source, or the project is not\nstarted, so no report changes anything until its project is loaded again."
+          }
+        ],
+        "description": "Whether a presenter's reports drive the beat of the project it presents, as one of them is\nanswered."
       },
       "CreateProjectRequest": {
         "type": "object",

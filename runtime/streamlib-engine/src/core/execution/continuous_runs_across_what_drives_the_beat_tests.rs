@@ -97,7 +97,10 @@ impl World {
             self.pace_now_ns,
         );
         if let DeviceFrameTick::AnchorsTheBeat(anchor) = frame_tick {
-            self.driven = self.driven.anchored_on_a_device_frame(anchor);
+            self.driven = self.driven.anchored_on_a_device_frame(
+                crate::core::context::FramesOfABeatSource::CapturedByADevice,
+                anchor,
+            );
             self.anchor_index.get_or_insert(anchor.tick.index);
         }
         self.newest_written = Some(frame_tick.tick());

@@ -275,6 +275,62 @@ async fn set_project_time_held_holds_and_releases_a_loaded_projects_time_and_lis
     );
 }
 
+/// `report_presentation` answers how a loaded project's beat stands to the presenter, and refuses
+/// a project that is not loaded, a nameless presenter and a picture shown after its report.
+#[tokio::test(flavor = "multi_thread")]
+async fn report_presentation_answers_how_the_projects_beat_stands_to_the_presenter() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_comp_named("live"));
+    let live = engine.a_project_its_host_loaded_without_its_start(&project, "live");
+    let handler = crate::mcp::LocalApiMcpServerHandler::new(
+        engine.operations_on_the_loaded_projects(),
+        tokio_util::sync::CancellationToken::new(),
+    );
+    let dispatcher = handler.control_operation_dispatcher();
+    let report = async |project_id: &str, presenter: &str, presented_at_ns: i64| {
+        let call = streamlib_control_contract::ControlOperationCall::parse(
+            "report_presentation",
+            Some(json!({
+                "project_id": project_id,
+                "presenter": presenter,
+                "sequence": 1,
+                "presented_at_ns": presented_at_ns,
+                "sent_at_ns": 2_000,
+            })),
+        )
+        .unwrap_or_else(|_| panic!("a report_presentation call parses"));
+        dispatcher
+            .dispatch(
+                call,
+                &crate::control_operation_dispatcher::ControlRequestOrigin {
+                    client_name: None,
+                    subscriptions: None,
+                    viewers_held_open: None,
+                },
+            )
+            .await
+            .map(|answer| serde_json::to_value(answer).expect("the answer serializes"))
+            .map_err(|refusal| format!("{refusal:?}"))
+    };
+
+    assert_eq!(
+        report(&live, "viewer-1", 1_000)
+            .await
+            .expect("a loaded project takes a presenter's report"),
+        json!({ "project_id": live, "beat": "not_driven_by_presenters" })
+    );
+    for (project_id, presenter, presented_at_ns, says) in [
+        ("nowhere", "viewer-1", 1_000, "nowhere"),
+        (live.as_str(), " ", 1_000, "names none"),
+        (live.as_str(), "viewer-1", 3_000, "3000 ns"),
+    ] {
+        let refusal = report(project_id, presenter, presented_at_ns)
+            .await
+            .expect_err("the report is refused");
+        assert!(refusal.contains(says), "{refusal}");
+    }
+}
+
 /// Close and remove a project through the tools: each queues its action and
 /// answers it at once, refuses what it cannot do naming why with nothing
 /// queued, and its action leaves the state directory as it says.
