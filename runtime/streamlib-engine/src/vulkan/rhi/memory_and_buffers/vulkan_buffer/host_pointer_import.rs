@@ -112,7 +112,8 @@ impl HostVulkanBuffer {
         let buffer_info = vk::BufferCreateInfo::builder()
             .size(buffer_byte_len)
             .usage(TRANSFER_AND_STORAGE_BUFFER_USAGE)
-            .sharing_mode(vk::SharingMode::EXCLUSIVE)
+            .sharing_mode(vulkan_device.sharing_mode_of_a_resource_both_queues_use())
+            .queue_family_indices(vulkan_device.queue_families_sharing_a_resource())
             .push_next(&mut external_buffer_info)
             .build();
         let buffer = unsafe { device.create_buffer(&buffer_info, None) }.map_err(|e| {
@@ -156,6 +157,7 @@ impl HostVulkanBuffer {
             usage: TRANSFER_AND_STORAGE_BUFFER_USAGE,
             completion_timeline: std::sync::OnceLock::new(),
             batches_and_rewrites: BatchesAndRewritesOfABuffer::default(),
+            is_shared_between_queue_families: vulkan_device.queues_share_the_resources_both_use(),
         })
     }
 }

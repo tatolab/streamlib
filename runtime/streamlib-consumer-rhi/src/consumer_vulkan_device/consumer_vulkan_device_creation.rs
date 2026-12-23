@@ -320,6 +320,11 @@ impl ConsumerVulkanDevice {
             device,
             queue,
             queue_family_index,
+            queue_families_sharing_an_exported_image: crate::queue_families_sharing_an_image(
+                queue_family_index,
+                crate::compute_queue_family_beside_graphics(&queue_families, queue_family_index),
+            ),
+            images_shared_between_queue_families: Mutex::default(),
             device_name,
             device_is_software,
             has_acquire_unmodified,

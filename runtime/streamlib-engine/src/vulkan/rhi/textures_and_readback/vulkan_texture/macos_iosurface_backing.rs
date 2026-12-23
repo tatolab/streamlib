@@ -119,6 +119,7 @@ impl HostVulkanTexture {
                 height,
                 texture_format_to_vk(format),
                 usage_flags,
+                vulkan_device.queue_families_sharing_a_resource(),
             )
         }
         .map_err(|e| {
@@ -166,6 +167,8 @@ impl HostVulkanTexture {
                 vk_image_tiling: vk::ImageTiling::OPTIMAL,
                 vk_image_usage_flags: usage_flags,
             },
+            is_shared_between_queue_families: vulkan_device.note_an_image_both_queues_use(image),
+            pass_lists_using_it: Default::default(),
         })
     }
 

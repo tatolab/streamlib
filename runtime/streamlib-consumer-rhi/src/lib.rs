@@ -56,6 +56,8 @@
 
 #![cfg_attr(docsrs, feature(doc_auto_cfg))]
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod compute_queue_family_beside_graphics;
 mod error;
 mod formats;
 pub mod h273_color_vui;
@@ -118,6 +120,10 @@ pub use waiting_for_a_producers_write::wait_for_the_producers_write_at_most;
 /// through) are refused at load rather than skewing silently.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use compute_queue_family_beside_graphics::{
+    compute_queue_family_beside_graphics, queue_families_sharing_an_image,
+};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use consumer_vulkan_buffer::ConsumerVulkanBuffer;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
