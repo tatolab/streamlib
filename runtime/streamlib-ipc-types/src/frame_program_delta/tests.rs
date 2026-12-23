@@ -20,7 +20,7 @@ fn a_frame_program_delta_is_its_header_resets_imports_and_arena_at_their_offsets
             offset_of!(FrameProgramDelta, flags),
             offset_of!(FrameProgramDelta, pass_enabled),
             offset_of!(FrameProgramDelta, history_reset),
-            offset_of!(FrameProgramDelta, pad),
+            offset_of!(FrameProgramDelta, beat_tick_index),
             offset_of!(FrameProgramDelta, imported),
             offset_of!(FrameProgramDelta, arena),
         ],
@@ -112,6 +112,31 @@ fn a_frame_program_tick_answer_is_its_outcome_refusal_timings_socket_bytes_expor
         // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
         unsafe { <FrameProgramTickAnswered as ZeroCopySend>::type_name() },
         "FrameProgramTickAnswered"
+    );
+}
+
+/// Any index names a tick, the zeroth and those before it too, and a delta of a
+/// run on none names none; an index without its flag names nothing a delta may.
+#[test]
+fn a_beat_tick_is_named_by_its_flag_and_not_by_its_index() {
+    let mut delta = FrameProgramDelta::zeroed();
+    assert_eq!(delta.beat_tick(), None);
+    assert!(delta.names_only_what_its_flags_say());
+    for beat_tick in [Some(0), Some(-3), Some(i64::MAX), None] {
+        delta.name_the_beat_tick(beat_tick);
+        assert_eq!(delta.beat_tick(), beat_tick);
+        assert!(delta.names_only_what_its_flags_say(), "{beat_tick:?}");
+    }
+    delta.beat_tick_index = -3;
+    assert!(
+        !delta.names_only_what_its_flags_say(),
+        "its flag is missing"
+    );
+    delta.beat_tick_index = 0;
+    delta.flags = 1 << 1;
+    assert!(
+        !delta.names_only_what_its_flags_say(),
+        "no delta has the flag"
     );
 }
 

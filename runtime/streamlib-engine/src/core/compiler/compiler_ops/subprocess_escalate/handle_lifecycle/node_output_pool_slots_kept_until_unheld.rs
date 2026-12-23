@@ -46,6 +46,13 @@ impl NodeOutputPoolSlotsKeptUntilUnheld {
         self.slots.extend(slots);
     }
 
+    /// Every slot kept here, for bookkeeping that releases none.
+    pub(super) fn slots_mut(
+        &mut self,
+    ) -> impl Iterator<Item = &mut LeaseAwarePoolSlot<NodeOutputPoolSlot>> {
+        self.slots.iter_mut()
+    }
+
     /// Every slot kept here that nobody holds any longer, with every frame it
     /// published retired first — under the lease hand-off guard, so a checkout
     /// of one of its ids lands strictly before the test (and keeps the slot) or

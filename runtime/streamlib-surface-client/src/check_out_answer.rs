@@ -12,6 +12,24 @@ use crate::refusal_the_surface_share_service_answered;
 /// `TRANSFER_SRC | TRANSFER_DST | SAMPLED | STORAGE`.
 pub const SURFACE_SHARE_TEXTURE_IMAGE_USAGE_DEFAULT: u32 = 0x0F;
 
+/// The `check_out` answer field stating whether the process asking acquired the
+/// surface to write it, and so may signal its `produce_done` timeline itself;
+/// no other process may. Left out where the surface has no such timeline in
+/// the engine, and by a service that does not state it.
+pub const SURFACE_SHARE_THE_PROCESS_ASKING_ACQUIRED_IT_TO_WRITE_FIELD: &str =
+    "the_process_asking_acquired_it_to_write";
+
+/// What a `check_out` answer states of
+/// [`SURFACE_SHARE_THE_PROCESS_ASKING_ACQUIRED_IT_TO_WRITE_FIELD`]; `None` where it
+/// states nothing.
+pub(crate) fn whether_the_process_asking_acquired_it_to_write(
+    response: &serde_json::Value,
+) -> Option<bool> {
+    response
+        .get(SURFACE_SHARE_THE_PROCESS_ASKING_ACQUIRED_IT_TO_WRITE_FIELD)?
+        .as_bool()
+}
+
 /// A positive `u32` metadata field of `surface_id`'s `check_out` answer.
 pub(crate) fn required_positive_u32_check_out_metadata_field(
     response: &serde_json::Value,

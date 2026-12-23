@@ -43,6 +43,7 @@ fn fill_every_field(delta: &mut FrameProgramDelta) {
     delta.layout_version = 1;
     delta.tick = 1 << 40;
     delta.frame_number = 12_345;
+    delta.name_the_beat_tick(Some(-3));
     delta.extent = [3840, 2160];
     delta.arena_bytes_used = FRAME_PROGRAM_DELTA_ARENA_BYTES as u32;
     delta.pass_enabled = FrameProgramPassEnableBits::from_words([u64::MAX - 1, 0x8000_0001]);
@@ -107,7 +108,7 @@ fn a_ticks_delta_and_its_answer_cross_the_channel_whole() {
             .wait_for_a_delta()
             .expect("the parent waits on its listener");
         parent
-            .answer_each_delta_received(|delta| {
+            .answer_each_delta_received(|delta, _| {
                 let _ = deltas_received_tx.send(*delta);
                 Some(the_answer_to(delta))
             })

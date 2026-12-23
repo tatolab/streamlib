@@ -12,6 +12,7 @@ use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use streamlib::sdk::context::GpuPoolSlotFrameDescriptorBody;
+use streamlib::sdk::execution::continuous_schedule::beat_tick_of_the_run_in_progress;
 use streamlib::sdk::iceoryx2::{
     FRAME_PROGRAM_ANSWER_NAMES_NONE, FrameProgramDelta, FrameProgramDeltaImportedSlot,
     FrameProgramPassEnableBits, FrameProgramTickAnswered, FrameProgramTickOutcome,
@@ -185,6 +186,7 @@ impl PythonFrameProgram {
     ) -> PyResult<FrameRan> {
         let frame_number = crate::python_helper_scheduling_loop::the_frame_this_helper_runs()
             .map_or(0, std::num::NonZeroU64::get);
+        let beat_tick = beat_tick_of_the_run_in_progress();
         let (channel, delta, tick, bound_surface_handles) = {
             let mut state = self.state.lock();
             let Some(declared) = state
@@ -205,6 +207,7 @@ impl PythonFrameProgram {
                 epoch: replied.epoch,
                 layout_version: replied.layout_version,
                 frame_number,
+                beat_tick,
                 extent: if declared.follows_an_extent {
                     pending.held.extent
                 } else {
@@ -551,6 +554,9 @@ pub(crate) struct DeltaOfAFrame {
     pub(crate) epoch: u32,
     pub(crate) layout_version: u32,
     pub(crate) frame_number: u64,
+    /// The tick of the project's beat the frame's run is on; `None` for a run
+    /// on none.
+    pub(crate) beat_tick: Option<i64>,
     pub(crate) extent: [u32; 2],
     pub(crate) enabled: FrameProgramPassEnableBits,
     pub(crate) history_reset: u64,
@@ -572,6 +578,7 @@ impl DeltaOfAFrame {
         delta.layout_version = self.layout_version;
         delta.tick = tick;
         delta.frame_number = self.frame_number;
+        delta.name_the_beat_tick(self.beat_tick);
         delta.extent = self.extent;
         delta.arena_bytes_used = u32::try_from(arena.len()).unwrap_or(u32::MAX);
         delta.pass_enabled = self.enabled;

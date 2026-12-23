@@ -599,7 +599,8 @@ mod declared_by_the_compiler {
         assert_eq!(grade.beat_inbound_link_ids(), Some(Arc::from([the_link])));
         let mut depths: Vec<u32> = project_clock
             .frame_program_compile_point()
-            .depths_on_the_beat()
+            .nodes_on_the_beat()
+            .depth_of_each_node
             .into_values()
             .collect();
         depths.sort_unstable();
@@ -627,7 +628,8 @@ mod declared_by_the_compiler {
         assert_eq!(grade.depth_in_each_step(), 1);
         let mut depths: Vec<u32> = project_clock
             .frame_program_compile_point()
-            .depths_on_the_beat()
+            .nodes_on_the_beat()
+            .depth_of_each_node
             .into_values()
             .collect();
         depths.sort_unstable();

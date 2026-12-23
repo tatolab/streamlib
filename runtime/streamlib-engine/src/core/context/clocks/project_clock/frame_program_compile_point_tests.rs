@@ -1,7 +1,6 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -9,57 +8,82 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use streamlib_ipc_types::{FrameProgramTickAnswered, FrameProgramTickOutcome};
 
+use super::collections_of_a_tick_of_the_beat::NodesOnTheBeatAndTheirLinks;
 use super::frame_program_compile_point::{
     FrameProgramCompilePoint, FrameProgramCompilesCounted, FrameProgramTickAtTheCompilePoint,
     FrameProgramTickTurnToSubmit, FrameProgramWorkerNumber, HowACollectionCompiles,
     WhetherATickOfTheBeatRuns,
 };
+use super::frame_program_ticks_submitted_together::WhenATickIsAnswered;
 
-const CUTOFF: Duration = Duration::from_millis(150);
-const FREE_OF_THE_BARRIER: HowACollectionCompiles = HowACollectionCompiles::ByItsCutoff(CUTOFF);
+pub(super) const CUTOFF: Duration = Duration::from_millis(150);
+pub(super) const FREE_OF_THE_BARRIER: HowACollectionCompiles =
+    HowACollectionCompiles::ByItsCutoff(CUTOFF);
 
-fn the_depths(depths: &[(&str, u32)]) -> BTreeMap<String, u32> {
-    depths
-        .iter()
-        .map(|(node, depth)| ((*node).to_owned(), *depth))
-        .collect()
+/// A graph of nodes on the beat, each by its depth, with no link between them.
+fn the_depths(depths: &[(&str, u32)]) -> NodesOnTheBeatAndTheirLinks {
+    NodesOnTheBeatAndTheirLinks {
+        depth_of_each_node: depths
+            .iter()
+            .map(|(node, depth)| ((*node).to_owned(), *depth))
+            .collect(),
+        links: Vec::new(),
+    }
 }
 
 /// Each submission ticks made, the ticks in it by node, in its order.
 #[derive(Clone, Default)]
-struct TicksRun(Arc<Mutex<Vec<Vec<String>>>>);
+pub(super) struct TicksRun(Arc<Mutex<Vec<Vec<String>>>>);
 
 impl TicksRun {
     /// Every tick submitted, by node, in the order submitted.
-    fn taken(&self) -> Vec<String> {
+    pub(super) fn taken(&self) -> Vec<String> {
         self.submissions_taken().concat()
     }
 
     /// Each submission made, the ticks in it by node.
-    fn submissions_taken(&self) -> Vec<Vec<String>> {
+    pub(super) fn submissions_taken(&self) -> Vec<Vec<String>> {
         std::mem::take(&mut self.0.lock())
     }
 
     /// The tick `tick` of `node`'s program `program_id`: it prepares as
     /// `preparing` does, then submits with the rest of its compile, noted
-    /// here.
+    /// here, its helper answered only then.
     fn submitting(
         &self,
         node: &str,
         program_id: u64,
         tick: u64,
         preparing: impl FnOnce() + Send + 'static,
-    ) -> impl FnOnce(FrameProgramTickTurnToSubmit) -> FrameProgramTickAnswered + Send + 'static
+    ) -> impl FnOnce(FrameProgramTickTurnToSubmit<'_>) -> FrameProgramTickAnswered + Send + 'static
+    {
+        let once_submitted = WhenATickIsAnswered::OnceSubmitted;
+        self.submitting_answered(node, (program_id, tick), once_submitted, preparing)
+    }
+
+    /// [`Self::submitting`] for the program and the tick named, its helper
+    /// answered as `is_answered` says.
+    pub(super) fn submitting_answered(
+        &self,
+        node: &str,
+        (program_id, tick): (u64, u64),
+        is_answered: WhenATickIsAnswered,
+        preparing: impl FnOnce() + Send + 'static,
+    ) -> impl FnOnce(FrameProgramTickTurnToSubmit<'_>) -> FrameProgramTickAnswered + Send + 'static
     {
         let ran = self.clone();
         let node = node.to_owned();
         move |turn| {
             preparing();
-            turn.submitting_with_the_rest_of_its_compile(node, |nodes: Vec<String>| {
-                let submitted_together = nodes.iter().map(|_| ()).collect();
-                ran.0.lock().push(nodes);
-                submitted_together
-            });
+            turn.submitting_with_the_rest_of_its_compile(
+                node,
+                is_answered,
+                |nodes: Vec<String>| {
+                    let submitted_together = nodes.iter().map(|_| ()).collect();
+                    ran.0.lock().push(nodes);
+                    submitted_together
+                },
+            );
             FrameProgramTickAnswered::of(program_id, 1, tick, FrameProgramTickOutcome::Submitted)
         }
     }
@@ -68,7 +92,7 @@ impl TicksRun {
 /// Hand in a tick of `node`'s program 1, numbered `tick`, on a thread of its
 /// own, compiling as `how` says, which submits in its turn; the thread
 /// answers what became of it.
-fn hand_in(
+pub(super) fn hand_in(
     compile_point: &Arc<FrameProgramCompilePoint>,
     node: &str,
     tick: u64,
@@ -90,43 +114,44 @@ fn hand_in_a_tick_of_the_program(
     hand_in_running(
         compile_point,
         node,
-        program_id,
+        (program_id, tick),
         how,
         ran.submitting(node, program_id, tick, || {}),
     )
 }
 
 /// The worker each node hands its ticks in from, unless a test starts another.
-const THE_FIRST_WORKER: FrameProgramWorkerNumber = FrameProgramWorkerNumber::numbered(0);
+pub(super) const THE_FIRST_WORKER: FrameProgramWorkerNumber = FrameProgramWorkerNumber::numbered(0);
 
-/// Hand in a tick of `node`'s program `program_id` on a thread of its own,
-/// compiling as `how` says, which runs as `the_tick` does once compiled; the
-/// thread answers what became of it.
-fn hand_in_running(
+/// Hand in a tick of `node`'s program `program_id`, on the tick `tick` of the
+/// beat, on a thread of its own, compiling as `how` says, which runs as
+/// `the_tick` does once compiled; the thread answers what became of it.
+pub(super) fn hand_in_running(
     compile_point: &Arc<FrameProgramCompilePoint>,
     node: &str,
-    program_id: u64,
+    (program_id, tick): (u64, u64),
     how: HowACollectionCompiles,
-    the_tick: impl FnOnce(FrameProgramTickTurnToSubmit) -> FrameProgramTickAnswered + Send + 'static,
+    the_tick: impl FnOnce(FrameProgramTickTurnToSubmit<'_>) -> FrameProgramTickAnswered + Send + 'static,
 ) -> JoinHandle<Option<FrameProgramTickAnswered>> {
     hand_in_from_the_worker(
         compile_point,
         node,
         THE_FIRST_WORKER,
-        program_id,
+        (program_id, Some(tick as i64)),
         how,
         the_tick,
     )
 }
 
-/// [`hand_in_running`] from the worker `worker_number` of `node`.
-fn hand_in_from_the_worker(
+/// [`hand_in_running`] from the worker `worker_number` of `node`, on the tick
+/// `beat_tick` of the beat, or on none.
+pub(super) fn hand_in_from_the_worker(
     compile_point: &Arc<FrameProgramCompilePoint>,
     node: &str,
     worker_number: FrameProgramWorkerNumber,
-    program_id: u64,
+    (program_id, beat_tick): (u64, Option<i64>),
     how: HowACollectionCompiles,
-    the_tick: impl FnOnce(FrameProgramTickTurnToSubmit) -> FrameProgramTickAnswered + Send + 'static,
+    the_tick: impl FnOnce(FrameProgramTickTurnToSubmit<'_>) -> FrameProgramTickAnswered + Send + 'static,
 ) -> JoinHandle<Option<FrameProgramTickAnswered>> {
     let compile_point = Arc::clone(compile_point);
     let node = node.to_owned();
@@ -134,8 +159,9 @@ fn hand_in_from_the_worker(
         match compile_point.run_in_its_compile(
             &node,
             worker_number,
-            (program_id, 0),
+            (program_id, 0, beat_tick),
             move || how,
+            || false,
             the_tick,
         ) {
             FrameProgramTickAtTheCompilePoint::Answered(answered) => Some(*answered),
@@ -146,7 +172,7 @@ fn hand_in_from_the_worker(
 }
 
 /// What `handed_in` answered, once it has, within `within`.
-fn answered_within<Answer>(handed_in: JoinHandle<Answer>, within: Duration) -> Answer {
+pub(super) fn answered_within<Answer>(handed_in: JoinHandle<Answer>, within: Duration) -> Answer {
     let until = Instant::now() + within;
     while !handed_in.is_finished() {
         assert!(
@@ -158,19 +184,19 @@ fn answered_within<Answer>(handed_in: JoinHandle<Answer>, within: Duration) -> A
     handed_in.join().unwrap()
 }
 
-const A_TURN_COMES_WITHIN: Duration = Duration::from_secs(2);
+pub(super) const A_TURN_COMES_WITHIN: Duration = Duration::from_secs(2);
 
 const A_TICK_HANDED_IN_IS_COLLECTED_WITHIN: Duration = Duration::from_secs(2);
 
 /// Wait, at most [`A_TICK_HANDED_IN_IS_COLLECTED_WITHIN`], until a tick the
-/// worker `worker_number` of `node` handed in waits in a collection.
-fn wait_until_a_tick_of_the_worker_is_collected(
+/// worker `worker_number` of `node` handed in is in a collection still open.
+pub(super) fn wait_until_a_tick_of_the_worker_is_collected(
     compile_point: &FrameProgramCompilePoint,
     node: &str,
     worker_number: FrameProgramWorkerNumber,
 ) {
     let until = Instant::now() + A_TICK_HANDED_IN_IS_COLLECTED_WITHIN;
-    while !compile_point.a_tick_of_the_worker_waits_in_a_collection(node, worker_number) {
+    while !compile_point.a_tick_of_the_worker_is_in_an_open_collection(node, worker_number) {
         assert!(
             Instant::now() < until,
             "no tick of {node}'s worker {worker_number:?} is collected within \
@@ -180,21 +206,20 @@ fn wait_until_a_tick_of_the_worker_is_collected(
     }
 }
 
-/// Have each of `nodes` tick twice, together, free of the barrier: the
-/// first ticks may compile apart, as no member is expected yet, and the
-/// second compile together, so each is expected in the collections after.
-fn each_ticks_lately(
+/// Have each of `nodes` tick twice free of the barrier, one after another, so
+/// each is expected in the collections after, having run the same two ticks.
+/// They come upstream first: until a member's first tick it counts as a node
+/// off the GPU, which parts the members on either side of it, and what each ran
+/// is forgotten as it joins them again.
+pub(super) fn each_ticks_lately(
     compile_point: &Arc<FrameProgramCompilePoint>,
     nodes: &[&str],
     ran: &TicksRun,
 ) {
-    for tick in [1, 1] {
-        let handed_in: Vec<_> = nodes
-            .iter()
-            .map(|node| hand_in(compile_point, node, tick, FREE_OF_THE_BARRIER, ran))
-            .collect();
-        for handed_in in handed_in {
-            assert!(handed_in.join().unwrap().is_some());
+    for tick in 0..=1 {
+        for node in nodes {
+            let handed_in = hand_in(compile_point, node, tick, FREE_OF_THE_BARRIER, ran);
+            assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
         }
     }
     ran.taken();
@@ -207,13 +232,14 @@ fn each_ticks_lately(
 #[test]
 fn a_tick_of_a_node_not_on_the_beat_is_left_to_its_caller() {
     let compile_point = FrameProgramCompilePoint::default();
-    compile_point.tell_the_depths_on_the_beat(the_depths(&[("on_the_beat", 0)]));
+    compile_point.tell_the_nodes_on_the_beat(the_depths(&[("on_the_beat", 0)]));
 
     let left_to_its_caller = compile_point.run_in_its_compile(
         "off_the_beat",
         THE_FIRST_WORKER,
-        (1, 0),
+        (1, 0, Some(0)),
         || FREE_OF_THE_BARRIER,
+        || false,
         |_| panic!("the tick of a node off the beat is never run"),
     );
 
@@ -235,7 +261,7 @@ fn a_tick_of_a_node_not_on_the_beat_is_left_to_its_caller() {
 #[test]
 fn members_at_one_depth_compile_together_in_node_order_once_every_one_is_in() {
     let compile_point = Arc::new(FrameProgramCompilePoint::default());
-    compile_point.tell_the_depths_on_the_beat(the_depths(&[("b_grade", 0), ("a_render", 0)]));
+    compile_point.tell_the_nodes_on_the_beat(the_depths(&[("b_grade", 0), ("a_render", 0)]));
     let ran = TicksRun::default();
     each_ticks_lately(&compile_point, &["a_render", "b_grade"], &ran);
     let before = compile_point.counted();
@@ -243,11 +269,12 @@ fn members_at_one_depth_compile_together_in_node_order_once_every_one_is_in() {
     let grade = hand_in(&compile_point, "b_grade", 2, FREE_OF_THE_BARRIER, &ran);
     std::thread::sleep(CUTOFF / 3);
     let render = hand_in(&compile_point, "a_render", 2, FREE_OF_THE_BARRIER, &ran);
-    assert_eq!(grade.join().unwrap().map(|answered| answered.tick), Some(2));
-    assert_eq!(
-        render.join().unwrap().map(|answered| answered.tick),
-        Some(2)
-    );
+    for handed_in in [grade, render] {
+        assert_eq!(
+            answered_within(handed_in, A_TURN_COMES_WITHIN).map(|answered| answered.tick),
+            Some(2)
+        );
+    }
 
     assert_eq!(ran.taken(), ["a_render", "b_grade"]);
     let after = compile_point.counted();
@@ -269,22 +296,21 @@ fn members_at_one_depth_compile_together_in_node_order_once_every_one_is_in() {
 #[test]
 fn a_member_ticking_two_programs_in_turn_never_waits_for_its_cutoff() {
     let compile_point = Arc::new(FrameProgramCompilePoint::default());
-    compile_point.tell_the_depths_on_the_beat(the_depths(&[("scene", 0)]));
+    compile_point.tell_the_nodes_on_the_beat(the_depths(&[("scene", 0)]));
     let ran = TicksRun::default();
 
     for tick in 1..=3 {
         for program_id in [1, 2] {
-            let answered = hand_in_a_tick_of_the_program(
+            let handed_in = hand_in_a_tick_of_the_program(
                 &compile_point,
                 "scene",
                 program_id,
                 tick,
                 FREE_OF_THE_BARRIER,
                 &ran,
-            )
-            .join()
-            .unwrap()
-            .expect("the tick is answered");
+            );
+            let answered =
+                answered_within(handed_in, A_TURN_COMES_WITHIN).expect("the tick is answered");
             assert_eq!((answered.program_id, answered.tick), (program_id, tick));
         }
     }
@@ -296,14 +322,14 @@ fn a_member_ticking_two_programs_in_turn_never_waits_for_its_cutoff() {
 
 /// A member whose helper was killed hands no tick in: the other member's
 /// tick is compiled at its cutoff, never later, and once the killed member
-/// has missed the collections it was expected in, the other's ticks compile
+/// has missed the one collection it was expected in, the other's ticks compile
 /// as they arrive.
 ///
 /// Red without the cutoff: the live member's tick waits for good.
 #[test]
 fn a_killed_members_absence_delays_no_tick_past_its_cutoff() {
     let compile_point = Arc::new(FrameProgramCompilePoint::default());
-    compile_point.tell_the_depths_on_the_beat(the_depths(&[("killed", 0), ("live", 0)]));
+    compile_point.tell_the_nodes_on_the_beat(the_depths(&[("killed", 0), ("live", 0)]));
     let ran = TicksRun::default();
     each_ticks_lately(&compile_point, &["killed", "live"], &ran);
     let cutoffs_before = compile_point.counted().compiles_at_their_cutoff;
@@ -311,9 +337,8 @@ fn a_killed_members_absence_delays_no_tick_past_its_cutoff() {
     let mut waits = Vec::new();
     for tick in 2..=4 {
         let handed_in_at = Instant::now();
-        let answered = hand_in(&compile_point, "live", tick, FREE_OF_THE_BARRIER, &ran)
-            .join()
-            .unwrap();
+        let handed_in = hand_in(&compile_point, "live", tick, FREE_OF_THE_BARRIER, &ran);
+        let answered = answered_within(handed_in, A_TURN_COMES_WITHIN);
         assert_eq!(answered.map(|answered| answered.tick), Some(tick));
         waits.push(handed_in_at.elapsed());
     }
@@ -323,27 +348,28 @@ fn a_killed_members_absence_delays_no_tick_past_its_cutoff() {
         waits.iter().all(|waited| *waited < CUTOFF + slack),
         "no tick waits past its cutoff: {waits:?}"
     );
-    assert!(waits[0] >= CUTOFF && waits[1] >= CUTOFF, "{waits:?}");
+    assert!(waits[0] >= CUTOFF, "{waits:?}");
     assert!(
-        waits[2] < CUTOFF,
-        "a member gone for two collections is expected no more: {waits:?}"
+        waits[1] < CUTOFF && waits[2] < CUTOFF,
+        "a member gone for a tick is expected no more: {waits:?}"
     );
     assert_eq!(
         compile_point.counted().compiles_at_their_cutoff - cutoffs_before,
-        2
+        1
     );
 }
 
 /// A member that leaves, as its helper is torn down, is expected no more: a
-/// collection waiting on it compiles at once, and its own tick still waiting
-/// is taken back unrun.
+/// collection waiting on it compiles at once, and so does the one its own tick
+/// still waits in, whose surfaces others may have been told of. Started again,
+/// it is late for the tick the staying one ran, and waits in the one after.
 ///
-/// Red without the leave: the collection waits for its cutoff, and the
-/// leaving member's tick runs after its helper is gone.
+/// Red without the leave: each collection waits for good for a member that
+/// hands nothing in.
 #[test]
-fn a_member_leaving_releases_the_collection_and_takes_its_tick_back() {
+fn a_member_leaving_releases_the_collection_and_has_its_own_tick_submitted() {
     let compile_point = Arc::new(FrameProgramCompilePoint::default());
-    compile_point.tell_the_depths_on_the_beat(the_depths(&[("leaving", 0), ("staying", 0)]));
+    compile_point.tell_the_nodes_on_the_beat(the_depths(&[("leaving", 0), ("staying", 0)]));
     let ran = TicksRun::default();
     let behind_the_barrier = HowACollectionCompiles::ByTheLedger;
     // Behind the barrier only the ledger tells a member finished; the
@@ -360,28 +386,32 @@ fn a_member_leaving_releases_the_collection_and_takes_its_tick_back() {
     );
 
     let started_again = FrameProgramWorkerNumber::numbered(1);
-    let leaving = {
-        let compile_point = Arc::clone(&compile_point);
-        std::thread::spawn(move || {
-            compile_point.run_in_its_compile(
-                "leaving",
-                started_again,
-                (1, 0),
-                || HowACollectionCompiles::ByTheLedger,
-                |_turn| panic!("a tick taken back never runs"),
-            )
-        })
+    let the_one_started_again_hands_in = |tick| {
+        hand_in_from_the_worker(
+            &compile_point,
+            "leaving",
+            started_again,
+            (1, Some(tick as i64)),
+            behind_the_barrier,
+            ran.submitting("leaving", 1, tick, || {}),
+        )
     };
+    let late = the_one_started_again_hands_in(2);
+    assert!(answered_within(late, A_TURN_COMES_WITHIN).is_some());
+    let leaving = the_one_started_again_hands_in(3);
     wait_until_a_tick_of_the_worker_is_collected(&compile_point, "leaving", started_again);
     assert!(!leaving.is_finished(), "it waits for the staying member");
     compile_point.a_member_leaves("leaving", started_again);
 
-    assert!(matches!(
-        answered_within(leaving, A_TURN_COMES_WITHIN),
-        FrameProgramTickAtTheCompilePoint::Withdrawn
-    ));
-    assert_eq!(compile_point.counted().ticks_withdrawn, 1);
-    assert_eq!(ran.taken(), ["staying"]);
+    assert_eq!(
+        answered_within(leaving, A_TURN_COMES_WITHIN).map(|answered| answered.tick),
+        Some(3)
+    );
+    assert_eq!(compile_point.counted().ticks_withdrawn, 0);
+    assert_eq!(
+        ran.submissions_taken(),
+        [["staying"], ["leaving"], ["leaving"]]
+    );
 }
 
 /// A worker that left before it handed its tick in, as a worker past its
@@ -391,12 +421,12 @@ fn a_member_leaving_releases_the_collection_and_takes_its_tick_back() {
 /// first worker leaving again.
 ///
 /// Red without the check for a worker gone: the tick handed in after its
-/// worker left waits for the staying member for good. Red with a leave
-/// taking back every tick of the node: the replacement's tick is withdrawn.
+/// worker left runs. Red with a leave closing the collection of any tick of
+/// the node: the replacement's tick is submitted without the staying member's.
 #[test]
 fn a_worker_that_left_hands_no_tick_in_while_its_replacement_does() {
     let compile_point = Arc::new(FrameProgramCompilePoint::default());
-    compile_point.tell_the_depths_on_the_beat(the_depths(&[("leaving", 0), ("staying", 0)]));
+    compile_point.tell_the_nodes_on_the_beat(the_depths(&[("leaving", 0), ("staying", 0)]));
     let ran = TicksRun::default();
     let behind_the_barrier = HowACollectionCompiles::ByTheLedger;
     each_ticks_lately(&compile_point, &["leaving", "staying"], &ran);
@@ -408,7 +438,7 @@ fn a_worker_that_left_hands_no_tick_in_while_its_replacement_does() {
         &compile_point,
         "leaving",
         first_worker,
-        1,
+        (1, Some(2)),
         behind_the_barrier,
         |_turn| panic!("a tick of a worker that left never runs"),
     );
@@ -418,26 +448,37 @@ fn a_worker_that_left_hands_no_tick_in_while_its_replacement_does() {
     );
 
     let ticks_withdrawn_before = compile_point.counted().ticks_withdrawn;
-    let replaced = hand_in_from_the_worker(
-        &compile_point,
-        "leaving",
-        replacement,
-        1,
-        behind_the_barrier,
-        ran.submitting("leaving", 1, 2, || {}),
-    );
+    let the_replacement_hands_in = |tick| {
+        hand_in_from_the_worker(
+            &compile_point,
+            "leaving",
+            replacement,
+            (1, Some(tick as i64)),
+            behind_the_barrier,
+            ran.submitting("leaving", 1, tick, || {}),
+        )
+    };
+    // The staying member runs this one alone, so the late one waits for no one.
+    let alone = hand_in(&compile_point, "staying", 2, behind_the_barrier, &ran);
+    assert!(answered_within(alone, A_TURN_COMES_WITHIN).is_some());
+    let late = the_replacement_hands_in(2);
+    assert!(answered_within(late, A_TURN_COMES_WITHIN).is_some());
+    let replaced = the_replacement_hands_in(3);
     wait_until_a_tick_of_the_worker_is_collected(&compile_point, "leaving", replacement);
     assert!(!replaced.is_finished(), "it waits for the staying member");
     compile_point.a_member_leaves("leaving", first_worker);
-    let staying = hand_in(&compile_point, "staying", 2, behind_the_barrier, &ran);
+    let staying = hand_in(&compile_point, "staying", 3, behind_the_barrier, &ran);
 
     for handed_in in [replaced, staying] {
         assert_eq!(
             answered_within(handed_in, A_TURN_COMES_WITHIN).map(|answered| answered.tick),
-            Some(2)
+            Some(3)
         );
     }
-    assert_eq!(ran.taken(), ["leaving", "staying"]);
+    assert_eq!(
+        ran.submissions_taken(),
+        [vec!["staying"], vec!["leaving"], vec!["leaving", "staying"]]
+    );
     assert_eq!(
         compile_point.counted().ticks_withdrawn,
         ticks_withdrawn_before
@@ -452,7 +493,7 @@ fn a_worker_that_left_hands_no_tick_in_while_its_replacement_does() {
 #[test]
 fn behind_the_barrier_a_collection_waits_for_the_ledger_and_takes_no_cutoff() {
     let compile_point = Arc::new(FrameProgramCompilePoint::default());
-    compile_point.tell_the_depths_on_the_beat(the_depths(&[("absent", 0), ("in", 0)]));
+    compile_point.tell_the_nodes_on_the_beat(the_depths(&[("absent", 0), ("in", 0)]));
     let ran = TicksRun::default();
     let behind_the_barrier = HowACollectionCompiles::ByTheLedger;
     // Behind the barrier only the ledger tells a member finished; the
@@ -486,23 +527,6 @@ fn behind_the_barrier_a_collection_waits_for_the_ledger_and_takes_no_cutoff() {
     );
 }
 
-/// Collections at different depths compile apart: a follower's tick is never
-/// held by a root's.
-///
-/// Red with one collection for every depth: the follower waits for the root.
-#[test]
-fn each_depth_collects_its_own_ticks() {
-    let compile_point = Arc::new(FrameProgramCompilePoint::default());
-    compile_point.tell_the_depths_on_the_beat(the_depths(&[("root", 0), ("follower", 1)]));
-    let ran = TicksRun::default();
-    each_ticks_lately(&compile_point, &["root", "follower"], &ran);
-
-    let handed_in_at = Instant::now();
-    let follower = hand_in(&compile_point, "follower", 2, FREE_OF_THE_BARRIER, &ran);
-    assert!(follower.join().unwrap().is_some());
-    assert!(handed_in_at.elapsed() < CUTOFF);
-}
-
 /// A tick that panics panics on its own node's thread, and every other tick
 /// of the compile, after it in node order, still submits and is answered.
 ///
@@ -511,14 +535,14 @@ fn each_depth_collects_its_own_ticks() {
 #[test]
 fn a_tick_that_panics_panics_on_its_own_nodes_thread_only() {
     let compile_point = Arc::new(FrameProgramCompilePoint::default());
-    compile_point.tell_the_depths_on_the_beat(the_depths(&[("a_panicking", 0), ("b_sound", 0)]));
+    compile_point.tell_the_nodes_on_the_beat(the_depths(&[("a_panicking", 0), ("b_sound", 0)]));
     let ran = TicksRun::default();
     each_ticks_lately(&compile_point, &["a_panicking", "b_sound"], &ran);
 
     let panicking = hand_in_running(
         &compile_point,
         "a_panicking",
-        1,
+        (1, 2),
         FREE_OF_THE_BARRIER,
         |_turn| panic!("the tick fails"),
     );
@@ -575,7 +599,7 @@ impl TicksPreparing {
 fn members_of_one_compile_prepare_at_once_and_submit_together_in_node_order() {
     let compile_point = Arc::new(FrameProgramCompilePoint::default());
     let nodes = ["a_render", "b_grade", "c_mix"];
-    compile_point.tell_the_depths_on_the_beat(the_depths(&nodes.map(|node| (node, 0))));
+    compile_point.tell_the_nodes_on_the_beat(the_depths(&nodes.map(|node| (node, 0))));
     let ran = TicksRun::default();
     each_ticks_lately(&compile_point, &nodes, &ran);
     let preparing = Arc::new(TicksPreparing::default());
@@ -592,7 +616,7 @@ fn members_of_one_compile_prepare_at_once_and_submit_together_in_node_order() {
                 prepared_at_once.lock().push(at_once);
                 std::thread::sleep(Duration::from_millis(preparing_for_ms));
             });
-            hand_in_running(&compile_point, node, 1, FREE_OF_THE_BARRIER, the_tick)
+            hand_in_running(&compile_point, node, (1, 2), FREE_OF_THE_BARRIER, the_tick)
         })
         .collect();
     for handed_in in handed_in {
@@ -612,7 +636,7 @@ fn members_of_one_compile_prepare_at_once_and_submit_together_in_node_order() {
 fn a_tick_refused_or_panicking_before_its_turn_holds_back_no_member_after_it() {
     let compile_point = Arc::new(FrameProgramCompilePoint::default());
     let nodes = ["a_render", "b_refused", "c_panicking", "d_mix"];
-    compile_point.tell_the_depths_on_the_beat(the_depths(&nodes.map(|node| (node, 0))));
+    compile_point.tell_the_nodes_on_the_beat(the_depths(&nodes.map(|node| (node, 0))));
     let ran = TicksRun::default();
     each_ticks_lately(&compile_point, &nodes, &ran);
 
@@ -620,22 +644,22 @@ fn a_tick_refused_or_panicking_before_its_turn_holds_back_no_member_after_it() {
     let render = hand_in_running(
         &compile_point,
         "a_render",
-        1,
+        (1, 2),
         free,
         ran.submitting("a_render", 1, 2, || {
             std::thread::sleep(Duration::from_millis(30))
         }),
     );
-    let refused = hand_in_running(&compile_point, "b_refused", 1, free, |_turn| {
+    let refused = hand_in_running(&compile_point, "b_refused", (1, 2), free, |_turn| {
         FrameProgramTickAnswered::of(1, 1, 2, FrameProgramTickOutcome::Refused)
     });
-    let panicking = hand_in_running(&compile_point, "c_panicking", 1, free, |_turn| {
+    let panicking = hand_in_running(&compile_point, "c_panicking", (1, 2), free, |_turn| {
         panic!("the tick fails as it prepares")
     });
     let mix = hand_in_running(
         &compile_point,
         "d_mix",
-        1,
+        (1, 2),
         free,
         ran.submitting("d_mix", 1, 2, || {}),
     );
@@ -677,13 +701,15 @@ fn every_member_of_a_tick_is_answered_alike_whether_it_is_skipped() {
     );
 }
 
-/// Hand in a tick of the frame `frame_number` of `node`, on a thread of its
-/// own, which answers the number of the tick of the beat it was of.
+/// Hand in a tick of the frame `frame_number` of `node`, run on the tick
+/// `beat_tick` of the beat or on none, on a thread of its own, which answers
+/// the number of the tick of the beat it was of, or none where its node's own
+/// budget answers it.
 fn the_tick_of_the_beat_a_frame_is_of(
     compile_point: &Arc<FrameProgramCompilePoint>,
     node: &str,
-    (program_id, frame_number): (u64, u64),
-) -> JoinHandle<u64> {
+    (program_id, frame_number, beat_tick): (u64, u64, Option<i64>),
+) -> JoinHandle<Option<u64>> {
     let compile_point = Arc::clone(compile_point);
     let node = node.to_owned();
     std::thread::spawn(move || {
@@ -691,8 +717,9 @@ fn the_tick_of_the_beat_a_frame_is_of(
         compile_point.run_in_its_compile(
             &node,
             THE_FIRST_WORKER,
-            (program_id, frame_number),
+            (program_id, frame_number, beat_tick),
             || FREE_OF_THE_BARRIER,
+            || false,
             |turn| {
                 number = turn.tick_of_the_beat().map(|tick| tick.number);
                 FrameProgramTickAnswered::of(
@@ -703,7 +730,7 @@ fn the_tick_of_the_beat_a_frame_is_of(
                 )
             },
         );
-        number.expect("a member's tick is of a tick of the beat")
+        number
     })
 }
 
@@ -716,13 +743,19 @@ fn the_tick_of_the_beat_a_frame_is_of(
 #[test]
 fn every_program_of_one_frame_is_of_one_tick_of_the_beat() {
     let compile_point = Arc::new(FrameProgramCompilePoint::default());
-    compile_point.tell_the_depths_on_the_beat(the_depths(&[("three", 0)]));
+    compile_point.tell_the_nodes_on_the_beat(the_depths(&[("three", 0)]));
     let tick_of = |program_id, frame_number| {
-        the_tick_of_the_beat_a_frame_is_of(&compile_point, "three", (program_id, frame_number))
-            .join()
-            .unwrap()
+        answered_within(
+            the_tick_of_the_beat_a_frame_is_of(
+                &compile_point,
+                "three",
+                (program_id, frame_number, Some(frame_number as i64)),
+            ),
+            A_TURN_COMES_WITHIN,
+        )
     };
     let first = [1, 2, 3].map(|program_id| tick_of(program_id, 1));
+    assert!(first[0].is_some());
     assert_eq!(first, [first[0]; 3]);
     let next = [1, 2, 3].map(|program_id| tick_of(program_id, 2));
     assert_eq!(next, [next[0]; 3]);
@@ -733,20 +766,82 @@ fn every_program_of_one_frame_is_of_one_tick_of_the_beat() {
 /// tick, and the next tick the members run is another.
 ///
 /// Fail-without-fix: number a tick by its collection, and one late member has
-/// one tick of the beat take both places of the budget.
+/// one tick of the beat take both places of the budget. Keep only the latest
+/// tick, and one later still is of a tick no other member ran.
 #[test]
 fn a_member_late_for_its_collection_is_of_the_tick_it_was_late_for() {
     let compile_point = Arc::new(FrameProgramCompilePoint::default());
-    compile_point.tell_the_depths_on_the_beat(the_depths(&[("prompt", 0), ("late", 0)]));
-    let tick_of = |node, frame_number| {
-        the_tick_of_the_beat_a_frame_is_of(&compile_point, node, (1, frame_number))
+    compile_point.tell_the_nodes_on_the_beat(the_depths(&[("prompt", 0), ("late", 0)]));
+    let tick_of = |node, tick: u64| {
+        the_tick_of_the_beat_a_frame_is_of(&compile_point, node, (1, tick, Some(tick as i64)))
     };
-    let prompt = tick_of("prompt", 1).join().unwrap();
-    let late = tick_of("late", 1).join().unwrap();
+    let prompt = answered_within(tick_of("prompt", 1), A_TURN_COMES_WITHIN);
+    let late = answered_within(tick_of("late", 1), A_TURN_COMES_WITHIN);
+    assert!(prompt.is_some());
     assert_eq!(late, prompt);
-    let [prompt, late] = [("prompt", 2), ("late", 2)]
-        .map(|(node, frame_number)| tick_of(node, frame_number))
-        .map(|ticking| ticking.join().unwrap());
-    assert_eq!(late, prompt);
-    assert_ne!(prompt, 0);
+    let [second, third] = [2, 3].map(|tick| {
+        let ticking = tick_of("prompt", tick);
+        answered_within(ticking, A_TURN_COMES_WITHIN)
+    });
+    let late = answered_within(tick_of("late", 2), A_TURN_COMES_WITHIN);
+    assert_eq!(late, second);
+    assert_ne!(second, prompt);
+    assert_ne!(third, second);
+}
+
+/// A member first into a tick of the beat, having missed the one before, begins
+/// that tick: what was decided for the one it missed is not taken for it.
+///
+/// Fail-without-fix: tell a tick by who ran it, and the member is answered with
+/// the tick it missed.
+#[test]
+fn a_member_first_into_a_tick_after_missing_one_is_of_a_new_tick() {
+    let compile_point = Arc::new(FrameProgramCompilePoint::default());
+    compile_point.tell_the_nodes_on_the_beat(the_depths(&[("missing", 0), ("steady", 0)]));
+    let tick_of = |node, frame_number, beat_tick| {
+        answered_within(
+            the_tick_of_the_beat_a_frame_is_of(
+                &compile_point,
+                node,
+                (1, frame_number, Some(beat_tick)),
+            ),
+            A_TURN_COMES_WITHIN,
+        )
+    };
+    assert_eq!(tick_of("missing", 1, 1), tick_of("steady", 1, 1));
+    let missed = tick_of("steady", 2, 2);
+    let first_into_the_next = tick_of("missing", 2, 3);
+    assert!(first_into_the_next.is_some());
+    assert_ne!(first_into_the_next, missed);
+    assert_eq!(tick_of("steady", 3, 3), first_into_the_next);
+}
+
+/// A node's second run on one tick of the beat, and a run on none, are of no
+/// tick the others share: its own budget answers them.
+///
+/// Fail-without-fix: take the second run for the first, and it is run on the
+/// room its first took.
+#[test]
+fn a_second_run_on_one_tick_and_a_run_on_none_answer_to_the_node_s_own_budget() {
+    let compile_point = Arc::new(FrameProgramCompilePoint::default());
+    compile_point.tell_the_nodes_on_the_beat(the_depths(&[("following", 0)]));
+    let tick_of = |program_id, frame_number, beat_tick| {
+        answered_within(
+            the_tick_of_the_beat_a_frame_is_of(
+                &compile_point,
+                "following",
+                (program_id, frame_number, beat_tick),
+            ),
+            A_TURN_COMES_WITHIN,
+        )
+    };
+    let first = tick_of(1, 1, Some(4));
+    assert!(first.is_some());
+    assert_eq!(tick_of(1, 2, Some(4)), None, "its second run on the tick");
+    assert_eq!(
+        tick_of(2, 1, Some(4)),
+        first,
+        "its first run's second program"
+    );
+    assert_eq!(tick_of(1, 3, None), None, "a run on no tick");
 }

@@ -50,6 +50,8 @@ use super::texture_pools_and_rings::texture_pool::{
 mod a_pass_list_waits_for_the_list_before_it_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod batch_descriptor_sets;
+#[cfg(all(test, target_os = "linux"))]
+mod batch_descriptor_sets_tests;
 mod compute_dispatch_batches;
 mod counters_and_diagnostics;
 #[cfg(target_os = "linux")]
@@ -102,6 +104,8 @@ mod texture_registration;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod textures_acquired_back_in_flight;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+mod values_reserved_by_a_pass_list;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod whether_a_batch_completed;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod writes_outside_a_pass_list;
@@ -126,6 +130,8 @@ pub use pass_list_submission::PassListTimes;
 pub(crate) use pass_lists_in_flight::{
     PassListCompletionRead, PassListGpuTimes, PassListHandedOff, PassListInFlight,
 };
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use pass_lists_submitted_together::PassListPrepared;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use pass_lists_submitted_together::PassListSubmittedWithOthers;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -143,6 +149,10 @@ pub(crate) use surface_export_staging::StagingCopyAnswered;
 #[cfg(target_os = "linux")]
 pub use surface_export_staging::{
     StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency,
+};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use values_reserved_by_a_pass_list::{
+    AnswersOnceItsValuesAreReserved, PassListToBeSubmitted,
 };
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use whether_a_batch_completed::NextBatchCompletionReadUnderTest;
@@ -414,6 +424,10 @@ pub struct GpuContext {
     /// refused, set by a test of what becomes of each list then.
     #[cfg(all(test, target_os = "linux"))]
     the_next_submission_of_lists_together_is_refused: Arc<std::sync::atomic::AtomicBool>,
+    /// Whether the next recording of a pass list of a compile is refused, set
+    /// by a test of what becomes of the list then.
+    #[cfg(all(test, target_os = "linux"))]
+    the_next_recording_of_a_list_of_a_compile_is_refused: Arc<std::sync::atomic::AtomicBool>,
     /// What a test has the next read of whether a batch completed find.
     #[cfg(all(test, target_os = "linux"))]
     the_next_batch_completion_read: Arc<
@@ -543,6 +557,8 @@ impl GpuContext {
             pass_lists_recorded_again: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(all(test, target_os = "linux"))]
             the_next_submission_of_lists_together_is_refused: Arc::default(),
+            #[cfg(all(test, target_os = "linux"))]
+            the_next_recording_of_a_list_of_a_compile_is_refused: Arc::default(),
             #[cfg(all(test, target_os = "linux"))]
             the_next_batch_completion_read: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]

@@ -60,7 +60,7 @@ fn a_texture_that_stays_in_the_node_is_not_shared_and_its_cpu_still_reaches_its_
         let acquired = handle_escalate_op(
             &sandbox,
             &registry,
-            &WhatAHelperPlacedNodeReaches::default(),
+            &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
             a_texture_that_stays_in_the_node(usage, None),
         );
         let Some(EscalateResponse::Ok(acquired)) = acquired else {
@@ -151,7 +151,7 @@ fn a_texture_that_stays_in_the_node_is_refused_from_a_node_output_pool() {
     let refused = handle_escalate_op(
         &sandbox,
         &EscalateHandleRegistry::new(),
-        &WhatAHelperPlacedNodeReaches::default(),
+        &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
         a_texture_that_stays_in_the_node(
             &["texture_binding"],
             Some(EscalateRequestNodeOutputPool {
@@ -219,7 +219,7 @@ fn a_texture_the_engine_holds_for_a_list_takes_no_export() {
     let acquired_by_a_helper = handle_escalate_op(
         &sandbox,
         &registry,
-        &WhatAHelperPlacedNodeReaches::default(),
+        &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
         EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
             depth: None,
             mip_level_count: None,

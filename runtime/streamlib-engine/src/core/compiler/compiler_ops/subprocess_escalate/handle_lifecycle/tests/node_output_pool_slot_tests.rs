@@ -70,7 +70,7 @@ fn a_helpers_texture_crosses_on_an_iosurface_and_its_slot_is_held_until_teardown
     let response = handle_escalate_op(
         &sandbox,
         &registry,
-        &WhatAHelperPlacedNodeReaches::default(),
+        &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
         EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
             depth: None,
             mip_level_count: None,
@@ -213,7 +213,7 @@ fn a_node_output_pool_never_rewrites_a_frame_a_consumer_holds() {
         let response = handle_escalate_op(
             &sandbox,
             &registry,
-            &WhatAHelperPlacedNodeReaches::default(),
+            &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
             EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
                 depth: None,
                 mip_level_count: None,
@@ -822,7 +822,7 @@ fn a_slot_allocated_across_the_helpers_teardown_is_handed_back_for_release() {
     let Some(EscalateResponse::Ok(allocated)) = handle_escalate_op(
         &sandbox,
         &registry,
-        &WhatAHelperPlacedNodeReaches::default(),
+        &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
         EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
             depth: None,
             mip_level_count: None,

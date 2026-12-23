@@ -15,9 +15,11 @@ use crate::core::error::Result;
 /// One tick of a program, not yet submitted: the program it runs, each name
 /// it put textures under for the node's lists with what that name held
 /// before, and the extent the program followed before it. Marked submitted
-/// once, where its submission is queued, which lets go of what it replaced;
-/// dropped before that, on every way out, a panic included, it leaves the
-/// program as the last accepted tick left it: each name holds what it held
+/// once, where its submission is queued, which lets go of what it replaced.
+/// One answered ahead of its submission is never undone: it keeps what it
+/// holds from then on, and lets go of what it replaced at the latest as it
+/// ends. Dropped before either, on every way out, a panic included, it leaves
+/// the program as the last accepted tick left it: each name holds what it held
 /// before, what the tick allocated is let go of, and the program follows its
 /// extent back.
 pub(super) struct TickInFlight<'tick> {
@@ -30,6 +32,8 @@ pub(super) struct TickInFlight<'tick> {
     /// The extent the program followed before the tick moved it; `None`
     /// where the tick moved none.
     extent_before_the_tick: Option<EscalateRequestExtent>,
+    /// Whether the tick was answered ahead of its submission.
+    answered: bool,
     submitted: bool,
 }
 
@@ -54,8 +58,15 @@ impl<'tick> TickInFlight<'tick> {
             resolved,
             replaced: ReplacedByOneTick::default(),
             extent_before_the_tick: extent_before.filter(|_| moved),
+            answered: false,
             submitted: false,
         })
+    }
+
+    /// Mark the tick answered ahead of its submission: the program stays as
+    /// the tick left it, whatever becomes of the submission.
+    pub(super) fn answered(&mut self) {
+        self.answered = true;
     }
 
     /// Mark the tick submitted, its submission queued: the extent it moved
@@ -73,6 +84,10 @@ impl<'tick> TickInFlight<'tick> {
 impl Drop for TickInFlight<'_> {
     fn drop(&mut self) {
         if self.submitted {
+            return;
+        }
+        if self.answered {
+            self.submitted();
             return;
         }
         let let_go_of = self
