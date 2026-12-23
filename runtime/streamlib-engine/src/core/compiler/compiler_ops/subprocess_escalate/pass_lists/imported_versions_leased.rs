@@ -215,14 +215,6 @@ impl ImportedVersionsLeasedByEachSlot {
     }
 }
 
-/// Whether `one` and `other` name one frame, however each may be read.
-fn names_the_same_frame(
-    one: &FrameProgramDeltaImportedSlot,
-    other: &FrameProgramDeltaImportedSlot,
-) -> bool {
-    (one.pool, one.slot, one.generation) == (other.pool, other.slot, other.generation)
-}
-
 /// The completion of the latest write submitted to the frame `surface_id`, or
 /// reserved past it, while the GPU has yet to reach it, read without blocking; `None` for a
 /// frame with nothing submitted or no completion timeline, whose writer waited
