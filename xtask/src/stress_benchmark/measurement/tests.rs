@@ -238,6 +238,7 @@ fn each_frame_s_line_has_a_column_for_every_heading() {
             recording_ms: Some(0.375),
             ..SubmissionSplit::default()
         },
+        gpu_ms_of_the_frames_before_the_latest: vec![7.5],
         ..frame("A", 10, 16.0, 8.0)
     };
     let table = each_frame_table(&[&with_a_split]);
@@ -246,7 +247,12 @@ fn each_frame_s_line_has_a_column_for_every_heading() {
     let columns: Vec<&str> = lines[1].split('\t').collect();
     assert_eq!(headings.len(), columns.len());
     assert_eq!(headings[0], "scene render");
-    assert_eq!(*headings.last().unwrap(), "GPU time");
+    assert_eq!(*headings.last().unwrap(), "GPU times arrived");
+    assert_eq!(
+        *columns.last().unwrap(),
+        "7.500 8.000",
+        "both frames that arrived with this one"
+    );
     let recording = headings
         .iter()
         .position(|heading| *heading == "recording")

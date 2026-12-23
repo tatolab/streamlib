@@ -419,7 +419,8 @@ fn frame_program_epochs_of(frames: &[&FrameRecord]) -> Option<FrameProgramEpochs
 }
 
 /// Each frame of `frames` and where its submission spent its time, one tab-separated line a
-/// frame under a header, in milliseconds.
+/// frame under a header, in milliseconds. The last column holds the GPU time of every earlier
+/// frame that arrived with it, none or several where frames overlap.
 pub fn each_frame_table(frames: &[&FrameRecord]) -> String {
     let header: Vec<&str> = [
         "scene render",
@@ -429,7 +430,7 @@ pub fn each_frame_table(frames: &[&FrameRecord]) -> String {
     ]
     .into_iter()
     .chain(SubmissionSplit::PARTS.iter().map(|part| part.name))
-    .chain(["GPU time"])
+    .chain(["GPU times arrived"])
     .collect();
     let mut lines = vec![header.join("\t")];
     let milliseconds = |value: Option<f64>| value.map_or_else(String::new, |ms| format!("{ms:.3}"));
@@ -445,7 +446,11 @@ pub fn each_frame_table(frames: &[&FrameRecord]) -> String {
                 .iter()
                 .map(|part| milliseconds((part.read)(&frame.submission_split))),
         );
-        columns.push(milliseconds(frame.gpu_ms));
+        let gpu_times_arrived: Vec<String> = frame
+            .gpu_ms_of_each_frame_arrived()
+            .map(|ms| milliseconds(Some(ms)))
+            .collect();
+        columns.push(gpu_times_arrived.join(" "));
         lines.push(columns.join("\t"));
     }
     lines.join("\n") + "\n"

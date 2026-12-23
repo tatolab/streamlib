@@ -278,6 +278,9 @@ fn handle_client_connection(
     // A peer that closed without waiting for its replies may have sent more
     // than was read so far: how it left a texture among it, which the next
     // reader's barrier names. What it sent is read to its end, answering none.
+    // The connection is shut down first, which leaves what was sent to be read
+    // and has a peer still there read the end of the stream, not wait for a
+    // reply that never comes.
     let mut reply_not_sent: Option<std::io::Error> = None;
 
     loop {
@@ -308,6 +311,7 @@ fn handle_client_connection(
         }
 
         let request: serde_json::Value = serde_json::from_slice(&json_bytes).map_err(|e| {
+            close_every_received_fd(&received_fds);
             std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 format!("Invalid JSON: {}", e),
@@ -382,7 +386,11 @@ fn handle_client_connection(
             // SAFETY: each reply fd was dup'd for this reply and is owned here.
             unsafe { libc::close(*fd) };
         }
-        reply_not_sent = sent.err();
+        if let Err(e) = sent {
+            // Refused only where the peer is gone, and nothing waits.
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+            reply_not_sent = Some(e);
+        }
     }
 }
 

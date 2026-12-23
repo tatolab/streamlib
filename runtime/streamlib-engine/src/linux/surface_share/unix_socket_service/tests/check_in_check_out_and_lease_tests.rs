@@ -115,19 +115,19 @@ fn a_reader_that_left_without_its_replies_still_says_how_it_left_each_surface() 
     stream
         .shutdown(std::net::Shutdown::Read)
         .expect("the reader takes no more replies");
-    for surface_id in &surface_ids {
-        let request = serde_json::to_vec(&serde_json::json!({
-            "op": "update_layout",
-            "surface_id": surface_id,
-            "current_image_layout": 5,
-        }))
-        .expect("the request writes");
-        let mut message = (request.len() as u32).to_be_bytes().to_vec();
-        message.extend(request);
-        (&stream)
-            .write_all(&message)
-            .expect("the request is sent, answered or not");
-    }
+    let every_request: Vec<u8> = surface_ids
+        .iter()
+        .flat_map(|surface_id| {
+            the_bytes_of_a_request(&serde_json::json!({
+                "op": "update_layout",
+                "surface_id": surface_id,
+                "current_image_layout": 5,
+            }))
+        })
+        .collect();
+    (&stream)
+        .write_all(&every_request)
+        .expect("the requests are sent, answered or not");
     drop(stream);
 
     let next_reader = connect_to_surface_share_socket(&socket_path).expect("connect");
@@ -151,6 +151,40 @@ fn a_reader_that_left_without_its_replies_still_says_how_it_left_each_surface() 
 
     drop(next_reader);
     service.stop();
+}
+
+/// A reply that cannot be sent ends the connection for a peer still there.
+///
+/// Fail-without-fix: go on reading what such a peer sends on an open
+/// connection, and it waits for its reply for as long as it lives.
+#[test]
+fn a_reply_that_cannot_be_sent_ends_the_connection_of_a_peer_still_there() {
+    let (_socket_dir, socket_path, mut service) = started_service(SurfaceShareState::new());
+    let stream = connect_to_surface_share_socket(&socket_path).expect("connect");
+    stream
+        .shutdown(std::net::Shutdown::Read)
+        .expect("no reply can be sent to it");
+    let a_request =
+        the_bytes_of_a_request(&serde_json::json!({"op": "lookup", "surface_id": "none"}));
+
+    let ended_by = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut the_connection_ended = false;
+    while !the_connection_ended && std::time::Instant::now() < ended_by {
+        the_connection_ended = (&stream).write_all(&a_request).is_err();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(the_connection_ended, "the service still reads the peer");
+
+    drop(stream);
+    service.stop();
+}
+
+/// `request` as it crosses the socket: its length, then its JSON.
+fn the_bytes_of_a_request(request: &serde_json::Value) -> Vec<u8> {
+    let json = serde_json::to_vec(request).expect("the request writes");
+    let mut message = (json.len() as u32).to_be_bytes().to_vec();
+    message.extend(json);
+    message
 }
 
 /// The backstop: a child killed mid-frame never sends a release, so the
