@@ -7,6 +7,8 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 use parking_lot::Mutex;
 
@@ -45,6 +47,8 @@ const SURFACE_ID: &str = "a-surface-a-write-is-reserved-on";
 
 const ANOTHER_SURFACE_ID: &str = "a-surface-no-write-is-reserved-on";
 
+const THE_QUEUE_IS_DONE_WITH_THE_RESERVED_WRITE_WITHIN: Duration = Duration::from_secs(10);
+
 /// What becomes of a reserved write asked to be submitted.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OnceAsked {
@@ -59,6 +63,8 @@ struct SubmitsTheReservedWrite {
     once: OnceAsked,
     times_asked: AtomicUsize,
     not_submitted: Mutex<Option<SurfaceCompletionReserved>>,
+    /// The thread submitting it, once asked.
+    submitting: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl HasAReservedWriteSubmitted for SubmitsTheReservedWrite {
@@ -69,7 +75,9 @@ impl HasAReservedWriteSubmitted for SubmitsTheReservedWrite {
         }
         if let Some(reserved) = self.not_submitted.lock().take() {
             let gpu = self.gpu.clone();
-            std::thread::spawn(move || submit_the_reserved_write(&gpu, &reserved));
+            *self.submitting.lock() = Some(std::thread::spawn(move || {
+                submit_the_reserved_write(&gpu, &reserved);
+            }));
         }
     }
 }
@@ -88,6 +96,7 @@ impl WriteReserved {
             once,
             times_asked: AtomicUsize::new(0),
             not_submitted: Mutex::default(),
+            submitting: Mutex::default(),
         });
         let weakly = Arc::downgrade(&submits_it);
         let reserved = completion
@@ -119,6 +128,31 @@ impl WriteReserved {
             self.completion.latest_submitted_write() > Some(self.value),
             "no write was submitted past the one reserved"
         );
+    }
+}
+
+impl Drop for WriteReserved {
+    /// The submission signals the timeline's semaphore and holds it through
+    /// nothing, unlike a batch's, which its context holds: the test keeps the
+    /// surface, and its process, until the thread that made the submission
+    /// ended and the queue is done with it.
+    fn drop(&mut self) {
+        let Some(submitting) = self.submits_it.submitting.lock().take() else {
+            return;
+        };
+        let submitted = submitting.join();
+        let device = &self.submits_it.gpu.device().inner;
+        let completed = device.wait_for_every_queue_submission_in_snapshot(
+            &device.snapshot_of_queue_submissions_made_so_far(),
+            THE_QUEUE_IS_DONE_WITH_THE_RESERVED_WRITE_WITHIN,
+        );
+        if !std::thread::panicking() {
+            submitted.expect("the reserved write is submitted");
+            assert!(
+                matches!(completed, Ok(true)),
+                "the queue is not done with the reserved write: {completed:?}"
+            );
+        }
     }
 }
 
@@ -451,6 +485,7 @@ fn no_value_is_reserved_on_a_texture_a_helper_may_write_itself() {
         once: OnceAsked::ItIsLeft,
         times_asked: AtomicUsize::new(0),
         not_submitted: Mutex::default(),
+        submitting: Mutex::default(),
     });
     let weakly = Arc::downgrade(&submits_it);
     let reserved = gpu
