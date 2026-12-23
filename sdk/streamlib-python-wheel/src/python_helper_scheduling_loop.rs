@@ -264,7 +264,7 @@ impl NodeSchedulingLoopHostInThisHelper {
             Err(e) => {
                 tracing::warn!("this helper's wait for a lifecycle command failed: {e}");
                 std::thread::sleep(longest_wait);
-                self.take_arrived_control()
+                self.control_after_what_arrived()
             }
         }
     }
@@ -376,10 +376,11 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
         machine_wait: Duration,
     ) -> NodeSchedulingLoopControl {
         // `poll` counts whole milliseconds, so a shorter wait sleeps on the
-        // machine clock and then looks for a command.
+        // machine clock and then looks for a command. A run is most likely due
+        // by then, so what runs between two frames is left for after it.
         if machine_wait < Duration::from_millis(1) {
             std::thread::sleep(machine_wait);
-            return self.take_arrived_control();
+            return self.take_arrived_control_with_a_run_owed();
         }
         self.wait_for_a_lifecycle_command(machine_wait)
     }
