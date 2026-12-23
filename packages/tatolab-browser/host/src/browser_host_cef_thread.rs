@@ -28,6 +28,8 @@ use crate::browser_host_page_handlers::browser_host_page_client;
 use crate::browser_host_tab::{BrowserHostTab, BrowserHostTabId};
 use crate::page_data_scripts_awaiting_the_loaded_document::PageDataScriptsAwaitingTheLoadedDocument;
 use crate::tenant_profile_directory::tenant_profile_directory;
+#[cfg(target_os = "linux")]
+use crate::x_display_of_the_host::the_x_display_takes_a_connection;
 
 /// The binary CEF re-executes for its child processes, beside the host.
 #[cfg(target_os = "linux")]
@@ -630,6 +632,23 @@ wrap_browser_process_handler! {
     }
 }
 
+/// The X display this host was given, or no display at all where it opens none:
+/// a page is drawn off screen, so the host runs without one.
+#[cfg(target_os = "linux")]
+fn ozone_platform_of_this_host() -> &'static str {
+    if the_x_display_takes_a_connection(None) {
+        return "x11";
+    }
+    if let Some(x_display) = std::env::var_os("DISPLAY") {
+        tracing::warn!(
+            display = %x_display.display(),
+            xauthority = ?std::env::var_os("XAUTHORITY"),
+            "the X display takes no connection, so the browser host runs without a display"
+        );
+    }
+    "headless"
+}
+
 wrap_app! {
     struct BrowserHostApp {
         cef_thread_requests: CefThreadRequestSender,
@@ -663,15 +682,11 @@ wrap_app! {
                     Some(&CefString::from(value)),
                 );
             }
-            if cfg!(target_os = "linux")
-                && std::env::var_os("DISPLAY").is_none()
-                && std::env::var_os("WAYLAND_DISPLAY").is_none()
-            {
-                command_line.append_switch_with_value(
-                    Some(&CefString::from("ozone-platform")),
-                    Some(&CefString::from("headless")),
-                );
-            }
+            #[cfg(target_os = "linux")]
+            command_line.append_switch_with_value(
+                Some(&CefString::from("ozone-platform")),
+                Some(&CefString::from(ozone_platform_of_this_host())),
+            );
         }
 
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
