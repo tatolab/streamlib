@@ -68,6 +68,8 @@ def test_a_mask_shows_the_frame_it_was_found_in_though_the_gpu_held_that_frame_b
             CARD_COLOR_MARKER, timeout=PLAYED_THROUGH_TIMEOUT_SECONDS, occurrence=len(colors) + 1
         )
         colors.append(turned_to["color"])
+    # The card shows the last frame, so what it turns to next is what the mask chose.
+    set_input_values_while_playing(tatolabd.local_api_client(), project_id, [("video", "write_the_mask", True)])
     once_masked = tatolabd.await_marker(
         CARD_COLOR_MARKER, timeout=PLAYED_THROUGH_TIMEOUT_SECONDS, occurrence=len(colors) + 1
     )

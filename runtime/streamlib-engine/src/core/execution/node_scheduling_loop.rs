@@ -570,8 +570,16 @@ pub(crate) fn wait_for_a_deadline_or_a_control(
     deadline_ns: i64,
     stops_waiting_early: impl Fn() -> bool,
 ) -> ContinuousLoopWaitOutcome {
+    let mut waited = false;
     loop {
-        if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
+        // What runs between two frames ran as the wait began, so a run the
+        // deadline makes due once it waited is not held up by it again.
+        let control = if waited && clock.machine_ns_until(deadline_ns) <= 0 {
+            host.take_arrived_control_with_a_run_owed()
+        } else {
+            host.take_arrived_control()
+        };
+        if control == NodeSchedulingLoopControl::Stop {
             return ContinuousLoopWaitOutcome::Stopped;
         }
         send_each_kept_message_to_a_reader_it_missed(host);
@@ -584,6 +592,7 @@ pub(crate) fn wait_for_a_deadline_or_a_control(
         }
         let machine_wait_before_recheck =
             Duration::from_nanos(machine_ns_to_go as u64).min(CONTINUOUS_LOOP_CLOCK_RECHECK);
+        waited = true;
         if host.wait_on_the_machine_clock_or_a_control(machine_wait_before_recheck)
             == NodeSchedulingLoopControl::Stop
         {
