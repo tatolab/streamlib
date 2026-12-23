@@ -386,3 +386,47 @@ fn a_close_ends_the_starts_again_of_a_project_whose_start_was_refused() {
         "a closed project is not started again"
     );
 }
+
+/// A project the lost GPU shut down is listed failed for it, asking for the runtime to be
+/// restarted, while its record stays as it was, so the next runtime starts it; a closed one is
+/// listed closed.
+///
+/// Mental-revert: listed as its record says, it reads as running with nothing loaded.
+#[cfg(target_os = "linux")]
+#[test]
+#[serial]
+fn a_project_the_lost_gpu_shut_down_is_listed_asking_for_a_restart_of_the_runtime() {
+    use crate::vulkan::rhi::device::device_loss::loss_faked_under_test::with_the_gpu_lost_on_this_thread;
+
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
+    project.write_the_graph_document(the_graph_of_a_comp_named("shut-down"));
+    let shut_down = project.project_id_of("shut-down");
+    let mut record = a_record_of(&project, "shut-down");
+    records_in(state_directory.path()).write(&record).unwrap();
+    let runner = a_runner_recording_its_projects_in(Some(state_directory.path()));
+
+    let listed = with_the_gpu_lost_on_this_thread(|| the_listing_of(&runner, &shut_down));
+
+    assert_eq!(listed.state, OpenProjectListingState::Failed);
+    assert_eq!(
+        listed
+            .condition
+            .diagnostics
+            .iter()
+            .map(|diagnostic| (diagnostic.kind, diagnostic.recovery))
+            .collect::<Vec<_>>(),
+        [(
+            DiagnosticKindOnTheWire::GpuLost,
+            DiagnosticRecoveryOnTheWire::RestartTheRuntime
+        )],
+        "{listed:?}"
+    );
+    assert!(!the_record_of(state_directory.path(), &shut_down).is_failed());
+
+    record.mark_closed();
+    records_in(state_directory.path()).write(&record).unwrap();
+    let closed = with_the_gpu_lost_on_this_thread(|| the_listing_of(&runner, &shut_down));
+    assert_eq!(closed.state, OpenProjectListingState::Closed);
+    assert!(closed.condition.diagnostics.is_empty(), "{closed:?}");
+}
