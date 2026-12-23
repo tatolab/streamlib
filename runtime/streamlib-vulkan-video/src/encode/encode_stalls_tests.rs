@@ -6,21 +6,22 @@
 //! none of their slots is taken again while the GPU still holds them, and
 //! once the GPU lets them go the next frame opens a new group that decodes.
 
-use std::sync::mpsc;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use streamlib_consumer_rhi::SampledImageReadLayout;
-
 use crate::hardware_test_codec_device::owned_video_encode_device_on_the_first_gpu;
-use crate::rgb_to_nv12::RgbaSourceOfAConversion;
 use crate::{
     Codec, EncodeFinished, FrameType, Preset, SimpleEncoder, SimpleEncoderConfig, VideoError,
 };
 
+use super::encode_refusals_tests::wait_until_the_gpu_lets_every_frame_go;
 use super::encodes_in_flight_tests::{
     PICTURE_HEIGHT, PICTURE_WIDTH, ProducersWriteTimeline, RgbaPictureOnTheDevice,
-    decodes_to_pictures, encoder_on, submit_the_picture, timestamp_of_frame,
+    decodes_to_pictures, encoder_on, hand_over_the_picture, hand_over_the_view, submit_the_picture,
+    timestamp_of_frame,
 };
+use super::source_leaked_if_let_go_of_early::SourceLeakedIfLetGoOfEarly;
 use super::{ENCODES_IN_FLIGHT, EncodeSubmission, FrameNotHandedToTheEncoder};
 
 /// How long a test lets the encoder wait for a held-back encode.
@@ -99,20 +100,7 @@ fn a_stalled_frame_keeps_its_slot_and_the_next_group_opens_on_an_idr(codec: Code
         Some(submissions[0])
     );
 
-    let refused = unsafe {
-        encoder.submit_rgba_source(
-            &RgbaSourceOfAConversion {
-                rgba_image_view: picture.view,
-                rgba_image_layout: SampledImageReadLayout::ShaderReadOnlyOptimal,
-                rgba_source_barrier: None,
-                source_width: PICTURE_WIDTH,
-                source_height: PICTURE_HEIGHT,
-                producers_write: None,
-                owned_by_another_process: None,
-            },
-            Some(timestamp_of_frame(ENCODES_IN_FLIGHT as u64)),
-        )
-    };
+    let refused = hand_over_the_picture(&mut encoder, &picture, None, ENCODES_IN_FLIGHT as u64);
     assert!(
         matches!(
             refused,
@@ -207,6 +195,46 @@ fn an_encode_held_past_the_bound_is_reported_stalled_instead_of_waited_on() {
     assert_stalled_then_not_encoded(&finished, &submissions);
 }
 
+/// A frame reported stalled is handed out and still on the GPU: its source,
+/// which its caller let go of, lives until its conversion has read it, and no
+/// longer.
+#[test]
+fn a_frame_reported_stalled_keeps_its_source_until_the_gpu_is_done_with_it() {
+    let Some(codec_device) = owned_video_encode_device_on_the_first_gpu() else {
+        return;
+    };
+    let picture = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.8, 0.2, 0.1, 1.0]);
+    let producers_write = ProducersWriteTimeline::at_zero(&codec_device);
+    let the_write = producers_write.the_write_at(1);
+    let mut encoder = encoder_on(&codec_device, Codec::H264);
+    let view = picture.image.view();
+    let image = Arc::downgrade(&picture.image);
+    let (source_kept, was_let_go_of_early) =
+        SourceLeakedIfLetGoOfEarly::new(picture.image, &codec_device, the_write);
+    let submission = hand_over_the_view(&mut encoder, view, source_kept, Some(the_write), 0)
+        .expect("the frame is handed to the encoder");
+
+    let finished = encoder.wait_for_every_encode_in_flight_at_most(STALL_BOUND);
+    let let_go_of_as_it_was_reported = was_let_go_of_early.load(Ordering::SeqCst);
+    producers_write.signal_the_write_at(1);
+    wait_until_the_gpu_lets_every_frame_go(&mut encoder);
+    assert_stalled_then_not_encoded(&finished, &[submission]);
+    assert!(
+        !let_go_of_as_it_was_reported,
+        "the source was let go of as its frame was reported stalled"
+    );
+    assert_eq!(encoder.frames_in_flight(), 0);
+    assert!(
+        !was_let_go_of_early.load(Ordering::SeqCst),
+        "the source was let go of before its conversion"
+    );
+    assert_eq!(
+        image.strong_count(),
+        0,
+        "the image is destroyed once the GPU is done with the stalled frame"
+    );
+}
+
 #[test]
 fn a_synchronous_drain_keeps_every_packet_read_back_beside_a_frame_not_encoded() {
     let Some(codec_device) = owned_video_encode_device_on_the_first_gpu() else {
@@ -243,7 +271,8 @@ fn a_synchronous_drain_keeps_every_packet_read_back_beside_a_frame_not_encoded()
 
 /// An encoder torn down while the GPU holds a frame waiting for a write
 /// that never lands returns at its teardown bound, leaving what the GPU may
-/// still use as it is, instead of waiting on the device for ever.
+/// still use as it is, the picture its caller let go of included, instead of
+/// waiting on the device for ever.
 #[test]
 fn an_encoder_torn_down_while_the_gpu_holds_a_frame_returns_at_its_bound() {
     let Some(codec_device) = owned_video_encode_device_on_the_first_gpu() else {
@@ -252,12 +281,13 @@ fn an_encoder_torn_down_while_the_gpu_holds_a_frame_returns_at_its_bound() {
     let picture = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.8, 0.2, 0.1, 1.0]);
     let producers_write = ProducersWriteTimeline::at_zero(&codec_device);
     let mut encoder = encoder_on(&codec_device, Codec::H264);
-    submit_the_picture(
-        &mut encoder,
-        &picture,
-        Some(producers_write.the_write_at(1)),
-        0,
-    );
+    let the_write = producers_write.the_write_at(1);
+    let view = picture.image.view();
+    let image = Arc::downgrade(&picture.image);
+    let (source_kept, was_let_go_of_early) =
+        SourceLeakedIfLetGoOfEarly::new(picture.image, &codec_device, the_write);
+    hand_over_the_view(&mut encoder, view, source_kept, Some(the_write), 0)
+        .expect("the frame is handed to the encoder");
 
     let (torn_down, teardown) = mpsc::channel();
     let tearing_down = std::thread::spawn(move || {
@@ -274,6 +304,11 @@ fn an_encoder_torn_down_while_the_gpu_holds_a_frame_returns_at_its_bound() {
         took >= super::LONGEST_A_TEARDOWN_WAITS,
         "the teardown waited its bound for the GPU first: {took:?}"
     );
+    assert!(
+        !was_let_go_of_early.load(Ordering::SeqCst),
+        "the teardown let go of the picture the GPU had yet to read"
+    );
+    assert_eq!(image.strong_count(), 1, "the picture is left alive");
 }
 
 /// A raw upload refused while the GPU still holds a stalled frame does not
@@ -338,7 +373,7 @@ fn the_first_idr_handed_out_after_the_first_one_stalled_carries_the_header() {
     let picture = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.8, 0.2, 0.1, 1.0]);
     let producers_write = ProducersWriteTimeline::at_zero(&codec_device);
     let mut encoder = SimpleEncoder::new(
-        std::sync::Arc::clone(&codec_device),
+        Arc::clone(&codec_device),
         SimpleEncoderConfig {
             width: PICTURE_WIDTH,
             height: PICTURE_HEIGHT,

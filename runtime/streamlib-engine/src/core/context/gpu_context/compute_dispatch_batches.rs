@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 
 /// One dispatch inside a batched recording, with its bindings already resolved
 /// to registrations.
@@ -96,6 +98,16 @@ impl SurfaceBoundKernelBindingResource {
             Self::StorageImage(_) => SurfaceBoundKernelBindingKind::StorageImage,
             Self::SampledTexture(_) => SurfaceBoundKernelBindingKind::SampledTexture,
             Self::StorageBuffer(_) => SurfaceBoundKernelBindingKind::StorageBuffer,
+        }
+    }
+
+    /// The completion timeline the bound surface carries, if any.
+    pub(crate) fn completion_timeline(&self) -> Option<&Arc<SurfaceCompletionTimeline>> {
+        match self {
+            Self::StorageImage(registration) | Self::SampledTexture(registration) => {
+                registration.completion_timeline()
+            }
+            Self::StorageBuffer(buffer) => buffer.completion_timeline(),
         }
     }
 

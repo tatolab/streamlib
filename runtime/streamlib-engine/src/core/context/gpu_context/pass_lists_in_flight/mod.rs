@@ -329,8 +329,7 @@ impl SurfacesAPassListWrites {
 
 /// Whether, on the platform `target_os` names as `std::env::consts::OS`
 /// does, a batch only reading a storage buffer another process may import
-/// is answered at its submit, and the reads of such buffers are tracked for
-/// a rewrite to wait for: on Linux and macOS, whose helpers order their
+/// is answered at its submit: on Linux and macOS, whose helpers order their
 /// rewrites of a tensor after the reads of it.
 pub(crate) const fn a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on(
     target_os: &str,
@@ -340,7 +339,7 @@ pub(crate) const fn a_batch_only_reading_a_shared_storage_buffer_returns_at_its_
 
 /// [`a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on`]
 /// this platform.
-pub(crate) const A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT: bool =
+const A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT: bool =
     a_batch_only_reading_a_shared_storage_buffer_returns_at_its_submit_on(std::env::consts::OS);
 
 /// Whether a raster pass binding `bound` makes its batch wait before its
@@ -399,6 +398,16 @@ impl PassListInFlight {
         self.submitted_through
             .as_ref()
             .map(|submitted_through| submitted_through.submission)
+    }
+
+    /// Surface ids of the bound tensors a helper was rewriting when the batch
+    /// was submitted; none for a batch of nothing.
+    pub(crate) fn tensors_being_rewritten_at_its_submit(&self) -> &[Arc<str>] {
+        self.submitted_through
+            .as_ref()
+            .map_or(&[], |submitted_through| {
+                &submitted_through.submitted.tensors_being_rewritten
+            })
     }
 
     /// The value the batch's submission signals on the completion timeline
@@ -652,7 +661,7 @@ impl GpuContext {
             self.wait_for_a_batchs_submission_before(
                 &submitted_through.submission,
                 "a batch of passes",
-                Instant::now(),
+                &self.begin_a_wait_on_a_batchs_submission(),
             )
         });
         if let Err(refusal) = waited {
@@ -824,7 +833,7 @@ impl GpuContext {
     /// Run `run_once_submitted` on the submitting thread once the next batch
     /// of graphics draws is submitted, before it records its completion
     /// values and the layouts it leaves.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
     pub(crate) fn run_once_the_next_pass_list_is_submitted(
         &self,
         run_once_submitted: impl FnOnce() + Send + 'static,

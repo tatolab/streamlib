@@ -369,6 +369,7 @@ impl GpuContext {
         let ((_final_texture_layout, upload_in_flight), _completions) = self
             .submit_a_write_of_registered_textures(
                 &written,
+                &[],
                 |wait_and_signals| unsafe {
                     self.device.inner.submit_an_upload_of_buffer_to_image(
                         pixel_buffer.buffer_ref().inner.buffer(),

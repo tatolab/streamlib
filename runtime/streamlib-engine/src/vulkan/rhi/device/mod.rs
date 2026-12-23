@@ -3,6 +3,7 @@
 
 //! The instance, the device and what is probed or validated on it.
 
+pub(crate) mod device_loss;
 #[cfg(all(test, target_os = "linux"))]
 pub(super) mod dma_buf_export_test_device_fixture;
 #[cfg(target_os = "linux")]

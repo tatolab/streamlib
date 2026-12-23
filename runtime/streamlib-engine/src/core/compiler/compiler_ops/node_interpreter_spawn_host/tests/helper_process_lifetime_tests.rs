@@ -418,7 +418,9 @@ fn a_failure_the_node_reports_of_itself_is_read_through_its_spawn_host() {
         .record("the page stopped rendering".to_string());
 
     assert_eq!(
-        host.failure_the_node_reported_of_itself().as_deref(),
+        host.failure_the_node_reported_of_itself()
+            .map(|failure| failure.words)
+            .as_deref(),
         Some("the page stopped rendering")
     );
 }

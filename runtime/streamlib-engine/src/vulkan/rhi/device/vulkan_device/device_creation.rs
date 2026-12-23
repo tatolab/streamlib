@@ -11,6 +11,7 @@ use vulkanalia_vma as vma;
 
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submission_completion::HostVulkanQueueSubmissionCompletionTimelines;
+use crate::vulkan::rhi::device::device_loss;
 #[cfg(target_os = "linux")]
 use crate::vulkan::rhi::device::drm_modifier_probe;
 #[cfg(target_os = "linux")]
@@ -81,6 +82,7 @@ impl HostVulkanDevice {
         let selection = build_on_the_first_candidate_that_accepts(candidates, |candidate| {
             Self::build_on_physical_device(&vulkan_instance, candidate)
         })?;
+        device_loss::name_the_processes_gpu(&selection.chosen_candidate.device_name);
         Ok(selection.log_the_chosen_device_beside_every_pass_over())
     }
 
@@ -933,6 +935,7 @@ impl HostVulkanDevice {
             counted_host_waits_on_gpu_work_count: AtomicUsize::new(0),
             resources_destroyed_once_their_submissions_complete: Default::default(),
             queue_submission_completion_timelines: Some(queue_submission_completion_timelines),
+            timeline_signals_owed: Mutex::default(),
             graphics_queue_mutex: Mutex::new(()),
             transfer_queue_mutex: Mutex::new(()),
             compute_queue_mutex: Mutex::new(()),

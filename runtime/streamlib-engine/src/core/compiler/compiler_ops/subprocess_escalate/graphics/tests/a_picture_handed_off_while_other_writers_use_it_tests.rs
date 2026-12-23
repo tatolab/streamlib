@@ -50,7 +50,7 @@ fn plain_picture(
 /// A `SIDE`² color texture of `mip_level_count` levels a copy may land in,
 /// registered under `surface_id` with a completion timeline, so a batch
 /// drawing its first level hands it off at its submit.
-fn picture_whose_writes_signal_taking_copies(
+pub(super) fn picture_whose_writes_signal_taking_copies(
     sandbox: &GpuContextLimitedAccess,
     surface_id: &str,
     mip_level_count: u32,

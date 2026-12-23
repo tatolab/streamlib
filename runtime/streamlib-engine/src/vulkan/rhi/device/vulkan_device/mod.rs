@@ -54,6 +54,7 @@ pub(crate) use ownership_transfer_and_uploads::OneShotSubmissionInFlight;
 #[cfg(target_os = "linux")]
 mod pipeline_prewarm;
 mod queue_submission;
+pub(crate) use queue_submission::{OwesATimelineSignal, WhetherToAskForWhatIsOwedAgain};
 #[cfg(target_os = "linux")]
 mod ray_tracing_device_extensions;
 mod texture_creation;
@@ -286,6 +287,9 @@ pub struct HostVulkanDevice {
     /// A completion timeline per queue, signaled by every
     /// [`Self::submit_to_queue`]. `None` only once `Drop` has destroyed them.
     queue_submission_completion_timelines: Option<HostVulkanQueueSubmissionCompletionTimelines>,
+    /// What owes a timeline signal the queue refused, kept until
+    /// [`Self::signal_every_timeline_value_owed`] finds it signaled.
+    timeline_signals_owed: Mutex<Vec<Arc<dyn OwesATimelineSignal>>>,
     /// Per-queue mutex for thread-safe queue submission (Vulkan spec requirement).
     graphics_queue_mutex: Mutex<()>,
     /// Per-queue mutex for the dedicated transfer queue.
@@ -644,6 +648,11 @@ impl Drop for HostVulkanDevice {
         // uncontended at Drop but keeps the single discipline everywhere.
         let _ = self.wait_idle();
         drop(self.queue_submission_completion_timelines.take());
+        // Each holds a semaphore of the device.
+        self.timeline_signals_owed
+            .get_mut()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clear();
 
         // Critical drop order:
         //  0. Export pool sentinels — freed before any pool is

@@ -22,19 +22,22 @@ use pyo3::types::PyDict;
 
 use super::escalate_round_trip_waiting_on_the_gpu_to_parent;
 
-/// The batch noted for the reads of a tick never answered, whose number this
-/// helper was not told: past every batch the engine numbers, so no answer names
-/// it or one past it completed, and only a wait ends it.
-const THE_BATCH_OF_A_TICK_NEVER_ANSWERED: u64 = u64::MAX;
+/// The batch noted for a one-shot list or a tick that may run, or have run, on
+/// the GPU though no answer named what it reads, nor the number it ran under:
+/// past every batch the engine numbers, so no answer names it or one past it
+/// completed, and only a wait ends it.
+const THE_BATCH_OF_A_RUN_NO_ANSWER_NAMED_THE_READS_OF: u64 = u64::MAX;
 
 /// The pixel buffers a helper keeps the batches reading each of, at most: a
 /// queue writing no timestamps never says that a program's batch completed.
 pub(crate) const PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH: usize = 256;
 
 /// The engine's thread that ran a batch of this helper. Each runs its batches
-/// one at a time, submitting one before it numbers the next, so its batches
-/// complete in the order they are numbered; one thread's batch may be numbered
-/// before the other's and submitted after it.
+/// one at a time, and submits a batch, or submits nothing for it, before it
+/// numbers the next, so the batches it submitted complete in the order they are
+/// numbered. One it submitted nothing for is named complete at once, whatever
+/// those before it still do. One thread's batch may be numbered before the
+/// other's and submitted after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EngineThreadRunningABatch {
     /// The bridge's escalate worker, which runs every one-shot list.
@@ -152,8 +155,10 @@ impl PixelBufferReadsOfThisHelpersLists {
     /// `thread` ran, names: the batches of `thread` through the latest of
     /// `completed_batches` no longer read the pixel buffers they copied out
     /// of, and the answer's own `batch_number` reads each of
-    /// `pixel_buffers_read_after_the_answer`. Answers may be noted in another
-    /// order than their batches ran in.
+    /// `pixel_buffers_read_after_the_answer`. An answer naming its own batch
+    /// completed ends no read: the engine submitted nothing for an empty list,
+    /// and names each batch completed before one it waited on by its own
+    /// number. Answers may be noted in another order than their batches ran in.
     pub(crate) fn note_an_answer(
         &self,
         thread: EngineThreadRunningABatch,
@@ -162,7 +167,11 @@ impl PixelBufferReadsOfThisHelpersLists {
         pixel_buffers_read_after_the_answer: Vec<String>,
     ) {
         let mut reads = self.reads.lock();
-        if let Some(latest_completed) = completed_batches.into_iter().max() {
+        if let Some(latest_completed) = completed_batches
+            .into_iter()
+            .filter(|completed| Some(*completed) != batch_number)
+            .max()
+        {
             reads.forget_through(thread, latest_completed);
         }
         if let Some(batch_number) = batch_number {
@@ -177,14 +186,24 @@ impl PixelBufferReadsOfThisHelpersLists {
         }
     }
 
-    /// Note that a tick the engine never answered named each of `surface_ids`,
-    /// so it may copy out of any that is a pixel buffer. The wait a write asks
-    /// for covers the copies the engine has submitted by then, and not one of a
-    /// tick it has yet to submit.
-    pub(crate) fn note_a_tick_never_answered(&self, surface_ids: Vec<String>) {
+    /// Note that a one-shot list or a tick of `thread` named each of
+    /// `surface_ids`, and that no answer says which it reads: it was never
+    /// answered, or refused, which it may be after its submission. It may copy
+    /// out of any that is a pixel buffer.
+    ///
+    /// The wait a write then asks for runs on the escalate worker. It comes
+    /// there behind every one-shot list sent before it, so it covers the copies
+    /// of one never answered whether or not it had been submitted. Of a tick it
+    /// covers the copies submitted by then, and not one the engine has yet to
+    /// submit.
+    pub(crate) fn note_a_run_no_answer_named_the_reads_of(
+        &self,
+        thread: EngineThreadRunningABatch,
+        surface_ids: Vec<String>,
+    ) {
         self.note_an_answer(
-            EngineThreadRunningABatch::FrameProgramWorker,
-            Some(THE_BATCH_OF_A_TICK_NEVER_ANSWERED),
+            thread,
+            Some(THE_BATCH_OF_A_RUN_NO_ANSWER_NAMED_THE_READS_OF),
             [],
             surface_ids,
         );
