@@ -1,0 +1,185 @@
+{
+  "asset": "93a57e85-dea1-5679-a52c-20ea4181cf61",
+  "display_name": "virtual-set-graded-and-composited",
+  "links": [
+    {
+      "source": {
+        "node": "d351e9a0-c8a7-5e6c-92b4-fd95fe5cfb59",
+        "port": "stage"
+      },
+      "target": {
+        "node": "87635d55-7ad6-5d34-9fd8-ce706d41d6bd",
+        "port": "scene"
+      }
+    },
+    {
+      "source": {
+        "node": "87635d55-7ad6-5d34-9fd8-ce706d41d6bd",
+        "port": "scene_linear"
+      },
+      "target": {
+        "node": "76ef44f1-a938-5e3a-b12c-4ac26bf68df0",
+        "port": "picture"
+      }
+    },
+    {
+      "source": {
+        "node": "76ef44f1-a938-5e3a-b12c-4ac26bf68df0",
+        "port": "displayed"
+      },
+      "target": {
+        "node": "387db86d-5071-5828-8819-ecccfe3d4c44",
+        "port": "video"
+      }
+    },
+    {
+      "source": {
+        "node": "387db86d-5071-5828-8819-ecccfe3d4c44",
+        "port": "graded"
+      },
+      "target": {
+        "node": "85ed83d6-6b06-5dbf-be85-1d8f80b203b2",
+        "port": "layers.0.picture"
+      }
+    },
+    {
+      "source": {
+        "node": "48b616a2-07dd-50f9-8824-76a701f02c59",
+        "port": "video"
+      },
+      "target": {
+        "node": "85ed83d6-6b06-5dbf-be85-1d8f80b203b2",
+        "port": "layers.1.picture"
+      }
+    },
+    {
+      "source": {
+        "node": "44788fc1-375f-5999-9bc7-f66e0e24f2bd",
+        "port": "mask"
+      },
+      "target": {
+        "node": "85ed83d6-6b06-5dbf-be85-1d8f80b203b2",
+        "port": "layers.2.picture"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "d351e9a0-c8a7-5e6c-92b4-fd95fe5cfb59",
+      "input_values": {
+        "scene": {
+          "asset": "17a9acc7-80bd-4da7-ad14-61cfa9e5f153"
+        }
+      },
+      "name": "scene",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          0
+        ]
+      },
+      "type": "tatolab.scene:Scene"
+    },
+    {
+      "id": "87635d55-7ad6-5d34-9fd8-ce706d41d6bd",
+      "input_values": {
+        "height": 1080,
+        "record_each_frame": true,
+        "width": 1920
+      },
+      "name": "scene_render",
+      "studio": {
+        "contract": 1,
+        "position": [
+          250,
+          0
+        ]
+      },
+      "type": "tatolab.scene.scene_render:SceneRender"
+    },
+    {
+      "id": "76ef44f1-a938-5e3a-b12c-4ac26bf68df0",
+      "name": "output_transform",
+      "studio": {
+        "contract": 1,
+        "position": [
+          500,
+          0
+        ]
+      },
+      "type": "imports/core-nodes/core_nodes.output_transform:OutputTransform"
+    },
+    {
+      "id": "387db86d-5071-5828-8819-ecccfe3d4c44",
+      "input_values": {
+        "exposure": 0.2,
+        "highlights": 1.1,
+        "saturation": 1.1,
+        "shadows": 0.9
+      },
+      "name": "color_grade",
+      "studio": {
+        "contract": 1,
+        "position": [
+          750,
+          0
+        ]
+      },
+      "type": "imports/core-nodes/core_nodes.color_grade:ColorGrade"
+    },
+    {
+      "id": "48b616a2-07dd-50f9-8824-76a701f02c59",
+      "input_values": {
+        "height": 360,
+        "width": 640
+      },
+      "name": "pattern",
+      "studio": {
+        "contract": 1,
+        "position": [
+          750,
+          150
+        ]
+      },
+      "type": "tatolab.testpattern:TestPatternSource"
+    },
+    {
+      "id": "44788fc1-375f-5999-9bc7-f66e0e24f2bd",
+      "input_values": {
+        "height": 720,
+        "width": 1280
+      },
+      "name": "mask",
+      "studio": {
+        "contract": 1,
+        "position": [
+          750,
+          300
+        ]
+      },
+      "type": "nodes.mask_at_15_hertz:MaskAt15Hertz"
+    },
+    {
+      "id": "85ed83d6-6b06-5dbf-be85-1d8f80b203b2",
+      "input_values": {
+        "height": 1080,
+        "layers.1.x": 1216,
+        "layers.1.y": 656,
+        "layers.2.opacity": 0.5,
+        "layers.2.x": 320,
+        "layers.2.y": 180,
+        "width": 1920
+      },
+      "name": "compositor",
+      "studio": {
+        "contract": 1,
+        "position": [
+          1000,
+          0
+        ]
+      },
+      "type": "tatolab.compositor.alpha_over_compositor:AlphaOverCompositor"
+    }
+  ]
+}
