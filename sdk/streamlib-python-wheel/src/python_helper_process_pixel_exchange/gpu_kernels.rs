@@ -6,9 +6,9 @@ use pyo3::types::PyDict;
 use pyo3::types::PyList;
 
 use super::{
-    HelperProcessGpuExchangeClient, escalate_round_trip_answered_whenever_the_parent_gets_to_it,
-    escalate_round_trip_to_parent, hand_a_release_handle_to_the_release_worker,
-    pooled_frame_an_acquire_answered, response_field,
+    EngineThreadRunningABatch, HelperProcessGpuExchangeClient,
+    escalate_round_trip_answered_whenever_the_parent_gets_to_it, escalate_round_trip_to_parent,
+    hand_a_release_handle_to_the_release_worker, pooled_frame_an_acquire_answered, response_field,
 };
 use crate::python_node_context::{
     Exchanged, PassListTimesTheParentReplied, PythonPassListGpuTimes, ReflectedKernelBinding,
@@ -680,15 +680,17 @@ impl HelperProcessGpuExchangeClient {
         let field = |name: &str| run_response.get_item(name).ok();
         let batch_number = field("batch_number").and_then(|number| number.extract::<u64>().ok());
         let gpu_times_of_completed_batches = gpu_times_of_completed_batches_in(&run_response);
-        self.pixel_buffer_reads_of_this_helpers_lists.note_a_reply(
-            batch_number,
-            gpu_times_of_completed_batches
-                .iter()
-                .map(|completed| completed.batch_number),
-            field("pixel_buffers_read_after_the_reply")
-                .and_then(|pixel_buffers| pixel_buffers.extract::<Vec<String>>().ok())
-                .unwrap_or_default(),
-        );
+        self.pixel_buffer_reads_of_this_helpers_lists
+            .note_an_answer(
+                EngineThreadRunningABatch::EscalateWorker,
+                batch_number,
+                gpu_times_of_completed_batches
+                    .iter()
+                    .map(|completed| completed.batch_number),
+                field("pixel_buffers_read_after_the_reply")
+                    .and_then(|pixel_buffers| pixel_buffers.extract::<Vec<String>>().ok())
+                    .unwrap_or_default(),
+            );
         if field("dropped_at_the_frames_in_flight_budget")
             .and_then(|dropped| dropped.extract::<bool>().ok())
             == Some(true)
