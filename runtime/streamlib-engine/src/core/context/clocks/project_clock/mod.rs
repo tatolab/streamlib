@@ -31,6 +31,8 @@ pub(crate) use collections_of_a_tick_of_the_beat::NodesOnTheBeatAndTheirLinks;
 mod frame_program_compile_point;
 #[cfg(test)]
 mod frame_program_compile_point_tests;
+#[cfg(test)]
+mod frame_program_compiles_across_a_clock_switch_tests;
 mod frame_program_ticks_submitted_together;
 mod members_of_the_latest_ticks_of_the_beat;
 #[cfg(test)]
