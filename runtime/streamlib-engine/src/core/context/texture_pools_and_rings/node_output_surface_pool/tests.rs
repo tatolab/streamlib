@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
-use crate::core::context::GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT;
+use crate::core::context::MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT;
 
 /// A slot resource whose in-process hold the test flips by hand.
 struct SlotResourceHeldOnlyWhenTheTestSays {
@@ -498,7 +498,7 @@ fn the_output_links_borrow_quotas_raise_the_pools_capacity_past_its_default() {
         + kept_by_the_links.borrowed_past_their_mailboxes;
     let capacity = unheld_slot_reserve
         + kept_by_the_links.borrowed_past_their_mailboxes
-        + GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT;
+        + MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT;
     assert!(capacity > NODE_OUTPUT_SURFACE_POOL_CAPACITY);
 
     for _ in 0..capacity {
@@ -545,7 +545,7 @@ fn what_each_output_link_keeps_is_summed_and_an_unwired_link_is_forgotten() {
         kept_by_the_links.kept_by_every_output_link(),
         OutputFramesKeptByOutputLinks {
             read_by_their_readers_frames_in_flight: 2
-                * GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT,
+                * MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT,
             ..kept(5, 5)
         }
     );
@@ -554,7 +554,7 @@ fn what_each_output_link_keeps_is_summed_and_an_unwired_link_is_forgotten() {
     assert_eq!(
         kept_by_the_links.kept_by_every_output_link(),
         OutputFramesKeptByOutputLinks {
-            read_by_their_readers_frames_in_flight: GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT,
+            read_by_their_readers_frames_in_flight: MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT,
             ..kept(1, 3)
         }
     );
@@ -588,7 +588,7 @@ fn the_frames_a_reader_and_the_producer_have_on_the_gpu_raise_the_pools_capacity
     let capacity = ROTATION_DEPTH
         + newest_mailbox_depth
         + 2 * largest_borrow_quota
-        + 2 * GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT;
+        + 2 * MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT;
     assert_eq!(capacity, 27);
     assert!(capacity > NODE_OUTPUT_SURFACE_POOL_CAPACITY);
 

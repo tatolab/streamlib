@@ -189,8 +189,12 @@ impl LoadedProjectInThisRuntime {
                     ProjectFailureKind::ProjectClockBoardNotMade,
                 ))?,
         );
-        gpu.graphics_frames_in_flight_budget()
-            .follow_the_project_clock(Arc::clone(&project_clock));
+        let budget = gpu.graphics_frames_in_flight_budget();
+        budget.follow_the_project_clock(Arc::clone(&project_clock));
+        budget.let_each_node_have_in_flight(
+            self.compiler
+                .scope(|graph, _tx| graph.graphics_frames_in_flight()),
+        );
         let audio_clock = platform_audio_clock_for_one_stream();
 
         // The context holds this project as its runtime operations; the cycle

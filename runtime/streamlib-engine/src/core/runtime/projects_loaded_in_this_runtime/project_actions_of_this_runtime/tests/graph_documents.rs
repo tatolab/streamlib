@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+use streamlib_runtime_client_contract::local_api_wire_contract::GraphicsFramesInFlight;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 #[test]
@@ -534,7 +535,8 @@ fn a_project_moved_to_another_directory_keeps_each_comps_id_and_display_name() {
 
 #[test]
 #[serial]
-fn the_clock_the_project_file_names_is_the_one_clock_the_open_project_runs_on() {
+fn the_clock_and_the_frames_in_flight_the_project_file_names_are_those_the_open_project_runs_with()
+{
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_projects_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
@@ -545,6 +547,7 @@ fn the_clock_the_project_file_names_is_the_one_clock_the_open_project_runs_on() 
     };
     let project_file = TatolabProjectFile {
         clock: Some(projects_clock.clone()),
+        graphics_frames_in_flight: Some(GraphicsFramesInFlight::of(1).expect("one frame")),
         ..TatolabProjectFile::read_from_project_directory(project.path())
             .expect("the project file reads")
     };
@@ -561,21 +564,32 @@ fn the_clock_the_project_file_names_is_the_one_clock_the_open_project_runs_on() 
         .expect("the project runs");
 
     let (loaded_project, _, _) = the_one_running_project_of(&run);
-    let rendered = runner
+    let loaded = runner
         .loaded_project_of_the_id(&loaded_project.project_id)
-        .expect("the project is loaded")
-        .to_json()
-        .expect("the project renders");
+        .expect("the project is loaded");
+    let rendered = loaded.to_json().expect("the project renders");
     assert_eq!(
         rendered["clock"],
         serde_json::to_value(projects_clock).expect("a clock spec writes"),
         "both comps run on the one clock the project file names"
     );
+    assert_eq!(rendered["graphics_frames_in_flight"], 1);
+    assert_eq!(
+        loaded
+            .runtime_context_while_started()
+            .expect("the project runs")
+            .gpu
+            .graphics_frames_in_flight_budget()
+            .frames_each_node_may_have_in_flight(),
+        1,
+        "each node of the project is held to the frames its file names"
+    );
 }
 
 #[test]
 #[serial]
-fn a_comp_whose_document_names_a_clock_is_left_out_saying_the_clock_is_the_projects() {
+fn a_comp_whose_document_names_a_clock_or_its_frames_in_flight_is_left_out_saying_they_are_the_projects()
+ {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_projects_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
@@ -583,19 +597,24 @@ fn a_comp_whose_document_names_a_clock_is_left_out_saying_the_clock_is_the_proje
     let mut camera = the_graph_of_a_comp_named("camera");
     camera["clock"] = serde_json::json!({ "mode": "real" });
     project.write_the_graph_document(camera);
+    let mut display = the_graph_of_a_comp_named("display");
+    display["graphics_frames_in_flight"] = 1.into();
+    project.write_the_graph_document(display);
     let project_id = project.project_id_of("camera");
 
     runner
         .load_the_project_off_its_queue(project.run_request())
-        .expect("a comp naming a clock leaves the run going");
+        .expect("a comp naming either leaves the run going");
 
     assert_eq!(the_comps_the_root_places(&runner, &project_id), ["preview"]);
     let left_out = the_comps_the_project_leaves_out(&runner, &project_id);
     assert!(
-        matches!(left_out.as_slice(), [(comp, words)]
+        matches!(left_out.as_slice(), [(comp, words), (other, others_words)]
             if comp == "camera"
                 && words.contains("`comps/camera.comp.json` names a `clock`")
-                && words.contains("its project's clock")),
+                && words.contains("its project's clock")
+                && other == "display"
+                && others_words.contains("names `graphics_frames_in_flight`, which a comp never")),
         "{left_out:?}"
     );
 }

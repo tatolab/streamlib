@@ -50,6 +50,7 @@ fn a_graph_serializes_exactly_the_spec_keys() {
         display_name: None,
         project_id: None,
         clock: ProjectClockSpec::real(),
+        graphics_frames_in_flight: GraphicsFramesInFlight::default(),
         project_root: false,
         comps_that_do_not_read: Vec::new(),
         nodes: vec![GraphSnapshotNode {
@@ -86,7 +87,7 @@ fn a_graph_serializes_exactly_the_spec_keys() {
 /// Fail-without-fix: leave out every real clock, and the beat source is lost from the
 /// document, which reads back as a clock driven by its own timer.
 #[test]
-fn a_real_clock_naming_a_beat_source_is_written_and_read_back() {
+fn a_real_clock_naming_a_beat_source_and_the_frames_in_flight_are_written_and_read_back() {
     let graph = GraphSnapshot {
         asset: None,
         display_name: None,
@@ -99,6 +100,7 @@ fn a_real_clock_naming_a_beat_source_is_written_and_read_back() {
                 ),
             ),
         },
+        graphics_frames_in_flight: GraphicsFramesInFlight::of(1).unwrap(),
         project_root: false,
         comps_that_do_not_read: Vec::new(),
         nodes: Vec::new(),
@@ -112,6 +114,10 @@ fn a_real_clock_naming_a_beat_source_is_written_and_read_back() {
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&written).unwrap()["clock"],
         serde_json::json!({"mode": "real", "beat_source": {"node": "camera"}})
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&written).unwrap()["graphics_frames_in_flight"],
+        1
     );
     assert_eq!(GraphSnapshot::from_json_str(&written).unwrap(), graph);
 }

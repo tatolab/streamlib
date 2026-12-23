@@ -11,6 +11,7 @@ mod graph_answer_link_wire_types;
 mod graph_answer_node_component_wire_types;
 mod graph_answer_wire_types;
 mod graph_wire_types;
+mod graphics_frames_in_flight;
 mod link_check_wire_types;
 mod log_wire_types;
 mod node_type_wire_types;
@@ -58,6 +59,7 @@ pub use graph_wire_types::{
     GraphTransactionSavedValueRetyped, GraphTransactionToolResult, InsertedNodeOnTheWire,
     RefusedGraphLinkOnTheWire,
 };
+pub use graphics_frames_in_flight::GraphicsFramesInFlight;
 pub use link_check_wire_types::{
     ConvertNodeToInsertOnTheWire, LinkCandidateChecked, LinkCandidateEnd, LinkCandidateNotChecked,
     LinkCandidatesCheckResult, LinkCheckResult, PinLinkMarksOnTheWire, PinLinkOutcomeOnTheWire,

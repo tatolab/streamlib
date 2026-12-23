@@ -15,7 +15,8 @@ use streamlib_node_schema::pin_type::{BuiltInPinTypeName, PinAnnotations, Resolv
 use streamlib_node_schema::{ImageStreamFacts, PacketsStreamFacts, PortStreamFacts};
 
 use super::{
-    GraphLinkOnTheWire, GraphNodeComponentsOnTheWire, ProjectClockSpec, ProjectConditionOnTheWire,
+    GraphLinkOnTheWire, GraphNodeComponentsOnTheWire, GraphicsFramesInFlight, ProjectClockSpec,
+    ProjectConditionOnTheWire,
 };
 
 /// `graph`'s answer: the graph of the comp or open project it names, or every open project's
@@ -59,6 +60,10 @@ pub struct GraphOnTheWire {
     /// real time at the default beat, driven by its own timer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clock: Option<ProjectClockSpec>,
+    /// The most frames each node of the project may have on the GPU at once: a spec key. Absent
+    /// when the project names none and runs with 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graphics_frames_in_flight: Option<GraphicsFramesInFlight>,
     /// Whether this is an open project's graph, whose root places each of its comps: a spec
     /// key. Absent for any other graph.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
