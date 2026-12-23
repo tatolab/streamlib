@@ -168,6 +168,15 @@ jobs:
       extension_distribution_name: tatolab-virtualcamera
       ref: ${{ inputs.tag_name }}
 
+  build-tatolab-aac-distribution:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reusable-extension-wheel.yml
+    with:
+      extension_package_directory: packages/tatolab-aac
+      extension_distribution_name: tatolab-aac
+      ref: ${{ inputs.tag_name }}
+
   build-tatolab-opus-distribution:
     permissions:
       contents: read
@@ -175,6 +184,15 @@ jobs:
     with:
       extension_package_directory: packages/tatolab-opus
       extension_distribution_name: tatolab-opus
+      ref: ${{ inputs.tag_name }}
+
+  build-tatolab-rtmp-distribution:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reusable-extension-wheel.yml
+    with:
+      extension_package_directory: packages/tatolab-rtmp
+      extension_distribution_name: tatolab-rtmp
       ref: ${{ inputs.tag_name }}
 
   build-tatolab-moq-distribution:
@@ -306,7 +324,9 @@ jobs:
             packages/tatolab-camera
             packages/tatolab-rive
             packages/tatolab-virtualcamera
+            packages/tatolab-aac
             packages/tatolab-opus
+            packages/tatolab-rtmp
             packages/tatolab-moq
             packages/tatolab-scene
             packages/tatolab-browser
@@ -351,7 +371,9 @@ jobs:
       - build-tatolab-webrtc-distribution
       - build-tatolab-microphone-distribution
       - build-tatolab-speaker-distribution
+      - build-tatolab-aac-distribution
       - build-tatolab-opus-distribution
+      - build-tatolab-rtmp-distribution
       - build-tatolab-moq-distribution
       - build-tatolab-scene-distribution
       - build-tatolab-browser-distribution

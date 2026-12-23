@@ -482,6 +482,7 @@ class TheWorkspacesModuleProjects(unittest.TestCase):
         self.assertEqual(
             distribution_names,
             [
+                "tatolab-aac",
                 "tatolab-ai",
                 "tatolab-browser",
                 "tatolab-camera",
@@ -491,6 +492,7 @@ class TheWorkspacesModuleProjects(unittest.TestCase):
                 "tatolab-moq",
                 "tatolab-opus",
                 "tatolab-rive",
+                "tatolab-rtmp",
                 "tatolab-scene",
                 "tatolab-speaker",
                 "tatolab-virtualcamera",

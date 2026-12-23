@@ -916,7 +916,9 @@ jobs:
             packages/tatolab-camera -> target
             packages/tatolab-microphone -> target
             packages/tatolab-moq -> target
+            packages/tatolab-aac -> target
             packages/tatolab-opus -> target
+            packages/tatolab-rtmp -> target
             packages/tatolab-rive -> target
             packages/tatolab-scene -> target
             packages/tatolab-speaker -> target
@@ -1251,7 +1253,9 @@ jobs:
             packages/streamlib-webrtc -> target
             packages/tatolab-microphone -> target
             packages/tatolab-speaker -> target
+            packages/tatolab-aac -> target
             packages/tatolab-opus -> target
+            packages/tatolab-rtmp -> target
 
       # Both forms, in debug: as users run it, and with the machine directories
       # under a test root, which the integration suite requires. The second
@@ -1435,6 +1439,53 @@ jobs:
         working-directory: packages/tatolab-opus
         run: |
           .venv/bin/python -m mypy.stubtest tatolab.opus._opus_native
+          PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
+            .venv/bin/python -m pytest tests/ -v
+
+      - name: "Extension: build tatolab-aac into a venv holding tatolab-sdk"
+        working-directory: packages/tatolab-aac
+        run: |
+          uv venv --python 3.12 .venv
+          VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy typing_extensions
+          VIRTUAL_ENV="$PWD/.venv" uv pip install "$RUNNER_TEMP"/tatolab-sdk-dist/*.whl
+          VIRTUAL_ENV="$PWD/.venv" uvx maturin@1.9.6 develop
+
+      - name: "Extension: tatolab-aac crate tests and clippy"
+        working-directory: packages/tatolab-aac
+        env:
+          PYO3_PYTHON: ${{ steps.setup-python.outputs.python-path }}
+        run: |
+          cargo test --locked --lib
+          cargo clippy --locked --lib --all-targets -- -D warnings
+
+      - name: "Extension: tatolab-aac stubs and tests"
+        working-directory: packages/tatolab-aac
+        run: |
+          .venv/bin/python -m mypy.stubtest tatolab.aac._aac_native
+          PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
+            .venv/bin/python -m pytest tests/ -v
+
+      - name: "Extension: build tatolab-rtmp into a venv holding tatolab-sdk"
+        working-directory: packages/tatolab-rtmp
+        run: |
+          uv venv --python 3.12 .venv
+          VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy typing_extensions
+          VIRTUAL_ENV="$PWD/.venv" uv pip install "$RUNNER_TEMP"/tatolab-sdk-dist/*.whl
+          VIRTUAL_ENV="$PWD/.venv" uvx maturin@1.9.6 develop
+
+      - name: "Extension: tatolab-rtmp crate tests and clippy"
+        working-directory: packages/tatolab-rtmp
+        env:
+          PYO3_PYTHON: ${{ steps.setup-python.outputs.python-path }}
+        run: |
+          cargo test --locked --lib
+          cargo clippy --locked --lib --all-targets -- -D warnings
+
+      # The crate's own tests above publish to an RTMP server on this machine.
+      - name: "Extension: tatolab-rtmp stubs and tests"
+        working-directory: packages/tatolab-rtmp
+        run: |
+          .venv/bin/python -m mypy.stubtest tatolab.rtmp._rtmp_native
           PYTHONPATH="$GITHUB_WORKSPACE/target/tatolab-runtime/lib/tatolab/lend" \
             .venv/bin/python -m pytest tests/ -v
 
