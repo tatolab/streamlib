@@ -273,7 +273,8 @@ pub(super) fn handle_acquire_texture(
 
 /// Note that the helper may signal the completion timeline of the texture
 /// registered under `surface_id` itself: a renderer in its process draws into a
-/// texture it acquired. A texture a frame program exports is never acquired.
+/// texture it acquired. A frame program exporting that slot of its pool later
+/// takes the slot's completion value as it is submitted, reserving none.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn note_the_helper_may_signal_the_texture(sandbox: &GpuContextLimitedAccess, surface_id: &str) {
     if let Some(registration) = sandbox

@@ -94,7 +94,7 @@ fn answer_on_another_thread(
                 .wait_for_a_delta_within(Duration::from_millis(50))
                 .expect("the engine waits on its listener");
             answered += engine
-                .answer_each_delta_received(|delta| {
+                .answer_each_delta_received(|delta, _| {
                     let _ = deltas_received_tx.send(*delta);
                     Some(an_answer_to(delta))
                 })
@@ -149,7 +149,7 @@ fn the_engine_takes_as_many_deltas_as_its_node_has_frames_in_flight_and_one_more
         .expect("the engine waits on its listener");
     let mut ticks_taken = Vec::new();
     let answered = engine
-        .answer_each_delta_received(|delta| {
+        .answer_each_delta_received(|delta, _| {
             ticks_taken.push(delta.tick);
             Some(an_answer_to(delta))
         })
@@ -212,7 +212,7 @@ fn an_engine_waiting_with_no_delta_published_returns_once_its_wait_runs_out() {
     assert!(started.elapsed() < LONGEST_A_SIDE_WAITS);
     assert_eq!(
         engine
-            .answer_each_delta_received(|delta| Some(an_answer_to(delta)))
+            .answer_each_delta_received(|delta, _| Some(an_answer_to(delta)))
             .expect("nothing to answer"),
         0
     );
@@ -281,7 +281,7 @@ fn a_helper_whose_wait_a_signal_interrupts_waits_on_for_its_answer() {
             .expect("the engine waits on its listener");
         std::thread::sleep(Duration::from_millis(200));
         engine
-            .answer_each_delta_received(|delta| Some(an_answer_to(delta)))
+            .answer_each_delta_received(|delta, _| Some(an_answer_to(delta)))
             .expect("the engine answers the delta");
     });
     helper.its_next_wait().is_interrupted();

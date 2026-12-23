@@ -35,6 +35,10 @@ mod resources_of_a_list;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod resources_of_a_list_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+mod selector_choices_of_a_tick;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod tick_answered_at_its_collection;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod tick_in_flight;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub(super) mod tick_test_hooks;

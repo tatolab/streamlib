@@ -149,6 +149,7 @@ impl HelperDeclaringPrograms {
             &self.registry,
             delta,
             FrameProgramTickTurnToSubmit::of_a_tick_run_alone(),
+            &mut |_answered_at_its_collection| {},
         )
     }
 

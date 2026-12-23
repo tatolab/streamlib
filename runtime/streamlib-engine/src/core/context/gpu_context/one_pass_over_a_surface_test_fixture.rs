@@ -7,17 +7,19 @@
 //! image whose memory can leave the process, so a hazard over one goes
 //! unreported: a test after one passes over a texture that cannot.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
-use super::GpuContext;
 use super::pass_lists_in_flight::PassListInFlight;
+use super::pass_lists_submitted_together::PassListPrepared;
 use super::pass_lowering::{LoweredPassNamed, SurfaceHeldByTheEngine};
+use super::{AnsweredOnceItsValuesAreReserved, GpuContext, PassListToBeSubmitted};
 use crate::core::Result;
 use crate::core::context::pass_declaration::{
     AccessUsage, ClearValue, ComputePass, DeclaredKernel, DeclaredTextureDescriptor,
     ExportedTexture, KernelInterface, PassDeclaration, PassKind, PassStages, ResourceAccess,
     StorageAccess, SubresourceRange,
 };
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::HasAReservedWriteSubmitted;
 use crate::core::context::{
     BoundKernel, BoundResource, GpuContextLimitedAccess, PassListBoundForOneSubmission,
     PooledTextureHandle, TextureAccessLeft, TexturePoolDescriptor, TextureRegistration,
@@ -64,6 +66,15 @@ const A_WRITE_IS_SUBMITTED_WITHIN: std::time::Duration = std::time::Duration::fr
 
 /// The longest a test waits for the picture's readback.
 const A_READBACK_WAITS_AT_MOST_NS: u64 = 30_000_000_000;
+
+/// A list no one but the test submits, whoever asks.
+enum SubmittedByTheTest {}
+
+impl HasAReservedWriteSubmitted for SubmittedByTheTest {
+    fn have_the_reserved_write_submitted_now(&self) {
+        match *self {}
+    }
+}
 
 /// One pass over a registered surface, ready to submit.
 pub(crate) struct OnePassOverASurface {
@@ -501,6 +512,29 @@ impl OnePassOverASurface {
             })
             .collect();
         once_prepared();
+        self.finish_together(prepared)
+    }
+
+    /// Prepare the list to be submitted with others, `answered` called once
+    /// the value of each surface it writes is reserved, where each is; it has
+    /// no pass left to run again.
+    pub(crate) fn prepared_once_its_values_are_reserved(
+        &mut self,
+        answered: &mut dyn FnMut(&PassListToBeSubmitted<'_>),
+    ) -> PassListPrepared {
+        self.gpu.prepare_the_lowered_passes_answered_once_reserved(
+            std::mem::take(&mut self.lowered),
+            None,
+            Some(AnsweredOnceItsValuesAreReserved {
+                submits_its_writes: Weak::<SubmittedByTheTest>::new(),
+                answer: answered,
+            }),
+        )
+    }
+
+    /// Submit `prepared` together and finish each: what each came to, in the
+    /// order given.
+    pub(crate) fn finish_together(&self, prepared: Vec<PassListPrepared>) -> Vec<Result<()>> {
         let ran = self
             .gpu
             .submit_the_pass_lists_prepared_together(prepared)

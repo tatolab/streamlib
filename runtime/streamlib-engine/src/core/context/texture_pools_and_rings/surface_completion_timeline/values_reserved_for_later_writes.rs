@@ -33,9 +33,50 @@ pub(super) struct ReservedValue {
     pub(super) given_up: bool,
 }
 
+/// A queue submission signaling a value with no write. The queue may still be
+/// using the semaphore as it reaches the value, so whoever keeps the semaphore
+/// for it waits for the submission.
+pub(super) struct SignalWithNoWrite {
+    submission: HostVulkanQueueSubmissionsSnapshot,
+    /// Weak: a device gone waited for its queues first.
+    device: Weak<HostVulkanDevice>,
+}
+
+impl SignalWithNoWrite {
+    fn the_queue_is_done(&self) -> Result<bool> {
+        match self.device.upgrade() {
+            Some(device) => {
+                device.every_queue_submission_in_snapshot_has_completed(&self.submission)
+            }
+            None => Ok(true),
+        }
+    }
+
+    /// Block at most `longest_wait` until the queue is done with the
+    /// submission; refused past it, and where the GPU is lost.
+    pub(super) fn wait_until_the_queue_is_done_at_most(
+        &self,
+        longest_wait: Duration,
+    ) -> Result<()> {
+        let Some(device) = self.device.upgrade() else {
+            return Ok(());
+        };
+        device_loss::refuse_where_the_gpu_is_lost()?;
+        if device.wait_for_every_queue_submission_in_snapshot(&self.submission, longest_wait)? {
+            Ok(())
+        } else {
+            Err(Error::GpuError(format!(
+                "the queue was not done with a signal with no write within {longest_wait:?}"
+            )))
+        }
+    }
+}
+
 /// What became of a value given up.
 enum WhatBecameOfAValueGivenUp {
-    Signaled,
+    /// Handed to the queue, which signals it in the submission named.
+    SignaledByTheQueue(HostVulkanQueueSubmissionsSnapshot),
+    SignaledByTheCpu,
     Owed,
     LostWithTheGpu,
 }
@@ -88,9 +129,12 @@ impl SurfaceCompletionTimeline {
     /// Reserve the value a write to be submitted later through `device`
     /// signals, past every value taken before it, for a reader told of it by
     /// then. `submits_its_write` is asked by whoever outside that submission
-    /// reads or writes the surface. Called under the lock that write's
-    /// submission is made under, as [`Self::value_for_a_write_being_submitted`]
-    /// is.
+    /// reads or writes the surface.
+    ///
+    /// Called under the lock that write's submission is made under, as
+    /// [`Self::value_for_a_write_being_submitted`] is, which this can't check:
+    /// a submission that found nothing reserved holds that lock until it is
+    /// made, and a value reserved meanwhile would put it out of its turn.
     ///
     /// Reserved values reach the queue in the order they were reserved: a
     /// submission signaling a value past one still reserved is refused, and a
@@ -101,19 +145,12 @@ impl SurfaceCompletionTimeline {
     ///
     /// Refused on a surface another process may signal the timeline of: it
     /// signals one past the count it reads, which may be the value reserved.
-    #[cfg_attr(
-        not(all(test, target_os = "linux")),
-        expect(
-            dead_code,
-            reason = "every value is still taken as its write is submitted"
-        )
-    )]
     pub(crate) fn reserve_the_value_of_a_later_write(
         self: &Arc<Self>,
         device: &Arc<HostVulkanDevice>,
         submits_its_write: Weak<dyn HasAReservedWriteSubmitted>,
     ) -> Result<SurfaceCompletionReserved> {
-        if self.another_process_may_signal_it.load(Ordering::Acquire) {
+        if self.another_process_may_signal_it() {
             return Err(Error::GpuError(
                 "no completion value is reserved on a surface a helper process acquired to write \
                  itself: its own renderer may signal the same value"
@@ -137,6 +174,20 @@ impl SurfaceCompletionTimeline {
     /// Whether a value is reserved for a write not submitted yet.
     pub(crate) fn a_write_is_reserved(&self) -> bool {
         self.values.lock().latest_reserved_for_a_write().is_some()
+    }
+
+    /// Whether a value none of `ours` names is reserved for a write not
+    /// submitted yet.
+    pub(crate) fn a_write_is_reserved_besides(
+        self: &Arc<Self>,
+        ours: &[SurfaceCompletionSignaled],
+    ) -> bool {
+        self.values.lock().reserved.iter().any(|reserved| {
+            !reserved.given_up
+                && !ours
+                    .iter()
+                    .any(|ours| ours.value == reserved.value && ours.is_on(self))
+        })
     }
 
     /// The latest write submitted or, past it, one reserved, read without
@@ -257,9 +308,16 @@ impl SurfaceCompletionTimeline {
             given_up.value,
             values.the_latest_submitted_write_signals,
         ) {
-            WhatBecameOfAValueGivenUp::Signaled => {
+            WhatBecameOfAValueGivenUp::SignaledByTheQueue(submission) => {
                 values.note_submitted(given_up.value);
-                values.latest_signaled_with_no_write = Some(given_up.value);
+                values.latest_signal_with_no_write = Some(SignalWithNoWrite {
+                    submission,
+                    device: given_up.device,
+                });
+                None
+            }
+            WhatBecameOfAValueGivenUp::SignaledByTheCpu => {
+                values.note_submitted(given_up.value);
                 None
             }
             WhatBecameOfAValueGivenUp::Owed => {
@@ -283,8 +341,9 @@ impl SurfaceCompletionTimeline {
         value: u64,
         latest_submitted: Option<u64>,
     ) -> WhatBecameOfAValueGivenUp {
-        let Err(refusal) = self.signal_from_the_queue(device, value, latest_submitted) else {
-            return WhatBecameOfAValueGivenUp::Signaled;
+        let refusal = match self.signal_from_the_queue(device, value, latest_submitted) {
+            Ok(submission) => return WhatBecameOfAValueGivenUp::SignaledByTheQueue(submission),
+            Err(refusal) => refusal,
         };
         let no_signal_is_pending = latest_submitted
             .is_none_or(|latest_submitted| self.has_reached(latest_submitted).unwrap_or(false));
@@ -292,7 +351,7 @@ impl SurfaceCompletionTimeline {
             && (self.has_reached(value).unwrap_or(false)
                 || self.timeline.signal_host(value).is_ok())
         {
-            return WhatBecameOfAValueGivenUp::Signaled;
+            return WhatBecameOfAValueGivenUp::SignaledByTheCpu;
         }
         if device_loss::the_gpu_is_lost() {
             tracing::error!(
@@ -316,7 +375,7 @@ impl SurfaceCompletionTimeline {
         device: &HostVulkanDevice,
         value: u64,
         latest_submitted: Option<u64>,
-    ) -> Result<()> {
+    ) -> Result<HostVulkanQueueSubmissionsSnapshot> {
         #[cfg(all(test, target_os = "linux"))]
         if self
             .signals_with_no_write_still_to_refuse
@@ -331,17 +390,27 @@ impl SurfaceCompletionTimeline {
         }
         device.submit_a_timeline_signal_with_no_work(&self.timeline, value, latest_submitted)
     }
+
+    /// Have the submission of the latest signal with no write named as one the
+    /// queue is never done with, though its value is signaled.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn have_the_queue_never_done_with_its_latest_signal_with_no_write(&self) {
+        if let Some(signal) = &mut self.values.lock().latest_signal_with_no_write {
+            signal.submission = signal.submission.naming_a_later_submission_on_each_queue();
+        }
+    }
 }
 
 impl OwesATimelineSignal for SurfaceCompletionTimeline {
     fn signal_what_it_owes(&self) -> WhetherToAskForWhatIsOwedAgain {
         let mut values = self.values.lock();
         let is_still_owed = self.signal_what_was_given_up(&mut values).is_some();
-        // Held past its signal too, or the last holder's drop would block
-        // whoever has what is owed signaled.
+        // Held until the queue is done with its signal too, or the last
+        // holder's drop would block whoever has what is owed signaled.
         let its_signal_is_running = values
-            .latest_signaled_with_no_write
-            .is_some_and(|value| !self.has_reached(value).unwrap_or(true));
+            .latest_signal_with_no_write
+            .as_ref()
+            .is_some_and(|signal| !signal.the_queue_is_done().unwrap_or(true));
         values.its_device_holds_it = is_still_owed || its_signal_is_running;
         let ask_again = if values.its_device_holds_it {
             WhetherToAskForWhatIsOwedAgain::AskAgain
@@ -365,10 +434,6 @@ impl OwesATimelineSignal for SurfaceCompletionTimeline {
 #[must_use = "a reserved value let go of is signaled with no write"]
 pub(crate) struct SurfaceCompletionReserved(SurfaceCompletionSignaled);
 
-#[cfg_attr(
-    not(all(test, target_os = "linux")),
-    expect(dead_code, reason = "no value is reserved yet")
-)]
 impl SurfaceCompletionReserved {
     /// The value reserved, and the timeline it is signaled on. A copy outlives
     /// the reservation, and is refused at a submission once it is given up.

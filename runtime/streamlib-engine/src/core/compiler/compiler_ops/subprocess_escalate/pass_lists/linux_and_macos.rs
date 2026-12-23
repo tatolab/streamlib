@@ -11,16 +11,20 @@ use super::super::milliseconds_of;
 use super::super::surface_bound_kernel_binding::{
     TexturesResolvedOnce, publish_bound_surface_layouts_to_surface_share,
 };
-use super::frame_program_declared::{SelectorDeclared, TemporalHistoryFallback, WhenNeverWritten};
+use super::frame_program_declared::{TemporalHistoryFallback, WhenNeverWritten};
 use super::frame_program_resolved::{
-    FrameProgramResolved, FrameProgramTick, PassKindResolvedOnce, PassResolvedOnce,
-    PassValuesForOneTick, refused_in, resolve_a_frame_program,
+    FrameProgramResolved, FrameProgramTick, PassKindResolvedOnce, PassValuesForOneTick, refused_in,
+    resolve_a_frame_program,
 };
 use super::frame_programs_of_one_helper::{
     declare_a_retained_frame_program, refuse_a_name_a_retained_program_holds,
 };
 use super::imported_versions_leased::ImportedVersionLease;
 use super::resources_of_a_list::{ResourcesOfAListResolved, resolve_the_resources_of_a_list};
+use super::selector_choices_of_a_tick::set_each_selector_to_its_choice_this_tick;
+use super::tick_answered_at_its_collection::{
+    TickToAnswerAtItsCollection, submitted_in_its_own_time,
+};
 use super::tick_in_flight::TickInFlight;
 use super::what_a_runs_reply_names::{
     ExportedFrameOfATick, exported_frames_of, tensor_completions_of_a_run,
@@ -38,9 +42,10 @@ use crate::core::context::pass_declaration::{
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::{
     A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT, AFramePastTheBudget,
-    BoundResource, FrameProgramTickTurnToSubmit, GpuContextLimitedAccess, GraphicsFrameAdmission,
-    LoweredPassNamed, PassListBoundForOneSubmission, PassListHandedOff,
-    PassListSubmittedWithOthers,
+    AnsweredOnceItsValuesAreReserved, BoundResource, FrameProgramTickTurnToSubmit,
+    GpuContextLimitedAccess, GraphicsFrameAdmission, LoweredPassNamed,
+    PassListBoundForOneSubmission, PassListHandedOff, PassListSubmittedWithOthers,
+    PassListToBeSubmitted,
 };
 use crate::core::error::{Error, Result};
 
@@ -99,6 +104,7 @@ pub(in super::super) fn handle_declare_frame_program(
             &mut resolved,
             tick,
             FrameProgramTickTurnToSubmit::of_a_tick_run_alone(),
+            None,
         )
         .map(|answered| answered.with_the_resolving_once_counted(resolving_once))
         .map_err(|refused| refused.refusal)
@@ -125,6 +131,7 @@ pub(in super::super) fn handle_one_tick(
             resolved,
             tick,
             FrameProgramTickTurnToSubmit::of_a_tick_run_alone(),
+            None,
         )
         .map_err(|refused| refused.refusal),
     )
@@ -252,7 +259,7 @@ impl From<Error> for OneTickRefused {
 /// how long it took on the CPU and waited on the GPU, its number, the passes
 /// it ran, and whether it was answered at its submit.
 pub(super) struct PassListRun {
-    texture_layouts_after_the_run: Vec<EscalateResponseTextureLayoutAfterTheRun>,
+    pub(super) texture_layouts_after_the_run: Vec<EscalateResponseTextureLayoutAfterTheRun>,
     /// The frame published for each texture the list exports.
     pub(super) exported_frames: Vec<ExportedFrameOfATick>,
     /// The CPU's time resolving the list before it was recorded.
@@ -262,8 +269,8 @@ pub(super) struct PassListRun {
     /// The place in the program of each pass the tick ran, in its order:
     /// the order the GPU times of its passes name them in.
     pub(super) passes_run: Vec<usize>,
-    /// Whether the run was answered once the queue had it rather than once
-    /// its work was done.
+    /// Whether the run was answered once the queue had it, or ahead of that at
+    /// its collection, rather than once its work was done.
     pub(super) answered_at_its_submit: bool,
     /// The surface id of each pixel buffer the run copies out of where it was
     /// answered at its submit, so the GPU reads it after the answer; empty
@@ -316,13 +323,13 @@ struct WhatAPassListReads {
 /// draw counts, may have moved it. They are taken before the context's lock
 /// over pass lists, and nothing takes that lock before a hold of the helper's
 /// buffers, so the order cannot deadlock. The lock over the helper's lists is
-/// taken alone, before that hold, and after it is let go, never around either
-/// lock. What the list reads is handed to it once submitted, and held until its
-/// submission completes, the claim on each frame it imports among it; the frame
-/// it is counted in is reserved before it resolves anything, and let go of
-/// unless it is submitted. Each temporal history the list names is flipped once
-/// it is submitted, its current texture noted written where a pass writes it.
-/// The GPU times of a retained program's submission are kept for the answer to
+/// taken alone, before that hold and after it is let go, and by the answer at
+/// its collection inside it, never around either lock. What the list reads is
+/// handed to it once submitted, and held until its submission completes, the
+/// claim on each frame it imports among it; the frame it is counted in is
+/// reserved before it resolves anything, and let go of unless it is submitted.
+/// Each temporal history the list names is flipped once it is submitted, its
+/// current texture noted written where a pass writes it. The GPU times of a retained program's submission are kept for the answer to
 /// a later tick of it, and any other's for the next reply.
 ///
 /// Everything up to the recording is the tick's own work; it records and
@@ -331,6 +338,15 @@ struct WhatAPassListReads {
 /// their lists in in node order, and submit together in the order
 /// `order_of_the_lists` gives those. A tick that ends before it submits lets
 /// go of its turn as it ends.
+///
+/// A tick submitted with the rest of its compile is handed to
+/// `answer_at_its_collection`, as the run it will be, once the value of every
+/// surface its answer names is reserved, where
+/// [`TickToAnswerAtItsCollection`] says it may be: recorded and submitted after
+/// that, it runs whatever its helper releases meanwhile, which its passes
+/// hold. Refused after it, the tick stays as it was answered, each value
+/// it reserved is signaled with no write, and the refusal is the caller's to
+/// tell the node of.
 ///
 /// The tick follows the extent it carries, and is held by a
 /// [`TickInFlight`] until its submission is queued: from there the extent
@@ -352,6 +368,7 @@ pub(super) fn run_one_tick(
     resolved: &mut FrameProgramResolved,
     mut tick: FrameProgramTick<'_>,
     turn: FrameProgramTickTurnToSubmit,
+    answer_at_its_collection: Option<&mut dyn FnMut(&PassListRun)>,
 ) -> std::result::Result<OneTickAnswered, OneTickRefused> {
     let mut tick_in_flight =
         TickInFlight::following(sandbox, registry, resolved, tick.extent_to_follow)?;
@@ -468,6 +485,7 @@ pub(super) fn run_one_tick(
         selectors,
         history_fallbacks,
         compiles_kept,
+        resources: resources_declared,
         ..
     } = resolved;
     let fallbacks_this_tick: Vec<&TemporalHistoryFallback> = history_fallbacks
@@ -613,15 +631,64 @@ pub(super) fn run_one_tick(
                 .iter()
                 .any(|surface_id| held.is_a_pixel_buffer_handed_out_as_a_raw_handle(surface_id))
         });
+    let compiles_kept = compiles_kept.clone();
     // A tick of a compile records its passes on this thread while the rest
     // of its compile record theirs, and is submitted with them.
     let (passes, in_flight) = if turn.submits_with_the_rest_of_its_compile() {
-        let prepared = host_gpu_context
-            .prepare_the_lowered_passes_to_submit_with_others(passes, compiles_kept.as_ref());
+        let its_answer = answer_at_its_collection
+            .filter(|_| !the_answer_names_what_the_gpu_reads_and_signals)
+            .zip(TickToAnswerAtItsCollection::of(
+                &passes,
+                resources_declared,
+                !pixel_buffers_copied_out_of.is_empty(),
+            ));
+        let preparing_since = std::time::Instant::now();
+        let mut answered_after = None;
+        let mut answer_the_run = its_answer.map(|(answer, tick_to_answer)| {
+            let (tick_in_flight, answered_after) = (&mut tick_in_flight, &mut answered_after);
+            let (bound, passes_run) = (&bound, &passes_run);
+            let frames_picked = &mut resources.frames_picked_for_its_exports;
+            move |to_be_submitted: &PassListToBeSubmitted<'_>| {
+                let Some(exported_frames) = tick_to_answer.exported_frames_once_reserved(
+                    to_be_submitted,
+                    &bound.textures_left_in_a_layout_to_publish(),
+                    frames_picked,
+                ) else {
+                    return;
+                };
+                tick_in_flight.answered();
+                answer(&PassListRun::answered_at_its_collection(
+                    numbered.batch_number,
+                    exported_frames,
+                    passes_run,
+                    binding_resolution,
+                    preparing_since.elapsed(),
+                ));
+                *answered_after = Some(preparing_since.elapsed());
+            }
+        });
+        let answered = answer_the_run
+            .as_mut()
+            .map(|answer| AnsweredOnceItsValuesAreReserved {
+                submits_its_writes: submitted_in_its_own_time(),
+                answer,
+            });
+        let prepared = host_gpu_context.prepare_the_lowered_passes_answered_once_reserved(
+            passes,
+            compiles_kept.as_ref(),
+            answered,
+        );
         let PassListSubmittedWithOthers { passes, in_flight } = turn
             .submitting_with_the_rest_of_its_compile(prepared, |prepared| {
                 host_gpu_context.submit_the_pass_lists_prepared_together(prepared)
             });
+        if let Some(answered_after) = answered_after {
+            tracing::debug!(
+                batch_number = numbered.batch_number,
+                recorded_and_submitted_in = ?preparing_since.elapsed().saturating_sub(answered_after),
+                "a tick answered at its collection went on to its submission"
+            );
+        }
         (passes, in_flight?)
     } else {
         let in_flight =
@@ -782,66 +849,6 @@ pub(super) fn run_one_tick(
         },
         tensor_completions_after_the_run,
     }))
-}
-
-/// Set the binding or target of `passes` each of `selectors` chooses for to
-/// read the candidate it chooses this tick: the candidate a fallback of
-/// `fallbacks_this_tick`, those of never-written previous views, names for
-/// it, else the one `choices` names by its index among the selector's
-/// candidates, else its first. Refused, naming the selector, for a choice
-/// past its candidates.
-fn set_each_selector_to_its_choice_this_tick(
-    selectors: &[SelectorDeclared],
-    passes: &mut [PassResolvedOnce],
-    fallbacks_this_tick: &[&TemporalHistoryFallback],
-    choices: &[u8],
-) -> std::result::Result<(), OneTickRefused> {
-    for (index, selector) in selectors.iter().enumerate() {
-        let fallen_back_to =
-            fallbacks_this_tick
-                .iter()
-                .find_map(|fallback| match fallback.when_never_written {
-                    WhenNeverWritten::SelectorCandidate { selector, resource }
-                        if selector == index =>
-                    {
-                        Some(resource)
-                    }
-                    WhenNeverWritten::SelectorCandidate { .. } | WhenNeverWritten::Clear(_) => None,
-                });
-        let chosen = match (fallen_back_to, choices.get(index)) {
-            (Some(fallen_back_to), _) => fallen_back_to,
-            (None, Some(&choice)) => selector.candidate_at(choice).ok_or_else(|| {
-                Error::GpuError(format!(
-                    "selector `{}` is handed choice {choice}, and chooses among {} candidate(s)",
-                    selector.name,
-                    selector.candidates().len()
-                ))
-            })?,
-            (None, None) => selector.first_candidate,
-        };
-        let held = passes.len();
-        let pass = passes.get_mut(selector.pass).ok_or_else(|| {
-            Error::GpuError(format!(
-                "selector `{}` chooses for pass {}, and the program holds {held} pass(es)",
-                selector.name, selector.pass
-            ))
-        })?;
-        let place = pass
-            .resolved
-            .place_a_selector_chooses(&selector.chooses)
-            .ok_or_else(|| OneTickRefused {
-                refused_by: Some(WhatRefusedATick::Pass(selector.pass)),
-                refusal: refused_in(
-                    &pass.name,
-                    Error::GpuError(format!(
-                        "selector `{}` chooses for a binding or target the pass does not hold",
-                        selector.name
-                    )),
-                ),
-            })?;
-        *place = chosen;
-    }
-    Ok(())
 }
 
 /// Resolve the texture `surface_id` names through `textures_resolved` and

@@ -1,0 +1,381 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A member's tick answered once the value of its target is reserved, while
+//! the rest of its compile still prepares: what is submitted by then, what
+//! becomes of the tick where its submission fails or its program is released
+//! after, and how its pass list reserves and submits its values.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use super::a_picture_handed_off_at_its_submit_tests::a_square_picture_whose_writes_signal;
+use super::a_retained_program_across_frames_tests::{
+    a_blue_painting, register_the_blue_paint, release,
+};
+use super::frame_programs_on_the_beat_compiled_at_one_point_tests::{
+    LONGEST_A_TICK_TAKES_TO_HAND_ITS_WORK_IN, MemberOnTheBeat, ProjectWithNodesOnTheBeat,
+    a_draw_handed_off_at_its_submit_through_a_ring_of, a_helper_and_its_worker, assert_it_ran,
+    comes_to_hold, each_ticks_twice_together, send_on_a_thread,
+};
+use super::retained_frame_program_under_test::{
+    BLUE, BLUE_RGBA, GREEN, GREEN_RGBA, RED, a_delta_of, refusal_of,
+};
+use super::*;
+use crate::core::context::GpuContext;
+use crate::core::context::gpu_context::one_pass_over_a_surface_test_fixture::OnePassOverASurface;
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
+use crate::iceoryx2::{FrameProgramTickAnswered, FrameProgramTickOutcome, FrameProgramTickRefusal};
+use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
+
+/// The side of a texture the blue paint covers whole.
+const SIDE_OF_THE_PAINTING: u32 = 64;
+
+const A_VALUE_IS_SIGNALED_WITHIN: Duration = Duration::from_secs(10);
+
+/// How long a test gives a reservation that must not be made yet.
+const A_RESERVATION_TOO_EARLY_IS_MADE_WITHIN: Duration = Duration::from_millis(500);
+
+/// How long a list wrongly waiting for its own compile does, in a test.
+const A_WAIT_FOR_ITS_OWN_COMPILE_RUNS_OUT_AFTER: Duration = Duration::from_millis(200);
+
+type TickOnItsThread = JoinHandle<(Duration, FrameProgramTickAnswered)>;
+
+/// Two members of one compile: the first draws into a target whose writes
+/// signal, the second into one its tick waits for itself, and each ticked
+/// twice.
+fn two_members_of_one_compile() -> (ProjectWithNodesOnTheBeat, MemberOnTheBeat, MemberOnTheBeat) {
+    let project = ProjectWithNodesOnTheBeat::stepping(&[("a_early", 0), ("b_held", 0)]);
+    let early = MemberOnTheBeat::drawing(
+        "a_early",
+        &project,
+        a_draw_handed_off_at_its_submit_through_a_ring_of(4),
+    );
+    let held = MemberOnTheBeat::of("b_held", &project);
+    each_ticks_twice_together(&project, &[&early, &held]);
+    early.wait_until_its_ticks_are_over();
+    (project, early, held)
+}
+
+/// How a tick was answered whose compile could not be submitted at first.
+struct AnsweredWithTheRestHeld {
+    while_the_rest_was_held: bool,
+    submissions_made_by_then: usize,
+    answered: FrameProgramTickAnswered,
+    the_rest_answered: FrameProgramTickAnswered,
+}
+
+/// Have the tick `send` sends collected in one compile with `held`'s tick
+/// `tick`, which is kept from preparing, and so the compile from being
+/// submitted, until the first is answered or had long enough to be, and
+/// `before_the_submission` ran.
+fn tick_with_the_rest_held(
+    held: &MemberOnTheBeat,
+    tick: u64,
+    send: impl FnOnce() -> TickOnItsThread,
+    before_the_submission: impl FnOnce(),
+) -> AnsweredWithTheRestHeld {
+    let host = held.helper.sandbox.host_inner();
+    let submissions_before = host.queue_submission_count();
+    let (ticking, held_ticking, while_the_rest_was_held, submissions_made_by_then) = held
+        .helper
+        .registry
+        .frame_programs_of_the_helper()
+        .while_the_program_is_held(held.retained.program_id, || {
+            let held_ticking = held.tick_on_its_thread(tick, GREEN);
+            let ticking = send();
+            let was_answered = comes_to_hold(LONGEST_A_TICK_TAKES_TO_HAND_ITS_WORK_IN, || {
+                ticking.is_finished()
+            });
+            let submissions = host.queue_submission_count() - submissions_before;
+            before_the_submission();
+            (ticking, held_ticking, was_answered, submissions)
+        });
+    AnsweredWithTheRestHeld {
+        while_the_rest_was_held,
+        submissions_made_by_then,
+        answered: ticking.join().expect("the tick is answered").1,
+        the_rest_answered: held_ticking.join().expect("the rest is answered").1,
+    }
+}
+
+fn completion_timeline_of(gpu: &GpuContext, surface_id: &str) -> Arc<SurfaceCompletionTimeline> {
+    Arc::clone(
+        gpu.producer_registered_texture_for_surface_id(surface_id)
+            .expect("the surface is registered")
+            .completion_timeline()
+            .expect("the surface carries a completion timeline"),
+    )
+}
+
+/// The answer names no wait on the GPU, and its CPU time stops as it is given.
+///
+/// Fail-without-fix: answer the tick once its compile is submitted, and it
+/// waits for the member that still prepares.
+#[test]
+fn a_tick_is_answered_before_its_compile_is_submitted() {
+    let (_project, early, held) = two_members_of_one_compile();
+    let ticked = tick_with_the_rest_held(&held, 3, || early.tick_on_its_thread(3, GREEN), || ());
+    assert!(
+        ticked.while_the_rest_was_held,
+        "the tick waited for the rest of its compile"
+    );
+    assert_eq!(ticked.submissions_made_by_then, 0);
+    assert_eq!(
+        ticked.answered.outcome(),
+        Some(FrameProgramTickOutcome::Submitted)
+    );
+    assert_eq!(ticked.answered.gpu_wait_ns, 0);
+    assert!(ticked.answered.cpu_ns_through_the_submit > 0);
+    assert_it_ran(&ticked.the_rest_answered);
+    early.wait_until_its_ticks_are_over();
+    early.helper.assert_every_pixel_of_is(
+        &early.surface_id,
+        GREEN_RGBA,
+        "the tick is submitted after its answer",
+    );
+}
+
+/// The answer stands; the value it had readers wait for is signaled with no
+/// write, and the node's next tick, and only that one, is refused.
+///
+/// Fail-without-fix: keep the values of a refused list, and its readers wait
+/// for good; or only log the failure, and the node never learns of it.
+#[test]
+fn a_tick_failing_once_answered_signals_its_value_and_has_the_next_refused_once() {
+    let (project, early, held) = two_members_of_one_compile();
+    let reached_before = early.value_its_target_reached();
+    let ticked = tick_with_the_rest_held(
+        &held,
+        3,
+        || early.tick_on_its_thread(3, GREEN),
+        || {
+            held.helper
+                .sandbox
+                .host_inner()
+                .refuse_the_next_submission_of_lists_together();
+        },
+    );
+    assert!(ticked.while_the_rest_was_held, "the tick is answered early");
+    assert_it_ran(&ticked.answered);
+    assert_eq!(
+        refusal_of(&ticked.the_rest_answered),
+        Some(FrameProgramTickRefusal::RunRefused),
+        "a tick answered after the submission is refused itself"
+    );
+    assert!(
+        comes_to_hold(A_VALUE_IS_SIGNALED_WITHIN, || {
+            early.value_its_target_reached() > reached_before
+        }),
+        "the value the answer stands for is never signaled"
+    );
+    early.wait_until_its_ticks_are_over();
+    let failed_once_answered = || {
+        early
+            .helper
+            .registry
+            .frame_programs_of_the_helper()
+            .ticks_failed_once_answered()
+    };
+    assert_eq!(failed_once_answered(), 1);
+
+    let tick_both = |tick| {
+        let both = [
+            early.tick_on_its_thread(tick, BLUE),
+            held.tick_on_its_thread(tick, BLUE),
+        ];
+        project.compile_until_each_is_answered(&both, true);
+        both.map(|ticking| ticking.join().expect("the tick is answered").1)
+    };
+    let [refused, ran] = tick_both(4);
+    assert_eq!(
+        refusal_of(&refused),
+        Some(FrameProgramTickRefusal::RunRefused),
+        "the node is told by its next tick"
+    );
+    assert_it_ran(&ran);
+    for answered in tick_both(5) {
+        assert_it_ran(&answered);
+    }
+    early.wait_until_its_ticks_are_over();
+    assert_eq!(failed_once_answered(), 1);
+    early
+        .helper
+        .assert_every_pixel_of_is(&early.surface_id, BLUE_RGBA, "the node draws on");
+}
+
+/// The program and its kernel are released once the tick is answered and
+/// before it is submitted: it still paints.
+///
+/// Fail-without-fix: skip a tick whose program was released since, and what
+/// its answer stands for is never painted.
+#[test]
+fn a_program_released_once_its_tick_is_answered_is_submitted_anyway() {
+    let project = ProjectWithNodesOnTheBeat::stepping(&[("a_released", 0), ("b_held", 0)]);
+    let held = MemberOnTheBeat::of("b_held", &project);
+    let (helper, _worker) = a_helper_and_its_worker("a_released", &project, |tick| tick);
+    let kernel_id = register_the_blue_paint(&helper);
+    let (program, _registered_first) = a_blue_painting(&helper, "painting", &kernel_id, "painted");
+    let _painted = helper
+        .sandbox
+        .escalate(|full| {
+            let painted = full.host_inner().acquire_texture(
+                &TexturePoolDescriptor::new(
+                    SIDE_OF_THE_PAINTING,
+                    SIDE_OF_THE_PAINTING,
+                    TextureFormat::Rgba8Unorm,
+                )
+                .with_usage(
+                    TextureUsages::STORAGE_BINDING
+                        | TextureUsages::COPY_SRC
+                        | TextureUsages::COPY_DST,
+                ),
+            )?;
+            let completion_timeline = Arc::new(HostVulkanTimelineSemaphore::new(
+                full.host_vulkan_device_arc()?.device(),
+                0,
+            )?);
+            full.register_texture_with_completion_timeline(
+                "painted",
+                painted.texture().clone(),
+                Some(completion_timeline),
+            );
+            Ok(painted)
+        })
+        .expect("a storage image whose writes signal");
+    let retained = helper.declare_ok(program);
+    let channel = retained
+        .channel
+        .clone()
+        .expect("a retained program's reply names its channel");
+    let paint = |tick| send_on_a_thread(channel.clone(), a_delta_of(&retained, tick));
+    let programs = helper.registry.frame_programs_of_the_helper();
+    for tick in 1..=2 {
+        let both = [paint(tick), held.tick_on_its_thread(tick, RED)];
+        project.compile_until_each_is_answered(&both, true);
+        for ticking in both {
+            assert_it_ran(&ticking.join().expect("the tick is answered").1);
+        }
+    }
+    programs.while_the_program_is_held(retained.program_id, || ());
+    let painted_red = OnePassOverASurface::clearing(helper.sandbox.host_inner(), "painted", RED);
+    painted_red.finish(painted_red.submit());
+
+    let ticked = tick_with_the_rest_held(
+        &held,
+        3,
+        || paint(3),
+        || {
+            programs.let_go_of_every_program();
+            release(&helper, &kernel_id);
+        },
+    );
+    assert!(ticked.while_the_rest_was_held, "the tick is answered early");
+    assert_it_ran(&ticked.answered);
+    assert_it_ran(&ticked.the_rest_answered);
+    helper.assert_every_pixel_of_is("painted", BLUE_RGBA, "the answered tick paints");
+}
+
+/// A helper acquired the target to write it itself, so no value is reserved
+/// on it: the tick takes its value as it is submitted and is answered then.
+///
+/// Fail-without-fix: refuse a tick no value can be reserved for, and every
+/// tick into such a target fails.
+#[test]
+fn a_tick_no_value_is_reserved_for_is_answered_once_it_is_submitted() {
+    let (_project, early, held) = two_members_of_one_compile();
+    completion_timeline_of(early.helper.sandbox.host_inner(), &early.surface_id)
+        .note_another_process_may_signal_it();
+    let ticked = tick_with_the_rest_held(&held, 3, || early.tick_on_its_thread(3, GREEN), || ());
+    assert!(
+        !ticked.while_the_rest_was_held,
+        "the tick is answered with no value reserved"
+    );
+    assert_eq!(
+        ticked.answered.outcome(),
+        Some(FrameProgramTickOutcome::Submitted)
+    );
+    assert_it_ran(&ticked.the_rest_answered);
+    early
+        .helper
+        .assert_every_pixel_of_is(&early.surface_id, GREEN_RGBA, "the tick draws");
+}
+
+/// Fail-without-fix: reserve the values before taking the lock, and a
+/// submission that found nothing reserved signals past one.
+#[test]
+fn a_list_reserves_no_value_while_a_submission_is_being_made() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let gpu = sandbox.host_inner();
+    let (_picture, _) =
+        a_square_picture_whose_writes_signal(&sandbox, "written", SIDE_OF_THE_PAINTING);
+    let completion = completion_timeline_of(gpu, "written");
+    let mut clear = OnePassOverASurface::clearing(gpu, "written", GREEN);
+    let times_answered = AtomicUsize::new(0);
+    let (reserved_meanwhile, ran) = std::thread::scope(|scope| {
+        let a_submission_is_made = gpu.hold_the_lock_every_pass_list_submits_under();
+        let clearing = scope.spawn(|| {
+            let prepared = clear.prepared_once_its_values_are_reserved(&mut |_| {
+                times_answered.fetch_add(1, Ordering::SeqCst);
+            });
+            clear.finish_together(vec![prepared])
+        });
+        let reserved_meanwhile = comes_to_hold(A_RESERVATION_TOO_EARLY_IS_MADE_WITHIN, || {
+            completion.a_write_is_reserved()
+        });
+        drop(a_submission_is_made);
+        (reserved_meanwhile, clearing.join().expect("the clear"))
+    });
+    for ran in ran {
+        ran.expect("the clear is submitted and completes");
+    }
+    assert!(
+        !reserved_meanwhile,
+        "a value is reserved under a submission"
+    );
+    assert_eq!(times_answered.load(Ordering::SeqCst), 1);
+}
+
+/// Fail-without-fix: hold a list back behind every value reserved, its own
+/// compile's included, and it waits for itself until its wait runs out.
+#[test]
+fn a_compile_waits_for_no_value_its_own_lists_reserved() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let gpu = sandbox.host_inner();
+    let written = ["written-first", "written-second"];
+    let _pictures = written.map(|surface_id| {
+        a_square_picture_whose_writes_signal(&sandbox, surface_id, SIDE_OF_THE_PAINTING)
+    });
+    let [mut first, mut second] =
+        written.map(|surface_id| OnePassOverASurface::clearing(gpu, surface_id, GREEN));
+    let prepared = vec![
+        first.prepared_once_its_values_are_reserved(&mut |_| ()),
+        second.prepared_once_its_values_are_reserved(&mut |_| ()),
+    ];
+    for surface_id in written {
+        assert!(
+            completion_timeline_of(gpu, surface_id).a_write_is_reserved(),
+            "{surface_id} has its value reserved"
+        );
+    }
+    let submissions_before = gpu.queue_submission_count();
+    gpu.wait_on_a_batchs_submission_at_most(Some(A_WAIT_FOR_ITS_OWN_COMPILE_RUNS_OUT_AFTER));
+    let ran = first.finish_together(prepared);
+    gpu.wait_on_a_batchs_submission_at_most(None);
+    for ran in ran {
+        ran.expect("the clear is submitted and completes");
+    }
+    assert_eq!(
+        gpu.queue_submission_count() - submissions_before,
+        1,
+        "both lists go to the queue in one submission"
+    );
+}

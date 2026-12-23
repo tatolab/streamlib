@@ -18,7 +18,10 @@ use crate::core::Result;
 use crate::core::context::{GpuContext, ProjectClock, ProjectClockSpec};
 use crate::core::runtime::open_the_step_after_once_no_node_is_at_its_graphics_budget;
 use crate::vulkan::rhi::device::device_loss::loss_faked_under_test::with_this_threads_submissions_finding_the_gpu_lost;
-use crate::vulkan::rhi::{HostVulkanDevice, HostVulkanTimelineSemaphore};
+use crate::vulkan::rhi::{
+    HostVulkanDevice, HostVulkanTimelineSemaphore, OwesATimelineSignal,
+    WhetherToAskForWhatIsOwedAgain,
+};
 
 const A_VALUE_IS_SIGNALED_WITHIN: Duration = Duration::from_secs(10);
 
@@ -181,6 +184,50 @@ fn one_submission_signals_two_values_reserved_one_after_the_other() {
     assert_eq!(
         surface.completion.latest_submitted_write(),
         Some(later.signaled().value)
+    );
+}
+
+/// A value reached with the queue not done with the submission that signaled
+/// it: the device goes on holding the timeline, and its last holder waits for
+/// the submission and leaks the semaphore rather than destroy it. A driver
+/// seldom leaves a moment between the two, so the test names a submission
+/// that never comes.
+///
+/// Fail-without-fix: wait for the value alone, and the semaphore is destroyed
+/// while the queue's thread still uses it.
+#[test]
+fn a_timeline_outlasts_the_submission_signaling_it_with_no_write() {
+    let Some(surface) = TimelineOfOneSurface::on_this_machine() else {
+        return;
+    };
+    let reserved = surface.reserve();
+    let value = reserved.signaled().value;
+    drop(reserved);
+    surface.expect_it_reaches(value);
+    surface
+        .device
+        .wait_for_every_queue_submission_in_snapshot(
+            &surface.device.snapshot_of_queue_submissions_made_so_far(),
+            A_VALUE_IS_SIGNALED_WITHIN,
+        )
+        .expect("the queue runs the signal");
+    assert!(
+        surface.completion.signal_what_it_owes() == WhetherToAskForWhatIsOwedAgain::Done,
+        "the submission named is the one that signaled the value"
+    );
+
+    surface
+        .completion
+        .have_the_queue_never_done_with_its_latest_signal_with_no_write();
+    assert!(
+        surface.completion.signal_what_it_owes() == WhetherToAskForWhatIsOwedAgain::AskAgain,
+        "the device lets go of a timeline the queue still signals"
+    );
+    let semaphore = Arc::downgrade(surface.completion.timeline());
+    drop(surface);
+    assert!(
+        semaphore.upgrade().is_some(),
+        "the semaphore is destroyed while the queue still signals it"
     );
 }
 

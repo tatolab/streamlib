@@ -102,6 +102,8 @@ mod texture_registration;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod textures_acquired_back_in_flight;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+mod values_reserved_by_a_pass_list;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod whether_a_batch_completed;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod writes_outside_a_pass_list;
@@ -144,6 +146,10 @@ pub(crate) use surface_export_staging::StagingCopyAnswered;
 #[cfg(target_os = "linux")]
 pub use surface_export_staging::{
     StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency,
+};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use values_reserved_by_a_pass_list::{
+    AnsweredOnceItsValuesAreReserved, PassListToBeSubmitted,
 };
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use whether_a_batch_completed::NextBatchCompletionReadUnderTest;

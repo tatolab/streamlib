@@ -16,11 +16,11 @@ use parking_lot::{Condvar, Mutex, MutexGuard};
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 use crate::vulkan::rhi::device::device_loss;
-use values_reserved_for_later_writes::ReservedValue;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use values_reserved_for_later_writes::{
     HasAReservedWriteSubmitted, SurfaceCompletionReserved,
 };
+use values_reserved_for_later_writes::{ReservedValue, SignalWithNoWrite};
 
 mod values_reserved_for_later_writes;
 
@@ -65,9 +65,9 @@ struct ValuesOfACompletionTimeline {
     the_latest_submitted_write_signals: Option<u64>,
     /// Each value reserved and not submitted yet, rising.
     reserved: VecDeque<ReservedValue>,
-    /// The latest value the queue was handed with no write, which nothing but
-    /// the timeline itself holds the semaphore for.
-    latest_signaled_with_no_write: Option<u64>,
+    /// The latest submission signaling a value with no write, which nothing
+    /// but the timeline itself holds the semaphore for.
+    latest_signal_with_no_write: Option<SignalWithNoWrite>,
     /// Whether the device holds the timeline, to signal what it owes and
     /// until that signal is done with it.
     its_device_holds_it: bool,
@@ -110,6 +110,12 @@ impl SurfaceCompletionTimeline {
     pub(crate) fn note_another_process_may_signal_it(&self) {
         self.another_process_may_signal_it
             .store(true, Ordering::Release);
+    }
+
+    /// Whether the surface was ever handed to a helper process to write, so
+    /// no value is reserved on the timeline.
+    pub(crate) fn another_process_may_signal_it(&self) -> bool {
+        self.another_process_may_signal_it.load(Ordering::Acquire)
     }
 
     /// The timeline another process imports with the surface.
@@ -198,14 +204,13 @@ impl Drop for SurfaceCompletionTimeline {
     /// else, so the last holder of the timeline outlasts it, or leaks the
     /// semaphore rather than destroy one the queue still signals.
     fn drop(&mut self) {
-        let Some(value) = self.values.get_mut().latest_signaled_with_no_write else {
+        let Some(signal) = self.values.get_mut().latest_signal_with_no_write.take() else {
             return;
         };
-        if let Err(refusal) = self.wait_for_the_write_signaling_at_most(
-            value,
-            LONGEST_A_SIGNAL_WITH_NO_WRITE_IS_WAITED_FOR,
-        ) {
-            tracing::warn!(value, %refusal, "a surface's completion timeline is leaked");
+        if let Err(refusal) = signal
+            .wait_until_the_queue_is_done_at_most(LONGEST_A_SIGNAL_WITH_NO_WRITE_IS_WAITED_FOR)
+        {
+            tracing::warn!(%refusal, "a surface's completion timeline is leaked");
             std::mem::forget(Arc::clone(&self.timeline));
         }
     }

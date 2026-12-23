@@ -12,9 +12,9 @@ use std::thread::JoinHandle;
 
 use parking_lot::Mutex;
 
+use super::ParentSideOfOneSubprocessBridgeSharedByItsThreads;
 use super::host_wait_on_the_gpu_logged::{A_FRAME_PROGRAM_TICK, log_a_host_wait_on_the_gpu};
 use super::subprocess_bridge_reader_and_escalate_workers::spawn_a_bridge_thread;
-use super::{FrameProgramTickDispatch, ParentSideOfOneSubprocessBridgeSharedByItsThreads};
 use crate::core::compiler::compiler_ops::subprocess_escalate::handle_lifecycle::EscalateHandleRegistry;
 use crate::core::compiler::compiler_ops::subprocess_escalate::{
     nanoseconds_of, refused_naming_no_program, run_a_frame_program_tick,
@@ -29,6 +29,22 @@ use crate::iceoryx2::{
     FrameProgramTickAnswered, FrameProgramTickOutcome, FrameProgramTickRefusal, Iceoryx2Node,
 };
 use crate::vulkan::rhi::timing_this_threads_host_waits_on_gpu_work;
+
+/// What runs the tick a delta of a retained frame program hands over and
+/// answers it: through the callback it is handed, at most once, where it
+/// answers a tick ahead of its submission, and by what it returns, the same
+/// answer again where it did.
+///
+/// The engine's own tick in production; a stand-in under test, so the frame
+/// program worker is exercised without a GPU device.
+pub(crate) type FrameProgramTickDispatch = Arc<
+    dyn Fn(
+            &FrameProgramDelta,
+            &mut dyn FnMut(&FrameProgramTickAnswered),
+        ) -> FrameProgramTickAnswered
+        + Send
+        + Sync,
+>;
 
 /// What fails the helper's node, saying why.
 pub(crate) type FailTheNode = Arc<dyn Fn(String) + Send + Sync>;
@@ -142,16 +158,33 @@ struct WhatANodesFrameProgramTicksRunAgainst {
 impl WhatANodesFrameProgramTicksRunAgainst {
     /// Run the tick `delta` asks of the program it names, on this thread,
     /// submitting its work in `turn`, publishing it as one of the project's
-    /// render submissions and logging how long it blocked on the GPU.
+    /// render submissions as it is answered and logging how long it blocked on
+    /// the GPU. A tick answered at its collection is handed to
+    /// `answer_at_its_collection`, which returns to its submission.
     fn run_the_tick(
         &self,
         registry: &Arc<EscalateHandleRegistry>,
         delta: &FrameProgramDelta,
         turn: FrameProgramTickTurnToSubmit,
+        answer_at_its_collection: &mut dyn FnMut(&FrameProgramTickAnswered),
     ) -> FrameProgramTickAnswered {
         let tick_began_at_machine_ns = machine_monotonic_now_ns();
+        let publish_as_a_render_submission = |answered: &FrameProgramTickAnswered| {
+            if let Some(render_submissions) = &self.render_submissions {
+                render_submissions.publish_the_tick_answered(
+                    answered,
+                    tick_began_at_machine_ns,
+                    machine_monotonic_now_ns(),
+                );
+            }
+        };
+        let mut was_answered_at_its_collection = false;
         let (answered, waited) = timing_this_threads_host_waits_on_gpu_work(|| {
-            run_a_frame_program_tick(&self.sandbox, registry, delta, turn)
+            run_a_frame_program_tick(&self.sandbox, registry, delta, turn, &mut |answered| {
+                publish_as_a_render_submission(answered);
+                answer_at_its_collection(answered);
+                was_answered_at_its_collection = true;
+            })
         });
         if answered.outcome() == Some(FrameProgramTickOutcome::StaleEpoch)
             || answered.refusal() == Some(FrameProgramTickRefusal::TickAlreadyPast)
@@ -165,12 +198,8 @@ impl WhatANodesFrameProgramTicksRunAgainst {
                 "a frame program's tick is refused: it was built for an epoch or a tick already past"
             );
         }
-        if let Some(render_submissions) = &self.render_submissions {
-            render_submissions.publish_the_tick_answered(
-                &answered,
-                tick_began_at_machine_ns,
-                machine_monotonic_now_ns(),
-            );
+        if !was_answered_at_its_collection {
+            publish_as_a_render_submission(&answered);
         }
         log_a_host_wait_on_the_gpu(&self.node_run_id, A_FRAME_PROGRAM_TICK, waited);
         answered
@@ -198,7 +227,7 @@ pub(crate) fn the_engines_frame_program_tick(
         render_submissions,
         node_run_id,
     };
-    Arc::new(move |delta| {
+    Arc::new(move |delta, answer_at_its_collection| {
         let Some(registry) = registry.upgrade() else {
             return refused_naming_no_program(delta);
         };
@@ -211,6 +240,7 @@ pub(crate) fn the_engines_frame_program_tick(
                 &registry,
                 delta,
                 FrameProgramTickTurnToSubmit::of_a_tick_run_alone(),
+                answer_at_its_collection,
             );
         };
         match project_clock
@@ -220,13 +250,16 @@ pub(crate) fn the_engines_frame_program_tick(
                 *worker_number,
                 (delta.program_id, delta.frame_number),
                 || project_clock.how_a_collection_of_frame_program_ticks_compiles(),
-                |turn| run_against.run_the_tick(&registry, delta, turn),
+                |turn| {
+                    run_against.run_the_tick(&registry, delta, turn, &mut *answer_at_its_collection)
+                },
             ) {
             FrameProgramTickAtTheCompilePoint::Answered(answered) => *answered,
             FrameProgramTickAtTheCompilePoint::NotAMember => run_against.run_the_tick(
                 &registry,
                 delta,
                 FrameProgramTickTurnToSubmit::of_a_tick_run_alone(),
+                answer_at_its_collection,
             ),
             // Its worker left as its helper was given up on, so the worker
             // publishes no answer to it.
@@ -321,8 +354,9 @@ fn spawn_the_frame_program_worker(
 /// carrying the bytes the engine has read from the helper's sockets by then,
 /// in arrival order, waiting on the channel between them with no timeout,
 /// until the subprocess is given up on; its bridge's teardown wakes the
-/// wait. Each tick holds the tick-running lock, and a delta taken or ticked
-/// once the subprocess was given up on is left unanswered. A channel that fails the
+/// wait. Each tick holds the tick-running lock, one answered at its collection
+/// until it is submitted, and a delta taken or ticked once the subprocess was
+/// given up on is left unanswered. A channel that fails the
 /// worker, or a tick that panics, fails the node, saying so.
 fn frame_program_worker_loop(
     channel: &FrameProgramChannelOfTheEngine,
@@ -331,29 +365,33 @@ fn frame_program_worker_loop(
     let parent_side = &ticking.parent_side;
     loop {
         let mut panicked = None;
-        let answered = channel.answer_each_delta_received(|delta| {
+        let answered = channel.answer_each_delta_received(|delta, answer_now| {
             let _tick_running = ticking.tick_running.lock();
             if parent_side.the_subprocess_was_given_up_on() {
                 return None;
             }
             let handling_started = std::time::Instant::now();
+            let as_the_worker_answers = |answered: &FrameProgramTickAnswered| {
+                let bytes_read = &parent_side.bytes_read_from_the_subprocess;
+                FrameProgramTickAnswered {
+                    bytes_read_from_the_helpers_sockets: bytes_read.every_byte(),
+                    bytes_of_requests_read_from_the_helpers_sockets: bytes_read.bytes_of_requests(),
+                    handled_ns: nanoseconds_of(handling_started.elapsed()),
+                    ..*answered
+                }
+            };
             let ticked = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                (ticking.frame_program_tick_dispatch)(delta)
+                (ticking.frame_program_tick_dispatch)(delta, &mut |answered| {
+                    if !parent_side.the_subprocess_was_given_up_on() {
+                        answer_now(as_the_worker_answers(answered));
+                    }
+                })
             }));
             if parent_side.the_subprocess_was_given_up_on() {
                 return None;
             }
             match ticked {
-                Ok(answer) => Some(FrameProgramTickAnswered {
-                    bytes_read_from_the_helpers_sockets: parent_side
-                        .bytes_read_from_the_subprocess
-                        .every_byte(),
-                    bytes_of_requests_read_from_the_helpers_sockets: parent_side
-                        .bytes_read_from_the_subprocess
-                        .bytes_of_requests(),
-                    handled_ns: nanoseconds_of(handling_started.elapsed()),
-                    ..answer
-                }),
+                Ok(answered) => Some(as_the_worker_answers(&answered)),
                 Err(panic) => {
                     panicked = Some(what_a_panic_says(&*panic));
                     None

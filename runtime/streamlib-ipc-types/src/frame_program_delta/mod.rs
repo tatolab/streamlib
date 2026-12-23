@@ -505,15 +505,16 @@ pub struct FrameProgramTickAnswered {
     /// How many GPU times found complete did not fit.
     pub gpu_times_lost: u32,
     /// How many of the node's frames were still running on the GPU when the
-    /// tick was answered, its own among them while it still ran; 0 where none
-    /// did or the engine could not tell.
+    /// tick was answered, its own among them while it still ran or was still to
+    /// be submitted; 0 where none did or the engine could not tell.
     pub frames_in_flight: u32,
     /// The number the tick's submission is counted under among the helper's.
     pub batch_number: u64,
-    /// The CPU's time through the submit, recording included, in nanoseconds.
+    /// The CPU's time through the submit, recording included, in nanoseconds;
+    /// up to the answer for a tick answered before its passes were recorded.
     pub cpu_ns_through_the_submit: u64,
     /// The time from just before the submit until the tick was answered, in
-    /// nanoseconds.
+    /// nanoseconds: 0 where the tick was answered before its submit.
     pub gpu_wait_ns: u64,
     /// The CPU's time resolving the tick's resources and passes before it was
     /// recorded, in nanoseconds.
@@ -524,8 +525,8 @@ pub struct FrameProgramTickAnswered {
     /// whose frames all run as ticks writes nothing on them, so the count
     /// holds from one answer to the next.
     pub bytes_read_from_the_helpers_sockets: u64,
-    /// The engine's whole handling of the tick, from taking its delta to
-    /// answering it, in nanoseconds.
+    /// The engine's handling of the tick, from taking its delta to answering
+    /// it, in nanoseconds.
     pub handled_ns: u64,
     /// The engine's time reading and checking the tick's delta against the
     /// program's layout, in nanoseconds.
@@ -540,7 +541,7 @@ pub struct FrameProgramTickAnswered {
     pub host_waits_on_gpu_work_ns: u64,
     /// Of `host_waits_on_gpu_work_ns`, how long the engine blocked on this
     /// tick's own submission, in nanoseconds: 0 where the tick was answered
-    /// at its submit.
+    /// at its submit or before it.
     pub host_waits_on_gpu_work_in_the_submission_ns: u64,
     pub exported: [FrameProgramAnsweredExportedFrame; FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES],
     pub gpu_times: [FrameProgramAnsweredGpuTime; FRAME_PROGRAM_ANSWER_GPU_TIMES],

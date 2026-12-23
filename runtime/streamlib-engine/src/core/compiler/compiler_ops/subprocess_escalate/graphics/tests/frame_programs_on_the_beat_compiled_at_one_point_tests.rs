@@ -94,7 +94,7 @@ pub(super) struct MemberOnTheBeat {
     pub(super) retained: EscalateResponseFrameProgramRetained,
     pub(super) channel: FrameProgramChannelServiceNames,
     pub(super) surface_id: String,
-    _target: TargetOfAMember,
+    target: TargetOfAMember,
     worker: FrameProgramWorkerUnderTest,
 }
 
@@ -116,7 +116,7 @@ pub(super) struct WhatAMemberDraws {
 /// completion timeline its writes signal, where they signal one.
 struct TargetOfAMember {
     _texture: crate::core::context::PooledTextureHandle,
-    _completion_timeline: Option<Arc<HostVulkanTimelineSemaphore>>,
+    completion_timeline: Option<Arc<HostVulkanTimelineSemaphore>>,
 }
 
 impl MemberOnTheBeat {
@@ -175,12 +175,12 @@ impl MemberOnTheBeat {
             );
             TargetOfAMember {
                 _texture: target,
-                _completion_timeline: Some(completion_timeline),
+                completion_timeline: Some(completion_timeline),
             }
         } else {
             TargetOfAMember {
                 _texture: a_registered_texture(&helper.sandbox, &surface_id, what.target_side),
-                _completion_timeline: None,
+                completion_timeline: None,
             }
         };
         let draw_passes = (0..what.draws_each_tick)
@@ -209,7 +209,7 @@ impl MemberOnTheBeat {
             retained,
             channel,
             surface_id,
-            _target: target,
+            target,
             worker,
         }
     }
@@ -226,10 +226,30 @@ impl MemberOnTheBeat {
         send_on_a_thread(self.channel.clone(), delta)
     }
 
+    /// Wait until the worker is done with every tick of the member it
+    /// answered, one answered ahead of its submission included.
+    pub(super) fn wait_until_its_ticks_are_over(&self) {
+        self.helper
+            .registry
+            .frame_programs_of_the_helper()
+            .while_the_program_is_held(self.retained.program_id, || ());
+    }
+
+    /// The value the timeline of the member's target reached.
+    pub(super) fn value_its_target_reached(&self) -> u64 {
+        self.target
+            .completion_timeline
+            .as_ref()
+            .expect("a target whose writes signal")
+            .current_value()
+            .expect("the timeline reads")
+    }
+
     /// Wait until the GPU ran every tick of the member and the GPU times of
     /// each are read, so its next tick reads none: a software GPU reads them
     /// only once its whole queue is idle, which it never is while held back.
     fn wait_until_the_gpu_times_of_its_ticks_are_read(&self) {
+        self.wait_until_its_ticks_are_over();
         let host = self.helper.sandbox.host_inner();
         assert!(
             comes_to_hold(LONGEST_A_TEARDOWN_TAKES, || {
@@ -341,7 +361,7 @@ fn a_clock_with_on_its_beat(spec: ProjectClockSpec, depths: &[(&str, u32)]) -> A
 }
 
 /// Wait, at most `within`, until `holds` is true: whether it came to be.
-fn comes_to_hold(within: Duration, holds: impl Fn() -> bool) -> bool {
+pub(super) fn comes_to_hold(within: Duration, holds: impl Fn() -> bool) -> bool {
     let until = Instant::now() + within;
     while !holds() {
         if Instant::now() >= until {
@@ -355,7 +375,10 @@ fn comes_to_hold(within: Duration, holds: impl Fn() -> bool) -> bool {
 /// Have each of `members` tick twice, together, on `project`'s clock, the
 /// ledger compiling each collection as it opens rather than at a cutoff, so
 /// each is a member expected in the collections after.
-fn each_ticks_twice_together(project: &ProjectWithNodesOnTheBeat, members: &[&MemberOnTheBeat]) {
+pub(super) fn each_ticks_twice_together(
+    project: &ProjectWithNodesOnTheBeat,
+    members: &[&MemberOnTheBeat],
+) {
     for tick in 1..=2 {
         let ticking: Vec<_> = members
             .iter()
@@ -370,7 +393,7 @@ fn each_ticks_twice_together(project: &ProjectWithNodesOnTheBeat, members: &[&Me
 
 const LONGEST_A_TEARDOWN_TAKES: Duration = Duration::from_secs(2);
 
-const LONGEST_A_TICK_TAKES_TO_HAND_ITS_WORK_IN: Duration = Duration::from_secs(2);
+pub(super) const LONGEST_A_TICK_TAKES_TO_HAND_ITS_WORK_IN: Duration = Duration::from_secs(2);
 
 fn assert_it_runs_free_of_the_barrier(project_clock: &ProjectClock) {
     assert!(
@@ -609,7 +632,7 @@ fn one_tick_a_second() -> ProjectClockSpec {
 
 /// One draw each tick into a target handed off at its submit, through a kernel
 /// whose descriptor ring holds `slots`.
-fn a_draw_handed_off_at_its_submit_through_a_ring_of(slots: u32) -> WhatAMemberDraws {
+pub(super) fn a_draw_handed_off_at_its_submit_through_a_ring_of(slots: u32) -> WhatAMemberDraws {
     WhatAMemberDraws {
         target_side: SIDE,
         draws_each_tick: 1,
@@ -769,7 +792,7 @@ fn a_worker_whose_helper_was_given_up_on_as_it_ticked_holds_no_teardown() {
         let the_next_tick_pauses = Arc::clone(&the_next_tick_pauses);
         let the_paused_tick_saw_its_worker_leave =
             Arc::clone(&the_paused_tick_saw_its_worker_leave);
-        Arc::new(move |delta| {
+        Arc::new(move |delta, answer_at_its_collection| {
             if the_next_tick_pauses.swap(false, Ordering::AcqRel) {
                 paused_past_its_look.store(true, Ordering::Release);
                 let saw_its_worker_leave = comes_to_hold(LONGEST_A_TEARDOWN_TAKES, || {
@@ -783,7 +806,7 @@ fn a_worker_whose_helper_was_given_up_on_as_it_ticked_holds_no_teardown() {
                     .set(saw_its_worker_leave)
                     .expect("one tick pauses");
             }
-            tick_dispatch(delta)
+            tick_dispatch(delta, answer_at_its_collection)
         })
     });
     let staying = MemberOnTheBeat::of("staying", &project);

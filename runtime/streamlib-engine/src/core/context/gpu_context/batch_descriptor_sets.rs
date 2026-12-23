@@ -10,7 +10,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::GpuContext;
-use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
+    SurfaceCompletionSignaled, SurfaceCompletionTimeline,
+};
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot;
@@ -115,9 +117,18 @@ pub(super) enum WhatABatchWaitsFor {
 pub(super) fn writes_reserved_on_one_of<'timeline>(
     touched: impl IntoIterator<Item = &'timeline Arc<SurfaceCompletionTimeline>>,
 ) -> Option<WhatABatchWaitsFor> {
+    writes_reserved_besides_on_one_of(&[], touched)
+}
+
+/// [`writes_reserved_on_one_of`] for a submission of the compile that reserved each of `ours`,
+/// which it does not wait for.
+pub(super) fn writes_reserved_besides_on_one_of<'timeline>(
+    ours: &[SurfaceCompletionSignaled],
+    touched: impl IntoIterator<Item = &'timeline Arc<SurfaceCompletionTimeline>>,
+) -> Option<WhatABatchWaitsFor> {
     touched
         .into_iter()
-        .find(|completion_timeline| completion_timeline.a_write_is_reserved())
+        .find(|completion_timeline| completion_timeline.a_write_is_reserved_besides(ours))
         .map(|completion_timeline| {
             WhatABatchWaitsFor::TheWritesReservedOn(Arc::clone(completion_timeline))
         })
