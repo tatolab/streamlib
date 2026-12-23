@@ -18,6 +18,9 @@ const SOURCE: &str = "test pattern";
 const MASK: &str = "mask";
 const THE_MASK_S_IMPORT: u64 = 2;
 
+/// What a test does to the trace of a run that holds.
+type ChangeToTheTrace = fn(&mut FrameProgramTickRecords);
+
 const SUBMISSIONS: &str = "at most 2 queue submissions a tick";
 const HELD: &str = "no tick held";
 const CLAIMED_ONCE: &str = "each of the slower node's frames claimed once";
@@ -222,7 +225,7 @@ fn a_mask_s_tick_of_three_submissions_two_of_them_the_beat_s_holds_and_names_the
     assert_eq!(reading.queue_submissions.worst_tick.queue_submissions(), 2);
     let [submissions, ..] = reading.claims();
     for said in [
-        "not those of the types named off the beat (test pattern, mask)",
+        "but for those of the types named off the beat (test pattern, mask)",
         "tick 3, took 2: 2 naming it",
         "off the beat: mask 1",
     ] {
@@ -328,7 +331,7 @@ fn a_shared_submission_off_the_beat_names_every_node_of_it() {
 #[test]
 fn a_tick_is_held_by_a_wait_a_late_answer_an_unfinished_mask_or_not_running() {
     // Neither tick is the first to read its mask.
-    let holding: [(&str, fn(&mut FrameProgramTickRecords)); 5] = [
+    let holding: [(&str, ChangeToTheTrace); 5] = [
         ("blocked", |records| {
             let blocked = wait(COMPOSITOR, FRAME_PROGRAM_TICK_OP, 9, 1, 3.0);
             records.waits.push(blocked);
@@ -585,7 +588,7 @@ fn a_trace_with_no_tick_answered_or_no_slower_node_is_refused() {
 fn the_results_name_each_run_a_claim_does_not_hold_in() {
     let measured_from = |records: &FrameProgramTickRecords| {
         let mut measurement = measured(Vec::new(), false);
-        measurement.ticks_of_the_beat = Some(read(records));
+        measurement.ticks_of_the_beat = Some(Box::new(read(records)));
         StressProjectOutcome::Measured(measurement)
     };
     let holding = trace_of_a_run_that_holds();

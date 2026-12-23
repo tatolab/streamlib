@@ -133,7 +133,7 @@ pub struct StressProjectMeasurement {
     pub gpu_shared_with: Vec<String>,
     /// What each tick of the beat cost, when the run was asked to read it.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub ticks_of_the_beat: Option<TicksOfTheBeatReading>,
+    pub ticks_of_the_beat: Option<Box<TicksOfTheBeatReading>>,
 }
 
 impl StressProjectMeasurement {

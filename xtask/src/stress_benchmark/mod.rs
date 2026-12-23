@@ -697,7 +697,7 @@ fn run_one_stress_project(
     if settings.reads_the_ticks_of_the_beat {
         let reading = the_ticks_of_the_beat(&log, &window, settings)?;
         write_to(&out.join("ticks-of-the-beat.tsv"), reading.table())?;
-        measurement.ticks_of_the_beat = Some(reading);
+        measurement.ticks_of_the_beat = Some(Box::new(reading));
     }
     Ok(measurement)
 }

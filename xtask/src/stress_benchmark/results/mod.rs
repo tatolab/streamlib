@@ -120,7 +120,7 @@ impl StressBenchmarkResults {
             .zip(1..)
             .filter_map(|(outcome, run)| match outcome {
                 StressProjectOutcome::Measured(measurement) => {
-                    Some((run, measurement.ticks_of_the_beat.as_ref()?))
+                    Some((run, measurement.ticks_of_the_beat.as_deref()?))
                 }
                 StressProjectOutcome::Failed { .. } => None,
             })
