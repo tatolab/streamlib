@@ -274,15 +274,19 @@ struct ImportedFrameClaimed {
 /// The extent of the pixel buffer `surface_id` names, where a slot of a
 /// texture of `format`, created for at least `usage`, reads it through a copy:
 /// no texture is registered under the id, the pixel buffer holds the format's
-/// pixels, and `usage` only reads. `None` for any other frame.
+/// pixels, and `usage` names nothing a pass draws into or stores to. `None` for
+/// any other frame.
 fn extent_of_a_pixel_buffer_copied_to_be_sampled(
     host_gpu_context: &GpuContext,
     surface_id: &str,
     format: TextureFormat,
     usage: TextureUsages,
 ) -> Option<(u32, u32)> {
-    let only_reads = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC;
-    if !only_reads.contains(usage)
+    // `COPY_DST` rides every usage a declaration names, and a pass copying into
+    // the import is refused where it runs.
+    let read_through_a_copy =
+        TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC | TextureUsages::COPY_DST;
+    if !read_through_a_copy.contains(usage)
         || host_gpu_context
             .producer_registered_texture_for_surface_id(surface_id)
             .is_some()
