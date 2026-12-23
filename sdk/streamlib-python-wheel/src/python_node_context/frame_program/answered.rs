@@ -27,8 +27,15 @@ use super::super::pass_list_textures::{
     what_a_stand_in_names_as,
 };
 use super::super::submission_split::{Exchanged, SubmissionSplit, milliseconds};
-use super::frame::{FramePending, FrameRan};
+use super::frame::{
+    FrameAnImportRead, FrameNamedForAnImport, FramePending, FrameRan, ReadByOneImport,
+};
+use super::frames_named_for_one_import::FramesNamedForOneImport;
 use super::handles::{DeclarationOfAProgram, PythonFrameProgramGpuTimes, extent_shifted};
+use super::pixel_buffers_read::{
+    TickReadingPixelBuffers, surface_ids_a_tick_may_have_read,
+    surface_ids_of_the_pixel_buffers_read_after,
+};
 use super::{
     FrameOneExportPublished, FrameProgramDeclared, FrameProgramState, FramesTheLatestFrameExported,
     HandleOfAnExportedFrame, PassNamesOfATick, PythonFrameProgram, TICKS_WHOSE_PASS_NAMES_ARE_KEPT,
@@ -111,6 +118,15 @@ pub(crate) fn why_a_tick_was_refused(
             "the kernel {} runs was released since the program was declared; declare it again",
             pass()
         ),
+        Some(FrameProgramTickRefusal::RunRefused)
+            if answered.refused_subject != FRAME_PROGRAM_ANSWER_NAMES_NONE =>
+        {
+            format!(
+                "the engine could not copy the frame imported for {} into the texture its \
+                 passes sample; the engine's log names why",
+                import()
+            )
+        }
         Some(FrameProgramTickRefusal::RunRefused) => format!(
             "the engine refused to run {}; the engine's log names why",
             pass()
@@ -163,6 +179,65 @@ fn the_resource_a_refusal_names<'declared>(
         .map(|named| named.name())
 }
 
+/// What each of `import_slots` read in the tick `answered` answers, which named
+/// `imported`, each frame by the surface id it was named by, as
+/// `frames_named_for_each_import` holds it; a frame nobody named is logged.
+///
+/// The id comes from the naming rather than from the claim table row the answer
+/// carries: the row may be leased to another slot since, and is in no table
+/// this helper holds for a frame it acquired itself.
+fn read_by_each_import(
+    answered: &FrameProgramTickAnswered,
+    imported: Vec<Option<FrameNamedForAnImport>>,
+    import_slots: &[String],
+    frames_named_for_each_import: &mut [FramesNamedForOneImport],
+) -> Vec<ReadByOneImport> {
+    import_slots
+        .iter()
+        .zip(frames_named_for_each_import)
+        .zip(imported)
+        .zip(&answered.imports_read)
+        .map(|(((import, named), named_this_tick), read)| {
+            if let Some(this_frame) = named_this_tick {
+                named.note_named(this_frame);
+            }
+            let read = if read.names_the_same_frame_as(&FrameProgramDeltaImportedSlot::NONE) {
+                FrameAnImportRead::NoFrame
+            } else if let Some(surface_id) = named.surface_id_of_the_frame_read(read) {
+                FrameAnImportRead::Named { surface_id }
+            } else {
+                tracing::error!(
+                    tick = answered.tick,
+                    import = resource_named(import),
+                    pool = format!("{:032x}", u128::from_be_bytes(read.pool)),
+                    slot = read.slot,
+                    generation = read.generation,
+                    "an import of a frame program read a frame this node never named"
+                );
+                FrameAnImportRead::NamedByNobody(*read)
+            };
+            ReadByOneImport {
+                import: import.clone(),
+                read,
+            }
+        })
+        .collect()
+}
+
+/// Note the frames `imported` names for each imported slot in
+/// `frames_named_for_each_import`: the engine may have run the tick naming
+/// them, and a later one read one of them.
+fn note_the_frames_of_a_tick_never_answered(
+    imported: Vec<Option<FrameNamedForAnImport>>,
+    frames_named_for_each_import: &mut [FramesNamedForOneImport],
+) {
+    for (named, frame) in frames_named_for_each_import.iter_mut().zip(imported) {
+        if let Some(frame) = frame {
+            named.note_named_in_a_tick_never_answered(frame);
+        }
+    }
+}
+
 impl PythonFrameProgram {
     /// Keep `arena`, which no frame holds any more, for the next frame to
     /// copy the held arena into.
@@ -176,9 +251,11 @@ impl PythonFrameProgram {
     /// stale or invalidated raises `FrameProgramRefused`. A frame that ran
     /// or was dropped leaves its values for the next frame; the GPU times an
     /// answer carries are handed over by the first frame that runs from it
-    /// on. Every write a tensor library made to a surface the program binds,
-    /// or a selector of it can choose, is ordered ahead of the tick first, as
-    /// a pass list orders it ahead of its run.
+    /// on. The pixel buffers an answer names the GPU reading after it are noted
+    /// for a CPU write of one to wait for, whatever became of the declaration
+    /// meanwhile. Every write a tensor library made to a surface the program
+    /// binds, or a selector of it can choose, is ordered ahead of the tick
+    /// first, as a pass list orders it ahead of its run.
     pub(super) fn run_a_frame(
         &self,
         python: Python<'_>,
@@ -187,7 +264,15 @@ impl PythonFrameProgram {
         let frame_number = crate::python_helper_scheduling_loop::the_frame_this_helper_runs()
             .map_or(0, std::num::NonZeroU64::get);
         let beat_tick = beat_tick_of_the_run_in_progress();
-        let (channel, delta, tick, bound_surface_handles) = {
+        let (
+            channel,
+            delta,
+            tick,
+            bound_surface_handles,
+            resources_named_by,
+            import_slots,
+            frames_named_for_each_import,
+        ) = {
             let mut state = self.state.lock();
             let Some(declared) = state
                 .declared
@@ -219,6 +304,9 @@ impl PythonFrameProgram {
             let bound_surface_handles = Arc::clone(&declared.handles_each_frame_orders);
             let channel = Arc::clone(&declared.channel);
             let pass_names = Arc::clone(&declared.pass_names);
+            let resources_named_by = Arc::clone(&declared.resources_named_by);
+            let import_slots = Arc::clone(&declared.import_slots);
+            let frames_named_for_each_import = Arc::clone(&declared.frames_named_for_each_import);
             state.ticks += 1;
             let tick = state.ticks;
             state
@@ -227,17 +315,85 @@ impl PythonFrameProgram {
             while state.pass_names_of_recent_ticks.len() > TICKS_WHOSE_PASS_NAMES_ARE_KEPT {
                 state.pass_names_of_recent_ticks.pop_front();
             }
-            (channel, delta, tick, bound_surface_handles)
+            (
+                channel,
+                delta,
+                tick,
+                bound_surface_handles,
+                resources_named_by,
+                import_slots,
+                frames_named_for_each_import,
+            )
         };
         order_tensor_device_writes_ahead_of_the_kernel(python, &bound_surface_handles)?;
         let (arena, imported) = (&pending.held.arena, &pending.imported);
-        let (answered, exchanged) = Exchanged::around(|| {
+        let ran = Exchanged::around(|| {
             python.detach(|| {
                 channel.run_a_tick(|written| delta.write_into(written, tick, arena, imported))
             })
-        })
-        .map_err(|failure| self.refused(format_args!("tick {tick} did not run: {failure}")))?;
+        });
+        // A run may be refused after its submission, as by a wait that runs
+        // out, and its answer then names no pixel buffer the GPU still reads.
+        let may_read_what_no_answer_names = match &ran {
+            Ok((answered, _)) => answered.refusal() == Some(FrameProgramTickRefusal::RunRefused),
+            Err(_) => true,
+        };
+        if may_read_what_no_answer_names {
+            self.exchange_client()?
+                .note_the_surfaces_of_a_tick_no_answer_named_the_reads_of(
+                    surface_ids_a_tick_may_have_read(
+                        &resources_named_by,
+                        &import_slots,
+                        &pending.imported,
+                        &frames_named_for_each_import.lock(),
+                    ),
+                );
+        }
+        let (answered, exchanged) = match ran {
+            Ok(ran) => ran,
+            Err(failure) => {
+                note_the_frames_of_a_tick_never_answered(
+                    pending.imported,
+                    &mut frames_named_for_each_import.lock(),
+                );
+                return Err(self.refused(format_args!("tick {tick} was not answered: {failure}")));
+            }
+        };
+        let (read_by_each_import, pixel_buffers_read) = {
+            let mut frames_named_for_each_import = frames_named_for_each_import.lock();
+            let read_by_each_import = match answered.outcome() {
+                Some(FrameProgramTickOutcome::Submitted | FrameProgramTickOutcome::Completed) => {
+                    read_by_each_import(
+                        &answered,
+                        pending.imported,
+                        &import_slots,
+                        &mut frames_named_for_each_import,
+                    )
+                }
+                _ => Vec::new(),
+            };
+            let pixel_buffers_read = surface_ids_of_the_pixel_buffers_read_after(
+                &answered,
+                &resources_named_by,
+                &read_by_each_import,
+                &frames_named_for_each_import,
+            );
+            (read_by_each_import, pixel_buffers_read)
+        };
         let mut state = self.state.lock();
+        let latest_completed_batch = state.latest_batch_found_complete_by(&answered);
+        if !pixel_buffers_read.is_empty() {
+            state.keep_a_tick_reading_pixel_buffers(TickReadingPixelBuffers {
+                tick,
+                batch_number: answered.batch_number,
+            });
+        }
+        self.exchange_client()?
+            .note_the_pixel_buffers_a_tick_reads_after_its_answer(
+                answered.batch_number,
+                latest_completed_batch,
+                pixel_buffers_read,
+            );
         let FrameProgramState {
             declared,
             pass_names_of_recent_ticks,
@@ -299,6 +455,7 @@ impl PythonFrameProgram {
                         answered.host_waits_on_gpu_work_in_the_submission_ns,
                     ),
                     frames_in_flight: answered.frames_in_flight,
+                    read_by_each_import,
                     split: SubmissionSplit {
                         cpu_ms_through_the_submit: Some(milliseconds(
                             answered.cpu_ns_through_the_submit,
@@ -571,7 +728,7 @@ impl DeltaOfAFrame {
         delta: &mut FrameProgramDelta,
         tick: u64,
         arena: &[u8],
-        imported: &[Option<FrameProgramDeltaImportedSlot>],
+        imported: &[Option<FrameNamedForAnImport>],
     ) {
         delta.program_id = self.program_id;
         delta.epoch = self.epoch;
@@ -584,7 +741,11 @@ impl DeltaOfAFrame {
         delta.pass_enabled = self.enabled;
         delta.history_reset = self.history_reset;
         for (slot, imported) in delta.imported.iter_mut().zip(imported) {
-            *slot = imported.unwrap_or(FrameProgramDeltaImportedSlot::NONE);
+            *slot = imported
+                .as_ref()
+                .map_or(FrameProgramDeltaImportedSlot::NONE, |named| {
+                    named.in_the_delta
+                });
         }
         if let Some(written) = delta.arena.get_mut(..arena.len()) {
             written.copy_from_slice(arena);

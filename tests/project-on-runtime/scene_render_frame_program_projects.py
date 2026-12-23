@@ -4,7 +4,7 @@
 """The stand-in scene drawn by Scene Render from a camera that stands still, each frame recorded,
 into the node that reports the picture it holds steady at each size: at one width, or another;
 or with a video playing into a camera card of the scene, into the node that reports how many of
-its pictures differ; or with new face points arriving each tick. And the virtual set with 50
+its pictures differ, or a video one frame of which the GPU holds back; or with new face points arriving each tick. And the virtual set with 50
 cubes, each with a Preview Surface of its own, drawn from a camera orbiting it."""
 
 import hashlib
@@ -14,6 +14,10 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from scene_render_card_held_back_probes import (
+    PlaysAVideoWithOneFrameHeldBack,
+    ReportsEachColorTheCardTurnsTo,
+)
 from scene_render_frame_program_probes import (
     PlaysAVideo,
     ReportsEachSteadyPicture,
@@ -81,6 +85,20 @@ def the_stand_in_scene_with_a_video_playing_into_its_camera_card(comp_builder: C
     differing = comp_builder.add(ReportsHowManyPicturesDiffer, name="differing")
     comp_builder.connect(video.output("video"), scene_render.input("cards.0.video"))
     comp_builder.connect(scene_render.output("render"), differing.input("picture"))
+
+
+@graph_generator
+def the_stand_in_scene_with_a_held_back_frame_in_its_camera_card(comp_builder: CompBuilder) -> None:
+    """The stand-in scene drawn with a video, one frame of which the GPU holds back, and its mask
+    in its camera card, into the node that reports each color the card turns to."""
+    scene_render = the_stand_in_scene_drawn(
+        comp_builder, FIRST_WIDTH, **{"cards.0.prim": CAMERA_CARD_PATH, "bloom": False}
+    )
+    video = comp_builder.add(PlaysAVideoWithOneFrameHeldBack, name="video")
+    colors = comp_builder.add(ReportsEachColorTheCardTurnsTo, name="colors")
+    comp_builder.connect(video.output("video"), scene_render.input("cards.0.video"))
+    comp_builder.connect(video.output("mask"), scene_render.input("cards.0.mask"))
+    comp_builder.connect(scene_render.output("render"), colors.input("picture"))
 
 
 @graph_generator

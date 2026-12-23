@@ -9,12 +9,18 @@
 //! such. A frame read is claimed against its producer's reuse while its
 //! reader names it, and until the last tick reading it completes.
 
+use std::sync::Arc;
+
 use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
+use super::a_retained_program_across_frames_tests::{
+    a_blue_painting, register_the_blue_paint, release,
+};
 use super::a_retained_program_s_batches_tests::{GpuHeldBack, read_until_no_list_runs};
 use super::retained_frame_program_under_test::{
     BLUE, CYAN_RGBA, GREEN, HelperDeclaringPrograms, MAGENTA_RGBA, RED, a_camera_frame_painted,
     a_delta_of, a_draw, a_draw_pass, a_fixed_square, a_program, a_registered_texture, a_surface,
-    an_imported_texture, an_imported_texture_created_for, generation_of, importing, refusal_of,
+    an_imported_texture, an_imported_texture_created_for, generation_of, importing, paint_once,
+    refusal_of,
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_sandbox_test_fixture::a_gpu;
@@ -31,6 +37,7 @@ use crate::iceoryx2::{
     FrameProgramDelta, FrameProgramTickOutcome, FrameProgramTickRefusal,
     GpuPoolSlotFrameDescriptorBody,
 };
+use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const SIDE: u32 = 64;
 
@@ -240,7 +247,11 @@ fn a_frame_created_for_less_than_its_slot_s_usage_is_refused() {
         GpuContextLimitedAccess::new(gpu),
     );
     let _seen = a_registered_texture(&helper.sandbox, "asking-seen", SIDE);
-    let frame = a_sampled_bgra8_frame_exported(&helper);
+    let frame = a_bgra8_frame_exported(
+        &helper,
+        "narrow-camera",
+        &["render_attachment", "texture_binding"],
+    );
     assert!(
         !texture_of_the_frame_was_created_for(&helper, &frame, TextureUsages::STORAGE_BINDING),
         "the bgra8 frame is exported for sampling, not to be stored to"
@@ -265,13 +276,75 @@ fn a_frame_created_for_less_than_its_slot_s_usage_is_refused() {
     );
 }
 
-/// The frame of the node output pool `narrow-camera`, `SIDE`² bgra8 drawn
-/// into and exported for sampling, which a one-shot drew.
-fn a_sampled_bgra8_frame_exported(
+/// A slot that only samples reads a frame its node did not create to be
+/// sampled, through a copy, and the next one, which it did, as it is: a node
+/// that names no `texture_binding` for its picture is read all the same.
+///
+/// Red with a slot of a texture taking only a frame created for its usage: the
+/// first tick is refused, its frame of another shape. Red with the copy at the
+/// head of the tick left out: the first tick samples a texture nothing wrote.
+#[test]
+fn a_frame_not_created_to_be_sampled_is_sampled_through_a_copy() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let helper = HelperDeclaringPrograms::of_the_node_over(
+        "copying_reader",
+        GpuContextLimitedAccess::new(gpu),
+    );
+    let _seen = a_registered_texture(&helper.sandbox, "copied-seen", SIDE);
+    let only_drawn_into =
+        a_bgra8_frame_exported(&helper, "drawn-into-camera", &["render_attachment"]);
+    assert!(
+        !texture_of_the_frame_was_created_for(
+            &helper,
+            &only_drawn_into,
+            TextureUsages::TEXTURE_BINDING
+        ),
+        "the bgra8 frame is exported to be drawn into, not sampled"
+    );
+    let sampled = a_bgra8_frame_exported(
+        &helper,
+        "narrow-camera",
+        &["render_attachment", "texture_binding"],
+    );
+    let reader =
+        a_reader_of_a_camera_frame_in(&helper, "copying reader", "bgra8_unorm", "copied-seen");
+    for (tick, frame, why) in [
+        (1, &only_drawn_into, "the frame only drawn into, inverted"),
+        (2, &sampled, "the frame created to be sampled, inverted"),
+    ] {
+        paint_seen_over(&helper, "copied-seen");
+        let mut delta = a_delta_of(&reader, tick);
+        delta.imported[0] = importing(frame, generation_of(frame));
+        helper.tick_ran(&delta);
+        helper.assert_every_pixel_of_is(
+            "copied-seen",
+            [255 - RED_OF_AN_EXPORTED_BGRA8_FRAME, 255, 255, 255],
+            why,
+        );
+    }
+}
+
+/// Draw blue over the registered texture `seen`, so what a tick drew into it
+/// before is not taken for what the next one draws.
+fn paint_seen_over(helper: &HelperDeclaringPrograms, seen: &str) {
+    paint_once(helper, a_surface(seen), BLUE, SIDE);
+}
+
+/// The unorm8 red of every pixel of an [`a_bgra8_frame_exported`].
+const RED_OF_AN_EXPORTED_BGRA8_FRAME: u8 = 200;
+
+/// The frame of the node output pool `output_pool_key`, `SIDE`² bgra8 created
+/// for `usage`, which a one-shot drew.
+fn a_bgra8_frame_exported(
     helper: &HelperDeclaringPrograms,
+    output_pool_key: &str,
+    usage: &[&str],
 ) -> EscalateResponseGpuPoolSlotFrame {
-    let mut registration =
-        register_from_slang("narrow-bgra8-paint", &frame_number_fragment_slang(200));
+    let mut registration = register_from_slang(
+        "narrow-bgra8-paint",
+        &frame_number_fragment_slang(RED_OF_AN_EXPORTED_BGRA8_FRAME),
+    );
     registration.pipeline_state.attachment_color_formats = vec!["bgra8_unorm".to_string()];
     let kernel_id =
         register_graphics_kernel_or_panic(&helper.sandbox, &helper.registry, registration)
@@ -280,15 +353,12 @@ fn a_sampled_bgra8_frame_exported(
         "unused",
         vec![EscalateRequestFrameProgramResource::Export(
             EscalateRequestExportedTexture {
-                output_pool_key: "narrow-camera".to_string(),
+                output_pool_key: output_pool_key.to_string(),
                 rotation_depth: 1,
                 shape: EscalateRequestTextureShapeDeclared {
                     extent_rule: a_fixed_square(SIDE),
                     format: "bgra8_unorm".to_string(),
-                    usage: vec![
-                        "render_attachment".to_string(),
-                        "texture_binding".to_string(),
-                    ],
+                    usage: usage.iter().map(|usage| usage.to_string()).collect(),
                 },
             },
         )],
@@ -407,6 +477,80 @@ fn an_imported_frame_is_claimed_until_the_tick_reading_it_completes() {
         SurfaceClaimedAgainstProducerReuse::claims_of_the_frame(&surface_id_of(&next)),
         ClaimsOfOneFrame { taken: 1, held: 1 },
         "the frame the reader names now is held"
+    );
+}
+
+/// A program running a compute kernel lets go of the frame it last read as
+/// its helper releases the kernel, never ticked again: while the GPU still
+/// reads the frame the claim lives, the release waiting for none of it, and
+/// once the tick reading it completes the producer has its slot again.
+///
+/// Red with the release leaving the program alone: the frame stays claimed
+/// until the helper ends.
+#[test]
+fn a_program_whose_kernel_is_released_lets_go_of_the_frame_it_last_read() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let helper = HelperDeclaringPrograms::of_the_node_over(
+        "reader_whose_kernel_is_released",
+        GpuContextLimitedAccess::new(gpu),
+    );
+    let _seen = picture_whose_writes_signal(&helper.sandbox, "released-reader-seen");
+    let kernel_id = register_the_blue_paint(&helper);
+    let (mut request, painted) = a_blue_painting(
+        &helper,
+        "released reader",
+        &kernel_id,
+        "released-reader-paint",
+    );
+    helper
+        .sandbox
+        .escalate(|full| {
+            let completion_timeline =
+                HostVulkanTimelineSemaphore::new(full.host_vulkan_device_arc()?.device(), 0)?;
+            full.register_texture_with_completion_timeline(
+                "released-reader-paint",
+                painted.texture().clone(),
+                Some(Arc::new(completion_timeline)),
+            );
+            Ok(())
+        })
+        .expect("a storage image whose writes signal");
+    request.resources.push(an_imported_texture("rgba8_unorm"));
+    request.resources.push(a_surface("released-reader-seen"));
+    request.passes.push(a_draw_pass(a_draw(
+        &helper.invert,
+        2,
+        Some(1),
+        None,
+        a_fixed_square(SIDE),
+    )));
+    let frame = a_camera_frame_painted(&helper, RED);
+    let kept = helper.declare_ok(request);
+    let claims_before = SurfaceClaimedAgainstProducerReuse::held_in_this_process();
+
+    let held_back = GpuHeldBack::holding_the_next_list_of(&helper);
+    let gpu_held = held_back.guard();
+    let mut delta = a_delta_of(&kept, 1);
+    delta.imported[0] = importing(&frame, generation_of(&frame));
+    assert_eq!(
+        helper.tick_ran(&delta).outcome(),
+        Some(FrameProgramTickOutcome::Submitted),
+        "the tick is answered while the GPU is held back"
+    );
+    release(&helper, &kernel_id);
+    assert_eq!(
+        SurfaceClaimedAgainstProducerReuse::held_in_this_process(),
+        claims_before + 1,
+        "the frame stays claimed while the GPU reads it"
+    );
+
+    gpu_held.let_go();
+    read_until_no_list_runs(&helper);
+    assert_eq!(
+        SurfaceClaimedAgainstProducerReuse::held_in_this_process(),
+        claims_before,
+        "a program that runs no more keeps no frame from its producer"
     );
 }
 

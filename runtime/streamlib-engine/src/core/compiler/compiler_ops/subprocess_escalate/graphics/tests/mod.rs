@@ -146,7 +146,11 @@ mod a_tick_answered_while_the_escalate_worker_is_held_tests;
 mod a_tick_refused_for_its_values_tests;
 #[cfg(target_os = "linux")]
 mod a_write_being_submitted_is_read_with_its_layout_tests;
+#[cfg(target_os = "linux")]
+mod an_answer_before_the_submission_names_the_frames_read_tests;
 mod an_export_left_in_the_layout_its_readers_read_it_in_tests;
+#[cfg(target_os = "linux")]
+mod an_import_of_a_frame_of_either_kind_tests;
 mod batches_held_back_under_test;
 mod binding_planner_tests;
 #[cfg(target_os = "linux")]

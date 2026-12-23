@@ -14,7 +14,7 @@ use streamlib::sdk::context::GpuPoolSlotFrameDescriptorBody;
 use streamlib::sdk::iceoryx2::{FrameProgramChannelServiceNames, Iceoryx2Node};
 use streamlib_surface_client::published_frame_id_of_pool_slot;
 
-use super::HelperProcessGpuExchangeClient;
+use super::{EngineThreadRunningABatch, HelperProcessGpuExchangeClient};
 use crate::helper_process_frame_program_channel::HelperProcessFrameProgramChannel;
 
 impl HelperProcessGpuExchangeClient {
@@ -83,6 +83,46 @@ impl HelperProcessGpuExchangeClient {
             *opened = Some(Arc::clone(&channel));
             Ok(channel)
         })
+    }
+
+    /// Note what a tick's answer names, for a CPU write of a pixel buffer to
+    /// wait on: the ticks through `latest_completed_batch`, one that read a
+    /// pixel buffer, read none any more, and the tick's own `batch_number` reads
+    /// each of `pixel_buffers`.
+    pub(crate) fn note_the_pixel_buffers_a_tick_reads_after_its_answer(
+        &self,
+        batch_number: u64,
+        latest_completed_batch: Option<u64>,
+        pixel_buffers: Vec<String>,
+    ) {
+        self.pixel_buffer_reads_of_this_helpers_lists
+            .note_an_answer(
+                EngineThreadRunningABatch::FrameProgramWorker,
+                Some(batch_number),
+                latest_completed_batch,
+                pixel_buffers,
+            );
+    }
+
+    /// Note that a tick the engine never answered, or refused once it may have
+    /// submitted it, named each of `surface_ids`: the next CPU write of one that
+    /// is a pixel buffer waits for the copies the engine may have started.
+    pub(crate) fn note_the_surfaces_of_a_tick_no_answer_named_the_reads_of(
+        &self,
+        surface_ids: Vec<String>,
+    ) {
+        self.pixel_buffer_reads_of_this_helpers_lists
+            .note_a_run_no_answer_named_the_reads_of(
+                EngineThreadRunningABatch::FrameProgramWorker,
+                surface_ids,
+            );
+    }
+
+    /// How many pixel buffers this helper keeps with the batch reading each.
+    #[cfg(test)]
+    pub(crate) fn pixel_buffers_kept_with_their_batch(&self) -> usize {
+        self.pixel_buffer_reads_of_this_helpers_lists
+            .pixel_buffers_kept()
     }
 
     /// Adopt the hand-over of `claim_table`, the claim table of `pool`,

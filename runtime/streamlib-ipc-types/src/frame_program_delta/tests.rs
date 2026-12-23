@@ -44,10 +44,10 @@ fn a_frame_program_delta_is_its_header_resets_imports_and_arena_at_their_offsets
 }
 
 #[test]
-fn a_frame_program_tick_answer_is_its_outcome_refusal_timings_socket_bytes_exports_and_gpu_times_at_their_offsets()
+fn a_frame_program_tick_answer_is_its_outcome_refusal_timings_socket_bytes_exports_gpu_times_imports_and_pixel_buffers_read_at_their_offsets()
  {
     use std::mem::offset_of;
-    assert_eq!(std::mem::size_of::<FrameProgramTickAnswered>(), 2_024);
+    assert_eq!(std::mem::size_of::<FrameProgramTickAnswered>(), 2_568);
     assert_eq!(std::mem::align_of::<FrameProgramTickAnswered>(), 8);
     assert_eq!(
         [
@@ -84,10 +84,15 @@ fn a_frame_program_tick_answer_is_its_outcome_refusal_timings_socket_bytes_expor
             ),
             offset_of!(FrameProgramTickAnswered, exported),
             offset_of!(FrameProgramTickAnswered, gpu_times),
+            offset_of!(FrameProgramTickAnswered, imports_read),
+            offset_of!(
+                FrameProgramTickAnswered,
+                pixel_buffers_read_after_the_answer
+            ),
         ],
         [
             0, 8, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 64, 72, 80, 88, 96, 104, 112, 120,
-            128, 136, 488
+            128, 136, 488, 2_024, 2_536
         ]
     );
     assert_eq!(
@@ -417,5 +422,62 @@ fn a_group_count_is_made_of_its_three_counts_in_order() {
     assert_eq!(
         FrameProgramGroupCount::from((4, 2, 1)),
         FrameProgramGroupCount { x: 4, y: 2, z: 1 }
+    );
+}
+
+/// Two slots name one frame by its pool, slot and generation, though one may
+/// be read as the frame before it.
+///
+/// Red with whole slots compared: the frame an answer names is not the one a
+/// delta named ready-or-previous. Red with the generation left out: the next
+/// frame of a slot is taken for the one before.
+#[test]
+fn slots_name_one_frame_by_its_pool_slot_and_generation() {
+    let named = FrameProgramDeltaImportedSlot {
+        pool: [9; 16],
+        slot: 3,
+        ready_or_previous: 1,
+        generation: 41,
+    };
+    let read_as_it_is = FrameProgramDeltaImportedSlot {
+        ready_or_previous: 0,
+        ..named
+    };
+    assert!(named.names_the_same_frame_as(&read_as_it_is));
+    for another_frame in [
+        FrameProgramDeltaImportedSlot {
+            pool: [8; 16],
+            ..named
+        },
+        FrameProgramDeltaImportedSlot { slot: 4, ..named },
+        FrameProgramDeltaImportedSlot {
+            generation: 42,
+            ..named
+        },
+    ] {
+        assert!(!named.names_the_same_frame_as(&another_frame));
+    }
+}
+
+/// An answer naming no pixel buffer names none, the place 0 among them, and
+/// one naming some names those before the first unfilled entry.
+///
+/// Red with the entries an answer starts from zeroed: every answer names the
+/// program's first resource.
+#[test]
+fn an_answer_names_the_pixel_buffers_read_after_it_and_no_others() {
+    let mut answered = FrameProgramTickAnswered::of(1, 2, 3, FrameProgramTickOutcome::Submitted);
+    let named = |answered: &FrameProgramTickAnswered| -> Vec<u32> {
+        answered
+            .resources_of_the_pixel_buffers_read_after_the_answer()
+            .collect()
+    };
+    assert_eq!(named(&answered), Vec::<u32>::new());
+    answered.pixel_buffers_read_after_the_answer[..2].copy_from_slice(&[5, 0]);
+    assert_eq!(named(&answered), vec![5, 0]);
+    answered.pixel_buffers_read_after_the_answer = [4; FRAME_PROGRAM_ANSWER_PIXEL_BUFFERS_READ];
+    assert_eq!(
+        named(&answered),
+        vec![4; FRAME_PROGRAM_ANSWER_PIXEL_BUFFERS_READ]
     );
 }

@@ -322,8 +322,10 @@ impl Runner {
                     let (ended, kind) = (comp.has_ended(), start_refusal.kind);
                     let then = if ended {
                         "ending it"
-                    } else if kind.is_a_refused_start_the_runtime_makes_again() {
+                    } else if kind.is_a_refused_start_this_runtime_makes_again() {
                         "holding it loaded and starting it again by itself"
+                    } else if kind.is_a_refused_start_the_runtime_makes_again() {
+                        "holding it loaded until the runtime is restarted"
                     } else {
                         "holding it from its document"
                     };

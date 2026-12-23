@@ -144,6 +144,7 @@ fn a_failure_reads_back_with_its_kind_and_one_recorded_before_kinds_reads_as_a_r
         ProjectFailureKind::ProjectShuttingDown,
         ProjectFailureKind::GraphEditsHeldOpen,
         ProjectFailureKind::GpuContextNotMade,
+        ProjectFailureKind::GpuLost,
         ProjectFailureKind::ProjectClockNotRunnable,
         ProjectFailureKind::ProjectClockBoardNotMade,
         ProjectFailureKind::GraphCompileFailed,
@@ -203,6 +204,7 @@ fn a_record_whose_start_was_refused_starts_again_by_itself_until_its_project_clo
     for kind in [
         ProjectFailureKind::GraphEditsHeldOpen,
         ProjectFailureKind::GpuContextNotMade,
+        ProjectFailureKind::GpuLost,
         ProjectFailureKind::ProjectClockNotRunnable,
         ProjectFailureKind::ProjectClockBoardNotMade,
         ProjectFailureKind::GraphCompileFailed,

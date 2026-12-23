@@ -137,12 +137,17 @@ def test_a_cards_frames_are_copied_in_ahead_of_the_passes_in_the_frames_one_batc
 
 
 @pytest.mark.parametrize(
-    ("refusing", "raised"),
-    [("batch", RuntimeError), ("pool r32_float", RuntimeError), ("past the budget", FrameDroppedStandIn)],
+    ("refusing", "raised", "shown_after"),
+    [
+        ("batch", RuntimeError, "video-1"),
+        ("pool r32_float", RuntimeError, "video-1"),
+        # A dropped frame's picture is copied in by the frame after it.
+        ("past the budget", FrameDroppedStandIn, "video-2"),
+    ],
     ids=["the batch", "the depth picture's texture", "two frames on the GPU already"],
 )
 def test_a_frame_that_fails_after_its_landing_leaves_no_card_frame_held_whose_texture_missed_its_copy(
-    tmp_path: Path, refusing: str, raised: "type[BaseException]"
+    tmp_path: Path, refusing: str, raised: "type[BaseException]", shown_after: str
 ):
     video = Frame("video-1")
     cards = ValueInput([CardElement("/World/Guest", video=video)])
@@ -161,9 +166,8 @@ def test_a_frame_that_fails_after_its_landing_leaves_no_card_frame_held_whose_te
     each_frame(ctx)
 
     shown = color_kernel.draws[-1]["bindings"]["card_video_0"]
-    assert shown is shown_first and shown.copied_from == "video-1", (
-        "the frame that failed after its landing is not shown: its texture never received it"
-    )
+    assert shown.copied_from == shown_after, "a texture that never received its copy is not shown"
+    assert (shown is shown_first) == (shown_after == "video-1")
 
 
 def test_a_frame_whose_targets_are_refused_after_its_landing_leaves_no_card_frame_held_whose_texture_missed_its_copy(
@@ -188,8 +192,8 @@ def test_a_frame_whose_targets_are_refused_after_its_landing_leaves_no_card_fram
     each_frame(ctx)
 
     shown = color_kernel.draws[-1]["bindings"]["card_video_0"]
-    assert shown is shown_first and shown.copied_from == "video-1", (
-        "the frame refused after its landing is not shown: its texture never received it"
+    assert shown is not shown_first and shown.copied_from == "video-2", (
+        "the frame that drew nothing copied nothing in, so the one after it does"
     )
 
 
@@ -355,7 +359,7 @@ def test_a_landing_put_back_has_the_next_frame_land_in_the_texture_it_named():
         if number == 2:
             card_images.undo_this_landing()
         else:
-            card_images.landed()
+            card_images.landed(card_images.imported.get)
     assert landed_in[3] is landed_in[2], "the frame after the one put back lands where it would have"
     kept = [each for number, each in enumerate(landed_in) if number != 2]
     assert len({id(each) for each in kept[:CARD_VIDEO_FRAMES_HELD]}) == CARD_VIDEO_FRAMES_HELD

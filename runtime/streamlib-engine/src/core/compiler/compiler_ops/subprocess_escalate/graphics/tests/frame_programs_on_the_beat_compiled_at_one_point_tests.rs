@@ -74,6 +74,15 @@ impl ProjectWithNodesOnTheBeat {
         Self::run_by(a_clock_with_on_its_beat(a_stepped_clock(), depths, links))
     }
 
+    /// [`Self::stepping`], its GPU told of no clock: an import not ready is
+    /// read as on a free clock, by the frame before it.
+    pub(super) fn stepping_on_a_gpu_that_waits_for_no_frame(depths: &[(&str, u32)]) -> Self {
+        Self {
+            clock: a_stepped_clock_with_on_its_beat(depths),
+            gpu: a_gpu(),
+        }
+    }
+
     /// Have the compile point compile each collection the rest of whose
     /// members finished the step, all of them where `every_other_finished`
     /// and none where not, until each tick of `ticking` is answered.

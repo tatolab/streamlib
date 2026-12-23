@@ -90,11 +90,11 @@ struct FrameProgramOfOneEpoch {
 }
 
 /// A tick that ran, by the batch it submitted, the tick's number and the
-/// place of each pass it ran.
+/// place of each pass it ran, as [`PassListRun::passes_run`] names them.
 struct TickAwaitingItsGpuTimes {
     batch_number: u64,
     tick: u64,
-    passes_run: Vec<usize>,
+    passes_run: Vec<Option<usize>>,
 }
 
 /// The ticks whose GPU times one program keeps waiting for, at most: a
@@ -205,6 +205,30 @@ impl FrameProgramsOfOneHelper {
         self.versions_noted_of_the_latest_tick.take()
     }
 
+    /// Have each program resolved against a registration the helper has
+    /// released run no more, letting go of the frames its imports last read:
+    /// one never ticked again would keep them from their producers. A tick
+    /// under way is submitted first, without the members its compile waits
+    /// for.
+    pub(crate) fn invalidate_each_resolved_against_a_registration_released(
+        &self,
+        registry: &EscalateHandleRegistry,
+    ) {
+        let programs: Vec<_> = self.locked_by_program_id().values().cloned().collect();
+        for program in programs {
+            let mut program = self.lock_what_a_tick_holds(&program);
+            let FrameProgramRetained {
+                name,
+                current,
+                invalidated,
+                ..
+            } = &mut *program;
+            if let Some(current) = current {
+                invalidate_once_a_registration_was_released(name, current, invalidated, registry);
+            }
+        }
+    }
+
     /// Let go of every program, as the helper's teardown does.
     pub(crate) fn let_go_of_every_program(&self) {
         self.locked_by_program_id().clear();
@@ -299,6 +323,40 @@ impl FrameProgramsOfOneHelper {
         self.locked_names_held_by_program_id()
             .insert(program_id, names);
     }
+}
+
+/// Have `current`, the declaration the program `name` runs, run no more once
+/// a registration it was resolved against was released: `invalidated` names it
+/// from then on, and every version it leased is held on only by the
+/// submissions still reading it.
+fn invalidate_once_a_registration_was_released(
+    name: &str,
+    current: &mut FrameProgramOfOneEpoch,
+    invalidated: &mut Option<DeltaRefused>,
+    registry: &EscalateHandleRegistry,
+) {
+    if invalidated.is_some() {
+        return;
+    }
+    let Some(released) = current.resolved.a_registration_released_since(registry) else {
+        return;
+    };
+    tracing::debug!(
+        program = name,
+        ?released,
+        "a frame program runs no more: a registration it was resolved against was released"
+    );
+    current.imported_versions_leased.let_go_of_every_version();
+    *invalidated = Some(match released {
+        RegistrationReleased::ComputeKernel { pass, .. } => {
+            DeltaRefused::naming_the_pass(FrameProgramTickRefusal::KernelReleased, Some(pass))
+        }
+        RegistrationReleased::OneOff { resource, .. } => DeltaRefused {
+            refusal: FrameProgramTickRefusal::ResourceReleased,
+            pass: None,
+            subject: Some(resource),
+        },
+    });
 }
 
 fn locked(program: &Mutex<FrameProgramRetained>) -> MutexGuard<'_, FrameProgramRetained> {
@@ -398,7 +456,7 @@ fn retain_a_declaration(
         if let Some(latest_declaration) = latest_declaration
             && latest_declaration.epoch == latest.epoch
             && latest_declaration.declared_as == declared_as
-            && kept.invalidated.is_none()
+            && (kept.pending.is_some() || kept.invalidated.is_none())
             && latest_declaration
                 .resolved
                 .a_registration_released_since(registry)
@@ -422,8 +480,8 @@ fn retain_a_declaration(
             if let Some(current) = &kept.current {
                 let mut names = current.resolved.names_the_engine_holds_textures_under();
                 for name in declaration.resolved.names_held_under() {
-                    if !names.iter().any(|held| held == name) {
-                        names.push(name.to_string());
+                    if !names.iter().any(|held| *held == name) {
+                        names.push(name.into_owned());
                     }
                 }
                 programs.hold_the_names_of_a_pending_declaration(numbered.program_id, names);
@@ -478,8 +536,8 @@ fn refuse_a_name_a_one_shot_holds(
     let programs = registry.frame_programs_of_the_helper();
     let held_for_the_helper = registry.locked_one_off_acquisitions_held_for_the_helper();
     for name in resolved.names_held_under() {
-        if held_for_the_helper.holds_textures_for_its_pass_lists_under(name)
-            && !programs.a_program_holds_textures_under(name)
+        if held_for_the_helper.holds_textures_for_its_pass_lists_under(&name)
+            && !programs.a_program_holds_textures_under(&name)
         {
             return Err(Error::GpuError(format!(
                 "`{name}` names textures the engine holds for a one-shot of this node; a \
@@ -499,7 +557,7 @@ pub(super) fn refuse_a_name_a_retained_program_holds(
 ) -> Result<()> {
     let programs = registry.frame_programs_of_the_helper();
     for name in resolved.names_held_under() {
-        if programs.a_program_holds_textures_under(name) {
+        if programs.a_program_holds_textures_under(&name) {
             return Err(Error::GpuError(format!(
                 "`{name}` names textures a retained frame program of this node holds; a \
                  retained program and a one-shot never share a name"
@@ -599,11 +657,13 @@ pub(crate) fn refused_naming_no_program(delta: &FrameProgramDelta) -> FrameProgr
 /// refused or dropped leaves it leasing the versions the last tick that ran
 /// read, and a version the tick claimed is held on only by its submission,
 /// where one was queued before the refusal. The answer names the frame each
-/// export published, the CPU's timings, and the GPU time of each pass of
-/// the program's earlier ticks found complete since its last answer that
-/// carried them, by tick and pass. The answer to a tick that ran also names
-/// how many of the node's frames are on the GPU, and how long the engine
-/// blocked on the GPU's work for the helper since the one before it.
+/// export published, the frame each import read, each pixel buffer the GPU
+/// reads after it, which the helper's write of one waits for, the CPU's
+/// timings, and the GPU time of each pass of the program's earlier ticks found
+/// complete since its last answer that carried them, by tick and pass. The
+/// answer to a tick that ran also names how many of the node's frames are on
+/// the GPU, and how long the engine blocked on the GPU's work for the helper
+/// since the one before it.
 ///
 /// A tick [`run_one_tick`] answers at its collection is handed to
 /// `answer_at_its_collection`, at most once, and the same answer is returned
@@ -713,28 +773,7 @@ fn the_tick_answered(
             FrameProgramTickRefusal::RunRefused,
         )));
     }
-    if invalidated.is_none()
-        && let Some(released) = current.resolved.a_registration_released_since(registry)
-    {
-        tracing::warn!(
-            program = name.as_str(),
-            ?released,
-            "a frame program runs no more: a registration it was resolved against was released"
-        );
-        // A program that runs no more names no version: what it leased is
-        // held on only by the submissions still reading it.
-        current.imported_versions_leased.let_go_of_every_version();
-        *invalidated = Some(match released {
-            RegistrationReleased::ComputeKernel { pass, .. } => {
-                DeltaRefused::naming_the_pass(FrameProgramTickRefusal::KernelReleased, Some(pass))
-            }
-            RegistrationReleased::OneOff { resource, .. } => DeltaRefused {
-                refusal: FrameProgramTickRefusal::ResourceReleased,
-                pass: None,
-                subject: Some(resource),
-            },
-        });
-    }
+    invalidate_once_a_registration_was_released(name, current, invalidated, registry);
     if let Some(invalidated) = *invalidated {
         return with_the_latest_epoch(
             invalidated.written_into(answer(FrameProgramTickOutcome::Invalidated)),
@@ -825,6 +864,13 @@ fn the_tick_answered(
                 ?refused_by,
                 "a tick of a frame program is refused: {refusal}"
             );
+            let import_at = |resource: usize| {
+                current
+                    .resolved
+                    .imports
+                    .iter()
+                    .position(|(place, _)| *place as usize == resource)
+            };
             refused(match refused_by {
                 Some(WhatRefusedATick::ResourceNotHeld(resource)) => {
                     DeltaRefused::naming_the_subject(
@@ -832,10 +878,17 @@ fn the_tick_answered(
                         resource,
                     )
                 }
+                Some(WhatRefusedATick::ImportNotCopied(resource)) => {
+                    match import_at(resource as usize) {
+                        Some(import) => DeltaRefused::naming_the_subject(
+                            FrameProgramTickRefusal::RunRefused,
+                            import,
+                        ),
+                        None => DeltaRefused::naming_nothing(FrameProgramTickRefusal::RunRefused),
+                    }
+                }
                 Some(WhatRefusedATick::PassReadingAnImportNamingNoFrame { pass, resource }) => {
-                    match current.resolved.imports.iter().position(|(place, _)| {
-                        usize::try_from(*place).is_ok_and(|place| place == resource)
-                    }) {
+                    match import_at(resource) {
                         Some(import) => DeltaRefused::naming_the_pass_and_the_subject(
                             FrameProgramTickRefusal::ImportedSlotNamesNoFrame,
                             Some(pass),

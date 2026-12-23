@@ -545,7 +545,7 @@ class HelperProcessLifecycle:
                 )
 
     def _run_the_scheduling_loop(self, execution_mode: str, interval_ms: int) -> None:
-        self._project_clock.listen_for_each_publish_when_continuous(
+        self._project_clock.listen_for_each_publish_when_the_node_waits_on_the_clock(
             self._link_data_access, execution_mode
         )
         self._scheduling_loop_runs = True
