@@ -356,8 +356,9 @@ fn a_member_reading_a_picture_not_submitted_yet_is_answered_and_runs_after_it() 
 /// takes to come. Their ids are in no order of their depths.
 ///
 /// Fail-without-fix: collect each depth on its own, and a tick makes three
-/// submissions; or order one collection by node alone, and the leaf draws from
-/// a picture its own compile has yet to draw.
+/// submissions; or submit the lists of one compile in the order of their
+/// nodes' ids, whatever each reads, and the leaf draws from a picture its own
+/// compile has yet to draw.
 #[test]
 fn a_chain_of_three_members_is_submitted_once_a_tick_under_load_as_idle() {
     let project = ProjectWithNodesOnTheBeat::stepping_with_links(
