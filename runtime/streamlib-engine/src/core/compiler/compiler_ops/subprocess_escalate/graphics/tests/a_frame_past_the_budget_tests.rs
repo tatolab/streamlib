@@ -22,6 +22,7 @@ use crate::core::context::{
     GraphicsFrameAdmission, ProjectClock, ProjectClockSpec, TickOfTheBeatAtOneDepth,
 };
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
+use streamlib_runtime_client_contract::local_api_wire_contract::GraphicsFramesInFlight;
 
 /// The frames the test draws ahead of the held-back GPU.
 const FRAMES_DRAWN_AHEAD: u64 = 8;
@@ -113,8 +114,19 @@ fn wait_until_no_frame_runs(sandbox: &GpuContextLimitedAccess, registry: &Escala
 /// flight never pass the budget, and no batch waited on the GPU. A second
 /// batch of a frame already in flight still goes. Let go, the frames complete
 /// and the next frame draws.
+///
+/// Fail-without-fix: hold every project to the default, and a project naming
+/// one frame has two in flight.
 #[test]
-fn a_node_ahead_of_a_held_gpu_has_its_frames_past_the_budget_dropped_and_waits_for_none() {
+fn a_node_ahead_of_a_held_gpu_has_its_frames_past_the_projects_budget_dropped_and_waits_for_none() {
+    for frames in 1..=GraphicsFramesInFlight::MOST {
+        a_node_ahead_of_a_held_gpu_in_a_project_naming(
+            GraphicsFramesInFlight::of(frames).expect("a count a project names"),
+        );
+    }
+}
+
+fn a_node_ahead_of_a_held_gpu_in_a_project_naming(frames_named: GraphicsFramesInFlight) {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
         println!("no GPU — skipping");
         return;
@@ -125,7 +137,8 @@ fn a_node_ahead_of_a_held_gpu_has_its_frames_past_the_budget_dropped_and_waits_f
     let registry = EscalateHandleRegistry::new();
     let frames = kernels_drawing_frames_through_every_slot(&sandbox, &registry, &[1, 2]);
     let budget = host.graphics_frames_in_flight_budget();
-    let frames_each_node_may_have_in_flight = budget.frames_each_node_may_have_in_flight();
+    budget.let_each_node_have_in_flight(frames_named);
+    let frames_each_node_may_have_in_flight = frames_named.frames() as usize;
 
     let gate = Arc::new(
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),

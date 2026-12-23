@@ -12,6 +12,7 @@ use super::super::clear_value_of_the_wire::clear_value_of_the_wire;
 use super::resources_of_a_list::{
     ResourceDeclared, ResourceKnownAtDeclaration, declared_resources_of_a_list,
 };
+use super::transients_sharing_a_texture::hold_transients_no_two_passes_need_at_once_in_one_texture;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     ENABLE_BITS_OF_A_FRAME_PROGRAM, EscalateRequestCopyPass, EscalateRequestDeclareFrameProgram,
     EscalateRequestDispatchPass, EscalateRequestDrawPass, EscalateRequestExtent,
@@ -280,7 +281,9 @@ pub(super) fn extent_the_rule_comes_to(
 /// does not choose among the previous view, a candidate that is itself a
 /// previous view, or a selector an earlier history fallback, of another
 /// history, names; and for a previous view falling back through a selector
-/// that a pass names other than at the place that selector chooses for.
+/// that a pass names other than at the place that selector chooses for. A
+/// retained program's transients share textures, as
+/// [`hold_transients_no_two_passes_need_at_once_in_one_texture`] shares them.
 pub(super) fn declared_frame_program_of(
     request: EscalateRequestDeclareFrameProgram,
 ) -> Result<FrameProgramDeclared> {
@@ -349,6 +352,13 @@ pub(super) fn declared_frame_program_of(
         history_fallbacks.push(fallback);
     }
     refuse_a_previous_view_named_outside_its_selector(&mut passes, &selectors, &history_fallbacks)?;
+    if program.is_some() {
+        hold_transients_no_two_passes_need_at_once_in_one_texture(
+            &mut resources,
+            &passes,
+            &selectors,
+        );
+    }
     Ok(FrameProgramDeclared {
         program,
         extent,

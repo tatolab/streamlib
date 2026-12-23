@@ -118,8 +118,10 @@ fn a_transient_the_engine_cannot_hold_refuses_its_tick_naming_the_resource() {
 /// resized, the refused one included, holds its texture at the last accepted
 /// extent again and none at the new one, and the next tick at the new extent
 /// allocates both and runs; on the first tick of a program declared again,
-/// the names it held for the first time hold nothing. The test's hook fails
-/// the escalate once it holds the replacement, as a failed device wait does.
+/// the names it held for the first time hold nothing. The program paints both
+/// transients before it reads the first, so neither draws through the other's
+/// texture. The test's hook fails the escalate once it holds the replacement,
+/// as a failed device wait does.
 ///
 /// Red with what a refused resize allocated let go of along with what the
 /// names held before: the first transient holds nothing, at either extent.
@@ -141,13 +143,16 @@ fn a_tick_refused_for_a_texture_not_held_leaves_what_the_last_accepted_tick_held
                 shape: a_drawn_sampled_and_copied_shape(of_the_extent(0)),
             },
         ));
-    request.passes.push(a_draw_pass(a_draw(
-        &helper.paint,
-        2,
-        None,
-        Some(GREEN),
-        of_the_extent(0),
-    )));
+    request.passes.insert(
+        1,
+        a_draw_pass(a_draw(
+            &helper.paint,
+            2,
+            None,
+            Some(GREEN),
+            of_the_extent(0),
+        )),
+    );
     let kept = helper.declare_ok(request);
     let at_the_extent = |tick: u64, side: u32| {
         let mut delta = a_delta_of(&kept, tick);
@@ -166,7 +171,7 @@ fn a_tick_refused_for_a_texture_not_held_leaves_what_the_last_accepted_tick_held
             .locked_one_off_acquisitions_held_for_the_helper()
             .already_held_for_its_pass_lists(
                 name,
-                HeldForThePassListsAs::Transient,
+                HeldForThePassListsAs::TransientOfTheProject,
                 &OneOffAcquisitionShape::Texture {
                     width: side,
                     height: side,
@@ -219,13 +224,16 @@ fn a_tick_refused_for_a_texture_not_held_leaves_what_the_last_accepted_tick_held
                 shape: a_drawn_sampled_and_copied_shape(of_the_extent(0)),
             },
         ));
-    declared_again.passes.push(a_draw_pass(a_draw(
-        &helper.paint,
-        2,
-        None,
-        Some(GREEN),
-        of_the_extent(0),
-    )));
+    declared_again.passes.insert(
+        1,
+        a_draw_pass(a_draw(
+            &helper.paint,
+            2,
+            None,
+            Some(GREEN),
+            of_the_extent(0),
+        )),
+    );
     let kept_again = helper.declare_ok(declared_again);
     let mut first_of_the_new = a_delta_of(&kept_again, 4);
     first_of_the_new.extent = [SIDE / 2, SIDE / 2];

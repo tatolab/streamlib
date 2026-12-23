@@ -23,3 +23,5 @@ pub(crate) mod texture_access_left;
 pub mod texture_pool;
 pub(crate) mod texture_registration;
 pub(super) mod texture_ring;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) mod transient_textures_of_one_project;

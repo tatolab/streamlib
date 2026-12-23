@@ -11,7 +11,9 @@ use super::super::frame_program_delta_layout::FRAME_PROGRAM_DELTA_LAYOUT_VERSION
 use super::super::frame_program_resolved::{
     FrameProgramResolved, FrameProgramTick, PassKindResolvedOnce, PassValuesForOneTick,
 };
-use super::super::imported_versions_leased::ImportedVersionReadByOneSlot;
+use super::super::imported_versions_leased::{
+    ImportedVersionReadByOneSlot, VersionsNotedOfTheLatestTick,
+};
 use super::{DeltaRefused, FrameProgramOfOneEpoch};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestExtent;
 use crate::core::context::GpuContextLimitedAccess;
@@ -35,11 +37,13 @@ use crate::iceoryx2::{FrameProgramDelta, FrameProgramDeltaImportedSlot, FramePro
 /// on its version, taken by the first tick naming it, and the tick answers the
 /// version each import reads, for the program to lease in place of those it
 /// leased before once the tick runs; an imported slot that is all zero names
-/// no frame, and the tick imports nothing for it.
+/// no frame, and the tick imports nothing for it. What the line of the
+/// tick's answer says of the versions it reads is noted in `noted`.
 pub(super) fn tick_of_the_delta<'delta>(
     sandbox: &GpuContextLimitedAccess,
     current: &FrameProgramOfOneEpoch,
     delta: &'delta FrameProgramDelta,
+    noted: &VersionsNotedOfTheLatestTick,
 ) -> std::result::Result<TickOfTheDelta<'delta>, DeltaRefused> {
     let not_the_layout =
         DeltaRefused::naming_nothing(FrameProgramTickRefusal::LayoutNotTheProgramsLayout);
@@ -87,7 +91,7 @@ pub(super) fn tick_of_the_delta<'delta>(
             Some(
                 current
                     .imported_versions_leased
-                    .version_read(sandbox, import, *slot, expected)
+                    .version_read(sandbox, import, *slot, expected, noted)
                     .map_err(|refusal| DeltaRefused::naming_the_subject(refusal, import))?,
             )
         });
