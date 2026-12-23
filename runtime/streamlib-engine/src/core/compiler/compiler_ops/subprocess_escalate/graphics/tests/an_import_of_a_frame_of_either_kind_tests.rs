@@ -43,8 +43,8 @@ const SIDE: u32 = 64;
 /// out again is among them.
 const HAND_OUTS_PAST_EVERY_SLOT: usize = 12;
 
-/// A helper of the node `node`, a node output pool of pixel buffers beside
-/// it, and the service its slots lease their claim-table rows from.
+/// A helper, a node output pool of pixel buffers beside it, and the service its
+/// slots lease their claim-table rows from.
 struct AReaderBesideANodeHandingOnPixelBuffers {
     handing_on_pixel_buffers: NodeOutputPixelBufferPoolOfOneNativeNode,
     helper: HelperDeclaringPrograms,
