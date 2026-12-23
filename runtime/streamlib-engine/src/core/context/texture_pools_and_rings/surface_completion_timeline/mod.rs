@@ -256,7 +256,8 @@ struct CompletionTimelineBeingSignaled<'submission> {
 
 impl CompletionTimelineBeingSignaled<'_> {
     /// Refuse the submission where it signals a value past one reserved for a
-    /// write it does not submit, or one the queue was already handed.
+    /// write it does not submit, one given up, or one the queue was already
+    /// handed.
     fn refuse_a_value_out_of_its_turn(&self) -> Result<()> {
         device_loss::refuse_where_the_gpu_is_lost()?;
         let (Some(lowest), Some(highest)) =
@@ -270,6 +271,18 @@ impl CompletionTimelineBeingSignaled<'_> {
             return Err(Error::GpuError(format!(
                 "a surface's write was to signal {lowest}, and {latest} was submitted already: \
                  its value was given up or signaled before"
+            )));
+        }
+        if let Some(given_up) = self
+            .values
+            .reserved
+            .iter()
+            .find(|reserved| reserved.given_up && self.signaled.contains(&reserved.value))
+        {
+            return Err(Error::GpuError(format!(
+                "a surface's write was to signal {}, which was given up: it is signaled with no \
+                 write",
+                given_up.value
             )));
         }
         let passed_over = self.values.reserved.iter().find(|reserved| {

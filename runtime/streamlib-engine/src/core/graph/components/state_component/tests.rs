@@ -662,6 +662,20 @@ fn a_failure_unless_already_failed_keeps_the_failure_a_node_has() {
     assert_eq!(stopping.current(), NodeState::Error);
 }
 
+/// Fail-without-fix: keep the failure a node has whatever its teardown found,
+/// and a node whose start failed on a lost GPU is made anew by an edit.
+#[test]
+fn a_lost_gpu_found_at_teardown_is_recorded_over_the_failure_a_node_has() {
+    let state = ObservableNodeState::new(NodeState::Running);
+    state.fail_as(NodeFailureCause::StartFailed, "start() failed");
+    let lost = "the GPU `a GPU` is lost";
+    assert!(state.fail_as_unless_already_failed(NodeFailureCause::TheGpuIsLost, lost));
+    assert!(!state.fail_as_unless_already_failed(NodeFailureCause::TheGpuIsLost, "lost again"));
+    let failure = state.failure().expect("the node is failed");
+    assert_eq!(failure.cause, NodeFailureCause::TheGpuIsLost);
+    assert_eq!(failure.words, lost);
+}
+
 /// A node failed for the lost GPU stays failed for it: its helper process dying of the same loss,
 /// started again or made anew does not hide why it failed.
 ///

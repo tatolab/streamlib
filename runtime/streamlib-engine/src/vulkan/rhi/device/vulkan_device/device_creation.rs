@@ -82,6 +82,7 @@ impl HostVulkanDevice {
         let selection = build_on_the_first_candidate_that_accepts(candidates, |candidate| {
             Self::build_on_physical_device(&vulkan_instance, candidate)
         })?;
+        device_loss::name_the_processes_gpu(&selection.chosen_candidate.device_name);
         Ok(selection.log_the_chosen_device_beside_every_pass_over())
     }
 
@@ -859,7 +860,6 @@ impl HostVulkanDevice {
             }
         );
 
-        device_loss::name_the_processes_gpu(&device_name);
         let frame_allocation_device_memory_budget_gate =
             FrameAllocationDeviceMemoryBudgetGate::new();
         let device = Self {

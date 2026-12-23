@@ -169,14 +169,17 @@ impl ObservableNodeState {
     }
 
     /// Fail the node for `cause`, in the runtime's `words`, unless it has already failed; whether
-    /// it did. Decided and written under the one lock, so a failure recorded meanwhile is kept.
+    /// it did. Decided and written under the one lock, so a failure recorded meanwhile is kept, but
+    /// for the lost GPU, which is recorded over any other.
     pub fn fail_as_unless_already_failed(
         &self,
         cause: NodeFailureCause,
         words: impl Into<String>,
     ) -> bool {
         let mut current = self.current.lock();
-        if *current == NodeState::Error {
+        let its_failure_is_kept =
+            cause != NodeFailureCause::TheGpuIsLost || self.is_failed_for_the_lost_gpu();
+        if *current == NodeState::Error && its_failure_is_kept {
             return false;
         }
         self.fail_holding_its_state(&mut current, cause, words.into());

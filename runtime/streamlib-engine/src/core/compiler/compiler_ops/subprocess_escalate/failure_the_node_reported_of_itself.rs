@@ -15,10 +15,10 @@ use crate::core::graph::{NodeFailure, NodeFailureCause};
 use crate::vulkan::rhi::device::device_loss::refuse_where_the_gpu_is_lost;
 
 /// The first failure a node reported of itself, or its GPU work met; later ones
-/// are dropped.
+/// are dropped, but the first that is the GPU lost, which no other explains.
 #[derive(Debug, Default)]
 pub(crate) struct FailureTheNodeReportedOfItself {
-    first_failure: Mutex<Option<NodeFailure>>,
+    failure_kept: Mutex<Option<NodeFailure>>,
 }
 
 impl FailureTheNodeReportedOfItself {
@@ -32,7 +32,7 @@ impl FailureTheNodeReportedOfItself {
 
     /// Keep that the node's GPU work failed for `reason`, unless the node
     /// already failed: as failed for the lost GPU where it is lost, which the
-    /// work's own `reason` does not name.
+    /// work's own `reason` does not name, over any other failure.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn record_its_failed_gpu_work(&self, reason: String) {
         match refuse_where_the_gpu_is_lost() {
@@ -48,12 +48,19 @@ impl FailureTheNodeReportedOfItself {
     }
 
     fn keep(&self, failure: NodeFailure) {
-        self.first_failure.lock().get_or_insert(failure);
+        let mut kept = self.failure_kept.lock();
+        let is_kept = kept.as_ref().is_none_or(|kept| {
+            failure.cause == NodeFailureCause::TheGpuIsLost
+                && kept.cause != NodeFailureCause::TheGpuIsLost
+        });
+        if is_kept {
+            *kept = Some(failure);
+        }
     }
 
     /// Why the node failed itself, once it has.
     pub(crate) fn failure(&self) -> Option<NodeFailure> {
-        self.first_failure.lock().clone()
+        self.failure_kept.lock().clone()
     }
 }
 
@@ -133,5 +140,24 @@ mod tests {
             "{kept:?}"
         );
         assert!(!kept.cause.is_made_anew_by_an_edit());
+    }
+
+    /// Fail-without-fix: keep only the first failure, and a node whose batch
+    /// failed just before the GPU was lost reads as failing itself.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_lost_gpu_is_kept_over_a_failure_reported_before_it() {
+        use crate::vulkan::rhi::device::device_loss::loss_faked_under_test::with_the_gpu_lost_on_this_thread;
+
+        let reported = FailureTheNodeReportedOfItself::default();
+        reported.record("the page stopped rendering".to_string());
+        with_the_gpu_lost_on_this_thread(|| {
+            reported.record_its_failed_gpu_work("batch 1 did not complete".to_string());
+        });
+        let lost = reported.failure().expect("the node failed");
+        assert_eq!(lost.cause, NodeFailureCause::TheGpuIsLost);
+
+        reported.record("later".to_string());
+        assert_eq!(reported.failure(), Some(lost));
     }
 }
