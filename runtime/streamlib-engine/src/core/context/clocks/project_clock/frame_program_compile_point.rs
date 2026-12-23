@@ -25,7 +25,8 @@
 //! a member's helper for what its tick holds, and a member that leaves. Behind
 //! the barrier, where there is no cutoff, a collection that still waits after
 //! [`LONGEST_A_COLLECTION_WAITS_BEHIND_THE_STEP_BARRIER`] is closed too, and
-//! from then on the member it waited for starts a collection of its own.
+//! from then on none waits for the member it waited for, or for what that one
+//! feeds, before that member's own tick is in.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -37,7 +38,7 @@ use parking_lot::Mutex;
 use streamlib_ipc_types::FrameProgramTickAnswered;
 
 use super::collections_of_a_tick_of_the_beat::{
-    CollectionsOfATickOfTheBeat, DepthsACollectionStartsAmong, NodesOnTheBeatAndTheirLinks,
+    CollectionsOfATickOfTheBeat, NodesOnTheBeatAndTheirLinks,
 };
 pub(crate) use super::frame_program_ticks_submitted_together::{
     FrameProgramTickTurnToSubmit, TickOfTheBeatAtOneDepth, WhetherATickOfTheBeatRuns,
@@ -45,7 +46,9 @@ pub(crate) use super::frame_program_ticks_submitted_together::{
 use super::frame_program_ticks_submitted_together::{
     PlaceOfATickInItsCompile, TurnInACompile, TurnsOfOneCompile,
 };
-use super::members_of_the_latest_ticks_of_the_beat::MembersOfTheLatestTicksOfTheBeat;
+use super::members_of_the_latest_ticks_of_the_beat::{
+    MembersOfTheLatestTicksOfTheBeat, begins_another_tick,
+};
 
 /// The longest a collection waits behind the step barrier for a member that has
 /// not finished the step, past the latest tick to join it: far longer than a
@@ -141,7 +144,7 @@ impl FrameProgramWorkerNumber {
 /// A member's tick as it is handed in.
 #[derive(Clone, Copy)]
 struct FrameProgramTickHandedIn<'node> {
-    node_run_id: &'node str,
+    node_run_id: &'node Arc<str>,
     worker_number: FrameProgramWorkerNumber,
     depth_on_the_beat: u32,
     program_id: u64,
@@ -153,7 +156,7 @@ struct FrameProgramTickHandedIn<'node> {
 /// member that did ran it as.
 struct LatestTickOfTheBeatAtOneDepth {
     tick: Arc<TickOfTheBeatAtOneDepth>,
-    frame_of_each_member: HashMap<String, u64>,
+    frame_of_each_member: HashMap<Arc<str>, u64>,
 }
 
 /// A collection ticks join.
@@ -161,7 +164,7 @@ struct FrameProgramTicksCollected {
     turns: Arc<TurnsOfOneCompile>,
     opened_at: Instant,
     latest_joined_at: Instant,
-    worker_of_each_member_in: BTreeMap<String, FrameProgramWorkerNumber>,
+    worker_of_each_member_in: BTreeMap<Arc<str>, FrameProgramWorkerNumber>,
 }
 
 struct WhatTheCompilePointHolds {
@@ -169,14 +172,14 @@ struct WhatTheCompilePointHolds {
     nodes: NodesOnTheBeatAndTheirLinks,
     /// Each node that has handed a tick in since it last left, by the worker
     /// that handed in its latest.
-    members_handing_ticks_in: BTreeMap<String, FrameProgramWorkerNumber>,
+    members_handing_ticks_in: BTreeMap<Arc<str>, FrameProgramWorkerNumber>,
     /// The latest worker of each node to leave; it and every worker of the
     /// node numbered before it hand no tick in.
     latest_worker_gone_of_each_node: HashMap<String, FrameProgramWorkerNumber>,
     next_worker_number: u64,
-    /// The depths members once waited for too long start a collection of their
-    /// own at, until the graph changes.
-    starts_for_members_waited_for_too_long: BTreeSet<DepthsACollectionStartsAmong>,
+    /// Each member once waited for too long, until the graph changes, with the
+    /// nodes that can't run before it: itself and all it feeds.
+    held_up_by_each_member_waited_for_too_long: BTreeMap<String, BTreeSet<String>>,
     collections_of_a_tick: CollectionsOfATickOfTheBeat,
     /// The latest collection at each place among a tick's; one closed takes no
     /// more ticks.
@@ -196,7 +199,7 @@ impl Default for WhatTheCompilePointHolds {
             members_handing_ticks_in: BTreeMap::new(),
             latest_worker_gone_of_each_node: HashMap::new(),
             next_worker_number: 0,
-            starts_for_members_waited_for_too_long: BTreeSet::new(),
+            held_up_by_each_member_waited_for_too_long: BTreeMap::new(),
             collections_of_a_tick: CollectionsOfATickOfTheBeat::default(),
             latest_collection_by_place: BTreeMap::new(),
             members_of_the_latest_ticks_by_place: BTreeMap::new(),
@@ -234,11 +237,11 @@ impl WhatTheCompilePointHolds {
         else {
             return;
         };
+        // One waited for too long is yet to run the tick, which it then runs
+        // after the others.
         let missed_a_member = matches!(
             why,
-            WhyACollectionCompiled::AtItsCutoff
-                | WhyACollectionCompiled::TheRestFinishedTheStep
-                | WhyACollectionCompiled::AMemberWasWaitedForTooLong
+            WhyACollectionCompiled::AtItsCutoff | WhyACollectionCompiled::TheRestFinishedTheStep
         );
         if missed_a_member
             && let Some(latest_ticks) = self.members_of_the_latest_ticks_by_place.get_mut(&place)
@@ -258,11 +261,10 @@ impl WhatTheCompilePointHolds {
     /// those open are closed and what each member ran lately is forgotten, a
     /// place no longer meaning what it did.
     fn work_out_which_members_share_a_collection(&mut self) {
-        let collections_of_a_tick = CollectionsOfATickOfTheBeat::of_the_nodes(
-            &self.nodes,
-            |node| self.members_handing_ticks_in.contains_key(node),
-            self.starts_for_members_waited_for_too_long.iter().copied(),
-        );
+        let collections_of_a_tick =
+            CollectionsOfATickOfTheBeat::of_the_nodes(&self.nodes, |node| {
+                self.members_handing_ticks_in.contains_key(node)
+            });
         if collections_of_a_tick != self.collections_of_a_tick {
             self.collections_of_a_tick = collections_of_a_tick;
             self.close_every_collection(WhyACollectionCompiled::TheGraphChanged);
@@ -278,7 +280,7 @@ impl WhatTheCompilePointHolds {
     ) -> (Arc<TurnsOfOneCompile>, PlaceOfATickInItsCompile) {
         if self
             .members_handing_ticks_in
-            .insert(tick.node_run_id.to_owned(), tick.worker_number)
+            .insert(Arc::clone(tick.node_run_id), tick.worker_number)
             .is_none()
         {
             self.work_out_which_members_share_a_collection();
@@ -297,13 +299,20 @@ impl WhatTheCompilePointHolds {
         {
             self.close_the_collection(place, WhyACollectionCompiled::AMemberHandsItsNextTickIn);
         }
+        let members_in_the_open_one = self
+            .latest_collection_by_place
+            .get(&place)
+            .filter(|collection| !collection.turns.is_closed())
+            .map(|collection| &collection.worker_of_each_member_in);
         self.members_of_the_latest_ticks_by_place
             .entry(place)
             .or_default()
-            .note_a_member_runs(tick.node_run_id, tick.frame_number);
+            .note_a_member_runs(tick.node_run_id, tick.frame_number, |member| {
+                members_in_the_open_one.is_some_and(|members| members.contains_key(member))
+            });
         let in_its_compile = PlaceOfATickInItsCompile {
             depth_on_the_beat: tick.depth_on_the_beat,
-            node_run_id: tick.node_run_id.to_owned(),
+            node_run_id: Arc::clone(tick.node_run_id),
             program_id: tick.program_id,
         };
         let now = Instant::now();
@@ -321,7 +330,7 @@ impl WhatTheCompilePointHolds {
                 collection.latest_joined_at = now;
                 collection
                     .worker_of_each_member_in
-                    .insert(tick.node_run_id.to_owned(), tick.worker_number);
+                    .insert(Arc::clone(tick.node_run_id), tick.worker_number);
                 Some(Arc::clone(&collection.turns))
             });
         let turns = joined.unwrap_or_else(|| {
@@ -338,7 +347,7 @@ impl WhatTheCompilePointHolds {
                     opened_at: now,
                     latest_joined_at: now,
                     worker_of_each_member_in: BTreeMap::from([(
-                        tick.node_run_id.to_owned(),
+                        Arc::clone(tick.node_run_id),
                         tick.worker_number,
                     )]),
                 },
@@ -364,37 +373,35 @@ impl WhatTheCompilePointHolds {
             .latest_tick_of_the_beat_by_depth
             .entry(depth)
             .or_insert_with(|| the_latest_at(0));
-        if latest
-            .frame_of_each_member
-            .get(tick.node_run_id)
-            .is_some_and(|frame| *frame == 0 || *frame != tick.frame_number)
-        {
+        let ran_as = latest.frame_of_each_member.get(tick.node_run_id).copied();
+        if begins_another_tick(ran_as, tick.frame_number) {
             *latest = the_latest_at(latest.tick.number + 1);
         }
         latest
             .frame_of_each_member
-            .insert(tick.node_run_id.to_owned(), tick.frame_number);
+            .insert(Arc::clone(tick.node_run_id), tick.frame_number);
         Arc::clone(&latest.tick)
     }
 
     /// Each member the collection at `place`, of `turns`, waits for, by its
     /// depth, as it compiles `how` says: absent from the tick of the beat under
-    /// way, expected in it, and no deeper than a tick answered once submitted.
+    /// way, expected in it, no deeper than a tick answered once submitted, and
+    /// not held up by a member once waited for too long that is absent too.
     fn members_waited_for(
         &self,
         place: usize,
         turns: &TurnsOfOneCompile,
         how: HowACollectionCompiles,
-    ) -> Vec<(u32, &str)> {
-        let Some(latest_ticks) = self.members_of_the_latest_ticks_by_place.get(&place) else {
-            return Vec::new();
-        };
+    ) -> impl Iterator<Item = (u32, &str)> {
         let deepest_waited_for = turns
             .shallowest_tick_answered_once_submitted()
             .unwrap_or(u32::MAX);
+        let latest_ticks = self.members_of_the_latest_ticks_by_place.get(&place);
         self.members_handing_ticks_in
             .keys()
-            .filter_map(|node| {
+            .filter_map(move |node| {
+                let latest_ticks = latest_ticks?;
+                let node: &str = node;
                 let depth = *self.nodes.depth_of_each_node.get(node)?;
                 let is_expected = match how {
                     HowACollectionCompiles::ByTheLedger => true,
@@ -403,15 +410,30 @@ impl WhatTheCompilePointHolds {
                 (is_expected
                     && depth <= deepest_waited_for
                     && self.collections_of_a_tick.place_of_the_one_at(depth) == place
-                    && !latest_ticks.has_run_the_one_under_way(node))
-                .then_some((depth, node.as_str()))
+                    && !latest_ticks.has_run_the_one_under_way(node)
+                    && !self.is_held_up_by_a_member_waited_for_too_long(node, latest_ticks))
+                .then_some((depth, node))
             })
-            .collect()
+    }
+
+    /// Whether `node_run_id` is, or can't run before, a member once waited for
+    /// too long that has yet to run the tick under way of `latest_ticks`.
+    fn is_held_up_by_a_member_waited_for_too_long(
+        &self,
+        node_run_id: &str,
+        latest_ticks: &MembersOfTheLatestTicksOfTheBeat,
+    ) -> bool {
+        self.held_up_by_each_member_waited_for_too_long
+            .iter()
+            .any(|(member, held_up)| {
+                held_up.contains(node_run_id) && !latest_ticks.has_run_the_one_under_way(member)
+            })
     }
 
     /// Why the collection at `place` is closed behind the step barrier, now
     /// that `has_finished_the_step` reads each member; `None` while it waits.
-    /// A member waited for too long starts a collection of its own from now on.
+    /// A member waited for too long is waited for no more, until the graph
+    /// changes.
     fn why_the_ledger_closes_the_collection(
         &mut self,
         place: usize,
@@ -421,11 +443,13 @@ impl WhatTheCompilePointHolds {
             .latest_collection_by_place
             .get(&place)
             .filter(|collection| !collection.turns.is_closed())?;
-        let waited_for = self.members_waited_for(
-            place,
-            &collection.turns,
-            HowACollectionCompiles::ByTheLedger,
-        );
+        let waited_for: Vec<_> = self
+            .members_waited_for(
+                place,
+                &collection.turns,
+                HowACollectionCompiles::ByTheLedger,
+            )
+            .collect();
         if waited_for.is_empty() {
             return Some(WhyACollectionCompiled::EveryExpectedMemberIsIn);
         }
@@ -442,27 +466,31 @@ impl WhatTheCompilePointHolds {
         {
             return None;
         }
-        for (_, node) in unfinished.iter().filter(|(depth, _)| *depth == shallowest) {
+        let waited_for_too_long: Vec<String> = unfinished
+            .into_iter()
+            .filter(|(depth, _)| *depth == shallowest)
+            .map(|(_, node)| node.to_owned())
+            .collect();
+        for node in waited_for_too_long {
             tracing::warn!(
-                node,
+                node = node.as_str(),
                 ?waited,
                 "a frame program's ticks waited too long for this node's in the same step, which \
                  may itself wait for what they draw: they are submitted without it, and from now \
-                 on its own are submitted apart"
+                 on none waits for them"
             );
+            let held_up = self.nodes.the_node_and_all_it_feeds(&node);
+            self.held_up_by_each_member_waited_for_too_long
+                .insert(node, held_up);
         }
-        self.starts_for_members_waited_for_too_long
-            .insert(DepthsACollectionStartsAmong {
-                up_to: shallowest,
-                past: shallowest.saturating_sub(1),
-            });
         Some(WhyACollectionCompiled::AMemberWasWaitedForTooLong)
     }
 }
 
 /// The compile point of one project's clock.
 ///
-/// Lock order: its hold, then that of one compile's turns.
+/// Lock order: its hold, then that of one compile's turns, then what was
+/// counted, which is locked under either and with nothing under it.
 #[derive(Default)]
 pub(crate) struct FrameProgramCompilePoint {
     holds: Mutex<WhatTheCompilePointHolds>,
@@ -476,8 +504,13 @@ impl FrameProgramCompilePoint {
         if holds.nodes == nodes {
             return;
         }
+        let a_depth_changed = holds.nodes.depth_of_each_node != nodes.depth_of_each_node;
         holds.nodes = nodes;
-        holds.starts_for_members_waited_for_too_long.clear();
+        holds.held_up_by_each_member_waited_for_too_long.clear();
+        if a_depth_changed {
+            // A tick in one is ordered by the depth its member had.
+            holds.close_every_collection(WhyACollectionCompiled::TheGraphChanged);
+        }
         holds.work_out_which_members_share_a_collection();
     }
 
@@ -569,8 +602,9 @@ impl FrameProgramCompilePoint {
             holds.counted.lock().ticks_withdrawn += 1;
             return FrameProgramTickAtTheCompilePoint::Withdrawn;
         }
+        let node_run_id: Arc<str> = Arc::from(node_run_id);
         let tick = FrameProgramTickHandedIn {
-            node_run_id,
+            node_run_id: &node_run_id,
             worker_number,
             depth_on_the_beat,
             program_id,
@@ -614,7 +648,7 @@ impl FrameProgramCompilePoint {
         };
         let why = if a_next_tick_of_a_member_waits {
             WhyACollectionCompiled::AMemberHandsItsNextTickIn
-        } else if holds.members_waited_for(place, turns, how).is_empty() {
+        } else if holds.members_waited_for(place, turns, how).next().is_none() {
             WhyACollectionCompiled::EveryExpectedMemberIsIn
         } else if matches!(
             how,
@@ -642,9 +676,6 @@ impl FrameProgramCompilePoint {
                 holds.why_the_ledger_closes_the_collection(place, &has_finished_the_step)
             {
                 holds.close_the_collection(place, why);
-                if why == WhyACollectionCompiled::AMemberWasWaitedForTooLong {
-                    holds.work_out_which_members_share_a_collection();
-                }
             }
         }
     }

@@ -19,12 +19,29 @@ pub(crate) struct NodesOnTheBeatAndTheirLinks {
     pub(crate) links: Vec<(String, String)>,
 }
 
+impl NodesOnTheBeatAndTheirLinks {
+    /// `node_run_id` and every node downstream of it.
+    pub(super) fn the_node_and_all_it_feeds(&self, node_run_id: &str) -> BTreeSet<String> {
+        let mut reached = BTreeSet::from([node_run_id.to_owned()]);
+        let mut to_visit = vec![node_run_id];
+        while let Some(node) = to_visit.pop() {
+            for (_, fed) in self.links.iter().filter(|(source, _)| source == node) {
+                if reached.insert(fed.clone()) {
+                    to_visit.push(fed);
+                }
+            }
+        }
+        reached
+    }
+}
+
 /// The depths, past one and up to another, among which a collection has to
-/// start, so that members at the two are never in the same one.
+/// start, so that members at the two are never in the same one. Ordered by
+/// `up_to` first, which working out the fewest collections relies on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct DepthsACollectionStartsAmong {
-    pub(super) up_to: u32,
-    pub(super) past: u32,
+struct DepthsACollectionStartsAmong {
+    up_to: u32,
+    past: u32,
 }
 
 /// The depths a tick of the beat starts a new collection at.
@@ -35,16 +52,13 @@ pub(super) struct CollectionsOfATickOfTheBeat {
 
 impl CollectionsOfATickOfTheBeat {
     /// The fewest collections `nodes` takes, where `is_a_member` says which
-    /// hand frame programs' ticks in, with one starting among each of `besides`
-    /// too.
+    /// hand frame programs' ticks in.
     pub(super) fn of_the_nodes(
         nodes: &NodesOnTheBeatAndTheirLinks,
         is_a_member: impl Fn(&str) -> bool,
-        besides: impl IntoIterator<Item = DepthsACollectionStartsAmong>,
     ) -> Self {
-        let mut starts_among =
+        let starts_among =
             depths_a_collection_starts_among_for_nodes_off_the_gpu(nodes, is_a_member);
-        starts_among.extend(besides);
         let mut starts = BTreeSet::new();
         // In order of the depth each ends at: started as late as that one
         // allows, a collection serves every other it falls among.

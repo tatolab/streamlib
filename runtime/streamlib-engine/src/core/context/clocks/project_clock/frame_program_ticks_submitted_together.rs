@@ -34,7 +34,7 @@ const LOOKS_WHETHER_ITS_COLLECTION_IS_TO_BE_CLOSED_EVERY: Duration = Duration::f
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct PlaceOfATickInItsCompile {
     pub(super) depth_on_the_beat: u32,
-    pub(super) node_run_id: String,
+    pub(super) node_run_id: Arc<str>,
     pub(super) program_id: u64,
 }
 
@@ -223,7 +223,7 @@ impl TurnsOfOneCompile {
             members = ?ticks
                 .places
                 .keys()
-                .map(|place| (place.depth_on_the_beat, place.node_run_id.as_str()))
+                .map(|place| (place.depth_on_the_beat, &*place.node_run_id))
                 .collect::<Vec<_>>(),
             counted = ?*counted,
             "a collection of frame program ticks compiles"
