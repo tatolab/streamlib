@@ -107,7 +107,7 @@ fn a_ticks_delta_and_its_answer_cross_the_channel_whole() {
             .wait_for_a_delta()
             .expect("the parent waits on its listener");
         parent
-            .answer_each_delta_received(|delta| {
+            .answer_each_delta_received(|delta, _| {
                 let _ = deltas_received_tx.send(*delta);
                 Some(the_answer_to(delta))
             })

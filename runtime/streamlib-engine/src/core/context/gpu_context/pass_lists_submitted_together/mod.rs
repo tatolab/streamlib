@@ -55,7 +55,7 @@ use completion_values_of_each_list::{
 
 /// One pass list of a compile, prepared on its own tick's thread to be
 /// submitted with the rest, from
-/// [`GpuContext::prepare_the_lowered_passes_to_submit_with_others`]. Dropped
+/// [`GpuContext::prepare_the_lowered_passes_answered_once_reserved`]. Dropped
 /// before its submission answered it, it lets go of what it reserved.
 pub(crate) struct PassListPrepared {
     /// The context the list was prepared on, whose lock its reservations are
@@ -448,6 +448,17 @@ fn record_to_submit_with_others(
 }
 
 impl GpuContext {
+    /// [`Self::prepare_the_lowered_passes_answered_once_reserved`], with
+    /// nothing to answer.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn prepare_the_lowered_passes_to_submit_with_others(
+        &self,
+        passes: Vec<LoweredPassNamed>,
+        compiles_kept: Option<&RenderGraphCompilesKept>,
+    ) -> PassListPrepared {
+        self.prepare_the_lowered_passes_answered_once_reserved(passes, compiles_kept, None)
+    }
+
     /// Prepare `passes` to be submitted with the other pass lists of their
     /// compile through [`Self::submit_the_pass_lists_prepared_together`]:
     /// reserve a slot of its kernel's descriptor ring for each raster and
@@ -459,16 +470,8 @@ impl GpuContext {
     /// first of every earlier list's holds whose submission has completed. A
     /// list of a retained program is planned through the compiles it keeps,
     /// `compiles_kept`.
-    pub(crate) fn prepare_the_lowered_passes_to_submit_with_others(
-        &self,
-        passes: Vec<LoweredPassNamed>,
-        compiles_kept: Option<&RenderGraphCompilesKept>,
-    ) -> PassListPrepared {
-        self.prepare_the_lowered_passes_answered_once_reserved(passes, compiles_kept, None)
-    }
-
-    /// [`Self::prepare_the_lowered_passes_to_submit_with_others`], with
-    /// `answered` run between the reservation of the list's slots and its
+    ///
+    /// `answered` runs between the reservation of the list's slots and its
     /// recording where the value of each surface it writes is reserved then:
     /// not for a list left until the rest are submitted, one to be planned
     /// again, or one a value can't be reserved for, which takes its values as
