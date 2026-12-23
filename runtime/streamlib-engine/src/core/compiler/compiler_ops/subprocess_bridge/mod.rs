@@ -40,7 +40,9 @@ use crate::core::logging::carrying_this_threads_project_log_route_entry_and_read
 use crate::core::nodes::{
     LinksAwaitingTheirOutOfProcessWireReply, OutOfProcessCommandId, OutOfProcessLinkWireOutcome,
 };
-use crate::vulkan::rhi::timing_this_threads_host_waits_on_gpu_work;
+use crate::vulkan::rhi::{
+    naming_whose_work_this_thread_submits, timing_this_threads_host_waits_on_gpu_work,
+};
 
 use super::subprocess_escalate::handle_lifecycle::{
     EscalateHandleRegistry, release_everything_a_torn_down_helper_held,
@@ -799,7 +801,10 @@ fn the_engines_escalate_request_dispatch(
 ) -> EscalateRequestDispatch {
     Arc::new(move |frame| {
         let (answered, waited) = timing_this_threads_host_waits_on_gpu_work(|| {
-            process_bridge_message(&sandbox, &registry, &what_the_node_reaches, frame)
+            naming_whose_work_this_thread_submits(
+                || vec![(node_run_id.clone(), None)],
+                || process_bridge_message(&sandbox, &registry, &what_the_node_reaches, frame),
+            )
         });
         log_a_host_wait_on_the_gpu(&node_run_id, op_of(frame), waited);
         answered
