@@ -61,7 +61,7 @@ pub struct GraphOnTheWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clock: Option<ProjectClockSpec>,
     /// The most frames each node of the project may have on the GPU at once: a spec key. Absent
-    /// when the project names none and runs with 2.
+    /// when that is 2, whether the project names it or names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graphics_frames_in_flight: Option<GraphicsFramesInFlight>,
     /// Whether this is an open project's graph, whose root places each of its comps: a spec

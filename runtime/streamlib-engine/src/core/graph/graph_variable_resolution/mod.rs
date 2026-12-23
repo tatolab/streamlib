@@ -995,3 +995,5 @@ fn sorted<'a>(names: impl Iterator<Item = &'a String>) -> Vec<String> {
 mod gets_naming_their_setter_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod variables_rendered_tests;

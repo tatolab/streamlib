@@ -4,7 +4,8 @@
 //! The transients of a retained program held in one texture: those of one
 //! descriptor and extent rule no two of which hold anything at once, so a
 //! program holds as many textures of a shape as its passes need at one point
-//! and not one for each transient.
+//! and not one for each transient, and draws through those the other nodes of
+//! its project draw through.
 
 use std::collections::HashMap;
 
@@ -13,6 +14,7 @@ use super::resources_of_a_list::ResourceDeclared;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestExtentRule, EscalateRequestPassTarget, EscalateRequestTargetLoadOp,
 };
+use crate::core::context::HeldForThePassListsAs;
 use crate::core::context::pass_declaration::DeclaredTextureDescriptor;
 
 /// The passes from the first that names a transient to the last, by their
@@ -34,8 +36,10 @@ struct TextureShared {
 
 /// Hold each transient of `resources` whose every pixel a frame draws before
 /// anything reads it in the texture of an earlier one of its descriptor and
-/// extent rule no later pass names, where there is one. A transient that
-/// could read what an earlier frame left keeps a texture of its own.
+/// extent rule no later pass names, where there is one, and each of those
+/// textures as one the nodes of the project share. A transient that could
+/// read what an earlier frame, or another node's, left keeps a texture of its
+/// own.
 pub(super) fn hold_transients_no_two_passes_need_at_once_in_one_texture(
     resources: &mut [ResourceDeclared],
     passes: &[PassDeclared],
@@ -82,21 +86,28 @@ pub(super) fn hold_transients_no_two_passes_need_at_once_in_one_texture(
                 texture.free_after = holds_through.last;
                 held_under_by_name.insert(name, texture.held_under.clone());
             }
-            None => textures.push(TextureShared {
-                held_under: name,
-                extent_rule,
-                descriptor,
-                free_after: holds_through.last,
-            }),
+            None => {
+                held_under_by_name.insert(name.clone(), name.clone());
+                textures.push(TextureShared {
+                    held_under: name,
+                    extent_rule,
+                    descriptor,
+                    free_after: holds_through.last,
+                });
+            }
         }
     }
     for resource in resources {
         if let ResourceDeclared::Transient {
-            name, held_under, ..
+            name,
+            held_under,
+            held_as,
+            ..
         } = resource
             && let Some(shared) = held_under_by_name.get(name)
         {
             held_under.clone_from(shared);
+            *held_as = HeldForThePassListsAs::TransientOfTheProject;
         }
     }
 }

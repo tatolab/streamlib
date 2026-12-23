@@ -575,15 +575,71 @@ fn the_clock_and_the_frames_in_flight_the_project_file_names_are_those_the_open_
     );
     assert_eq!(rendered["graphics_frames_in_flight"], 1);
     assert_eq!(
-        loaded
-            .runtime_context_while_started()
-            .expect("the project runs")
-            .gpu
-            .graphics_frames_in_flight_budget()
-            .frames_each_node_may_have_in_flight(),
+        the_frames_each_node_may_have_in_flight(&loaded),
         1,
         "each node of the project is held to the frames its file names"
     );
+}
+
+/// The most frames each node of `loaded`, a started project, may have on the GPU at once.
+fn the_frames_each_node_may_have_in_flight(loaded: &LoadedProjectInThisRuntime) -> usize {
+    loaded
+        .runtime_context_while_started()
+        .expect("the project runs")
+        .gpu
+        .graphics_frames_in_flight_budget()
+        .frames_each_node_may_have_in_flight()
+}
+
+/// Fail-without-fix: leave the count out of what a reload reconciles, and the running project
+/// keeps the frames its file named when it opened.
+#[test]
+#[serial]
+fn a_reload_holds_the_running_project_to_the_frames_in_flight_its_file_names_now() {
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let runner = a_runner_recording_its_projects_in(Some(state_directory.path()));
+    let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
+    project.hold_the_projects(&["camera"], &[]);
+    let name_the_frames_in_flight = |frames: Option<u32>| {
+        let project_file = TatolabProjectFile {
+            graphics_frames_in_flight: frames
+                .map(|frames| GraphicsFramesInFlight::of(frames).expect("a count it takes")),
+            ..TatolabProjectFile::read_from_project_directory(project.path())
+                .expect("the project file reads")
+        };
+        std::fs::write(
+            project.path().join(PROJECT_FILE_NAME),
+            project_file
+                .canonical_bytes()
+                .expect("the project file serializes"),
+        )
+        .expect("the project file is written");
+    };
+    let reload = || ProjectCompsToReadAndLoad {
+        keeps_each_loaded_project_whose_node_code_is_unchanged: true,
+        ..project.run_request()
+    };
+
+    let run = runner
+        .load_the_project_off_its_queue(project.run_request())
+        .expect("the project runs");
+    let (loaded_project, first_tag, _) = the_one_running_project_of(&run);
+    for (named, held_to) in [(Some(1), 1), (None, 2)] {
+        name_the_frames_in_flight(named);
+        let run = runner
+            .load_the_project_off_its_queue(reload())
+            .expect("the project reloads");
+        let (_, tag, _) = the_one_running_project_of(&run);
+        assert_eq!(tag, first_tag, "the reload keeps the running project");
+        let loaded = runner
+            .loaded_project_of_the_id(&loaded_project.project_id)
+            .expect("the project is loaded");
+        assert_eq!(the_frames_each_node_may_have_in_flight(&loaded), held_to);
+        assert_eq!(
+            loaded.to_json().expect("the project renders")["graphics_frames_in_flight"],
+            named.map_or(serde_json::Value::Null, Into::into)
+        );
+    }
 }
 
 #[test]

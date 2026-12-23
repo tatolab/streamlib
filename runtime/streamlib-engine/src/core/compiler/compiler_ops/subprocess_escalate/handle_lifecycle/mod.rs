@@ -18,6 +18,7 @@ mod one_off_acquisition_count_reservation;
 #[cfg(test)]
 mod tests;
 mod textures_the_pass_lists_let_go_of;
+mod what_an_evicted_handle_owes_outside_the_registry;
 
 pub(crate) use compute_kernel_registrations_of_one_helper::ComputeKernelHold;
 use compute_kernel_registrations_of_one_helper::ComputeKernelRegistrationsOfOneHelper;
@@ -37,6 +38,7 @@ use one_off_acquisition_count_reservation::OneOffAcquisitionCountReservation;
 pub(crate) use textures_the_pass_lists_let_go_of::{
     let_go_of_what_the_pass_lists_hold_under, release_each_handle_let_go_of,
 };
+pub(crate) use what_an_evicted_handle_owes_outside_the_registry::release_surface_share_and_parent_caches_for_handle;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -853,48 +855,6 @@ fn release_compute_kernel_registrations<'a>(
     }
 }
 
-/// The cleanup a registry eviction owes outside the registry, shared by the
-/// explicit `release_handle` op and bridge teardown so a crashed helper's
-/// acquires release exactly what an explicit release would (#1901).
-pub(crate) fn release_surface_share_and_parent_caches_for_handle(
-    sandbox: &GpuContextLimitedAccess,
-    handle_id: &str,
-    removed_handle: &RegisteredHandle,
-) {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    if let RegisteredHandle::TransientOfTheProject { handle_id } = removed_handle {
-        if let Some(unheld) = sandbox
-            .host_inner()
-            .transient_textures()
-            .let_go_for_a_node(handle_id)
-        {
-            sandbox.unregister_texture(handle_id);
-            drop(unheld);
-        }
-        return;
-    }
-    release_surface_share_surface(sandbox, handle_id, removed_handle);
-    // Texture and image acquires also entered the parent's same-process
-    // texture cache; `unregister_texture` removes that entry and tears
-    // down the surface's export stagings with it. Scoped to
-    // texture-backed handles so a pixel buffer release keeps its staging
-    // lifetime unchanged; a storage buffer's stagings go with it below.
-    if removed_handle.is_texture_backed() {
-        sandbox.unregister_texture(handle_id);
-    }
-    if removed_handle.is_pixel_buffer() {
-        sandbox
-            .host_inner()
-            .forget_pixel_buffer_looked_up_through_the_surface_store(handle_id);
-    }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    if removed_handle.is_buffer_backed() {
-        sandbox
-            .host_inner()
-            .unregister_buffer_from_the_parent_wide_map(handle_id);
-    }
-}
-
 pub(crate) fn release_everything_a_torn_down_helper_held(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -986,33 +946,4 @@ pub(crate) fn release_node_output_pool_slot(
 ) {
     release_surface_share_and_parent_caches_for_handle(sandbox, &pool_slot_key, &registered_handle);
     sandbox.forget_lease_aware_pool_slot(&pool_slot_key);
-}
-
-/// Best-effort surface-share release paired with registry eviction, for the
-/// handles [`RegisteredHandle::owes_a_surface_share_release`] names.
-///
-/// The registry drop alone releases the host's strong refcount on the
-/// underlying resource, but the surface-share service still holds the
-/// surface's handle until `release`. Errors are logged, not returned — the
-/// subprocess is not waiting on the service at this point.
-#[allow(
-    unused_variables,
-    reason = "only the Linux and macOS builds release through the surface-share service"
-)]
-pub(super) fn release_surface_share_surface(
-    sandbox: &GpuContextLimitedAccess,
-    handle_id: &str,
-    removed_handle: &RegisteredHandle,
-) {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    if removed_handle.owes_a_surface_share_release()
-        && let Some(store) = sandbox.surface_store()
-        && let Err(e) = store.release(handle_id)
-    {
-        tracing::debug!(
-            "[escalate] surface-share service release for '{}' returned error: {}",
-            handle_id,
-            e
-        );
-    }
 }

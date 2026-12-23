@@ -171,7 +171,7 @@ fn a_tick_refused_for_a_texture_not_held_leaves_what_the_last_accepted_tick_held
             .locked_one_off_acquisitions_held_for_the_helper()
             .already_held_for_its_pass_lists(
                 name,
-                HeldForThePassListsAs::Transient,
+                HeldForThePassListsAs::TransientOfTheProject,
                 &OneOffAcquisitionShape::Texture {
                     width: side,
                     height: side,

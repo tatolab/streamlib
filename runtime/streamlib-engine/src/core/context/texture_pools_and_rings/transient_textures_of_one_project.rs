@@ -1,10 +1,10 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The transients the nodes of one project share. Each node's list writes a
-//! transient before it reads it and leaves nothing in it a later list reads,
-//! and one list's passes all run before the next's, so the nodes of a project
-//! draw through one set of textures whichever order they run in.
+//! The transients the nodes of one project share: those every frame draws
+//! whole before anything reads them. A list leaves nothing in one a later list
+//! reads, and one list's passes all run before the next's, so the nodes of a
+//! project draw through one set of textures whichever order they run in.
 
 use parking_lot::Mutex;
 

@@ -173,6 +173,22 @@ pub fn the_top_level_comps_that_read<'documents>(
     (comps_that_read, comps_that_do_not_read)
 }
 
+/// Why `document`, a comp's own, does not read for naming how many frames each node may have on
+/// the GPU at once, which its project names; `None` when it names none.
+pub(crate) fn why_a_comp_naming_its_frames_in_flight_does_not_read(
+    document: &Value,
+) -> Option<String> {
+    document
+        .get(COMP_DOCUMENT_GRAPHICS_FRAMES_IN_FLIGHT_KEY)
+        .map(|_| {
+            format!(
+                "names `{COMP_DOCUMENT_GRAPHICS_FRAMES_IN_FLIGHT_KEY}`, which a comp never \
+                 names: `{}` names them for every comp of the project",
+                crate::PROJECT_FILE_NAME
+            )
+        })
+}
+
 /// Why the document of `comp`, a comp of the project at `project_directory`, does
 /// not read; `None` when it reads, each placed comp it holds included.
 fn why_a_comps_document_does_not_read(
@@ -197,15 +213,8 @@ fn why_a_comps_document_does_not_read(
             crate::PROJECT_FILE_NAME
         ));
     }
-    if document
-        .get(COMP_DOCUMENT_GRAPHICS_FRAMES_IN_FLIGHT_KEY)
-        .is_some()
-    {
-        return Some(format!(
-            "names `{COMP_DOCUMENT_GRAPHICS_FRAMES_IN_FLIGHT_KEY}`, which a comp never names: \
-             `{}` names them for every comp of the project",
-            crate::PROJECT_FILE_NAME
-        ));
+    if let Some(why) = why_a_comp_naming_its_frames_in_flight_does_not_read(&document) {
+        return Some(why);
     }
     for key in ["nodes", "links"] {
         if let Some(value) = document.get(key)

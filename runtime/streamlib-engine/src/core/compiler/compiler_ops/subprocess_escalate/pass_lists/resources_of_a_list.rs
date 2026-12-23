@@ -103,6 +103,9 @@ pub(super) enum ResourceDeclared {
         /// The name the engine holds its texture under: its own, or that of
         /// an earlier transient of the program it shares one with.
         held_under: String,
+        /// Whether the nodes of the project share its texture, as they may
+        /// once every frame draws all of it before anything reads it.
+        held_as: HeldForThePassListsAs,
         extent_rule: EscalateRequestExtentRule,
         descriptor: DeclaredTextureDescriptor,
     },
@@ -328,6 +331,7 @@ pub(super) fn declared_resources_of_a_list(
             )
             .map(|descriptor| ResourceDeclared::Transient {
                 held_under: texture.name.clone(),
+                held_as: HeldForThePassListsAs::Transient,
                 name: texture.name,
                 extent_rule: texture.shape.extent_rule,
                 descriptor,
@@ -532,6 +536,7 @@ pub(super) fn resolve_the_resources_of_a_list(
             }
             ResourceDeclared::Transient {
                 held_under,
+                held_as,
                 descriptor,
                 ..
             } => {
@@ -540,7 +545,7 @@ pub(super) fn resolve_the_resources_of_a_list(
                     registry,
                     index,
                     held_under,
-                    HeldForThePassListsAs::Transient,
+                    *held_as,
                     *descriptor,
                     replaced_by_the_tick,
                 ) {
@@ -684,15 +689,17 @@ fn held_for_the_pass_lists(
                     ..
                 } = descriptor;
                 match held_as {
-                    HeldForThePassListsAs::Transient => hold_a_transient_texture_of_the_project(
-                        full,
-                        &held_of_the_shape,
-                        width,
-                        height,
-                        format,
-                        usage,
-                    ),
-                    HeldForThePassListsAs::TemporalHistory => {
+                    HeldForThePassListsAs::TransientOfTheProject => {
+                        hold_a_transient_texture_of_the_project(
+                            full,
+                            &held_of_the_shape,
+                            width,
+                            height,
+                            format,
+                            usage,
+                        )
+                    }
+                    HeldForThePassListsAs::Transient | HeldForThePassListsAs::TemporalHistory => {
                         allocate_a_flat_texture_no_other_process_imports(
                             full, width, height, format, usage,
                         )

@@ -559,6 +559,13 @@ fn the_fragment_held_comp_places(
         )?,
     };
     let named_as = format!("`{comp_name}` ({comp_asset})");
+    if let Some(why) =
+        crate::project_comp_document::why_a_comp_naming_its_frames_in_flight_does_not_read(
+            &held_document,
+        )
+    {
+        return Err(format!("the comp {named_as} {why}"));
+    }
     if projects_being_resolved
         .iter()
         .any(|held| held.project == held_context.project && held.comp_asset == comp_asset)

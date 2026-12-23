@@ -15,6 +15,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestSelectedBinding, EscalateRequestSelectorChooses, EscalateRequestTargetLoadOp,
     EscalateRequestTargetStoreOp, EscalateRequestTextureHeldByTheEngine,
 };
+use crate::core::context::HeldForThePassListsAs;
 
 fn a_transient_by(
     name: &str,
@@ -125,6 +126,25 @@ fn held_under(request: EscalateRequestDeclareFrameProgram) -> Vec<String> {
         .collect()
 }
 
+/// The names of the transients of `request` held in textures the nodes of the
+/// project share, in its order.
+#[track_caller]
+fn shared_with_the_project(request: EscalateRequestDeclareFrameProgram) -> Vec<String> {
+    declared_frame_program_of(request)
+        .unwrap_or_else(|refusal| panic!("the program is declared: {refusal}"))
+        .resources
+        .into_iter()
+        .filter_map(|resource| match resource {
+            ResourceDeclared::Transient {
+                name,
+                held_as: HeldForThePassListsAs::TransientOfTheProject,
+                ..
+            } => Some(name),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Of a chain of draws each sampling the one before, every other transient
 /// is held in one texture: the one a draw samples and the one it draws into
 /// never are. A one-shot holds each in its own.
@@ -144,10 +164,12 @@ fn a_chain_of_draws_is_held_in_two_textures() {
 /// A transient that could read what an earlier frame left, or that is not of
 /// the shape of the one before it, keeps a texture of its own: one whose
 /// first draw keeps what it held, renders over a part of it or may not run
-/// when a later pass naming it does, and one of another size.
+/// when a later pass naming it does, and one of another size. Of these the
+/// first three are kept from the other nodes of the project too.
 ///
 /// Red with each condition left out: the third transient is held in the
-/// first one's texture and shows it.
+/// first one's texture and shows it. Red with every transient shared with the
+/// project: the third shows what another node drew.
 #[test]
 fn a_transient_a_frame_may_not_draw_whole_first_keeps_a_texture_of_its_own() {
     let mut loaded = a_chain_of_draws();
@@ -161,8 +183,14 @@ fn a_transient_a_frame_may_not_draw_whole_first_keeps_a_texture_of_its_own() {
         ("drawn in part", in_part),
         ("not always run", not_always_run),
     ] {
+        let request = a_program(the_transients_of_a_chain(), draws);
         assert_eq!(
-            held_under(a_program(the_transients_of_a_chain(), draws)),
+            shared_with_the_project(request.clone()),
+            ["first", "second", "fourth"],
+            "{why}"
+        );
+        assert_eq!(
+            held_under(request),
             ["first", "second", "third", "first"],
             "{why}"
         );
