@@ -297,7 +297,7 @@ impl Runner {
         }
         let clock_it_was_loaded_on = loaded
             .compiler
-            .scope(|graph, _tx| graph.project_clock_spec());
+            .scope(|this_comps_graph, _tx| this_comps_graph.project_clock_spec());
         if graph.clock != clock_it_was_loaded_on {
             tracing::info!(
                 "the project `{project_id}` is loaded again, as its project file names another \

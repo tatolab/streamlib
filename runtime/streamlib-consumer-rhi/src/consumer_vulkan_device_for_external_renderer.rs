@@ -663,7 +663,7 @@ mod tests {
             match crate::vulkan_device_uuid_of_the_first_device_the_loader_enumerates() {
                 Ok(vulkan_device_uuid) => vulkan_device_uuid,
                 Err(unavailable) => {
-                    tracing::info!("Skipping test — no Vulkan device: {unavailable}");
+                    println!("Skipping test — no Vulkan device: {unavailable}");
                     return;
                 }
             };
@@ -707,7 +707,7 @@ mod tests {
             match crate::vulkan_device_uuid_of_the_first_device_the_loader_enumerates() {
                 Ok(vulkan_device_uuid) => vulkan_device_uuid,
                 Err(unavailable) => {
-                    tracing::info!("Skipping test — no Vulkan device: {unavailable}");
+                    println!("Skipping test — no Vulkan device: {unavailable}");
                     return;
                 }
             };
