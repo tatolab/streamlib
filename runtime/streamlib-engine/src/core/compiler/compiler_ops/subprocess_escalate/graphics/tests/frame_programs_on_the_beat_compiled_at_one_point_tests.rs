@@ -39,7 +39,7 @@ const SIDE: u32 = 16;
 /// point collects their ticks, and the one GPU context all of them run on.
 pub(super) struct ProjectWithNodesOnTheBeat {
     pub(super) clock: Arc<ProjectClock>,
-    gpu: GpuContext,
+    pub(super) gpu: GpuContext,
 }
 
 impl ProjectWithNodesOnTheBeat {

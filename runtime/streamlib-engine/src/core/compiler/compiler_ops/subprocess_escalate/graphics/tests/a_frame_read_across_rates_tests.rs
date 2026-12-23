@@ -395,6 +395,56 @@ fn a_reader_moves_on_to_each_version_that_completes_while_newer_ones_run() {
     }
 }
 
+/// A version awaited whose write never comes is retired, and its value signaled
+/// with none: the reader goes on drawing the version before, awaits the next
+/// one its producer names, and lets the retired one go.
+///
+/// Red with the retired version still awaited: its value is reached, so the
+/// tick reads it, and it and every tick after are refused.
+#[test]
+fn a_reader_awaiting_a_version_never_drawn_awaits_the_next_instead() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let sandbox = GpuContextLimitedAccess::new(gpu);
+    let producer = HelperDeclaringPrograms::of_the_node_over("failing_producer", sandbox.clone());
+    let helper = HelperDeclaringPrograms::of_the_node_over("patient_reader", sandbox);
+    let _seen = picture_whose_writes_signal(&helper.sandbox, "never-drawn-seen");
+    let reader = an_inverting_reader_into(&helper, "never-drawn-seen");
+    let the_version_drawn_naming = |tick: u64, frame: &EscalateResponseGpuPoolSlotFrame| {
+        helper.tick_ran(&naming_as_it_is_ready(&reader, tick, frame));
+        read_until_no_list_runs(&helper);
+        version_whose_inverse_is(helper.pixels_of("never-drawn-seen")[0])
+    };
+    let first = a_camera_frame_painted(&producer, painted_as_the_version(1));
+    read_until_no_list_runs(&producer);
+    assert_eq!(the_version_drawn_naming(1, &first), 1);
+    let never_drawn = FrameTheGpuStillWrites::painted_as(&producer, 2);
+    assert_eq!(the_version_drawn_naming(2, &never_drawn.frame), 1);
+
+    let retire = producer
+        .registry
+        .what_retires_frames_whose_pixels_never_come(
+            producer.sandbox.host_inner(),
+            vec![never_drawn.surface_id.clone()],
+        );
+    retire();
+    never_drawn.finish();
+
+    let next = FrameTheGpuStillWrites::painted_as(&producer, 3);
+    assert_eq!(
+        the_version_drawn_naming(3, &next.frame),
+        1,
+        "the tick draws the version before while the GPU still writes the next"
+    );
+    assert_eq!(
+        SurfaceClaimedAgainstProducerReuse::claims_of_the_frame(&never_drawn.surface_id),
+        ClaimsOfOneFrame { taken: 1, held: 0 },
+        "the version never drawn is let go"
+    );
+    next.finish();
+    assert_eq!(the_version_drawn_naming(4, &next.frame), 3);
+}
+
 /// A frame of the tick's own rate is read as it is named, still on the GPU or
 /// not.
 ///

@@ -23,7 +23,8 @@
 //! awaited is not leased yet, so the slot always comes to a version that
 //! completes, however fast its producer names newer ones. A tick behind the
 //! step barrier reads what it names, so a stepped clock draws the same pictures
-//! every time.
+//! every time. An awaited version retired as its write never comes is awaited no
+//! more, and the slot awaits the one the tick names instead.
 //!
 //! A program a released registration invalidates lets go of its leases
 //! lazily: at its next delta, which finds it invalidated or installs the
@@ -97,7 +98,11 @@ impl ImportedVersionsLeasedByEachSlot {
         expected: &ResourceKnownAtDeclaration,
     ) -> Result<ImportedVersionReadByOneSlot, FrameProgramTickRefusal> {
         let leased = self.by_import.get(import).and_then(Option::as_ref);
-        let awaited_before = leased.and_then(|leased| leased.awaited.as_ref());
+        // A frame awaited whose write never came is retired: nothing is left to
+        // await.
+        let awaited_before = leased
+            .and_then(|leased| leased.awaited.as_ref())
+            .filter(|awaited| frame_id_still_published(sandbox, awaited.version.named).is_ok());
         let the_version_named = || {
             let already_leased = leased
                 .map(|leased| &leased.read)

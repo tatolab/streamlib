@@ -164,8 +164,9 @@ impl GpuPoolClaimTableRow {
 
     /// Whether a claim holds frame `generation`: some column claims the row
     /// while the row still publishes that frame. A row is republished under a
-    /// claim only once the frame claimed is found never to be drawn, whose
-    /// claim keeps the slot and holds no frame anyone reads.
+    /// claim only once the frame claimed is found never to be drawn: the claim
+    /// keeps the slot from being drawn into for whoever picked the frame up
+    /// before that, and lets no one else read it.
     /// [`Self::retire_for_a_rehand`] marks the row retiring before it looks for
     /// a claim the second time, so the mark says nothing of one: a claimed
     /// frame is held through it, from its claim to its release.

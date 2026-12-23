@@ -6,6 +6,9 @@
 //! reader runs after the picture on the GPU, and each value either answer
 //! stands for is reached.
 
+use std::sync::{Arc, Mutex};
+
+use super::super::super::pass_lists::tick_test_hooks;
 use super::a_picture_handed_off_at_its_submit_tests::a_square_picture_whose_writes_signal;
 use super::a_tick_answered_before_its_submission_tests::completion_timeline_of;
 use super::frame_programs_on_the_beat_compiled_at_one_point_tests::{
@@ -18,7 +21,9 @@ use super::retained_frame_program_under_test::{
     taking_its_color_per_frame, with_the_color,
 };
 use super::*;
-use crate::core::compiler::compiler_ops::subprocess_bridge::FrameProgramWorkerUnderTest;
+use crate::core::compiler::compiler_ops::subprocess_bridge::{
+    FrameProgramTickDispatch, FrameProgramWorkerUnderTest,
+};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDeclareFrameProgram, EscalateRequestExportedTexture,
     EscalateRequestFrameProgramResource, EscalateRequestTextureShapeDeclared,
@@ -33,6 +38,7 @@ use crate::iceoryx2::{
     FrameProgramDelta, FrameProgramDeltaImportedSlot, FrameProgramTickAnswered,
     FrameProgramTickRefusal, GpuPoolSlotFrameDescriptorBody,
 };
+use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const SIDE: u32 = 64;
 
@@ -53,9 +59,10 @@ impl MemberWithItsProgram {
     fn declaring(
         node: &str,
         project: &ProjectWithNodesOnTheBeat,
+        around: impl FnOnce(FrameProgramTickDispatch) -> FrameProgramTickDispatch,
         program: impl FnOnce(&HelperDeclaringPrograms) -> EscalateRequestDeclareFrameProgram,
     ) -> Self {
-        let (helper, worker) = a_helper_and_its_worker(node, project, |tick| tick);
+        let (helper, worker) = a_helper_and_its_worker(node, project, around);
         let retained = helper.declare_ok(program(&helper));
         Self {
             helper,
@@ -66,7 +73,17 @@ impl MemberWithItsProgram {
 
     /// The member exporting a picture painted the color each tick carries.
     fn exporting_a_picture(node: &str, project: &ProjectWithNodesOnTheBeat) -> Self {
-        Self::declaring(node, project, |helper| {
+        Self::exporting_a_picture_through(node, project, |tick| tick)
+    }
+
+    /// [`Self::exporting_a_picture`], its ticks run through what `around`
+    /// makes of the engine's.
+    fn exporting_a_picture_through(
+        node: &str,
+        project: &ProjectWithNodesOnTheBeat,
+        around: impl FnOnce(FrameProgramTickDispatch) -> FrameProgramTickDispatch,
+    ) -> Self {
+        Self::declaring(node, project, around, |helper| {
             a_program(
                 "scene",
                 vec![EscalateRequestFrameProgramResource::Export(
@@ -97,20 +114,25 @@ impl MemberWithItsProgram {
 
     /// The member inverting the picture each tick names into [`SEEN`].
     fn inverting_a_picture(node: &str, project: &ProjectWithNodesOnTheBeat) -> Self {
-        Self::declaring(node, project, |helper| {
-            a_program(
-                "reader",
-                vec![an_imported_texture("rgba8_unorm"), a_surface(SEEN)],
-                vec![a_draw_pass(a_draw(
-                    &helper.invert,
-                    1,
-                    Some(0),
-                    None,
-                    a_fixed_square(SIDE),
-                ))],
-                Vec::new(),
-            )
-        })
+        Self::declaring(
+            node,
+            project,
+            |tick| tick,
+            |helper| {
+                a_program(
+                    "reader",
+                    vec![an_imported_texture("rgba8_unorm"), a_surface(SEEN)],
+                    vec![a_draw_pass(a_draw(
+                        &helper.invert,
+                        1,
+                        Some(0),
+                        None,
+                        a_fixed_square(SIDE),
+                    ))],
+                    Vec::new(),
+                )
+            },
+        )
     }
 
     fn painting(&self, tick: u64, color: [f32; 4]) -> Box<FrameProgramDelta> {
@@ -385,5 +407,102 @@ fn a_refused_submission_retires_every_picture_its_ticks_were_answered_with() {
     assert_eq!(
         refusal_of(&reading.join().expect("the tick is answered").1),
         Some(FrameProgramTickRefusal::ImportedFrameRetired)
+    );
+}
+
+/// Give every picture the pool of `picture` publishes a completion timeline
+/// where it carries none, as a driver exporting no semaphore leaves it.
+fn give_each_picture_of_the_pool_a_completion_timeline(
+    gpu: &GpuContext,
+    picture: GpuPoolSlotFrameDescriptorBody,
+) {
+    let store = gpu.surface_store().expect("the service is wired in");
+    let claim_table = store
+        .check_out_leases()
+        .expect("the service leases check-outs")
+        .gpu_pool_claim_tables()
+        .table_named(&picture.pool)
+        .expect("the exporter's pool");
+    for row in claim_table.rows_leased_to_slots() {
+        let (generation, _) = claim_table
+            .published_generation_of_the_row(row.row_index)
+            .expect("a leased row is one of the table's");
+        let picture_id = gpu
+            .published_frame_id_of_the_gpu_pool_slot_frame(&GpuPoolSlotFrameDescriptorBody {
+                slot: row.row_index,
+                generation,
+                ..picture
+            })
+            .expect("a frame of a pool this process holds");
+        let Some(registered) = gpu
+            .producer_registered_texture_for_surface_id(&picture_id)
+            .filter(|registered| registered.completion_timeline().is_none())
+        else {
+            continue;
+        };
+        let timeline = HostVulkanTimelineSemaphore::new(gpu.device().inner.device(), 0)
+            .expect("a host timeline");
+        gpu.register_texture_with_completion_timeline(
+            &picture_id,
+            registered.texture().clone(),
+            Some(Arc::new(timeline)),
+        );
+        gpu.producer_registered_texture_for_surface_id(&picture_id)
+            .expect("the picture's texture is registered again")
+            .note_the_access_left(registered.access_left());
+    }
+}
+
+/// A tick answered with a picture before its compile is submitted, which the
+/// queue then refuses, retires the picture, whatever the driver exports.
+///
+/// Fail-without-fix: answer the tick with nothing to run where its list is
+/// never submitted, and the picture stays published.
+#[test]
+fn a_tick_answered_ahead_of_a_refused_submission_retires_its_picture() {
+    let project = ProjectWithNodesOnTheBeat::stepping(&[("exporter", 0)]);
+    let gpu = project.gpu.clone();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let picture_of_the_tick_before = Mutex::new(None);
+    let exporter =
+        MemberWithItsProgram::exporting_a_picture_through("exporter", &project, |tick| {
+            let gpu = project.gpu.clone();
+            Arc::new(
+                move |delta: &FrameProgramDelta,
+                      answer_now: &mut dyn FnMut(&FrameProgramTickAnswered)| {
+                    let mut picture_before =
+                        picture_of_the_tick_before.lock().expect("nothing panicked");
+                    if let Some(picture) = picture_before.take() {
+                        let gpu = gpu.clone();
+                        tick_test_hooks::between_the_next_resolution_and_its_passes(move || {
+                            give_each_picture_of_the_pool_a_completion_timeline(&gpu, picture);
+                        });
+                    }
+                    let answered = tick(delta, answer_now);
+                    *picture_before = Some(the_picture_exported_by(&answered));
+                    answered
+                },
+            )
+        });
+    let the_picture_of_tick = |tick| {
+        let (_, exported) = exporter
+            .send(exporter.painting(tick, GREEN))
+            .join()
+            .expect("the tick is answered");
+        assert_it_ran(&exported);
+        exporter.wait_until_its_ticks_are_over();
+        the_picture_exported_by(&exported)
+    };
+    the_picture_of_tick(1);
+
+    gpu.refuse_the_next_submission_of_lists_together();
+    let never_drawn = the_picture_of_tick(2);
+
+    assert!(
+        matches!(
+            gpu.frame_id_of_a_gpu_pool_slot_frame_still_published(&never_drawn),
+            Err(FrameOfAGpuPoolSlotNotRead::Retired(_))
+        ),
+        "the slot still publishes a picture nothing drew"
     );
 }
