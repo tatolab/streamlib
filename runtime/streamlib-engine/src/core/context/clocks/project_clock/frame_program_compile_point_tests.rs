@@ -789,6 +789,28 @@ fn a_member_late_for_its_collection_is_of_the_tick_it_was_late_for() {
     assert_ne!(third, second);
 }
 
+/// A tick of the beat has one number at every depth, whichever is run first.
+///
+/// Fail-without-fix: number it at each depth, and a tick its deeper members
+/// began reads as another one still running to its roots.
+#[test]
+fn a_tick_of_the_beat_is_numbered_alike_at_every_depth() {
+    let compile_point = Arc::new(FrameProgramCompilePoint::default());
+    compile_point.tell_the_nodes_on_the_beat(the_depths(&[("root", 0), ("deeper", 1)]));
+    let tick_of = |node, tick: u64| {
+        answered_within(
+            the_tick_of_the_beat_a_frame_is_of(&compile_point, node, (1, tick, Some(tick as i64))),
+            A_TURN_COMES_WITHIN,
+        )
+    };
+    let first = tick_of("root", 1);
+    assert!(first.is_some());
+    assert_eq!(tick_of("deeper", 1), first);
+    let second = tick_of("deeper", 2);
+    assert_ne!(second, first);
+    assert_eq!(tick_of("root", 2), second);
+}
+
 /// A member first into a tick of the beat, having missed the one before, begins
 /// that tick: what was decided for the one it missed is not taken for it.
 ///

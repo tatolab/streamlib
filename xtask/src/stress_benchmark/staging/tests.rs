@@ -25,6 +25,7 @@ fn a_stress_project_s_pyproject_takes_each_distribution_its_nodes_name_from_the_
         "tatolab.scene.scene_render:SceneRender",
         "tatolab.testpattern:TestPatternSource",
         "tatolab.ai.estimate_depth:EstimateDepth",
+        "tatolab.compositor.alpha_over_compositor:AlphaOverCompositor",
     ]);
     let dependencies: Vec<&str> = pyproject["project"]["dependencies"]
         .as_array()
@@ -38,7 +39,8 @@ fn a_stress_project_s_pyproject_takes_each_distribution_its_nodes_name_from_the_
             "tatolab-sdk",
             "tatolab-scene",
             "tatolab-ai",
-            "tatolab-testpattern"
+            "tatolab-testpattern",
+            "tatolab-compositor"
         ]
     );
     let sources = &pyproject["tool"]["uv"]["sources"];
@@ -150,6 +152,33 @@ fn every_stress_project_stages_with_its_scene_renders_counted() {
         )
         .unwrap();
         assert_eq!(sidecar.asset, INSTANCED_SHAPE_ASSET);
+    }
+}
+
+/// Mental-revert: staged without the folder, the runtime finds no `nodes.mask_at_15_hertz` to
+/// import, and the project never draws.
+#[test]
+fn a_stress_project_placing_a_node_of_the_stress_projects_is_staged_with_their_nodes() {
+    let repository_root = crate::workspace_root().expect("the repository root");
+    let scratch = tempfile::tempdir().unwrap();
+    for (stress_project, holds_their_nodes) in [
+        ("virtual-set-graded-and-composited", true),
+        ("virtual-set-1080p", false),
+    ] {
+        let project = scratch.path().join(stress_project);
+        stage_the_stress_project(
+            &StressSources::of_one_checkout(&repository_root),
+            stress_project,
+            &project,
+            &scratch.path().join("builds"),
+            StressPacing::Paced,
+        )
+        .unwrap();
+        assert_eq!(
+            project.join("nodes/mask_at_15_hertz.py").is_file(),
+            holds_their_nodes,
+            "{stress_project}"
+        );
     }
 }
 
