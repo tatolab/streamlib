@@ -29,7 +29,7 @@ from tatolab.sdk import (
     node,
 )
 
-#: The marker the video reports under once the mask is written, and the marker each color the card
+#: The marker the video reports under once its last frame is written, and the marker each color the card
 #: turns to is reported under.
 HELD_FRAME_MARKER = "SCENE_RENDER_CARD_HELD_FRAME"
 CARD_COLOR_MARKER = "SCENE_RENDER_CARD_COLOR"
@@ -58,8 +58,8 @@ MOST_STEPS = 1 << 23
 #: the video frames Scene Render holds, so it still holds the held one.
 FRAMES_BEFORE_THE_HELD_ONE = 40
 FRAMES_AFTER_THE_HELD_ONE = 3
-#: How long the video waits past the held frame before the next, and past the last frame before
-#: the mask: longer than Scene Render takes to draw each.
+#: How long the video waits past the held frame before the next: longer than Scene Render takes to
+#: draw it.
 SETTLE_SECONDS = 0.4
 
 FULL_SCREEN_TRIANGLE_VERTEX = """
@@ -94,14 +94,15 @@ def paint_bytes(color: "tuple[int, int, int]", steps: int) -> bytes:
 def PlaysAVideoWithOneFrameHeldBack(
     *,
     hold_a_frame: Input[bool] = Input(False),
+    write_the_mask: Input[bool] = Input(False),
     video: OutputPin[Annotated[Texture, TexturePixelFormats("rgba8_unorm")]],
     mask: OutputPin[Annotated[Texture, TexturePixelFormats("r8_unorm")]],
     ctx: RuntimeContextFullAccess,
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Writes a frame of the color `before` each tick. Once `hold_a_frame` is set, writes one of
     the color `held` that the GPU finishes about `HELD_MS` later, then a few of the color `after`,
-    and last a mask that shows everything, found in the held frame; then reports how long the GPU
-    held that frame, and writes nothing more."""
+    and reports how long the GPU held that frame. Once `write_the_mask` is set too, writes a mask
+    that shows everything, found in the held frame, and nothing more."""
     gpu = ctx.gpu_full_access
     usage = ["render_attachment", "texture_binding", "copy_src", "copy_dst"]
     kernel = gpu.create_graphics_kernel(
@@ -189,8 +190,9 @@ def PlaysAVideoWithOneFrameHeldBack(
         elif frames_since_asked <= FRAMES_BEFORE_THE_HELD_ONE + FRAMES_AFTER_THE_HELD_ONE:
             draw("after")
             write_the_frame_drawn(now_ns)
-        else:
-            time.sleep(SETTLE_SECONDS)
+            if frames_since_asked == FRAMES_BEFORE_THE_HELD_ONE + FRAMES_AFTER_THE_HELD_ONE:
+                report({"held_ms_past_its_write": held_ms, "steps": held_steps})
+        elif write_the_mask.get():
             everything = mask_ring.next_texture_for_this_frame(gpu, VIDEO_WIDTH, VIDEO_HEIGHT)
             everything.lock(read_only=False)
             try:
@@ -199,7 +201,6 @@ def PlaysAVideoWithOneFrameHeldBack(
                 everything.unlock()
             mask.write(TextureToWrite.of_texture(everything, ColorInfo()), timestamp_ns=held_timestamp_ns)
             done = True
-            report({"held_ms_past_its_write": held_ms, "steps": held_steps})
         frames_since_asked += 1
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
