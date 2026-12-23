@@ -19,6 +19,7 @@ use std::collections::HashMap;
 
 use super::frame_program_declared::extent_the_rule_comes_to;
 use super::frame_program_resolved::ImportedFrameOfATick;
+use super::what_a_copy_holds::WhatACopyHolds;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestExportedTexture, EscalateRequestExtent, EscalateRequestExtentRule,
     EscalateRequestFrameProgramResource, EscalateRequestHistoryView, EscalateRequestImportedKind,
@@ -64,6 +65,13 @@ pub(super) struct FrameCopiedToBeSampled {
     pub(super) resource: u32,
     pub(super) frame_surface_id: String,
     pub(super) texture_surface_id: String,
+    /// The number of the message that brought the helper the frame; 0 where
+    /// none did.
+    pub(super) brought_by_message: u64,
+    /// How many times the helper had written a frame a message brought it.
+    pub(super) writes_of_brought_frames: u64,
+    /// What the texture holds from an earlier tick.
+    pub(super) holds: WhatACopyHolds,
 }
 
 /// The surface one resource of a list names this tick: a surface id, or
@@ -546,6 +554,9 @@ pub(super) fn resolve_the_resources_of_a_list(
                             resource: imported.resource,
                             frame_surface_id: imported.surface_id.clone(),
                             texture_surface_id: held.current_handle_id.clone(),
+                            brought_by_message: copy.brought_by_message,
+                            writes_of_brought_frames: copy.writes_of_brought_frames,
+                            holds: copy.holds.clone(),
                         });
                         (
                             held.current_handle_id,

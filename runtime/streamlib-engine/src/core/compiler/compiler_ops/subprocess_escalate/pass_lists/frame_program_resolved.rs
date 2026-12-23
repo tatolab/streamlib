@@ -23,6 +23,7 @@ use super::frame_program_delta_layout::{
 };
 use super::imported_versions_leased::{ImportedVersionLease, ImportedVersionNamedByOneSlot};
 use super::resources_of_a_list::{ResourceDeclared, ResourceKnownAtDeclaration};
+use super::what_a_copy_holds::WhatACopyHolds;
 use super::what_a_selectors_place_takes::HowThePlaceNamesIt;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDeclareFrameProgram, EscalateRequestDrawPassDraw, EscalateRequestExtent,
@@ -69,6 +70,9 @@ pub(in super::super) struct FrameProgramResolved {
     /// every frame it reads is checked to be, in the order a delta names
     /// their frames in.
     pub(super) imports: Vec<(u32, ResourceKnownAtDeclaration)>,
+    /// What the texture each import's frames are copied into holds, by the
+    /// import's place in `imports`.
+    copy_each_import_reads_from: Vec<WhatACopyHolds>,
     /// What the program was resolved against that the helper may release:
     /// each compute kernel a pass runs and each surface it names, as held
     /// when it was resolved.
@@ -292,6 +296,7 @@ impl FrameProgramResolved {
         resource: u32,
         expected: &ResourceKnownAtDeclaration,
         version: &ImportedVersionNamedByOneSlot,
+        writes_of_brought_frames: u64,
     ) -> ImportedFrameOfATick {
         let sampled_from_a_copy = match (expected, version.sampled_from_a_copy_of) {
             (ResourceKnownAtDeclaration::Texture { format, usage }, Some((width, height))) => {
@@ -305,6 +310,15 @@ impl FrameProgramResolved {
                         mip_level_count: 1,
                         array_layer_count: 1,
                     },
+                    brought_by_message: version.brought_by_message,
+                    writes_of_brought_frames,
+                    holds: self
+                        .imports
+                        .iter()
+                        .position(|(place, _)| *place == resource)
+                        .and_then(|import| self.copy_each_import_reads_from.get(import))
+                        .cloned()
+                        .unwrap_or_default(),
                 })
             }
             _ => None,
@@ -547,6 +561,13 @@ pub(in super::super) struct ImportedFrameOfATick {
 pub(in super::super) struct CopyAnImportIsReadFrom {
     pub(in super::super) held_under: String,
     pub(in super::super) descriptor: DeclaredTextureDescriptor,
+    /// The number of the message that brought the helper the frame; 0 where
+    /// none did.
+    pub(in super::super) brought_by_message: u64,
+    /// How many times the helper had written a frame a message brought it.
+    pub(in super::super) writes_of_brought_frames: u64,
+    /// What the texture holds from an earlier tick.
+    pub(in super::super) holds: WhatACopyHolds,
 }
 
 impl FrameProgramTick<'_> {
@@ -848,6 +869,7 @@ pub(in super::super) fn resolve_a_frame_program(
         history_fallbacks,
         histories,
         previous_views_by_reset_bit,
+        copy_each_import_reads_from: imports.iter().map(|_| WhatACopyHolds::default()).collect(),
         imports,
         resolved_against,
     })

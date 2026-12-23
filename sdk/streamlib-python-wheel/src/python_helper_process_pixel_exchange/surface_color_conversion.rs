@@ -47,6 +47,7 @@ impl HelperProcessGpuExchangeClient {
         {
             *named_by_a_conversion = true;
         }
+        self.note_the_engine_writes_a_brought_frame(destination_surface_id);
         let settled_response =
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)?;
         self.note_the_texture_layouts_a_run_left(&settled_response);
