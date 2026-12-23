@@ -49,17 +49,4 @@ pub fn the_x_display_takes_a_connection(display_name: Option<&CStr>) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_display_no_server_listens_on_takes_no_connection() {
-        assert!(!the_x_display_takes_a_connection(Some(c":4093")));
-    }
-
-    #[test]
-    #[ignore = "needs an X server; run by hand with DISPLAY set"]
-    fn the_display_of_this_session_takes_a_connection() {
-        assert!(the_x_display_takes_a_connection(None));
-    }
-}
+mod tests;
