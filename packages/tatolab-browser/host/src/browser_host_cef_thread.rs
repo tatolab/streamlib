@@ -10,7 +10,7 @@ use std::ffi::CString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use cef::rc::Rc as _;
@@ -632,10 +632,31 @@ wrap_browser_process_handler! {
     }
 }
 
-/// The X display this host was given, or no display at all where it opens none:
-/// a page is drawn off screen, so the host runs without one.
+/// Chromium's name of the platform it runs on without a display.
+#[cfg(target_os = "linux")]
+const OZONE_PLATFORM_WITHOUT_A_DISPLAY: &str = "headless";
+
+/// Whether the pages of this host can be painted into GPU textures a node
+/// reads: without a display Chromium shares none.
+pub fn this_host_shares_painted_textures() -> bool {
+    #[cfg(target_os = "linux")]
+    let shares = ozone_platform_of_this_host() != OZONE_PLATFORM_WITHOUT_A_DISPLAY;
+    #[cfg(not(target_os = "linux"))]
+    let shares = true;
+    shares
+}
+
+/// The platform Chromium runs this host on, settled once: X11 where the X
+/// display this process was given opens, else the one without a display, as a
+/// page is drawn off screen and needs none.
 #[cfg(target_os = "linux")]
 fn ozone_platform_of_this_host() -> &'static str {
+    static OZONE_PLATFORM: OnceLock<&'static str> = OnceLock::new();
+    OZONE_PLATFORM.get_or_init(the_ozone_platform_this_host_can_open)
+}
+
+#[cfg(target_os = "linux")]
+fn the_ozone_platform_this_host_can_open() -> &'static str {
     if the_x_display_takes_a_connection(None) {
         return "x11";
     }
@@ -643,10 +664,10 @@ fn ozone_platform_of_this_host() -> &'static str {
         tracing::warn!(
             display = %x_display.display(),
             xauthority = ?std::env::var_os("XAUTHORITY"),
-            "the X display takes no connection, so the browser host runs without a display"
+            "the X display could not be opened, so the browser host runs without a display"
         );
     }
-    "headless"
+    OZONE_PLATFORM_WITHOUT_A_DISPLAY
 }
 
 wrap_app! {

@@ -336,10 +336,12 @@ impl BrowserHostTabOfOneNode {
             .map_err(|failure| {
                 BrowserPageRefused::of_the_tab_protocol(failure, "the tab was not asked for")
             })?;
-        let frame_slots = match reader.receive::<TabProtocolMessageFromBrowserHost>() {
+        let open_answer = reader.receive::<TabProtocolMessageFromBrowserHost>();
+        let (frame_slots, opened_painting_into_textures) = match open_answer {
             Ok(TabProtocolMessageFromBrowserHost::TabOpened {
                 tab_protocol_version,
                 browser_host_process_id,
+                paints_into_shared_textures,
             }) => {
                 let shared_memory = reader.take_attached_descriptor().map_err(|failure| {
                     BrowserPageRefused::TabProtocolBroken(format!(
@@ -365,7 +367,14 @@ impl BrowserHostTabOfOneNode {
                         self.config.url
                     ),
                 );
-                frame_slots
+                if paints_into_painted_textures && !paints_into_shared_textures {
+                    self.log(
+                        ModuleHostLogLevel::Info,
+                        "the browser host shares no GPU texture here, so each painted frame is \
+                         uploaded from host memory",
+                    );
+                }
+                (frame_slots, paints_into_shared_textures)
             }
             Ok(TabProtocolMessageFromBrowserHost::TabRefused { reason }) => {
                 return Err(BrowserPageRefused::PageRefusedByTheBrowserHost(format!(
@@ -395,7 +404,7 @@ impl BrowserHostTabOfOneNode {
             #[cfg(target_os = "macos")]
             painted_iosurface_receiver: painted_iosurface_receiver.map(|(_, receiver)| receiver),
             painted_texture_copies_failed_in_a_row: 0,
-            first_painted_texture_deadline: paints_into_painted_textures
+            first_painted_texture_deadline: opened_painting_into_textures
                 .then(|| Instant::now() + FIRST_PAINTED_TEXTURE_BUDGET),
         })
     }

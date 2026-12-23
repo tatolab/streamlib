@@ -33,7 +33,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// The protocol version this build speaks; a peer speaking another is refused.
-pub const TAB_PROTOCOL_VERSION: u32 = 5;
+pub const TAB_PROTOCOL_VERSION: u32 = 6;
 
 /// The shared service name a node leases the browser host by.
 pub const BROWSER_HOST_SHARED_NATIVE_SERVICE_NAME: &str = "browser-host";
@@ -164,6 +164,10 @@ pub enum TabProtocolMessageFromBrowserHost {
     TabOpened {
         tab_protocol_version: u32,
         browser_host_process_id: u32,
+        /// Whether the page is painted into GPU textures as the request asked;
+        /// `false` where this host shares none, and the page is then painted
+        /// into the frame slots.
+        paints_into_shared_textures: bool,
     },
     /// The host did not open the page, and why.
     TabRefused { reason: String },
@@ -433,6 +437,7 @@ mod tests {
             TabProtocolMessageFromBrowserHost::TabOpened {
                 tab_protocol_version: TAB_PROTOCOL_VERSION,
                 browser_host_process_id: 41,
+                paints_into_shared_textures: true,
             },
             TabProtocolMessageFromBrowserHost::TabRefused {
                 reason: "no".to_string(),
@@ -526,7 +531,8 @@ mod tests {
         assert_eq!(
             TabProtocolMessageFromBrowserHost::TabOpened {
                 tab_protocol_version: 1,
-                browser_host_process_id: 1
+                browser_host_process_id: 1,
+                paints_into_shared_textures: false,
             }
             .attached_descriptor_count(),
             1

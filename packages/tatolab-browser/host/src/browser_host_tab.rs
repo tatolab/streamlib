@@ -46,6 +46,7 @@ pub type BrowserHostTabId = u64;
 pub struct BrowserHostTab {
     pub tab_id: BrowserHostTabId,
     pub tab_request: BrowserHostTabRequest,
+    this_host_shares_painted_textures: bool,
     writer_to_the_node: Mutex<TabProtocolMessageWriter>,
     pub frame_slots: BrowserHostTabFrameSlots,
     /// Bit `n` set while the node holds slot `n`.
@@ -102,6 +103,7 @@ impl BrowserHostTab {
         tab_request: BrowserHostTabRequest,
         writer_to_the_node: TabProtocolMessageWriter,
         frame_slots: BrowserHostTabFrameSlots,
+        this_host_shares_painted_textures: bool,
     ) -> Self {
         Self {
             tab_id,
@@ -125,6 +127,7 @@ impl BrowserHostTab {
             painted_texture_copies_not_answered_in_time: AtomicU64::new(0),
             #[cfg(target_os = "macos")]
             painted_iosurface_sender: painted_iosurface_sender_of(&tab_request),
+            this_host_shares_painted_textures,
             tab_request,
         }
     }
@@ -135,7 +138,9 @@ impl BrowserHostTab {
         let painted_textures_can_cross = self.painted_iosurface_sender.is_some();
         #[cfg(not(target_os = "macos"))]
         let painted_textures_can_cross = true;
-        self.tab_request.paint_into_shared_textures && painted_textures_can_cross
+        self.tab_request.paint_into_shared_textures
+            && self.this_host_shares_painted_textures
+            && painted_textures_can_cross
     }
 
     pub fn connection_ended(&self) -> bool {
@@ -188,6 +193,7 @@ impl BrowserHostTab {
         let opened_answer = TabProtocolMessageFromBrowserHost::TabOpened {
             tab_protocol_version: TAB_PROTOCOL_VERSION,
             browser_host_process_id: std::process::id(),
+            paints_into_shared_textures: self.paints_into_shared_textures(),
         };
         let sent = self
             .writer_to_the_node
@@ -590,6 +596,14 @@ mod tests {
     use tatolab_browser_tab_protocol::{PageInputTrack, TabProtocolMessageReader};
 
     fn tab_with_slots(slot_count: u32) -> (BrowserHostTab, TabProtocolMessageReader) {
+        tab_of(slot_count, false, true)
+    }
+
+    fn tab_of(
+        slot_count: u32,
+        paint_into_shared_textures: bool,
+        this_host_shares_painted_textures: bool,
+    ) -> (BrowserHostTab, TabProtocolMessageReader) {
         let (host_end, node_end) = UnixStream::pair().unwrap();
         let tab = BrowserHostTab::new(
             1,
@@ -602,7 +616,7 @@ mod tests {
                 transparent_background: true,
                 audio_sample_rate: 48_000,
                 frame_slot_count: slot_count,
-                paint_into_shared_textures: false,
+                paint_into_shared_textures,
                 painted_iosurface_mach_service_name: None,
                 page_input_tracks: vec![PageInputTrack {
                     input_port_name: "video_in.0.video".to_string(),
@@ -612,6 +626,7 @@ mod tests {
             },
             TabProtocolMessageWriter::over(host_end),
             BrowserHostTabFrameSlots::create(slot_count, 2, 1).unwrap(),
+            this_host_shares_painted_textures,
         );
         (tab, TabProtocolMessageReader::over(node_end))
     }
@@ -760,8 +775,31 @@ mod tests {
             },
             TabProtocolMessageWriter::over(host_end),
             BrowserHostTabFrameSlots::create(1, 2, 1).unwrap(),
+            true,
         );
         assert!(!tab.paints_into_shared_textures());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_tab_says_as_it_opens_whether_its_page_is_painted_into_textures() {
+        for (the_node_asks, this_host_shares, painted_into_textures) in [
+            (true, true, true),
+            (true, false, false),
+            (false, true, false),
+        ] {
+            let (tab, mut node) = tab_of(1, the_node_asks, this_host_shares);
+            tab.answer_that_the_tab_opened();
+            let TabProtocolMessageFromBrowserHost::TabOpened {
+                paints_into_shared_textures,
+                ..
+            } = node.receive().unwrap()
+            else {
+                panic!("the first message is tab_opened");
+            };
+            assert_eq!(paints_into_shared_textures, painted_into_textures);
+            assert_eq!(tab.paints_into_shared_textures(), painted_into_textures);
+        }
     }
 
     #[test]
