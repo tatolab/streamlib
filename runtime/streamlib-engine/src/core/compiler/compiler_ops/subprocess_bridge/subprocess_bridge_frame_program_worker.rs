@@ -186,8 +186,8 @@ impl WhatANodesFrameProgramTicksRunAgainst {
             answered_after_us = handed_in_at.elapsed().as_micros() as u64,
             queue_submissions_of_the_device = self.sandbox.host_inner().queue_submission_count(),
             outcome = answered.outcome().map(tracing::field::debug),
-            imported_versions_claimed = ?versions_read.claimed,
-            imported_versions_still_written = ?versions_read.still_written,
+            imported_versions_claimed = %serde_json::json!(versions_read.claimed),
+            imported_versions_still_written = %serde_json::json!(versions_read.still_written),
             "a frame program's tick is answered"
         );
     }

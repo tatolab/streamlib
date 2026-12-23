@@ -115,8 +115,8 @@ impl HostVulkanDevice {
                 fence,
             )
         }?;
-        self.queue_submission_count.fetch_add(1, Ordering::Relaxed);
-        log_a_queue_submission();
+        let made_before = self.queue_submission_count.fetch_add(1, Ordering::Relaxed);
+        log_a_queue_submission(made_before + 1);
         Ok(this_submission)
     }
 

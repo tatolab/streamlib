@@ -657,7 +657,7 @@ fn the_submission_of_a_compile_is_logged_naming_each_member_on_its_tick() {
                                 node,
                                 WhenATickIsAnswered::OnceSubmitted,
                                 |handed_in: Vec<&'static str>| {
-                                    log_a_queue_submission();
+                                    log_a_queue_submission(1);
                                     handed_in
                                 },
                             );

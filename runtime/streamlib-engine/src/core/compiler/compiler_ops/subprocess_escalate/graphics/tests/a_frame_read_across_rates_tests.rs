@@ -224,7 +224,7 @@ fn a_fast_reader_claims_each_version_of_a_slow_producer_once_and_reads_no_newer(
 
 /// Each answered tick logs its outcome, the version it is the first to claim
 /// and the version it reads that the GPU still writes; its submission is logged
-/// as its node's work, on its tick of the beat.
+/// as its node's work, on its tick of the beat, by its number on the device.
 ///
 /// Red with a claim taken per tick: the third tick claims the version again.
 /// Red with the version named noted in place of the one read: the second tick,
@@ -247,6 +247,7 @@ fn an_answered_tick_and_its_submission_are_logged_with_what_they_cost() {
     let assert_it_logs = |mut delta: Box<FrameProgramDelta>, claimed: &str, still_written: &str| {
         let tick = delta.tick;
         delta.name_the_beat_tick(Some(40 + tick as i64));
+        let submissions_before = helper.sandbox.host_inner().queue_submission_count();
         let (answered, lines) = CapturedTracingEvents::debugs_captured_while(|| {
             run_the_tick(&delta, &mut |_answered| {})
         });
@@ -263,7 +264,10 @@ fn an_answered_tick_and_its_submission_are_logged_with_what_they_cost() {
             ),
             (
                 "a queue submission is made",
-                vec![format!(r#"carries=[["logged_reader",{}]]"#, 40 + tick)],
+                vec![
+                    format!("number={} ", submissions_before + 1),
+                    format!(r#"carries=[["logged_reader",{}]]"#, 40 + tick),
+                ],
             ),
         ] {
             let saying: Vec<_> = lines.iter().filter(|line| line.contains(message)).collect();
@@ -278,10 +282,10 @@ fn an_answered_tick_and_its_submission_are_logged_with_what_they_cost() {
 
     let first = a_camera_frame_painted(&producer, painted_as_the_version(1));
     read_until_no_list_runs(&producer);
-    let first_named = format!("(0, {:?})", surface_id_of(&helper, &first));
+    let first_named = format!("[0,{:?}]", surface_id_of(&helper, &first));
     assert_it_logs(naming(&reader, 1, &first), &first_named, "");
     let next = FrameTheGpuStillWrites::painted_as(&producer, 2);
-    let next_named = format!("(0, {:?})", next.surface_id);
+    let next_named = format!("[0,{:?}]", next.surface_id);
     let reading_the_version_before = naming_as_it_is_ready(&reader, 2, &next.frame);
     assert_it_logs(reading_the_version_before, &next_named, "");
     assert_it_logs(naming(&reader, 3, &next.frame), "", &next_named);

@@ -23,33 +23,48 @@ struct NamedBefore(Vec<NodeOnATickOfTheBeat>);
 
 impl Drop for NamedBefore {
     fn drop(&mut self) {
-        WHOSE_WORK_THIS_THREAD_SUBMITS.set(std::mem::take(&mut self.0));
+        let _ = WHOSE_WORK_THIS_THREAD_SUBMITS
+            .try_with(|named| named.replace(std::mem::take(&mut self.0)));
     }
+}
+
+/// Whether the line of a queue submission is logged.
+fn submissions_are_logged() -> bool {
+    tracing::enabled!(target: "streamlib::queue_submission", tracing::Level::DEBUG)
 }
 
 /// Do `work` on this thread, each queue submission it makes logged as carrying
 /// the work of the nodes `whose_work` answers, in place of those named around
-/// it. `whose_work` is asked only while submissions are logged.
+/// it. `whose_work` is asked only while submissions are logged. A thread whose
+/// locals are being torn down names no node.
 pub(crate) fn naming_whose_work_this_thread_submits<Outcome>(
     whose_work: impl FnOnce() -> Vec<NodeOnATickOfTheBeat>,
     work: impl FnOnce() -> Outcome,
 ) -> Outcome {
-    if !tracing::enabled!(target: "streamlib::queue_submission", tracing::Level::DEBUG) {
+    if !submissions_are_logged() {
         return work();
     }
-    let _named_before = NamedBefore(WHOSE_WORK_THIS_THREAD_SUBMITS.replace(whose_work()));
+    let whose_work = whose_work();
+    let _named_before =
+        WHOSE_WORK_THIS_THREAD_SUBMITS.try_with(|named| NamedBefore(named.replace(whose_work)));
     work()
 }
 
-/// Log a queue submission this thread made, with the nodes whose work it
-/// carries as JSON. Called holding the queue's lock, so the lines of one
-/// queue's submissions are in the order they were made in.
-pub(crate) fn log_a_queue_submission() {
-    WHOSE_WORK_THIS_THREAD_SUBMITS.with_borrow(|carries| {
-        tracing::debug!(
-            target: "streamlib::queue_submission",
-            carries = %serde_json::json!(carries),
-            "a queue submission is made"
-        );
-    });
+/// Log the queue submission this thread made as the device's `number`th, with
+/// the nodes whose work it carries as JSON. The numbers of a device's
+/// submissions, on every queue, rise by one, so one missing from a log is a
+/// submission the log lacks.
+pub(crate) fn log_a_queue_submission(number: usize) {
+    if !submissions_are_logged() {
+        return;
+    }
+    let carries = WHOSE_WORK_THIS_THREAD_SUBMITS
+        .try_with(|named| named.borrow().clone())
+        .unwrap_or_default();
+    tracing::debug!(
+        target: "streamlib::queue_submission",
+        number,
+        carries = %serde_json::json!(carries),
+        "a queue submission is made"
+    );
 }
