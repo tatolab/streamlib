@@ -19,7 +19,8 @@ use super::a_retained_program_s_batches_tests::{GpuHeldBack, read_until_no_list_
 use super::retained_frame_program_under_test::{
     BLUE, CYAN_RGBA, GREEN, HelperDeclaringPrograms, MAGENTA_RGBA, RED, a_camera_frame_painted,
     a_delta_of, a_draw, a_draw_pass, a_fixed_square, a_program, a_registered_texture, a_surface,
-    an_imported_texture, an_imported_texture_created_for, generation_of, importing, refusal_of,
+    an_imported_texture, an_imported_texture_created_for, generation_of, importing, paint_once,
+    refusal_of,
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_sandbox_test_fixture::a_gpu;
@@ -246,7 +247,11 @@ fn a_frame_created_for_less_than_its_slot_s_usage_is_refused() {
         GpuContextLimitedAccess::new(gpu),
     );
     let _seen = a_registered_texture(&helper.sandbox, "asking-seen", SIDE);
-    let frame = a_sampled_bgra8_frame_exported(&helper);
+    let frame = a_bgra8_frame_exported(
+        &helper,
+        "narrow-camera",
+        &["render_attachment", "texture_binding"],
+    );
     assert!(
         !texture_of_the_frame_was_created_for(&helper, &frame, TextureUsages::STORAGE_BINDING),
         "the bgra8 frame is exported for sampling, not to be stored to"
@@ -271,13 +276,75 @@ fn a_frame_created_for_less_than_its_slot_s_usage_is_refused() {
     );
 }
 
-/// The frame of the node output pool `narrow-camera`, `SIDE`² bgra8 drawn
-/// into and exported for sampling, which a one-shot drew.
-fn a_sampled_bgra8_frame_exported(
+/// A slot that only samples reads a frame its node did not create to be
+/// sampled, through a copy, and the next one, which it did, as it is: a node
+/// that names no `texture_binding` for its picture is read all the same.
+///
+/// Red with a slot of a texture taking only a frame created for its usage: the
+/// first tick is refused, its frame of another shape. Red with the copy at the
+/// head of the tick left out: the first tick samples a texture nothing wrote.
+#[test]
+fn a_frame_not_created_to_be_sampled_is_sampled_through_a_copy() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let helper = HelperDeclaringPrograms::of_the_node_over(
+        "copying_reader",
+        GpuContextLimitedAccess::new(gpu),
+    );
+    let _seen = a_registered_texture(&helper.sandbox, "copied-seen", SIDE);
+    let only_drawn_into =
+        a_bgra8_frame_exported(&helper, "drawn-into-camera", &["render_attachment"]);
+    assert!(
+        !texture_of_the_frame_was_created_for(
+            &helper,
+            &only_drawn_into,
+            TextureUsages::TEXTURE_BINDING
+        ),
+        "the bgra8 frame is exported to be drawn into, not sampled"
+    );
+    let sampled = a_bgra8_frame_exported(
+        &helper,
+        "narrow-camera",
+        &["render_attachment", "texture_binding"],
+    );
+    let reader =
+        a_reader_of_a_camera_frame_in(&helper, "copying reader", "bgra8_unorm", "copied-seen");
+    for (tick, frame, why) in [
+        (1, &only_drawn_into, "the frame only drawn into, inverted"),
+        (2, &sampled, "the frame created to be sampled, inverted"),
+    ] {
+        paint_seen_over(&helper, "copied-seen");
+        let mut delta = a_delta_of(&reader, tick);
+        delta.imported[0] = importing(frame, generation_of(frame));
+        helper.tick_ran(&delta);
+        helper.assert_every_pixel_of_is(
+            "copied-seen",
+            [255 - RED_OF_AN_EXPORTED_BGRA8_FRAME, 255, 255, 255],
+            why,
+        );
+    }
+}
+
+/// Draw blue over the registered texture `seen`, so what a tick drew into it
+/// before is not taken for what the next one draws.
+fn paint_seen_over(helper: &HelperDeclaringPrograms, seen: &str) {
+    paint_once(helper, a_surface(seen), BLUE, SIDE);
+}
+
+/// The unorm8 red of every pixel of an [`a_bgra8_frame_exported`].
+const RED_OF_AN_EXPORTED_BGRA8_FRAME: u8 = 200;
+
+/// The frame of the node output pool `output_pool_key`, `SIDE`² bgra8 created
+/// for `usage`, which a one-shot drew.
+fn a_bgra8_frame_exported(
     helper: &HelperDeclaringPrograms,
+    output_pool_key: &str,
+    usage: &[&str],
 ) -> EscalateResponseGpuPoolSlotFrame {
-    let mut registration =
-        register_from_slang("narrow-bgra8-paint", &frame_number_fragment_slang(200));
+    let mut registration = register_from_slang(
+        "narrow-bgra8-paint",
+        &frame_number_fragment_slang(RED_OF_AN_EXPORTED_BGRA8_FRAME),
+    );
     registration.pipeline_state.attachment_color_formats = vec!["bgra8_unorm".to_string()];
     let kernel_id =
         register_graphics_kernel_or_panic(&helper.sandbox, &helper.registry, registration)
@@ -286,15 +353,12 @@ fn a_sampled_bgra8_frame_exported(
         "unused",
         vec![EscalateRequestFrameProgramResource::Export(
             EscalateRequestExportedTexture {
-                output_pool_key: "narrow-camera".to_string(),
+                output_pool_key: output_pool_key.to_string(),
                 rotation_depth: 1,
                 shape: EscalateRequestTextureShapeDeclared {
                     extent_rule: a_fixed_square(SIDE),
                     format: "bgra8_unorm".to_string(),
-                    usage: vec![
-                        "render_attachment".to_string(),
-                        "texture_binding".to_string(),
-                    ],
+                    usage: usage.iter().map(|usage| usage.to_string()).collect(),
                 },
             },
         )],

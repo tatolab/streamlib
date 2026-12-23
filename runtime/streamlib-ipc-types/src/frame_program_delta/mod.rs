@@ -53,6 +53,10 @@ pub const FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES: usize = 8;
 /// The GPU times of passes one answer carries, at most.
 pub const FRAME_PROGRAM_ANSWER_GPU_TIMES: usize = 64;
 
+/// The pixel buffers the GPU reads after its answer one answer names, at
+/// most: a tick reading more is answered once it is done.
+pub const FRAME_PROGRAM_ANSWER_PIXEL_BUFFERS_READ: usize = 8;
+
 /// The bytes of a GPU pool slot frame's descriptor body an exported frame
 /// carries: the `GPU_POOL_SLOT_FRAME_BODY_USED_BYTES` the body packs.
 pub const FRAME_PROGRAM_ANSWER_EXPORTED_BODY_BYTES: usize =
@@ -77,8 +81,11 @@ pub const FRAME_PROGRAM_ANSWER_EXPORTED_OFFSET: usize = 136;
 pub const FRAME_PROGRAM_ANSWER_GPU_TIMES_OFFSET: usize = 488;
 /// Byte offset of [`FrameProgramTickAnswered::imports_read`].
 pub const FRAME_PROGRAM_ANSWER_IMPORTS_READ_OFFSET: usize = 2_024;
+/// Byte offset of
+/// [`FrameProgramTickAnswered::pixel_buffers_read_after_the_answer`].
+pub const FRAME_PROGRAM_ANSWER_PIXEL_BUFFERS_READ_OFFSET: usize = 2_536;
 /// Bytes of one [`FrameProgramTickAnswered`].
-pub const FRAME_PROGRAM_ANSWER_BYTES: usize = 2_536;
+pub const FRAME_PROGRAM_ANSWER_BYTES: usize = 2_568;
 
 /// The pass an entry of [`FrameProgramTickAnswered::gpu_times`] names when it
 /// carries the GPU's time on its tick's whole submission rather than on one
@@ -353,8 +360,10 @@ pub enum FrameProgramTickRefusal {
     /// A kernel a pass runs was released since the program was declared;
     /// `refused_pass` is the pass.
     KernelReleased = 9,
-    /// The tick's run was refused; the engine's log names why, and
-    /// `refused_pass` the pass that refused it, where a pass did.
+    /// The tick's run was refused; the engine's log names why,
+    /// `refused_pass` the pass that refused it, where a pass did, and
+    /// `refused_subject` the import whose frame could not be copied into the
+    /// texture its passes sample, where that did.
     RunRefused = 10,
     /// A draw's viewport or scissor is not finite, holds no pixel, names a
     /// depth outside [0, 1], or a scissor starts before the render area or
@@ -590,6 +599,11 @@ pub struct FrameProgramTickAnswered {
     /// ready-or-previous, one an earlier delta named. All zero for a slot the
     /// delta named no frame for, and throughout for a tick that did not run.
     pub imports_read: [FrameProgramDeltaImportedSlot; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
+    /// Each pixel buffer the GPU copies out of after this answer, by the
+    /// place among the program's resources that names it, then
+    /// [`FRAME_PROGRAM_ANSWER_NAMES_NONE`]. A CPU write of one waits for the
+    /// tick's submission.
+    pub pixel_buffers_read_after_the_answer: [u32; FRAME_PROGRAM_ANSWER_PIXEL_BUFFERS_READ],
 }
 
 impl FrameProgramTickAnswered {
@@ -628,6 +642,8 @@ impl FrameProgramTickAnswered {
                 FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES],
             gpu_times: [FrameProgramAnsweredGpuTime::NONE; FRAME_PROGRAM_ANSWER_GPU_TIMES],
             imports_read: [FrameProgramDeltaImportedSlot::NONE; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
+            pixel_buffers_read_after_the_answer: [FRAME_PROGRAM_ANSWER_NAMES_NONE;
+                FRAME_PROGRAM_ANSWER_PIXEL_BUFFERS_READ],
         }
     }
 
@@ -663,6 +679,17 @@ impl FrameProgramTickAnswered {
     /// The filled GPU times.
     pub fn gpu_times_carried(&self) -> &[FrameProgramAnsweredGpuTime] {
         &self.gpu_times[..(self.gpu_times_count as usize).min(FRAME_PROGRAM_ANSWER_GPU_TIMES)]
+    }
+
+    /// The place among the program's resources of each pixel buffer the GPU
+    /// reads after this answer.
+    pub fn resources_of_the_pixel_buffers_read_after_the_answer(
+        &self,
+    ) -> impl Iterator<Item = u32> + '_ {
+        self.pixel_buffers_read_after_the_answer
+            .iter()
+            .copied()
+            .take_while(|resource| *resource != FRAME_PROGRAM_ANSWER_NAMES_NONE)
     }
 }
 
@@ -700,6 +727,12 @@ const _: () = assert!(
 const _: () = assert!(
     std::mem::offset_of!(FrameProgramTickAnswered, imports_read)
         == FRAME_PROGRAM_ANSWER_IMPORTS_READ_OFFSET
+);
+const _: () = assert!(
+    std::mem::offset_of!(
+        FrameProgramTickAnswered,
+        pixel_buffers_read_after_the_answer
+    ) == FRAME_PROGRAM_ANSWER_PIXEL_BUFFERS_READ_OFFSET
 );
 const _: () = assert!(FRAME_PROGRAM_DELTA_ENABLE_BITS == FrameProgramPassEnableBits::BITS as usize);
 const _: () = assert!(FRAME_PROGRAM_DELTA_HISTORIES == u64::BITS as usize);

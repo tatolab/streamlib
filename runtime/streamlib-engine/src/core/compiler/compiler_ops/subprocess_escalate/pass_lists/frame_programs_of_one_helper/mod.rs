@@ -87,11 +87,11 @@ struct FrameProgramOfOneEpoch {
 }
 
 /// A tick that ran, by the batch it submitted, the tick's number and the
-/// place of each pass it ran.
+/// place of each pass it ran, as [`PassListRun::passes_run`] names them.
 struct TickAwaitingItsGpuTimes {
     batch_number: u64,
     tick: u64,
-    passes_run: Vec<usize>,
+    passes_run: Vec<Option<usize>>,
 }
 
 /// The ticks whose GPU times one program keeps waiting for, at most: a
@@ -468,8 +468,8 @@ fn retain_a_declaration(
             if let Some(current) = &kept.current {
                 let mut names = current.resolved.names_the_engine_holds_textures_under();
                 for name in declaration.resolved.names_held_under() {
-                    if !names.iter().any(|held| held == name) {
-                        names.push(name.to_string());
+                    if !names.iter().any(|held| *held == name) {
+                        names.push(name.into_owned());
                     }
                 }
                 programs.hold_the_names_of_a_pending_declaration(numbered.program_id, names);
@@ -524,8 +524,8 @@ fn refuse_a_name_a_one_shot_holds(
     let programs = registry.frame_programs_of_the_helper();
     let held_for_the_helper = registry.locked_one_off_acquisitions_held_for_the_helper();
     for name in resolved.names_held_under() {
-        if held_for_the_helper.holds_textures_for_its_pass_lists_under(name)
-            && !programs.a_program_holds_textures_under(name)
+        if held_for_the_helper.holds_textures_for_its_pass_lists_under(&name)
+            && !programs.a_program_holds_textures_under(&name)
         {
             return Err(Error::GpuError(format!(
                 "`{name}` names textures the engine holds for a one-shot of this node; a \
@@ -545,7 +545,7 @@ pub(super) fn refuse_a_name_a_retained_program_holds(
 ) -> Result<()> {
     let programs = registry.frame_programs_of_the_helper();
     for name in resolved.names_held_under() {
-        if programs.a_program_holds_textures_under(name) {
+        if programs.a_program_holds_textures_under(&name) {
             return Err(Error::GpuError(format!(
                 "`{name}` names textures a retained frame program of this node holds; a \
                  retained program and a one-shot never share a name"
@@ -645,12 +645,13 @@ pub(crate) fn refused_naming_no_program(delta: &FrameProgramDelta) -> FrameProgr
 /// refused or dropped leaves it leasing the versions the last tick that ran
 /// read, and a version the tick claimed is held on only by its submission,
 /// where one was queued before the refusal. The answer names the frame each
-/// export published, the frame each import read, the CPU's timings, and the
-/// GPU time of each pass of the program's earlier ticks found complete since
-/// its last answer that carried them, by tick and pass. The answer to a tick
-/// that ran also names how many of the node's frames are on the GPU, and how
-/// long the engine blocked on the GPU's work for the helper since the one
-/// before it.
+/// export published, the frame each import read, each pixel buffer the GPU
+/// reads after it, which the helper's write of one waits for, the CPU's
+/// timings, and the GPU time of each pass of the program's earlier ticks found
+/// complete since its last answer that carried them, by tick and pass. The
+/// answer to a tick that ran also names how many of the node's frames are on
+/// the GPU, and how long the engine blocked on the GPU's work for the helper
+/// since the one before it.
 ///
 /// A tick [`run_one_tick`] answers at its collection is handed to
 /// `answer_at_its_collection`, at most once, and the same answer is returned
@@ -846,6 +847,13 @@ fn the_tick_answered(
                 ?refused_by,
                 "a tick of a frame program is refused: {refusal}"
             );
+            let import_at = |resource: usize| {
+                current
+                    .resolved
+                    .imports
+                    .iter()
+                    .position(|(place, _)| *place as usize == resource)
+            };
             refused(match refused_by {
                 Some(WhatRefusedATick::ResourceNotHeld(resource)) => {
                     DeltaRefused::naming_the_subject(
@@ -853,10 +861,17 @@ fn the_tick_answered(
                         resource,
                     )
                 }
+                Some(WhatRefusedATick::ImportNotCopied(resource)) => {
+                    match import_at(resource as usize) {
+                        Some(import) => DeltaRefused::naming_the_subject(
+                            FrameProgramTickRefusal::RunRefused,
+                            import,
+                        ),
+                        None => DeltaRefused::naming_nothing(FrameProgramTickRefusal::RunRefused),
+                    }
+                }
                 Some(WhatRefusedATick::PassReadingAnImportNamingNoFrame { pass, resource }) => {
-                    match current.resolved.imports.iter().position(|(place, _)| {
-                        usize::try_from(*place).is_ok_and(|place| place == resource)
-                    }) {
+                    match import_at(resource) {
                         Some(import) => DeltaRefused::naming_the_pass_and_the_subject(
                             FrameProgramTickRefusal::ImportedSlotNamesNoFrame,
                             Some(pass),

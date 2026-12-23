@@ -157,5 +157,12 @@ fn answer_of_a_run(
             ImportedVersionReadByOneSlot::version_read,
         );
     }
+    for (entry, read) in answered
+        .pixel_buffers_read_after_the_answer
+        .iter_mut()
+        .zip(&run.pixel_buffers_read_after_the_reply)
+    {
+        *entry = read.resource;
+    }
     answered
 }

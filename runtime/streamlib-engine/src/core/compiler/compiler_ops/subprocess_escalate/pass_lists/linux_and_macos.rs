@@ -21,7 +21,10 @@ use super::frame_programs_of_one_helper::{
 };
 use super::imported_versions_leased::ImportedVersionLease;
 use super::passes_without_a_kernel::{declare_a_clear, declare_a_copy, declare_a_mip_chain_fill};
-use super::resources_of_a_list::{ResourcesOfAListResolved, resolve_the_resources_of_a_list};
+use super::resources_of_a_list::{
+    FrameCopiedToBeSampled, ResourcesOfAListResolved, place_of_the_pixel_buffer_among,
+    resolve_the_resources_of_a_list,
+};
 use super::selector_choices_of_a_tick::set_each_selector_to_its_choice_this_tick;
 use super::tick_answered_at_its_collection::TickToAnswerAtItsCollection;
 use super::tick_in_flight::TickInFlight;
@@ -42,6 +45,7 @@ use crate::core::context::{
     PassListToBeSubmitted, WhenATickIsAnswered,
 };
 use crate::core::error::{Error, Result};
+use crate::iceoryx2::FRAME_PROGRAM_ANSWER_PIXEL_BUFFERS_READ;
 
 /// Record a frame program, a list of passes, each a draw, a dispatch, a copy
 /// or a mip-chain fill, in the order it names them. A declaration naming a
@@ -158,7 +162,12 @@ fn reply_to_one_tick(
             }),
             batch_number: Some(batch_number),
             pixel_buffers_read_after_the_reply: (!pixel_buffers_read_after_the_reply.is_empty())
-                .then_some(pixel_buffers_read_after_the_reply),
+                .then(|| {
+                    pixel_buffers_read_after_the_reply
+                        .into_iter()
+                        .map(|read| read.surface_id)
+                        .collect()
+                }),
             tensor_completions_after_the_run: (!tensor_completions_after_the_run.is_empty())
                 .then_some(tensor_completions_after_the_run),
             gpu_times_of_completed_batches: Some(
@@ -238,6 +247,9 @@ pub(super) enum WhatRefusedATick {
     /// The resource, by its place among the list's, whose texture the engine
     /// could not hold.
     ResourceNotHeld(usize),
+    /// The import, by its place among the list's resources, whose frame could
+    /// not be copied into the texture its passes sample.
+    ImportNotCopied(u32),
 }
 
 impl From<Error> for OneTickRefused {
@@ -260,19 +272,27 @@ pub(super) struct PassListRun {
     pub(super) binding_resolution: std::time::Duration,
     pub(super) times: crate::core::context::PassListTimes,
     pub(super) batch_number: u64,
-    /// The place in the program of each pass the tick ran, in its order:
-    /// the order the GPU times of its passes name them in.
-    pub(super) passes_run: Vec<usize>,
+    /// The place in the program of each pass the tick ran, in its order: the
+    /// order the GPU times of its passes name them in. `None` for each copy
+    /// the engine recorded ahead of them.
+    pub(super) passes_run: Vec<Option<usize>>,
     /// Whether the run was answered once the queue had it, or ahead of that at
     /// its collection, rather than once its work was done.
     pub(super) answered_at_its_submit: bool,
-    /// The surface id of each pixel buffer the run copies out of where it was
-    /// answered at its submit, so the GPU reads it after the answer; empty
-    /// for a run waited on.
-    pub(super) pixel_buffers_read_after_the_reply: Vec<String>,
+    /// Each pixel buffer the run copies out of where it was answered at its
+    /// submit, so the GPU reads it after the answer; empty for a run waited on.
+    pub(super) pixel_buffers_read_after_the_reply: Vec<PixelBufferReadAfterTheReply>,
     /// The value the run signals on the completion timeline of each tensor it
     /// binds that carries one, where its answer names them.
     pub(super) tensor_completions_after_the_run: Vec<EscalateResponseTensorCompletionAfterTheRun>,
+}
+
+/// A pixel buffer the GPU reads after a run is answered.
+pub(super) struct PixelBufferReadAfterTheReply {
+    pub(super) surface_id: String,
+    /// The place in the list's resources that names it, which the answer to
+    /// a tick names it by.
+    pub(super) resource: u32,
 }
 
 /// Everything a pass list reads on the GPU, held until its submission
@@ -309,6 +329,9 @@ struct WhatAPassListReads {
 /// time counts in the first pass the list declares, or the selector choosing
 /// among it set to its fallback candidate for this tick.
 /// Every other selector reads its first candidate.
+///
+/// Each frame an import of a texture reads through a copy is copied, at the
+/// head of the list too, into the texture the passes sample in its place.
 ///
 /// The helper's buffers are held, when the list draws, from the first draw's
 /// declaration through the submit, and the submission is noted as one reading
@@ -412,11 +435,11 @@ pub(super) fn run_one_tick(
     } else {
         GpuTimesKeptFor::TheNextReply
     };
-    // A one-shot's reply names the pixel buffers it copies out of, whose
-    // helper's write waits for those reads, and the values it signals on the
-    // tensors it binds, which their readers wait for; the answer to a tick of
-    // a retained program names neither, so such a tick is waited on instead.
-    let the_answer_names_what_the_gpu_reads_and_signals = resolved.program.is_none();
+    // A one-shot's reply names the values it signals on the tensors it binds,
+    // which their readers wait for, and every pixel buffer it copies out of;
+    // the answer to a tick of a retained program names no tensor, and only so
+    // many pixel buffers, so a tick past either is waited on instead.
+    let is_a_one_shot = resolved.program.is_none();
     let frame_reservation = match admission
         .inspect_err(|gpu_failure| registry.fail_the_node(gpu_failure.to_string()))?
     {
@@ -440,7 +463,7 @@ pub(super) fn run_one_tick(
         sandbox,
         registry,
         &resolved.resources,
-        &tick.imported_surface_ids,
+        &tick.imported_frames,
         &mut tick_in_flight.replaced,
     )? {
         ResourcesOfAListResolved::Resolved(resources) => resources,
@@ -546,11 +569,31 @@ pub(super) fn run_one_tick(
         bound.push(declared)?;
     }
     let mut passes_run = Vec::with_capacity(resolved_passes.len());
+    for copied in &resources.frames_copied_first {
+        declare_a_copy(
+            host_gpu_context,
+            &copied.frame_surface_id,
+            &copied.texture_surface_id,
+            &format!(
+                "the copy of the frame imported as resource {}",
+                copied.resource
+            ),
+            &mut textures_resolved,
+            &mut bound,
+            &mut pixel_buffers_copied_out_of,
+        )
+        .and_then(|declared| bound.push(declared))
+        .map_err(|refusal| OneTickRefused {
+            refused_by: Some(WhatRefusedATick::ImportNotCopied(copied.resource)),
+            refusal,
+        })?;
+        passes_run.push(None);
+    }
     for (index, pass) in resolved_passes.iter_mut().enumerate() {
         if !tick.runs(pass.enable_bit) {
             continue;
         }
-        passes_run.push(index);
+        passes_run.push(Some(index));
         resource_imported_naming_no_frame.set(None);
         let values = tick.values_of_the_pass(index);
         let name = pass.name.as_str();
@@ -579,6 +622,10 @@ pub(super) fn run_one_tick(
                 source,
                 destination,
             } => surface_id_of(*source).and_then(|source| {
+                refuse_a_copy_into_an_import_sampled_from_a_copy(
+                    &resources.frames_copied_first,
+                    *destination,
+                )?;
                 declare_a_copy(
                     host_gpu_context,
                     source,
@@ -637,13 +684,13 @@ pub(super) fn run_one_tick(
     // A tick of a compile records its passes on this thread while the rest
     // of its compile record theirs, and is submitted with them.
     let (passes, in_flight) = if turn.submits_with_the_rest_of_its_compile() {
-        let its_answer = answer_at_its_collection
-            .filter(|_| !the_answer_names_what_the_gpu_reads_and_signals)
-            .zip(TickToAnswerAtItsCollection::of(
+        let its_answer = answer_at_its_collection.filter(|_| !is_a_one_shot).zip(
+            TickToAnswerAtItsCollection::of(
                 &passes,
                 resources_declared,
                 !pixel_buffers_copied_out_of.is_empty(),
-            ));
+            ),
+        );
         let preparing_since = std::time::Instant::now();
         let mut answered_after = None;
         let mut answer_the_run = its_answer.map(|(answer, tick_to_answer)| {
@@ -776,7 +823,7 @@ pub(super) fn run_one_tick(
             })
         },
     );
-    let tensor_completions_after_the_run = if the_answer_names_what_the_gpu_reads_and_signals {
+    let tensor_completions_after_the_run = if is_a_one_shot {
         tensor_completions_of_a_run(&bound, &in_flight)
     } else {
         Vec::new()
@@ -792,10 +839,26 @@ pub(super) fn run_one_tick(
     // fills a mip chain; one reading a tensor a helper may write while it
     // runs, a pixel buffer handed out as a raw handle, or a pixel buffer its
     // answer cannot name, is answered once its work is done.
-    let reads_a_pixel_buffer_its_answer_cannot_name =
-        !the_answer_names_what_the_gpu_reads_and_signals && !pixel_buffers_copied_out_of.is_empty();
-    let writes_a_tensor_its_answer_cannot_name = !the_answer_names_what_the_gpu_reads_and_signals
-        && in_flight.writes_a_storage_buffer_carrying_a_completion_timeline();
+    let pixel_buffers_read_after_the_reply: Vec<PixelBufferReadAfterTheReply> =
+        pixel_buffers_copied_out_of
+            .iter()
+            .filter_map(|surface_id| {
+                Some(PixelBufferReadAfterTheReply {
+                    surface_id: surface_id.clone(),
+                    resource: place_of_the_pixel_buffer_among(
+                        surfaces,
+                        &resources.frames_copied_first,
+                        surface_id,
+                    )?,
+                })
+            })
+            .collect();
+    let reads_a_pixel_buffer_its_answer_cannot_name = pixel_buffers_read_after_the_reply.len()
+        < pixel_buffers_copied_out_of.len()
+        || (!is_a_one_shot
+            && pixel_buffers_copied_out_of.len() > FRAME_PROGRAM_ANSWER_PIXEL_BUFFERS_READ);
+    let writes_a_tensor_its_answer_cannot_name =
+        !is_a_one_shot && in_flight.writes_a_storage_buffer_carrying_a_completion_timeline();
     let handed_off = if !binds_a_tensor_written_outside_the_engine
         && !copies_out_of_a_pixel_buffer_handed_out_as_a_raw_handle
         && !reads_a_pixel_buffer_its_answer_cannot_name
@@ -840,12 +903,30 @@ pub(super) fn run_one_tick(
         passes_run,
         answered_at_its_submit,
         pixel_buffers_read_after_the_reply: if answered_at_its_submit {
-            pixel_buffers_copied_out_of
+            pixel_buffers_read_after_the_reply
         } else {
             Vec::new()
         },
         tensor_completions_after_the_run,
     }))
+}
+
+/// Refuse a copy into the resource at `destination` where it is an import that
+/// reads its frame through a copy: what is written there reaches no one.
+fn refuse_a_copy_into_an_import_sampled_from_a_copy(
+    frames_copied_first: &[FrameCopiedToBeSampled],
+    destination: u32,
+) -> Result<()> {
+    if frames_copied_first
+        .iter()
+        .any(|copied| copied.resource == destination)
+    {
+        return Err(Error::GpuError(format!(
+            "the imported resource {destination} is read through a copy this tick, so nothing \
+             written to it would reach its frame"
+        )));
+    }
+    Ok(())
 }
 
 /// Refuse `tick` for values it hands a pass `resolved` does not hold, and for

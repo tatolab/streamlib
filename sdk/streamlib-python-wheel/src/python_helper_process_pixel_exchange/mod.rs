@@ -62,9 +62,12 @@ use parent_and_surface_share_round_trips::{
     response_field, write_copied_into_by_a_frame_program_onto_escalate_op,
     write_stays_in_the_node_onto_escalate_op,
 };
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+pub(crate) use pixel_buffer_reads_still_running::PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use pixel_buffer_reads_still_running::{
-    HelperPixelBufferWritesWaitForTheGpuReads, PixelBufferReadsOfThisHelpersLists,
+    EngineThreadRunningABatch, HelperPixelBufferWritesWaitForTheGpuReads,
+    PixelBufferReadsOfThisHelpersLists,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use pooled_gpu_frame_claims::pooled_frame_an_acquire_answered;
