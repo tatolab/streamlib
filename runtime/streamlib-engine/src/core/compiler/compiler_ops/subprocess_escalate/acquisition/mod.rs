@@ -484,7 +484,7 @@ fn register_a_flat_texture_no_other_process_imports(
     height: u32,
     format: TextureFormat,
     usage: TextureUsages,
-) -> crate::core::error::Result<(String, PooledTextureHandle)> {
+) -> crate::core::error::Result<(String, crate::core::context::PooledTextureHandle)> {
     let texture = full.host_inner().acquire_texture(
         &TexturePoolDescriptor::new(width, height, format)
             .with_usage(usage)
