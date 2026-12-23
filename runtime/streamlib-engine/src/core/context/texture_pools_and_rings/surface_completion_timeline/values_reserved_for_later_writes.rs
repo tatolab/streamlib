@@ -4,14 +4,16 @@
 //! The values of a surface's completion timeline reserved ahead of their
 //! writes' submissions: each is signaled, by its write or with none.
 
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use super::{SurfaceCompletionSignaled, SurfaceCompletionTimeline, ValuesOfACompletionTimeline};
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::device::device_loss;
-use crate::vulkan::rhi::{HostVulkanDevice, OwesATimelineSignal, WhetherToAskForWhatIsOwedAgain};
+use crate::vulkan::rhi::{
+    HostVulkanDevice, HostVulkanQueueSubmissionsSnapshot, OwesATimelineSignal,
+    WhetherToAskForWhatIsOwedAgain,
+};
 
 /// What submits the write a value is reserved for.
 pub(crate) trait HasAReservedWriteSubmitted: Send + Sync {
@@ -376,6 +378,8 @@ impl SurfaceCompletionTimeline {
         value: u64,
         latest_submitted: Option<u64>,
     ) -> Result<HostVulkanQueueSubmissionsSnapshot> {
+        #[cfg(all(test, target_os = "linux"))]
+        use std::sync::atomic::Ordering;
         #[cfg(all(test, target_os = "linux"))]
         if self
             .signals_with_no_write_still_to_refuse

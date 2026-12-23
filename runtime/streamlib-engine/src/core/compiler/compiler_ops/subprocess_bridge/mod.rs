@@ -50,9 +50,11 @@ use super::subprocess_escalate::{
     ESCALATE_OPS_BUILDING_A_KERNEL, WhatAHelperPlacedNodeReaches, process_bridge_message,
     shared_native_service_lease::SharedNativeServiceLeasesOfOneHelper,
 };
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+pub(crate) use subprocess_bridge_frame_program_worker::FrameProgramTickDispatch;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use subprocess_bridge_frame_program_worker::{
-    FrameProgramTickDispatch, FrameProgramTicksOfOneNode, the_engines_frame_program_tick,
+    FrameProgramTicksOfOneNode, the_engines_frame_program_tick,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use subprocess_bridge_frame_program_worker::{
