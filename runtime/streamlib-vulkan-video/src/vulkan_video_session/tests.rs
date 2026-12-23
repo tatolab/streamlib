@@ -446,7 +446,9 @@ fn hardware_construct_h264_encode_session() {
             assert!(!session.is_compatible(&larger));
         }
         Err(refusal) => {
-            panic!("a device with a video encode queue takes a 1080p H.264 session: {refusal:?}")
+            panic!(
+                "the driver of a device with a video encode queue refused a 1080p H.264 High session: {refusal:?}"
+            )
         }
     }
 }
