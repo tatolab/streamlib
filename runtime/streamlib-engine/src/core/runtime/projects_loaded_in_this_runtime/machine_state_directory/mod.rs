@@ -99,7 +99,8 @@ impl ProjectFailureKind {
     /// again by itself. A project whose shutdown was requested ends instead, so its refused start
     /// is not one. A clock this runtime does not run is fixed in the project's code, so its
     /// diagnostic says to fix the code, and the start again its edit brings picks the fix up. A
-    /// lost GPU refuses every start of this runtime, and the next runtime's start lands.
+    /// project the lost GPU refused is started again by the next runtime alone, as
+    /// [`Self::is_a_refused_start_this_runtime_makes_again`] tells.
     pub fn is_a_refused_start_the_runtime_makes_again(self) -> bool {
         match self {
             Self::GraphEditsHeldOpen
@@ -116,6 +117,12 @@ impl ProjectFailureKind {
             | Self::LinkRefused
             | Self::KeepsCrashingTheRuntime => false,
         }
+    }
+
+    /// Whether it is a refused start this runtime makes again while it runs. The lost GPU refuses
+    /// every start of the runtime that lost it, so the next runtime makes that one again.
+    pub fn is_a_refused_start_this_runtime_makes_again(self) -> bool {
+        self.is_a_refused_start_the_runtime_makes_again() && self != Self::GpuLost
     }
 }
 
