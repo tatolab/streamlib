@@ -7,6 +7,8 @@ frame read, and which to name again.
 A picture of a node on another rate that the GPU still writes is not waited for: the frame reads
 the picture before it, and only the frame that ran says so. The node hands on each picture once,
 under its own time, and names the one passed over again in its next run.
+
+A copy of `tatolab.sdk.PicturesNamedForOneImport`: these nodes run on SDKs from before it.
 """
 
 from __future__ import annotations

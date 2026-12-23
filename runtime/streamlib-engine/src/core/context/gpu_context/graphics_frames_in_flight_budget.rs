@@ -446,8 +446,8 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
     /// any other member would, so it never draws a part of a frame and brings
     /// no other member past the budget.
     /// A tick that runs is counted among those running as it is decided.
-    /// A tick skipped is counted once, and each member's frame of it as one
-    /// dropped. Read without blocking, refused as
+    /// A tick is counted skipped once, with the first member's frame of it
+    /// dropped, and each such frame as one dropped. Read without blocking, refused as
     /// [`GraphicsFramesInFlightOfOneNode::frames_still_running`] refuses.
     pub(crate) fn admit_a_member_of(
         &self,
@@ -499,7 +499,6 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
                 admitted_as_the_tick_was_decided = Some(admitted_with_its_tick()?);
                 return Ok(WhetherATickOfTheBeatRuns::Runs);
             }
-            self.ticks_skipped.fetch_add(1, Ordering::Relaxed);
             Ok::<_, crate::core::Error>(WhetherATickOfTheBeatRuns::IsSkipped {
                 earlier_ticks_running,
             })
@@ -512,6 +511,9 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
         } = whether_it_runs
             && !was_begun
         {
+            if tick.note_a_frame_of_it_dropped() {
+                self.ticks_skipped.fetch_add(1, Ordering::Relaxed);
+            }
             self.frames_dropped.fetch_add(1, Ordering::Relaxed);
             return Ok(GraphicsFrameAdmission::DroppedAtTheFramesInFlightBudget {
                 frames_in_flight: earlier_ticks_running,

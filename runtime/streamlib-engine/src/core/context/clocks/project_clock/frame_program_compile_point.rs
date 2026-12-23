@@ -372,9 +372,12 @@ impl WhatTheCompilePointHolds {
             .members_of_the_latest_ticks_by_place
             .entry(place)
             .or_default();
-        latest_ticks.note_a_member_runs(tick.node_run_id, beat_tick);
+        // A member late for its tick waits for the next with the first program
+        // it runs of it alone, so it waits once whatever it runs.
+        let is_its_first_of_the_tick = latest_ticks.note_a_member_runs(tick.node_run_id, beat_tick);
         let waits_for_beat_tick = latest_ticks
             .tick_submitted_short_of_a_member_from(beat_tick)
+            .filter(|_| is_its_first_of_the_tick)
             .map_or(beat_tick, |short| short.saturating_add(1));
         let now = Instant::now();
         let joined = self

@@ -328,7 +328,7 @@ impl FrameTheGpuStillWrites {
         let unfinished = host
             .producer_registered_texture_for_surface_id(&surface_id)
             .expect("the frame's texture is registered again");
-        unfinished.note_the_access_left(registered.access_left());
+        unfinished.note_the_access_a_write_left(registered.access_left());
         let its_writes = SurfaceCompletionSignaled {
             completion_timeline: Arc::clone(
                 unfinished
