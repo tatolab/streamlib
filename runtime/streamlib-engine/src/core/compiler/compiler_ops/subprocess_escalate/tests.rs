@@ -283,7 +283,7 @@ fn handle_escalate_op_end_to_end() {
     let response = handle_escalate_op(
         &sandbox,
         &registry,
-        &WhatAHelperPlacedNodeReaches::default(),
+        &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
         acquire_tex,
     )
     .expect("acquire_texture must produce a response");
@@ -446,6 +446,48 @@ fn every_staging_op_and_acquire_image_refuse_on_macos_naming_the_reason() {
             refusal.message
         );
     }
+    assert_eq!(registry.handle_count(), 0);
+}
+
+/// Fail-without-fix: take a helper no process is recorded for to run in the engine's own, and it is
+/// answered with a texture its renderer is then refused.
+#[test]
+fn a_texture_asked_for_by_a_helper_no_process_is_recorded_for_is_refused_by_name() {
+    let Ok(gpu) = crate::core::context::GpuContext::init_for_platform_sync() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let sandbox = crate::core::context::GpuContextLimitedAccess::new(gpu);
+    let registry = EscalateHandleRegistry::new();
+    let asked = EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
+        depth: None,
+        mip_level_count: None,
+        request_id: "req-no-process".to_string(),
+        width: 64,
+        height: 64,
+        format: "rgba8_unorm".to_string(),
+        node_output_pool: None,
+        copied_into_by_a_frame_program: false,
+        stays_in_the_node: false,
+        texture_shape: None,
+        usage: vec!["texture_binding".to_string()],
+    });
+    let answered = handle_escalate_op(
+        &sandbox,
+        &registry,
+        &WhatAHelperPlacedNodeReaches::default(),
+        asked,
+    );
+    let Some(EscalateResponse::Err(refusal)) = answered else {
+        panic!("the texture is acquired for no process: {answered:?}");
+    };
+    assert!(
+        refusal
+            .message
+            .contains("recorded no process for the helper"),
+        "refused for another reason: {}",
+        refusal.message
+    );
     assert_eq!(registry.handle_count(), 0);
 }
 

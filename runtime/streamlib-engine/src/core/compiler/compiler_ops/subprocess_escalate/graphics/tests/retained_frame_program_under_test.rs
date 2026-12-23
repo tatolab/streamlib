@@ -149,6 +149,7 @@ impl HelperDeclaringPrograms {
             &self.registry,
             delta,
             FrameProgramTickTurnToSubmit::of_a_tick_run_alone(),
+            &mut |_answered_at_its_collection| {},
         )
     }
 
@@ -386,8 +387,8 @@ pub(super) fn a_program(
     }
 }
 
-/// The delta of tick `tick` of the program `retained` names, every pass
-/// enabled, its arena as long as the layout's and all zero.
+/// The delta of tick `tick` of the program `retained` names, run on that tick
+/// of the beat, every pass enabled, its arena as long as the layout's and all zero.
 pub(super) fn a_delta_of(
     retained: &EscalateResponseFrameProgramRetained,
     tick: u64,
@@ -397,6 +398,7 @@ pub(super) fn a_delta_of(
     delta.epoch = retained.epoch;
     delta.layout_version = retained.layout_version;
     delta.tick = tick;
+    delta.name_the_beat_tick(Some(tick as i64));
     delta.arena_bytes_used = retained.arena_bytes;
     delta.pass_enabled = FrameProgramPassEnableBits::ALL;
     delta

@@ -9,6 +9,8 @@
 
 #![cfg(target_os = "linux")]
 
+#[path = "support/engine_texture_published_in_a_layout.rs"]
+mod engine_texture_published_in_a_layout;
 #[path = "../../streamlib-engine/tests/support/rig_only_capability_skip.rs"]
 mod rig_only_capability_skip;
 
@@ -41,6 +43,7 @@ use tatolab_module_sdk::{
     ModuleHostImageFrame, ModuleHostImageFrameH273Color, ModuleHostTablePayloadDescriptor,
 };
 
+use engine_texture_published_in_a_layout::leave_the_texture_in_the_layout_it_is_published_in;
 use rig_only_capability_skip::{RigOnlyCapability, skip_unless_this_machine_has};
 use streamlib_owned_device_video_codec_nodes::image_frame_on_the_video_port::ImageFrameStatedByItsMessage;
 use streamlib_owned_device_video_codec_nodes::video_encode_on_a_device::VideoFrameToEncode;
@@ -224,24 +227,6 @@ fn an_encoder_on_another_device(
     (another_device, encoder)
 }
 
-/// Move `exported`, just made, into the layout its frames say it was published
-/// in, and release it to the encode device.
-fn leave_the_texture_in_the_layout_it_is_published_in(
-    host_device: &Arc<HostVulkanDevice>,
-    exported: &HostVulkanTexture,
-) {
-    let image = exported.image().expect("the texture's image");
-    HostVulkanTexture::transition_to_general(host_device, image)
-        .expect("the texture leaves UNDEFINED");
-    host_device
-        .release_to_foreign(
-            image,
-            VulkanLayout::GENERAL.as_vk(),
-            THE_LAYOUT_THE_ENGINE_PUBLISHED.as_vk(),
-        )
-        .expect("the texture is released in the layout it is published in");
-}
-
 /// `None`, with the skip line printed, where the engine's device exports no
 /// timeline semaphore or its GPU has no Vulkan Video encode.
 fn an_engine_texture_on_the_encode_device() -> Option<AnEngineTextureOnTheEncodeDevice> {
@@ -267,7 +252,11 @@ fn an_engine_texture_on_the_encode_device() -> Option<AnEngineTextureOnTheEncode
             .with_usage(TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC),
     )
     .expect("an OPAQUE_FD texture");
-    leave_the_texture_in_the_layout_it_is_published_in(&host_device, &exported);
+    leave_the_texture_in_the_layout_it_is_published_in(
+        &host_device,
+        &exported,
+        THE_LAYOUT_THE_ENGINE_PUBLISHED,
+    );
     let texture = the_texture_imported_onto(consumer_device, &exported);
     let produce_done = HostVulkanTimelineSemaphore::new_exportable(host_device.device(), 0)
         .expect("an exportable produce_done timeline");

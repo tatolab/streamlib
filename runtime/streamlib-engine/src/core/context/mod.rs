@@ -57,6 +57,11 @@ pub(crate) use gpu_context::{
     GraphicsFrameReservation, GraphicsFramesInFlightOfOneNode, TellTheNodeItFailed,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use gpu_context::{
+    AnswersOnceItsValuesAreReserved, PassListCompletionRead, PassListGpuTimes, PassListHandedOff,
+    PassListInFlight, PassListSubmittedWithOthers, PassListToBeSubmitted,
+};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_context::{
     BatchedComputeKernelDispatch, BatchedComputeKernelDispatchBinding, PassListTimes,
     RayTracingKernelHeldForOneTrace, SurfaceBoundKernelBindingResource,
@@ -68,11 +73,6 @@ pub(crate) use gpu_context::{
 };
 pub use gpu_context::{
     GpuContext, GpuContextFullAccess, GpuContextLimitedAccess, OutputTextureRegisteredUntilDropped,
-};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) use gpu_context::{
-    PassListCompletionRead, PassListGpuTimes, PassListHandedOff, PassListInFlight,
-    PassListSubmittedWithOthers,
 };
 #[cfg(target_os = "linux")]
 pub use gpu_context::{StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency};
@@ -141,7 +141,8 @@ pub use clocks::project_clock::{
 };
 pub(crate) use clocks::project_clock::{
     FrameProgramTickAtTheCompilePoint, FrameProgramTickTurnToSubmit, FrameProgramWorkerNumber,
-    RenderSubmission, TickOfTheBeatAtOneDepth, WhetherATickOfTheBeatRuns, machine_monotonic_now_ns,
+    NodesOnTheBeatAndTheirLinks, RenderSubmission, TickOfTheBeatAtOneDepth, WhenATickIsAnswered,
+    WhetherATickOfTheBeatRuns, machine_monotonic_now_ns,
 };
 pub(crate) use clocks::video_capture_instant_resolver::{
     DeviceReportedCaptureStamp, VideoCaptureInstantResolver,

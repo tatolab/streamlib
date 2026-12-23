@@ -534,3 +534,64 @@ fn a_tick_refused_after_a_claim_lets_the_claim_go() {
         "the claim the refused tick took on its first import is let go"
     );
 }
+
+/// A frame its producer was answered with is retired as its write is found
+/// never to come, a reader of an earlier tick still holding it: that reader
+/// and every later one are refused, and the producer paints on.
+///
+/// Fail-without-fix: retire it only where nobody holds the slot, and the one
+/// reader that picked it up lets every other read it.
+#[test]
+fn a_frame_whose_pixels_never_come_is_refused_to_every_reader_after() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let helper = HelperDeclaringPrograms::of_the_node_over(
+        "camera_reader",
+        GpuContextLimitedAccess::new(gpu),
+    );
+    let host = helper.sandbox.host_inner();
+    let _seen = ["seen-by-a-holder", "seen-by-another"]
+        .map(|seen| a_registered_texture(&helper.sandbox, seen, SIDE));
+    let frame = a_camera_frame_painted(&helper, RED);
+    let holder =
+        a_reader_of_a_camera_frame_in(&helper, "holder", "rgba8_unorm", "seen-by-a-holder");
+    let another =
+        a_reader_of_a_camera_frame_in(&helper, "another", "rgba8_unorm", "seen-by-another");
+    let with_the_frame = |kept: &EscalateResponseFrameProgramRetained,
+                          tick: u64,
+                          frame: &EscalateResponseGpuPoolSlotFrame| {
+        let mut delta: Box<FrameProgramDelta> = a_delta_of(kept, tick);
+        delta.imported[0] = importing(frame, generation_of(frame));
+        delta
+    };
+    helper.tick_ran(&with_the_frame(&holder, 1, &frame));
+    let named = importing(&frame, generation_of(&frame));
+    let published_frame_id = host
+        .published_frame_id_of_the_gpu_pool_slot_frame(&GpuPoolSlotFrameDescriptorBody {
+            pool: named.pool,
+            slot: named.slot,
+            generation: named.generation,
+            timeline_value: 0,
+            image_layout: 0,
+        })
+        .expect("a frame of a pool this process holds");
+
+    let retire = helper
+        .registry
+        .what_retires_frames_whose_pixels_never_come(host, vec![published_frame_id]);
+    retire();
+
+    for (kept, tick) in [(&another, 1), (&holder, 2)] {
+        assert_eq!(
+            refusal_of(&helper.tick(&with_the_frame(kept, tick, &frame))),
+            Some(FrameProgramTickRefusal::ImportedFrameRetired)
+        );
+    }
+    let next = a_camera_frame_painted(&helper, GREEN);
+    helper.tick_ran(&with_the_frame(&another, 2, &next));
+    helper.assert_every_pixel_of_is(
+        "seen-by-another",
+        MAGENTA_RGBA,
+        "the camera's next frame, inverted",
+    );
+}

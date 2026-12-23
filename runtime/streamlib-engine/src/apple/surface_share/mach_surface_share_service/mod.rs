@@ -29,6 +29,7 @@ use streamlib_surface_client::{
     SURFACE_SHARE_MACH_REPLY_MESSAGE_ID, SURFACE_SHARE_MACH_REQUEST_MESSAGE_ID,
     SURFACE_SHARE_OP_SIGNAL_CONSUME_DONE, SURFACE_SHARE_OP_TIMELINE_IMPORT_REFUSED,
     SURFACE_SHARE_POOL_SLOTS_FIELD, SURFACE_SHARE_RETIRED_POOL_SLOTS_FIELD,
+    SURFACE_SHARE_THE_PROCESS_ASKING_ACQUIRED_IT_TO_WRITE_FIELD,
     SurfaceShareMachMessageReceiveBuffer, SurfaceShareMachSenderAuditIdentity,
     check_in_surface_share_mach_service, gpu_pool_uuid_of_its_wire_name, gpu_pool_uuid_wire_name,
     receive_surface_share_mach_traffic, request_dead_name_notification,

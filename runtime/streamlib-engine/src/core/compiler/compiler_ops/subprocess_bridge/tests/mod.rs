@@ -640,7 +640,7 @@ fn bridge_drop_releases_a_crashed_helpers_surface_share_registrations() {
             None,
             sandbox.clone(),
             format!("p-crash-{cycle}"),
-            WhatAHelperPlacedNodeReaches::default(),
+            WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
             None,
         )
         .expect("bridge construction");

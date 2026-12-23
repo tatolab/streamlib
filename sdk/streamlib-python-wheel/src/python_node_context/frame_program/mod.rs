@@ -176,8 +176,10 @@ pub(crate) struct FrameProgramDeclared {
     pub(crate) enable_flags: Vec<String>,
     /// The stand-in of the import each imported slot of a delta reads.
     pub(crate) import_slots: Arc<[String]>,
-    /// The frames named for each imported slot, by its place among them.
-    pub(crate) frames_named_for_each_import: Vec<FramesNamedForOneImport>,
+    /// The frames named for each imported slot, by its place among them. A
+    /// tick shares them, so what it read is known though the program was
+    /// declared again while it ran.
+    pub(crate) frames_named_for_each_import: Arc<Mutex<Vec<FramesNamedForOneImport>>>,
     pub(crate) follows_an_extent: bool,
     pub(crate) pass_names: PassNames,
     /// What each resource of the declaration was named by, by its place.

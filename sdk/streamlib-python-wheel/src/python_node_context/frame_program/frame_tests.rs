@@ -3,9 +3,13 @@
 
 //! A frame's writes refused whole, two programs of one helper on its one
 //! channel, the GPU times of earlier ticks named across a declaration, the
-//! one program a node keeps per name, a raising declaration's own raise,
-//! and a reply naming more histories than a delta resets.
+//! one program a node keeps per name, the tick of the beat a delta names, a
+//! raising declaration's own raise, and a reply naming more histories than a
+//! delta resets.
 
+use streamlib::sdk::execution::continuous_schedule::{
+    TickOfARun, WhatTheTickCounts, run_on_a_tick,
+};
 use streamlib::sdk::iceoryx2::{FrameProgramAnsweredGpuTime, FrameProgramTickOutcome};
 
 use super::tests::{DECLARE_A_DRAW_OF_LIT, StandInEngine, answered, run_against_a_stand_in_parent};
@@ -188,4 +192,36 @@ assert isinstance(refused, FrameProgramRefused), repr(refused)
 assert "65 temporal histories" in str(refused), str(refused)
 "#,
     );
+}
+
+/// A frame's delta names the tick of the project's beat its run is on, the
+/// zeroth and one before it as any other; a frame of a run on an interval of
+/// its own, or of no run, names none.
+///
+/// Red with the tick unwritten: no delta names one.
+#[test]
+fn a_frame_s_delta_names_the_beat_tick_of_its_run() {
+    let run_a_frame = || {
+        let engine = StandInEngine::answering_each(FrameProgramTickOutcome::Submitted);
+        run_against_a_stand_in_parent(
+            &engine,
+            &format!("{DECLARE_A_DRAW_OF_LIT}\nwith program.frame():\n    pass\n"),
+        );
+        engine.next_delta().beat_tick()
+    };
+    let on_a_tick = |index, counts| TickOfARun {
+        index,
+        pace_ns: 0,
+        dt_ns: 0,
+        ticks_skipped: 0,
+        counts,
+    };
+
+    for index in [7, 0, -3] {
+        let on_the_beat = on_a_tick(index, WhatTheTickCounts::TheProjectsBeat);
+        assert_eq!(run_on_a_tick(on_the_beat, run_a_frame), Some(index));
+    }
+    let on_an_interval = on_a_tick(7, WhatTheTickCounts::AnIntervalOfItsOwn);
+    assert_eq!(run_on_a_tick(on_an_interval, run_a_frame), None);
+    assert_eq!(run_a_frame(), None);
 }

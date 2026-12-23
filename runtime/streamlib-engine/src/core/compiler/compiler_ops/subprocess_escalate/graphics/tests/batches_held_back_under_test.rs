@@ -105,7 +105,7 @@ pub(super) fn assert_the_batch_waited_on_the_gpu_while_held_back(
 }
 
 /// A tensor storage buffer `scores` a draw binds, read into the red channel.
-const STORAGE_BUFFER_READ_FRAGMENT_SLANG: &str = "\
+pub(super) const STORAGE_BUFFER_READ_FRAGMENT_SLANG: &str = "\
 [[vk::binding(0, 0)]] StructuredBuffer<int> scores;
 float4 main(float4 position : SV_Position) : SV_Target {
     return float4(float(scores[0] & 255) / 255.0, 0.0, 0.0, 1.0);

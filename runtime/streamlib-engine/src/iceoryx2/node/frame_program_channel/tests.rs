@@ -42,7 +42,7 @@ fn fill_every_field(delta: &mut FrameProgramDelta) {
     delta.frame_number = 31;
     delta.extent = [1920, 1080];
     delta.arena_bytes_used = 48;
-    delta.flags = 0;
+    delta.name_the_beat_tick(Some(-3));
     delta.pass_enabled = FrameProgramPassEnableBits::from_words([0b1011, 1 << 63]);
     delta.history_reset = 0b10;
     delta.imported[3] = FrameProgramDeltaImportedSlot {
@@ -94,7 +94,7 @@ fn answer_on_another_thread(
                 .wait_for_a_delta_within(Duration::from_millis(50))
                 .expect("the engine waits on its listener");
             answered += engine
-                .answer_each_delta_received(|delta| {
+                .answer_each_delta_received(|delta, _| {
                     let _ = deltas_received_tx.send(*delta);
                     Some(an_answer_to(delta))
                 })
@@ -149,7 +149,7 @@ fn the_engine_takes_as_many_deltas_as_its_node_has_frames_in_flight_and_one_more
         .expect("the engine waits on its listener");
     let mut ticks_taken = Vec::new();
     let answered = engine
-        .answer_each_delta_received(|delta| {
+        .answer_each_delta_received(|delta, _| {
             ticks_taken.push(delta.tick);
             Some(an_answer_to(delta))
         })
@@ -161,6 +161,42 @@ fn the_engine_takes_as_many_deltas_as_its_node_has_frames_in_flight_and_one_more
         (0..frames_in_flight_and_one_more).collect::<Vec<_>>(),
         "every delta sent before the engine read one is taken, in order"
     );
+}
+
+/// A tick answered before the engine is done with its delta has its helper
+/// send the next while the engine still holds the first.
+#[test]
+fn a_delta_sent_while_the_engine_holds_one_it_answered_is_taken_after_it() {
+    let (engine, helper) = a_channel_of_the_engine_and_its_helper();
+    let engine_side = std::thread::spawn(move || {
+        engine
+            .wait_for_a_delta_within(LONGEST_A_SIDE_WAITS)
+            .expect("the engine waits on its listener");
+        let mut ticks_taken = Vec::new();
+        engine
+            .answer_each_delta_received(|delta, answer_at_once| {
+                if delta.tick == 1 {
+                    answer_at_once(an_answer_to(delta));
+                    engine
+                        .wait_for_a_delta_within(LONGEST_A_SIDE_WAITS)
+                        .expect("the second delta wakes the engine holding the first");
+                }
+                ticks_taken.push(delta.tick);
+                Some(an_answer_to(delta))
+            })
+            .expect("the engine answers each delta");
+        (engine, ticks_taken)
+    });
+
+    for tick in [1, 2] {
+        let answer = helper
+            .send_a_delta_and_wait_for_its_answer(|delta| delta.tick = tick, LONGEST_A_SIDE_WAITS)
+            .expect("the engine answers the delta");
+        assert_eq!(answer.tick, tick);
+    }
+
+    let (_engine, ticks_taken) = engine_side.join().expect("the engine's side ends");
+    assert_eq!(ticks_taken, [1, 2], "the held delta stays what was sent");
 }
 
 #[test]
@@ -212,7 +248,7 @@ fn an_engine_waiting_with_no_delta_published_returns_once_its_wait_runs_out() {
     assert!(started.elapsed() < LONGEST_A_SIDE_WAITS);
     assert_eq!(
         engine
-            .answer_each_delta_received(|delta| Some(an_answer_to(delta)))
+            .answer_each_delta_received(|delta, _| Some(an_answer_to(delta)))
             .expect("nothing to answer"),
         0
     );
@@ -281,7 +317,7 @@ fn a_helper_whose_wait_a_signal_interrupts_waits_on_for_its_answer() {
             .expect("the engine waits on its listener");
         std::thread::sleep(Duration::from_millis(200));
         engine
-            .answer_each_delta_received(|delta| Some(an_answer_to(delta)))
+            .answer_each_delta_received(|delta, _| Some(an_answer_to(delta)))
             .expect("the engine answers the delta");
     });
     helper.its_next_wait().is_interrupted();
