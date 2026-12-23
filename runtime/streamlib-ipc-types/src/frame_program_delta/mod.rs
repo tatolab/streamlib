@@ -31,6 +31,11 @@ compile_error!(
 /// program's passes and the candidate each of its selectors chooses.
 pub const FRAME_PROGRAM_DELTA_ARENA_BYTES: usize = 16 * 1024;
 
+/// The [`FrameProgramDelta::flags`] bit set when the run handing the delta over
+/// is on a tick of its project's beat, which
+/// [`FrameProgramDelta::beat_tick_index`] names.
+pub const FRAME_PROGRAM_DELTA_FLAG_NAMES_A_BEAT_TICK: u32 = 1 << 0;
+
 /// The imported slots one delta names, at most.
 pub const FRAME_PROGRAM_DELTA_IMPORTED_SLOTS: usize = 16;
 
@@ -91,10 +96,11 @@ pub const FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS: u16 = u16::MAX;
 pub struct FrameProgramDeltaImportedSlot {
     pub pool: [u8; 16],
     pub slot: u32,
-    /// 1 where the frame comes from a node on another rate, so a tick it isn't
-    /// ready for reads the frame the slot read before; 0 where the tick
-    /// reads this frame, ordered after its writes. A delta naming anything
-    /// else is refused. It means nothing in an answer.
+    /// 1 where the frame comes from a node on another rate, so a tick that
+    /// finds it not ready, or retired, reads the frame the slot read before,
+    /// unless the project's clock is stepped; 0 where the tick reads this
+    /// frame, ordered after its writes. A delta naming anything else is
+    /// refused. It means nothing in an answer.
     pub ready_or_previous: u32,
     pub generation: u64,
 }
@@ -200,7 +206,8 @@ pub struct FrameProgramDelta {
     pub extent: [u32; 2],
     /// The bytes of `arena` the tick fills: the arena the layout lays out.
     pub arena_bytes_used: u32,
-    /// Zero; a delta naming any flag is refused.
+    /// [`FRAME_PROGRAM_DELTA_FLAG_NAMES_A_BEAT_TICK`]; a delta naming any other
+    /// flag is refused.
     pub flags: u32,
     /// The enable bits the passes name: a pass whose bit is clear is
     /// skipped.
@@ -209,9 +216,10 @@ pub struct FrameProgramDelta {
     /// history whose bit is set reads its fallback this tick, as one no frame
     /// has written does.
     pub history_reset: u64,
-    /// Zero, so the imported slots and the arena start on 16-byte
-    /// boundaries; a delta naming anything here is refused.
-    pub pad: u64,
+    /// The tick of the project's beat the run handing the delta over is on,
+    /// read only while [`FRAME_PROGRAM_DELTA_FLAG_NAMES_A_BEAT_TICK`] is set;
+    /// zero otherwise, and a delta naming one without the flag is refused.
+    pub beat_tick_index: i64,
     /// The frame each imported slot of the program reads this tick, in the
     /// order the program declares them.
     pub imported: [FrameProgramDeltaImportedSlot; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
@@ -234,10 +242,34 @@ impl FrameProgramDelta {
             flags: 0,
             pass_enabled: FrameProgramPassEnableBits::NONE,
             history_reset: 0,
-            pad: 0,
+            beat_tick_index: 0,
             imported: [FrameProgramDeltaImportedSlot::NONE; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
             arena: [0; FRAME_PROGRAM_DELTA_ARENA_BYTES],
         }
+    }
+
+    /// Name `beat_tick` as the tick of the project's beat the run handing this
+    /// delta over is on, or none.
+    pub fn name_the_beat_tick(&mut self, beat_tick: Option<i64>) {
+        self.flags = match beat_tick {
+            Some(_) => self.flags | FRAME_PROGRAM_DELTA_FLAG_NAMES_A_BEAT_TICK,
+            None => self.flags & !FRAME_PROGRAM_DELTA_FLAG_NAMES_A_BEAT_TICK,
+        };
+        self.beat_tick_index = beat_tick.unwrap_or(0);
+    }
+
+    /// The tick of the project's beat the run handing this delta over is on;
+    /// `None` for a run on none.
+    pub fn beat_tick(&self) -> Option<i64> {
+        (self.flags & FRAME_PROGRAM_DELTA_FLAG_NAMES_A_BEAT_TICK != 0)
+            .then_some(self.beat_tick_index)
+    }
+
+    /// Whether every flag set is one a delta has, and a beat tick is named only
+    /// with the flag that says so.
+    pub fn names_only_what_its_flags_say(&self) -> bool {
+        self.flags & !FRAME_PROGRAM_DELTA_FLAG_NAMES_A_BEAT_TICK == 0
+            && (self.beat_tick().is_some() || self.beat_tick_index == 0)
     }
 }
 
@@ -297,8 +329,8 @@ pub enum FrameProgramTickRefusal {
     /// No program of the node is numbered `program_id`.
     NoSuchProgram = 1,
     /// The delta's layout version or arena bytes are not the layout's, a
-    /// value it lays out is not within its arena, or it names a flag or
-    /// fills a pad.
+    /// value it lays out is not within its arena, or it names a flag no delta
+    /// has or a beat tick without its flag.
     LayoutNotTheProgramsLayout = 2,
     /// The delta's extent holds no pixel where a rule follows it, or names
     /// one where none does.
@@ -309,8 +341,8 @@ pub enum FrameProgramTickRefusal {
     /// An imported slot names a frame no claim table here publishes;
     /// `refused_subject` is the import.
     ImportedFrameNotPublished = 5,
-    /// An imported slot names a frame its slot has since retired;
-    /// `refused_subject` is the import.
+    /// An imported slot names a frame its slot has since retired, and holds
+    /// none it may read instead; `refused_subject` is the import.
     ImportedFrameRetired = 6,
     /// An imported frame is not of the kind, format or usage its slot
     /// declares; `refused_subject` is the import.
@@ -513,15 +545,16 @@ pub struct FrameProgramTickAnswered {
     /// How many GPU times found complete did not fit.
     pub gpu_times_lost: u32,
     /// How many of the node's frames were still running on the GPU when the
-    /// tick was answered, its own among them while it still ran; 0 where none
-    /// did or the engine could not tell.
+    /// tick was answered, its own among them while it still ran or was still to
+    /// be submitted; 0 where none did or the engine could not tell.
     pub frames_in_flight: u32,
     /// The number the tick's submission is counted under among the helper's.
     pub batch_number: u64,
-    /// The CPU's time through the submit, recording included, in nanoseconds.
+    /// The CPU's time through the submit, recording included, in nanoseconds;
+    /// up to the answer for a tick answered before its passes were recorded.
     pub cpu_ns_through_the_submit: u64,
     /// The time from just before the submit until the tick was answered, in
-    /// nanoseconds.
+    /// nanoseconds: 0 where the tick was answered before its submit.
     pub gpu_wait_ns: u64,
     /// The CPU's time resolving the tick's resources and passes before it was
     /// recorded, in nanoseconds.
@@ -532,8 +565,8 @@ pub struct FrameProgramTickAnswered {
     /// whose frames all run as ticks writes nothing on them, so the count
     /// holds from one answer to the next.
     pub bytes_read_from_the_helpers_sockets: u64,
-    /// The engine's whole handling of the tick, from taking its delta to
-    /// answering it, in nanoseconds.
+    /// The engine's handling of the tick, from taking its delta to answering
+    /// it, in nanoseconds.
     pub handled_ns: u64,
     /// The engine's time reading and checking the tick's delta against the
     /// program's layout, in nanoseconds.
@@ -548,7 +581,7 @@ pub struct FrameProgramTickAnswered {
     pub host_waits_on_gpu_work_ns: u64,
     /// Of `host_waits_on_gpu_work_ns`, how long the engine blocked on this
     /// tick's own submission, in nanoseconds: 0 where the tick was answered
-    /// at its submit.
+    /// at its submit or before it.
     pub host_waits_on_gpu_work_in_the_submission_ns: u64,
     pub exported: [FrameProgramAnsweredExportedFrame; FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES],
     pub gpu_times: [FrameProgramAnsweredGpuTime; FRAME_PROGRAM_ANSWER_GPU_TIMES],

@@ -68,7 +68,7 @@ const STEP_COORDINATOR_CLOCK_RECHECK: Duration = Duration::from_millis(50);
 /// step, in `turn`, while `project_clock` runs behind the step barrier: the
 /// depth first, so a node that follows the steps from here on waits at the
 /// wave it was told. The clock's frame program compile point is told each
-/// node's depth too, as its collections follow the waves.
+/// node's depth and the links too, as its collections follow them.
 fn tell_the_nodes_their_places_in_each_step(
     graph: &RwLock<Graph>,
     turn: &OneTellingOfThePlacesOnTheBeatAtATime,
@@ -89,7 +89,7 @@ fn tell_the_nodes_their_places_in_each_step(
             ));
             project_clock
                 .frame_program_compile_point()
-                .tell_the_depths_on_the_beat(depths);
+                .tell_the_nodes_on_the_beat(the_barriers_part.with_the_depths_on_the_beat(depths));
             tell_the_reactive_nodes_their_beat_inbound_links(
                 beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
                 HowTheProjectsClockRuns::SteppingBehindTheBarrier,
@@ -100,10 +100,10 @@ fn tell_the_nodes_their_places_in_each_step(
 
 /// Tell each reactive node of `graph` which of its inbound links come from
 /// nodes on the beat, and the clock's frame program compile point the depth
-/// on the beat of each node on it, in `turn`, while `project_clock` runs free
-/// of the step barrier; the node its clock's beat source names, as the graph
-/// holds it now. `None`, telling nothing, while the clock runs behind the
-/// barrier.
+/// on the beat of each node on it and the links, in `turn`, while
+/// `project_clock` runs free of the step barrier; the node its clock's beat
+/// source names, as the graph holds it now. `None`, telling nothing, while the
+/// clock runs behind the barrier.
 pub(crate) fn tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
     graph: &RwLock<Graph>,
     turn: &OneTellingOfThePlacesOnTheBeatAtATime,
@@ -120,7 +120,7 @@ pub(crate) fn tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
             } = the_places_on_the_beat(the_barriers_part, &by_how_they_run);
             project_clock
                 .frame_program_compile_point()
-                .tell_the_depths_on_the_beat(depths);
+                .tell_the_nodes_on_the_beat(the_barriers_part.with_the_depths_on_the_beat(depths));
             tell_the_reactive_nodes_their_beat_inbound_links(
                 beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
                 HowTheProjectsClockRuns::RunningFree,

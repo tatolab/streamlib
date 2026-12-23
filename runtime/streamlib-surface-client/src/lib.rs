@@ -64,7 +64,10 @@ pub fn resource_type_of_a_check_out(response: &serde_json::Value) -> &str {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub use check_out_answer::SURFACE_SHARE_TEXTURE_IMAGE_USAGE_DEFAULT;
+pub use check_out_answer::{
+    SURFACE_SHARE_TEXTURE_IMAGE_USAGE_DEFAULT,
+    SURFACE_SHARE_THE_PROCESS_ASKING_ACQUIRED_IT_TO_WRITE_FIELD,
+};
 
 #[cfg(target_os = "linux")]
 mod linux;

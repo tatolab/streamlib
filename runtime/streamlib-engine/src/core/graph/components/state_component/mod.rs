@@ -202,8 +202,10 @@ impl ObservableNodeState {
         true
     }
 
-    /// Fail the node in `words` for the lost GPU, unless it has already failed. It stays failed for
-    /// it while the project ends, whatever becomes of its helper process.
+    /// Fail the node in `words` for the lost GPU, unless it has already failed: this fails every
+    /// node of a project that uses the GPU, and one failed before it may have failed for another
+    /// reason, which it keeps. It stays failed for it while the project ends, whatever becomes of
+    /// its helper process.
     pub(crate) fn fail_for_the_lost_gpu(&self, words: &str) {
         let mut current = self.current.lock();
         if *current == NodeState::Error {

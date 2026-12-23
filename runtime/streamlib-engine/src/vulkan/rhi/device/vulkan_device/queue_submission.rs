@@ -121,13 +121,15 @@ impl HostVulkanDevice {
     /// Have the graphics queue signal `value` on `timeline` with no work of
     /// its own, once everything submitted to the queue before it completed and
     /// the timeline reached `once_reached`, a value already submitted to any
-    /// queue. The caller keeps `timeline` until it reaches `value`.
+    /// queue. The caller keeps `timeline` until the submission answered
+    /// completes: the queue may still be using the semaphore as it reaches
+    /// `value`.
     pub(crate) fn submit_a_timeline_signal_with_no_work(
         &self,
         timeline: &HostVulkanTimelineSemaphore,
         value: u64,
         once_reached: Option<u64>,
-    ) -> Result<()> {
+    ) -> Result<HostVulkanQueueSubmissionsSnapshot> {
         let on_the_timeline = |value| {
             vk::SemaphoreSubmitInfo::builder()
                 .semaphore(timeline.semaphore())
@@ -143,7 +145,9 @@ impl HostVulkanDevice {
             .build();
         // SAFETY: the infos `submit` points at outlive the call, and it names
         // no command buffer.
-        unsafe { self.submit_to_queue(self.queue, &[submit], vk::Fence::null()) }
+        unsafe {
+            self.submit_to_queue_naming_its_completion(self.queue, &[submit], vk::Fence::null())
+        }
     }
 
     /// Have what `owes` signaled, by whoever next calls

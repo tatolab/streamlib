@@ -182,6 +182,19 @@ impl PlannedPassList {
         (&self.graph.graph, &self.compiled.reads_and_writes)
     }
 
+    /// The layout the list leaves `registration`'s image in, as planned;
+    /// `None` for an image it does not name.
+    pub(super) fn layout_left(&self, registration: &TextureRegistration) -> Option<VulkanLayout> {
+        self.graph
+            .images_with_their_registrations()
+            .find(|(_, _, registrations)| {
+                registrations
+                    .iter()
+                    .any(|named| named.handle == registration.handle)
+            })
+            .map(|(place, _, _)| self.compiled.states_left[place].layout)
+    }
+
     /// Note in `states_left` the state the list leaves each of its images in.
     pub(super) fn note_the_states_it_leaves(&self, states_left: &mut StatesTheListsBeforeLeave) {
         states_left.extend(

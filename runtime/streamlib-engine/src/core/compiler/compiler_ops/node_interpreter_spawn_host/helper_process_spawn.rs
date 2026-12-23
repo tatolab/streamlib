@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -421,16 +421,12 @@ impl NodeInterpreterSpawnHost {
             ));
         }
 
-        let bytes_read_from_the_helper = BytesReadFromAHelperProcess::of_the_process(child.id());
-        self.child = Some(child);
-        let escalate_transport_parent_ends = escalate_transport.into_parent_ends();
-        let bridge = SubprocessBridge::new(
-            escalate_transport_parent_ends.bridge,
-            Some(escalate_transport_parent_ends.native_escalate),
+        let bridge = self.take_the_helper_process_over_bridging_to_it(
+            child,
+            escalate_transport,
             // Uncounted: the helper's one-offs are counted by its escalate
             // registry, never also against this spawn host.
             GpuContextLimitedAccess::new(ctx.host_base().gpu.clone()),
-            self.node_run_id.clone(),
             WhatAHelperPlacedNodeReaches {
                 shared_native_service_leases: Arc::new(
                     SharedNativeServiceLeasesOfOneHelper::for_a_helper_of_the_project(
@@ -446,7 +442,6 @@ impl NodeInterpreterSpawnHost {
                     )),
                 ),
                 project_clock_of_the_node: Some(Arc::clone(&ctx.host_base().project_clock)),
-                bytes_read_from_the_helper,
                 works_on_the_gpu: ctx.host_base().whether_its_node_works_on_the_gpu(),
                 ..self.what_the_node_reaches.clone()
             },
@@ -485,5 +480,35 @@ impl NodeInterpreterSpawnHost {
             }
         };
         self.await_child_registration(setup_sent)
+    }
+
+    /// Hold `child` as this host's helper and bridge to it over
+    /// `escalate_transport`, its requests answered against `sandbox` and
+    /// `what_the_node_reaches` as those of the process it runs in.
+    pub(super) fn take_the_helper_process_over_bridging_to_it(
+        &mut self,
+        child: Child,
+        escalate_transport: EscalateTransport,
+        sandbox: GpuContextLimitedAccess,
+        what_the_node_reaches: WhatAHelperPlacedNodeReaches,
+        frame_program_channel_node: Option<crate::iceoryx2::Iceoryx2Node>,
+    ) -> Result<SubprocessBridge> {
+        let process_id_of_the_helper = child.id();
+        self.child = Some(child);
+        let escalate_transport_parent_ends = escalate_transport.into_parent_ends();
+        SubprocessBridge::new(
+            escalate_transport_parent_ends.bridge,
+            Some(escalate_transport_parent_ends.native_escalate),
+            sandbox,
+            self.node_run_id.clone(),
+            WhatAHelperPlacedNodeReaches {
+                process_id_of_the_helper: Some(process_id_of_the_helper),
+                bytes_read_from_the_helper: BytesReadFromAHelperProcess::of_the_process(
+                    process_id_of_the_helper,
+                ),
+                ..what_the_node_reaches
+            },
+            frame_program_channel_node,
+        )
     }
 }

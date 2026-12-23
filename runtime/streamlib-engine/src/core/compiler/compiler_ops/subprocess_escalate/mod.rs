@@ -237,7 +237,11 @@ pub(crate) fn handle_escalate_op(
             sandbox, registry, rid, req,
         )),
         EscalateRequest::AcquireTexture(req) => Some(acquisition::handle_acquire_texture(
-            sandbox, registry, rid, req,
+            sandbox,
+            registry,
+            what_the_node_reaches.process_id_of_the_helper,
+            rid,
+            req,
         )),
         EscalateRequest::AcquireStorageBuffer(req) => Some(
             acquisition::handle_acquire_storage_buffer(sandbox, registry, rid, req),

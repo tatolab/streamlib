@@ -132,7 +132,7 @@ impl StandInEngine {
                 if engine.wait_for_a_delta().is_err() {
                     return;
                 }
-                let answered = engine.answer_each_delta_received(|delta| {
+                let answered = engine.answer_each_delta_received(|delta, _| {
                     let _ = deltas_tx.send(*delta);
                     answer(delta)
                 });

@@ -19,10 +19,14 @@ use super::*;
 /// surface in. Its handles are taken only after that wait, from the very
 /// registration it began on, so a release or a registration made anew while
 /// it waits refuses it rather than handing out a closed or reused fd.
+///
+/// `peer_process_id` is the process asking, `None` where it could not be
+/// named: such a one is told it acquired nothing.
 pub(in crate::linux::surface_share::unix_socket_service) fn handle_check_out(
     state: &SurfaceShareState,
     request: &serde_json::Value,
     lease_holder: SurfaceCheckOutLeaseHolderId,
+    peer_process_id: Option<u32>,
     pool_slot_keys_handed_memory: &mut PoolSlotKeysHandedMemoryOnThisConnection,
 ) -> (serde_json::Value, Vec<RawFd>) {
     let Some(surface_id) = requested_surface_id(request) else {
@@ -83,10 +87,15 @@ pub(in crate::linux::surface_share::unix_socket_service) fn handle_check_out(
     if !peer_holds_the_pool_slot_import && let Some(pool_slot) = published_pool_slot {
         pool_slot_keys_handed_memory.remember(pool_slot);
     }
-    (
-        surface_share_check_out_metadata(state, surface_id, checkout),
-        reply_fds_of(duplicated_handles),
-    )
+    let mut response = surface_share_check_out_metadata(state, surface_id, checkout);
+    let the_process_asking_acquired_it_to_write = state.engine_gpu().and_then(|engine_gpu| {
+        engine_gpu.whether_the_process_acquired_the_surface_to_write(surface_id, peer_process_id)
+    });
+    if let Some(the_process_asking_acquired_it_to_write) = the_process_asking_acquired_it_to_write {
+        response[SURFACE_SHARE_THE_PROCESS_ASKING_ACQUIRED_IT_TO_WRITE_FIELD] =
+            the_process_asking_acquired_it_to_write.into();
+    }
+    (response, reply_fds_of(duplicated_handles))
 }
 
 pub(in crate::linux::surface_share::unix_socket_service) fn handle_release_check_out(
