@@ -8,6 +8,7 @@ from the same description the project was wired from.
 """
 
 from dataclasses import dataclass
+from typing import Any
 
 from tatolab.compositor import AlphaOverCompositor
 from tatolab.sdk import CompBuilder, graph_generator
@@ -16,6 +17,7 @@ import alpha_over_compositor_probes
 from alpha_over_compositor_probes import (
     AlphaOverCompositeProbe,
     NeverPublishingVideoSource,
+    ShallowestRingColorSource,
     SolidPremultipliedColorSource,
 )
 
@@ -55,6 +57,10 @@ LAYERS_BY_SCENARIO: "dict[str, list[CompositedLayerUnderTest]]" = {
         CompositedLayerUnderTest(OPAQUE_BLUE, width=16, height=16, x=8, y=4),
         CompositedLayerUnderTest(OPAQUE_RED, width=16, height=16, x=0, y=0),
     ],
+    "gray_under_red": [
+        CompositedLayerUnderTest(OPAQUE_GRAY),
+        CompositedLayerUnderTest(OPAQUE_RED, width=16, height=16, x=8, y=4),
+    ],
     # Layer 1 would cover the whole canvas if it ever sent a frame.
     "layer_1_never_sends": [
         CompositedLayerUnderTest(OPAQUE_GRAY),
@@ -76,6 +82,17 @@ LAYERS_BY_SCENARIO: "dict[str, list[CompositedLayerUnderTest]]" = {
         CompositedLayerUnderTest(OPAQUE_RED, width=4, height=4, x=4, y=6),
         CompositedLayerUnderTest(OPAQUE_BLUE, width=4, height=4, x=6, y=8, opacity=0.5),
     ],
+    # Past the fifteen layers one frame program lays: the sixteenth is laid over the composite the
+    # first program wrote, half covering the fifteenth.
+    "sixteen_layers": [
+        CompositedLayerUnderTest(OPAQUE_GRAY),
+        *(
+            CompositedLayerUnderTest((15 * index, 0, 0, 255), width=2, height=2, x=2 * index, y=0)
+            for index in range(1, 14)
+        ),
+        CompositedLayerUnderTest(OPAQUE_RED, width=4, height=4, x=4, y=6),
+        CompositedLayerUnderTest(OPAQUE_BLUE, width=4, height=4, x=6, y=8, opacity=0.5),
+    ],
 }
 
 
@@ -92,6 +109,8 @@ def _wire_the_scenario(
     *,
     layers: "list[CompositedLayerUnderTest] | None" = None,
     report_every_seconds: float = 0.0,
+    color_source: Any = SolidPremultipliedColorSource,
+    source_input_values_by_layer: "dict[int, dict[str, Any]] | None" = None,
 ) -> None:
     layers = LAYERS_BY_SCENARIO[scenario] if layers is None else layers
     compositor = comp_builder.add(
@@ -111,11 +130,12 @@ def _wire_the_scenario(
             source = comp_builder.add(NeverPublishingVideoSource)
         else:
             source = comp_builder.add(
-                SolidPremultipliedColorSource,
+                color_source,
                 input_values={
                     "width": layer.width,
                     "height": layer.height,
                     "premultiplied_rgba": list(layer.premultiplied_rgba),
+                    **(source_input_values_by_layer or {}).get(layer_index, {}),
                 },
             )
         comp_builder.connect(source.output("video"), compositor.input(f"layers.{layer_index}.picture"))
@@ -156,6 +176,11 @@ def ten_layers_into_the_compositor(comp_builder: CompBuilder) -> None:
 
 
 @graph_generator
+def sixteen_layers_into_the_compositor(comp_builder: CompBuilder) -> None:
+    _wire_the_scenario(comp_builder, "sixteen_layers")
+
+
+@graph_generator
 def gray_and_red_into_the_compositor_reporting_until_stopped(comp_builder: CompBuilder) -> None:
     """The first two layers of `red_on_layer_1_blue_on_layer_2`, its blue layer left to wire
     while the project plays, the probe reporting the newest composite over and over."""
@@ -167,6 +192,18 @@ def gray_and_red_into_the_compositor_reporting_until_stopped(comp_builder: CompB
     )
 
 
+@graph_generator
+def sources_of_the_shallowest_ring_into_the_compositor(comp_builder: CompBuilder) -> None:
+    """Gray under red, each through a ring of depth 1; red publishes eight frames for each gray
+    one, so most of its frames arrive while the compositor holds an earlier one."""
+    _wire_the_scenario(
+        comp_builder,
+        "gray_under_red",
+        color_source=ShallowestRingColorSource,
+        source_input_values_by_layer={0: {"publishes_once_in_runs": 8}},
+    )
+
+
 PROJECT_BY_SCENARIO = {
     "premultiplied_alpha": premultiplied_layers_into_the_compositor,
     "red_on_layer_1_blue_on_layer_2": red_on_layer_1_and_blue_on_layer_2_into_the_compositor,
@@ -174,4 +211,5 @@ PROJECT_BY_SCENARIO = {
     "layer_1_never_sends": a_layer_1_that_never_sends_into_the_compositor,
     "layer_0_never_sends": a_layer_0_that_never_sends_into_the_compositor,
     "ten_layers": ten_layers_into_the_compositor,
+    "sixteen_layers": sixteen_layers_into_the_compositor,
 }
