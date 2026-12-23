@@ -238,6 +238,11 @@ impl<Resource: LeaseAwarePoolSlotResource> NodeOutputSurfacePool<Resource> {
         self.ring.slot_count()
     }
 
+    /// Every slot, for bookkeeping the pool does not read.
+    pub(crate) fn slots_mut(&mut self) -> impl Iterator<Item = &mut LeaseAwarePoolSlot<Resource>> {
+        self.ring.slots_mut()
+    }
+
     /// Every slot, for teardown.
     pub(crate) fn into_slots(self) -> impl Iterator<Item = LeaseAwarePoolSlot<Resource>> {
         self.ring.into_slots()

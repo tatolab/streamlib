@@ -46,7 +46,7 @@ const SIDE: u32 = 64;
 const A_READER_TICK: Duration = Duration::from_micros(16_667);
 
 /// The reader's ticks to each frame of the 15 Hz producer.
-const READER_TICKS_TO_EACH_PRODUCED_FRAME: u64 = 4;
+pub(super) const READER_TICKS_TO_EACH_PRODUCED_FRAME: u64 = 4;
 
 /// The frames the producer publishes in a run.
 const FRAMES_PRODUCED: u64 = 8;
@@ -56,7 +56,7 @@ const FRAMES_PRODUCED: u64 = 8;
 const RED_STEP_OF_A_VERSION: u64 = 24;
 
 /// The color the producer paints `version` in.
-fn painted_as_the_version(version: u64) -> [f32; 4] {
+pub(super) fn painted_as_the_version(version: u64) -> [f32; 4] {
     [
         (version * RED_STEP_OF_A_VERSION) as f32 / 255.0,
         0.0,
@@ -71,7 +71,7 @@ fn version_whose_inverse_is(inverted_red: u8) -> u64 {
 }
 
 /// A program inverting one imported rgba8 frame into `seen`.
-fn an_inverting_reader_into(
+pub(super) fn an_inverting_reader_into(
     helper: &HelperDeclaringPrograms,
     seen: &str,
 ) -> EscalateResponseFrameProgramRetained {
@@ -90,7 +90,7 @@ fn an_inverting_reader_into(
 }
 
 /// The delta of tick `tick` of `reader`, naming `frame`.
-fn naming(
+pub(super) fn naming(
     reader: &EscalateResponseFrameProgramRetained,
     tick: u64,
     frame: &EscalateResponseGpuPoolSlotFrame,
@@ -101,7 +101,7 @@ fn naming(
 }
 
 /// The surface id of the version `frame` names.
-fn surface_id_of(
+pub(super) fn surface_id_of(
     helper: &HelperDeclaringPrograms,
     frame: &EscalateResponseGpuPoolSlotFrame,
 ) -> String {
@@ -222,9 +222,9 @@ fn a_fast_reader_claims_each_version_of_a_slow_producer_once_and_reads_no_newer(
 
 /// A frame of the node output pool `camera` whose latest write the GPU has yet
 /// to finish, as its completion timeline says, until the test finishes it.
-struct FrameTheGpuStillWrites {
-    frame: EscalateResponseGpuPoolSlotFrame,
-    surface_id: String,
+pub(super) struct FrameTheGpuStillWrites {
+    pub(super) frame: EscalateResponseGpuPoolSlotFrame,
+    pub(super) surface_id: String,
     its_writes: SurfaceCompletionSignaled,
 }
 
@@ -233,7 +233,7 @@ impl FrameTheGpuStillWrites {
     /// reading it draws it, and only its completion timeline tells it is
     /// unfinished: a driver exporting no timeline registers a pool's frames
     /// without one.
-    fn painted_as(producer: &HelperDeclaringPrograms, version: u64) -> Self {
+    pub(super) fn painted_as(producer: &HelperDeclaringPrograms, version: u64) -> Self {
         let frame = a_camera_frame_painted(producer, painted_as_the_version(version));
         read_until_no_list_runs(producer);
         let surface_id = surface_id_of(producer, &frame);
@@ -270,7 +270,7 @@ impl FrameTheGpuStillWrites {
         }
     }
 
-    fn finish(&self) {
+    pub(super) fn finish(&self) {
         self.its_writes
             .completion_timeline
             .timeline()
@@ -281,7 +281,7 @@ impl FrameTheGpuStillWrites {
 
 /// The surface id of the frame the reader's one import read in the tick
 /// `answered` answers.
-fn surface_id_read(
+pub(super) fn surface_id_read(
     helper: &HelperDeclaringPrograms,
     answered: &FrameProgramTickAnswered,
 ) -> String {
@@ -294,7 +294,7 @@ fn surface_id_read(
 
 /// The delta of tick `tick` of `reader`, naming `frame` as one of a node on
 /// another rate.
-fn naming_as_it_is_ready(
+pub(super) fn naming_as_it_is_ready(
     reader: &EscalateResponseFrameProgramRetained,
     tick: u64,
     frame: &EscalateResponseGpuPoolSlotFrame,
@@ -302,6 +302,20 @@ fn naming_as_it_is_ready(
     let mut delta = naming(reader, tick, frame);
     delta.imported[0].ready_or_previous = 1;
     delta
+}
+
+/// The version `helper`'s `reader` draws into `seen` on its tick `tick`, naming
+/// `frame` as one of a node on another rate, once the GPU ran the tick.
+pub(super) fn version_drawn_into(
+    seen: &str,
+    helper: &HelperDeclaringPrograms,
+    reader: &EscalateResponseFrameProgramRetained,
+    tick: u64,
+    frame: &EscalateResponseGpuPoolSlotFrame,
+) -> u64 {
+    helper.tick_ran(&naming_as_it_is_ready(reader, tick, frame));
+    read_until_no_list_runs(helper);
+    version_whose_inverse_is(helper.pixels_of(seen)[0])
 }
 
 /// A 15 Hz producer and a 60 Hz reader, each a node of its own, with every

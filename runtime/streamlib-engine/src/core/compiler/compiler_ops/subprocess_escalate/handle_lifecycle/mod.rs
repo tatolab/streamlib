@@ -279,7 +279,7 @@ pub(crate) struct EscalateHandleRegistry {
     /// than panics when poisoned, and is never held across an allocation.
     one_off_acquisitions_held_for_the_helper:
         Mutex<OneOffAcquisitionsHeldForOneNode<RegisteredHandle>>,
-    node_output_pools: Mutex<NodeOutputPoolsOfOneHelper>,
+    node_output_pools: Arc<Mutex<NodeOutputPoolsOfOneHelper>>,
     /// The color conversions this helper asked for, and the sources they
     /// resolved, which go away with the helper.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -342,16 +342,6 @@ pub(crate) struct EscalateHandleRegistry {
 }
 
 impl EscalateHandleRegistry {
-    /// Hold this helper's buffers against every other draw and rewrite of
-    /// theirs until the guard drops, with the host copies of their index
-    /// buffers. Recovers from poisoning: a copy is written whole by one
-    /// refill's copy, which cannot panic part way.
-    pub(crate) fn hold_the_helper_buffers(&self) -> MutexGuard<'_, HelperBuffersReadOrWritten> {
-        self.helper_buffers_read_or_written
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
     /// Whether a draw or a rewrite holds this helper's buffers now.
     #[cfg(test)]
     pub(crate) fn helper_buffers_are_held(&self) -> bool {
@@ -392,11 +382,11 @@ impl EscalateHandleRegistry {
         failure_the_node_reported_of_itself: Arc<FailureTheNodeReportedOfItself>,
     ) -> Arc<Self> {
         Arc::new(Self {
-            node_output_pools: Mutex::new(
+            node_output_pools: Arc::new(Mutex::new(
                 NodeOutputPoolsOfOneHelper::sized_for_what_its_output_links_keep(
                     output_frames_kept_by_its_output_links,
                 ),
-            ),
+            )),
             failure_the_node_reported_of_itself,
             ..Self::default()
         })
@@ -498,8 +488,8 @@ impl EscalateHandleRegistry {
     }
 
     /// Fail the helper's node for `reason`, as its own report of a failure
-    /// does; the first reason is the one kept, which the node's lifecycle
-    /// loop logs as it fails the node.
+    /// does. The first reason is kept, but for a lost GPU, which replaces any
+    /// other; the node's lifecycle loop logs it as it fails the node.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn fail_the_node(&self, reason: String) {
         self.failure_the_node_reported_of_itself

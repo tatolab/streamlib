@@ -4,11 +4,13 @@
 use super::*;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use super::batch_descriptor_sets::writes_reserved_on_one_of;
+use super::batch_descriptor_sets::writes_reserved_besides_on_one_of;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::pass_lowering::LoweredPassNamed;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::render_graph_compile::RenderGraphCompilesKept;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use super::values_reserved_by_a_pass_list::ReservedAheadOfALoneSubmission;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
     SurfaceCompletionSignaled, SurfaceCompletionTimeline, hold_readers_back_while_submitting,
@@ -81,14 +83,17 @@ impl GpuContext {
     /// Begin `recorder`, then record `passes` into it and submit it while
     /// holding `latest_submission_per_kernel_descriptor_set`, once every
     /// descriptor set its raster and compute passes record through is free and
-    /// every write reserved of a surface it reads or writes was submitted;
-    /// the lock is let go before the caller waits on the submission.
+    /// every write reserved of a surface it reads or writes was submitted,
+    /// except those `reserved` its compile's; the list signals the values it
+    /// reserved itself. The lock is let go before the caller waits on the
+    /// submission.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn record_and_submit_the_passes(
         &self,
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
         passes: &[LoweredPassNamed],
         compiles_kept: Option<&RenderGraphCompilesKept>,
+        reserved: ReservedAheadOfALoneSubmission<'_>,
     ) -> Result<PassListSubmitted> {
         // Planned before the lock is taken, so no other list waits on it, and
         // brought up to date under it; one refused is planned again there, for
@@ -105,10 +110,11 @@ impl GpuContext {
                 &self.latest_submission_per_kernel_descriptor_set,
                 "a batch of passes waiting for a free slot of a kernel it runs",
                 |latest_submissions| {
-                    if let Some(reserved) =
-                        writes_reserved_on_one_of(completion_timelines_touched_by(passes))
-                    {
-                        return Ok(Err(reserved));
+                    if let Some(reserved_besides) = writes_reserved_besides_on_one_of(
+                        reserved.by_its_compile,
+                        completion_timelines_touched_by(passes),
+                    ) {
+                        return Ok(Err(reserved_besides));
                     }
                     Ok(
                         match self.free_slot_for_each_pass(latest_submissions, passes)? {
@@ -137,8 +143,16 @@ impl GpuContext {
             .inspect_err(|_| recorder.abort_recording())?;
         // Taken under the lock every batch submits under, so each surface's
         // values rise in the queue's submission order.
-        let writes = super::pass_lists_in_flight::SurfacesAPassListWrites::of_the_passes(passes)
-            .inspect_err(|_| recorder.abort_recording())?;
+        let mut writes =
+            super::pass_lists_in_flight::SurfacesAPassListWrites::of_the_passes(passes)
+                .inspect_err(|_| recorder.abort_recording())?;
+        if let Some(by_itself) = reserved.by_itself {
+            for signaled in &mut writes.completions_signaled {
+                if let Some(value) = by_itself.value_on(&signaled.completion_timeline) {
+                    signaled.value = value;
+                }
+            }
+        }
         // One boundary before the submit: the GPU may start on the recording
         // before the submit returns, so all of its execution falls after it.
         let submitting = std::time::Instant::now();

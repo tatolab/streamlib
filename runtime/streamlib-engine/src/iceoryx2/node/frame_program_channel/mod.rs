@@ -351,6 +351,12 @@ impl FrameProgramChannelOfTheEngine {
         })
     }
 
+    /// Whether a delta waits to be answered, besides one being answered now;
+    /// none where the channel can't be read, which its next receive meets.
+    pub fn a_delta_waits(&self) -> bool {
+        self.delta_subscriber.has_samples().unwrap_or(false)
+    }
+
     /// Wait until the helper notified a delta, or `timeout` passed.
     #[cfg(test)]
     pub(crate) fn wait_for_a_delta_within(&self, timeout: Duration) -> Result<()> {
@@ -369,10 +375,15 @@ impl FrameProgramChannelOfTheEngine {
     /// Answer each delta received with what `answer_one` makes of it,
     /// published on the answer service with a notification; a delta
     /// `answer_one` makes nothing of is taken unanswered, and the rest are
-    /// left. Answers how many deltas it answered.
+    /// left. `answer_one` may publish its answer before it is done with the
+    /// delta, through what it is handed: each delta is answered once, so what it
+    /// returns after is not published. Answers how many deltas it answered.
     pub fn answer_each_delta_received(
         &self,
-        mut answer_one: impl FnMut(&FrameProgramDelta) -> Option<FrameProgramTickAnswered>,
+        mut answer_one: impl FnMut(
+            &FrameProgramDelta,
+            &mut dyn FnMut(FrameProgramTickAnswered),
+        ) -> Option<FrameProgramTickAnswered>,
     ) -> Result<usize> {
         let mut answered = 0;
         loop {
@@ -386,12 +397,21 @@ impl FrameProgramChannelOfTheEngine {
             else {
                 return Ok(answered);
             };
-            let Some(answer) = answer_one(delta.payload()) else {
-                return Ok(answered);
-            };
+            let mut published_at_once = None;
+            let answer = answer_one(delta.payload(), &mut |answer| {
+                published_at_once.get_or_insert_with(|| self.publish(answer));
+            });
             drop(delta);
-            self.publish(answer)?;
+            let done_with_the_delta = answer.is_some();
+            match (published_at_once, answer) {
+                (Some(published), _) => published?,
+                (None, Some(answer)) => self.publish(answer)?,
+                (None, None) => return Ok(answered),
+            }
             answered += 1;
+            if !done_with_the_delta {
+                return Ok(answered);
+            }
         }
     }
 

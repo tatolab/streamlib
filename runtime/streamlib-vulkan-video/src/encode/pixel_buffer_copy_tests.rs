@@ -18,6 +18,9 @@ use crate::hardware_test_codec_device::owned_video_encode_device_on_the_first_gp
 use crate::rgba_pixel_buffer_video_encoder::RgbaCanvasFilledFromPixelBuffers;
 use crate::{Codec, RgbaPixelBufferVideoEncoder, VideoError, VideoResult, VulkanVideoCodecDevice};
 
+use super::encode_stalls_tests::{
+    LONG_ENOUGH_FOR_THE_REAPER_TO_READ_IT, wait_until_the_reaper_let_go,
+};
 use super::encodes_in_flight_tests::{
     PICTURE_HEIGHT, PICTURE_WIDTH, ProducersWriteTimeline, RgbaPictureOnTheDevice, encoder_on,
     submit_the_picture,
@@ -268,12 +271,13 @@ fn a_pixel_buffer_is_let_go_of_only_once_the_stalled_copy_reading_it_landed() {
 }
 
 /// A canvas torn down while its copy is still on the GPU leaves the pixel
-/// buffer the copy reads alive.
+/// buffer the copy reads alive until the copy landed, and no longer.
 #[test]
-fn a_canvas_torn_down_behind_a_stalled_copy_leaves_its_pixel_buffer_alive() {
+fn a_canvas_torn_down_behind_a_stalled_copy_keeps_its_pixel_buffer_until_the_copy_landed() {
     let Some(codec_device) = owned_video_encode_device_on_the_first_gpu() else {
         return;
     };
+    let holders_of_the_device = Arc::strong_count(&codec_device);
     let picture = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.2, 0.4, 0.6, 1.0]);
     let producers_write = ProducersWriteTimeline::at_zero(&codec_device);
     let the_write = producers_write.the_write_at(1);
@@ -291,6 +295,9 @@ fn a_canvas_torn_down_behind_a_stalled_copy_leaves_its_pixel_buffer_alive() {
     // canvas's extent, and lives as long as `pixel_buffer_kept`.
     let stalled = unsafe { canvas.fill_from(buffer, BYTES_PER_ROW, pixel_buffer_kept) };
     drop(canvas);
+    std::thread::sleep(LONG_ENOUGH_FOR_THE_REAPER_TO_READ_IT);
+    let pixel_buffers_alive_while_held_back = let_go_of.strong_count();
+    let let_go_of_while_held_back = was_let_go_of_early.load(Ordering::SeqCst);
 
     producers_write.signal_the_write_at(1);
     let _ = holding_the_queue.wait_for_every_encode_in_flight();
@@ -299,12 +306,19 @@ fn a_canvas_torn_down_behind_a_stalled_copy_leaves_its_pixel_buffer_alive() {
         "the copy is reported stalled: {stalled:?}"
     );
     assert!(
-        !was_let_go_of_early.load(Ordering::SeqCst),
+        !let_go_of_while_held_back,
         "the teardown let go of the pixel buffer before the copy read it"
     );
     assert_eq!(
-        let_go_of.strong_count(),
-        1,
-        "the pixel buffer is left alive"
+        pixel_buffers_alive_while_held_back, 1,
+        "the pixel buffer is left alive while the copy has yet to read it"
     );
+    wait_until_the_reaper_let_go("the pixel buffer is destroyed once its copy landed", || {
+        let_go_of.strong_count() == 0
+    });
+    assert!(!was_let_go_of_early.load(Ordering::SeqCst));
+    drop((holding_the_queue, producers_write, picture));
+    wait_until_the_reaper_let_go("nothing of the canvas still holds its device", || {
+        Arc::strong_count(&codec_device) == holders_of_the_device
+    });
 }

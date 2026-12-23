@@ -23,7 +23,7 @@ thread_local! {
 /// waits are what [`timing_this_threads_host_waits_on_gpu_work`] answers. A time, where
 /// `HostVulkanDevice::counted_host_waits_on_gpu_work_count` is the number of
 /// the stalls made through its counted seams.
-fn this_threads_host_waits_on_gpu_work() -> Duration {
+pub(crate) fn this_threads_host_waits_on_gpu_work() -> Duration {
     THIS_THREADS_HOST_WAITS_ON_GPU_WORK.get()
 }
 

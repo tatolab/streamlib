@@ -22,9 +22,7 @@ use super::frame_program_delta_layout::{
 use super::frame_program_resolved::{
     FrameProgramResolved, RegistrationReleased, resolve_a_frame_program,
 };
-use super::imported_versions_leased::{
-    ImportedVersionReadByOneSlot, ImportedVersionsLeasedByEachSlot,
-};
+use super::imported_versions_leased::ImportedVersionsLeasedByEachSlot;
 use super::linux_and_macos::{
     OneTickAnswered, OneTickDropped, OneTickRefused, PassListRun, WhatRefusedATick, run_one_tick,
 };
@@ -38,16 +36,18 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::context::{FrameProgramTickTurnToSubmit, GpuContextLimitedAccess};
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::{
-    FrameProgramAnsweredExportedFrame, FrameProgramChannelServiceNames, FrameProgramDelta,
-    FrameProgramDeltaImportedSlot, FrameProgramTickAnswered, FrameProgramTickOutcome,
-    FrameProgramTickRefusal,
+    FrameProgramChannelServiceNames, FrameProgramDelta, FrameProgramTickAnswered,
+    FrameProgramTickOutcome, FrameProgramTickRefusal,
 };
 
+mod answers_of_the_ticks_that_ran;
 mod gpu_times_an_answer_carries;
 mod tick_read_from_a_delta;
+mod what_submits_the_tick_under_way;
 
-use gpu_times_an_answer_carries::carry_the_gpu_times_found_complete;
+use answers_of_the_ticks_that_ran::{AnswerOfOneTick, TicksFailedOnceAnswered};
 use tick_read_from_a_delta::{TickOfTheDelta, tick_of_the_delta};
+use what_submits_the_tick_under_way::WhatSubmitsTheTickUnderWay;
 
 /// The frame programs one helper declared under a name, by id, and the
 /// names each holds textures under, which one program's re-declaration lets
@@ -56,6 +56,8 @@ use tick_read_from_a_delta::{TickOfTheDelta, tick_of_the_delta};
 pub(crate) struct FrameProgramsOfOneHelper {
     by_program_id: Mutex<HashMap<u64, Arc<Mutex<FrameProgramRetained>>>>,
     names_held_by_program_id: Mutex<HashMap<u64, Vec<String>>>,
+    ticks_failed_once_answered: TicksFailedOnceAnswered,
+    submits_the_tick_under_way: WhatSubmitsTheTickUnderWay,
 }
 
 /// One retained program: the declaration its ticks run, the one installed at
@@ -180,10 +182,27 @@ impl FrameProgramsOfOneHelper {
         while_held()
     }
 
+    /// Lock `held_by_a_tick`, which a tick of the helper holds until it is
+    /// submitted, for another request of the helper: the tick is submitted
+    /// without the members its compile waits for.
+    pub(crate) fn lock_what_a_tick_holds<'held, Held>(
+        &self,
+        held_by_a_tick: &'held Mutex<Held>,
+    ) -> MutexGuard<'held, Held> {
+        self.submits_the_tick_under_way
+            .lock_what_it_holds(held_by_a_tick)
+    }
+
     /// Let go of every program, as the helper's teardown does.
     pub(crate) fn let_go_of_every_program(&self) {
         self.locked_by_program_id().clear();
         self.locked_names_held_by_program_id().clear();
+    }
+
+    /// How many of the helper's ticks failed once answered.
+    #[cfg(test)]
+    pub(crate) fn ticks_failed_once_answered(&self) -> u64 {
+        self.ticks_failed_once_answered.counted()
     }
 
     /// How many programs the helper keeps.
@@ -362,7 +381,7 @@ fn retain_a_declaration(
             .map(|kept| (latest, kept))
     });
     if let Some((latest, kept)) = &kept {
-        let kept = locked(kept);
+        let kept = programs.lock_what_a_tick_holds(kept);
         let latest_declaration = kept.pending.as_ref().or(kept.current.as_ref());
         if let Some(latest_declaration) = latest_declaration
             && latest_declaration.epoch == latest.epoch
@@ -387,7 +406,7 @@ fn retain_a_declaration(
     let reply = reply_naming(numbered.program_id, &declaration, channel);
     match kept {
         Some((_, kept)) => {
-            let mut kept = locked(&kept);
+            let mut kept = programs.lock_what_a_tick_holds(&kept);
             if let Some(current) = &kept.current {
                 let mut names = current.resolved.names_the_engine_holds_textures_under();
                 for name in declaration.resolved.names_held_under() {
@@ -575,18 +594,28 @@ pub(crate) fn refused_naming_no_program(delta: &FrameProgramDelta) -> FrameProgr
 /// answer to a tick that ran also names how many of the node's frames are on
 /// the GPU, and how long the engine blocked on the GPU's work for the helper
 /// since the one before it.
+///
+/// A tick [`run_one_tick`] answers at its collection is handed to
+/// `answer_at_its_collection`, at most once, and the same answer is returned
+/// once the tick is submitted. One that fails after is not taken back: its
+/// failure is logged and counted, and the next tick of any program of the
+/// helper is refused, once.
 pub(crate) fn run_a_frame_program_tick(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     delta: &FrameProgramDelta,
-    turn: FrameProgramTickTurnToSubmit,
+    turn: FrameProgramTickTurnToSubmit<'_>,
+    answer_at_its_collection: &mut dyn FnMut(&FrameProgramTickAnswered),
 ) -> FrameProgramTickAnswered {
-    let mut answered = registry
-        .counting_its_host_waits_on_gpu_work(|| the_tick_answered(sandbox, registry, delta, turn));
-    if matches!(
-        answered.outcome(),
-        Some(FrameProgramTickOutcome::Submitted | FrameProgramTickOutcome::Completed)
-    ) {
+    let host_waits = registry.counting_this_threads_host_waits_on_gpu_work();
+    let with_what_it_counts = |mut answered: FrameProgramTickAnswered| {
+        if !matches!(
+            answered.outcome(),
+            Some(FrameProgramTickOutcome::Submitted | FrameProgramTickOutcome::Completed)
+        ) {
+            return answered;
+        }
+        host_waits.count_those_so_far();
         answered.host_waits_on_gpu_work_ns = registry.take_its_host_waits_on_gpu_work_ns();
         let frames_in_flight = registry
             .pass_lists_of_the_helper()
@@ -596,28 +625,38 @@ pub(crate) fn run_a_frame_program_tick(
                 0
             });
         answered.frames_in_flight = u32::try_from(frames_in_flight).unwrap_or(u32::MAX);
-    }
-    answered
+        answered
+    };
+    let mut answered_at_its_collection = None;
+    let answered = the_tick_answered(sandbox, registry, delta, turn, &mut |answered| {
+        let answered = with_what_it_counts(answered);
+        answer_at_its_collection(&answered);
+        answered_at_its_collection = Some(answered);
+    });
+    answered_at_its_collection.unwrap_or_else(|| with_what_it_counts(answered))
 }
 
 /// The answer [`run_a_frame_program_tick`] gives, less what it counts over
-/// the helper's other requests.
+/// the helper's other requests, handed to `answer_at_its_collection` first
+/// where the tick is answered there.
 fn the_tick_answered(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     delta: &FrameProgramDelta,
-    turn: FrameProgramTickTurnToSubmit,
+    turn: FrameProgramTickTurnToSubmit<'_>,
+    answer_at_its_collection: &mut dyn FnMut(FrameProgramTickAnswered),
 ) -> FrameProgramTickAnswered {
     let answer =
         |outcome| FrameProgramTickAnswered::of(delta.program_id, delta.epoch, delta.tick, outcome);
     let refused =
         |refusal: DeltaRefused| refusal.written_into(answer(FrameProgramTickOutcome::Refused));
-    let Some(program) = registry
-        .frame_programs_of_the_helper()
-        .program(delta.program_id)
-    else {
+    let programs = registry.frame_programs_of_the_helper();
+    let Some(program) = programs.program(delta.program_id) else {
         return refused_naming_no_program(delta);
     };
+    programs
+        .submits_the_tick_under_way
+        .note(turn.what_submits_its_compile());
     let mut program = locked(&program);
     if program
         .pending
@@ -658,6 +697,12 @@ fn the_tick_answered(
         )));
     }
     *latest_tick = Some(delta.tick);
+    let ticks_failed_once_answered = &programs.ticks_failed_once_answered;
+    if ticks_failed_once_answered.take_the_refusal_of_the_next_tick() {
+        return with_the_latest_epoch(refused(DeltaRefused::naming_nothing(
+            FrameProgramTickRefusal::RunRefused,
+        )));
+    }
     if invalidated.is_none()
         && let Some(released) = current.resolved.a_registration_released_since(registry)
     {
@@ -708,18 +753,42 @@ fn the_tick_answered(
             return with_the_latest_epoch(refused_for_its_delta);
         }
     };
-    let mut answered = match run_one_tick(sandbox, registry, &mut current.resolved, tick, turn) {
-        Ok(OneTickAnswered::Run(run)) => {
-            let answered = answer_of_a_run(delta, &run, &version_each_slot_reads);
-            current
-                .imported_versions_leased
-                .lease_the_versions_read(version_each_slot_reads);
-            ticks_awaiting_their_gpu_times.push_back(TickAwaitingItsGpuTimes {
-                batch_number: run.batch_number,
-                tick: delta.tick,
-                passes_run: run.passes_run,
-            });
-            answered
+    let mut answer_of_the_tick = AnswerOfOneTick {
+        registry,
+        delta,
+        decode_ns,
+        latest_epoch,
+        imported_versions_leased: &mut current.imported_versions_leased,
+        version_each_slot_reads,
+        ticks_awaiting_their_gpu_times,
+        answered: None,
+    };
+    let ran = run_one_tick(
+        sandbox,
+        registry,
+        &mut current.resolved,
+        tick,
+        turn,
+        Some(&mut |run: &PassListRun| {
+            answer_at_its_collection(answer_of_the_tick.of_the_run(run));
+        }),
+    );
+    if let Some(answered) = answer_of_the_tick.answered {
+        match ran {
+            Ok(OneTickAnswered::Run(mut run)) => {
+                answer_of_the_tick.await_the_gpu_times_of(&mut run);
+            }
+            Ok(OneTickAnswered::Dropped { .. }) => {}
+            Err(OneTickRefused { refusal, .. }) => {
+                ticks_failed_once_answered.note(name, delta, &refusal);
+            }
+        }
+        return answered;
+    }
+    let answered = match ran {
+        Ok(OneTickAnswered::Run(mut run)) => {
+            answer_of_the_tick.await_the_gpu_times_of(&mut run);
+            return answer_of_the_tick.of_the_run(&run);
         }
         Ok(OneTickAnswered::Dropped { batch_number, why }) => {
             let mut dropped = answer(match why {
@@ -784,68 +853,7 @@ fn the_tick_answered(
             })
         }
     };
-    answered.decode_ns = decode_ns;
-    carry_the_gpu_times_found_complete(
-        &mut registry.pass_lists_of_the_helper(),
-        ticks_awaiting_their_gpu_times,
-        &mut answered,
-    );
-    with_the_latest_epoch(answered)
-}
-
-/// The answer to the tick `delta` names, which ran as `run`, each imported
-/// slot reading its version of `version_each_slot_reads`.
-fn answer_of_a_run(
-    delta: &FrameProgramDelta,
-    run: &PassListRun,
-    version_each_slot_reads: &[Option<ImportedVersionReadByOneSlot>],
-) -> FrameProgramTickAnswered {
-    let mut answered = FrameProgramTickAnswered::of(
-        delta.program_id,
-        delta.epoch,
-        delta.tick,
-        if run.answered_at_its_submit {
-            FrameProgramTickOutcome::Submitted
-        } else {
-            FrameProgramTickOutcome::Completed
-        },
-    );
-    answered.batch_number = run.batch_number;
-    answered.cpu_ns_through_the_submit = nanoseconds_of(run.times.cpu_time_until_the_submit);
-    answered.gpu_wait_ns = nanoseconds_of(run.times.gpu_wait);
-    answered.host_waits_on_gpu_work_in_the_submission_ns =
-        nanoseconds_of(run.times.blocked_on_the_gpu);
-    answered.binding_resolution_ns = nanoseconds_of(run.binding_resolution);
-    let mut exported_count = 0u32;
-    for (entry, exported) in answered.exported.iter_mut().zip(&run.exported_frames) {
-        *entry = match &exported.gpu_pool_slot_frame {
-            Some(frame) => FrameProgramAnsweredExportedFrame::of(exported.resource, frame),
-            None => FrameProgramAnsweredExportedFrame {
-                export_index: exported.resource,
-                ..FrameProgramAnsweredExportedFrame::NONE
-            },
-        };
-        exported_count += 1;
-    }
-    answered.exported_count = exported_count;
-    for (entry, read) in answered
-        .imports_read
-        .iter_mut()
-        .zip(version_each_slot_reads)
-    {
-        *entry = read.as_ref().map_or(
-            FrameProgramDeltaImportedSlot::NONE,
-            ImportedVersionReadByOneSlot::version_read,
-        );
-    }
-    for (entry, read) in answered
-        .pixel_buffers_read_after_the_answer
-        .iter_mut()
-        .zip(&run.pixel_buffers_read_after_the_reply)
-    {
-        *entry = read.resource;
-    }
-    answered
+    answer_of_the_tick.with_what_every_answer_carries(answered)
 }
 
 /// `duration` in nanoseconds, the most a `u64` holds where it is longer.

@@ -13,7 +13,7 @@
 //! copying out of one waits for.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, MutexGuard, PoisonError, Weak};
 
 use super::{EscalateHandleRegistry, IndexBytesKeptOnTheHost, RegisteredHandle};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -286,6 +286,38 @@ impl HelperBuffersReadOrWritten {
 }
 
 impl EscalateHandleRegistry {
+    /// Hold this helper's buffers against every other draw and rewrite of
+    /// theirs until the guard drops, with the host copies of their index
+    /// buffers. A tick holding them until the rest of its compile is submitted
+    /// is submitted without the members its compile waits for. Recovers from
+    /// poisoning: a copy is written whole by one refill's copy, which cannot
+    /// panic part way.
+    pub(crate) fn hold_the_helper_buffers(&self) -> MutexGuard<'_, HelperBuffersReadOrWritten> {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            self.frame_programs_of_the_helper()
+                .lock_what_a_tick_holds(&self.helper_buffers_read_or_written)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            self.helper_buffers_read_or_written
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        }
+    }
+
+    /// [`Self::hold_the_helper_buffers`] for a tick submitted with the rest of
+    /// its compile, which has nothing submitted: what holds them waits for no
+    /// compile.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn hold_the_helper_buffers_in_a_tick_of_a_compile(
+        &self,
+    ) -> MutexGuard<'_, HelperBuffersReadOrWritten> {
+        self.helper_buffers_read_or_written
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Note, under one hold of the helper's buffers, what letting go of
     /// `released` ends: the rewrite outside the engine of each tensor among
     /// them, the raw-handle export of each pixel buffer among them, and,

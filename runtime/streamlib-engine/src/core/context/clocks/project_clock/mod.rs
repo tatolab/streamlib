@@ -24,16 +24,24 @@ mod presentations_driving_the_beat;
 #[cfg(test)]
 mod presentations_driving_the_beat_tests;
 pub use presentations_driving_the_beat::PresentationReported;
+mod collections_of_a_tick_of_the_beat;
+#[cfg(test)]
+mod collections_of_a_tick_of_the_beat_tests;
+pub(crate) use collections_of_a_tick_of_the_beat::NodesOnTheBeatAndTheirLinks;
 mod frame_program_compile_point;
 #[cfg(test)]
 mod frame_program_compile_point_tests;
 mod frame_program_ticks_submitted_together;
+mod members_of_the_latest_ticks_of_the_beat;
+#[cfg(test)]
+mod members_sharing_one_collection_tests;
 #[cfg(test)]
 pub(crate) use frame_program_compile_point::HowACollectionCompiles;
 pub(crate) use frame_program_compile_point::{
     FrameProgramCompilePoint, FrameProgramTickAtTheCompilePoint, FrameProgramTickTurnToSubmit,
     FrameProgramWorkerNumber, TickOfTheBeatAtOneDepth, WhetherATickOfTheBeatRuns,
 };
+pub(crate) use frame_program_ticks_submitted_together::WhenATickIsAnswered;
 mod render_submissions;
 #[cfg(test)]
 mod render_submissions_tests;

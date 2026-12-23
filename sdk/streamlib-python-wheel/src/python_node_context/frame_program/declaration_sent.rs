@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use parking_lot::Mutex;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use streamlib::sdk::iceoryx2::FrameProgramPassEnableBits;
@@ -318,10 +319,10 @@ impl PythonFrameProgram {
             value_places: laid_out.value_places,
             selectors,
             enable_flags: recording.enable_flags,
-            frames_named_for_each_import: vec![
+            frames_named_for_each_import: Arc::new(Mutex::new(vec![
                 FramesNamedForOneImport::default();
                 import_slots.len()
-            ],
+            ])),
             import_slots,
             follows_an_extent: recording.follows_an_extent,
             pass_names: Arc::from(recording.pass_names),

@@ -7,8 +7,15 @@
 //! claimed against its producer's reuse until that tick completes.
 
 use super::super::super::pass_lists::tick_test_hooks;
-use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
+use super::a_picture_handed_off_at_its_submit_tests::{
+    a_square_picture_whose_writes_signal, picture_whose_writes_signal,
+};
 use super::a_retained_program_s_batches_tests::{GpuHeldBack, read_until_no_list_runs};
+use super::a_tick_answered_before_its_submission_tests::tick_with_the_rest_held;
+use super::frame_programs_on_the_beat_compiled_at_one_point_tests::{
+    MemberOnTheBeat, ProjectWithNodesOnTheBeat, a_helper_and_its_worker, assert_it_ran,
+    send_on_a_thread,
+};
 use super::retained_frame_program_under_test::{
     BLUE_RGBA, CYAN_RGBA, GREEN_RGBA, HelperDeclaringPrograms, MAGENTA_RGBA, RED, RED_RGBA,
     YELLOW_RGBA, a_copy, a_delta_of, a_draw, a_draw_pass, a_fixed_square, a_program,
@@ -36,8 +43,8 @@ const SIDE: u32 = 64;
 /// out again is among them.
 const HAND_OUTS_PAST_EVERY_SLOT: usize = 12;
 
-/// A helper of the node `node`, a node output pool of pixel buffers beside
-/// it, and the service its slots lease their claim-table rows from.
+/// A helper, a node output pool of pixel buffers beside it, and the service its
+/// slots lease their claim-table rows from.
 struct AReaderBesideANodeHandingOnPixelBuffers {
     handing_on_pixel_buffers: NodeOutputPixelBufferPoolOfOneNativeNode,
     helper: HelperDeclaringPrograms,
@@ -46,16 +53,21 @@ struct AReaderBesideANodeHandingOnPixelBuffers {
 
 impl AReaderBesideANodeHandingOnPixelBuffers {
     fn of_the_node(node: &str) -> Self {
-        let gpu = a_gpu();
-        let live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+        Self::whose_reader_is(HelperDeclaringPrograms::of_the_node_over(
+            node,
+            GpuContextLimitedAccess::new(a_gpu()),
+        ))
+    }
+
+    /// `helper`, with the node and the service beside it.
+    fn whose_reader_is(helper: HelperDeclaringPrograms) -> Self {
+        let gpu = helper.sandbox.host_inner();
+        let live_service = LiveSurfaceShareServiceForATest::wired_into(gpu);
         let handing_on_pixel_buffers =
-            gpu.create_node_output_pixel_buffer_pool_for_a_native_node(&format!("{node}-source"));
+            gpu.create_node_output_pixel_buffer_pool_for_a_native_node("pixel-buffer-source");
         Self {
             handing_on_pixel_buffers,
-            helper: HelperDeclaringPrograms::of_the_node_over(
-                node,
-                GpuContextLimitedAccess::new(gpu),
-            ),
+            helper,
             _live_service: live_service,
         }
     }
@@ -309,6 +321,60 @@ fn a_pixel_buffer_an_import_samples_is_not_handed_out_again_before_the_gpu_copie
             .map(|_| reader.a_pixel_buffer_of(BLUE_RGBA))
             .any(|frame| is_of_the_first_slot(&frame)),
         "the first pixel buffer's slot is handed out again once the tick reading it completed"
+    );
+}
+
+/// A tick of a compile sampling a pixel buffer through its import is answered
+/// once it is submitted: only then is the pixel buffer noted as read, for a CPU
+/// write of it to wait for, and only an answer made then names it.
+///
+/// Red with the copy the engine records for the import not counted among those
+/// out of a pixel buffer: the tick is answered while the rest of its compile
+/// still prepares, naming no pixel buffer.
+#[test]
+fn a_tick_sampling_an_imported_pixel_buffer_is_answered_once_it_is_submitted() {
+    let project = ProjectWithNodesOnTheBeat::stepping(&[("a_sampling", 0), ("b_held", 0)]);
+    let held = MemberOnTheBeat::of("b_held", &project);
+    let (helper, _worker) = a_helper_and_its_worker("a_sampling", &project, |tick| tick);
+    let mut reader = AReaderBesideANodeHandingOnPixelBuffers::whose_reader_is(helper);
+    let _seen = a_square_picture_whose_writes_signal(&reader.helper.sandbox, "sampled-seen", SIDE);
+    let program = reader.a_program_inverting_an_import_into("sampled-seen", &["texture_binding"]);
+    let channel = program
+        .channel
+        .clone()
+        .expect("a retained program's reply names its channel");
+    let green = reader.a_pixel_buffer_of(GREEN_RGBA);
+    let sample = |tick| send_on_a_thread(channel.clone(), a_delta_importing(&program, tick, green));
+    for tick in 1..=2 {
+        let both = [sample(tick), held.tick_on_its_thread(tick, RED)];
+        project.compile_until_each_is_answered(&both, true);
+        for ticking in both {
+            assert_it_ran(&ticking.join().expect("the tick is answered").1);
+        }
+    }
+
+    let ticked = tick_with_the_rest_held(&held, 3, || sample(3), || ());
+
+    assert!(
+        !ticked.while_the_rest_was_held,
+        "the tick is answered before anything notes the pixel buffer it reads"
+    );
+    assert_it_ran(&ticked.the_rest_answered);
+    assert_eq!(
+        ticked.answered.outcome(),
+        Some(FrameProgramTickOutcome::Submitted)
+    );
+    assert_eq!(
+        ticked
+            .answered
+            .resources_of_the_pixel_buffers_read_after_the_answer()
+            .collect::<Vec<_>>(),
+        vec![0]
+    );
+    reader.helper.assert_every_pixel_of_is(
+        "sampled-seen",
+        MAGENTA_RGBA,
+        "the pixel buffer's green, inverted",
     );
 }
 

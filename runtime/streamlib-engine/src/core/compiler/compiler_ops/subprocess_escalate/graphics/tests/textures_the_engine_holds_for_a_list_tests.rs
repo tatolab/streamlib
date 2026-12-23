@@ -610,7 +610,7 @@ fn where_no_texture_can_cross_the_engine_still_holds_one_and_a_helper_is_refused
         handle_escalate_op(
             &sandbox,
             &registry,
-            &WhatAHelperPlacedNodeReaches::default(),
+            &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
             EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
                 depth: None,
                 mip_level_count: None,

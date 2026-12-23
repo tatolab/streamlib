@@ -22,6 +22,7 @@ use super::batch_descriptor_sets::LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION;
 use super::pass_list_submission::PassListSubmitted;
 use super::pass_lowering::{LoweredBoundStorageBuffer, LoweredPass, LoweredPassNamed};
 use super::render_graph_compile::RenderGraphCompilesKept;
+use super::values_reserved_by_a_pass_list::ReservedAheadOfALoneSubmission;
 use super::whether_a_batch_completed::BatchCompletionRead;
 use crate::core::context::held_until_queue_submissions_complete::{
     HeldUntilItsQueueSubmissionsComplete, HeldUntilQueueSubmissionsComplete,
@@ -552,6 +553,21 @@ impl GpuContext {
         passes: &[LoweredPassNamed],
         compiles_kept: Option<&RenderGraphCompilesKept>,
     ) -> Result<PassListInFlight> {
+        self.submit_the_lowered_passes_past_what_is_reserved(
+            passes,
+            compiles_kept,
+            ReservedAheadOfALoneSubmission::default(),
+        )
+    }
+
+    /// [`Self::submit_the_lowered_passes`] of a list left out of its
+    /// compile's submission, whose compile and itself reserved `reserved`.
+    pub(super) fn submit_the_lowered_passes_past_what_is_reserved(
+        &self,
+        passes: &[LoweredPassNamed],
+        compiles_kept: Option<&RenderGraphCompilesKept>,
+        reserved: ReservedAheadOfALoneSubmission<'_>,
+    ) -> Result<PassListInFlight> {
         self.let_go_of_pass_list_holds_whose_submission_completed();
         let started = Instant::now();
         if passes.is_empty() {
@@ -560,7 +576,7 @@ impl GpuContext {
         Self::refuse_a_kernel_run_past_its_ring(passes)?;
 
         let mut recorder = self.an_idle_pass_list_recorder_for(passes)?;
-        match self.record_and_submit_the_passes(&mut recorder, passes, compiles_kept) {
+        match self.record_and_submit_the_passes(&mut recorder, passes, compiles_kept, reserved) {
             Ok(submitted) => {
                 Ok(self.pass_list_in_flight(passes, started, Some((recorder, submitted))))
             }

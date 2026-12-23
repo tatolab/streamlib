@@ -15,6 +15,7 @@ use crate::check_out_answer::{
     current_image_layout_of_a_texture_check_out, format_wire_name_of_a_check_out,
     layout_publish_answered, registration_states, release_check_out_answered,
     required_positive_u32_check_out_metadata_field, vk_image_usage_of_a_texture_check_out,
+    whether_the_process_asking_acquired_it_to_write,
 };
 use crate::linux::{MAX_SCM_RIGHTS_FDS, send_request_with_fds};
 use crate::{refusal_the_surface_share_service_answered, resource_type_of_a_check_out};
@@ -222,6 +223,10 @@ pub struct CheckedOutTexture {
     /// none has.
     pub current_image_layout: i32,
     pub vk_image_usage_flags: u32,
+    /// Whether the process that checked it out acquired the texture to write
+    /// it, so that it may be drawn into here; `None` where the answer does not
+    /// state it.
+    pub the_process_asking_acquired_it_to_write: Option<bool>,
     pub memory: CheckedOutTextureMemory,
     /// The producer's produce-done timeline, when the registration carries one.
     pub produce_done_timeline_fd: Option<OwnedFd>,
@@ -320,6 +325,8 @@ impl CheckedOutTexture {
             allocation_byte_size,
             current_image_layout,
             vk_image_usage_flags,
+            the_process_asking_acquired_it_to_write:
+                whether_the_process_asking_acquired_it_to_write(response),
             memory,
             produce_done_timeline_fd: None,
             consume_done_timeline_fd: None,
@@ -523,6 +530,25 @@ mod tests {
             CheckedOutTextureMemory::DmaBuf { drm_format_modifier: 3, ref plane_strides, .. }
                 if plane_strides == &[64]
         ));
+    }
+
+    /// Fail-without-fix: read an answer that states nothing as `false`, and a
+    /// texture an older service hands out is refused as a render target.
+    #[test]
+    fn a_texture_states_whether_the_process_asking_acquired_it_to_write_or_nothing() {
+        let stated_by = |stated: Option<serde_json::Value>| {
+            let mut response = texture_check_out_response("dma_buf");
+            if let Some(stated) = stated {
+                response[crate::SURFACE_SHARE_THE_PROCESS_ASKING_ACQUIRED_IT_TO_WRITE_FIELD] =
+                    stated;
+            }
+            CheckedOutTexture::from_check_out("s", &response, vec![pipe_fd()])
+                .unwrap()
+                .the_process_asking_acquired_it_to_write
+        };
+        assert_eq!(stated_by(Some(true.into())), Some(true));
+        assert_eq!(stated_by(Some(false.into())), Some(false));
+        assert_eq!(stated_by(None), None);
     }
 
     #[test]
