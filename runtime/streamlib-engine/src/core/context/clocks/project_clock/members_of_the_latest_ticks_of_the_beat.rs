@@ -22,23 +22,26 @@ pub(super) struct MembersOfTheLatestTicksOfTheBeat {
 }
 
 impl MembersOfTheLatestTicksOfTheBeat {
-    /// Note the member `node_run_id` running the tick `beat_tick`. A member's
-    /// ticks only rise, so a later one it is noted in was counted on a clock
-    /// running another way.
-    pub(super) fn note_a_member_runs(&mut self, node_run_id: &Arc<str>, beat_tick: i64) {
+    /// Note the member `node_run_id` running the tick `beat_tick`, and answer
+    /// whether it is the first it runs of that tick. A member's ticks only
+    /// rise, so a later one it is noted in was counted on a clock running
+    /// another way.
+    pub(super) fn note_a_member_runs(&mut self, node_run_id: &Arc<str>, beat_tick: i64) -> bool {
         self.members_by_tick.retain(|tick, members| {
             if *tick > beat_tick {
                 members.remove(node_run_id);
             }
             !members.is_empty()
         });
-        self.members_by_tick
+        let is_its_first_of_the_tick = self
+            .members_by_tick
             .entry(beat_tick)
             .or_default()
             .insert(Arc::clone(node_run_id));
         while self.members_by_tick.len() > LATEST_TICKS_TOLD_APART {
             self.members_by_tick.pop_first();
         }
+        is_its_first_of_the_tick
     }
 
     /// Note that the tick `beat_tick` was submitted without a member it waited
