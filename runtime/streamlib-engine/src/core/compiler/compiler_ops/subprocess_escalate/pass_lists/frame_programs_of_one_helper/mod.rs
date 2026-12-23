@@ -568,11 +568,11 @@ pub(crate) fn refused_naming_no_program(delta: &FrameProgramDelta) -> FrameProgr
 /// refused or dropped leaves it leasing the versions the last tick that ran
 /// read, and a version the tick claimed is held on only by its submission,
 /// where one was queued before the refusal. The answer names the frame each
-/// export published, the frame each import read, the CPU's timings, and the GPU time of each pass of
-/// the program's earlier ticks found complete since its last answer that
-/// carried them, by tick and pass. The answer to a tick that ran also names
-/// how many of the node's frames are on the GPU, and how long the engine
-/// blocked on the GPU's work for the helper since the one before it.
+/// export published, the frame each import read, the CPU's timings, and the
+/// GPU time of each pass of the program's earlier ticks found complete since
+/// its last answer that carried them, by tick and pass. The answer to a tick
+/// that ran also names how many of the node's frames are on the GPU, and how
+/// long the engine blocked on it for the helper since the one before it.
 pub(crate) fn run_a_frame_program_tick(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,

@@ -408,7 +408,8 @@ class FrameProgramFrame(Protocol):
     def surface_id_read_by(self, imported: PassListTexture) -> str | None:
         """The surface id of the frame the imported slot `imported` read, once this frame ran:
         the one `import_frame` named, or the slot's frame before it, while the GPU had yet to
-        finish the one named. `None` until the frame ran, and for a slot it named no frame for."""
+        finish the one named. `None` until the frame ran, and for a slot it named no frame for.
+        Raises `RuntimeError` where the engine read a frame no frame of this declaration named."""
         ...
 
     @property
