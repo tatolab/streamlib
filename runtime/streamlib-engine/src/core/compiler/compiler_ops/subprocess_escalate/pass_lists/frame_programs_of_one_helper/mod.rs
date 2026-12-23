@@ -787,8 +787,8 @@ fn the_tick_answered(
 /// viewport and scissor [`why_a_viewport_and_scissor_are_refused`] refuses
 /// over its render area; for an imported frame no claim table here
 /// publishes, one retired since, one its producer has since rehanded, or
-/// one of a kind, format or usage other than its slot's, a pixel buffer a slot
-/// of a texture samples through a copy apart; and for an extent
+/// one of a kind, format or usage other than its slot's, one a slot of a
+/// texture samples through a copy apart; and for an extent
 /// the program cannot follow, which the tick carries for [`run_one_tick`]
 /// to follow. Each imported frame is held against its producer's reuse by
 /// the one lease on its version, taken by the first tick naming it, and the
