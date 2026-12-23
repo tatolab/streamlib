@@ -3,6 +3,8 @@
 
 //! The device the hardware-gated tests mint codec resources on.
 
+#![cfg(test)]
+
 use std::sync::Arc;
 
 use streamlib_consumer_rhi::{
