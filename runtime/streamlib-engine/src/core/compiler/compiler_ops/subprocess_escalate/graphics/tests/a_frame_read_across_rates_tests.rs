@@ -20,6 +20,9 @@ use super::retained_frame_program_under_test::{
     generation_of, importing, refusal_of,
 };
 use super::*;
+use crate::core::compiler::compiler_ops::subprocess_bridge::{
+    FrameProgramTicksOfOneNode, the_engines_frame_program_tick,
+};
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_sandbox_test_fixture::a_gpu;
 use crate::core::compiler::compiler_ops::subprocess_escalate::handle_lifecycle::release_everything_a_torn_down_helper_held;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
@@ -33,7 +36,7 @@ use crate::core::context::texture_pools_and_rings::surface_completion_timeline::
     SurfaceCompletionSignaled, hold_readers_back_while_submitting,
 };
 use crate::core::context::{ClaimsOfOneFrame, SurfaceClaimedAgainstProducerReuse};
-use crate::core::test_support::LiveSurfaceShareServiceForATest;
+use crate::core::test_support::{CapturedTracingEvents, LiveSurfaceShareServiceForATest};
 use crate::iceoryx2::{
     FrameProgramDelta, FrameProgramPassEnableBits, FrameProgramTickAnswered,
     FrameProgramTickOutcome, FrameProgramTickRefusal,
@@ -218,6 +221,80 @@ fn a_fast_reader_claims_each_version_of_a_slow_producer_once_and_reads_no_newer(
         ClaimsOfOneFrame { taken: 1, held: 1 },
         "the version the reader still names stays leased"
     );
+}
+
+/// Each answered tick logs its outcome, the version it is the first to claim
+/// and the version it reads that the GPU still writes; its submission is logged
+/// as its node's work, on its tick of the beat, by its number on the device.
+///
+/// Red with a claim taken per tick: the third tick claims the version again.
+/// Red with the version named noted in place of the one read: the second tick,
+/// which reads the version before, reads one the GPU still writes.
+#[test]
+fn an_answered_tick_and_its_submission_are_logged_with_what_they_cost() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let sandbox = GpuContextLimitedAccess::new(gpu);
+    let producer = HelperDeclaringPrograms::of_the_node_over("logged_producer", sandbox.clone());
+    let helper = HelperDeclaringPrograms::of_the_node_over("logged_reader", sandbox);
+    let _seen = picture_whose_writes_signal(&helper.sandbox, "logged-seen");
+    let reader = an_inverting_reader_into(&helper, "logged-seen");
+    let run_the_tick = the_engines_frame_program_tick(
+        helper.sandbox.clone(),
+        Arc::downgrade(&helper.registry),
+        None,
+        FrameProgramTicksOfOneNode::of_a_new_worker("logged_reader".to_owned(), None),
+    );
+    let assert_it_logs = |mut delta: Box<FrameProgramDelta>, claimed: &str, still_written: &str| {
+        let tick = delta.tick;
+        delta.name_the_beat_tick(Some(40 + tick as i64));
+        let submissions_before = helper.sandbox.host_inner().queue_submission_count();
+        let (answered, lines) = CapturedTracingEvents::debugs_captured_while(|| {
+            run_the_tick(&delta, &mut |_answered| {})
+        });
+        read_until_no_list_runs(&helper);
+        assert_eq!(
+            answered.outcome(),
+            Some(FrameProgramTickOutcome::Submitted),
+            "tick {tick} runs"
+        );
+        for (message, fields) in [
+            (
+                "a frame program's tick is answered",
+                vec![
+                    "outcome=Submitted".to_owned(),
+                    format!("imported_versions_claimed=[{claimed}]"),
+                    format!("imported_versions_still_written=[{still_written}]"),
+                ],
+            ),
+            (
+                "a queue submission is made",
+                vec![
+                    format!("number={} ", submissions_before + 1),
+                    format!(r#"carries=[["logged_reader",{}]]"#, 40 + tick),
+                ],
+            ),
+        ] {
+            let saying: Vec<_> = lines.iter().filter(|line| line.contains(message)).collect();
+            let [line] = saying.as_slice() else {
+                panic!("tick {tick} logs \"{message}\" once: {saying:?}");
+            };
+            for field in fields {
+                assert!(line.contains(&field), "tick {tick}, {field}: {line}");
+            }
+        }
+    };
+
+    let first = a_camera_frame_painted(&producer, painted_as_the_version(1));
+    read_until_no_list_runs(&producer);
+    let first_named = format!("[0,{:?}]", surface_id_of(&helper, &first));
+    assert_it_logs(naming(&reader, 1, &first), &first_named, "");
+    let next = FrameTheGpuStillWrites::painted_as(&producer, 2);
+    let next_named = format!("[0,{:?}]", next.surface_id);
+    let reading_the_version_before = naming_as_it_is_ready(&reader, 2, &next.frame);
+    assert_it_logs(reading_the_version_before, &next_named, "");
+    assert_it_logs(naming(&reader, 3, &next.frame), "", &next_named);
+    next.finish();
 }
 
 /// A frame of the node output pool `camera` whose latest write the GPU has yet
