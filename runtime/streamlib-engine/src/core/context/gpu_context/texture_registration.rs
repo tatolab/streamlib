@@ -306,6 +306,7 @@ impl GpuContext {
         };
         let submitted = self.submit_a_write_of_registered_textures(
             &[&registration],
+            &[],
             |wait_and_signals| {
                 self.device.inner.submit_an_acquire_from_foreign(
                     image,
@@ -395,7 +396,8 @@ impl GpuContext {
     /// [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`](super::batch_descriptor_sets::LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION),
     /// until every write of the texture registered under `surface_id`
     /// submitted so far has completed, for a reader handed the texture with
-    /// no value of its own to wait for; refused by name past it. Answers the
+    /// no value of its own to wait for; refused by name past it. A write of it
+    /// reserved is submitted now and waited for too. Answers the
     /// layout the texture was left in by the latest write waited for, read in
     /// the same moment as its value, or `None` where no write was waited for:
     /// a surface with no completion timeline, none registered here, or none
@@ -418,15 +420,14 @@ impl GpuContext {
         let Some(completion_timeline) = registration.completion_timeline() else {
             return Ok(None);
         };
+        let waiting = self.begin_a_wait_on_a_batchs_submission();
+        completion_timeline.have_the_reserved_writes_submitted_within(waiting.left())?;
         let (Some(value), layout_the_write_left) =
             completion_timeline.latest_submitted_write_and(|| registration.current_layout())
         else {
             return Ok(None);
         };
-        completion_timeline.wait_for_the_write_signaling_at_most(
-            value,
-            self.longest_a_wait_on_a_batchs_submission(),
-        )?;
+        completion_timeline.wait_for_the_write_signaling_at_most(value, waiting.left())?;
         let registered_now = self.producer_registered_texture_for_surface_id(surface_id);
         refuse_unless_the_surface_still_carries(
             completion_timeline,
@@ -456,8 +457,9 @@ impl GpuContext {
         let Some(completion_timeline) = tensor.completion_timeline() else {
             return Ok(());
         };
-        completion_timeline
-            .wait_for_every_submitted_write_at_most(self.longest_a_wait_on_a_batchs_submission())?;
+        let waiting = self.begin_a_wait_on_a_batchs_submission();
+        completion_timeline.have_the_reserved_writes_submitted_within(waiting.left())?;
+        completion_timeline.wait_for_every_submitted_write_at_most(waiting.left())?;
         let registered_now = self.buffer_of_the_slot_in_the_parent_wide_map(surface_id);
         refuse_unless_the_surface_still_carries(
             completion_timeline,

@@ -160,6 +160,53 @@ fn request_id(op: &EscalateRequest) -> Option<&str> {
     }
 }
 
+/// Whether `op` asks for the GPU or for memory it reads or writes.
+fn asks_for_the_gpu(op: &EscalateRequest) -> bool {
+    match op {
+        EscalateRequest::AcquireImage(_)
+        | EscalateRequest::AcquirePixelBuffer(_)
+        | EscalateRequest::AcquireStorageBuffer(_)
+        | EscalateRequest::AcquireTexture(_)
+        | EscalateRequest::ConvertSurfaceInto(_)
+        | EscalateRequest::CopyDeviceExportStagingBackToSurface(_)
+        | EscalateRequest::CreateGeometryBuffer(_)
+        | EscalateRequest::DeclareFrameProgram(_)
+        | EscalateRequest::OpenCpuReadbackStaging(_)
+        | EscalateRequest::OpenDeviceExportStaging(_)
+        | EscalateRequest::OrderARawHandleExport(_)
+        | EscalateRequest::OrderAStorageBufferRewrite(_)
+        | EscalateRequest::RefillDeviceExportStaging(_)
+        | EscalateRequest::RefillGeometryBuffer(_)
+        | EscalateRequest::RegisterAccelerationStructureBlas(_)
+        | EscalateRequest::RegisterAccelerationStructureTlas(_)
+        | EscalateRequest::RegisterComputeKernel(_)
+        | EscalateRequest::RegisterGraphicsKernel(_)
+        | EscalateRequest::RegisterRayTracingKernel(_)
+        | EscalateRequest::RunCpuReadbackCopy(_)
+        | EscalateRequest::RunRayTracingKernel(_)
+        | EscalateRequest::WaitDeviceIdle(_)
+        | EscalateRequest::WaitForTheGpuReadsOfAPixelBuffer(_) => true,
+        EscalateRequest::AcquireSharedNativeServiceLease(_)
+        | EscalateRequest::DecideTheBeatTickOfADeviceFrame(_)
+        | EscalateRequest::FailTheNode(_)
+        | EscalateRequest::Log(_)
+        | EscalateRequest::ReadInboundLinkStreamFacts(_)
+        | EscalateRequest::ReadNodeStoreKey(_)
+        | EscalateRequest::ReadSharedNativeServiceLeaseState(_)
+        | EscalateRequest::ReleaseHandle(_)
+        | EscalateRequest::ReleaseSharedNativeServiceLease(_)
+        | EscalateRequest::RemoveNodeStoreKey(_)
+        | EscalateRequest::ReportTheDeviceFrameWritten(_)
+        | EscalateRequest::SetComputedValueBuilds(_)
+        | EscalateRequest::SetFunctionNodeRaisingBecause(_)
+        | EscalateRequest::SetNodeContents(_)
+        | EscalateRequest::SetNotReadyBecause(_)
+        | EscalateRequest::SetOutputPortStreamFacts(_)
+        | EscalateRequest::SetProcessRaisingBecause(_)
+        | EscalateRequest::WriteNodeStoreKey(_) => false,
+    }
+}
+
 /// Dispatch an [`EscalateRequest`] against `sandbox`, or — for a stream-facts,
 /// node failure, shared native service lease or node store op — against what the helper's node
 /// reaches. Returns
@@ -182,6 +229,9 @@ pub(crate) fn handle_escalate_op(
     op: EscalateRequest,
 ) -> Option<EscalateResponse> {
     let rid = request_id(&op).map(str::to_string).unwrap_or_default();
+    if asks_for_the_gpu(&op) {
+        what_the_node_reaches.works_on_the_gpu.note_it_does();
+    }
     match op {
         EscalateRequest::AcquirePixelBuffer(req) => Some(acquisition::handle_acquire_pixel_buffer(
             sandbox, registry, rid, req,

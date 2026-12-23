@@ -46,9 +46,9 @@ use streamlib_owned_device_video_codec_nodes::video_codec_host_protocol::{
 };
 use streamlib_owned_device_video_codec_nodes::video_decoder_settings::VideoDecoderSettings;
 use streamlib_vulkan_video::{
-    Codec, DecodedPictureDelivery, EncodePacket, Preset, RgbaPixelBufferVideoEncoder,
-    SimpleDecoder, SimpleDecoderConfig, SimpleEncoder, SimpleEncoderConfig, VideoError,
-    VulkanVideoCodecDevice,
+    Codec, DecodedPictureDelivery, EncodePacket, Preset, RgbaPixelBufferProducedInAnotherProcess,
+    RgbaPixelBufferVideoEncoder, SimpleDecoder, SimpleDecoderConfig, SimpleEncoder,
+    SimpleEncoderConfig, VideoError, VulkanVideoCodecDevice,
 };
 
 /// The references' extent; 1080 lines is a multiple of neither codec's block,
@@ -169,39 +169,27 @@ fn owned_device_decoder(
 
 /// A reference frame in a pixel buffer an encoder reads.
 struct ReferenceInAPixelBuffer {
-    /// `None` once a copy reported stalled left it to the GPU.
-    pixel_buffer: Option<ConsumerVulkanBuffer>,
+    pixel_buffer: Arc<ConsumerVulkanBuffer>,
 }
 
 impl ReferenceInAPixelBuffer {
     /// Encode the reference on `encoder` as the frame stamped
-    /// `timestamp_ns`. A copy reported stalled still reads the buffer, so
-    /// the buffer is left as it is, never destroyed, before the refusal
-    /// fails the test.
+    /// `timestamp_ns`.
     fn encode_on(
-        &mut self,
+        &self,
         encoder: &mut RgbaPixelBufferVideoEncoder,
         timestamp_ns: i64,
     ) -> Result<Vec<EncodePacket>, VideoError> {
-        let pixel_buffer = self
-            .pixel_buffer
-            .as_ref()
-            .expect("the reference's pixel buffer was left to a stalled copy");
-        // SAFETY: the buffer lives until the encode returns; refused with a
-        // stalled copy, it is leaked below rather than let go of.
-        let encoded = unsafe {
-            encoder.encode_rgba_pixel_buffer(
-                pixel_buffer,
-                u64::from(REFERENCE_WIDTH) * 4,
-                REFERENCE_WIDTH,
-                REFERENCE_HEIGHT,
-                timestamp_ns,
-            )
-        };
-        if matches!(encoded, Err(VideoError::PixelBufferCopyStalled { .. })) {
-            std::mem::forget(self.pixel_buffer.take());
-        }
-        encoded
+        encoder.encode_rgba_pixel_buffer(
+            RgbaPixelBufferProducedInAnotherProcess {
+                pixel_buffer: Arc::clone(&self.pixel_buffer),
+                bytes_per_row: u64::from(REFERENCE_WIDTH) * 4,
+                width: REFERENCE_WIDTH,
+                height: REFERENCE_HEIGHT,
+                check_out: None,
+            },
+            timestamp_ns,
+        )
     }
 }
 
@@ -230,7 +218,7 @@ fn reference_imported_onto_the_owned_device(
     )
     .expect("the runtime's memory imports onto the owned device");
     ReferenceInAPixelBuffer {
-        pixel_buffer: Some(pixel_buffer),
+        pixel_buffer: Arc::new(pixel_buffer),
     }
 }
 
@@ -274,7 +262,7 @@ fn round_trip_every_psnr_reference_on_owned_devices(codec: Codec) {
             .to_string_lossy()
             .to_string();
         let reference = Rgba8Picture::read_png(&reference_path);
-        let mut pixel_buffer =
+        let pixel_buffer =
             reference_imported_onto_the_owned_device(&reference, &owned_encode_device);
         let mut last_picture = None;
         for frame_of_reference in 0..FRAMES_PER_REFERENCE {
@@ -377,8 +365,7 @@ fn bytes_of_two_seconds_at(
         })
         .expect("complex_pattern is among the references");
     let reference = Rgba8Picture::read_png(&reference_path);
-    let mut pixel_buffer =
-        reference_imported_onto_the_owned_device(&reference, owned_encode_device);
+    let pixel_buffer = reference_imported_onto_the_owned_device(&reference, owned_encode_device);
     let mut bytes = 0;
     for frame_index in 0..2 * FRAMES_PER_REFERENCE as i64 {
         let packets = pixel_buffer
@@ -447,8 +434,7 @@ fn two_seconds_of_access_units(
 ) -> Vec<(Vec<u8>, bool)> {
     let mut encoder = owned_device_encoder(owned_encode_device, codec);
     let reference = Rgba8Picture::read_png(&psnr_reference_paths()[0]);
-    let mut pixel_buffer =
-        reference_imported_onto_the_owned_device(&reference, owned_encode_device);
+    let pixel_buffer = reference_imported_onto_the_owned_device(&reference, owned_encode_device);
     (0..2 * FRAMES_PER_REFERENCE as i64)
         .flat_map(|frame_index| {
             pixel_buffer

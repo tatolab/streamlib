@@ -280,6 +280,7 @@ impl SurfaceColorConversionSession {
             &mut self.conversion_recorder,
             gpu,
             &[&destination],
+            &[],
             |recorder| {
                 recorder.record_image_barrier(
                     destination_texture,
@@ -404,7 +405,7 @@ impl TextureSettledByAConversion {
 
 /// Begin the session's conversion recorder, built on first use, and record
 /// into it with `record`, then submit it as a write of each texture of
-/// `written`, under the lock every batch of passes submits under, signaling the
+/// `written` reading each of `read`, under the lock every batch of passes submits under, signaling the
 /// completion timeline each carries; `publish_the_layouts_it_leaves` updates the
 /// layout of each texture the conversion transitions before its values are
 /// recorded. Answers once the conversion has completed, so a reader of what it
@@ -414,6 +415,7 @@ fn record_and_submit_a_conversion(
     conversion_recorder: &mut Option<RhiCommandRecorder>,
     gpu: &GpuContext,
     written: &[&TextureRegistration],
+    read: &[&TextureRegistration],
     record: impl FnOnce(&mut RhiCommandRecorder) -> Result<()>,
     publish_the_layouts_it_leaves: impl FnOnce(),
 ) -> Result<CompletionsOfAWrite> {
@@ -429,6 +431,10 @@ fn record_and_submit_a_conversion(
     let ((), completions) = gpu
         .submit_a_write_of_registered_textures(
             written,
+            &read
+                .iter()
+                .filter_map(|registration| registration.completion_timeline())
+                .collect::<Vec<_>>(),
             |wait_and_signals| {
                 record(recorder)?;
                 recorder

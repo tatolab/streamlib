@@ -267,6 +267,11 @@ impl ConsumerVulkanTimelineSemaphore {
         }
     }
 
+    /// The device this was imported onto.
+    pub fn vulkan_device(&self) -> &Arc<ConsumerVulkanDevice> {
+        &self.vulkan_device
+    }
+
     /// Raw `vk::Semaphore` handle for inclusion in queue submit infos.
     pub fn semaphore(&self) -> vk::Semaphore {
         self.semaphore

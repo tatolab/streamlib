@@ -39,8 +39,7 @@ pub(crate) use command_recorder_clears::WholeTextureClearedTo;
 pub(crate) use command_recorder_dispatch_and_submission::OffscreenPassOfARecording;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use command_recorder_submission_with_others::{
-    ARecordingSubmittedWithOthers, each_timeline_once_at_its_highest_value,
-    submit_each_recording_with_the_others,
+    ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,
 };
 pub use rhi_command_recorder_handle::RhiCommandRecorder;
 
@@ -332,7 +331,7 @@ impl RhiCommandRecorderInner {
                 // stall on GPU work, so that wait is timed and not counted.
                 let already_signaled = self
                     .device
-                    .get_fence_status(self.completion_fence)
+                    .fence_status_unless_lost(self.completion_fence)
                     .is_ok_and(|status| status == vk::SuccessCode::SUCCESS);
                 if !already_signaled {
                     let completion_timeline_reached = self

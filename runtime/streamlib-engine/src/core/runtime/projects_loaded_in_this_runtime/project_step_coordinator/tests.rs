@@ -1,10 +1,20 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::collections::BTreeSet;
+
 use super::*;
+#[cfg(target_os = "linux")]
+use crate::core::graph::StateComponent;
 use crate::core::graph::{
-    HowItRunsOnTheBeat, StepProgressOfOneNode, StepProgressOfOneNodeComponent,
+    GraphEdgeWithComponents, GraphNodeWithComponents, HowItRunsOnTheBeat, LinkState,
+    LinkStateComponent, NodeMetrics, StepProgressOfOneNode, StepProgressOfOneNodeComponent,
+    StepProgressReadingOfOneNode,
 };
+#[cfg(target_os = "linux")]
+use crate::core::nodes::NodeState;
+#[cfg(target_os = "linux")]
+use crate::vulkan::rhi::device::device_loss::loss_faked_under_test::with_the_gpu_lost_on_this_thread;
 
 fn a_node(step_progress: StepProgressReadingOfOneNode) -> StepLedgerEntryOfOneNode {
     StepLedgerEntryOfOneNode {
@@ -597,25 +607,11 @@ fn a_window_never_holds_a_step_for_a_helper_placed_node_whose_helper_took_no_bea
 #[test]
 fn a_hung_frame_of_a_quiet_node_on_a_real_clock_fails_the_node() {
     use crate::core::context::{GraphicsFrameAdmission, NextBatchCompletionReadUnderTest};
-    use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 
     let project_directory =
         crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = crate::core::runtime::Runner::new().expect("Runner::new");
-    let project = runner
-        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
-            project_directory.path(),
-            "main",
-        ))
-        .expect("an empty project loads");
-    project.start().expect("the project starts");
-    let gpu = project
-        .runtime_context
-        .lock()
-        .as_ref()
-        .expect("a started project holds its context")
-        .gpu
-        .clone();
+    let (project, gpu) = a_started_project(&runner, project_directory.path());
 
     let (tell, told) = crossbeam_channel::unbounded::<String>();
     let budget = gpu.graphics_frames_in_flight_budget();
@@ -647,5 +643,170 @@ fn a_hung_frame_of_a_quiet_node_on_a_real_clock_fails_the_node() {
         reason.contains("frame 0") && reason.contains("taken for hung"),
         "{reason}"
     );
+    assert!(
+        !project.this_projects_shutdown_escalation().is_requested(),
+        "a hung frame fails its node and is no lost GPU"
+    );
     project.stop().expect("the project stops");
+}
+
+/// A started project holding no node, in a directory of its own, and its view of the GPU.
+#[cfg(target_os = "linux")]
+fn a_started_project(
+    runner: &crate::core::runtime::Runner,
+    project_directory: &std::path::Path,
+) -> (Arc<LoadedProjectInThisRuntime>, GpuContext) {
+    use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
+
+    let project = runner
+        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
+            project_directory,
+            "main",
+        ))
+        .expect("an empty project loads");
+    project.start().expect("the project starts");
+    let gpu = project
+        .runtime_context
+        .lock()
+        .as_ref()
+        .expect("a started project holds its context")
+        .gpu
+        .clone();
+    (project, gpu)
+}
+
+/// Run the step barrier of `project` on this thread, which finds the GPU lost.
+#[cfg(target_os = "linux")]
+fn run_its_step_barrier_with_the_gpu_lost(
+    project: &Arc<LoadedProjectInThisRuntime>,
+    gpu: &GpuContext,
+    clock: &ProjectClock,
+) {
+    let (_stop_requested, stop_request_arrival) = crossbeam_channel::bounded(1);
+    with_the_gpu_lost_on_this_thread(|| {
+        run_the_step_barrier(&Arc::downgrade(project), clock, gpu, &stop_request_arrival);
+    });
+}
+
+/// On the lost GPU every node of the project that works on it is failed, one that only computes as
+/// one that draws, each naming the GPU and before the shutdown is asked for, with one error logged;
+/// a node that asked for no GPU is left as it is.
+///
+/// Fail-without-fix: fail only the nodes whose drawn frames are counted, or ask for the shutdown
+/// first, and the project ends with nothing showing why.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_lost_gpu_fails_every_gpu_node_then_shuts_the_project_down() {
+    let project_directory =
+        crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode()
+            .expect("a project directory");
+    let runner = crate::core::runtime::Runner::new().expect("Runner::new");
+    let (project, gpu) = a_started_project(&runner, project_directory.path());
+    let [only_computes, asks_for_no_gpu] = {
+        let mut graph = project.compiler.graph_lock().write();
+        [(); 2].map(|()| {
+            let node_run_id = crate::core::test_support::add_mock_output_only(&mut graph);
+            let state = graph
+                .traversal()
+                .v(node_run_id.as_str())
+                .first()
+                .and_then(|node| node.get::<StateComponent>())
+                .expect("an added node has a state")
+                .clone_inner();
+            state.transition_to(NodeState::Running);
+            state
+        })
+    };
+    only_computes.whether_it_works_on_the_gpu().note_it_does();
+
+    let (tell, told) = crossbeam_channel::unbounded();
+    let as_the_error_is_logged = {
+        let (project, only_computes) = (Arc::clone(&project), Arc::clone(&only_computes));
+        move || {
+            let _ = tell.send((
+                only_computes.current(),
+                project.this_projects_shutdown_escalation().is_requested(),
+            ));
+        }
+    };
+    let clock = ProjectClock::starting_now(crate::core::context::ProjectClockSpec::real());
+    let ((), errors) =
+        crate::core::test_support::CapturedTracingEvents::errors_captured_while_telling(
+            as_the_error_is_logged,
+            || run_its_step_barrier_with_the_gpu_lost(&project, &gpu, &clock),
+        );
+
+    let names_the_lost_gpu = |said: &str| {
+        said.contains(&gpu.device().inner.name()) && said.contains("is lost (VK_ERROR_DEVICE_LOST)")
+    };
+    assert!(
+        matches!(errors.as_slice(), [error] if names_the_lost_gpu(error)),
+        "{errors:?}"
+    );
+    assert_eq!(
+        told.try_recv(),
+        Ok((NodeState::Error, false)),
+        "the node was not failed before the shutdown was asked for"
+    );
+    let reason = only_computes.failure_reason().expect("why it failed");
+    assert!(names_the_lost_gpu(&reason), "{reason}");
+    assert_eq!(asks_for_no_gpu.failure_reason(), None);
+    assert!(project.this_projects_shutdown_escalation().is_requested());
+    let _ = project.stop();
+}
+
+/// The shutdown's reason names the lost GPU with a step open behind the barrier too.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_gpu_lost_with_a_step_open_is_named_as_the_reason_of_the_shutdown() {
+    let project_directory =
+        crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode()
+            .expect("a project directory");
+    let runner = crate::core::runtime::Runner::new().expect("Runner::new");
+    let (project, gpu) = a_started_project(&runner, project_directory.path());
+    let clock = ProjectClock::starting_now(crate::core::context::ProjectClockSpec::Stepped {
+        step_ns: 1_000_000,
+        pace: None,
+        stop_after_steps: None,
+    });
+    assert_eq!(clock.open_the_waiting_step(), Some(0));
+    let ((), infos) =
+        crate::core::test_support::CapturedTracingEvents::infos_captured_while(|| {
+            run_its_step_barrier_with_the_gpu_lost(&project, &gpu, &clock);
+        });
+    let name = gpu.device().inner.name();
+    assert!(
+        infos.iter().any(|info| {
+            info.contains(&format!("the GPU `{name}` is lost")) && info.contains("was requested")
+        }),
+        "{infos:?}"
+    );
+    let _ = project.stop();
+}
+
+/// A step due in two seconds is waited for in short waits, each looking for a
+/// loss of the GPU.
+///
+/// Fail-without-fix: look for a loss only as a step opens or while one runs,
+/// and a slowly paced project shows nothing of it until its next step is due.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_gpu_lost_while_a_paced_step_is_not_due_yet_ends_the_wait_for_it() {
+    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let clock = ProjectClock::starting_now(crate::core::context::ProjectClockSpec::Stepped {
+        step_ns: 2_000_000_000,
+        pace: Some(1.0),
+        stop_after_steps: None,
+    });
+    assert_eq!(clock.open_the_waiting_step(), Some(0));
+    let (_stop_requested, stop_request_arrival) = crossbeam_channel::bounded(1);
+
+    let waited = with_the_gpu_lost_on_this_thread(|| {
+        wait_until_the_step_after_is_due(&clock, &gpu, 0, &stop_request_arrival)
+    });
+
+    waited.expect_err("the lost GPU ends the wait");
 }

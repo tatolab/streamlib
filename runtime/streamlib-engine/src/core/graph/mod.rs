@@ -98,7 +98,7 @@ pub use components::{
 pub(crate) use components::{HowOneReadersHelperRanEachFunctionNode, LinkPinTypesDifferComponent};
 pub(crate) use components::{
     NodeInstanceWithItsOutOfProcessLinkWiring, SourceSideHeldOpenForAReaderOutsideItsProject,
-    SourceSideOfALinkWiredOn,
+    SourceSideOfALinkWiredOn, WhetherANodeWorksOnTheGpu,
 };
 pub use edges::{
     InputLinkPortRef, InputPortMarker, Link, LinkCapacity, LinkDirection, LinkState, LinkUniqueId,

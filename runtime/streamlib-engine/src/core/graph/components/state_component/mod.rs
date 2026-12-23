@@ -16,6 +16,7 @@ use super::computed_value_build_diagnostics::{
     BuildsOfItsComputedValues, FirstBuildsOfItsComputedValues, the_diagnostics_of_the_builds_of,
 };
 use super::node_failure::{NodeFailure, NodeFailureCause};
+use super::whether_a_node_works_on_the_gpu::WhetherANodeWorksOnTheGpu;
 use crate::core::child_process_restart_backoff::{
     CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF, DoublingWait,
 };
@@ -54,6 +55,7 @@ pub struct ObservableNodeState {
     /// with no frame run.
     builds_of_its_computed_values: Mutex<Option<BuildsOfItsComputedValues>>,
     state_changes_published_as: Mutex<Option<NodeStateChangesPublishedOnItsProjectsTopic>>,
+    works_on_the_gpu: WhetherANodeWorksOnTheGpu,
 }
 
 struct NodeStateChangesPublishedOnItsProjectsTopic {
@@ -94,6 +96,7 @@ impl ObservableNodeState {
             contents: Mutex::new(None),
             builds_of_its_computed_values: Mutex::new(None),
             state_changes_published_as: Mutex::new(None),
+            works_on_the_gpu: WhetherANodeWorksOnTheGpu::default(),
         }
     }
 
@@ -152,24 +155,31 @@ impl ObservableNodeState {
         if refuse_a_failure_without_its_cause(state) {
             return;
         }
-        self.write_the_state_and_publish_the_change(&mut self.current.lock(), state);
+        let mut current = self.current.lock();
+        if self.is_failed_for_the_lost_gpu() {
+            return;
+        }
+        self.write_the_state_and_publish_the_change(&mut current, state);
     }
 
     /// Fail the node for `cause`, in the runtime's `words`; a node that fails again keeps the
-    /// newest cause and words.
+    /// newest cause and words, unless it failed for the lost GPU.
     pub fn fail_as(&self, cause: NodeFailureCause, words: impl Into<String>) {
         self.fail_holding_its_state(&mut self.current.lock(), cause, words.into());
     }
 
     /// Fail the node for `cause`, in the runtime's `words`, unless it has already failed; whether
-    /// it did. Decided and written under the one lock, so a failure recorded meanwhile is kept.
+    /// it did. Decided and written under the one lock, so a failure recorded meanwhile is kept, but
+    /// for the lost GPU, which is recorded over any other.
     pub fn fail_as_unless_already_failed(
         &self,
         cause: NodeFailureCause,
         words: impl Into<String>,
     ) -> bool {
         let mut current = self.current.lock();
-        if *current == NodeState::Error {
+        let its_failure_is_kept =
+            cause != NodeFailureCause::TheGpuIsLost || self.is_failed_for_the_lost_gpu();
+        if *current == NodeState::Error && its_failure_is_kept {
             return false;
         }
         self.fail_holding_its_state(&mut current, cause, words.into());
@@ -192,6 +202,30 @@ impl ObservableNodeState {
         true
     }
 
+    /// Fail the node in `words` for the lost GPU, unless it has already failed. It stays failed for
+    /// it while the project ends, whatever becomes of its helper process.
+    pub(crate) fn fail_for_the_lost_gpu(&self, words: &str) {
+        let mut current = self.current.lock();
+        if *current == NodeState::Error {
+            return;
+        }
+        self.fail_holding_its_state(
+            &mut current,
+            NodeFailureCause::TheGpuIsLost,
+            words.to_string(),
+        );
+    }
+
+    /// Whether the node is failed for the lost GPU, which nothing after it undoes or explains
+    /// better; read holding `current`.
+    fn is_failed_for_the_lost_gpu(&self) -> bool {
+        self.failure_cause() == Some(NodeFailureCause::TheGpuIsLost)
+    }
+
+    pub(crate) fn whether_it_works_on_the_gpu(&self) -> &WhetherANodeWorksOnTheGpu {
+        &self.works_on_the_gpu
+    }
+
     /// Record why the node failed and move `current`, its state held, to `Error`.
     fn fail_holding_its_state(
         &self,
@@ -199,6 +233,9 @@ impl ObservableNodeState {
         cause: NodeFailureCause,
         words: String,
     ) {
+        if self.is_failed_for_the_lost_gpu() {
+            return;
+        }
         *self.failure.lock() = Some(NodeFailure { cause, words });
         self.write_the_state_and_publish_the_change(current, NodeState::Error);
     }
@@ -207,6 +244,9 @@ impl ObservableNodeState {
     /// anew in place.
     pub fn forget_its_failure_to_be_built_anew(&self) {
         let mut current = self.current.lock();
+        if self.is_failed_for_the_lost_gpu() {
+            return;
+        }
         if self.failure.lock().take().is_some() {
             let mut retries = self.retries_by_the_runtime.lock();
             retries.made_anew = true;
@@ -449,7 +489,7 @@ impl ObservableNodeState {
             return false;
         }
         let mut current = self.current.lock();
-        if *current != only_from {
+        if *current != only_from || self.is_failed_for_the_lost_gpu() {
             return false;
         }
         self.write_the_state_and_publish_the_change(&mut current, state);

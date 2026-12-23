@@ -14,6 +14,7 @@ use super::pass_declaration::{
 };
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::vulkan::rhi::{OffscreenDraw, StagedGraphicsDrawBindings};
 
 mod accesses_of_a_lowered_pass;
@@ -67,6 +68,17 @@ impl BoundResource {
         match self {
             Self::Texture(registration) => Some(registration),
             Self::StorageBuffer(_) | Self::GeometryBuffer(_) | Self::PixelBuffer(_) => None,
+        }
+    }
+
+    /// The completion timeline the surface this names carries, if any.
+    pub(crate) fn completion_timeline(&self) -> Option<&Arc<SurfaceCompletionTimeline>> {
+        match self {
+            Self::Texture(registration) => registration.completion_timeline(),
+            Self::StorageBuffer(buffer) | Self::GeometryBuffer(buffer) => {
+                buffer.completion_timeline()
+            }
+            Self::PixelBuffer(_) => None,
         }
     }
 

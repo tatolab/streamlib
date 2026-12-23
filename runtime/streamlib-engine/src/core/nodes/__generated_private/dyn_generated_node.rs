@@ -12,6 +12,7 @@ use crate::core::NodeDescriptor;
 use crate::core::Result;
 use crate::core::context::{RuntimeContextFullAccess, RuntimeContextLimitedAccess};
 use crate::core::execution::ExecutionConfig;
+use crate::core::graph::NodeFailure;
 
 pub trait DynGeneratedNode: Send + 'static {
     /// Generated setup hook called by runtime with privileged ctx.
@@ -58,7 +59,7 @@ pub trait DynGeneratedNode: Send + 'static {
         false
     }
 
-    fn failure_the_node_reported_of_itself(&self) -> Option<String> {
+    fn failure_the_node_reported_of_itself(&self) -> Option<NodeFailure> {
         None
     }
 
