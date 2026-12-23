@@ -28,6 +28,11 @@ pub(super) struct ExportedFrameOfATick {
 }
 
 impl ExportedFrameOfATick {
+    /// The surface id the frame is published under.
+    pub(super) fn published_frame_id(&self) -> &str {
+        &self.handle_id
+    }
+
     /// This frame as a reply names it.
     pub(super) fn on_the_wire(self) -> EscalateResponseExportedFrame {
         EscalateResponseExportedFrame {

@@ -18,6 +18,7 @@ use super::a_batch_writing_a_shared_storage_buffer_tests::{
 use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
 use super::a_picture_handed_off_while_other_writers_use_it_tests::picture_whose_writes_signal_taking_copies;
 use super::a_tensor_rewritten_while_a_batch_reads_it_tests::a_rewrite_ordered;
+use super::a_tick_answered_before_its_submission_tests::completion_timeline_of;
 use super::batches_held_back_under_test::{
     A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, drawing_into, kernels_drawing_frames,
 };
@@ -190,15 +191,6 @@ fn completion_timeline_of_the_picture(
     sandbox: &GpuContextLimitedAccess,
 ) -> Arc<SurfaceCompletionTimeline> {
     completion_timeline_of(sandbox.host_inner(), SURFACE_ID)
-}
-
-fn completion_timeline_of(gpu: &GpuContext, surface_id: &str) -> Arc<SurfaceCompletionTimeline> {
-    Arc::clone(
-        gpu.producer_registered_texture_for_surface_id(surface_id)
-            .expect("the picture is registered")
-            .completion_timeline()
-            .expect("the picture carries a completion timeline"),
-    )
 }
 
 /// Copy a pixel buffer into the picture, a write outside a pass list.

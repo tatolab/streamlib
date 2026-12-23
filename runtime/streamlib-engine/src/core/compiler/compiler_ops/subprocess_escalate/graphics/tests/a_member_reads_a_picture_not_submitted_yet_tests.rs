@@ -6,17 +6,16 @@
 //! reader runs after the picture on the GPU, and each value either answer
 //! stands for is reached.
 
-use std::sync::Arc;
-
 use super::a_picture_handed_off_at_its_submit_tests::a_square_picture_whose_writes_signal;
+use super::a_tick_answered_before_its_submission_tests::completion_timeline_of;
 use super::frame_programs_on_the_beat_compiled_at_one_point_tests::{
     LONGEST_A_TICK_TAKES_TO_HAND_ITS_WORK_IN, MemberOnTheBeat, ProjectWithNodesOnTheBeat,
     a_helper_and_its_worker, assert_it_ran, comes_to_hold, send_on_a_thread,
 };
 use super::retained_frame_program_under_test::{
     GREEN, HelperDeclaringPrograms, MAGENTA_RGBA, RED, a_delta_of, a_draw, a_draw_pass,
-    a_fixed_square, a_program, a_surface, an_imported_texture, taking_its_color_per_frame,
-    with_the_color,
+    a_fixed_square, a_program, a_surface, an_imported_texture, refusal_of,
+    taking_its_color_per_frame, with_the_color,
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_bridge::FrameProgramWorkerUnderTest;
@@ -25,14 +24,14 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestFrameProgramResource, EscalateRequestTextureShapeDeclared,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseFrameProgramRetained;
-use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
+use crate::core::context::FrameOfAGpuPoolSlotNotRead;
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
 use crate::core::test_support::rig_only_capability_skip::{
     RigOnlyCapability, skip_unless_this_machine_has,
 };
 use crate::iceoryx2::{
     FrameProgramDelta, FrameProgramDeltaImportedSlot, FrameProgramTickAnswered,
-    GpuPoolSlotFrameDescriptorBody,
+    FrameProgramTickRefusal, GpuPoolSlotFrameDescriptorBody,
 };
 
 const SIDE: u32 = 64;
@@ -155,21 +154,49 @@ impl MemberWithItsProgram {
     }
 }
 
+/// Run tick `tick` of the beat: each of `exporters` paints red with `held`,
+/// then `reader` reads the picture of the first.
+fn run_a_whole_tick(
+    project: &ProjectWithNodesOnTheBeat,
+    tick: u64,
+    exporters: &[&MemberWithItsProgram],
+    held: &MemberOnTheBeat,
+    reader: &MemberWithItsProgram,
+) {
+    let first: Vec<_> = exporters
+        .iter()
+        .map(|exporter| exporter.send(exporter.painting(tick, RED)))
+        .chain([held.tick_on_its_thread(tick, RED)])
+        .collect();
+    project.compile_until_each_is_answered(&first, true);
+    let answered: Vec<_> = first
+        .into_iter()
+        .map(|ticking| ticking.join().expect("the tick is answered").1)
+        .collect();
+    answered.iter().for_each(assert_it_ran);
+    let then = [reader.send(reader.reading(tick, &the_picture_exported_by(&answered[0])))];
+    project.compile_until_each_is_answered(&then, true);
+    for ticking in then {
+        assert_it_ran(&ticking.join().expect("the tick is answered").1);
+    }
+    for member in exporters {
+        member.wait_until_its_ticks_are_over();
+    }
+    reader.wait_until_its_ticks_are_over();
+}
+
+fn is_answered_in_time<Answered>(ticking: &std::thread::JoinHandle<Answered>) -> bool {
+    comes_to_hold(LONGEST_A_TICK_TAKES_TO_HAND_ITS_WORK_IN, || {
+        ticking.is_finished()
+    })
+}
+
 fn the_picture_exported_by(answered: &FrameProgramTickAnswered) -> GpuPoolSlotFrameDescriptorBody {
     answered
         .exported_frames()
         .first()
         .expect("the tick names the picture it exported")
         .gpu_pool_slot_frame()
-}
-
-fn completion_timeline_of(gpu: &GpuContext, surface_id: &str) -> Arc<SurfaceCompletionTimeline> {
-    Arc::clone(
-        gpu.producer_registered_texture_for_surface_id(surface_id)
-            .expect("the surface is registered")
-            .completion_timeline()
-            .expect("the surface carries a completion timeline"),
-    )
 }
 
 /// The reader's compile is the reader alone, submitted behind the exporter's,
@@ -196,21 +223,7 @@ fn a_member_reading_a_picture_not_submitted_yet_is_answered_and_runs_after_it() 
     let reader = MemberWithItsProgram::inverting_a_picture("c_reader", &project);
     let seen = completion_timeline_of(&gpu, SEEN);
     for tick in 1..=TICKS_BEFORE_THE_ONE_LOOKED_AT {
-        let first = [
-            exporter.send(exporter.painting(tick, RED)),
-            held.tick_on_its_thread(tick, RED),
-        ];
-        project.compile_until_each_is_answered(&first, true);
-        let [exported, rest] = first.map(|ticking| ticking.join().expect("the tick is answered").1);
-        assert_it_ran(&exported);
-        assert_it_ran(&rest);
-        let then = [reader.send(reader.reading(tick, &the_picture_exported_by(&exported)))];
-        project.compile_until_each_is_answered(&then, true);
-        for ticking in then {
-            assert_it_ran(&ticking.join().expect("the tick is answered").1);
-        }
-        exporter.wait_until_its_ticks_are_over();
-        reader.wait_until_its_ticks_are_over();
+        run_a_whole_tick(&project, tick, &[&exporter], &held, &reader);
     }
 
     let tick = TICKS_BEFORE_THE_ONE_LOOKED_AT + 1;
@@ -220,22 +233,17 @@ fn a_member_reading_a_picture_not_submitted_yet_is_answered_and_runs_after_it() 
         .registry
         .frame_programs_of_the_helper()
         .while_the_program_is_held(held.retained.program_id, || {
-            let answered_in_time = |ticking: &std::thread::JoinHandle<_>| {
-                comes_to_hold(LONGEST_A_TICK_TAKES_TO_HAND_ITS_WORK_IN, || {
-                    ticking.is_finished()
-                })
-            };
             let held_ticking = held.tick_on_its_thread(tick, GREEN);
             let exporting = exporter.send(exporter.painting(tick, GREEN));
             assert!(
-                answered_in_time(&exporting),
+                is_answered_in_time(&exporting),
                 "the exporter waited for the rest of its compile"
             );
             let exported = exporting.join().expect("the tick is answered").1;
             assert_it_ran(&exported);
             let picture = the_picture_exported_by(&exported);
             let reading = reader.send(reader.reading(tick, &picture));
-            let both_were_answered = answered_in_time(&reading);
+            let both_were_answered = is_answered_in_time(&reading);
             (
                 picture,
                 held_ticking,
@@ -288,4 +296,94 @@ fn a_member_reading_a_picture_not_submitted_yet_is_answered_and_runs_after_it() 
             0
         );
     }
+}
+
+/// The queue refuses a compile two exporters were answered ahead of: neither
+/// picture is drawn, and a reader that comes after is refused rather than
+/// shown what its slot held.
+///
+/// Fail-without-fix: only signal the values given up, and the reader samples
+/// a picture nothing drew.
+#[test]
+fn a_refused_submission_retires_every_picture_its_ticks_were_answered_with() {
+    let project = ProjectWithNodesOnTheBeat::stepping(&[
+        ("a_exporter", 0),
+        ("another_exporter", 0),
+        ("b_held", 0),
+        ("c_reader", 1),
+    ]);
+    let held = MemberOnTheBeat::of("b_held", &project);
+    let gpu = held.helper.sandbox.host_inner().clone();
+    // A picture of an output pool carries a completion timeline only where one exports.
+    if skip_unless_this_machine_has(
+        RigOnlyCapability::TimelineSemaphoreExport,
+        gpu.device().inner.supports_semaphore_export(),
+    ) {
+        return;
+    }
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let exporters = ["a_exporter", "another_exporter"]
+        .map(|node| MemberWithItsProgram::exporting_a_picture(node, &project));
+    let (_seen, _) = a_square_picture_whose_writes_signal(&held.helper.sandbox, SEEN, SIDE);
+    let reader = MemberWithItsProgram::inverting_a_picture("c_reader", &project);
+    for tick in 1..=TICKS_BEFORE_THE_ONE_LOOKED_AT {
+        run_a_whole_tick(&project, tick, &exporters.each_ref(), &held, &reader);
+    }
+
+    let tick = TICKS_BEFORE_THE_ONE_LOOKED_AT + 1;
+    let (pictures, held_ticking) = held
+        .helper
+        .registry
+        .frame_programs_of_the_helper()
+        .while_the_program_is_held(held.retained.program_id, || {
+            let held_ticking = held.tick_on_its_thread(tick, GREEN);
+            let pictures = exporters
+                .each_ref()
+                .map(|exporter| exporter.send(exporter.painting(tick, GREEN)))
+                .map(|exporting| {
+                    assert!(
+                        is_answered_in_time(&exporting),
+                        "the exporter waited for the rest of its compile"
+                    );
+                    let exported = exporting.join().expect("the tick is answered").1;
+                    assert_it_ran(&exported);
+                    the_picture_exported_by(&exported)
+                });
+            for picture in &pictures {
+                gpu.frame_id_of_a_gpu_pool_slot_frame_still_published(picture)
+                    .expect("the picture is published until its compile fails");
+            }
+            gpu.refuse_the_next_submission_of_lists_together();
+            (pictures, held_ticking)
+        });
+    let _refused_too = held_ticking.join().expect("the rest is answered");
+    for exporter in &exporters {
+        exporter.wait_until_its_ticks_are_over();
+        assert_eq!(
+            exporter
+                .helper
+                .registry
+                .frame_programs_of_the_helper()
+                .ticks_failed_once_answered(),
+            1
+        );
+    }
+
+    for picture in &pictures {
+        assert!(
+            matches!(
+                gpu.frame_id_of_a_gpu_pool_slot_frame_still_published(picture),
+                Err(FrameOfAGpuPoolSlotNotRead::Retired(_))
+            ),
+            "slot {} still publishes a picture nothing drew",
+            picture.slot
+        );
+    }
+    let reading = [reader.send(reader.reading(tick, &pictures[1]))];
+    project.compile_until_each_is_answered(&reading, true);
+    let [reading] = reading;
+    assert_eq!(
+        refusal_of(&reading.join().expect("the tick is answered").1),
+        Some(FrameProgramTickRefusal::ImportedFrameRetired)
+    );
 }

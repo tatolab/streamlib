@@ -356,6 +356,9 @@ impl PassListPrepared {
                     },
                 ),
         };
+        if in_flight.is_ok() {
+            self.values_reserved.note_the_list_is_submitted();
+        }
         PassListSubmittedWithOthers { passes, in_flight }
     }
 }

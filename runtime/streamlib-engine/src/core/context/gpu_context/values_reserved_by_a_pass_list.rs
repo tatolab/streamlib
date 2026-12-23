@@ -25,8 +25,15 @@ pub(crate) struct AnsweredOnceItsValuesAreReserved<'tick> {
     pub(crate) submits_its_writes: Weak<dyn HasAReservedWriteSubmitted>,
     /// Called at most once, on the tick's own thread and under no lock a
     /// submission is made under; never where a value could not be reserved.
-    pub(crate) answer: &'tick mut dyn FnMut(&PassListToBeSubmitted<'_>),
+    /// Answers what runs where the list is never submitted after it.
+    pub(crate) answer:
+        &'tick mut dyn FnMut(&PassListToBeSubmitted<'_>) -> Option<RunsWhereNeverSubmitted>,
 }
+
+/// What a tick answered ahead of its pass list's submission has run where
+/// that submission never comes, on whichever thread finds it out, before any
+/// value the list reserved is signaled with no write.
+pub(crate) type RunsWhereNeverSubmitted = Box<dyn FnOnce() + Send>;
 
 /// A pass list planned, its values reserved, and neither recorded nor
 /// submitted yet.
@@ -58,7 +65,10 @@ impl PassListToBeSubmitted<'_> {
 /// it writes; none for a list that takes its values as it is submitted.
 /// Dropped before the list is submitted, each is signaled with no write.
 #[derive(Default)]
-pub(super) struct ValuesReservedByAPassList(Vec<SurfaceCompletionReserved>);
+pub(super) struct ValuesReservedByAPassList {
+    reserved: Vec<SurfaceCompletionReserved>,
+    where_never_submitted: Option<RunsWhereNeverSubmitted>,
+}
 
 impl ValuesReservedByAPassList {
     /// Reserve a value for each surface `passes` write, all or none: `None`
@@ -100,7 +110,24 @@ impl ValuesReservedByAPassList {
                 tracing::debug!(%refusal, "a pass list takes its values as it is submitted");
             })
             .ok()
-            .map(Self)
+            .map(|reserved| Self {
+                reserved,
+                where_never_submitted: None,
+            })
+    }
+
+    /// Have `where_never_submitted` run once where the list is never
+    /// submitted.
+    pub(super) fn run_where_never_submitted(
+        &mut self,
+        where_never_submitted: Option<RunsWhereNeverSubmitted>,
+    ) {
+        self.where_never_submitted = where_never_submitted;
+    }
+
+    /// Note that the list is submitted: nothing runs for its never being.
+    pub(super) fn note_the_list_is_submitted(&mut self) {
+        self.where_never_submitted = None;
     }
 
     /// The value reserved on `completion_timeline`, where one is.
@@ -115,33 +142,45 @@ impl ValuesReservedByAPassList {
 
     /// Each value reserved, with its completion timeline.
     pub(super) fn signaled(&self) -> impl Iterator<Item = &SurfaceCompletionSignaled> {
-        self.0.iter().map(SurfaceCompletionReserved::signaled)
+        self.reserved
+            .iter()
+            .map(SurfaceCompletionReserved::signaled)
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.reserved.is_empty()
     }
 
-    /// Give up each value reserved, signaled with no write once every value
-    /// reserved before it is submitted. Never called while this thread holds
-    /// the timelines of a submission being made.
+    /// Give up each value reserved, as the list is never submitted: signaled
+    /// with no write once every value reserved before it is submitted, after
+    /// what runs where the list is never submitted. Never called while this
+    /// thread holds the timelines of a submission being made.
     pub(super) fn give_up(&mut self) {
-        self.0.clear();
+        if let Some(run) = self.where_never_submitted.take() {
+            run();
+        }
+        self.reserved.clear();
     }
 
-    /// Give up the value reserved on each of `completion_timelines`, as
-    /// [`Self::give_up`] does, answering whether one was.
+    /// Give up the value reserved on each of `completion_timelines`, for a
+    /// list submitted later than the value allows, answering whether one was.
     pub(super) fn give_up_those_on(
         &mut self,
         completion_timelines: &[Arc<SurfaceCompletionTimeline>],
     ) -> bool {
-        let reserved_before = self.0.len();
-        self.0.retain(|reserved| {
+        let reserved_before = self.reserved.len();
+        self.reserved.retain(|reserved| {
             !completion_timelines
                 .iter()
                 .any(|completion_timeline| reserved.signaled().is_on(completion_timeline))
         });
-        self.0.len() < reserved_before
+        self.reserved.len() < reserved_before
+    }
+}
+
+impl Drop for ValuesReservedByAPassList {
+    fn drop(&mut self) {
+        self.give_up();
     }
 }
 

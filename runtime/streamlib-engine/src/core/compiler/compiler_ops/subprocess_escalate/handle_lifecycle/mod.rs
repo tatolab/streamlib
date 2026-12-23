@@ -279,7 +279,7 @@ pub(crate) struct EscalateHandleRegistry {
     /// than panics when poisoned, and is never held across an allocation.
     one_off_acquisitions_held_for_the_helper:
         Mutex<OneOffAcquisitionsHeldForOneNode<RegisteredHandle>>,
-    node_output_pools: Mutex<NodeOutputPoolsOfOneHelper>,
+    node_output_pools: Arc<Mutex<NodeOutputPoolsOfOneHelper>>,
     /// The color conversions this helper asked for, and the sources they
     /// resolved, which go away with the helper.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -392,11 +392,11 @@ impl EscalateHandleRegistry {
         failure_the_node_reported_of_itself: Arc<FailureTheNodeReportedOfItself>,
     ) -> Arc<Self> {
         Arc::new(Self {
-            node_output_pools: Mutex::new(
+            node_output_pools: Arc::new(Mutex::new(
                 NodeOutputPoolsOfOneHelper::sized_for_what_its_output_links_keep(
                     output_frames_kept_by_its_output_links,
                 ),
-            ),
+            )),
             failure_the_node_reported_of_itself,
             ..Self::default()
         })

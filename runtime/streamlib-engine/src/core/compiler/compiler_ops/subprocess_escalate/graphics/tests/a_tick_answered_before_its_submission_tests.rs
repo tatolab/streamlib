@@ -6,8 +6,8 @@
 //! becomes of the tick where its submission fails or its program is released
 //! after, and how its pass list reserves and submits its values.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -21,14 +21,23 @@ use super::frame_programs_on_the_beat_compiled_at_one_point_tests::{
     comes_to_hold, each_ticks_twice_together, send_on_a_thread,
 };
 use super::retained_frame_program_under_test::{
-    BLUE, BLUE_RGBA, GREEN, GREEN_RGBA, RED, a_delta_of, refusal_of,
+    BLUE, BLUE_RGBA, GREEN, GREEN_RGBA, RED, a_copy, a_delta_of, a_program, a_surface, refusal_of,
 };
 use super::textures_acquired_under_test::ANOTHER_HELPERS_PROCESS_ID;
 use super::*;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
+    EscalateRequestFrameProgramResource, EscalateRequestImportedKind,
+    EscalateRequestImportedPerFrame,
+};
 use crate::core::context::GpuContext;
 use crate::core::context::gpu_context::one_pass_over_a_surface_test_fixture::OnePassOverASurface;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
-use crate::iceoryx2::{FrameProgramTickAnswered, FrameProgramTickOutcome, FrameProgramTickRefusal};
+use crate::core::rhi::split_pool_slot_and_frame_generation;
+use crate::core::test_support::LiveSurfaceShareServiceForATest;
+use crate::iceoryx2::{
+    FrameProgramDeltaImportedSlot, FrameProgramTickAnswered, FrameProgramTickOutcome,
+    FrameProgramTickRefusal,
+};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 /// The side of a texture the blue paint covers whole.
@@ -102,7 +111,10 @@ fn tick_with_the_rest_held(
     }
 }
 
-fn completion_timeline_of(gpu: &GpuContext, surface_id: &str) -> Arc<SurfaceCompletionTimeline> {
+pub(super) fn completion_timeline_of(
+    gpu: &GpuContext,
+    surface_id: &str,
+) -> Arc<SurfaceCompletionTimeline> {
     Arc::clone(
         gpu.producer_registered_texture_for_surface_id(surface_id)
             .expect("the surface is registered")
@@ -255,6 +267,157 @@ fn assert_the_failed_tick_left_no_reader_waiting_and_is_told_of_once(
     early
         .helper
         .assert_every_pixel_of_is(&early.surface_id, BLUE_RGBA, "the node draws on");
+}
+
+/// What a tick answered ahead of its submission leaves to run where that never
+/// comes runs once, before the value its readers wait for is signaled, however
+/// the submission fails; one submitted runs nothing.
+///
+/// Fail-without-fix: give the values up first, and a reader held back for one
+/// reads a frame nothing draws.
+#[test]
+fn what_runs_where_a_list_is_never_submitted_runs_before_its_value_is_signaled() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let gpu = sandbox.host_inner();
+    let _picture = a_square_picture_whose_writes_signal(&sandbox, "written", SIDE_OF_THE_PAINTING);
+    let completion = completion_timeline_of(gpu, "written");
+    let refusals: [(&str, Option<fn(&GpuContext)>); 3] = [
+        (
+            "its submission is refused",
+            Some(GpuContext::refuse_the_next_submission_of_lists_together),
+        ),
+        (
+            "its recording is refused",
+            Some(GpuContext::refuse_the_next_recording_of_a_list_of_a_compile),
+        ),
+        ("it is submitted", None),
+    ];
+    for (what_becomes_of_it, refuse) in refusals {
+        if let Some(refuse) = refuse {
+            refuse(gpu);
+        }
+        let value_still_reserved_as_it_ran = Arc::new(Mutex::new(Vec::new()));
+        let mut value = None;
+        let mut clear = OnePassOverASurface::clearing(gpu, "written", GREEN);
+        let prepared = clear.prepared_with_what_runs_where_never_submitted(&mut |_| {
+            let reserved = completion
+                .latest_write_submitted_or_reserved()
+                .expect("the clear reserves a value");
+            value = Some(reserved);
+            let completion = Arc::clone(&completion);
+            let noted = Arc::clone(&value_still_reserved_as_it_ran);
+            Some(Box::new(move || {
+                noted
+                    .lock()
+                    .expect("nothing panicked")
+                    .push(completion.a_write_is_reserved());
+            }))
+        });
+        let ran = clear.finish_together(vec![prepared]);
+        assert_eq!(ran[0].is_err(), refuse.is_some(), "{what_becomes_of_it}");
+        let expected = if refuse.is_some() { vec![true] } else { vec![] };
+        assert_eq!(
+            *value_still_reserved_as_it_ran
+                .lock()
+                .expect("nothing panicked"),
+            expected,
+            "{what_becomes_of_it}"
+        );
+        let value = value.expect("the clear is answered once its value is reserved");
+        assert!(
+            comes_to_hold(A_VALUE_IS_SIGNALED_WITHIN, || {
+                completion.has_reached(value).expect("the timeline reads")
+            }),
+            "{what_becomes_of_it}, and its value is never signaled"
+        );
+    }
+}
+
+/// An imported pixel buffer is its producer's to rewrite where nothing on the
+/// GPU is noted reading it, which the submission is what notes.
+///
+/// Fail-without-fix: answer the tick at its collection as any other, and a
+/// write of the pixel buffer lands before the copy reads it.
+#[test]
+fn a_tick_copying_out_of_an_imported_pixel_buffer_is_answered_at_its_submit() {
+    let project = ProjectWithNodesOnTheBeat::stepping(&[("a_copying", 0), ("b_held", 0)]);
+    let held = MemberOnTheBeat::of("b_held", &project);
+    let (helper, _worker) = a_helper_and_its_worker("a_copying", &project, |tick| tick);
+    let gpu = helper.sandbox.host_inner();
+    let live_service = LiveSurfaceShareServiceForATest::wired_into(gpu);
+    let _picture =
+        a_square_picture_whose_writes_signal(&helper.sandbox, "copied-into", SIDE_OF_THE_PAINTING);
+    let (frame_id, pixels) = gpu
+        .acquire_pixel_buffer(
+            SIDE_OF_THE_PAINTING,
+            SIDE_OF_THE_PAINTING,
+            PixelFormat::Rgba32,
+        )
+        .expect("a pixel buffer frame");
+    let green: Vec<u8> = GREEN_RGBA
+        .into_iter()
+        .cycle()
+        .take(pixels.plane_size(0) as usize)
+        .collect();
+    pixels
+        .write_this_plane_from(0, &green)
+        .expect("the pixel buffer takes the pixels");
+    let frame_id = frame_id.to_string();
+    let (pool_slot_key, generation) =
+        split_pool_slot_and_frame_generation(&frame_id).expect("a frame of a pool");
+    let (claim_table, row) = live_service
+        .check_out_leases()
+        .gpu_pool_claim_tables()
+        .table_and_row_index_of_the_slot(pool_slot_key)
+        .expect("a pixel buffer's slot leases a claim-table row");
+    let retained = helper.declare_ok(a_program(
+        "copier",
+        vec![
+            EscalateRequestFrameProgramResource::Imported(EscalateRequestImportedPerFrame {
+                kind: EscalateRequestImportedKind::PixelBuffer,
+                format: "rgba32".to_string(),
+                usage: Vec::new(),
+                shape: Vec::new(),
+            }),
+            a_surface("copied-into"),
+        ],
+        vec![a_copy(0, 1, None)],
+        Vec::new(),
+    ));
+    let channel = retained
+        .channel
+        .clone()
+        .expect("a retained program's reply names its channel");
+    let copy = |tick| {
+        let mut delta = a_delta_of(&retained, tick);
+        delta.imported[0] = FrameProgramDeltaImportedSlot {
+            pool: claim_table.pool_uuid(),
+            slot: row,
+            ready_or_previous: 0,
+            generation,
+        };
+        send_on_a_thread(channel.clone(), delta)
+    };
+    for tick in 1..=2 {
+        let both = [copy(tick), held.tick_on_its_thread(tick, RED)];
+        project.compile_until_each_is_answered(&both, true);
+        for ticking in both {
+            assert_it_ran(&ticking.join().expect("the tick is answered").1);
+        }
+    }
+
+    let ticked = tick_with_the_rest_held(&held, 3, || copy(3), || ());
+
+    assert!(
+        !ticked.while_the_rest_was_held,
+        "the tick is answered before anything notes the pixel buffer it reads"
+    );
+    assert_it_ran(&ticked.answered);
+    assert_it_ran(&ticked.the_rest_answered);
+    helper.assert_every_pixel_of_is("copied-into", GREEN_RGBA, "the pixel buffer's green");
 }
 
 /// The program and its kernel are released once the tick is answered and

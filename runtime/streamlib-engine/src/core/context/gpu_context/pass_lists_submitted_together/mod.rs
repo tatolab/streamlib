@@ -216,11 +216,12 @@ impl GpuContext {
         };
         drop(locked);
         let values_reserved = match values_reserved_and_the_answer {
-            Some((planned, values_reserved, answer)) => {
-                answer(&PassListToBeSubmitted {
+            Some((planned, mut values_reserved, answer)) => {
+                let where_never_submitted = answer(&PassListToBeSubmitted {
                     planned,
                     values_reserved: &values_reserved,
                 });
+                values_reserved.run_where_never_submitted(where_never_submitted);
                 values_reserved
             }
             None => ValuesReservedByAPassList::default(),

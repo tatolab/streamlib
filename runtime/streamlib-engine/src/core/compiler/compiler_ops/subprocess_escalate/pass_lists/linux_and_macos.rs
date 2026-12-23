@@ -342,8 +342,8 @@ struct WhatAPassListReads {
 /// [`TickToAnswerAtItsCollection`] says it may be: recorded and submitted after
 /// that, it runs whatever its helper releases meanwhile, which its passes
 /// hold. Refused after it, the tick stays as it was answered, each value
-/// it reserved is signaled with no write, and the refusal is the caller's to
-/// tell the node of.
+/// it reserved is signaled with no write, each frame it exported retired
+/// first, and the refusal is the caller's to tell the node of.
 ///
 /// The tick follows the extent it carries, and is held by a
 /// [`TickInFlight`] until its submission is queued: from there the extent
@@ -651,8 +651,12 @@ pub(super) fn run_one_tick(
                     &bound.textures_left_in_a_layout_to_publish(),
                     frames_picked,
                 ) else {
-                    return;
+                    return None;
                 };
+                let published_frame_ids: Vec<String> = exported_frames
+                    .iter()
+                    .map(|frame| frame.published_frame_id().to_owned())
+                    .collect();
                 tick_in_flight.answered();
                 answer(&PassListRun::answered_at_its_collection(
                     numbered.batch_number,
@@ -662,6 +666,10 @@ pub(super) fn run_one_tick(
                     preparing_since.elapsed(),
                 ));
                 *answered_after = Some(preparing_since.elapsed());
+                Some(registry.what_retires_frames_whose_pixels_never_come(
+                    host_gpu_context,
+                    published_frame_ids,
+                ))
             }
         });
         let answered = answer_the_run

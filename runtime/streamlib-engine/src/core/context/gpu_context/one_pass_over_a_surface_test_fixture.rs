@@ -12,6 +12,7 @@ use std::sync::{Arc, Weak};
 use super::pass_lists_in_flight::PassListInFlight;
 use super::pass_lists_submitted_together::PassListPrepared;
 use super::pass_lowering::{LoweredPassNamed, SurfaceHeldByTheEngine};
+use super::values_reserved_by_a_pass_list::RunsWhereNeverSubmitted;
 use super::{AnsweredOnceItsValuesAreReserved, GpuContext, PassListToBeSubmitted};
 use crate::core::Result;
 use crate::core::context::pass_declaration::{
@@ -529,6 +530,18 @@ impl OnePassOverASurface {
     pub(crate) fn prepared_once_its_values_are_reserved(
         &mut self,
         answered: &mut dyn FnMut(&PassListToBeSubmitted<'_>),
+    ) -> PassListPrepared {
+        self.prepared_with_what_runs_where_never_submitted(&mut |to_be_submitted| {
+            answered(to_be_submitted);
+            None
+        })
+    }
+
+    /// The same, running what `answered` answered where the list is never
+    /// submitted.
+    pub(crate) fn prepared_with_what_runs_where_never_submitted(
+        &mut self,
+        answered: &mut dyn FnMut(&PassListToBeSubmitted<'_>) -> Option<RunsWhereNeverSubmitted>,
     ) -> PassListPrepared {
         self.gpu.prepare_the_lowered_passes_answered_once_reserved(
             std::mem::take(&mut self.lowered),
