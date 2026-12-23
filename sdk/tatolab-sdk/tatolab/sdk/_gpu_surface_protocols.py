@@ -9,6 +9,7 @@ implementation, held to it member for member by the wheel's conformance gate.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from types import TracebackType
 from typing import Any, Literal, Protocol
 
@@ -123,6 +124,24 @@ class GpuSurfaceHandle(Protocol):
         """The scoped device-tensor view over this surface's pixels, which a
         third-party GPU package writes in place. `GpuSurfaceDeviceTensorScope`
         states each floor's write rule.
+        """
+        ...
+
+    def written_on_cuda_streams(self, streams: Sequence[int]) -> None:
+        """Name every CUDA stream that writes this surface's device tensors, each as the
+        integer a GPU package gives it, such as torch's `stream.cuda_stream`.
+
+        Its writes are ordered ahead of the engine's reads by waiting for them: at the end of an
+        `as_device_tensor` scope, at the close of a tensor surface, or when a tensor kept past
+        its handle is let go of. With no stream named, that waits for every stream of the
+        device, since the runtime cannot see which one a kernel ran on. CUDA refuses such a
+        wait while any stream of the device captures a graph (`torch.cuda.graph`), and the
+        attempt can break the capture; it also waits for unrelated work, such as another model
+        of the node. Named, those streams alone are waited for.
+
+        A write on a stream left out may be read before it is finished, and the streams must
+        outlive the wait. Naming them again replaces those named before. Raises `ValueError`
+        for none, and `NotImplementedError` where there is no CUDA.
         """
         ...
 

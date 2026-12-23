@@ -36,6 +36,7 @@ use std::os::fd::{AsRawFd as _, IntoRawFd as _, OwnedFd};
 use cudarc::runtime::result as cuda_result;
 use cudarc::runtime::result::external_memory;
 use cudarc::runtime::sys;
+use parking_lot::Mutex;
 use streamlib_adapter_cuda::dlpack::{Device, DeviceType};
 
 /// A CUDA import of engine-owned memory, alive for as long as the
@@ -101,49 +102,87 @@ impl Drop for CudaImportedSurface {
     }
 }
 
-/// Wait until every stream on the import's device has retired its work.
-///
-/// The write-back publish reads the staging with a Vulkan copy, while a
-/// consumer's writes ride whatever CUDA stream it chose — torch's own,
-/// typically — and no fence connects the two APIs. The publish calls
-/// this first, so the copy reads finished pixels rather than a torn
-/// frame; without it every consumer would owe a `torch.cuda.synchronize()`
-/// the API never asked for. Both calls target the primary context the
-/// import (and torch) live in, and the thread's prior current device is
-/// restored — this runs on the thread user Python executes on, and
-/// leaving it repointed would surprise a multi-GPU consumer.
-///
-/// It is not for use beside a CUDA graph capture on the device, by any
-/// thread: CUDA can refuse the synchronize, which fails this, and the
-/// synchronize can invalidate the capture.
-pub(crate) fn synchronize_every_stream_on_the_import_device(
+/// The CUDA streams that write one surface's device tensors, where its author
+/// named them.
+#[derive(Default)]
+pub(crate) struct CudaStreamsWritingOneSurface {
+    /// `None` until the author names them: a write can ride any stream.
+    named: Mutex<Option<Vec<usize>>>,
+}
+
+impl CudaStreamsWritingOneSurface {
+    /// Take `streams`, each a `cudaStream_t` as an integer, as every stream
+    /// that writes the surface, in place of those named before.
+    pub(crate) fn name(&self, streams: Vec<usize>) {
+        *self.named.lock() = Some(streams);
+    }
+
+    /// Wait until the writes taken through `import` have retired: those of the
+    /// streams named, or of every stream on its device where none was.
+    ///
+    /// The engine reads the memory with Vulkan, while a consumer's writes ride
+    /// whatever CUDA stream it chose — torch's own, typically — and no fence
+    /// connects the two APIs. Whatever hands the memory on calls this first,
+    /// so the engine reads finished pixels rather than a torn frame; without
+    /// it every consumer would owe a `torch.cuda.synchronize()` the API never
+    /// asked for.
+    ///
+    /// With no stream named it is not for use beside a CUDA graph capture on
+    /// the device, by any thread: CUDA can refuse to synchronize a device with
+    /// a stream in capture, which fails this, and the attempt can invalidate
+    /// the capture. Naming the streams leaves every other one alone.
+    pub(crate) fn wait_until_their_writes_retired(
+        &self,
+        import: &CudaImportedSurface,
+    ) -> Result<(), String> {
+        let named = self.named.lock().clone();
+        with_the_import_device_current(import, || match &named {
+            // SAFETY: it takes no argument, and the import's device is current.
+            None => unsafe { sys::cudaDeviceSynchronize() }
+                .result()
+                .map_err(|failure| format!("cudaDeviceSynchronize: {failure:?}")),
+            Some(streams) => streams.iter().try_for_each(|&stream| {
+                // SAFETY: the author named `stream` as a live stream of the
+                // import's device, which is current, and keeps it until the
+                // surface's writes are ordered.
+                unsafe { sys::cudaStreamSynchronize(stream as sys::cudaStream_t) }
+                    .result()
+                    .map_err(|failure| {
+                        format!("cudaStreamSynchronize of stream {stream:#x}: {failure:?}")
+                    })
+            }),
+        })
+    }
+}
+
+/// Run `synchronize` with the import's device current on this thread, in the
+/// primary context the import (and torch) live in, and restore the device that
+/// was: this runs on the thread user Python executes on, and leaving it
+/// repointed would surprise a multi-GPU consumer.
+fn with_the_import_device_current(
     import: &CudaImportedSurface,
+    synchronize: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
     let device_ordinal = import.dlpack_device.device_id;
-    // SAFETY: each call reads or sets this thread's current device, through a
-    // pointer to a live local or by the ordinal `import` was made on, and
-    // `import` keeps that device's CUDA context in use throughout.
-    unsafe {
-        let mut device_before_the_sync: i32 = 0;
-        sys::cudaGetDevice(&mut device_before_the_sync)
+    let set_device = |ordinal: i32| {
+        // SAFETY: it sets this thread's current device by ordinal, refusing
+        // one that is not a device.
+        unsafe { sys::cudaSetDevice(ordinal) }
             .result()
-            .map_err(|failure| format!("cudaGetDevice: {failure:?}"))?;
-        sys::cudaSetDevice(device_ordinal)
-            .result()
-            .map_err(|failure| format!("cudaSetDevice({device_ordinal}): {failure:?}"))?;
-        let synchronized = sys::cudaDeviceSynchronize()
-            .result()
-            .map_err(|failure| format!("cudaDeviceSynchronize: {failure:?}"));
-        if device_before_the_sync != device_ordinal {
-            sys::cudaSetDevice(device_before_the_sync)
-                .result()
-                .map_err(|failure| {
-                    format!("cudaSetDevice({device_before_the_sync}) to restore: {failure:?}")
-                })?;
-        }
-        synchronized?;
+            .map_err(|failure| format!("cudaSetDevice({ordinal}): {failure:?}"))
+    };
+    let mut device_before_the_sync: i32 = 0;
+    // SAFETY: it writes this thread's current device through a pointer to a
+    // live local.
+    unsafe { sys::cudaGetDevice(&mut device_before_the_sync) }
+        .result()
+        .map_err(|failure| format!("cudaGetDevice: {failure:?}"))?;
+    set_device(device_ordinal)?;
+    let synchronized = synchronize();
+    if device_before_the_sync != device_ordinal {
+        set_device(device_before_the_sync)?;
     }
-    Ok(())
+    synchronized
 }
 
 /// Why a device export was not possible. Rendered straight into the

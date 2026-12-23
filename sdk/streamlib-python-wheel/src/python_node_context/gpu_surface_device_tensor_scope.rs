@@ -299,8 +299,8 @@ impl PythonGpuSurfaceDeviceTensorScope {
         copy: Option<bool>,
     ) -> PyResult<Bound<'py, PyAny>> {
         // No stream to order against. On Linux the blit-out retired before
-        // `__enter__` returned, and the blit-back at `__exit__` runs a
-        // device-wide CUDA synchronize before the engine's copy reads the
+        // `__enter__` returned, and the blit-back at `__exit__`
+        // waits for the CUDA streams that write before the engine's copy reads the
         // staging. On macOS torch and MLX pass no stream for `kDLMetal`;
         // the exit's drain and the MLX `mx.eval` contract order the write.
         let _ = stream;
