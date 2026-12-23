@@ -23,7 +23,9 @@ use crate::core::execution::node_scheduling_loop::{
     run_continuous_scheduling_loop_on_real_time, run_reactive_scheduling_loop,
 };
 use crate::core::execution::{ExecutionConfig, ProcessExecution};
-use crate::core::graph::{NodeFailureCause, NodeRunId, ObservableNodeState, StepProgressOfOneNode};
+use crate::core::graph::{
+    NodeFailure, NodeFailureCause, NodeRunId, ObservableNodeState, StepProgressOfOneNode,
+};
 use crate::core::nodes::{NodeInstance, NodeState};
 
 mod links_an_end_refused_wired_again;
@@ -120,12 +122,9 @@ pub fn run_node_loop(
     // work found failed then is, ends the node failed rather than stopped.
     let failure_found_at_teardown = node.lock().failure_the_node_reported_of_itself();
     match failure_found_at_teardown {
-        Some(reason_the_node_gave) => {
-            if state.fail_as_unless_already_failed(
-                NodeFailureCause::FailedItself,
-                reason_the_node_gave.clone(),
-            ) {
-                tracing::error!("[{}] the node failed itself: {}", id, reason_the_node_gave);
+        Some(NodeFailure { cause, words }) => {
+            if state.fail_as_unless_already_failed(cause, words.clone()) {
+                tracing::error!("[{}] the node failed itself: {}", id, words);
             }
         }
         None => state.transition_to_unless_already_failed(NodeState::Stopped),
@@ -365,15 +364,11 @@ fn run_manual_mode(
                         break;
                     }
                     Err(restart_refusal) => {
-                        if let Some(reason_the_node_gave) =
+                        if let Some(NodeFailure { cause, words }) =
                             node.lock().failure_the_node_reported_of_itself()
                         {
-                            tracing::error!(
-                                "[{}] the node failed itself: {}",
-                                id,
-                                reason_the_node_gave
-                            );
-                            state.fail_as(NodeFailureCause::FailedItself, reason_the_node_gave);
+                            tracing::error!("[{}] the node failed itself: {}", id, words);
+                            state.fail_as(cause, words);
                             already_reported_failure = true;
                         } else {
                             next_helper_process_restart_at = after_a_helper_process_death(
@@ -428,9 +423,9 @@ fn run_manual_mode(
             ) {
                 // A node that failed itself is not started again, even when
                 // its helper exits after saying so.
-                (Some(reason_the_node_gave), _, _) => {
-                    tracing::error!("[{}] the node failed itself: {}", id, reason_the_node_gave);
-                    state.fail_as(NodeFailureCause::FailedItself, reason_the_node_gave);
+                (Some(NodeFailure { cause, words }), _, _) => {
+                    tracing::error!("[{}] the node failed itself: {}", id, words);
+                    state.fail_as(cause, words);
                     already_reported_failure = true;
                 }
                 (None, _, Some(exit_reason)) => {

@@ -274,3 +274,23 @@ fn the_delegate_answers_for_each_frame_the_session_delivers_and_each_it_drops() 
         );
     }
 }
+
+#[test]
+fn a_frame_the_capture_stopped_under_is_neither_written_nor_reported_written() {
+    let is_delivering = AtomicBool::new(true);
+    let mut frames_written = 0;
+    let mut publish = |is_delivering: &AtomicBool| {
+        publish_unless_the_capture_stopped(is_delivering, || {
+            frames_written += 1;
+            Ok(())
+        })
+    };
+
+    let while_delivering = publish(&is_delivering);
+    is_delivering.store(false, Ordering::Release);
+    let once_stopped = publish(&is_delivering);
+
+    assert_eq!(while_delivering, Ok(()));
+    assert_eq!(once_stopped, Err(NoFramePublished::TheCaptureStopped));
+    assert_eq!(frames_written, 1);
+}

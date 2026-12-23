@@ -492,7 +492,9 @@ impl EscalateHandleRegistry {
     ) -> crate::core::context::TellTheNodeItFailed {
         let failure_the_node_reported_of_itself =
             Arc::clone(&self.failure_the_node_reported_of_itself);
-        Box::new(move |reason| failure_the_node_reported_of_itself.record(reason))
+        Box::new(move |reason| {
+            failure_the_node_reported_of_itself.record_its_failed_gpu_work(reason);
+        })
     }
 
     /// Fail the helper's node for `reason`, as its own report of a failure
@@ -500,13 +502,16 @@ impl EscalateHandleRegistry {
     /// loop logs as it fails the node.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn fail_the_node(&self, reason: String) {
-        self.failure_the_node_reported_of_itself.record(reason);
+        self.failure_the_node_reported_of_itself
+            .record_its_failed_gpu_work(reason);
     }
 
     /// Why the helper's node failed, once it has.
     #[cfg(test)]
     pub(crate) fn failure_the_node_reported_of_itself(&self) -> Option<String> {
-        self.failure_the_node_reported_of_itself.reason()
+        self.failure_the_node_reported_of_itself
+            .failure()
+            .map(|failure| failure.words)
     }
 
     /// This helper's color-conversion session, taken for one conversion or

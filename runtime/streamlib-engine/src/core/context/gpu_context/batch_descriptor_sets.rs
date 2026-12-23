@@ -7,8 +7,10 @@
 //! Every wait a batch makes on a submission is bounded, here.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use super::GpuContext;
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot;
@@ -20,6 +22,20 @@ use crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot;
 /// The span a reader on another device waits for a producer's write.
 pub(crate) const LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION: std::time::Duration =
     streamlib_consumer_rhi::LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE;
+
+/// One wait on a batch's submission, made of as many blocking calls as it takes, the bound on it
+/// running over them all.
+pub(crate) struct BoundedWaitOnASubmission {
+    began: std::time::Instant,
+    longest_wait: std::time::Duration,
+}
+
+impl BoundedWaitOnASubmission {
+    /// How long the wait may still last.
+    pub(super) fn left(&self) -> std::time::Duration {
+        self.longest_wait.saturating_sub(self.began.elapsed())
+    }
+}
 
 /// The latest queue submission that recorded through each descriptor set of each kernel a
 /// batch records through, keyed by the kernel's handle and the set's index, and each set a
@@ -47,9 +63,11 @@ impl LatestSubmissionPerBatchDescriptorSet {
         self.reserved.insert(descriptor_set);
     }
 
-    /// Let go of the reservation of `descriptor_set`, whose batch was never submitted.
-    pub(super) fn let_go_of_the_reservation_of(&mut self, descriptor_set: (usize, usize)) {
-        self.reserved.remove(&descriptor_set);
+    /// Let go of the reservation of each of `descriptor_sets`, whose batch was never submitted.
+    pub(super) fn let_go_of_the_reservations_of(&mut self, descriptor_sets: &[(usize, usize)]) {
+        for descriptor_set in descriptor_sets {
+            self.reserved.remove(descriptor_set);
+        }
     }
 }
 
@@ -79,7 +97,7 @@ impl BatchDescriptorSetsInUse {
 pub(crate) type LockedLatestSubmissions<'lock> =
     parking_lot::MutexGuard<'lock, LatestSubmissionPerBatchDescriptorSet>;
 
-/// What a batch that found no free set waits for before it looks again.
+/// What a batch waits for before it looks again whether it may be submitted.
 pub(super) enum WhatABatchWaitsFor {
     /// The running submission that completes first among those recording through the sets
     /// it looked at.
@@ -87,6 +105,22 @@ pub(super) enum WhatABatchWaitsFor {
     /// A set reserved by a batch recording through it outside the lock, to be submitted or
     /// let go of.
     AReservedSet,
+    /// The writes reserved on the completion timeline of a surface it reads or writes, to be
+    /// submitted ahead of it.
+    TheWritesReservedOn(Arc<SurfaceCompletionTimeline>),
+}
+
+/// The first of `touched`, the completion timelines of the surfaces a submission reads or
+/// writes, a write is reserved on: waited for before the submission is made.
+pub(super) fn writes_reserved_on_one_of<'timeline>(
+    touched: impl IntoIterator<Item = &'timeline Arc<SurfaceCompletionTimeline>>,
+) -> Option<WhatABatchWaitsFor> {
+    touched
+        .into_iter()
+        .find(|completion_timeline| completion_timeline.a_write_is_reserved())
+        .map(|completion_timeline| {
+            WhatABatchWaitsFor::TheWritesReservedOn(Arc::clone(completion_timeline))
+        })
 }
 
 /// What looking over some of a kernel's descriptor sets found.
@@ -168,6 +202,15 @@ impl GpuContext {
         LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION
     }
 
+    /// A wait on a batch's submission begun now, lasting at most
+    /// [`Self::longest_a_wait_on_a_batchs_submission`].
+    pub(crate) fn begin_a_wait_on_a_batchs_submission(&self) -> BoundedWaitOnASubmission {
+        BoundedWaitOnASubmission {
+            began: std::time::Instant::now(),
+            longest_wait: self.longest_a_wait_on_a_batchs_submission(),
+        }
+    }
+
     /// Have every later wait on a batch's submission last at most
     /// `longest_wait`, or [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`] again for
     /// `None`.
@@ -180,18 +223,15 @@ impl GpuContext {
     }
 
     /// Block until every queue submission `submission` names has completed,
-    /// counted as a stall, or until [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`]
-    /// after `waiting_since`, when the caller began waiting: a wait that
-    /// reaches it is refused naming `what_waited`.
+    /// counted as a stall, or until `waiting`, the wait this is part of,
+    /// reaches its bound: refused then, naming `what_waited`.
     pub(crate) fn wait_for_a_batchs_submission_before(
         &self,
         submission: &GpuQueueSubmissionsSnapshot,
         what_waited: &str,
-        waiting_since: std::time::Instant,
+        waiting: &BoundedWaitOnASubmission,
     ) -> Result<()> {
-        let longest_wait = self.longest_a_wait_on_a_batchs_submission();
-        let left =
-            (waiting_since + longest_wait).saturating_duration_since(std::time::Instant::now());
+        let left = waiting.left();
         let completed = !left.is_zero()
             && self
                 .device
@@ -204,18 +244,21 @@ impl GpuContext {
         if completed {
             return Ok(());
         }
+        let longest_wait = waiting.longest_wait;
         Err(Error::GpuError(format!(
             "{what_waited} waited {longest_wait:?} for GPU work it \
              depends on, which had not completed by then; the GPU is taken for hung"
         )))
     }
 
-    /// Lock `sets_in_use` once `pick` finds the sets a batch records through free, handing
-    /// back what it picked. When `pick` names a running submission instead, wait for it with
-    /// the lock let go, counted as `waiting_for`, and pick again; when it names a reserved set,
-    /// wait until a reservation is submitted or let go of, and pick again. Every wait together
-    /// lasts at most [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`].
-    pub(super) fn lock_once_the_batchs_descriptor_sets_are_free<'lock, Picked>(
+    /// Lock `sets_in_use` once `pick` finds nothing a batch waits for before its submission,
+    /// handing back what it picked, the sets it records through among it. When `pick` names a
+    /// running submission instead, wait for it with the lock let go, counted as `waiting_for`, and
+    /// pick again; when it names a reserved set, wait until a reservation is submitted or let go
+    /// of, and pick again; when it names the writes reserved on a surface, have them submitted
+    /// with the lock let go, wait until they are, and pick again. Every wait together lasts at
+    /// most [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`].
+    pub(super) fn lock_once_the_batch_may_be_submitted<'lock, Picked>(
         &self,
         sets_in_use: &'lock BatchDescriptorSetsInUse,
         waiting_for: &str,
@@ -223,7 +266,7 @@ impl GpuContext {
             &LatestSubmissionPerBatchDescriptorSet,
         ) -> Result<std::result::Result<Picked, WhatABatchWaitsFor>>,
     ) -> Result<(LockedLatestSubmissions<'lock>, Picked)> {
-        let waiting_since = std::time::Instant::now();
+        let waiting = self.begin_a_wait_on_a_batchs_submission();
         let mut locked = sets_in_use.lock();
         loop {
             match pick(&locked)? {
@@ -233,22 +276,28 @@ impl GpuContext {
                     self.wait_for_a_batchs_submission_before(
                         &GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(running),
                         waiting_for,
-                        waiting_since,
+                        &waiting,
                     )?;
                     locked = sets_in_use.lock();
                 }
                 Err(WhatABatchWaitsFor::AReservedSet) => {
-                    let longest_wait = self.longest_a_wait_on_a_batchs_submission();
                     if sets_in_use
                         .a_reservation_was_let_go
-                        .wait_until(&mut locked, waiting_since + longest_wait)
+                        .wait_for(&mut locked, waiting.left())
                         .timed_out()
                     {
+                        let longest_wait = waiting.longest_wait;
                         return Err(Error::GpuError(format!(
                             "{waiting_for} waited {longest_wait:?} for a descriptor set another \
                              batch reserved, which it neither submitted nor let go of by then"
                         )));
                     }
+                }
+                Err(WhatABatchWaitsFor::TheWritesReservedOn(completion_timeline)) => {
+                    drop(locked);
+                    completion_timeline
+                        .have_the_reserved_writes_submitted_within(waiting.left())?;
+                    locked = sets_in_use.lock();
                 }
             }
         }

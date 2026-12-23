@@ -71,6 +71,8 @@ mod a_depth_target_only_tested_tests;
 #[cfg(target_os = "linux")]
 mod a_dispatch_writing_a_tensor_answered_at_its_submit_tests;
 #[cfg(target_os = "linux")]
+mod a_first_write_read_in_its_own_compile_tests;
+#[cfg(target_os = "linux")]
 mod a_frame_past_the_budget_tests;
 mod a_frame_program_declared_tests;
 #[cfg(target_os = "linux")]
@@ -103,6 +105,8 @@ mod a_raw_handle_export_tests;
 mod a_refused_member_of_one_compile_tests;
 #[cfg(target_os = "linux")]
 mod a_refused_tick_keeps_its_histories_tests;
+#[cfg(target_os = "linux")]
+mod a_reserved_write_is_submitted_ahead_of_what_reads_or_writes_its_surface_tests;
 mod a_resolved_list_runs_ticks_with_new_values_tests;
 mod a_retained_frame_program_tests;
 mod a_retained_program_across_frames_tests;
@@ -158,6 +162,8 @@ mod mip_chain_draw_fill_and_sampler_tests;
 #[cfg(target_os = "linux")]
 mod one_surface_backed_by_a_pool_frame_and_a_texture_tests;
 mod pass_list_under_test;
+#[cfg(target_os = "linux")]
+mod pass_lists_not_submitted_with_the_rest_of_their_compile_tests;
 #[cfg(target_os = "linux")]
 mod pass_lists_of_one_compile_submitted_together_tests;
 mod retained_frame_program_under_test;

@@ -247,7 +247,7 @@ impl RhiCommandRecorderInner {
         if self.submission_in_flight == SubmissionInFlight::None {
             return true;
         }
-        let fence_signaled = unsafe { self.device.get_fence_status(self.completion_fence) }
+        let fence_signaled = unsafe { self.device.fence_status_unless_lost(self.completion_fence) }
             .is_ok_and(|status| status == vk::SuccessCode::SUCCESS);
         fence_signaled
             || self

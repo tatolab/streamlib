@@ -6,6 +6,7 @@
 //! GPU into the node's output texture, on the session's own sample-buffer queue.
 
 mod camera_access;
+mod frame_published_while_delivering;
 mod place_in_the_cameras_sequence;
 mod session_ends;
 
@@ -39,6 +40,9 @@ use tatolab_module_sdk::{
 
 use self::camera_access::{
     CameraAccess, CameraAccessPrompting, authorize_the_camera_without_waiting_for_the_user,
+};
+use self::frame_published_while_delivering::{
+    NoFramePublished, publish_unless_the_capture_stopped,
 };
 use self::place_in_the_cameras_sequence::PlaceInTheCamerasSequence;
 use crate::avfoundation_video_output_settings::{
@@ -597,7 +601,8 @@ impl AvFoundationFrameDelivery {
                     );
                 }
             }
-            Err(refusal) => {
+            Err(NoFramePublished::TheCaptureStopped) => return,
+            Err(NoFramePublished::Refused(refusal)) => {
                 capture_progress.reporting_window.frames_dropped += 1;
                 if capture_progress.last_refusal_logged.as_ref() != Some(&refusal) {
                     self.module_host.log(
@@ -647,7 +652,7 @@ impl AvFoundationFrameDelivery {
         capture_progress: &mut AvFoundationCaptureProgress,
         sample_buffer: &CMSampleBuffer,
         capture_instant_ns: i64,
-    ) -> Result<(), String> {
+    ) -> Result<(), NoFramePublished> {
         // SAFETY: a live sample buffer the output handed the delegate.
         let pixel_buffer =
             unsafe { sample_buffer.image_buffer() }.ok_or("the sample buffer carries no image")?;
@@ -688,22 +693,21 @@ impl AvFoundationFrameDelivery {
                 },
             )
             .map_err(|refusal| refusal.to_string())?;
-        if !self.is_delivering.load(Ordering::Acquire) {
-            return Ok(());
-        }
-        let timestamp_ns = self
-            .module_host
-            .project_time_ns_of_a_machine_instant(capture_instant_ns);
-        let image_frame = image_frame_payload_descriptor_of_a_converted_frame(
-            &converted_frame_texture,
-            width,
-            height,
-            &color,
-            self.settings.input_color_space,
-        )?;
-        self.video_output_port
-            .write_described(&[], Some(timestamp_ns), true, &image_frame)
-            .map_err(|refusal| refusal.to_string())
+        publish_unless_the_capture_stopped(&self.is_delivering, || {
+            let timestamp_ns = self
+                .module_host
+                .project_time_ns_of_a_machine_instant(capture_instant_ns);
+            let image_frame = image_frame_payload_descriptor_of_a_converted_frame(
+                &converted_frame_texture,
+                width,
+                height,
+                &color,
+                self.settings.input_color_space,
+            )?;
+            self.video_output_port
+                .write_described(&[], Some(timestamp_ns), true, &image_frame)
+                .map_err(|refusal| refusal.to_string())
+        })
     }
 
     /// The extent a frame arrived at, which frames follow when another app

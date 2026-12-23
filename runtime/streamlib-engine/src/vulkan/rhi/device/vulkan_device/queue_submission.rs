@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::sync::Mutex;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
@@ -12,11 +12,29 @@ use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submission_comp
     HostVulkanQueueSubmissionCompletionTimelines, HostVulkanQueueSubmissionsSnapshot,
     HostVulkanSubmissionQueue,
 };
+use crate::vulkan::rhi::command_recording_and_sync::vulkan_sync::HostVulkanTimelineSemaphore;
+use crate::vulkan::rhi::device::device_loss;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::{
     HostWaitsOnGpuWorkTimed, timed_as_a_host_wait,
 };
 
 use super::HostVulkanDevice;
+
+/// What a holder of a timeline answers once it was asked for the signal it
+/// owes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WhetherToAskForWhatIsOwedAgain {
+    /// It owes a signal still, or the queue is not done with the one it made.
+    AskAgain,
+    Done,
+}
+
+/// A holder of a timeline that owes its readers a signal the queue refused.
+pub(crate) trait OwesATimelineSignal: Send + Sync {
+    /// Signal what is owed where that can be done now, without blocking on the
+    /// GPU. A lost GPU leaves nothing owed.
+    fn signal_what_it_owes(&self) -> WhetherToAskForWhatIsOwedAgain;
+}
 
 impl HostVulkanDevice {
     // ---- Thread-safe queue submission ----
@@ -98,6 +116,70 @@ impl HostVulkanDevice {
         }?;
         self.queue_submission_count.fetch_add(1, Ordering::Relaxed);
         Ok(this_submission)
+    }
+
+    /// Have the graphics queue signal `value` on `timeline` with no work of
+    /// its own, once everything submitted to the queue before it completed and
+    /// the timeline reached `once_reached`, a value already submitted to any
+    /// queue. The caller keeps `timeline` until it reaches `value`.
+    pub(crate) fn submit_a_timeline_signal_with_no_work(
+        &self,
+        timeline: &HostVulkanTimelineSemaphore,
+        value: u64,
+        once_reached: Option<u64>,
+    ) -> Result<()> {
+        let on_the_timeline = |value| {
+            vk::SemaphoreSubmitInfo::builder()
+                .semaphore(timeline.semaphore())
+                .value(value)
+                .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+                .build()
+        };
+        let waits: Vec<_> = once_reached.into_iter().map(on_the_timeline).collect();
+        let signals = [on_the_timeline(value)];
+        let submit = vk::SubmitInfo2::builder()
+            .wait_semaphore_infos(&waits)
+            .signal_semaphore_infos(&signals)
+            .build();
+        // SAFETY: the infos `submit` points at outlive the call, and it names
+        // no command buffer.
+        unsafe { self.submit_to_queue(self.queue, &[submit], vk::Fence::null()) }
+    }
+
+    /// Have what `owes` signaled, by whoever next calls
+    /// [`Self::signal_every_timeline_value_owed`].
+    pub(crate) fn have_what_is_owed_signaled(&self, owes: Arc<dyn OwesATimelineSignal>) {
+        self.timeline_signals_owed
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(owes);
+    }
+
+    /// Signal every timeline value owed that can be signaled by now, without
+    /// blocking on the GPU, keeping the rest owed. Refused where the GPU is
+    /// lost.
+    pub(crate) fn signal_every_timeline_value_owed(&self) -> Result<()> {
+        let hold_what_is_owed = || {
+            self.timeline_signals_owed
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+        };
+        // Let go of before anything is signaled: a value given up meanwhile
+        // holds its timeline as it is added here.
+        let mut owed = std::mem::take(&mut *hold_what_is_owed());
+        if !owed.is_empty() {
+            owed.retain(|owes| {
+                owes.signal_what_it_owes() == WhetherToAskForWhatIsOwedAgain::AskAgain
+            });
+            hold_what_is_owed().append(&mut owed);
+        }
+        self.refuse_where_it_is_lost()
+    }
+
+    /// [`device_loss::refuse_where_the_gpu_is_lost`], the device being the
+    /// process's one.
+    pub(crate) fn refuse_where_it_is_lost(&self) -> Result<()> {
+        device_loss::refuse_where_the_gpu_is_lost()
     }
 
     /// The latest submission made so far on every queue of this device.
@@ -222,7 +304,8 @@ impl HostVulkanDevice {
             .compute_queue_mutex
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        timed_as_a_host_wait(|| unsafe { self.device.device_wait_idle() })
+        let waited = timed_as_a_host_wait(|| unsafe { self.device.device_wait_idle() });
+        device_loss::refused_where_the_gpu_is_lost(waited)
             .map_err(|e| Error::GpuError(format!("device_wait_idle failed: {e}")))
     }
 }
