@@ -16,7 +16,6 @@ import pytest
 from helper_process_link_wiring import wire_one_link
 from parent_stream_facts_stand_in import ParentHoldingStreamFacts
 from tatolab.rtmp import (
-    RtmpLiveStreamFailed,
     RtmpPublisher,
     ServerUrlNotSet,
     StreamKeyNotSet,
@@ -122,8 +121,7 @@ class RecordingLiveStream:
         assert isinstance(configuration, _rtmp_native.AacConfiguration)
         self.handed.append(("sound", access_unit, timestamp_ns))
 
-    def take_failure(self) -> None:
-        return None
+    not_live_because: "str | None" = None
 
     def take_notices(self) -> "list[tuple[str, str]]":
         return []
@@ -197,6 +195,10 @@ class PublisherWiredToEncoders:
             encoder_port, payload, timestamp_ns, starts_group, kind="packets_unit"
         )
         self.run_a_frame()
+
+    def not_ready_because(self) -> "str | None":
+        report = _engine.not_ready_report_on_runtime_context(self.context)
+        return None if report is None else report[0]
 
     def run_a_frame(self) -> None:
         limited = _engine.limited_access_view_of_runtime_context_for_helper_process(self.context)
@@ -290,7 +292,28 @@ def test_an_address_that_is_not_filled_in_is_refused_by_its_own_kind(input_value
     assert STREAM_KEY not in str(refused.value)
 
 
-def test_a_server_that_cannot_be_reached_is_raised_on_the_node_without_the_stream_key(
+def test_the_node_shows_why_it_is_not_live_until_the_server_takes_the_stream_again(
+    wired_publisher, recording_live_stream
+):
+    wired = wired_publisher({"encoded_video": H264_STREAM_FACTS})
+    wired.publish("encoded_video", KEYFRAME)
+    assert wired.not_ready_because() is None
+
+    [live_stream] = recording_live_stream.started
+    live_stream.not_live_because = "the server refused the stream: expired"
+    for _ in range(3):
+        wired.run_a_frame()
+        assert (
+            wired.not_ready_because()
+            == "RtmpPublisher is not live: the server refused the stream: expired"
+        )
+
+    live_stream.not_live_because = None
+    wired.run_a_frame()
+    assert wired.not_ready_because() is None
+
+
+def test_a_server_that_cannot_be_reached_shows_on_the_node_without_the_stream_key(
     wired_publisher,
 ):
     with socket.create_server(("127.0.0.1", 0)) as taken:
@@ -302,8 +325,9 @@ def test_a_server_that_cannot_be_reached_is_raised_on_the_node_without_the_strea
     wired.publish("encoded_audio", SOUND)
 
     deadline = time.monotonic() + 10.0
-    with pytest.raises(RtmpLiveStreamFailed, match="could not be reached") as failed:
-        while time.monotonic() < deadline:
-            wired.run_a_frame()
-            time.sleep(0.01)
-    assert "stream-12" not in str(failed.value)
+    while (shown := wired.not_ready_because()) is None:
+        assert time.monotonic() < deadline, "the node never showed the failure"
+        wired.run_a_frame()
+        time.sleep(0.01)
+    assert "could not be reached" in shown
+    assert "stream-12" not in shown

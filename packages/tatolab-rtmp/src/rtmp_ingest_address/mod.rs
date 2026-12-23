@@ -5,6 +5,8 @@ use url::Url;
 
 const RTMP_PORT: u16 = 1935;
 const RTMPS_PORT: u16 = 443;
+/// A part of an address shorter than this is a flag or a count, and too common a word to hide.
+const SHORTEST_CREDENTIAL_IN_PART_OF_AN_ADDRESS: usize = 4;
 
 /// Where a live stream is sent: a service's server URL and the stream key it gave.
 ///
@@ -91,18 +93,57 @@ impl RtmpIngestAddress {
         })
     }
 
-    /// `text` with the stream key, and any part of the application a query carries, taken out.
+    /// `text` with the stream key taken out, and whatever else of the address may be a credential:
+    /// the parts of a query, and what follows the application's first name.
     pub fn without_credentials(&self, text: &str) -> String {
-        let mut text = text.to_owned();
-        let query = self.app.split_once('?').map_or("", |(_, query)| query);
-        let stream_name = self.stream_key.split('?').next().unwrap_or("");
-        for credential in [self.stream_key.as_str(), stream_name, query] {
-            if !credential.is_empty() {
-                text = text.replace(credential, "<hidden>");
-            }
+        let credentials = self.credentials_longest_first();
+        let mut cleaned = String::with_capacity(text.len());
+        let mut rest = text;
+        while let Some(next) = rest.chars().next() {
+            let credential = credentials
+                .iter()
+                .find(|credential| rest.starts_with(credential.as_str()));
+            rest = if let Some(credential) = credential {
+                cleaned.push_str("<hidden>");
+                &rest[credential.len()..]
+            } else {
+                cleaned.push(next);
+                &rest[next.len_utf8()..]
+            };
         }
-        text
+        cleaned
     }
+
+    fn credentials_longest_first(&self) -> Vec<String> {
+        let (stream_name, key_query) = split_at_the_query(&self.stream_key);
+        let (app_path, app_query) = split_at_the_query(&self.app);
+        let mut credentials: Vec<String> = app_path
+            .split('/')
+            .skip(1)
+            .map(str::to_owned)
+            .chain([key_query, app_query].into_iter().flat_map(query_values))
+            .filter(|part| part.len() >= SHORTEST_CREDENTIAL_IN_PART_OF_AN_ADDRESS)
+            .collect();
+        credentials.extend([&self.stream_key, stream_name, app_query].map(str::to_owned));
+        credentials.retain(|credential| !credential.is_empty());
+        credentials.sort_by_key(|credential| std::cmp::Reverse(credential.len()));
+        credentials
+    }
+}
+
+fn split_at_the_query(text: &str) -> (&str, &str) {
+    text.split_once('?').unwrap_or((text, ""))
+}
+
+/// Each value of `query`, as it is written and as it reads decoded.
+fn query_values(query: &str) -> impl Iterator<Item = String> {
+    let written = query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .map(|(_, value)| value.to_owned());
+    let decoded =
+        url::form_urlencoded::parse(query.as_bytes()).map(|(_, value)| value.into_owned());
+    written.chain(decoded)
 }
 
 #[cfg(test)]

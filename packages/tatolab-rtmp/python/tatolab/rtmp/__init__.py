@@ -32,7 +32,7 @@ from tatolab.sdk.stream_facts import PacketsStreamFacts, PortStreamFacts
 
 from . import _rtmp_native
 
-__all__ = ["RtmpLiveStreamFailed", "RtmpPublisher", "ServerUrlNotSet", "StreamKeyNotSet"]
+__all__ = ["RtmpPublisher", "ServerUrlNotSet", "StreamKeyNotSet"]
 
 #: One live stream carries at most one video track and one audio track.
 HIGHEST_TRACKS_IN_ONE_LIVE_STREAM = 2
@@ -49,10 +49,6 @@ class ServerUrlNotSet(ValueError):
 
 class StreamKeyNotSet(ValueError):
     """`stream_key` is empty, and the server tells whose live stream it is by it."""
-
-
-class RtmpLiveStreamFailed(RuntimeError):
-    """The live stream did not open or was cut; it is tried again on its own."""
 
 
 PublishedTracks = InputPin[
@@ -161,15 +157,18 @@ class _LiveStream:
         else:
             self._publisher.publish_sound(access_unit, message.timestamp_ns, configuration)
 
-    def report(self) -> None:
-        """Log what the live stream did since the last call, and raise what it failed with."""
+    def report(self, ctx: RuntimeContextLimitedAccess) -> None:
+        """Log what the live stream did since the last call, and show on the node why it is not
+        live."""
         if self._publisher is None:
             return
         for level, message in self._publisher.take_notices():
             (log.warn if level == "warn" else log.info)(f"RtmpPublisher: {message}")
-        failure = self._publisher.take_failure()
-        if failure is not None:
-            raise RtmpLiveStreamFailed(f"RtmpPublisher: {failure}")
+        not_live_because = self._publisher.not_live_because
+        if not_live_because is None:
+            ctx.report_ready()
+        else:
+            ctx.report_not_ready(f"RtmpPublisher is not live: {not_live_because}")
 
     def close(self) -> None:
         """End the live stream, and say how much of it was sent."""
@@ -239,10 +238,9 @@ def RtmpPublisher(
     live_stream = computed(lambda: _LiveStream(server_url.get(), stream_key.get(), inbound_links))
 
     def publish_each_message(ctx: RuntimeContextLimitedAccess) -> None:
-        del ctx
         publishing = live_stream.get()
         while (message := tracks.read_message()) is not None:
             publishing.publish(tracks, message)
-        publishing.report()
+        publishing.report(ctx)
 
     return publish_each_message

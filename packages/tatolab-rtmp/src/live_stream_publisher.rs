@@ -55,11 +55,12 @@ struct State {
     thread_ended: bool,
     /// The dialed socket, for closing to shut down when the server is not taking what is sent.
     socket: Option<TcpStream>,
-    failure: Option<String>,
+    /// Why the server is not taking the stream, from a failure until it takes it again.
+    not_live_because: Option<String>,
     notices: Vec<LiveStreamNotice>,
     pictures_sent: u64,
     sounds_sent: u64,
-    live: bool,
+    live_since: Option<Instant>,
 }
 
 struct Shared {
@@ -107,11 +108,11 @@ impl LiveStreamPublisher {
                 closing: false,
                 thread_ended: false,
                 socket: None,
-                failure: None,
+                not_live_because: None,
                 notices: Vec::new(),
                 pictures_sent: 0,
                 sounds_sent: 0,
-                live: false,
+                live_since: None,
             }),
             changed: Condvar::new(),
         });
@@ -131,15 +132,15 @@ impl LiveStreamPublisher {
     /// Queue `media` to be sent, without waiting for the network.
     pub fn publish(&self, media: StampedLiveMedia) {
         let mut state = self.shared.state();
-        if state.queue.push(media) {
+        if state.queue.push(media, Instant::now()) {
             state.media_was_dropped = true;
         }
         self.shared.changed.notify_all();
     }
 
-    /// Why the live stream last failed to open or was cut, once for each time.
-    pub fn take_failure(&self) -> Option<String> {
-        self.shared.state().failure.take()
+    /// Why the live stream failed to open or was cut, until the server takes it again.
+    pub fn not_live_because(&self) -> Option<String> {
+        self.shared.state().not_live_because.clone()
     }
 
     pub fn take_notices(&self) -> Vec<LiveStreamNotice> {
@@ -148,7 +149,7 @@ impl LiveStreamPublisher {
 
     /// Whether the server is taking the stream now.
     pub fn is_live(&self) -> bool {
-        self.shared.state().live
+        self.shared.state().live_since.is_some()
     }
 
     /// The pictures and the sounds sent so far.
@@ -201,7 +202,6 @@ fn keep_the_live_stream_going(shared: &Shared, address: &RtmpIngestAddress, trac
         if closing {
             return;
         }
-        let started = Instant::now();
         // A panic ends this live stream and is said, rather than ending the thread in silence.
         let ended = catch_unwind(AssertUnwindSafe(|| {
             publish_one_live_stream(shared, address, tracks)
@@ -209,22 +209,22 @@ fn keep_the_live_stream_going(shared: &Shared, address: &RtmpIngestAddress, trac
         .unwrap_or(Err(LiveStreamEnded::PublisherPanicked));
         {
             let mut state = shared.state();
-            state.live = false;
+            let live_since = state.live_since.take();
             state.socket = None;
             if state.closing {
                 return;
             }
+            let Err(why) = ended else { return };
+            if live_since.is_some_and(|since| since.elapsed() >= A_LIVE_STREAM_THAT_HELD) {
+                wait_before_dialing_again = FIRST_WAIT_BEFORE_DIALING_AGAIN;
+            }
+            state.not_live_because = Some(format!(
+                "{}. Trying {} again in {} s",
+                address.without_credentials(&why.to_string()),
+                address.host,
+                wait_before_dialing_again.as_secs()
+            ));
         }
-        let Err(why) = ended else { return };
-        if started.elapsed() >= A_LIVE_STREAM_THAT_HELD {
-            wait_before_dialing_again = FIRST_WAIT_BEFORE_DIALING_AGAIN;
-        }
-        let why = address.without_credentials(&format!(
-            "{why}. Trying {} again in {} s",
-            address.host,
-            wait_before_dialing_again.as_secs()
-        ));
-        shared.state().failure = Some(why);
         if shared
             .wait_until(wait_before_dialing_again, |_| false)
             .closing
@@ -243,11 +243,14 @@ fn publish_one_live_stream(
     tracks: LiveTracks,
 ) -> Result<(), LiveStreamEnded> {
     let mut connection = RtmpPublishConnection::open(address, |socket| {
-        shared.state().socket = socket.try_clone().ok();
+        let mut state = shared.state();
+        state.socket = socket.try_clone().ok();
+        !state.closing
     })?;
     {
         let mut state = shared.state();
-        state.live = true;
+        state.live_since = Some(Instant::now());
+        state.not_live_because = None;
         state.media_was_dropped = false;
         state.queue.drop_what_is_older_than_the_newest_keyframe();
         state.notices.push(LiveStreamNotice::Info(format!(
@@ -259,8 +262,9 @@ fn publish_one_live_stream(
     let mut sending = LiveStreamSending::new(tracks);
     loop {
         let (media, sound_configuration) = {
-            let mut state =
-                shared.wait_until(LISTEN_TO_THE_SERVER_EVERY, |state| state.queue.has_next());
+            let mut state = shared.wait_until(LISTEN_TO_THE_SERVER_EVERY, |state| {
+                state.queue.has_next(Instant::now())
+            });
             if state.closing {
                 break;
             }
@@ -272,7 +276,10 @@ fn publish_one_live_stream(
                         .to_owned(),
                 ));
             }
-            (state.queue.pop_next(), state.queue.sound_configuration())
+            (
+                state.queue.pop_next(Instant::now()),
+                state.queue.sound_configuration(),
+            )
         };
         if let Some(media) = media {
             match sending.send(&mut connection, media, sound_configuration)? {
@@ -307,7 +314,8 @@ struct LiveStreamSending {
     sound_configuration: Option<Arc<AacConfiguration>>,
     /// The stamp of the first media sent, the live stream's zero.
     first_timestamp_ns: Option<i64>,
-    last_timestamp_ms: u32,
+    last_picture_ns: i64,
+    last_sound_ns: i64,
 }
 
 impl LiveStreamSending {
@@ -319,7 +327,8 @@ impl LiveStreamSending {
             parameter_sets: None,
             sound_configuration: None,
             first_timestamp_ns: None,
-            last_timestamp_ms: 0,
+            last_picture_ns: 0,
+            last_sound_ns: 0,
         }
     }
 
@@ -344,7 +353,9 @@ impl LiveStreamSending {
                     return Ok(Sent::Nothing);
                 }
                 self.waiting_for_a_keyframe = false;
-                let timestamp_ms = self.timestamp_ms_of(media.timestamp_ns);
+                let start_ns = *self.first_timestamp_ns.get_or_insert(media.timestamp_ns);
+                let timestamp_ms =
+                    timestamp_ms_of(media.timestamp_ns - start_ns, &mut self.last_picture_ns);
                 if keyframe {
                     let parameter_sets = H264ParameterSets::read_from_keyframe(&access_unit)?;
                     if self.parameter_sets.as_ref() != Some(&parameter_sets) {
@@ -366,10 +377,16 @@ impl LiveStreamSending {
                 configuration,
             } => {
                 // The live stream's zero is its first picture.
-                if self.tracks.video && self.first_timestamp_ns.is_none() {
+                if self.tracks.video
+                    && self
+                        .first_timestamp_ns
+                        .is_none_or(|start_ns| media.timestamp_ns < start_ns)
+                {
                     return Ok(Sent::Nothing);
                 }
-                let timestamp_ms = self.timestamp_ms_of(media.timestamp_ns);
+                let start_ns = *self.first_timestamp_ns.get_or_insert(media.timestamp_ns);
+                let timestamp_ms =
+                    timestamp_ms_of(media.timestamp_ns - start_ns, &mut self.last_sound_ns);
                 if self.sound_configuration.as_ref() != Some(&configuration) {
                     if !self.metadata_sent {
                         self.send_metadata(connection, None, Some(&configuration))?;
@@ -401,13 +418,11 @@ impl LiveStreamSending {
             }),
         })
     }
+}
 
-    /// Milliseconds into the live stream, which never run backward.
-    fn timestamp_ms_of(&mut self, timestamp_ns: i64) -> u32 {
-        let first_timestamp_ns = *self.first_timestamp_ns.get_or_insert(timestamp_ns);
-        let since_the_first_ms = (timestamp_ns - first_timestamp_ns).max(0) / 1_000_000;
-        // RTMP's clock wraps after 49 days.
-        self.last_timestamp_ms = self.last_timestamp_ms.max(since_the_first_ms as u32);
-        self.last_timestamp_ms
-    }
+/// Milliseconds into the live stream, which never run backward within the track `last_ns` is of.
+fn timestamp_ms_of(since_the_start_ns: i64, last_ns: &mut i64) -> u32 {
+    *last_ns = since_the_start_ns.max(*last_ns);
+    // RTMP's clock wraps after 49 days, as this does.
+    (*last_ns / 1_000_000) as u32
 }

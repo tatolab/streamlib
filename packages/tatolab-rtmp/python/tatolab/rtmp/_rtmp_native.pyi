@@ -45,8 +45,9 @@ class LiveStreamPublisher:
     ) -> None:
         """Queue one AAC access unit with no ADTS header."""
 
-    def take_failure(self) -> str | None:
-        """Why the live stream last failed to open or was cut, once for each time."""
+    @property
+    def not_live_because(self) -> str | None:
+        """Why the live stream failed to open or was cut, until the server takes it again."""
 
     def take_notices(self) -> list[tuple[Literal["info", "warn"], str]]:
         """What the publisher did since the last call, as `(level, message)`."""

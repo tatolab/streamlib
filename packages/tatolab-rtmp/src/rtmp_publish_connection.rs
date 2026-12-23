@@ -39,6 +39,8 @@ pub enum RtmpConnectionFailure {
     TlsFailed(String),
     #[error("the server did not answer within {} seconds", SERVER_ANSWER_TIMEOUT.as_secs())]
     ServerDidNotAnswer,
+    #[error("the live stream was closed before the server took it")]
+    NoLongerWanted,
     #[error("the server closed the connection")]
     ServerClosedTheConnection,
     #[error("the connection was lost: {0}")]
@@ -99,6 +101,31 @@ impl ServerByteStream {
         }
     }
 
+    /// All that has arrived and was not read, without writing anything, for a connection that no
+    /// longer takes what is written.
+    fn read_what_has_arrived(&mut self) -> Vec<u8> {
+        let mut arrived = Vec::new();
+        // A read that fails ends what arrived, and keeps what was read before it.
+        if self.tcp().set_nonblocking(true).is_err() {
+            return arrived;
+        }
+        match self {
+            Self::Plain(tcp) => {
+                let _ = tcp.read_to_end(&mut arrived);
+            }
+            Self::Tls(tls) => {
+                while let Ok(1..) = tls.conn.read_tls(&mut tls.sock) {
+                    let opened = tls.conn.process_new_packets();
+                    let _ = tls.conn.reader().read_to_end(&mut arrived);
+                    if opened.is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+        arrived
+    }
+
     fn write_all_and_flush(&mut self, bytes: &[u8]) -> io::Result<()> {
         let writer: &mut dyn Write = match self {
             Self::Plain(tcp) => tcp,
@@ -130,6 +157,8 @@ pub struct RtmpPublishConnection {
     deserializer: ChunkDeserializer,
     replies: VecDeque<ServerReply>,
     message_stream: u32,
+    /// The server has agreed to take the stream.
+    publishing: bool,
     stream_key: String,
     bytes_received: u64,
     bytes_acknowledged: u64,
@@ -139,11 +168,19 @@ pub struct RtmpPublishConnection {
 impl RtmpPublishConnection {
     /// Dial `address` and ask to publish live under its stream key.
     ///
-    /// `on_dialed` is handed the socket once it is connected, so that another thread can shut
-    /// it down.
-    pub fn open(address: &RtmpIngestAddress, on_dialed: impl FnOnce(&TcpStream)) -> Result<Self> {
+    /// `is_still_wanted` is asked once the socket is connected and again before the stream is
+    /// published, and is handed the socket so that another thread can shut it down.
+    pub fn open(
+        address: &RtmpIngestAddress,
+        is_still_wanted: impl Fn(&TcpStream) -> bool,
+    ) -> Result<Self> {
+        let go_on_if_wanted = |tcp: &TcpStream| {
+            is_still_wanted(tcp)
+                .then_some(())
+                .ok_or(RtmpConnectionFailure::NoLongerWanted)
+        };
         let tcp = dial(address)?;
-        on_dialed(&tcp);
+        go_on_if_wanted(&tcp)?;
         let stream = if address.over_tls {
             ServerByteStream::Tls(Box::new(over_tls(tcp, &address.host)?))
         } else {
@@ -155,6 +192,7 @@ impl RtmpPublishConnection {
             deserializer: ChunkDeserializer::new(),
             replies: VecDeque::new(),
             message_stream: CONNECTION_MESSAGE_STREAM,
+            publishing: false,
             stream_key: address.stream_key.clone(),
             bytes_received: 0,
             bytes_acknowledged: 0,
@@ -162,7 +200,9 @@ impl RtmpPublishConnection {
         };
         connection.shake_hands()?;
         connection.connect_to_the_application(address)?;
+        go_on_if_wanted(connection.stream.tcp())?;
         connection.publish_under_the_stream_key()?;
+        connection.publishing = true;
         Ok(connection)
     }
 
@@ -420,8 +460,13 @@ impl RtmpPublishConnection {
             .map_err(RtmpConnectionFailure::protocol)?
         {
             unread = &[];
-            if let Some(command) = ServerCommand::read(&payload)? {
-                self.take_in_command(command)?;
+            if ServerCommand::is_carried_by(&payload) {
+                match ServerCommand::read(&payload) {
+                    Ok(command) => self.take_in_command(command)?,
+                    // No command is waited for by then, so one that does not read ends nothing.
+                    Err(_) if self.publishing => {}
+                    Err(failure) => return Err(failure),
+                }
             } else if let Ok(message) = payload.to_rtmp_message() {
                 // One that does not read is an event this publisher has no use for.
                 self.take_in_message(message)?;
@@ -545,9 +590,19 @@ impl RtmpPublishConnection {
     }
 
     fn write(&mut self, bytes: &[u8]) -> Result<()> {
-        self.stream
-            .write_all_and_flush(bytes)
-            .map_err(RtmpConnectionFailure::from_io)
+        self.stream.write_all_and_flush(bytes).map_err(|failure| {
+            self.refusal_that_has_arrived()
+                .unwrap_or_else(|| RtmpConnectionFailure::from_io(failure))
+        })
+    }
+
+    /// The refusal a server sent before it hung up on what was being written.
+    fn refusal_that_has_arrived(&mut self) -> Option<RtmpConnectionFailure> {
+        let arrived = self.stream.read_what_has_arrived();
+        match self.take_in(&arrived) {
+            Err(refusal @ RtmpConnectionFailure::ServerRefused(_)) => Some(refusal),
+            _ => None,
+        }
     }
 }
 
@@ -564,14 +619,15 @@ impl ServerCommand {
     const AMF0_COMMAND: u8 = 20;
     const AMF3_COMMAND: u8 = 17;
 
-    /// The command `payload` carries, or `None` when it carries another kind of message.
-    fn read(payload: &MessagePayload) -> Result<Option<Self>> {
+    fn is_carried_by(payload: &MessagePayload) -> bool {
+        matches!(payload.type_id, Self::AMF0_COMMAND | Self::AMF3_COMMAND)
+    }
+
+    fn read(payload: &MessagePayload) -> Result<Self> {
         let mut bytes: &[u8] = match (payload.type_id, payload.data.first()) {
-            (Self::AMF0_COMMAND, _) => &payload.data,
             // AMF0 behind a zero, whatever its type says.
             (Self::AMF3_COMMAND, Some(0)) => &payload.data[1..],
-            (Self::AMF3_COMMAND, _) => &payload.data,
-            _ => return Ok(None),
+            _ => &payload.data,
         };
         let mut values = rml_amf0::deserialize(&mut bytes)
             .map_err(RtmpConnectionFailure::protocol)?
@@ -585,11 +641,11 @@ impl ServerCommand {
             Some(Amf0Value::Number(transaction_id)) => transaction_id,
             _ => 0.0,
         };
-        Ok(Some(Self {
+        Ok(Self {
             name,
             transaction_id,
             values: values.collect(),
-        }))
+        })
     }
 }
 

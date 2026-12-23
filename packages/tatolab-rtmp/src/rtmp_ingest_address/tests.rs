@@ -73,3 +73,22 @@ fn text_from_the_server_loses_the_stream_key_and_the_bare_stream_name() {
         "<hidden>, <hidden> and <hidden> are taken"
     );
 }
+
+#[test]
+fn text_from_the_server_loses_each_part_of_the_address_that_may_be_a_credential() {
+    let address = parsed(
+        "rtmp://example.com/live2/abcd-efgh?token=t0ken",
+        "stream-12?expire=9&sign=c2Vj%2BmV0",
+    );
+    assert_eq!(
+        address.without_credentials(
+            "live2/abcd-efgh: invalid sign c2Vj%2BmV0 or c2Vj+mV0, token t0ken, 9 s ago"
+        ),
+        "live2/<hidden>: invalid sign <hidden> or <hidden>, token <hidden>, 9 s ago"
+    );
+    assert_eq!(
+        parsed("rtmp://example.com/live", "hid").without_credentials("hid it"),
+        "<hidden> it",
+        "what stands in for a credential is not searched for one"
+    );
+}

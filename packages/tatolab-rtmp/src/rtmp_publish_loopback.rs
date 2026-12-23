@@ -3,6 +3,7 @@
 
 //! The publisher against an RTMP server on this machine.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -26,6 +27,7 @@ use crate::flv_tags::tests::a_keyframe;
 use crate::live_media_queue::{AacConfiguration, LiveMedia, LiveTracks, StampedLiveMedia};
 use crate::live_stream_publisher::LiveStreamPublisher;
 use crate::rtmp_ingest_address::RtmpIngestAddress;
+use crate::rtmp_publish_connection::{RtmpConnectionFailure, RtmpPublishConnection};
 
 const STREAM_KEY: &str = "stream-12?expire=9&sign=ab";
 const REFUSED_CODE: &str = "NetStream.Publish.BadName";
@@ -48,6 +50,8 @@ enum ServerBehavior {
     RefuseTheStreamWithAnUnnumberedError,
     /// Take the stream, and hang up at the first picture of it.
     HangUpAtTheFirstPicture,
+    /// Take the stream, then refuse it and hang up with media unread.
+    RefuseTheStreamAfterTakingIt,
 }
 
 trait ReadWrite: Read + Write + Send {}
@@ -68,6 +72,7 @@ impl StandInRtmpServer {
                 let Ok((tcp, _)) = listener.accept() else {
                     return;
                 };
+                tcp.set_nodelay(true).expect("sends at once");
                 let stream: Box<dyn ReadWrite> = match &tls {
                     None => Box::new(tcp),
                     Some(config) => Box::new(StreamOwned::new(
@@ -173,6 +178,20 @@ fn serve_one_connection(
                                 results
                                     .extend(session.accept_request(request_id).expect("accepts"));
                             }
+                            ServerBehavior::RefuseTheStreamAfterTakingIt => {
+                                for result in session.accept_request(request_id).expect("accepts") {
+                                    if let ServerSessionResult::OutboundResponse(packet) = result {
+                                        stream.write_all(&packet.bytes).expect("writes");
+                                    }
+                                }
+                                stream.flush().expect("flushes");
+                                // Media piles up unread meanwhile, so hanging up resets the
+                                // connection.
+                                std::thread::sleep(Duration::from_millis(200));
+                                stream.write_all(&a_refusing_status(&why)).expect("writes");
+                                stream.flush().expect("flushes");
+                                return;
+                            }
                         }
                     }
                     ServerSessionEvent::StreamMetadataChanged { metadata, .. } => {
@@ -263,6 +282,10 @@ const PICTURE_AND_SOUND: LiveTracks = LiveTracks {
     video: true,
     audio: true,
 };
+const PICTURE_ALONE: LiveTracks = LiveTracks {
+    video: true,
+    audio: false,
+};
 
 fn picture(at_ms: i64, keyframe: bool) -> StampedLiveMedia {
     StampedLiveMedia {
@@ -300,7 +323,7 @@ fn start(address: RtmpIngestAddress) -> LiveStreamPublisher {
 fn failure_of(publisher: &LiveStreamPublisher) -> String {
     let deadline = Instant::now() + WAIT_FOR_THE_SERVER;
     loop {
-        if let Some(failure) = publisher.take_failure() {
+        if let Some(failure) = publisher.not_live_because() {
             return failure;
         }
         assert!(Instant::now() < deadline, "the publisher never failed");
@@ -374,7 +397,7 @@ fn a_live_stream_reaches_the_server_with_picture_and_sound_in_step_and_is_ended(
             break;
         }
     }
-    assert_eq!(publisher.take_failure(), None);
+    assert_eq!(publisher.not_live_because(), None);
 }
 
 #[test]
@@ -397,6 +420,79 @@ fn a_refused_stream_says_why_in_the_servers_words_without_the_stream_key() {
 }
 
 #[test]
+fn a_stream_refused_after_it_was_taken_says_why_in_the_servers_words() {
+    for (scheme, host, tls) in [
+        ("rtmp", "127.0.0.1", None),
+        ("rtmps", "localhost", Some(tls_for_localhost())),
+    ] {
+        for _ in 0..5 {
+            let server = StandInRtmpServer::start(
+                vec![ServerBehavior::RefuseTheStreamAfterTakingIt],
+                tls.clone(),
+            );
+            let publisher = LiveStreamPublisher::start(server.address(scheme, host), PICTURE_ALONE)
+                .expect("a thread");
+            let deadline = Instant::now() + WAIT_FOR_THE_SERVER;
+            let mut at_ms = 0;
+            let failure = loop {
+                publisher.publish(picture(at_ms, at_ms == 0));
+                at_ms += 2;
+                if let Some(failure) = publisher.not_live_because() {
+                    break failure;
+                }
+                assert!(Instant::now() < deadline, "the publisher never failed");
+                std::thread::sleep(Duration::from_millis(2));
+            };
+            assert!(
+                failure.contains("<hidden> has expired (NetStream.Publish.BadName)"),
+                "{scheme}: {failure}"
+            );
+            publisher.close();
+        }
+    }
+}
+
+#[test]
+fn a_track_that_runs_behind_keeps_its_own_stamps() {
+    for (pictures_behind_ms, sounds_behind_ms) in [(700, 0), (0, 700)] {
+        let server = StandInRtmpServer::start(vec![ServerBehavior::TakeTheStream], None);
+        let publisher = start(server.address("rtmp", "127.0.0.1"));
+        let started = Instant::now();
+        for now_ms in (0..2_000).step_by(20) {
+            let due = Duration::from_millis(now_ms as u64);
+            std::thread::sleep(due.saturating_sub(started.elapsed()));
+            if now_ms >= pictures_behind_ms {
+                let at_ms = now_ms - pictures_behind_ms;
+                publisher.publish(picture(at_ms, at_ms == 0));
+            }
+            if now_ms >= sounds_behind_ms {
+                publisher.publish(sound(now_ms - sounds_behind_ms));
+            }
+        }
+        let (mut pictures_ms, mut sounds_ms) = (Vec::new(), Vec::new());
+        while let Ok(heard) = server.heard.recv_timeout(Duration::from_millis(300)) {
+            match heard {
+                HeardByTheServer::Video { timestamp_ms, tag } if tag[1] == 1 => {
+                    pictures_ms.push(timestamp_ms);
+                }
+                HeardByTheServer::Audio { timestamp_ms, tag } if tag[1] == 1 => {
+                    sounds_ms.push(timestamp_ms);
+                }
+                _ => {}
+            }
+        }
+        for stamps_ms in [pictures_ms, sounds_ms] {
+            assert!(stamps_ms.len() > 40, "{}", stamps_ms.len());
+            assert!(
+                stamps_ms.windows(2).all(|pair| pair[1] - pair[0] == 20) && stamps_ms[0] % 20 == 0,
+                "{stamps_ms:?}"
+            );
+        }
+        publisher.close();
+    }
+}
+
+#[test]
 fn a_dropped_connection_is_dialed_again_and_starts_at_a_keyframe() {
     let server = StandInRtmpServer::start(
         vec![
@@ -405,14 +501,8 @@ fn a_dropped_connection_is_dialed_again_and_starts_at_a_keyframe() {
         ],
         None,
     );
-    let publisher = LiveStreamPublisher::start(
-        server.address("rtmp", "127.0.0.1"),
-        LiveTracks {
-            video: true,
-            audio: false,
-        },
-    )
-    .expect("a thread");
+    let publisher = LiveStreamPublisher::start(server.address("rtmp", "127.0.0.1"), PICTURE_ALONE)
+        .expect("a thread");
     publisher.publish(picture(0, true));
     let failure = failure_of(&publisher);
     assert!(
@@ -439,6 +529,27 @@ fn a_dropped_connection_is_dialed_again_and_starts_at_a_keyframe() {
         [(0, 0x17, 0), (0, 0x17, 1), (33, 0x27, 1)]
     );
     publisher.close();
+}
+
+#[test]
+fn a_stream_closed_while_it_is_dialed_is_never_published() {
+    let server = StandInRtmpServer::start(vec![ServerBehavior::TakeTheStream], None);
+    let asked = Cell::new(0);
+    let opened = RtmpPublishConnection::open(&server.address("rtmp", "127.0.0.1"), |_| {
+        asked.set(asked.get() + 1);
+        asked.get() == 1
+    });
+    assert!(matches!(
+        opened.err(),
+        Some(RtmpConnectionFailure::NoLongerWanted)
+    ));
+    assert_eq!(asked.get(), 2);
+    assert!(
+        server
+            .heard
+            .recv_timeout(Duration::from_millis(300))
+            .is_err()
+    );
 }
 
 #[test]

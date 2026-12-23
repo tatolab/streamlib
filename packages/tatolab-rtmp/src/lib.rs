@@ -95,9 +95,10 @@ impl LiveStreamPublisherForPython {
         });
     }
 
-    /// Why the live stream last failed to open or was cut, once for each time.
-    fn take_failure(&self) -> Option<String> {
-        self.publisher.take_failure()
+    /// Why the live stream failed to open or was cut, until the server takes it again.
+    #[getter]
+    fn not_live_because(&self) -> Option<String> {
+        self.publisher.not_live_because()
     }
 
     /// What the publisher did since the last call, as `(level, message)`.
