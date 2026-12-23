@@ -294,7 +294,7 @@ pub(crate) struct FrameProgramTickTurnToSubmit<'compile_point> {
 pub(super) struct TurnInACompile<'compile_point> {
     pub(super) turns: Arc<TurnsOfOneCompile>,
     pub(super) place: PlaceOfATickInItsCompile,
-    pub(super) tick_of_the_beat: Arc<TickOfTheBeatAtOneDepth>,
+    pub(super) tick_of_the_beat: Option<Arc<TickOfTheBeatAtOneDepth>>,
     /// Closes the compile where it is to wait for no other tick.
     pub(super) close_it_where_it_waits_for_no_more:
         Box<dyn Fn(&Arc<TurnsOfOneCompile>) + 'compile_point>,
@@ -319,11 +319,12 @@ impl<'compile_point> FrameProgramTickTurnToSubmit<'compile_point> {
         self.in_its_compile.is_some()
     }
 
-    /// The tick of the beat it is of; `None` for a tick run alone.
+    /// The tick of the beat it is of; `None` for a tick run alone, or one its
+    /// node's own budget answers.
     pub(crate) fn tick_of_the_beat(&self) -> Option<&TickOfTheBeatAtOneDepth> {
         self.in_its_compile
             .as_ref()
-            .map(|turn| turn.tick_of_the_beat.as_ref())
+            .and_then(|turn| turn.tick_of_the_beat.as_deref())
     }
 
     /// What has the tick's compile submitted without waiting for another

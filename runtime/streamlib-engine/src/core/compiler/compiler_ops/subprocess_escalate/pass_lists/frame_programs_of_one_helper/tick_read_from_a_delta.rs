@@ -19,10 +19,10 @@ use crate::iceoryx2::{FrameProgramDelta, FrameProgramDeltaImportedSlot, FramePro
 
 /// The tick `delta` hands `current`, its values borrowed from its arena by
 /// the program's layout. Refused, before anything of the program changes:
-/// for a flag or a filled pad, a layout version or arena other than the
-/// layout's, or a value not within the arena; for an extent where nothing
-/// follows one; for a selector's choice past its candidates; for a draw's
-/// viewport and scissor [`why_a_viewport_and_scissor_are_refused`] refuses
+/// for a flag no delta has, a beat tick named without its flag, a layout
+/// version or arena other than the layout's, or a value not within the arena;
+/// for an extent where nothing follows one; for a selector's choice past its
+/// candidates; for a draw's viewport and scissor [`why_a_viewport_and_scissor_are_refused`] refuses
 /// over its render area; for an imported frame no claim table here
 /// publishes, one retired since where the slot may read none from before in
 /// its place, one its producer has since rehanded, or one of a kind, format
@@ -43,8 +43,7 @@ pub(super) fn tick_of_the_delta<'delta>(
         DeltaRefused::naming_nothing(FrameProgramTickRefusal::LayoutNotTheProgramsLayout);
     let layout = &current.layout;
     let resolved = &current.resolved;
-    if delta.flags != 0
-        || delta.pad != 0
+    if !delta.names_only_what_its_flags_say()
         || delta.imported.iter().any(|slot| slot.ready_or_previous > 1)
         || delta.layout_version != FRAME_PROGRAM_DELTA_LAYOUT_VERSION
         || delta.arena_bytes_used != layout.arena_bytes

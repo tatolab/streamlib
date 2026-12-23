@@ -74,7 +74,7 @@ fn hand_in_answered_already(
         let answered = Arc::clone(&answered);
         move || answered.store(true, Ordering::SeqCst)
     });
-    let handed_in = hand_in_running(compile_point, node, 1, how, the_tick);
+    let handed_in = hand_in_running(compile_point, node, (1, tick), how, the_tick);
     let until = Instant::now() + A_TURN_COMES_WITHIN;
     while !answered.load(Ordering::SeqCst) {
         assert!(Instant::now() < until, "{node}'s tick never ran");
@@ -154,8 +154,9 @@ fn members_that_ran_both_ticks_before_share_one_submission_free_of_the_barrier()
 /// A steady member later than its tick's cutoff waits for the next tick, which
 /// it shares: it does not cost each tick after a cutoff and a submission.
 ///
-/// Red with a tick missed at its cutoff left under way: the late member runs it
-/// after all, alone, and is late again.
+/// Red with the late member's tick waiting for the one it missed: it runs that
+/// after all, alone, and is late again. Red with a member waited for by the
+/// collection it is in: the second takes its whole cutoff.
 #[test]
 fn a_member_late_for_its_tick_shares_the_next() {
     let compile_point = a_compile_point(&[("late", 0), ("prompt", 0)], &[]);
@@ -174,6 +175,7 @@ fn a_member_late_for_its_tick_shares_the_next() {
         ran.submissions_taken(),
         [vec!["prompt"], vec!["late", "prompt"]]
     );
+    assert_eq!(compile_point.counted().compiles_at_their_cutoff, 1);
 }
 
 /// A member ticking every other time is waited for on no tick: neither the ones
@@ -250,7 +252,7 @@ fn a_member_s_next_delta_waiting_has_its_tick_submitted() {
             compile_point.run_in_its_compile(
                 root,
                 THE_FIRST_WORKER,
-                (1, 2),
+                (1, 2, Some(2)),
                 || BEHIND_THE_BARRIER,
                 || a_delta_waits.load(Ordering::SeqCst),
                 the_tick,
@@ -298,12 +300,18 @@ fn a_collection_something_outside_waits_for_is_submitted_at_once() {
     let (send_what_submits_it, what_submits_it) = std::sync::mpsc::channel();
     let submits = ran.submitting_answered(root, (1, 2), WhenATickIsAnswered::Already, || {});
 
-    let handed_in = hand_in_running(&compile_point, root, 1, BEHIND_THE_BARRIER, move |turn| {
-        send_what_submits_it
-            .send(turn.what_submits_its_compile())
-            .expect("the test takes it");
-        submits(turn)
-    });
+    let handed_in = hand_in_running(
+        &compile_point,
+        root,
+        (1, 2),
+        BEHIND_THE_BARRIER,
+        move |turn| {
+            send_what_submits_it
+                .send(turn.what_submits_its_compile())
+                .expect("the test takes it");
+            submits(turn)
+        },
+    );
     let what_submits_it = what_submits_it
         .recv_timeout(A_TURN_COMES_WITHIN)
         .expect("the tick runs");
@@ -472,8 +480,8 @@ fn a_member_waited_for_too_long_holds_the_one_beside_it_once() {
 /// of the beat, so neither is waited for once both are in, and whichever comes
 /// first in the step after waits for the other.
 ///
-/// Red with the first to come left in the tick the other's frame ends: their
-/// collection waits for a member already in it.
+/// Red with each member's ticks counted apart: the first to come is taken for a
+/// tick behind the other, and the two are submitted apart.
 #[test]
 fn a_member_already_in_a_collection_is_never_waited_for_by_it() {
     const LONGEST_WAIT: Duration = Duration::from_millis(100);
@@ -484,7 +492,7 @@ fn a_member_already_in_a_collection_is_never_waited_for_by_it() {
     each_ticks_lately(&compile_point, &[steady, preparing], &ran);
 
     let submits = ran.submitting_answered(steady, (1, 2), WhenATickIsAnswered::Already, || {});
-    let alone = hand_in_running(&compile_point, steady, 1, BEHIND_THE_BARRIER, |turn| {
+    let alone = hand_in_running(&compile_point, steady, (1, 2), BEHIND_THE_BARRIER, |turn| {
         turn.what_submits_its_compile()
             .upgrade()
             .expect("the tick is in it")
@@ -501,7 +509,13 @@ fn a_member_already_in_a_collection_is_never_waited_for_by_it() {
             .recv_timeout(A_TURN_COMES_WITHIN)
             .expect("the test lets it go on");
     });
-    let first = hand_in_running(&compile_point, preparing, 1, BEHIND_THE_BARRIER, prepares);
+    let first = hand_in_running(
+        &compile_point,
+        preparing,
+        (1, 3),
+        BEHIND_THE_BARRIER,
+        prepares,
+    );
     wait_until_a_tick_of_the_worker_is_collected(&compile_point, preparing, THE_FIRST_WORKER);
     let second = hand_in_answered_already(&compile_point, steady, 3, BEHIND_THE_BARRIER, &ran);
     it_is_prepared.send(()).expect("the tick waits for it");
@@ -527,7 +541,7 @@ fn a_member_already_in_a_collection_is_never_waited_for_by_it() {
 /// A member's second program of the frame its first was of runs in the same
 /// tick of the beat, which the member beside it has run: it waits for none.
 ///
-/// Red with each program beginning another tick: the second waits for a member
+/// Red with each program counted as another tick: the second waits for a member
 /// that has finished the step.
 #[test]
 fn a_member_s_second_program_of_one_frame_is_in_the_same_tick() {
@@ -544,7 +558,7 @@ fn a_member_s_second_program_of_one_frame_is_in_the_same_tick() {
             compile_point.run_in_its_compile(
                 node,
                 THE_FIRST_WORKER,
-                (program_id, THE_FRAME),
+                (program_id, THE_FRAME, Some(THE_FRAME as i64)),
                 || BEHIND_THE_BARRIER,
                 || false,
                 the_tick,
@@ -672,12 +686,12 @@ fn a_late_member_started_again_is_waited_for() {
             &compile_point,
             late,
             FrameProgramWorkerNumber::numbered(1),
-            1,
+            (1, Some(tick as i64)),
             BEHIND_THE_BARRIER,
             ran.submitting_answered(late, (1, tick), already, || {}),
         )
     };
-    assert!(answered_within(started_again(1), A_TURN_COMES_WITHIN).is_some());
+    assert!(answered_within(started_again(3), A_TURN_COMES_WITHIN).is_some());
     assert_eq!(ran.submissions_taken(), [[quick], [quick], [late]]);
 
     let waiting = the_quick_one_hands_in(4);
@@ -686,7 +700,7 @@ fn a_late_member_started_again_is_waited_for() {
         !waiting.is_finished(),
         "it waits for the member started again"
     );
-    for handed_in in [waiting, started_again(2)] {
+    for handed_in in [waiting, started_again(4)] {
         assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
     }
     assert_eq!(ran.submissions_taken(), [[quick, late]]);
@@ -706,10 +720,16 @@ fn a_skipped_tick_takes_nothing_off_the_wait_of_the_others() {
     each_ticks_lately(&compile_point, &[skipped, first, second], &ran);
     let cutoffs_before = compile_point.counted().compiles_at_their_cutoff;
 
-    let drops_it = hand_in_running(&compile_point, skipped, 1, FREE_OF_THE_BARRIER, |_turn| {
-        let dropped = FrameProgramTickOutcome::DroppedAtTheFramesInFlightBudget;
-        FrameProgramTickAnswered::of(1, 1, 2, dropped)
-    });
+    let drops_it = hand_in_running(
+        &compile_point,
+        skipped,
+        (1, 2),
+        FREE_OF_THE_BARRIER,
+        |_turn| {
+            let dropped = FrameProgramTickOutcome::DroppedAtTheFramesInFlightBudget;
+            FrameProgramTickAnswered::of(1, 1, 2, dropped)
+        },
+    );
     assert!(answered_within(drops_it, A_TURN_COMES_WITHIN).is_some());
     std::thread::sleep(CUTOFF * 2);
     let the_others = [first, second]
@@ -722,4 +742,164 @@ fn a_skipped_tick_takes_nothing_off_the_wait_of_the_others() {
         compile_point.counted().compiles_at_their_cutoff,
         cutoffs_before
     );
+}
+
+/// A member that skips a tick and then comes first into the next is known to
+/// have skipped it: no tick of the other's is held for it to its cutoff.
+///
+/// Red with each member's ticks counted rather than read off the beat: the
+/// skipping member's second is taken for the tick it skipped, so it is expected
+/// in the third, which it ran already.
+#[test]
+fn a_member_that_skipped_a_tick_is_never_waited_for_to_the_cutoff() {
+    let [quick, skipping] = ["quick", "skipping"];
+    let compile_point = a_compile_point(&[(quick, 0), (skipping, 0)], &[]);
+    let ran = TicksRun::default();
+    let free = FREE_OF_THE_BARRIER;
+    for (node, tick) in [(quick, 1), (skipping, 1), (quick, 2)] {
+        let alone = hand_in(&compile_point, node, tick, free, &ran);
+        assert!(answered_within(alone, A_TURN_COMES_WITHIN).is_some());
+    }
+    let the_third =
+        [skipping, quick].map(|node| hand_in_answered_already(&compile_point, node, 3, free, &ran));
+    for handed_in in the_third {
+        assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
+    }
+    assert_eq!(compile_point.counted().compiles_at_their_cutoff, 0);
+    assert_eq!(
+        ran.submissions_taken(),
+        [
+            vec![quick],
+            vec![skipping],
+            vec![quick],
+            vec![quick, skipping]
+        ]
+    );
+}
+
+/// Two members running every tick share the third, though the one that came
+/// last into the two before comes first into it.
+///
+/// Red with no member expected: the first into the third is submitted alone.
+#[test]
+fn two_steady_members_share_the_third_tick_whichever_comes_first() {
+    let [quick, steady] = ["quick", "steady"];
+    let compile_point = a_compile_point(&[(quick, 0), (steady, 0)], &[]);
+    let ran = TicksRun::default();
+    each_ticks_lately(&compile_point, &[quick, steady], &ran);
+
+    let the_third = [steady, quick]
+        .map(|node| hand_in_answered_already(&compile_point, node, 2, FREE_OF_THE_BARRIER, &ran));
+    for handed_in in the_third {
+        assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
+    }
+    assert_eq!(ran.submissions_taken(), [[quick, steady]]);
+}
+
+/// Members on a beat whose ticks come to them two apart, as where every other
+/// one is skipped by them all, share each: the last two ticks are the last two
+/// any of them ran.
+///
+/// Red with the last two taken by their number: neither is ever expected.
+#[test]
+fn members_whose_ticks_rise_by_two_share_each() {
+    let nodes = ["a", "b"];
+    let compile_point = a_compile_point(&nodes.map(|node| (node, 0)), &[]);
+    let ran = TicksRun::default();
+    for tick in [10, 12] {
+        for node in nodes {
+            let alone = hand_in(&compile_point, node, tick, FREE_OF_THE_BARRIER, &ran);
+            assert!(answered_within(alone, A_TURN_COMES_WITHIN).is_some());
+        }
+    }
+    ran.submissions_taken();
+
+    for tick in [14, 16] {
+        let both = nodes.map(|node| {
+            hand_in_answered_already(&compile_point, node, tick, FREE_OF_THE_BARRIER, &ran)
+        });
+        for handed_in in both {
+            assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
+        }
+        assert_eq!(ran.submissions_taken(), [nodes], "tick {tick}");
+    }
+}
+
+/// A run on no tick of the beat is submitted alone, waiting for no member, and
+/// makes its node no member the others wait for.
+///
+/// Red with its node expected from then on: the steady member's tick waits for
+/// it.
+#[test]
+fn a_run_on_no_tick_of_the_beat_holds_no_other_and_waits_for_none() {
+    let [off, steady] = ["off", "steady"];
+    let compile_point = a_compile_point(&[(off, 0), (steady, 0)], &[]);
+    let ran = TicksRun::default();
+    let runs_on_no_tick = || {
+        hand_in_from_the_worker(
+            &compile_point,
+            off,
+            THE_FIRST_WORKER,
+            (1, None),
+            BEHIND_THE_BARRIER,
+            ran.submitting_answered(off, (1, 1), WhenATickIsAnswered::Already, || {}),
+        )
+    };
+    assert!(answered_within(runs_on_no_tick(), A_TURN_COMES_WITHIN).is_some());
+    let ticking = hand_in(&compile_point, steady, 1, BEHIND_THE_BARRIER, &ran);
+    assert!(answered_within(ticking, A_TURN_COMES_WITHIN).is_some());
+    assert!(answered_within(runs_on_no_tick(), A_TURN_COMES_WITHIN).is_some());
+    assert_eq!(ran.submissions_taken(), [[off], [steady], [off]]);
+}
+
+/// A member's tick a tick of the beat on has the one before submitted, without
+/// the member still missing from it.
+///
+/// Red with the later tick joining: two ticks of the beat are one submission.
+#[test]
+fn a_later_tick_of_the_beat_joins_no_collection_of_an_earlier_one() {
+    let [first, missing, ahead] = ["a_first", "b_missing", "c_ahead"];
+    let compile_point = a_compile_point(&[(first, 0), (missing, 0), (ahead, 0)], &[]);
+    let ran = TicksRun::default();
+    each_ticks_lately(&compile_point, &[first, missing, ahead], &ran);
+    let hand_in =
+        |node, tick| hand_in_answered_already(&compile_point, node, tick, BEHIND_THE_BARRIER, &ran);
+
+    let earlier = hand_in(first, 2);
+    let later = hand_in(ahead, 3);
+    assert!(answered_within(earlier, A_TURN_COMES_WITHIN).is_some());
+    assert!(!later.is_finished(), "it waits for the others' tick");
+    for handed_in in [later, hand_in(first, 3), hand_in(missing, 3)] {
+        assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
+    }
+    assert_eq!(
+        ran.submissions_taken(),
+        [vec![first], vec![first, missing, ahead]]
+    );
+}
+
+/// The steps behind the barrier count from the start again, so what each member
+/// ran free of it says nothing of them.
+///
+/// Red with the ticks run before kept: each member is taken to have run the
+/// step already, and the two are submitted apart.
+#[test]
+fn what_members_ran_free_of_the_barrier_is_forgotten_behind_it() {
+    let nodes = ["a", "b"];
+    let compile_point = a_compile_point(&nodes.map(|node| (node, 0)), &[]);
+    let ran = TicksRun::default();
+    for tick in [1_000, 1_001] {
+        for node in nodes {
+            let alone = hand_in(&compile_point, node, tick, FREE_OF_THE_BARRIER, &ran);
+            assert!(answered_within(alone, A_TURN_COMES_WITHIN).is_some());
+        }
+    }
+    ran.submissions_taken();
+
+    let step = nodes
+        .map(|node| hand_in_answered_already(&compile_point, node, 5, BEHIND_THE_BARRIER, &ran));
+    for handed_in in step {
+        assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
+    }
+    assert_eq!(ran.submissions_taken(), [nodes]);
 }

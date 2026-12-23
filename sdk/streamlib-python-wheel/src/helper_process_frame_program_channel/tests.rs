@@ -43,6 +43,7 @@ fn fill_every_field(delta: &mut FrameProgramDelta) {
     delta.layout_version = 1;
     delta.tick = 1 << 40;
     delta.frame_number = 12_345;
+    delta.name_the_beat_tick(Some(-3));
     delta.extent = [3840, 2160];
     delta.arena_bytes_used = FRAME_PROGRAM_DELTA_ARENA_BYTES as u32;
     delta.pass_enabled = FrameProgramPassEnableBits::from_words([u64::MAX - 1, 0x8000_0001]);

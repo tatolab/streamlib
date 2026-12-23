@@ -31,6 +31,11 @@ compile_error!(
 /// program's passes and the candidate each of its selectors chooses.
 pub const FRAME_PROGRAM_DELTA_ARENA_BYTES: usize = 16 * 1024;
 
+/// The [`FrameProgramDelta::flags`] bit set when the run handing the delta over
+/// is on a tick of its project's beat, which
+/// [`FrameProgramDelta::beat_tick_index`] names.
+pub const FRAME_PROGRAM_DELTA_FLAG_NAMES_A_BEAT_TICK: u32 = 1 << 0;
+
 /// The imported slots one delta names, at most.
 pub const FRAME_PROGRAM_DELTA_IMPORTED_SLOTS: usize = 16;
 
@@ -193,7 +198,8 @@ pub struct FrameProgramDelta {
     pub extent: [u32; 2],
     /// The bytes of `arena` the tick fills: the arena the layout lays out.
     pub arena_bytes_used: u32,
-    /// Zero; a delta naming any flag is refused.
+    /// [`FRAME_PROGRAM_DELTA_FLAG_NAMES_A_BEAT_TICK`]; a delta naming any other
+    /// flag is refused.
     pub flags: u32,
     /// The enable bits the passes name: a pass whose bit is clear is
     /// skipped.
@@ -202,9 +208,10 @@ pub struct FrameProgramDelta {
     /// history whose bit is set reads its fallback this tick, as one no frame
     /// has written does.
     pub history_reset: u64,
-    /// Zero, so the imported slots and the arena start on 16-byte
-    /// boundaries; a delta naming anything here is refused.
-    pub pad: u64,
+    /// The tick of the project's beat the run handing the delta over is on,
+    /// read only while [`FRAME_PROGRAM_DELTA_FLAG_NAMES_A_BEAT_TICK`] is set;
+    /// zero otherwise, and a delta naming one without the flag is refused.
+    pub beat_tick_index: i64,
     /// The frame each imported slot of the program reads this tick, in the
     /// order the program declares them.
     pub imported: [FrameProgramDeltaImportedSlot; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
@@ -227,10 +234,34 @@ impl FrameProgramDelta {
             flags: 0,
             pass_enabled: FrameProgramPassEnableBits::NONE,
             history_reset: 0,
-            pad: 0,
+            beat_tick_index: 0,
             imported: [FrameProgramDeltaImportedSlot::NONE; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
             arena: [0; FRAME_PROGRAM_DELTA_ARENA_BYTES],
         }
+    }
+
+    /// Name `beat_tick` as the tick of the project's beat the run handing this
+    /// delta over is on, or none.
+    pub fn name_the_beat_tick(&mut self, beat_tick: Option<i64>) {
+        self.flags = match beat_tick {
+            Some(_) => self.flags | FRAME_PROGRAM_DELTA_FLAG_NAMES_A_BEAT_TICK,
+            None => self.flags & !FRAME_PROGRAM_DELTA_FLAG_NAMES_A_BEAT_TICK,
+        };
+        self.beat_tick_index = beat_tick.unwrap_or(0);
+    }
+
+    /// The tick of the project's beat the run handing this delta over is on;
+    /// `None` for a run on none.
+    pub fn beat_tick(&self) -> Option<i64> {
+        (self.flags & FRAME_PROGRAM_DELTA_FLAG_NAMES_A_BEAT_TICK != 0)
+            .then_some(self.beat_tick_index)
+    }
+
+    /// Whether every flag set is one a delta has, and a beat tick is named only
+    /// with the flag that says so.
+    pub fn names_only_what_its_flags_say(&self) -> bool {
+        self.flags & !FRAME_PROGRAM_DELTA_FLAG_NAMES_A_BEAT_TICK == 0
+            && (self.beat_tick().is_some() || self.beat_tick_index == 0)
     }
 }
 
@@ -290,8 +321,8 @@ pub enum FrameProgramTickRefusal {
     /// No program of the node is numbered `program_id`.
     NoSuchProgram = 1,
     /// The delta's layout version or arena bytes are not the layout's, a
-    /// value it lays out is not within its arena, or it names a flag or
-    /// fills a pad.
+    /// value it lays out is not within its arena, or it names a flag no delta
+    /// has or a beat tick without its flag.
     LayoutNotTheProgramsLayout = 2,
     /// The delta's extent holds no pixel where a rule follows it, or names
     /// one where none does.

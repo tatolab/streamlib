@@ -170,6 +170,7 @@ impl WhatANodesFrameProgramTicksRunAgainst {
             program_id = delta.program_id,
             tick = delta.tick,
             frame_number = delta.frame_number,
+            beat_tick = delta.beat_tick(),
             answered_after_us = handed_in_at.elapsed().as_micros() as u64,
             queue_submissions_of_the_device = self.sandbox.host_inner().queue_submission_count(),
             "a frame program's tick is answered"
@@ -273,7 +274,7 @@ pub(crate) fn the_engines_frame_program_tick(
             .run_in_its_compile(
                 &run_against.node_run_id,
                 *worker_number,
-                (delta.program_id, delta.frame_number),
+                (delta.program_id, delta.frame_number, delta.beat_tick()),
                 || project_clock.how_a_collection_of_frame_program_ticks_compiles(),
                 || {
                     channel

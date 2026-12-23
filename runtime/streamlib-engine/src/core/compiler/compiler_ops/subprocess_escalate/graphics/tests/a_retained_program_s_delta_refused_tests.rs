@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A delta is refused, before anything of its program changes, for a layout
-//! other than its program's, a flag or a filled pad, and a viewport or
+//! other than its program's, a flag it has none of, and a viewport or
 //! scissor its draw cannot take; a viewport and scissor a draw cannot take
 //! are refused as the program is declared too.
 
@@ -58,9 +58,9 @@ fn assert_refused_for(
 /// layout, a flag, or anything in a pad, is refused as not the program's
 /// layout, and runs nothing; the program's own layout then runs.
 ///
-/// Red with the flags and pads unread: the delta naming a flag runs.
+/// Red with the flags unread: the delta naming one no delta has runs.
 #[test]
-fn a_delta_of_another_layout_or_naming_a_flag_or_a_pad_is_refused() {
+fn a_delta_of_another_layout_or_naming_a_flag_unknown_or_missing_is_refused() {
     let helper = HelperDeclaringPrograms::of_the_node("layout_node");
     let _target = a_registered_texture(&helper.sandbox, "layout-target", SIDE);
     let kept = helper.declare_ok(a_program(
@@ -87,8 +87,14 @@ fn a_delta_of_another_layout_or_naming_a_flag_or_a_pad_is_refused() {
             |delta| delta.arena_bytes_used += 1,
             "an arena longer than the layout's",
         ),
-        (|delta| delta.flags = 1, "a flag"),
-        (|delta| delta.pad = 1, "the header's pad filled"),
+        (|delta| delta.flags |= 1 << 1, "a flag no delta has"),
+        (
+            |delta| {
+                delta.flags = 0;
+                delta.beat_tick_index = 1;
+            },
+            "a beat tick named without its flag",
+        ),
         (
             |delta| delta.imported[3].ready_or_previous = 2,
             "an imported slot neither read as named nor ready-or-previous",

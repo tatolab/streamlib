@@ -80,7 +80,7 @@ fn a_member_stopped_once_answered_has_its_tick_drawn_and_joins_again_once_starte
     let started_again = drawing("stopping");
     // Its first tick makes it a member again, late for the tick the staying one
     // ran: the other way around the staying one would wait for its second.
-    for (member, tick) in [(&staying, 4), (&started_again, 1)] {
+    for (member, tick) in [(&staying, 4), (&started_again, 4)] {
         let ticking = member.tick_on_its_thread(tick, BLUE);
         assert_it_ran(&ticking.join().expect("the tick is answered").1);
         member.wait_until_its_ticks_are_over();
@@ -88,7 +88,7 @@ fn a_member_stopped_once_answered_has_its_tick_drawn_and_joins_again_once_starte
     let submissions_before = submissions_made();
     let both = [
         staying.tick_on_its_thread(5, BLUE),
-        started_again.tick_on_its_thread(2, BLUE),
+        started_again.tick_on_its_thread(5, BLUE),
     ];
     for ticking in both {
         assert_it_ran(&ticking.join().expect("the tick is answered").1);
