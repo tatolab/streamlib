@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    DiagnosticKindOnTheWire, DiagnosticOnTheWire, DiagnosticPlaceOnTheWire,
-    HelperProcessRestartsOnTheWire, NodeContentsRowOnTheWire, NodeHealthOnTheWire,
+    BackgroundWorkOfOneNode, DiagnosticKindOnTheWire, DiagnosticOnTheWire,
+    DiagnosticPlaceOnTheWire, HelperProcessRestartsOnTheWire, NodeBackgroundWorkOnTheWire,
+    NodeContentsRowOnTheWire, NodeHealthOnTheWire,
 };
 
 use super::GraphRenders;
@@ -50,6 +51,9 @@ pub struct ObservableNodeState {
     /// What the node holds inside it, as it last reported, such as a scene's prims; kept
     /// while the node lives, so a client reads it while the node is not ready too.
     contents: Mutex<Option<NodeContents>>,
+    /// The work the node does in the background, as it last reported; what it left unfinished
+    /// is forgotten once it stops, fails or restarts.
+    background_work: Mutex<BackgroundWorkOfOneNode>,
     /// How the builds of the computed values of the node's body stand, for a node written as one
     /// function whose body ran, here or in its helper; read whenever its health is, so it shows
     /// with no frame run.
@@ -94,6 +98,7 @@ impl ObservableNodeState {
             process_raising_because: Mutex::new(None),
             not_ready_because: Mutex::new(None),
             contents: Mutex::new(None),
+            background_work: Mutex::new(BackgroundWorkOfOneNode::default()),
             builds_of_its_computed_values: Mutex::new(None),
             state_changes_published_as: Mutex::new(None),
             works_on_the_gpu: WhetherANodeWorksOnTheGpu::default(),
@@ -122,6 +127,7 @@ impl ObservableNodeState {
         let old_state = std::mem::replace(current, new_state);
         if !new_state.holds_a_not_ready_report() {
             *self.not_ready_because.lock() = None;
+            self.background_work.lock().forget_the_work_under_way();
         }
         self.changed.notify_all();
         if old_state == new_state {
@@ -463,6 +469,38 @@ impl ObservableNodeState {
         self.not_ready_because.lock().clone()
     }
 
+    /// Keep what `report` makes of the work the node does in the background. A node that stopped,
+    /// failed or restarts has none under way, whatever it still reports.
+    pub fn note_the_background_work_of_the_node<Refusal>(
+        &self,
+        report: impl FnOnce(&mut BackgroundWorkOfOneNode) -> Result<(), Refusal>,
+    ) -> Result<(), Refusal> {
+        let current = self.current.lock();
+        let mut background_work = self.background_work.lock();
+        let reported = report(&mut background_work);
+        if !current.holds_a_not_ready_report() {
+            background_work.forget_the_work_under_way();
+        }
+        reported
+    }
+
+    /// Keep the work the node does in the background as its helper last reported it, in place of
+    /// what was kept before.
+    pub fn keep_the_background_work_its_helper_reports(
+        &self,
+        reported: Vec<NodeBackgroundWorkOnTheWire>,
+    ) {
+        let Ok(()) = self.note_the_background_work_of_the_node(|background_work| {
+            *background_work = reported.into();
+            Ok::<_, std::convert::Infallible>(())
+        });
+    }
+
+    /// The work the node does in the background, as it last reported.
+    pub fn background_work_of_the_node(&self) -> Vec<NodeBackgroundWorkOnTheWire> {
+        self.background_work.lock().pieces().to_vec()
+    }
+
     /// Keep what the node holds inside it as it reports it, or forget it for `None`.
     pub fn note_the_contents_of_the_node(&self, contents: Option<NodeContents>) {
         *self.contents.lock() = contents;
@@ -624,6 +662,15 @@ impl GraphRenders<GraphNodeComponentsOnTheWire> for NodeContentsComponent {
             .0
             .contents_of_the_node()
             .map(|contents| contents.to_vec());
+    }
+}
+
+/// The work a node does in the background, rendered as `background_work`, as it last reported.
+pub struct NodeBackgroundWorkComponent(pub Arc<ObservableNodeState>);
+
+impl GraphRenders<GraphNodeComponentsOnTheWire> for NodeBackgroundWorkComponent {
+    fn render_onto(&self, components: &mut GraphNodeComponentsOnTheWire) {
+        components.background_work = self.0.background_work_of_the_node();
     }
 }
 

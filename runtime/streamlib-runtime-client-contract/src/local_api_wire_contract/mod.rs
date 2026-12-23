@@ -14,6 +14,7 @@ mod graph_wire_types;
 mod graphics_frames_in_flight;
 mod link_check_wire_types;
 mod log_wire_types;
+mod node_background_work;
 mod node_type_wire_types;
 mod node_ui_wire_types;
 mod ocio_wire_types;
@@ -66,6 +67,11 @@ pub use link_check_wire_types::{
     PinLinkWarningOnTheWire,
 };
 pub use log_wire_types::LogsToolResult;
+pub use node_background_work::{
+    BYTES_A_BACKGROUND_WORK_NAME_HOLDS, BackgroundWorkOfOneNode, BackgroundWorkReportRefused,
+    NodeBackgroundWorkOnTheWire, NodeBackgroundWorkStateOnTheWire,
+    PIECES_OF_BACKGROUND_WORK_ONE_NODE_SHOWS,
+};
 pub use node_type_wire_types::{
     DescribeNodeTypesToolResult, GraphGeneratorListed, ListNodeTypesToolResult,
     ListPinTypesToolResult, NamedPinTypeListed, NamedPinTypeReadFromSource, NodeTypeCategoryFrom,

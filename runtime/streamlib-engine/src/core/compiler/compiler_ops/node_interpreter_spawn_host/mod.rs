@@ -760,6 +760,7 @@ pub(crate) fn spawn_host_for_graph_node(
                 .how_its_far_side_ran_each_function_node(),
             node_not_ready_reports: Default::default(),
             node_contents_reports: Default::default(),
+            node_background_work_reports: Default::default(),
             computed_value_builds_its_helper_reports: Default::default(),
             output_frames_kept_by_its_output_links: link_wiring
                 .output_frames_kept_by_its_output_links(),

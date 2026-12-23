@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 5
+    "x-contract-revision": 6
   },
   "methods": [
     {
@@ -11550,6 +11550,13 @@
               "$ref": "#/components/schemas/NodeContentsRowOnTheWire"
             },
             "description": "What the node holds inside it, as it last reported: a scene's prims, say, one row each,\nparents before their children; absent on a node that reports none."
+          },
+          "background_work": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeBackgroundWorkOnTheWire"
+            },
+            "description": "The work the node does in the background while it runs, as it last reported, in the order\neach piece last began; absent on a node that reports none. Work the node left unfinished\nwhen it stopped or failed is gone."
           }
         },
         "required": [
@@ -12026,6 +12033,59 @@
           "element"
         ],
         "description": "Where the wire driving a node's contents row's property comes in: an element of one of the\nnode's pin groups, such as a Scene's `prim_inputs`."
+      },
+      "NodeBackgroundWorkOnTheWire": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What the work is, in the node's own words, such as `Downloading room.usdz`; no two pieces\nof one node share a name."
+          },
+          "state": {
+            "$ref": "#/components/schemas/NodeBackgroundWorkStateOnTheWire",
+            "description": "Whether the work is under way, done or failed."
+          },
+          "share_done": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "How much of work under way is done, from 0 to 1; absent where the node can't tell."
+          },
+          "failed_because": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the work failed, in the node's own words; absent on work that did not."
+          }
+        },
+        "required": [
+          "name",
+          "state"
+        ],
+        "description": "One piece of work a node does in the background, as the node last reported it."
+      },
+      "NodeBackgroundWorkStateOnTheWire": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "under_way",
+            "description": "The node is doing it."
+          },
+          {
+            "type": "string",
+            "const": "done",
+            "description": "The node finished it."
+          },
+          {
+            "type": "string",
+            "const": "failed",
+            "description": "The node gave it up."
+          }
+        ],
+        "description": "Whether a piece of a node's background work is under way, done or failed."
       },
       "GraphFragmentOnTheWire": {
         "type": "object",

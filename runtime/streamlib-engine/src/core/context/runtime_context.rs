@@ -5,7 +5,9 @@ use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use streamlib_runtime_client_contract::local_api_wire_contract::NodeContentsRowOnTheWire;
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    BackgroundWorkOfOneNode, BackgroundWorkReportRefused, NodeContentsRowOnTheWire,
+};
 use streamlib_runtime_client_contract::streamlib_runtime_directory::StreamlibRuntimeDirectory;
 
 use super::{
@@ -417,6 +419,17 @@ impl RuntimeContext {
         }
     }
 
+    pub(crate) fn report_background_work_of_the_node(
+        &self,
+        report: impl FnOnce(&mut BackgroundWorkOfOneNode) -> Result<(), BackgroundWorkReportRefused>,
+    ) -> crate::core::error::Result<()> {
+        let reported = match &self.node_state {
+            Some(node_state) => node_state.note_the_background_work_of_the_node(report),
+            None => report(&mut BackgroundWorkOfOneNode::default()),
+        };
+        reported.map_err(|refusal| crate::core::error::Error::Configuration(refusal.to_string()))
+    }
+
     pub(crate) fn report_the_contents_of_the_node(
         &self,
         contents: Option<crate::core::graph::NodeContents>,
@@ -585,6 +598,36 @@ impl<'a> RuntimeContextFullAccess<'a> {
         self.host_base().report_why_the_node_is_not_ready(None);
     }
 
+    /// Report the work `name` names, such as a download, under way in the background while the
+    /// node runs, `share_done` of it done from 0 to 1 where the node can tell. The graph shows it
+    /// on the node; the node's outputs, pace and readiness stay as they are. Work left under way
+    /// when the node stops or fails is no longer shown. Refused for an empty name or one over 200
+    /// bytes of UTF-8, a share outside 0 to 1, and a 33rd piece under way at once.
+    pub fn report_background_work(
+        &self,
+        name: &str,
+        share_done: Option<f64>,
+    ) -> crate::core::error::Result<()> {
+        self.host_base()
+            .report_background_work_of_the_node(|work| work.report_under_way(name, share_done))
+    }
+
+    /// Report the background work `name` names done.
+    pub fn report_background_work_done(&self, name: &str) -> crate::core::error::Result<()> {
+        self.host_base()
+            .report_background_work_of_the_node(|work| work.report_done(name))
+    }
+
+    /// Report the background work `name` names failed, for `reason`, which is not empty.
+    pub fn report_background_work_failed(
+        &self,
+        name: &str,
+        reason: &str,
+    ) -> crate::core::error::Result<()> {
+        self.host_base()
+            .report_background_work_of_the_node(|work| work.report_failed(name, reason))
+    }
+
     /// Report what the node holds inside it, such as a scene's prims, one row each with
     /// parents before their children: the graph shows them on the node until the next report,
     /// and `None` takes them away.
@@ -735,6 +778,32 @@ impl<'a> RuntimeContextLimitedAccess<'a> {
     /// See [`RuntimeContextFullAccess::report_ready`].
     pub fn report_ready(&self) {
         self.host_base().report_why_the_node_is_not_ready(None);
+    }
+
+    /// See [`RuntimeContextFullAccess::report_background_work`].
+    pub fn report_background_work(
+        &self,
+        name: &str,
+        share_done: Option<f64>,
+    ) -> crate::core::error::Result<()> {
+        self.host_base()
+            .report_background_work_of_the_node(|work| work.report_under_way(name, share_done))
+    }
+
+    /// See [`RuntimeContextFullAccess::report_background_work_done`].
+    pub fn report_background_work_done(&self, name: &str) -> crate::core::error::Result<()> {
+        self.host_base()
+            .report_background_work_of_the_node(|work| work.report_done(name))
+    }
+
+    /// See [`RuntimeContextFullAccess::report_background_work_failed`].
+    pub fn report_background_work_failed(
+        &self,
+        name: &str,
+        reason: &str,
+    ) -> crate::core::error::Result<()> {
+        self.host_base()
+            .report_background_work_of_the_node(|work| work.report_failed(name, reason))
     }
 
     /// See [`RuntimeContextFullAccess::report_contents`].
