@@ -46,6 +46,21 @@ impl InputMailboxesInner {
             .find_map(|bound| bound.times_of_the_beat_ticks_brought.time_ns_of(tick))
     }
 
+    /// Forget the ticks every inbound link brought, after receiving what is pending: those of a
+    /// clock's steps are numbered apart from its beat's, so once it leaves the steps none of
+    /// them says how far a link is on the beat.
+    pub(crate) fn forget_the_beat_ticks_the_links_brought(&self) {
+        self.receive_pending();
+        for bound in &mut self
+            .inbound_link_subscribers_and_listener
+            .lock()
+            .subscribers
+        {
+            bound.beat_ticks_brought = None;
+            bound.times_of_the_beat_ticks_brought = Default::default();
+        }
+    }
+
     /// Whether a port read in order, and not into an audio window, still holds
     /// a message, after receiving what is pending.
     pub(crate) fn an_in_order_port_holds_a_message(&self) -> bool {

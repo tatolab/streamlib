@@ -1,9 +1,9 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A mask at the rate a model hands one on, with no model: a soft disc crossing the picture about
-15 times a second of project time, slower than the project's beat on a real clock and on a stepped
-one."""
+"""A mask at the rate a model hands one on, with no model: a soft disc crossing the picture, a mask
+about 15 times a second of project time, slower than the project's beat on a real clock and on a
+stepped one."""
 
 from __future__ import annotations
 
@@ -52,27 +52,6 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 """
 
 
-class MasksDue:
-    """Which runs of the node write a mask: one for each `MASK_INTERVAL_MS` of project time.
-
-    A real clock runs the node at that interval, so every run is due; a stepped clock runs it at
-    each step, however short. A run up to half an interval early is due, as the real clock's own
-    runs come a little before or after their time."""
-
-    def __init__(self) -> None:
-        self._next_due_ns: "int | None" = None
-
-    def is_due(self, time_ns: int) -> bool:
-        """Whether the run at `time_ns` writes a mask, the next one due an interval after it."""
-        interval_ns = MASK_INTERVAL_MS * 1_000_000
-        if self._next_due_ns is None:
-            self._next_due_ns = time_ns
-        if time_ns < self._next_due_ns - interval_ns // 2:
-            return False
-        self._next_due_ns += interval_ns
-        return True
-
-
 def _workgroups_covering(pixels: int) -> int:
     return (pixels + _WORKGROUP_SIDE - 1) // _WORKGROUP_SIDE
 
@@ -93,15 +72,11 @@ def MaskAt15Hertz(
         bindings={"mask": "storage_image"},
     )
     ring = NodeOutputTextureRing(MASK_FORMAT, ["storage_binding", "texture_binding"])
-    masks_due = MasksDue()
     masks_written = 0
     consecutive_dropped_masks = 0
 
     def each_mask(frame_ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal masks_written, consecutive_dropped_masks
-        time_ns = frame_ctx.time
-        if not masks_due.is_due(time_ns):
-            return
         mask_width, mask_height = width.get(), height.get()
         try:
             texture = ring.next_texture_for_this_frame(
@@ -121,6 +96,6 @@ def MaskAt15Hertz(
             ),
         )
         masks_written += 1
-        mask.write(TextureToWrite.of_texture(texture, ColorInfo()), timestamp_ns=time_ns)
+        mask.write(TextureToWrite.of_texture(texture, ColorInfo()), timestamp_ns=frame_ctx.time)
 
     return each_mask
