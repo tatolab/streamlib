@@ -375,7 +375,8 @@ pub(super) struct WriteACheckOutIsHeldUntil {
 /// What `request`, a `check_out`, is held until: the latest write of the
 /// surface submitted before it, where that has not completed. A checkout names
 /// no value its reader could wait for, so it is answered only once the surface
-/// it hands out is written.
+/// it hands out is written. One naming a retired frame is refused whatever is
+/// written to its slot, so it is held for nothing.
 pub(super) fn write_a_check_out_is_held_until(
     state: &IOSurfaceShareState,
     request: &serde_json::Value,
@@ -384,6 +385,13 @@ pub(super) fn write_a_check_out_is_held_until(
         return None;
     }
     let surface_id = requested_surface_id(request)?;
+    if state
+        .check_out_leases()
+        .refuse_a_retired_frame_id(surface_id)
+        .is_err()
+    {
+        return None;
+    }
     let timeline_pair = state.cross_process_timeline_pairs().pair_of(surface_id)?;
     let completion_timeline = timeline_pair.completion_timeline();
     let value = completion_timeline.latest_submitted_write()?;
