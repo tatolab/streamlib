@@ -13,6 +13,9 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use crate::rgb_to_nv12::SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE;
+use crate::stalled_teardown_reaper::{
+    TeardownTheGpuOutlasted, hand_a_teardown_the_gpu_outlasted_to_the_reaper,
+};
 use crate::{
     EncodePacket, EncodeSubmission, KeptUntilTheGpuIsDoneWithIt, LONGEST_A_TEARDOWN_WAITS,
     LONGEST_AN_ENCODE_IS_WAITED_FOR, RgbaImageOnTheCodecDevice, SimpleEncoder, VideoError,
@@ -235,6 +238,35 @@ impl RgbaCanvasFilledFromPixelBuffers {
     }
 }
 
+impl RgbaCanvasFilledFromPixelBuffers {
+    /// Everything the canvas holds, as a canvas of its own; this one is left
+    /// holding nothing the GPU uses that the other does not.
+    fn moved_out(&mut self) -> Self {
+        Self {
+            codec_device: Arc::clone(&self.codec_device),
+            image: Arc::clone(&self.image),
+            command_pool: std::mem::take(&mut self.command_pool),
+            command_buffer: std::mem::take(&mut self.command_buffer),
+            fence: std::mem::take(&mut self.fence),
+            a_copy_was_submitted: std::mem::take(&mut self.a_copy_was_submitted),
+            pixel_buffer_the_last_copy_reads: self.pixel_buffer_the_last_copy_reads.take(),
+            #[cfg(test)]
+            copy_submits_refused_for_a_test: 0,
+        }
+    }
+}
+
+impl TeardownTheGpuOutlasted for RgbaCanvasFilledFromPixelBuffers {
+    fn the_gpu_is_done(&self) -> VideoResult<bool> {
+        self.the_last_copy_landed_within(Duration::ZERO)
+    }
+
+    fn let_go_of_everything(self: Box<Self>) {
+        // Its drop finds the copy landed and destroys everything at once.
+        drop(self);
+    }
+}
+
 impl Drop for RgbaCanvasFilledFromPixelBuffers {
     fn drop(&mut self) {
         if !matches!(
@@ -243,11 +275,12 @@ impl Drop for RgbaCanvasFilledFromPixelBuffers {
         ) {
             tracing::error!(
                 "the last pixel buffer's copy into the encoder's canvas is still on the GPU after \
-                 {LONGEST_A_TEARDOWN_WAITS:?}; the canvas and the pixel buffer are left as they \
-                 are"
+                 {LONGEST_A_TEARDOWN_WAITS:?}"
             );
-            std::mem::forget(Arc::clone(&self.image));
-            std::mem::forget(self.pixel_buffer_the_last_copy_reads.take());
+            hand_a_teardown_the_gpu_outlasted_to_the_reaper(
+                "a video encoder's canvas".to_string(),
+                Box::new(self.moved_out()),
+            );
             return;
         }
         let device = self.codec_device.device();
@@ -428,6 +461,19 @@ impl RgbaPixelBufferVideoEncoder {
         self.rgba_canvas.as_ref().is_some_and(|canvas| {
             !matches!(canvas.the_last_copy_landed_within(Duration::ZERO), Ok(true))
         })
+    }
+
+    /// Whether the GPU is done with every encode and conversion submitted and
+    /// with the last pixel buffer's copy, read without waiting.
+    pub fn the_gpu_is_done_with_everything_by_now(&self) -> VideoResult<bool> {
+        let the_last_copy_landed = match &self.rgba_canvas {
+            Some(canvas) => canvas.the_last_copy_landed_within(Duration::ZERO)?,
+            None => true,
+        };
+        Ok(the_last_copy_landed
+            && self
+                .encoder
+                .the_gpu_is_done_with_every_submission_by_now()?)
     }
 
     /// Let go of the pixel buffer a stalled copy read, and of what holds it

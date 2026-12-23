@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
+use crate::rgb_to_nv12::RgbToNv12Converter;
 use crate::{VideoError, VideoResult, VulkanVideoBitstreamBuffer, VulkanVideoCodecDevice};
 
 use super::SimpleEncoder;
@@ -30,12 +31,12 @@ pub const ENCODES_IN_FLIGHT: usize = 3;
 pub const LONGEST_AN_ENCODE_IS_WAITED_FOR: Duration = Duration::from_secs(2);
 
 /// The longest an encoder's teardown waits for the GPU to finish its work
-/// before it leaves its resources as they are rather than destroy them under
-/// the GPU.
+/// before it hands what the GPU still uses to the process's reaper of stalled
+/// teardowns, rather than destroy it under the GPU.
 pub const LONGEST_A_TEARDOWN_WAITS: Duration = Duration::from_secs(5);
 
 /// Whatever keeps alive what the GPU reads: dropped once the GPU is done with
-/// it, and left alive when the GPU never is.
+/// it, and left alive for as long as the GPU is not.
 pub type KeptUntilTheGpuIsDoneWithIt = Arc<dyn Send + Sync>;
 
 /// Names one frame handed to the encoder, in the order frames were handed.
@@ -314,6 +315,33 @@ pub(crate) fn wait_for_every_value_at_most(
     let timeout_ns = u64::try_from(longest_wait.as_nanos()).unwrap_or(u64::MAX);
     let answered = unsafe { device.wait_semaphores(&wait_info, timeout_ns) }?;
     Ok((answered != vk::SuccessCode::TIMEOUT).then(|| wait_started.elapsed()))
+}
+
+/// Whether every one of `values` is reached, read without waiting.
+pub(super) fn every_value_is_reached(
+    device: &vulkanalia::Device,
+    values: &[TimelineValueOnTheGpu],
+) -> VideoResult<bool> {
+    for value in values {
+        if !value.is_reached(device)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The value each of an encoder's timelines reaches once the GPU is done with
+/// everything submitted on it: the encodes `encodes_in_flight` holds and every
+/// conversion of `converter`.
+pub(super) fn every_value_the_gpu_signals_last(
+    encodes_in_flight: Option<&EncodesInFlight>,
+    converter: Option<&RgbToNv12Converter>,
+) -> Vec<TimelineValueOnTheGpu> {
+    encodes_in_flight
+        .and_then(EncodesInFlight::every_encode_on_the_gpu)
+        .into_iter()
+        .chain(converter.and_then(RgbToNv12Converter::every_conversion_submitted))
+        .collect()
 }
 
 /// A timeline semaphore at 0, which nothing has signaled.
@@ -793,42 +821,34 @@ impl SimpleEncoder {
 
     /// Wait at most [`LONGEST_A_TEARDOWN_WAITS`] for every encode and
     /// conversion the encoder submitted; `false` when the GPU still holds
-    /// one, whose resources must then be left as they are.
+    /// one, whose resources must then be left alive until it is done.
     pub fn the_gpu_is_done_with_every_submission(&self) -> bool {
-        let mut submitted: Vec<TimelineValueOnTheGpu> = self
-            .encodes_in_flight
-            .as_ref()
-            .and_then(EncodesInFlight::every_encode_on_the_gpu)
-            .into_iter()
-            .collect();
-        submitted.extend(
-            self.rgb_to_nv12
-                .as_ref()
-                .and_then(|converter| converter.every_conversion_submitted()),
-        );
-        match wait_for_every_value_at_most(&self.device, &submitted, LONGEST_A_TEARDOWN_WAITS) {
+        match wait_for_every_value_at_most(
+            &self.device,
+            &self.every_value_the_gpu_signals_last(),
+            LONGEST_A_TEARDOWN_WAITS,
+        ) {
             Ok(Some(_)) => true,
             Ok(None) => {
                 tracing::error!(
-                    "the GPU still holds the encoder's work after {LONGEST_A_TEARDOWN_WAITS:?}; \
-                     its resources are left as they are"
+                    "the GPU still holds the encoder's work after {LONGEST_A_TEARDOWN_WAITS:?}"
                 );
                 false
             }
             Err(unread) => {
-                tracing::error!(
-                    "the encoder could not wait for its work: {unread}; its resources are left \
-                     as they are"
-                );
+                tracing::error!("the encoder could not wait for its work: {unread}");
                 false
             }
         }
     }
 
-    /// Destroy the ring's timeline; its slots' buffers go with the ring.
-    pub(crate) fn destroy_the_encodes_in_flight(&mut self) {
-        if let Some(encodes_in_flight) = self.encodes_in_flight.take() {
-            unsafe { encodes_in_flight.destroy(&self.device) };
-        }
+    /// Whether the GPU is done with every encode and conversion the encoder
+    /// submitted, read without waiting.
+    pub fn the_gpu_is_done_with_every_submission_by_now(&self) -> VideoResult<bool> {
+        every_value_is_reached(&self.device, &self.every_value_the_gpu_signals_last())
+    }
+
+    fn every_value_the_gpu_signals_last(&self) -> Vec<TimelineValueOnTheGpu> {
+        every_value_the_gpu_signals_last(self.encodes_in_flight.as_ref(), self.rgb_to_nv12.as_ref())
     }
 }
