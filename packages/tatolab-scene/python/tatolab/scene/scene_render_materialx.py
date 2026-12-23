@@ -31,8 +31,10 @@ from .materialx_shaders import (
     generated_material_shader,
     scene_render_fragment,
 )
+from .preview_surface_materialx import where_the_eye_lies
 from .scene_render_environment import IRRADIANCE_BINDING, SPECULAR_BINDING, SPECULAR_LEVELS, TRILINEAR
 from .scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_BRIGHTEST, HDR_COLOR, HDR_COLOR_FORMAT, FramePass
+from .scene_render_frame_program import BytesSeenFromTheEye
 from .scene_render_images import IMAGES_BINDING
 from .scene_render_shaders import (
     CLAMPED_IMAGES_BINDING_NUMBER,
@@ -156,7 +158,7 @@ class MaterialXMaterials:
                 for name, binding in {**draw_arguments["bindings"], **lit_by}.items()
                 if name in kernel.binding_names
             }
-            bindings[PIXEL_UNIFORM_BUFFER] = FramePass.seen_from_the_eye_at(values, shader)
+            bindings[PIXEL_UNIFORM_BUFFER] = BytesSeenFromTheEye(values, where_the_eye_lies(shader))
             arguments = {name: value for name, value in draw_arguments.items() if name not in _INDEXED}
             # One draw over the span of its meshes' corners, since a kernel is drawn once a
             # batch; its shader drops the corners of every mesh between them bound elsewhere.

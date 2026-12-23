@@ -11,6 +11,7 @@ use crate::core::context::GpuContext;
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::{
     ResolvedSurfaceBacking, export_bytes_per_pixel_for_pixel_format, export_pixel_shape_for_texture,
 };
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::core::context::texture_pools_and_rings::texture_registration::TextureLayoutSettledByThisCopy;
 use crate::core::error::{Error, Result};
 use crate::core::rhi::Texture;
@@ -154,6 +155,17 @@ impl SurfaceAStagingCopyTouches {
             }
         }
         Ok(())
+    }
+
+    /// The completion timeline the surface the copy reads or writes carries,
+    /// if any.
+    fn completion_timeline(&self) -> Option<&Arc<SurfaceCompletionTimeline>> {
+        match self {
+            Self::Read(ResolvedSurfaceBacking::StorageBuffer(buffer)) => {
+                buffer.completion_timeline()
+            }
+            _ => self.registered_texture()?.completion_timeline(),
+        }
     }
 
     /// The registered texture the copy reads or writes, if it is one.

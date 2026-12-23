@@ -15,7 +15,7 @@
 use std::time::{Duration, Instant};
 
 use super::frame_programs_on_the_beat_compiled_at_one_point_tests::{
-    MemberOnTheBeat, WhatAMemberDraws, a_free_clock_with_on_its_beat,
+    MemberOnTheBeat, ProjectWithNodesOnTheBeat, WhatAMemberDraws,
 };
 use super::retained_frame_program_under_test::{GREEN, a_delta_of, with_the_color};
 use crate::core::compiler::compiler_ops::subprocess_bridge::{
@@ -74,11 +74,11 @@ fn each_helpers_wait_for_its_answers(members_on_the_beat: bool) -> TicksMeasured
     } else {
         &[]
     };
-    let project_clock = a_free_clock_with_on_its_beat(on_the_beat);
+    let project = ProjectWithNodesOnTheBeat::running_free(on_the_beat);
     let members: Vec<MemberOnTheBeat> = node_run_ids
         .iter()
         .map(|node_run_id| {
-            MemberOnTheBeat::drawing(node_run_id, &project_clock, what_each_member_draws())
+            MemberOnTheBeat::drawing(node_run_id, &project, what_each_member_draws())
         })
         .collect();
     let first_tick_at = Instant::now() + Duration::from_millis(50);

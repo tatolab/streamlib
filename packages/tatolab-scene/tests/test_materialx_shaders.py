@@ -22,6 +22,7 @@ from tatolab.scene.materialx_shaders import (
     scene_render_fragment,
     std140_members,
 )
+from tatolab.scene.preview_surface_materialx import where_the_eye_lies
 
 PARQUET = """<?xml version="1.0"?>
 <materialx version="1.39" fileprefix="./">
@@ -84,6 +85,15 @@ def test_the_values_are_laid_out_as_std140_lays_out_the_cbuffer(tmp_path: Path):
     assert struct.unpack_from("<3f", packed, 80) == (1.0, 2.0, 3.0)
     assert struct.unpack_from("<i", packed, 68) == (9,)
     assert struct.unpack_from("<f", packed, 64) == (1.0,), "a value the document gives is packed as given"
+
+
+def test_a_material_s_values_hold_the_eye_where_it_is_said_to_lie(tmp_path: Path):
+    shader = generated_material_shader(the_parquet(tmp_path))
+
+    (at,) = where_the_eye_lies(shader)
+
+    packed = shader.uniforms.packed({"u_viewPosition": (1.0, 2.0, 3.0)})
+    assert struct.unpack_from("<3f", packed, at) == (1.0, 2.0, 3.0)
 
 
 def test_std140_aligns_a_vector3_to_sixteen_bytes_and_rounds_the_block_up():

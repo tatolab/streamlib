@@ -105,6 +105,7 @@ impl SurfaceColorConversionSession {
             &mut self.conversion_recorder,
             gpu,
             &[&destination],
+            &[source],
             |recorder| {
                 record_the_image_to_image_dispatch(
                     recorder,

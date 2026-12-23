@@ -46,7 +46,8 @@ fn a_reader_of_the_latest_write_is_answered_the_write_being_submitted() {
         completion_timeline: Arc::clone(&completion_timeline),
         value,
     }];
-    let being_submitted = hold_readers_back_while_submitting(&signaled);
+    let being_submitted =
+        hold_readers_back_while_submitting(&signaled).expect("no value is reserved before it");
     let reader_started = Barrier::new(2);
     let latest_read = std::thread::scope(|scope| {
         let reader = scope.spawn(|| {
@@ -79,7 +80,9 @@ fn a_refused_submit_leaves_the_latest_write_as_it_was() {
         completion_timeline: Arc::clone(&completion_timeline),
         value: first,
     }];
-    hold_readers_back_while_submitting(&first_signaled).note_they_were_submitted_once(|| ());
+    hold_readers_back_while_submitting(&first_signaled)
+        .expect("no value is reserved before it")
+        .note_they_were_submitted_once(|| ());
     let refused = completion_timeline
         .value_for_a_write_being_submitted()
         .expect("the refused write's value");
@@ -87,7 +90,10 @@ fn a_refused_submit_leaves_the_latest_write_as_it_was() {
         completion_timeline: Arc::clone(&completion_timeline),
         value: refused,
     }];
-    drop(hold_readers_back_while_submitting(&refused_signaled));
+    drop(
+        hold_readers_back_while_submitting(&refused_signaled)
+            .expect("no value is reserved before it"),
+    );
 
     assert_eq!(
         completion_timeline.latest_submitted_write_and(|| ()).0,
