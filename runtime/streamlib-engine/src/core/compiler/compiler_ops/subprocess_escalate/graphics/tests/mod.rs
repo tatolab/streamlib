@@ -182,6 +182,7 @@ mod retained_frame_program_under_test;
 mod texture_array_draw_tests;
 mod textures_acquired_under_test;
 mod textures_the_engine_holds_for_a_list_tests;
+mod transients_of_one_project_tests;
 #[cfg(target_os = "linux")]
 mod two_ticks_of_a_retained_program_in_flight_tests;
 mod uniform_buffer_draw_tests;

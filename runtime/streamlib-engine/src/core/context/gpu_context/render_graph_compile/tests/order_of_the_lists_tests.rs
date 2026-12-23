@@ -357,6 +357,25 @@ fn every_list_run_after_one_left_is_named() {
     assert_eq!(the_order_leaving(&lists, &[4]), (order, vec![]));
 }
 
+/// Two lists drawing through one transient, the first given reading what the
+/// second writes: it runs after the second, the transient ordering neither.
+///
+/// Fail-without-fix: count the transient written by both, and the first given
+/// runs first, reading what the second wrote the tick before.
+#[test]
+fn a_transient_two_lists_draw_through_orders_neither() {
+    const THROUGH: u64 = 9;
+    let drawing_through_it = |mut list: RenderGraphOfOneCompile| {
+        list.resources[0].after_the_graph = AfterTheGraph::HeldForThePassesAlone;
+        list
+    };
+    let lists = [
+        drawing_through_it(a_list_writing(&[X], &[THROUGH, Y], TargetLoad::Clear)),
+        drawing_through_it(a_list_writing(&[], &[THROUGH, X], TargetLoad::Clear)),
+    ];
+    assert_eq!(the_order_of(&lists), [1, 0]);
+}
+
 /// Two lists reading what each other writes, the first given left: it reads
 /// what was there before, so the other still runs after it.
 #[test]
