@@ -9,6 +9,7 @@ the beat after it is written. Scene Render draws the frame before meanwhile. A m
 carrying the held-back frame's time, and the card shows the video frame kept under that time.
 """
 
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -23,7 +24,13 @@ from scene_render_frame_program_projects import (
 )
 from test_moq_gateway_nodes import set_input_values_while_playing
 
-pytestmark = pytest.mark.requires_gpu
+pytestmark = [
+    pytest.mark.requires_gpu,
+    pytest.mark.skipif(
+        sys.platform == "darwin",
+        reason="a Mac's engine hands a frame on once the GPU has finished it, so none is held back",
+    ),
+]
 
 #: Longest the scene may take to load and be drawn, and the video to play through once asked.
 FIRST_PICTURE_TIMEOUT_SECONDS = 600.0
