@@ -794,7 +794,7 @@ export interface GraphOnTheWire {
   clock?: ProjectClockSpec | null;
   /**
    * The most frames each node of the project may have on the GPU at once: a spec key. Absent
-   * when the project names none and runs with 2.
+   * when that is 2, whether the project names it or names none.
    */
   graphics_frames_in_flight?: GraphicsFramesInFlight | null;
   /**

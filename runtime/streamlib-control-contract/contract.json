@@ -9297,7 +9297,7 @@
                 "type": "null"
               }
             ],
-            "description": "The most frames each node of the project may have on the GPU at once: a spec key. Absent\nwhen the project names none and runs with 2."
+            "description": "The most frames each node of the project may have on the GPU at once: a spec key. Absent\nwhen that is 2, whether the project names it or names none."
           },
           "project_root": {
             "type": "boolean",

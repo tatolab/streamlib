@@ -62,7 +62,6 @@ impl LoadedProjectInThisRuntime {
 
     /// The runtime context made at this project's start, `None` before it and
     /// after its stop.
-    #[cfg(test)]
     pub(crate) fn runtime_context_while_started(&self) -> Option<Arc<RuntimeContext>> {
         self.runtime_context.lock().clone()
     }
