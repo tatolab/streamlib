@@ -285,7 +285,7 @@ impl PythonFrameProgram {
                     ))
                 })
             })
-            .collect::<PyResult<Vec<_>>>()?;
+            .collect::<PyResult<Arc<[String]>>>()?;
         let selectors = recording
             .selectors
             .iter()
@@ -325,7 +325,7 @@ impl PythonFrameProgram {
             import_slots,
             follows_an_extent: recording.follows_an_extent,
             pass_names: Arc::from(recording.pass_names),
-            resources_named_by: named_by,
+            resources_named_by: Arc::from(named_by),
             textures_following_the_extent: recording
                 .extent_rule_of_each_texture
                 .into_iter()

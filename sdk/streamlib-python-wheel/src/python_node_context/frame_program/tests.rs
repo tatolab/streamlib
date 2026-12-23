@@ -54,7 +54,7 @@ sent = []
 replies = []
 refusals = []
 
-def escalate_request_to_parent(op):
+def escalate_request_to_parent(op, timeout_seconds=None):
     sent.append(op)
     if refusals:
         raise RuntimeError(refusals.pop(0))

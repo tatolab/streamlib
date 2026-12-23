@@ -85,6 +85,22 @@ impl HelperProcessGpuExchangeClient {
         })
     }
 
+    /// Note what a tick's answer names, for a CPU write of a pixel buffer to
+    /// wait on: the batches `completed_batches` read none any more, and the
+    /// tick's own `batch_number` reads each of `pixel_buffers`.
+    pub(crate) fn note_the_pixel_buffers_a_tick_reads_after_its_answer(
+        &self,
+        batch_number: u64,
+        completed_batches: Vec<u64>,
+        pixel_buffers: Vec<String>,
+    ) {
+        self.pixel_buffer_reads_of_this_helpers_lists.note_a_reply(
+            Some(batch_number),
+            completed_batches,
+            pixel_buffers,
+        );
+    }
+
     /// Adopt the hand-over of `claim_table`, the claim table of `pool`,
     /// as the surface-share service hands one over.
     #[cfg(all(test, target_os = "linux"))]

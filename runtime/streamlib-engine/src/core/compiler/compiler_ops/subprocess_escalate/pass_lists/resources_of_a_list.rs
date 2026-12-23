@@ -73,6 +73,21 @@ impl SurfaceOfAResourceThisTick {
     }
 }
 
+/// The place among `surfaces`, a list's resources as they name them this tick,
+/// of the first that names `surface_id`; `None` where none does.
+pub(super) fn place_of_the_surface_among(
+    surfaces: &[SurfaceOfAResourceThisTick],
+    surface_id: &str,
+) -> Option<u32> {
+    surfaces
+        .iter()
+        .position(|surface| match surface {
+            SurfaceOfAResourceThisTick::Named(named) => named == surface_id,
+            SurfaceOfAResourceThisTick::ImportedNamingNoFrame => false,
+        })
+        .and_then(|place| u32::try_from(place).ok())
+}
+
 /// What resolving a list's resources came to.
 pub(super) enum ResourcesOfAListResolved {
     Resolved(ResourcesOfAList),
