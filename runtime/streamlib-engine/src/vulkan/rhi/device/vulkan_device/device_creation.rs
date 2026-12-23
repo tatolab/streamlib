@@ -897,6 +897,13 @@ impl HostVulkanDevice {
             serves_2d_views_of_3d_images,
             compute_queue_family_index,
             compute_queue,
+            queue_families_sharing_a_resource: compute_queue_family_index
+                .map(|compute| vec![queue_family_index, compute])
+                .unwrap_or_default(),
+            images_shared_between_queue_families: Mutex::default(),
+            submissions_every_compute_pass_list_waits_for: Default::default(),
+            submissions_beside_each_other: Mutex::default(),
+            compute_submission_waited_for_on_each_queue: Default::default(),
             allocator: Some(allocator),
             #[cfg(target_os = "linux")]
             dma_buf_buffer_pool,

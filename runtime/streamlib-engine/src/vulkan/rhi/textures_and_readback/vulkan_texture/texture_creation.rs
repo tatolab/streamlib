@@ -74,7 +74,8 @@ impl HostVulkanTexture {
             .samples(vk::SampleCountFlags::_1)
             .tiling(vk::ImageTiling::OPTIMAL)
             .usage(usage_flags)
-            .sharing_mode(vk::SharingMode::EXCLUSIVE)
+            .sharing_mode(vulkan_device.sharing_mode_of_a_resource_both_queues_use())
+            .queue_family_indices(vulkan_device.queue_families_sharing_a_resource())
             .initial_layout(vk::ImageLayout::UNDEFINED);
         let image_info = if vulkan_device.supports_dma_buf_export() {
             image_info.push_next(&mut external_image_info)
@@ -131,6 +132,8 @@ impl HostVulkanTexture {
                 vk_image_tiling: vk::ImageTiling::OPTIMAL,
                 vk_image_usage_flags: usage_flags,
             },
+            is_shared_between_queue_families: vulkan_device.note_an_image_both_queues_use(image),
+            pass_lists_using_it: Default::default(),
         })
     }
 
@@ -230,6 +233,8 @@ impl HostVulkanTexture {
                 vk_image_tiling: vk::ImageTiling::OPTIMAL,
                 vk_image_usage_flags: usage_flags,
             },
+            is_shared_between_queue_families: false,
+            pass_lists_using_it: Default::default(),
         })
     }
 }

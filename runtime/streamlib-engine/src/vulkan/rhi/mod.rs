@@ -36,7 +36,8 @@ pub use device::vulkan_device::PixelBufferUploadFinalTextureLayout;
 pub use device::vulkan_device::{HostVulkanDevice, RayTracingPipelineProperties};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use device::vulkan_device::{
-    OneShotSubmissionInFlight, OwesATimelineSignal, WhetherToAskForWhatIsOwedAgain,
+    OneShotSubmissionInFlight, OwesATimelineSignal, WhatASubmissionUses,
+    WhetherToAskForWhatIsOwedAgain,
 };
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

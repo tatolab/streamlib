@@ -82,7 +82,7 @@ impl RhiCommandRecorderInner {
             .dst_access_mask(vk::AccessFlags2::empty())
             .old_layout(layout.as_vk())
             .new_layout(layout.as_vk())
-            .src_queue_family_index(self.vulkan_device.queue_family_index())
+            .src_queue_family_index(self.vulkan_device.queue_family_owning(image))
             .dst_queue_family_index(vk::QUEUE_FAMILY_EXTERNAL)
             .image(image)
             .subresource_range(every_subresource_of_aspect(vk::ImageAspectFlags::COLOR))

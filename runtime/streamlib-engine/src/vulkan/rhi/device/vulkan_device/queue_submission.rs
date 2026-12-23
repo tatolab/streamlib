@@ -18,7 +18,7 @@ use crate::vulkan::rhi::device::host_waits_on_gpu_work::{
     HostWaitsOnGpuWorkTimed, timed_as_a_host_wait,
 };
 
-use super::HostVulkanDevice;
+use super::{HostVulkanDevice, WhatASubmissionUses};
 
 /// What a holder of a timeline answers once it was asked for the signal it
 /// owes.
@@ -90,6 +90,25 @@ impl HostVulkanDevice {
         submits: &[vk::SubmitInfo2],
         fence: vk::Fence,
     ) -> Result<HostVulkanQueueSubmissionsSnapshot> {
+        unsafe {
+            self.submit_to_queue_beside_the_other_queues(
+                queue,
+                submits,
+                fence,
+                WhatASubmissionUses::Unsaid,
+            )
+        }
+    }
+
+    /// [`Self::submit_to_queue_naming_its_completion`] of a submission saying
+    /// `what_it_uses`, which the first batch waits for on the other queues.
+    pub(crate) unsafe fn submit_to_queue_beside_the_other_queues(
+        &self,
+        queue: vk::Queue,
+        submits: &[vk::SubmitInfo2],
+        fence: vk::Fence,
+        what_it_uses: WhatASubmissionUses<'_>,
+    ) -> Result<HostVulkanQueueSubmissionsSnapshot> {
         let Some(submission_queue) = self.submission_queue_for(queue) else {
             return Err(Error::GpuError(format!(
                 "queue submission to {queue:?}, a queue this device did not hand out"
@@ -106,6 +125,28 @@ impl HostVulkanDevice {
             .mutex_for_queue(queue)
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        let _beside_each_other = self.compute_queue.map(|_| {
+            self.submissions_beside_each_other
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+        });
+        let waits =
+            self.waits_on_the_other_queues(completion_timelines, submission_queue, what_it_uses)?;
+        // SAFETY: the caller answers for `submits` being valid.
+        let waits_of_the_first = submits
+            .first()
+            .and_then(|first| unsafe { waits.with_those_of(first) });
+        let submits_waiting;
+        let submits = match &waits_of_the_first {
+            None => submits,
+            Some(waits_of_the_first) => {
+                let mut waiting = submits.to_vec();
+                waiting[0].wait_semaphore_info_count = waits_of_the_first.len() as u32;
+                waiting[0].wait_semaphore_infos = waits_of_the_first.as_ptr();
+                submits_waiting = waiting;
+                &submits_waiting
+            }
+        };
         let this_submission = unsafe {
             completion_timelines.submit_signaling_completion_timeline(
                 submission_queue,
@@ -114,6 +155,14 @@ impl HostVulkanDevice {
                 fence,
             )
         }?;
+        if !submits.is_empty() {
+            self.note_what_the_other_queues_wait_for(
+                submission_queue,
+                &waits,
+                what_it_uses,
+                &this_submission,
+            );
+        }
         self.queue_submission_count.fetch_add(1, Ordering::Relaxed);
         Ok(this_submission)
     }

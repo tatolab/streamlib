@@ -575,48 +575,17 @@ impl GpuContext {
         }
         Self::refuse_a_kernel_run_past_its_ring(passes)?;
 
-        let mut recorder = self.an_idle_pass_list_recorder_for(passes)?;
+        let mut recorder = self.an_idle_recorder_for_a_pass_list_submitted_alone(passes)?;
         match self.record_and_submit_the_passes(&mut recorder, passes, compiles_kept, reserved) {
             Ok(submitted) => {
                 Ok(self.pass_list_in_flight(passes, started, Some((recorder, submitted))))
             }
             // Nothing was submitted, so the recorder is free for the next batch.
             Err(refusal) => {
-                self.idle_pass_list_recorders.lock().push(recorder);
+                self.hand_a_pass_list_recorder_that_submitted_nothing_back(recorder);
                 Err(refusal)
             }
         }
-    }
-
-    /// A pass list recorder whose submission has completed, from the pool, or
-    /// a new one, timing its recording and each pass of `passes` timed on its
-    /// own on the GPU.
-    pub(super) fn an_idle_pass_list_recorder_for(
-        &self,
-        passes: &[LoweredPassNamed],
-    ) -> Result<RhiCommandRecorder> {
-        let idle_recorder = self.idle_pass_list_recorders.lock().pop();
-        let mut recorder = match idle_recorder {
-            Some(recorder) => recorder,
-            None => self.create_command_recorder("pass_list")?,
-        };
-        let timed_passes = passes
-            .iter()
-            .filter(|named| named.pass.is_timed_on_its_own())
-            .count();
-        if let Err(no_room) = recorder.time_each_recording_on_the_gpu(timed_passes as u32) {
-            tracing::warn!(%no_room, "a list's passes past the room there is go untimed");
-        }
-        Ok(recorder)
-    }
-
-    /// Hand `recorder`, which submitted nothing since its last submission
-    /// completed, back to the pool.
-    pub(super) fn hand_a_pass_list_recorder_that_submitted_nothing_back(
-        &self,
-        recorder: RhiCommandRecorder,
-    ) {
-        self.idle_pass_list_recorders.lock().push(recorder);
     }
 
     /// The list of `passes`, started at `started`, in flight: submitted
@@ -855,19 +824,6 @@ impl GpuContext {
         run_once_submitted: impl FnOnce() + Send + 'static,
     ) {
         *self.pass_list_submitted_hook.lock() = Some(Box::new(run_once_submitted));
-    }
-
-    /// Hand `recorder`, whose submission has completed, back to the pool,
-    /// letting go of the kernels that submission recorded, so an idle recorder
-    /// keeps none alive.
-    fn hand_a_pass_list_recorder_whose_submission_completed_back(
-        &self,
-        mut recorder: RhiCommandRecorder,
-    ) {
-        recorder
-            .host_inner_mut()
-            .let_go_of_the_kernels_its_submission_recorded_once_it_completed();
-        self.idle_pass_list_recorders.lock().push(recorder);
     }
 
     /// Hold `held_until_it_completes`, what a submission reads or writes,

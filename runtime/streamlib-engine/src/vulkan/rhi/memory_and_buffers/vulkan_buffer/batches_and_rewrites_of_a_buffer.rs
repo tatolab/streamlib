@@ -77,6 +77,11 @@ impl BatchesAndRewritesOfABuffer {
         }
     }
 
+    /// What covers every batch binding the buffer that may still run.
+    pub(crate) fn batches_binding_it(&self) -> Option<GpuQueueSubmissionsSnapshot> {
+        self.noted.lock().batches_binding_it
+    }
+
     /// Whether any helper's rewrite of the buffer is under way.
     #[cfg(test)]
     pub(crate) fn is_being_rewritten(&self) -> bool {

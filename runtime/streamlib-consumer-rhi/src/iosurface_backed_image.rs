@@ -34,7 +34,9 @@ pub fn refusal_of_an_iosurface_for_an_image_of_format(
 }
 
 /// Create a `width`x`height` `OPTIMAL` image over `iosurface` through
-/// `VkImportMetalIOSurfaceInfoEXT`, unbound.
+/// `VkImportMetalIOSurfaceInfoEXT`, unbound, used from every family of
+/// `queue_families_sharing_it` alike, or by one family at a time where it names
+/// none.
 ///
 /// # Safety
 ///
@@ -47,6 +49,7 @@ pub unsafe fn create_image_over_iosurface(
     height: u32,
     format: vk::Format,
     usage_flags: vk::ImageUsageFlags,
+    queue_families_sharing_it: &[u32],
 ) -> vulkanalia::VkResult<vk::Image> {
     let mut import_iosurface_info = vk::ImportMetalIOSurfaceInfoEXT::builder()
         .io_surface(std::ptr::from_ref(iosurface).cast_mut().cast())
@@ -64,7 +67,12 @@ pub unsafe fn create_image_over_iosurface(
         .samples(vk::SampleCountFlags::_1)
         .tiling(vk::ImageTiling::OPTIMAL)
         .usage(usage_flags)
-        .sharing_mode(vk::SharingMode::EXCLUSIVE)
+        .sharing_mode(if queue_families_sharing_it.is_empty() {
+            vk::SharingMode::EXCLUSIVE
+        } else {
+            vk::SharingMode::CONCURRENT
+        })
+        .queue_family_indices(queue_families_sharing_it)
         .initial_layout(vk::ImageLayout::UNDEFINED)
         .push_next(&mut import_iosurface_info);
     // SAFETY: the create info and its chained import outlive the call; the

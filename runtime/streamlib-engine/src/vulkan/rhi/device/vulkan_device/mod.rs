@@ -3,7 +3,8 @@
 
 //! Vulkan device implementation for RHI.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use vulkanalia::prelude::v1_4::*;
@@ -12,7 +13,9 @@ use vulkanalia_vma as vma;
 
 use crate::core::{Error, Result};
 
-use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submission_completion::HostVulkanQueueSubmissionCompletionTimelines;
+use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submission_completion::{
+    HostVulkanQueueSubmissionCompletionTimelines, HostVulkanSubmissionQueue,
+};
 use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submissions_using_a_resource::ResourcesDestroyedOnceTheirSubmissionsComplete;
 #[cfg(target_os = "linux")]
 use crate::vulkan::rhi::device::drm_modifier_probe::DrmModifierTable;
@@ -28,9 +31,12 @@ use crate::vulkan::rhi::memory_and_buffers::vulkan_frame_allocation_device_memor
 #[cfg(target_os = "macos")]
 use crate::vulkan::rhi::memory_and_buffers::vulkan_metal_working_set_budget::MetalWorkingSetOfTheDevice;
 use crate::vulkan::rhi::{
-    HostMarker, VulkanCommandQueue, VulkanRhiDevice, VulkanValidationMessageCounts,
+    HostMarker, HostVulkanQueueSubmissionsUsingAResource, VulkanCommandQueue, VulkanRhiDevice,
+    VulkanValidationMessageCounts,
 };
 
+mod compute_beside_graphics;
+pub(crate) use compute_beside_graphics::WhatASubmissionUses;
 mod device_capabilities;
 mod device_creation;
 #[cfg(target_os = "linux")]
@@ -172,6 +178,24 @@ pub struct HostVulkanDevice {
     serves_2d_views_of_3d_images: bool,
     compute_queue_family_index: Option<u32>,
     compute_queue: Option<vk::Queue>,
+    /// The graphics queue's family and the compute queue's, which a resource
+    /// both queues use is shared between; none on a device with no compute
+    /// queue beside the graphics one.
+    queue_families_sharing_a_resource: Vec<u32>,
+    /// Each live image shared between those families, by its raw handle: what
+    /// a barrier handing it to another process names as its own family.
+    images_shared_between_queue_families: Mutex<HashSet<u64>>,
+    /// The submissions a pass list on the compute queue waits for whatever it
+    /// uses: the latest on each other queue that was no pass list, since only
+    /// a pass list notes itself on each resource it uses.
+    submissions_every_compute_pass_list_waits_for: HostVulkanQueueSubmissionsUsingAResource,
+    /// Held while a submission takes what it waits for on the other queues, is
+    /// handed to its own and is noted for them, so of any two submissions to
+    /// different queues the later sees the earlier. Taken last, under a
+    /// queue's own mutex.
+    submissions_beside_each_other: Mutex<()>,
+    /// The compute queue's latest submission each other queue has waited for.
+    compute_submission_waited_for_on_each_queue: [AtomicU64; HostVulkanSubmissionQueue::COUNT],
     /// VMA allocator for all GPU memory allocation. Option for controlled drop order.
     allocator: Option<Arc<vma::Allocator>>,
     /// VMA pool for DMA-BUF exportable HOST_VISIBLE buffers (pixel buffers for IPC).
@@ -308,8 +332,9 @@ pub struct HostVulkanDevice {
 /// The queue families the engine device is created with: graphics, a
 /// transfer-only family when the device has one, and a second family to run
 /// compute on beside the graphics queue when it has one: one without graphics,
-/// else another that does it all, as every family of MoltenVK does. Video queues belong to the codec modules' own
-/// devices, so a family that codes video is never chosen for transfer or compute.
+/// else another that does it all, as every family of MoltenVK does. Video
+/// queues belong to the codec modules' own devices, so a family that codes
+/// video is never chosen for transfer or compute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct HostVulkanQueueFamilySelection {
     graphics_queue_family_index: u32,

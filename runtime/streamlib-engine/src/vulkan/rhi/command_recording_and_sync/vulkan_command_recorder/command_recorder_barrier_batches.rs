@@ -41,15 +41,27 @@ impl RhiCommandRecorderInner {
         if batch.is_empty() {
             return Ok(());
         }
+        let on_a_compute_queue = self.queue_runs_no_graphics;
+        let named_on_this_queue = |side: StagesAndAccesses| {
+            if on_a_compute_queue {
+                side.as_a_compute_queue_names_it()
+            } else {
+                side
+            }
+        };
         let image_barriers: Vec<vk::ImageMemoryBarrier2> = batch
             .images
             .iter()
             .map(|barrier| {
+                let (src, dst) = (
+                    named_on_this_queue(barrier.src),
+                    named_on_this_queue(barrier.dst),
+                );
                 vk::ImageMemoryBarrier2::builder()
-                    .src_stage_mask(barrier.src.stages.as_vk())
-                    .src_access_mask(barrier.src.accesses.as_vk())
-                    .dst_stage_mask(barrier.dst.stages.as_vk())
-                    .dst_access_mask(barrier.dst.accesses.as_vk())
+                    .src_stage_mask(src.stages.as_vk())
+                    .src_access_mask(src.accesses.as_vk())
+                    .dst_stage_mask(dst.stages.as_vk())
+                    .dst_access_mask(dst.accesses.as_vk())
                     .old_layout(barrier.old_layout.as_vk())
                     .new_layout(barrier.new_layout.as_vk())
                     .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
@@ -74,11 +86,15 @@ impl RhiCommandRecorderInner {
             .buffers
             .iter()
             .map(|barrier| {
+                let (src, dst) = (
+                    named_on_this_queue(barrier.src),
+                    named_on_this_queue(barrier.dst),
+                );
                 vk::BufferMemoryBarrier2::builder()
-                    .src_stage_mask(barrier.src.stages.as_vk())
-                    .src_access_mask(barrier.src.accesses.as_vk())
-                    .dst_stage_mask(barrier.dst.stages.as_vk())
-                    .dst_access_mask(barrier.dst.accesses.as_vk())
+                    .src_stage_mask(src.stages.as_vk())
+                    .src_access_mask(src.accesses.as_vk())
+                    .dst_stage_mask(dst.stages.as_vk())
+                    .dst_access_mask(dst.accesses.as_vk())
                     .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                     .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                     .buffer(vk::Buffer::from_raw(barrier.buffer))

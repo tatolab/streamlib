@@ -18,6 +18,7 @@ use super::render_graph_compile::{
 use super::render_graph_of_the_lowered_passes::{
     RenderGraphOfAPassList, StatesTheListsBeforeLeave,
 };
+use crate::vulkan::rhi::HostVulkanQueueSubmissionsSnapshot;
 
 /// How many render graphs a context compiled, refused ones among them, and
 /// how many compiles it kept served again.
@@ -204,13 +205,22 @@ impl PlannedPassList {
         );
     }
 
-    /// Publish the state the list leaves each of its images in on every
-    /// registration naming it.
-    pub(super) fn publish_the_states_it_leaves(&self) {
+    /// Publish the state the list, submitted as `submission`, leaves each of
+    /// its images in on every registration naming it, and note the submission
+    /// on the image.
+    pub(super) fn publish_the_states_it_leaves(
+        &self,
+        submission: &HostVulkanQueueSubmissionsSnapshot,
+    ) {
         for (place, _, registrations) in self.graph.images_with_their_registrations() {
             for registration in registrations {
                 let (state, written) = self.state_left_in(place);
                 registration.note_the_state_left(state, written);
+                registration
+                    .texture()
+                    .vulkan_inner()
+                    .pass_lists_using_it()
+                    .note_a_submission_using_it(submission);
             }
         }
     }

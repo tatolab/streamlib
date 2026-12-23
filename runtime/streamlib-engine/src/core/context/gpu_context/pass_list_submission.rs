@@ -6,6 +6,8 @@ use super::*;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::batch_descriptor_sets::writes_reserved_besides_on_one_of;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+use super::pass_lists_on_the_compute_queue::submissions_that_used_what_these_use;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::pass_lowering::LoweredPassNamed;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::render_graph_compile::RenderGraphCompilesKept;
@@ -181,8 +183,9 @@ impl GpuContext {
         // must not leave the tracked layouts describing a state the hardware
         // has already left. Per registration, so every one naming one image
         // learns where it landed.
-        completions_being_submitted
-            .note_they_were_submitted_once(|| planned.publish_the_states_it_leaves());
+        completions_being_submitted.note_they_were_submitted_once(|| {
+            planned.publish_the_states_it_leaves(&this_submission)
+        });
         Ok(PassListSubmitted {
             submitting,
             writes,
@@ -273,13 +276,13 @@ impl GpuContext {
         let signals = the_timelines_signaled(completions_signaled);
         let held_back = self.the_hold_a_pass_list_is_submitted_behind(passes);
         let wait = held_back.wait();
-        let submitted = if wait.is_none() && signals.is_empty() {
-            recorder.submit()
+        let recorder = recorder.host_inner_mut();
+        let used_before_by = if recorder.submits_to_the_compute_queue() {
+            submissions_that_used_what_these_use(passes)
         } else {
-            recorder
-                .host_inner_mut()
-                .submit_waiting_and_signaling_timelines(wait, &signals)
+            Default::default()
         };
+        let submitted = recorder.submit_a_pass_list(wait, &signals, &used_before_by);
         if submitted.is_ok() {
             self.count_a_pass_list_submitted(passes);
         }

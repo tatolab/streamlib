@@ -77,6 +77,8 @@ mod pass_list_submission;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_lists_in_flight;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+mod pass_lists_on_the_compute_queue;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_lists_submitted_together;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_lowering;
@@ -357,7 +359,7 @@ pub struct GpuContext {
     /// batch's fence, and the pool grows to as many batches as are ever in
     /// flight together.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    idle_pass_list_recorders: Arc<parking_lot::Mutex<Vec<crate::vulkan::rhi::RhiCommandRecorder>>>,
+    idle_pass_list_recorders: Arc<pass_lists_on_the_compute_queue::IdlePassListRecorders>,
     /// The latest queue submission that recorded through each descriptor set
     /// of each graphics and compute kernel, keyed by the kernel and the set's
     /// index.
@@ -528,7 +530,7 @@ impl GpuContext {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             ray_tracing_kernel_cache: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            idle_pass_list_recorders: Arc::new(parking_lot::Mutex::new(Vec::new())),
+            idle_pass_list_recorders: Arc::default(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             latest_submission_per_kernel_descriptor_set: Arc::default(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]

@@ -509,6 +509,7 @@ impl ConsumerVulkanTexture {
                 height,
                 texture_format_to_vk(format),
                 usage_flags,
+                &[],
             )
         }
         .map_err(|e| {
