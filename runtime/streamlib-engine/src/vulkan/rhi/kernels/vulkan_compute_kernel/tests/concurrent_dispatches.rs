@@ -92,7 +92,7 @@ fn two_threads_dispatching_one_kernel_each_read_their_own_output() {
     assert_no_validation_errors(&device);
 }
 
-fn assert_no_validation_errors(device: &HostVulkanDevice) {
+pub(super) fn assert_no_validation_errors(device: &HostVulkanDevice) {
     if let Some(counts) = device.validation_layer_message_counts() {
         assert_eq!(
             counts.error_count, 0,
