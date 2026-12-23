@@ -747,7 +747,7 @@ fn a_project_at_its_budget_skips_no_tick_of_another_project() {
         Some(FrameProgramTickOutcome::Submitted),
         "the other project's tick runs"
     );
-    gpu.let_go();
+    drop(gpu);
 }
 
 /// A worker past its look at whether its helper was given up on, as its
