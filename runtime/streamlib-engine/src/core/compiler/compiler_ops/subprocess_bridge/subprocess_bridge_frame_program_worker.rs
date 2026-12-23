@@ -9,6 +9,7 @@
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Weak};
 use std::thread::JoinHandle;
+use std::time::Instant;
 
 use parking_lot::Mutex;
 
@@ -156,6 +157,22 @@ struct WhatANodesFrameProgramTicksRunAgainst {
 }
 
 impl WhatANodesFrameProgramTicksRunAgainst {
+    /// Log how long the tick `delta` asked for, `handed_in_at`, waited for its
+    /// answer, its collection's wait included, with every queue submission the
+    /// device has made by then.
+    fn log_how_long_the_answer_took(&self, delta: &FrameProgramDelta, handed_in_at: Instant) {
+        tracing::debug!(
+            target: "streamlib::frame_program_compile",
+            node = self.node_run_id,
+            program_id = delta.program_id,
+            tick = delta.tick,
+            frame_number = delta.frame_number,
+            answered_after_us = handed_in_at.elapsed().as_micros() as u64,
+            queue_submissions_of_the_device = self.sandbox.host_inner().queue_submission_count(),
+            "a frame program's tick is answered"
+        );
+    }
+
     /// Run the tick `delta` asks of the program it names, on this thread,
     /// submitting its work in `turn`, publishing it as one of the project's
     /// render submissions as it is answered and logging how long it blocked on
@@ -166,10 +183,12 @@ impl WhatANodesFrameProgramTicksRunAgainst {
         registry: &Arc<EscalateHandleRegistry>,
         delta: &FrameProgramDelta,
         turn: FrameProgramTickTurnToSubmit,
+        handed_in_at: Instant,
         answer_at_its_collection: &mut dyn FnMut(&FrameProgramTickAnswered),
     ) -> FrameProgramTickAnswered {
         let tick_began_at_machine_ns = machine_monotonic_now_ns();
         let publish_as_a_render_submission = |answered: &FrameProgramTickAnswered| {
+            self.log_how_long_the_answer_took(delta, handed_in_at);
             if let Some(render_submissions) = &self.render_submissions {
                 render_submissions.publish_the_tick_answered(
                     answered,
@@ -228,6 +247,7 @@ pub(crate) fn the_engines_frame_program_tick(
         node_run_id,
     };
     Arc::new(move |delta, answer_at_its_collection| {
+        let handed_in_at = Instant::now();
         let Some(registry) = registry.upgrade() else {
             return refused_naming_no_program(delta);
         };
@@ -240,6 +260,7 @@ pub(crate) fn the_engines_frame_program_tick(
                 &registry,
                 delta,
                 FrameProgramTickTurnToSubmit::of_a_tick_run_alone(),
+                handed_in_at,
                 answer_at_its_collection,
             );
         };
@@ -251,7 +272,13 @@ pub(crate) fn the_engines_frame_program_tick(
                 (delta.program_id, delta.frame_number),
                 || project_clock.how_a_collection_of_frame_program_ticks_compiles(),
                 |turn| {
-                    run_against.run_the_tick(&registry, delta, turn, &mut *answer_at_its_collection)
+                    run_against.run_the_tick(
+                        &registry,
+                        delta,
+                        turn,
+                        handed_in_at,
+                        &mut *answer_at_its_collection,
+                    )
                 },
             ) {
             FrameProgramTickAtTheCompilePoint::Answered(answered) => *answered,
@@ -259,6 +286,7 @@ pub(crate) fn the_engines_frame_program_tick(
                 &registry,
                 delta,
                 FrameProgramTickTurnToSubmit::of_a_tick_run_alone(),
+                handed_in_at,
                 answer_at_its_collection,
             ),
             // Its worker left as its helper was given up on, so the worker
