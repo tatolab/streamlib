@@ -417,7 +417,8 @@ class CardImages:
         before the engine took the submission holding its copies: no slot shows a frame whose texture missed
         its copy, and each landing texture this frame named receives the next frame to land. With
         `name_again`, a frame this landing named is named again where no newer one arrives, since
-        its pin hands it on only once."""
+        its pin hands it on only once; without it, none of them is, so a frame the engine refuses
+        fails one tick and not each one after."""
         if self._before_this_landing is None:
             return
         landings, shown, mask_timestamps_ns, landed_for, frames_named = self._before_this_landing
@@ -431,9 +432,12 @@ class CardImages:
         self._landings, self._shown = landings, shown
         self._newest_mask_timestamps_ns, self._landed_for = mask_timestamps_ns, landed_for
         self._frames_named = frames_named
-        if name_again:
-            for landing in self._named_this_frame:
-                self._frames_named[landing.slot][landing.kind].awaited = landing.frame
+        for landing in self._named_this_frame:
+            named = self._frames_named[landing.slot][landing.kind]
+            if name_again:
+                named.awaited = landing.frame
+            elif named.awaited is landing.frame:
+                named.awaited = None
         self._before_this_landing = None
         self.imported = {}
         self.copies = []

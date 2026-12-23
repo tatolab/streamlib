@@ -195,6 +195,23 @@ def test_a_frame_arriving_as_the_engine_refuses_the_tick_is_not_named_again(tmp_
     assert shown(ctx) == "video-1"
 
 
+def test_a_frame_named_again_after_a_dropped_tick_is_let_go_once_the_engine_refuses_it(tmp_path: Path):
+    """Mental-revert: put back the frame awaited as it stood, and a frame the engine refuses after
+    a dropped tick is named in every tick until a newer one arrives."""
+    element = CardElement("/World/Guest", video=Frame("video-1", timestamp_ns=1))
+    each_frame, ctx = a_render_of(element, tmp_path)
+    each_frame(ctx)
+    element.video.waiting.append(Frame("video-2", timestamp_ns=2))
+    ctx.gpu_limited_access.refusing = "past the budget"
+    with pytest.raises(FrameDroppedStandIn):
+        each_frame(ctx)
+    ctx.gpu_limited_access.refusing = "batch"
+    with pytest.raises(FrameProgramRefused):
+        each_frame(ctx)
+    each_frame(ctx)
+    assert shown(ctx) == "video-1"
+
+
 def test_a_landing_whose_import_read_nothing_raises():
     """Mental-revert: take the frame named for the one read, and an import that never reads leaves
     each texture under the time of a frame it does not hold."""
