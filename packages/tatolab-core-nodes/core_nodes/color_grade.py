@@ -10,13 +10,11 @@ moving a control changes a value in the next frame's draw and builds no shader:
 2. the tone curve's shadows, midtones and highlights;
 3. a look-up table file as the look, mixed with the picture by its strength.
 
-The frame's passes go to the GPU as one pass list. The list first copies the picture into a
-texture the engine holds for the node, because a picture may arrive as a pixel buffer, as a
-shader node writes it, and a draw samples only a texture. The node reports the GPU's time on that
-copy as its `landing copy` timing, and on the draws after it as its `grade` timing. A pass whose
-controls are all neutral is not drawn, so a grade left at neutral hands the picture on unchanged,
-pixel for pixel. Between passes the picture is held in 16-bit float, so one pass's rounding does
-not band the next.
+The passes are one frame program, declared once for the look chosen: a frame names its picture,
+the passes it draws and their live values. The node reports the GPU's time on a frame's draws as
+its `grade` timing. A pass whose controls are all neutral is not drawn, so a grade left at neutral
+hands the picture on unchanged, pixel for pixel. Between passes the picture is held in 16-bit
+float, so one pass's rounding does not band the next.
 
 Pictures between nodes are 8-bit sRGB, so the grade is display-referred, in OCIO's video style.
 """
@@ -51,6 +49,8 @@ from tatolab.sdk import (
 
 from tatolab.sdk import ocio_gpu
 
+from ._pictures_named_for_one_import import FrameProgramRefused, PictureRead, PicturesNamedForOneImport
+
 __all__ = ["CONTROL_RANGES", "ColorGrade", "GradeControls", "white_balance_gains"]
 
 PICTURE_FORMAT = "rgba8_unorm"
@@ -58,9 +58,7 @@ PICTURE_FORMAT = "rgba8_unorm"
 BETWEEN_PASSES_FORMAT = "rgba16_float"
 _DRAWN_AND_SAMPLED_USAGE = ["render_attachment", "texture_binding"]
 _SAMPLED_USAGE = ["texture_binding"]
-#: The name of the copy landing the picture ahead of the frame's draws, and of the timing that
-#: reports the GPU's time on it; the time on the draws after it is reported as `GRADE_TIMING`.
-LANDING_COPY = "landing copy"
+#: The timing that reports the GPU's time on a frame's draws.
 GRADE_TIMING = "grade"
 
 #: Each control's lowest and highest setting: within what OCIO's grading transforms accept, and
@@ -92,11 +90,10 @@ WHITE_BALANCE_REACH = 0.25
 #: Rec. 709's luma weights: white balance keeps a gray's brightness by them.
 _LUMA_WEIGHTS = (0.2126, 0.7152, 0.0722)
 
-#: The name the frame's landed picture is held by the engine under, between the frame's copy and
-#: its first pass.
-LANDING = "color grade landing"
 #: The names of the two textures the engine holds for the frame's passes to draw into in turn.
 BETWEEN_PASSES = ("color grade between passes 0", "color grade between passes 1")
+#: The enable flag of each pass a frame may leave out.
+PRIMARY_DRAWN, TONE_DRAWN, LOOK_DRAWN = "primary", "tone", "look"
 
 #: Hands the picture on as it is: the last step of every frame, into the 8-bit output.
 _HAND_ON_SLANG = """
@@ -224,6 +221,160 @@ class _Look:
     def close(self) -> None:
         if self.transform is not None:
             self.transform.close()
+
+
+def live_values_of(transform: ocio_gpu.OcioGpuTransform, strength: float = 1.0) -> bytes:
+    """The push constants `transform`'s draw takes now, mixed by `strength` where it takes one."""
+    return transform.draw_arguments(None, None, (1, 1), strength)["push_constants"]
+
+
+@dataclass(frozen=True)
+class _LookDeclared:
+    """The pass of the look a program was declared for, by what a frame sets of it."""
+
+    transform: ocio_gpu.OcioGpuTransform
+    live_values: Any
+    reads: Any
+    draws_into: Any
+
+
+@dataclass(frozen=True)
+class _GradeDeclared:
+    """What a declaration of the grade's program names, for a frame to set."""
+
+    picture: Any
+    between_passes: "tuple[Any, Any]"
+    primary_live_values: Any
+    tone_live_values: Any
+    tone_reads: Any
+    look: "_LookDeclared | None"
+    hand_on_reads: Any
+
+    @property
+    def look_transform(self) -> "ocio_gpu.OcioGpuTransform | None":
+        return self.look.transform if self.look is not None else None
+
+
+class _GradeProgram:
+    """The frame program that grades each picture into the next texture of `output_ring`: every
+    pass the grade may draw, each reading the picture as the last pass drawn before it left it.
+    A new look declares it again; a new size or setting does not."""
+
+    def __init__(
+        self,
+        gpu_full: Any,
+        primary: ocio_gpu.OcioGpuTransform,
+        tone: ocio_gpu.OcioGpuTransform,
+        hand_on: Any,
+        output_ring: NodeOutputTextureRing,
+    ) -> None:
+        self._program = gpu_full.frame_program("color-grade")
+        self._primary = primary
+        self._tone = tone
+        self._hand_on = hand_on
+        self._output_ring = output_ring
+        # `None` where the next picture declares the program.
+        self._declared: "_GradeDeclared | None" = None
+        self.pictures = PicturesNamedForOneImport()
+
+    def grade(
+        self,
+        frame_ctx: RuntimeContextLimitedAccess,
+        frame: Texture,
+        controls: GradeControls,
+        look: "ocio_gpu.OcioGpuTransform | None",
+    ) -> "tuple[Any, PictureRead] | None":
+        """Grade `frame` by `controls` and `look`, and answer the texture it was graded into and
+        the picture graded. A `frame` of a node on another rate that the GPU still writes is not
+        waited for: the picture before it is graded, answered as `None` where it was before, and
+        `pictures` has `frame` named again."""
+        declared = self._declared
+        if declared is None or declared.look_transform is not look:
+            declared = self._declared = self._declare(look, (frame.width, frame.height))
+        try:
+            with self._program.frame() as this_frame:
+                this_frame.set_extent(frame.width, frame.height)
+                self.pictures.name(this_frame, declared.picture, frame)
+                self._set_the_passes(this_frame, declared, controls)
+        except Exception as failure:
+            self.pictures.the_frame_failed()
+            if isinstance(failure, FrameProgramRefused):
+                # A program the engine invalidated is refused every frame until it is declared again.
+                self._declared = None
+            raise
+        for completed in this_frame.gpu_times_of_completed_ticks:
+            frame_ctx.report_timing(
+                GRADE_TIMING, sum(milliseconds for _, milliseconds in completed.gpu_time_of_each_pass)
+            )
+        read = self.pictures.picture_read_by(this_frame, declared.picture)
+        return None if read.is_read_again else (self._program.exported(self._output_ring), read)
+
+    def _set_the_passes(self, this_frame: Any, declared: _GradeDeclared, controls: GradeControls) -> None:
+        """Have `this_frame` draw the passes `controls` moves off neutral, each reading what the
+        one before it drew, and hand on what the last one drew."""
+        first, second = declared.between_passes
+        latest = declared.picture
+        this_frame.enable(PRIMARY_DRAWN, not controls.primary_is_neutral)
+        if not controls.primary_is_neutral:
+            set_primary_values(self._primary, controls)
+            this_frame.set(declared.primary_live_values, live_values_of(self._primary))
+            latest = first
+        this_frame.enable(TONE_DRAWN, not controls.tone_is_neutral)
+        if not controls.tone_is_neutral:
+            set_tone_values(self._tone, controls)
+            this_frame.set(declared.tone_live_values, live_values_of(self._tone))
+            this_frame.choose(declared.tone_reads, latest)
+            latest = second
+        look = declared.look
+        if look is not None:
+            this_frame.enable(LOOK_DRAWN, controls.look_strength > 0.0)
+            if controls.look_strength > 0.0:
+                this_frame.set(look.live_values, live_values_of(look.transform, controls.look_strength))
+                this_frame.choose(look.reads, latest)
+                latest = second if latest is first else first
+                this_frame.choose(look.draws_into, latest)
+        this_frame.choose(declared.hand_on_reads, latest)
+
+    def _declare(self, look: "ocio_gpu.OcioGpuTransform | None", extent: "tuple[int, int]") -> _GradeDeclared:
+        """Declare the program with `look`'s pass, or with none."""
+        with self._program.declare(extent=extent) as declaration:
+            picture = declaration.imported("picture", "texture", PICTURE_FORMAT, _SAMPLED_USAGE)
+            first, second = (
+                declaration.transient_of_the_extent(name, BETWEEN_PASSES_FORMAT, _DRAWN_AND_SAMPLED_USAGE)
+                for name in BETWEEN_PASSES
+            )
+            whole_picture = declaration.of_the_extent()
+
+            def declare_a_pass(transform: ocio_gpu.OcioGpuTransform, flag: str, reads: Any, target: Any) -> Any:
+                """Declare `transform`'s draw, run by `flag`, and answer its live values."""
+                arguments = transform.draw_arguments(reads, target, whole_picture)
+                live_values = declaration.per_frame_bytes(f"{flag} live values", arguments["push_constants"])
+                declaration.draw(
+                    transform.kernel, **{**arguments, "push_constants": live_values}, name="grade", enabled_by=flag
+                )
+                return live_values
+
+            primary_live_values = declare_a_pass(self._primary, PRIMARY_DRAWN, picture, first)
+            tone_reads = declaration.selector("tone reads", [picture, first])
+            tone_live_values = declare_a_pass(self._tone, TONE_DRAWN, tone_reads, second)
+            look_declared = None
+            if look is not None:
+                look_reads = declaration.selector("look reads", [picture, first, second])
+                look_draws_into = declaration.selector("look draws into", [first, second])
+                look_live_values = declare_a_pass(look, LOOK_DRAWN, look_reads, look_draws_into)
+                look_declared = _LookDeclared(look, look_live_values, look_reads, look_draws_into)
+            hand_on_reads = declaration.selector("hand on reads", [picture, first, second])
+            declaration.draw(
+                self._hand_on,
+                bindings={"picture": hand_on_reads},
+                color_targets=[declaration.export_of_the_extent(self._output_ring)],
+                extent=whole_picture,
+                vertex_count=3,
+                name="hand on",
+            )
+        return _GradeDeclared(
+            picture, (first, second), primary_live_values, tone_live_values, tone_reads, look_declared, hand_on_reads
+        )
 
 
 @node.meta(
@@ -357,7 +508,8 @@ def ColorGrade(
     """Grades each frame of `video` into `graded`, with the settings as they are at that frame.
 
     A new look builds its pass off the frame thread, and frames keep the look before it until
-    then.
+    then. A picture of a node on another rate that the GPU still writes is not waited for: the
+    picture before it is graded, and written as of its own time.
     """
     gpu_full = ctx.gpu_full_access
     raw = OCIO.Config.CreateRaw()
@@ -385,14 +537,12 @@ def ColorGrade(
         )
 
     look_pass = computed(build_look)
-    # Exported by each frame's pass list: the engine picks the slot the frame is drawn into.
-    output_ring = NodeOutputTextureRing(PICTURE_FORMAT, _DRAWN_AND_SAMPLED_USAGE)
-    # The grade's pass lists whose GPU times have not arrived yet: those of its lone draws are not
-    # the grade's.
-    grade_batches = ocio_gpu.BatchesAwaitingTheirGpuTimes()
+    grade_program = _GradeProgram(
+        gpu_full, primary, tone, hand_on, NodeOutputTextureRing(PICTURE_FORMAT, _DRAWN_AND_SAMPLED_USAGE)
+    )
 
     def grade_one_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
-        frame = video.read()
+        frame = grade_program.pictures.picture_to_name(video.read())
         if frame is None:
             return
         controls = GradeControls.within_range(
@@ -409,47 +559,10 @@ def ColorGrade(
             highlights=highlights.get(),
             look_strength=look_strength.get(),
         )
-        extent = (frame.width, frame.height)
-        gpu = frame_ctx.gpu_limited_access
-        passes: "list[tuple[ocio_gpu.OcioGpuTransform, float]]" = []
-        if not controls.primary_is_neutral:
-            set_primary_values(primary, controls)
-            passes.append((primary, 1.0))
-        if not controls.tone_is_neutral:
-            set_tone_values(tone, controls)
-            passes.append((tone, 1.0))
-        chosen_look = look_pass.get().transform
-        if chosen_look is not None and controls.look_strength > 0.0:
-            passes.append((chosen_look, controls.look_strength))
-
-        # One submission for the frame's copy and passes: one round trip, however many.
-        with gpu.pass_list() as frame_passes:
-            # Held by the engine, and read only inside the frame's pass list: the next frame's
-            # list, on the engine's one queue, lands the next frame only once the GPU has read
-            # this one.
-            landed = frame_passes.transient(LANDING, frame.width, frame.height, PICTURE_FORMAT, _SAMPLED_USAGE)
-            output = frame_passes.export(output_ring, frame.width, frame.height)
-            picture: Any = landed
-            frame_passes.copy(frame.surface_id, landed, name=LANDING_COPY)
-            for index, (transform, strength) in enumerate(passes):
-                target = frame_passes.transient(
-                    BETWEEN_PASSES[index % 2], frame.width, frame.height, BETWEEN_PASSES_FORMAT, _DRAWN_AND_SAMPLED_USAGE
-                )
-                arguments = transform.draw_arguments(picture, target, extent, strength)
-                frame_passes.draw(transform.kernel, **arguments, name="grade")
-                picture = target
-            frame_passes.draw(
-                hand_on, bindings={"picture": picture}, color_targets=[output], extent=extent, vertex_count=3, name="hand on"
-            )
-        for passes in grade_batches.gpu_times_of_each_pass_arrived_with(frame_passes):
-            landing = [milliseconds for name, milliseconds in passes if name == LANDING_COPY]
-            if landing:
-                frame_ctx.report_timing(LANDING_COPY, sum(landing))
-            frame_ctx.report_timing(
-                GRADE_TIMING, sum(milliseconds for name, milliseconds in passes if name != LANDING_COPY)
-            )
-        graded.write(
-            TextureToWrite.of_texture(frame_passes.exported(output_ring), frame.color), timestamp_ns=frame.timestamp_ns
-        )
+        graded_picture = grade_program.grade(frame_ctx, frame, controls, look_pass.get().transform)
+        if graded_picture is None:
+            return
+        picture, graded_from = graded_picture
+        graded.write(TextureToWrite.of_texture(picture, graded_from.color), timestamp_ns=graded_from.timestamp_ns)
 
     return grade_one_frame

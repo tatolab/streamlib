@@ -193,6 +193,30 @@ impl FrameProgramsOfOneHelper {
             .lock_what_it_holds(held_by_a_tick)
     }
 
+    /// Have each program resolved against a registration the helper has
+    /// released run no more, letting go of the frames its imports last read:
+    /// one never ticked again would keep them from their producers. A tick
+    /// under way is submitted first, without the members its compile waits
+    /// for.
+    pub(crate) fn invalidate_each_resolved_against_a_registration_released(
+        &self,
+        registry: &EscalateHandleRegistry,
+    ) {
+        let programs: Vec<_> = self.locked_by_program_id().values().cloned().collect();
+        for program in programs {
+            let mut program = self.lock_what_a_tick_holds(&program);
+            let FrameProgramRetained {
+                name,
+                current,
+                invalidated,
+                ..
+            } = &mut *program;
+            if let Some(current) = current {
+                invalidate_once_a_registration_was_released(name, current, invalidated, registry);
+            }
+        }
+    }
+
     /// Let go of every program, as the helper's teardown does.
     pub(crate) fn let_go_of_every_program(&self) {
         self.locked_by_program_id().clear();
@@ -287,6 +311,40 @@ impl FrameProgramsOfOneHelper {
         self.locked_names_held_by_program_id()
             .insert(program_id, names);
     }
+}
+
+/// Have `current`, the declaration the program `name` runs, run no more once
+/// a registration it was resolved against was released: `invalidated` names it
+/// from then on, and every version it leased is held on only by the
+/// submissions still reading it.
+fn invalidate_once_a_registration_was_released(
+    name: &str,
+    current: &mut FrameProgramOfOneEpoch,
+    invalidated: &mut Option<DeltaRefused>,
+    registry: &EscalateHandleRegistry,
+) {
+    if invalidated.is_some() {
+        return;
+    }
+    let Some(released) = current.resolved.a_registration_released_since(registry) else {
+        return;
+    };
+    tracing::debug!(
+        program = name,
+        ?released,
+        "a frame program runs no more: a registration it was resolved against was released"
+    );
+    current.imported_versions_leased.let_go_of_every_version();
+    *invalidated = Some(match released {
+        RegistrationReleased::ComputeKernel { pass, .. } => {
+            DeltaRefused::naming_the_pass(FrameProgramTickRefusal::KernelReleased, Some(pass))
+        }
+        RegistrationReleased::OneOff { resource, .. } => DeltaRefused {
+            refusal: FrameProgramTickRefusal::ResourceReleased,
+            pass: None,
+            subject: Some(resource),
+        },
+    });
 }
 
 fn locked(program: &Mutex<FrameProgramRetained>) -> MutexGuard<'_, FrameProgramRetained> {
@@ -386,7 +444,7 @@ fn retain_a_declaration(
         if let Some(latest_declaration) = latest_declaration
             && latest_declaration.epoch == latest.epoch
             && latest_declaration.declared_as == declared_as
-            && kept.invalidated.is_none()
+            && (kept.pending.is_some() || kept.invalidated.is_none())
             && latest_declaration
                 .resolved
                 .a_registration_released_since(registry)
@@ -703,28 +761,7 @@ fn the_tick_answered(
             FrameProgramTickRefusal::RunRefused,
         )));
     }
-    if invalidated.is_none()
-        && let Some(released) = current.resolved.a_registration_released_since(registry)
-    {
-        tracing::warn!(
-            program = name.as_str(),
-            ?released,
-            "a frame program runs no more: a registration it was resolved against was released"
-        );
-        // A program that runs no more names no version: what it leased is
-        // held on only by the submissions still reading it.
-        current.imported_versions_leased.let_go_of_every_version();
-        *invalidated = Some(match released {
-            RegistrationReleased::ComputeKernel { pass, .. } => {
-                DeltaRefused::naming_the_pass(FrameProgramTickRefusal::KernelReleased, Some(pass))
-            }
-            RegistrationReleased::OneOff { resource, .. } => DeltaRefused {
-                refusal: FrameProgramTickRefusal::ResourceReleased,
-                pass: None,
-                subject: Some(resource),
-            },
-        });
-    }
+    invalidate_once_a_registration_was_released(name, current, invalidated, registry);
     if let Some(invalidated) = *invalidated {
         return with_the_latest_epoch(
             invalidated.written_into(answer(FrameProgramTickOutcome::Invalidated)),

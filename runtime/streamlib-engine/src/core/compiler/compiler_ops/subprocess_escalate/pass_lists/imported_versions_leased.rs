@@ -23,11 +23,11 @@
 //! names or is refused: a stepped clock draws the same pictures every time,
 //! and no older one passes for the one it waited for.
 //!
-//! A program a released registration invalidates lets go of its leases
-//! lazily: at its next delta, which finds it invalidated or installs the
-//! declaration replacing it, or as its helper is torn down. The release alone
-//! does not reach the program, so until one of those the version each import
-//! last named stays leased, keeping that one slot from its producer.
+//! A program resolved against a compute kernel lets go of its leases as the
+//! helper releases the kernel's last registration. One resolved against a
+//! one-off the helper releases lets go of them lazily: at its next delta,
+//! which finds it invalidated or installs the declaration replacing it, or as
+//! its helper is torn down.
 
 use std::sync::Arc;
 
@@ -238,9 +238,7 @@ impl ImportedVersionsLeasedByEachSlot {
     }
 
     /// Let go of every version leased, as a program that runs no more names
-    /// none; each is held on only by the submissions still reading it. Called
-    /// by the first delta finding the program invalidated, not by the release
-    /// that invalidated it.
+    /// none; each is held on only by the submissions still reading it.
     pub(super) fn let_go_of_every_version(&mut self) {
         self.by_import.clear();
     }

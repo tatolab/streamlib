@@ -4,8 +4,9 @@
 use super::*;
 
 /// No cause of a node's failure asks for its playback to be restarted: each says to fix the
-/// code, change an input, fix a link, wait while the runtime retries, or, for a capture
-/// device whose access was never asked for, close and open the project, which asks.
+/// code, change an input, fix a link, wait while the runtime retries, for a capture
+/// device whose access was never asked for, close and open the project, which asks, or, for a
+/// lost GPU, restart the runtime.
 ///
 /// Mental-revert: a cause whose kind keeps `restart_the_playback` fails here by name.
 #[test]
@@ -20,6 +21,7 @@ fn no_cause_of_a_nodes_failure_asks_for_its_playback_to_be_restarted() {
                     | DiagnosticRecoveryOnTheWire::FixTheLink
                     | DiagnosticRecoveryOnTheWire::WaitWhileTheRuntimeRetries
                     | DiagnosticRecoveryOnTheWire::CloseAndOpenTheProject
+                    | DiagnosticRecoveryOnTheWire::RestartTheRuntime
             ),
             "{cause:?} takes {recovery:?}"
         );
@@ -47,5 +49,25 @@ fn the_runtime_retries_the_causes_outside_the_graph() {
             NodeFailureCause::DeviceRefused(WhyTheDeviceRefused::NotPermitted),
             NodeFailureCause::DeviceRefused(WhyTheDeviceRefused::ListNotRead),
         ]
+    );
+}
+
+/// The lost GPU alone asks for the runtime to be restarted, and a node that said it failed still
+/// asks for a changed input.
+///
+/// Mental-revert: the lost GPU answered as `node_failed_itself` tells the person to change an
+/// input, which does nothing on a lost GPU.
+#[test]
+fn the_lost_gpu_alone_asks_for_the_runtime_to_be_restarted() {
+    let asking_for_a_restart: Vec<NodeFailureCause> = NodeFailureCause::EVERY
+        .into_iter()
+        .filter(|cause| {
+            cause.on_the_wire().recovery() == DiagnosticRecoveryOnTheWire::RestartTheRuntime
+        })
+        .collect();
+    assert_eq!(asking_for_a_restart, vec![NodeFailureCause::TheGpuIsLost]);
+    assert_eq!(
+        NodeFailureCause::FailedItself.on_the_wire().recovery(),
+        DiagnosticRecoveryOnTheWire::ChangeAnInput
     );
 }
