@@ -793,6 +793,11 @@ export interface GraphOnTheWire {
    */
   clock?: ProjectClockSpec | null;
   /**
+   * The most frames each node of the project may have on the GPU at once: a spec key. Absent
+   * when the project names none and runs with 2.
+   */
+  graphics_frames_in_flight?: GraphicsFramesInFlight | null;
+  /**
    * Whether this is an open project's graph, whose root places each of its comps: a spec
    * key. Absent for any other graph.
    */
@@ -913,6 +918,8 @@ export interface ProjectBeat {
 export type ProjectBeatSource = {
   node: string;
 } | "presenter";
+
+export type GraphicsFramesInFlight = 1 | 2;
 
 /**
  * A top-level comp an open project's root leaves out, since its document does not read, so the
@@ -7028,6 +7035,7 @@ export interface ControlContractComponents {
   ProjectClockSpec: ProjectClockSpec;
   ProjectBeat: ProjectBeat;
   ProjectBeatSource: ProjectBeatSource;
+  GraphicsFramesInFlight: GraphicsFramesInFlight;
   CompThatDoesNotRead: CompThatDoesNotRead;
   GraphNodeOnTheWire: GraphNodeOnTheWire;
   GraphNodeKindOnTheWire: GraphNodeKindOnTheWire;
@@ -8307,7 +8315,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 3;
+export declare const CONTROL_CONTRACT_REVISION: 4;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

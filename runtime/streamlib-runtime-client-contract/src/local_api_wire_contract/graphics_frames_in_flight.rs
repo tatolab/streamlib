@@ -71,9 +71,9 @@ impl schemars::JsonSchema for GraphicsFramesInFlight {
 
     fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
         schemars::json_schema!({
-            "type": "integer",
-            "minimum": 1,
-            "maximum": Self::MOST,
+            "oneOf": (1..=Self::MOST)
+                .map(|frames| serde_json::json!({ "type": "integer", "const": frames }))
+                .collect::<Vec<_>>(),
         })
     }
 }

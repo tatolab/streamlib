@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 3
+    "x-contract-revision": 4
   },
   "methods": [
     {
@@ -9278,6 +9278,17 @@
             ],
             "description": "The clock the project runs on, tagged by its `mode`: a spec key. Absent when it runs on\nreal time at the default beat, driven by its own timer."
           },
+          "graphics_frames_in_flight": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphicsFramesInFlight"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The most frames each node of the project may have on the GPU at once: a spec key. Absent\nwhen the project names none and runs with 2."
+          },
           "project_root": {
             "type": "boolean",
             "description": "Whether this is an open project's graph, whose root places each of its comps: a spec\nkey. Absent for any other graph."
@@ -9502,6 +9513,18 @@
           }
         ],
         "description": "The source a real clock names for its beat, written `{\"node\": \"<node name>\"}` or\n`\"presenter\"`.\n\nWhile the source delivers, each of its frames is one tick of the beat. While it delivers\nnothing, before its first frame or once it falls silent, the beat's own timer drives the\nticks at the beat's rate, counted on from the source's last tick."
+      },
+      "GraphicsFramesInFlight": {
+        "oneOf": [
+          {
+            "type": "integer",
+            "const": 1
+          },
+          {
+            "type": "integer",
+            "const": 2
+          }
+        ]
       },
       "CompThatDoesNotRead": {
         "type": "object",

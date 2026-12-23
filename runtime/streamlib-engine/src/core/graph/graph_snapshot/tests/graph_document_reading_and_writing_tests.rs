@@ -430,7 +430,7 @@ fn a_key_this_runtime_does_not_read_is_refused_naming_it_and_where_it_sits() {
             serde_json::json!({"nodes": [], "linkz": []}),
             [
                 "the graph carries the key `linkz`",
-                "`asset`, `display_name`, `project_id`, `clock`, `project_root`, `comps_that_do_not_read`, `nodes`, `links`, `groups` and `studio`",
+                "`asset`, `display_name`, `project_id`, `clock`, `graphics_frames_in_flight`, `project_root`, `comps_that_do_not_read`, `nodes`, `links`, `groups` and `studio`",
             ],
         ),
         (

@@ -13,6 +13,9 @@ use super::retained_frame_program_under_test::{
     a_draw_pass, a_drawn_sampled_and_copied_shape, a_fixed_square, a_program, a_registered_texture,
     a_surface, taking_its_color_per_frame, with_the_color,
 };
+use super::{
+    INVERT_SAMPLED_INPUT_FRAGMENT_SLANG, register_from_slang, register_graphics_kernel_or_panic,
+};
 use crate::core::compiler::compiler_ops::subprocess_escalate::handle_lifecycle::release_everything_a_torn_down_helper_held;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDeclareFrameProgram, EscalateRequestFrameProgramResource,
@@ -58,6 +61,20 @@ fn a_chain_into(
     )
 }
 
+/// `helper`, its inverting kernel holding a descriptor set for each of a
+/// chain's passes in both frames in flight.
+fn drawing_chains(mut helper: HelperDeclaringPrograms) -> HelperDeclaringPrograms {
+    let mut registration = register_from_slang(
+        "retained-invert-of-a-chain",
+        INVERT_SAMPLED_INPUT_FRAGMENT_SLANG,
+    );
+    registration.descriptor_sets_in_flight = 2 * TRANSIENTS_OF_A_CHAIN.len() as u32;
+    helper.invert =
+        register_graphics_kernel_or_panic(&helper.sandbox, &helper.registry, registration)
+            .handle_id;
+    helper
+}
+
 /// How many textures the transients of the nodes over `helper`'s GPU hold.
 fn transient_textures_held(helper: &HelperDeclaringPrograms) -> usize {
     helper
@@ -77,8 +94,12 @@ fn transient_textures_held(helper: &HelperDeclaringPrograms) -> usize {
 #[test]
 fn two_nodes_draw_through_the_two_textures_one_needs() {
     let project = ProjectWithNodesOnTheBeat::stepping(&[]);
-    let [one, other] = ["one_chain", "other_chain"]
-        .map(|node| HelperDeclaringPrograms::of_the_node_over(node, project.gpu.limited_access()));
+    let [one, other] = ["one_chain", "other_chain"].map(|node| {
+        drawing_chains(HelperDeclaringPrograms::of_the_node_over(
+            node,
+            project.gpu.limited_access(),
+        ))
+    });
     let _shown = [
         a_registered_texture(&one.sandbox, "one-shown", SIDE),
         a_registered_texture(&other.sandbox, "other-shown", SIDE),
@@ -123,6 +144,7 @@ fn two_nodes_of_one_compile_draw_their_own_pictures_through_shared_textures() {
     let project = ProjectWithNodesOnTheBeat::stepping(&[("a_chain", 0), ("b_chain", 0)]);
     let nodes = ["a_chain", "b_chain"].map(|node| {
         let (helper, worker) = a_helper_and_its_worker(node, &project, |tick| tick);
+        let helper = drawing_chains(helper);
         let shown = format!("{node}-shown");
         let texture = a_registered_texture(&helper.sandbox, &shown, SIDE);
         let kept = helper.declare_ok(a_chain_into(&helper, &shown));

@@ -163,7 +163,7 @@ fn a_transient_a_frame_may_not_draw_whole_first_keeps_a_texture_of_its_own() {
     ] {
         assert_eq!(
             held_under(a_program(the_transients_of_a_chain(), draws)),
-            ["first", "second", "third", "second"],
+            ["first", "second", "third", "first"],
             "{why}"
         );
     }
@@ -174,7 +174,7 @@ fn a_transient_a_frame_may_not_draw_whole_first_keeps_a_texture_of_its_own() {
     draws[2].render_area = fixed(32, 32);
     assert_eq!(
         held_under(a_program(another_size, draws)),
-        ["first", "second", "third", "second"]
+        ["first", "second", "third", "first"]
     );
 }
 
