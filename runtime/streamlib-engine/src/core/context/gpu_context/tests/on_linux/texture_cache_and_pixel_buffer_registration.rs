@@ -225,7 +225,7 @@ fn test_register_texture_left_as_round_trip() {
     );
 
     // Update flow — consumer barriers transition + advance layout.
-    registration.note_the_access_left(TextureAccessLeft::visible_to_every_later_command(
+    registration.note_the_access_a_write_left(TextureAccessLeft::visible_to_every_later_command(
         VulkanLayout::TRANSFER_SRC_OPTIMAL,
     ));
     let registration2 = gpu

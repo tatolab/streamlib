@@ -299,9 +299,9 @@ impl GpuContext {
         // and publishes the layout before its value; answered once it has
         // completed.
         let Some(image) = registration.texture().vulkan_inner().image() else {
-            registration.note_the_access_left(TextureAccessLeft::visible_to_every_later_command(
-                layout_the_helper_released_in,
-            ));
+            registration.note_the_access_a_write_left(
+                TextureAccessLeft::visible_to_every_later_command(layout_the_helper_released_in),
+            );
             return Ok(());
         };
         let submitted = self.submit_a_write_of_registered_textures(
@@ -316,7 +316,7 @@ impl GpuContext {
                 )
             },
             |_| {
-                registration.note_the_access_left(
+                registration.note_the_access_a_write_left(
                     TextureAccessLeft::visible_to_every_later_command(
                         layout_the_helper_released_in,
                     ),
@@ -489,8 +489,9 @@ impl GpuContext {
         self.pixel_buffer_pool_manager.get_from_cache(surface_id)
     }
 
-    /// Note what a submission left the texture registered for `surface_id`
-    /// in. No-op if the surface_id isn't in the cache.
+    /// Note what a submission writing the texture registered for `surface_id`
+    /// left it in, the texture whole: every level and layer counts as written
+    /// from here on. No-op if the surface_id isn't in the cache.
     /// Used by producers after a layout transition (e.g.
     /// [`TextureRing`](crate::core::context::TextureRing)'s per-frame
     /// copy ends in `SHADER_READ_ONLY_OPTIMAL`).
@@ -505,7 +506,7 @@ impl GpuContext {
             .lock()
             .get(pool_slot_key_of_surface_id(id))
         {
-            reg.note_the_access_left(access_left);
+            reg.note_the_access_a_write_left(access_left);
         }
     }
 
