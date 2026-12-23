@@ -254,10 +254,16 @@ impl OnePassOverASurface {
 
     /// A clear of the one level of `surface_id` to `color`.
     pub(crate) fn clearing(gpu: &GpuContext, surface_id: &str, color: [f32; 4]) -> Self {
+        Self::clearing_each(gpu, &[surface_id], color)
+    }
+
+    /// A clear of the one level of each of `surface_ids` to `color`, a pass
+    /// each.
+    pub(crate) fn clearing_each(gpu: &GpuContext, surface_ids: &[&str], color: [f32; 4]) -> Self {
         Self::clearing_in(
             PassListBoundForOneSubmission::default(),
             gpu,
-            surface_id,
+            surface_ids,
             color,
         )
     }
@@ -286,34 +292,36 @@ impl OnePassOverASurface {
                 },
             }),
         );
-        Self::clearing_in(bound, gpu, surface_id, color)
+        Self::clearing_in(bound, gpu, &[surface_id], color)
     }
 
     fn clearing_in(
         mut bound: PassListBoundForOneSubmission,
         gpu: &GpuContext,
-        surface_id: &str,
+        surface_ids: &[&str],
         color: [f32; 4],
     ) -> Self {
-        let registration = gpu
-            .producer_registered_texture_for_surface_id(surface_id)
-            .expect("the cleared surface is registered");
-        let cleared =
-            bound.resource_of_the_surface(surface_id, BoundResource::Texture(registration));
-        bound
-            .push(PassDeclaration {
-                name: "clear the surface".to_owned(),
-                kind: PassKind::Clear(ClearValue::Color(color)),
-                accesses: vec![
-                    ResourceAccess::of(
-                        cleared,
-                        AccessUsage::TransferDestination,
-                        PassStages::TRANSFER,
-                    )
-                    .of_subresources(SubresourceRange::level_of_layer(0, 0)),
-                ],
-            })
-            .expect("the clear is declared");
+        for surface_id in surface_ids {
+            let registration = gpu
+                .producer_registered_texture_for_surface_id(surface_id)
+                .expect("the cleared surface is registered");
+            let cleared =
+                bound.resource_of_the_surface(surface_id, BoundResource::Texture(registration));
+            bound
+                .push(PassDeclaration {
+                    name: "clear the surface".to_owned(),
+                    kind: PassKind::Clear(ClearValue::Color(color)),
+                    accesses: vec![
+                        ResourceAccess::of(
+                            cleared,
+                            AccessUsage::TransferDestination,
+                            PassStages::TRANSFER,
+                        )
+                        .of_subresources(SubresourceRange::level_of_layer(0, 0)),
+                    ],
+                })
+                .expect("the clear is declared");
+        }
         Self::lowered_from(gpu, &bound, None)
     }
 

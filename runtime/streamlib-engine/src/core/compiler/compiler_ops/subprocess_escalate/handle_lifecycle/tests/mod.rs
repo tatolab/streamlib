@@ -96,7 +96,7 @@ fn next_node_output_frame_of_width_over_the_escalate_op(
     match handle_escalate_op(
         sandbox,
         registry,
-        &WhatAHelperPlacedNodeReaches::default(),
+        &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
         EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
             depth: None,
             mip_level_count: None,

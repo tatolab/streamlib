@@ -230,7 +230,7 @@ fn an_acquisition_at_the_budget_refuses_at_once_and_never_waits() {
                 let answer = handle_id_or_refusal_of(super::super::super::handle_escalate_op(
                     &requesting_sandbox,
                     &requesting_registry,
-                    &WhatAHelperPlacedNodeReaches::default(),
+                    &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
                     request,
                 ));
                 if answer_tx
@@ -704,7 +704,7 @@ fn an_acquire_of_a_texture_a_frame_program_copies_into_is_counted_under_its_own_
         handle_id_or_refusal_of(super::super::super::handle_escalate_op(
             &sandbox,
             &registry,
-            &WhatAHelperPlacedNodeReaches::default(),
+            &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
             EscalateRequest::AcquireTexture(request),
         ))
     };
@@ -823,7 +823,7 @@ fn acquire_a_one_off_64x32_rgba8_unorm_texture_over_the_escalate_op(
     handle_id_or_refusal_of(super::super::super::handle_escalate_op(
         sandbox,
         registry,
-        &WhatAHelperPlacedNodeReaches::default(),
+        &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
         a_one_off_64x32_rgba8_unorm_texture_request(),
     ))
 }

@@ -239,9 +239,7 @@ pub(crate) fn handle_escalate_op(
         EscalateRequest::AcquireTexture(req) => Some(acquisition::handle_acquire_texture(
             sandbox,
             registry,
-            what_the_node_reaches
-                .process_id_of_the_helper
-                .unwrap_or_else(std::process::id),
+            what_the_node_reaches.process_id_of_the_helper,
             rid,
             req,
         )),

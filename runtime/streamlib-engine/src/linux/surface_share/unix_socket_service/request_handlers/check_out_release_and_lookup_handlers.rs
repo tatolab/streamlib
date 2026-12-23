@@ -89,10 +89,7 @@ pub(in crate::linux::surface_share::unix_socket_service) fn handle_check_out(
     }
     let mut response = surface_share_check_out_metadata(state, surface_id, checkout);
     let the_process_asking_acquired_it_to_write = state.engine_gpu().and_then(|engine_gpu| {
-        engine_gpu.whether_the_process_acquired_the_surface_to_write(
-            surface_id,
-            peer_process_id.unwrap_or_default(),
-        )
+        engine_gpu.whether_the_process_acquired_the_surface_to_write(surface_id, peer_process_id)
     });
     if let Some(the_process_asking_acquired_it_to_write) = the_process_asking_acquired_it_to_write {
         response[SURFACE_SHARE_THE_PROCESS_ASKING_ACQUIRED_IT_TO_WRITE_FIELD] =

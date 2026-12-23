@@ -615,9 +615,10 @@ fn refuse_a_target_this_process_did_not_acquire_to_write(
         return Ok(());
     }
     Err(ConsumerRhiError::Gpu(format!(
-        "texture {surface_id:?} cannot be a render target: it was checked out, not acquired to \
-         draw into, and its producer may be writing it. Acquire a texture with render_attachment \
-         usage from this node's context, draw into that one, and read {surface_id:?} as an input"
+        "texture {surface_id:?} cannot be a render target: a texture can be drawn into only by \
+         the process that acquired it, and this process did not acquire it. Acquire a texture \
+         with render_attachment usage in the process that draws, and draw into that one; \
+         {surface_id:?} can be read here as an input"
     )))
 }
 
@@ -738,14 +739,24 @@ mod tests {
             .to_string();
         assert!(
             refusal.contains("\"another-nodes-frame\" cannot be a render target")
-                && refusal.contains("Acquire a texture"),
+                && refusal.contains("only by the process that acquired it")
+                && refusal.contains("in the process that draws"),
             "{refusal}"
         );
     }
 
     #[test]
     fn a_render_target_is_refused_only_where_the_answer_says_this_process_did_not_acquire_it() {
-        assert!(refuse_a_target_this_process_did_not_acquire_to_write("s", Some(false)).is_err());
+        let refusal = refuse_a_target_this_process_did_not_acquire_to_write("s", Some(false))
+            .expect_err("a texture another process acquired is refused")
+            .to_string();
+        for told in [
+            "\"s\" cannot be a render target",
+            "a texture can be drawn into only by the process that acquired it",
+            "Acquire a texture with render_attachment usage in the process that draws",
+        ] {
+            assert!(refusal.contains(told), "{refusal:?} does not say {told:?}");
+        }
         assert!(refuse_a_target_this_process_did_not_acquire_to_write("s", Some(true)).is_ok());
         assert!(refuse_a_target_this_process_did_not_acquire_to_write("s", None).is_ok());
     }

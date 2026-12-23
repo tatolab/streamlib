@@ -35,6 +35,8 @@ use crate::core::media_clock::MediaClock;
 use crate::core::nodes::DynGeneratedNode;
 use crate::core::runtime::{ProjectEnvironment, ShutdownEscalationOfOneProject};
 
+#[cfg(target_os = "linux")]
+mod a_texture_a_helper_acquires_is_recorded_under_its_process_tests;
 mod helper_process_command_and_wiring_tests;
 mod helper_process_lifetime_tests;
 mod threads_of_its_torn_down_bridges_tests;

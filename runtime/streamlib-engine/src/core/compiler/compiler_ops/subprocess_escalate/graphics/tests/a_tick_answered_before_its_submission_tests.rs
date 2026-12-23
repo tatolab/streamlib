@@ -166,6 +166,56 @@ fn a_tick_failing_once_answered_signals_its_value_and_has_the_next_refused_once(
         Some(FrameProgramTickRefusal::RunRefused),
         "a tick answered after the submission is refused itself"
     );
+    assert_the_failed_tick_left_no_reader_waiting_and_is_told_of_once(
+        &project,
+        &early,
+        &held,
+        reached_before,
+    );
+}
+
+/// The first tick fails while it is recorded, its answer given already, and
+/// the rest of its compile runs.
+///
+/// Fail-without-fix: keep the values of a list refused while it is recorded,
+/// and its readers wait for good.
+#[test]
+fn a_tick_whose_recording_fails_once_answered_signals_its_value_and_has_the_next_refused_once() {
+    let (project, early, held) = two_members_of_one_compile();
+    let reached_before = early.value_its_target_reached();
+    let ticked = tick_with_the_rest_held(
+        &held,
+        3,
+        || {
+            early
+                .helper
+                .sandbox
+                .host_inner()
+                .refuse_the_next_recording_of_a_list_of_a_compile();
+            early.tick_on_its_thread(3, GREEN)
+        },
+        || (),
+    );
+    assert!(ticked.while_the_rest_was_held, "the tick is answered early");
+    assert_it_ran(&ticked.answered);
+    assert_it_ran(&ticked.the_rest_answered);
+    assert_the_failed_tick_left_no_reader_waiting_and_is_told_of_once(
+        &project,
+        &early,
+        &held,
+        reached_before,
+    );
+}
+
+/// Assert the value of `early`'s tick, which failed once answered, is
+/// signaled past `reached_before`, and the tick counted; that `early`'s next
+/// tick is refused for it, and that both members draw on after it.
+fn assert_the_failed_tick_left_no_reader_waiting_and_is_told_of_once(
+    project: &ProjectWithNodesOnTheBeat,
+    early: &MemberOnTheBeat,
+    held: &MemberOnTheBeat,
+    reached_before: u64,
+) {
     assert!(
         comes_to_hold(A_VALUE_IS_SIGNALED_WITHIN, || {
             early.value_its_target_reached() > reached_before
@@ -302,6 +352,44 @@ fn a_tick_no_value_is_reserved_for_is_answered_once_it_is_submitted() {
     early
         .helper
         .assert_every_pixel_of_is(&early.surface_id, GREEN_RGBA, "the tick draws");
+}
+
+/// A helper acquired one of the two surfaces a list writes, to write it
+/// itself: the list takes its values as it is submitted, and nothing else goes
+/// to the queue.
+///
+/// Fail-without-fix: reserve a value on each surface until one takes none, and
+/// the one before it is given up by a submission of its own.
+#[test]
+fn a_list_writing_a_surface_no_value_is_reserved_on_makes_only_its_own_submission() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let gpu = sandbox.host_inner();
+    for (written, acquired) in [
+        (["first-of-two", "acquired-second"], 1),
+        (["acquired-first", "second-of-two"], 0),
+    ] {
+        let _pictures = written.map(|surface_id| {
+            a_square_picture_whose_writes_signal(&sandbox, surface_id, SIDE_OF_THE_PAINTING)
+        });
+        completion_timeline_of(gpu, written[acquired])
+            .note_the_helper_process_may_signal_it(ANOTHER_HELPERS_PROCESS_ID);
+        let mut clear = OnePassOverASurface::clearing_each(gpu, &written, GREEN);
+        let submissions_before = gpu.queue_submission_count();
+        let mut answered = false;
+        let prepared = clear.prepared_once_its_values_are_reserved(&mut |_| answered = true);
+        for ran in clear.finish_together(vec![prepared]) {
+            ran.expect("the clear is submitted and completes");
+        }
+        assert!(!answered, "a value is reserved on {}", written[acquired]);
+        assert_eq!(
+            gpu.queue_submission_count() - submissions_before,
+            1,
+            "the list writing {written:?} goes to the queue alone"
+        );
+    }
 }
 
 /// Fail-without-fix: reserve the values before taking the lock, and a

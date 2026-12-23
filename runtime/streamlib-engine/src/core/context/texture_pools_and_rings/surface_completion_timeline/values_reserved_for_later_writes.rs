@@ -173,6 +173,12 @@ impl SurfaceCompletionTimeline {
         }))
     }
 
+    /// Whether a value can be reserved on the timeline: no other process may
+    /// signal it, and no write is reserved on it already.
+    pub(crate) fn takes_a_reservation(&self) -> bool {
+        !self.another_process_may_signal_it() && !self.a_write_is_reserved()
+    }
+
     /// Whether a value is reserved for a write not submitted yet.
     pub(crate) fn a_write_is_reserved(&self) -> bool {
         self.values.lock().latest_reserved_for_a_write().is_some()

@@ -466,7 +466,7 @@ fn a_depth_target_from_the_acquire_op_draws_and_is_released_with_its_handle() {
     let depth_surface_id = match handle_escalate_op(
         &sandbox,
         &registry,
-        &WhatAHelperPlacedNodeReaches::default(),
+        &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
         EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
             depth: None,
             mip_level_count: None,

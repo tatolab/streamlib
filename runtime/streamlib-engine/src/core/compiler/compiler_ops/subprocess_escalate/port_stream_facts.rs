@@ -59,13 +59,24 @@ pub(crate) struct WhatAHelperPlacedNodeReaches {
     /// The clock of the node's project, whose compile point compiles the node's frame program
     /// ticks while the node is on its beat; `None` for a helper no node's context spawned.
     pub(crate) project_clock_of_the_node: Option<Arc<crate::core::context::ProjectClock>>,
-    /// The process the node's helper runs in; `None` for one answered in this process, as a
-    /// test's is.
+    /// The process the node's helper runs in; `None` until it is spawned, and a texture asked
+    /// for on it is refused.
     pub(crate) process_id_of_the_helper: Option<u32>,
     /// What the engine reads from the helper's process over all of its sockets.
     pub(crate) bytes_read_from_the_helper: Arc<BytesReadFromAHelperProcess>,
     /// Noted at the helper's first request of the GPU.
     pub(crate) works_on_the_gpu: WhetherANodeWorksOnTheGpu,
+}
+
+#[cfg(test)]
+impl WhatAHelperPlacedNodeReaches {
+    /// What a helper reaches whose requests a test makes from this process.
+    pub(crate) fn of_a_helper_answered_in_this_process() -> Self {
+        Self {
+            process_id_of_the_helper: Some(std::process::id()),
+            ..Self::default()
+        }
+    }
 }
 
 /// Replace the stream facts the helper's output port carries.

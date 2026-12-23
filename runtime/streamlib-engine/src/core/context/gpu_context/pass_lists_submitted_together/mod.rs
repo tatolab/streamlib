@@ -225,45 +225,46 @@ impl GpuContext {
             }
             None => ValuesReservedByAPassList::default(),
         };
-        let prepared = self
-            .an_idle_pass_list_recorder_for(passes)
-            .and_then(|recorder| {
-                let mut through = WhatAPassListSubmitsThrough {
-                    recorder,
-                    slots,
-                    reserved: reserved.clone(),
-                    writes: None,
-                };
-                match plan {
-                    PassListPlan::Planned(planned) => {
-                        match record_to_submit_with_others(
-                            &mut through.recorder,
-                            passes,
-                            &through.slots,
-                            &planned,
-                        ) {
-                            Ok(timed_passes_in_the_order_marked) => Ok(
-                                HowAPassListWasPrepared::Recorded(Box::new(PassListRecorded {
-                                    through,
-                                    planned,
-                                    timed_passes_in_the_order_marked,
-                                })),
-                            ),
-                            Err(refusal) => {
-                                self.hand_a_pass_list_recorder_that_submitted_nothing_back(
-                                    through.recorder,
-                                );
-                                Err(refusal)
-                            }
+        let recorder = self.an_idle_pass_list_recorder_for(passes);
+        #[cfg(all(test, target_os = "linux"))]
+        let recorder = self.refused_where_a_test_refuses_the_recording(recorder);
+        let prepared = recorder.and_then(|recorder| {
+            let mut through = WhatAPassListSubmitsThrough {
+                recorder,
+                slots,
+                reserved: reserved.clone(),
+                writes: None,
+            };
+            match plan {
+                PassListPlan::Planned(planned) => {
+                    match record_to_submit_with_others(
+                        &mut through.recorder,
+                        passes,
+                        &through.slots,
+                        &planned,
+                    ) {
+                        Ok(timed_passes_in_the_order_marked) => Ok(
+                            HowAPassListWasPrepared::Recorded(Box::new(PassListRecorded {
+                                through,
+                                planned,
+                                timed_passes_in_the_order_marked,
+                            })),
+                        ),
+                        Err(refusal) => {
+                            self.hand_a_pass_list_recorder_that_submitted_nothing_back(
+                                through.recorder,
+                            );
+                            Err(refusal)
                         }
                     }
-                    PassListPlan::RefusedAsItsImagesStood(refused) => {
-                        Ok(HowAPassListWasPrepared::RefusedAsItsImagesStood(Box::new(
-                            PassListToPlanAgain { through, refused },
-                        )))
-                    }
                 }
-            });
+                PassListPlan::RefusedAsItsImagesStood(refused) => {
+                    Ok(HowAPassListWasPrepared::RefusedAsItsImagesStood(Box::new(
+                        PassListToPlanAgain { through, refused },
+                    )))
+                }
+            }
+        });
         if prepared.is_err() {
             self.let_go_of_the_reservations(&reserved);
         }
@@ -552,6 +553,31 @@ impl GpuContext {
     pub(crate) fn refuse_the_next_submission_of_lists_together(&self) {
         self.the_next_submission_of_lists_together_is_refused
             .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Refuse the next recording of a pass list of a compile, before anything
+    /// of it is recorded.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn refuse_the_next_recording_of_a_list_of_a_compile(&self) {
+        self.the_next_recording_of_a_list_of_a_compile_is_refused
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    fn refused_where_a_test_refuses_the_recording(
+        &self,
+        recorder: Result<RhiCommandRecorder>,
+    ) -> Result<RhiCommandRecorder> {
+        if !self
+            .the_next_recording_of_a_list_of_a_compile_is_refused
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
+            return recorder;
+        }
+        self.hand_a_pass_list_recorder_that_submitted_nothing_back(recorder?);
+        Err(Error::GpuError(
+            "a test refused the recording of a list of a compile".into(),
+        ))
     }
 }
 

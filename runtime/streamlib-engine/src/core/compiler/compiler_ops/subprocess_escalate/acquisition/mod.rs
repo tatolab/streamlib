@@ -109,12 +109,13 @@ pub(super) fn handle_acquire_pixel_buffer(
     }
 }
 
-/// Hand the helper running in the process `helper_process_id` the texture
-/// `request` describes, which only that process's own renderer may draw into.
+/// Hand the helper running in the process `process_id_of_the_helper` the
+/// texture `request` describes, which only that process's own renderer may draw
+/// into; refused where no process is recorded for the helper.
 pub(super) fn handle_acquire_texture(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
-    helper_process_id: u32,
+    process_id_of_the_helper: Option<u32>,
     rid: String,
     request: EscalateRequestAcquireTexture,
 ) -> EscalateResponse {
@@ -184,6 +185,14 @@ pub(super) fn handle_acquire_texture(
                 .to_string(),
         });
     }
+    let Some(helper_process_id) = process_id_of_the_helper else {
+        return EscalateResponse::Err(EscalateResponseErr {
+            request_id: rid,
+            message: "acquire_texture: the engine recorded no process for the helper asking, so \
+                      it could not tell whose renderer may draw into the texture"
+                .to_string(),
+        });
+    };
     let acquired = match node_output_pool {
         None => registry
             .acquire_a_one_off_for_the_helper_counted_under_its_shape(

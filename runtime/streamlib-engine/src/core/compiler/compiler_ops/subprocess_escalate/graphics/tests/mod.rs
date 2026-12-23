@@ -83,6 +83,8 @@ mod a_helper_torn_down_while_its_batch_runs_tests;
 mod a_level_or_face_nothing_wrote_tests;
 #[cfg(target_os = "linux")]
 mod a_list_of_draws_dispatches_and_copies_tests;
+#[cfg(target_os = "linux")]
+mod a_member_reads_a_picture_not_submitted_yet_tests;
 mod a_never_written_previous_view_reads_its_fallback_tests;
 #[cfg(target_os = "linux")]
 mod a_picture_handed_off_at_its_submit_tests;
@@ -550,7 +552,7 @@ fn answered(
     handle_escalate_op(
         sandbox,
         registry,
-        &WhatAHelperPlacedNodeReaches::default(),
+        &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
         op,
     )
     .expect("must produce a response")
