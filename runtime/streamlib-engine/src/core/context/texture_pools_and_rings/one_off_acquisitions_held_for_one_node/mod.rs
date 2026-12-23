@@ -585,6 +585,15 @@ impl<HeldAcquisition> OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
         self.counts_by_shape.held_or_reserved_count_of_shape(shape)
     }
 
+    /// The handle id of each acquisition of `shape` held.
+    pub(crate) fn handle_ids_held_of_shape(&self, shape: &OneOffAcquisitionShape) -> Vec<String> {
+        self.held_by_handle_id
+            .iter()
+            .filter(|(_, held)| held.shape == *shape)
+            .map(|(handle_id, _)| handle_id.clone())
+            .collect()
+    }
+
     /// The acquisition held under `handle_id`.
     pub(crate) fn held_acquisition(&self, handle_id: &str) -> Option<&HeldAcquisition> {
         self.held_by_handle_id

@@ -6,7 +6,7 @@
 
 use super::kept_for_each_subresource::Reached;
 use super::what_a_pass_needs::NeedsOfAPass;
-use super::{GraphResourceKey, RenderGraphOfOneCompile};
+use super::{AfterTheGraph, GraphResourceKey, RenderGraphOfOneCompile};
 
 /// One subresource of a graph: a resource by its place, a layer and a level.
 type SubresourceOfAGraph = (usize, u32, u32);
@@ -16,7 +16,8 @@ type SubresourceOfAGraph = (usize, u32, u32);
 type SubresourceOfAnyGraph = (GraphResourceKey, u32, u32);
 
 /// What a compiled graph reads and never writes, and what it writes, each
-/// sorted and named once.
+/// sorted and named once. What its passes hold for themselves alone is
+/// neither: it orders no list, however many write it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ReadsAndWritesOfAGraph {
     only_read: Vec<SubresourceOfAGraph>,
@@ -35,6 +36,9 @@ impl ReadsAndWritesOfAGraph {
         for (place, reached, scope) in order
             .iter()
             .flat_map(|pass| needs_of_each_pass[*pass].each())
+            .filter(|(place, ..)| {
+                graph.resources[*place].after_the_graph != AfterTheGraph::HeldForThePassesAlone
+            })
         {
             let touched = if scope.writes_anything() {
                 &mut written

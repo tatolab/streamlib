@@ -8,7 +8,8 @@
 
 use super::super::acquisition::{
     PublishedThroughAPool, allocate_a_flat_texture_no_other_process_imports,
-    hand_off_node_output_frame, texture_format_and_usage_of_the_wire,
+    hand_off_node_output_frame, hold_a_transient_texture_of_the_project,
+    texture_format_and_usage_of_the_wire,
 };
 use super::super::handle_lifecycle::{
     EscalateHandleRegistry, NodeOutputFramePublished, NodeOutputSlotDescriptor,
@@ -667,17 +668,39 @@ fn held_for_the_pass_lists(
     // The registry's lock is taken inside the escalate, the order every
     // one-off acquisition takes the two in.
     let held = sandbox.escalate(|full| {
-        let (held, let_go_of_by_the_registry) = registry
-            .locked_one_off_acquisitions_held_for_the_helper()
-            .held_for_its_pass_lists(name, held_as, &shape, replaced_by_the_tick, || {
-                allocate_a_flat_texture_no_other_process_imports(
-                    full,
-                    descriptor.width,
-                    descriptor.height,
-                    descriptor.format,
-                    descriptor.usage,
-                )
-            });
+        let mut held_for_the_helper = registry.locked_one_off_acquisitions_held_for_the_helper();
+        let held_of_the_shape = held_for_the_helper.handle_ids_held_of_shape(&shape);
+        let (held, let_go_of_by_the_registry) = held_for_the_helper.held_for_its_pass_lists(
+            name,
+            held_as,
+            &shape,
+            replaced_by_the_tick,
+            || {
+                let DeclaredTextureDescriptor {
+                    width,
+                    height,
+                    format,
+                    usage,
+                    ..
+                } = descriptor;
+                match held_as {
+                    HeldForThePassListsAs::Transient => hold_a_transient_texture_of_the_project(
+                        full,
+                        &held_of_the_shape,
+                        width,
+                        height,
+                        format,
+                        usage,
+                    ),
+                    HeldForThePassListsAs::TemporalHistory => {
+                        allocate_a_flat_texture_no_other_process_imports(
+                            full, width, height, format, usage,
+                        )
+                    }
+                }
+            },
+        );
+        drop(held_for_the_helper);
         let_go_of_whatever_the_escalate_answers = let_go_of_by_the_registry;
         #[cfg(test)]
         {

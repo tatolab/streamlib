@@ -95,6 +95,10 @@ pub(crate) enum RegisteredHandle {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         never_checked_in_with_surface_share: bool,
     },
+    /// A transient's texture, which the nodes of the project share, by the
+    /// handle id it is registered under.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    TransientOfTheProject { handle_id: String },
     /// Render-target image handed out via `AcquireImage`. The texture
     /// itself returns to its pool when the variant drops; the
     /// timelines keep their FDs alive for surface-share consumers, and are
@@ -145,6 +149,7 @@ impl RegisteredHandle {
                 never_checked_in_with_surface_share,
                 ..
             } => !never_checked_in_with_surface_share,
+            Self::TransientOfTheProject { .. } => false,
             Self::PixelBuffer(_) => cfg!(target_os = "linux"),
             #[cfg(target_os = "linux")]
             Self::Image { .. } => true,
@@ -154,10 +159,12 @@ impl RegisteredHandle {
 
     /// Whether releasing this handle also owes the parent's texture-cache
     /// entry an eviction — textures and images enter it at acquire, pixel
-    /// buffers never do.
+    /// buffers never do. A transient's texture owes it once no node holds it.
     pub(crate) fn is_texture_backed(&self) -> bool {
         match self {
             Self::PixelBuffer(_) => false,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Self::TransientOfTheProject { .. } => false,
             Self::Texture { .. } => true,
             #[cfg(target_os = "linux")]
             Self::Image { .. } => true,
@@ -176,6 +183,8 @@ impl RegisteredHandle {
     pub(crate) fn is_drawn_from_a_shared_pool(&self) -> bool {
         match self {
             Self::Texture { .. } | Self::PixelBuffer(_) => true,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Self::TransientOfTheProject { .. } => true,
             #[cfg(target_os = "linux")]
             Self::Image { .. } => false,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -191,6 +200,11 @@ impl RegisteredHandle {
     ) {
         match self {
             Self::Texture { texture, .. } => texture.flag_its_pool_slot_freed_as_soon_as_unheld(),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Self::TransientOfTheProject { handle_id } => sandbox
+                .host_inner()
+                .transient_textures()
+                .flag_freed_as_soon_as_unheld_where_one_node_holds_it(handle_id),
             Self::PixelBuffer(buffer) => sandbox
                 .host_inner()
                 .flag_the_pixel_buffer_pool_slot_of_the_buffer_freed_as_soon_as_unheld(buffer),
@@ -256,7 +270,9 @@ impl RegisteredHandle {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn is_buffer_backed(&self) -> bool {
         match self {
-            Self::PixelBuffer(_) | Self::Texture { .. } => false,
+            Self::PixelBuffer(_) | Self::Texture { .. } | Self::TransientOfTheProject { .. } => {
+                false
+            }
             #[cfg(target_os = "linux")]
             Self::Image { .. } => false,
             Self::Buffer { .. } => true,
@@ -839,6 +855,18 @@ pub(crate) fn release_surface_share_and_parent_caches_for_handle(
     handle_id: &str,
     removed_handle: &RegisteredHandle,
 ) {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if let RegisteredHandle::TransientOfTheProject { handle_id } = removed_handle {
+        if let Some(unheld) = sandbox
+            .host_inner()
+            .transient_textures()
+            .let_go_for_a_node(handle_id)
+        {
+            sandbox.unregister_texture(handle_id);
+            drop(unheld);
+        }
+        return;
+    }
     release_surface_share_surface(sandbox, handle_id, removed_handle);
     // Texture and image acquires also entered the parent's same-process
     // texture cache; `unregister_texture` removes that entry and tears

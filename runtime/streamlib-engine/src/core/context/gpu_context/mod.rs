@@ -45,6 +45,8 @@ use super::texture_pools_and_rings::slots_outliving_their_producers::SlotsOutliv
 use super::texture_pools_and_rings::texture_pool::{
     PooledTextureHandle, TexturePool, TexturePoolDescriptor,
 };
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use super::texture_pools_and_rings::transient_textures_of_one_project::TransientTexturesOfOneProject;
 
 #[cfg(all(test, target_os = "linux"))]
 mod a_pass_list_waits_for_the_list_before_it_tests;
@@ -254,6 +256,10 @@ pub struct GpuContext {
     /// nothing holds it. Each project's view keeps its own: a slot is released
     /// through its project's surface store.
     slots_outliving_their_producers: Arc<SlotsOutlivingTheirProducers>,
+    /// The textures the transients of this view's nodes share. Each project's
+    /// view keeps its own.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    transient_textures: Arc<TransientTexturesOfOneProject>,
     /// How many frames with graphics work on the GPU each node of the project
     /// this view serves may have. Each project's view keeps its own; the
     /// engine's own context follows no project clock, so it drops frames past
@@ -502,6 +508,8 @@ impl GpuContext {
             pipeline_cache_directory_of_its_project: None,
             loaded_project_this_view_serves: None,
             slots_outliving_their_producers: Arc::default(),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            transient_textures: Arc::default(),
             graphics_frames_in_flight_budget: Arc::new(
                 GraphicsFramesInFlightBudgetOfOneProject::with_the_default_budget(),
             ),
@@ -598,6 +606,12 @@ impl GpuContext {
     /// reader still holds.
     pub(crate) fn slots_outliving_their_producers(&self) -> &SlotsOutlivingTheirProducers {
         &self.slots_outliving_their_producers
+    }
+
+    /// The textures the transients of this view's nodes share.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn transient_textures(&self) -> &TransientTexturesOfOneProject {
+        &self.transient_textures
     }
 
     /// Release every node output pool slot this view's torn-down helpers left
@@ -751,6 +765,8 @@ impl GpuContext {
             )),
             loaded_project_this_view_serves: Some(loaded_project),
             slots_outliving_their_producers: Arc::default(),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            transient_textures: Arc::default(),
             graphics_frames_in_flight_budget: Arc::new(
                 GraphicsFramesInFlightBudgetOfOneProject::with_the_default_budget(),
             ),

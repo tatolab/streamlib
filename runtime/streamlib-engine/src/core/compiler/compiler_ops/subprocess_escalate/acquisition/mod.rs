@@ -437,6 +437,54 @@ pub(super) fn allocate_a_flat_texture_no_other_process_imports(
     format: TextureFormat,
     usage: TextureUsages,
 ) -> crate::core::error::Result<(String, RegisteredHandle)> {
+    let (handle_id, texture) =
+        register_a_flat_texture_no_other_process_imports(full, width, height, format, usage)?;
+    Ok((
+        handle_id,
+        RegisteredHandle::texture_no_other_process_reads(texture),
+    ))
+}
+
+/// Hold a transient's texture for one more transient of a node already
+/// holding those under `held_by_the_node`: one another node of the project
+/// holds, or one allocated as
+/// [`allocate_a_flat_texture_no_other_process_imports`] allocates it.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn hold_a_transient_texture_of_the_project(
+    full: &crate::core::context::GpuContextFullAccess,
+    held_by_the_node: &[String],
+    width: u32,
+    height: u32,
+    format: TextureFormat,
+    usage: TextureUsages,
+) -> crate::core::error::Result<(String, RegisteredHandle)> {
+    let shape = crate::core::context::OneOffAcquisitionShape::Texture {
+        width,
+        height,
+        format,
+        usage,
+    };
+    let handle_id = full.host_inner().transient_textures().hold_one_for_a_node(
+        &shape,
+        held_by_the_node,
+        || register_a_flat_texture_no_other_process_imports(full, width, height, format, usage),
+    )?;
+    let held = RegisteredHandle::TransientOfTheProject {
+        handle_id: handle_id.clone(),
+    };
+    Ok((handle_id, held))
+}
+
+/// Acquire a flat texture of one level no other process imports and register
+/// it in the parent's texture cache, answering the id it is registered under.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn register_a_flat_texture_no_other_process_imports(
+    full: &crate::core::context::GpuContextFullAccess,
+    width: u32,
+    height: u32,
+    format: TextureFormat,
+    usage: TextureUsages,
+) -> crate::core::error::Result<(String, PooledTextureHandle)> {
     let texture = full.host_inner().acquire_texture(
         &TexturePoolDescriptor::new(width, height, format)
             .with_usage(usage)
@@ -447,10 +495,7 @@ pub(super) fn allocate_a_flat_texture_no_other_process_imports(
     let handle_id = uuid::Uuid::new_v4().to_string();
     full.host_inner()
         .register_texture_staying_in_the_allocating_process(&handle_id, texture.texture_clone());
-    Ok((
-        handle_id,
-        RegisteredHandle::texture_no_other_process_reads(texture),
-    ))
+    Ok((handle_id, texture))
 }
 
 /// Free the slots a node output pool's descriptor change retired now: the
