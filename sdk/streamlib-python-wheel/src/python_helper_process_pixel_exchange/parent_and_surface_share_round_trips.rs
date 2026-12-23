@@ -312,7 +312,7 @@ impl HelperProcessGpuExchangeClient {
     /// What a pixel buffer checked out through this helper reaches to wait,
     /// before a CPU write, for the GPU's reads of it this helper's lists left
     /// running.
-    fn writes_wait_for_the_gpu_reads(
+    pub(crate) fn writes_wait_for_the_gpu_reads(
         &self,
         python: Python<'_>,
     ) -> HelperPixelBufferWritesWaitForTheGpuReads {

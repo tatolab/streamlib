@@ -17,6 +17,7 @@ use super::super::handle_lifecycle::{
 use std::collections::HashMap;
 
 use super::frame_program_declared::extent_the_rule_comes_to;
+use super::frame_program_resolved::ImportedFrameOfATick;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestExportedTexture, EscalateRequestExtent, EscalateRequestExtentRule,
     EscalateRequestFrameProgramResource, EscalateRequestHistoryView, EscalateRequestImportedKind,
@@ -50,6 +51,18 @@ pub(super) struct ResourcesOfAList {
     /// The place in the list's resources of each previous view of a
     /// temporal history no list has written.
     pub(super) previous_views_never_written: Vec<usize>,
+    /// Each frame an import of a texture reads through a copy this tick.
+    pub(super) frames_copied_first: Vec<FrameCopiedToBeSampled>,
+}
+
+/// A frame no pass can sample, a pixel buffer or a texture created without
+/// `TEXTURE_BINDING`, that an import of a texture reads: copied, ahead of the
+/// list's passes, into the texture they name in its place.
+pub(super) struct FrameCopiedToBeSampled {
+    /// The import's place in the list's resources.
+    pub(super) resource: u32,
+    pub(super) frame_surface_id: String,
+    pub(super) texture_surface_id: String,
 }
 
 /// The surface one resource of a list names this tick: a surface id, or
@@ -71,6 +84,29 @@ impl SurfaceOfAResourceThisTick {
             ))),
         }
     }
+}
+
+/// The place among a list's resources of the first that reads the pixel buffer
+/// `surface_id` this tick: one of `frames_copied_first`, or of
+/// `surfaces`, as the list's resources name them; `None` where none does.
+pub(super) fn place_of_the_pixel_buffer_among(
+    surfaces: &[SurfaceOfAResourceThisTick],
+    frames_copied_first: &[FrameCopiedToBeSampled],
+    surface_id: &str,
+) -> Option<u32> {
+    if let Some(copied) = frames_copied_first
+        .iter()
+        .find(|copied| copied.frame_surface_id == surface_id)
+    {
+        return Some(copied.resource);
+    }
+    surfaces
+        .iter()
+        .position(|surface| match surface {
+            SurfaceOfAResourceThisTick::Named(named) => named == surface_id,
+            SurfaceOfAResourceThisTick::ImportedNamingNoFrame => false,
+        })
+        .and_then(|place| u32::try_from(place).ok())
 }
 
 /// What resolving a list's resources came to.
@@ -441,7 +477,8 @@ fn refuse_a_name_declared_two_ways(
 
 /// Resolve each resource of `declared`, as [`declared_resources_of_a_list`]
 /// declared it, for one tick: a surface id as it is, an imported slot to the
-/// frame the tick names for it, or to none where it names none, an export to
+/// frame the tick names for it, to the texture its copy is held in where it is
+/// sampled from one, or to none where it names none, an export to
 /// the next frame of its node output pool, picked as an `acquire_texture`
 /// from that pool picks it, and a transient or a view of a temporal history
 /// to the texture the engine holds for the node's lists under its name,
@@ -454,7 +491,7 @@ pub(super) fn resolve_the_resources_of_a_list(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     declared: &[ResourceDeclared],
-    imported_surface_ids: &[(u32, String)],
+    imported_frames: &[ImportedFrameOfATick],
     replaced_by_the_tick: &mut ReplacedByOneTick,
 ) -> Result<ResourcesOfAListResolved> {
     let mut resolved = ResourcesOfAList {
@@ -462,22 +499,48 @@ pub(super) fn resolve_the_resources_of_a_list(
         held_by_the_engine: Vec::new(),
         frames_picked_for_its_exports: Vec::new(),
         previous_views_never_written: Vec::new(),
+        frames_copied_first: Vec::new(),
     };
     for (index, declared) in declared.iter().enumerate() {
         let refused_as = |refusal: Error| refused_as_the_resource(index, refusal);
         let (surface_id, held) = match declared {
             ResourceDeclared::SurfaceId(surface_id) => (surface_id.clone(), None),
             ResourceDeclared::Imported(_) => {
-                let Some((_, surface_id)) = imported_surface_ids
+                let Some(imported) = imported_frames
                     .iter()
-                    .find(|(place, _)| *place as usize == index)
+                    .find(|imported| imported.resource as usize == index)
                 else {
                     resolved
                         .surfaces
                         .push(SurfaceOfAResourceThisTick::ImportedNamingNoFrame);
                     continue;
                 };
-                (surface_id.clone(), None)
+                match &imported.sampled_from_a_copy {
+                    None => (imported.surface_id.clone(), None),
+                    Some(copy) => {
+                        let held = match held_for_the_pass_lists(
+                            sandbox,
+                            registry,
+                            index,
+                            &copy.held_under,
+                            HeldForThePassListsAs::Transient,
+                            copy.descriptor,
+                            replaced_by_the_tick,
+                        ) {
+                            Ok(held) => held,
+                            Err(not_held) => return Ok(not_held),
+                        };
+                        resolved.frames_copied_first.push(FrameCopiedToBeSampled {
+                            resource: imported.resource,
+                            frame_surface_id: imported.surface_id.clone(),
+                            texture_surface_id: held.current_handle_id.clone(),
+                        });
+                        (
+                            held.current_handle_id,
+                            Some(SurfaceHeldByTheEngine::Transient(copy.descriptor)),
+                        )
+                    }
+                }
             }
             ResourceDeclared::Export(export, descriptor) => {
                 let published = match hand_off_node_output_frame(

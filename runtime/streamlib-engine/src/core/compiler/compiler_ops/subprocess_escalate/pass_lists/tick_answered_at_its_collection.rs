@@ -107,7 +107,7 @@ impl PassListRun {
     pub(super) fn answered_at_its_collection(
         batch_number: u64,
         exported_frames: Vec<ExportedFrameOfATick>,
-        passes_run: &[usize],
+        passes_run: &[Option<usize>],
         binding_resolution: Duration,
         cpu_time_so_far: Duration,
     ) -> Self {

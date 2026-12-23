@@ -32,7 +32,9 @@ pub(super) fn carry_the_gpu_times_found_complete(
         let mut each_pass = Vec::with_capacity(awaiting.passes_run.len());
         let mut not_named = 0;
         for timed in completed.gpu_time_of_each_pass.iter().flatten() {
-            let Some(pass) = awaiting.passes_run.get(timed.place) else {
+            // A copy the engine recorded ahead of the program's passes is none
+            // of them: its time counts in the whole tick's alone.
+            let Some(Some(pass)) = awaiting.passes_run.get(timed.place) else {
                 continue;
             };
             // A place an answer cannot name, at or past the whole tick's

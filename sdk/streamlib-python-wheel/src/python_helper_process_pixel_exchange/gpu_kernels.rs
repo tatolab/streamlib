@@ -6,9 +6,9 @@ use pyo3::types::PyDict;
 use pyo3::types::PyList;
 
 use super::{
-    HelperProcessGpuExchangeClient, escalate_round_trip_answered_whenever_the_parent_gets_to_it,
-    escalate_round_trip_to_parent, hand_a_release_handle_to_the_release_worker,
-    pooled_frame_an_acquire_answered, response_field,
+    EngineThreadRunningABatch, HelperProcessGpuExchangeClient,
+    escalate_round_trip_answered_whenever_the_parent_gets_to_it, escalate_round_trip_to_parent,
+    hand_a_release_handle_to_the_release_worker, pooled_frame_an_acquire_answered, response_field,
 };
 use crate::python_node_context::{
     Exchanged, PassListTimesTheParentReplied, PythonPassListGpuTimes, ReflectedKernelBinding,
@@ -644,7 +644,8 @@ impl HelperProcessGpuExchangeClient {
     /// flight, raises `FrameDroppedAtTheFramesInFlightBudget`. The pixel
     /// buffers a reply names read after it, and the batches it names
     /// completed, are noted for a write of a pixel buffer to wait on, as
-    /// [`super::PixelBufferReadsOfThisHelpersLists`] says.
+    /// [`super::PixelBufferReadsOfThisHelpersLists`] says; for a list refused or
+    /// never answered, which may run all the same, every surface it names is.
     pub(crate) fn declare_frame_program<'py>(
         &self,
         python: Python<'py>,
@@ -676,19 +677,34 @@ impl HelperProcessGpuExchangeClient {
         op.set_item("passes", passes)?;
         let (run_response, exchanged) = Exchanged::around(|| {
             escalate_round_trip_to_parent(python, &self.escalate_request_to_parent, &op)
+        })
+        .inspect_err(|_| {
+            self.pixel_buffer_reads_of_this_helpers_lists
+                .note_a_run_no_answer_named_the_reads_of(
+                    EngineThreadRunningABatch::EscalateWorker,
+                    named_by
+                        .iter()
+                        .filter(|named_by| {
+                            !is_the_stand_in_of_a_pass_list_texture(named_by.as_str())
+                        })
+                        .cloned()
+                        .collect(),
+                );
         })?;
         let field = |name: &str| run_response.get_item(name).ok();
         let batch_number = field("batch_number").and_then(|number| number.extract::<u64>().ok());
         let gpu_times_of_completed_batches = gpu_times_of_completed_batches_in(&run_response);
-        self.pixel_buffer_reads_of_this_helpers_lists.note_a_reply(
-            batch_number,
-            gpu_times_of_completed_batches
-                .iter()
-                .map(|completed| completed.batch_number),
-            field("pixel_buffers_read_after_the_reply")
-                .and_then(|pixel_buffers| pixel_buffers.extract::<Vec<String>>().ok())
-                .unwrap_or_default(),
-        );
+        self.pixel_buffer_reads_of_this_helpers_lists
+            .note_an_answer(
+                EngineThreadRunningABatch::EscalateWorker,
+                batch_number,
+                gpu_times_of_completed_batches
+                    .iter()
+                    .map(|completed| completed.batch_number),
+                field("pixel_buffers_read_after_the_reply")
+                    .and_then(|pixel_buffers| pixel_buffers.extract::<Vec<String>>().ok())
+                    .unwrap_or_default(),
+            );
         if field("dropped_at_the_frames_in_flight_budget")
             .and_then(|dropped| dropped.extract::<bool>().ok())
             == Some(true)

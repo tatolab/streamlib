@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use pyo3::exceptions::{PyKeyboardInterrupt, PyRuntimeError};
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyCFunction, PyDict};
 use streamlib::sdk::iceoryx2::{
     FrameProgramChannelServiceNames, FrameProgramDelta, FrameProgramDeltaImportedSlot,
     FrameProgramTickAnswered, FrameProgramTickOutcome, FrameProgramTickRefusal, Iceoryx2Node,
@@ -54,7 +54,7 @@ sent = []
 replies = []
 refusals = []
 
-def escalate_request_to_parent(op):
+def escalate_request_to_parent(op, timeout_seconds=None):
     sent.append(op)
     if refusals:
         raise RuntimeError(refusals.pop(0))
@@ -181,6 +181,29 @@ pub(super) fn answered(
 /// [`A_FRAME_THIS_HELPER_READ`] is one this helper read.
 pub(super) fn run_against_a_stand_in_parent(engine: &StandInEngine, source: &str) {
     run_against_a_stand_in_parent_preparing(engine, source, |_, _| {});
+}
+
+/// Set `the_next_tick_waits_a_moment(program)` in `globals`: the program's
+/// next tick is taken for unanswered after a moment.
+pub(super) fn let_the_next_tick_wait_a_moment(globals: &Bound<'_, PyDict>) {
+    let the_next_tick_waits_a_moment = PyCFunction::new_closure(
+        globals.py(),
+        None,
+        None,
+        |arguments, _keywords| -> PyResult<()> {
+            let program: Py<PythonFrameProgram> = arguments.get_item(0)?.extract()?;
+            let state = program.get().state.lock();
+            let declared = state.declared.as_ref().expect("the program is declared");
+            declared
+                .channel
+                .wait_on_the_next_tick_at_most(Duration::from_millis(100));
+            Ok(())
+        },
+    )
+    .unwrap();
+    globals
+        .set_item("the_next_tick_waits_a_moment", the_next_tick_waits_a_moment)
+        .unwrap();
 }
 
 /// [`run_against_a_stand_in_parent`], `prepare` first handed the helper's

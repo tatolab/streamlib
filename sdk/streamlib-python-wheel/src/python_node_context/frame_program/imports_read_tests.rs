@@ -6,15 +6,14 @@
 //! message brought it, whatever became of the frame's slot since.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use pyo3::prelude::*;
 use pyo3::types::{PyCFunction, PyDict};
 use streamlib::sdk::iceoryx2::{FrameProgramDeltaImportedSlot, FrameProgramTickOutcome};
 
-use super::PythonFrameProgram;
 use super::tests::{
-    A_FRAME_THIS_HELPER_READ, StandInEngine, answered, run_against_a_stand_in_parent_preparing,
+    A_FRAME_THIS_HELPER_READ, StandInEngine, answered, let_the_next_tick_wait_a_moment,
+    run_against_a_stand_in_parent_preparing,
 };
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 
@@ -47,7 +46,7 @@ fn an_engine_reading_the_first_ticks_mask_twice() -> StandInEngine {
 
 /// Set `acquire_generation(generation)` in `globals`: it has the helper
 /// acquire that frame of the slot [`A_FRAME_THIS_HELPER_READ`] is of.
-fn let_the_source_acquire_a_generation(
+pub(super) fn let_the_source_acquire_a_generation(
     exchange_client: &Arc<HelperProcessGpuExchangeClient>,
     globals: &Bound<'_, PyDict>,
 ) {
@@ -155,24 +154,7 @@ assert later.surface_id_read_by(mask) == "camera-slot-3#9", later.surface_id_rea
         ),
         |exchange_client, globals| {
             let_the_source_acquire_a_generation(exchange_client, globals);
-            let the_next_tick_waits_a_moment = PyCFunction::new_closure(
-                globals.py(),
-                None,
-                None,
-                |arguments, _keywords| -> PyResult<()> {
-                    let program: Py<PythonFrameProgram> = arguments.get_item(0)?.extract()?;
-                    let state = program.get().state.lock();
-                    let declared = state.declared.as_ref().expect("the program is declared");
-                    declared
-                        .channel
-                        .wait_on_the_next_tick_at_most(Duration::from_millis(100));
-                    Ok(())
-                },
-            )
-            .unwrap();
-            globals
-                .set_item("the_next_tick_waits_a_moment", the_next_tick_waits_a_moment)
-                .unwrap();
+            let_the_next_tick_wait_a_moment(globals);
         },
     );
 }

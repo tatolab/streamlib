@@ -26,8 +26,10 @@ use crate::iceoryx2::{FrameProgramDelta, FrameProgramDeltaImportedSlot, FramePro
 /// over its render area; for an imported frame no claim table here
 /// publishes, one retired since where the slot may read none from before in
 /// its place, one its producer has since rehanded, or one of a kind, format
-/// or usage other than its slot's; and for an extent the program cannot follow,
-/// which the tick carries for [`run_one_tick`](super::run_one_tick) to follow.
+/// or usage its slot does not take; and for an extent the program cannot
+/// follow. A frame a slot of a texture can sample only through a copy is
+/// taken. The tick carries the extent for
+/// [`run_one_tick`](super::run_one_tick) to follow.
 ///
 /// Each imported frame is held against its producer's reuse by the one lease
 /// on its version, taken by the first tick naming it, and the tick answers the
@@ -90,14 +92,14 @@ pub(super) fn tick_of_the_delta<'delta>(
             )
         });
     }
-    let (imported_surface_ids, imported_frames_claimed) = resolved
+    let (imported_frames, imported_frames_claimed) = resolved
         .imports
         .iter()
         .zip(&version_each_slot_reads)
-        .filter_map(|((place, _), named)| {
+        .filter_map(|((place, expected), named)| {
             named.as_ref().map(|slot| {
                 (
-                    (*place, slot.read.surface_id.clone()),
+                    resolved.imported_frame_of_a_tick(*place, expected, &slot.read),
                     Arc::clone(&slot.read.lease),
                 )
             })
@@ -115,7 +117,7 @@ pub(super) fn tick_of_the_delta<'delta>(
         enable_bits: Some(delta.pass_enabled),
         choices,
         histories_reset: delta.history_reset,
-        imported_surface_ids,
+        imported_frames,
         imported_frames_claimed,
         extent_to_follow,
     };
