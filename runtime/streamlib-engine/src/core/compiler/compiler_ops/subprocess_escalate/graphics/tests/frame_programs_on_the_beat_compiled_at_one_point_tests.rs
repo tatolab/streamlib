@@ -24,6 +24,7 @@ use crate::core::compiler::compiler_ops::subprocess_bridge::{
     LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER, the_engines_frame_program_tick, the_helpers_side_of,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
+use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_sandbox_test_fixture::a_gpu;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseFrameProgramRetained;
 use crate::core::context::{HowACollectionCompiles, ProjectBeat, ProjectClock, ProjectClockSpec};
 use crate::iceoryx2::{
@@ -33,6 +34,58 @@ use crate::iceoryx2::{
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const SIDE: u32 = 16;
+
+/// A project as its GPU nodes on the beat share it: the clock whose compile
+/// point collects their ticks, and the one GPU context all of them run on.
+pub(super) struct ProjectWithNodesOnTheBeat {
+    pub(super) clock: Arc<ProjectClock>,
+    gpu: GpuContext,
+}
+
+impl ProjectWithNodesOnTheBeat {
+    /// A project run by `clock`, on a GPU context of its own.
+    fn run_by(clock: Arc<ProjectClock>) -> Self {
+        Self {
+            clock,
+            gpu: a_gpu(),
+        }
+    }
+
+    /// A project whose clock runs free of the step barrier, with `depths`
+    /// placed on its beat.
+    pub(super) fn running_free(depths: &[(&str, u32)]) -> Self {
+        Self::run_by(a_clock_with_on_its_beat(ProjectClockSpec::real(), depths))
+    }
+
+    /// A project stepping behind the step barrier, with `depths` placed on its
+    /// beat: a collection compiles once every member is in, or by the ledger.
+    pub(super) fn stepping(depths: &[(&str, u32)]) -> Self {
+        Self::run_by(a_stepped_clock_with_on_its_beat(depths))
+    }
+
+    /// Have the compile point compile each collection the rest of whose
+    /// members finished the step, all of them where `every_other_finished`
+    /// and none where not, until each tick of `ticking` is answered.
+    pub(super) fn compile_until_each_is_answered<Answered>(
+        &self,
+        ticking: &[std::thread::JoinHandle<Answered>],
+        every_other_finished: bool,
+    ) {
+        while !ticking.iter().all(std::thread::JoinHandle::is_finished) {
+            self.clock
+                .frame_program_compile_point()
+                .compile_each_collection_the_rest_of_whose_members_finished_the_step(|_| {
+                    every_other_finished
+                });
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// A sandbox over the project's GPU context, for one node of it.
+    fn gpu_sandbox_of_a_node(&self) -> GpuContextLimitedAccess {
+        GpuContextLimitedAccess::new(self.gpu.clone())
+    }
+}
 
 /// A member on the beat: its helper, the program it declared, drawing the
 /// color each delta carries into `surface_id`, and its frame program worker.
@@ -68,21 +121,21 @@ struct TargetOfAMember {
 
 impl MemberOnTheBeat {
     /// The node `node`, drawing once into a small target, its ticks
-    /// compiled at `project_clock`'s compile point.
-    pub(super) fn of(node: &str, project_clock: &Arc<ProjectClock>) -> Self {
-        Self::of_ticking_through(node, project_clock, |tick_dispatch| tick_dispatch)
+    /// compiled at `project`'s compile point.
+    pub(super) fn of(node: &str, project: &ProjectWithNodesOnTheBeat) -> Self {
+        Self::of_ticking_through(node, project, |tick_dispatch| tick_dispatch)
     }
 
     /// [`Self::of`], its worker ticking through what `around` makes of the
     /// engine's tick dispatch.
     fn of_ticking_through(
         node: &str,
-        project_clock: &Arc<ProjectClock>,
+        project: &ProjectWithNodesOnTheBeat,
         around: impl FnOnce(FrameProgramTickDispatch) -> FrameProgramTickDispatch,
     ) -> Self {
         Self::drawing_through(
             node,
-            project_clock,
+            project,
             WhatAMemberDraws {
                 target_side: SIDE,
                 draws_each_tick: 1,
@@ -94,24 +147,24 @@ impl MemberOnTheBeat {
     }
 
     /// The node `node`, drawing `what` each tick, its ticks compiled at
-    /// `project_clock`'s compile point.
+    /// `project`'s compile point.
     pub(super) fn drawing(
         node: &str,
-        project_clock: &Arc<ProjectClock>,
+        project: &ProjectWithNodesOnTheBeat,
         what: WhatAMemberDraws,
     ) -> Self {
-        Self::drawing_through(node, project_clock, what, |tick_dispatch| tick_dispatch)
+        Self::drawing_through(node, project, what, |tick_dispatch| tick_dispatch)
     }
 
     /// [`Self::drawing`], its worker ticking through what `around` makes of
     /// the engine's tick dispatch.
     fn drawing_through(
         node: &str,
-        project_clock: &Arc<ProjectClock>,
+        project: &ProjectWithNodesOnTheBeat,
         what: WhatAMemberDraws,
         around: impl FnOnce(FrameProgramTickDispatch) -> FrameProgramTickDispatch,
     ) -> Self {
-        let (helper, worker) = a_helper_and_its_worker(node, project_clock, around);
+        let (helper, worker) = a_helper_and_its_worker(node, project, around);
         let paint = helper.a_paint_kernel_whose_ring_holds(what.slots_of_its_kernel_ring);
         let surface_id = format!("{node}-target");
         let target = if what.target_handed_off_at_its_submit {
@@ -173,6 +226,27 @@ impl MemberOnTheBeat {
         send_on_a_thread(self.channel.clone(), delta)
     }
 
+    /// Wait until the GPU ran every tick of the member and the GPU times of
+    /// each are read, so its next tick reads none: a software GPU reads them
+    /// only once its whole queue is idle, which it never is while held back.
+    fn wait_until_the_gpu_times_of_its_ticks_are_read(&self) {
+        let host = self.helper.sandbox.host_inner();
+        assert!(
+            comes_to_hold(LONGEST_A_TEARDOWN_TAKES, || {
+                self.helper
+                    .registry
+                    .read_the_completion_of_each_pass_list_handed_off(host)
+                    .expect("the completion of each batch is read");
+                self.helper
+                    .registry
+                    .pass_lists_of_the_helper()
+                    .batches_still_running()
+                    == 0
+            }),
+            "the GPU runs the member's ticks"
+        );
+    }
+
     /// Have the helper send the tick `tick` on a thread of its own, which
     /// waits for an answer that may never come.
     fn send_a_tick_on_its_thread(&self, tick: u64) -> std::thread::JoinHandle<()> {
@@ -208,18 +282,18 @@ pub(super) fn send_on_a_thread(
 }
 
 /// The helper of the node `node`, with the worker its ticks run on, compiled
-/// at `project_clock`'s compile point through what `around` makes of the
+/// at `project`'s compile point through what `around` makes of the
 /// engine's tick dispatch.
 pub(super) fn a_helper_and_its_worker(
     node: &str,
-    project_clock: &Arc<ProjectClock>,
+    project: &ProjectWithNodesOnTheBeat,
     around: impl FnOnce(FrameProgramTickDispatch) -> FrameProgramTickDispatch,
 ) -> (HelperDeclaringPrograms, FrameProgramWorkerUnderTest) {
-    let sandbox = the_projects_gpu_sandbox();
+    let sandbox = project.gpu_sandbox_of_a_node();
     let registry = EscalateHandleRegistry::new();
     let ticks_of_the_node = FrameProgramTicksOfOneNode::of_a_new_worker(
         node.to_string(),
-        Some(Arc::clone(project_clock)),
+        Some(Arc::clone(&project.clock)),
     );
     let worker = FrameProgramWorkerUnderTest::of_the_registry_ticking_through_for(
         Arc::clone(&registry),
@@ -237,22 +311,6 @@ pub(super) fn a_helper_and_its_worker(
         Arc::clone(&registry),
     );
     (helper, worker)
-}
-
-/// A sandbox over the one GPU context every member of the test's project
-/// shares, as the nodes of a loaded project share their project's.
-fn the_projects_gpu_sandbox() -> GpuContextLimitedAccess {
-    static THE_PROJECTS_GPU_CONTEXT: OnceLock<GpuContext> = OnceLock::new();
-    GpuContextLimitedAccess::new(
-        THE_PROJECTS_GPU_CONTEXT
-            .get_or_init(|| a_gpu_sandbox().host_inner().clone())
-            .clone(),
-    )
-}
-
-/// A clock running free of the step barrier, with `depths` placed on its beat.
-pub(super) fn a_free_clock_with_on_its_beat(depths: &[(&str, u32)]) -> Arc<ProjectClock> {
-    a_clock_with_on_its_beat(ProjectClockSpec::real(), depths)
 }
 
 /// A clock stepping behind the step barrier, with `depths` placed on its
@@ -294,21 +352,16 @@ fn comes_to_hold(within: Duration, holds: impl Fn() -> bool) -> bool {
     true
 }
 
-/// Have each of `members` tick twice, together, on `project_clock`, the
+/// Have each of `members` tick twice, together, on `project`'s clock, the
 /// ledger compiling each collection as it opens rather than at a cutoff, so
 /// each is a member expected in the collections after.
-fn each_ticks_twice_together(project_clock: &ProjectClock, members: &[&MemberOnTheBeat]) {
+fn each_ticks_twice_together(project: &ProjectWithNodesOnTheBeat, members: &[&MemberOnTheBeat]) {
     for tick in 1..=2 {
         let ticking: Vec<_> = members
             .iter()
             .map(|member| member.tick_on_its_thread(tick, RED))
             .collect();
-        while !ticking.iter().all(std::thread::JoinHandle::is_finished) {
-            project_clock
-                .frame_program_compile_point()
-                .compile_each_collection_the_rest_of_whose_members_finished_the_step(|_| true);
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        project.compile_until_each_is_answered(&ticking, true);
         for ticking in ticking {
             assert_it_ran(&ticking.join().unwrap().1);
         }
@@ -347,12 +400,12 @@ pub(super) fn assert_it_ran(answered: &FrameProgramTickAnswered) {
 /// Red with each worker ticking on its own: the compile point counts nothing.
 #[test]
 fn members_on_the_beat_are_compiled_at_the_clocks_compile_point() {
-    let project_clock = a_stepped_clock_with_on_its_beat(&[("a_render", 0), ("b_grade", 0)]);
-    let render = MemberOnTheBeat::of("a_render", &project_clock);
-    let grade = MemberOnTheBeat::of("b_grade", &project_clock);
+    let project = ProjectWithNodesOnTheBeat::stepping(&[("a_render", 0), ("b_grade", 0)]);
+    let render = MemberOnTheBeat::of("a_render", &project);
+    let grade = MemberOnTheBeat::of("b_grade", &project);
 
-    each_ticks_twice_together(&project_clock, &[&render, &grade]);
-    let compile_point = project_clock.frame_program_compile_point();
+    each_ticks_twice_together(&project, &[&render, &grade]);
+    let compile_point = project.clock.frame_program_compile_point();
     let before = compile_point.counted();
 
     for (tick, color) in [(3, RED), (4, GREEN)] {
@@ -397,12 +450,12 @@ fn members_on_the_beat_are_compiled_at_the_clocks_compile_point() {
 /// still expecting it, compiles at its cutoff.
 #[test]
 fn a_killed_member_helper_delays_no_tick_past_its_cutoff() {
-    let project_clock = a_free_clock_with_on_its_beat(&[("killed", 0), ("live", 0)]);
-    assert_it_runs_free_of_the_barrier(&project_clock);
-    let compile_point = project_clock.frame_program_compile_point();
-    let killed = MemberOnTheBeat::of("killed", &project_clock);
-    let live = MemberOnTheBeat::of("live", &project_clock);
-    each_ticks_twice_together(&project_clock, &[&killed, &live]);
+    let project = ProjectWithNodesOnTheBeat::running_free(&[("killed", 0), ("live", 0)]);
+    assert_it_runs_free_of_the_barrier(&project.clock);
+    let compile_point = project.clock.frame_program_compile_point();
+    let killed = MemberOnTheBeat::of("killed", &project);
+    let live = MemberOnTheBeat::of("live", &project);
+    each_ticks_twice_together(&project, &[&killed, &live]);
 
     // The killed member's helper stalls for a tick.
     let before_the_first_tick_alone = compile_point.counted();
@@ -450,11 +503,11 @@ fn a_killed_member_helper_delays_no_tick_past_its_cutoff() {
 /// never waits, and is answered while the earlier one is still held.
 #[test]
 fn a_member_submits_only_with_the_rest_of_its_compile() {
-    let project_clock = a_stepped_clock_with_on_its_beat(&[("a_held", 0), ("b_free", 0)]);
-    let compile_point = project_clock.frame_program_compile_point();
-    let held = MemberOnTheBeat::of("a_held", &project_clock);
-    let free = MemberOnTheBeat::of("b_free", &project_clock);
-    each_ticks_twice_together(&project_clock, &[&held, &free]);
+    let project = ProjectWithNodesOnTheBeat::stepping(&[("a_held", 0), ("b_free", 0)]);
+    let compile_point = project.clock.frame_program_compile_point();
+    let held = MemberOnTheBeat::of("a_held", &project);
+    let free = MemberOnTheBeat::of("b_free", &project);
+    each_ticks_twice_together(&project, &[&held, &free]);
     let compiled_before = compile_point.counted();
     let waited_before = compile_point.ticks_that_waited_for_the_rest_of_their_compile();
 
@@ -511,12 +564,12 @@ fn a_member_submits_only_with_the_rest_of_its_compile() {
 /// makes two submissions.
 #[test]
 fn the_lists_of_the_members_of_one_compile_go_to_the_queue_in_one_submission() {
-    let project_clock = a_stepped_clock_with_on_its_beat(&[("a_first", 0), ("b_second", 0)]);
-    let first = MemberOnTheBeat::of("a_first", &project_clock);
-    let second = MemberOnTheBeat::of("b_second", &project_clock);
-    each_ticks_twice_together(&project_clock, &[&first, &second]);
+    let project = ProjectWithNodesOnTheBeat::stepping(&[("a_first", 0), ("b_second", 0)]);
+    let first = MemberOnTheBeat::of("a_first", &project);
+    let second = MemberOnTheBeat::of("b_second", &project);
+    each_ticks_twice_together(&project, &[&first, &second]);
     let host = first.helper.sandbox.host_inner();
-    let compile_point = project_clock.frame_program_compile_point();
+    let compile_point = project.clock.frame_program_compile_point();
 
     for tick in 3..=5 {
         let compiled_before = compile_point.counted();
@@ -545,6 +598,26 @@ fn the_lists_of_the_members_of_one_compile_go_to_the_queue_in_one_submission() {
     }
 }
 
+/// A clock running free whose beat's cutoff, half a second, falls long after
+/// every member of a test is in.
+fn one_tick_a_second() -> ProjectClockSpec {
+    ProjectClockSpec::Real {
+        beat: ProjectBeat::new(1, 1).expect("a beat"),
+        beat_source: None,
+    }
+}
+
+/// One draw each tick into a target handed off at its submit, through a kernel
+/// whose descriptor ring holds `slots`.
+fn a_draw_handed_off_at_its_submit_through_a_ring_of(slots: u32) -> WhatAMemberDraws {
+    WhatAMemberDraws {
+        target_side: SIDE,
+        draws_each_tick: 1,
+        slots_of_its_kernel_ring: slots,
+        target_handed_off_at_its_submit: true,
+    }
+}
+
 /// Two members, their GPU held back from the first tick they run together,
 /// tick on. The ticks running on the GPU never pass the budget, every tick
 /// past it is skipped for both members alike and counted once, and once the
@@ -555,25 +628,18 @@ fn the_lists_of_the_members_of_one_compile_go_to_the_queue_in_one_submission() {
 #[test]
 fn a_tick_is_skipped_whole_while_the_budget_of_earlier_ticks_runs() {
     const TICKS: u64 = 8;
-    // Half its period is the cutoff: both members are in long before it.
-    let one_a_second = ProjectClockSpec::Real {
-        beat: ProjectBeat::new(1, 1).expect("a beat"),
-        beat_source: None,
-    };
-    let project_clock = a_clock_with_on_its_beat(one_a_second, &[("near", 0), ("far", 0)]);
+    let project = ProjectWithNodesOnTheBeat::run_by(a_clock_with_on_its_beat(
+        one_tick_a_second(),
+        &[("near", 0), ("far", 0)],
+    ));
     let [near, far] = ["near", "far"].map(|node| {
         MemberOnTheBeat::drawing(
             node,
-            &project_clock,
-            WhatAMemberDraws {
-                target_side: SIDE,
-                draws_each_tick: 1,
-                slots_of_its_kernel_ring: TICKS as u32,
-                target_handed_off_at_its_submit: true,
-            },
+            &project,
+            a_draw_handed_off_at_its_submit_through_a_ring_of(TICKS as u32),
         )
     });
-    each_ticks_twice_together(&project_clock, &[&near, &far]);
+    each_ticks_twice_together(&project, &[&near, &far]);
     let host = near.helper.sandbox.host_inner();
     let budget = host.graphics_frames_in_flight_budget();
     let may_be_running = budget.frames_each_node_may_have_in_flight();
@@ -623,6 +689,67 @@ fn a_tick_is_skipped_whole_while_the_budget_of_earlier_ticks_runs() {
     );
 }
 
+/// Two projects, each with one member: while the GPU runs the first's whole
+/// budget of ticks, and its next tick is skipped, the second's tick runs.
+///
+/// Fail-without-fix: have every project of the process share one GPU context,
+/// and the second project's tick is skipped for the first's ticks.
+#[test]
+fn a_project_at_its_budget_skips_no_tick_of_another_project() {
+    const TICKS: u64 = 8;
+    let [busy, idle] = ["busy", "idle"].map(|node| {
+        let project = ProjectWithNodesOnTheBeat::run_by(a_clock_with_on_its_beat(
+            one_tick_a_second(),
+            &[(node, 0)],
+        ));
+        let member = MemberOnTheBeat::drawing(
+            node,
+            &project,
+            a_draw_handed_off_at_its_submit_through_a_ring_of(TICKS as u32),
+        );
+        each_ticks_twice_together(&project, &[&member]);
+        (project, member)
+    });
+    let busy_host = busy.1.helper.sandbox.host_inner();
+    let budget = busy_host.graphics_frames_in_flight_budget();
+    for (_, member) in [&busy, &idle] {
+        member.wait_until_the_gpu_times_of_its_ticks_are_read();
+    }
+
+    let host_device = Arc::clone(&busy_host.device().inner);
+    let gate = Arc::new(
+        HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+    );
+    busy_host.hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
+    let outcome_of = |member: &MemberOnTheBeat, tick: u64| {
+        member
+            .tick_on_its_thread(tick, GREEN)
+            .join()
+            .unwrap()
+            .1
+            .outcome()
+    };
+    let past_the_budget = 3 + budget.frames_each_node_may_have_in_flight() as u64;
+    for tick in 3..past_the_budget {
+        assert_eq!(
+            outcome_of(&busy.1, tick),
+            Some(FrameProgramTickOutcome::Submitted)
+        );
+    }
+    assert_eq!(
+        outcome_of(&busy.1, past_the_budget),
+        Some(FrameProgramTickOutcome::DroppedAtTheFramesInFlightBudget),
+        "the busy project is at its budget"
+    );
+    assert_eq!(
+        outcome_of(&idle.1, 3),
+        Some(FrameProgramTickOutcome::Submitted),
+        "the other project's tick runs"
+    );
+    drop(gpu);
+}
+
 /// A worker past its look at whether its helper was given up on, as its
 /// bridge's teardown gives the helper up and takes its node off the compile
 /// point, hands its tick in only after: the tick is withdrawn, so the
@@ -632,12 +759,12 @@ fn a_tick_is_skipped_whole_while_the_budget_of_earlier_ticks_runs() {
 /// behind the barrier for the staying member, and the teardown with it.
 #[test]
 fn a_worker_whose_helper_was_given_up_on_as_it_ticked_holds_no_teardown() {
-    let project_clock = a_stepped_clock_with_on_its_beat(&[("leaving", 0), ("staying", 0)]);
+    let project = ProjectWithNodesOnTheBeat::stepping(&[("leaving", 0), ("staying", 0)]);
     let paused_past_its_look = Arc::new(AtomicBool::new(false));
     let the_next_tick_pauses = Arc::new(AtomicBool::new(false));
     let the_paused_tick_saw_its_worker_leave = Arc::new(OnceLock::new());
-    let leaving = MemberOnTheBeat::of_ticking_through("leaving", &project_clock, |tick_dispatch| {
-        let project_clock = Arc::clone(&project_clock);
+    let leaving = MemberOnTheBeat::of_ticking_through("leaving", &project, |tick_dispatch| {
+        let project_clock = Arc::clone(&project.clock);
         let paused_past_its_look = Arc::clone(&paused_past_its_look);
         let the_next_tick_pauses = Arc::clone(&the_next_tick_pauses);
         let the_paused_tick_saw_its_worker_leave =
@@ -659,9 +786,9 @@ fn a_worker_whose_helper_was_given_up_on_as_it_ticked_holds_no_teardown() {
             tick_dispatch(delta)
         })
     });
-    let staying = MemberOnTheBeat::of("staying", &project_clock);
-    each_ticks_twice_together(&project_clock, &[&leaving, &staying]);
-    let compiled_before = project_clock.frame_program_compile_point().counted();
+    let staying = MemberOnTheBeat::of("staying", &project);
+    each_ticks_twice_together(&project, &[&leaving, &staying]);
+    let compiled_before = project.clock.frame_program_compile_point().counted();
 
     the_next_tick_pauses.store(true, Ordering::Release);
     let _left_unanswered = leaving.send_a_tick_on_its_thread(3);
@@ -673,7 +800,8 @@ fn a_worker_whose_helper_was_given_up_on_as_it_ticked_holds_no_teardown() {
         let torn_down_in_time =
             comes_to_hold(LONGEST_A_TEARDOWN_TAKES, || tearing_down.is_finished());
         // Let a tick that did get in compile, so the teardown ends either way.
-        project_clock
+        project
+            .clock
             .frame_program_compile_point()
             .compile_each_collection_the_rest_of_whose_members_finished_the_step(|_| true);
         torn_down_in_time
@@ -689,7 +817,7 @@ fn a_worker_whose_helper_was_given_up_on_as_it_ticked_holds_no_teardown() {
         torn_down_in_time,
         "the teardown waits on a tick handed in after its worker left"
     );
-    let compiled_after = project_clock.frame_program_compile_point().counted();
+    let compiled_after = project.clock.frame_program_compile_point().counted();
     assert_eq!(
         compiled_after.ticks_compiled,
         compiled_before.ticks_compiled

@@ -151,6 +151,17 @@ impl WhatEachListRunsAfter {
         reached[other]
     }
 
+    /// The first order that runs each list after those it does, once every
+    /// ring is broken.
+    fn first_order_breaking_every_ring(&mut self) -> Vec<usize> {
+        loop {
+            if let Some(order) = self.first_order() {
+                return order;
+            }
+            self.let_the_first_of_a_ring_read_what_was_there_before();
+        }
+    }
+
     /// Take the list given first of those on a ring off every ring it is on,
     /// by letting it run ahead of each writer it reads from that runs after
     /// it in turn. Two writers run in the order given, so what puts the first
@@ -190,10 +201,25 @@ pub(crate) fn order_of_the_lists(
     if runs_after.holds_in_the_order_given() {
         return the_order_given();
     }
-    loop {
-        if let Some(order) = runs_after.first_order() {
-            return order;
-        }
-        runs_after.let_the_first_of_a_ring_read_what_was_there_before();
-    }
+    runs_after.first_order_breaking_every_ring()
+}
+
+/// The order [`order_of_the_lists`] gives `lists`, with the places of those
+/// that run in it after one of `left`, the places of lists submitted once the
+/// rest are: each has to be submitted after it too.
+pub(crate) fn order_of_the_lists_with_those_run_after(
+    lists: &[Option<(&RenderGraphOfOneCompile, &ReadsAndWritesOfAGraph)>],
+    left: &[usize],
+) -> (Vec<usize>, Vec<usize>) {
+    let mut runs_after = WhatEachListRunsAfter::of(lists);
+    let order = runs_after.first_order_breaking_every_ring();
+    let run_after_one_left = (0..lists.len())
+        .filter(|list| {
+            !left.contains(list)
+                && left
+                    .iter()
+                    .any(|&left| runs_after.runs_after_at_any_remove(*list, left))
+        })
+        .collect();
+    (order, run_after_one_left)
 }

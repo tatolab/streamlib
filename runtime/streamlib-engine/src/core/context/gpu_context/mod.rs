@@ -410,6 +410,10 @@ pub struct GpuContext {
     /// found an image in a layout it was no longer in.
     #[cfg(all(test, target_os = "linux"))]
     pass_lists_recorded_again: Arc<std::sync::atomic::AtomicUsize>,
+    /// Whether the next submission of the pass lists of a compile together is
+    /// refused, set by a test of what becomes of each list then.
+    #[cfg(all(test, target_os = "linux"))]
+    the_next_submission_of_lists_together_is_refused: Arc<std::sync::atomic::AtomicBool>,
     /// What a test has the next read of whether a batch completed find.
     #[cfg(all(test, target_os = "linux"))]
     the_next_batch_completion_read: Arc<
@@ -537,6 +541,8 @@ impl GpuContext {
             render_graph_compiles_counted: Arc::default(),
             #[cfg(all(test, target_os = "linux"))]
             pass_lists_recorded_again: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            #[cfg(all(test, target_os = "linux"))]
+            the_next_submission_of_lists_together_is_refused: Arc::default(),
             #[cfg(all(test, target_os = "linux"))]
             the_next_batch_completion_read: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]

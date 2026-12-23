@@ -47,9 +47,11 @@ impl LatestSubmissionPerBatchDescriptorSet {
         self.reserved.insert(descriptor_set);
     }
 
-    /// Let go of the reservation of `descriptor_set`, whose batch was never submitted.
-    pub(super) fn let_go_of_the_reservation_of(&mut self, descriptor_set: (usize, usize)) {
-        self.reserved.remove(&descriptor_set);
+    /// Let go of the reservation of each of `descriptor_sets`, whose batch was never submitted.
+    pub(super) fn let_go_of_the_reservations_of(&mut self, descriptor_sets: &[(usize, usize)]) {
+        for descriptor_set in descriptor_sets {
+            self.reserved.remove(descriptor_set);
+        }
     }
 }
 

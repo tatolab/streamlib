@@ -25,7 +25,7 @@ import dataclasses
 import importlib
 import re
 import struct
-from typing import Any
+from typing import Any, Iterable
 
 from .materialx_shaders import (
     ENVIRONMENT_TEXTURES,
@@ -36,6 +36,7 @@ from .materialx_shaders import (
     std140_members,
     the_standard_libraries,
 )
+from .scene_render_frame_program import BytesSeenFromTheEye
 
 #: The surface node's name in each document, which its inputs' paths and values' names start
 #: with, unlike any name the Slang around the shader declares.
@@ -351,19 +352,32 @@ def _occlusion_dims_the_dome(source: str) -> str:
     return source.replace(_IRRADIANCE_RETURNED, "    return Li * u_envLightIntensity * sky_visible;\n}")
 
 
-def seen_from_the_eye(
-    shader: GeneratedMaterialShader, values: bytes, first_material: int, materials: "list[int]", eye: Any
-) -> bytes:
-    """`values`, a draw's as `values_of_a_draw` lays them out, with `eye` the position each of
-    `materials`' sets is seen from."""
+def where_the_eye_lies(
+    shader: GeneratedMaterialShader, first_material: int = 0, materials: "Iterable[int]" = ()
+) -> "tuple[int, ...]":
+    """Each byte offset the eye's position lies at in the values `shader` reads: once, or, for a
+    shader holding the values of several surfaces as `values_of_a_draw` lays them out, once in the
+    set of each of `materials`. None where the shader reads no eye."""
     member = next((each for each in shader.uniforms.members if each.name == "u_viewPosition"), None)
     if member is None:
-        return values
+        return ()
+    if not shader.slots:
+        return (member.offset,)
+    return tuple(
+        _SLOTS_OFFSET + (material - first_material) * shader.uniforms.size + member.offset for material in materials
+    )
+
+
+def seen_from_the_eye(
+    shader: GeneratedMaterialShader, values: bytes, first_material: int, materials: "list[int]", eye: Any
+) -> BytesSeenFromTheEye:
+    """`values`, a draw's as `values_of_a_draw` lays them out, with `eye` the position each of
+    `materials`' sets is seen from, marked with where it was written."""
+    eye_at = where_the_eye_lies(shader, first_material, materials)
     data = bytearray(values)
-    for material in materials:
-        at = _SLOTS_OFFSET + (material - first_material) * shader.uniforms.size + member.offset
+    for at in eye_at:
         struct.pack_into("<3f", data, at, *(float(number) for number in eye))
-    return bytes(data)
+    return BytesSeenFromTheEye(data, eye_at)
 
 
 def _values_for_each_slot(source: str, slots: int) -> str:
