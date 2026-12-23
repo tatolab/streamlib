@@ -741,9 +741,9 @@ fn a_condition_value_this_client_does_not_know_reads_as_its_sets_fallback() {
         "load": "resident",
         "health": "wobbly",
         "diagnostics": [{
-            "kind": "gpu_lost",
+            "kind": "gpu_unplugged",
             "place": { "on": "project" },
-            "words": "the GPU was lost",
+            "words": "the GPU was unplugged",
             "recovery": "replace_the_gpu",
         }],
     }))
@@ -751,7 +751,7 @@ fn a_condition_value_this_client_does_not_know_reads_as_its_sets_fallback() {
     assert_eq!(read.load, ProjectLoadOnTheWire::NotLoaded);
     assert_eq!(read.health, ProjectHealthOnTheWire::Failed);
     assert_eq!(read.diagnostics[0].kind, DiagnosticKindOnTheWire::Other);
-    assert_eq!(read.diagnostics[0].words, "the GPU was lost");
+    assert_eq!(read.diagnostics[0].words, "the GPU was unplugged");
     assert_eq!(
         read.diagnostics[0].recovery,
         DiagnosticRecoveryOnTheWire::RetryTheLoad
