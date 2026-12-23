@@ -37,15 +37,19 @@ const BETWEEN_TWO_FRAMES_OF_THE_SCHEDULING_LOOP_METHOD: &str =
 /// numbered by the count so far.
 static CALLS_OF_THE_PER_FRAME_FUNCTION_BEGUN: AtomicU64 = AtomicU64::new(0);
 
-/// Whether a frame program of this helper left a picture it was handed undrawn
-/// in the latest call of the per-frame function: an import read the frame
-/// before the one it was named, or the frame was dropped.
+/// Whether a frame program left something undrawn in the latest call of the
+/// per-frame function: an import read the frame before the one it was named, or
+/// the frame was dropped.
 static THE_LATEST_CALL_LEFT_A_PICTURE_UNDRAWN: AtomicBool = AtomicBool::new(false);
 
-/// Note that a frame of the running call left a picture it was handed undrawn,
-/// so a reactive node runs again a tick later though no input arrives.
+/// Note that a frame of the running call left something undrawn, so a reactive
+/// node runs again a tick later though no input arrives. A frame on a thread
+/// that runs no call, such as one the node started, notes nothing: its node
+/// running again would not draw it.
 pub(crate) fn note_a_picture_left_undrawn() {
-    THE_LATEST_CALL_LEFT_A_PICTURE_UNDRAWN.store(true, Ordering::Relaxed);
+    if the_frame_this_helper_runs().is_some() {
+        THE_LATEST_CALL_LEFT_A_PICTURE_UNDRAWN.store(true, Ordering::Relaxed);
+    }
 }
 
 /// Whether the latest call of the per-frame function left a picture undrawn.

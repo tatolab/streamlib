@@ -307,9 +307,9 @@ pub(crate) enum WhatThisLookFound {
     /// another, and may be falling silent.
     WaitOnALinkBehind,
     /// Wait, for no longer than a tick: an input is queued, or its last run
-    /// left something to draw, that the node takes
-    /// once a live beat inbound link brings a newer tick, or once every one has
-    /// fallen silent, which no arrival announces.
+    /// left something to draw, that the node takes once a live beat inbound
+    /// link brings a newer tick, or once every one has fallen silent, which no
+    /// arrival announces.
     WaitWithAnInputQueued,
     /// Wait for an input, for no longer than a tick, then run without one: the
     /// node's last run left something it can draw once the GPU got further.
@@ -452,9 +452,8 @@ impl ReactiveRunsOnTheBeat {
 
     /// Run the run `found` names: on its tick, the ticks between it and the
     /// node's run before counted skipped, on what arrived, or on what its last
-    /// run left. `found` that is
-    /// no run, or `None` for a node with no input mailboxes, runs on what
-    /// arrived. A run on a tick has the time the tick was chosen with, so a
+    /// run left. `found` that is no run, or `None` for a node with no input
+    /// mailboxes, runs on what arrived. A run on a tick has the time the tick was chosen with, so a
     /// tick chosen on a device frame keeps its frame's time once the timer
     /// drives the beat; a run again on a tick has the time it ran on it.
     /// Its `dt` and skipped ticks count from its run before, whatever drove
@@ -560,6 +559,7 @@ impl ReactiveRunsOnTheBeat {
                 // Its next run on the beat counts on from this one.
                 self.last_run_on_the_beat = Some(tick_of_the_beat_a_step_fell_in(clock, step_ns));
                 self.ticks_of_its_runs = None;
+                self.runs_again_without_an_input = 0;
                 // The node runs again only while a port still holds a message counted as the
                 // step began, and no more times than the most one port held. A node outside the
                 // barrier, paced by real time, may keep writing: a later message is read by one

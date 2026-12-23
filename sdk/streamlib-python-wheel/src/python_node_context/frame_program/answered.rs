@@ -225,24 +225,22 @@ fn read_by_each_import(
         .collect()
 }
 
-/// Whether the tick `answered` answers left a frame it named in `imported`
-/// undrawn: dropped, or an import of it read an earlier frame.
+/// Whether the tick `answered` answers left something undrawn: it was dropped,
+/// or an import read an earlier frame than the one `imported` names for it.
 fn left_a_picture_undrawn(
     answered: &FrameProgramTickAnswered,
     imported: &[Option<FrameNamedForAnImport>],
 ) -> bool {
-    let mut named_and_read = imported
-        .iter()
-        .zip(&answered.imports_read)
-        .filter_map(|(named, read)| named.as_ref().map(|named| (named, read)));
     match answered.outcome() {
-        Some(FrameProgramTickOutcome::Submitted | FrameProgramTickOutcome::Completed) => {
-            named_and_read.any(|(named, read)| !named.in_the_delta.names_the_same_frame_as(read))
-        }
+        Some(FrameProgramTickOutcome::Submitted | FrameProgramTickOutcome::Completed) => imported
+            .iter()
+            .zip(&answered.imports_read)
+            .filter_map(|(named, read)| named.as_ref().map(|named| (named, read)))
+            .any(|(named, read)| !named.in_the_delta.names_the_same_frame_as(read)),
         Some(
             FrameProgramTickOutcome::DroppedAtTheFramesInFlightBudget
             | FrameProgramTickOutcome::EveryOutputSlotHeld,
-        ) => named_and_read.next().is_some(),
+        ) => true,
         _ => false,
     }
 }

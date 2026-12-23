@@ -16,8 +16,8 @@ use crate::core::context::{ProjectClock, ProjectClockSpec};
 use crate::iceoryx2::{InputMailboxesInner, OutputWriterInner, ReadMode};
 
 /// How long the node goes without a run before the test ends its loop: more
-/// than ten ticks of a 60 Hz beat.
-const NO_MORE_RUNS_ONCE_NONE_CAME_FOR: Duration = Duration::from_millis(250);
+/// than the ticks of a 60 Hz beat a loaded machine may hold it up for.
+const NO_MORE_RUNS_ONCE_NONE_CAME_FOR: Duration = Duration::from_secs(1);
 
 /// A node no input reaches, whose first `runs_leaving_a_picture` runs each
 /// leave one undrawn, the run a message once called for counted as made.

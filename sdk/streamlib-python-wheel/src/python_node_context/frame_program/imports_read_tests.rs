@@ -280,6 +280,29 @@ assert behind.surface_id_read_by(mask) == "slot-before#4", behind.surface_id_rea
     );
 }
 
+/// Run `script` against `engine`, `as_the_next_run(run)` in its globals beside
+/// [`let_the_source_acquire_a_generation`]'s: it calls `run` as the node's next
+/// run and says whether that left something undrawn.
+fn run_a_nodes_runs_against(engine: &StandInEngine, script: &str) {
+    run_against_a_stand_in_parent_preparing(engine, script, |exchange_client, globals| {
+        let_the_source_acquire_a_generation(exchange_client, globals);
+        let as_the_next_run = PyCFunction::new_closure(
+            globals.py(),
+            None,
+            None,
+            |arguments, _keywords| -> PyResult<bool> {
+                let run = arguments.get_item(0)?;
+                run_as_the_next_call_of_the_per_frame_function(|| run.call0().map(drop))?;
+                Ok(a_picture_was_left_undrawn())
+            },
+        )
+        .unwrap();
+        globals
+            .set_item("as_the_next_run", as_the_next_run)
+            .unwrap();
+    });
+}
+
 /// A frame that read an earlier picture than the one it named has its node run
 /// again though no input arrives; one that read the picture it named does not.
 ///
@@ -287,9 +310,8 @@ assert behind.surface_id_read_by(mask) == "slot-before#4", behind.surface_id_rea
 /// newest picture it was handed.
 #[test]
 fn a_picture_the_gpu_still_wrote_has_its_node_run_again() {
-    let engine = an_engine_reading_the_first_ticks_mask_twice();
-    run_against_a_stand_in_parent_preparing(
-        &engine,
+    run_a_nodes_runs_against(
+        &an_engine_reading_the_first_ticks_mask_twice(),
         &format!(
             r#"{DECLARE_TWO_IMPORTS}
 def left_undrawn_by_a_run_naming(surface_id):
@@ -304,22 +326,69 @@ assert left_undrawn_by_a_run_naming("camera-slot-3#9"), "it read the one before"
 assert not left_undrawn_by_a_run_naming("camera-slot-3#9"), "it caught up"
 "#
         ),
-        |exchange_client, globals| {
-            let_the_source_acquire_a_generation(exchange_client, globals);
-            let as_the_next_run = PyCFunction::new_closure(
-                globals.py(),
-                None,
-                None,
-                |arguments, _keywords| -> PyResult<bool> {
-                    let run = arguments.get_item(0)?;
-                    run_as_the_next_call_of_the_per_frame_function(|| run.call0().map(drop))?;
-                    Ok(a_picture_was_left_undrawn())
+    );
+}
+
+/// A frame on a thread the node started leaves nothing its node running again
+/// would draw.
+#[test]
+fn a_frame_on_a_thread_of_the_nodes_own_does_not_have_its_node_run_again() {
+    run_a_nodes_runs_against(
+        &an_engine_reading_the_first_ticks_mask_twice(),
+        &format!(
+            r#"import threading
+{DECLARE_TWO_IMPORTS}
+read = []
+def naming_on_a_thread(surface_id):
+    def draw():
+        with program.frame() as frame:
+            frame.import_frame(mask, surface_id)
+        read.append(frame.surface_id_read_by(mask))
+    def run():
+        drawing = threading.Thread(target=draw)
+        drawing.start()
+        drawing.join()
+    return run
+
+assert not as_the_next_run(naming_on_a_thread("{A_FRAME_THIS_HELPER_READ}"))
+acquire_generation(9)
+assert not as_the_next_run(naming_on_a_thread("camera-slot-3#9"))
+assert read == ["{A_FRAME_THIS_HELPER_READ}"] * 2, read
+"#
+        ),
+    );
+}
+
+/// A dropped frame has its node run again whether it named a picture or drew
+/// from values alone, as text it was handed.
+#[test]
+fn a_dropped_frame_that_named_no_picture_has_its_node_run_again() {
+    run_a_nodes_runs_against(
+        &StandInEngine::answering(|delta| {
+            answered(
+                delta,
+                if delta.tick == 1 {
+                    FrameProgramTickOutcome::DroppedAtTheFramesInFlightBudget
+                } else {
+                    FrameProgramTickOutcome::Submitted
                 },
             )
-            .unwrap();
-            globals
-                .set_item("as_the_next_run", as_the_next_run)
-                .unwrap();
-        },
+        }),
+        &format!(
+            r#"{DECLARE_TWO_IMPORTS}
+dropped = []
+def run():
+    try:
+        with program.frame():
+            pass
+    except BaseException as drop:
+        dropped.append(type(drop).__name__)
+
+assert as_the_next_run(run)
+assert dropped == ["FrameDroppedAtTheFramesInFlightBudget"], dropped
+assert not as_the_next_run(run)
+assert len(dropped) == 1, dropped
+"#
+        ),
     );
 }
