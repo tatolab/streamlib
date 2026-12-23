@@ -327,12 +327,20 @@ impl LoadedProjectInThisRuntime {
             .graph_the_runtime_runs
             .comps_that_do_not_read
             .clone();
+        let graphics_frames_in_flight = resolution.graph_the_runtime_runs.graphics_frames_in_flight;
         self.compiler.scope(|this_comps_graph, _tx| {
             this_comps_graph
                 .set_node_names_the_graph_only_nodes_hold(node_names_the_graph_only_nodes_hold);
             this_comps_graph.set_comps_the_project_places(comps_the_project_places);
             this_comps_graph.set_comps_that_do_not_read(comps_that_do_not_read);
+            this_comps_graph.set_graphics_frames_in_flight(graphics_frames_in_flight);
         });
+        if let Some(context) = self.runtime_context_while_started() {
+            context
+                .gpu
+                .graphics_frames_in_flight_budget()
+                .let_each_node_have_in_flight(graphics_frames_in_flight);
+        }
         *self.graph_only_nodes_as_drawn.lock() = resolution.graph_only_nodes_as_drawn;
 
         let kept_live_nodes = self.the_live_nodes();

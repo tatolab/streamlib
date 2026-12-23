@@ -32,7 +32,7 @@ use crate::core::json_schema::{
     rendered_link_carried_through_the_function_node_pool,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    DiagnosticPlaceOnTheWire, PortStreamFactsOnTheWire,
+    DiagnosticPlaceOnTheWire, GraphicsFramesInFlight, PortStreamFactsOnTheWire,
 };
 
 /// Graph state.
@@ -62,6 +62,7 @@ pub struct Graph {
 
     /// The clock the comp this graph was loaded as runs on.
     project_clock_spec: ProjectClockSpec,
+    graphics_frames_in_flight: GraphicsFramesInFlight,
 
     /// Whether this graph is an open project's, whose root places each of its comps.
     project_root: bool,
@@ -230,6 +231,7 @@ impl Graph {
             comp_asset: None,
             comp_display_name: None,
             project_clock_spec: ProjectClockSpec::real(),
+            graphics_frames_in_flight: GraphicsFramesInFlight::default(),
             project_root: false,
             comps_the_project_places: HashSet::new(),
             comps_that_do_not_read: Vec::new(),
@@ -505,6 +507,16 @@ impl Graph {
         self.project_clock_spec.clone()
     }
 
+    /// The most frames each node of the project this graph was loaded as may have on the GPU.
+    pub fn graphics_frames_in_flight(&self) -> GraphicsFramesInFlight {
+        self.graphics_frames_in_flight
+    }
+
+    /// Record the most frames each node of the project may have on the GPU.
+    pub fn set_graphics_frames_in_flight(&mut self, frames: GraphicsFramesInFlight) {
+        self.graphics_frames_in_flight = frames;
+    }
+
     /// Whether this graph is an open project's, whose root places each of its comps.
     pub fn is_a_projects_root(&self) -> bool {
         self.project_root
@@ -707,6 +719,8 @@ impl Graph {
             project_id: self.loaded_project_id.clone(),
             clock: (!self.project_clock_spec.is_the_default())
                 .then_some(self.project_clock_spec.clone()),
+            graphics_frames_in_flight: (!self.graphics_frames_in_flight.is_the_default())
+                .then_some(self.graphics_frames_in_flight),
             project_root: self.project_root,
             comps_that_do_not_read: self.comps_that_do_not_read.clone(),
             nodes: self

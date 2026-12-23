@@ -6,7 +6,7 @@ use crate::core::context::texture_pools_and_rings::lease_aware_pool_slot_ring::{
     LeaseAwarePoolSlotResource, LeaseAwarePoolSlotRing,
 };
 use crate::core::context::{
-    GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT, SurfaceCheckOutLeaseRegistry,
+    MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT, SurfaceCheckOutLeaseRegistry,
 };
 use std::collections::HashMap;
 
@@ -47,7 +47,7 @@ impl OutputFramesKeptByTheOutputLinksOfOneNode {
                 queued_in_their_mailboxes: mailbox_depth,
                 borrowed_past_their_mailboxes: borrow_quota,
                 read_by_their_readers_frames_in_flight:
-                    GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT,
+                    MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT,
             },
         );
     }
@@ -144,7 +144,7 @@ impl<Resource: LeaseAwarePoolSlotResource> NodeOutputSurfacePool<Resource> {
             unheld_slot_reserve
                 + kept.borrowed_past_their_mailboxes
                 + kept.read_by_their_readers_frames_in_flight
-                + GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT,
+                + MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT,
         );
         let slot_count = self.ring.slot_count();
         let pool_is_at_its_cap = slot_count >= self.slot_capacity;

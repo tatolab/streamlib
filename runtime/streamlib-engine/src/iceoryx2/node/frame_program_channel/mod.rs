@@ -30,14 +30,14 @@ use super::{
     EventServiceLimits, ICEORYX2_NODES_ADMITTED_PER_PORT_SLOT, Iceoryx2Node,
     each_publish_event_service_builder, iceoryx2_service_name_of,
 };
-use crate::core::context::GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT;
+use crate::core::context::MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT;
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::{FrameProgramDelta, FrameProgramTickAnswered};
 
 /// Samples each subscriber of the channel buffers: one per frame its node
 /// may have in flight, and one more.
 const FRAME_PROGRAM_CHANNEL_SUBSCRIBER_BUFFER_SIZE: usize =
-    GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT + 1;
+    MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT + 1;
 
 /// Samples a subscriber of the channel borrows at once: it takes each, reads
 /// it and lets it go before the next.

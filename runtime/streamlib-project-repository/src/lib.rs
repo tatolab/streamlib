@@ -132,7 +132,8 @@ pub use project_asset::{
 pub use project_asset_file_bytes::{PROJECT_UPLOADS_DIRECTORY, the_upload_file_of};
 pub use project_comp_document::{
     COMP_DOCUMENT_ASSET_KEY, COMP_DOCUMENT_CLOCK_KEY, COMP_DOCUMENT_DISPLAY_NAME_KEY,
-    CompThatDoesNotRead, PROJECT_ROOT_COMPS_THAT_DO_NOT_READ_KEY, PROJECT_ROOT_GRAPH_DOCUMENT_KEY,
+    COMP_DOCUMENT_GRAPHICS_FRAMES_IN_FLIGHT_KEY, CompThatDoesNotRead,
+    PROJECT_ROOT_COMPS_THAT_DO_NOT_READ_KEY, PROJECT_ROOT_GRAPH_DOCUMENT_KEY,
     PROJECT_ROOT_GRAPH_DOCUMENT_PATH, ProjectCompDocument, project_comp_documents,
     the_project_root_graph_document, the_top_level_comp_documents, the_top_level_comps_that_read,
     the_top_level_ones_of,

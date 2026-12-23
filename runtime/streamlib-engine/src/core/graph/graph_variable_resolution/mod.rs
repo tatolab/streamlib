@@ -742,6 +742,7 @@ impl GraphSnapshot {
                 display_name: self.display_name.clone(),
                 project_id: self.project_id.clone(),
                 clock: self.clock.clone(),
+                graphics_frames_in_flight: self.graphics_frames_in_flight,
                 project_root: self.project_root,
                 comps_that_do_not_read: self.comps_that_do_not_read.clone(),
                 nodes: runtime_nodes,
@@ -994,3 +995,5 @@ fn sorted<'a>(names: impl Iterator<Item = &'a String>) -> Vec<String> {
 mod gets_naming_their_setter_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod variables_rendered_tests;

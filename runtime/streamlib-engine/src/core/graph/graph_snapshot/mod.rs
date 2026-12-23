@@ -35,6 +35,8 @@ use std::collections::hash_map::Entry;
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 
+use streamlib_runtime_client_contract::local_api_wire_contract::GraphicsFramesInFlight;
+
 use crate::core::context::ProjectClockSpec;
 use crate::core::descriptors::NodeClassImportPath;
 use crate::core::graph::GraphNodePorts;
@@ -79,6 +81,10 @@ pub struct GraphSnapshot {
     #[serde(skip_serializing_if = "ProjectClockSpec::is_the_default")]
     pub clock: ProjectClockSpec,
 
+    /// The most frames each node of the project may have on the GPU at once. Absent reads as 2.
+    #[serde(skip_serializing_if = "GraphicsFramesInFlight::is_the_default")]
+    pub graphics_frames_in_flight: GraphicsFramesInFlight,
+
     /// Whether this graph is an open project's root: one node placing each of its top-level
     /// comps, whose `GraphInput` and `GraphOutput` nodes run as a top level's do.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -117,6 +123,8 @@ struct GraphSnapshotAsWritten {
     #[serde(default)]
     clock: ProjectClockSpec,
     #[serde(default)]
+    graphics_frames_in_flight: GraphicsFramesInFlight,
+    #[serde(default)]
     project_root: bool,
     #[serde(default)]
     comps_that_do_not_read: Vec<CompThatDoesNotRead>,
@@ -151,6 +159,7 @@ const GRAPH_DOCUMENT_KEYS: GraphDocumentObjectKeys = GraphDocumentObjectKeys {
         "display_name",
         "project_id",
         "clock",
+        "graphics_frames_in_flight",
         "project_root",
         "comps_that_do_not_read",
         "nodes",
@@ -345,6 +354,7 @@ impl GraphSnapshot {
             display_name,
             project_id,
             clock,
+            graphics_frames_in_flight,
             project_root,
             comps_that_do_not_read,
             nodes,
@@ -358,6 +368,7 @@ impl GraphSnapshot {
             display_name,
             project_id,
             clock,
+            graphics_frames_in_flight,
             project_root,
             comps_that_do_not_read,
             nodes,

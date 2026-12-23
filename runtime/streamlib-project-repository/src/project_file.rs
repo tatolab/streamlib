@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
-use streamlib_runtime_client_contract::local_api_wire_contract::ProjectClockSpec;
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    GraphicsFramesInFlight, ProjectClockSpec,
+};
 use uuid::Uuid;
 
 use crate::canonical_project_json::canonical_project_json_bytes;
@@ -49,6 +51,10 @@ pub struct TatolabProjectFile {
     /// it; with none, the machine's monotonic clock. A comp's own document names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clock: Option<ProjectClockSpec>,
+    /// The most frames each node of the project may have on the GPU at once, 1 or 2; with
+    /// none, 2. A comp's own document names none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graphics_frames_in_flight: Option<GraphicsFramesInFlight>,
 }
 
 /// Another project copied whole into `imports/<folder>/` and referenced there.
@@ -111,6 +117,7 @@ impl TatolabProjectFile {
             node_type_groups: BTreeMap::new(),
             ocio: None,
             clock: None,
+            graphics_frames_in_flight: None,
         }
     }
 
