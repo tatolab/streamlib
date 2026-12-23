@@ -363,25 +363,14 @@ impl HostVulkanQueueFamilySelection {
                 )
         })
         .unwrap_or(graphics_queue_family_index);
-        let runs_compute = |flags: vk::QueueFlags| {
-            flags.contains(vk::QueueFlags::COMPUTE) && !flags.intersects(video_queue_flags)
-        };
-        let compute_queue_family_index = index_of_first_family_where(&|flags| {
-            runs_compute(flags) && !flags.contains(vk::QueueFlags::GRAPHICS)
-        })
-        .or_else(|| {
-            queue_families
-                .iter()
-                .enumerate()
-                .find(|(index, family)| {
-                    *index as u32 != graphics_queue_family_index && runs_compute(family.queue_flags)
-                })
-                .map(|(index, _)| index as u32)
-        });
         Ok(Self {
             graphics_queue_family_index,
             transfer_queue_family_index,
-            compute_queue_family_index,
+            compute_queue_family_index:
+                streamlib_consumer_rhi::compute_queue_family_beside_graphics(
+                    queue_families,
+                    graphics_queue_family_index,
+                ),
         })
     }
 

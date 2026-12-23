@@ -173,10 +173,6 @@ fn every_opaque_fd_image_of_a_held_pool_reads_back_on_a_consumer_as_the_exporter
                 );
             },
         );
-        assert!(
-            !exported.is_shared_between_queue_families(),
-            "the importer makes its image for one family at a time, and so must the exporter"
-        );
         let memory_fd = exported
             .export_opaque_fd_memory()
             .expect("the image's OPAQUE_FD");

@@ -137,7 +137,7 @@ impl ConsumerVulkanDevice {
             .dst_access_mask(vk::AccessFlags2::empty())
             .old_layout(src_layout)
             .new_layout(dst_layout)
-            .src_queue_family_index(self.queue_family_index)
+            .src_queue_family_index(self.queue_family_owning(image))
             .dst_queue_family_index(vk::QUEUE_FAMILY_EXTERNAL)
             .image(image)
             .subresource_range(default_color_subresource_range())
@@ -243,10 +243,11 @@ impl ConsumerVulkanDevice {
         // available. When the optional extension is absent, fall back
         // to bridging UNDEFINED → target as a same-family transition.
         let use_qfot = self.has_acquire_unmodified;
+        let owning_family = self.queue_family_owning(image);
         let (src_qf, src_layout) = if use_qfot {
             (vk::QUEUE_FAMILY_EXTERNAL, target)
         } else {
-            (self.queue_family_index, vk::ImageLayout::UNDEFINED)
+            (owning_family, vk::ImageLayout::UNDEFINED)
         };
         let mut barrier_builder = vk::ImageMemoryBarrier2::builder()
             .src_stage_mask(after_stages)
@@ -256,7 +257,7 @@ impl ConsumerVulkanDevice {
             .old_layout(src_layout)
             .new_layout(target)
             .src_queue_family_index(src_qf)
-            .dst_queue_family_index(self.queue_family_index)
+            .dst_queue_family_index(owning_family)
             .image(image)
             .subresource_range(default_color_subresource_range());
         if use_qfot {
