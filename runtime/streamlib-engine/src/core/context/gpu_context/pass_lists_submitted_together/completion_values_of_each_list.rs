@@ -7,6 +7,7 @@
 
 use super::*;
 
+use super::super::pass_lists_in_flight::SurfacesAPassListWrites;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 
 /// Give up each value a list of `lists` left until the rest are submitted
