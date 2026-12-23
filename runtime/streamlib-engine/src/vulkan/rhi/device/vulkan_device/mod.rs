@@ -306,8 +306,9 @@ pub struct HostVulkanDevice {
 }
 
 /// The queue families the engine device is created with: graphics, a
-/// transfer-only family when the device has one, and a compute family without
-/// graphics when it has one. Video queues belong to the codec modules' own
+/// transfer-only family when the device has one, and a second family to run
+/// compute on beside the graphics queue when it has one: one without graphics,
+/// else another that does it all, as every family of MoltenVK does. Video queues belong to the codec modules' own
 /// devices, so a family that codes video is never chosen for transfer or compute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct HostVulkanQueueFamilySelection {
@@ -337,9 +338,20 @@ impl HostVulkanQueueFamilySelection {
                 )
         })
         .unwrap_or(graphics_queue_family_index);
+        let runs_compute = |flags: vk::QueueFlags| {
+            flags.contains(vk::QueueFlags::COMPUTE) && !flags.intersects(video_queue_flags)
+        };
         let compute_queue_family_index = index_of_first_family_where(&|flags| {
-            flags.contains(vk::QueueFlags::COMPUTE)
-                && !flags.intersects(vk::QueueFlags::GRAPHICS | video_queue_flags)
+            runs_compute(flags) && !flags.contains(vk::QueueFlags::GRAPHICS)
+        })
+        .or_else(|| {
+            queue_families
+                .iter()
+                .enumerate()
+                .find(|(index, family)| {
+                    *index as u32 != graphics_queue_family_index && runs_compute(family.queue_flags)
+                })
+                .map(|(index, _)| index as u32)
         });
         Ok(Self {
             graphics_queue_family_index,
@@ -520,7 +532,7 @@ impl HostVulkanDevice {
         self.transfer_queue
     }
 
-    /// Get the dedicated compute queue (if available).
+    /// Get the queue compute runs on beside the graphics queue (if available).
     pub fn compute_queue(&self) -> Option<vk::Queue> {
         self.compute_queue
     }

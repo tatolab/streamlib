@@ -167,9 +167,9 @@ impl HostVulkanDevice {
             tracing::info!("No dedicated transfer queue — using graphics queue for transfers");
         }
         if let Some(cq_family) = compute_queue_family_index {
-            tracing::info!("Dedicated compute queue family found: {}", cq_family);
+            tracing::info!("Compute runs beside graphics on queue family {}", cq_family);
         } else {
-            tracing::info!("No dedicated compute queue family — using graphics queue for compute");
+            tracing::info!("No second queue family for compute — using graphics queue for compute");
         }
 
         // 7. Create logical device with required extensions
