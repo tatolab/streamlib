@@ -728,7 +728,12 @@ fn background_work_renders_while_the_node_runs_and_what_it_left_unfinished_goes_
         assert_eq!(state.current(), NodeState::Running);
         assert_eq!(state.why_the_node_is_not_ready(), None);
 
-        state.transition_to(ends_as);
+        if ends_as == NodeState::Error {
+            state.fail_as(NodeFailureCause::FailedItself, "it raised");
+        } else {
+            state.transition_to(ends_as);
+        }
+        assert_eq!(state.current(), ends_as);
         let only_what_ended = serde_json::json!([{ "name": "bake", "state": "done" }]);
         assert_eq!(
             the_rendering_of(&rendered),
