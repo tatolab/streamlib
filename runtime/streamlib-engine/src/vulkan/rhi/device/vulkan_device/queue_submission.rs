@@ -17,6 +17,7 @@ use crate::vulkan::rhi::device::device_loss;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::{
     HostWaitsOnGpuWorkTimed, timed_as_a_host_wait,
 };
+use crate::vulkan::rhi::device::whose_work_a_queue_submission_carries::log_a_queue_submission;
 
 use super::{HostVulkanDevice, WhatASubmissionUses};
 
@@ -174,7 +175,8 @@ impl HostVulkanDevice {
                 &this_submission,
             );
         }
-        self.queue_submission_count.fetch_add(1, Ordering::Relaxed);
+        let made_before = self.queue_submission_count.fetch_add(1, Ordering::Relaxed);
+        log_a_queue_submission(made_before + 1);
         Ok(this_submission)
     }
 

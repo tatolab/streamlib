@@ -29,7 +29,9 @@ use crate::iceoryx2::{
     FrameProgramChannelOfTheEngine, FrameProgramChannelWorkerWake, FrameProgramDelta,
     FrameProgramTickAnswered, FrameProgramTickOutcome, FrameProgramTickRefusal, Iceoryx2Node,
 };
-use crate::vulkan::rhi::timing_this_threads_host_waits_on_gpu_work;
+use crate::vulkan::rhi::{
+    naming_whose_work_this_thread_submits, timing_this_threads_host_waits_on_gpu_work,
+};
 
 /// What runs the tick a delta of a retained frame program hands over and
 /// answers it: through the callback it is handed, at most once, where it
@@ -160,10 +162,20 @@ struct WhatANodesFrameProgramTicksRunAgainst {
 }
 
 impl WhatANodesFrameProgramTicksRunAgainst {
-    /// Log how long the tick `delta` asked for, `handed_in_at`, waited for its
-    /// answer, its collection's wait included, with every queue submission the
-    /// device has made by then.
-    fn log_how_long_the_answer_took(&self, delta: &FrameProgramDelta, handed_in_at: Instant) {
+    /// Log what the tick `delta` asked for was `answered` and how long it
+    /// waited for that since `handed_in_at`, its collection's wait included,
+    /// with every queue submission the device has made by then and what
+    /// `registry` noted of the versions of imported frames it read.
+    fn log_how_the_tick_was_answered(
+        &self,
+        registry: &EscalateHandleRegistry,
+        delta: &FrameProgramDelta,
+        answered: &FrameProgramTickAnswered,
+        handed_in_at: Instant,
+    ) {
+        let versions_read = registry
+            .frame_programs_of_the_helper()
+            .take_what_was_noted_of_the_versions_the_latest_tick_read();
         tracing::debug!(
             target: "streamlib::frame_program_compile",
             node = self.node_run_id,
@@ -173,6 +185,9 @@ impl WhatANodesFrameProgramTicksRunAgainst {
             beat_tick = delta.beat_tick(),
             answered_after_us = handed_in_at.elapsed().as_micros() as u64,
             queue_submissions_of_the_device = self.sandbox.host_inner().queue_submission_count(),
+            outcome = answered.outcome().map(tracing::field::debug),
+            imported_versions_claimed = %serde_json::json!(versions_read.claimed),
+            imported_versions_still_written = %serde_json::json!(versions_read.still_written),
             "a frame program's tick is answered"
         );
     }
@@ -192,7 +207,7 @@ impl WhatANodesFrameProgramTicksRunAgainst {
     ) -> FrameProgramTickAnswered {
         let tick_began_at_machine_ns = machine_monotonic_now_ns();
         let publish_as_a_render_submission = |answered: &FrameProgramTickAnswered| {
-            self.log_how_long_the_answer_took(delta, handed_in_at);
+            self.log_how_the_tick_was_answered(registry, delta, answered, handed_in_at);
             if let Some(render_submissions) = &self.render_submissions {
                 render_submissions.publish_the_tick_answered(
                     answered,
@@ -203,11 +218,22 @@ impl WhatANodesFrameProgramTicksRunAgainst {
         };
         let mut was_answered_at_its_collection = false;
         let (answered, waited) = timing_this_threads_host_waits_on_gpu_work(|| {
-            run_a_frame_program_tick(&self.sandbox, registry, delta, turn, &mut |answered| {
-                publish_as_a_render_submission(answered);
-                answer_at_its_collection(answered);
-                was_answered_at_its_collection = true;
-            })
+            naming_whose_work_this_thread_submits(
+                || vec![(self.node_run_id.clone(), delta.beat_tick())],
+                || {
+                    run_a_frame_program_tick(
+                        &self.sandbox,
+                        registry,
+                        delta,
+                        turn,
+                        &mut |answered| {
+                            publish_as_a_render_submission(answered);
+                            answer_at_its_collection(answered);
+                            was_answered_at_its_collection = true;
+                        },
+                    )
+                },
+            )
         });
         if answered.outcome() == Some(FrameProgramTickOutcome::StaleEpoch)
             || answered.refusal() == Some(FrameProgramTickRefusal::TickAlreadyPast)
