@@ -377,8 +377,8 @@ pub(crate) fn tensor_storage_buffer_dlpack_capsule<'py>(
 }
 
 /// Order every CUDA write to a tensor storage buffer ahead of any other
-/// holder's read: the device-wide synchronize the write-back path uses, since
-/// no fence connects a consumer's CUDA stream to the engine. A tensor CUDA
+/// holder's read, as the write-back path does, since no fence connects a
+/// consumer's CUDA stream to the engine. A tensor CUDA
 /// never imported has nothing to order.
 pub(crate) fn publish_tensor_storage_buffer_device_writes(
     python: Python<'_>,
@@ -398,8 +398,8 @@ pub(crate) fn publish_tensor_storage_buffer_device_writes(
 /// device-tensor scope's exit.
 ///
 /// The consumer's writes ride its own CUDA stream and the publish is a
-/// Vulkan copy that reads the staging; the device-wide synchronize is
-/// the only thing ordering the two APIs, so the copy reads finished
+/// Vulkan copy that reads the staging; waiting on the streams that write it
+/// is the only thing ordering the two APIs, so the copy reads finished
 /// pixels rather than a torn frame. Detached — it can block for a full
 /// frame's GPU work.
 pub(crate) fn publish_device_write_back_to_surface(
@@ -410,9 +410,9 @@ pub(crate) fn publish_device_write_back_to_surface(
     let cuda_import = Arc::clone(&export.helper_device_export.cuda_import);
     python
         .detach(|| {
-            crate::python_cuda_pixel_exchange::synchronize_every_stream_on_the_import_device(
-                &cuda_import,
-            )
+            owned_memory
+                .cuda_streams_writing_its_stagings
+                .wait_until_their_writes_retired(&cuda_import)
         })
         .map_err(crate::python_node_context::gpu_operation_error)?;
     export.exchange_client.run_device_export_copy(

@@ -18,6 +18,7 @@ from tensor_storage_buffer_probes import (
     TensorPinReadingSink,
     TensorStorageBufferKernelBindingProbe,
     TensorStorageBufferPublishingSource,
+    WritesOrderedDuringACudaGraphCaptureProbe,
 )
 
 
@@ -95,6 +96,11 @@ def a_tensor_on_a_typed_pin_is_read_in_place(comp_builder: CompBuilder) -> None:
     comp_builder.connect(source.output("tensor"), sink.input("tensor"))
 
 
+@graph_generator
+def writes_are_ordered_during_a_cuda_graph_capture(comp_builder: CompBuilder) -> None:
+    comp_builder.add(WritesOrderedDuringACudaGraphCaptureProbe)
+
+
 PROJECT_BY_SCENARIO = {
     "a_written_tensor_is_read_by_another_process": (
         a_written_tensor_is_read_by_another_process
@@ -106,5 +112,8 @@ PROJECT_BY_SCENARIO = {
     "a_held_tensor_is_never_rewritten": a_held_tensor_is_never_rewritten,
     "a_kernel_binds_a_tensor_by_surface_id": a_kernel_binds_a_tensor_by_surface_id,
     "a_tensor_on_a_typed_pin_is_read_in_place": a_tensor_on_a_typed_pin_is_read_in_place,
+    "writes_are_ordered_during_a_cuda_graph_capture": (
+        writes_are_ordered_during_a_cuda_graph_capture
+    ),
 }
 

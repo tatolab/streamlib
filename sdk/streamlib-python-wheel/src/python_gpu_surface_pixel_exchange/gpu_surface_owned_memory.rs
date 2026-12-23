@@ -10,6 +10,8 @@ use std::sync::Arc;
 use pyo3::exceptions::PyNotImplementedError;
 use pyo3::prelude::*;
 
+#[cfg(target_os = "linux")]
+use crate::python_cuda_pixel_exchange::CudaStreamsWritingOneSurface;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::HelperCheckedOutSurface;
 
@@ -48,6 +50,11 @@ pub(crate) struct GpuSurfaceOwnedMemory {
     /// later writes unarmed.
     #[cfg(target_os = "linux")]
     pub(super) a_device_tensor_scope_is_entered: std::sync::atomic::AtomicBool,
+    /// The streams whose writes to a device staging of this surface a
+    /// write-back waits for. A tensor surface has no staging, and keeps its
+    /// own.
+    #[cfg(target_os = "linux")]
+    pub(super) cuda_streams_writing_its_stagings: CudaStreamsWritingOneSurface,
 }
 
 impl GpuSurfaceOwnedMemory {
@@ -71,6 +78,8 @@ impl GpuSurfaceOwnedMemory {
             pending_staged_write_back: PendingStagedWriteBackToSurface::new_unarmed(),
             #[cfg(target_os = "linux")]
             a_device_tensor_scope_is_entered: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(target_os = "linux")]
+            cuda_streams_writing_its_stagings: CudaStreamsWritingOneSurface::default(),
         })
     }
 
@@ -80,6 +89,17 @@ impl GpuSurfaceOwnedMemory {
         &self,
     ) -> Option<&crate::python_helper_process_pixel_exchange::HelperCheckedOutStorageBuffer> {
         self.checked_out_surface.tensor_storage_buffer()
+    }
+
+    /// Take `streams`, each a `cudaStream_t` as an integer, as every CUDA
+    /// stream that writes this surface's device tensors, so ordering their
+    /// writes waits for those alone.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn name_the_cuda_streams_writing_it(&self, streams: Vec<usize>) {
+        match self.tensor_storage_buffer() {
+            Some(storage_buffer) => storage_buffer.cuda_streams_writing_it.name(streams),
+            None => self.cuda_streams_writing_its_stagings.name(streams),
+        }
     }
 
     /// Return once no list of this helper still copies out of this surface on
