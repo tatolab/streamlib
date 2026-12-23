@@ -320,7 +320,7 @@ impl SurfaceCompletionTimeline {
         #[cfg(all(test, target_os = "linux"))]
         if self
             .signals_with_no_write_still_to_refuse
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
                 left.checked_sub(1)
             })
             .is_ok()
