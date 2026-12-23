@@ -12,7 +12,8 @@ use pyo3::types::{PyCFunction, PyDict};
 use streamlib::sdk::iceoryx2::{FrameProgramDeltaImportedSlot, FrameProgramTickOutcome};
 
 use super::tests::{
-    A_FRAME_THIS_HELPER_READ, StandInEngine, answered, run_against_a_stand_in_parent_preparing,
+    A_FRAME_THIS_HELPER_READ, StandInEngine, answered, let_the_next_tick_wait_a_moment,
+    run_against_a_stand_in_parent_preparing,
 };
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 
@@ -108,6 +109,86 @@ assert isinstance(no_import, ValueError), repr(no_import)
 "#
         ),
         let_the_source_acquire_a_generation,
+    );
+}
+
+/// A tick the engine ran and never answered in time still had it await the
+/// frame the tick named, which a later tick reads: the third tick here says it
+/// read generation 9, which only the unanswered second one named.
+///
+/// Red with an unanswered tick noting nothing: the third tick reads a frame
+/// nobody named, and asking which raises.
+#[test]
+fn a_frame_only_an_unanswered_tick_named_is_known_once_a_later_one_reads_it() {
+    let the_second_ticks_mask = std::cell::Cell::new(FrameProgramDeltaImportedSlot::NONE);
+    let engine = StandInEngine::answering_some(move |delta| {
+        if delta.tick == 2 {
+            the_second_ticks_mask.set(delta.imported[1]);
+            return None;
+        }
+        let mut answer = answered(delta, FrameProgramTickOutcome::Submitted);
+        answer.imports_read = delta.imported;
+        if delta.tick == 3 {
+            answer.imports_read[1] = the_second_ticks_mask.get();
+        }
+        Some(answer)
+    });
+    run_against_a_stand_in_parent_preparing(
+        &engine,
+        &format!(
+            r#"{DECLARE_TWO_IMPORTS}
+def name(surface_id):
+    with program.frame() as frame:
+        frame.import_frame(mask, surface_id)
+    return frame
+
+name("{A_FRAME_THIS_HELPER_READ}")
+acquire_generation(9)
+the_next_tick_waits_a_moment(program)
+unanswered = raised(lambda: name("camera-slot-3#9"))
+assert isinstance(unanswered, FrameProgramRefused), repr(unanswered)
+acquire_generation(11)
+later = name("camera-slot-3#11")
+assert later.surface_id_read_by(mask) == "camera-slot-3#9", later.surface_id_read_by(mask)
+"#
+        ),
+        |exchange_client, globals| {
+            let_the_source_acquire_a_generation(exchange_client, globals);
+            let_the_next_tick_wait_a_moment(globals);
+        },
+    );
+}
+
+/// A frame the engine says an import read, and this node named in no frame,
+/// raises where it is asked for, and leaves the frame that ran and its other
+/// import as they are.
+///
+/// Red with `None` answered for it: the node takes it for an import it named
+/// no frame for.
+#[test]
+fn a_frame_nobody_named_raises_where_it_is_asked_for() {
+    let engine = StandInEngine::answering(|delta| {
+        let mut answer = answered(delta, FrameProgramTickOutcome::Submitted);
+        answer.imports_read = delta.imported;
+        answer.imports_read[1].generation = 99;
+        answer
+    });
+    run_against_a_stand_in_parent_preparing(
+        &engine,
+        &format!(
+            r#"{DECLARE_TWO_IMPORTS}
+with program.frame() as frame:
+    frame.import_frame(video, "{A_FRAME_THIS_HELPER_READ}")
+    frame.import_frame(mask, "{A_FRAME_THIS_HELPER_READ}")
+assert frame.tick == 1, frame.tick
+assert frame.surface_id_read_by(video) == "{A_FRAME_THIS_HELPER_READ}", frame.surface_id_read_by(video)
+nobody_named = raised(lambda: frame.surface_id_read_by(mask))
+assert isinstance(nobody_named, RuntimeError), repr(nobody_named)
+for part in ("0102030405060708090a0b0c0d0e0f10", "slot 3", "generation 99", "'blur'", "tick 1"):
+    assert part in str(nobody_named).replace('"', "'"), str(nobody_named)
+"#
+        ),
+        |_, _| {},
     );
 }
 

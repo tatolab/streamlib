@@ -257,8 +257,8 @@ impl FrameProgramResolved {
 
     /// The name of each texture the engine holds for the program under a
     /// name, as each resource names it, a name two resources name twice.
-    /// An import of a texture has one, for a copy of the frames of it that are
-    /// pixel buffers.
+    /// An import of a texture has one, for a copy of the frames of it no pass
+    /// can sample.
     pub(super) fn names_held_under(&self) -> impl Iterator<Item = Cow<'_, str>> {
         self.resources
             .iter()
@@ -276,11 +276,11 @@ impl FrameProgramResolved {
             )
     }
 
-    /// The name the engine holds the texture under that a pixel buffer read by
-    /// the import at `resource` is copied into.
+    /// The name the engine holds the texture under that a frame read by the
+    /// import at `resource` is copied into.
     fn name_the_copy_of_an_import_is_held_under(&self, resource: u32) -> String {
         format!(
-            "the copy of the pixel buffer imported as resource {resource} of frame program {:?}",
+            "the copy of the frame imported as resource {resource} of frame program {:?}",
             self.program.as_deref().unwrap_or_default()
         )
     }
@@ -537,13 +537,13 @@ pub(in super::super) struct ImportedFrameOfATick {
     /// The place of the import in the program's resources.
     pub(in super::super) resource: u32,
     pub(in super::super) surface_id: String,
-    /// The texture the program's passes read in place of the frame, a pixel
-    /// buffer copied into it at the head of the tick; `None` for a frame they
-    /// read as it is.
+    /// The texture the program's passes read in place of the frame, which is
+    /// copied into it at the head of the tick; `None` for a frame they read as
+    /// it is.
     pub(in super::super) sampled_from_a_copy: Option<CopyAnImportIsReadFrom>,
 }
 
-/// The texture the engine holds for a copy of a pixel buffer an import reads.
+/// The texture the engine holds for a copy of a frame an import reads.
 pub(in super::super) struct CopyAnImportIsReadFrom {
     pub(in super::super) held_under: String,
     pub(in super::super) descriptor: DeclaredTextureDescriptor,

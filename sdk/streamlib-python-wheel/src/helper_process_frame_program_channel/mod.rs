@@ -20,6 +20,9 @@ use streamlib::sdk::iceoryx2::{
 /// This helper's frame program channel, opened on its own iceoryx2 node.
 pub(crate) struct HelperProcessFrameProgramChannel {
     channel: FrameProgramChannelOfTheHelper,
+    /// The most a test has the next tick's answer waited on for, taken by it.
+    #[cfg(test)]
+    longest_wait_of_the_next_tick: parking_lot::Mutex<Option<Duration>>,
 }
 
 impl HelperProcessFrameProgramChannel {
@@ -30,7 +33,11 @@ impl HelperProcessFrameProgramChannel {
         service_names: FrameProgramChannelServiceNames,
     ) -> Result<Self, String> {
         node.open_frame_program_channel_of_the_helper(service_names)
-            .map(|channel| Self { channel })
+            .map(|channel| Self {
+                channel,
+                #[cfg(test)]
+                longest_wait_of_the_next_tick: parking_lot::Mutex::default(),
+            })
             .map_err(|refusal| refusal.to_string())
     }
 
@@ -46,7 +53,21 @@ impl HelperProcessFrameProgramChannel {
         &self,
         fill: impl FnOnce(&mut FrameProgramDelta),
     ) -> Result<FrameProgramTickAnswered, String> {
-        self.run_a_tick_waiting_at_most(fill, HOW_LONG_A_HELPER_WAITS_FOR_A_TICKS_ANSWER)
+        let within = HOW_LONG_A_HELPER_WAITS_FOR_A_TICKS_ANSWER;
+        #[cfg(test)]
+        let within = self
+            .longest_wait_of_the_next_tick
+            .lock()
+            .take()
+            .unwrap_or(within);
+        self.run_a_tick_waiting_at_most(fill, within)
+    }
+
+    /// Have the next [`Self::run_a_tick`] wait for its answer for `within` at
+    /// most.
+    #[cfg(test)]
+    pub(crate) fn wait_on_the_next_tick_at_most(&self, within: Duration) {
+        *self.longest_wait_of_the_next_tick.lock() = Some(within);
     }
 
     /// [`Self::run_a_tick`], its answer waited on for `within` at most.

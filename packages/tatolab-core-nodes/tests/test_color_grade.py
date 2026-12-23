@@ -7,7 +7,9 @@ the node's body against a recording GPU; the GPU run is proven on the rig."""
 
 from __future__ import annotations
 
+import importlib
 import struct
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -16,8 +18,10 @@ import numpy
 import PyOpenColorIO as OCIO
 import pytest
 
+import tatolab.sdk
 from tatolab.sdk import FrameProgramRefused, ocio_gpu
 
+import core_nodes
 from core_nodes import color_grade
 from core_nodes.color_grade import ColorGrade, GradeControls, white_balance_gains
 
@@ -310,8 +314,14 @@ class RecordingGradeFrame:
             raise raised
         assert self._picture is not None, "an import holds for one frame, so each names its picture"
         self._read = self._picture
-        if self._picture in program.still_written_by_the_gpu and program.picture_read_last is not None:
-            self._read = program.picture_read_last
+        unfinished, awaited = program.still_written_by_the_gpu, program.picture_awaited
+        program.picture_awaited = None
+        if self._picture in unfinished and program.picture_read_last is not None:
+            if awaited is None or awaited in unfinished:
+                self._read = program.picture_read_last
+                program.picture_awaited = awaited or self._picture
+            else:
+                self._read, program.picture_awaited = awaited, self._picture
         program.picture_read_last = self._read
         width, height = self._extent
         program.exported_texture = self._declaration.ring.next_texture_for_this_frame(None, width, height)
@@ -355,8 +365,9 @@ class RecordingGradeFrame:
 class RecordingGradeProgram:
     """A frame program that draws each frame as its last declaration says, the GPU times of a
     frame arriving with the next one's answer as the engine's do. A picture in
-    `still_written_by_the_gpu` is not read where the declaration read one before it, which is
-    read instead, as the engine reads one of a node on another rate."""
+    `still_written_by_the_gpu` is not read where the declaration read one before it: the frame
+    reads the one awaited since, once the GPU finished it, or else the one read last, as the
+    engine reads one of a node on another rate."""
 
     def __init__(self) -> None:
         self.declarations: "list[RecordingGradeDeclaration]" = []
@@ -367,10 +378,11 @@ class RecordingGradeProgram:
         self.exported_texture: "str | None" = None
         self.still_written_by_the_gpu: "set[str]" = set()
         self.picture_read_last: "str | None" = None
+        self.picture_awaited: "str | None" = None
 
     def keep(self, declaration: RecordingGradeDeclaration) -> None:
         self.declarations.append(declaration)
-        self.held, self.enabled, self.picture_read_last = {}, {}, None
+        self.held, self.enabled, self.picture_read_last, self.picture_awaited = {}, {}, None, None
 
     def declare(self, extent: "tuple[int, int]") -> RecordingGradeDeclaration:
         return RecordingGradeDeclaration(self, extent)
@@ -723,9 +735,9 @@ def test_a_picture_the_program_cannot_take_is_not_named_again(running_node):
     assert len(running_node.graded.writes) == 1
 
 
-def test_a_picture_the_gpu_still_writes_hands_on_the_one_before_it_then_is_named_again(running_node):
-    """Mental-revert: write with the time or color of the picture named, and the first picture
-    goes out again as the second; do not name a skipped picture again, and it is never graded."""
+def test_a_picture_the_gpu_still_writes_goes_out_in_the_next_run_and_the_one_before_it_not_again(running_node):
+    """Mental-revert: hand on the picture before again, and two go out as of 100, which an encoder
+    sends as two frames of one time; do not name a skipped picture again, and it is never graded."""
     running_node.one_frame("camera-1", timestamp_ns=100, color="srgb")
     running_node.program.still_written_by_the_gpu = {"camera-2"}
     running_node.one_frame("camera-2", timestamp_ns=200, color="bt709")
@@ -735,7 +747,6 @@ def test_a_picture_the_gpu_still_writes_hands_on_the_one_before_it_then_is_named
 
     assert [picture for _, picture, _ in drawn(running_node)] == ["camera-1", "camera-1", "camera-2"]
     assert [(color, timestamp) for (_, color), timestamp in running_node.graded.writes] == [
-        ("srgb", 100),
         ("srgb", 100),
         ("bt709", 200),
     ]
@@ -749,7 +760,46 @@ def test_a_newer_picture_takes_the_place_of_one_the_gpu_had_yet_to_finish(runnin
     running_node.one_frame("camera-3", timestamp_ns=300)
     running_node.one_run()
 
-    assert [timestamp for _, timestamp in running_node.graded.writes] == [100, 100, 300]
+    assert [timestamp for _, timestamp in running_node.graded.writes] == [100, 300]
+
+
+def test_a_picture_read_late_goes_out_with_its_own_time_and_color(running_node):
+    """`camera-2` is read by the frame that names `camera-3`.
+
+    Mental-revert: write with the time or color of the picture named, and `camera-2` goes out as
+    `camera-3`."""
+    running_node.one_frame("camera-1", timestamp_ns=100, color="srgb")
+    running_node.program.still_written_by_the_gpu = {"camera-2"}
+    running_node.one_frame("camera-2", timestamp_ns=200, color="bt709")
+    running_node.program.still_written_by_the_gpu = {"camera-3"}
+    running_node.one_frame("camera-3", timestamp_ns=300, color="srgb")
+    running_node.program.still_written_by_the_gpu = set()
+    running_node.one_run()
+
+    assert [(color, timestamp) for (_, color), timestamp in running_node.graded.writes] == [
+        ("srgb", 100),
+        ("bt709", 200),
+        ("srgb", 300),
+    ]
+
+
+def test_it_imports_on_an_sdk_with_no_class_for_a_refused_program(monkeypatch: pytest.MonkeyPatch):
+    """The SDK is in the project's venv and may be older than the nodes.
+
+    Mental-revert: import `FrameProgramRefused` from `tatolab.sdk`, and the node cannot be imported
+    there."""
+    monkeypatch.delattr(tatolab.sdk, "FrameProgramRefused")
+    for name in ("_pictures_named_for_one_import", "color_grade"):
+        module = importlib.import_module(f"core_nodes.{name}")
+        # Both put back as they were once the test is done.
+        monkeypatch.setattr(core_nodes, name, module)
+        monkeypatch.delitem(sys.modules, module.__name__)
+
+    imported = importlib.import_module("core_nodes.color_grade")
+
+    assert imported is not color_grade
+    assert imported.ColorGrade is not None
+    assert imported.FrameProgramRefused is RuntimeError
 
 
 def test_a_look_at_no_strength_is_not_drawn(running_node):

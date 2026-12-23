@@ -54,8 +54,9 @@ pub(super) struct ImportedVersionNamedByOneSlot {
     named: FrameProgramDeltaImportedSlot,
     pub(super) surface_id: String,
     pub(super) lease: ImportedVersionLease,
-    /// The extent of the frame where it is a pixel buffer read by a slot of a
-    /// texture, which samples a copy of it; `None` for a frame read as it is.
+    /// The extent of the frame where a slot of a texture samples a copy of it,
+    /// a pixel buffer or a texture not created to be sampled; `None` for a
+    /// frame read as it is.
     pub(super) sampled_from_a_copy_of: Option<(u32, u32)>,
 }
 
@@ -115,7 +116,7 @@ impl ImportedVersionsLeasedByEachSlot {
                 .map(|leased| &leased.read)
                 .into_iter()
                 .chain(awaited_before.map(|awaited| &awaited.version))
-                .find(|version| names_the_same_frame(&version.named, &named));
+                .find(|version| version.named.names_the_same_frame_as(&named));
             match already_leased {
                 Some(version)
                     if frame_id_still_published(sandbox, named)? == version.surface_id =>
@@ -152,7 +153,7 @@ impl ImportedVersionsLeasedByEachSlot {
         let Some(leased) = leased.filter(|leased| {
             named_as_it_is_ready_or_the_previous
                 && leased.read.named.pool == named.pool
-                && !names_the_same_frame(&leased.read.named, &named)
+                && !leased.read.named.names_the_same_frame_as(&named)
                 && frame_id_still_published(sandbox, leased.read.named).is_ok()
         }) else {
             return read_as_named();
@@ -174,7 +175,7 @@ impl ImportedVersionsLeasedByEachSlot {
         };
         Ok(match awaited_before {
             Some(awaited) if is_complete(&awaited.its_writes) => {
-                if names_the_same_frame(&awaited.version.named, &named) {
+                if awaited.version.named.names_the_same_frame_as(&named) {
                     return read_as_named();
                 }
                 ImportedVersionReadByOneSlot {
@@ -212,14 +213,6 @@ impl ImportedVersionsLeasedByEachSlot {
             .map(|slot| slot.filter(|slot| slot.read.lease.holds_a_share_of_the_frame()))
             .collect();
     }
-}
-
-/// Whether `one` and `other` name one frame, however each may be read.
-fn names_the_same_frame(
-    one: &FrameProgramDeltaImportedSlot,
-    other: &FrameProgramDeltaImportedSlot,
-) -> bool {
-    (one.pool, one.slot, one.generation) == (other.pool, other.slot, other.generation)
 }
 
 /// The completion of the latest write submitted to the frame `surface_id`,
@@ -279,27 +272,37 @@ struct ImportedFrameClaimed {
     sampled_from_a_copy_of: Option<(u32, u32)>,
 }
 
-/// The extent of the pixel buffer `surface_id` names, where a slot of a
-/// texture of `format`, created for at least `usage`, reads it through a copy:
-/// no texture is registered under the id, the pixel buffer holds the format's
-/// pixels, and `usage` only reads. `None` for any other frame.
-fn extent_of_a_pixel_buffer_copied_to_be_sampled(
+/// The extent of the frame `surface_id` names, where a slot of a texture of
+/// `format`, created for at least `usage`, reads it through a copy: a texture
+/// of the format not created for `usage`, or a pixel buffer of the format's
+/// pixels, that a copy may read, where `usage` names nothing a pass draws into
+/// or stores to. `None` for any other frame.
+fn extent_of_a_frame_copied_to_be_sampled(
     host_gpu_context: &GpuContext,
     surface_id: &str,
     format: TextureFormat,
     usage: TextureUsages,
 ) -> Option<(u32, u32)> {
-    let only_reads = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC;
-    if !only_reads.contains(usage)
-        || host_gpu_context
-            .producer_registered_texture_for_surface_id(surface_id)
-            .is_some()
-    {
+    // `COPY_DST` rides every usage a declaration names, and a pass copying into
+    // the import is refused where it runs.
+    let read_through_a_copy =
+        TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC | TextureUsages::COPY_DST;
+    if !read_through_a_copy.contains(usage) {
         return None;
+    }
+    let copied_as = format.host_view_pixel_format()?;
+    if let Some(registration) =
+        host_gpu_context.producer_registered_texture_for_surface_id(surface_id)
+    {
+        let texture = registration.texture();
+        return (texture.format() == format
+            && !texture.was_created_for(usage)
+            && texture.supports_transfer_read())
+        .then(|| (texture.width(), texture.height()));
     }
     host_gpu_context
         .pooled_backing_held_in_this_process(surface_id)
-        .filter(|pixel_buffer| Some(pixel_buffer.format()) == format.host_view_pixel_format())
+        .filter(|pixel_buffer| pixel_buffer.format() == copied_as)
         .map(|pixel_buffer| (pixel_buffer.width, pixel_buffer.height))
 }
 
@@ -325,7 +328,8 @@ fn is_a_texture_a_copy_reads_as(
 /// usage, a pixel buffer of its format, or a tensor storage buffer of its
 /// layout. A node may hand on its picture as either of the first two, so a
 /// slot of either takes a frame of the other holding the same pixels, a slot
-/// of a texture only to sample or copy from. A frame its producer rehanded
+/// of a texture only to sample or copy from; to sample, it takes a texture not
+/// created for that too. A frame its producer rehanded
 /// between the table's reading and the claim is refused as retired.
 fn imported_frame_claimed(
     sandbox: &GpuContextLimitedAccess,
@@ -343,7 +347,7 @@ fn imported_frame_claimed(
     let mut sampled_from_a_copy_of = None;
     let of_its_shape = match expected {
         ResourceKnownAtDeclaration::Texture { format, usage } => {
-            sampled_from_a_copy_of = extent_of_a_pixel_buffer_copied_to_be_sampled(
+            sampled_from_a_copy_of = extent_of_a_frame_copied_to_be_sampled(
                 host_gpu_context,
                 &surface_id,
                 *format,

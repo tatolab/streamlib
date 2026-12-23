@@ -29,10 +29,8 @@ import PyOpenColorIO as OCIO
 from tatolab.sdk import (
     Asset,
     AssetMedia,
-    ColorInfo,
     Description,
     FinishOff,
-    FrameProgramRefused,
     Input,
     InputPin,
     Label,
@@ -50,6 +48,8 @@ from tatolab.sdk import (
 )
 
 from tatolab.sdk import ocio_gpu
+
+from ._pictures_named_for_one_import import FrameProgramRefused, PictureRead, PicturesNamedForOneImport
 
 __all__ = ["CONTROL_RANGES", "ColorGrade", "GradeControls", "white_balance_gains"]
 
@@ -229,14 +229,6 @@ def live_values_of(transform: ocio_gpu.OcioGpuTransform, strength: float = 1.0) 
 
 
 @dataclass(frozen=True)
-class _PictureNamed:
-    """What a graded picture is written with of the picture it was graded from."""
-
-    timestamp_ns: int
-    color: ColorInfo
-
-
-@dataclass(frozen=True)
 class _LookDeclared:
     """The pass of the look a program was declared for, by what a frame sets of it."""
 
@@ -283,20 +275,7 @@ class _GradeProgram:
         self._output_ring = output_ring
         # `None` where the next picture declares the program.
         self._declared: "_GradeDeclared | None" = None
-        # Each picture named since the one read last, itself among them, by its surface id,
-        # oldest first.
-        self._named: "dict[str, _PictureNamed]" = {}
-        # The newest picture named, held while the program has not read it.
-        self._named_and_not_read: "Texture | None" = None
-
-    def picture_to_grade(self, newest: "Texture | None") -> "Texture | None":
-        """The picture a run grades: `newest`, the one it read from its input, or where nothing
-        newer arrived, the one named before that the program did not read, the GPU having yet to
-        finish it or the frame having been dropped; `None` with neither."""
-        if newest is not None:
-            self._named_and_not_read = None
-            return newest
-        return self._named_and_not_read
+        self.pictures = PicturesNamedForOneImport()
 
     def grade(
         self,
@@ -304,45 +283,31 @@ class _GradeProgram:
         frame: Texture,
         controls: GradeControls,
         look: "ocio_gpu.OcioGpuTransform | None",
-    ) -> "tuple[Any, _PictureNamed]":
+    ) -> "tuple[Any, PictureRead] | None":
         """Grade `frame` by `controls` and `look`, and answer the texture it was graded into and
-        what to write it with. A `frame` of a node on another rate that the GPU still writes is
-        not waited for: the picture before it is graded, and `picture_to_grade` answers `frame`
-        again."""
+        the picture graded. A `frame` of a node on another rate that the GPU still writes is not
+        waited for: the picture before it is graded, answered as `None` where it was before, and
+        `pictures` has `frame` named again."""
         declared = self._declared
         if declared is None or declared.look_transform is not look:
             declared = self._declared = self._declare(look, (frame.width, frame.height))
-        # Taken out first, so a slot its pool reuses is named last again.
-        self._named.pop(frame.surface_id, None)
-        self._named[frame.surface_id] = _PictureNamed(frame.timestamp_ns, frame.color)
-        self._named_and_not_read = frame
         try:
             with self._program.frame() as this_frame:
                 this_frame.set_extent(frame.width, frame.height)
-                this_frame.import_frame(declared.picture, frame.surface_id)
+                self.pictures.name(this_frame, declared.picture, frame)
                 self._set_the_passes(this_frame, declared, controls)
-        except FrameProgramRefused:
-            # A program the engine invalidated is refused every frame until it is declared again.
-            self._declared = None
-            self._named_and_not_read = None
+        except Exception as failure:
+            self.pictures.the_frame_failed()
+            if isinstance(failure, FrameProgramRefused):
+                # A program the engine invalidated is refused every frame until it is declared again.
+                self._declared = None
             raise
-        except Exception:
-            # Naming a picture the program cannot take again would fail every run. A frame dropped
-            # at the frames-in-flight budget is no `Exception`, so its picture is named again.
-            self._named_and_not_read = None
-            raise
-        read = this_frame.surface_id_read_by(declared.picture) or frame.surface_id
-        if read == frame.surface_id:
-            self._named_and_not_read = None
-        for earlier in list(self._named):
-            if earlier == read:
-                break
-            del self._named[earlier]
         for completed in this_frame.gpu_times_of_completed_ticks:
             frame_ctx.report_timing(
                 GRADE_TIMING, sum(milliseconds for _, milliseconds in completed.gpu_time_of_each_pass)
             )
-        return self._program.exported(self._output_ring), self._named[read]
+        read = self.pictures.picture_read_by(this_frame, declared.picture)
+        return None if read.is_read_again else (self._program.exported(self._output_ring), read)
 
     def _set_the_passes(self, this_frame: Any, declared: _GradeDeclared, controls: GradeControls) -> None:
         """Have `this_frame` draw the passes `controls` moves off neutral, each reading what the
@@ -577,7 +542,7 @@ def ColorGrade(
     )
 
     def grade_one_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
-        frame = grade_program.picture_to_grade(video.read())
+        frame = grade_program.pictures.picture_to_name(video.read())
         if frame is None:
             return
         controls = GradeControls.within_range(
@@ -594,7 +559,10 @@ def ColorGrade(
             highlights=highlights.get(),
             look_strength=look_strength.get(),
         )
-        picture, graded_from = grade_program.grade(frame_ctx, frame, controls, look_pass.get().transform)
+        graded_picture = grade_program.grade(frame_ctx, frame, controls, look_pass.get().transform)
+        if graded_picture is None:
+            return
+        picture, graded_from = graded_picture
         graded.write(TextureToWrite.of_texture(picture, graded_from.color), timestamp_ns=graded_from.timestamp_ns)
 
     return grade_one_frame
