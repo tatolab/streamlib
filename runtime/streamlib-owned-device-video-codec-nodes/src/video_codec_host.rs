@@ -294,15 +294,18 @@ fn log_how_long_an_encode_request_held_the_thread(
 const DEVICE_LOST_IN_A_REFUSAL: &str = "DEVICE_LOST";
 
 /// The status the host ends with when a device is lost.
-const EXIT_STATUS_OF_A_LOST_DEVICE: i32 = 70;
+pub(crate) const EXIT_STATUS_OF_A_LOST_DEVICE: i32 = 70;
 
-fn end_the_host_if_the_device_was_lost(refusal: &str) {
+pub(crate) fn end_the_host_if_the_device_was_lost(refusal: &str) {
     if refusal.contains(DEVICE_LOST_IN_A_REFUSAL) {
         tracing::error!(
             "a video codec device was lost, so the video codec host ends and every session on \
              it opens again on the next host: {refusal}"
         );
-        std::process::exit(EXIT_STATUS_OF_A_LOST_DEVICE)
+        // `_exit`, never `exit`: an exit handler would unload the driver beneath
+        // the sessions still calling into it.
+        // SAFETY: `_exit` takes a scalar status and does not return.
+        unsafe { libc::_exit(EXIT_STATUS_OF_A_LOST_DEVICE) }
     }
 }
 
