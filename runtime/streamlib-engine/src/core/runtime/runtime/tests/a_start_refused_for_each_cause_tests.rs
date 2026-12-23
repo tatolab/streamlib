@@ -102,6 +102,34 @@ fn a_start_given_no_gpu_context_is_refused_as_gpu_context_not_made() {
     runner.shut_down().expect("the engine shuts down");
 }
 
+/// A start on the lost GPU is refused as `gpu_lost`, naming the GPU.
+///
+/// Mental-revert: started all the same, the project runs until its step barrier finds the GPU
+/// lost and shuts it down, so opening it again shows it running and then gone.
+#[cfg(target_os = "linux")]
+#[test]
+#[serial]
+fn a_start_on_the_lost_gpu_is_refused_as_gpu_lost() {
+    use crate::vulkan::rhi::device::device_loss::loss_faked_under_test::with_the_gpu_lost_on_this_thread;
+
+    let project_directory = a_project_directory_this_test_owns();
+    let runner = Runner::new().expect("Runner::new");
+    let project = an_empty_project_loaded_into(&runner, project_directory.path(), "lost-gpu");
+
+    let refusal = with_the_gpu_lost_on_this_thread(|| project.start())
+        .expect_err("a start on the lost GPU is refused");
+
+    assert_eq!(refusal.kind, ProjectFailureKind::GpuLost);
+    assert_eq!(refusal.kind.on_the_wire(), DiagnosticKindOnTheWire::GpuLost);
+    assert!(
+        refusal
+            .to_string()
+            .contains("is lost (VK_ERROR_DEVICE_LOST)"),
+        "{refusal}"
+    );
+    runner.shut_down().expect("the engine shuts down");
+}
+
 /// Each cause of a refused start is answered as a kind of its own.
 #[test]
 fn each_cause_of_a_refused_start_reads_as_a_kind_of_its_own() {
@@ -109,6 +137,7 @@ fn each_cause_of_a_refused_start_reads_as_a_kind_of_its_own() {
         ProjectFailureKind::ProjectShuttingDown,
         ProjectFailureKind::GraphEditsHeldOpen,
         ProjectFailureKind::GpuContextNotMade,
+        ProjectFailureKind::GpuLost,
         ProjectFailureKind::ProjectClockNotRunnable,
         ProjectFailureKind::ProjectClockBoardNotMade,
         ProjectFailureKind::GraphCompileFailed,
@@ -120,7 +149,7 @@ fn each_cause_of_a_refused_start_reads_as_a_kind_of_its_own() {
 }
 
 /// Each kind of a refused start the runtime starts again by itself names waiting for that start,
-/// or fixing the code that keeps it refused, and a project refused because its shutdown was
+/// fixing the code that keeps it refused, or restarting the runtime for a lost GPU, and a project refused because its shutdown was
 /// requested is loaded again.
 #[test]
 fn each_kind_of_a_refused_start_names_its_recovery() {
@@ -138,6 +167,10 @@ fn each_kind_of_a_refused_start_names_its_recovery() {
         (
             ProjectFailureKind::GpuContextNotMade,
             DiagnosticRecoveryOnTheWire::WaitForTheStart,
+        ),
+        (
+            ProjectFailureKind::GpuLost,
+            DiagnosticRecoveryOnTheWire::RestartTheRuntime,
         ),
         (
             ProjectFailureKind::ProjectClockNotRunnable,

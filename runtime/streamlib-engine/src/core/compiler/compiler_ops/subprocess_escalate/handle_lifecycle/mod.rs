@@ -764,7 +764,8 @@ fn release_an_acceleration_structure_the_helper_built(
 }
 
 /// A compute kernel's id is its cache key, so one id can name several
-/// registrations: each release lets one of this helper's go.
+/// registrations: each release lets one of this helper's go, and its last has
+/// each frame program running the kernel let go of the frames it read.
 fn release_a_compute_kernel_registration_the_helper_holds(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -778,6 +779,11 @@ fn release_a_compute_kernel_registration_the_helper_holds(
             sandbox.host_inner(),
             kernel_id,
         );
+        if registry.compute_kernel_hold_of(kernel_id).is_none() {
+            registry
+                .frame_programs_of_the_helper()
+                .invalidate_each_resolved_against_a_registration_released(registry);
+        }
     }
     released
 }

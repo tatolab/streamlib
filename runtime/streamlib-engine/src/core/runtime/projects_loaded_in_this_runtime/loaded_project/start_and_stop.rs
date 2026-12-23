@@ -167,6 +167,9 @@ impl LoadedProjectInThisRuntime {
         .map_err(ProjectStartRefusal::as_a(
             ProjectFailureKind::ProjectClockNotRunnable,
         ))?;
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        crate::vulkan::rhi::device::device_loss::refuse_where_the_gpu_is_lost()
+            .map_err(ProjectStartRefusal::as_a(ProjectFailureKind::GpuLost))?;
         *self.status.lock() = RuntimeStatus::Starting;
         self.is_held_from_its_document
             .store(false, Ordering::Release);

@@ -234,6 +234,9 @@ pub enum DiagnosticKindOnTheWire {
     /// served it, since it could not carry, convert or keep up with what the device delivered. The
     /// words say what failed; the runtime opens the stream again with doubling waits.
     DeviceStreamEndedByTheRuntime,
+    /// The process's GPU is lost: a node works on it, or a start was refused, or the project was
+    /// shut down, for it. Nothing in this runtime makes it again. The words name the GPU.
+    GpuLost,
     /// A problem of a kind this client does not know; the runtime never sends it. Its `words`
     /// say what it is, and its `recovery` what recovers from it.
     // `#[serde(other)]` holds only on the last variant, so a new kind goes above this one.
@@ -286,6 +289,7 @@ impl DiagnosticKindOnTheWire {
                 DiagnosticRecoveryOnTheWire::RetryTheLoad
             }
             Self::RecordedByAnEarlierRuntime => DiagnosticRecoveryOnTheWire::RemoveTheProject,
+            Self::GpuLost => DiagnosticRecoveryOnTheWire::RestartTheRuntime,
             Self::NodeNotReady | Self::ComputedValueNotYetBuilt => {
                 DiagnosticRecoveryOnTheWire::WaitForTheNode
             }
@@ -335,6 +339,10 @@ pub enum DiagnosticRecoveryOnTheWire {
     /// it again by itself, after waits that double up to half a minute and at once on each edit
     /// of it, from the graph it holds then. An edit that removes what the words name starts it.
     WaitForTheStart,
+    /// Stop the runtime and start it again: what failed is the process's own, so neither an edit
+    /// nor a load of the project in this runtime recovers it. The next start loads each open
+    /// project again.
+    RestartTheRuntime,
     /// Load the project again with `reload_project` of its project.
     // `#[serde(other)]` holds only on the last variant, so a new recovery goes above this one.
     #[serde(other)]
