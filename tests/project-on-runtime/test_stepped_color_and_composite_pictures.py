@@ -8,7 +8,8 @@ One project takes a cycle of scene-linear pictures through each node, the compos
 mask a quarter as fast and a second picture over the graded one, and hashes a whole cycle of what
 each hands on. Two runs on one device draw the same pictures. On a device and host CPU
 `stepped_color_and_composite_picture_hashes.json` records, they are also the recorded pictures, so
-a change to how a node's work reaches the GPU that changes a picture fails here.
+a change to how a node's work reaches the GPU that changes a picture fails here; on one it does not
+record, the test is skipped once the two runs agree.
 """
 
 import hashlib
@@ -16,7 +17,6 @@ import json
 import os
 import shutil
 import uuid
-import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -185,12 +185,10 @@ def test_identical_steps_draw_identical_color_and_composite_pictures(
         RECORDED_HASHES.write_text(json.dumps(recorded_document, indent=2) + "\n", encoding="utf-8")
         return
     if device_on_this_host not in recorded_by_device:
-        warnings.warn(
-            f"{RECORDED_HASHES.name} records no pictures for {device_on_this_host}, so only the two "
-            f"runs were compared; set {RECORD_ENVIRONMENT_VARIABLE}=1 to record them",
-            stacklevel=1,
+        pytest.skip(
+            f"{RECORDED_HASHES.name} records no pictures for {device_on_this_host}: two runs drew the "
+            f"same ones, compared with no recorded ones; set {RECORD_ENVIRONMENT_VARIABLE}=1 to record them"
         )
-        return
     recorded = recorded_by_device[device_on_this_host]
     changed = [marker for marker in first if first[marker] != recorded.get(marker)]
     assert not changed, (
