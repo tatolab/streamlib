@@ -364,12 +364,11 @@ class OcioGpuTransform:
         set it, and the next `draw_arguments` carries the new value."""
         return self._description.getDynamicProperty(kind)
 
-    def draw_arguments(
-        self, picture: Any, target: Any, extent: "tuple[int, int]", strength: float = 1.0
-    ) -> "dict[str, Any]":
+    def draw_arguments(self, picture: Any, target: Any, extent: Any, strength: float = 1.0) -> "dict[str, Any]":
         """The arguments the kernel's draw takes to draw `picture` transformed into `target`,
-        with the dynamic properties' values as they are now, mixed by `strength` when the kernel
-        was made `with_strength`."""
+        `extent` its width and height or a frame program's extent rule, with the dynamic
+        properties' values as they are now, mixed by `strength` when the kernel was made
+        `with_strength`."""
         return _draw_arguments(self._description, self.shader, self._tables, picture, target, extent, strength)
 
     def close(self) -> None:

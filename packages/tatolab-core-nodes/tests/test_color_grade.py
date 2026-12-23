@@ -7,7 +7,9 @@ the node's body against a recording GPU; the GPU run is proven on the rig."""
 
 from __future__ import annotations
 
+import importlib
 import struct
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -16,8 +18,10 @@ import numpy
 import PyOpenColorIO as OCIO
 import pytest
 
-from tatolab.sdk import ocio_gpu
+import tatolab.sdk
+from tatolab.sdk import FrameProgramRefused, ocio_gpu
 
+import core_nodes
 from core_nodes import color_grade
 from core_nodes.color_grade import ColorGrade, GradeControls, white_balance_gains
 
@@ -157,13 +161,12 @@ class HostTexture:
 
 
 class RecordingPassList:
-    """A frame's passes recorded together, each timed at 0.25 ms by name, its times arriving with
-    the next list's reply as the engine's do."""
+    """Draws recorded together, each timed at 0.25 ms by name, their times arriving with the next
+    list's reply as the engine's do."""
 
     def __init__(self, gpu: "RecordingGpu") -> None:
         self._gpu = gpu
         self._draws = gpu.draws
-        self._copies = gpu.copies
         self._pass_names: "list[str]" = []
         self.batch_number: "int | None" = None
         self.gpu_times_of_completed_batches: "list[SimpleNamespace]" = []
@@ -185,50 +188,228 @@ class RecordingPassList:
         )
         return False
 
-    def copy(self, source: Any, destination: Any, name: "str | None" = None) -> None:
-        assert not self._draws[self._gpu.draws_before_this_list :], "the copy is added ahead of the draws"
-        self._pass_names.append(name or "copy")
-        self._copies.append((source, destination))
-
     def draw(self, kernel: RecordingKernel, name: "str | None" = None, **arguments: Any) -> None:
         self._pass_names.append(name or "draw")
         self._draws.append((kernel.label, arguments))
 
-    def transient(self, name: str, width: int, height: int, texture_format: str, usage: "list[str]") -> str:
-        """The texture the engine holds under `name`: the landing, or one the passes draw into in
-        turn."""
-        if name == color_grade.LANDING:
-            assert (texture_format, usage) == (color_grade.PICTURE_FORMAT, ["texture_binding"])
-            return f"landed-{width}x{height}"
-        assert name in color_grade.BETWEEN_PASSES
+
+class FrameDropped(BaseException):
+    """As the runtime's `FrameDroppedAtTheFramesInFlightBudget`, which is no `Exception`."""
+
+
+class Selector:
+    def __init__(self, name: str, candidates: "list[Any]") -> None:
+        self.name = name
+        self.candidates = candidates
+
+
+class LiveBytes:
+    def __init__(self, name: str, initial: bytes) -> None:
+        self.name = name
+        self.initial = initial
+
+
+class RecordingGradeDeclaration:
+    """The scope a `RecordingGradeProgram` is declared in, kept by the program once left
+    normally."""
+
+    #: What a draw names its import, its export and its extent by, until a frame says what each is.
+    PICTURE, EXPORT, EXTENT = "the import", "the export", "the extent"
+
+    def __init__(self, program: "RecordingGradeProgram", extent: "tuple[int, int]") -> None:
+        self._program = program
+        self.extent = extent
+        self.imports: "list[tuple[str, str, str, list[str]]]" = []
+        self.transients: "list[str]" = []
+        self.selectors: "list[Selector]" = []
+        self.live_bytes: "list[LiveBytes]" = []
+        self.draws: "list[tuple[RecordingKernel, str, str | None, dict[str, Any]]]" = []
+
+    def __enter__(self) -> "RecordingGradeDeclaration":
+        return self
+
+    def __exit__(self, exception_type: Any, *_: Any) -> bool:
+        if exception_type is None:
+            self._program.keep(self)
+        return False
+
+    def imported(self, name: str, kind: str, texture_format: str, usage: "list[str]") -> str:
+        self.imports.append((name, kind, texture_format, usage))
+        return self.PICTURE
+
+    def transient_of_the_extent(self, name: str, texture_format: str, usage: "list[str]") -> str:
         assert (texture_format, usage) == (
             color_grade.BETWEEN_PASSES_FORMAT,
             ["render_attachment", "texture_binding"],
         )
-        return f"{name}-{width}x{height}"
+        self.transients.append(name)
+        return name
 
-    def export(self, ring: "NamingTextureRing", width: int, height: int) -> str:
-        self._exported = ring.next_texture_for_this_frame(None, width, height)
-        return self._exported
+    def export_of_the_extent(self, ring: "NamingTextureRing") -> str:
+        self.ring = ring
+        return self.EXPORT
 
-    def exported(self, ring: "NamingTextureRing") -> str:
-        del ring
-        return self._exported
+    def of_the_extent(self) -> str:
+        return self.EXTENT
+
+    def selector(self, name: str, candidates: "list[Any]") -> Selector:
+        self.selectors.append(Selector(name, candidates))
+        return self.selectors[-1]
+
+    def per_frame_bytes(self, name: str, initial: bytes) -> LiveBytes:
+        self.live_bytes.append(LiveBytes(name, initial))
+        return self.live_bytes[-1]
+
+    def draw(self, kernel: RecordingKernel, name: str, enabled_by: "str | None" = None, **arguments: Any) -> None:
+        self.draws.append((kernel, name, enabled_by, arguments))
+
+
+class RecordingGradeFrame:
+    """One frame of a `RecordingGradeProgram`, refused or dropped as its program is told to. What
+    it does not set holds what the frame before left, as the engine holds it."""
+
+    def __init__(self, program: "RecordingGradeProgram") -> None:
+        self._program = program
+        self._declaration = program.declarations[-1]
+        self._extent = program.declarations[-1].extent
+        self._picture: "str | None" = None
+        self._read: "str | None" = None
+        self.gpu_times_of_completed_ticks: "list[SimpleNamespace]" = []
+
+    def __enter__(self) -> "RecordingGradeFrame":
+        return self
+
+    def __exit__(self, exception_type: Any, *_: Any) -> bool:
+        if exception_type is None:
+            self._run()
+        return False
+
+    def set_extent(self, width: int, height: int) -> None:
+        self._extent = (width, height)
+
+    def import_frame(self, imported: str, frame: str) -> None:
+        assert imported == RecordingGradeDeclaration.PICTURE
+        self._picture = frame
+
+    def enable(self, flag: str, enabled: bool = True) -> None:
+        assert flag in [enabled_by for _, _, enabled_by, _ in self._declaration.draws]
+        self._program.enabled[flag] = enabled
+
+    def set(self, value: LiveBytes, data: bytes) -> None:
+        assert value in self._declaration.live_bytes and len(data) == len(value.initial)
+        self._program.held[value] = data
+
+    def choose(self, selector: Selector, candidate: Any) -> None:
+        assert selector in self._declaration.selectors and candidate in selector.candidates
+        self._program.held[selector] = candidate
+
+    def surface_id_read_by(self, imported: str) -> "str | None":
+        assert imported == RecordingGradeDeclaration.PICTURE
+        return self._read
+
+    def _run(self) -> None:
+        program = self._program
+        raised, program.raises_next = program.raises_next, None
+        if raised is not None:
+            raise raised
+        assert self._picture is not None, "an import holds for one frame, so each names its picture"
+        self._read = self._picture
+        unfinished, awaited = program.still_written_by_the_gpu, program.picture_awaited
+        program.picture_awaited = None
+        if self._picture in unfinished and program.picture_read_last is not None:
+            if awaited is None or awaited in unfinished:
+                self._read = program.picture_read_last
+                program.picture_awaited = awaited or self._picture
+            else:
+                self._read, program.picture_awaited = awaited, self._picture
+        program.picture_read_last = self._read
+        width, height = self._extent
+        program.exported_texture = self._declaration.ring.next_texture_for_this_frame(None, width, height)
+        this_frames = {
+            RecordingGradeDeclaration.PICTURE: self._read,
+            RecordingGradeDeclaration.EXPORT: program.exported_texture,
+            RecordingGradeDeclaration.EXTENT: self._extent,
+            **{name: f"{name}-{width}x{height}" for name in self._declaration.transients},
+        }
+
+        def named_now(value: Any) -> Any:
+            if isinstance(value, Selector):
+                value = program.held.get(value, value.candidates[0])
+            if isinstance(value, LiveBytes):
+                return program.held.get(value, value.initial)
+            return this_frames.get(value, value) if isinstance(value, str) else value
+
+        drawn: "list[tuple[str, float]]" = []
+        for kernel, name, enabled_by, arguments in self._declaration.draws:
+            if enabled_by is not None and not program.enabled.get(enabled_by, True):
+                continue
+            bindings = {binding: named_now(bound) for binding, bound in arguments["bindings"].items()}
+            targets = [named_now(target) for target in arguments["color_targets"]]
+            assert not set(targets) & {bound for bound in bindings.values() if isinstance(bound, str)}, (
+                f"{kernel.label} samples the texture it draws into"
+            )
+            kernel.draw(
+                **{
+                    **arguments,
+                    "bindings": bindings,
+                    "color_targets": targets,
+                    "extent": named_now(arguments["extent"]),
+                    "push_constants": named_now(arguments.get("push_constants")),
+                }
+            )
+            drawn.append((name, 0.25))
+        self.gpu_times_of_completed_ticks = program.times_no_answer_carried
+        program.times_no_answer_carried = [SimpleNamespace(gpu_time_of_each_pass=drawn)]
+
+
+class RecordingGradeProgram:
+    """A frame program that draws each frame as its last declaration says, the GPU times of a
+    frame arriving with the next one's answer as the engine's do. A picture in
+    `still_written_by_the_gpu` is not read where the declaration read one before it: the frame
+    reads the one awaited since, once the GPU finished it, or else the one read last, as the
+    engine reads one of a node on another rate."""
+
+    def __init__(self) -> None:
+        self.declarations: "list[RecordingGradeDeclaration]" = []
+        self.held: "dict[Any, Any]" = {}
+        self.enabled: "dict[str, bool]" = {}
+        self.raises_next: "BaseException | None" = None
+        self.times_no_answer_carried: "list[SimpleNamespace]" = []
+        self.exported_texture: "str | None" = None
+        self.still_written_by_the_gpu: "set[str]" = set()
+        self.picture_read_last: "str | None" = None
+        self.picture_awaited: "str | None" = None
+
+    def keep(self, declaration: RecordingGradeDeclaration) -> None:
+        self.declarations.append(declaration)
+        self.held, self.enabled, self.picture_read_last, self.picture_awaited = {}, {}, None, None
+
+    def declare(self, extent: "tuple[int, int]") -> RecordingGradeDeclaration:
+        return RecordingGradeDeclaration(self, extent)
+
+    def frame(self) -> RecordingGradeFrame:
+        return RecordingGradeFrame(self)
+
+    def exported(self, ring: "NamingTextureRing") -> "str | None":
+        assert ring is self.declarations[-1].ring
+        return self.exported_texture
 
 
 class RecordingGpu:
     def __init__(self) -> None:
         self.draws: "list[tuple[str, dict[str, Any]]]" = []
-        self.copies: "list[tuple[Any, Any]]" = []
-        self.draws_before_this_list = 0
+        self.grade_program = RecordingGradeProgram()
         self.acquired: "list[HostTexture]" = []
         self.batches = 0
         self.times_no_reply_carried: "list[SimpleNamespace]" = []
 
     def pass_list(self) -> RecordingPassList:
         self.batches += 1
-        self.draws_before_this_list = len(self.draws)
         return RecordingPassList(self)
+
+    def frame_program(self, name: str) -> Any:
+        assert name == "color-grade"
+        return self.grade_program
 
     def create_graphics_kernel(self, **arguments: Any) -> RecordingKernel:
         return RecordingKernel(arguments["label"], self.draws)
@@ -265,20 +446,20 @@ class RecordingOutputPin:
 
 
 class NamingTextureRing:
-    """A ring whose textures are named by what they are for: drawn into, or only sampled."""
+    """A ring whose textures are named by their size."""
 
     def __init__(self, texture_format: str, usage: list[str], depth: int = 2) -> None:
-        del depth
+        del usage, depth
         self.texture_format = texture_format
-        self._purpose = "output" if "render_attachment" in usage else "landed"
 
     def next_texture_for_this_frame(self, gpu: Any, width: int, height: int) -> str:
         del gpu
-        return f"{self._purpose}-{width}x{height}"
+        return f"output-{width}x{height}"
 
 
 class BuiltAtFirstRead:
-    """A computed value built when a frame first reads it, after the test has set its inputs."""
+    """A computed value built when a frame first reads it, after the test has set its inputs, and
+    again once told to."""
 
     def __init__(self, build: Any) -> None:
         self._build = build
@@ -288,6 +469,11 @@ class BuiltAtFirstRead:
         if self._value is None:
             self._value = self._build()
         return self._value
+
+    def build_again(self) -> None:
+        if self._value is not None:
+            self._value.close()
+        self._value = None
 
 
 CONTROL_NAMES = [
@@ -310,7 +496,13 @@ CONTROL_NAMES = [
 def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
     """Color Grade's per-frame function, its body run with recording pins and GPU."""
     monkeypatch.setattr(color_grade, "NodeOutputTextureRing", NamingTextureRing)
-    monkeypatch.setattr(color_grade, "computed", BuiltAtFirstRead)
+    looks: "list[BuiltAtFirstRead]" = []
+
+    def the_look_computed(build: Any) -> BuiltAtFirstRead:
+        looks.append(BuiltAtFirstRead(build))
+        return looks[-1]
+
+    monkeypatch.setattr(color_grade, "computed", the_look_computed)
     monkeypatch.setattr(color_grade.TextureToWrite, "of_texture", staticmethod(lambda texture, color: (texture, color)))
     gpu = RecordingGpu()
     neutral = GradeControls()
@@ -329,11 +521,32 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
 
     timings: "list[tuple[str, float]]" = []
 
-    def one_frame() -> None:
-        video.next_frame = SimpleNamespace(surface_id="camera-1", width=64, height=36, timestamp_ns=7, color="srgb")
+    def one_frame(
+        surface_id: str = "camera-1",
+        size: "tuple[int, int]" = (64, 36),
+        timestamp_ns: int = 7,
+        color: str = "srgb",
+    ) -> None:
+        video.next_frame = SimpleNamespace(
+            surface_id=surface_id, width=size[0], height=size[1], timestamp_ns=timestamp_ns, color=color
+        )
+        one_run()
+
+    def one_run() -> None:
+        """A run with no picture of its own waiting, but for the one `one_frame` sets."""
         each_frame(SimpleNamespace(gpu_limited_access=gpu, report_timing=lambda name, ms: timings.append((name, ms))))
 
-    return SimpleNamespace(one_frame=one_frame, gpu=gpu, controls=controls, look=look, graded=graded, timings=timings)
+    return SimpleNamespace(
+        one_frame=one_frame,
+        one_run=one_run,
+        gpu=gpu,
+        program=gpu.grade_program,
+        controls=controls,
+        look=look,
+        rebuild_the_look=lambda: looks[0].build_again(),
+        graded=graded,
+        timings=timings,
+    )
 
 
 def frame_draws(running_node: SimpleNamespace) -> "list[tuple[str, dict[str, Any]]]":
@@ -352,20 +565,24 @@ def test_a_neutral_grade_hands_the_picture_on_with_no_grading_pass(running_node)
     running_node.one_frame()
 
     assert [(label, str(picture), target) for label, picture, target in drawn(running_node)] == [
-        ("color-grade-hand-on", "landed-64x36", "output-64x36")
+        ("color-grade-hand-on", "camera-1", "output-64x36")
     ]
     assert running_node.graded.writes == [(("output-64x36", "srgb"), 7)]
 
 
-def test_the_picture_is_copied_into_a_texture_ahead_of_the_draws_that_sample_it(running_node):
-    """A shader node writes its picture as a pixel buffer, which a draw cannot sample."""
+def test_the_first_pass_samples_the_picture_itself_and_the_node_copies_nothing(running_node):
+    """The import takes a pixel buffer, as a shader node writes one, or a texture.
+
+    Mental-revert: land the picture in a texture of the node's first, and a pass list runs ahead
+    of the program."""
     running_node.controls["exposure"].value = 1.0
     running_node.one_frame()
 
-    assert running_node.gpu.copies == [("camera-1", "landed-64x36")]
-    assert running_node.gpu.batches == 1
     (_, first_picture, _), _ = drawn(running_node)
-    assert first_picture == "landed-64x36"
+    assert first_picture == "camera-1"
+    assert running_node.gpu.batches == 0
+    (declaration,) = running_node.program.declarations
+    assert declaration.imports == [("picture", "texture", "rgba8_unorm", ["texture_binding"])]
 
 
 def test_a_moved_primary_control_draws_only_the_primary_pass(running_node):
@@ -375,7 +592,7 @@ def test_a_moved_primary_control_draws_only_the_primary_pass(running_node):
     labels = [label for label, _, _ in drawn(running_node)]
     assert labels == ["color-grade-primary", "color-grade-hand-on"]
     (_, primary_picture, between), (_, handed_on, _) = drawn(running_node)
-    assert primary_picture == "landed-64x36" and handed_on is between
+    assert primary_picture == "camera-1" and handed_on == between
 
 
 def test_every_pass_draws_in_turn_through_the_textures_between_passes(running_node):
@@ -393,20 +610,196 @@ def test_every_pass_draws_in_turn_through_the_textures_between_passes(running_no
         "color-grade-hand-on",
     ]
     for (_, _, target), (_, picture, _) in zip(steps, steps[1:]):
-        assert picture is target, "each pass reads what the one before it drew"
+        assert picture == target, "each pass reads what the one before it drew"
     first, second = (f"{name}-64x36" for name in color_grade.BETWEEN_PASSES)
     assert [target for _, _, target in steps[:3]] == [first, second, first], (
         "the passes draw in turn into the two textures the engine holds between them"
     )
-    assert running_node.gpu.batches == 1, "the frame's passes go to the GPU as one list"
-    assert running_node.timings == [], "a frame's GPU times arrive with a later list"
+    assert running_node.gpu.batches == 0, "the frame's passes are all the program's"
+    assert running_node.timings == [], "a frame's GPU times arrive with a later one's answer"
     running_node.one_frame()
-    assert running_node.timings == [
-        ("landing copy", pytest.approx(0.25)),
-        ("grade", pytest.approx(1.0)),
-    ], "the first frame's copy, then its four draws"
+    assert running_node.timings == [("grade", pytest.approx(1.0))], "the first frame's four draws"
     _, look_draw = frame_draws(running_node)[2]
     assert struct.unpack_from("<f", look_draw["push_constants"], len(look_draw["push_constants"]) - 4)[0] == pytest.approx(0.4)
+
+
+@pytest.mark.parametrize("look_drawn", [False, True])
+@pytest.mark.parametrize("tone_drawn", [False, True])
+@pytest.mark.parametrize("primary_drawn", [False, True])
+def test_every_combination_of_passes_reads_the_picture_as_the_last_pass_left_it(
+    running_node, primary_drawn: bool, tone_drawn: bool, look_drawn: bool
+):
+    """Each combination follows a frame that drew every pass, so what that frame chose is held.
+
+    Mental-revert: leave out the choice of what a pass reads, or of what the look draws into, and
+    a combination reads a texture no pass of its frame drew, or samples its own target."""
+    running_node.look.value = SimpleNamespace(asset="look-asset", from_project=None)
+    running_node.controls["exposure"].value = 1.0
+    running_node.controls["midtones"].value = 1.5
+    running_node.one_frame()
+    drawn_by_the_frame_before = len(frame_draws(running_node))
+    assert drawn_by_the_frame_before == 4
+
+    running_node.controls["exposure"].value = 1.0 if primary_drawn else 0.0
+    running_node.controls["midtones"].value = 1.5 if tone_drawn else 1.0
+    running_node.controls["look_strength"].value = 0.5 if look_drawn else 0.0
+    running_node.one_frame("camera-2")
+
+    steps = drawn(running_node)[drawn_by_the_frame_before:]
+    assert [label for label, _, _ in steps] == [
+        *(["color-grade-primary"] if primary_drawn else []),
+        *(["color-grade-tone"] if tone_drawn else []),
+        *(["color-grade-look"] if look_drawn else []),
+        "color-grade-hand-on",
+    ]
+    assert steps[0][1] == "camera-2"
+    for (_, _, target), (_, picture, _) in zip(steps, steps[1:]):
+        assert picture == target
+    assert steps[-1][2] == "output-64x36"
+    assert len(running_node.program.declarations) == 1
+
+
+def test_its_program_is_declared_once_whatever_the_picture_its_size_or_the_settings(running_node):
+    """Mental-revert: declare the program in every frame, or have its textures fixed at the first
+    picture's size, and the count of declarations or the resized frame differs."""
+    running_node.one_frame("camera-1")
+    running_node.controls["exposure"].value = 1.0
+    running_node.one_frame("camera-2")
+    running_node.one_frame("camera-3", size=(32, 18))
+
+    assert len(running_node.program.declarations) == 1
+    assert [written[0] for written, _ in running_node.graded.writes] == [
+        "output-64x36",
+        "output-64x36",
+        "output-32x18",
+    ]
+    (_, primary_draw), _ = frame_draws(running_node)[-2:]
+    assert primary_draw["extent"] == (32, 18)
+    assert primary_draw["color_targets"] == [f"{color_grade.BETWEEN_PASSES[0]}-32x18"]
+
+
+def test_its_program_is_declared_again_for_another_look(running_node):
+    """Mental-revert: remember only that the program was declared, and a look chosen later is
+    never drawn, or one taken away is drawn through tables already released."""
+    running_node.one_frame()
+    running_node.look.value = SimpleNamespace(asset="look-asset", from_project=None)
+    running_node.rebuild_the_look()
+    running_node.one_frame()
+    running_node.one_frame()
+    running_node.look.value = None
+    running_node.rebuild_the_look()
+    running_node.one_frame()
+
+    assert [label for label, _, _ in drawn(running_node)] == [
+        "color-grade-hand-on",
+        "color-grade-look",
+        "color-grade-hand-on",
+        "color-grade-look",
+        "color-grade-hand-on",
+        "color-grade-hand-on",
+    ]
+    assert len(running_node.program.declarations) == 3
+
+
+def test_a_refused_frame_has_its_program_declared_again_and_a_dropped_one_is_named_again(running_node):
+    """Mental-revert: keep the declaration on a refusal, and a program the engine invalidated is
+    refused for good; forget a dropped frame's picture, and the last picture before the source
+    stops is never handed on."""
+    running_node.one_frame("camera-1", timestamp_ns=100)
+    running_node.program.raises_next = FrameDropped("two frames are on the GPU")
+    with pytest.raises(FrameDropped):
+        running_node.one_frame("camera-2", timestamp_ns=200)
+    running_node.one_run()
+    assert len(running_node.program.declarations) == 1
+    assert [timestamp for _, timestamp in running_node.graded.writes] == [100, 200]
+
+    running_node.program.raises_next = FrameProgramRefused("color-grade", "a surface it reads was released")
+    with pytest.raises(FrameProgramRefused):
+        running_node.one_frame("camera-3", timestamp_ns=300)
+    running_node.one_run()
+    running_node.one_frame("camera-4", timestamp_ns=400)
+    assert len(running_node.program.declarations) == 2
+    assert [timestamp for _, timestamp in running_node.graded.writes] == [100, 200, 400]
+
+
+def test_a_picture_the_program_cannot_take_is_not_named_again(running_node):
+    """Mental-revert: forget the picture on a refusal of the program only, and the run after it,
+    with nothing newer, fails on the same picture."""
+    running_node.program.raises_next = ValueError("camera-1 is not a pooled frame")
+    with pytest.raises(ValueError):
+        running_node.one_frame("camera-1")
+    running_node.one_run()
+
+    assert running_node.graded.writes == []
+    running_node.one_frame("camera-2")
+    assert len(running_node.graded.writes) == 1
+
+
+def test_a_picture_the_gpu_still_writes_goes_out_in_the_next_run_and_the_one_before_it_not_again(running_node):
+    """Mental-revert: hand on the picture before again, and two go out as of 100, which an encoder
+    sends as two frames of one time; do not name a skipped picture again, and it is never graded."""
+    running_node.one_frame("camera-1", timestamp_ns=100, color="srgb")
+    running_node.program.still_written_by_the_gpu = {"camera-2"}
+    running_node.one_frame("camera-2", timestamp_ns=200, color="bt709")
+    running_node.program.still_written_by_the_gpu = set()
+    running_node.one_run()
+    running_node.one_run()
+
+    assert [picture for _, picture, _ in drawn(running_node)] == ["camera-1", "camera-1", "camera-2"]
+    assert [(color, timestamp) for (_, color), timestamp in running_node.graded.writes] == [
+        ("srgb", 100),
+        ("bt709", 200),
+    ]
+
+
+def test_a_newer_picture_takes_the_place_of_one_the_gpu_had_yet_to_finish(running_node):
+    """Mental-revert: name the skipped picture ahead of a newer one, and the third waits a run."""
+    running_node.one_frame("camera-1", timestamp_ns=100)
+    running_node.program.still_written_by_the_gpu = {"camera-2"}
+    running_node.one_frame("camera-2", timestamp_ns=200)
+    running_node.one_frame("camera-3", timestamp_ns=300)
+    running_node.one_run()
+
+    assert [timestamp for _, timestamp in running_node.graded.writes] == [100, 300]
+
+
+def test_a_picture_read_late_goes_out_with_its_own_time_and_color(running_node):
+    """`camera-2` is read by the frame that names `camera-3`.
+
+    Mental-revert: write with the time or color of the picture named, and `camera-2` goes out as
+    `camera-3`."""
+    running_node.one_frame("camera-1", timestamp_ns=100, color="srgb")
+    running_node.program.still_written_by_the_gpu = {"camera-2"}
+    running_node.one_frame("camera-2", timestamp_ns=200, color="bt709")
+    running_node.program.still_written_by_the_gpu = {"camera-3"}
+    running_node.one_frame("camera-3", timestamp_ns=300, color="srgb")
+    running_node.program.still_written_by_the_gpu = set()
+    running_node.one_run()
+
+    assert [(color, timestamp) for (_, color), timestamp in running_node.graded.writes] == [
+        ("srgb", 100),
+        ("bt709", 200),
+        ("srgb", 300),
+    ]
+
+
+def test_it_imports_on_an_sdk_with_no_class_for_a_refused_program(monkeypatch: pytest.MonkeyPatch):
+    """The SDK is in the project's venv and may be older than the nodes.
+
+    Mental-revert: import `FrameProgramRefused` from `tatolab.sdk`, and the node cannot be imported
+    there."""
+    monkeypatch.delattr(tatolab.sdk, "FrameProgramRefused")
+    for name in ("_pictures_named_for_one_import", "color_grade"):
+        module = importlib.import_module(f"core_nodes.{name}")
+        # Both put back as they were once the test is done.
+        monkeypatch.setattr(core_nodes, name, module)
+        monkeypatch.delitem(sys.modules, module.__name__)
+
+    imported = importlib.import_module("core_nodes.color_grade")
+
+    assert imported is not color_grade
+    assert imported.ColorGrade is not None
+    assert imported.FrameProgramRefused is RuntimeError
 
 
 def test_a_look_at_no_strength_is_not_drawn(running_node):
