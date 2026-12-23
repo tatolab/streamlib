@@ -101,7 +101,7 @@ pub(super) fn naming(
 }
 
 /// The surface id of the version `frame` names.
-fn surface_id_of(
+pub(super) fn surface_id_of(
     helper: &HelperDeclaringPrograms,
     frame: &EscalateResponseGpuPoolSlotFrame,
 ) -> String {
@@ -281,7 +281,7 @@ impl FrameTheGpuStillWrites {
 
 /// The surface id of the frame the reader's one import read in the tick
 /// `answered` answers.
-fn surface_id_read(
+pub(super) fn surface_id_read(
     helper: &HelperDeclaringPrograms,
     answered: &FrameProgramTickAnswered,
 ) -> String {
