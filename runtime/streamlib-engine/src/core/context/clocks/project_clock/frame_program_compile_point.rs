@@ -361,6 +361,7 @@ impl WhatTheCompilePointHolds {
             depth_on_the_beat: tick.depth_on_the_beat,
             node_run_id: Arc::clone(tick.node_run_id),
             program_id: tick.program_id,
+            beat_tick: tick.beat_tick,
         };
         let Some(beat_tick) = tick.beat_tick else {
             let turns = self.turns_of_a_compile_opened_by(in_its_compile.clone());

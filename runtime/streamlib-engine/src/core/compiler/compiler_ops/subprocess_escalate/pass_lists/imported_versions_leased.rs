@@ -29,7 +29,7 @@
 //! does not reach the program, so until one of those the version each import
 //! last named stays leased, keeping that one slot from its producer.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::resources_of_a_list::ResourceKnownAtDeclaration;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionSignaled;
@@ -43,6 +43,41 @@ use crate::iceoryx2::{
 /// One claim on a version of an imported frame, shared by every tick that
 /// reads it and let go once the last of them, and its reader, let it go.
 pub(super) type ImportedVersionLease = Arc<SurfaceClaimedAgainstProducerReuse>;
+
+/// A version of an imported frame, by its import's place among the program's
+/// imports and its surface id.
+type VersionOfAnImport = (usize, String);
+
+/// What the line of a tick answered says of the versions it read.
+#[derive(Default)]
+pub(crate) struct VersionsTheLatestTickRead {
+    /// Those it was the first to claim; one whose claim it shares with an
+    /// earlier tick is not among them.
+    pub(crate) claimed: Vec<VersionOfAnImport>,
+    /// Those whose latest write the GPU had not completed as the tick picked
+    /// them.
+    pub(crate) still_written: Vec<VersionOfAnImport>,
+}
+
+/// [`VersionsTheLatestTickRead`] of a helper, noted only while the line of a
+/// tick answered is logged.
+#[derive(Default)]
+pub(super) struct VersionsNotedOfTheLatestTick(Mutex<VersionsTheLatestTickRead>);
+
+impl VersionsNotedOfTheLatestTick {
+    fn note(&self, noting: impl FnOnce(&mut VersionsTheLatestTickRead)) {
+        if tracing::enabled!(
+            target: "streamlib::frame_program_compile",
+            tracing::Level::DEBUG
+        ) {
+            noting(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner));
+        }
+    }
+
+    pub(super) fn take(&self) -> VersionsTheLatestTickRead {
+        std::mem::take(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
 
 /// The version one imported slot named, its surface id and its lease.
 #[derive(Clone)]
@@ -81,15 +116,18 @@ impl ImportedVersionsLeasedByEachSlot {
     /// [`Self::version_read_unless_retired`] picks it, but for a frame named
     /// ready-or-previous that is retired: free of the step barrier, its tick
     /// reads the version the slot holds from before, and is refused only where
-    /// it holds none.
+    /// it holds none. The version is noted in `noted` where the tick claims it,
+    /// or the GPU still writes it.
     pub(super) fn version_read(
         &self,
         sandbox: &GpuContextLimitedAccess,
         import: usize,
         named: FrameProgramDeltaImportedSlot,
         expected: &ResourceKnownAtDeclaration,
+        noted: &VersionsNotedOfTheLatestTick,
     ) -> Result<ImportedVersionReadByOneSlot, FrameProgramTickRefusal> {
-        match self.version_read_unless_retired(sandbox, import, named, expected) {
+        let picked = match self.version_read_unless_retired(sandbox, import, named, expected, noted)
+        {
             Err(FrameProgramTickRefusal::ImportedFrameRetired)
                 if may_read_the_version_before(sandbox, named) =>
             {
@@ -97,7 +135,14 @@ impl ImportedVersionsLeasedByEachSlot {
                     .ok_or(FrameProgramTickRefusal::ImportedFrameRetired)
             }
             picked => picked,
-        }
+        }?;
+        noted.note(|versions| {
+            let surface_id = &picked.read.surface_id;
+            if writes_the_gpu_has_not_completed(sandbox, surface_id).is_some() {
+                versions.still_written.push((import, surface_id.clone()));
+            }
+        });
+        Ok(picked)
     }
 
     /// What the import at `import` reads in place of the retired frame `named`
@@ -143,6 +188,7 @@ impl ImportedVersionsLeasedByEachSlot {
         import: usize,
         named: FrameProgramDeltaImportedSlot,
         expected: &ResourceKnownAtDeclaration,
+        noted: &VersionsNotedOfTheLatestTick,
     ) -> Result<ImportedVersionReadByOneSlot, FrameProgramTickRefusal> {
         let leased = self.by_import.get(import).and_then(Option::as_ref);
         let awaited_before = leased.and_then(|leased| version_still_awaited(sandbox, leased));
@@ -161,6 +207,9 @@ impl ImportedVersionsLeasedByEachSlot {
                 Some(_) => Err(FrameProgramTickRefusal::ImportedFrameRetired),
                 None => {
                     let (surface_id, claim) = imported_frame_claimed(sandbox, named, expected)?;
+                    if claim.holds_a_share_of_the_frame() {
+                        noted.note(|versions| versions.claimed.push((import, surface_id.clone())));
+                    }
                     Ok(ImportedVersionNamedByOneSlot {
                         named,
                         surface_id,

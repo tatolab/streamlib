@@ -22,7 +22,9 @@ use super::frame_program_delta_layout::{
 use super::frame_program_resolved::{
     FrameProgramResolved, RegistrationReleased, resolve_a_frame_program,
 };
-use super::imported_versions_leased::ImportedVersionsLeasedByEachSlot;
+use super::imported_versions_leased::{
+    ImportedVersionsLeasedByEachSlot, VersionsNotedOfTheLatestTick, VersionsTheLatestTickRead,
+};
 use super::linux_and_macos::{
     OneTickAnswered, OneTickDropped, OneTickRefused, PassListRun, WhatRefusedATick, run_one_tick,
 };
@@ -58,6 +60,7 @@ pub(crate) struct FrameProgramsOfOneHelper {
     names_held_by_program_id: Mutex<HashMap<u64, Vec<String>>>,
     ticks_failed_once_answered: TicksFailedOnceAnswered,
     submits_the_tick_under_way: WhatSubmitsTheTickUnderWay,
+    versions_noted_of_the_latest_tick: VersionsNotedOfTheLatestTick,
 }
 
 /// One retained program: the declaration its ticks run, the one installed at
@@ -191,6 +194,15 @@ impl FrameProgramsOfOneHelper {
     ) -> MutexGuard<'held, Held> {
         self.submits_the_tick_under_way
             .lock_what_it_holds(held_by_a_tick)
+    }
+
+    /// Take what was noted of the versions of imported frames the helper's
+    /// latest tick read, for the line its answer logs; nothing while that line
+    /// is not logged.
+    pub(crate) fn take_what_was_noted_of_the_versions_the_latest_tick_read(
+        &self,
+    ) -> VersionsTheLatestTickRead {
+        self.versions_noted_of_the_latest_tick.take()
     }
 
     /// Let go of every program, as the helper's teardown does.
@@ -732,7 +744,12 @@ fn the_tick_answered(
         .resolved
         .run_through_the_kernels_the_helper_registered_since(registry);
     let decode_started = std::time::Instant::now();
-    let read_from_the_delta = tick_of_the_delta(sandbox, current, delta);
+    let read_from_the_delta = tick_of_the_delta(
+        sandbox,
+        current,
+        delta,
+        &programs.versions_noted_of_the_latest_tick,
+    );
     let decode_ns = nanoseconds_of(decode_started.elapsed());
     let (tick, version_each_slot_reads) = match read_from_the_delta {
         Ok(TickOfTheDelta {

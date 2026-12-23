@@ -38,6 +38,9 @@ pub use device::vulkan_device::{HostVulkanDevice, RayTracingPipelineProperties};
 pub(crate) use device::vulkan_device::{
     OneShotSubmissionInFlight, OwesATimelineSignal, WhetherToAskForWhatIsOwedAgain,
 };
+#[cfg(test)]
+pub(crate) use device::whose_work_a_queue_submission_carries::log_a_queue_submission;
+pub(crate) use device::whose_work_a_queue_submission_carries::naming_whose_work_this_thread_submits;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[allow(

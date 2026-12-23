@@ -24,6 +24,7 @@ use parking_lot::{Condvar, Mutex, MutexGuard};
 
 use super::frame_program_compile_point::{FrameProgramCompilesCounted, WhyACollectionCompiled};
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::HasAReservedWriteSubmitted;
+use crate::vulkan::rhi::naming_whose_work_this_thread_submits;
 
 /// How often a tick that handed its work in looks whether its collection is to
 /// be closed.
@@ -36,6 +37,8 @@ pub(super) struct PlaceOfATickInItsCompile {
     pub(super) depth_on_the_beat: u32,
     pub(super) node_run_id: Arc<str>,
     pub(super) program_id: u64,
+    /// The tick of the beat its run is on; `None` for a run on none.
+    pub(super) beat_tick: Option<i64>,
 }
 
 /// When the helper that asked for a tick is answered.
@@ -409,7 +412,15 @@ impl<'compile_point> FrameProgramTickTurnToSubmit<'compile_point> {
                 let submit_together = submit_together
                     .take()
                     .expect("a tick runs its compile's submission at most once");
-                let submitted = submit_together(handed_in);
+                let submitted = naming_whose_work_this_thread_submits(
+                    || {
+                        places
+                            .iter()
+                            .map(|place| (place.node_run_id.to_string(), place.beat_tick))
+                            .collect()
+                    },
+                    || submit_together(handed_in),
+                );
                 assert_eq!(
                     submitted.len(),
                     places.len(),

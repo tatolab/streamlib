@@ -15,6 +15,8 @@ use super::frame_program_compile_point::{
     WhetherATickOfTheBeatRuns,
 };
 use super::frame_program_ticks_submitted_together::WhenATickIsAnswered;
+use crate::core::test_support::CapturedTracingEvents;
+use crate::vulkan::rhi::log_a_queue_submission;
 
 pub(super) const CUTOFF: Duration = Duration::from_millis(150);
 pub(super) const FREE_OF_THE_BARRIER: HowACollectionCompiles =
@@ -625,6 +627,66 @@ fn members_of_one_compile_prepare_at_once_and_submit_together_in_node_order() {
 
     assert_eq!(*prepared_at_once.lock(), [true; 3]);
     assert_eq!(ran.submissions_taken(), [nodes.map(str::to_owned).to_vec()]);
+}
+
+/// The one submission of a compile is logged as carrying the work of each
+/// member in it, on its tick of the beat, whichever member's thread made it.
+///
+/// Red with the submitting thread naming its own node alone: the line names
+/// one member.
+#[test]
+fn the_submission_of_a_compile_is_logged_naming_each_member_on_its_tick() {
+    let compile_point = Arc::new(FrameProgramCompilePoint::default());
+    let nodes = ["a_render", "b_grade"];
+    compile_point.tell_the_nodes_on_the_beat(the_depths(&nodes.map(|node| (node, 0))));
+    each_ticks_lately(&compile_point, &nodes, &TicksRun::default());
+
+    let lines: Vec<String> = std::thread::scope(|scope| {
+        let ticking = nodes.map(|node| {
+            let compile_point = &compile_point;
+            scope.spawn(move || {
+                CapturedTracingEvents::debugs_captured_while(|| {
+                    compile_point.run_in_its_compile(
+                        node,
+                        THE_FIRST_WORKER,
+                        (1, 0, Some(2)),
+                        || FREE_OF_THE_BARRIER,
+                        || false,
+                        |turn| {
+                            turn.submitting_with_the_rest_of_its_compile(
+                                node,
+                                WhenATickIsAnswered::OnceSubmitted,
+                                |handed_in: Vec<&'static str>| {
+                                    log_a_queue_submission();
+                                    handed_in
+                                },
+                            );
+                            FrameProgramTickAnswered::of(
+                                1,
+                                1,
+                                2,
+                                FrameProgramTickOutcome::Submitted,
+                            )
+                        },
+                    )
+                })
+                .1
+            })
+        });
+        ticking
+            .into_iter()
+            .flat_map(|ticking| ticking.join().unwrap())
+            .filter(|line| line.contains("a queue submission is made"))
+            .collect()
+    });
+
+    let [line] = lines.as_slice() else {
+        panic!("the compile is submitted once: {lines:?}");
+    };
+    assert!(
+        line.contains(r#"carries=[["a_render",2],["b_grade",2]]"#),
+        "{line}"
+    );
 }
 
 /// A member whose tick is refused before it submits, or panics, lets go of
