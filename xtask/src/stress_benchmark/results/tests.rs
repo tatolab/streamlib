@@ -49,6 +49,7 @@ fn measured(
         scene_render_gpu_busy_share: 0.386,
         inference_overlap: Vec::new(),
         gpu_shared_with: Vec::new(),
+        ticks_of_the_beat: None,
     }
 }
 

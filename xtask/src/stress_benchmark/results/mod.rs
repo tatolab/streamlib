@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use super::baseline::Baseline;
 use super::measurement::{Spread, StressProjectMeasurement};
+use super::ticks_of_the_beat::TicksOfTheBeatReading;
 use super::verdict::Verdict;
 use crate::build_runtime::RuntimeUnitBuildProfile;
 
@@ -106,6 +107,40 @@ impl StressBenchmarkResults {
             })
             .map(String::as_str)
             .collect()
+    }
+
+    /// What each run of `stress_project` read of the ticks of the beat, by the run's number from
+    /// 1; none for a run that failed or did not read them.
+    fn ticks_of_the_beat_of_each_run(
+        &self,
+        stress_project: &str,
+    ) -> Vec<(usize, &TicksOfTheBeatReading)> {
+        self.every_run_of(stress_project)
+            .into_iter()
+            .zip(1..)
+            .filter_map(|(outcome, run)| match outcome {
+                StressProjectOutcome::Measured(measurement) => {
+                    Some((run, measurement.ticks_of_the_beat.as_ref()?))
+                }
+                StressProjectOutcome::Failed { .. } => None,
+            })
+            .collect()
+    }
+
+    /// Each claim about the ticks of the beat that does not hold, by the stress project and the
+    /// run it does not hold in.
+    pub fn claims_that_do_not_hold(&self) -> Vec<String> {
+        let mut not_held = Vec::new();
+        for stress_project in self.stress_projects.keys() {
+            for (run, reading) in self.ticks_of_the_beat_of_each_run(stress_project) {
+                for claim in reading.claims() {
+                    if !claim.holds {
+                        not_held.push(format!("{stress_project}, run {run}: {}", claim.claim));
+                    }
+                }
+            }
+        }
+        not_held
     }
 
     /// The results as a Markdown table, one row a Scene Render, under what they were measured
@@ -207,6 +242,16 @@ impl StressBenchmarkResults {
                             |frames_per_second| format!("{frames_per_second:.1}")
                         ),
                 ));
+            }
+        }
+        // Every claim of the first run, and of each run after it those that do not hold.
+        for name in self.stress_projects.keys() {
+            for (run, reading) in self.ticks_of_the_beat_of_each_run(name) {
+                for claim in reading.claims() {
+                    if run == 1 || !claim.holds {
+                        notes_under_the_table.push(format!("- {name}, run {run}, {}.", claim.line));
+                    }
+                }
             }
         }
         for (name, outcome) in &self.unpaced {
