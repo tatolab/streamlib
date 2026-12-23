@@ -70,10 +70,12 @@ pub const FRAME_PROGRAM_DELTA_ARENA_VALUE_ALIGNMENT_BYTES: usize = 16;
 pub const FRAME_PROGRAM_DELTA_HISTORY_RESET_OFFSET: usize = 64;
 /// Byte offset of [`FrameProgramDelta::imported`].
 pub const FRAME_PROGRAM_DELTA_IMPORTED_OFFSET: usize = 80;
+/// Byte offset of [`FrameProgramDelta::message_that_brought_each_import`].
+pub const FRAME_PROGRAM_DELTA_MESSAGES_OFFSET: usize = 592;
 /// Byte offset of [`FrameProgramDelta::arena`].
-pub const FRAME_PROGRAM_DELTA_ARENA_OFFSET: usize = 592;
+pub const FRAME_PROGRAM_DELTA_ARENA_OFFSET: usize = 720;
 /// Bytes of one [`FrameProgramDelta`].
-pub const FRAME_PROGRAM_DELTA_BYTES: usize = 16_976;
+pub const FRAME_PROGRAM_DELTA_BYTES: usize = 17_104;
 
 /// Byte offset of [`FrameProgramTickAnswered::exported`].
 pub const FRAME_PROGRAM_ANSWER_EXPORTED_OFFSET: usize = 136;
@@ -230,6 +232,11 @@ pub struct FrameProgramDelta {
     /// The frame each imported slot of the program reads this tick, in the
     /// order the program declares them.
     pub imported: [FrameProgramDeltaImportedSlot; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
+    /// The number of the message that brought the helper each frame `imported`
+    /// names, by its slot, counted by the helper from 1; 0 for a frame no message
+    /// brought. A producer may write a frame again in place and send it again, so
+    /// only the same frame brought by the same message holds the same pixels.
+    pub message_that_brought_each_import: [u64; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
     /// The per-frame values and selector choices, at the offsets the layout
     /// names.
     pub arena: [u8; FRAME_PROGRAM_DELTA_ARENA_BYTES],
@@ -251,6 +258,7 @@ impl FrameProgramDelta {
             history_reset: 0,
             beat_tick_index: 0,
             imported: [FrameProgramDeltaImportedSlot::NONE; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
+            message_that_brought_each_import: [0; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
             arena: [0; FRAME_PROGRAM_DELTA_ARENA_BYTES],
         }
     }
@@ -705,6 +713,10 @@ const _: () = assert!(
     std::mem::offset_of!(FrameProgramDelta, imported) == FRAME_PROGRAM_DELTA_IMPORTED_OFFSET
 );
 const _: () = assert!(FRAME_PROGRAM_DELTA_IMPORTED_OFFSET.is_multiple_of(16));
+const _: () = assert!(
+    std::mem::offset_of!(FrameProgramDelta, message_that_brought_each_import)
+        == FRAME_PROGRAM_DELTA_MESSAGES_OFFSET
+);
 const _: () = assert!(FRAME_PROGRAM_DELTA_ARENA_OFFSET.is_multiple_of(16));
 const _: () = assert!(std::mem::size_of::<FrameProgramPassEnableBits>() == 16);
 const _: () =

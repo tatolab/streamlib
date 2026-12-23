@@ -309,6 +309,7 @@ impl FrameProgramResolved {
                         mip_level_count: 1,
                         array_layer_count: 1,
                     },
+                    brought_by_message: version.brought_by_message,
                     holds: self
                         .imports
                         .iter()
@@ -558,6 +559,9 @@ pub(in super::super) struct ImportedFrameOfATick {
 pub(in super::super) struct CopyAnImportIsReadFrom {
     pub(in super::super) held_under: String,
     pub(in super::super) descriptor: DeclaredTextureDescriptor,
+    /// The number of the message that brought the helper the frame; 0 where
+    /// none did.
+    pub(in super::super) brought_by_message: u64,
     /// What the texture holds from an earlier tick.
     pub(in super::super) holds: WhatACopyHolds,
 }

@@ -65,6 +65,9 @@ pub(super) struct FrameCopiedToBeSampled {
     pub(super) resource: u32,
     pub(super) frame_surface_id: String,
     pub(super) texture_surface_id: String,
+    /// The number of the message that brought the helper the frame; 0 where
+    /// none did.
+    pub(super) brought_by_message: u64,
     /// What the texture holds from an earlier tick.
     pub(super) holds: WhatACopyHolds,
 }
@@ -549,6 +552,7 @@ pub(super) fn resolve_the_resources_of_a_list(
                             resource: imported.resource,
                             frame_surface_id: imported.surface_id.clone(),
                             texture_surface_id: held.current_handle_id.clone(),
+                            brought_by_message: copy.brought_by_message,
                             holds: copy.holds.clone(),
                         });
                         (

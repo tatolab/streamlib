@@ -572,11 +572,7 @@ pub(super) fn run_one_tick(
     let mut passes_run = Vec::with_capacity(resolved_passes.len());
     let mut copies_made_this_tick = Vec::with_capacity(resources.frames_copied_first.len());
     for copied in &resources.frames_copied_first {
-        let to_be_copied = FrameCopied::now(
-            host_gpu_context,
-            &copied.frame_surface_id,
-            &copied.texture_surface_id,
-        );
+        let to_be_copied = FrameCopied::now(host_gpu_context, copied);
         // Held for this look alone: a tick holding the helper's buffers is
         // submitted without the members its compile waits for.
         let is_written_through_a_raw_handle = || {

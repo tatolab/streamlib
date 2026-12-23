@@ -318,6 +318,7 @@ impl HelperProcessGpuExchangeClient {
     ) -> HelperPixelBufferWritesWaitForTheGpuReads {
         HelperPixelBufferWritesWaitForTheGpuReads {
             reads_of_this_helpers_lists: Arc::clone(&self.pixel_buffer_reads_of_this_helpers_lists),
+            gpu_pool_claim_tables: Arc::clone(&self.gpu_pool_claim_tables),
             escalate_request_to_parent: self.escalate_request_to_parent.clone_ref(python),
         }
     }

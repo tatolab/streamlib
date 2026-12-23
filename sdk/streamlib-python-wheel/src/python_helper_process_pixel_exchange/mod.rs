@@ -254,7 +254,7 @@ pub(crate) struct HelperProcessGpuExchangeClient {
     /// The claim tables this helper was handed, mapped once per pool, and the
     /// claims its frames hold in them.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    gpu_pool_claim_tables: GpuPoolClaimTablesOfThisImporter,
+    gpu_pool_claim_tables: Arc<GpuPoolClaimTablesOfThisImporter>,
     /// The `deviceUUID` the runtime named at spawn, or why this child has
     /// none — what its import device is built on, and the refusal of every
     /// import when it is absent.
@@ -372,7 +372,7 @@ impl HelperProcessGpuExchangeClient {
             ),
             foreign_surface_registration_runtime_id,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            gpu_pool_claim_tables: GpuPoolClaimTablesOfThisImporter::default(),
+            gpu_pool_claim_tables: Arc::default(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             vulkan_device_uuid_the_runtime_named_at_spawn,
             #[cfg(any(target_os = "linux", target_os = "macos"))]

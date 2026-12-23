@@ -764,12 +764,16 @@ impl DeltaOfAFrame {
         delta.arena_bytes_used = u32::try_from(arena.len()).unwrap_or(u32::MAX);
         delta.pass_enabled = self.enabled;
         delta.history_reset = self.history_reset;
-        for (slot, imported) in delta.imported.iter_mut().zip(imported) {
-            *slot = imported
-                .as_ref()
-                .map_or(FrameProgramDeltaImportedSlot::NONE, |named| {
-                    named.in_the_delta
-                });
+        for ((slot, brought_by_message), named) in delta
+            .imported
+            .iter_mut()
+            .zip(&mut delta.message_that_brought_each_import)
+            .zip(imported)
+        {
+            if let Some(named) = named {
+                *slot = named.in_the_delta;
+                *brought_by_message = named.brought_by_message;
+            }
         }
         if let Some(written) = delta.arena.get_mut(..arena.len()) {
             written.copy_from_slice(arena);

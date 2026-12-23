@@ -11,6 +11,7 @@ fn frame(generation: u64) -> FrameNamedForAnImport {
             ready_or_previous: 1,
             generation,
         },
+        brought_by_message: 0,
         surface_id: format!("camera#{generation}"),
     }
 }

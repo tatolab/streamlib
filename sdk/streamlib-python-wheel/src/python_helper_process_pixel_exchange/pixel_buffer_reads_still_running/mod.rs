@@ -19,6 +19,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+use streamlib_gpu_frame_import_client::GpuPoolClaimTablesOfThisImporter;
 
 use super::escalate_round_trip_waiting_on_the_gpu_to_parent;
 
@@ -254,6 +255,7 @@ impl PixelBufferReadsOfThisHelpersLists {
 /// write, for the GPU's reads of it this helper's lists left running.
 pub(crate) struct HelperPixelBufferWritesWaitForTheGpuReads {
     pub(super) reads_of_this_helpers_lists: Arc<PixelBufferReadsOfThisHelpersLists>,
+    pub(super) gpu_pool_claim_tables: Arc<GpuPoolClaimTablesOfThisImporter>,
     pub(super) escalate_request_to_parent: Py<PyAny>,
 }
 
@@ -261,12 +263,15 @@ impl HelperPixelBufferWritesWaitForTheGpuReads {
     /// Return once no list of this helper still copies out of the pixel
     /// buffer `surface_id` on the GPU: at once, asking nothing, where every
     /// list that may have is named completed; otherwise once the engine answers
-    /// `wait_for_the_gpu_reads_of_a_pixel_buffer`, whose refusal raises.
+    /// `wait_for_the_gpu_reads_of_a_pixel_buffer`, whose refusal raises. The
+    /// pixel buffer holds what no message brought from here on.
     pub(crate) fn wait_for_the_reads_of(
         &self,
         python: Python<'_>,
         surface_id: &str,
     ) -> PyResult<()> {
+        self.gpu_pool_claim_tables
+            .note_a_brought_frame_is_written_here(surface_id);
         let Some(may_still_read) = self
             .reads_of_this_helpers_lists
             .batches_that_may_still_read(surface_id)

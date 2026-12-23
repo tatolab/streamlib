@@ -85,6 +85,9 @@ impl VersionsNotedOfTheLatestTick {
 #[derive(Clone)]
 pub(super) struct ImportedVersionNamedByOneSlot {
     named: FrameProgramDeltaImportedSlot,
+    /// The number of the message that brought the helper the frame, as the
+    /// delta naming it last says; 0 where none did.
+    pub(super) brought_by_message: u64,
     pub(super) surface_id: String,
     pub(super) lease: ImportedVersionLease,
     /// The extent of the frame where a slot of a texture samples a copy of it,
@@ -136,11 +139,18 @@ impl ImportedVersionsLeasedByEachSlot {
         sandbox: &GpuContextLimitedAccess,
         import: usize,
         named: FrameProgramDeltaImportedSlot,
+        brought_by_message: u64,
         expected: &ResourceKnownAtDeclaration,
         noted: &VersionsNotedOfTheLatestTick,
     ) -> Result<ImportedVersionReadByOneSlot, FrameProgramTickRefusal> {
-        let picked = match self.version_read_unless_retired(sandbox, import, named, expected, noted)
-        {
+        let picked = match self.version_read_unless_retired(
+            sandbox,
+            import,
+            named,
+            brought_by_message,
+            expected,
+            noted,
+        ) {
             Err(FrameProgramTickRefusal::ImportedFrameRetired)
                 if may_read_the_version_before(sandbox, named) =>
             {
@@ -200,6 +210,7 @@ impl ImportedVersionsLeasedByEachSlot {
         sandbox: &GpuContextLimitedAccess,
         import: usize,
         named: FrameProgramDeltaImportedSlot,
+        brought_by_message: u64,
         expected: &ResourceKnownAtDeclaration,
         noted: &VersionsNotedOfTheLatestTick,
     ) -> Result<ImportedVersionReadByOneSlot, FrameProgramTickRefusal> {
@@ -215,7 +226,10 @@ impl ImportedVersionsLeasedByEachSlot {
                 Some(version)
                     if frame_id_still_published(sandbox, named)? == version.surface_id =>
                 {
-                    Ok(version.clone())
+                    Ok(ImportedVersionNamedByOneSlot {
+                        brought_by_message,
+                        ..version.clone()
+                    })
                 }
                 Some(_) => Err(FrameProgramTickRefusal::ImportedFrameRetired),
                 None => {
@@ -229,6 +243,7 @@ impl ImportedVersionsLeasedByEachSlot {
                     }
                     Ok(ImportedVersionNamedByOneSlot {
                         named,
+                        brought_by_message,
                         surface_id,
                         lease: Arc::new(claim),
                         sampled_from_a_copy_of,

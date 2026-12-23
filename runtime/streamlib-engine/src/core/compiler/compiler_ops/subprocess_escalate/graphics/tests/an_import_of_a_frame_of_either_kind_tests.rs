@@ -31,6 +31,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseFrameProgramRetained;
 use crate::core::context::NodeOutputPixelBufferPoolOfOneNativeNode;
+use crate::core::rhi::PixelBuffer;
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
 use crate::iceoryx2::{
     FRAME_PROGRAM_ANSWER_NAMES_NONE, FrameProgramDelta, FrameProgramDeltaImportedSlot,
@@ -75,6 +76,14 @@ impl AReaderBesideANodeHandingOnPixelBuffers {
     /// The next pixel buffer the node hands on, `SIDE`² with every pixel
     /// `rgba`, as an import names it.
     fn a_pixel_buffer_of(&mut self, rgba: [u8; 4]) -> FrameProgramDeltaImportedSlot {
+        self.a_pixel_buffer_and_its_frame_of(rgba).0
+    }
+
+    /// [`Self::a_pixel_buffer_of`], and the pixel buffer itself.
+    fn a_pixel_buffer_and_its_frame_of(
+        &mut self,
+        rgba: [u8; 4],
+    ) -> (FrameProgramDeltaImportedSlot, PixelBuffer) {
         let frame = self
             .handing_on_pixel_buffers
             .acquire_the_next_output_pixel_buffer(SIDE, SIDE, PixelFormat::Rgba32)
@@ -91,12 +100,15 @@ impl AReaderBesideANodeHandingOnPixelBuffers {
         } = frame
             .gpu_pool_slot_frame
             .expect("a frame of a pool whose slots lease claim-table rows names its row");
-        FrameProgramDeltaImportedSlot {
-            pool,
-            slot,
-            ready_or_previous: 0,
-            generation,
-        }
+        (
+            FrameProgramDeltaImportedSlot {
+                pool,
+                slot,
+                ready_or_previous: 0,
+                generation,
+            },
+            frame.pixel_buffer,
+        )
     }
 
     /// A red texture another node exported, to sample and to copy from, as an
@@ -203,37 +215,35 @@ fn one_import_takes_a_pixel_buffer_in_one_frame_and_a_texture_in_the_next() {
     );
 }
 
-/// A pixel buffer an import samples for several ticks is copied by the first of
-/// them alone, and by the next tick naming it once another frame was read in
-/// between; every tick samples its pixels.
+/// A pixel buffer one message brought is copied by the first tick naming it
+/// alone. It is copied again after another frame, once another message brings it
+/// again, as its producer rewrote it in place, and in every tick where no message
+/// brought it; every tick samples the pixels it should.
 ///
 /// Red with each tick copying the frame it names: the second tick's answer
-/// names a pixel buffer the GPU reads after it. Red with a copy taken for the
-/// one of any version: the third tick samples the frame before.
+/// names a pixel buffer the GPU reads after it. Red with a copy known by its
+/// frame alone: the sixth tick copies nothing, and samples what the pixel buffer
+/// held before.
 #[test]
-fn a_pixel_buffer_named_for_several_ticks_is_copied_once() {
+fn a_pixel_buffer_is_copied_once_for_the_message_that_brought_it() {
     let mut reader = AReaderBesideANodeHandingOnPixelBuffers::of_the_node("slow_source_reader");
     let _seen = picture_whose_writes_signal(&reader.helper.sandbox, "slow-source-seen");
     let program =
         reader.a_program_inverting_an_import_into("slow-source-seen", &["texture_binding"]);
     let green = reader.a_pixel_buffer_of(GREEN_RGBA);
-    let blue = reader.a_pixel_buffer_of(BLUE_RGBA);
+    let (rewritten, its_pixels) = reader.a_pixel_buffer_and_its_frame_of(BLUE_RGBA);
 
-    for (tick, frame, copies, inverted) in [
-        (1, green, true, MAGENTA_RGBA),
-        (2, green, false, MAGENTA_RGBA),
-        (3, blue, true, YELLOW_RGBA),
-        (4, green, true, MAGENTA_RGBA),
-        (5, green, false, MAGENTA_RGBA),
-    ] {
-        let answered = reader
-            .helper
-            .tick_ran(&a_delta_importing(&program, tick, frame));
+    let mut tick = 0;
+    let mut runs = |frame, message, copied: &[u32], inverted| {
+        tick += 1;
+        let mut delta = a_delta_importing(&program, tick, frame);
+        delta.message_that_brought_each_import[0] = message;
+        let answered = reader.helper.tick_ran(&delta);
         assert_eq!(
             answered
                 .resources_of_the_pixel_buffers_read_after_the_answer()
                 .collect::<Vec<_>>(),
-            if copies { vec![0] } else { vec![] },
+            copied,
             "the pixel buffers tick {tick} copies"
         );
         reader.helper.assert_every_pixel_of_is(
@@ -241,7 +251,19 @@ fn a_pixel_buffer_named_for_several_ticks_is_copied_once() {
             inverted,
             &format!("what tick {tick} names, inverted"),
         );
-    }
+    };
+    runs(green, 1, &[0], MAGENTA_RGBA);
+    runs(green, 1, &[], MAGENTA_RGBA);
+    runs(rewritten, 2, &[0], YELLOW_RGBA);
+    runs(green, 1, &[0], MAGENTA_RGBA);
+    runs(rewritten, 2, &[0], YELLOW_RGBA);
+    its_pixels
+        .write_this_plane_from(0, &RED_RGBA.repeat((SIDE * SIDE) as usize))
+        .expect("the pixel buffer is written again in place");
+    runs(rewritten, 3, &[0], CYAN_RGBA);
+    runs(rewritten, 3, &[], CYAN_RGBA);
+    runs(rewritten, 0, &[0], CYAN_RGBA);
+    runs(rewritten, 0, &[0], CYAN_RGBA);
 }
 
 /// An import of a pixel buffer, which a pass copies from, reads a pixel buffer
@@ -394,18 +416,7 @@ fn a_tick_sampling_an_imported_pixel_buffer_is_answered_once_it_is_submitted() {
         }
     }
 
-    let of_a_new_picture = reader.a_pixel_buffer_of(GREEN_RGBA);
-    let ticked = tick_with_the_rest_held(
-        &held,
-        3,
-        || {
-            send_on_a_thread(
-                channel.clone(),
-                a_delta_importing(&program, 3, of_a_new_picture),
-            )
-        },
-        || (),
-    );
+    let ticked = tick_with_the_rest_held(&held, 3, || sample(3), || ());
 
     assert!(
         !ticked.while_the_rest_was_held,

@@ -195,6 +195,68 @@ for part in ("0102030405060708090a0b0c0d0e0f10", "slot 3", "generation 99", "'bl
     );
 }
 
+/// Set `a_message_brings(pool_slot_key, generation)` in `globals`: it leases the
+/// camera's row to that slot, publishes the frame through it and has the helper
+/// read it, as a message carrying the frame does.
+#[cfg(target_os = "linux")]
+fn let_a_message_bring_a_frame(
+    exchange_client: &Arc<HelperProcessGpuExchangeClient>,
+    globals: &Bound<'_, PyDict>,
+) {
+    use streamlib::sdk::context::{GpuPoolClaimTableSharedRows, GpuPoolSlotFrameDescriptorBody};
+    use streamlib_surface_client::{GpuPoolClaimTableHandOver, GpuPoolClaimTableRowLeasedToASlot};
+
+    const THE_CAMERAS_POOL: [u8; 16] = [7; 16];
+    const THE_CAMERAS_ROW: u32 = 5;
+
+    let python = globals.py();
+    let reading_client = Arc::clone(exchange_client);
+    let cameras_side = GpuPoolClaimTableSharedRows::create("frame-program-imports-read")
+        .expect("the camera's side of the claim table");
+    let a_message_brings = PyCFunction::new_closure(
+        python,
+        None,
+        None,
+        move |arguments, _keywords| -> PyResult<()> {
+            let pool_slot_key: String = arguments.get_item(0)?.extract()?;
+            let generation: u64 = arguments.get_item(1)?.extract()?;
+            let row = &cameras_side.rows()[THE_CAMERAS_ROW as usize];
+            let row_lease_number = row.begin_a_lease();
+            row.publish_generation(generation);
+            reading_client
+                .adopt_a_claim_table_hand_over_of_a_test(
+                    THE_CAMERAS_POOL,
+                    &cameras_side,
+                    GpuPoolClaimTableHandOver {
+                        claimant_column_index: 2,
+                        rows_leased_to_slots: vec![GpuPoolClaimTableRowLeasedToASlot {
+                            row_index: THE_CAMERAS_ROW,
+                            pool_slot_key,
+                            row_lease_number,
+                        }],
+                    },
+                )
+                .expect("the helper adopts the claim table");
+            let brought = GpuPoolSlotFrameDescriptorBody {
+                pool: THE_CAMERAS_POOL,
+                slot: THE_CAMERAS_ROW,
+                generation,
+                timeline_value: 0,
+                image_layout: 0,
+            };
+            let claimed =
+                reading_client.note_and_claim_the_pooled_gpu_frame_a_read_carries(brought)?;
+            assert!(claimed.is_some(), "the claim table covers the frame");
+            reading_client.note_the_message_that_brought_a_pooled_gpu_frame(&brought, None);
+            Ok(())
+        },
+    )
+    .unwrap();
+    globals
+        .set_item("a_message_brings", a_message_brings)
+        .unwrap();
+}
+
 /// A frame a message brought is answered by the id it was read under, though
 /// its claim table row was leased to another slot since.
 ///
@@ -205,12 +267,6 @@ for part in ("0102030405060708090a0b0c0d0e0f10", "slot 3", "generation 99", "'bl
 #[cfg(target_os = "linux")]
 #[test]
 fn a_frame_that_ran_says_which_frame_a_message_brought_each_import_read() {
-    use streamlib::sdk::context::{GpuPoolClaimTableSharedRows, GpuPoolSlotFrameDescriptorBody};
-    use streamlib_surface_client::{GpuPoolClaimTableHandOver, GpuPoolClaimTableRowLeasedToASlot};
-
-    const THE_CAMERAS_POOL: [u8; 16] = [7; 16];
-    const THE_CAMERAS_ROW: u32 = 5;
-
     let engine = an_engine_reading_the_first_ticks_mask_twice();
     run_against_a_stand_in_parent_preparing(
         &engine,
@@ -227,56 +283,7 @@ with program.frame() as behind:
 assert behind.surface_id_read_by(mask) == "slot-before#4", behind.surface_id_read_by(mask)
 "#
         ),
-        |exchange_client, globals| {
-            let python = globals.py();
-            let reading_client = Arc::clone(exchange_client);
-            let cameras_side = GpuPoolClaimTableSharedRows::create("frame-program-imports-read")
-                .expect("the camera's side of the claim table");
-            // Leases the row to the slot named, publishes the frame through it and has the
-            // helper read it, as a message carrying the frame does.
-            let a_message_brings = PyCFunction::new_closure(
-                python,
-                None,
-                None,
-                move |arguments, _keywords| -> PyResult<()> {
-                    let pool_slot_key: String = arguments.get_item(0)?.extract()?;
-                    let generation: u64 = arguments.get_item(1)?.extract()?;
-                    let row = &cameras_side.rows()[THE_CAMERAS_ROW as usize];
-                    let row_lease_number = row.begin_a_lease();
-                    row.publish_generation(generation);
-                    reading_client
-                        .adopt_a_claim_table_hand_over_of_a_test(
-                            THE_CAMERAS_POOL,
-                            &cameras_side,
-                            GpuPoolClaimTableHandOver {
-                                claimant_column_index: 2,
-                                rows_leased_to_slots: vec![GpuPoolClaimTableRowLeasedToASlot {
-                                    row_index: THE_CAMERAS_ROW,
-                                    pool_slot_key,
-                                    row_lease_number,
-                                }],
-                            },
-                        )
-                        .expect("the helper adopts the claim table");
-                    let claimed = reading_client
-                        .note_and_claim_the_pooled_gpu_frame_a_read_carries(
-                            GpuPoolSlotFrameDescriptorBody {
-                                pool: THE_CAMERAS_POOL,
-                                slot: THE_CAMERAS_ROW,
-                                generation,
-                                timeline_value: 0,
-                                image_layout: 0,
-                            },
-                        )?;
-                    assert!(claimed.is_some(), "the claim table covers the frame");
-                    Ok(())
-                },
-            )
-            .unwrap();
-            globals
-                .set_item("a_message_brings", a_message_brings)
-                .unwrap();
-        },
+        let_a_message_bring_a_frame,
     );
 }
 
@@ -391,4 +398,67 @@ assert len(dropped) == 1, dropped
 "#
         ),
     );
+}
+
+/// A delta names the message that brought each frame, so the engine copies a
+/// pixel buffer sent again under its id once more; and none for a frame this
+/// node acquired, or wrote in place since a message brought it, which is copied
+/// every tick.
+///
+/// Red with one number for every message: the frame sent again is taken for the
+/// one copied before. Red with a write lock noting nothing: the third tick
+/// names the message whose pixels this node wrote over.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_delta_names_the_message_that_brought_each_frame() {
+    let engine = StandInEngine::answering_each(FrameProgramTickOutcome::Submitted);
+    run_against_a_stand_in_parent_preparing(
+        &engine,
+        &format!(
+            r#"{DECLARE_TWO_IMPORTS}
+def tick():
+    with program.frame() as frame:
+        frame.import_frame(video, "{A_FRAME_THIS_HELPER_READ}")
+        frame.import_frame(mask, "slot-before#4")
+
+a_message_brings("slot-before", 4)
+tick()
+tick()
+a_message_brings("slot-before", 4)
+tick()
+this_node_writes("slot-before#4")
+tick()
+"#
+        ),
+        |exchange_client, globals| {
+            let_a_message_bring_a_frame(exchange_client, globals);
+            let writing_client = Arc::clone(exchange_client);
+            let this_node_writes = PyCFunction::new_closure(
+                globals.py(),
+                None,
+                None,
+                move |arguments, _keywords| -> PyResult<()> {
+                    let surface_id: String = arguments.get_item(0)?.extract()?;
+                    let python = arguments.py();
+                    writing_client
+                        .writes_wait_for_the_gpu_reads(python)
+                        .wait_for_the_reads_of(python, &surface_id)
+                },
+            )
+            .unwrap();
+            globals
+                .set_item("this_node_writes", this_node_writes)
+                .unwrap();
+        },
+    );
+
+    let [first, unchanged, sent_again, written_here]: [[u64; 2]; 4] = std::array::from_fn(|_| {
+        let messages = engine.next_delta().message_that_brought_each_import;
+        [messages[0], messages[1]]
+    });
+    assert_eq!(first[0], 0, "no message brought the frame it acquired");
+    assert_ne!(first[1], 0, "a message brought the mask");
+    assert_eq!(unchanged, first, "the same message's frame");
+    assert!(sent_again[1] > first[1], "{sent_again:?} after {first:?}");
+    assert_eq!(written_here, [0, 0], "this node wrote the mask in place");
 }

@@ -100,6 +100,16 @@ impl HelperProcessGpuExchangeClient {
             .beat_of_the_message_that_brought(published_frame_id)
     }
 
+    /// The number of the message that last brought this helper the frame
+    /// `published_frame_id` names; `None` for a frame no message brought.
+    pub(crate) fn number_of_the_message_that_brought(
+        &self,
+        published_frame_id: &str,
+    ) -> Option<u64> {
+        self.gpu_pool_claim_tables
+            .number_of_the_message_that_brought(published_frame_id)
+    }
+
     /// Remember `pooled_frame`, the descriptor an acquire from this helper's
     /// own output pool answered, which its writes of the frame carry; an
     /// acquire from no pool answers none.

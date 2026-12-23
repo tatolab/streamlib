@@ -46,6 +46,8 @@ pub(crate) struct FramePending {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FrameNamedForAnImport {
     pub(crate) in_the_delta: FrameProgramDeltaImportedSlot,
+    /// The number of the message that brought it; 0 where none did.
+    pub(crate) brought_by_message: u64,
     pub(crate) surface_id: String,
 }
 
@@ -556,6 +558,9 @@ impl PythonFrameProgramFrame {
             exchange_client.beat_of_the_message_that_brought(&surface_id),
             tick_of_the_run_in_progress(),
         );
+        let brought_by_message = exchange_client
+            .number_of_the_message_that_brought(&surface_id)
+            .unwrap_or(0);
         let descriptor = exchange_client
             .descriptor_of_the_pooled_gpu_frame_named(&surface_id)
             .ok_or_else(|| {
@@ -580,6 +585,7 @@ impl PythonFrameProgramFrame {
                     ready_or_previous: u32::from(ready_or_previous),
                     generation: descriptor.generation,
                 },
+                brought_by_message,
                 surface_id,
             });
             Ok(())

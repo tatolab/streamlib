@@ -21,6 +21,8 @@ mod gpu_pool_claim_tables_of_this_importer;
 mod gpu_pool_frame_importer_of_a_viewer;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod messages_that_brought_frames;
 mod pool_slot_imports_by_pool_slot;
 
 #[cfg(target_os = "macos")]
@@ -29,9 +31,9 @@ pub use apple::{
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_pool_claim_tables_of_this_importer::{
-    BeatOfTheMessageThatBroughtAFrame, GpuPoolClaimTableOfThisImporter,
-    GpuPoolClaimTablesOfThisImporter, GpuPoolFrameClaimAttemptOfThisImporter,
-    GpuPoolFrameHoldRefusal, GpuPoolSlotFrameClaimOfThisImporter,
+    GpuPoolClaimTableOfThisImporter, GpuPoolClaimTablesOfThisImporter,
+    GpuPoolFrameClaimAttemptOfThisImporter, GpuPoolFrameHoldRefusal,
+    GpuPoolSlotFrameClaimOfThisImporter,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_pool_frame_importer_of_a_viewer::{
@@ -42,6 +44,8 @@ pub use linux::{
     DmaBufPlaneOfAGpuPoolSlotOfAViewer, GpuPoolSlotOfAViewer, SurfaceShareConnectionOfThisImporter,
     SurfaceShareTransferredHandle,
 };
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use messages_that_brought_frames::BeatOfTheMessageThatBroughtAFrame;
 pub use pool_slot_imports_by_pool_slot::{
     PoolSlotImportReservation, PoolSlotImportsByPoolSlot, pool_slot_of_a_published_frame_id,
     pool_slots_a_reply_lists_as_retired,
