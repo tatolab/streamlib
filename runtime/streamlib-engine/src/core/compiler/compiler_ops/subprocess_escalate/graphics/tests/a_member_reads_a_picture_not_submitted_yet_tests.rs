@@ -407,12 +407,13 @@ fn a_chain_of_three_members_is_submitted_once_a_tick_under_load_as_idle() {
             1,
             "tick {tick}, each member {after_the_one_before:?} after the one before"
         );
+        // The first green tick is the one that tells: every picture before it is red's.
+        leaf.helper.assert_every_pixel_of_is(
+            SEEN,
+            GREEN_RGBA,
+            "the leaf draws from the root's green through the middle's inverse of it",
+        );
     }
-    leaf.helper.assert_every_pixel_of_is(
-        SEEN,
-        GREEN_RGBA,
-        "the leaf draws from the root's green through the middle's inverse of it",
-    );
 }
 
 /// The queue refuses a compile two exporters were answered ahead of: neither
