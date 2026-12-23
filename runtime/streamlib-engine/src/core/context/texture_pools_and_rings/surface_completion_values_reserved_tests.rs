@@ -301,6 +301,29 @@ fn a_write_is_refused_a_value_given_up_before_it() {
     assert!(refusal.contains("was submitted already"), "{refusal}");
 }
 
+/// Fail-without-fix: look only at the values submitted, and a value given up
+/// behind one still reserved is signaled by the write told it had none.
+#[test]
+fn a_write_is_refused_a_value_given_up_behind_one_it_signals_too() {
+    let Some(surface) = TimelineOfOneSurface::on_this_machine() else {
+        return;
+    };
+    let (earlier, later) = (surface.reserve(), surface.reserve());
+    let both = [earlier.signaled().clone(), later.signaled().clone()];
+    drop(later);
+    let refusal = hold_readers_back_while_submitting(&both)
+        .err()
+        .expect("the later value was given up")
+        .to_string();
+    assert!(refusal.contains("was given up"), "{refusal}");
+    assert_eq!(surface.completion.latest_submitted_write(), None);
+
+    surface
+        .submit_the_write_signaling(earlier.signaled())
+        .expect("the earlier value is still its write's");
+    surface.expect_it_reaches(both[1].value);
+}
+
 /// Fail-without-fix: signal a value as soon as it is given up, and readers of
 /// the write reserved before it read a picture not written yet.
 #[test]

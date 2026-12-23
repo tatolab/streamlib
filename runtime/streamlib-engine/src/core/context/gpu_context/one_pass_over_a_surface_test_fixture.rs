@@ -10,7 +10,7 @@
 use std::sync::{Arc, Weak};
 
 use super::pass_lists_in_flight::PassListInFlight;
-use super::pass_lists_submitted_together::PassListPrepared;
+use super::pass_lists_submitted_together::{PassListPrepared, SubmittedByTheTest};
 use super::pass_lowering::{LoweredPassNamed, SurfaceHeldByTheEngine};
 use super::values_reserved_by_a_pass_list::RunsWhereNeverSubmitted;
 use super::{GpuContext, PassListToBeSubmitted};
@@ -67,15 +67,6 @@ const A_WRITE_IS_SUBMITTED_WITHIN: std::time::Duration = std::time::Duration::fr
 
 /// The longest a test waits for the picture's readback.
 const A_READBACK_WAITS_AT_MOST_NS: u64 = 30_000_000_000;
-
-/// A list no one but the test submits, whoever asks.
-pub(super) enum SubmittedByTheTest {}
-
-impl HasAReservedWriteSubmitted for SubmittedByTheTest {
-    fn have_the_reserved_write_submitted_now(&self) {
-        match *self {}
-    }
-}
 
 /// One pass over a registered surface, ready to submit.
 pub(crate) struct OnePassOverASurface {

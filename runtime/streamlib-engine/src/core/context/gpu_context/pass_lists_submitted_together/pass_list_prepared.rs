@@ -71,6 +71,9 @@ pub(super) struct PassListRecorded {
     /// The place among the list's timed passes of the pass each GPU timestamp
     /// mark of the recording follows.
     pub(super) timed_passes_in_the_order_marked: Vec<usize>,
+    /// Surface ids of the bound tensors a helper was rewriting when the list
+    /// was submitted; none before.
+    pub(super) tensors_being_rewritten: Vec<Arc<str>>,
 }
 
 /// A pass list refused as its images stood while it was prepared, holding
@@ -322,6 +325,7 @@ impl PassListPrepared {
                 let PassListRecorded {
                     mut through,
                     timed_passes_in_the_order_marked,
+                    tensors_being_rewritten,
                     ..
                 } = *recorded;
                 match through.writes.take() {
@@ -334,6 +338,7 @@ impl PassListPrepared {
                                 submitting,
                                 writes,
                                 timed_passes_in_the_order_marked,
+                                tensors_being_rewritten,
                             },
                         )),
                     )),

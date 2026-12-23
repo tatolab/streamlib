@@ -15,6 +15,8 @@ use super::a_picture_handed_off_at_its_submit_tests::a_square_picture_whose_writ
 use super::a_retained_program_across_frames_tests::{
     a_blue_painting, register_the_blue_paint, release,
 };
+use super::a_tensor_rewritten_while_a_batch_reads_it_tests::a_rewrite_ordered;
+use super::batches_held_back_under_test::STORAGE_BUFFER_READ_FRAGMENT_SLANG;
 use super::frame_programs_on_the_beat_compiled_at_one_point_tests::{
     LONGEST_A_TICK_TAKES_TO_HAND_ITS_WORK_IN, MemberOnTheBeat, ProjectWithNodesOnTheBeat,
     a_draw_handed_off_at_its_submit_through_a_ring_of, a_helper_and_its_worker, assert_it_ran,
@@ -22,13 +24,14 @@ use super::frame_programs_on_the_beat_compiled_at_one_point_tests::{
     wait_until_the_ticks_of_a_program_are_over,
 };
 use super::retained_frame_program_under_test::{
-    BLUE, BLUE_RGBA, GREEN, GREEN_RGBA, RED, a_copy, a_delta_of, a_program, a_surface, refusal_of,
+    BLUE, BLUE_RGBA, GREEN, GREEN_RGBA, RED, a_copy, a_delta_of, a_draw, a_draw_pass,
+    a_fixed_square, a_program, a_surface, refusal_of,
 };
 use super::textures_acquired_under_test::ANOTHER_HELPERS_PROCESS_ID;
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateRequestFrameProgramResource, EscalateRequestImportedKind,
-    EscalateRequestImportedPerFrame,
+    EscalateRequestDrawPassBinding, EscalateRequestFrameProgramResource,
+    EscalateRequestImportedKind, EscalateRequestImportedPerFrame, EscalateStorageBufferRewrite,
 };
 use crate::core::context::GpuContext;
 use crate::core::context::gpu_context::one_pass_over_a_surface_test_fixture::OnePassOverASurface;
@@ -419,6 +422,104 @@ fn a_tick_copying_out_of_an_imported_pixel_buffer_is_answered_at_its_submit() {
     assert_it_ran(&ticked.answered);
     assert_it_ran(&ticked.the_rest_answered);
     helper.assert_every_pixel_of_is("copied-into", GREEN_RGBA, "the pixel buffer's green");
+}
+
+/// A tick reading a tensor a helper may rewrite is answered once it is
+/// submitted with the rest of its compile; one whose submission finds a
+/// writable view of the tensor out, once the GPU read it.
+///
+/// Fail-without-fix: answer the tick at its collection as any other, or name
+/// no tensor being rewritten where lists are submitted together, and the
+/// helper writes on into what the GPU reads.
+#[test]
+fn a_tick_reading_a_tensor_being_rewritten_is_answered_once_the_gpu_read_it() {
+    let project = ProjectWithNodesOnTheBeat::stepping(&[("a_reading", 0), ("b_held", 0)]);
+    let held = MemberOnTheBeat::of("b_held", &project);
+    let (helper, _worker) = a_helper_and_its_worker("a_reading", &project, |tick| tick);
+    let host = helper.sandbox.host_inner();
+    let _picture =
+        a_square_picture_whose_writes_signal(&helper.sandbox, "drawn-into", SIDE_OF_THE_PAINTING);
+    host.have_tensors_acquired_carry_no_completion_timeline();
+    let acquired = answered(
+        &helper.sandbox,
+        &helper.registry,
+        EscalateRequest::AcquireStorageBuffer(EscalateRequestAcquireStorageBuffer {
+            request_id: "acquire-tensor".to_string(),
+            dtype: "int32".to_string(),
+            shape: vec![4],
+            node_output_pool: None,
+        }),
+    );
+    let EscalateResponse::Ok(tensor) = acquired else {
+        panic!("acquiring a tensor storage buffer failed: {acquired:?}");
+    };
+    let kernel = register_graphics_kernel_or_panic(
+        &helper.sandbox,
+        &helper.registry,
+        register_from_slang("reading-a-tensor", STORAGE_BUFFER_READ_FRAGMENT_SLANG),
+    );
+    let mut reading = a_draw(
+        &kernel.handle_id,
+        0,
+        None,
+        None,
+        a_fixed_square(SIDE_OF_THE_PAINTING),
+    );
+    reading.bindings = vec![EscalateRequestDrawPassBinding {
+        kind: EscalateGraphicsBindingKind::StorageBuffer,
+        name: "scores".to_string(),
+        resource: 1,
+        element: 0,
+    }];
+    let retained = helper.declare_ok(a_program(
+        "reader",
+        vec![a_surface("drawn-into"), a_surface(&tensor.handle_id)],
+        vec![a_draw_pass(reading)],
+        Vec::new(),
+    ));
+    let channel = retained
+        .channel
+        .clone()
+        .expect("a retained program's reply names its channel");
+    let read = |tick| send_on_a_thread(channel.clone(), a_delta_of(&retained, tick));
+    for tick in 1..=2 {
+        let both = [read(tick), held.tick_on_its_thread(tick, RED)];
+        project.compile_until_each_is_answered(&both, true);
+        for ticking in both {
+            assert_it_ran(&ticking.join().expect("the tick is answered").1);
+        }
+    }
+    let assert_the_tick_shares_its_submission_and_is_answered = |tick, outcome| {
+        let submissions_before = host.queue_submission_count();
+        let ticked = tick_with_the_rest_held(&held, tick, || read(tick), || ());
+        assert!(
+            !ticked.while_the_rest_was_held,
+            "tick {tick} is answered before its submission looks for a rewrite of what it reads"
+        );
+        assert_it_ran(&ticked.the_rest_answered);
+        assert_eq!(
+            host.queue_submission_count() - submissions_before,
+            1,
+            "tick {tick} is submitted with the rest of its compile"
+        );
+        assert_eq!(ticked.answered.outcome(), Some(outcome), "tick {tick}");
+    };
+    let order = |rewrite| {
+        let ordered = a_rewrite_ordered(
+            &helper.sandbox,
+            &helper.registry,
+            "rewrite",
+            &tensor.handle_id,
+            rewrite,
+        );
+        assert!(matches!(ordered, EscalateResponse::Ok(_)), "{ordered:?}");
+    };
+
+    assert_the_tick_shares_its_submission_and_is_answered(3, FrameProgramTickOutcome::Submitted);
+    order(EscalateStorageBufferRewrite::Begins);
+    assert_the_tick_shares_its_submission_and_is_answered(4, FrameProgramTickOutcome::Completed);
+    order(EscalateStorageBufferRewrite::Ends);
+    wait_until_the_ticks_of_a_program_are_over(&helper.registry, retained.program_id);
 }
 
 /// The program and its kernel are released once the tick is answered and

@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
-use vulkanalia_vma::{self as vma, Alloc as _};
 
 use streamlib_consumer_rhi::SampledImageReadLayout;
 
@@ -21,11 +20,14 @@ use crate::hardware_test_codec_device::{
 };
 use crate::rgb_to_nv12::RgbaSourceOfAConversion;
 use crate::{
-    Codec, EncodeFinished, EncodePacket, Preset, SimpleDecoder, SimpleDecoderConfig, SimpleEncoder,
-    SimpleEncoderConfig, VulkanVideoCodecDevice,
+    Codec, EncodeFinished, EncodePacket, Preset, RgbaImageOnTheCodecDevice, SimpleDecoder,
+    SimpleDecoderConfig, SimpleEncoder, SimpleEncoderConfig, VulkanVideoCodecDevice,
 };
 
-use super::{ENCODES_IN_FLIGHT, EncodeSubmission, TimelineValueOnTheGpu};
+use super::{
+    ENCODES_IN_FLIGHT, EncodeSubmission, FrameNotHandedToTheEncoder, KeptUntilTheGpuIsDoneWithIt,
+    TimelineValueOnTheGpu,
+};
 
 pub(super) const PICTURE_WIDTH: u32 = 256;
 pub(super) const PICTURE_HEIGHT: u32 = 256;
@@ -41,10 +43,7 @@ const LONGEST_A_SUBMIT_TAKES: Duration = Duration::from_millis(500);
 /// An RGBA picture on the encode device, cleared to one color and left in
 /// `SHADER_READ_ONLY_OPTIMAL`.
 pub(super) struct RgbaPictureOnTheDevice {
-    codec_device: Arc<dyn VulkanVideoCodecDevice>,
-    image: vk::Image,
-    allocation: vma::Allocation,
-    pub(super) view: vk::ImageView,
+    pub(super) image: Arc<RgbaImageOnTheCodecDevice>,
 }
 
 impl RgbaPictureOnTheDevice {
@@ -53,34 +52,11 @@ impl RgbaPictureOnTheDevice {
         color: [f32; 4],
     ) -> Self {
         let device = codec_device.device();
-        let image_info = vk::ImageCreateInfo::builder()
-            .image_type(vk::ImageType::_2D)
-            .format(vk::Format::R8G8B8A8_UNORM)
-            .extent(vk::Extent3D {
-                width: PICTURE_WIDTH,
-                height: PICTURE_HEIGHT,
-                depth: 1,
-            })
-            .mip_levels(1)
-            .array_layers(1)
-            .samples(vk::SampleCountFlags::_1)
-            .tiling(vk::ImageTiling::OPTIMAL)
-            .usage(vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED)
-            .sharing_mode(vk::SharingMode::EXCLUSIVE)
-            .initial_layout(vk::ImageLayout::UNDEFINED);
-        let alloc_options = vma::AllocationOptions {
-            required_flags: vk::MemoryPropertyFlags::DEVICE_LOCAL,
-            ..Default::default()
-        };
-        let (image, allocation) = {
-            let _device_lock = codec_device.lock_device();
-            unsafe {
-                codec_device
-                    .allocator()
-                    .create_image(image_info, &alloc_options)
-            }
-            .expect("an RGBA picture on the encode device")
-        };
+        let rgba_image = Arc::new(
+            RgbaImageOnTheCodecDevice::new(codec_device, PICTURE_WIDTH, PICTURE_HEIGHT)
+                .expect("an RGBA picture on the encode device"),
+        );
+        let image = rgba_image.image();
         let color_range = vk::ImageSubresourceRange {
             aspect_mask: vk::ImageAspectFlags::COLOR,
             base_mip_level: 0,
@@ -88,17 +64,6 @@ impl RgbaPictureOnTheDevice {
             base_array_layer: 0,
             layer_count: 1,
         };
-        let view = unsafe {
-            device.create_image_view(
-                &vk::ImageViewCreateInfo::builder()
-                    .image(image)
-                    .view_type(vk::ImageViewType::_2D)
-                    .format(vk::Format::R8G8B8A8_UNORM)
-                    .subresource_range(color_range),
-                None,
-            )
-        }
-        .expect("a view of the RGBA picture");
         let compute_queue = codec_device.compute_queue();
         unsafe {
             let command_pool = device
@@ -178,26 +143,7 @@ impl RgbaPictureOnTheDevice {
             device.destroy_fence(fence, None);
             device.destroy_command_pool(command_pool, None);
         }
-        Self {
-            codec_device: Arc::clone(codec_device),
-            image,
-            allocation,
-            view,
-        }
-    }
-}
-
-impl Drop for RgbaPictureOnTheDevice {
-    fn drop(&mut self) {
-        let _ = self.codec_device.wait_idle();
-        unsafe {
-            self.codec_device
-                .device()
-                .destroy_image_view(self.view, None);
-            self.codec_device
-                .allocator()
-                .destroy_image(self.image, self.allocation);
-        }
+        Self { image: rgba_image }
     }
 }
 
@@ -292,18 +238,38 @@ pub(super) fn timestamp_of_frame(frame_index: u64) -> i64 {
     1_000_000_000 + frame_index as i64 * FRAME_INTERVAL_NS
 }
 
-/// Hand `picture` to `encoder`, its write landing once `producers_write`
-/// is reached.
-pub(super) fn submit_the_picture(
+/// Hand `picture` to `encoder`, which keeps a reference to it, its write
+/// landing once `producers_write` is reached.
+pub(super) fn hand_over_the_picture(
     encoder: &mut SimpleEncoder,
     picture: &RgbaPictureOnTheDevice,
     producers_write: Option<TimelineValueOnTheGpu>,
     frame_index: u64,
-) -> EncodeSubmission {
+) -> Result<EncodeSubmission, FrameNotHandedToTheEncoder> {
+    let view = picture.image.view();
+    hand_over_the_view(
+        encoder,
+        view,
+        picture.image.clone(),
+        producers_write,
+        frame_index,
+    )
+}
+
+/// Hand `view`, of a picture that lives as long as `source_kept`, to
+/// `encoder`. The timeline outlives the frame on the GPU: it is dropped only
+/// once the device is idle.
+pub(super) fn hand_over_the_view(
+    encoder: &mut SimpleEncoder,
+    view: vk::ImageView,
+    source_kept: KeptUntilTheGpuIsDoneWithIt,
+    producers_write: Option<TimelineValueOnTheGpu>,
+    frame_index: u64,
+) -> Result<EncodeSubmission, FrameNotHandedToTheEncoder> {
     unsafe {
         encoder.submit_rgba_source(
             &RgbaSourceOfAConversion {
-                rgba_image_view: picture.view,
+                rgba_image_view: view,
                 rgba_image_layout: SampledImageReadLayout::ShaderReadOnlyOptimal,
                 rgba_source_barrier: None,
                 source_width: PICTURE_WIDTH,
@@ -311,10 +277,21 @@ pub(super) fn submit_the_picture(
                 producers_write,
                 owned_by_another_process: None,
             },
+            source_kept,
             Some(timestamp_of_frame(frame_index)),
         )
     }
-    .expect("the frame is handed to the encoder")
+}
+
+/// [`hand_over_the_picture`], for a frame the encoder takes.
+pub(super) fn submit_the_picture(
+    encoder: &mut SimpleEncoder,
+    picture: &RgbaPictureOnTheDevice,
+    producers_write: Option<TimelineValueOnTheGpu>,
+    frame_index: u64,
+) -> EncodeSubmission {
+    hand_over_the_picture(encoder, picture, producers_write, frame_index)
+        .expect("the frame is handed to the encoder")
 }
 
 fn submits_before_the_write_it_reads_lands_and_reads_back_once_it_has(codec: Codec) {

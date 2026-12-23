@@ -30,7 +30,8 @@ impl TickToAnswerAtItsCollection {
     /// The tick of `passes` over `resources`; `None` for one always answered
     /// after its submit: off Linux, whose helpers are told a write is done by
     /// the engine's own wait, and one touching a buffer its helper may
-    /// rewrite, whose rewrite waits only for what was submitted.
+    /// rewrite, whose rewrite waits only for what was submitted, and is found
+    /// under way only at the submit.
     pub(super) fn of(
         passes: &[LoweredPassNamed],
         resources: &[ResourceDeclared],

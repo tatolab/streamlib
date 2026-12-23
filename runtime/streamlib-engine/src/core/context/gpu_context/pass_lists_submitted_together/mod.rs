@@ -27,7 +27,11 @@ use std::time::Instant;
 
 use super::batch_descriptor_sets::{LatestSubmissionPerBatchDescriptorSet, WhatABatchWaitsFor};
 use super::pass_list_planned::{PassListPlan, PlannedPassList};
-use super::pass_list_submission::{SlotsOfTheRingsLookedOver, the_timelines_signaled};
+use super::pass_list_submission::{
+    SlotsOfTheRingsLookedOver, hold_rewrites_of_tensors_back,
+    surface_ids_naming_a_tensor_being_rewritten_among_those_bound_by,
+    tensors_another_process_may_import_bound_by, the_timelines_signaled,
+};
 use super::pass_lists_in_flight::PassListInFlight;
 use super::pass_lowering::LoweredPassNamed;
 use super::render_graph_compile::{
@@ -94,21 +98,30 @@ fn record_to_submit_with_others(
         .inspect_err(|_| recorder.abort_recording())
 }
 
+/// A list no one but the test submits, whoever asks.
+#[cfg(test)]
+pub(super) enum SubmittedByTheTest {}
+
+#[cfg(test)]
+impl HasAReservedWriteSubmitted for SubmittedByTheTest {
+    fn have_the_reserved_write_submitted_now(&self) {
+        match *self {}
+    }
+}
+
 impl GpuContext {
     /// [`Self::prepare_the_lowered_passes_answered_once_reserved`], with
     /// nothing to answer.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub(crate) fn prepare_the_lowered_passes_to_submit_with_others(
         &self,
         passes: Vec<LoweredPassNamed>,
         compiles_kept: Option<&RenderGraphCompilesKept>,
     ) -> PassListPrepared {
-        let submitted_by_the_test =
-            Weak::<super::one_pass_over_a_surface_test_fixture::SubmittedByTheTest>::new();
         self.prepare_the_lowered_passes_answered_once_reserved(
             passes,
             compiles_kept,
-            &(submitted_by_the_test as Weak<dyn HasAReservedWriteSubmitted>),
+            &(Weak::<SubmittedByTheTest>::new() as Weak<dyn HasAReservedWriteSubmitted>),
             None,
         )
     }
@@ -266,6 +279,7 @@ impl GpuContext {
                                 through,
                                 planned,
                                 timed_passes_in_the_order_marked,
+                                tensors_being_rewritten: Vec::new(),
                             })),
                         ),
                         Err(refusal) => {
@@ -380,8 +394,9 @@ impl GpuContext {
 
     /// Submit every recorded list of `lists` at once, holding each reader of
     /// what they write back until their values and layouts are recorded, and
-    /// note in `latest_submissions` what they record through. Refused, none
-    /// is submitted.
+    /// each helper's rewrite of a tensor they bind until they are noted on
+    /// it, and note in `latest_submissions` what they record through. Refused,
+    /// none is submitted.
     fn submit_the_recorded_lists(
         &self,
         latest_submissions: &mut LatestSubmissionPerBatchDescriptorSet,
@@ -390,18 +405,28 @@ impl GpuContext {
         let every_completion_signaled = every_completion_signaled(lists);
         let completions_being_submitted =
             hold_readers_back_while_submitting(&every_completion_signaled)?;
+        let tensors: Vec<_> = lists
+            .iter()
+            .filter(|list| list.recorded().is_some())
+            .flat_map(|list| tensors_another_process_may_import_bound_by(&list.passes))
+            .cloned()
+            .collect();
+        let rewrites_held_back = hold_rewrites_of_tensors_back(&tensors);
         let Some(submitted) = self.submit_each_recorded_list_at_once(lists) else {
             return Ok(());
         };
         let submission = submitted?;
-        #[cfg(all(test, target_os = "linux"))]
-        if let Some(run_once_submitted) = self.pass_list_submitted_hook.lock().take() {
-            run_once_submitted();
-        }
+        let rewrites_under_way =
+            self.note_the_tensors_bound_were_submitted(rewrites_held_back, submission);
         for (passes, recorded) in lists
             .iter_mut()
             .filter_map(PassListPrepared::passes_and_the_list_recorded)
         {
+            recorded.tensors_being_rewritten =
+                surface_ids_naming_a_tensor_being_rewritten_among_those_bound_by(
+                    passes,
+                    &rewrites_under_way,
+                );
             self.count_a_pass_list_submitted(passes);
             for descriptor_set in std::mem::take(&mut recorded.through.reserved) {
                 latest_submissions.note_a_submission_through(descriptor_set, submission);
@@ -513,6 +538,7 @@ impl GpuContext {
                     through,
                     planned,
                     timed_passes_in_the_order_marked,
+                    tensors_being_rewritten: Vec::new(),
                 }))
             }
             Err(refusal) => {

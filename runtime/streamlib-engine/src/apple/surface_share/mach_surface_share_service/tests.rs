@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use super::surface_share_request_decoding_and_answers::write_a_check_out_is_held_until;
 use super::surface_share_request_dispatch_and_gpu_pool_handlers::answer_surface_share_request;
 use super::*;
 use crate::apple::iosurface::create_private_iosurface_with_packed_rows;
@@ -910,6 +911,43 @@ fn a_check_out_whose_write_never_completes_is_refused_past_the_bound_and_leases_
     );
     assert_eq!(ports, 0);
     assert_eq!(sharing.check_outs_of("slot-unwritten"), 0);
+}
+
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn a_check_out_of_a_retired_frame_is_refused_without_waiting_for_the_slots_current_write() {
+    let sharing = ServiceSharingASurfaceStillBeingWritten::start("retired", "slot-retired");
+    sharing
+        .state
+        .check_out_leases()
+        .publish_frame_generation("slot-retired", 2)
+        .unwrap();
+    let write_waited_for = |surface_id: &str| {
+        write_a_check_out_is_held_until(
+            &sharing.state,
+            &serde_json::json!({"op": "check_out", "surface_id": surface_id}),
+        )
+        .map(|held_until| held_until.value)
+    };
+    assert_eq!(write_waited_for("slot-retired#2"), Some(1));
+    assert_eq!(write_waited_for("slot-retired#1"), None);
+
+    let (refused, ports) = connected_to(&sharing.service)
+        .send_request_with_ports(
+            &serde_json::json!({"op": "check_out", "surface_id": "slot-retired#1"}),
+            Vec::new(),
+        )
+        .expect("the checkout is answered");
+    assert!(
+        refused["error"]
+            .as_str()
+            .is_some_and(|error| !error.contains("before its writes complete")),
+        "{refused}"
+    );
+    assert!(ports.is_empty());
 }
 
 #[cfg_attr(
