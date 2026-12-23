@@ -110,6 +110,15 @@ impl HelperProcessGpuExchangeClient {
             .number_of_the_message_that_brought(published_frame_id)
     }
 
+    /// Note that this helper has the engine write the frame `surface_id` names
+    /// in place, so it no longer holds what a message brought: said where each
+    /// such write is asked for. A write of this helper's own mapping says it as
+    /// it waits for the frame's reads.
+    pub(crate) fn note_the_engine_writes_a_brought_frame(&self, surface_id: &str) {
+        self.gpu_pool_claim_tables
+            .note_a_brought_frame_is_written_here(surface_id);
+    }
+
     /// Remember `pooled_frame`, the descriptor an acquire from this helper's
     /// own output pool answered, which its writes of the frame carry; an
     /// acquire from no pool answers none.

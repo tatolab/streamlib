@@ -403,11 +403,12 @@ assert len(dropped) == 1, dropped
 /// A delta names the message that brought each frame, so the engine copies a
 /// pixel buffer sent again under its id once more; and none for a frame this
 /// node acquired, or wrote in place since a message brought it, which is copied
-/// every tick.
+/// every tick: written through its own mapping, or by a conversion, a copy or a
+/// staged edit it has the engine run.
 ///
 /// Red with one number for every message: the frame sent again is taken for the
-/// one copied before. Red with a write lock noting nothing: the third tick
-/// names the message whose pixels this node wrote over.
+/// one copied before. Red with any of the four writes noting nothing: the tick
+/// after it names the message whose pixels this node wrote over.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_delta_names_the_message_that_brought_each_frame() {
@@ -424,10 +425,13 @@ def tick():
 a_message_brings("slot-before", 4)
 tick()
 tick()
-a_message_brings("slot-before", 4)
-tick()
-this_node_writes("slot-before#4")
-tick()
+for door in ("mapping", "conversion", "copy", "staged edit"):
+    a_message_brings("slot-before", 4)
+    tick()
+    replies.append({{"handle_id": "slot-before#4", "gpu_times_of_completed_batches": []}})
+    this_node_writes("slot-before#4", door)
+    replies.clear()
+    tick()
 "#
         ),
         |exchange_client, globals| {
@@ -438,11 +442,21 @@ tick()
                 None,
                 None,
                 move |arguments, _keywords| -> PyResult<()> {
-                    let surface_id: String = arguments.get_item(0)?.extract()?;
+                    let (written, door): (String, String) = arguments.extract()?;
                     let python = arguments.py();
-                    writing_client
-                        .writes_wait_for_the_gpu_reads(python)
-                        .wait_for_the_reads_of(python, &surface_id)
+                    match door.as_str() {
+                        "mapping" => writing_client
+                            .writes_wait_for_the_gpu_reads(python)
+                            .wait_for_the_reads_of(python, &written),
+                        "conversion" => {
+                            writing_client.convert_surface_into(python, "nv12", &written, None)
+                        }
+                        "copy" => {
+                            writing_client.copy_surface_to_surface(python, "picture", &written)
+                        }
+                        _ => writing_client
+                            .copy_a_staged_edit_back_with_no_timeline_of_a_test(python, &written),
+                    }
                 },
             )
             .unwrap();
@@ -452,13 +466,19 @@ tick()
         },
     );
 
-    let [first, unchanged, sent_again, written_here]: [[u64; 2]; 4] = std::array::from_fn(|_| {
+    let messages_named = || {
         let messages = engine.next_delta().message_that_brought_each_import;
         [messages[0], messages[1]]
-    });
+    };
+    let first = messages_named();
     assert_eq!(first[0], 0, "no message brought the frame it acquired");
     assert_ne!(first[1], 0, "a message brought the mask");
-    assert_eq!(unchanged, first, "the same message's frame");
-    assert!(sent_again[1] > first[1], "{sent_again:?} after {first:?}");
-    assert_eq!(written_here, [0, 0], "this node wrote the mask in place");
+    assert_eq!(messages_named(), first, "the same message's frame");
+    let mut before = first[1];
+    for door in ["mapping", "conversion", "copy", "staged edit"] {
+        let sent_again = messages_named()[1];
+        assert!(sent_again > before, "sent again before the {door}");
+        before = sent_again;
+        assert_eq!(messages_named(), [0, 0], "written through the {door}");
+    }
 }
