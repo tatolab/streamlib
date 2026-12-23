@@ -306,21 +306,23 @@ class CardImages:
         another card. A frame named before and not read yet is named again where no newer one
         arrived. Returns why each frame the GPU refused a texture for was skipped; the slot
         keeps the frame before it. A frame that fails before the engine takes its
-        submission puts the slots back with `undo_this_landing`."""
+        submission puts the slots back with `undo_this_landing`, all but one now for another card,
+        whose frames before are gone."""
         refused: "list[str]" = []
         self.imported = {}
         self.copies = []
         # Holds each source frame until the engine takes the submission copying it and holds it
         # itself, so no producer takes a frame's slot back before its copy reads it.
         self._named_this_frame = []
-        self._before_this_landing = self._state()
         for slot in range(CARD_IMAGE_SLOTS):
-            element = elements[slot] if slot < len(elements) else None
-            prim = element.prim if element is not None else None
+            prim = elements[slot].prim if slot < len(elements) else None
             if prim != self._landed_for[slot]:
                 self._forget(slot)
                 self._landed_for[slot] = prim
-            if element is None or not prim:
+        self._before_this_landing = self._state()
+        for slot in range(CARD_IMAGE_SLOTS):
+            element = elements[slot] if slot < len(elements) else None
+            if element is None or not element.prim:
                 # No element, or one just added whose card is not named yet: it waits quietly.
                 continue
             for kind, pin in enumerate((element.video, element.mask, element.depth)):
@@ -381,7 +383,10 @@ class CardImages:
         the next landing."""
         for landing in self._named_this_frame:
             named = self._frames_named[landing.slot][landing.kind]
-            read = surface_id_read_by(self.imports[landing.slot][landing.kind]) or landing.frame.surface_id
+            imported = self.imports[landing.slot][landing.kind]
+            read = surface_id_read_by(imported)
+            if read is None:
+                raise RuntimeError(f"Scene Render named a frame for {imported.name!r}, which read none")
             named.awaited = None
             if read != landing.frame.surface_id:
                 named.awaited = landing.frame
@@ -407,10 +412,12 @@ class CardImages:
         if landed_before:
             landings.next_index = landing.index
 
-    def undo_this_landing(self) -> None:
+    def undo_this_landing(self, name_again: bool = True) -> None:
         """Put the slots back as they stood before this frame's landing, when the frame failed
         before the engine took the submission holding its copies: no slot shows a frame whose texture missed
-        its copy, and each landing texture this frame named receives the next frame to land."""
+        its copy, and each landing texture this frame named receives the next frame to land. With
+        `name_again`, a frame this landing named is named again where no newer one arrives, since
+        its pin hands it on only once."""
         if self._before_this_landing is None:
             return
         landings, shown, mask_timestamps_ns, landed_for, frames_named = self._before_this_landing
@@ -424,6 +431,9 @@ class CardImages:
         self._landings, self._shown = landings, shown
         self._newest_mask_timestamps_ns, self._landed_for = mask_timestamps_ns, landed_for
         self._frames_named = frames_named
+        if name_again:
+            for landing in self._named_this_frame:
+                self._frames_named[landing.slot][landing.kind].awaited = landing.frame
         self._before_this_landing = None
         self.imported = {}
         self.copies = []

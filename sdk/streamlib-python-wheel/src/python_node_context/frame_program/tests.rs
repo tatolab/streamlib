@@ -114,6 +114,13 @@ impl StandInEngine {
     pub(super) fn answering(
         answer: impl Fn(&FrameProgramDelta) -> FrameProgramTickAnswered + Send + 'static,
     ) -> Self {
+        Self::answering_some(move |delta| Some(answer(delta)))
+    }
+
+    /// [`Self::answering`], a delta `answer` makes nothing of left unanswered.
+    pub(super) fn answering_some(
+        answer: impl Fn(&FrameProgramDelta) -> Option<FrameProgramTickAnswered> + Send + 'static,
+    ) -> Self {
         let service_names =
             FrameProgramChannelServiceNames::of_a_new_channel_of("wheel-frame-program-scope-test");
         let engine = Iceoryx2Node::for_this_test_process()
@@ -127,7 +134,7 @@ impl StandInEngine {
                 }
                 let answered = engine.answer_each_delta_received(|delta| {
                     let _ = deltas_tx.send(*delta);
-                    Some(answer(delta))
+                    answer(delta)
                 });
                 if answered.is_err() {
                     return;

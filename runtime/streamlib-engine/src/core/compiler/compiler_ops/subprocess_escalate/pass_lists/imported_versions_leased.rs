@@ -110,7 +110,7 @@ impl ImportedVersionsLeasedByEachSlot {
                 .map(|leased| &leased.read)
                 .into_iter()
                 .chain(awaited_before.map(|awaited| &awaited.version))
-                .find(|version| names_the_same_frame(&version.named, &named));
+                .find(|version| version.named.names_the_same_frame_as(&named));
             match already_leased {
                 Some(version)
                     if frame_id_still_published(sandbox, named)? == version.surface_id =>
@@ -142,7 +142,7 @@ impl ImportedVersionsLeasedByEachSlot {
         let Some(leased) = leased.filter(|leased| {
             named_as_it_is_ready_or_the_previous
                 && leased.read.named.pool == named.pool
-                && !names_the_same_frame(&leased.read.named, &named)
+                && !leased.read.named.names_the_same_frame_as(&named)
                 && frame_id_still_published(sandbox, leased.read.named).is_ok()
         }) else {
             return read_as_named();
@@ -164,7 +164,7 @@ impl ImportedVersionsLeasedByEachSlot {
         };
         Ok(match awaited_before {
             Some(awaited) if is_complete(&awaited.its_writes) => {
-                if names_the_same_frame(&awaited.version.named, &named) {
+                if awaited.version.named.names_the_same_frame_as(&named) {
                     return read_as_named();
                 }
                 ImportedVersionReadByOneSlot {
@@ -202,14 +202,6 @@ impl ImportedVersionsLeasedByEachSlot {
             .map(|slot| slot.filter(|slot| slot.read.lease.holds_a_share_of_the_frame()))
             .collect();
     }
-}
-
-/// Whether `one` and `other` name one frame, however each may be read.
-fn names_the_same_frame(
-    one: &FrameProgramDeltaImportedSlot,
-    other: &FrameProgramDeltaImportedSlot,
-) -> bool {
-    (one.pool, one.slot, one.generation) == (other.pool, other.slot, other.generation)
 }
 
 /// The completion of the latest write submitted to the frame `surface_id`,
