@@ -17,8 +17,8 @@ use super::gpu_times_an_answer_carries::carry_the_gpu_times_found_complete;
 use super::{TickAwaitingItsGpuTimes, nanoseconds_of};
 use crate::core::error::Error;
 use crate::iceoryx2::{
-    FrameProgramAnsweredExportedFrame, FrameProgramDelta, FrameProgramTickAnswered,
-    FrameProgramTickOutcome,
+    FrameProgramAnsweredExportedFrame, FrameProgramDelta, FrameProgramDeltaImportedSlot,
+    FrameProgramTickAnswered, FrameProgramTickOutcome,
 };
 
 /// The ticks of one helper answered at their collection that failed after.
@@ -69,16 +69,17 @@ pub(super) struct AnswerOfOneTick<'tick> {
 }
 
 impl AnswerOfOneTick<'_> {
-    /// The answer to the tick, which runs as `run`: the program leases the
-    /// version each imported slot reads from here on. A tick answered already
-    /// keeps that answer.
+    /// The answer to the tick, which runs as `run`, naming the version each
+    /// imported slot reads: the program leases it from here on. A tick answered
+    /// already keeps that answer.
     pub(super) fn of_the_run(&mut self, run: &PassListRun) -> FrameProgramTickAnswered {
         if let Some(answered) = self.answered {
             return answered;
         }
+        let answered = answer_of_a_run(self.delta, run, &self.version_each_slot_reads);
         self.imported_versions_leased
             .lease_the_versions_read(std::mem::take(&mut self.version_each_slot_reads));
-        let answered = self.with_what_every_answer_carries(answer_of_a_run(self.delta, run));
+        let answered = self.with_what_every_answer_carries(answered);
         self.answered = Some(answered);
         answered
     }
@@ -111,8 +112,13 @@ impl AnswerOfOneTick<'_> {
     }
 }
 
-/// The answer to the tick `delta` names, which ran as `run`.
-fn answer_of_a_run(delta: &FrameProgramDelta, run: &PassListRun) -> FrameProgramTickAnswered {
+/// The answer to the tick `delta` names, which ran as `run`, each imported
+/// slot reading its version of `version_each_slot_reads`.
+fn answer_of_a_run(
+    delta: &FrameProgramDelta,
+    run: &PassListRun,
+    version_each_slot_reads: &[Option<ImportedVersionReadByOneSlot>],
+) -> FrameProgramTickAnswered {
     let mut answered = FrameProgramTickAnswered::of(
         delta.program_id,
         delta.epoch,
@@ -141,5 +147,15 @@ fn answer_of_a_run(delta: &FrameProgramDelta, run: &PassListRun) -> FrameProgram
         exported_count += 1;
     }
     answered.exported_count = exported_count;
+    for (entry, read) in answered
+        .imports_read
+        .iter_mut()
+        .zip(version_each_slot_reads)
+    {
+        *entry = read.as_ref().map_or(
+            FrameProgramDeltaImportedSlot::NONE,
+            ImportedVersionReadByOneSlot::version_read,
+        );
+    }
     answered
 }

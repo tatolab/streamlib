@@ -27,7 +27,9 @@ use super::super::pass_list_textures::{
     what_a_stand_in_names_as,
 };
 use super::super::submission_split::{Exchanged, SubmissionSplit, milliseconds};
-use super::frame::{FramePending, FrameRan};
+use super::frame::{
+    FrameAnImportRead, FrameNamedForAnImport, FramePending, FrameRan, ReadByOneImport,
+};
 use super::handles::{DeclarationOfAProgram, PythonFrameProgramGpuTimes, extent_shifted};
 use super::{
     FrameOneExportPublished, FrameProgramDeclared, FrameProgramState, FramesTheLatestFrameExported,
@@ -163,11 +165,83 @@ fn the_resource_a_refusal_names<'declared>(
         .map(|named| named.name())
 }
 
+/// What each imported slot of `declared` read in the tick `answered` answers,
+/// which named `imported`, each frame by the surface id it was named by; a
+/// frame nobody named is logged.
+///
+/// The id comes from the naming rather than from the claim table row the answer
+/// carries: the row may be leased to another slot since, and is in no table
+/// this helper holds for a frame it acquired itself.
+fn read_by_each_import(
+    answered: &FrameProgramTickAnswered,
+    imported: Vec<Option<FrameNamedForAnImport>>,
+    declared: &mut FrameProgramDeclared,
+) -> Vec<ReadByOneImport> {
+    declared
+        .import_slots
+        .iter()
+        .zip(&mut declared.frames_named_for_each_import)
+        .zip(imported)
+        .zip(&answered.imports_read)
+        .map(|(((import, named), named_this_tick), read)| {
+            if let Some(this_frame) = named_this_tick {
+                named.note_named(this_frame);
+            }
+            let read = if read.names_the_same_frame_as(&FrameProgramDeltaImportedSlot::NONE) {
+                FrameAnImportRead::NoFrame
+            } else if let Some(surface_id) = named.surface_id_of_the_frame_read(read) {
+                FrameAnImportRead::Named { surface_id }
+            } else {
+                tracing::error!(
+                    tick = answered.tick,
+                    import = resource_named(import),
+                    pool = format!("{:032x}", u128::from_be_bytes(read.pool)),
+                    slot = read.slot,
+                    generation = read.generation,
+                    "an import of a frame program read a frame this node never named"
+                );
+                FrameAnImportRead::NamedByNobody(*read)
+            };
+            ReadByOneImport {
+                import: import.clone(),
+                read,
+            }
+        })
+        .collect()
+}
+
 impl PythonFrameProgram {
     /// Keep `arena`, which no frame holds any more, for the next frame to
     /// copy the held arena into.
     pub(super) fn keep_a_spare_arena(&self, arena: Vec<u8>) {
         self.state.lock().spare_arena = arena;
+    }
+
+    /// Note the frames `imported` names for each imported slot of the
+    /// declaration `declared_in`, where the program still runs it: the engine
+    /// may have run the tick naming them, and a later one read one of them.
+    fn note_the_frames_of_a_tick_never_answered(
+        &self,
+        declared_in: &DeclarationOfAProgram,
+        imported: Vec<Option<FrameNamedForAnImport>>,
+    ) {
+        let mut state = self.state.lock();
+        let Some(declared) = state
+            .declared
+            .as_mut()
+            .filter(|declared| declared.declared_in == *declared_in)
+        else {
+            return;
+        };
+        for (named, frame) in declared
+            .frames_named_for_each_import
+            .iter_mut()
+            .zip(imported)
+        {
+            if let Some(frame) = frame {
+                named.note_named_in_a_tick_never_answered(frame);
+            }
+        }
     }
 
     /// Send `pending` as the delta of the program's next tick and read back
@@ -231,12 +305,21 @@ impl PythonFrameProgram {
         };
         order_tensor_device_writes_ahead_of_the_kernel(python, &bound_surface_handles)?;
         let (arena, imported) = (&pending.held.arena, &pending.imported);
-        let (answered, exchanged) = Exchanged::around(|| {
+        let ran = Exchanged::around(|| {
             python.detach(|| {
                 channel.run_a_tick(|written| delta.write_into(written, tick, arena, imported))
             })
-        })
-        .map_err(|failure| self.refused(format_args!("tick {tick} did not run: {failure}")))?;
+        });
+        let (answered, exchanged) = match ran {
+            Ok(ran) => ran,
+            Err(failure) => {
+                self.note_the_frames_of_a_tick_never_answered(
+                    &pending.declared_in,
+                    pending.imported,
+                );
+                return Err(self.refused(format_args!("tick {tick} was not answered: {failure}")));
+            }
+        };
         let mut state = self.state.lock();
         let FrameProgramState {
             declared,
@@ -299,6 +382,7 @@ impl PythonFrameProgram {
                         answered.host_waits_on_gpu_work_in_the_submission_ns,
                     ),
                     frames_in_flight: answered.frames_in_flight,
+                    read_by_each_import: read_by_each_import(&answered, pending.imported, declared),
                     split: SubmissionSplit {
                         cpu_ms_through_the_submit: Some(milliseconds(
                             answered.cpu_ns_through_the_submit,
@@ -571,7 +655,7 @@ impl DeltaOfAFrame {
         delta: &mut FrameProgramDelta,
         tick: u64,
         arena: &[u8],
-        imported: &[Option<FrameProgramDeltaImportedSlot>],
+        imported: &[Option<FrameNamedForAnImport>],
     ) {
         delta.program_id = self.program_id;
         delta.epoch = self.epoch;
@@ -584,7 +668,11 @@ impl DeltaOfAFrame {
         delta.pass_enabled = self.enabled;
         delta.history_reset = self.history_reset;
         for (slot, imported) in delta.imported.iter_mut().zip(imported) {
-            *slot = imported.unwrap_or(FrameProgramDeltaImportedSlot::NONE);
+            *slot = imported
+                .as_ref()
+                .map_or(FrameProgramDeltaImportedSlot::NONE, |named| {
+                    named.in_the_delta
+                });
         }
         if let Some(written) = delta.arena.get_mut(..arena.len()) {
             written.copy_from_slice(arena);

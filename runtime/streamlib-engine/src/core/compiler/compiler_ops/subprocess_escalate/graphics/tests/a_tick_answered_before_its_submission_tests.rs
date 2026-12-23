@@ -56,7 +56,7 @@ const A_RESERVATION_TOO_EARLY_IS_MADE_WITHIN: Duration = Duration::from_millis(5
 /// How long a list wrongly waiting for its own compile does, in a test.
 const A_WAIT_FOR_ITS_OWN_COMPILE_RUNS_OUT_AFTER: Duration = Duration::from_millis(200);
 
-type TickOnItsThread = JoinHandle<(Duration, FrameProgramTickAnswered)>;
+pub(super) type TickOnItsThread = JoinHandle<(Duration, FrameProgramTickAnswered)>;
 
 /// Two members of one compile: the first draws into a target whose writes
 /// signal, the second into one its tick waits for itself, and each ticked
@@ -75,18 +75,18 @@ fn two_members_of_one_compile() -> (ProjectWithNodesOnTheBeat, MemberOnTheBeat, 
 }
 
 /// How a tick was answered whose compile could not be submitted at first.
-struct AnsweredWithTheRestHeld {
-    while_the_rest_was_held: bool,
+pub(super) struct AnsweredWithTheRestHeld {
+    pub(super) while_the_rest_was_held: bool,
     submissions_made_by_then: usize,
-    answered: FrameProgramTickAnswered,
-    the_rest_answered: FrameProgramTickAnswered,
+    pub(super) answered: FrameProgramTickAnswered,
+    pub(super) the_rest_answered: FrameProgramTickAnswered,
 }
 
 /// Have the tick `send` sends collected in one compile with `held`'s tick
 /// `tick`, which is kept from preparing, and so the compile from being
 /// submitted, until the first is answered or had long enough to be, and
 /// `before_the_submission` ran.
-fn tick_with_the_rest_held(
+pub(super) fn tick_with_the_rest_held(
     held: &MemberOnTheBeat,
     tick: u64,
     send: impl FnOnce() -> TickOnItsThread,

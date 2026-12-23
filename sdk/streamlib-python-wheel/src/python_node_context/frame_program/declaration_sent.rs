@@ -15,6 +15,7 @@ use streamlib::sdk::iceoryx2::FrameProgramPassEnableBits;
 use super::declaration::{
     DeclarationRecording, HistoryFallback, PythonFrameProgramDeclaration, WhenNeverWritten,
 };
+use super::frames_named_for_one_import::FramesNamedForOneImport;
 use super::layout::{ArenaLaidOut, RetainedDeclarationReplied, lay_out_the_arena};
 use super::{
     FrameProgramDeclared, FrameProgramValuesHeld, FramesTheLatestFrameExported, PythonFrameProgram,
@@ -317,6 +318,10 @@ impl PythonFrameProgram {
             value_places: laid_out.value_places,
             selectors,
             enable_flags: recording.enable_flags,
+            frames_named_for_each_import: vec![
+                FramesNamedForOneImport::default();
+                import_slots.len()
+            ],
             import_slots,
             follows_an_extent: recording.follows_an_extent,
             pass_names: Arc::from(recording.pass_names),

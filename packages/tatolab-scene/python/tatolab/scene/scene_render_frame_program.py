@@ -476,6 +476,10 @@ class SceneFrameProgram:
         self._flags: "list[str]" = []
         self._imports: "list[tuple[ProgramImport, Any]]" = []
         self._set: "dict[tuple[str, Any], Any]" = {}
+        # The latest frame that ran, which says what each import read, and the frame its plan
+        # named for each.
+        self._ran: Any = None
+        self._named: "dict[ProgramImport, Any]" = {}
         # The structure whose declaration was refused last, so a frame of it is not declared
         # again until its frames are past `DECLARATION_RETRIED_AFTER_FRAMES`.
         self._structure_refused: "_StructureRefused | None" = None
@@ -527,7 +531,19 @@ class SceneFrameProgram:
         except BaseException:
             self._set = {}
             raise
+        self._ran, self._named = frame, dict(plan.imported)
         return frame
+
+    def surface_id_read_by(self, imported: "ProgramImport") -> "str | None":
+        """The surface id of the frame `imported` read in the latest frame that ran: the one the
+        frame's plan named, or the one before it while the GPU still wrote that; `None` where
+        the plan named none. The frame of a runtime older than this package may not say what it
+        read, which is then taken to be what the plan named."""
+        for known, declared_import in self._imports:
+            if known == imported:
+                the_runtime_says = getattr(self._ran, "surface_id_read_by", None)
+                return self._named.get(imported) if the_runtime_says is None else the_runtime_says(declared_import)
+        return None
 
     def _warn_of_a_value_declared_as_it_is_that_changed(self, marked: _Marked) -> None:
         """Warn that the program is declared again because a value declared as it is changed:

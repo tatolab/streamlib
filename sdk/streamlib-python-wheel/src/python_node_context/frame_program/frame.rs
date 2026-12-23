@@ -38,7 +38,15 @@ pub(crate) struct FramePending {
     pub(crate) declared_in: DeclarationOfAProgram,
     pub(crate) held: FrameProgramValuesHeld,
     pub(crate) history_reset: u64,
-    pub(crate) imported: Vec<Option<FrameProgramDeltaImportedSlot>>,
+    pub(crate) imported: Vec<Option<FrameNamedForAnImport>>,
+}
+
+/// The frame a node named for one imported slot: as the delta carries it, and
+/// by the surface id the node knows it by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FrameNamedForAnImport {
+    pub(crate) in_the_delta: FrameProgramDeltaImportedSlot,
+    pub(crate) surface_id: String,
 }
 
 /// What the engine answered a frame that ran.
@@ -52,8 +60,29 @@ pub(crate) struct FrameRan {
     pub(crate) host_waits_on_gpu_work_ms: f64,
     pub(crate) host_waits_on_gpu_work_in_the_submission_ms: f64,
     pub(crate) frames_in_flight: u32,
+    /// What each imported slot of the declaration read, in the delta's order.
+    pub(crate) read_by_each_import: Vec<ReadByOneImport>,
     /// Where the frame's submission spent its time, as a pass list's does.
     pub(crate) split: SubmissionSplit,
+}
+
+/// What one imported slot read in a frame that ran.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ReadByOneImport {
+    /// The stand-in the declaration names the import by.
+    pub(crate) import: String,
+    pub(crate) read: FrameAnImportRead,
+}
+
+/// The frame an answer names for one imported slot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum FrameAnImportRead {
+    /// None: the frame named none for the slot.
+    NoFrame,
+    /// One the node named by this surface id.
+    Named { surface_id: String },
+    /// One the node named in no frame of the declaration.
+    NamedByNobody(FrameProgramDeltaImportedSlot),
 }
 
 /// Where one frame stands: what it sets while its scope is open, whether
@@ -544,14 +573,53 @@ impl PythonFrameProgramFrame {
                 .ok_or_else(|| {
                     PyValueError::new_err("this program declares no such imported slot")
                 })?;
-            *entry = Some(FrameProgramDeltaImportedSlot {
-                pool: descriptor.pool,
-                slot: descriptor.slot,
-                ready_or_previous: u32::from(ready_or_previous),
-                generation: descriptor.generation,
+            *entry = Some(FrameNamedForAnImport {
+                in_the_delta: FrameProgramDeltaImportedSlot {
+                    pool: descriptor.pool,
+                    slot: descriptor.slot,
+                    ready_or_previous: u32::from(ready_or_previous),
+                    generation: descriptor.generation,
+                },
+                surface_id,
             });
             Ok(())
         })
+    }
+
+    /// The surface id of the frame the imported slot `imported` read: the one
+    /// this frame named with `import_frame`, or an earlier one of a node on
+    /// another rate whose newer frame the GPU still wrote. `None` until the
+    /// frame ran, and for a slot it named no frame for. Raises for a frame the
+    /// engine read and this node named in no frame of the declaration.
+    fn surface_id_read_by(
+        &self,
+        imported: &Bound<'_, PythonPassListTexture>,
+    ) -> PyResult<Option<String>> {
+        let stand_in = &imported.get().stand_in;
+        self.ran(|ran| {
+            let of_the_slot = ran
+                .read_by_each_import
+                .iter()
+                .find(|of_a_slot| of_a_slot.import == *stand_in)
+                .ok_or_else(|| {
+                    PyValueError::new_err("this frame's program declared no such imported slot")
+                })?;
+            match &of_the_slot.read {
+                FrameAnImportRead::NoFrame => Ok(None),
+                FrameAnImportRead::Named { surface_id } => Ok(Some(surface_id.clone())),
+                FrameAnImportRead::NamedByNobody(frame) => Err(PyRuntimeError::new_err(format!(
+                    "tick {} of frame program {:?} read generation {} of slot {} of pool {:032x}, \
+                     which no frame of its declaration named",
+                    ran.tick,
+                    self.program.get().name,
+                    frame.generation,
+                    frame.slot,
+                    u128::from_be_bytes(frame.pool),
+                ))),
+            }
+        })
+        .transpose()
+        .map(Option::flatten)
     }
 
     /// The program's count of this frame; `None` until it ran.

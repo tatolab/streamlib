@@ -75,8 +75,10 @@ pub const FRAME_PROGRAM_DELTA_BYTES: usize = 16_976;
 pub const FRAME_PROGRAM_ANSWER_EXPORTED_OFFSET: usize = 136;
 /// Byte offset of [`FrameProgramTickAnswered::gpu_times`].
 pub const FRAME_PROGRAM_ANSWER_GPU_TIMES_OFFSET: usize = 488;
+/// Byte offset of [`FrameProgramTickAnswered::imports_read`].
+pub const FRAME_PROGRAM_ANSWER_IMPORTS_READ_OFFSET: usize = 2_024;
 /// Bytes of one [`FrameProgramTickAnswered`].
-pub const FRAME_PROGRAM_ANSWER_BYTES: usize = 2_024;
+pub const FRAME_PROGRAM_ANSWER_BYTES: usize = 2_536;
 
 /// The pass an entry of [`FrameProgramTickAnswered::gpu_times`] names when it
 /// carries the GPU's time on its tick's whole submission rather than on one
@@ -84,10 +86,10 @@ pub const FRAME_PROGRAM_ANSWER_BYTES: usize = 2_024;
 /// pass is counted in [`FrameProgramTickAnswered::gpu_times_lost`].
 pub const FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS: u16 = u16::MAX;
 
-/// One frame of a GPU pool slot a retained program imports for one tick: the
-/// pool's claim-table UUID, the slot's row in it and the generation of the
-/// frame, as a `GpuPoolSlotFrame` descriptor names it. A slot the tick does
-/// not import is all zero.
+/// One frame of a GPU pool slot a retained program imports for one tick, or
+/// that an answer says an imported slot read: the pool's claim-table UUID, the
+/// slot's row in it and the generation of the frame, as a `GpuPoolSlotFrame`
+/// descriptor names it. A slot the tick does not import is all zero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ZeroCopySend)]
 #[type_name("FrameProgramDeltaImportedSlot")]
 #[repr(C)]
@@ -98,7 +100,7 @@ pub struct FrameProgramDeltaImportedSlot {
     /// finds it not ready, or retired, reads the frame the slot read before,
     /// unless the project's clock is stepped; 0 where the tick reads this
     /// frame, ordered after its writes. A delta naming anything else is
-    /// refused.
+    /// refused. It means nothing in an answer.
     pub ready_or_previous: u32,
     pub generation: u64,
 }
@@ -111,6 +113,12 @@ impl FrameProgramDeltaImportedSlot {
         ready_or_previous: 0,
         generation: 0,
     };
+
+    /// Whether this and `other` name one frame, its generation included,
+    /// however each says it may be read.
+    pub fn names_the_same_frame_as(&self, other: &Self) -> bool {
+        (self.pool, self.slot, self.generation) == (other.pool, other.slot, other.generation)
+    }
 }
 
 /// The enable bits of a delta, one per enable bit a pass names, bit `n` at
@@ -508,8 +516,8 @@ impl FrameProgramAnsweredGpuTime {
 }
 
 /// The engine's answer to one tick: how it went, what it refused and why,
-/// the frame each export published, and the GPU times of earlier ticks found
-/// complete since the last answer.
+/// the frame each export published, the frame each imported slot read, and the
+/// GPU times of earlier ticks found complete since the last answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ZeroCopySend)]
 #[type_name("FrameProgramTickAnswered")]
 #[repr(C)]
@@ -577,6 +585,11 @@ pub struct FrameProgramTickAnswered {
     pub host_waits_on_gpu_work_in_the_submission_ns: u64,
     pub exported: [FrameProgramAnsweredExportedFrame; FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES],
     pub gpu_times: [FrameProgramAnsweredGpuTime; FRAME_PROGRAM_ANSWER_GPU_TIMES],
+    /// The frame each imported slot of a tick that ran read, at the slot's
+    /// place in the delta: the one the delta named there, or for a slot named
+    /// ready-or-previous, one an earlier delta named. All zero for a slot the
+    /// delta named no frame for, and throughout for a tick that did not run.
+    pub imports_read: [FrameProgramDeltaImportedSlot; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
 }
 
 impl FrameProgramTickAnswered {
@@ -614,6 +627,7 @@ impl FrameProgramTickAnswered {
             exported: [FrameProgramAnsweredExportedFrame::NONE;
                 FRAME_PROGRAM_ANSWER_EXPORTED_FRAMES],
             gpu_times: [FrameProgramAnsweredGpuTime::NONE; FRAME_PROGRAM_ANSWER_GPU_TIMES],
+            imports_read: [FrameProgramDeltaImportedSlot::NONE; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
         }
     }
 
@@ -682,6 +696,10 @@ const _: () = assert!(
 const _: () = assert!(
     std::mem::offset_of!(FrameProgramTickAnswered, gpu_times)
         == FRAME_PROGRAM_ANSWER_GPU_TIMES_OFFSET
+);
+const _: () = assert!(
+    std::mem::offset_of!(FrameProgramTickAnswered, imports_read)
+        == FRAME_PROGRAM_ANSWER_IMPORTS_READ_OFFSET
 );
 const _: () = assert!(FRAME_PROGRAM_DELTA_ENABLE_BITS == FrameProgramPassEnableBits::BITS as usize);
 const _: () = assert!(FRAME_PROGRAM_DELTA_HISTORIES == u64::BITS as usize);

@@ -35,7 +35,8 @@ use crate::core::context::texture_pools_and_rings::surface_completion_timeline::
 use crate::core::context::{ClaimsOfOneFrame, SurfaceClaimedAgainstProducerReuse};
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
 use crate::iceoryx2::{
-    FrameProgramDelta, FrameProgramPassEnableBits, FrameProgramTickOutcome, FrameProgramTickRefusal,
+    FrameProgramDelta, FrameProgramPassEnableBits, FrameProgramTickAnswered,
+    FrameProgramTickOutcome, FrameProgramTickRefusal,
 };
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
@@ -100,7 +101,7 @@ pub(super) fn naming(
 }
 
 /// The surface id of the version `frame` names.
-fn surface_id_of(
+pub(super) fn surface_id_of(
     helper: &HelperDeclaringPrograms,
     frame: &EscalateResponseGpuPoolSlotFrame,
 ) -> String {
@@ -278,6 +279,19 @@ impl FrameTheGpuStillWrites {
     }
 }
 
+/// The surface id of the frame the reader's one import read in the tick
+/// `answered` answers.
+pub(super) fn surface_id_read(
+    helper: &HelperDeclaringPrograms,
+    answered: &FrameProgramTickAnswered,
+) -> String {
+    helper
+        .sandbox
+        .host_inner()
+        .published_frame_id_of_the_gpu_pool_slot_frame(&answered.imports_read[0].into())
+        .expect("a tick that ran names the frame its import read")
+}
+
 /// The delta of tick `tick` of `reader`, naming `frame` as one of a node on
 /// another rate.
 pub(super) fn naming_as_it_is_ready(
@@ -307,11 +321,14 @@ pub(super) fn version_drawn_into(
 /// A 15 Hz producer and a 60 Hz reader, each a node of its own, with every
 /// version of the producer still on the GPU for the first two ticks naming it:
 /// both ticks are answered at their submit, blocked on nothing, and draw the
-/// version before; the ticks after draw the version named. Each version is
-/// claimed once across its four ticks.
+/// version before; the ticks after draw the version named. Each tick's answer
+/// names the version it drew. Each version is claimed once across its four
+/// ticks.
 ///
 /// Red with a frame not ready read as it is named: the ticks draw the version
-/// their producer has not finished, held back on the GPU with it.
+/// their producer has not finished, held back on the GPU with it. Red with the
+/// answer naming the frame the delta named: a tick that drew the version
+/// before says it read the unfinished one.
 #[test]
 fn a_fast_reader_draws_the_version_before_until_a_slow_producer_s_next_is_ready() {
     let gpu = a_gpu();
@@ -349,12 +366,18 @@ fn a_fast_reader_draws_the_version_before_until_a_slow_producer_s_next_is_ready(
                 version - 1,
                 "tick {tick} draws the version before the one the GPU still writes"
             );
+            assert_eq!(
+                surface_id_read(&helper, &answered),
+                version_ids[version_ids.len() - 2],
+                "tick {tick} says it read the version it drew"
+            );
         }
         frame.finish();
         for _ in 0..2 {
             tick += 1;
-            helper.tick_ran(&naming_as_it_is_ready(&reader, tick, &frame.frame));
+            let answered = helper.tick_ran(&naming_as_it_is_ready(&reader, tick, &frame.frame));
             assert_eq!(version_drawn(), version, "tick {tick} draws it, finished");
+            assert_eq!(surface_id_read(&helper, &answered), frame.surface_id);
         }
     }
     let last = version_ids.pop().expect("versions were published");
@@ -398,12 +421,20 @@ fn a_reader_moves_on_to_each_version_that_completes_while_newer_ones_run() {
         if let Some(before) = &unfinished {
             before.finish();
         }
-        helper.tick_ran(&naming_as_it_is_ready(&reader, version, &frame.frame));
+        let answered = helper.tick_ran(&naming_as_it_is_ready(&reader, version, &frame.frame));
         read_until_no_list_runs(&helper);
         assert_eq!(
             version_whose_inverse_is(helper.pixels_of("always-behind-seen")[0]),
             version - 1,
             "the tick naming version {version} draws the newest one finished as it ran"
+        );
+        assert_eq!(
+            surface_id_read(&helper, &answered),
+            unfinished.as_ref().map_or_else(
+                || surface_id_of(&helper, &first),
+                |before| before.surface_id.clone()
+            ),
+            "the tick naming version {version} says it read the one it drew"
         );
         unfinished = Some(frame);
     }
