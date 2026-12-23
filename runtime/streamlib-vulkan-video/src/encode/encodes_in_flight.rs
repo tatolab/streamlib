@@ -11,6 +11,7 @@
 
 use std::collections::VecDeque;
 use std::ptr;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use vulkanalia::prelude::v1_4::*;
@@ -32,6 +33,10 @@ pub const LONGEST_AN_ENCODE_IS_WAITED_FOR: Duration = Duration::from_secs(2);
 /// before it leaves its resources as they are rather than destroy them under
 /// the GPU.
 pub const LONGEST_A_TEARDOWN_WAITS: Duration = Duration::from_secs(5);
+
+/// Whatever keeps alive what the GPU reads: dropped once the GPU is done with
+/// it, and left alive when the GPU never is.
+pub type KeptUntilTheGpuIsDoneWithIt = Arc<dyn Send + Sync>;
 
 /// Names one frame handed to the encoder, in the order frames were handed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -55,7 +60,7 @@ pub struct FrameNotHandedToTheEncoder {
     pub still_read_by_the_gpu: Option<SourceStillReadByTheGpu>,
 }
 
-/// A frame's source the GPU reads until
+/// A frame's source the GPU reads, and the encoder keeps, until
 /// [`SimpleEncoder::first_frame_the_gpu_still_holds`] is past `submission`,
 /// and the layout the conversion leaves it in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +116,9 @@ pub(crate) struct EncodeInFlight {
     /// The frame not encoded that this one predicts from: it is reported
     /// not encoded too, its packet never handed out.
     pub(crate) predicts_from_a_frame_not_encoded: Option<EncodeSubmission>,
+    /// The source the frame's conversion reads, let go of with the frame;
+    /// `None` for a frame uploaded into the encoder's own source image.
+    pub(crate) _source_kept: Option<KeptUntilTheGpuIsDoneWithIt>,
 }
 
 /// Where the next frame encodes: its slot and the value its encode
@@ -243,6 +251,7 @@ impl EncodesInFlight {
 /// One frame handed to the encode queue: the picture it reads, the slot it
 /// encodes through, and, when another queue wrote the picture, the timeline
 /// value that write signals, which the encode waits for on the GPU.
+/// `source_kept` is what that write reads, kept until the GPU is done with the frame.
 pub(crate) struct FrameSubmittedForEncode {
     pub(crate) source_view: vk::ImageView,
     pub(crate) frame_type: FrameType,
@@ -250,6 +259,7 @@ pub(crate) struct FrameSubmittedForEncode {
     pub(crate) timestamp_ns: Option<i64>,
     pub(crate) slot: NextEncodeSlot,
     pub(crate) source_written_on_the_gpu: Option<TimelineValueOnTheGpu>,
+    pub(crate) source_kept: Option<KeptUntilTheGpuIsDoneWithIt>,
 }
 
 /// A timeline semaphore and the value a GPU wait waits for it to reach.
