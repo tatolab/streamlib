@@ -5,41 +5,52 @@
 //!
 //! A member is a node the step coordinator placed on the beat, a root of it or
 //! a follower, whose helper hands the engine ticks of a retained frame
-//! program. Its ticks are collected by its depth on the beat: a collection
-//! opens with the first tick handed in after the last compile at that depth,
-//! and compiles once every member expected in it is in. A clock running free
-//! of the step barrier also compiles a collection at its cutoff, so a member
-//! that is late or gone holds no other member's tick past it, and a late tick
-//! opens the next collection. Behind the barrier the ledger closes it: the
-//! step coordinator compiles a collection once each expected member absent
-//! from it has finished the step, and there is no cutoff.
+//! program. Members with only members between them share one collection of each
+//! tick of the beat; one downstream of a node off the GPU that another member
+//! feeds is in a later one. How many there are follows from the graph alone.
 //!
-//! A compile hands each tick collected its turn to submit, in node order.
-//! Each member then runs its own tick on its own worker's thread, all of
-//! them at once, so each prepares its work while the others prepare theirs,
-//! and the work of every tick that hands any in is submitted together, once
-//! none is still preparing: handed over in node order, and submitted in the
-//! order `order_of_the_lists` gives it. No thread is started for it, and
-//! nothing here waits on a value a helper signals.
+//! A tick joins its collection as it is handed in and prepares at once, on its
+//! own worker's thread, so its helper may be answered, and the members it feeds
+//! join too, before anything is submitted. The collection closes once it waits
+//! for no member more, and what its ticks handed in is submitted together. It
+//! waits for each member expected in it. Behind the step barrier that is every
+//! one that has not finished the step. Free of it, that is every one that ran
+//! both ticks of the beat before, and for no longer than a cutoff, so a member
+//! that is late or gone holds nothing past it. A tick whose helper is answered
+//! only once it is submitted waits for no member deeper than itself: one it
+//! feeds can't run before.
+//!
+//! What else needs a collection's work submitted closes it: a reader or writer
+//! outside it of what it writes, the next tick of a member in it, a request of
+//! a member's helper for what its tick holds, and a member that leaves. Behind
+//! the barrier, where there is no cutoff, a collection that still waits after
+//! [`LONGEST_A_COLLECTION_WAITS_BEHIND_THE_STEP_BARRIER`] is closed too, and
+//! from then on the member it waited for starts a collection of its own.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
-
-use super::frame_program_ticks_submitted_together::TurnsOfOneCompile;
-pub(crate) use super::frame_program_ticks_submitted_together::{
-    FrameProgramTickTurnToSubmit, TickOfTheBeatAtOneDepth, WhetherATickOfTheBeatRuns,
-};
 #[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use parking_lot::{Condvar, Mutex, MutexGuard};
+use parking_lot::Mutex;
 use streamlib_ipc_types::FrameProgramTickAnswered;
 
-/// Longest a tick waits behind the step barrier before it reads again how its
-/// clock runs: a clock that comes to run free of the barrier compiles at a
-/// cutoff from then on.
-const READ_HOW_THE_CLOCK_RUNS_AGAIN_EVERY: Duration = Duration::from_millis(50);
+use super::collections_of_a_tick_of_the_beat::{
+    CollectionsOfATickOfTheBeat, DepthsACollectionStartsAmong, NodesOnTheBeatAndTheirLinks,
+};
+pub(crate) use super::frame_program_ticks_submitted_together::{
+    FrameProgramTickTurnToSubmit, TickOfTheBeatAtOneDepth, WhetherATickOfTheBeatRuns,
+};
+use super::frame_program_ticks_submitted_together::{
+    PlaceOfATickInItsCompile, TurnInACompile, TurnsOfOneCompile,
+};
+use super::members_of_the_latest_ticks_of_the_beat::MembersOfTheLatestTicksOfTheBeat;
+
+/// The longest a collection waits behind the step barrier for a member that has
+/// not finished the step, past the latest tick to join it: far longer than a
+/// step takes, and well within a helper's wait for its tick's answer.
+const LONGEST_A_COLLECTION_WAITS_BEHIND_THE_STEP_BARRIER: Duration = Duration::from_secs(2);
 
 /// How a collection compiles on the clock as it runs now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +69,14 @@ pub(crate) enum WhyACollectionCompiled {
     EveryExpectedMemberIsIn,
     AtItsCutoff,
     TheRestFinishedTheStep,
+    /// Behind the step barrier a member expected in it neither came nor
+    /// finished the step in all the time it is waited for.
+    AMemberWasWaitedForTooLong,
+    /// Something outside it waits for what it writes or holds.
+    SomethingOutsideItWaits,
+    AMemberHandsItsNextTickIn,
+    AMemberLeft,
+    TheGraphChanged,
 }
 
 /// What the compile point has done since it began.
@@ -66,21 +85,42 @@ pub(crate) struct FrameProgramCompilesCounted {
     pub(crate) compiles: u64,
     pub(crate) compiles_at_their_cutoff: u64,
     pub(crate) compiles_once_the_rest_finished_the_step: u64,
+    pub(crate) compiles_having_waited_too_long_for_a_member: u64,
     pub(crate) ticks_compiled: u64,
-    /// Ticks taken back from their collection by their member leaving.
+    /// Ticks refused for being handed in once their worker had left.
     pub(crate) ticks_withdrawn: u64,
-    /// Workers that left, each taking back its own ticks still collected.
+    /// Workers that left.
     pub(crate) workers_left: u64,
+}
+
+impl FrameProgramCompilesCounted {
+    pub(super) fn count_a_compile_of(&mut self, ticks: usize, why: WhyACollectionCompiled) {
+        self.compiles += 1;
+        self.ticks_compiled += ticks as u64;
+        match why {
+            WhyACollectionCompiled::AtItsCutoff => self.compiles_at_their_cutoff += 1,
+            WhyACollectionCompiled::TheRestFinishedTheStep => {
+                self.compiles_once_the_rest_finished_the_step += 1;
+            }
+            WhyACollectionCompiled::AMemberWasWaitedForTooLong => {
+                self.compiles_having_waited_too_long_for_a_member += 1;
+            }
+            WhyACollectionCompiled::EveryExpectedMemberIsIn
+            | WhyACollectionCompiled::SomethingOutsideItWaits
+            | WhyACollectionCompiled::AMemberHandsItsNextTickIn
+            | WhyACollectionCompiled::AMemberLeft
+            | WhyACollectionCompiled::TheGraphChanged => {}
+        }
+    }
 }
 
 /// What became of a tick handed to the compile point.
 pub(crate) enum FrameProgramTickAtTheCompilePoint {
-    /// Its compile handed it its turn, and its own thread ran it.
+    /// It joined its collection, and its own thread ran it.
     Answered(Box<FrameProgramTickAnswered>),
     /// Its node is not a member, so it was not taken: the caller runs it.
     NotAMember,
-    /// Its worker left before it was handed in or before its collection
-    /// compiled, so it never ran.
+    /// Its worker left before it was handed in, so it never ran.
     Withdrawn,
 }
 
@@ -98,54 +138,35 @@ impl FrameProgramWorkerNumber {
     }
 }
 
-/// A member's tick, by its node and program, kept until its collection
-/// compiles.
-struct FrameProgramTickCollected {
-    ticket: u64,
-    node_run_id: String,
+/// A member's tick as it is handed in.
+#[derive(Clone, Copy)]
+struct FrameProgramTickHandedIn<'node> {
+    node_run_id: &'node str,
     worker_number: FrameProgramWorkerNumber,
+    depth_on_the_beat: u32,
     program_id: u64,
     /// The node's frame the tick is of; 0 for one that names none.
     frame_number: u64,
 }
 
-/// The tick of the beat the latest collection compiled at one depth was of, and
-/// the frame each member that had a tick in it, or in one before it of the same
-/// tick, ran it as.
+/// The latest tick of the beat the members at one depth ran, and the frame each
+/// member that did ran it as.
 struct LatestTickOfTheBeatAtOneDepth {
     tick: Arc<TickOfTheBeatAtOneDepth>,
     frame_of_each_member: HashMap<String, u64>,
 }
 
-impl LatestTickOfTheBeatAtOneDepth {
-    /// Whether `ticks`, collected after it, are of it too: each the first of a
-    /// member late for it, or another program of a frame it already ran.
-    fn goes_on_with(&self, ticks: &[FrameProgramTickCollected]) -> bool {
-        ticks.iter().all(|tick| {
-            self.frame_of_each_member
-                .get(&tick.node_run_id)
-                .is_none_or(|frame| *frame != 0 && *frame == tick.frame_number)
-        })
-    }
-}
-
-/// The ticks handed in at one depth since its last compile.
-struct FrameProgramTicksCollectedAtOneDepth {
+/// A collection ticks join.
+struct FrameProgramTicksCollected {
+    turns: Arc<TurnsOfOneCompile>,
     opened_at: Instant,
-    ticks: Vec<FrameProgramTickCollected>,
+    latest_joined_at: Instant,
+    worker_of_each_member_in: BTreeMap<String, FrameProgramWorkerNumber>,
 }
 
-/// The turn a compile handed a tick, or that the tick was taken back, kept
-/// until the tick's own thread reads it.
-enum WhatBecameOfATick {
-    ItsTurn(FrameProgramTickTurnToSubmit),
-    Withdrawn,
-}
-
-#[derive(Default)]
 struct WhatTheCompilePointHolds {
-    /// Each node on the beat by its depth, as the step coordinator told it.
-    depth_on_the_beat_of_each_node: BTreeMap<String, u32>,
+    /// The nodes on the beat, as the step coordinator told them.
+    nodes: NodesOnTheBeatAndTheirLinks,
     /// Each node that has handed a tick in since it last left, by the worker
     /// that handed in its latest.
     members_handing_ticks_in: BTreeMap<String, FrameProgramWorkerNumber>,
@@ -153,34 +174,43 @@ struct WhatTheCompilePointHolds {
     /// node numbered before it hand no tick in.
     latest_worker_gone_of_each_node: HashMap<String, FrameProgramWorkerNumber>,
     next_worker_number: u64,
-    collecting_by_depth: BTreeMap<u32, FrameProgramTicksCollectedAtOneDepth>,
-    /// How many collections have compiled at each depth; the one open is
-    /// numbered so.
-    collections_compiled_by_depth: BTreeMap<u32, u64>,
+    /// The depths members once waited for too long start a collection of their
+    /// own at, until the graph changes.
+    starts_for_members_waited_for_too_long: BTreeSet<DepthsACollectionStartsAmong>,
+    collections_of_a_tick: CollectionsOfATickOfTheBeat,
+    /// The latest collection at each place among a tick's; one closed takes no
+    /// more ticks.
+    latest_collection_by_place: BTreeMap<usize, FrameProgramTicksCollected>,
+    members_of_the_latest_ticks_by_place: BTreeMap<usize, MembersOfTheLatestTicksOfTheBeat>,
     latest_tick_of_the_beat_by_depth: BTreeMap<u32, LatestTickOfTheBeatAtOneDepth>,
-    /// The depth and the number of the latest collection each member had a
-    /// tick compiled in.
-    latest_collection_of_each_member: HashMap<String, (u32, u64)>,
-    what_became_of_each_ticket: HashMap<u64, WhatBecameOfATick>,
-    next_ticket: u64,
-    counted: FrameProgramCompilesCounted,
+    longest_a_collection_waits_behind_the_barrier: Duration,
+    counted: Arc<Mutex<FrameProgramCompilesCounted>>,
     #[cfg(test)]
     ticks_that_waited_for_the_rest_of_their_compile: Arc<AtomicU64>,
 }
 
-/// A member free of the barrier is expected in a collection when it had a tick
-/// compiled in one of this many collections before it at its depth, so a
-/// member that stops ticking holds at most that many cutoffs.
-const COLLECTIONS_A_MEMBER_IS_EXPECTED_IN_AFTER_ITS_LATEST: u64 = 2;
+impl Default for WhatTheCompilePointHolds {
+    fn default() -> Self {
+        Self {
+            nodes: NodesOnTheBeatAndTheirLinks::default(),
+            members_handing_ticks_in: BTreeMap::new(),
+            latest_worker_gone_of_each_node: HashMap::new(),
+            next_worker_number: 0,
+            starts_for_members_waited_for_too_long: BTreeSet::new(),
+            collections_of_a_tick: CollectionsOfATickOfTheBeat::default(),
+            latest_collection_by_place: BTreeMap::new(),
+            members_of_the_latest_ticks_by_place: BTreeMap::new(),
+            latest_tick_of_the_beat_by_depth: BTreeMap::new(),
+            longest_a_collection_waits_behind_the_barrier:
+                LONGEST_A_COLLECTION_WAITS_BEHIND_THE_STEP_BARRIER,
+            counted: Arc::default(),
+            #[cfg(test)]
+            ticks_that_waited_for_the_rest_of_their_compile: Arc::default(),
+        }
+    }
+}
 
 impl WhatTheCompilePointHolds {
-    fn members_at(&self, depth: u32) -> impl Iterator<Item = &str> {
-        self.members_handing_ticks_in
-            .keys()
-            .map(String::as_str)
-            .filter(move |node| self.depth_on_the_beat_of_each_node.get(*node) == Some(&depth))
-    }
-
     fn has_left(&self, node_run_id: &str, worker_number: FrameProgramWorkerNumber) -> bool {
         self.latest_worker_gone_of_each_node
             .get(node_run_id)
@@ -195,204 +225,266 @@ impl WhatTheCompilePointHolds {
             .is_some_and(|worker_number| self.has_left(node_run_id, *worker_number))
     }
 
-    fn holds_a_tick_of(
-        collection: &FrameProgramTicksCollectedAtOneDepth,
-        node_run_id: &str,
-    ) -> bool {
-        collection
-            .ticks
-            .iter()
-            .any(|tick| tick.node_run_id == node_run_id)
-    }
-
-    /// Whether every member expected in the collection open at `depth` is in:
-    /// behind the barrier every member at that depth, and free of it every
-    /// member at that depth with a tick compiled there lately. A member is in
-    /// with a tick of any of its programs: its worker hands in one tick at a
-    /// time.
-    fn every_expected_member_is_in(&self, depth: u32, how: HowACollectionCompiles) -> bool {
-        let Some(collection) = self.collecting_by_depth.get(&depth) else {
-            return false;
+    /// Close the collection at `place` for `why`, where it is open.
+    fn close_the_collection(&mut self, place: usize, why: WhyACollectionCompiled) {
+        let Some(collection) = self
+            .latest_collection_by_place
+            .remove(&place)
+            .filter(|collection| !collection.turns.is_closed())
+        else {
+            return;
         };
-        let open = self
-            .collections_compiled_by_depth
-            .get(&depth)
-            .copied()
-            .unwrap_or(0);
-        self.members_at(depth)
-            .filter(|node| match how {
-                HowACollectionCompiles::ByTheLedger => true,
-                HowACollectionCompiles::ByItsCutoff(_) => self
-                    .latest_collection_of_each_member
-                    .get(*node)
-                    .is_some_and(|&(latest_depth, latest)| {
-                        latest_depth == depth
-                            && latest.saturating_add(
-                                COLLECTIONS_A_MEMBER_IS_EXPECTED_IN_AFTER_ITS_LATEST,
-                            ) >= open
-                    }),
+        let missed_a_member = matches!(
+            why,
+            WhyACollectionCompiled::AtItsCutoff
+                | WhyACollectionCompiled::TheRestFinishedTheStep
+                | WhyACollectionCompiled::AMemberWasWaitedForTooLong
+        );
+        if missed_a_member
+            && let Some(latest_ticks) = self.members_of_the_latest_ticks_by_place.get_mut(&place)
+        {
+            latest_ticks.end_the_one_under_way();
+        }
+        collection.turns.close(why);
+    }
+
+    fn close_every_collection(&mut self, why: WhyACollectionCompiled) {
+        for collection in std::mem::take(&mut self.latest_collection_by_place).values() {
+            collection.turns.close(why);
+        }
+    }
+
+    /// Work out again which members share a collection. Where that changed,
+    /// those open are closed and what each member ran lately is forgotten, a
+    /// place no longer meaning what it did.
+    fn work_out_which_members_share_a_collection(&mut self) {
+        let collections_of_a_tick = CollectionsOfATickOfTheBeat::of_the_nodes(
+            &self.nodes,
+            |node| self.members_handing_ticks_in.contains_key(node),
+            self.starts_for_members_waited_for_too_long.iter().copied(),
+        );
+        if collections_of_a_tick != self.collections_of_a_tick {
+            self.collections_of_a_tick = collections_of_a_tick;
+            self.close_every_collection(WhyACollectionCompiled::TheGraphChanged);
+            self.members_of_the_latest_ticks_by_place.clear();
+        }
+    }
+
+    /// Have `tick` join the open collection of its member, or one it opens. A
+    /// member's next tick never joins the collection its last one is in.
+    fn have_a_tick_join_its_collection(
+        &mut self,
+        tick: FrameProgramTickHandedIn<'_>,
+    ) -> (Arc<TurnsOfOneCompile>, PlaceOfATickInItsCompile) {
+        if self
+            .members_handing_ticks_in
+            .insert(tick.node_run_id.to_owned(), tick.worker_number)
+            .is_none()
+        {
+            self.work_out_which_members_share_a_collection();
+        }
+        let place = self
+            .collections_of_a_tick
+            .place_of_the_one_at(tick.depth_on_the_beat);
+        if self
+            .latest_collection_by_place
+            .get(&place)
+            .is_some_and(|collection| {
+                collection
+                    .worker_of_each_member_in
+                    .contains_key(tick.node_run_id)
             })
-            .all(|node| Self::holds_a_tick_of(collection, node))
-    }
-
-    /// Why the collection open at `depth`, behind the barrier, compiles now
-    /// that `has_finished_the_step` reads each member absent from it, if
-    /// every one of them has finished the step.
-    fn why_the_ledger_compiles_the_collection(
-        &self,
-        depth: u32,
-        collection: &FrameProgramTicksCollectedAtOneDepth,
-        has_finished_the_step: &impl Fn(&str) -> bool,
-    ) -> Option<WhyACollectionCompiled> {
-        let mut an_expected_member_is_absent = false;
-        for node in self.members_at(depth) {
-            if Self::holds_a_tick_of(collection, node) {
-                continue;
-            }
-            if !has_finished_the_step(node) {
-                return None;
-            }
-            an_expected_member_is_absent = true;
+        {
+            self.close_the_collection(place, WhyACollectionCompiled::AMemberHandsItsNextTickIn);
         }
-        Some(if an_expected_member_is_absent {
-            WhyACollectionCompiled::TheRestFinishedTheStep
-        } else {
-            WhyACollectionCompiled::EveryExpectedMemberIsIn
-        })
+        self.members_of_the_latest_ticks_by_place
+            .entry(place)
+            .or_default()
+            .note_a_member_runs(tick.node_run_id, tick.frame_number);
+        let in_its_compile = PlaceOfATickInItsCompile {
+            depth_on_the_beat: tick.depth_on_the_beat,
+            node_run_id: tick.node_run_id.to_owned(),
+            program_id: tick.program_id,
+        };
+        let now = Instant::now();
+        let joined = self
+            .latest_collection_by_place
+            .get_mut(&place)
+            .and_then(|collection| {
+                let every_tick_before_let_go = !collection.turns.a_tick_is_to_be_submitted();
+                if !collection.turns.a_tick_joins(in_its_compile.clone()) {
+                    return None;
+                }
+                if every_tick_before_let_go {
+                    collection.opened_at = now;
+                }
+                collection.latest_joined_at = now;
+                collection
+                    .worker_of_each_member_in
+                    .insert(tick.node_run_id.to_owned(), tick.worker_number);
+                Some(Arc::clone(&collection.turns))
+            });
+        let turns = joined.unwrap_or_else(|| {
+            let turns = TurnsOfOneCompile::open_to_ticks(
+                Arc::clone(&self.counted),
+                #[cfg(test)]
+                Arc::clone(&self.ticks_that_waited_for_the_rest_of_their_compile),
+            );
+            turns.a_tick_joins(in_its_compile.clone());
+            self.latest_collection_by_place.insert(
+                place,
+                FrameProgramTicksCollected {
+                    turns: Arc::clone(&turns),
+                    opened_at: now,
+                    latest_joined_at: now,
+                    worker_of_each_member_in: BTreeMap::from([(
+                        tick.node_run_id.to_owned(),
+                        tick.worker_number,
+                    )]),
+                },
+            );
+            turns
+        });
+        (turns, in_its_compile)
     }
 
-    fn why_the_collection_compiles_now(
-        &self,
-        depth: u32,
-        how: HowACollectionCompiles,
-        now: Instant,
-    ) -> Option<WhyACollectionCompiled> {
-        let collection = self.collecting_by_depth.get(&depth)?;
-        if self.every_expected_member_is_in(depth, how) {
-            return Some(WhyACollectionCompiled::EveryExpectedMemberIsIn);
-        }
-        match how {
-            HowACollectionCompiles::ByItsCutoff(cutoff) if now >= collection.opened_at + cutoff => {
-                Some(WhyACollectionCompiled::AtItsCutoff)
-            }
-            _ => None,
-        }
-    }
-
-    /// The depth and opening time of the collection holding `ticket`; none
-    /// once a compile has taken it.
-    fn the_collection_holding(&self, ticket: u64) -> Option<(u32, Instant)> {
-        self.collecting_by_depth
-            .iter()
-            .find(|(_, collection)| collection.ticks.iter().any(|tick| tick.ticket == ticket))
-            .map(|(depth, collection)| (*depth, collection.opened_at))
-    }
-
-    /// The tick of the beat `ticks`, collection `number` at `depth`, are of: the
-    /// one the collection before was of, where they go on with it, or the next.
+    /// The tick of the beat `tick` is of: the latest at its depth, where its
+    /// member has yet to run that one or runs another program of the frame it
+    /// ran it as, or the next.
     fn the_tick_of_the_beat_of(
         &mut self,
-        (depth, number): (u32, u64),
-        ticks: &[FrameProgramTickCollected],
+        tick: FrameProgramTickHandedIn<'_>,
     ) -> Arc<TickOfTheBeatAtOneDepth> {
-        if self
-            .latest_tick_of_the_beat_by_depth
-            .get(&depth)
-            .is_some_and(|latest| !latest.goes_on_with(ticks))
-        {
-            self.latest_tick_of_the_beat_by_depth.remove(&depth);
-        }
+        let depth = tick.depth_on_the_beat;
+        let the_latest_at = |number| LatestTickOfTheBeatAtOneDepth {
+            tick: Arc::new(TickOfTheBeatAtOneDepth::numbered(depth, number)),
+            frame_of_each_member: HashMap::new(),
+        };
         let latest = self
             .latest_tick_of_the_beat_by_depth
             .entry(depth)
-            .or_insert_with(|| LatestTickOfTheBeatAtOneDepth {
-                tick: Arc::new(TickOfTheBeatAtOneDepth::numbered(depth, number)),
-                frame_of_each_member: HashMap::new(),
-            });
-        latest.frame_of_each_member.extend(
-            ticks
-                .iter()
-                .map(|tick| (tick.node_run_id.clone(), tick.frame_number)),
-        );
+            .or_insert_with(|| the_latest_at(0));
+        if latest
+            .frame_of_each_member
+            .get(tick.node_run_id)
+            .is_some_and(|frame| *frame == 0 || *frame != tick.frame_number)
+        {
+            *latest = the_latest_at(latest.tick.number + 1);
+        }
+        latest
+            .frame_of_each_member
+            .insert(tick.node_run_id.to_owned(), tick.frame_number);
         Arc::clone(&latest.tick)
     }
 
-    /// Compile the collection open at `depth`: hand each tick in it its turn
-    /// to submit, in node order, for its own thread to read, counting the
-    /// collection compiled and noting each program in it as compiled in it.
-    fn compile_the_collection(&mut self, depth: u32, why: WhyACollectionCompiled) {
-        let Some(collection) = self.collecting_by_depth.remove(&depth) else {
-            return;
+    /// Each member the collection at `place`, of `turns`, waits for, by its
+    /// depth, as it compiles `how` says: absent from the tick of the beat under
+    /// way, expected in it, and no deeper than a tick answered once submitted.
+    fn members_waited_for(
+        &self,
+        place: usize,
+        turns: &TurnsOfOneCompile,
+        how: HowACollectionCompiles,
+    ) -> Vec<(u32, &str)> {
+        let Some(latest_ticks) = self.members_of_the_latest_ticks_by_place.get(&place) else {
+            return Vec::new();
         };
-        let compiled = self.collections_compiled_by_depth.entry(depth).or_insert(0);
-        let number = *compiled;
-        *compiled += 1;
-        let mut ticks = collection.ticks;
-        ticks.sort_by(|one, other| {
-            (&one.node_run_id, one.program_id).cmp(&(&other.node_run_id, other.program_id))
-        });
-        for tick in &ticks {
-            self.latest_collection_of_each_member
-                .insert(tick.node_run_id.clone(), (depth, number));
-        }
-        self.counted.compiles += 1;
-        self.counted.ticks_compiled += ticks.len() as u64;
-        match why {
-            WhyACollectionCompiled::EveryExpectedMemberIsIn => {}
-            WhyACollectionCompiled::AtItsCutoff => self.counted.compiles_at_their_cutoff += 1,
-            WhyACollectionCompiled::TheRestFinishedTheStep => {
-                self.counted.compiles_once_the_rest_finished_the_step += 1
-            }
-        }
-        tracing::debug!(
-            target: "streamlib::frame_program_compile",
-            depth,
-            collection = number,
-            ?why,
-            ticks = ticks.len(),
-            members = ?ticks.iter().map(|tick| tick.node_run_id.as_str()).collect::<Vec<_>>(),
-            counted = ?self.counted,
-            "a collection of frame program ticks compiles"
+        let deepest_waited_for = turns
+            .shallowest_tick_answered_once_submitted()
+            .unwrap_or(u32::MAX);
+        self.members_handing_ticks_in
+            .keys()
+            .filter_map(|node| {
+                let depth = *self.nodes.depth_of_each_node.get(node)?;
+                let is_expected = match how {
+                    HowACollectionCompiles::ByTheLedger => true,
+                    HowACollectionCompiles::ByItsCutoff(_) => latest_ticks.ran_both_before(node),
+                };
+                (is_expected
+                    && depth <= deepest_waited_for
+                    && self.collections_of_a_tick.place_of_the_one_at(depth) == place
+                    && !latest_ticks.has_run_the_one_under_way(node))
+                .then_some((depth, node.as_str()))
+            })
+            .collect()
+    }
+
+    /// Why the collection at `place` is closed behind the step barrier, now
+    /// that `has_finished_the_step` reads each member; `None` while it waits.
+    /// A member waited for too long starts a collection of its own from now on.
+    fn why_the_ledger_closes_the_collection(
+        &mut self,
+        place: usize,
+        has_finished_the_step: &impl Fn(&str) -> bool,
+    ) -> Option<WhyACollectionCompiled> {
+        let collection = self
+            .latest_collection_by_place
+            .get(&place)
+            .filter(|collection| !collection.turns.is_closed())?;
+        let waited_for = self.members_waited_for(
+            place,
+            &collection.turns,
+            HowACollectionCompiles::ByTheLedger,
         );
-        let turns = TurnsOfOneCompile::of_ticks(
-            ticks.len(),
-            self.the_tick_of_the_beat_of((depth, number), &ticks),
-            #[cfg(test)]
-            Arc::clone(&self.ticks_that_waited_for_the_rest_of_their_compile),
-        );
-        for (place, tick) in ticks.iter().enumerate() {
-            self.what_became_of_each_ticket.insert(
-                tick.ticket,
-                WhatBecameOfATick::ItsTurn(FrameProgramTickTurnToSubmit::in_its_compile(
-                    Arc::clone(&turns),
-                    place,
-                )),
+        if waited_for.is_empty() {
+            return Some(WhyACollectionCompiled::EveryExpectedMemberIsIn);
+        }
+        let unfinished: Vec<_> = waited_for
+            .into_iter()
+            .filter(|(_, node)| !has_finished_the_step(node))
+            .collect();
+        let Some(shallowest) = unfinished.iter().map(|(depth, _)| *depth).min() else {
+            return Some(WhyACollectionCompiled::TheRestFinishedTheStep);
+        };
+        let waited = collection.latest_joined_at.elapsed();
+        if waited < self.longest_a_collection_waits_behind_the_barrier
+            || !collection.turns.a_tick_is_to_be_submitted()
+        {
+            return None;
+        }
+        for (_, node) in unfinished.iter().filter(|(depth, _)| *depth == shallowest) {
+            tracing::warn!(
+                node,
+                ?waited,
+                "a frame program's ticks waited too long for this node's in the same step, which \
+                 may itself wait for what they draw: they are submitted without it, and from now \
+                 on its own are submitted apart"
             );
         }
+        self.starts_for_members_waited_for_too_long
+            .insert(DepthsACollectionStartsAmong {
+                up_to: shallowest,
+                past: shallowest.saturating_sub(1),
+            });
+        Some(WhyACollectionCompiled::AMemberWasWaitedForTooLong)
     }
 }
 
 /// The compile point of one project's clock.
+///
+/// Lock order: its hold, then that of one compile's turns.
 #[derive(Default)]
 pub(crate) struct FrameProgramCompilePoint {
     holds: Mutex<WhatTheCompilePointHolds>,
-    /// Notified whenever a compile hands its ticks their turns, a member
-    /// leaves, or a tick is collected.
-    a_collection_changed: Condvar,
 }
 
 impl FrameProgramCompilePoint {
-    /// Note the depth on the beat of each node the step coordinator placed on
-    /// it, replacing what it was told before.
-    pub(crate) fn tell_the_depths_on_the_beat(&self, depth_of_each_node: BTreeMap<String, u32>) {
-        self.holds.lock().depth_on_the_beat_of_each_node = depth_of_each_node;
-        self.a_collection_changed.notify_all();
+    /// Note where the nodes stand on the beat, as the step coordinator placed
+    /// them, replacing what it was told before.
+    pub(crate) fn tell_the_nodes_on_the_beat(&self, nodes: NodesOnTheBeatAndTheirLinks) {
+        let mut holds = self.holds.lock();
+        if holds.nodes == nodes {
+            return;
+        }
+        holds.nodes = nodes;
+        holds.starts_for_members_waited_for_too_long.clear();
+        holds.work_out_which_members_share_a_collection();
     }
 
-    /// The depth on the beat of each node it was told.
+    /// The nodes on the beat it was told, and their links.
     #[cfg(test)]
-    pub(crate) fn depths_on_the_beat(&self) -> BTreeMap<String, u32> {
-        self.holds.lock().depth_on_the_beat_of_each_node.clone()
+    pub(crate) fn nodes_on_the_beat(&self) -> NodesOnTheBeatAndTheirLinks {
+        self.holds.lock().nodes.clone()
     }
 
     /// Number a new worker handing ticks in, after every worker numbered
@@ -407,27 +499,40 @@ impl FrameProgramCompilePoint {
     /// What the compile point has done since it began.
     #[cfg(test)]
     pub(crate) fn counted(&self) -> FrameProgramCompilesCounted {
-        self.holds.lock().counted
+        let counted = Arc::clone(&self.holds.lock().counted);
+        let counted = counted.lock();
+        *counted
+    }
+
+    /// Have a collection behind the step barrier wait at most `longest_wait`
+    /// for a member.
+    #[cfg(test)]
+    pub(crate) fn wait_behind_the_barrier_at_most(&self, longest_wait: Duration) {
+        self.holds
+            .lock()
+            .longest_a_collection_waits_behind_the_barrier = longest_wait;
     }
 
     /// Whether a tick the worker `worker_number` of the node `node_run_id`
-    /// handed in waits in a collection, neither compiled nor withdrawn yet.
+    /// handed in is in a collection still open.
     #[cfg(test)]
-    pub(crate) fn a_tick_of_the_worker_waits_in_a_collection(
+    pub(crate) fn a_tick_of_the_worker_is_in_an_open_collection(
         &self,
         node_run_id: &str,
         worker_number: FrameProgramWorkerNumber,
     ) -> bool {
         self.holds
             .lock()
-            .collecting_by_depth
+            .latest_collection_by_place
             .values()
-            .flat_map(|collection| &collection.ticks)
-            .any(|tick| tick.node_run_id == node_run_id && tick.worker_number == worker_number)
+            .any(|collection| {
+                collection.worker_of_each_member_in.get(node_run_id) == Some(&worker_number)
+                    && !collection.turns.is_closed()
+            })
     }
 
-    /// How many ticks have handed their work in with another tick of their
-    /// compile still preparing its own, and waited for the rest.
+    /// How many ticks have handed their work in and waited for more ticks to
+    /// join their compile, or for one still preparing its own.
     #[cfg(test)]
     pub(crate) fn ticks_that_waited_for_the_rest_of_their_compile(&self) -> u64 {
         self.holds
@@ -436,145 +541,147 @@ impl FrameProgramCompilePoint {
             .load(Ordering::Relaxed)
     }
 
-    /// Hand in a tick of the program `program_id` of the node `node_run_id`,
-    /// of its frame `frame_number`, or 0 where it names none,
-    /// from its worker `worker_number`, compiling as `how_it_compiles_now`
-    /// says each time it is read, and once its collection compiles run
-    /// `the_tick` on this thread with the turn to submit its compile handed
-    /// it, answering what it answers. A node the step coordinator has not
-    /// placed on the beat is no member: `the_tick` is never run, and the
-    /// caller runs the tick itself. A worker that has left hands no tick in:
-    /// its tick is withdrawn at once. A tick that panics panics here, on its
-    /// own node's thread, and lets go of its turn as it unwinds.
+    /// Have a tick of the program `program_id` of the node `node_run_id`, of
+    /// its frame `frame_number`, or 0 where it names none, from its worker
+    /// `worker_number`, join its collection, and run `the_tick` on this thread
+    /// with its turn to submit with it, answering what it answers. While the
+    /// tick waits for its submission, `how_it_compiles_now` and
+    /// `its_next_tick_waits`, whether the worker is handed another meanwhile,
+    /// are read again and again, with no lock held. A node the step coordinator
+    /// has not placed on the beat is no member: `the_tick` is never run, and
+    /// the caller runs the tick itself. A worker that has left hands no tick
+    /// in: its tick is withdrawn at once. A tick that panics panics here, on
+    /// its own node's thread, and lets go of its turn as it unwinds.
     pub(crate) fn run_in_its_compile(
         &self,
         node_run_id: &str,
         worker_number: FrameProgramWorkerNumber,
         (program_id, frame_number): (u64, u64),
         how_it_compiles_now: impl Fn() -> HowACollectionCompiles,
-        the_tick: impl FnOnce(FrameProgramTickTurnToSubmit) -> FrameProgramTickAnswered,
+        its_next_tick_waits: impl Fn() -> bool,
+        the_tick: impl FnOnce(FrameProgramTickTurnToSubmit<'_>) -> FrameProgramTickAnswered,
     ) -> FrameProgramTickAtTheCompilePoint {
-        // Read with the compile point's hold released, so no lock is taken
-        // under it.
-        let mut how = how_it_compiles_now();
         let mut holds = self.holds.lock();
-        let Some(depth) = holds
-            .depth_on_the_beat_of_each_node
-            .get(node_run_id)
-            .copied()
-        else {
+        let Some(&depth_on_the_beat) = holds.nodes.depth_of_each_node.get(node_run_id) else {
             return FrameProgramTickAtTheCompilePoint::NotAMember;
         };
         if holds.has_left(node_run_id, worker_number) {
+            holds.counted.lock().ticks_withdrawn += 1;
             return FrameProgramTickAtTheCompilePoint::Withdrawn;
         }
-        holds
-            .members_handing_ticks_in
-            .insert(node_run_id.to_owned(), worker_number);
-        let ticket = holds.next_ticket;
-        holds.next_ticket += 1;
-        holds
-            .collecting_by_depth
-            .entry(depth)
-            .or_insert_with(|| FrameProgramTicksCollectedAtOneDepth {
-                opened_at: Instant::now(),
-                ticks: Vec::new(),
-            })
-            .ticks
-            .push(FrameProgramTickCollected {
-                ticket,
-                node_run_id: node_run_id.to_owned(),
-                worker_number,
-                program_id,
-                frame_number,
-            });
-        self.a_collection_changed.notify_all();
-        loop {
-            if let Some(what_became_of_it) = holds.what_became_of_each_ticket.remove(&ticket) {
-                drop(holds);
-                return match what_became_of_it {
-                    WhatBecameOfATick::ItsTurn(turn) => {
-                        FrameProgramTickAtTheCompilePoint::Answered(Box::new(the_tick(turn)))
-                    }
-                    WhatBecameOfATick::Withdrawn => FrameProgramTickAtTheCompilePoint::Withdrawn,
-                };
-            }
-            // A ticket in no collection has been compiled or withdrawn, under
-            // this hold, so what became of it was read above.
-            let (depth_now, opened_at) = holds
-                .the_collection_holding(ticket)
-                .expect("a tick not yet compiled or withdrawn is in its collection");
-            if let Some(why) = holds.why_the_collection_compiles_now(depth_now, how, Instant::now())
-            {
-                holds.compile_the_collection(depth_now, why);
-                self.a_collection_changed.notify_all();
-                continue;
-            }
-            let wait_until = match how {
-                HowACollectionCompiles::ByItsCutoff(cutoff) => opened_at + cutoff,
-                HowACollectionCompiles::ByTheLedger => {
-                    Instant::now() + READ_HOW_THE_CLOCK_RUNS_AGAIN_EVERY
-                }
-            };
-            self.a_collection_changed.wait_until(&mut holds, wait_until);
-            how = MutexGuard::unlocked(&mut holds, &how_it_compiles_now);
-        }
+        let tick = FrameProgramTickHandedIn {
+            node_run_id,
+            worker_number,
+            depth_on_the_beat,
+            program_id,
+            frame_number,
+        };
+        let (turns, place) = holds.have_a_tick_join_its_collection(tick);
+        let tick_of_the_beat = holds.the_tick_of_the_beat_of(tick);
+        drop(holds);
+        let turn = FrameProgramTickTurnToSubmit::in_a_compile(TurnInACompile {
+            turns,
+            place,
+            tick_of_the_beat,
+            close_it_where_it_waits_for_no_more: Box::new(|turns| {
+                self.close_a_collection_that_waits_for_no_more(
+                    turns,
+                    how_it_compiles_now(),
+                    its_next_tick_waits(),
+                );
+            }),
+        });
+        FrameProgramTickAtTheCompilePoint::Answered(Box::new(the_tick(turn)))
     }
 
-    /// Behind the step barrier, compile each collection whose members
-    /// expected in it and absent from it have all finished the step, as
-    /// `has_finished_the_step` reads each by its node run id; each tick in
-    /// it runs on its own member's thread.
+    /// Close the collection of `turns`, compiling as `how` says, where it waits
+    /// for no member more, its cutoff passed, or the next tick of a member in
+    /// it waits.
+    fn close_a_collection_that_waits_for_no_more(
+        &self,
+        turns: &Arc<TurnsOfOneCompile>,
+        how: HowACollectionCompiles,
+        a_next_tick_of_a_member_waits: bool,
+    ) {
+        let mut holds = self.holds.lock();
+        let Some((place, opened_at)) = holds
+            .latest_collection_by_place
+            .iter()
+            .find(|(_, collection)| Arc::ptr_eq(&collection.turns, turns))
+            .map(|(place, collection)| (*place, collection.opened_at))
+        else {
+            return;
+        };
+        let why = if a_next_tick_of_a_member_waits {
+            WhyACollectionCompiled::AMemberHandsItsNextTickIn
+        } else if holds.members_waited_for(place, turns, how).is_empty() {
+            WhyACollectionCompiled::EveryExpectedMemberIsIn
+        } else if matches!(
+            how,
+            HowACollectionCompiles::ByItsCutoff(cutoff) if opened_at.elapsed() >= cutoff
+        ) {
+            WhyACollectionCompiled::AtItsCutoff
+        } else {
+            return;
+        };
+        holds.close_the_collection(place, why);
+    }
+
+    /// Behind the step barrier, close each collection whose members expected in
+    /// it and absent from it have all finished the step, as
+    /// `has_finished_the_step` reads each by its node run id, or are waited for
+    /// too long; each tick in it runs on its own member's thread.
     pub(crate) fn compile_each_collection_the_rest_of_whose_members_finished_the_step(
         &self,
         has_finished_the_step: impl Fn(&str) -> bool,
     ) {
         let mut holds = self.holds.lock();
-        let mut compiled_any = false;
-        loop {
-            let ready = holds
-                .collecting_by_depth
-                .iter()
-                .find_map(|(depth, collection)| {
-                    holds
-                        .why_the_ledger_compiles_the_collection(
-                            *depth,
-                            collection,
-                            &has_finished_the_step,
-                        )
-                        .map(|why| (*depth, why))
-                });
-            let Some((depth, why)) = ready else {
-                break;
-            };
-            holds.compile_the_collection(depth, why);
-            compiled_any = true;
-        }
-        drop(holds);
-        if compiled_any {
-            self.a_collection_changed.notify_all();
+        let places: Vec<usize> = holds.latest_collection_by_place.keys().copied().collect();
+        for place in places {
+            if let Some(why) =
+                holds.why_the_ledger_closes_the_collection(place, &has_finished_the_step)
+            {
+                holds.close_the_collection(place, why);
+                if why == WhyACollectionCompiled::AMemberWasWaitedForTooLong {
+                    holds.work_out_which_members_share_a_collection();
+                }
+            }
         }
     }
 
     /// The worker `worker_number` of the node `node_run_id` hands no more
     /// ticks in, from now on or once it reads this: the node is expected in no
-    /// collection until a worker numbered after it hands a tick in, and each
-    /// tick of the worker still collected is taken back unrun. A tick of it
-    /// already compiled runs on its own thread and is answered as usual.
+    /// collection until a worker numbered after it hands a tick in. A tick of
+    /// it already handed in runs on its own thread, and its collection closes,
+    /// so it waits for no other member.
     pub(crate) fn a_member_leaves(
         &self,
         node_run_id: &str,
         worker_number: FrameProgramWorkerNumber,
     ) {
         let mut holds = self.holds.lock();
+        holds.counted.lock().workers_left += 1;
         holds
             .latest_worker_gone_of_each_node
             .entry(node_run_id.to_owned())
             .and_modify(|latest_gone| *latest_gone = (*latest_gone).max(worker_number))
             .or_insert(worker_number);
+        let holding_a_tick_of_it: Vec<usize> = holds
+            .latest_collection_by_place
+            .iter()
+            .filter(|(_, collection)| {
+                collection.worker_of_each_member_in.get(node_run_id) == Some(&worker_number)
+            })
+            .map(|(place, _)| *place)
+            .collect();
+        for place in holding_a_tick_of_it {
+            holds.close_the_collection(place, WhyACollectionCompiled::AMemberLeft);
+        }
         if holds.the_latest_worker_of_the_member_has_left(node_run_id) {
             holds.members_handing_ticks_in.remove(node_run_id);
-            holds.latest_collection_of_each_member.remove(node_run_id);
+            for latest_ticks in holds.members_of_the_latest_ticks_by_place.values_mut() {
+                latest_ticks.forget(node_run_id);
+            }
             for latest in holds.latest_tick_of_the_beat_by_depth.values_mut() {
                 // Its frames are counted anew by the worker after this one, so
                 // one numbered as a frame of this worker's is not that frame.
@@ -582,30 +689,8 @@ impl FrameProgramCompilePoint {
                     *frame = 0;
                 }
             }
+            holds.work_out_which_members_share_a_collection();
         }
-        holds.counted.workers_left += 1;
-        let mut withdrawn = Vec::new();
-        for collection in holds.collecting_by_depth.values_mut() {
-            withdrawn.extend(
-                collection
-                    .ticks
-                    .extract_if(.., |tick| {
-                        tick.node_run_id == node_run_id && tick.worker_number == worker_number
-                    })
-                    .map(|tick| tick.ticket),
-            );
-        }
-        holds
-            .collecting_by_depth
-            .retain(|_, collection| !collection.ticks.is_empty());
-        holds.counted.ticks_withdrawn += withdrawn.len() as u64;
-        for ticket in withdrawn {
-            holds
-                .what_became_of_each_ticket
-                .insert(ticket, WhatBecameOfATick::Withdrawn);
-        }
-        drop(holds);
-        self.a_collection_changed.notify_all();
     }
 }
 

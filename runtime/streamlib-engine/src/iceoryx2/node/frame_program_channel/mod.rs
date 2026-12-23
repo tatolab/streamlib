@@ -351,6 +351,12 @@ impl FrameProgramChannelOfTheEngine {
         })
     }
 
+    /// Whether a delta waits to be answered, besides one being answered now;
+    /// none where the channel can't be read, which its next receive meets.
+    pub fn a_delta_waits(&self) -> bool {
+        self.delta_subscriber.has_samples().unwrap_or(false)
+    }
+
     /// Wait until the helper notified a delta, or `timeout` passed.
     #[cfg(test)]
     pub(crate) fn wait_for_a_delta_within(&self, timeout: Duration) -> Result<()> {

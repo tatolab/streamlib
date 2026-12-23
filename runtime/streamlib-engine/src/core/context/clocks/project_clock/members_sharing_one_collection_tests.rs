@@ -1,0 +1,386 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Members that feed each other in one collection of a tick: how many
+//! submissions a tick of the beat takes, whom a collection waits for, and what
+//! has it submitted without them.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use streamlib_ipc_types::FrameProgramTickAnswered;
+
+use super::collections_of_a_tick_of_the_beat::NodesOnTheBeatAndTheirLinks;
+use super::frame_program_compile_point::{FrameProgramCompilePoint, HowACollectionCompiles};
+use super::frame_program_compile_point_tests::{
+    A_TURN_COMES_WITHIN, CUTOFF, FREE_OF_THE_BARRIER, THE_FIRST_WORKER, TicksRun, answered_within,
+    each_ticks_lately, hand_in, hand_in_running, wait_until_a_tick_of_the_worker_is_collected,
+};
+use super::frame_program_ticks_submitted_together::WhenATickIsAnswered;
+
+const BEHIND_THE_BARRIER: HowACollectionCompiles = HowACollectionCompiles::ByTheLedger;
+
+/// Three members, each feeding the next, their ids in no order of their
+/// depths.
+const CHAIN: [&str; 3] = ["c_root", "a_middle", "b_leaf"];
+
+/// A project of `nodes`, each on the beat at a depth, and `links`.
+fn a_compile_point(nodes: &[(&str, u32)], links: &[(&str, &str)]) -> Arc<FrameProgramCompilePoint> {
+    let compile_point = Arc::new(FrameProgramCompilePoint::default());
+    compile_point.tell_the_nodes_on_the_beat(NodesOnTheBeatAndTheirLinks {
+        depth_of_each_node: nodes
+            .iter()
+            .map(|(node, depth)| ((*node).to_owned(), *depth))
+            .collect(),
+        links: links
+            .iter()
+            .map(|(source, destination)| ((*source).to_owned(), (*destination).to_owned()))
+            .collect(),
+    });
+    compile_point
+}
+
+fn the_chains_compile_point() -> Arc<FrameProgramCompilePoint> {
+    let [root, middle, leaf] = CHAIN;
+    a_compile_point(
+        &[(root, 0), (middle, 1), (leaf, 2)],
+        &[(root, middle), (middle, leaf)],
+    )
+}
+
+/// Hand in the tick `tick` of `node`, its helper answered already, and wait
+/// until it is in an open collection or was submitted, as the node it feeds
+/// runs only once it is answered.
+fn hand_in_answered_already(
+    compile_point: &Arc<FrameProgramCompilePoint>,
+    node: &str,
+    tick: u64,
+    how: HowACollectionCompiles,
+    ran: &TicksRun,
+) -> JoinHandle<Option<FrameProgramTickAnswered>> {
+    let already = WhenATickIsAnswered::Already;
+    let answered = Arc::new(AtomicBool::new(false));
+    let the_tick = ran.submitting_answered(node, (1, tick), already, {
+        let answered = Arc::clone(&answered);
+        move || answered.store(true, Ordering::SeqCst)
+    });
+    let handed_in = hand_in_running(compile_point, node, 1, how, the_tick);
+    let until = Instant::now() + A_TURN_COMES_WITHIN;
+    while !answered.load(Ordering::SeqCst) {
+        assert!(Instant::now() < until, "{node}'s tick never ran");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    handed_in
+}
+
+/// Run a step of the chain behind the barrier, each node running
+/// `after_the_one_before` it was answered, and take the submissions made.
+fn a_step_of_the_chain(
+    compile_point: &Arc<FrameProgramCompilePoint>,
+    tick: u64,
+    after_the_one_before: Duration,
+    ran: &TicksRun,
+) -> Vec<Vec<String>> {
+    let handed_in = CHAIN.map(|node| {
+        std::thread::sleep(after_the_one_before);
+        hand_in_answered_already(compile_point, node, tick, BEHIND_THE_BARRIER, ran)
+    });
+    for handed_in in handed_in {
+        assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
+    }
+    ran.submissions_taken()
+}
+
+/// A stepped chain of three members is one submission on every step, in the
+/// order they feed each other rather than that of their ids, and the same
+/// however long each takes to come.
+///
+/// Red with a collection to each depth: three submissions. Red with a cutoff
+/// behind the barrier: more under load than idle. Red with ticks ordered by node
+/// alone: the middle is submitted ahead of the root it reads.
+#[test]
+fn a_stepped_chain_of_three_makes_one_submission_a_step_under_load_as_idle() {
+    let compile_point = the_chains_compile_point();
+    let ran = TicksRun::default();
+    each_ticks_lately(&compile_point, &CHAIN, &ran);
+
+    for (tick, after_the_one_before) in [
+        (2, Duration::ZERO),
+        (3, CUTOFF * 2),
+        (4, Duration::ZERO),
+        (5, CUTOFF),
+    ] {
+        assert_eq!(
+            a_step_of_the_chain(&compile_point, tick, after_the_one_before, &ran),
+            [CHAIN],
+            "step {tick}, each node {after_the_one_before:?} after the one before"
+        );
+    }
+}
+
+/// Beside a steady member a tick is one submission, from the third on.
+///
+/// Red with no member expected: each tick is submitted as it comes, three
+/// submissions in all.
+#[test]
+fn members_that_ran_both_ticks_before_share_one_submission_free_of_the_barrier() {
+    let compile_point = the_chains_compile_point();
+    let ran = TicksRun::default();
+    each_ticks_lately(&compile_point, &CHAIN, &ran);
+
+    for tick in 2..=4 {
+        let free = FREE_OF_THE_BARRIER;
+        let handed_in = CHAIN.map(|node| {
+            std::thread::sleep(CUTOFF / 10);
+            hand_in_answered_already(&compile_point, node, tick, free, &ran)
+        });
+        for handed_in in handed_in {
+            assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
+        }
+        assert_eq!(ran.submissions_taken(), [CHAIN], "tick {tick}");
+    }
+}
+
+/// A steady member later than its tick's cutoff waits for the next tick, which
+/// it shares: it does not cost each tick after a cutoff and a submission.
+///
+/// Red with a tick missed at its cutoff left under way: the late member runs it
+/// after all, alone, and is late again.
+#[test]
+fn a_member_late_for_its_tick_shares_the_next() {
+    let compile_point = a_compile_point(&[("late", 0), ("prompt", 0)], &[]);
+    let ran = TicksRun::default();
+    each_ticks_lately(&compile_point, &["late", "prompt"], &ran);
+    let free = FREE_OF_THE_BARRIER;
+
+    let missed = hand_in(&compile_point, "prompt", 2, free, &ran);
+    assert!(answered_within(missed, A_TURN_COMES_WITHIN).is_some());
+    let late = hand_in_answered_already(&compile_point, "late", 2, free, &ran);
+    let next = hand_in_answered_already(&compile_point, "prompt", 3, free, &ran);
+    for handed_in in [late, next] {
+        assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
+    }
+    assert_eq!(
+        ran.submissions_taken(),
+        [vec!["prompt"], vec!["late", "prompt"]]
+    );
+}
+
+/// A member ticking every other time is waited for on no tick: neither the ones
+/// it skips nor those it runs hold the quick member's.
+///
+/// Red with a member expected once it ran the tick before: each tick it skips
+/// holds the quick member's for the cutoff.
+#[test]
+fn a_member_ticking_every_other_time_delays_no_other() {
+    let compile_point = a_compile_point(&[("quick", 0), ("skipping", 0)], &[]);
+    let ran = TicksRun::default();
+    for tick in 1..=8 {
+        let handed_in_at = Instant::now();
+        let quick = hand_in(&compile_point, "quick", tick, FREE_OF_THE_BARRIER, &ran);
+        assert!(answered_within(quick, A_TURN_COMES_WITHIN).is_some());
+        assert!(
+            handed_in_at.elapsed() < CUTOFF,
+            "tick {tick} waited {:?}",
+            handed_in_at.elapsed()
+        );
+        if tick % 2 == 0 {
+            let skipping = hand_in(&compile_point, "skipping", tick, FREE_OF_THE_BARRIER, &ran);
+            assert!(answered_within(skipping, A_TURN_COMES_WITHIN).is_some());
+        }
+    }
+    assert_eq!(compile_point.counted().compiles_at_their_cutoff, 0);
+}
+
+/// A tick answered only once it is submitted waits for no member it feeds,
+/// which can't run before its node is answered, and still waits for one at its
+/// own depth.
+///
+/// Red with every member of the collection waited for: behind the barrier the
+/// root waits for the leaf, and the leaf for the root's answer.
+#[test]
+fn a_tick_answered_once_submitted_waits_for_no_deeper_member() {
+    let compile_point = a_compile_point(
+        &[("a_root", 0), ("b_root", 0), ("leaf", 1)],
+        &[("a_root", "leaf"), ("b_root", "leaf")],
+    );
+    let ran = TicksRun::default();
+    each_ticks_lately(&compile_point, &["a_root", "b_root", "leaf"], &ran);
+
+    let first = hand_in(&compile_point, "a_root", 2, BEHIND_THE_BARRIER, &ran);
+    std::thread::sleep(CUTOFF);
+    assert!(!first.is_finished(), "it waits for the member beside it");
+    let second = hand_in(&compile_point, "b_root", 2, BEHIND_THE_BARRIER, &ran);
+    for root in [first, second] {
+        assert!(answered_within(root, A_TURN_COMES_WITHIN).is_some());
+    }
+    assert_eq!(ran.submissions_taken(), [["a_root", "b_root"]]);
+}
+
+/// A member with a second program to hand in while its worker is held by the
+/// first has the first submitted: its next delta waits on the channel, and no
+/// other member is waited for.
+///
+/// Red with the waiting delta not asked after: the worker waits for a member
+/// that waits for the second program's picture.
+#[test]
+fn a_member_s_next_delta_waiting_has_its_tick_submitted() {
+    let compile_point = the_chains_compile_point();
+    let ran = TicksRun::default();
+    each_ticks_lately(&compile_point, &CHAIN, &ran);
+    let [root, ..] = CHAIN;
+    let a_delta_waits = Arc::new(AtomicBool::new(false));
+
+    let first = {
+        let (compile_point, a_delta_waits) =
+            (Arc::clone(&compile_point), Arc::clone(&a_delta_waits));
+        let already = WhenATickIsAnswered::Already;
+        let the_tick = ran.submitting_answered(root, (1, 2), already, || {});
+        std::thread::spawn(move || {
+            compile_point.run_in_its_compile(
+                root,
+                THE_FIRST_WORKER,
+                (1, 2),
+                || BEHIND_THE_BARRIER,
+                || a_delta_waits.load(Ordering::SeqCst),
+                the_tick,
+            );
+        })
+    };
+    wait_until_a_tick_of_the_worker_is_collected(&compile_point, root, THE_FIRST_WORKER);
+    std::thread::sleep(CUTOFF);
+    assert!(!first.is_finished(), "it waits for the members it feeds");
+    a_delta_waits.store(true, Ordering::SeqCst);
+
+    answered_within(first, A_TURN_COMES_WITHIN);
+    assert_eq!(ran.submissions_taken(), [[root]]);
+}
+
+/// Red with a member's second tick joining the collection its first is in: the
+/// two are one submission, which the first waits for the second to join.
+#[test]
+fn a_member_s_second_tick_opens_the_next_collection() {
+    let compile_point = the_chains_compile_point();
+    let ran = TicksRun::default();
+    each_ticks_lately(&compile_point, &CHAIN, &ran);
+    let [root, ..] = CHAIN;
+
+    let first = hand_in_answered_already(&compile_point, root, 2, BEHIND_THE_BARRIER, &ran);
+    let second = hand_in_answered_already(&compile_point, root, 3, BEHIND_THE_BARRIER, &ran);
+    assert!(answered_within(first, A_TURN_COMES_WITHIN).is_some());
+    assert!(!second.is_finished(), "it waits for the members it feeds");
+    compile_point.compile_each_collection_the_rest_of_whose_members_finished_the_step(|_| true);
+    assert!(answered_within(second, A_TURN_COMES_WITHIN).is_some());
+    assert_eq!(ran.submissions_taken(), [[root], [root]]);
+}
+
+/// Something outside a collection that needs what it writes has it submitted
+/// without the members it waits for, as a CPU reader of a picture does.
+///
+/// Red with nothing to ask: the reader waits for a member that may wait for the
+/// reader.
+#[test]
+fn a_collection_something_outside_waits_for_is_submitted_at_once() {
+    let compile_point = the_chains_compile_point();
+    let ran = TicksRun::default();
+    each_ticks_lately(&compile_point, &CHAIN, &ran);
+    let [root, ..] = CHAIN;
+    let (send_what_submits_it, what_submits_it) = std::sync::mpsc::channel();
+    let submits = ran.submitting_answered(root, (1, 2), WhenATickIsAnswered::Already, || {});
+
+    let handed_in = hand_in_running(&compile_point, root, 1, BEHIND_THE_BARRIER, move |turn| {
+        send_what_submits_it
+            .send(turn.what_submits_its_compile())
+            .expect("the test takes it");
+        submits(turn)
+    });
+    let what_submits_it = what_submits_it
+        .recv_timeout(A_TURN_COMES_WITHIN)
+        .expect("the tick runs");
+    std::thread::sleep(CUTOFF);
+    assert!(
+        !handed_in.is_finished(),
+        "it waits for the members it feeds"
+    );
+    let collection = what_submits_it.upgrade().expect("the collection is open");
+    for _ in 0..2 {
+        collection.have_the_reserved_write_submitted_now();
+    }
+
+    assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
+    assert_eq!(ran.submissions_taken(), [[root]]);
+}
+
+/// A member fed by a node off the GPU is in the next collection, so the one its
+/// producer is in never waits for it: that node reads the producer's picture
+/// before the member can run.
+///
+/// Red with one collection for every member: the producer waits for the member,
+/// and the node between them for the producer's submission.
+#[test]
+fn a_member_past_a_node_off_the_gpu_is_never_waited_for() {
+    let compile_point = a_compile_point(
+        &[("root", 0), ("reader", 1), ("leaf", 2)],
+        &[("root", "reader"), ("reader", "leaf")],
+    );
+    let ran = TicksRun::default();
+    each_ticks_lately(&compile_point, &["root", "leaf"], &ran);
+
+    for node in ["root", "leaf"] {
+        let handed_in = hand_in_answered_already(&compile_point, node, 2, BEHIND_THE_BARRIER, &ran);
+        assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
+    }
+    assert_eq!(ran.submissions_taken(), [["root"], ["leaf"]]);
+}
+
+/// A member whose own code waits for its producer's picture where nothing tells
+/// the engine so holds the step for the longest wait once: from then on its
+/// ticks are collected apart, until the graph changes.
+///
+/// Red without the longest wait: the step never ends. Red with the member not
+/// given a collection of its own: each step is held for it.
+#[test]
+fn a_member_waited_for_too_long_holds_one_step_and_no_later_one() {
+    const LONGEST_WAIT: Duration = Duration::from_millis(100);
+    let compile_point = the_chains_compile_point();
+    compile_point.wait_behind_the_barrier_at_most(LONGEST_WAIT);
+    let ran = TicksRun::default();
+    each_ticks_lately(&compile_point, &CHAIN, &ran);
+    let [root, middle, leaf] = CHAIN;
+    let run_the_ledger_until = |handed_in: &JoinHandle<_>| {
+        let until = Instant::now() + A_TURN_COMES_WITHIN;
+        while !handed_in.is_finished() {
+            assert!(Instant::now() < until, "the step is held for good");
+            compile_point
+                .compile_each_collection_the_rest_of_whose_members_finished_the_step(|_| false);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+
+    for tick in 2..=4 {
+        let the_first_two = [root, middle].map(|node| {
+            hand_in_answered_already(&compile_point, node, tick, BEHIND_THE_BARRIER, &ran)
+        });
+        for handed_in in the_first_two {
+            run_the_ledger_until(&handed_in);
+            assert!(handed_in.join().unwrap().is_some());
+        }
+        let last = hand_in_answered_already(&compile_point, leaf, tick, BEHIND_THE_BARRIER, &ran);
+        run_the_ledger_until(&last);
+        assert!(last.join().unwrap().is_some());
+        assert_eq!(
+            ran.submissions_taken(),
+            [vec![root, middle], vec![leaf]],
+            "step {tick}"
+        );
+        assert_eq!(
+            compile_point
+                .counted()
+                .compiles_having_waited_too_long_for_a_member,
+            1,
+            "step {tick}"
+        );
+    }
+}

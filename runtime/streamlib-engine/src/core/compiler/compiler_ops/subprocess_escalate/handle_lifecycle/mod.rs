@@ -342,16 +342,6 @@ pub(crate) struct EscalateHandleRegistry {
 }
 
 impl EscalateHandleRegistry {
-    /// Hold this helper's buffers against every other draw and rewrite of
-    /// theirs until the guard drops, with the host copies of their index
-    /// buffers. Recovers from poisoning: a copy is written whole by one
-    /// refill's copy, which cannot panic part way.
-    pub(crate) fn hold_the_helper_buffers(&self) -> MutexGuard<'_, HelperBuffersReadOrWritten> {
-        self.helper_buffers_read_or_written
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
     /// Whether a draw or a rewrite holds this helper's buffers now.
     #[cfg(test)]
     pub(crate) fn helper_buffers_are_held(&self) -> bool {

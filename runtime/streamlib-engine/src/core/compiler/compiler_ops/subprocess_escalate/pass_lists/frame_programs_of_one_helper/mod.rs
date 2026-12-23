@@ -43,9 +43,11 @@ use crate::iceoryx2::{
 mod answers_of_the_ticks_that_ran;
 mod gpu_times_an_answer_carries;
 mod tick_read_from_a_delta;
+mod what_submits_the_tick_under_way;
 
 use answers_of_the_ticks_that_ran::{AnswerOfOneTick, TicksFailedOnceAnswered};
 use tick_read_from_a_delta::{TickOfTheDelta, tick_of_the_delta};
+use what_submits_the_tick_under_way::WhatSubmitsTheTickUnderWay;
 
 /// The frame programs one helper declared under a name, by id, and the
 /// names each holds textures under, which one program's re-declaration lets
@@ -55,6 +57,7 @@ pub(crate) struct FrameProgramsOfOneHelper {
     by_program_id: Mutex<HashMap<u64, Arc<Mutex<FrameProgramRetained>>>>,
     names_held_by_program_id: Mutex<HashMap<u64, Vec<String>>>,
     ticks_failed_once_answered: TicksFailedOnceAnswered,
+    submits_the_tick_under_way: WhatSubmitsTheTickUnderWay,
 }
 
 /// One retained program: the declaration its ticks run, the one installed at
@@ -177,6 +180,17 @@ impl FrameProgramsOfOneHelper {
         let program = self.program(program_id).expect("the program is kept");
         let _held = locked(&program);
         while_held()
+    }
+
+    /// Lock `held_by_a_tick`, which a tick of the helper holds until it is
+    /// submitted, for another request of the helper: the tick is submitted
+    /// without the members its compile waits for.
+    pub(crate) fn lock_what_a_tick_holds<'held, Held>(
+        &self,
+        held_by_a_tick: &'held Mutex<Held>,
+    ) -> MutexGuard<'held, Held> {
+        self.submits_the_tick_under_way
+            .lock_what_it_holds(held_by_a_tick)
     }
 
     /// Let go of every program, as the helper's teardown does.
@@ -367,7 +381,7 @@ fn retain_a_declaration(
             .map(|kept| (latest, kept))
     });
     if let Some((latest, kept)) = &kept {
-        let kept = locked(kept);
+        let kept = programs.lock_what_a_tick_holds(kept);
         let latest_declaration = kept.pending.as_ref().or(kept.current.as_ref());
         if let Some(latest_declaration) = latest_declaration
             && latest_declaration.epoch == latest.epoch
@@ -392,7 +406,7 @@ fn retain_a_declaration(
     let reply = reply_naming(numbered.program_id, &declaration, channel);
     match kept {
         Some((_, kept)) => {
-            let mut kept = locked(&kept);
+            let mut kept = programs.lock_what_a_tick_holds(&kept);
             if let Some(current) = &kept.current {
                 let mut names = current.resolved.names_the_engine_holds_textures_under();
                 for name in declaration.resolved.names_held_under() {
@@ -588,7 +602,7 @@ pub(crate) fn run_a_frame_program_tick(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     delta: &FrameProgramDelta,
-    turn: FrameProgramTickTurnToSubmit,
+    turn: FrameProgramTickTurnToSubmit<'_>,
     answer_at_its_collection: &mut dyn FnMut(&FrameProgramTickAnswered),
 ) -> FrameProgramTickAnswered {
     let host_waits = registry.counting_this_threads_host_waits_on_gpu_work();
@@ -627,19 +641,20 @@ fn the_tick_answered(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     delta: &FrameProgramDelta,
-    turn: FrameProgramTickTurnToSubmit,
+    turn: FrameProgramTickTurnToSubmit<'_>,
     answer_at_its_collection: &mut dyn FnMut(FrameProgramTickAnswered),
 ) -> FrameProgramTickAnswered {
     let answer =
         |outcome| FrameProgramTickAnswered::of(delta.program_id, delta.epoch, delta.tick, outcome);
     let refused =
         |refusal: DeltaRefused| refusal.written_into(answer(FrameProgramTickOutcome::Refused));
-    let Some(program) = registry
-        .frame_programs_of_the_helper()
-        .program(delta.program_id)
-    else {
+    let programs = registry.frame_programs_of_the_helper();
+    let Some(program) = programs.program(delta.program_id) else {
         return refused_naming_no_program(delta);
     };
+    programs
+        .submits_the_tick_under_way
+        .note(turn.what_submits_its_compile());
     let mut program = locked(&program);
     if program
         .pending
@@ -680,9 +695,7 @@ fn the_tick_answered(
         )));
     }
     *latest_tick = Some(delta.tick);
-    let ticks_failed_once_answered = &registry
-        .frame_programs_of_the_helper()
-        .ticks_failed_once_answered;
+    let ticks_failed_once_answered = &programs.ticks_failed_once_answered;
     if ticks_failed_once_answered.take_the_refusal_of_the_next_tick() {
         return with_the_latest_epoch(refused(DeltaRefused::naming_nothing(
             FrameProgramTickRefusal::RunRefused,

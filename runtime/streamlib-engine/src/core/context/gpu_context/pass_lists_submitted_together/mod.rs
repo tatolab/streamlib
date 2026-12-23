@@ -22,6 +22,7 @@ mod pass_list_prepared;
 
 use super::*;
 
+use std::sync::Weak;
 use std::time::Instant;
 
 use super::batch_descriptor_sets::{LatestSubmissionPerBatchDescriptorSet, WhatABatchWaitsFor};
@@ -34,10 +35,10 @@ use super::render_graph_compile::{
 };
 use super::render_graph_of_the_lowered_passes::StatesTheListsBeforeLeave;
 use super::values_reserved_by_a_pass_list::{
-    AnsweredOnceItsValuesAreReserved, PassListToBeSubmitted, ValuesReservedByAPassList,
+    AnswersOnceItsValuesAreReserved, PassListToBeSubmitted, ValuesReservedByAPassList,
 };
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
-    SurfaceCompletionSignaled, hold_readers_back_while_submitting,
+    HasAReservedWriteSubmitted, SurfaceCompletionSignaled, hold_readers_back_while_submitting,
 };
 use crate::vulkan::rhi::{
     ARecordingSubmittedWithOthers, RhiCommandRecorder, submit_each_recording_with_the_others,
@@ -102,7 +103,14 @@ impl GpuContext {
         passes: Vec<LoweredPassNamed>,
         compiles_kept: Option<&RenderGraphCompilesKept>,
     ) -> PassListPrepared {
-        self.prepare_the_lowered_passes_answered_once_reserved(passes, compiles_kept, None)
+        let submitted_by_the_test =
+            Weak::<super::one_pass_over_a_surface_test_fixture::SubmittedByTheTest>::new();
+        self.prepare_the_lowered_passes_answered_once_reserved(
+            passes,
+            compiles_kept,
+            &(submitted_by_the_test as Weak<dyn HasAReservedWriteSubmitted>),
+            None,
+        )
     }
 
     /// Prepare `passes` to be submitted with the other pass lists of their
@@ -115,9 +123,10 @@ impl GpuContext {
     /// waits for nothing: it is recorded once the rest are submitted. Lets go
     /// first of every earlier list's holds whose submission has completed. A
     /// list of a retained program is planned through the compiles it keeps,
-    /// `compiles_kept`.
+    /// `compiles_kept`. `submits_its_compile` has it submitted where something
+    /// outside its compile waits for a slot or a value it reserved.
     ///
-    /// `answered` runs between the reservation of the list's slots and its
+    /// `answers` runs between the reservation of the list's slots and its
     /// recording where the value of each surface it writes is reserved then:
     /// not for a list left until the rest are submitted, one to be planned
     /// again, or one a value can't be reserved for, which takes its values as
@@ -126,7 +135,8 @@ impl GpuContext {
         &self,
         passes: Vec<LoweredPassNamed>,
         compiles_kept: Option<&RenderGraphCompilesKept>,
-        answered: Option<AnsweredOnceItsValuesAreReserved<'_>>,
+        submits_its_compile: &Weak<dyn HasAReservedWriteSubmitted>,
+        answers: Option<AnswersOnceItsValuesAreReserved<'_>>,
     ) -> PassListPrepared {
         self.let_go_of_pass_list_holds_whose_submission_completed();
         let started = Instant::now();
@@ -136,7 +146,12 @@ impl GpuContext {
                 ValuesReservedByAPassList::default(),
             )
         } else {
-            match self.record_the_passes_outside_the_lock(&passes, compiles_kept, answered) {
+            match self.record_the_passes_outside_the_lock(
+                &passes,
+                compiles_kept,
+                submits_its_compile,
+                answers,
+            ) {
                 Ok(prepared) => prepared,
                 Err(refusal) => (
                     HowAPassListWasPrepared::Refused(refusal),
@@ -158,13 +173,15 @@ impl GpuContext {
     /// those slots with the lock let go; left until the rest are submitted
     /// where a slot it needs is reserved by another list. Passes refused as
     /// their images stand hold their slots, unrecorded, and keep that refusal
-    /// where no slot comes free in time. The values `answered` names are
-    /// reserved under the lock the slots are, and answered once it is let go.
+    /// where no slot comes free in time. Where `answers` is to run, the values
+    /// are reserved under the lock the slots are, and it runs once that is let
+    /// go.
     fn record_the_passes_outside_the_lock(
         &self,
         passes: &[LoweredPassNamed],
         compiles_kept: Option<&RenderGraphCompilesKept>,
-        answered: Option<AnsweredOnceItsValuesAreReserved<'_>>,
+        submits_its_compile: &Weak<dyn HasAReservedWriteSubmitted>,
+        answers: Option<AnswersOnceItsValuesAreReserved<'_>>,
     ) -> Result<(HowAPassListWasPrepared, ValuesReservedByAPassList)> {
         Self::refuse_a_kernel_run_past_its_ring(passes)?;
         let plan = self.plan_the_passes_to_submit_with_others(passes, compiles_kept)?;
@@ -175,7 +192,7 @@ impl GpuContext {
                 Ok(
                     match self.free_slot_for_each_pass(latest_submissions, passes)? {
                         SlotsOfTheRingsLookedOver::Free(slots) => Ok(Some(slots)),
-                        SlotsOfTheRingsLookedOver::InUse(WhatABatchWaitsFor::AReservedSet) => {
+                        SlotsOfTheRingsLookedOver::InUse(WhatABatchWaitsFor::AReservedSet(_)) => {
                             Ok(None)
                         }
                         SlotsOfTheRingsLookedOver::InUse(running) => Err(running),
@@ -200,24 +217,24 @@ impl GpuContext {
         };
         let reserved = descriptor_sets_recorded_through(passes, &slots);
         for descriptor_set in &reserved {
-            locked.reserve(*descriptor_set);
+            locked.reserve(*descriptor_set, Weak::clone(submits_its_compile));
         }
-        let values_reserved_and_the_answer = match (&plan, answered) {
-            (PassListPlan::Planned(planned), Some(answered)) => {
+        let values_reserved_and_the_answer = match (&plan, answers) {
+            (PassListPlan::Planned(planned), Some(answers)) => {
                 ValuesReservedByAPassList::of_the_passes(
                     &mut locked,
                     passes,
                     &self.device.inner,
-                    &answered.submits_its_writes,
+                    submits_its_compile,
                 )
-                .map(|values_reserved| (planned, values_reserved, answered.answer))
+                .map(|values_reserved| (planned, values_reserved, answers))
             }
             _ => None,
         };
         drop(locked);
         let values_reserved = match values_reserved_and_the_answer {
-            Some((planned, mut values_reserved, answer)) => {
-                let where_never_submitted = answer(&PassListToBeSubmitted {
+            Some((planned, mut values_reserved, answers)) => {
+                let where_never_submitted = answers(&PassListToBeSubmitted {
                     planned,
                     values_reserved: &values_reserved,
                 });

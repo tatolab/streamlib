@@ -23,9 +23,7 @@ use super::imported_versions_leased::ImportedVersionLease;
 use super::passes_without_a_kernel::{declare_a_clear, declare_a_copy, declare_a_mip_chain_fill};
 use super::resources_of_a_list::{ResourcesOfAListResolved, resolve_the_resources_of_a_list};
 use super::selector_choices_of_a_tick::set_each_selector_to_its_choice_this_tick;
-use super::tick_answered_at_its_collection::{
-    TickToAnswerAtItsCollection, submitted_in_its_own_time,
-};
+use super::tick_answered_at_its_collection::TickToAnswerAtItsCollection;
 use super::tick_in_flight::TickInFlight;
 use super::what_a_runs_reply_names::{
     ExportedFrameOfATick, exported_frames_of, tensor_completions_of_a_run,
@@ -39,9 +37,9 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 };
 use crate::core::context::{
     A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT, AFramePastTheBudget,
-    AnsweredOnceItsValuesAreReserved, FrameProgramTickTurnToSubmit, GpuContextLimitedAccess,
+    AnswersOnceItsValuesAreReserved, FrameProgramTickTurnToSubmit, GpuContextLimitedAccess,
     GraphicsFrameAdmission, LoweredPassNamed, PassListBoundForOneSubmission, PassListHandedOff,
-    PassListSubmittedWithOthers, PassListToBeSubmitted,
+    PassListSubmittedWithOthers, PassListToBeSubmitted, WhenATickIsAnswered,
 };
 use crate::core::error::{Error, Result};
 
@@ -364,7 +362,7 @@ pub(super) fn run_one_tick(
     registry: &EscalateHandleRegistry,
     resolved: &mut FrameProgramResolved,
     mut tick: FrameProgramTick<'_>,
-    turn: FrameProgramTickTurnToSubmit,
+    turn: FrameProgramTickTurnToSubmit<'_>,
     answer_at_its_collection: Option<&mut dyn FnMut(&PassListRun)>,
 ) -> std::result::Result<OneTickAnswered, OneTickRefused> {
     let mut tick_in_flight =
@@ -499,7 +497,14 @@ pub(super) fn run_one_tick(
         &fallbacks_this_tick,
         tick.choices,
     )?;
-    let mut helper_buffers = draws.then(|| registry.hold_the_helper_buffers());
+    let hold_the_helper_buffers = || {
+        if turn.submits_with_the_rest_of_its_compile() {
+            registry.hold_the_helper_buffers_in_a_tick_of_a_compile()
+        } else {
+            registry.hold_the_helper_buffers()
+        }
+    };
+    let mut helper_buffers = draws.then(hold_the_helper_buffers);
     let mut bound = PassListBoundForOneSubmission::default();
     for (surface_id, held) in resources.held_by_the_engine {
         bound.hold_the_surface(surface_id, held);
@@ -553,7 +558,7 @@ pub(super) fn run_one_tick(
             PassKindResolvedOnce::Draw(draw) => declare_one_graphics_draw_for_a_tick(
                 host_gpu_context,
                 registry,
-                helper_buffers.get_or_insert_with(|| registry.hold_the_helper_buffers()),
+                helper_buffers.get_or_insert_with(hold_the_helper_buffers),
                 draw,
                 values.and_then(PassValuesForOneTick::of_a_draw),
                 &surface_id_of,
@@ -614,7 +619,7 @@ pub(super) fn run_one_tick(
     // its submit too, and its submission is noted as one reading each, which
     // the helper's write of one waits for.
     if !pixel_buffers_copied_out_of.is_empty() {
-        helper_buffers.get_or_insert_with(|| registry.hold_the_helper_buffers());
+        helper_buffers.get_or_insert_with(hold_the_helper_buffers);
     }
     // A pixel buffer whose memory the helper handed out as a raw handle may be
     // written while the list reads it, so such a list is answered only once it
@@ -670,19 +675,22 @@ pub(super) fn run_one_tick(
                 ))
             }
         });
-        let answered = answer_the_run
+        let answers = answer_the_run
             .as_mut()
-            .map(|answer| AnsweredOnceItsValuesAreReserved {
-                submits_its_writes: submitted_in_its_own_time(),
-                answer,
-            });
+            .map(|answers| answers as AnswersOnceItsValuesAreReserved<'_>);
         let prepared = host_gpu_context.prepare_the_lowered_passes_answered_once_reserved(
             passes,
             compiles_kept.as_ref(),
-            answered,
+            &turn.what_submits_its_compile(),
+            answers,
         );
+        let is_answered = if answered_after.is_some() {
+            WhenATickIsAnswered::Already
+        } else {
+            WhenATickIsAnswered::OnceSubmitted
+        };
         let PassListSubmittedWithOthers { passes, in_flight } = turn
-            .submitting_with_the_rest_of_its_compile(prepared, |prepared| {
+            .submitting_with_the_rest_of_its_compile(prepared, is_answered, |prepared| {
                 host_gpu_context.submit_the_pass_lists_prepared_together(prepared)
             });
         if let Some(answered_after) = answered_after {

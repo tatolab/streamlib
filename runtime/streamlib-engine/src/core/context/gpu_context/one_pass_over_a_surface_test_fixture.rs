@@ -13,7 +13,7 @@ use super::pass_lists_in_flight::PassListInFlight;
 use super::pass_lists_submitted_together::PassListPrepared;
 use super::pass_lowering::{LoweredPassNamed, SurfaceHeldByTheEngine};
 use super::values_reserved_by_a_pass_list::RunsWhereNeverSubmitted;
-use super::{AnsweredOnceItsValuesAreReserved, GpuContext, PassListToBeSubmitted};
+use super::{GpuContext, PassListToBeSubmitted};
 use crate::core::Result;
 use crate::core::context::pass_declaration::{
     AccessUsage, ClearValue, ComputePass, DeclaredKernel, DeclaredTextureDescriptor,
@@ -69,7 +69,7 @@ const A_WRITE_IS_SUBMITTED_WITHIN: std::time::Duration = std::time::Duration::fr
 const A_READBACK_WAITS_AT_MOST_NS: u64 = 30_000_000_000;
 
 /// A list no one but the test submits, whoever asks.
-enum SubmittedByTheTest {}
+pub(super) enum SubmittedByTheTest {}
 
 impl HasAReservedWriteSubmitted for SubmittedByTheTest {
     fn have_the_reserved_write_submitted_now(&self) {
@@ -546,10 +546,8 @@ impl OnePassOverASurface {
         self.gpu.prepare_the_lowered_passes_answered_once_reserved(
             std::mem::take(&mut self.lowered),
             None,
-            Some(AnsweredOnceItsValuesAreReserved {
-                submits_its_writes: Weak::<SubmittedByTheTest>::new(),
-                answer: answered,
-            }),
+            &(Weak::<SubmittedByTheTest>::new() as Weak<dyn HasAReservedWriteSubmitted>),
+            Some(answered),
         )
     }
 

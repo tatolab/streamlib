@@ -3,11 +3,9 @@
 
 //! The frame programs of a project's GPU nodes on the beat, each ticked over
 //! its own helper's channel, compiled at the project clock's one compile
-//! point: ticks of members at one depth are compiled together, in node
-//! order, and a member whose helper is gone holds no other member's tick
-//! past its cutoff.
+//! point: ticks of members of one collection are submitted together, and a
+//! member whose helper is gone holds no other member's tick past its cutoff.
 
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -26,7 +24,10 @@ use crate::core::compiler::compiler_ops::subprocess_bridge::{
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_sandbox_test_fixture::a_gpu;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseFrameProgramRetained;
-use crate::core::context::{HowACollectionCompiles, ProjectBeat, ProjectClock, ProjectClockSpec};
+use crate::core::context::{
+    HowACollectionCompiles, NodesOnTheBeatAndTheirLinks, ProjectBeat, ProjectClock,
+    ProjectClockSpec,
+};
 use crate::iceoryx2::{
     FrameProgramChannelServiceNames, FrameProgramDelta, FrameProgramTickAnswered,
     FrameProgramTickOutcome,
@@ -54,13 +55,23 @@ impl ProjectWithNodesOnTheBeat {
     /// A project whose clock runs free of the step barrier, with `depths`
     /// placed on its beat.
     pub(super) fn running_free(depths: &[(&str, u32)]) -> Self {
-        Self::run_by(a_clock_with_on_its_beat(ProjectClockSpec::real(), depths))
+        Self::run_by(a_clock_with_on_its_beat(
+            ProjectClockSpec::real(),
+            depths,
+            &[],
+        ))
     }
 
     /// A project stepping behind the step barrier, with `depths` placed on its
     /// beat: a collection compiles once every member is in, or by the ledger.
     pub(super) fn stepping(depths: &[(&str, u32)]) -> Self {
-        Self::run_by(a_stepped_clock_with_on_its_beat(depths))
+        Self::stepping_with_links(depths, &[])
+    }
+
+    /// [`Self::stepping`], its nodes joined by `links`, each from a source to a
+    /// destination.
+    pub(super) fn stepping_with_links(depths: &[(&str, u32)], links: &[(&str, &str)]) -> Self {
+        Self::run_by(a_clock_with_on_its_beat(a_stepped_clock(), depths, links))
     }
 
     /// Have the compile point compile each collection the rest of whose
@@ -333,30 +344,41 @@ pub(super) fn a_helper_and_its_worker(
     (helper, worker)
 }
 
+/// A clock stepping behind the step barrier.
+fn a_stepped_clock() -> ProjectClockSpec {
+    ProjectClockSpec::Stepped {
+        step_ns: 16_666_667,
+        pace: None,
+        stop_after_steps: None,
+    }
+}
+
 /// A clock stepping behind the step barrier, with `depths` placed on its
 /// beat: a collection compiles once every member is in, or by the ledger.
 pub(super) fn a_stepped_clock_with_on_its_beat(depths: &[(&str, u32)]) -> Arc<ProjectClock> {
-    a_clock_with_on_its_beat(
-        ProjectClockSpec::Stepped {
-            step_ns: 16_666_667,
-            pace: None,
-            stop_after_steps: None,
-        },
-        depths,
-    )
+    a_clock_with_on_its_beat(a_stepped_clock(), depths, &[])
 }
 
-/// A clock running as `spec` says, with `depths` placed on its beat.
-fn a_clock_with_on_its_beat(spec: ProjectClockSpec, depths: &[(&str, u32)]) -> Arc<ProjectClock> {
+/// A clock running as `spec` says, with `depths` placed on its beat, joined by
+/// `links`.
+fn a_clock_with_on_its_beat(
+    spec: ProjectClockSpec,
+    depths: &[(&str, u32)],
+    links: &[(&str, &str)],
+) -> Arc<ProjectClock> {
     let project_clock = Arc::new(ProjectClock::starting_now(spec));
     project_clock
         .frame_program_compile_point()
-        .tell_the_depths_on_the_beat(
-            depths
+        .tell_the_nodes_on_the_beat(NodesOnTheBeatAndTheirLinks {
+            depth_of_each_node: depths
                 .iter()
                 .map(|(node, depth)| ((*node).to_owned(), *depth))
-                .collect::<BTreeMap<_, _>>(),
-        );
+                .collect(),
+            links: links
+                .iter()
+                .map(|(source, destination)| ((*source).to_owned(), (*destination).to_owned()))
+                .collect(),
+        });
     project_clock
 }
 
@@ -372,19 +394,14 @@ pub(super) fn comes_to_hold(within: Duration, holds: impl Fn() -> bool) -> bool 
     true
 }
 
-/// Have each of `members` tick twice, together, on `project`'s clock, the
-/// ledger compiling each collection as it opens rather than at a cutoff, so
-/// each is a member expected in the collections after.
-pub(super) fn each_ticks_twice_together(
-    project: &ProjectWithNodesOnTheBeat,
-    members: &[&MemberOnTheBeat],
-) {
+/// Have each of `members`, every node of its project handing ticks in, tick
+/// twice, together, so each is a member expected in the collections after.
+pub(super) fn each_ticks_twice_together(members: &[&MemberOnTheBeat]) {
     for tick in 1..=2 {
         let ticking: Vec<_> = members
             .iter()
             .map(|member| member.tick_on_its_thread(tick, RED))
             .collect();
-        project.compile_until_each_is_answered(&ticking, true);
         for ticking in ticking {
             assert_it_ran(&ticking.join().unwrap().1);
         }
@@ -427,7 +444,7 @@ fn members_on_the_beat_are_compiled_at_the_clocks_compile_point() {
     let render = MemberOnTheBeat::of("a_render", &project);
     let grade = MemberOnTheBeat::of("b_grade", &project);
 
-    each_ticks_twice_together(&project, &[&render, &grade]);
+    each_ticks_twice_together(&[&render, &grade]);
     let compile_point = project.clock.frame_program_compile_point();
     let before = compile_point.counted();
 
@@ -478,22 +495,24 @@ fn a_killed_member_helper_delays_no_tick_past_its_cutoff() {
     let compile_point = project.clock.frame_program_compile_point();
     let killed = MemberOnTheBeat::of("killed", &project);
     let live = MemberOnTheBeat::of("live", &project);
-    each_ticks_twice_together(&project, &[&killed, &live]);
+    each_ticks_twice_together(&[&killed, &live]);
 
     // The killed member's helper stalls for a tick.
     let before_the_first_tick_alone = compile_point.counted();
     assert_it_ran(&live.tick_on_its_thread(3, GREEN).join().unwrap().1);
     let after_the_first_tick_alone = compile_point.counted();
-    // It ticks once more, so it is still expected as it is killed.
-    for ticking in [
-        killed.tick_on_its_thread(4, GREEN),
-        live.tick_on_its_thread(4, GREEN),
-    ] {
-        assert_it_ran(&ticking.join().unwrap().1);
+    // It ticks twice more, so it is expected again as it is killed.
+    for tick in 4..=5 {
+        for ticking in [
+            killed.tick_on_its_thread(tick, GREEN),
+            live.tick_on_its_thread(tick, GREEN),
+        ] {
+            assert_it_ran(&ticking.join().unwrap().1);
+        }
     }
     killed.worker.tear_the_bridge_down();
     let before_once_it_left = compile_point.counted();
-    assert_it_ran(&live.tick_on_its_thread(5, GREEN).join().unwrap().1);
+    assert_it_ran(&live.tick_on_its_thread(6, GREEN).join().unwrap().1);
     let once_it_left = compile_point.counted();
 
     assert_eq!(
@@ -530,7 +549,7 @@ fn a_member_submits_only_with_the_rest_of_its_compile() {
     let compile_point = project.clock.frame_program_compile_point();
     let held = MemberOnTheBeat::of("a_held", &project);
     let free = MemberOnTheBeat::of("b_free", &project);
-    each_ticks_twice_together(&project, &[&held, &free]);
+    each_ticks_twice_together(&[&held, &free]);
     let compiled_before = compile_point.counted();
     let waited_before = compile_point.ticks_that_waited_for_the_rest_of_their_compile();
 
@@ -590,7 +609,7 @@ fn the_lists_of_the_members_of_one_compile_go_to_the_queue_in_one_submission() {
     let project = ProjectWithNodesOnTheBeat::stepping(&[("a_first", 0), ("b_second", 0)]);
     let first = MemberOnTheBeat::of("a_first", &project);
     let second = MemberOnTheBeat::of("b_second", &project);
-    each_ticks_twice_together(&project, &[&first, &second]);
+    each_ticks_twice_together(&[&first, &second]);
     let host = first.helper.sandbox.host_inner();
     let compile_point = project.clock.frame_program_compile_point();
 
@@ -654,6 +673,7 @@ fn a_tick_is_skipped_whole_while_the_budget_of_earlier_ticks_runs() {
     let project = ProjectWithNodesOnTheBeat::run_by(a_clock_with_on_its_beat(
         one_tick_a_second(),
         &[("near", 0), ("far", 0)],
+        &[],
     ));
     let [near, far] = ["near", "far"].map(|node| {
         MemberOnTheBeat::drawing(
@@ -662,7 +682,7 @@ fn a_tick_is_skipped_whole_while_the_budget_of_earlier_ticks_runs() {
             a_draw_handed_off_at_its_submit_through_a_ring_of(TICKS as u32),
         )
     });
-    each_ticks_twice_together(&project, &[&near, &far]);
+    each_ticks_twice_together(&[&near, &far]);
     let host = near.helper.sandbox.host_inner();
     let budget = host.graphics_frames_in_flight_budget();
     let may_be_running = budget.frames_each_node_may_have_in_flight();
@@ -724,13 +744,14 @@ fn a_project_at_its_budget_skips_no_tick_of_another_project() {
         let project = ProjectWithNodesOnTheBeat::run_by(a_clock_with_on_its_beat(
             one_tick_a_second(),
             &[(node, 0)],
+            &[],
         ));
         let member = MemberOnTheBeat::drawing(
             node,
             &project,
             a_draw_handed_off_at_its_submit_through_a_ring_of(TICKS as u32),
         );
-        each_ticks_twice_together(&project, &[&member]);
+        each_ticks_twice_together(&[&member]);
         (project, member)
     });
     let busy_host = busy.1.helper.sandbox.host_inner();
@@ -810,7 +831,7 @@ fn a_worker_whose_helper_was_given_up_on_as_it_ticked_holds_no_teardown() {
         })
     });
     let staying = MemberOnTheBeat::of("staying", &project);
-    each_ticks_twice_together(&project, &[&leaving, &staying]);
+    each_ticks_twice_together(&[&leaving, &staying]);
     let compiled_before = project.clock.frame_program_compile_point().counted();
 
     the_next_tick_pauses.store(true, Ordering::Release);

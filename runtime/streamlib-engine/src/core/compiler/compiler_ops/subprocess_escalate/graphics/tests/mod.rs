@@ -65,6 +65,8 @@ mod a_checkout_is_answered_once_its_surface_is_written_tests;
 #[cfg(target_os = "macos")]
 mod a_checkout_of_an_acquired_texture_waits_for_its_write_tests;
 #[cfg(target_os = "linux")]
+mod a_collection_submitted_for_what_waits_on_it_tests;
+#[cfg(target_os = "linux")]
 mod a_copy_or_a_mip_chain_fill_alone_is_answered_at_its_submit_tests;
 #[cfg(target_os = "linux")]
 mod a_depth_target_only_tested_tests;

@@ -5,7 +5,6 @@
 //! list is recorded and submitted with the rest of its compile: what such a
 //! tick may touch, and the frames its answer names.
 
-use std::sync::Weak;
 use std::time::Duration;
 
 use super::linux_and_macos::PassListRun;
@@ -14,7 +13,6 @@ use super::what_a_runs_reply_names::{
     ExportedFrameOfATick, exported_frames_of, value_on_the_texture_left_as,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseTextureLayoutAfterTheRun;
-use crate::core::context::texture_pools_and_rings::surface_completion_timeline::HasAReservedWriteSubmitted;
 use crate::core::context::{
     LoweredPassNamed, PassListTimes, PassListToBeSubmitted, TextureRegistration,
 };
@@ -128,19 +126,4 @@ impl PassListRun {
             tensor_completions_after_the_run: Vec::new(),
         }
     }
-}
-
-/// A compile no reader outside it has submitted sooner: it is submitted once
-/// each of its members handed its list in, or its cutoff passed.
-enum SubmittedInItsOwnTime {}
-
-impl HasAReservedWriteSubmitted for SubmittedInItsOwnTime {
-    fn have_the_reserved_write_submitted_now(&self) {
-        match *self {}
-    }
-}
-
-/// What submits the reserved writes of a tick answered at its collection.
-pub(super) fn submitted_in_its_own_time() -> Weak<dyn HasAReservedWriteSubmitted> {
-    Weak::<SubmittedInItsOwnTime>::new()
 }

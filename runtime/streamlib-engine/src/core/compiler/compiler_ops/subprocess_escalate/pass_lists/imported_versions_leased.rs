@@ -256,9 +256,9 @@ fn may_read_the_version_before(
             .holds_the_next_step_rather_than_drop()
 }
 
-/// The version a slot still awaits, and whether its writes were complete at
-/// the one look a tick takes: one still running then may be retired and
-/// signaled right after, so the tick goes by that look throughout.
+/// The version a slot still awaits, and whether its writes were complete when
+/// it was looked at: one still running then may be retired and signaled right
+/// after, so whoever picks a version goes by that one look.
 #[derive(Clone, Copy)]
 struct VersionStillAwaited<'leased> {
     awaited: &'leased ImportedVersionAwaited,

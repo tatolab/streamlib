@@ -7,7 +7,7 @@
 //! a tick never waits behind a request queued for the escalate worker.
 
 use std::panic::AssertUnwindSafe;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
@@ -83,9 +83,9 @@ pub(super) fn tear_the_frame_program_worker_down(
         if let Some(wake) = &started.wake {
             wake.wake();
         }
-        // A tick waiting in its collection is taken back, and one the worker
-        // is about to hand in is refused, so the wait below never waits on
-        // another member.
+        // A tick waiting in its collection is submitted without the members
+        // it waits for, and one the worker is about to hand in is refused, so
+        // the wait below never waits on another member.
         if let Some(ticks_of_the_node) = &started.ticks_of_the_node {
             ticks_of_the_node.leave();
         }
@@ -102,6 +102,8 @@ pub(crate) struct FrameProgramTicksOfOneNode {
     node_run_id: String,
     /// None for a node run outside a project.
     at_the_compile_point: Option<FrameProgramWorkerAtTheCompilePoint>,
+    /// The channel the worker's ticks come over, once it runs.
+    channel: Arc<OnceLock<Weak<FrameProgramChannelOfTheEngine>>>,
 }
 
 /// A worker at its project's compile point: the clock of the node's project,
@@ -131,6 +133,7 @@ impl FrameProgramTicksOfOneNode {
         Self {
             node_run_id,
             at_the_compile_point,
+            channel: Arc::default(),
         }
     }
 
@@ -182,7 +185,7 @@ impl WhatANodesFrameProgramTicksRunAgainst {
         &self,
         registry: &Arc<EscalateHandleRegistry>,
         delta: &FrameProgramDelta,
-        turn: FrameProgramTickTurnToSubmit,
+        turn: FrameProgramTickTurnToSubmit<'_>,
         handed_in_at: Instant,
         answer_at_its_collection: &mut dyn FnMut(&FrameProgramTickAnswered),
     ) -> FrameProgramTickAnswered {
@@ -229,8 +232,8 @@ impl WhatANodesFrameProgramTicksRunAgainst {
 /// run against the registry `registry` points at, each tick that runs
 /// published through `render_submissions` as one of the project's render
 /// submissions, and compiled at its project's compile point while the node
-/// is on its beat; a registry gone with its bridge, or a tick taken back as
-/// the node left, answers the delta refused for naming no program.
+/// is on its beat; a registry gone with its bridge, or a tick handed in once
+/// the node had left, answers the delta refused for naming no program.
 pub(crate) fn the_engines_frame_program_tick(
     sandbox: GpuContextLimitedAccess,
     registry: Weak<EscalateHandleRegistry>,
@@ -240,6 +243,7 @@ pub(crate) fn the_engines_frame_program_tick(
     let FrameProgramTicksOfOneNode {
         node_run_id,
         at_the_compile_point,
+        channel,
     } = ticks_of_the_node;
     let run_against = WhatANodesFrameProgramTicksRunAgainst {
         sandbox,
@@ -271,6 +275,12 @@ pub(crate) fn the_engines_frame_program_tick(
                 *worker_number,
                 (delta.program_id, delta.frame_number),
                 || project_clock.how_a_collection_of_frame_program_ticks_compiles(),
+                || {
+                    channel
+                        .get()
+                        .and_then(Weak::upgrade)
+                        .is_some_and(|channel| channel.a_delta_waits())
+                },
                 |turn| {
                     run_against.run_the_tick(
                         &registry,
@@ -338,6 +348,10 @@ pub(crate) fn start_the_frame_program_worker_at_the_first_retained_declaration(
                 let wake = channel.a_wake_of_its_worker()?;
                 #[cfg(test)]
                 let its_next_wait = channel.its_next_wait();
+                let channel = Arc::new(channel);
+                ticks_of_the_node
+                    .channel
+                    .get_or_init(|| Arc::downgrade(&channel));
                 let tick_running = Arc::clone(&started.tick_running);
                 started.thread = Some(spawn_the_frame_program_worker(
                     channel,
@@ -369,7 +383,7 @@ struct FrameProgramWorkerTicking {
 
 /// Start the worker answering each tick handed over on `channel`.
 fn spawn_the_frame_program_worker(
-    channel: FrameProgramChannelOfTheEngine,
+    channel: Arc<FrameProgramChannelOfTheEngine>,
     ticking: FrameProgramWorkerTicking,
 ) -> Result<JoinHandle<()>> {
     let node_run_id = ticking.parent_side.node_run_id.clone();

@@ -50,6 +50,8 @@ use super::texture_pools_and_rings::texture_pool::{
 mod a_pass_list_waits_for_the_list_before_it_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod batch_descriptor_sets;
+#[cfg(all(test, target_os = "linux"))]
+mod batch_descriptor_sets_tests;
 mod compute_dispatch_batches;
 mod counters_and_diagnostics;
 #[cfg(target_os = "linux")]
@@ -151,7 +153,7 @@ pub use surface_export_staging::{
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use values_reserved_by_a_pass_list::{
-    AnsweredOnceItsValuesAreReserved, PassListToBeSubmitted,
+    AnswersOnceItsValuesAreReserved, PassListToBeSubmitted,
 };
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use whether_a_batch_completed::NextBatchCompletionReadUnderTest;

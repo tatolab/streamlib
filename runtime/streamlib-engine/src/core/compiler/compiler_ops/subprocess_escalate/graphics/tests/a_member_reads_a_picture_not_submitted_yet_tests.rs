@@ -7,6 +7,7 @@
 //! stands for is reached.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use super::super::super::pass_lists::tick_test_hooks;
 use super::a_picture_handed_off_at_its_submit_tests::a_square_picture_whose_writes_signal;
@@ -16,7 +17,7 @@ use super::frame_programs_on_the_beat_compiled_at_one_point_tests::{
     a_helper_and_its_worker, assert_it_ran, comes_to_hold, send_on_a_thread,
 };
 use super::retained_frame_program_under_test::{
-    GREEN, HelperDeclaringPrograms, MAGENTA_RGBA, RED, a_delta_of, a_draw, a_draw_pass,
+    GREEN, GREEN_RGBA, HelperDeclaringPrograms, MAGENTA_RGBA, RED, a_delta_of, a_draw, a_draw_pass,
     a_fixed_square, a_program, a_surface, an_imported_texture, refusal_of,
     taking_its_color_per_frame, with_the_color,
 };
@@ -47,6 +48,22 @@ const SEEN: &str = "what-the-reader-saw";
 /// The ticks after which every slot the exporter's pool rotates through was
 /// drawn into, so a tick's plan holds as it is collected.
 const TICKS_BEFORE_THE_ONE_LOOKED_AT: u64 = 8;
+
+/// A picture a member exports.
+fn an_exported_picture() -> EscalateRequestFrameProgramResource {
+    EscalateRequestFrameProgramResource::Export(EscalateRequestExportedTexture {
+        output_pool_key: "picture".to_string(),
+        rotation_depth: 1,
+        shape: EscalateRequestTextureShapeDeclared {
+            extent_rule: a_fixed_square(SIDE),
+            format: "rgba8_unorm".to_string(),
+            usage: vec![
+                "render_attachment".to_string(),
+                "texture_binding".to_string(),
+            ],
+        },
+    })
+}
 
 /// One member of the beat, with the program it declared.
 struct MemberWithItsProgram {
@@ -86,20 +103,7 @@ impl MemberWithItsProgram {
         Self::declaring(node, project, around, |helper| {
             a_program(
                 "scene",
-                vec![EscalateRequestFrameProgramResource::Export(
-                    EscalateRequestExportedTexture {
-                        output_pool_key: "picture".to_string(),
-                        rotation_depth: 1,
-                        shape: EscalateRequestTextureShapeDeclared {
-                            extent_rule: a_fixed_square(SIDE),
-                            format: "rgba8_unorm".to_string(),
-                            usage: vec![
-                                "render_attachment".to_string(),
-                                "texture_binding".to_string(),
-                            ],
-                        },
-                    },
-                )],
+                vec![an_exported_picture()],
                 vec![a_draw_pass(taking_its_color_per_frame(a_draw(
                     &helper.paint,
                     0,
@@ -114,6 +118,15 @@ impl MemberWithItsProgram {
 
     /// The member inverting the picture each tick names into [`SEEN`].
     fn inverting_a_picture(node: &str, project: &ProjectWithNodesOnTheBeat) -> Self {
+        Self::inverting_a_picture_into(a_surface(SEEN), node, project)
+    }
+
+    /// The member inverting the picture each tick names into `target`.
+    fn inverting_a_picture_into(
+        target: EscalateRequestFrameProgramResource,
+        node: &str,
+        project: &ProjectWithNodesOnTheBeat,
+    ) -> Self {
         Self::declaring(
             node,
             project,
@@ -121,7 +134,7 @@ impl MemberWithItsProgram {
             |helper| {
                 a_program(
                     "reader",
-                    vec![an_imported_texture("rgba8_unorm"), a_surface(SEEN)],
+                    vec![an_imported_texture("rgba8_unorm"), target],
                     vec![a_draw_pass(a_draw(
                         &helper.invert,
                         1,
@@ -221,15 +234,27 @@ fn the_picture_exported_by(answered: &FrameProgramTickAnswered) -> GpuPoolSlotFr
         .gpu_pool_slot_frame()
 }
 
-/// The reader's compile is the reader alone, submitted behind the exporter's,
-/// which waits for a third member still preparing.
+/// The reader, fed by a node off the GPU too, is in the collection after the
+/// exporter's, which waits for a third member still preparing: it is submitted
+/// alone, behind the exporter's.
 ///
 /// Fail-without-fix: have a list submitted on its own signal a value past the
 /// one it reserved itself, and the reader's tick fails once it was answered.
 #[test]
 fn a_member_reading_a_picture_not_submitted_yet_is_answered_and_runs_after_it() {
-    let project =
-        ProjectWithNodesOnTheBeat::stepping(&[("a_exporter", 0), ("b_held", 0), ("c_reader", 1)]);
+    let project = ProjectWithNodesOnTheBeat::stepping_with_links(
+        &[
+            ("a_exporter", 0),
+            ("b_held", 0),
+            ("off_the_gpu", 1),
+            ("c_reader", 2),
+        ],
+        &[
+            ("a_exporter", "off_the_gpu"),
+            ("off_the_gpu", "c_reader"),
+            ("a_exporter", "c_reader"),
+        ],
+    );
     let held = MemberOnTheBeat::of("b_held", &project);
     let gpu = held.helper.sandbox.host_inner().clone();
     // A picture of an output pool carries a completion timeline only where one exports.
@@ -250,6 +275,7 @@ fn a_member_reading_a_picture_not_submitted_yet_is_answered_and_runs_after_it() 
 
     let tick = TICKS_BEFORE_THE_ONE_LOOKED_AT + 1;
     let submissions_before = gpu.queue_submission_count();
+    let waits_before = gpu.waits_of_a_batch_for_a_reserved_write();
     let (picture, held_ticking, reading, both_were_answered, value_reserved, submissions) = held
         .helper
         .registry
@@ -266,6 +292,12 @@ fn a_member_reading_a_picture_not_submitted_yet_is_answered_and_runs_after_it() 
             let picture = the_picture_exported_by(&exported);
             let reading = reader.send(reader.reading(tick, &picture));
             let both_were_answered = is_answered_in_time(&reading);
+            assert!(
+                comes_to_hold(LONGEST_A_TICK_TAKES_TO_HAND_ITS_WORK_IN, || {
+                    gpu.waits_of_a_batch_for_a_reserved_write() > waits_before
+                }),
+                "the reader is not held back for the picture's compile"
+            );
             (
                 picture,
                 held_ticking,
@@ -318,6 +350,71 @@ fn a_member_reading_a_picture_not_submitted_yet_is_answered_and_runs_after_it() 
             0
         );
     }
+}
+
+/// Three members, each drawing from the picture of the one before, on one beat:
+/// each is answered before anything is submitted, the leaf in the root's own
+/// tick, and the three go to the queue in one submission, however long each
+/// takes to come. Their ids are in no order of their depths.
+///
+/// Fail-without-fix: collect each depth on its own, and a tick makes three
+/// submissions; or order one collection by node alone, and the leaf draws from
+/// a picture its own compile has yet to draw.
+#[test]
+fn a_chain_of_three_members_is_submitted_once_a_tick_under_load_as_idle() {
+    let project = ProjectWithNodesOnTheBeat::stepping_with_links(
+        &[("c_root", 0), ("b_middle", 1), ("a_leaf", 2)],
+        &[("c_root", "b_middle"), ("b_middle", "a_leaf")],
+    );
+    let gpu = project.gpu.clone();
+    // A picture of an output pool carries a completion timeline only where one exports.
+    if skip_unless_this_machine_has(
+        RigOnlyCapability::TimelineSemaphoreExport,
+        gpu.device().inner.supports_semaphore_export(),
+    ) {
+        return;
+    }
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let root = MemberWithItsProgram::exporting_a_picture("c_root", &project);
+    let (_seen, _) = a_square_picture_whose_writes_signal(&root.helper.sandbox, SEEN, SIDE);
+    let middle =
+        MemberWithItsProgram::inverting_a_picture_into(an_exported_picture(), "b_middle", &project);
+    let leaf = MemberWithItsProgram::inverting_a_picture("a_leaf", &project);
+    let submissions_of_a_tick = |tick, color, after_the_one_before| {
+        let submissions_before = gpu.queue_submission_count();
+        let run = |ticking: std::thread::JoinHandle<(Duration, FrameProgramTickAnswered)>| {
+            let answered = ticking.join().expect("the tick is answered").1;
+            assert_it_ran(&answered);
+            std::thread::sleep(after_the_one_before);
+            answered
+        };
+        let drawn = the_picture_exported_by(&run(root.send(root.painting(tick, color))));
+        let inverted = the_picture_exported_by(&run(middle.send(middle.reading(tick, &drawn))));
+        run(leaf.send(leaf.reading(tick, &inverted)));
+        for member in [&root, &middle, &leaf] {
+            member.wait_until_its_ticks_are_over();
+        }
+        gpu.queue_submission_count() - submissions_before
+    };
+    for tick in 1..=TICKS_BEFORE_THE_ONE_LOOKED_AT {
+        submissions_of_a_tick(tick, RED, Duration::ZERO);
+    }
+
+    let under_load = Duration::from_millis(60);
+    for (later, after_the_one_before) in [(1, Duration::ZERO), (2, under_load), (3, Duration::ZERO)]
+    {
+        let tick = TICKS_BEFORE_THE_ONE_LOOKED_AT + later;
+        assert_eq!(
+            submissions_of_a_tick(tick, GREEN, after_the_one_before),
+            1,
+            "tick {tick}, each member {after_the_one_before:?} after the one before"
+        );
+    }
+    leaf.helper.assert_every_pixel_of_is(
+        SEEN,
+        GREEN_RGBA,
+        "the leaf draws from the root's green through the middle's inverse of it",
+    );
 }
 
 /// The queue refuses a compile two exporters were answered ahead of: neither

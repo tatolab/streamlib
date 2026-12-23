@@ -17,18 +17,13 @@ use crate::core::context::texture_pools_and_rings::surface_completion_timeline::
     SurfaceCompletionTimeline,
 };
 
-/// How the tick of a pass list is answered once the value of each surface the
-/// list writes is reserved, before the list is recorded or submitted.
-pub(crate) struct AnsweredOnceItsValuesAreReserved<'tick> {
-    /// What has the list submitted where something outside its compile reads
-    /// or writes a surface it reserved a value on.
-    pub(crate) submits_its_writes: Weak<dyn HasAReservedWriteSubmitted>,
-    /// Called at most once, on the tick's own thread and under no lock a
-    /// submission is made under; never where a value could not be reserved.
-    /// Answers what runs where the list is never submitted after it.
-    pub(crate) answer:
-        &'tick mut dyn FnMut(&PassListToBeSubmitted<'_>) -> Option<RunsWhereNeverSubmitted>,
-}
+/// Answers the tick of a pass list once the value of each surface the list
+/// writes is reserved, before the list is recorded or submitted: called at most
+/// once, on the tick's own thread and under no lock a submission is made under;
+/// never where a value could not be reserved. Answers what runs where the list
+/// is never submitted after it.
+pub(crate) type AnswersOnceItsValuesAreReserved<'tick> =
+    &'tick mut dyn FnMut(&PassListToBeSubmitted<'_>) -> Option<RunsWhereNeverSubmitted>;
 
 /// What a tick answered ahead of its pass list's submission has run where
 /// that submission never comes, on whichever thread finds it out, before the

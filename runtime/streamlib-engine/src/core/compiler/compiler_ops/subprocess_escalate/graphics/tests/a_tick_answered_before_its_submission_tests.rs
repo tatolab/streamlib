@@ -64,7 +64,7 @@ fn two_members_of_one_compile() -> (ProjectWithNodesOnTheBeat, MemberOnTheBeat, 
         a_draw_handed_off_at_its_submit_through_a_ring_of(4),
     );
     let held = MemberOnTheBeat::of("b_held", &project);
-    each_ticks_twice_together(&project, &[&early, &held]);
+    each_ticks_twice_together(&[&early, &held]);
     early.wait_until_its_ticks_are_over();
     (project, early, held)
 }
