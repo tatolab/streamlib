@@ -85,11 +85,11 @@ struct FrameProgramOfOneEpoch {
 }
 
 /// A tick that ran, by the batch it submitted, the tick's number and the
-/// place of each pass it ran.
+/// place of each pass it ran, as [`PassListRun::passes_run`] names them.
 struct TickAwaitingItsGpuTimes {
     batch_number: u64,
     tick: u64,
-    passes_run: Vec<usize>,
+    passes_run: Vec<Option<usize>>,
 }
 
 /// The ticks whose GPU times one program keeps waiting for, at most: a
@@ -391,8 +391,8 @@ fn retain_a_declaration(
             if let Some(current) = &kept.current {
                 let mut names = current.resolved.names_the_engine_holds_textures_under();
                 for name in declaration.resolved.names_held_under() {
-                    if !names.iter().any(|held| held == name) {
-                        names.push(name.to_string());
+                    if !names.iter().any(|held| *held == name) {
+                        names.push(name.into_owned());
                     }
                 }
                 programs.hold_the_names_of_a_pending_declaration(numbered.program_id, names);
@@ -447,8 +447,8 @@ fn refuse_a_name_a_one_shot_holds(
     let programs = registry.frame_programs_of_the_helper();
     let held_for_the_helper = registry.locked_one_off_acquisitions_held_for_the_helper();
     for name in resolved.names_held_under() {
-        if held_for_the_helper.holds_textures_for_its_pass_lists_under(name)
-            && !programs.a_program_holds_textures_under(name)
+        if held_for_the_helper.holds_textures_for_its_pass_lists_under(&name)
+            && !programs.a_program_holds_textures_under(&name)
         {
             return Err(Error::GpuError(format!(
                 "`{name}` names textures the engine holds for a one-shot of this node; a \
@@ -468,7 +468,7 @@ pub(super) fn refuse_a_name_a_retained_program_holds(
 ) -> Result<()> {
     let programs = registry.frame_programs_of_the_helper();
     for name in resolved.names_held_under() {
-        if programs.a_program_holds_textures_under(name) {
+        if programs.a_program_holds_textures_under(&name) {
             return Err(Error::GpuError(format!(
                 "`{name}` names textures a retained frame program of this node holds; a \
                  retained program and a one-shot never share a name"
@@ -787,7 +787,8 @@ fn the_tick_answered(
 /// viewport and scissor [`why_a_viewport_and_scissor_are_refused`] refuses
 /// over its render area; for an imported frame no claim table here
 /// publishes, one retired since, one its producer has since rehanded, or
-/// one of a kind, format or usage other than its slot's; and for an extent
+/// one of a kind, format or usage other than its slot's, a pixel buffer a slot
+/// of a texture samples through a copy apart; and for an extent
 /// the program cannot follow, which the tick carries for [`run_one_tick`]
 /// to follow. Each imported frame is held against its producer's reuse by
 /// the one lease on its version, taken by the first tick naming it, and the
@@ -851,14 +852,14 @@ fn tick_of_the_delta<'delta>(
             )
         });
     }
-    let (imported_surface_ids, imported_frames_claimed) = resolved
+    let (imported_frames, imported_frames_claimed) = resolved
         .imports
         .iter()
         .zip(&version_each_slot_reads)
-        .filter_map(|((place, _), named)| {
+        .filter_map(|((place, expected), named)| {
             named.as_ref().map(|slot| {
                 (
-                    (*place, slot.read.surface_id.clone()),
+                    resolved.imported_frame_of_a_tick(*place, expected, &slot.read),
                     Arc::clone(&slot.read.lease),
                 )
             })
@@ -876,7 +877,7 @@ fn tick_of_the_delta<'delta>(
         enable_bits: Some(delta.pass_enabled),
         choices,
         histories_reset: delta.history_reset,
-        imported_surface_ids,
+        imported_frames,
         imported_frames_claimed,
         extent_to_follow,
     };

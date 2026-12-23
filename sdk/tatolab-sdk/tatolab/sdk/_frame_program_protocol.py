@@ -193,7 +193,10 @@ class FrameProgramDeclaration(Protocol):
         `"pixel_buffer"` or a `"storage_buffer"` as `kind` says, of `format`, for a storage buffer
         its element type such as `"float32"`, of at least `usage` for a texture, and of `shape`
         for a storage buffer, whose every frame is a tensor of that shape; passed to passes as a
-        texture this declaration names. A frame that names none for it imports nothing for it,
+        texture this declaration names. A `"texture"` that is only sampled or copied from takes a
+        pixel buffer's frame of the same pixels too, through a copy at the head of the frame, and
+        a `"pixel_buffer"` takes a texture's a copy may read, so a slot need not know which its
+        node hands on. A frame that names none for it imports nothing for it,
         and is refused, naming the pass, where a pass it runs reads it."""
         ...
 

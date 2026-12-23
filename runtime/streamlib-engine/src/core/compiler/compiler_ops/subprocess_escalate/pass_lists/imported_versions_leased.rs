@@ -36,8 +36,10 @@ use std::sync::Arc;
 use super::resources_of_a_list::ResourceKnownAtDeclaration;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionSignaled;
 use crate::core::context::{
-    FrameOfAGpuPoolSlotNotRead, GpuContextLimitedAccess, SurfaceClaimedAgainstProducerReuse,
+    FrameOfAGpuPoolSlotNotRead, GpuContext, GpuContextLimitedAccess,
+    SurfaceClaimedAgainstProducerReuse,
 };
+use crate::core::rhi::{PixelFormat, TextureFormat, TextureUsages};
 use crate::iceoryx2::{
     FrameProgramDeltaImportedSlot, FrameProgramTickRefusal, GpuPoolSlotFrameDescriptorBody,
 };
@@ -52,6 +54,9 @@ pub(super) struct ImportedVersionNamedByOneSlot {
     named: FrameProgramDeltaImportedSlot,
     pub(super) surface_id: String,
     pub(super) lease: ImportedVersionLease,
+    /// The extent of the frame where it is a pixel buffer read by a slot of a
+    /// texture, which samples a copy of it; `None` for a frame read as it is.
+    pub(super) sampled_from_a_copy_of: Option<(u32, u32)>,
 }
 
 /// A version one imported slot was handed while the GPU still wrote it, and
@@ -119,11 +124,16 @@ impl ImportedVersionsLeasedByEachSlot {
                 }
                 Some(_) => Err(FrameProgramTickRefusal::ImportedFrameRetired),
                 None => {
-                    let (surface_id, claim) = imported_frame_claimed(sandbox, named, expected)?;
+                    let ImportedFrameClaimed {
+                        surface_id,
+                        claim,
+                        sampled_from_a_copy_of,
+                    } = imported_frame_claimed(sandbox, named, expected)?;
                     Ok(ImportedVersionNamedByOneSlot {
                         named,
                         surface_id,
                         lease: Arc::new(claim),
+                        sampled_from_a_copy_of,
                     })
                 }
             }
@@ -253,35 +263,98 @@ fn are_of_one_extent(sandbox: &GpuContextLimitedAccess, one: &str, other: &str) 
     extent_of(one) == extent_of(other)
 }
 
-/// The surface id of the frame `slot` names, claimed against its producer's
-/// reuse, while its pool slot still publishes it, as the claim table here
-/// reads it, checked to be what `expected` names: a texture of its format
-/// created for at least its usage, a pixel buffer of its format, or a tensor
-/// storage buffer of its layout. A frame its producer rehanded between the
-/// table's reading and the claim is refused as retired.
+/// An imported frame claimed against its producer's reuse.
+struct ImportedFrameClaimed {
+    surface_id: String,
+    claim: SurfaceClaimedAgainstProducerReuse,
+    /// As [`ImportedVersionNamedByOneSlot::sampled_from_a_copy_of`].
+    sampled_from_a_copy_of: Option<(u32, u32)>,
+}
+
+/// The extent of the pixel buffer `surface_id` names, where a slot of a
+/// texture of `format`, created for at least `usage`, reads it through a copy:
+/// no texture is registered under the id, the pixel buffer holds the format's
+/// pixels, and `usage` only reads. `None` for any other frame.
+fn extent_of_a_pixel_buffer_copied_to_be_sampled(
+    host_gpu_context: &GpuContext,
+    surface_id: &str,
+    format: TextureFormat,
+    usage: TextureUsages,
+) -> Option<(u32, u32)> {
+    let only_reads = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC;
+    if !only_reads.contains(usage)
+        || host_gpu_context
+            .producer_registered_texture_for_surface_id(surface_id)
+            .is_some()
+    {
+        return None;
+    }
+    host_gpu_context
+        .pooled_backing_held_in_this_process(surface_id)
+        .filter(|pixel_buffer| Some(pixel_buffer.format()) == format.host_view_pixel_format())
+        .map(|pixel_buffer| (pixel_buffer.width, pixel_buffer.height))
+}
+
+/// Whether `surface_id` names a texture holding the pixels of `format` that a
+/// copy may read, as a slot of a pixel buffer, which only a copy reads, takes.
+fn is_a_texture_a_copy_reads_as(
+    host_gpu_context: &GpuContext,
+    surface_id: &str,
+    format: PixelFormat,
+) -> bool {
+    host_gpu_context
+        .producer_registered_texture_for_surface_id(surface_id)
+        .is_some_and(|registration| {
+            let texture = registration.texture();
+            texture.format().host_view_pixel_format() == Some(format)
+                && texture.supports_transfer_read()
+        })
+}
+
+/// The frame `slot` names, claimed against its producer's reuse, while its
+/// pool slot still publishes it, as the claim table here reads it, checked to
+/// be what `expected` names: a texture of its format created for at least its
+/// usage, a pixel buffer of its format, or a tensor storage buffer of its
+/// layout. A node may hand on its picture as either of the first two, so a
+/// slot of either takes a frame of the other holding the same pixels, a slot
+/// of a texture only to sample or copy from. A frame its producer rehanded
+/// between the table's reading and the claim is refused as retired.
 fn imported_frame_claimed(
     sandbox: &GpuContextLimitedAccess,
     slot: FrameProgramDeltaImportedSlot,
     expected: &ResourceKnownAtDeclaration,
-) -> Result<(String, SurfaceClaimedAgainstProducerReuse), FrameProgramTickRefusal> {
+) -> Result<ImportedFrameClaimed, FrameProgramTickRefusal> {
     let host_gpu_context = sandbox.host_inner();
     let surface_id = frame_id_still_published(sandbox, slot)?;
-    let claimed = sandbox
+    let claim = sandbox
         .claim_surface_against_producer_reuse(&surface_id)
         .map_err(|refusal| {
             tracing::debug!(%refusal, surface_id, "an imported frame's claim is refused");
             FrameProgramTickRefusal::ImportedFrameRetired
         })?;
+    let mut sampled_from_a_copy_of = None;
     let of_its_shape = match expected {
-        ResourceKnownAtDeclaration::Texture { format, usage } => host_gpu_context
-            .resolve_texture_registration_by_surface_id(&surface_id, None, 0, 0)
-            .is_ok_and(|registration| {
-                registration.texture().format() == *format
-                    && registration.texture().was_created_for(*usage)
-            }),
-        ResourceKnownAtDeclaration::PixelBuffer { format } => host_gpu_context
-            .get_pixel_buffer(&surface_id)
-            .is_ok_and(|buffer| buffer.format() == *format),
+        ResourceKnownAtDeclaration::Texture { format, usage } => {
+            sampled_from_a_copy_of = extent_of_a_pixel_buffer_copied_to_be_sampled(
+                host_gpu_context,
+                &surface_id,
+                *format,
+                *usage,
+            );
+            sampled_from_a_copy_of.is_some()
+                || host_gpu_context
+                    .resolve_texture_registration_by_surface_id(&surface_id, None, 0, 0)
+                    .is_ok_and(|registration| {
+                        registration.texture().format() == *format
+                            && registration.texture().was_created_for(*usage)
+                    })
+        }
+        ResourceKnownAtDeclaration::PixelBuffer { format } => {
+            is_a_texture_a_copy_reads_as(host_gpu_context, &surface_id, *format)
+                || host_gpu_context
+                    .get_pixel_buffer(&surface_id)
+                    .is_ok_and(|buffer| buffer.format() == *format)
+        }
         ResourceKnownAtDeclaration::StorageBuffer(layout) => {
             host_gpu_context.the_buffer_in_the_parent_wide_map_has_the_layout(&surface_id, layout)
         }
@@ -289,7 +362,11 @@ fn imported_frame_claimed(
     if !of_its_shape {
         return Err(FrameProgramTickRefusal::ImportedFrameOfAnotherShape);
     }
-    Ok((surface_id, claimed))
+    Ok(ImportedFrameClaimed {
+        surface_id,
+        claim,
+        sampled_from_a_copy_of,
+    })
 }
 
 /// The surface id of the frame `slot` names while its pool slot still

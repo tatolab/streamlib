@@ -22,7 +22,8 @@ use super::frame_programs_of_one_helper::{
 use super::imported_versions_leased::ImportedVersionLease;
 use super::passes_without_a_kernel::{declare_a_clear, declare_a_copy, declare_a_mip_chain_fill};
 use super::resources_of_a_list::{
-    ResourcesOfAListResolved, place_of_the_surface_among, resolve_the_resources_of_a_list,
+    PixelBufferCopiedToBeSampled, ResourcesOfAListResolved, place_of_the_pixel_buffer_among,
+    resolve_the_resources_of_a_list,
 };
 use super::tick_in_flight::TickInFlight;
 use super::what_a_runs_reply_names::{
@@ -263,9 +264,10 @@ pub(super) struct PassListRun {
     pub(super) binding_resolution: std::time::Duration,
     pub(super) times: crate::core::context::PassListTimes,
     pub(super) batch_number: u64,
-    /// The place in the program of each pass the tick ran, in its order:
-    /// the order the GPU times of its passes name them in.
-    pub(super) passes_run: Vec<usize>,
+    /// The place in the program of each pass the tick ran, in its order: the
+    /// order the GPU times of its passes name them in. `None` for each copy
+    /// the engine recorded ahead of them.
+    pub(super) passes_run: Vec<Option<usize>>,
     /// Whether the run was answered once the queue had it rather than once
     /// its work was done.
     pub(super) answered_at_its_submit: bool,
@@ -318,6 +320,8 @@ struct WhatAPassListReads {
 /// by a clear at the head of the list, before any pass reads it, whose GPU
 /// time counts in the first pass the list declares, or the selector choosing
 /// among it set to its fallback candidate for this tick.
+/// Each pixel buffer an import of a texture reads is copied, at the head of
+/// the list too, into the texture the passes sample in its place.
 /// Every other selector reads its first candidate.
 ///
 /// The helper's buffers are held, when the list draws, from the first draw's
@@ -439,7 +443,7 @@ pub(super) fn run_one_tick(
         sandbox,
         registry,
         &resolved.resources,
-        &tick.imported_surface_ids,
+        &tick.imported_frames,
         &mut tick_in_flight.replaced,
     )? {
         ResourcesOfAListResolved::Resolved(resources) => resources,
@@ -537,11 +541,27 @@ pub(super) fn run_one_tick(
         bound.push(declared)?;
     }
     let mut passes_run = Vec::with_capacity(resolved_passes.len());
+    for copied in &resources.pixel_buffers_copied_first {
+        let declared = declare_a_copy(
+            host_gpu_context,
+            &copied.pixel_buffer_surface_id,
+            &copied.texture_surface_id,
+            &format!(
+                "the copy of the pixel buffer imported as resource {}",
+                copied.resource
+            ),
+            &mut textures_resolved,
+            &mut bound,
+            &mut pixel_buffers_copied_out_of,
+        )?;
+        bound.push(declared)?;
+        passes_run.push(None);
+    }
     for (index, pass) in resolved_passes.iter_mut().enumerate() {
         if !tick.runs(pass.enable_bit) {
             continue;
         }
-        passes_run.push(index);
+        passes_run.push(Some(index));
         resource_imported_naming_no_frame.set(None);
         let values = tick.values_of_the_pass(index);
         let name = pass.name.as_str();
@@ -570,6 +590,10 @@ pub(super) fn run_one_tick(
                 source,
                 destination,
             } => surface_id_of(*source).and_then(|source| {
+                refuse_a_copy_into_a_pixel_buffer_imported_to_be_sampled(
+                    &resources.pixel_buffers_copied_first,
+                    *destination,
+                )?;
                 declare_a_copy(
                     host_gpu_context,
                     source,
@@ -745,7 +769,11 @@ pub(super) fn run_one_tick(
             .filter_map(|surface_id| {
                 Some(PixelBufferReadAfterTheReply {
                     surface_id: surface_id.clone(),
-                    resource: place_of_the_surface_among(surfaces, surface_id)?,
+                    resource: place_of_the_pixel_buffer_among(
+                        surfaces,
+                        &resources.pixel_buffers_copied_first,
+                        surface_id,
+                    )?,
                 })
             })
             .collect();
@@ -863,6 +891,24 @@ fn set_each_selector_to_its_choice_this_tick(
                 ),
             })?;
         *place = chosen;
+    }
+    Ok(())
+}
+
+/// Refuse a copy into the resource at `destination` where it is an import that
+/// reads a pixel buffer through a copy: what is written there reaches no one.
+fn refuse_a_copy_into_a_pixel_buffer_imported_to_be_sampled(
+    pixel_buffers_copied_first: &[PixelBufferCopiedToBeSampled],
+    destination: u32,
+) -> Result<()> {
+    if pixel_buffers_copied_first
+        .iter()
+        .any(|copied| copied.resource == destination)
+    {
+        return Err(Error::GpuError(format!(
+            "the imported resource {destination} is a pixel buffer this tick, which a program \
+             importing a texture only reads"
+        )));
     }
     Ok(())
 }
