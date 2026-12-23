@@ -13,10 +13,14 @@ use super::registered_texture_readback_test_fixture::bytes_of_a_registered_textu
 use super::surface_bound_kernel_binding::{
     ResolvedSurfaceBoundKernelBinding, transition_bound_kernel_inputs_into_descriptor_layouts,
 };
+use crate::core::context::gpu_context::render_graph_compile::SubresourcesWritten;
 use crate::core::context::{
-    GpuContext, PooledTextureHandle, SurfaceBoundKernelBindingResource, TexturePoolDescriptor,
+    GpuContext, PooledTextureHandle, SurfaceBoundKernelBindingResource, TextureAccessLeft,
+    TexturePoolDescriptor, TextureRegistration,
 };
-use crate::core::rhi::{PixelFormat, TextureFormat, TextureUsages, VulkanLayout};
+use crate::core::rhi::{
+    PixelFormat, TextureDescriptor, TextureFormat, TextureUsages, VulkanLayout,
+};
 use crate::vulkan::rhi::{HostVulkanTimelineSemaphore, VulkanStage};
 
 const SIDE: u32 = 32;
@@ -140,4 +144,91 @@ fn the_barrier_ahead_of_a_run_signals_the_completion_timeline_of_a_storage_image
         VulkanLayout::GENERAL,
         "the storage image rests in the layout a storage descriptor requires"
     );
+}
+
+/// A texture of two levels nothing wrote, registered under `surface_id`.
+fn a_texture_of_two_levels_nothing_wrote(
+    gpu: &GpuContext,
+    surface_id: &str,
+    usage: TextureUsages,
+) -> TextureRegistration {
+    let texture = gpu
+        .device()
+        .create_texture_local(
+            &TextureDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm)
+                .with_usage(usage)
+                .with_mip_level_count(2),
+        )
+        .expect("a texture of two levels");
+    gpu.register_texture_left_as(surface_id, texture, TextureAccessLeft::never_written());
+    gpu.producer_registered_texture_for_surface_id(surface_id)
+        .expect("the texture is registered")
+}
+
+/// The first level alone counts as written, so a read of the second is still
+/// known to read nothing.
+fn assert_the_first_level_alone_was_written(registration: &TextureRegistration) {
+    let (_, written) = registration.state_left_and_subresources_written();
+    assert_eq!(
+        written,
+        SubresourcesWritten::Each(Arc::from([true, false].as_slice()))
+    );
+}
+
+/// Fail-without-fix: note the upload as a write of the texture whole, and the
+/// level it left empty counts as written.
+#[test]
+fn a_pixel_buffer_copied_into_a_texture_of_two_levels_leaves_the_second_unwritten() {
+    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
+        println!("a_pixel_buffer_copied_into_two_levels: no GPU — skipping");
+        return;
+    };
+    const SURFACE_ID: &str = "two-levels-a-pixel-buffer-is-copied-into";
+    let registration = a_texture_of_two_levels_nothing_wrote(
+        &gpu,
+        SURFACE_ID,
+        TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+    );
+    let (_pool_id, copied_from) = gpu
+        .acquire_pixel_buffer(SIDE, SIDE, PixelFormat::Rgba32)
+        .expect("a pixel buffer");
+    gpu.copy_pixel_buffer_to_texture(&copied_from, registration.texture(), SURFACE_ID, SIDE, SIDE)
+        .expect("the pixel buffer is copied");
+    assert_the_first_level_alone_was_written(&registration);
+}
+
+/// A trace writes a storage image through a view of its first level.
+///
+/// Fail-without-fix: note the run as a write of the texture whole, and the
+/// level its descriptor never covered counts as written.
+#[test]
+fn a_run_binding_a_storage_image_of_two_levels_leaves_the_second_unwritten() {
+    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
+        println!("a_run_binding_two_levels: no GPU — skipping");
+        return;
+    };
+    const SURFACE_ID: &str = "two-levels-a-run-is-about-to-write";
+    let registration = a_texture_of_two_levels_nothing_wrote(
+        &gpu,
+        SURFACE_ID,
+        TextureUsages::STORAGE_BINDING | TextureUsages::COPY_SRC,
+    );
+    let bound_inputs = [ResolvedSurfaceBoundKernelBinding {
+        binding_slot: 0,
+        element: 0,
+        name: "output",
+        target_id: SURFACE_ID,
+        surface_bound_resource: SurfaceBoundKernelBindingResource::StorageImage(
+            registration.clone(),
+        ),
+    }];
+    transition_bound_kernel_inputs_into_descriptor_layouts(
+        &gpu,
+        &mut None,
+        "a_run_binding_two_levels_test",
+        VulkanStage::ALL_COMMANDS,
+        &bound_inputs,
+    )
+    .expect("the storage image is transitioned");
+    assert_the_first_level_alone_was_written(&registration);
 }

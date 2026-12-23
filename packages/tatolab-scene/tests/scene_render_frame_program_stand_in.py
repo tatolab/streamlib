@@ -349,7 +349,7 @@ class FrameProgramStandIn:
                         held.name, held.ring.depth, width, height, held.texture_format, held.usage
                     )
                 except RuntimeError as refusal:
-                    raise self._refused(f"the engine refused to run a pass: {refusal}") from refusal
+                    raise FrameDroppedStandIn(f"frame program {self.name!r}: {refusal}") from refusal
 
         leased = {imported: self._version_read(imported, named) for imported, named in frame.imported.items()}
 

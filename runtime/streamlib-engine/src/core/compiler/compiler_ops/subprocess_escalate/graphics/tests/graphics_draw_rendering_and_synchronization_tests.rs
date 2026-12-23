@@ -85,7 +85,7 @@ fn a_draw_reads_the_surface_its_binding_names_and_publishes_the_targets_layout()
             )?;
             recorder.submit_and_wait()?;
             full.resolve_texture_registration_by_surface_id("draw-source", None, 64, 64)?
-                .note_the_access_left(TextureAccessLeft::visible_to_every_later_command(
+                .note_the_access_a_write_left(TextureAccessLeft::visible_to_every_later_command(
                     crate::core::rhi::VulkanLayout::GENERAL,
                 ));
             Ok((source, target))

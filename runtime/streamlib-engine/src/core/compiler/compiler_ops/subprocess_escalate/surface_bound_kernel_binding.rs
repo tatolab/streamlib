@@ -516,11 +516,10 @@ pub(super) fn transition_bound_kernel_inputs_into_descriptor_layouts(
                 // hold two notes of the one image.
                 for bound in &barriers_before_the_run.bound_textures {
                     let left = bound.left_by_the_run.into();
-                    if bound.may_be_written {
-                        bound.registration.note_the_access_left(left);
-                    } else {
-                        bound.registration.note_the_access_a_read_left(left);
-                    }
+                    // A storage image's descriptor covers its first level alone.
+                    bound
+                        .registration
+                        .note_the_access_of_its_first_level_left(left, bound.may_be_written);
                 }
             },
         )

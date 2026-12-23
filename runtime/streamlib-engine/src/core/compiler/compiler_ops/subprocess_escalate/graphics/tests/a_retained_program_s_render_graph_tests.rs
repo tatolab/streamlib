@@ -368,9 +368,9 @@ fn a_source_written_between_a_tick_s_plan_and_its_submit_is_copied() {
         .resolve_texture_registration_by_surface_id("in-time-source", None, SIDE, SIDE)
         .expect("the source is registered");
     let as_painted = source.access_left();
-    source.note_the_access_left(TextureAccessLeft::never_written());
+    source.note_the_access_a_write_left(TextureAccessLeft::never_written());
     tick_touching_a_surface_once_it_is_planned(&helper, &kept, 1, || {
-        source.note_the_access_left(as_painted);
+        source.note_the_access_a_write_left(as_painted);
     });
     helper.assert_every_pixel_of_is("in-time-seen", GREEN_RGBA, "the source, painted green");
 }
