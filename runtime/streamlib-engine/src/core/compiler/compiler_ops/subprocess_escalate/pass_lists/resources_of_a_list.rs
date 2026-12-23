@@ -99,6 +99,9 @@ pub(super) enum ResourceDeclared {
     Export(EscalateRequestExportedTexture, DeclaredTextureDescriptor),
     Transient {
         name: String,
+        /// The name the engine holds its texture under: its own, or that of
+        /// an earlier transient of the program it shares one with.
+        held_under: String,
         extent_rule: EscalateRequestExtentRule,
         descriptor: DeclaredTextureDescriptor,
     },
@@ -224,8 +227,10 @@ impl ResourceDeclared {
         }
     }
 
-    /// The name the engine holds this resource's texture under for the
-    /// node's lists; `None` for a resource it holds under no name.
+    /// The name this resource declares the texture the engine holds for the
+    /// node's lists under, which a transient sharing an earlier one's texture
+    /// keeps from every other list all the same; `None` for a resource it
+    /// holds under no name.
     pub(super) fn name_held_under(&self) -> Option<&str> {
         self.held_under_a_name().map(|(name, _)| name)
     }
@@ -239,6 +244,7 @@ impl ResourceDeclared {
                 name,
                 extent_rule,
                 descriptor,
+                ..
             } => Some((
                 name,
                 HeldUnderANameAs {
@@ -320,6 +326,7 @@ pub(super) fn declared_resources_of_a_list(
                 PublishedThroughAPool::NeverPublished,
             )
             .map(|descriptor| ResourceDeclared::Transient {
+                held_under: texture.name.clone(),
                 name: texture.name,
                 extent_rule: texture.shape.extent_rule,
                 descriptor,
@@ -523,13 +530,15 @@ pub(super) fn resolve_the_resources_of_a_list(
                 )
             }
             ResourceDeclared::Transient {
-                name, descriptor, ..
+                held_under,
+                descriptor,
+                ..
             } => {
                 let held = match held_for_the_pass_lists(
                     sandbox,
                     registry,
                     index,
-                    name,
+                    held_under,
                     HeldForThePassListsAs::Transient,
                     *descriptor,
                     replaced_by_the_tick,
