@@ -124,3 +124,37 @@ fn a_pass_recorded_out_of_the_lists_order_keeps_its_own_time() {
         [(0, "first", 10), (1, "second", 20), (2, "third", 30)]
     );
 }
+
+/// A recorder handed back with a recording ended and never submitted times the
+/// next list it records, however many passes that one times.
+///
+/// Fail-without-fix: hand it back with the recording as it was, and room for
+/// more timed passes is refused as if the recording were still in progress.
+#[test]
+fn a_recorder_handed_back_unsubmitted_times_a_longer_list_next() {
+    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let mut recorder = gpu
+        .an_idle_pass_list_recorder_for(&[])
+        .expect("a recorder of the pool");
+    if !recorder.time_each_recording_on_the_gpu(1).expect("timing") {
+        println!("this queue writes no timestamps — skipping");
+        return;
+    }
+    recorder.begin().expect("begin");
+    recorder
+        .end_to_submit_with_others()
+        .expect("the recording ends");
+    gpu.hand_a_pass_list_recorder_that_submitted_nothing_back(recorder);
+
+    let mut handed_out_again = gpu
+        .an_idle_pass_list_recorder_for(&[])
+        .expect("the recorder handed back");
+    assert!(
+        handed_out_again
+            .time_each_recording_on_the_gpu(200)
+            .expect("room for more timed passes is made")
+    );
+}

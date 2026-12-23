@@ -738,3 +738,49 @@ fn a_tick_counts_until_the_last_of_its_members_gives_up() {
     drop(second_member);
     assert!(admitted(&once_one_is_let_go_of).is_some());
 }
+
+/// Ticks deciding at once take the budget's places between them and no more:
+/// each is counted as it is decided.
+///
+/// Fail-without-fix: count a tick only once its member goes on to be
+/// admitted, and ticks deciding together all read the places as free.
+#[test]
+fn ticks_deciding_at_once_never_take_more_than_the_budgets_places() {
+    const TICKS_DECIDING_AT_ONCE: u64 = 8;
+    const ROUNDS: u64 = 50;
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let gpu = sandbox.host_inner();
+    let budget = gpu.graphics_frames_in_flight_budget();
+    for round in 0..ROUNDS {
+        let every_tick_is_ready = std::sync::Barrier::new(TICKS_DECIDING_AT_ONCE as usize);
+        let admitted: Vec<_> = std::thread::scope(|scope| {
+            let deciding: Vec<_> = (0..TICKS_DECIDING_AT_ONCE)
+                .map(|tick| {
+                    let every_tick_is_ready = &every_tick_is_ready;
+                    scope.spawn(move || {
+                        let tick = TickOfTheBeatAtOneDepth::numbered(
+                            0,
+                            round * TICKS_DECIDING_AT_ONCE + tick,
+                        );
+                        every_tick_is_ready.wait();
+                        budget
+                            .admit_a_member_of(gpu, &tick, false)
+                            .expect("the ticks running are read")
+                    })
+                })
+                .collect();
+            deciding
+                .into_iter()
+                .map(|deciding| deciding.join().expect("a tick decides"))
+                .collect()
+        });
+        let ran = admitted
+            .iter()
+            .filter(|admission| matches!(admission, GraphicsFrameAdmission::Admitted(_)))
+            .count();
+        assert_eq!(ran, budget.frames_each_node_may_have_in_flight());
+    }
+}
