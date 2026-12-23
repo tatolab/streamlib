@@ -403,9 +403,9 @@ fn hardware_construct_h264_encode_session() {
     else {
         return;
     };
-    let Some(video_encode_queue) = device.video_encode_queue() else {
-        return;
-    };
+    let video_encode_queue = device
+        .video_encode_queue()
+        .expect("a device opened to encode has an encode queue");
     let mut h264_profile = vk::VideoEncodeH264ProfileInfoKHR::builder()
         .std_profile_idc(vk::video::STD_VIDEO_H264_PROFILE_IDC_HIGH);
     let mut video_profile = vk::VideoProfileInfoKHR::default();

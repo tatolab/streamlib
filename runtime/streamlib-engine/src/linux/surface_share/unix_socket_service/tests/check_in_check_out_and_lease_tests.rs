@@ -3,6 +3,8 @@
 
 //! Checking surfaces in and out, the leases a check-out takes, and what a connection releases when it closes.
 
+use std::io::Write;
+
 use super::*;
 
 /// A checkout claims the frame; a lookup does not. Both hand back the
@@ -96,6 +98,58 @@ fn release_check_out_frees_only_the_connection_that_took_it() {
 
     drop(holder);
     drop(bystander);
+    service.stop();
+}
+
+/// A reader out of time says how it left each texture and closes without
+/// waiting for the answers.
+///
+/// Fail-without-fix: end the connection at the first reply that cannot be
+/// sent, and the second texture is handed on in the layout it had before.
+#[test]
+fn a_reader_that_left_without_its_replies_still_says_how_it_left_each_surface() {
+    let (_socket_dir, socket_path, mut service) = started_service(SurfaceShareState::new());
+    let stream = connect_to_surface_share_socket(&socket_path).expect("connect");
+    let surface_ids = [check_in_one_surface(&stream), check_in_one_surface(&stream)];
+
+    stream
+        .shutdown(std::net::Shutdown::Read)
+        .expect("the reader takes no more replies");
+    for surface_id in &surface_ids {
+        let request = serde_json::to_vec(&serde_json::json!({
+            "op": "update_layout",
+            "surface_id": surface_id,
+            "current_image_layout": 5,
+        }))
+        .expect("the request writes");
+        let mut message = (request.len() as u32).to_be_bytes().to_vec();
+        message.extend(request);
+        (&stream)
+            .write_all(&message)
+            .expect("the request is sent, answered or not");
+    }
+    drop(stream);
+
+    let next_reader = connect_to_surface_share_socket(&socket_path).expect("connect");
+    let layout_of = |surface_id: &str| {
+        ask(
+            &next_reader,
+            &serde_json::json!({"op": "lookup", "surface_id": surface_id}),
+        )["current_image_layout"]
+            .as_i64()
+    };
+    let read_by = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while layout_of(&surface_ids[1]) != Some(5) && std::time::Instant::now() < read_by {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(
+        surface_ids
+            .each_ref()
+            .map(|surface_id| layout_of(surface_id)),
+        [Some(5), Some(5)]
+    );
+
+    drop(next_reader);
     service.stop();
 }
 

@@ -275,15 +275,22 @@ fn handle_client_connection(
     let mut pool_slot_keys_handed_memory = PoolSlotKeysHandedMemoryOnThisConnection::default();
     let peer_pid = peer_process_id(&stream);
     let bytes_read_from_the_peer = peer_pid.map(BytesReadFromAHelperProcess::of_the_process);
+    // A peer that closed without waiting for its replies may have sent more
+    // than was read so far: how it left a texture among it, which the next
+    // reader's barrier names. What it sent is read to its end, answering none.
+    let mut reply_not_sent: Option<std::io::Error> = None;
 
     loop {
         let mut len_buf = [0u8; 4];
         match stream.read_exact(&mut len_buf) {
             Ok(()) => {}
-            Err(ref e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-                return Ok(());
+            Err(e) => {
+                return match reply_not_sent {
+                    Some(reply_not_sent) => Err(reply_not_sent),
+                    None if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(()),
+                    None => Err(e),
+                };
             }
-            Err(e) => return Err(e),
         }
 
         let msg_len = u32::from_be_bytes(len_buf) as usize;
@@ -308,6 +315,13 @@ fn handle_client_connection(
         })?;
 
         let op = request.get("op").and_then(|v| v.as_str()).unwrap_or("");
+        if reply_not_sent.is_some() {
+            if op == "update_layout" {
+                handle_update_layout(&state, &request, lease_holder);
+            }
+            close_every_received_fd(&received_fds);
+            continue;
+        }
 
         // Latch the runtime whose registrations the watchdog releases on
         // disconnect. Pure consumers (check_out only) carry none; a runtime
@@ -355,9 +369,7 @@ fn handle_client_connection(
 
         // Close every fd the peer sent us — handlers that wanted to keep
         // ownership `dup`'d during registration.
-        for fd in &received_fds {
-            unsafe { libc::close(*fd) };
-        }
+        close_every_received_fd(&received_fds);
 
         pool_slot_keys_handed_memory.list_the_retired_ones_on_the_reply(&state, &mut response);
 
@@ -370,7 +382,16 @@ fn handle_client_connection(
             // SAFETY: each reply fd was dup'd for this reply and is owned here.
             unsafe { libc::close(*fd) };
         }
-        sent?;
+        reply_not_sent = sent.err();
+    }
+}
+
+/// Close the fds a request carried, which this process owns.
+fn close_every_received_fd(received_fds: &[RawFd]) {
+    for fd in received_fds {
+        // SAFETY: each was received with the request, is owned here and is
+        // closed once; a handler that keeps one duplicated it.
+        unsafe { libc::close(*fd) };
     }
 }
 
