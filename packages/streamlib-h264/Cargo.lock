@@ -550,6 +550,7 @@ dependencies = [
 name = "streamlib-owned-device-video-codec-nodes"
 version = "0.68.82"
 dependencies = [
+ "libc",
  "objc2-core-foundation",
  "objc2-core-media",
  "objc2-core-video",

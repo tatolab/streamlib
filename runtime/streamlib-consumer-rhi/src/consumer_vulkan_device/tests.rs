@@ -38,14 +38,14 @@ fn a_helper_on_a_machine_with_two_devices_imports_on_the_one_the_runtime_named()
     let enumerated_devices = match vulkan_devices_the_loader_enumerates() {
         Ok(enumerated_devices) if enumerated_devices.len() >= 2 => enumerated_devices,
         Ok(enumerated_devices) => {
-            tracing::info!(
+            println!(
                 "Skipping test — the loader enumerates {} device(s), not two",
                 enumerated_devices.len()
             );
             return;
         }
         Err(unavailable) => {
-            tracing::info!("Skipping test — no Vulkan loader: {unavailable}");
+            println!("Skipping test — no Vulkan loader: {unavailable}");
             return;
         }
     };
@@ -69,7 +69,7 @@ fn a_uuid_no_enumerated_device_carries_is_refused_before_any_device_is_built() {
     let enumerated_devices = match vulkan_devices_the_loader_enumerates() {
         Ok(enumerated_devices) => enumerated_devices,
         Err(unavailable) => {
-            tracing::info!("Skipping test — no Vulkan loader: {unavailable}");
+            println!("Skipping test — no Vulkan loader: {unavailable}");
             return;
         }
     };

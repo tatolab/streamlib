@@ -642,6 +642,63 @@ fn a_reload_holds_the_running_project_to_the_frames_in_flight_its_file_names_now
     }
 }
 
+/// Fail-without-fix: reconcile the running project alone, and it runs on the clock its file named
+/// when it opened, without a word.
+#[test]
+#[serial]
+fn a_reload_runs_the_project_on_the_clock_its_file_names_now() {
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let runner = a_runner_recording_its_projects_in(Some(state_directory.path()));
+    let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
+    project.hold_the_projects(&["camera"], &[]);
+    let run = runner
+        .load_the_project_off_its_queue(project.run_request())
+        .expect("the project runs");
+    let (_, first_tag, _) = the_one_running_project_of(&run);
+    let clock = crate::core::context::ProjectClockSpec::Scaled {
+        scale: 0.5,
+        step_ns: streamlib_runtime_client_contract::local_api_wire_contract::DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS,
+    };
+    std::fs::write(
+        project.path().join(PROJECT_FILE_NAME),
+        TatolabProjectFile {
+            clock: Some(clock.clone()),
+            ..TatolabProjectFile::read_from_project_directory(project.path())
+                .expect("the project file reads")
+        }
+        .canonical_bytes()
+        .expect("the project file serializes"),
+    )
+    .expect("the project file is written");
+
+    let reload = || {
+        let run = runner
+            .load_the_project_off_its_queue(ProjectCompsToReadAndLoad {
+                keeps_each_loaded_project_whose_node_code_is_unchanged: true,
+                ..project.run_request()
+            })
+            .expect("the project reloads");
+        let (loaded_project, tag, _) = the_one_running_project_of(&run);
+        (loaded_project.project_id.clone(), tag)
+    };
+    let (project_id, second_tag) = reload();
+
+    assert_ne!(second_tag, first_tag, "the project is started again");
+    let running_clock = runner
+        .loaded_project_of_the_id(&project_id)
+        .expect("the project is loaded")
+        .runtime_context_while_started()
+        .expect("the project runs")
+        .project_clock
+        .spec();
+    assert_eq!(running_clock, clock);
+    assert_eq!(
+        reload().1,
+        second_tag,
+        "a reload naming the same clock keeps the running project"
+    );
+}
+
 #[test]
 #[serial]
 fn a_comp_whose_document_names_a_clock_or_its_frames_in_flight_is_left_out_saying_they_are_the_projects()

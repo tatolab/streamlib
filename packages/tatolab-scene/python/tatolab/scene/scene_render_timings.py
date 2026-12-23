@@ -63,8 +63,8 @@ def timed(ctx: RuntimeContextLimitedAccess, part: str) -> Iterator[None]:
 #: What Scene Render's `record_each_frame` input does.
 RECORD_EACH_FRAME_DESCRIPTION = (
     "Write a debug record of each frame drawn to the log: how long it took, how long after the "
-    "frame before it began, how long it waited on the GPU and the GPU's time on the passes of the "
-    "frame before, whose times arrive with it, and where its submission's time went: building its "
+    "frame before it began, how long it waited on the GPU, the GPU's time on the passes of each "
+    "earlier frame whose times arrive with it, and where its submission's time went: building its "
     "passes, the wire and hand-offs, the engine's decode, resolution, recording and the rest of "
     "its handling, and, as a diagnostic, the bytes the engine has read from the node's socket, and "
     "of the node's requests among them. A playing camera records each frame either way."
@@ -135,7 +135,7 @@ class EachFrameRecorded:
         pass_list_ms, self._pass_list_ms = self._pass_list_ms, None
         if not record_each_frame and time_code is None:
             return
-        attributes: "dict[str, float]" = {
+        attributes: "dict[str, float | list[float]]" = {
             "whole_frame_ms": (time.perf_counter() - began) * 1000.0,
             "face_point_count": face_point_count,
         }
@@ -146,10 +146,13 @@ class EachFrameRecorded:
                 attributes["cpu_ms_through_the_submit"] = passes.cpu_ms_through_the_submit
             if passes.gpu_wait_ms is not None:
                 attributes["gpu_wait_ms"] = passes.gpu_wait_ms
-            if passes.passes_without_a_gpu_time and passes.gpu_execution_ms is not None:
-                attributes["gpu_ms"] = passes.gpu_execution_ms
-            elif passes.gpu_time_of_each_pass:
-                attributes["gpu_ms"] = sum(milliseconds for _, milliseconds in passes.gpu_time_of_each_pass)
+            gpu_ms = passes.gpu_ms_of_the_latest_frame
+            if gpu_ms is not None:
+                attributes["gpu_ms"] = gpu_ms
+            if passes.gpu_ms_of_the_frames_before_the_latest:
+                attributes["gpu_ms_of_the_frames_before_the_latest"] = list(
+                    passes.gpu_ms_of_the_frames_before_the_latest
+                )
             attributes.update(the_frames_submission_split(passes, pass_list_ms))
             for name, count in (
                 ("bytes_the_engine_read_from_this_helper", passes.bytes_the_engine_read_from_this_helper),

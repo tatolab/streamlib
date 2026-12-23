@@ -5,7 +5,7 @@
 //! its frames take in them: a pooled frame is held against producer reuse in
 //! shared memory, with no surface-share request per frame.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::sync::{Arc, Weak};
 
@@ -141,10 +141,37 @@ pub struct BeatOfTheMessageThatBroughtAFrame {
     /// The tick of the project's beat it was written on; `None` for one
     /// written on no tick.
     pub tick: Option<i64>,
-    /// Whether the message that brought the frame before it of the same pool
-    /// was written on the tick before, as those of a node running every tick
-    /// of the beat are.
+    /// Whether a message bringing another frame of the same pool, over
+    /// whichever link, was written on the tick before, as those of a node
+    /// running every tick of the beat are.
     pub follows_the_tick_before: bool,
+}
+
+/// How many of the ticks a pool's frames were last brought from are kept: the
+/// newest and the one before it for each of eight links, however far apart.
+const TICKS_KEPT_OF_ONE_POOL: usize = 16;
+
+/// The ticks the frames of one pool this importer was last brought were
+/// written on, each once, in the order they were last brought. Two links may
+/// bring the pool's frames at different ticks, so the last message alone says
+/// nothing of the node's rate.
+#[derive(Default)]
+struct LatestTicksAFrameOfAPoolWasWrittenOn(VecDeque<i64>);
+
+impl LatestTicksAFrameOfAPoolWasWrittenOn {
+    fn note(&mut self, tick: i64) {
+        self.0.retain(|noted| *noted != tick);
+        if self.0.len() == TICKS_KEPT_OF_ONE_POOL {
+            self.0.pop_front();
+        }
+        self.0.push_back(tick);
+    }
+
+    /// Whether a frame was written on the tick before `tick`.
+    fn hold_the_tick_before(&self, tick: i64) -> bool {
+        tick.checked_sub(1)
+            .is_some_and(|the_tick_before| self.0.contains(&the_tick_before))
+    }
 }
 
 /// This importer's claim tables, the pool slot each of their rows is leased to,
@@ -159,9 +186,9 @@ pub struct GpuPoolClaimTablesOfThisImporter {
     /// importer, and when on the project's beat the message was written.
     message_that_brought_a_frame_by_pool_slot_key:
         Mutex<HashMap<String, (u64, BeatOfTheMessageThatBroughtAFrame)>>,
-    /// When the message that last brought a frame of each pool was written.
-    message_that_last_brought_a_frame_by_pool:
-        Mutex<HashMap<[u8; 16], BeatOfTheMessageThatBroughtAFrame>>,
+    /// The ticks each pool's frames were last seen to be written on.
+    latest_ticks_a_frame_was_written_on_by_pool:
+        Mutex<HashMap<[u8; 16], LatestTicksAFrameOfAPoolWasWrittenOn>>,
     live_claims_by_published_frame_id:
         Mutex<HashMap<String, Weak<GpuPoolSlotFrameClaimOfThisImporter>>>,
 }
@@ -309,21 +336,14 @@ impl GpuPoolClaimTablesOfThisImporter {
         beat_tick: Option<i64>,
     ) {
         if let Some(pool_slot_key) = self.pool_slot_key_of(frame) {
-            let written = {
-                let mut last_by_pool = self.message_that_last_brought_a_frame_by_pool.lock();
-                let last = last_by_pool.get(&frame.pool).copied();
-                let written = match last {
-                    // Several frames of one tick follow what the first did.
-                    Some(last) if last.tick == beat_tick => last,
-                    last => BeatOfTheMessageThatBroughtAFrame {
-                        tick: beat_tick,
-                        follows_the_tick_before: beat_tick
-                            .zip(last.and_then(|last| last.tick))
-                            .is_some_and(|(tick, last)| last.checked_add(1) == Some(tick)),
-                    },
-                };
-                last_by_pool.insert(frame.pool, written);
-                written
+            let written = BeatOfTheMessageThatBroughtAFrame {
+                tick: beat_tick,
+                follows_the_tick_before: beat_tick.is_some_and(|tick| {
+                    let mut ticks_by_pool = self.latest_ticks_a_frame_was_written_on_by_pool.lock();
+                    let latest_ticks = ticks_by_pool.entry(frame.pool).or_default();
+                    latest_ticks.note(tick);
+                    latest_ticks.hold_the_tick_before(tick)
+                }),
             };
             self.message_that_brought_a_frame_by_pool_slot_key
                 .lock()
@@ -897,7 +917,45 @@ mod tests {
             !follows(9, Some(43)),
             "a tick of the beat went by without one"
         );
-        assert!(!follows(10, None));
-        assert!(!follows(11, Some(44)));
+        assert!(!follows(10, None), "written on no tick");
+        assert!(
+            follows(11, Some(44)),
+            "a frame written on no tick came between"
+        );
+    }
+
+    /// Two links bring one pool's frames, one of them ticks behind the other.
+    ///
+    /// Fail-without-fix: go by the message that came last over either link,
+    /// and a node writing every tick passes for one on another rate.
+    #[test]
+    fn two_links_ticks_apart_leave_a_pool_written_every_tick_so() {
+        let (tables, _engine_side, pool) = a_table_and_its_engine_side();
+        let mut generation = 5;
+        let mut follows = |tick| {
+            generation += 1;
+            let frame = the_frame(pool, 3, generation);
+            tables.note_a_pooled_frame(frame);
+            tables.note_the_message_that_brought_a_frame(&frame, Some(tick));
+            tables
+                .beat_of_the_message_that_brought(&format!("slot-d#{generation}"))
+                .expect("a message brought it")
+                .follows_the_tick_before
+        };
+        for (nth, ticks_behind) in [1, 8, 15, 16, 40].into_iter().enumerate() {
+            let first = 1_000 * (nth as i64 + 1);
+            follows(first);
+            follows(first - ticks_behind);
+            for newest in first + 1..first + 60 {
+                assert!(follows(newest), "the link ahead, on tick {newest}");
+                assert!(
+                    follows(newest - ticks_behind),
+                    "the link {ticks_behind} behind, on tick {newest}"
+                );
+            }
+        }
+        for a_slower_tick in [9_000, 9_004, 9_004, 9_008] {
+            assert!(!follows(a_slower_tick), "written every fourth tick");
+        }
     }
 }

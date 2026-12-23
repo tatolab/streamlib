@@ -40,6 +40,7 @@ use super::{
     FrameOneExportPublished, FrameProgramDeclared, FrameProgramState, FramesTheLatestFrameExported,
     HandleOfAnExportedFrame, PassNamesOfATick, PythonFrameProgram, TICKS_WHOSE_PASS_NAMES_ARE_KEPT,
 };
+use crate::python_helper_scheduling_loop::note_a_picture_left_undrawn;
 
 /// How a refusal names a resource a declaration named by `named_by`: a
 /// surface by its id, a texture the engine holds by its kind and name.
@@ -224,6 +225,26 @@ fn read_by_each_import(
         .collect()
 }
 
+/// Whether the tick `answered` answers left something undrawn: it was dropped,
+/// or an import read an earlier frame than the one `imported` names for it.
+fn left_a_picture_undrawn(
+    answered: &FrameProgramTickAnswered,
+    imported: &[Option<FrameNamedForAnImport>],
+) -> bool {
+    match answered.outcome() {
+        Some(FrameProgramTickOutcome::Submitted | FrameProgramTickOutcome::Completed) => imported
+            .iter()
+            .zip(&answered.imports_read)
+            .filter_map(|(named, read)| named.as_ref().map(|named| (named, read)))
+            .any(|(named, read)| !named.in_the_delta.names_the_same_frame_as(read)),
+        Some(
+            FrameProgramTickOutcome::DroppedAtTheFramesInFlightBudget
+            | FrameProgramTickOutcome::EveryOutputSlotHeld,
+        ) => true,
+        _ => false,
+    }
+}
+
 /// Note the frames `imported` names for each imported slot in
 /// `frames_named_for_each_import`: the engine may have run the tick naming
 /// them, and a later one read one of them.
@@ -359,6 +380,9 @@ impl PythonFrameProgram {
                 return Err(self.refused(format_args!("tick {tick} was not answered: {failure}")));
             }
         };
+        if left_a_picture_undrawn(&answered, &pending.imported) {
+            note_a_picture_left_undrawn();
+        }
         let (read_by_each_import, pixel_buffers_read) = {
             let mut frames_named_for_each_import = frames_named_for_each_import.lock();
             let read_by_each_import = match answered.outcome() {

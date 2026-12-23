@@ -3,6 +3,8 @@
 
 //! Checking surfaces in and out, the leases a check-out takes, and what a connection releases when it closes.
 
+use std::io::Write;
+
 use super::*;
 
 /// A checkout claims the frame; a lookup does not. Both hand back the
@@ -97,6 +99,92 @@ fn release_check_out_frees_only_the_connection_that_took_it() {
     drop(holder);
     drop(bystander);
     service.stop();
+}
+
+/// A reader out of time says how it left each texture and closes without
+/// waiting for the answers.
+///
+/// Fail-without-fix: end the connection at the first reply that cannot be
+/// sent, and the second texture is handed on in the layout it had before.
+#[test]
+fn a_reader_that_left_without_its_replies_still_says_how_it_left_each_surface() {
+    let (_socket_dir, socket_path, mut service) = started_service(SurfaceShareState::new());
+    let stream = connect_to_surface_share_socket(&socket_path).expect("connect");
+    let surface_ids = [check_in_one_surface(&stream), check_in_one_surface(&stream)];
+
+    stream
+        .shutdown(std::net::Shutdown::Read)
+        .expect("the reader takes no more replies");
+    let every_request: Vec<u8> = surface_ids
+        .iter()
+        .flat_map(|surface_id| {
+            the_bytes_of_a_request(&serde_json::json!({
+                "op": "update_layout",
+                "surface_id": surface_id,
+                "current_image_layout": 5,
+            }))
+        })
+        .collect();
+    (&stream)
+        .write_all(&every_request)
+        .expect("the requests are sent, answered or not");
+    drop(stream);
+
+    let next_reader = connect_to_surface_share_socket(&socket_path).expect("connect");
+    let layout_of = |surface_id: &str| {
+        ask(
+            &next_reader,
+            &serde_json::json!({"op": "lookup", "surface_id": surface_id}),
+        )["current_image_layout"]
+            .as_i64()
+    };
+    let read_by = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while layout_of(&surface_ids[1]) != Some(5) && std::time::Instant::now() < read_by {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(
+        surface_ids
+            .each_ref()
+            .map(|surface_id| layout_of(surface_id)),
+        [Some(5), Some(5)]
+    );
+
+    drop(next_reader);
+    service.stop();
+}
+
+/// A reply that cannot be sent ends the connection for a peer still there.
+///
+/// Fail-without-fix: go on reading what such a peer sends on an open
+/// connection, and it waits for its reply for as long as it lives.
+#[test]
+fn a_reply_that_cannot_be_sent_ends_the_connection_of_a_peer_still_there() {
+    let (_socket_dir, socket_path, mut service) = started_service(SurfaceShareState::new());
+    let stream = connect_to_surface_share_socket(&socket_path).expect("connect");
+    stream
+        .shutdown(std::net::Shutdown::Read)
+        .expect("no reply can be sent to it");
+    let a_request =
+        the_bytes_of_a_request(&serde_json::json!({"op": "lookup", "surface_id": "none"}));
+
+    let ended_by = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut the_connection_ended = false;
+    while !the_connection_ended && std::time::Instant::now() < ended_by {
+        the_connection_ended = (&stream).write_all(&a_request).is_err();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(the_connection_ended, "the service still reads the peer");
+
+    drop(stream);
+    service.stop();
+}
+
+/// `request` as it crosses the socket: its length, then its JSON.
+fn the_bytes_of_a_request(request: &serde_json::Value) -> Vec<u8> {
+    let json = serde_json::to_vec(request).expect("the request writes");
+    let mut message = (json.len() as u32).to_be_bytes().to_vec();
+    message.extend(json);
+    message
 }
 
 /// The backstop: a child killed mid-frame never sends a release, so the

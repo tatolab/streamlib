@@ -105,6 +105,15 @@ impl LogLine {
         self.attrs.get(name).and_then(serde_json::Value::as_f64)
     }
 
+    /// The numbers of a list, or none where the record holds no such list.
+    fn numbers(&self, name: &str) -> Vec<f64> {
+        self.attrs
+            .get(name)
+            .and_then(serde_json::Value::as_array)
+            .map(|list| list.iter().filter_map(serde_json::Value::as_f64).collect())
+            .unwrap_or_default()
+    }
+
     fn whole_number(&self, name: &str) -> Option<u64> {
         self.attrs.get(name).and_then(serde_json::Value::as_u64)
     }
@@ -246,8 +255,10 @@ pub struct FrameRecord {
     /// The frame program's count of this frame. A tick dropped or refused takes a number and
     /// writes no record, so the numbers missing between two records are the ticks not run.
     pub frame_program_tick: Option<u64>,
-    /// The GPU's time on the frame's passes.
+    /// The GPU's time on the passes of the latest earlier frame whose times arrived with this one.
     pub gpu_ms: Option<f64>,
+    /// The GPU's time on each older frame whose times arrived with this one too.
+    pub gpu_ms_of_the_frames_before_the_latest: Vec<f64>,
     /// Where the frame's submission spent its time.
     pub submission_split: SubmissionSplit,
     /// When the frame's batch was sent and came back.
@@ -255,6 +266,16 @@ pub struct FrameRecord {
     /// The epoch of the frame program Scene Render ran the frame with, which rises each time it
     /// declares the program again; absent from a record of a Scene Render that names none.
     pub frame_program_epoch: Option<u64>,
+}
+
+impl FrameRecord {
+    /// The GPU's time on every earlier frame whose times arrived with this one.
+    pub fn gpu_ms_of_each_frame_arrived(&self) -> impl Iterator<Item = f64> + '_ {
+        self.gpu_ms_of_the_frames_before_the_latest
+            .iter()
+            .copied()
+            .chain(self.gpu_ms)
+    }
 }
 
 impl LogRecord for FrameRecord {
@@ -286,6 +307,8 @@ impl LogRecord for FrameRecord {
             frames_in_flight: parsed.whole_number("frames_in_flight"),
             frame_program_tick: parsed.whole_number("frame_program_tick"),
             gpu_ms: parsed.number("gpu_ms"),
+            gpu_ms_of_the_frames_before_the_latest: parsed
+                .numbers("gpu_ms_of_the_frames_before_the_latest"),
             submission_split,
             submission: parsed.span("submission_began_ns", "submission_ended_ns"),
             frame_program_epoch: parsed.whole_number("frame_program_epoch"),
