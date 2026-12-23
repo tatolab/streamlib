@@ -3,7 +3,8 @@
 
 //! A comp whose start was refused stays loaded, its graph there to read and edit, and the
 //! runtime starts it again by itself: after waits that double, and at once on each edit of it,
-//! always from the graph it holds then, until a start lands or nothing is left to start.
+//! always from the graph it holds then, until a start lands or nothing is left to start. One the
+//! lost GPU refused waits for the next runtime.
 
 use std::sync::Weak;
 
@@ -27,13 +28,13 @@ enum AStartAgain {
     /// yet be canceled, or its record could not be read.
     NotYet,
     /// Nothing is left to start: the project ended or was taken out of the runtime, a close reached
-    /// it, or it was refused for a reason a start again does not cure.
+    /// it, or it was refused for a reason a start again by this runtime does not cure.
     NothingLeftToStart,
 }
 
 impl Runner {
     /// Hold `project`, whose start was refused as `refused_as`, loaded with its graph kept to read
-    /// and edit, and, when the runtime makes such a start again, start it again by itself: after
+    /// and edit, and, when this runtime makes such a start again, start it again by itself: after
     /// waits that double, and at once on each edit of it, from the graph it holds then. Unloaded
     /// instead while the machine shuts down, or when its graph is not put back.
     pub(super) fn hold_a_project_whose_start_was_refused_and_start_it_again(
@@ -42,7 +43,7 @@ impl Runner {
         refused_as: ProjectFailureKind,
     ) {
         hold_a_comp_whose_start_was_refused_from_its_document(project);
-        if project.has_ended() || !refused_as.is_a_refused_start_the_runtime_makes_again() {
+        if project.has_ended() || !refused_as.is_a_refused_start_this_runtime_makes_again() {
             return;
         }
         let Some(runner) = self
@@ -119,7 +120,7 @@ impl Runner {
             Err(start_refusal) => {
                 let made_again = start_refusal
                     .kind
-                    .is_a_refused_start_the_runtime_makes_again();
+                    .is_a_refused_start_this_runtime_makes_again();
                 project.log_route().run_entered(|| {
                     tracing::warn!(
                         "the project `{project_id}` was refused its start again{}: {start_refusal}",

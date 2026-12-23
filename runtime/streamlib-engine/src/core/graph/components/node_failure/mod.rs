@@ -106,7 +106,7 @@ impl NodeFailureCause {
         match self {
             Self::TypeNotDescribed => DiagnosticKindOnTheWire::NodeTypeNotDescribed,
             Self::StartFailed => DiagnosticKindOnTheWire::NodeStartFailed,
-            Self::FailedItself | Self::TheGpuIsLost => DiagnosticKindOnTheWire::NodeFailedItself,
+            Self::FailedItself => DiagnosticKindOnTheWire::NodeFailedItself,
             Self::HelperProcessStoppedAnswering => {
                 DiagnosticKindOnTheWire::HelperProcessStoppedAnswering
             }
@@ -126,6 +126,7 @@ impl NodeFailureCause {
             Self::IsolationTierUntrusted => DiagnosticKindOnTheWire::NodeIsolationTierUntrusted,
             Self::ShaderNodeInACycle => DiagnosticKindOnTheWire::ShaderNodeInACycle,
             Self::Panicked => DiagnosticKindOnTheWire::NodePanicked,
+            Self::TheGpuIsLost => DiagnosticKindOnTheWire::GpuLost,
         }
     }
 }

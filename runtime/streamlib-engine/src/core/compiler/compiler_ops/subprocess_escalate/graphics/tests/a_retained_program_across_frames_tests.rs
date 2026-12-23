@@ -478,6 +478,39 @@ fn a_released_kernel_invalidates_the_program_naming_its_pass() {
     );
 }
 
+/// A program re-declared after a kernel release, and declared the same once more
+/// before any tick installs the new declaration, keeps the epoch the first
+/// re-declaration was numbered, and its tick runs.
+///
+/// Red with the pending declaration judged by the release that ended the
+/// current one: each same declaration is numbered an epoch of its own until a
+/// tick installs one.
+#[test]
+fn the_same_declaration_twice_after_a_release_is_one_epoch() {
+    let helper = HelperDeclaringPrograms::of_the_node("redeclared_twice_after_a_release_node");
+    let kernel_id = register_the_blue_paint(&helper);
+    let (request, _painted) =
+        a_blue_painting(&helper, "repainting twice", &kernel_id, "repainted twice");
+    let first = helper.declare_ok(request.clone());
+    helper.tick_ran(&a_delta_of(&first, 1));
+
+    release(&helper, &kernel_id);
+    assert_eq!(register_the_blue_paint(&helper), kernel_id);
+    let again = helper.declare_ok(request.clone());
+    let once_more = helper.declare_ok(request);
+    assert_eq!(
+        (again.epoch, once_more.epoch),
+        (first.epoch + 1, first.epoch + 1),
+        "the same declaration, still to be installed, is one epoch"
+    );
+    helper.tick_ran(&a_delta_of(&once_more, 2));
+    helper.assert_every_pixel_of_is(
+        "repainted twice",
+        BLUE_RGBA,
+        "the declaration once installed runs",
+    );
+}
+
 /// A program re-declared, the same as its latest, after a kernel it was
 /// resolved against was released and registered again, before any tick saw
 /// the release, is numbered its next epoch, resolved against the kernel as

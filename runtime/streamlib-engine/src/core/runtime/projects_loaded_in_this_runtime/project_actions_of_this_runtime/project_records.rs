@@ -168,21 +168,24 @@ impl Runner {
         if let Some(project_records) = self.project_records() {
             for read in project_records.read_every() {
                 let listing = match read {
-                    Ok(ProjectRecordAsRead::Current(record)) => OpenProjectListing {
-                        state: record.listing_state(),
-                        project_time_held: record.project_time_held,
-                        condition: the_condition_of_a_project_recorded_not_loaded(&record),
-                        display_name: the_display_name_of_the_comp_at(
-                            &record.location,
-                            &record.project_id,
-                        ),
-                        project_id: record.project_id,
-                        project_location: Some(record.location),
-                        node_count: None,
-                        failed_because: record.failed_because,
-                        capture_devices_whose_access_was_never_asked_for: Vec::new(),
-                        project_action_under_way: None,
-                    },
+                    Ok(ProjectRecordAsRead::Current(record)) => {
+                        let record = failed_for_the_lost_gpu_where_it_ended_for_it(record);
+                        OpenProjectListing {
+                            state: record.listing_state(),
+                            project_time_held: record.project_time_held,
+                            condition: the_condition_of_a_project_recorded_not_loaded(&record),
+                            display_name: the_display_name_of_the_comp_at(
+                                &record.location,
+                                &record.project_id,
+                            ),
+                            project_id: record.project_id,
+                            project_location: Some(record.location),
+                            node_count: None,
+                            failed_because: record.failed_because,
+                            capture_devices_whose_access_was_never_asked_for: Vec::new(),
+                            project_action_under_way: None,
+                        }
+                    }
                     Ok(ProjectRecordAsRead::RecordedByAnEarlierRuntime(earlier)) => {
                         OpenProjectListing {
                             state: OpenProjectListingState::Failed,
@@ -345,6 +348,22 @@ impl Runner {
             })
             .collect()
     }
+}
+
+/// `record`, of a project not loaded, failed for the lost GPU where it is lost, which shut down
+/// every project it ran: one neither closed nor failed otherwise. The record in the state directory
+/// stays as it is, so the runtime's next start loads the project again.
+fn failed_for_the_lost_gpu_where_it_ended_for_it(record: ProjectRecord) -> ProjectRecord {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if !record.closed
+        && !record.is_failed()
+        && let Err(lost) = crate::vulkan::rhi::device::device_loss::refuse_where_the_gpu_is_lost()
+    {
+        let mut ended_for_it = record;
+        ended_for_it.fail_as(ProjectFailureKind::GpuLost, lost.to_string());
+        return ended_for_it;
+    }
+    record
 }
 
 /// The condition of the project `record` records, not loaded: its failure as its record says.

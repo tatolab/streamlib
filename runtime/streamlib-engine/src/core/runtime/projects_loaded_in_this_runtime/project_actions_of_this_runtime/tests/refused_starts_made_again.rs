@@ -386,3 +386,111 @@ fn a_close_ends_the_starts_again_of_a_project_whose_start_was_refused() {
         "a closed project is not started again"
     );
 }
+
+/// A project the lost GPU refused its start is held loaded and never started again by the runtime
+/// that lost it, whose wait would otherwise end in a start; its record leaves the start to the
+/// next runtime, which makes it.
+///
+/// Mental-revert: started again after its waits as other refused starts are, it is refused for as
+/// long as the runtime runs, or, the loss faked on this thread alone, it runs.
+#[cfg(target_os = "linux")]
+#[test]
+#[serial]
+fn a_project_the_lost_gpu_refused_its_start_is_started_again_by_the_next_runtime_alone() {
+    use crate::vulkan::rhi::device::device_loss::loss_faked_under_test::with_the_gpu_lost_on_this_thread;
+
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
+    project.write_the_graph_document(the_graph_of_a_comp_named("refused"));
+    let refused = project.project_id_of("refused");
+    records_in(state_directory.path())
+        .write(&a_record_of(&project, "refused"))
+        .unwrap();
+    let that_lost_it = a_runner_recording_its_projects_in(Some(state_directory.path()));
+
+    let reloads = with_the_gpu_lost_on_this_thread(|| {
+        that_lost_it.reload_every_recorded_project_not_closed_at_once()
+    });
+
+    assert!(
+        matches!(
+            reloads.as_slice(),
+            [ProjectReloadAtTheStart::HeldFromItsDocument { project_id }] if *project_id == refused
+        ),
+        "{reloads:?}"
+    );
+    let held = that_lost_it.loaded_project_of_the_id(&refused).unwrap();
+    std::thread::sleep(Duration::from_millis(2_500));
+    assert!(
+        held.is_held_from_its_document() && held.runtime_context.lock().is_none(),
+        "the runtime that lost the GPU starts nothing again"
+    );
+    let recorded = the_record_of(state_directory.path(), &refused);
+    assert!(
+        recorded.starts_again_by_itself()
+            && recorded
+                .failed_because
+                .as_deref()
+                .is_some_and(|why| why.contains("until the runtime is restarted")),
+        "the record leaves the start to the next runtime: {recorded:?}"
+    );
+    drop(held);
+    drop(that_lost_it);
+
+    let next = a_runner_recording_its_projects_in(Some(state_directory.path()));
+    let reloads = next.reload_every_recorded_project_not_closed_at_once();
+
+    assert!(
+        matches!(
+            reloads.as_slice(),
+            [ProjectReloadAtTheStart::Reloaded { project_id }] if *project_id == refused
+        ),
+        "{reloads:?}"
+    );
+    assert!(runs(&next.loaded_project_of_the_id(&refused).unwrap()));
+    assert!(!the_record_of(state_directory.path(), &refused).is_failed());
+}
+
+/// A project the lost GPU shut down is listed failed for it, asking for the runtime to be
+/// restarted, while its record stays as it was, so the next runtime starts it; a closed one is
+/// listed closed.
+///
+/// Mental-revert: listed as its record says, it reads as running with nothing loaded.
+#[cfg(target_os = "linux")]
+#[test]
+#[serial]
+fn a_project_the_lost_gpu_shut_down_is_listed_asking_for_a_restart_of_the_runtime() {
+    use crate::vulkan::rhi::device::device_loss::loss_faked_under_test::with_the_gpu_lost_on_this_thread;
+
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
+    project.write_the_graph_document(the_graph_of_a_comp_named("shut-down"));
+    let shut_down = project.project_id_of("shut-down");
+    let mut record = a_record_of(&project, "shut-down");
+    records_in(state_directory.path()).write(&record).unwrap();
+    let runner = a_runner_recording_its_projects_in(Some(state_directory.path()));
+
+    let listed = with_the_gpu_lost_on_this_thread(|| the_listing_of(&runner, &shut_down));
+
+    assert_eq!(listed.state, OpenProjectListingState::Failed);
+    assert_eq!(
+        listed
+            .condition
+            .diagnostics
+            .iter()
+            .map(|diagnostic| (diagnostic.kind, diagnostic.recovery))
+            .collect::<Vec<_>>(),
+        [(
+            DiagnosticKindOnTheWire::GpuLost,
+            DiagnosticRecoveryOnTheWire::RestartTheRuntime
+        )],
+        "{listed:?}"
+    );
+    assert!(!the_record_of(state_directory.path(), &shut_down).is_failed());
+
+    record.mark_closed();
+    records_in(state_directory.path()).write(&record).unwrap();
+    let closed = with_the_gpu_lost_on_this_thread(|| the_listing_of(&runner, &shut_down));
+    assert_eq!(closed.state, OpenProjectListingState::Closed);
+    assert!(closed.condition.diagnostics.is_empty(), "{closed:?}");
+}
