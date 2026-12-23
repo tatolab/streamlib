@@ -855,7 +855,11 @@ impl<HeldAcquisition> OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
     /// The textures the engine already holds for the name `name`, `held_as`
     /// a transient or a temporal history of `shape`; `None` when the name
     /// holds none of that kind and shape, which
-    /// [`Self::held_for_its_pass_lists`] allocates.
+    /// [`Self::held_for_its_pass_lists`] allocates. A transient the node
+    /// already holds of its own stays its own where it is asked for as one of
+    /// the project's: two programs of the node that name it, only one of them
+    /// drawing it whole first, then draw through one texture, and neither
+    /// takes it from the other.
     pub(crate) fn already_held_for_its_pass_lists(
         &self,
         name: &str,
@@ -864,7 +868,12 @@ impl<HeldAcquisition> OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
     ) -> Option<HeldForAPassList> {
         self.held_for_its_pass_lists
             .get(name)
-            .filter(|held| held.textures.held_as() == held_as && held.shape == *shape)
+            .filter(|held| {
+                let stands_for_it = held.textures.held_as() == held_as
+                    || (held_as == HeldForThePassListsAs::TransientOfTheProject
+                        && held.textures.held_as() == HeldForThePassListsAs::Transient);
+                stands_for_it && held.shape == *shape
+            })
             .map(|held| held.textures.as_held_for_a_pass_list(held.generation))
     }
 

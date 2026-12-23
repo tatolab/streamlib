@@ -278,3 +278,35 @@ fn sixty_four_bit_constants_reach_the_shader_on_a_device_serving_them() {
     );
     assert_eq!(&written[..2], &[40, 12]);
 }
+
+/// Packs two values as 16-bit floats into one word, as the kernel preparing a
+/// model's 16-bit input tensor does.
+const PACKED_16_BIT_FLOATS_SLANG: &str = r#"
+[vk::constant_id(0)] const float LOW = 0.0;
+[vk::constant_id(1)] const float HIGH = 0.0;
+[[vk::binding(0, 0)]] RWStructuredBuffer<uint> written;
+[numthreads(1, 1, 1)]
+void main(uint3 invocation : SV_DispatchThreadID) {
+    written[0] = f32tof16(LOW) | (f32tof16(HIGH) << 16);
+}
+"#;
+
+/// Fail-without-fix: leave `shaderFloat16` or `shaderInt16` out of the
+/// device's features, and the validation layer reports the shader's capability
+/// as not enabled.
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn a_shader_packing_16_bit_floats_runs_on_a_device_with_its_features_on() {
+    let device = vulkan_device_for_dispatch_tests();
+    let spv = compiled(PACKED_16_BIT_FLOATS_SLANG, "packed-16-bit-floats");
+    let value = |constant_id, value| ShaderSpecializationConstant {
+        constant_id,
+        value: ShaderSpecializationValue::F32(value),
+    };
+    let written = entries_one_workgroup_writes(&device, &spv, &[value(0, 1.0), value(1, -2.0)]);
+    assert_eq!(written[0], 0xc000_3c00);
+    super::concurrent_dispatches::assert_no_validation_errors(&device);
+}
