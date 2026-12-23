@@ -557,6 +557,11 @@ impl ConsumerVulkanTexture {
         self.backing_iosurface.as_deref()
     }
 
+    /// The device this was imported onto.
+    pub fn vulkan_device(&self) -> &Arc<ConsumerVulkanDevice> {
+        &self.vulkan_device
+    }
+
     /// Underlying `VkImage` handle.
     pub fn image(&self) -> vk::Image {
         self.image

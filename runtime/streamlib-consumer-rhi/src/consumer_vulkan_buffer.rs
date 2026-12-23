@@ -437,6 +437,11 @@ impl ConsumerVulkanBuffer {
         self.imported_allocation_byte_size
     }
 
+    /// The device this was imported onto.
+    pub fn vulkan_device(&self) -> &Arc<ConsumerVulkanDevice> {
+        &self.vulkan_device
+    }
+
     /// Underlying `VkBuffer` for plane 0.
     pub fn buffer(&self) -> vk::Buffer {
         self.buffer
