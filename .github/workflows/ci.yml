@@ -335,7 +335,7 @@ jobs:
       # The skip line `runtime/streamlib-engine/tests/support/rig_only_capability_skip.rs`
       # prints, and the closed list it may name; a unit test there holds both to it.
       HARDWARE_TEST_SKIP_LINE_PREFIX: "hardware test skipped, needing "
-      HARDWARE_TEST_SKIP_LINE_REASONS: "Vulkan Video|DMA-BUF modifiers|CUDA|a camera|an audio device|timeline semaphore export"
+      HARDWARE_TEST_SKIP_LINE_REASONS: "Vulkan Video|DMA-BUF modifiers|CUDA|a camera|an audio device|timeline semaphore export|an async compute queue"
       # The one test build every test run of this job shares, so each after the first compiles
       # nothing.
       TEST_BUILD_SELECTION: >-

@@ -9,6 +9,9 @@ use super::GpuContext;
 use super::one_pass_over_a_surface_test_fixture::OnePassOverASurface;
 use crate::core::context::TextureAccessLeft;
 use crate::core::rhi::{TextureDescriptor, TextureFormat, TextureUsages};
+use crate::core::test_support::rig_only_capability_skip::{
+    RigOnlyCapability, skip_unless_this_machine_has,
+};
 
 const SIDE: u32 = 32;
 const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
@@ -20,8 +23,8 @@ fn a_gpu_with_a_compute_queue() -> Option<GpuContext> {
         println!("pass lists on the compute queue: no GPU — skipping");
         return None;
     };
-    if !gpu.device().inner.queues_share_the_resources_both_use() {
-        println!("pass lists on the compute queue: the GPU has none — skipping");
+    let has_one = gpu.device().inner.queues_share_the_resources_both_use();
+    if skip_unless_this_machine_has(RigOnlyCapability::AsyncComputeQueue, has_one) {
         return None;
     }
     Some(gpu)
