@@ -118,6 +118,37 @@ assert run_refused.refused_resource is None, run_refused.refused_resource
     );
 }
 
+/// A frame refused where the engine copies an import's frame ahead of the
+/// passes says which import.
+///
+/// Red with the import left out of the message: it names "a pass".
+#[test]
+fn a_frame_refused_for_the_copy_of_an_import_names_the_import() {
+    let engine = StandInEngine::answering(|delta| {
+        answered(delta, FrameProgramTickOutcome::Refused).refusing(
+            FrameProgramTickRefusal::RunRefused,
+            None,
+            Some(0),
+        )
+    });
+    run_against_a_stand_in_parent(
+        &engine,
+        r#"
+replies.append(retained(epoch=3, arena_bytes=0, slots=[], imports=[0]))
+with program.declare() as declaration:
+    camera = declaration.imported("camera", "pixel_buffer", "rgba32")
+    declaration.copy(camera, "camera-picture")
+def run_a_frame():
+    with program.frame():
+        pass
+refused = raised(run_a_frame)
+assert isinstance(refused, FrameProgramRefused), repr(refused)
+assert "could not copy the frame imported for" in refused.reason, refused.reason
+assert "camera" in refused.reason, refused.reason
+"#,
+    );
+}
+
 /// The textures the engine holds for a declaration are its first resources,
 /// in the order declared, whatever order its passes name them in, so the
 /// engine holds them in that order; every other surface follows in the

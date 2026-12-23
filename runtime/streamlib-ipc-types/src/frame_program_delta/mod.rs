@@ -328,8 +328,10 @@ pub enum FrameProgramTickRefusal {
     /// A kernel a pass runs was released since the program was declared;
     /// `refused_pass` is the pass.
     KernelReleased = 9,
-    /// The tick's run was refused; the engine's log names why, and
-    /// `refused_pass` the pass that refused it, where a pass did.
+    /// The tick's run was refused; the engine's log names why,
+    /// `refused_pass` the pass that refused it, where a pass did, and
+    /// `refused_subject` the import whose frame could not be copied into the
+    /// texture its passes sample, where that did.
     RunRefused = 10,
     /// A draw's viewport or scissor is not finite, holds no pixel, names a
     /// depth outside [0, 1], or a scissor starts before the render area or

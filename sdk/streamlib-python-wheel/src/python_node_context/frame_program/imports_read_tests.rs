@@ -46,7 +46,7 @@ fn an_engine_reading_the_first_ticks_mask_twice() -> StandInEngine {
 
 /// Set `acquire_generation(generation)` in `globals`: it has the helper
 /// acquire that frame of the slot [`A_FRAME_THIS_HELPER_READ`] is of.
-fn let_the_source_acquire_a_generation(
+pub(super) fn let_the_source_acquire_a_generation(
     exchange_client: &Arc<HelperProcessGpuExchangeClient>,
     globals: &Bound<'_, PyDict>,
 ) {

@@ -13,7 +13,10 @@ use pyo3::types::PyDict;
 
 use super::super::parent_and_surface_share_round_trips::AN_OP_WAITING_ON_THE_GPU_IS_WAITED_ON_AT_MOST;
 use super::super::{HelperProcessGpuExchangeClient, copy_pass_wire_entry};
-use super::HelperPixelBufferWritesWaitForTheGpuReads;
+use super::{
+    HelperPixelBufferWritesWaitForTheGpuReads, PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH,
+    PixelBufferReadsOfThisHelpersLists,
+};
 
 /// A stand-in for the bridge's `request_from_parent`: answers each
 /// `declare_frame_program` with the next of `replies`, answers a wait for a
@@ -296,4 +299,33 @@ fn a_refused_wait_raises_and_the_next_write_asks_again() {
         let _ = helper.write_the_pixel_buffer(python);
         assert_eq!(helper.waits_asked(python).len(), 2);
     });
+}
+
+/// Past the pixel buffers kept, one not kept may be one let go of, so its
+/// write waits, whatever batches complete since; before, it asks nothing.
+///
+/// Mental-revert: forget that a pixel buffer was let go of, and the write of
+/// the first asks nothing while its batch may still read it.
+#[test]
+fn a_pixel_buffer_not_kept_waits_once_any_was_let_go_of() {
+    let reads = PixelBufferReadsOfThisHelpersLists::default();
+    let latest = PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH as u64;
+    let note_a_batch = |batch_number: u64| {
+        reads.note_a_reply(
+            Some(batch_number),
+            [],
+            vec![format!("pixel-buffer-{batch_number}")],
+        );
+    };
+    (0..latest).for_each(note_a_batch);
+    assert_eq!(reads.batch_still_reading("never-read"), None);
+
+    note_a_batch(latest);
+    assert_eq!(
+        reads.pixel_buffers_kept(),
+        PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH
+    );
+    assert_eq!(reads.batch_still_reading("pixel-buffer-0"), Some(0));
+    reads.note_a_reply(None, [latest], Vec::new());
+    assert_eq!(reads.batch_still_reading("pixel-buffer-0"), Some(0));
 }
