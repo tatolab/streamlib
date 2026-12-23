@@ -272,8 +272,8 @@ impl Runner {
     /// Keep the loaded comp `project_id`, its live graph reconciled to the graph document
     /// `comp_asset` was read from, when the project's node code is `node_code_of_the_project`,
     /// as it was when the project was loaded, and its record is neither failed nor of another
-    /// location; `None` when it must be loaded afresh, a document its live graph does not
-    /// reconcile to among them.
+    /// location; `None` when it must be loaded afresh, a clock other than the one it was loaded
+    /// on and a document its live graph does not reconcile to among them.
     pub(super) fn keep_the_loaded_comp_reconciled_to_its_graph_document(
         &self,
         project_id: &str,
@@ -286,13 +286,23 @@ impl Runner {
             .lock()
             .get(project_id)
             .copied();
-        if described_from != Some(node_code_of_the_project) || comp_asset.graph_or_why_none.is_err()
-        {
+        if described_from != Some(node_code_of_the_project) {
             return None;
         }
+        let graph = comp_asset.graph_or_why_none.as_ref().ok()?;
         let loaded = self.loaded_project_of_the_id_when_loaded(project_id)?;
         let record = self.current_project_record_of_the_id(project_id).ok()??;
         if record.is_failed() || record.location != comp_asset.project_location {
+            return None;
+        }
+        let clock_it_was_loaded_on = loaded
+            .compiler
+            .scope(|graph, _tx| graph.project_clock_spec());
+        if graph.clock != clock_it_was_loaded_on {
+            tracing::info!(
+                "the project `{project_id}` is loaded again, as its project file names another \
+                 clock than the one it runs on"
+            );
             return None;
         }
         let graph_document =
