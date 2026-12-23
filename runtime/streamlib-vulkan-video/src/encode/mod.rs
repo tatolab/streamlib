@@ -17,6 +17,7 @@ mod session_parameters;
 mod staging;
 mod submit;
 mod vui_patch;
+mod what_an_encoder_made_on_the_gpu;
 
 #[cfg(test)]
 mod encode_refusals_tests;
@@ -47,7 +48,6 @@ pub use encodes_in_flight::{
 pub(crate) use encodes_in_flight::{TimelineValueOnTheGpu, create_timeline_at_zero};
 pub use session_parameters::SPS_VUI_CHROMA_SAMPLE_LOC_TYPE;
 
-use std::ptr;
 use std::sync::Arc;
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
@@ -620,105 +620,4 @@ fn the_sampled_layout_of_a_source_published_in(
             },
         );
     Ok((rgba_image_layout, rgba_source_barrier))
-}
-
-impl SimpleEncoder {
-    /// Leave every resource the GPU may still use as it is, never destroyed,
-    /// rather than destroy it under the GPU; raw handles are left by not
-    /// destroying them, and the source of each frame on the GPU goes with the
-    /// ring that keeps it.
-    fn leave_what_the_gpu_may_still_use(&mut self) {
-        std::mem::forget(self.rgb_to_nv12.take());
-        std::mem::forget(self.encodes_in_flight.take());
-        std::mem::forget(self.query_pool.take());
-        std::mem::forget(self.dpb_texture.take());
-        std::mem::forget(std::mem::take(&mut self.dpb_separate_textures));
-        std::mem::forget(self.session_params_arc.take());
-        std::mem::forget(self.video_session_arc.take());
-    }
-}
-
-impl Drop for SimpleEncoder {
-    fn drop(&mut self) {
-        unsafe {
-            // Only a configured encoder has submitted work; one whose
-            // configure was refused, such as at the driver's video session
-            // limit, has nothing in flight and must not stall every other
-            // session on the shared device.
-            if self.configured && !self.the_gpu_is_done_with_every_submission() {
-                self.leave_what_the_gpu_may_still_use();
-                return;
-            }
-
-            // Drop RGB→NV12 converter first (owns Vulkan objects).
-            drop(self.rgb_to_nv12.take());
-
-            // Destroy transfer resources
-            if self.transfer_fence != vk::Fence::null() {
-                self.device.destroy_fence(self.transfer_fence, None);
-            }
-            if self.transfer_pool != vk::CommandPool::null() {
-                self.device.destroy_command_pool(self.transfer_pool, None);
-            }
-
-            let allocator = self.ctx.allocator();
-
-            // Destroy staging buffer + allocation (VMA handles unmap)
-            if self.staging_buffer != vk::Buffer::null() {
-                allocator.destroy_buffer(self.staging_buffer, self.staging_allocation);
-                self.staging_mapped_ptr = ptr::null_mut();
-            }
-
-            // Destroy source image view, then image + allocation
-            if self.source_view != vk::ImageView::null() {
-                self.device.destroy_image_view(self.source_view, None);
-            }
-            if self.source_image != vk::Image::null() {
-                allocator.destroy_image(self.source_image, self.source_allocation);
-            }
-
-            if self.configured {
-                self.destroy_the_encodes_in_flight();
-
-                // Query pool teardown is owned by VulkanQueryPool::Drop
-                // (runs vkDestroyQueryPool under the device resource lock).
-                self.query_pool = None;
-
-                // Destroy command pool (frees command buffers)
-                if self.command_pool != vk::CommandPool::null() {
-                    self.device.destroy_command_pool(self.command_pool, None);
-                }
-
-                // Destroy DPB image views (per-slot) — the underlying
-                // `VkImage`s are owned by `dpb_texture` /
-                // `dpb_separate_textures`, dropped below.
-                for slot in &self.dpb_slots {
-                    if slot.view != vk::ImageView::null() {
-                        self.device.destroy_image_view(slot.view, None);
-                    }
-                }
-                // Destroy DPB textures (shared-layered or separate-per-slot).
-                // Each wrapper's Drop impl runs `vmaDestroyImage`.
-                self.dpb_texture = None;
-                self.dpb_separate_textures.clear();
-
-                // Session parameters Arc dropped first → its destructor
-                // runs `vkDestroyVideoSessionParametersKHR` before the
-                // session Arc lets `VulkanVideoSession::drop` run
-                // `vkDestroyVideoSessionKHR` + free the bound memory.
-                // Vulkan spec requires parameters to outlive the session
-                // they parent under; the Arc back-ref on
-                // `VulkanVideoSessionParameters` makes that invariant
-                // unbreakable from Rust.
-                self.session_params_arc = None;
-                self.session_params = vk::VideoSessionParametersKHR::null();
-                self.video_session_arc = None;
-                self.video_session = vk::VideoSessionKHR::null();
-            }
-
-            // NOTE: device and instance are dropped via Drop impls on the
-            // cloned types inside VulkanVideoEncodeContext (which is Arc'd).
-            // We must NOT double-destroy them here.
-        }
-    }
 }
