@@ -402,3 +402,66 @@ fn a_pixel_buffer_not_kept_waits_until_the_batches_let_go_of_completed() {
     reads.note_an_answer(FrameProgramWorker, None, [1], Vec::new());
     assert!(!the_first_may_be_read());
 }
+
+/// A one-shot list of nothing is named completed by its own reply while the
+/// list before it still copies: a write still waits, until a reply names the
+/// list that copied.
+///
+/// Mental-revert: count a reply's own batch among those completed, and the
+/// empty list lets the write through.
+#[test]
+fn an_empty_list_named_completed_by_its_own_reply_ends_no_earlier_read() {
+    Python::initialize();
+    Python::attach(|python| {
+        for (completed_in_the_empty_lists_reply, waits) in [(vec![5], 1), (vec![4, 5], 0)] {
+            let helper = AHelperCopyingOutOfAPixelBuffer::answered_with(
+                python,
+                vec![
+                    a_reply(python, 4, &[PIXEL_BUFFER], &[]),
+                    a_reply(python, 5, &[], &completed_in_the_empty_lists_reply),
+                ],
+            );
+            helper.copy_out_of_the_pixel_buffer(python);
+            helper.copy_out_of_the_pixel_buffer(python);
+            helper
+                .write_the_pixel_buffer(python)
+                .expect("the write goes ahead");
+            assert_eq!(
+                helper.waits_asked(python).len(),
+                waits,
+                "completed: {completed_in_the_empty_lists_reply:?}"
+            );
+        }
+    });
+}
+
+/// A one-shot list of nothing named completed by its own reply ends no read of
+/// a pixel buffer let go of either.
+///
+/// Mental-revert: count a reply's own batch among those completed, and the
+/// write of the first pixel buffer asks nothing.
+#[test]
+fn an_empty_list_named_completed_by_its_own_reply_ends_no_read_let_go_of() {
+    let reads = PixelBufferReadsOfThisHelpersLists::default();
+    let past_those_kept = PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH as u64 + 1;
+    for batch_number in 0..past_those_kept {
+        reads.note_an_answer(
+            EscalateWorker,
+            Some(batch_number),
+            [],
+            vec![format!("pixel-buffer-{batch_number}")],
+        );
+    }
+    reads.note_an_answer(
+        EscalateWorker,
+        Some(past_those_kept),
+        [past_those_kept],
+        Vec::new(),
+    );
+    for surface_id in ["pixel-buffer-0", "pixel-buffer-1"] {
+        assert!(
+            reads.batches_that_may_still_read(surface_id).is_some(),
+            "{surface_id} may still be read"
+        );
+    }
+}

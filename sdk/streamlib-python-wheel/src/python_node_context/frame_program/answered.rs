@@ -356,7 +356,7 @@ impl PythonFrameProgram {
             &pending.imported,
         );
         let mut state = self.state.lock();
-        let completed_batches = state.batches_found_complete_by(&answered);
+        let latest_completed_batch = state.latest_batch_found_complete_by(&answered);
         if !pixel_buffers_read.is_empty() {
             state.keep_a_tick_reading_pixel_buffers(TickReadingPixelBuffers {
                 tick,
@@ -366,7 +366,7 @@ impl PythonFrameProgram {
         self.exchange_client()?
             .note_the_pixel_buffers_a_tick_reads_after_its_answer(
                 answered.batch_number,
-                completed_batches,
+                latest_completed_batch,
                 pixel_buffers_read,
             );
         let FrameProgramState {

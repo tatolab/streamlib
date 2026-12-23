@@ -81,22 +81,28 @@ impl FrameProgramState {
         self.ticks_reading_pixel_buffers.push(reading);
     }
 
-    /// The batch of each earlier tick that read pixel buffers, up to the
-    /// newest whose GPU time `answered` carries: a program's ticks complete in
-    /// their order, so the GPU has run those whose own time never came too. Each
-    /// is named once.
-    pub(super) fn batches_found_complete_by(
+    /// The latest batch, of the ticks kept, whose own GPU time `answered`
+    /// carries, that tick and those numbered before it kept no longer. A tick
+    /// not kept says nothing of the others: one that submitted nothing is
+    /// named complete at once. Batches are compared by their number, the order
+    /// the engine ran them in, which ticks sent from two threads may not follow.
+    pub(super) fn latest_batch_found_complete_by(
         &mut self,
         answered: &FrameProgramTickAnswered,
-    ) -> Vec<u64> {
-        let newest_completed = answered
-            .gpu_times_carried()
+    ) -> Option<u64> {
+        let latest_completed = self
+            .ticks_reading_pixel_buffers
             .iter()
-            .map(|time| time.tick)
-            .max();
-        self.ticks_reading_pixel_buffers
-            .extract_if(.., |reading| Some(reading.tick) <= newest_completed)
+            .filter(|reading| {
+                answered
+                    .gpu_times_carried()
+                    .iter()
+                    .any(|time| time.tick == reading.tick)
+            })
             .map(|reading| reading.batch_number)
-            .collect()
+            .max()?;
+        self.ticks_reading_pixel_buffers
+            .retain(|reading| reading.batch_number > latest_completed);
+        Some(latest_completed)
     }
 }

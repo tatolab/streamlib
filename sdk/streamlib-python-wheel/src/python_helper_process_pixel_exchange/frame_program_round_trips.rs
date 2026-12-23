@@ -86,19 +86,20 @@ impl HelperProcessGpuExchangeClient {
     }
 
     /// Note what a tick's answer names, for a CPU write of a pixel buffer to
-    /// wait on: the ticks through the latest of `completed_batches` read none
-    /// any more, and the tick's own `batch_number` reads each of `pixel_buffers`.
+    /// wait on: the ticks through `latest_completed_batch`, one that read a
+    /// pixel buffer, read none any more, and the tick's own `batch_number` reads
+    /// each of `pixel_buffers`.
     pub(crate) fn note_the_pixel_buffers_a_tick_reads_after_its_answer(
         &self,
         batch_number: u64,
-        completed_batches: Vec<u64>,
+        latest_completed_batch: Option<u64>,
         pixel_buffers: Vec<String>,
     ) {
         self.pixel_buffer_reads_of_this_helpers_lists
             .note_an_answer(
                 EngineThreadRunningABatch::FrameProgramWorker,
                 Some(batch_number),
-                completed_batches,
+                latest_completed_batch,
                 pixel_buffers,
             );
     }

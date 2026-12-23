@@ -32,9 +32,11 @@ const THE_BATCH_OF_A_TICK_NEVER_ANSWERED: u64 = u64::MAX;
 pub(crate) const PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH: usize = 256;
 
 /// The engine's thread that ran a batch of this helper. Each runs its batches
-/// one at a time, submitting one before it numbers the next, so its batches
-/// complete in the order they are numbered; one thread's batch may be numbered
-/// before the other's and submitted after it.
+/// one at a time, and submits a batch, or submits nothing for it, before it
+/// numbers the next, so the batches it submitted complete in the order they are
+/// numbered. One it submitted nothing for is named complete at once, whatever
+/// those before it still do. One thread's batch may be numbered before the
+/// other's and submitted after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EngineThreadRunningABatch {
     /// The bridge's escalate worker, which runs every one-shot list.
@@ -152,8 +154,10 @@ impl PixelBufferReadsOfThisHelpersLists {
     /// `thread` ran, names: the batches of `thread` through the latest of
     /// `completed_batches` no longer read the pixel buffers they copied out
     /// of, and the answer's own `batch_number` reads each of
-    /// `pixel_buffers_read_after_the_answer`. Answers may be noted in another
-    /// order than their batches ran in.
+    /// `pixel_buffers_read_after_the_answer`. An answer naming its own batch
+    /// completed ends no read: the engine submitted nothing for an empty list,
+    /// and names each batch completed before one it waited on by its own
+    /// number. Answers may be noted in another order than their batches ran in.
     pub(crate) fn note_an_answer(
         &self,
         thread: EngineThreadRunningABatch,
@@ -162,7 +166,11 @@ impl PixelBufferReadsOfThisHelpersLists {
         pixel_buffers_read_after_the_answer: Vec<String>,
     ) {
         let mut reads = self.reads.lock();
-        if let Some(latest_completed) = completed_batches.into_iter().max() {
+        if let Some(latest_completed) = completed_batches
+            .into_iter()
+            .filter(|completed| Some(*completed) != batch_number)
+            .max()
+        {
             reads.forget_through(thread, latest_completed);
         }
         if let Some(batch_number) = batch_number {
