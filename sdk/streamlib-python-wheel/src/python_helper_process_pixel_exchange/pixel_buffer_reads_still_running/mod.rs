@@ -22,6 +22,11 @@ use pyo3::types::PyDict;
 
 use super::escalate_round_trip_waiting_on_the_gpu_to_parent;
 
+/// The batch noted for the reads of a tick never answered, whose number this
+/// helper was not told: past every batch the engine numbers, so no reply names
+/// it completed and only a wait ends it.
+const THE_BATCH_OF_A_TICK_NEVER_ANSWERED: u64 = u64::MAX;
+
 /// The latest-numbered batch of this helper that copied out of each pixel
 /// buffer, by the pixel buffer's surface id, until a reply names the batch
 /// completed.
@@ -58,6 +63,12 @@ impl PixelBufferReadsOfThisHelpersLists {
                     .or_insert(batch_number);
             }
         }
+    }
+
+    /// Note that a tick the engine never answered named each of `surface_ids`,
+    /// so it may copy out of any that is a pixel buffer.
+    pub(crate) fn note_a_tick_never_answered(&self, surface_ids: Vec<String>) {
+        self.note_a_reply(Some(THE_BATCH_OF_A_TICK_NEVER_ANSWERED), [], surface_ids);
     }
 
     /// The batch that last copied out of the pixel buffer `surface_id` and is

@@ -31,7 +31,8 @@ use super::frame::{
 };
 use super::handles::{DeclarationOfAProgram, PythonFrameProgramGpuTimes, extent_shifted};
 use super::pixel_buffers_read::{
-    TickReadingPixelBuffers, surface_ids_of_the_pixel_buffers_read_after,
+    TickReadingPixelBuffers, surface_ids_a_tick_may_have_read,
+    surface_ids_of_the_pixel_buffers_read_after,
 };
 use super::{
     FrameOneExportPublished, FrameProgramDeclared, FrameProgramState, FramesTheLatestFrameExported,
@@ -324,6 +325,14 @@ impl PythonFrameProgram {
         let (answered, exchanged) = match ran {
             Ok(ran) => ran,
             Err(failure) => {
+                self.exchange_client()?
+                    .note_the_surfaces_a_tick_never_answered_named(
+                        surface_ids_a_tick_may_have_read(
+                            &resources_named_by,
+                            &import_slots,
+                            &pending.imported,
+                        ),
+                    );
                 self.note_the_frames_of_a_tick_never_answered(
                     &pending.declared_in,
                     pending.imported,

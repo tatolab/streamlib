@@ -13,7 +13,8 @@ use pyo3::types::{PyCFunction, PyDict, PyTuple};
 use streamlib::sdk::iceoryx2::{FrameProgramAnsweredGpuTime, FrameProgramTickOutcome};
 
 use super::tests::{
-    A_FRAME_THIS_HELPER_READ, StandInEngine, answered, run_against_a_stand_in_parent_preparing,
+    A_FRAME_THIS_HELPER_READ, StandInEngine, answered, let_the_next_tick_wait_a_moment,
+    run_against_a_stand_in_parent_preparing,
 };
 
 /// A program copying the import `camera` and the surface `cpu-pixels`, each
@@ -61,6 +62,7 @@ fn run_with_writes_of_pixel_buffers(engine: &StandInEngine, source: &str) {
             )
             .unwrap();
             globals.set_item("write_the_pixel_buffer", write).unwrap();
+            let_the_next_tick_wait_a_moment(globals);
         },
     );
 }
@@ -123,5 +125,33 @@ with program.frame():
     pass
 assert waits_a_write_asks("cpu-pixels") == []
 "#,
+    );
+}
+
+/// A tick the engine never answered may still copy out of what it named, so a
+/// write of each asks the parent to wait once: a surface by its own id, an
+/// import by its frame's.
+///
+/// Red with an unanswered tick noting nothing: no write asks anything.
+#[test]
+fn a_write_of_a_pixel_buffer_an_unanswered_tick_named_waits_for_the_engine_once() {
+    let engine = StandInEngine::answering_some(|_| None);
+    run_with_writes_of_pixel_buffers(
+        &engine,
+        &format!(
+            r#"
+def run_a_frame():
+    with program.frame() as frame:
+        frame.import_frame(camera, "{A_FRAME_THIS_HELPER_READ}")
+
+the_next_tick_waits_a_moment(program)
+unanswered = raised(run_a_frame)
+assert isinstance(unanswered, FrameProgramRefused), repr(unanswered)
+for surface_id in ("cpu-pixels", "{A_FRAME_THIS_HELPER_READ}"):
+    asked = waits_a_write_asks(surface_id)
+    assert asked == [("wait_for_the_gpu_reads_of_a_pixel_buffer", surface_id)], asked
+    assert waits_a_write_asks(surface_id) == [], "the reads were waited for"
+"#
+        ),
     );
 }
