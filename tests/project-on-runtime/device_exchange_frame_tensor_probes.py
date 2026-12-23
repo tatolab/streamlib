@@ -253,7 +253,7 @@ class _LaggedConsumerHoldsItsFrame:
         try:
             later_frame = ctx.gpu_limited_access.resolve_surface(frame.surface_id)
         except RuntimeError as recycled:
-            if "recycled frame" not in str(recycled):
+            if "recycled" not in str(recycled):
                 raise
             self._frames_recycled_before_this_probe_read_them += 1
             self._frames_the_producer_ran_ahead += 1

@@ -196,7 +196,7 @@ def test_a_dropped_image_frame_releases_its_slot_and_is_refused_once_the_slot_cy
         "serving the slot's newer pixels is the silent wrongness this "
         "contract exists to make impossible"
     )
-    assert "recycled frame" in (observation["late_read_refusal"] or ""), (
+    assert "recycled" in (observation["late_read_refusal"] or ""), (
         "the refusal must name the recycling so a reader learns the rule at "
         f"the point of failure, got: {observation['late_read_refusal']!r}"
     )

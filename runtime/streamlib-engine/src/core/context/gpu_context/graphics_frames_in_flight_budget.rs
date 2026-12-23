@@ -78,6 +78,9 @@ pub(crate) enum GraphicsFrameAdmission {
 /// submissions once it has one.
 struct GraphicsFrameInFlight {
     frame_number: u64,
+    /// How many reservations of the frame are still held: batches of it, or
+    /// for a tick of the beat members of it, that may yet submit.
+    reservations_held: usize,
     latest_submission: Option<GraphicsFrameSubmission>,
     /// Whether the last read of its latest submission found its writes seen
     /// complete and its queue value landing: the frame no longer counts
@@ -87,9 +90,9 @@ struct GraphicsFrameInFlight {
 
 impl GraphicsFrameInFlight {
     /// Whether the frame counts against its node's budget: it is still
-    /// running on the GPU, or admitted and not yet submitted.
+    /// running on the GPU, or a batch of it is admitted and not yet submitted.
     fn counts_against_the_budget(&self) -> bool {
-        !self.its_writes_are_seen_complete
+        self.reservations_held > 0 || !self.its_writes_are_seen_complete
     }
 }
 
@@ -99,6 +102,25 @@ struct GraphicsFrameSubmission {
     submission: GpuQueueSubmissionsSnapshot,
     submitted_at: Instant,
     completions_signaled: Vec<SurfaceCompletionSignaled>,
+}
+
+impl GraphicsFrameSubmission {
+    /// The later of the two, both of one frame, whichever was noted first.
+    /// Members of one tick that went to the queue in one submission each note
+    /// it, with the surfaces each writes.
+    fn or_the_later(mut self, noted_before: Self) -> Self {
+        let covering_both = self.submission.covering_both(&noted_before.submission);
+        if self.submission == noted_before.submission {
+            self.completions_signaled
+                .extend(noted_before.completions_signaled);
+            self
+        } else if covering_both == noted_before.submission {
+            noted_before
+        } else {
+            self.submission = covering_both;
+            self
+        }
+    }
 }
 
 /// A frame that holds its node at its budget until it completes.
@@ -118,21 +140,19 @@ pub(crate) struct GraphicsFramesInFlightOfOneNode {
     tell_the_node_it_failed: TellTheNodeItFailed,
 }
 
-/// A frame admitted, counted until its submissions complete. Let go of
-/// without a submission noted, a frame it was the first to admit is no longer
+/// A frame admitted, counted until its submissions complete. A frame whose
+/// last reservation is let go of with no submission noted is no longer
 /// counted: nothing of it reached the GPU.
 pub(crate) struct GraphicsFrameReservation {
     node: Arc<GraphicsFramesInFlightOfOneNode>,
     frame_number: u64,
-    admitted_the_frame: bool,
-    submitted: bool,
 }
 
 impl GraphicsFrameReservation {
     /// Note `submission`, signaling `completions_signaled` on the surfaces it
     /// writes, as the latest of the frame's.
     pub(crate) fn note_the_submission(
-        mut self,
+        self,
         submission: GpuQueueSubmissionsSnapshot,
         completions_signaled: Vec<SurfaceCompletionSignaled>,
     ) {
@@ -144,17 +164,18 @@ impl GraphicsFrameReservation {
                 completions_signaled,
             },
         );
-        self.submitted = true;
     }
 }
 
 impl Drop for GraphicsFrameReservation {
     fn drop(&mut self) {
-        if self.admitted_the_frame && !self.submitted {
-            self.node.frames.lock().retain(|frame| {
-                frame.frame_number != self.frame_number || frame.latest_submission.is_some()
-            });
-        }
+        self.node.frames.lock().retain_mut(|frame| {
+            if frame.frame_number != self.frame_number {
+                return true;
+            }
+            frame.reservations_held -= 1;
+            frame.reservations_held > 0 || frame.latest_submission.is_some()
+        });
     }
 }
 
@@ -234,7 +255,10 @@ impl GraphicsFramesInFlightOfOneNode {
                     )
                 },
             ) {
-                Ok(BatchCompletionRead::Completed) => false,
+                Ok(BatchCompletionRead::Completed) => {
+                    frame.latest_submission = None;
+                    frame.reservations_held > 0
+                }
                 // A frame holds nothing the GPU reads, so one whose writes are
                 // seen complete frees its place in the budget while its queue
                 // value lands, and is read again until it does.
@@ -257,19 +281,16 @@ impl GraphicsFramesInFlightOfOneNode {
 
     fn note_a_submission_of(&self, frame_number: u64, submitted: GraphicsFrameSubmission) {
         let mut frames = self.frames.lock();
-        match frames
+        // Tracked for as long as the reservation noting it is held.
+        if let Some(frame) = frames
             .iter_mut()
             .find(|frame| frame.frame_number == frame_number)
         {
-            Some(frame) => {
-                frame.latest_submission = Some(submitted);
-                frame.its_writes_are_seen_complete = false;
-            }
-            None => frames.push_back(GraphicsFrameInFlight {
-                frame_number,
-                latest_submission: Some(submitted),
-                its_writes_are_seen_complete: false,
-            }),
+            frame.latest_submission = Some(match frame.latest_submission.take() {
+                Some(noted_before) => submitted.or_the_later(noted_before),
+                None => submitted,
+            });
+            frame.its_writes_are_seen_complete = false;
         }
     }
 }
@@ -335,10 +356,10 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
         GraphicsFramesInFlightOfOneNode::let_go_of_the_completed(&mut frames, gpu)?;
         let already_counted = frames
             .iter()
-            .any(|frame| frame.frame_number == frame_number);
+            .position(|frame| frame.frame_number == frame_number);
         let frames_in_flight =
             GraphicsFramesInFlightOfOneNode::frames_counted_against_the_budget(&frames);
-        if !already_counted
+        if already_counted.is_none()
             && past_the_budget == AFramePastTheBudget::IsDropped
             && frames_in_flight >= self.frames_each_node_may_have_in_flight
             && !self.holds_the_next_step_rather_than_drop()
@@ -348,18 +369,18 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
                 frames_in_flight,
             });
         }
-        if !already_counted {
-            frames.push_back(GraphicsFrameInFlight {
+        match already_counted {
+            Some(place) => frames[place].reservations_held += 1,
+            None => frames.push_back(GraphicsFrameInFlight {
                 frame_number,
+                reservations_held: 1,
                 latest_submission: None,
                 its_writes_are_seen_complete: false,
-            });
+            }),
         }
         Ok(GraphicsFrameAdmission::Admitted(GraphicsFrameReservation {
             node: Arc::clone(node),
             frame_number,
-            admitted_the_frame: !already_counted,
-            submitted: false,
         }))
     }
 

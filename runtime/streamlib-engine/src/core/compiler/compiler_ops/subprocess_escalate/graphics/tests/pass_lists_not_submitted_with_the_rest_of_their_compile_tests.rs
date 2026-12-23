@@ -24,7 +24,7 @@ use crate::core::context::{
     BoundResource, GpuContextFullAccess, OneOffAcquisitionCountedForItsNode,
     PassListBoundForOneSubmission, PassListSubmittedWithOthers, PooledTextureHandle,
 };
-use crate::core::rhi::ScissorRect;
+use crate::core::rhi::{ScissorRect, TextureSourceLayout};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const CLEARED: LoadOp = LoadOp::Clear(ClearValue::Color([0.0; 4]));
@@ -113,6 +113,23 @@ fn assert_every_pixel_is_red_by(
 ) {
     let reds = red_of_every_pixel(sandbox, target);
     assert!(reds.iter().all(|drawn| *drawn == red), "{why}: {reds:?}");
+}
+
+/// Assert every pixel of `copied`, which a copy wrote last, is red by `red`.
+fn assert_every_copied_pixel_is_red_by(
+    sandbox: &GpuContextLimitedAccess,
+    copied: &PooledTextureHandle,
+    red: u8,
+    why: &str,
+) {
+    let pixels = every_pixel_of_a_texture_in(
+        sandbox,
+        copied.texture(),
+        SIDE,
+        TextureSourceLayout::General,
+    );
+    let mut reds = pixels.as_chunks::<4>().0.iter().map(|pixel| pixel[0]);
+    assert!(reds.all(|copied| copied == red), "{why}: {pixels:?}");
 }
 
 /// Three lists drawing one helper's kernel, whose ring holds two slots, in a
@@ -262,7 +279,12 @@ fn a_list_reading_what_another_of_its_compile_first_writes_runs_with_it() {
             .expect("both lists run");
         assert!(submissions[0].is_some(), "the lists are submitted");
         assert_eq!(submissions[0], submissions[1], "in one submission");
-        assert_every_pixel_is_red_by(&sandbox, &copied, red, "the copy holds what was drawn");
+        assert_every_copied_pixel_is_red_by(
+            &sandbox,
+            &copied,
+            red,
+            "the copy holds what was drawn",
+        );
     }
 }
 
@@ -330,7 +352,7 @@ fn assert_a_copy_reads_the_list_left(drawn_before_the_compile: bool) {
         submissions[2], submissions[3],
         "the list left goes on its own"
     );
-    assert_every_pixel_is_red_by(&sandbox, &copied, 200, "the copy reads the list left");
+    assert_every_copied_pixel_is_red_by(&sandbox, &copied, 200, "the copy reads the list left");
 }
 
 /// Fail-without-fix: let a list left hold no other back, and the copy holds
