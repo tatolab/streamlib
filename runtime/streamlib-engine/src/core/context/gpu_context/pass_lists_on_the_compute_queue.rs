@@ -7,7 +7,9 @@
 
 use super::pass_lowering::{BoundResource, LoweredPass, LoweredPassNamed};
 use super::*;
-use crate::vulkan::rhi::{HostVulkanQueueSubmissionsSnapshot, RhiCommandRecorder};
+use crate::vulkan::rhi::{
+    HostVulkanQueueSubmissionsSnapshot, RewritesHeldBackWhileSubmitting, RhiCommandRecorder,
+};
 
 /// Recorders built for batches of passes and not in use by one, by the queue
 /// each submits to.
@@ -138,26 +140,30 @@ fn runs_on_the_compute_queue(passes: &[LoweredPassNamed]) -> bool {
     })
 }
 
-/// The pass lists that used what `passes` use, on every queue.
+/// The pass lists that used what `passes` use, on every queue, the tensors
+/// among it read through `rewrites_held_back`, which holds each of them.
 pub(super) fn submissions_that_used_what_these_use(
     passes: &[LoweredPassNamed],
+    rewrites_held_back: &RewritesHeldBackWhileSubmitting<'_>,
 ) -> HostVulkanQueueSubmissionsSnapshot {
+    let used_the_tensors = rewrites_held_back
+        .batches_binding_them()
+        .map(|batches| *batches.vulkan_queue_submissions())
+        .unwrap_or_default();
     passes
         .iter()
         .flat_map(|named| &named.accesses)
-        .map(|access| match access.resource() {
-            BoundResource::Texture(registration) => registration
-                .texture()
-                .vulkan_inner()
-                .pass_lists_using_it()
-                .every_submission_using_it(),
-            BoundResource::StorageBuffer(buffer) => buffer
-                .host_inner()
-                .batches_and_rewrites()
-                .batches_binding_it()
-                .map(|batches| *batches.vulkan_queue_submissions())
-                .unwrap_or_default(),
-            BoundResource::GeometryBuffer(_) | BoundResource::PixelBuffer(_) => Default::default(),
+        .filter_map(|access| match access.resource() {
+            BoundResource::Texture(registration) => Some(
+                registration
+                    .texture()
+                    .vulkan_inner()
+                    .pass_lists_using_it()
+                    .every_submission_using_it(),
+            ),
+            BoundResource::StorageBuffer(_)
+            | BoundResource::GeometryBuffer(_)
+            | BoundResource::PixelBuffer(_) => None,
         })
-        .fold(Default::default(), |all, one| all.covering_both(&one))
+        .fold(used_the_tensors, |all, one| all.covering_both(&one))
 }

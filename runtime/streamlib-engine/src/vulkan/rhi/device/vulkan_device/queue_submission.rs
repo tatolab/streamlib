@@ -143,7 +143,7 @@ impl HostVulkanDevice {
                 .unwrap_or_else(|e| e.into_inner())
         });
         let waits =
-            self.waits_on_the_other_queues(completion_timelines, submission_queue, what_it_uses)?;
+            self.waits_on_the_other_queues(completion_timelines, submission_queue, what_it_uses);
         // SAFETY: the caller answers for `submits` being valid.
         let waits_of_the_first = submits
             .first()

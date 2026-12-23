@@ -15,7 +15,6 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use super::HostVulkanDevice;
-use crate::core::Result;
 use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submission_completion::{
     HostVulkanQueueSubmissionCompletionTimelines, HostVulkanQueueSubmissionsSnapshot,
     HostVulkanSubmissionQueue,
@@ -102,9 +101,9 @@ impl HostVulkanDevice {
         completion_timelines: &HostVulkanQueueSubmissionCompletionTimelines,
         queue: HostVulkanSubmissionQueue,
         what_it_uses: WhatASubmissionUses<'_>,
-    ) -> Result<WaitsOnTheOtherQueues> {
+    ) -> WaitsOnTheOtherQueues {
         if self.compute_queue.is_none() {
-            return Ok(WaitsOnTheOtherQueues::default());
+            return WaitsOnTheOtherQueues::default();
         }
         let so_far = completion_timelines.snapshot_of_submissions_made_so_far();
         if queue == HostVulkanSubmissionQueue::Compute {
@@ -117,11 +116,11 @@ impl HostVulkanDevice {
                             .every_submission_using_it(),
                     ),
             };
-            return Ok(WaitsOnTheOtherQueues {
+            return WaitsOnTheOtherQueues {
                 waits: completion_timelines
-                    .waits_for_the_other_queues_submissions(queue, &waited_for)?,
+                    .waits_for_the_other_queues_submissions(queue, &waited_for),
                 compute_submission_waited_for: None,
-            });
+            };
         }
         let on_the_compute_queue =
             so_far.latest_submitted_value_on(HostVulkanSubmissionQueue::Compute);
@@ -131,15 +130,15 @@ impl HostVulkanDevice {
             <= self.compute_submission_waited_for_on_each_queue[queue.index()]
                 .load(Ordering::Acquire)
         {
-            return Ok(WaitsOnTheOtherQueues::default());
+            return WaitsOnTheOtherQueues::default();
         }
-        Ok(WaitsOnTheOtherQueues {
+        WaitsOnTheOtherQueues {
             waits: completion_timelines.waits_for_the_other_queues_submissions(
                 queue,
                 &so_far.on_the_compute_queue_alone(),
-            )?,
+            ),
             compute_submission_waited_for: Some(on_the_compute_queue),
-        })
+        }
     }
 
     /// Note `submission`, which `queue` took with `waited`, as what later

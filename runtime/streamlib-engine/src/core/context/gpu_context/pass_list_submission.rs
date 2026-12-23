@@ -168,7 +168,12 @@ impl GpuContext {
         // this, and the batch sees it, or once the batch is noted, and waits.
         let rewrites_held_back =
             hold_rewrites_of_tensors_back(tensors_another_process_may_import_bound_by(passes));
-        self.submit_the_recorded_pass_list(recorder, passes, &writes.completions_signaled)?;
+        self.submit_the_recorded_pass_list(
+            recorder,
+            passes,
+            &writes.completions_signaled,
+            &rewrites_held_back,
+        )?;
         let this_submission = recorder.latest_submission();
         let rewrites_under_way =
             self.note_the_tensors_bound_were_submitted(rewrites_held_back, this_submission);
@@ -272,13 +277,14 @@ impl GpuContext {
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
         passes: &[LoweredPassNamed],
         completions_signaled: &[SurfaceCompletionSignaled],
+        rewrites_held_back: &RewritesHeldBackWhileSubmitting<'_>,
     ) -> Result<()> {
         let signals = the_timelines_signaled(completions_signaled);
         let held_back = self.the_hold_a_pass_list_is_submitted_behind(passes);
         let wait = held_back.wait();
         let recorder = recorder.host_inner_mut();
         let used_before_by = if recorder.submits_to_the_compute_queue() {
-            submissions_that_used_what_these_use(passes)
+            submissions_that_used_what_these_use(passes, rewrites_held_back)
         } else {
             Default::default()
         };
@@ -423,7 +429,7 @@ pub(super) fn surface_ids_naming_a_tensor_being_rewritten_among_those_bound_by(
 
 /// Whether a pass of `passes` is a compute pass.
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-fn runs_a_compute_pass(passes: &[LoweredPassNamed]) -> bool {
+pub(super) fn runs_a_compute_pass(passes: &[LoweredPassNamed]) -> bool {
     passes
         .iter()
         .any(|named| matches!(named.pass, super::pass_lowering::LoweredPass::Compute(_)))

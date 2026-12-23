@@ -285,32 +285,28 @@ impl HostVulkanQueueSubmissionCompletionTimelines {
     }
 
     /// The waits that hold a submission to `waiting_queue` back until every
-    /// submission `snapshot` names on another queue has completed, one that
-    /// has already left out. What `waiting_queue` was handed before is ahead
-    /// of the submission on it in any case.
+    /// submission `snapshot` names on another queue has completed. One that
+    /// already has is waited for too: the wait is what makes its writes visible
+    /// on `waiting_queue`. What `waiting_queue` was handed before is ahead of
+    /// the submission on it in any case.
     pub(crate) fn waits_for_the_other_queues_submissions(
         &self,
         waiting_queue: HostVulkanSubmissionQueue,
         snapshot: &HostVulkanQueueSubmissionsSnapshot,
-    ) -> Result<Vec<vk::SemaphoreSubmitInfo>> {
-        let mut waits = Vec::new();
-        for submission_queue in HostVulkanSubmissionQueue::ALL {
-            let value = snapshot.latest_submitted_value_on(submission_queue);
-            if submission_queue == waiting_queue || value == 0 {
-                continue;
-            }
-            let timeline = &self.timeline_per_queue[submission_queue.index()].timeline_semaphore;
-            if timeline.current_value()? < value {
-                waits.push(
-                    vk::SemaphoreSubmitInfo::builder()
-                        .semaphore(timeline.semaphore())
-                        .value(value)
-                        .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                        .build(),
-                );
-            }
-        }
-        Ok(waits)
+    ) -> Vec<vk::SemaphoreSubmitInfo> {
+        HostVulkanSubmissionQueue::ALL
+            .into_iter()
+            .map(|queue| (queue, snapshot.latest_submitted_value_on(queue)))
+            .filter(|(queue, value)| *queue != waiting_queue && *value != 0)
+            .map(|(queue, value)| {
+                let timeline = &self.timeline_per_queue[queue.index()].timeline_semaphore;
+                vk::SemaphoreSubmitInfo::builder()
+                    .semaphore(timeline.semaphore())
+                    .value(value)
+                    .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+                    .build()
+            })
+            .collect()
     }
 
     /// Whether every submission the snapshot names has completed, without

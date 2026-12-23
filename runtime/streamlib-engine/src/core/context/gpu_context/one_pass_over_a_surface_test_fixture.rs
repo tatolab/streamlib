@@ -151,13 +151,19 @@ impl OnePassOverASurface {
     }
 
     /// Submit the list held back on the GPU behind `gate`, and with it every
-    /// later submission to its queue and every one that waits for it.
+    /// later submission to its queue and every one that waits for it. Where it
+    /// runs a dispatch, each later list running one is held back behind it too.
     pub(crate) fn submit_held_back_behind<'test>(
         &'test self,
         gate: &'test Arc<HostVulkanTimelineSemaphore>,
     ) -> (PassListInFlight, GpuLetGoOnDrop<'test>) {
-        self.gpu
-            .hold_the_next_pass_list_back_until(Arc::clone(gate), 1);
+        if super::pass_list_submission::runs_a_compute_pass(&self.lowered) {
+            self.gpu
+                .hold_every_compute_batch_back_until(Arc::clone(gate), 1);
+        } else {
+            self.gpu
+                .hold_the_next_pass_list_back_until(Arc::clone(gate), 1);
+        }
         let gpu_held_back = GpuLetGoOnDrop::holding_back(&self.gpu.device().inner, gate);
         (self.submit(), gpu_held_back)
     }

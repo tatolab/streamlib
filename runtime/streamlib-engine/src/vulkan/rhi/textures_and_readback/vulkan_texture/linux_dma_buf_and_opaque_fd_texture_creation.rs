@@ -314,8 +314,9 @@ impl HostVulkanTexture {
             .samples(vk::SampleCountFlags::_1)
             .tiling(vk::ImageTiling::OPTIMAL)
             .usage(usage_flags)
-            .sharing_mode(vulkan_device.sharing_mode_of_a_resource_both_queues_use())
-            .queue_family_indices(vulkan_device.queue_families_sharing_a_resource())
+            // The importer states every parameter this image was made with, and
+            // it makes its own for one family at a time.
+            .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .initial_layout(vk::ImageLayout::UNDEFINED)
             .push_next(&mut external_image_info);
 
@@ -368,7 +369,7 @@ impl HostVulkanTexture {
                 vk_image_tiling: vk::ImageTiling::OPTIMAL,
                 vk_image_usage_flags: usage_flags,
             },
-            is_shared_between_queue_families: vulkan_device.note_an_image_both_queues_use(image),
+            is_shared_between_queue_families: false,
             pass_lists_using_it: Default::default(),
         })
     }
