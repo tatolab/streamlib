@@ -405,6 +405,12 @@ class FrameProgramFrame(Protocol):
         reading another candidate its selector chooses."""
         ...
 
+    def surface_id_read_by(self, imported: PassListTexture) -> str | None:
+        """The surface id of the frame the imported slot `imported` read, once this frame ran:
+        the one `import_frame` named, or the slot's frame before it, while the GPU had yet to
+        finish the one named. `None` until the frame ran, and for a slot it named no frame for."""
+        ...
+
     @property
     def tick(self) -> int | None:
         """The program's count of this frame; `None` until it ran."""

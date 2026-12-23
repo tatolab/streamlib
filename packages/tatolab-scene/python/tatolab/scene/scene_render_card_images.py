@@ -148,6 +148,46 @@ class _Landings:
         return self.held[self.next_index :] + self.held[: self.next_index]
 
 
+@dataclass
+class _FramesNamed:
+    """The frames one image of a slot named for its import, by which the frame it read is known.
+
+    A frame a node on another rate wrote is read once the GPU has finished it, and the import's
+    frame before it until then, which only the frame that ran says."""
+
+    timestamps_ns: "dict[str, int]" = field(default_factory=dict)
+    """When each frame named since the one read last, itself among them, was captured, by its
+    surface id, oldest first."""
+    read_last: "str | None" = None
+    """The surface id of the frame that landed last."""
+    awaited: "Any | None" = None
+    """The newest frame named, held while it has not been read, to be named again."""
+
+    def kept(self) -> "_FramesNamed":
+        """The state a failed frame puts back. When each frame was captured stays known: the
+        import may still read one the failed frame named."""
+        return _FramesNamed(self.timestamps_ns, self.read_last, self.awaited)
+
+    def was_read(self, surface_id: str) -> None:
+        """Note the frame read, and forget each frame named before it."""
+        for earlier in list(self.timestamps_ns):
+            if earlier == surface_id:
+                break
+            del self.timestamps_ns[earlier]
+        self.read_last = surface_id
+
+
+@dataclass(frozen=True)
+class _LandingNamed:
+    """One frame this frame names for slot `slot`'s image `kind`, and the place among its landing
+    textures it lands in."""
+
+    slot: int
+    kind: int
+    index: int
+    frame: Any
+
+
 class CardImages:
     """The textures each image slot's frames land in, which the passes read, and the stand-ins
     bound where a slot has none: an empty video, a mask that shows everything and a depth picture
@@ -175,16 +215,14 @@ class CardImages:
         self._landings: "list[list[_Landings | None]]" = [[None] * 3 for _ in range(CARD_IMAGE_SLOTS)]
         self._shown: "list[list[Any]]" = [[None] * 3 for _ in range(CARD_IMAGE_SLOTS)]
         self._newest_mask_timestamps_ns: "list[int | None]" = [None] * CARD_IMAGE_SLOTS
+        self._frames_named = [[_FramesNamed() for _ in range(3)] for _ in range(CARD_IMAGE_SLOTS)]
+        self._named_this_frame: "list[_LandingNamed]" = []
         # The card prim each slot's frames were landed for, so a slot whose element names
         # another card shows none of the frames landed for the one before.
         self._landed_for: "list[str | None]" = [None] * CARD_IMAGE_SLOTS
         # The slots as they stood before this frame's landing, put back if the frame fails before
         # the engine takes its submission.
         self._before_this_landing: "tuple[Any, ...] | None" = None
-        # This landing's source frames, held until the engine takes the submission copying them
-        # and holds each itself until its copy completes, so no producer takes a frame's slot back
-        # before its copy reads it.
-        self._source_frames_held: "list[Any]" = []
         self._stand_ins: "list[Any] | None" = None
 
     def _stand_ins_for(self, gpu: Any) -> "list[Any]":
@@ -208,6 +246,7 @@ class CardImages:
             [list(shown) for shown in self._shown],
             list(self._newest_mask_timestamps_ns),
             list(self._landed_for),
+            [[named.kept() for named in slot] for slot in self._frames_named],
         )
 
     def _let_go_of(self, slot: int, kind: int) -> None:
@@ -227,6 +266,9 @@ class CardImages:
     def _forget(self, slot: int) -> None:
         for kind in range(3):
             self._let_go_of(slot, kind)
+            # What it named is still what its import may read next.
+            self._frames_named[slot][kind].read_last = None
+            self._frames_named[slot][kind].awaited = None
         self._newest_mask_timestamps_ns[slot] = None
 
     def _landings_for(self, gpu: Any, slot: int, kind: int, size: "tuple[int, int]") -> _Landings:
@@ -261,13 +303,16 @@ class CardImages:
     def land(self, gpu: Any, elements: "list[Any]") -> "list[str]":
         """Name each slot's newest frames as this frame's imports, each landing in the next of its
         landing textures, and forget the frames of a slot no element holds or whose element names
-        another card. Returns why each frame the GPU refused a texture for was skipped; the slot
+        another card. A frame named before and not read yet is named again where no newer one
+        arrived. Returns why each frame the GPU refused a texture for was skipped; the slot
         keeps the frame before it. A frame that fails before the engine takes its
         submission puts the slots back with `undo_this_landing`."""
         refused: "list[str]" = []
         self.imported = {}
         self.copies = []
-        self._source_frames_held = []
+        # Holds each source frame until the engine takes the submission copying it and holds it
+        # itself, so no producer takes a frame's slot back before its copy reads it.
+        self._named_this_frame = []
         self._before_this_landing = self._state()
         for slot in range(CARD_IMAGE_SLOTS):
             element = elements[slot] if slot < len(elements) else None
@@ -279,14 +324,20 @@ class CardImages:
                 # No element, or one just added whose card is not named yet: it waits quietly.
                 continue
             for kind, pin in enumerate((element.video, element.mask, element.depth)):
+                named = self._frames_named[slot][kind]
                 frame = pin.read()
+                if frame is None:
+                    frame = named.awaited
                 if frame is None:
                     continue
                 try:
                     landings = self._landings_for(gpu, slot, kind, (frame.width, frame.height))
                 except RuntimeError as refusal:
                     refused.append(f"Scene Render skips a frame of {element.prim!r}'s {CARD_IMAGE_KINDS[kind]}: {refusal}")
+                    named.awaited = None
                     continue
+                self._named_this_frame.append(_LandingNamed(slot, kind, landings.next_index, frame))
+                named.timestamps_ns[frame.surface_id] = frame.timestamp_ns
                 landing = landings.textures[landings.next_index]
                 if kind == 0:
                     landings.held[landings.next_index] = HeldVideoFrame(
@@ -299,7 +350,6 @@ class CardImages:
                 landings.next_index = (landings.next_index + 1) % len(landings.textures)
                 self.imported[self.imports[slot][kind]] = frame.surface_id
                 self.copies.append((frame.surface_id, landing))
-                self._source_frames_held.append(frame)
             video = self._landings[slot][0]
             if video is not None:
                 self._shown[slot][0] = video_frame_its_mask_was_found_in(
@@ -324,12 +374,38 @@ class CardImages:
                     enabled[flag] = id(landing) in landed
         return CardLanding(copies, enabled, dict(self.imported))
 
-    def landed(self) -> None:
-        """Keep this frame's landing: the engine took the submission holding its copies."""
+    def landed(self, surface_id_read_by: "Callable[[ProgramImport], str | None]") -> None:
+        """Keep this frame's landing, the engine having taken the submission holding its copies,
+        each stamped with the time of the frame its import read, as `surface_id_read_by` answers
+        it. An import that read an earlier frame than the one named has that one named again by
+        the next landing."""
+        for landing in self._named_this_frame:
+            named = self._frames_named[landing.slot][landing.kind]
+            read = surface_id_read_by(self.imports[landing.slot][landing.kind]) or landing.frame.surface_id
+            named.awaited = None
+            if read != landing.frame.surface_id:
+                named.awaited = landing.frame
+                self._stamp_with_the_frame_read(landing, named.timestamps_ns[read], read == named.read_last)
+            named.was_read(read)
         self._before_this_landing = None
         self.imported = {}
         self.copies = []
-        self._source_frames_held = []
+        self._named_this_frame = []
+
+    def _stamp_with_the_frame_read(self, landing: _LandingNamed, timestamp_ns: int, landed_before: bool) -> None:
+        """Stamp what `landing` landed `timestamp_ns`, the time of the frame read. One that
+        `landed_before` is held already, so the next frame lands over this copy of it."""
+        if landing.kind == 1:
+            self._newest_mask_timestamps_ns[landing.slot] = timestamp_ns
+        landings = self._landings[landing.slot][landing.kind]
+        if landing.kind != 0 or landings is None:
+            return
+        frame = landing.frame
+        landings.held[landing.index] = HeldVideoFrame(
+            timestamp_ns, frame.width, frame.height, landings.textures[landing.index]
+        )
+        if landed_before:
+            landings.next_index = landing.index
 
     def undo_this_landing(self) -> None:
         """Put the slots back as they stood before this frame's landing, when the frame failed
@@ -337,7 +413,7 @@ class CardImages:
         its copy, and each landing texture this frame named receives the next frame to land."""
         if self._before_this_landing is None:
             return
-        landings, shown, mask_timestamps_ns, landed_for = self._before_this_landing
+        landings, shown, mask_timestamps_ns, landed_for, frames_named = self._before_this_landing
         kept = {id(each.textures) for slot in landings for each in slot if each is not None}
         for slot in self._landings:
             for each in slot:
@@ -347,10 +423,11 @@ class CardImages:
                         texture.close()
         self._landings, self._shown = landings, shown
         self._newest_mask_timestamps_ns, self._landed_for = mask_timestamps_ns, landed_for
+        self._frames_named = frames_named
         self._before_this_landing = None
         self.imported = {}
         self.copies = []
-        self._source_frames_held = []
+        self._named_this_frame = []
 
     def has_video(self, slot: int) -> bool:
         return self._shown[slot][0] is not None

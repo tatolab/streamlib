@@ -355,7 +355,7 @@ def test_a_landing_put_back_has_the_next_frame_land_in_the_texture_it_named():
         if number == 2:
             card_images.undo_this_landing()
         else:
-            card_images.landed()
+            card_images.landed(card_images.imported.get)
     assert landed_in[3] is landed_in[2], "the frame after the one put back lands where it would have"
     kept = [each for number, each in enumerate(landed_in) if number != 2]
     assert len({id(each) for each in kept[:CARD_VIDEO_FRAMES_HELD]}) == CARD_VIDEO_FRAMES_HELD

@@ -965,7 +965,7 @@ def SceneRender(
             if refused is None:
                 ctx.report_ready()
         passes_drawn = passes_drawn_of_a_frame(ran, opened_at, frame_program.epoch, frame_program.value_bytes)
-        card_images.landed()
+        card_images.landed(frame_program.surface_id_read_by)
         shadows.drawn()
         finish.drawn(drawn_with, extent)
         if SceneReflections.PART in drawn_with:
