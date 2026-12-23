@@ -44,10 +44,13 @@ pub enum NodeFailureCause {
     ShaderNodeInACycle,
     /// Its thread panicked.
     Panicked,
+    /// It works on the GPU, which is lost, so nothing makes it anew.
+    TheGpuIsLost,
 }
 
 impl NodeFailureCause {
-    /// Every cause, for the tests that read each one's kind.
+    /// Every cause answered as a kind of its own, for the tests that read each one's:
+    /// [`Self::TheGpuIsLost`] is answered as [`Self::FailedItself`] is.
     #[cfg(test)]
     pub(crate) const EVERY: [Self; 17] = [
         Self::TypeNotDescribed,
@@ -88,11 +91,14 @@ impl NodeFailureCause {
     }
 
     /// Whether a change of an input or a link of the node, or a reload keeping it, makes it anew
-    /// in place: every cause but a type no node code describes, which has nothing to build, and a
+    /// in place: every cause but a type no node code describes, which has nothing to build, a
     /// shader node in a cycle, which the compile placing its island leaves unbuilt until a link
-    /// breaks the cycle.
+    /// breaks the cycle, and the lost GPU.
     pub fn is_made_anew_by_an_edit(self) -> bool {
-        !matches!(self, Self::TypeNotDescribed | Self::ShaderNodeInACycle)
+        !matches!(
+            self,
+            Self::TypeNotDescribed | Self::ShaderNodeInACycle | Self::TheGpuIsLost
+        )
     }
 
     /// The diagnostic kind a node failed for this cause is answered as.
@@ -100,7 +106,7 @@ impl NodeFailureCause {
         match self {
             Self::TypeNotDescribed => DiagnosticKindOnTheWire::NodeTypeNotDescribed,
             Self::StartFailed => DiagnosticKindOnTheWire::NodeStartFailed,
-            Self::FailedItself => DiagnosticKindOnTheWire::NodeFailedItself,
+            Self::FailedItself | Self::TheGpuIsLost => DiagnosticKindOnTheWire::NodeFailedItself,
             Self::HelperProcessStoppedAnswering => {
                 DiagnosticKindOnTheWire::HelperProcessStoppedAnswering
             }

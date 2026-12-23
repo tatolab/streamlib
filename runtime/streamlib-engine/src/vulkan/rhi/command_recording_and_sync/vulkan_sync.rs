@@ -9,7 +9,7 @@ use vulkanalia::vk;
 use vulkanalia::vk::KhrExternalSemaphoreFdExtensionDeviceCommands;
 
 use crate::core::{Error, Result};
-use crate::vulkan::rhi::device::device_loss::refused_where_the_gpu_is_lost;
+use crate::vulkan::rhi::device::device_loss::with_a_loss_noted;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 /// Vulkan **timeline** semaphore wrapper.
@@ -276,7 +276,7 @@ impl HostVulkanTimelineSemaphore {
             .semaphore(self.semaphore)
             .value(value)
             .build();
-        unsafe { self.device.signal_semaphore(&info) }
+        with_a_loss_noted(unsafe { self.device.signal_semaphore(&info) })
             .map_err(|e| Error::GpuError(format!("vkSignalSemaphore(value={value}): {e}")))
     }
 
@@ -284,9 +284,11 @@ impl HostVulkanTimelineSemaphore {
     /// `vkGetSemaphoreCounterValue`; refused on a lost device, whose value
     /// proves no work was done.
     pub fn current_value(&self) -> Result<u64> {
-        let read = unsafe { self.device.get_semaphore_counter_value(self.semaphore) };
-        refused_where_the_gpu_is_lost(read)
-            .map_err(|e| Error::GpuError(format!("vkGetSemaphoreCounterValue: {e}")))
+        unsafe {
+            self.device
+                .semaphore_counter_value_unless_lost(self.semaphore)
+        }
+        .map_err(|e| Error::GpuError(format!("vkGetSemaphoreCounterValue: {e}")))
     }
 
     /// Raw `vk::Semaphore` handle for inclusion in queue submit infos.

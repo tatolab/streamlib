@@ -455,8 +455,6 @@ fn every_staging_op_and_acquire_image_refuse_on_macos_naming_the_reason() {
 /// Fail-without-fix: mark no node, and a compute-only node of a lost GPU is never failed.
 #[test]
 fn a_helpers_compute_kernel_marks_its_node_as_working_on_the_gpu() {
-    use std::sync::atomic::Ordering;
-
     let Ok(gpu) = crate::core::context::GpuContext::init_for_platform_sync() else {
         println!("no GPU — skipping");
         return;
@@ -469,9 +467,7 @@ fn a_helpers_compute_kernel_marks_its_node_as_working_on_the_gpu() {
             .expect("escalate-shaped")
             .unwrap_or_else(|refusal| panic!("the request must decode: {}", refusal.message));
         handle_escalate_op(&sandbox, &registry, &what_the_node_reaches, op);
-        what_the_node_reaches
-            .works_on_the_gpu
-            .load(Ordering::Relaxed)
+        what_the_node_reaches.works_on_the_gpu.it_does()
     };
     assert!(!marked_after(serde_json::json!({
         "rpc": ESCALATE_REQUEST_RPC,

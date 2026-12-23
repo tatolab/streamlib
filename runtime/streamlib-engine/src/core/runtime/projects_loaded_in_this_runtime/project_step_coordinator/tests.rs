@@ -1,10 +1,20 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::collections::BTreeSet;
+
 use super::*;
+#[cfg(target_os = "linux")]
+use crate::core::graph::StateComponent;
 use crate::core::graph::{
-    HowItRunsOnTheBeat, StepProgressOfOneNode, StepProgressOfOneNodeComponent,
+    GraphEdgeWithComponents, GraphNodeWithComponents, HowItRunsOnTheBeat, LinkState,
+    LinkStateComponent, NodeMetrics, StepProgressOfOneNode, StepProgressOfOneNodeComponent,
+    StepProgressReadingOfOneNode,
 };
+#[cfg(target_os = "linux")]
+use crate::core::nodes::NodeState;
+#[cfg(target_os = "linux")]
+use crate::vulkan::rhi::device::device_loss::loss_faked_under_test::with_the_gpu_lost_on_this_thread;
 
 fn a_node(step_progress: StepProgressReadingOfOneNode) -> StepLedgerEntryOfOneNode {
     StepLedgerEntryOfOneNode {
@@ -597,25 +607,11 @@ fn a_window_never_holds_a_step_for_a_helper_placed_node_whose_helper_took_no_bea
 #[test]
 fn a_hung_frame_of_a_quiet_node_on_a_real_clock_fails_the_node() {
     use crate::core::context::{GraphicsFrameAdmission, NextBatchCompletionReadUnderTest};
-    use crate::core::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 
     let project_directory =
         crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = crate::core::runtime::Runner::new().expect("Runner::new");
-    let project = runner
-        .load_an_empty_project(options_loading_a_comp_of_the_test_project_at(
-            project_directory.path(),
-            "main",
-        ))
-        .expect("an empty project loads");
-    project.start().expect("the project starts");
-    let gpu = project
-        .runtime_context
-        .lock()
-        .as_ref()
-        .expect("a started project holds its context")
-        .gpu
-        .clone();
+    let (project, gpu) = a_started_project(&runner, project_directory.path());
 
     let (tell, told) = crossbeam_channel::unbounded::<String>();
     let budget = gpu.graphics_frames_in_flight_budget();
@@ -687,9 +683,9 @@ fn run_its_step_barrier_with_the_gpu_lost(
     clock: &ProjectClock,
 ) {
     let (_stop_requested, stop_request_arrival) = crossbeam_channel::bounded(1);
-    crate::vulkan::rhi::device::device_loss::loss_faked_under_test::with_the_gpu_lost_on_this_thread(
-        || run_the_step_barrier(&Arc::downgrade(project), clock, gpu, &stop_request_arrival),
-    );
+    with_the_gpu_lost_on_this_thread(|| {
+        run_the_step_barrier(&Arc::downgrade(project), clock, gpu, &stop_request_arrival);
+    });
 }
 
 /// On the lost GPU every node of the project that works on it is failed, one that only computes as
@@ -721,9 +717,7 @@ fn the_lost_gpu_fails_every_gpu_node_then_shuts_the_project_down() {
             state
         })
     };
-    only_computes
-        .whether_it_works_on_the_gpu()
-        .store(true, Ordering::Relaxed);
+    only_computes.whether_it_works_on_the_gpu().note_it_does();
 
     let (tell, told) = crossbeam_channel::unbounded();
     let as_the_error_is_logged = {
@@ -788,4 +782,31 @@ fn a_gpu_lost_with_a_step_open_is_named_as_the_reason_of_the_shutdown() {
         "{infos:?}"
     );
     let _ = project.stop();
+}
+
+/// A step due in two seconds is waited for in short waits, each looking for a
+/// loss of the GPU.
+///
+/// Fail-without-fix: look for a loss only as a step opens or while one runs,
+/// and a slowly paced project shows nothing of it until its next step is due.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_gpu_lost_while_a_paced_step_is_not_due_yet_ends_the_wait_for_it() {
+    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let clock = ProjectClock::starting_now(crate::core::context::ProjectClockSpec::Stepped {
+        step_ns: 2_000_000_000,
+        pace: Some(1.0),
+        stop_after_steps: None,
+    });
+    assert_eq!(clock.open_the_waiting_step(), Some(0));
+    let (_stop_requested, stop_request_arrival) = crossbeam_channel::bounded(1);
+
+    let waited = with_the_gpu_lost_on_this_thread(|| {
+        wait_until_the_step_after_is_due(&clock, &gpu, 0, &stop_request_arrival)
+    });
+
+    waited.expect_err("the lost GPU ends the wait");
 }

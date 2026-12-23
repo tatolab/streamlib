@@ -420,18 +420,14 @@ impl GpuContext {
         let Some(completion_timeline) = registration.completion_timeline() else {
             return Ok(None);
         };
-        let waiting_since = std::time::Instant::now();
-        let longest_wait = self.longest_a_wait_on_a_batchs_submission();
-        completion_timeline.have_the_reserved_writes_submitted_within(longest_wait)?;
+        let waiting = self.begin_a_wait_on_a_batchs_submission();
+        completion_timeline.have_the_reserved_writes_submitted_within(waiting.left())?;
         let (Some(value), layout_the_write_left) =
             completion_timeline.latest_submitted_write_and(|| registration.current_layout())
         else {
             return Ok(None);
         };
-        completion_timeline.wait_for_the_write_signaling_at_most(
-            value,
-            longest_wait.saturating_sub(waiting_since.elapsed()),
-        )?;
+        completion_timeline.wait_for_the_write_signaling_at_most(value, waiting.left())?;
         let registered_now = self.producer_registered_texture_for_surface_id(surface_id);
         refuse_unless_the_surface_still_carries(
             completion_timeline,
@@ -461,12 +457,9 @@ impl GpuContext {
         let Some(completion_timeline) = tensor.completion_timeline() else {
             return Ok(());
         };
-        let waiting_since = std::time::Instant::now();
-        let longest_wait = self.longest_a_wait_on_a_batchs_submission();
-        completion_timeline.have_the_reserved_writes_submitted_within(longest_wait)?;
-        completion_timeline.wait_for_every_submitted_write_at_most(
-            longest_wait.saturating_sub(waiting_since.elapsed()),
-        )?;
+        let waiting = self.begin_a_wait_on_a_batchs_submission();
+        completion_timeline.have_the_reserved_writes_submitted_within(waiting.left())?;
+        completion_timeline.wait_for_every_submitted_write_at_most(waiting.left())?;
         let registered_now = self.buffer_of_the_slot_in_the_parent_wide_map(surface_id);
         refuse_unless_the_surface_still_carries(
             completion_timeline,

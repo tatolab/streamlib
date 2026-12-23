@@ -51,6 +51,8 @@ use crate::core::context::{
     OneOffAcquisitionsHeldForOneNode, OneOffRegistration, PooledTextureHandle,
 };
 use crate::core::rhi::PixelBuffer;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::vulkan::rhi::device::device_loss::the_lost_gpu_or_else;
 
 use super::failure_the_node_reported_of_itself::FailureTheNodeReportedOfItself;
 
@@ -492,7 +494,9 @@ impl EscalateHandleRegistry {
     ) -> crate::core::context::TellTheNodeItFailed {
         let failure_the_node_reported_of_itself =
             Arc::clone(&self.failure_the_node_reported_of_itself);
-        Box::new(move |reason| failure_the_node_reported_of_itself.record(reason))
+        Box::new(move |reason| {
+            failure_the_node_reported_of_itself.record(the_lost_gpu_or_else(reason));
+        })
     }
 
     /// Fail the helper's node for `reason`, as its own report of a failure
@@ -500,7 +504,8 @@ impl EscalateHandleRegistry {
     /// loop logs as it fails the node.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn fail_the_node(&self, reason: String) {
-        self.failure_the_node_reported_of_itself.record(reason);
+        self.failure_the_node_reported_of_itself
+            .record(the_lost_gpu_or_else(reason));
     }
 
     /// Why the helper's node failed, once it has.

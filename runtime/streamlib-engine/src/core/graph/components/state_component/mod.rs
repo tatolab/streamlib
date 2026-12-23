@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
@@ -16,6 +16,7 @@ use super::computed_value_build_diagnostics::{
     BuildsOfItsComputedValues, FirstBuildsOfItsComputedValues, the_diagnostics_of_the_builds_of,
 };
 use super::node_failure::{NodeFailure, NodeFailureCause};
+use super::whether_a_node_works_on_the_gpu::WhetherANodeWorksOnTheGpu;
 use crate::core::child_process_restart_backoff::{
     CHILD_PROCESS_RUN_THAT_RESETS_THE_RESTART_BACKOFF, DoublingWait,
 };
@@ -54,11 +55,7 @@ pub struct ObservableNodeState {
     /// with no frame run.
     builds_of_its_computed_values: Mutex<Option<BuildsOfItsComputedValues>>,
     state_changes_published_as: Mutex<Option<NodeStateChangesPublishedOnItsProjectsTopic>>,
-    /// Whether the node asked for the GPU, itself or through its helper process.
-    works_on_the_gpu: Arc<AtomicBool>,
-    /// Whether the node is failed for the loss of the process's GPU, which nothing after it
-    /// undoes or explains better: set and read holding `current`.
-    failed_for_the_lost_gpu: AtomicBool,
+    works_on_the_gpu: WhetherANodeWorksOnTheGpu,
 }
 
 struct NodeStateChangesPublishedOnItsProjectsTopic {
@@ -99,8 +96,7 @@ impl ObservableNodeState {
             contents: Mutex::new(None),
             builds_of_its_computed_values: Mutex::new(None),
             state_changes_published_as: Mutex::new(None),
-            works_on_the_gpu: Arc::default(),
-            failed_for_the_lost_gpu: AtomicBool::new(false),
+            works_on_the_gpu: WhetherANodeWorksOnTheGpu::default(),
         }
     }
 
@@ -123,9 +119,6 @@ impl ObservableNodeState {
         current: &mut NodeState,
         new_state: NodeState,
     ) {
-        if self.failed_for_the_lost_gpu.load(Ordering::Relaxed) {
-            return;
-        }
         let old_state = std::mem::replace(current, new_state);
         if !new_state.holds_a_not_ready_report() {
             *self.not_ready_because.lock() = None;
@@ -162,11 +155,15 @@ impl ObservableNodeState {
         if refuse_a_failure_without_its_cause(state) {
             return;
         }
-        self.write_the_state_and_publish_the_change(&mut self.current.lock(), state);
+        let mut current = self.current.lock();
+        if self.is_failed_for_the_lost_gpu() {
+            return;
+        }
+        self.write_the_state_and_publish_the_change(&mut current, state);
     }
 
     /// Fail the node for `cause`, in the runtime's `words`; a node that fails again keeps the
-    /// newest cause and words.
+    /// newest cause and words, unless it failed for the lost GPU.
     pub fn fail_as(&self, cause: NodeFailureCause, words: impl Into<String>) {
         self.fail_holding_its_state(&mut self.current.lock(), cause, words.into());
     }
@@ -202,8 +199,8 @@ impl ObservableNodeState {
         true
     }
 
-    /// Fail the node in `words` for the loss of the process's GPU, unless it has already failed.
-    /// It stays failed for it while the project ends, whatever becomes of its helper process.
+    /// Fail the node in `words` for the lost GPU, unless it has already failed. It stays failed for
+    /// it while the project ends, whatever becomes of its helper process.
     pub(crate) fn fail_for_the_lost_gpu(&self, words: &str) {
         let mut current = self.current.lock();
         if *current == NodeState::Error {
@@ -211,14 +208,18 @@ impl ObservableNodeState {
         }
         self.fail_holding_its_state(
             &mut current,
-            NodeFailureCause::FailedItself,
+            NodeFailureCause::TheGpuIsLost,
             words.to_string(),
         );
-        self.failed_for_the_lost_gpu.store(true, Ordering::Relaxed);
     }
 
-    /// Whether the node asked for the GPU, shared with what sees it ask.
-    pub(crate) fn whether_it_works_on_the_gpu(&self) -> &Arc<AtomicBool> {
+    /// Whether the node is failed for the lost GPU, which nothing after it undoes or explains
+    /// better; read holding `current`.
+    fn is_failed_for_the_lost_gpu(&self) -> bool {
+        self.failure_cause() == Some(NodeFailureCause::TheGpuIsLost)
+    }
+
+    pub(crate) fn whether_it_works_on_the_gpu(&self) -> &WhetherANodeWorksOnTheGpu {
         &self.works_on_the_gpu
     }
 
@@ -229,7 +230,7 @@ impl ObservableNodeState {
         cause: NodeFailureCause,
         words: String,
     ) {
-        if self.failed_for_the_lost_gpu.load(Ordering::Relaxed) {
+        if self.is_failed_for_the_lost_gpu() {
             return;
         }
         *self.failure.lock() = Some(NodeFailure { cause, words });
@@ -240,7 +241,7 @@ impl ObservableNodeState {
     /// anew in place.
     pub fn forget_its_failure_to_be_built_anew(&self) {
         let mut current = self.current.lock();
-        if self.failed_for_the_lost_gpu.load(Ordering::Relaxed) {
+        if self.is_failed_for_the_lost_gpu() {
             return;
         }
         if self.failure.lock().take().is_some() {
@@ -485,7 +486,7 @@ impl ObservableNodeState {
             return false;
         }
         let mut current = self.current.lock();
-        if *current != only_from {
+        if *current != only_from || self.is_failed_for_the_lost_gpu() {
             return false;
         }
         self.write_the_state_and_publish_the_change(&mut current, state);

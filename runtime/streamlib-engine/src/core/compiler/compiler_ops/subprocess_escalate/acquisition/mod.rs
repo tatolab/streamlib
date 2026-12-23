@@ -245,6 +245,10 @@ pub(super) fn handle_acquire_texture(
             }),
         ),
     };
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if let Ok(published) = &acquired {
+        note_the_helper_may_signal_the_texture(sandbox, &published.published_frame_id);
+    }
     match acquired {
         Ok(NodeOutputFramePublished {
             published_frame_id: handle_id,
@@ -264,6 +268,20 @@ pub(super) fn handle_acquire_texture(
             request_id: rid,
             message: format!("acquire_texture failed: {e}"),
         }),
+    }
+}
+
+/// Note that the helper may signal the completion timeline of the texture
+/// registered under `surface_id` itself: a renderer in its process draws into a
+/// texture it acquired. A texture a frame program exports is never acquired.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn note_the_helper_may_signal_the_texture(sandbox: &GpuContextLimitedAccess, surface_id: &str) {
+    if let Some(registration) = sandbox
+        .host_inner()
+        .producer_registered_texture_for_surface_id(surface_id)
+        && let Some(completion_timeline) = registration.completion_timeline()
+    {
+        completion_timeline.note_another_process_may_signal_it();
     }
 }
 

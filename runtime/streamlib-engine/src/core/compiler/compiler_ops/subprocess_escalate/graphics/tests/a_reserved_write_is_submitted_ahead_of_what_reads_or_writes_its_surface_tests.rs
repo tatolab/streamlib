@@ -23,17 +23,24 @@ use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::surface_bound_kernel_binding::{
     ResolvedSurfaceBoundKernelBinding, transition_bound_kernel_inputs_into_descriptor_layouts,
 };
-use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateStorageBufferRewrite;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
+    EscalateRequestAcquireTexture, EscalateStorageBufferRewrite,
+};
+use crate::core::context::gpu_context::one_pass_over_a_surface_test_fixture::OnePassOverASurface;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
-    SurfaceCompletionReserved, SurfaceCompletionTimeline, hold_readers_back_while_submitting,
+    HasAReservedWriteSubmitted, SurfaceCompletionReserved, SurfaceCompletionTimeline,
+    hold_readers_back_while_submitting,
 };
 use crate::core::context::{
     GpuContext, GpuContextLimitedAccess, PooledTextureHandle, SurfaceBoundKernelBindingResource,
 };
 use crate::core::rhi::PixelFormat;
+use crate::core::test_support::LiveSurfaceShareServiceForATest;
 use crate::vulkan::rhi::VulkanStage;
 
 const SURFACE_ID: &str = "a-surface-a-write-is-reserved-on";
+
+const ANOTHER_SURFACE_ID: &str = "a-surface-no-write-is-reserved-on";
 
 /// What becomes of a reserved write asked to be submitted.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -42,56 +49,62 @@ enum OnceAsked {
     ItIsLeft,
 }
 
-/// A value reserved on a surface's completion timeline for a write submitted
-/// from another thread, under the lock every batch submits under, as a
-/// collection of programs submits its own.
+/// Submits a reserved write from another thread, under the lock every batch
+/// submits under, as a collection of programs submits its own.
+struct SubmitsTheReservedWrite {
+    gpu: GpuContext,
+    once: OnceAsked,
+    times_asked: AtomicUsize,
+    not_submitted: Mutex<Option<SurfaceCompletionReserved>>,
+}
+
+impl HasAReservedWriteSubmitted for SubmitsTheReservedWrite {
+    fn have_the_reserved_write_submitted_now(&self) {
+        self.times_asked.fetch_add(1, Ordering::SeqCst);
+        if self.once == OnceAsked::ItIsLeft {
+            return;
+        }
+        if let Some(reserved) = self.not_submitted.lock().take() {
+            let gpu = self.gpu.clone();
+            std::thread::spawn(move || submit_the_reserved_write(&gpu, &reserved));
+        }
+    }
+}
+
+/// A value reserved on a surface's completion timeline.
 struct WriteReserved {
     completion: Arc<SurfaceCompletionTimeline>,
     value: u64,
-    times_asked: Arc<AtomicUsize>,
-    not_submitted: Arc<Mutex<Option<SurfaceCompletionReserved>>>,
+    submits_it: Arc<SubmitsTheReservedWrite>,
 }
 
 impl WriteReserved {
     fn on(gpu: &GpuContext, completion: &Arc<SurfaceCompletionTimeline>, once: OnceAsked) -> Self {
-        let times_asked = Arc::new(AtomicUsize::new(0));
-        let not_submitted: Arc<Mutex<Option<SurfaceCompletionReserved>>> = Arc::default();
-        let have_it_submitted_now = {
-            let (gpu, times_asked) = (gpu.clone(), Arc::clone(&times_asked));
-            let not_submitted = Arc::clone(&not_submitted);
-            move || {
-                times_asked.fetch_add(1, Ordering::SeqCst);
-                if once == OnceAsked::ItIsLeft {
-                    return;
-                }
-                if let Some(reserved) = not_submitted.lock().take() {
-                    let gpu = gpu.clone();
-                    std::thread::spawn(move || submit_the_reserved_write(&gpu, &reserved));
-                }
-            }
-        };
+        let submits_it = Arc::new(SubmitsTheReservedWrite {
+            gpu: gpu.clone(),
+            once,
+            times_asked: AtomicUsize::new(0),
+            not_submitted: Mutex::default(),
+        });
+        let weakly = Arc::downgrade(&submits_it);
         let reserved = completion
-            .reserve_the_value_of_a_later_write(
-                &gpu.device().inner,
-                Arc::new(have_it_submitted_now),
-            )
+            .reserve_the_value_of_a_later_write(&gpu.device().inner, weakly)
             .expect("a value is reserved");
         let value = reserved.signaled().value;
-        *not_submitted.lock() = Some(reserved);
+        *submits_it.not_submitted.lock() = Some(reserved);
         Self {
             completion: Arc::clone(completion),
             value,
-            times_asked,
-            not_submitted,
+            submits_it,
         }
     }
 
     fn was_asked_for(&self) -> bool {
-        self.times_asked.load(Ordering::SeqCst) > 0
+        self.submits_it.times_asked.load(Ordering::SeqCst) > 0
     }
 
     fn give_up(&self) {
-        let reserved = self.not_submitted.lock().take();
+        let reserved = self.submits_it.not_submitted.lock().take();
         drop(reserved);
     }
 
@@ -313,4 +326,131 @@ fn what_uses_a_surface_whose_reserved_write_never_comes_is_refused_by_name() {
     assert!(reserved.was_asked_for(), "the write was not asked for");
     reserved.give_up();
     upload_into(gpu, &picture).expect("nothing is reserved any more");
+}
+
+/// Two lists of one compile, `on_the_surface` over the surface a write is
+/// reserved on and one clearing another surface, submitted together: what each
+/// came to.
+fn submitted_with_a_list_over_another_surface(
+    sandbox: &GpuContextLimitedAccess,
+    mut on_the_surface: OnePassOverASurface,
+) -> [crate::core::Result<()>; 2] {
+    let _another = picture_whose_writes_signal_taking_copies(sandbox, ANOTHER_SURFACE_ID, 1);
+    let mut on_another =
+        OnePassOverASurface::clearing(sandbox.host_inner(), ANOTHER_SURFACE_ID, [1.0; 4]);
+    on_the_surface
+        .run_together_with_once_prepared(&mut on_another, || {})
+        .try_into()
+        .expect("both lists are answered")
+}
+
+/// Fail-without-fix: submit the lists of a compile together without looking
+/// for a write reserved on what they write, and the whole compile is refused
+/// for passing that write over.
+#[test]
+fn a_list_of_a_compile_writing_a_surface_goes_after_the_write_reserved_on_it() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let gpu = sandbox.host_inner();
+    let (_picture, completion) = a_picture_taking_copies(&sandbox);
+    let clear = OnePassOverASurface::clearing(gpu, SURFACE_ID, [1.0; 4]);
+    let reserved = WriteReserved::on(gpu, &completion, OnceAsked::ItIsSubmitted);
+    for ran in submitted_with_a_list_over_another_surface(&sandbox, clear) {
+        ran.expect("the list is submitted and completes");
+    }
+    reserved.assert_a_later_write_followed_it();
+}
+
+/// Fail-without-fix: look only at what the lists of a compile write, and one
+/// samples the picture before the write reserved on it.
+#[test]
+fn a_list_of_a_compile_sampling_a_surface_goes_after_the_write_reserved_on_it() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let gpu = sandbox.host_inner();
+    let (picture, completion) = a_picture_taking_copies(&sandbox);
+    upload_into(gpu, &picture).expect("the pixel buffer is copied");
+    let sampling = OnePassOverASurface::sampling(gpu, SURFACE_ID);
+    let reserved = WriteReserved::on(gpu, &completion, OnceAsked::ItIsSubmitted);
+    for ran in submitted_with_a_list_over_another_surface(&sandbox, sampling) {
+        ran.expect("the list is submitted and completes");
+    }
+    assert!(reserved.was_asked_for(), "the write was not asked for");
+    assert_eq!(completion.latest_submitted_write(), Some(reserved.value));
+}
+
+/// Fail-without-fix: refuse the compile for the write one of its lists waits
+/// for, and a list over other surfaces is lost with it.
+#[test]
+fn a_reserved_write_that_never_comes_refuses_only_the_list_of_a_compile_it_holds_up() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let gpu = sandbox.host_inner();
+    let (_picture, completion) = a_picture_taking_copies(&sandbox);
+    let clear = OnePassOverASurface::clearing(gpu, SURFACE_ID, [1.0; 4]);
+    let reserved = WriteReserved::on(gpu, &completion, OnceAsked::ItIsLeft);
+    gpu.wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
+    let [held_up, over_another_surface] =
+        submitted_with_a_list_over_another_surface(&sandbox, clear);
+    gpu.wait_on_a_batchs_submission_at_most(None);
+    let refusal = held_up.expect_err("the list waits").to_string();
+    assert!(
+        refusal.contains("reserved and not submitted"),
+        "refused for another reason: {refusal}"
+    );
+    over_another_surface.expect("a list over another surface is submitted and completes");
+    reserved.give_up();
+}
+
+/// Fail-without-fix: reserve a value on a texture a helper acquired, and its own
+/// renderer signals the same value for a picture of its own.
+#[test]
+fn no_value_is_reserved_on_a_texture_a_helper_may_write_itself() {
+    let sandbox = a_gpu_sandbox();
+    let gpu = sandbox.host_inner();
+    let service = LiveSurfaceShareServiceForATest::wired_into(gpu);
+    let registry = EscalateHandleRegistry::new();
+    let acquired = answered(
+        &sandbox,
+        &registry,
+        EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
+            request_id: "acquired".to_string(),
+            width: 64,
+            height: 64,
+            depth: None,
+            mip_level_count: None,
+            texture_shape: None,
+            format: TextureFormat::Rgba8Unorm.wire_name().to_string(),
+            node_output_pool: None,
+            copied_into_by_a_frame_program: false,
+            stays_in_the_node: false,
+            usage: vec!["render_attachment".to_string(), "copy_src".to_string()],
+        }),
+    );
+    let EscalateResponse::Ok(acquired) = acquired else {
+        panic!("acquire_texture was refused: {acquired:?}");
+    };
+    let submits_it = Arc::new(SubmitsTheReservedWrite {
+        gpu: gpu.clone(),
+        once: OnceAsked::ItIsLeft,
+        times_asked: AtomicUsize::new(0),
+        not_submitted: Mutex::default(),
+    });
+    let weakly = Arc::downgrade(&submits_it);
+    let reserved = gpu
+        .producer_registered_texture_for_surface_id(&acquired.handle_id)
+        .expect("the acquired texture is registered")
+        .completion_timeline()
+        .expect("a texture crossing to a helper carries a completion timeline")
+        .reserve_the_value_of_a_later_write(&gpu.device().inner, weakly)
+        .map(drop);
+    let refusal = reserved.expect_err("no value is reserved").to_string();
+    assert!(refusal.contains("a helper process acquired"), "{refusal}");
+    service.stop();
 }

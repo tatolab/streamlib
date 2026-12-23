@@ -12,17 +12,21 @@
 //! hold, once a list before it or a submission since has touched an image it
 //! found, is recorded again first, under the lock, and one refused as its
 //! images stood is planned again there. A list that found a slot it needs
-//! reserved by another list is recorded and submitted once the rest are, on
-//! its own, and so is each list that runs after it.
+//! reserved by another list, or a write reserved on a surface it reads or
+//! writes, is recorded and submitted once the rest are, on its own, and so is
+//! each list that runs after it.
 
 use super::*;
 
 use std::time::Instant;
 
-use super::batch_descriptor_sets::{LatestSubmissionPerBatchDescriptorSet, WhatABatchWaitsFor};
+use super::batch_descriptor_sets::{
+    LatestSubmissionPerBatchDescriptorSet, WhatABatchWaitsFor, writes_reserved_on_one_of,
+};
 use super::pass_list_planned::{PassListPlan, PassListRefusedAsItsImagesStood, PlannedPassList};
 use super::pass_list_submission::{
-    PassListSubmitted, SlotsOfTheRingsLookedOver, the_timelines_signaled,
+    PassListSubmitted, SlotsOfTheRingsLookedOver, completion_timelines_touched_by,
+    the_timelines_signaled,
 };
 use super::pass_lists_in_flight::{PassListInFlight, SurfacesAPassListWrites};
 use super::pass_lowering::LoweredPassNamed;
@@ -62,10 +66,11 @@ enum HowAPassListWasPrepared {
     /// To be planned again, as [`PassListRefusedAsItsImagesStood`] says.
     RefusedAsItsImagesStood(Box<PassListToPlanAgain>),
     /// A slot of a kernel's descriptor ring it records through was reserved
-    /// by another list, or it runs after such a list, or it submits under
-    /// another context's lock: it is planned again, recorded and submitted
-    /// once the rest are. It holds the plan it found its slot reserved with,
-    /// which tells the lists that run after it; `None` where no list is held
+    /// by another list, or a write is reserved on a surface it reads or
+    /// writes, or it runs after such a list, or it submits under another
+    /// context's lock: it is planned again, recorded and submitted once the
+    /// rest are. It holds the plan it found its slot or its surface reserved
+    /// with, which tells the lists that run after it; `None` where no list is held
     /// back for it any more: the order is taken, or it submits under another
     /// context's lock.
     LeftUntilTheRestAreSubmitted(Option<Box<PassListPlan>>),
@@ -235,11 +240,33 @@ impl PassListPrepared {
 
     /// Leave the list, where it was to be submitted with the rest, to be
     /// recorded and submitted on its own once they are, letting go of what it
-    /// was to be submitted through.
-    fn leave_until_the_rest_are_submitted(&mut self) {
+    /// was to be submitted through under `latest_submissions`, the lock of the
+    /// context it was prepared on.
+    fn leave_until_the_rest_are_submitted(
+        &mut self,
+        latest_submissions: &mut LatestSubmissionPerBatchDescriptorSet,
+    ) {
         if let Some((through, _)) = self.give_up_its_place_in_the_submission() {
             self.prepared = HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted(None);
-            self.let_go_of(through);
+            self.let_go_under_the_lock_of(latest_submissions, through);
+        }
+    }
+
+    /// [`Self::leave_until_the_rest_are_submitted`] where a write is reserved
+    /// on a surface the list reads or writes, keeping its plan for the lists
+    /// that run after it. Submitted on its own, it has that write submitted
+    /// first and waits for it holding no slot the write may need.
+    fn leave_it_behind_a_reserved_write(
+        &mut self,
+        latest_submissions: &mut LatestSubmissionPerBatchDescriptorSet,
+    ) {
+        if writes_reserved_on_one_of(completion_timelines_touched_by(&self.passes)).is_none() {
+            return;
+        }
+        if let Some((through, plan)) = self.give_up_its_place_in_the_submission() {
+            self.prepared =
+                HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted(Some(Box::new(plan)));
+            self.let_go_under_the_lock_of(latest_submissions, through);
         }
     }
 
@@ -410,7 +437,7 @@ impl GpuContext {
     ) -> Result<HowAPassListWasPrepared> {
         Self::refuse_a_kernel_run_past_its_ring(passes)?;
         let plan = self.plan_the_passes_to_submit_with_others(passes, compiles_kept)?;
-        let looked_for_slots = self.lock_once_the_batchs_descriptor_sets_are_free(
+        let looked_for_slots = self.lock_once_the_batch_may_be_submitted(
             &self.latest_submission_per_kernel_descriptor_set,
             "a pass list of a compile waiting for a free slot of a kernel it runs",
             |latest_submissions| {
@@ -516,7 +543,8 @@ impl GpuContext {
     /// one refused as its images stood planned again. A submission the queue
     /// refuses refuses every list in it.
     ///
-    /// A list that found a slot reserved is planned again and submitted on
+    /// A list that found a slot reserved, or reads or writes a surface a write
+    /// outside this compile is reserved on, is planned again and submitted on
     /// its own once the rest are, and so is each list that runs after it in
     /// the order, one after another in that order. One prepared on a context
     /// submitting under another lock is submitted on its own too, in no order
@@ -531,15 +559,20 @@ impl GpuContext {
                 list.leave_to_the_context_it_was_prepared_on();
             }
         }
+        // Held from the look at what is reserved until the submission, so no
+        // write is reserved between the two.
+        let mut locked = self.latest_submission_per_kernel_descriptor_set.lock();
+        for list in &mut lists {
+            list.leave_it_behind_a_reserved_write(&mut locked);
+        }
         let (order, run_after_one_left) = the_order_to_submit_in(&lists);
         for place in run_after_one_left {
-            lists[place].leave_until_the_rest_are_submitted();
+            lists[place].leave_until_the_rest_are_submitted(&mut locked);
         }
         let runs_as_given = order.is_sorted();
         if !runs_as_given {
             lists = in_the_order(lists, &order);
         }
-        let mut locked = self.latest_submission_per_kernel_descriptor_set.lock();
         take_the_completion_values_of_each_list(&mut locked, &mut lists);
         self.record_again_each_list_whose_barriers_no_longer_hold(&mut locked, &mut lists);
         let submitting = Instant::now();

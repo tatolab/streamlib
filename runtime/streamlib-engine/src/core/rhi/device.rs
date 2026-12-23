@@ -184,15 +184,14 @@ impl GpuDevice {
     /// Signal every completion value of a surface owed to its readers, its
     /// write never submitted and its signal refused by the queue, that can be
     /// signaled by now, without blocking on the GPU. Refused by name where the
-    /// device is known lost.
+    /// GPU is lost.
     pub(crate) fn signal_every_completion_value_owed(&self) -> Result<()> {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         self.inner.signal_every_timeline_value_owed()?;
         Ok(())
     }
 
-    /// Refused, naming the device, once a call on it answered that it is lost,
-    /// which every project of the runtime is told, since they share it.
+    /// Refused, naming the GPU, where it is lost.
     pub(crate) fn refuse_where_it_is_lost(&self) -> Result<()> {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         self.inner.refuse_where_it_is_lost()?;

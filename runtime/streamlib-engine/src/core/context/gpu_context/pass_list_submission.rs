@@ -4,13 +4,29 @@
 use super::*;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+use super::batch_descriptor_sets::writes_reserved_on_one_of;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::pass_lowering::LoweredPassNamed;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::render_graph_compile::RenderGraphCompilesKept;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
-    SurfaceCompletionSignaled, hold_readers_back_while_submitting,
+    SurfaceCompletionSignaled, SurfaceCompletionTimeline, hold_readers_back_while_submitting,
 };
+
+/// The completion timeline of each surface `passes` read or write, once for
+/// each access.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn completion_timelines_touched_by(
+    passes: &[LoweredPassNamed],
+) -> impl Iterator<Item = &Arc<SurfaceCompletionTimeline>> {
+    passes.iter().flat_map(|named| {
+        named
+            .accesses
+            .iter()
+            .filter_map(|access| access.resource().completion_timeline())
+    })
+}
 
 /// How long one pass list took on the CPU up to its submit, and how long its
 /// reply then waited on the GPU. The GPU's own times on its passes are
@@ -80,18 +96,12 @@ impl GpuContext {
         // next begin() refuses.
         recorder.begin()?;
         let (mut latest_submissions, slots, planned, timed_passes_in_the_order_marked) = self
-            .lock_once_the_batchs_descriptor_sets_are_free(
+            .lock_once_the_batch_may_be_submitted(
                 &self.latest_submission_per_kernel_descriptor_set,
                 "a batch of passes waiting for a free slot of a kernel it runs",
                 |latest_submissions| {
-                    let touched = passes.iter().flat_map(|named| {
-                        named
-                            .accesses
-                            .iter()
-                            .filter_map(|access| access.resource().completion_timeline())
-                    });
                     if let Some(reserved) =
-                        super::batch_descriptor_sets::writes_reserved_on_one_of(touched)
+                        writes_reserved_on_one_of(completion_timelines_touched_by(passes))
                     {
                         return Ok(Err(reserved));
                     }

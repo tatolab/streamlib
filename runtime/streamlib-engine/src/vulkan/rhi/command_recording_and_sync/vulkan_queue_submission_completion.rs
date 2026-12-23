@@ -13,7 +13,9 @@ use vulkanalia::vk;
 
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::command_recording_and_sync::vulkan_sync::HostVulkanTimelineSemaphore;
-use crate::vulkan::rhi::device::device_loss::note_a_loss;
+#[cfg(test)]
+use crate::vulkan::rhi::device::device_loss::loss_faked_under_test::this_threads_submissions_find_the_gpu_lost;
+use crate::vulkan::rhi::device::device_loss::with_a_loss_noted;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 /// One of the engine device's queues, each owning a submission mutex and a
@@ -160,11 +162,8 @@ impl HostVulkanQueueSubmissionCompletionTimelines {
         fence: vk::Fence,
     ) -> Result<HostVulkanQueueSubmissionsSnapshot> {
         let Some(last_submit) = submits.last() else {
-            let submit_outcome = unsafe { self.device.queue_submit2(queue, submits, fence) };
-            note_a_loss(&submit_outcome);
-            return submit_outcome
-                .map(|_| HostVulkanQueueSubmissionsSnapshot::default())
-                .map_err(|e| Error::GpuError(format!("queue_submit2 failed: {e}")));
+            return unsafe { self.queue_submit2_noting_a_loss(queue, submits, fence) }
+                .map(|()| HostVulkanQueueSubmissionsSnapshot::default());
         };
         let completion_timeline = &self.timeline_per_queue[submission_queue.index()];
         let next_submitted_value = completion_timeline
@@ -209,26 +208,23 @@ impl HostVulkanQueueSubmissionCompletionTimelines {
             signal_infos_with_completion_timeline.len() as u32;
         last_submit_with_completion_signal.signal_semaphore_infos =
             signal_infos_with_completion_timeline.as_ptr();
-        let submit_outcome = if submits.len() == 1 {
+        if submits.len() == 1 {
             unsafe {
-                self.device.queue_submit2(
+                self.queue_submit2_noting_a_loss(
                     queue,
                     std::slice::from_ref(&last_submit_with_completion_signal),
                     fence,
                 )
-            }
+            }?;
         } else {
             let mut submits_with_completion_signal = submits.to_vec();
             if let Some(last) = submits_with_completion_signal.last_mut() {
                 *last = last_submit_with_completion_signal;
             }
             unsafe {
-                self.device
-                    .queue_submit2(queue, &submits_with_completion_signal, fence)
-            }
-        };
-        note_a_loss(&submit_outcome);
-        submit_outcome.map_err(|e| Error::GpuError(format!("queue_submit2 failed: {e}")))?;
+                self.queue_submit2_noting_a_loss(queue, &submits_with_completion_signal, fence)
+            }?;
+        }
         completion_timeline
             .latest_submitted_value
             .store(next_submitted_value, Ordering::Release);
@@ -237,6 +233,27 @@ impl HostVulkanQueueSubmissionCompletionTimelines {
         Ok(HostVulkanQueueSubmissionsSnapshot {
             latest_submitted_value_per_queue,
         })
+    }
+
+    /// `vkQueueSubmit2`, the GPU noted lost where it answers so.
+    ///
+    /// # Safety
+    /// As [`Self::submit_signaling_completion_timeline`].
+    unsafe fn queue_submit2_noting_a_loss(
+        &self,
+        queue: vk::Queue,
+        submits: &[vk::SubmitInfo2],
+        fence: vk::Fence,
+    ) -> Result<()> {
+        let hand_it_to_the_queue = || {
+            #[cfg(test)]
+            if this_threads_submissions_find_the_gpu_lost() {
+                return Err(vk::ErrorCode::DEVICE_LOST);
+            }
+            unsafe { self.device.queue_submit2(queue, submits, fence) }
+        };
+        with_a_loss_noted(hand_it_to_the_queue())
+            .map_err(|e| Error::GpuError(format!("queue_submit2 failed: {e}")))
     }
 
     /// The latest successful submission on every queue.

@@ -20,15 +20,20 @@ use crate::vulkan::rhi::device::host_waits_on_gpu_work::{
 
 use super::HostVulkanDevice;
 
-/// Whether what owed a timeline signal owes one still, or the queue is not done
-/// with the one it made.
-pub(crate) struct TimelineSignalStillOwed(pub(crate) bool);
+/// What a holder of a timeline answers once it was asked for the signal it
+/// owes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WhetherToAskForWhatIsOwedAgain {
+    /// It owes a signal still, or the queue is not done with the one it made.
+    AskAgain,
+    Done,
+}
 
 /// A holder of a timeline that owes its readers a signal the queue refused.
 pub(crate) trait OwesATimelineSignal: Send + Sync {
     /// Signal what is owed where that can be done now, without blocking on the
-    /// GPU. A device known lost leaves nothing owed.
-    fn signal_what_it_owes(&self) -> TimelineSignalStillOwed;
+    /// GPU. A lost GPU leaves nothing owed.
+    fn signal_what_it_owes(&self) -> WhetherToAskForWhatIsOwedAgain;
 }
 
 impl HostVulkanDevice {
@@ -151,8 +156,8 @@ impl HostVulkanDevice {
     }
 
     /// Signal every timeline value owed that can be signaled by now, without
-    /// blocking on the GPU, keeping the rest owed. Refused where the
-    /// device is lost, which runs nothing any more.
+    /// blocking on the GPU, keeping the rest owed. Refused where the GPU is
+    /// lost.
     pub(crate) fn signal_every_timeline_value_owed(&self) -> Result<()> {
         let hold_what_is_owed = || {
             self.timeline_signals_owed
@@ -163,23 +168,18 @@ impl HostVulkanDevice {
         // holds its timeline as it is added here.
         let mut owed = std::mem::take(&mut *hold_what_is_owed());
         if !owed.is_empty() {
-            owed.retain(|owes| owes.signal_what_it_owes().0);
+            owed.retain(|owes| {
+                owes.signal_what_it_owes() == WhetherToAskForWhatIsOwedAgain::AskAgain
+            });
             hold_what_is_owed().append(&mut owed);
         }
         self.refuse_where_it_is_lost()
     }
 
-    /// Refused, naming the device, once a call answered
-    /// `VK_ERROR_DEVICE_LOST`, from which on the process's one device runs
-    /// nothing, for any project.
+    /// [`device_loss::refuse_where_the_gpu_is_lost`], the device being the
+    /// process's one.
     pub(crate) fn refuse_where_it_is_lost(&self) -> Result<()> {
-        if device_loss::the_gpu_is_lost() {
-            return Err(Error::GpuError(format!(
-                "the GPU `{}` is lost (VK_ERROR_DEVICE_LOST)",
-                self.device_name
-            )));
-        }
-        Ok(())
+        device_loss::refuse_where_the_gpu_is_lost()
     }
 
     /// The latest submission made so far on every queue of this device.

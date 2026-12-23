@@ -11,6 +11,7 @@ use vulkanalia_vma as vma;
 
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submission_completion::HostVulkanQueueSubmissionCompletionTimelines;
+use crate::vulkan::rhi::device::device_loss;
 #[cfg(target_os = "linux")]
 use crate::vulkan::rhi::device::drm_modifier_probe;
 #[cfg(target_os = "linux")]
@@ -858,6 +859,7 @@ impl HostVulkanDevice {
             }
         );
 
+        device_loss::name_the_processes_gpu(&device_name);
         let frame_allocation_device_memory_budget_gate =
             FrameAllocationDeviceMemoryBudgetGate::new();
         let device = Self {

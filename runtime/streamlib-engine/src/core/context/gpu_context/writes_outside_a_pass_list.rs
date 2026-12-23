@@ -78,7 +78,7 @@ impl GpuContext {
         if let Some(thread_held) = &thread_held {
             thread_held.hold_this_thread();
         }
-        let (every_batch_submits_under, ()) = self.lock_once_the_batchs_descriptor_sets_are_free(
+        let (every_batch_submits_under, ()) = self.lock_once_the_batch_may_be_submitted(
             &self.latest_submission_per_kernel_descriptor_set,
             "a submission outside a pass list",
             |_| Ok(writes_reserved_on_one_of(touched.iter().copied()).map_or(Ok(()), Err)),

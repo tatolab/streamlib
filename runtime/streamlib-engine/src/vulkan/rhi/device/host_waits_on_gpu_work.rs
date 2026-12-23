@@ -51,9 +51,9 @@ pub(crate) fn timed_as_a_host_wait<Outcome>(wait: impl FnOnce() -> Outcome) -> O
 }
 
 /// The Vulkan waits on a fence or a timeline, each timed into
-/// [`this_threads_host_waits_on_gpu_work`]. A success is refused with
-/// `VK_ERROR_DEVICE_LOST` where the device is lost, asked again once the wait
-/// answered.
+/// [`this_threads_host_waits_on_gpu_work`], and the reads of either, which
+/// don't block. A success is refused with `VK_ERROR_DEVICE_LOST` where the
+/// device is lost, asked again once a wait answered.
 pub(crate) trait HostWaitsOnGpuWorkTimed {
     /// `vkWaitForFences`, waiting for every one of `fences`.
     ///
@@ -74,6 +74,19 @@ pub(crate) trait HostWaitsOnGpuWorkTimed {
         wait_info: &vk::SemaphoreWaitInfo,
         timeout_ns: u64,
     ) -> VkResult<vk::SuccessCode>;
+
+    /// `vkGetFenceStatus`.
+    ///
+    /// # Safety
+    /// As `vkGetFenceStatus`.
+    unsafe fn fence_status_unless_lost(&self, fence: vk::Fence) -> VkResult<vk::SuccessCode>;
+
+    /// `vkGetSemaphoreCounterValue`.
+    ///
+    /// # Safety
+    /// As `vkGetSemaphoreCounterValue`.
+    unsafe fn semaphore_counter_value_unless_lost(&self, semaphore: vk::Semaphore)
+    -> VkResult<u64>;
 }
 
 impl HostWaitsOnGpuWorkTimed for vulkanalia::Device {
@@ -88,7 +101,7 @@ impl HostWaitsOnGpuWorkTimed for vulkanalia::Device {
         if let Some(fence) = fences.first()
             && waited == vk::SuccessCode::SUCCESS
         {
-            refused_where_the_gpu_is_lost(unsafe { self.get_fence_status(*fence) })?;
+            unsafe { self.fence_status_unless_lost(*fence) }?;
         }
         Ok(waited)
     }
@@ -104,9 +117,19 @@ impl HostWaitsOnGpuWorkTimed for vulkanalia::Device {
         if wait_info.semaphore_count > 0 && waited == vk::SuccessCode::SUCCESS {
             // SAFETY: a valid `VkSemaphoreWaitInfo` points at
             // `semaphore_count` live semaphores.
-            let read = unsafe { self.get_semaphore_counter_value(*wait_info.semaphores) };
-            refused_where_the_gpu_is_lost(read)?;
+            unsafe { self.semaphore_counter_value_unless_lost(*wait_info.semaphores) }?;
         }
         Ok(waited)
+    }
+
+    unsafe fn fence_status_unless_lost(&self, fence: vk::Fence) -> VkResult<vk::SuccessCode> {
+        refused_where_the_gpu_is_lost(unsafe { self.get_fence_status(fence) })
+    }
+
+    unsafe fn semaphore_counter_value_unless_lost(
+        &self,
+        semaphore: vk::Semaphore,
+    ) -> VkResult<u64> {
+        refused_where_the_gpu_is_lost(unsafe { self.get_semaphore_counter_value(semaphore) })
     }
 }

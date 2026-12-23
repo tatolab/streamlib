@@ -54,7 +54,7 @@ pub(crate) use ownership_transfer_and_uploads::OneShotSubmissionInFlight;
 #[cfg(target_os = "linux")]
 mod pipeline_prewarm;
 mod queue_submission;
-pub(crate) use queue_submission::{OwesATimelineSignal, TimelineSignalStillOwed};
+pub(crate) use queue_submission::{OwesATimelineSignal, WhetherToAskForWhatIsOwedAgain};
 #[cfg(target_os = "linux")]
 mod ray_tracing_device_extensions;
 mod texture_creation;

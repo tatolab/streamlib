@@ -4,16 +4,20 @@
 //! Every value reserved on a surface's completion timeline is signaled, by its
 //! write or with none, and the values reach the queue in the order reserved.
 
-use std::sync::{Arc, Barrier};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Barrier, Weak};
 use std::time::{Duration, Instant};
 
+use parking_lot::Mutex;
+
 use super::surface_completion_timeline::{
-    SignalRefusedByATest, SurfaceCompletionReserved, SurfaceCompletionSignaled,
+    HasAReservedWriteSubmitted, SurfaceCompletionReserved, SurfaceCompletionSignaled,
     SurfaceCompletionTimeline, hold_readers_back_while_submitting,
 };
 use crate::core::Result;
 use crate::core::context::{GpuContext, ProjectClock, ProjectClockSpec};
 use crate::core::runtime::open_the_step_after_once_no_node_is_at_its_graphics_budget;
+use crate::vulkan::rhi::device::device_loss::loss_faked_under_test::with_this_threads_submissions_finding_the_gpu_lost;
 use crate::vulkan::rhi::{HostVulkanDevice, HostVulkanTimelineSemaphore};
 
 const A_VALUE_IS_SIGNALED_WITHIN: Duration = Duration::from_secs(10);
@@ -24,6 +28,22 @@ const A_SIGNAL_TOO_EARLY_COMES_WITHIN: Duration = Duration::from_millis(50);
 const ROUNDS_OF_THE_RACE: usize = 200;
 
 const ROUNDS_OF_TWO_SUBMISSIONS_HOLDING_BOTH: usize = 100_000;
+
+/// Submits no write, holding the value reserved for the one it would, as a
+/// collection of programs holds its own.
+#[derive(Default)]
+struct SubmitsNothing {
+    reserved: Mutex<Option<SurfaceCompletionReserved>>,
+    /// Its last holder but the asker, let go of as it is asked.
+    let_go_of_once_asked: Arc<Mutex<Option<Arc<Self>>>>,
+}
+
+impl HasAReservedWriteSubmitted for SubmitsNothing {
+    fn have_the_reserved_write_submitted_now(&self) {
+        let last_holder = self.let_go_of_once_asked.lock().take();
+        drop(last_holder);
+    }
+}
 
 struct TimelineOfOneSurface {
     gpu: GpuContext,
@@ -49,9 +69,22 @@ impl TimelineOfOneSurface {
     }
 
     fn reserve(&self) -> SurfaceCompletionReserved {
+        self.reserve_for(Weak::new())
+    }
+
+    fn reserve_for(&self, submits_its_write: Weak<SubmitsNothing>) -> SurfaceCompletionReserved {
         self.completion
-            .reserve_the_value_of_a_later_write(&self.device, Arc::new(|| {}))
+            .reserve_the_value_of_a_later_write(&self.device, submits_its_write)
             .expect("a value is reserved")
+    }
+
+    /// What holds the value reserved for the write it submits, with the value.
+    fn reserved_by_what_submits_it(&self) -> (Arc<SubmitsNothing>, u64) {
+        let submits_it = Arc::new(SubmitsNothing::default());
+        let reserved = self.reserve_for(Arc::downgrade(&submits_it));
+        let value = reserved.signaled().value;
+        *submits_it.reserved.lock() = Some(reserved);
+        (submits_it, value)
     }
 
     /// Submit a write signaling `signaled`, which the GPU runs at once.
@@ -85,12 +118,11 @@ impl TimelineOfOneSurface {
             .expect("the running write completes");
     }
 
-    /// Have the queue refuse a signal with no write for each of `refused`.
-    fn refuse_the_next_signals(&self, refused: impl IntoIterator<Item = SignalRefusedByATest>) {
+    /// Have the queue refuse the next `count` signals with no write.
+    fn refuse_the_next_signals(&self, count: usize) {
         self.completion
-            .the_next_signals_with_no_write_are_refused
-            .lock()
-            .extend(refused);
+            .signals_with_no_write_still_to_refuse
+            .store(count, Ordering::SeqCst);
     }
 
     fn has_reached(&self, value: u64) -> bool {
@@ -164,6 +196,62 @@ fn a_value_given_up_is_signaled_with_no_write() {
     drop(reserved);
     surface.expect_it_reaches(value);
     assert!(surface.reserve().signaled().value > value);
+}
+
+/// Fail-without-fix: hold what submits the write from the timeline too, and
+/// neither lets go of the other: the value is never signaled.
+#[test]
+fn a_value_held_by_what_submits_its_write_is_signaled_once_that_is_let_go_of() {
+    let Some(surface) = TimelineOfOneSurface::on_this_machine() else {
+        return;
+    };
+    let (submits_it, value) = surface.reserved_by_what_submits_it();
+    drop(submits_it);
+    surface.expect_it_reaches(value);
+}
+
+/// Fail-without-fix: ask for the write holding the timeline's values, and the
+/// asker, by then the last holder of what submits it, gives the value up under
+/// the lock it holds itself.
+#[test]
+fn what_submits_a_reserved_write_may_be_let_go_of_while_it_is_asked() {
+    let Some(surface) = TimelineOfOneSurface::on_this_machine() else {
+        return;
+    };
+    let (submits_it, value) = surface.reserved_by_what_submits_it();
+    let let_go_of_once_asked = Arc::clone(&submits_it.let_go_of_once_asked);
+    *let_go_of_once_asked.lock() = Some(submits_it);
+    let (answered, answer) = std::sync::mpsc::channel();
+    let completion = Arc::clone(&surface.completion);
+    // Not joined, so an asker waiting for itself fails the test rather than
+    // hang it.
+    std::thread::spawn(move || {
+        let _ = answered.send(completion.latest_write_having_those_reserved_submitted());
+    });
+    assert_eq!(
+        answer.recv_timeout(A_VALUE_IS_SIGNALED_WITHIN),
+        Ok(Some(value)),
+        "the asker is answered"
+    );
+    surface.expect_it_reaches(value);
+}
+
+/// Fail-without-fix: look only at the values still reserved, and a submission
+/// signals a value the timeline has reached already.
+#[test]
+fn a_write_is_refused_a_value_given_up_before_it() {
+    let Some(surface) = TimelineOfOneSurface::on_this_machine() else {
+        return;
+    };
+    let reserved = surface.reserve();
+    let kept = reserved.signaled().clone();
+    drop(reserved);
+    surface.expect_it_reaches(kept.value);
+    let refusal = surface
+        .submit_the_write_signaling(&kept)
+        .expect_err("the value was signaled with no write")
+        .to_string();
+    assert!(refusal.contains("was submitted already"), "{refusal}");
 }
 
 /// Fail-without-fix: signal a value as soon as it is given up, and readers of
@@ -265,35 +353,50 @@ fn readers_of_a_value_lost_with_its_device_are_refused_by_name() {
     let pending = surface.a_write_the_gpu_does_not_complete();
     let (reserved, later) = (surface.reserve(), surface.reserve());
     let (value, past_it) = (reserved.signaled().value, later.signaled().value);
-    surface.refuse_the_next_signals([SignalRefusedByATest::TheDeviceIsLost]);
     std::thread::scope(|scope| {
+        // It finds no GPU lost, which only this thread does: the values lost
+        // end its wait.
         let waiting_for_its_turn = scope.spawn(|| {
             surface
                 .completion
                 .wait_until_none_is_reserved_before_at_most(past_it, A_VALUE_IS_SIGNALED_WITHIN)
         });
-        drop(reserved);
-        let refused = [
-            waiting_for_its_turn.join().expect("the waiting thread"),
-            surface
-                .completion
-                .wait_for_the_write_signaling_at_most(value, A_VALUE_IS_SIGNALED_WITHIN),
-            surface.submit_the_write_signaling(later.signaled()),
-            surface
-                .completion
-                .value_for_a_write_being_submitted()
-                .map(drop),
-        ];
+        let refused = with_this_threads_submissions_finding_the_gpu_lost(|| {
+            drop(reserved);
+            [
+                surface
+                    .completion
+                    .wait_until_none_is_reserved_before_at_most(
+                        past_it,
+                        A_VALUE_IS_SIGNALED_WITHIN,
+                    ),
+                surface
+                    .completion
+                    .wait_for_the_write_signaling_at_most(value, A_VALUE_IS_SIGNALED_WITHIN),
+                surface.submit_the_write_signaling(later.signaled()),
+                surface
+                    .completion
+                    .value_for_a_write_being_submitted()
+                    .map(drop),
+            ]
+        });
         for refused in refused {
-            let refusal = refused.expect_err("the device is lost").to_string();
-            assert!(refusal.contains("the GPU device is lost"), "{refusal}");
+            let refusal = refused.expect_err("the GPU is lost").to_string();
+            assert!(
+                refusal.contains("is lost (VK_ERROR_DEVICE_LOST)"),
+                "{refusal}"
+            );
         }
+        waiting_for_its_turn
+            .join()
+            .expect("the waiting thread")
+            .expect("the wait ends with the values lost");
     });
     assert!(!surface.has_reached(pending), "nothing is signaled past it");
 }
 
 /// With no signal pending on the queue, a host signal is allowed on a lost
-/// device too, and readers go on.
+/// GPU too, and readers go on.
 #[test]
 fn a_value_given_up_on_a_lost_device_with_nothing_pending_is_signaled() {
     let Some(surface) = TimelineOfOneSurface::on_this_machine() else {
@@ -301,8 +404,7 @@ fn a_value_given_up_on_a_lost_device_with_nothing_pending_is_signaled() {
     };
     let reserved = surface.reserve();
     let value = reserved.signaled().value;
-    surface.refuse_the_next_signals([SignalRefusedByATest::TheDeviceIsLost]);
-    drop(reserved);
+    with_this_threads_submissions_finding_the_gpu_lost(|| drop(reserved));
     assert!(surface.has_reached(value));
 }
 
@@ -319,7 +421,7 @@ fn a_value_the_queue_refuses_to_signal_is_signaled_once_it_accepts() {
     let running = surface.a_write_the_gpu_does_not_complete();
     let reserved = surface.reserve();
     let value = reserved.signaled().value;
-    surface.refuse_the_next_signals([SignalRefusedByATest::TheQueueIsOutOfMemory; 3]);
+    surface.refuse_the_next_signals(3);
     drop(reserved);
     let clock = ProjectClock::starting_now(ProjectClockSpec::real());
     let (_stop_requested, stop_request_arrival) = crossbeam_channel::bounded(1);
@@ -359,14 +461,14 @@ fn a_value_the_queue_never_signals_is_signaled_from_the_cpu_once_nothing_is_pend
     let running = surface.a_write_the_gpu_does_not_complete();
     let reserved = surface.reserve();
     let value = reserved.signaled().value;
-    let more_than_are_made = [SignalRefusedByATest::TheQueueIsOutOfMemory; 10_000];
+    let more_than_are_made = 10_000;
     surface.refuse_the_next_signals(more_than_are_made);
     drop(reserved);
     let have_what_is_owed_signaled = || {
         surface
             .device
             .signal_every_timeline_value_owed()
-            .expect("the device is not lost")
+            .expect("the GPU is not lost")
     };
     have_what_is_owed_signaled();
     assert!(!surface.has_reached(running), "the write before still runs");
