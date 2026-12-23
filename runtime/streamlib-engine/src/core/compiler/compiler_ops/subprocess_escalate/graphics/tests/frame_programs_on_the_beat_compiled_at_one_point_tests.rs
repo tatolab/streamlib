@@ -46,10 +46,10 @@ pub(super) struct ProjectWithNodesOnTheBeat {
 impl ProjectWithNodesOnTheBeat {
     /// A project run by `clock`, on a GPU context of its own.
     fn run_by(clock: Arc<ProjectClock>) -> Self {
-        Self {
-            clock,
-            gpu: a_gpu(),
-        }
+        let gpu = a_gpu();
+        gpu.graphics_frames_in_flight_budget()
+            .follow_the_project_clock(Arc::clone(&clock));
+        Self { clock, gpu }
     }
 
     /// A project whose clock runs free of the step barrier, with `depths`

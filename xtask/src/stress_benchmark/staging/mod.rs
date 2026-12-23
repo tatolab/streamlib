@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A stress project staged as a project the runtime opens: its comp document, the virtual set's
-//! scene and props as the project's assets, and a pyproject taking the nodes it names from this
-//! checkout.
+//! scene and props as the project's assets, the stress projects' own nodes where it places any,
+//! and a pyproject taking the packages its other nodes come from out of this checkout.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -24,6 +24,10 @@ const VIRTUAL_SET_SCENES: &str = "examples/virtual-set/scenes";
 /// The prop an instanced stress project copies, and the asset UUID its graph names it by.
 const INSTANCED_SHAPE: &str = "props/ceramic_vase_02/ceramic_vase_02.usda";
 const INSTANCED_SHAPE_ASSET: Uuid = uuid!("9b3e6c21-4f7a-4d58-8e2b-1c6d0a9f3e74");
+
+/// The folder of the stress projects' own nodes, beside their comp documents, and the module path
+/// their types start with once it is staged in a project.
+const NODES_OF_THE_STRESS_PROJECTS: &str = "nodes";
 
 /// The namespace a staged project's UUID is formed in from its stress project's name.
 const STRESS_PROJECT_NAMESPACE: Uuid = uuid!("6d0a4b2e-1f3c-4e8a-9b7d-2c5e8f1a3d60");
@@ -53,6 +57,11 @@ const NODE_DISTRIBUTIONS: &[NodeDistribution] = &[
         name: "tatolab-testpattern",
         folder: "packages/tatolab-testpattern",
     },
+    NodeDistribution {
+        module: "tatolab.compositor",
+        name: "tatolab-compositor",
+        folder: "packages/tatolab-compositor",
+    },
 ];
 
 /// Where a staged stress project's parts come from: its comp document from one checkout, and the
@@ -60,7 +69,8 @@ const NODE_DISTRIBUTIONS: &[NodeDistribution] = &[
 /// checkout is measured with this one's stress projects.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StressSources {
-    /// The checkout whose `tests/project-on-runtime/stress-projects` holds the comp documents.
+    /// The checkout whose `tests/project-on-runtime/stress-projects` holds the comp documents and
+    /// the stress projects' own nodes.
     pub stress_projects_checkout: PathBuf,
     /// The checkout whose virtual set scene, node packages and SDK are measured.
     pub measured_checkout: PathBuf,
@@ -140,6 +150,18 @@ pub fn stage_the_stress_project(
         &project.join("scenes").join(INSTANCED_SHAPE),
         INSTANCED_SHAPE_ASSET,
     )?;
+    if node_types
+        .iter()
+        .any(|node_type| is_a_node_of(node_type, NODES_OF_THE_STRESS_PROJECTS))
+    {
+        copy_the_folder(
+            &sources
+                .stress_projects_checkout
+                .join(STRESS_PROJECTS_DIRECTORY)
+                .join(NODES_OF_THE_STRESS_PROJECTS),
+            &project.join(NODES_OF_THE_STRESS_PROJECTS),
+        )?;
+    }
     let project_file = TatolabProjectFile {
         project: project_uuid_of(stress_project),
         name: format!("Stress: {stress_project}"),
@@ -185,7 +207,8 @@ fn is_a_node_of(node_type: &str, module: &str) -> bool {
 }
 
 /// The pyproject of a stress project whose nodes have `node_types`: `tatolab-sdk` and each
-/// distribution a node comes from, taken from this checkout.
+/// distribution a node comes from, taken from this checkout. Core Nodes is none of them: the
+/// runtime unit carries it, and links it into every project it opens.
 pub fn pyproject_for(
     repository_root: &Path,
     stress_project: &str,
