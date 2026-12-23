@@ -65,11 +65,10 @@ impl TicksOfTheBeatReading {
                 submissions.holds,
                 &format!("at most {MOST_QUEUE_SUBMISSIONS_OF_A_TICK} queue submissions a tick"),
                 &format!(
-                    "Judged are those on the engine's own device that a node on the beat asked for \
-                     or that name nobody, not those of the types named off the beat ({}). Of {} \
-                     ticks, {}; the worst, tick {}, took {}: {} of its nodes, {} unnamed and {} \
-                     missing from the log, each of these two counted against every tick it can \
-                     belong to; beside them, off the beat: {}{}{}",
+                    "Judged are those on the engine's own device but for those of the types named \
+                     off the beat ({}). Of {} ticks, {}; the worst, tick {}, took {}: {} naming \
+                     it, and naming no tick, so counted against every tick each can belong to: \
+                     {}; beside them, off the beat: {}{}{}",
                     match submissions.node_types_off_the_beat.as_slice() {
                         [] => "none".to_owned(),
                         named => named.join(", "),
@@ -78,9 +77,8 @@ impl TicksOfTheBeatReading {
                     by_count.join(", "),
                     most.beat_tick,
                     most.queue_submissions(),
-                    most.queue_submissions_on_the_beat,
-                    most.queue_submissions_naming_nobody,
-                    most.queue_submissions_missing_from_the_log,
+                    most.queue_submissions_naming_the_tick,
+                    by_node(&most.queue_submissions_naming_no_tick),
                     by_node(&most.queue_submissions_off_the_beat),
                     named_after("; past it", &submissions.ticks_past_the_most),
                     named_after("; ran and submitted nothing", &submitted_nothing),
@@ -90,17 +88,14 @@ impl TicksOfTheBeatReading {
                 held.holds,
                 "no tick held",
                 &format!(
-                    "Answered after {} ms; the worst, tick {}, after {:.2} ms with a longest \
-                     wait on the GPU of {:.4} ms{}{}; the longest wait of all, {:.4} ms, on tick \
-                     {}{}",
+                    "Answered after {} ms; the worst, tick {}, after {:.2} ms with a longest wait \
+                     on the GPU of {:.4} ms{}{}{}",
                     held.answered_after,
                     slowest.beat_tick,
                     slowest.answered_after_ms,
                     slowest.longest_wait_on_the_gpu_ms,
                     named_after(", not run", &slowest.not_run),
                     named_after(", read still written", &slowest.versions_still_written),
-                    held.longest_wait_on_the_gpu_ms,
-                    held.tick_of_the_longest_wait,
                     named_after("; held", &held.ticks_held),
                 ),
             ),
@@ -185,13 +180,6 @@ pub(super) fn ticks_held(ticks: &[TickOfTheBeat], beat_interval_ms: f64) -> Resu
         .filter(|tick| tick.was_held(beat_interval_ms))
         .map(|tick| tick.beat_tick)
         .collect();
-    let longest_wait = ticks
-        .iter()
-        .max_by(|one, other| {
-            one.longest_wait_on_the_gpu_ms
-                .total_cmp(&other.longest_wait_on_the_gpu_ms)
-        })
-        .context("no tick of the beat was measured")?;
     let answered_after: Vec<f64> = ticks.iter().map(|tick| tick.answered_after_ms).collect();
     Ok(TicksHeld {
         holds: ticks_held.is_empty(),
@@ -206,8 +194,6 @@ pub(super) fn ticks_held(ticks: &[TickOfTheBeat], beat_interval_ms: f64) -> Resu
             .context("no tick of the beat was measured")?,
         answered_after: Spread::of_any(&answered_after)?
             .context("no tick of the beat was measured")?,
-        longest_wait_on_the_gpu_ms: longest_wait.longest_wait_on_the_gpu_ms,
-        tick_of_the_longest_wait: longest_wait.beat_tick,
         ticks_held,
     })
 }

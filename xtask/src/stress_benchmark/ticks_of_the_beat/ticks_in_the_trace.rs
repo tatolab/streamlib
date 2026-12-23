@@ -21,17 +21,21 @@ use super::{FrameProgramTickRecords, SlowerImport, TickOfTheBeat};
 /// from it.
 const BEATS_FROM_EITHER_END_AT_MOST: f64 = 4.0;
 
+/// The share of its node's ticks an import claims a new version on, at most, when the node it
+/// reads is off the beat; one on the beat hands on a frame on nearly every tick.
+const TICKS_WITH_A_NEW_VERSION_OFF_THE_BEAT_AT_MOST: f64 = 0.75;
+
 /// How many times its usual gap a slower node may go without a new frame before it is taken to
 /// have stopped.
 const USUAL_GAPS_WITHOUT_A_FRAME_AT_MOST: i64 = 3;
 
 /// The answers of a run on the beat, by the node and the tick each was on.
-pub(super) struct AnswersByNodeAndTick<'records> {
+struct AnswersByNodeAndTick<'records> {
     by_node: BTreeMap<&'records str, BTreeMap<i64, Vec<&'records FrameProgramTickAnsweredRecord>>>,
 }
 
 impl<'records> AnswersByNodeAndTick<'records> {
-    pub(super) fn of(answered: &'records [FrameProgramTickAnsweredRecord]) -> Self {
+    fn of(answered: &'records [FrameProgramTickAnsweredRecord]) -> Self {
         let mut by_node: BTreeMap<&str, BTreeMap<i64, Vec<_>>> = BTreeMap::new();
         for answer in answered {
             if let Some(beat_tick) = answer.beat_tick {
@@ -42,10 +46,10 @@ impl<'records> AnswersByNodeAndTick<'records> {
         Self { by_node }
     }
 
-    /// The tick a request `node`, a node on the beat, made at `host_ns` is of, as the request does
-    /// not say: the next one the node answers, or for a node that answers none after it, the
-    /// newest any node had answered.
-    pub(super) fn tick_of_a_request(&self, node: &str, host_ns: u64) -> Option<i64> {
+    /// The tick a wait `node`, a node on the beat, made at `host_ns` in a request of its own holds
+    /// up, as the request does not say: the next one the node answers, or for a node that answers
+    /// none after it, the newest any node had answered.
+    fn tick_a_request_holds_up(&self, node: &str, host_ns: u64) -> Option<i64> {
         let next_of_the_node = self
             .by_node
             .get(node)
@@ -79,7 +83,7 @@ impl<'records> AnswersByNodeAndTick<'records> {
                     .get(wait.node.as_str())
                     .and_then(|ticks| newest_answered(ticks, wait.host_ns))
             } else {
-                self.tick_of_a_request(&wait.node, wait.host_ns)
+                self.tick_a_request_holds_up(&wait.node, wait.host_ns)
             };
             if let Some(beat_tick) = waited_on {
                 let longest = longest_on_each.entry(beat_tick).or_default();
@@ -145,8 +149,9 @@ pub(super) fn ticks_measured(
 }
 
 /// Every import on the beat that claimed at least two versions in the run, and on the `measured`
-/// ticks no more than one for every two its node answered: a slower node's. Refused when none
-/// did, or when one's node stopped handing on frames for some of the `measured` ticks.
+/// ticks a new one on at most [`TICKS_WITH_A_NEW_VERSION_OFF_THE_BEAT_AT_MOST`] of those its node
+/// answered: a slower node's. Refused when none did, or when one's node stopped handing on frames
+/// for some of the `measured` ticks.
 pub(super) fn the_slower_imports(
     answered: &[FrameProgramTickAnsweredRecord],
     measured: &RangeInclusive<i64>,
@@ -179,7 +184,8 @@ pub(super) fn the_slower_imports(
             .map_or(0, BTreeSet::len);
         if first_claimed_on.len() >= 2
             && ticks_of_its_node > 0
-            && first_claimed_on.range(measured.clone()).count() * 2 <= ticks_of_its_node
+            && first_claimed_on.range(measured.clone()).count() as f64
+                <= TICKS_WITH_A_NEW_VERSION_OFF_THE_BEAT_AT_MOST * ticks_of_its_node as f64
         {
             refuse_a_slower_node_that_stops(&import, &first_claimed_on, measured)?;
             slower.push(import);
@@ -274,7 +280,7 @@ pub(super) fn each_tick(
 ) -> Result<Vec<TickOfTheBeat>> {
     let mut answered = AnswersByNodeAndTick::of(&records.answered);
     let longest_waits = answered.longest_wait_on_each_tick(&records.waits, off_the_beat);
-    let mut submissions = SubmissionsByTick::of(&records.submissions, &answered, off_the_beat);
+    let mut submissions = SubmissionsByTick::of(&records.submissions, off_the_beat);
     answered
         .by_node
         .retain(|_, ticks| ticks.range(measured.clone()).next().is_some());
@@ -284,11 +290,11 @@ pub(super) fn each_tick(
             .of_each_tick
             .remove(&beat_tick)
             .unwrap_or_default();
+        let the_log_may_lack_one = made.the_log_may_lack_one();
         let mut tick = TickOfTheBeat {
             beat_tick,
-            queue_submissions_on_the_beat: made.on_the_beat,
-            queue_submissions_naming_nobody: made.naming_nobody,
-            queue_submissions_missing_from_the_log: made.missing,
+            queue_submissions_naming_the_tick: made.naming_the_tick,
+            queue_submissions_naming_no_tick: made.naming_no_tick,
             queue_submissions_off_the_beat: made.off_the_beat,
             submitted_nothing: Vec::new(),
             answered_after_ms: 0.0,
@@ -307,7 +313,7 @@ pub(super) fn each_tick(
                     tick.not_run.push(format!("{node} {}", answer.outcome));
                 } else if !made.nodes.contains(node) {
                     anyhow::ensure!(
-                        made.missing == 0 && submissions.surround(beat_tick),
+                        !the_log_may_lack_one && submissions.surround(beat_tick),
                         "the trace lacks the queue submission of tick {beat_tick} of the beat of \
                          the node {node}"
                     );

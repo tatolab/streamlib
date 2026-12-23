@@ -204,7 +204,7 @@ fn a_run_of_one_shared_submission_a_tick_over_a_mask_claimed_once_holds_every_cl
     assert_eq!(reading.claims_on_each_version.claims, 9);
     let tick_3 = &reading.ticks[2];
     assert_eq!(tick_3.beat_tick, 3);
-    assert_eq!(tick_3.queue_submissions_on_the_beat, 1);
+    assert_eq!(tick_3.queue_submissions_naming_the_tick, 1);
     assert_eq!(
         tick_3.queue_submissions_off_the_beat,
         BTreeMap::from([(MASK.to_owned(), 1)])
@@ -223,7 +223,7 @@ fn a_mask_s_tick_of_three_submissions_two_of_them_the_beat_s_holds_and_names_the
     let [submissions, ..] = reading.claims();
     for said in [
         "not those of the types named off the beat (test pattern, mask)",
-        "tick 3, took 2: 2 of its nodes, 0 unnamed and 0 missing",
+        "tick 3, took 2: 2 naming it",
         "off the beat: mask 1",
     ] {
         assert!(submissions.line.contains(said), "{}", submissions.line);
@@ -231,50 +231,62 @@ fn a_mask_s_tick_of_three_submissions_two_of_them_the_beat_s_holds_and_names_the
 }
 
 #[test]
-fn a_third_submission_of_a_node_on_the_beat_fails_the_claim_on_its_tick() {
+fn a_third_submission_naming_the_tick_fails_the_claim_on_it() {
     let second = submission(3, 3, &[(COMPOSITOR, Some(3))]);
     for third in [
         submission(3, 4, &[(RENDER, Some(3))]),
         // Submitted late, among the next tick's: still its own tick's.
         submission(4, 3, &[(RENDER, Some(3))]),
-        // Asked for in a request of its own, which says no tick, before the node answers tick 3.
-        submission(2, 10, &[(COMPOSITOR, None)]),
-        // Shared with a node off the beat, it is still the beat's.
-        submission(2, 10, &[(MASK, None), (COMPOSITOR, None)]),
     ] {
         let reading = read(&trace_with(&[second.clone(), third]));
 
         assert_eq!(not_held_in(&reading), [SUBMISSIONS]);
         assert_eq!(reading.queue_submissions.ticks_past_the_most, [3]);
         let worst = &reading.queue_submissions.worst_tick;
-        assert_eq!(worst.queue_submissions_on_the_beat, 3);
+        assert_eq!(worst.queue_submissions_naming_the_tick, 3);
     }
 }
 
 #[test]
-fn a_node_that_answers_no_tick_is_on_the_beat_unless_named_off_it() {
-    let grade = [(3, 3), (3, 4)].map(|(tick, after)| submission(tick, after, &[("grade", None)]));
+fn a_third_submission_naming_no_tick_fails_the_claim_and_is_named_by_its_node() {
+    let second = submission(3, 3, &[(COMPOSITOR, Some(3))]);
+    for third in [
+        // Asked for after the node answered tick 3, and before.
+        submission(3, 4, &[(COMPOSITOR, None)]),
+        submission(2, 10, &[(COMPOSITOR, None)]),
+        // Shared with a node off the beat, it is still the beat's.
+        submission(3, 4, &[(MASK, None), (COMPOSITOR, None)]),
+    ] {
+        let reading = read(&trace_with(&[second.clone(), third]));
 
-    let reading = read(&trace_with(&grade));
-
-    assert_eq!(not_held_in(&reading), [SUBMISSIONS]);
-    assert_eq!(reading.queue_submissions.ticks_past_the_most, [3]);
+        assert_eq!(not_held_in(&reading), [SUBMISSIONS]);
+        assert_eq!(reading.queue_submissions.ticks_past_the_most, [3]);
+        let [submissions, ..] = reading.claims();
+        let said = "took 3: 2 naming it, and naming no tick, so counted against every tick each \
+                    can belong to: compositor 1;";
+        assert!(submissions.line.contains(said), "{}", submissions.line);
+    }
 }
 
 #[test]
-fn a_submission_naming_nobody_counts_against_the_ticks_on_both_sides_of_it() {
-    let seconds = [3, 4].map(|tick| submission(tick, 3, &[(COMPOSITOR, Some(tick))]));
-    let mut submitted = seconds.to_vec();
-    submitted.push(submission(3, 4, &[]));
+fn a_submission_naming_no_tick_counts_against_the_ticks_on_both_sides_of_it() {
+    // One of a node that answers no tick, and one of nobody.
+    for (carries, counted_under) in [(vec![("grade", None)], "grade"), (Vec::new(), "unnamed")] {
+        let mut submitted = [3, 4]
+            .map(|tick| submission(tick, 3, &[(COMPOSITOR, Some(tick))]))
+            .to_vec();
+        submitted.push(submission(3, 4, &carries));
 
-    let reading = read(&trace_with(&submitted));
+        let reading = read(&trace_with(&submitted));
 
-    assert_eq!(not_held_in(&reading), [SUBMISSIONS]);
-    assert_eq!(reading.queue_submissions.ticks_past_the_most, [3, 4]);
-    let [submissions, ..] = reading.claims();
-    let said = "took 3: 2 of its nodes, 1 unnamed and 0 missing from the log, each of these two \
-                counted against every tick it can belong to";
-    assert!(submissions.line.contains(said), "{}", submissions.line);
+        assert_eq!(not_held_in(&reading), [SUBMISSIONS]);
+        assert_eq!(reading.queue_submissions.ticks_past_the_most, [3, 4]);
+        let worst = &reading.queue_submissions.worst_tick;
+        assert_eq!(
+            worst.queue_submissions_naming_no_tick,
+            BTreeMap::from([(counted_under.to_owned(), 1)])
+        );
+    }
 }
 
 #[test]
@@ -291,7 +303,10 @@ fn numbers_missing_between_two_lines_are_submissions_of_the_ticks_around_them() 
     assert_eq!(not_held_in(&reading), [SUBMISSIONS]);
     assert_eq!(reading.queue_submissions.ticks_past_the_most, [4, 5]);
     let worst = &reading.queue_submissions.worst_tick;
-    assert_eq!(worst.queue_submissions_missing_from_the_log, 2);
+    assert_eq!(
+        worst.queue_submissions_naming_no_tick,
+        BTreeMap::from([("missing from the log".to_owned(), 2)])
+    );
 }
 
 #[test]
@@ -347,6 +362,30 @@ fn a_tick_is_held_by_a_wait_a_late_answer_an_unfinished_mask_or_not_running() {
     }
 }
 
+/// A pattern at 33 ms hands on a little more than one frame for every two ticks.
+#[test]
+fn a_frame_still_written_by_a_node_at_just_over_half_the_beat_holds_its_tick() {
+    let mut records = trace_of_a_run_that_holds();
+    let pattern_on = |beat_tick: i64| VersionOfAnImport {
+        import: 1,
+        surface_id: format!("pattern#{beat_tick}"),
+    };
+    for beat_tick in (0..TICKS).filter(|tick| tick % 2 == 0 || *tick == 21) {
+        tick_of(&mut records, COMPOSITOR, beat_tick)
+            .imported_versions_claimed
+            .push(pattern_on(beat_tick));
+    }
+    tick_of(&mut records, COMPOSITOR, 21)
+        .imported_versions_still_written
+        .push(pattern_on(21));
+
+    let reading = read(&records);
+
+    assert_eq!(reading.slower_imports.len(), 2);
+    assert_eq!(not_held_in(&reading), [HELD]);
+    assert_eq!(reading.held.ticks_held, [21]);
+}
+
 #[test]
 fn the_worst_tick_held_is_the_slowest_answered_of_those_held() {
     let mut records = trace_of_a_run_that_holds();
@@ -375,9 +414,7 @@ fn a_wait_on_what_is_already_signaled_or_of_a_node_off_the_beat_holds_no_tick() 
     let reading = read(&records);
 
     assert_eq!(not_held_in(&reading), Vec::<&str>::new());
-    let [_, held, _] = reading.claims();
-    let said = "the longest wait of all, 0.0003 ms, on tick 9";
-    assert!(held.line.contains(said), "{}", held.line);
+    assert_eq!(reading.ticks[8].longest_wait_on_the_gpu_ms, 0.0003);
 }
 
 #[test]
@@ -573,7 +610,7 @@ fn the_results_name_each_run_a_claim_does_not_hold_in() {
     for shown in [
         "- composited, run 1, at most 2 queue submissions a tick: holds.",
         "- composited, run 2, at most 2 queue submissions a tick: DOES NOT HOLD.",
-        "tick 3, took 3: 3 of its nodes, 0 unnamed",
+        "tick 3, took 3: 3 naming it",
     ] {
         assert!(summary.contains(shown), "{summary}");
     }

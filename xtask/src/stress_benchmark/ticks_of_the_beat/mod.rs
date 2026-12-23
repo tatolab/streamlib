@@ -8,10 +8,10 @@
 //! The engine logs each submission made on its own device with its number and the nodes whose work
 //! it carries, but only a frame program's says which tick of the beat that is: a node's other
 //! requests don't. So every node is on the beat unless the stress set names its type off it, and
-//! what a node on the beat submits or waits for in any request is judged on the tick it answers
-//! next. What nodes off the beat submit is only reported. A submission that names nobody, or whose
-//! number is missing from the log, counts against every tick it can belong to. What a helper
-//! submits on a device of its own is in no record read here.
+//! a submission that names no tick, whether a node on the beat asked for it, it names nobody or
+//! its number is missing from the log, counts against every tick it can belong to. What nodes off
+//! the beat submit is only reported. What a helper submits on a device of its own is in no record
+//! read here.
 
 mod claims;
 mod nodes_of_the_run;
@@ -65,13 +65,11 @@ pub struct SlowerImport {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TickOfTheBeat {
     pub beat_tick: i64,
-    /// The submissions that carry work of a run on the tick, or that a node on the beat asked for
-    /// in another request of it.
-    pub queue_submissions_on_the_beat: u64,
-    /// Those that name nobody and can belong to the tick.
-    pub queue_submissions_naming_nobody: u64,
-    /// Those the log lacks, by the numbers around them, that can belong to the tick.
-    pub queue_submissions_missing_from_the_log: u64,
+    /// The submissions that carry work of a run on the tick.
+    pub queue_submissions_naming_the_tick: u64,
+    /// Those that can belong to the tick and name none, by the nodes on the beat that asked for
+    /// them, or as unnamed or missing from the log.
+    pub queue_submissions_naming_no_tick: BTreeMap<String, u64>,
     /// Those made after the tick's for nodes off the beat, by the node; not judged.
     pub queue_submissions_off_the_beat: BTreeMap<String, u64>,
     /// The nodes whose frame program tick ran and submitted nothing.
@@ -89,9 +87,8 @@ pub struct TickOfTheBeat {
 impl TickOfTheBeat {
     /// The submissions judged against [`MOST_QUEUE_SUBMISSIONS_OF_A_TICK`].
     pub fn queue_submissions(&self) -> u64 {
-        self.queue_submissions_on_the_beat
-            + self.queue_submissions_naming_nobody
-            + self.queue_submissions_missing_from_the_log
+        self.queue_submissions_naming_the_tick
+            + self.queue_submissions_naming_no_tick.values().sum::<u64>()
     }
 
     /// Whether the tick did not run, waited on the GPU, there or on an engine thread, or was
@@ -123,9 +120,6 @@ pub struct TicksHeld {
     /// The slowest answered of the ticks held, or of them all when none was.
     pub worst_tick: TickOfTheBeat,
     pub answered_after: Spread,
-    /// The longest wait on the GPU of any tick, and the tick.
-    pub longest_wait_on_the_gpu_ms: f64,
-    pub tick_of_the_longest_wait: i64,
     pub ticks_held: Vec<i64>,
 }
 
@@ -190,17 +184,25 @@ impl TicksOfTheBeatReading {
 
     /// Every measured tick as a tab-separated table.
     pub fn table(&self) -> String {
-        let mut table =
-            "beat_tick\ton_the_beat\tunnamed\tmissing\toff_the_beat\tsubmitted_nothing\t\
-                         answered_after_ms\tlongest_wait_on_the_gpu_ms\tnot_run\tstill_written\n"
-                .to_owned();
+        let mut table = [
+            "beat_tick",
+            "naming_the_tick",
+            "naming_no_tick",
+            "off_the_beat",
+            "submitted_nothing",
+            "answered_after_ms",
+            "longest_wait_on_the_gpu_ms",
+            "not_run",
+            "still_written",
+        ]
+        .join("\t");
+        table.push('\n');
         for tick in &self.ticks {
             table.push_str(&format!(
-                "{}\t{}\t{}\t{}\t{}\t{}\t{:.3}\t{:.4}\t{}\t{}\n",
+                "{}\t{}\t{}\t{}\t{}\t{:.3}\t{:.4}\t{}\t{}\n",
                 tick.beat_tick,
-                tick.queue_submissions_on_the_beat,
-                tick.queue_submissions_naming_nobody,
-                tick.queue_submissions_missing_from_the_log,
+                tick.queue_submissions_naming_the_tick,
+                claims::by_node(&tick.queue_submissions_naming_no_tick),
                 claims::by_node(&tick.queue_submissions_off_the_beat),
                 tick.submitted_nothing.join(","),
                 tick.answered_after_ms,
