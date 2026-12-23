@@ -128,6 +128,11 @@ fn a_checkout_of_an_acquired_texture_is_held_until_the_batch_writing_it_complete
         .expect("the checkout is answered once the batch completes")
         .expect("the checkout's round trip");
     assert!(checked_out.get("error").is_none(), "{checked_out}");
+    assert_eq!(
+        checked_out[streamlib_surface_client::SURFACE_SHARE_A_HELPER_ACQUIRED_IT_TO_WRITE_FIELD],
+        true,
+        "a renderer of the helper that acquired the texture may draw into it: {checked_out}"
+    );
     assert!(
         ports >= 1,
         "the checkout carried no IOSurface: {checked_out}"

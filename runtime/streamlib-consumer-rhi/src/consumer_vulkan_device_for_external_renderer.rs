@@ -234,12 +234,17 @@ impl ConsumerVulkanDeviceForExternalRenderer {
 
     /// Import a node output texture checked out over surface-share as a
     /// render target, joining its timeline pair: on Linux its memory crossed
-    /// as a DMA-BUF or OPAQUE_FD, on macOS as an IOSurface.
+    /// as a DMA-BUF or OPAQUE_FD, on macOS as an IOSurface. Refused for a
+    /// texture no helper process acquired to write.
     pub fn import_node_output_texture_as_render_target(
         &self,
         surface_id: &str,
         checked_out: CheckedOutTexture,
     ) -> Result<ExternalRendererRenderTarget> {
+        refuse_a_target_no_helper_acquired_to_write(
+            surface_id,
+            checked_out.a_helper_acquired_it_to_write,
+        )?;
         let format =
             TextureFormat::from_wire_name(&checked_out.format_wire_name).ok_or_else(|| {
                 ConsumerRhiError::Gpu(format!(
@@ -598,6 +603,23 @@ impl ExternalRendererFrame<'_> {
     }
 }
 
+/// Refuse a texture no helper process acquired to write: its producer may have
+/// reserved the completion value this renderer's frame would signal. One whose
+/// answer states nothing comes from a service that reserves none.
+fn refuse_a_target_no_helper_acquired_to_write(
+    surface_id: &str,
+    a_helper_acquired_it_to_write: Option<bool>,
+) -> Result<()> {
+    if a_helper_acquired_it_to_write != Some(false) {
+        return Ok(());
+    }
+    Err(ConsumerRhiError::Gpu(format!(
+        "texture {surface_id:?} cannot be a render target: it was checked out, not acquired to \
+         draw into, and its producer may be writing it. Acquire a texture with render_attachment \
+         usage from this node's context, draw into that one, and read {surface_id:?} as an input"
+    )))
+}
+
 /// Refuse a texture a renderer cannot draw to.
 fn refuse_a_target_without_render_attachment_usage(
     surface_id: &str,
@@ -671,6 +693,60 @@ mod tests {
             handles.enabled_features.fragment_stores_and_atomics,
             supported.fragment_stores_and_atomics
         );
+    }
+
+    /// Fail-without-fix: import whatever was checked out, and a renderer
+    /// drawing into a frame another node writes signals a completion value
+    /// that node's write reserved.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_texture_only_checked_out_is_refused_as_a_render_target() {
+        let vulkan_device_uuid =
+            match crate::vulkan_device_uuid_of_the_first_device_the_loader_enumerates() {
+                Ok(vulkan_device_uuid) => vulkan_device_uuid,
+                Err(unavailable) => {
+                    tracing::info!("Skipping test — no Vulkan device: {unavailable}");
+                    return;
+                }
+            };
+        let device = ConsumerVulkanDeviceForExternalRenderer::new_on_the_device_the_runtime_named(
+            vulkan_device_uuid,
+        )
+        .expect("an external-renderer device is created on the first device");
+        let (read_end, _write_end) = std::io::pipe().expect("a pipe opens");
+        let checked_out = CheckedOutTexture {
+            width: 8,
+            height: 4,
+            format_wire_name: TextureFormat::Rgba8Unorm.wire_name().to_owned(),
+            allocation_byte_size: 4096,
+            current_image_layout: 0,
+            vk_image_usage_flags: vk::ImageUsageFlags::COLOR_ATTACHMENT.bits(),
+            a_helper_acquired_it_to_write: Some(false),
+            memory: CheckedOutTextureMemory::OpaqueFd {
+                memory_fd: OwnedFd::from(read_end),
+                vk_memory_type_index: 0,
+                exporting_device_uuid: [0; 16],
+            },
+            produce_done_timeline_fd: None,
+            consume_done_timeline_fd: None,
+        };
+        let refusal = device
+            .import_node_output_texture_as_render_target("another-nodes-frame", checked_out)
+            .err()
+            .expect("the texture is refused")
+            .to_string();
+        assert!(
+            refusal.contains("\"another-nodes-frame\" cannot be a render target")
+                && refusal.contains("Acquire a texture"),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn a_render_target_is_refused_only_where_the_answer_says_no_helper_acquired_it() {
+        assert!(refuse_a_target_no_helper_acquired_to_write("s", Some(false)).is_err());
+        assert!(refuse_a_target_no_helper_acquired_to_write("s", Some(true)).is_ok());
+        assert!(refuse_a_target_no_helper_acquired_to_write("s", None).is_ok());
     }
 
     #[test]

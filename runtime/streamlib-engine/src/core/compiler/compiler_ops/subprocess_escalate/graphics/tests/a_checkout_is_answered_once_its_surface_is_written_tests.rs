@@ -174,4 +174,23 @@ fn a_checkout_of_a_picture_whose_write_is_held_back_is_answered_once_it_is_drawn
         .filter(|pixel| pixel[0] != 2)
         .count();
     assert_eq!(pixels_not_frame_2, 0, "the picture does not hold frame 2");
+
+    let a_helper_may_draw_into_it = || {
+        streamlib_surface_client::check_out_texture_on_surface_share(&reader, SURFACE_ID)
+            .expect("the picture is checked out")
+            .a_helper_acquired_it_to_write
+    };
+    assert_eq!(
+        a_helper_may_draw_into_it(),
+        Some(false),
+        "a reader that only checks the picture out is told it may not draw into it"
+    );
+    sandbox
+        .host_inner()
+        .producer_registered_texture_for_surface_id(SURFACE_ID)
+        .expect("the picture is registered")
+        .completion_timeline()
+        .expect("the picture carries a completion timeline")
+        .note_another_process_may_signal_it();
+    assert_eq!(a_helper_may_draw_into_it(), Some(true));
 }

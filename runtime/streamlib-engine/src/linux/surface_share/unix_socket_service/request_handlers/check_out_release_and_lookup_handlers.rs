@@ -83,10 +83,14 @@ pub(in crate::linux::surface_share::unix_socket_service) fn handle_check_out(
     if !peer_holds_the_pool_slot_import && let Some(pool_slot) = published_pool_slot {
         pool_slot_keys_handed_memory.remember(pool_slot);
     }
-    (
-        surface_share_check_out_metadata(state, surface_id, checkout),
-        reply_fds_of(duplicated_handles),
-    )
+    let mut response = surface_share_check_out_metadata(state, surface_id, checkout);
+    if let Some(a_helper_acquired_it_to_write) = state.engine_gpu().and_then(|engine_gpu| {
+        engine_gpu.whether_a_helper_acquired_the_surface_to_write(surface_id)
+    }) {
+        response[SURFACE_SHARE_A_HELPER_ACQUIRED_IT_TO_WRITE_FIELD] =
+            a_helper_acquired_it_to_write.into();
+    }
+    (response, reply_fds_of(duplicated_handles))
 }
 
 pub(in crate::linux::surface_share::unix_socket_service) fn handle_release_check_out(

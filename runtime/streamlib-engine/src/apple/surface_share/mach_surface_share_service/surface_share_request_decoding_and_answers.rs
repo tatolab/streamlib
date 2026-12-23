@@ -346,7 +346,7 @@ pub(super) fn handle_check_out(
             .get(SURFACE_SHARE_HOLDS_POOL_SLOT_IMPORT_FIELD)
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false);
-    let (response, reply_ports) = answer_a_lookup(
+    let (mut response, reply_ports) = answer_a_lookup(
         state,
         request,
         if peer_holds_the_pool_slot_import {
@@ -357,6 +357,12 @@ pub(super) fn handle_check_out(
     );
     if response.get("error").is_some() {
         return (response, reply_ports);
+    }
+    if let Some(timeline_pair) = state.cross_process_timeline_pairs().pair_of(surface_id) {
+        response[SURFACE_SHARE_A_HELPER_ACQUIRED_IT_TO_WRITE_FIELD] = timeline_pair
+            .completion_timeline()
+            .another_process_may_signal_it()
+            .into();
     }
     match record_check_out_lease_or_refusal(state.check_out_leases(), surface_id, lease_holder) {
         Ok(()) => (response, reply_ports),
