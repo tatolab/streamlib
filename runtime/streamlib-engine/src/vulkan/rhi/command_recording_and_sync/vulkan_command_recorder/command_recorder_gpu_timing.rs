@@ -111,7 +111,9 @@ impl RhiCommandRecorderInner {
         Ok(true)
     }
 
-    /// The opening timestamp, written once the command buffer has begun.
+    /// The opening timestamp, written once the command buffer has begun and
+    /// everything submitted to the queue before it has finished: the tail of a
+    /// frame still drawn as the next one starts is the first one's time alone.
     pub(super) fn record_the_opening_gpu_timestamp(&mut self) {
         let Some(timestamps) = &mut self.gpu_timestamps else {
             return;
@@ -126,7 +128,7 @@ impl RhiCommandRecorderInner {
             );
             self.device.cmd_write_timestamp2(
                 self.command_buffer,
-                vk::PipelineStageFlags2::NONE,
+                vk::PipelineStageFlags2::ALL_COMMANDS,
                 timestamps.query_pool,
                 0,
             );
@@ -197,8 +199,9 @@ impl RhiCommandRecorderInner {
         }
     }
 
-    /// How long the GPU spent on the latest submission, from its first command
-    /// starting to its last finishing. `None` when timing is off, nothing was
+    /// How long the GPU spent on the latest submission, from the work before it
+    /// on its queue finishing, or its first command starting where that is
+    /// later, to its last finishing. `None` when timing is off, nothing was
     /// submitted, or the submission has not completed yet: this reads, it
     /// never waits.
     pub(crate) fn gpu_time_of_the_latest_submission(&self) -> Option<Duration> {
