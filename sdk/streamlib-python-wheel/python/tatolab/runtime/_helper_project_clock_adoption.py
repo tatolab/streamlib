@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """This helper's adoption of its project's clock: the board it reads the clock off, whether that
-clock may step, and the wake a continuous node takes on each publish of it."""
+clock may step, and the wake a node that waits for a step or a beat tick takes on each publish
+of it."""
 
 from __future__ import annotations
 
@@ -36,13 +37,18 @@ class ProjectClockAHelperAdopted:
             may_step=project_clock.get("mode") in ("stepped", "scaled") and not paced_by_real_time,
         )
 
-    def listen_for_each_publish_when_continuous(
+    def listen_for_each_publish_when_the_node_waits_on_the_clock(
         self, link_data_access: NodeLinkDataAccess, execution_mode: str
     ) -> None:
-        """A continuous node wakes on each publish of its project's clock: a step opening, or a
-        tick a beat source's frame brings."""
+        """Have a node that waits on its project's clock wake on each publish of it: a step or a
+        step's wave opening, or a tick a beat source's frame brings. A continuous node waits on
+        any clock; a reactive node waits on one that may step, where it follows the steps of the
+        continuous nodes feeding it."""
+        waits_on_the_clock = execution_mode == "continuous" or (
+            execution_mode == "reactive" and self.may_step
+        )
         if (
-            execution_mode == "continuous"
+            waits_on_the_clock
             and self.board_service_name is not None
             and link_data_access.project_clock_board_publish_listener_fd() is None
         ):
