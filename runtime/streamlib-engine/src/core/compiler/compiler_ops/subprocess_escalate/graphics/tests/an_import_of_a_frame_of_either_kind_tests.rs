@@ -6,6 +6,7 @@
 //! inside the tick, into a texture the passes read in its place, and is
 //! claimed against its producer's reuse until that tick completes.
 
+use super::super::super::pass_lists::tick_test_hooks;
 use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
 use super::a_retained_program_s_batches_tests::{GpuHeldBack, read_until_no_list_runs};
 use super::retained_frame_program_under_test::{
@@ -25,8 +26,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::context::NodeOutputPixelBufferPoolOfOneNativeNode;
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
 use crate::iceoryx2::{
-    FrameProgramDelta, FrameProgramDeltaImportedSlot, FrameProgramTickOutcome,
-    FrameProgramTickRefusal, GpuPoolSlotFrameDescriptorBody,
+    FRAME_PROGRAM_ANSWER_NAMES_NONE, FrameProgramDelta, FrameProgramDeltaImportedSlot,
+    FrameProgramTickOutcome, FrameProgramTickRefusal, GpuPoolSlotFrameDescriptorBody,
 };
 
 const SIDE: u32 = 64;
@@ -308,5 +309,36 @@ fn a_pixel_buffer_an_import_samples_is_not_handed_out_again_before_the_gpu_copie
             .map(|_| reader.a_pixel_buffer_of(BLUE_RGBA))
             .any(|frame| is_of_the_first_slot(&frame)),
         "the first pixel buffer's slot is handed out again once the tick reading it completed"
+    );
+}
+
+/// A tick whose copy of an import's frame, ahead of its passes, is refused
+/// names the import, and no pass.
+///
+/// Red with that refusal left unnamed: the answer names neither.
+#[test]
+fn a_tick_refused_for_the_copy_of_an_import_names_the_import() {
+    let mut reader = AReaderBesideANodeHandingOnPixelBuffers::of_the_node("uncopied_reader");
+    let _seen = a_registered_texture(&reader.helper.sandbox, "uncopied-seen", SIDE);
+    let program = reader.a_program_inverting_an_import_into("uncopied-seen", &["texture_binding"]);
+    let green = reader.a_pixel_buffer_of(GREEN_RGBA);
+    let sandbox = reader.helper.sandbox.clone();
+    tick_test_hooks::between_the_next_resolution_and_its_passes(move || {
+        let copied_into = tick_test_hooks::the_handle_id_last_held_for_the_lists()
+            .expect("the tick holds the texture its import is copied into");
+        sandbox.unregister_texture(&copied_into);
+    });
+    let refused = reader.helper.tick(&a_delta_importing(&program, 1, green));
+    assert_eq!(
+        (
+            refusal_of(&refused),
+            refused.refused_pass,
+            refused.refused_subject
+        ),
+        (
+            Some(FrameProgramTickRefusal::RunRefused),
+            FRAME_PROGRAM_ANSWER_NAMES_NONE,
+            0
+        )
     );
 }
