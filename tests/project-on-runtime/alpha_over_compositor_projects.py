@@ -76,6 +76,17 @@ LAYERS_BY_SCENARIO: "dict[str, list[CompositedLayerUnderTest]]" = {
         CompositedLayerUnderTest(OPAQUE_RED, width=4, height=4, x=4, y=6),
         CompositedLayerUnderTest(OPAQUE_BLUE, width=4, height=4, x=6, y=8, opacity=0.5),
     ],
+    # Past the fifteen layers one frame program lays: the sixteenth is laid over the composite the
+    # first program wrote, half covering the fifteenth.
+    "sixteen_layers": [
+        CompositedLayerUnderTest(OPAQUE_GRAY),
+        *(
+            CompositedLayerUnderTest((15 * index, 0, 0, 255), width=2, height=2, x=2 * index, y=0)
+            for index in range(1, 14)
+        ),
+        CompositedLayerUnderTest(OPAQUE_RED, width=4, height=4, x=4, y=6),
+        CompositedLayerUnderTest(OPAQUE_BLUE, width=4, height=4, x=6, y=8, opacity=0.5),
+    ],
 }
 
 
@@ -156,6 +167,11 @@ def ten_layers_into_the_compositor(comp_builder: CompBuilder) -> None:
 
 
 @graph_generator
+def sixteen_layers_into_the_compositor(comp_builder: CompBuilder) -> None:
+    _wire_the_scenario(comp_builder, "sixteen_layers")
+
+
+@graph_generator
 def gray_and_red_into_the_compositor_reporting_until_stopped(comp_builder: CompBuilder) -> None:
     """The first two layers of `red_on_layer_1_blue_on_layer_2`, its blue layer left to wire
     while the project plays, the probe reporting the newest composite over and over."""
@@ -174,4 +190,5 @@ PROJECT_BY_SCENARIO = {
     "layer_1_never_sends": a_layer_1_that_never_sends_into_the_compositor,
     "layer_0_never_sends": a_layer_0_that_never_sends_into_the_compositor,
     "ten_layers": ten_layers_into_the_compositor,
+    "sixteen_layers": sixteen_layers_into_the_compositor,
 }

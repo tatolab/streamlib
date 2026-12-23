@@ -156,6 +156,18 @@ def test_layers_past_the_eighth_are_laid_over_the_first_eight_in_order(
     )
 
 
+def test_layers_past_the_fifteenth_are_laid_over_the_composite_of_the_first_program(
+    start_tatolabd_running_project,
+):
+    """Fail-without-fix: drop the program after the first and the sixteenth layer's square is
+    missing."""
+    layers = alpha_over_compositor_projects.LAYERS_BY_SCENARIO["sixteen_layers"]
+    observed = composited_pixels(run_scenario(start_tatolabd_running_project, "sixteen_layers"))
+
+    assert channels_off_the_reference(observed, reference_composite(layers)) == 0
+    assert observed[7, 5].tolist() == list(OPAQUE_RED), "the fifteenth layer shows"
+
+
 def await_a_composite_after(
     tatolabd: TatolabdUnderTest, reports_before_the_edit: int, layers: "list[CompositedLayerUnderTest]"
 ) -> "numpy.ndarray | None":
