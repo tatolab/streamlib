@@ -68,6 +68,7 @@ class RecordingDeclaration:
     def __exit__(self, exception_type: Any, *_: Any) -> bool:
         if exception_type is None:
             self._program.declarations.append(self)
+            self._program.picture_read_last = None
         return False
 
     def imported(self, name: str, kind: str, texture_format: str, usage: "list[str]") -> str:
@@ -92,6 +93,7 @@ class RecordingFrame:
         self._program = program
         self._extent = program.declarations[-1].extent
         self._picture: "str | None" = None
+        self._read: "str | None" = None
         self.gpu_times_of_completed_ticks: "list[SimpleNamespace]" = []
 
     def __enter__(self) -> "RecordingFrame":
@@ -109,16 +111,24 @@ class RecordingFrame:
         assert imported == RecordingDeclaration.PICTURE
         self._picture = frame
 
+    def surface_id_read_by(self, imported: str) -> "str | None":
+        assert imported == RecordingDeclaration.PICTURE
+        return self._read
+
     def _run(self) -> None:
         program = self._program
         raised, program.raises_next = program.raises_next, None
         if raised is not None:
             raise raised
         assert self._picture is not None, "an import holds for one frame, so each names its picture"
+        self._read = self._picture
+        if self._picture in program.still_written_by_the_gpu and program.picture_read_last is not None:
+            self._read = program.picture_read_last
+        program.picture_read_last = self._read
         declaration = program.declarations[-1]
         program.exported_texture = declaration.ring.next_texture_for_this_frame(None, *self._extent)
         this_frames = {
-            RecordingDeclaration.PICTURE: self._picture,
+            RecordingDeclaration.PICTURE: self._read,
             RecordingDeclaration.EXPORT: program.exported_texture,
         }
         for kernel, arguments in declaration.draws:
@@ -142,13 +152,17 @@ class RecordingFrame:
 
 class RecordingProgram:
     """A frame program that draws each frame's picture as its last declaration says, the GPU
-    times of a frame arriving with the next one's answer as the engine's do."""
+    times of a frame arriving with the next one's answer as the engine's do. A picture in
+    `still_written_by_the_gpu` is not read where the declaration read one before it, which is
+    read instead, as the engine reads one of a node on another rate."""
 
     def __init__(self) -> None:
         self.declarations: "list[RecordingDeclaration]" = []
         self.raises_next: "BaseException | None" = None
         self.times_no_answer_carried: "list[SimpleNamespace]" = []
         self.exported_texture: "str | None" = None
+        self.still_written_by_the_gpu: "set[str]" = set()
+        self.picture_read_last: "str | None" = None
 
     def declare(self, extent: "tuple[int, int]") -> RecordingDeclaration:
         return RecordingDeclaration(self, extent)
@@ -204,15 +218,20 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
         surface_id: str = "light-1",
         size: "tuple[int, int]" = (64, 36),
         picture_format: str = "rgba16_float",
+        timestamp_ns: int = 7,
     ) -> None:
         picture.next_frame = SimpleNamespace(
             surface_id=surface_id,
             width=size[0],
             height=size[1],
             format=picture_format,
-            timestamp_ns=7,
+            timestamp_ns=timestamp_ns,
             color=SimpleNamespace(space=space, range=range),
         )
+        one_run()
+
+    def one_run() -> None:
+        """A run with no picture of its own waiting, but for the one `one_frame` sets."""
         each_frame(
             SimpleNamespace(
                 gpu_limited_access=gpu,
@@ -223,7 +242,14 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
         )
 
     return SimpleNamespace(
-        one_frame=one_frame, gpu=gpu, displayed=displayed, view=view, not_ready=not_ready, ready=ready, timings=timings
+        one_frame=one_frame,
+        one_run=one_run,
+        gpu=gpu,
+        displayed=displayed,
+        view=view,
+        not_ready=not_ready,
+        ready=ready,
+        timings=timings,
     )
 
 
@@ -325,6 +351,89 @@ def test_a_refused_frame_has_its_program_declared_again_and_a_dropped_one_does_n
     running_node.one_frame("ACEScg")
     assert len(program.declarations) == 2
     assert len(running_node.displayed.writes) == 3, "neither raised frame hands anything on"
+
+
+def test_a_picture_the_gpu_still_writes_hands_on_the_one_before_it_under_its_own_time_then_is_named_again(
+    running_node,
+):
+    """Mental-revert: write under the timestamp of the picture named, and the first picture goes
+    out again as of 200; do not name a skipped picture again, and the second is never drawn."""
+    running_node.one_frame("ACEScg")
+    running_node.gpu.build_them_all()
+    running_node.one_frame("ACEScg", surface_id="light-1", timestamp_ns=100)
+    (program,) = running_node.gpu.programs.values()
+
+    program.still_written_by_the_gpu = {"light-2"}
+    running_node.one_frame("ACEScg", surface_id="light-2", timestamp_ns=200)
+    program.still_written_by_the_gpu = set()
+    running_node.one_run()
+    running_node.one_run()
+
+    assert [picture for picture, _, _ in the_drawn_pictures(running_node)] == ["light-1", "light-1", "light-2"]
+    assert [timestamp for _, timestamp in running_node.displayed.writes] == [100, 100, 200]
+    assert len(program.declarations) == 1
+
+
+def test_a_newer_picture_takes_the_place_of_one_the_gpu_had_yet_to_finish(running_node):
+    """Mental-revert: name the skipped picture ahead of a newer one, and the third waits a run."""
+    running_node.one_frame("ACEScg")
+    running_node.gpu.build_them_all()
+    running_node.one_frame("ACEScg", surface_id="light-1", timestamp_ns=100)
+    (program,) = running_node.gpu.programs.values()
+    program.still_written_by_the_gpu = {"light-2"}
+    running_node.one_frame("ACEScg", surface_id="light-2", timestamp_ns=200)
+    running_node.one_frame("ACEScg", surface_id="light-3", timestamp_ns=300)
+    running_node.one_run()
+
+    assert [timestamp for _, timestamp in running_node.displayed.writes] == [100, 100, 300]
+
+
+def test_it_runs_on_an_sdk_that_never_names_a_picture_again(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    """The SDK is in the project's venv and may be older than the node.
+
+    Mental-revert: call `frame_to_draw` without looking for it, and the node raises as it is made."""
+    monkeypatch.delattr(ocio_gpu.TransformsDrawnFromTheFrame, "frame_to_draw")
+    running_node = request.getfixturevalue("running_node")
+    running_node.one_frame("ACEScg")
+    running_node.gpu.build_them_all()
+    running_node.one_frame("ACEScg")
+
+    assert [timestamp for _, timestamp in running_node.displayed.writes] == [7]
+
+
+def test_draw_takes_the_texture_to_draw_into_and_the_name_its_gpu_time_is_reported_under():
+    """The Core Nodes a runtime ships call `draw` on whichever SDK a project's venv holds.
+
+    Mental-revert: have `draw` take an output ring or answer its texture, and a Core Node written
+    for the one signature raises on an SDK holding the other."""
+    gpu = RequestingGpu()
+    transforms = ocio_gpu.TransformsDrawnFromTheFrame("A node", "rgba16_float", "a-node")
+    timings: "list[tuple[str, float]]" = []
+    frame_ctx = SimpleNamespace(
+        gpu_limited_access=gpu,
+        report_timing=lambda name, ms: timings.append((name, ms)),
+        report_not_ready=lambda why: None,
+        report_ready=lambda: None,
+    )
+    transform = ocio_gpu.RequestedOcioTransform(
+        gpu,
+        OCIO.Config.CreateFromFile(STUDIO_CONFIG),
+        OCIO.ColorSpaceTransform(src="ACEScg", dst="ACES2065-1"),
+        "rgba16_float",
+        label="a-node",
+    )
+    gpu.build_them_all()
+    assert transform.ready(gpu)
+    frame = SimpleNamespace(surface_id="light-1", width=64, height=36)
+    for _ in range(2):
+        assert transforms.draw(frame_ctx, transform, frame, "the target", "a timing") is None
+
+    drawn = [arguments for label, arguments in gpu.draws if label == "a-node"]
+    assert [arguments["color_targets"] for arguments in drawn] == [["the target"]] * 2
+    assert timings == [("a timing", 0.25)]
+    assert gpu.programs == {}
 
 
 def test_each_color_space_a_picture_names_gets_its_own_transform_and_one_naming_none_reads_as_linear_rec709(

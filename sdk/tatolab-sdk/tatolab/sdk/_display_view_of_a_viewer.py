@@ -61,7 +61,7 @@ def DisplayViewOfAViewer(
         displayed.write(frame, timestamp_ns=frame.timestamp_ns)
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
-        frame = picture.read()
+        frame = transforms.frame_to_draw(picture.read())
         if frame is None:
             return
         space = frame.color.space

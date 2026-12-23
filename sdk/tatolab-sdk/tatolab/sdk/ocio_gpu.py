@@ -633,6 +633,14 @@ class BatchesAwaitingTheirGpuTimes:
             self._awaiting.discard(min(self._awaiting))
         return arrived
 
+    def gpu_milliseconds_arrived_with(self, pass_list: Any) -> "list[float]":
+        """As `gpu_times_of_each_pass_arrived_with`, each arrived list's passes summed into the
+        GPU's milliseconds on the whole list."""
+        return [
+            sum(milliseconds for _, milliseconds in passes)
+            for passes in self.gpu_times_of_each_pass_arrived_with(pass_list)
+        ]
+
 
 class TransformsDrawnFromTheFrame:
     """The OCIO transforms a node draws each frame with when what it draws depends on the frame,
@@ -642,9 +650,9 @@ class TransformsDrawnFromTheFrame:
     not built again each frame; and whether the node hands anything on, said once each time that
     changes. Every picture is read as premultiplied by its alpha.
 
-    Its draw is one frame program, named by `label`, declared for the transform and the picture's
-    format: a frame names its picture and its size alone, and a new transform or format declares
-    the program again."""
+    What `draw_through_the_display_view` draws is one frame program, named by `label`, declared for
+    the transform and the picture's format: a frame names its picture and its size alone, and a new
+    transform or format declares the program again."""
 
     def __init__(self, node_title: str, output_format: str, label: str, most_kept: int = 4) -> None:
         self._node_title = node_title
@@ -662,11 +670,18 @@ class TransformsDrawnFromTheFrame:
         self._not_ready: "str | None" = None
         # Color spaces of the config the runtime has no name for, warned about once each.
         self._unnamed: "set[str]" = set()
+        # The batches `draw` submitted whose GPU times have not arrived yet.
+        self._batches_awaiting_their_gpu_times = BatchesAwaitingTheirGpuTimes()
         # The program each frame is drawn by, its imported picture, and the transform, picture
         # format and output ring it was declared for; `None` where the next frame declares it.
         self._program: Any = None
         self._picture_imported: Any = None
         self._declared_for: "tuple[RequestedOcioTransform, str, Any] | None" = None
+        # The timestamp of each picture the program was named since the one it read last, itself
+        # among them, by its surface id, oldest first.
+        self._timestamps_ns_named: "dict[str, int]" = {}
+        # The newest picture named, held while the program has not read it.
+        self._named_and_not_read: Any = None
 
     def report_why_nothing_is_handed_on(self, frame_ctx: Any, why: "str | None") -> None:
         """Say `why` the node hands nothing on, or that it does again with `None`, once each time
@@ -725,6 +740,15 @@ class TransformsDrawnFromTheFrame:
         self.report_why_nothing_is_handed_on(frame_ctx, None)
         return kept
 
+    def frame_to_draw(self, newest: Any) -> Any:
+        """The picture a run draws: `newest`, the one it read from its input, or where nothing
+        newer arrived, the one named before that the program did not read, the GPU having yet to
+        finish it or the frame having been dropped; `None` with neither."""
+        if newest is not None:
+            self._named_and_not_read = None
+            return newest
+        return self._named_and_not_read
+
     def draw_through_the_display_view(
         self,
         frame_ctx: Any,
@@ -738,7 +762,11 @@ class TransformsDrawnFromTheFrame:
         """Draw `frame`, read as in `space`, to the display through the view `display_view`
         names, `(display, view)`, in the followed config `(known_by, config)`, into the next
         texture of `output_ring`, and write it to `output` in the display's color once its
-        transform is ready: what Output transform hands on."""
+        transform is ready: what Output transform hands on.
+
+        A `frame` of a node on another rate that the GPU still writes is not waited for: the
+        picture before it is drawn and written with its own timestamp, and `frame_to_draw` answers
+        `frame` again."""
         display, view = display_view
         config_known_by, config = followed_config
         ready = self.ready_transform(
@@ -755,19 +783,36 @@ class TransformsDrawnFromTheFrame:
         )
         if ready is None:
             return
-        drawn = self.draw(frame_ctx, ready[0], frame, output_ring)
-        self.hand_on(output, drawn, display_color(config, display, view), frame.timestamp_ns)
+        drawn, timestamp_ns = self._draw_by_the_program(frame_ctx, ready[0], frame, output_ring)
+        self.hand_on(output, drawn, display_color(config, display, view), timestamp_ns)
 
-    def draw(self, frame_ctx: Any, transform: RequestedOcioTransform, frame: Any, output_ring: Any) -> Any:
-        """Draw `frame` through `transform` into the next texture of `output_ring`, at the
-        frame's size, and answer that texture, reporting as `timing` the GPU's time on each
-        of these draws whose times arrived with it."""
+    def draw(self, frame_ctx: Any, transform: RequestedOcioTransform, frame: Any, target: Any, timing: str) -> None:
+        """Draw `frame` through `transform` into `target`, reporting as `timing` the GPU's time on
+        each of these draws whose times arrived with it: a pass list's times arrive with a later
+        list's reply, or its own when the engine waited on it."""
+        gpu = frame_ctx.gpu_limited_access
+        with gpu.pass_list() as frame_passes:
+            frame_passes.draw(
+                transform.kernel, **transform.draw_arguments(frame.surface_id, target, (frame.width, frame.height))
+            )
+        for milliseconds in self._batches_awaiting_their_gpu_times.gpu_milliseconds_arrived_with(frame_passes):
+            frame_ctx.report_timing(timing, milliseconds)
+
+    def _draw_by_the_program(
+        self, frame_ctx: Any, transform: RequestedOcioTransform, frame: Any, output_ring: Any
+    ) -> "tuple[Any, int]":
+        """Draw `frame`, or the picture before it while the GPU has yet to finish `frame`, through
+        `transform` into the next texture of `output_ring`, at the frame's size, and answer that
+        texture and the timestamp of the picture drawn, reporting as `timing` the GPU's time on
+        each of these draws whose times arrived with it."""
         if self._program is None:
             self._program = frame_ctx.gpu_limited_access.frame_program(self._label)
         program = self._program
         extent = (frame.width, frame.height)
         if not self._is_declared_for(transform, frame.format, output_ring):
             self._declare(transform, frame.format, output_ring, extent)
+        self._timestamps_ns_named[frame.surface_id] = frame.timestamp_ns
+        self._named_and_not_read = frame
         try:
             with program.frame() as this_frame:
                 this_frame.set_extent(*extent)
@@ -775,12 +820,20 @@ class TransformsDrawnFromTheFrame:
         except FrameProgramRefused:
             # A program the engine invalidated is refused every frame until it is declared again.
             self._declared_for = None
+            self._named_and_not_read = None
             raise
+        read = this_frame.surface_id_read_by(self._picture_imported) or frame.surface_id
+        if read == frame.surface_id:
+            self._named_and_not_read = None
+        for earlier in list(self._timestamps_ns_named):
+            if earlier == read:
+                break
+            del self._timestamps_ns_named[earlier]
         for completed in this_frame.gpu_times_of_completed_ticks:
             frame_ctx.report_timing(
                 self.timing, sum(milliseconds for _, milliseconds in completed.gpu_time_of_each_pass)
             )
-        return program.exported(output_ring)
+        return program.exported(output_ring), self._timestamps_ns_named[read]
 
     def _is_declared_for(self, transform: RequestedOcioTransform, picture_format: str, output_ring: Any) -> bool:
         if self._declared_for is None:

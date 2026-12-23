@@ -115,9 +115,12 @@ def OutputTransform(
         "Output transform", DISPLAY_FORMAT, "output-transform", MOST_TRANSFORMS_KEPT
     )
     output_ring = NodeOutputTextureRing(DISPLAY_FORMAT, _DRAWN_AND_SAMPLED_USAGE)
+    # The SDK is the project's own and may be older than this node: one without `frame_to_draw`
+    # draws every picture as it is named, so it has none to name again.
+    frame_to_draw = getattr(transforms, "frame_to_draw", lambda newest: newest)
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
-        frame = picture.read()
+        frame = frame_to_draw(picture.read())
         if frame is None:
             return
         try:

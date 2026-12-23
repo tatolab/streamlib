@@ -207,7 +207,8 @@ def ColorTransform(
         if ready is None:
             return
         transform, named = ready
-        drawn = transforms.draw(frame_ctx, transform, frame, output_ring)
-        transforms.hand_on(changed, drawn, ColorInfo(space=named), frame.timestamp_ns)
+        output = output_ring.next_texture_for_this_frame(frame_ctx.gpu_limited_access, frame.width, frame.height)
+        transforms.draw(frame_ctx, transform, frame, output, "color transform")
+        transforms.hand_on(changed, output, ColorInfo(space=named), frame.timestamp_ns)
 
     return each_frame
