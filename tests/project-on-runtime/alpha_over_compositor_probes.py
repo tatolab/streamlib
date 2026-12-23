@@ -34,6 +34,7 @@ from tatolab.sdk import (
 )
 
 RESULT_MARKER = "MARKER:PROBE_RESULT "
+SLOTS_HANDED_TO_A_SOURCE_MARKER = "MARKER:SLOTS_HANDED_TO_A_SOURCE "
 
 #: Small enough that the whole composite fits one marker line.
 CANVAS_WIDTH = 32
@@ -41,6 +42,10 @@ CANVAS_HEIGHT = 24
 
 #: How often each color source publishes.
 SOURCE_INTERVAL_MS = 20
+
+#: How often a source of the shallowest ring runs, and how often it reports the slots it was handed.
+SHALLOWEST_RING_SOURCE_INTERVAL_MS = 5
+SLOTS_HANDED_REPORT_INTERVAL_SECONDS = 0.5
 
 #: How long after its first composite the probe reports, so every source that
 #: publishes at all has been composited by then, whichever helper started last.
@@ -90,6 +95,82 @@ def SolidPremultipliedColorSource(
         frame_texture = frame_ring.next_texture_for_this_frame(
             frame_ctx.gpu_limited_access, frame_width, frame_height
         )
+        fill_kernel.dispatch(
+            bindings={"filled_frame": frame_texture},
+            group_count=((frame_width + 7) // 8, (frame_height + 7) // 8, 1),
+            push_constants=fill_push_constants.get(),
+        )
+        video.write(
+            TextureToWrite.of_texture(frame_texture, ColorInfo()),
+            timestamp_ns=frame_ctx.time,
+        )
+
+    return each_frame
+
+
+@node.meta(description="Publishes one premultiplied RGBA color through a ring of depth 1")
+@node(execution="continuous", interval_ms=SHALLOWEST_RING_SOURCE_INTERVAL_MS)
+def ShallowestRingColorSource(
+    *,
+    video: OutputPin[Annotated[Texture, TexturePixelFormats("rgba8_unorm")]],
+    width: Input[int] = Input(64),
+    height: Input[int] = Input(64),
+    premultiplied_rgba: Input[list[int]] = Input([0, 0, 0, 255]),
+    publishes_once_in_runs: Input[int] = Input(1),
+    ctx: RuntimeContextFullAccess,
+) -> Callable[[RuntimeContextLimitedAccess], None]:
+    """Its ring is the smallest a producer can ask for. Reports, over and over, how many frames
+    it was handed a slot for, how many it was refused one for, and how many slots those were."""
+    fill_push_constants = computed(
+        lambda: struct.pack("<4f", *(channel / 255 for channel in premultiplied_rgba.get()))
+    )
+    frame_ring = NodeOutputTextureRing(
+        "rgba8_unorm", ["storage_binding", "texture_binding"], depth=1
+    )
+    fill_kernel: ComputeKernel = ctx.gpu_limited_access.create_compute_kernel(
+        source=_FILL_KERNEL_SLANG,
+        push_constant_size=struct.calcsize("<4f"),
+        bindings={"filled_frame": "storage_image"},
+    )
+    runs = 0
+    frames_handed_a_slot = 0
+    refusals: "list[str]" = []
+    slots: "set[str]" = set()
+    reported_at_ns: "int | None" = None
+
+    def report_what_it_was_handed(now_ns: int) -> None:
+        nonlocal reported_at_ns
+        if (
+            reported_at_ns is not None
+            and now_ns - reported_at_ns < SLOTS_HANDED_REPORT_INTERVAL_SECONDS * 1e9
+        ):
+            return
+        reported_at_ns = now_ns
+        report = {
+            "premultiplied_rgba": list(premultiplied_rgba.get()),
+            "frames_handed_a_slot": frames_handed_a_slot,
+            "frames_refused_a_slot": len(refusals),
+            "first_refusal": refusals[0] if refusals else None,
+            "slots": len(slots),
+        }
+        log.info(SLOTS_HANDED_TO_A_SOURCE_MARKER + json.dumps(report))
+
+    def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
+        nonlocal frames_handed_a_slot, runs
+        report_what_it_was_handed(frame_ctx.time)
+        runs += 1
+        if runs % publishes_once_in_runs.get():
+            return
+        frame_width, frame_height = width.get(), height.get()
+        try:
+            frame_texture = frame_ring.next_texture_for_this_frame(
+                frame_ctx.gpu_limited_access, frame_width, frame_height
+            )
+        except Exception as refusal:  # noqa: BLE001 — reported, for the test to assert on
+            refusals.append(str(refusal))
+            return
+        frames_handed_a_slot += 1
+        slots.add(frame_texture.surface_id.split("#")[0])
         fill_kernel.dispatch(
             bindings={"filled_frame": frame_texture},
             group_count=((frame_width + 7) // 8, (frame_height + 7) // 8, 1),

@@ -8,6 +8,7 @@ from the same description the project was wired from.
 """
 
 from dataclasses import dataclass
+from typing import Any
 
 from tatolab.compositor import AlphaOverCompositor
 from tatolab.sdk import CompBuilder, graph_generator
@@ -16,6 +17,7 @@ import alpha_over_compositor_probes
 from alpha_over_compositor_probes import (
     AlphaOverCompositeProbe,
     NeverPublishingVideoSource,
+    ShallowestRingColorSource,
     SolidPremultipliedColorSource,
 )
 
@@ -54,6 +56,10 @@ LAYERS_BY_SCENARIO: "dict[str, list[CompositedLayerUnderTest]]" = {
         CompositedLayerUnderTest(OPAQUE_GRAY),
         CompositedLayerUnderTest(OPAQUE_BLUE, width=16, height=16, x=8, y=4),
         CompositedLayerUnderTest(OPAQUE_RED, width=16, height=16, x=0, y=0),
+    ],
+    "gray_under_red": [
+        CompositedLayerUnderTest(OPAQUE_GRAY),
+        CompositedLayerUnderTest(OPAQUE_RED, width=16, height=16, x=8, y=4),
     ],
     # Layer 1 would cover the whole canvas if it ever sent a frame.
     "layer_1_never_sends": [
@@ -103,6 +109,8 @@ def _wire_the_scenario(
     *,
     layers: "list[CompositedLayerUnderTest] | None" = None,
     report_every_seconds: float = 0.0,
+    color_source: Any = SolidPremultipliedColorSource,
+    source_input_values_by_layer: "dict[int, dict[str, Any]] | None" = None,
 ) -> None:
     layers = LAYERS_BY_SCENARIO[scenario] if layers is None else layers
     compositor = comp_builder.add(
@@ -122,11 +130,12 @@ def _wire_the_scenario(
             source = comp_builder.add(NeverPublishingVideoSource)
         else:
             source = comp_builder.add(
-                SolidPremultipliedColorSource,
+                color_source,
                 input_values={
                     "width": layer.width,
                     "height": layer.height,
                     "premultiplied_rgba": list(layer.premultiplied_rgba),
+                    **(source_input_values_by_layer or {}).get(layer_index, {}),
                 },
             )
         comp_builder.connect(source.output("video"), compositor.input(f"layers.{layer_index}.picture"))
@@ -180,6 +189,18 @@ def gray_and_red_into_the_compositor_reporting_until_stopped(comp_builder: CompB
         "red_on_layer_1_blue_on_layer_2",
         layers=LAYERS_BY_SCENARIO["red_on_layer_1_blue_on_layer_2"][:2],
         report_every_seconds=REPORT_EVERY_SECONDS_WHILE_A_LAYER_JOINS,
+    )
+
+
+@graph_generator
+def sources_of_the_shallowest_ring_into_the_compositor(comp_builder: CompBuilder) -> None:
+    """Gray under red, each through a ring of depth 1; red publishes eight frames for each gray
+    one, so most of its frames arrive while the compositor holds an earlier one."""
+    _wire_the_scenario(
+        comp_builder,
+        "gray_under_red",
+        color_source=ShallowestRingColorSource,
+        source_input_values_by_layer={0: {"publishes_once_in_runs": 8}},
     )
 
 
