@@ -108,6 +108,27 @@ impl StressBenchmarkResults {
             .collect()
     }
 
+    /// Each claim about the ticks of the beat that does not hold in a run of a stress project, by
+    /// the stress project's name; none for runs that did not read them.
+    pub fn claims_that_do_not_hold(&self) -> Vec<String> {
+        let mut not_held = Vec::new();
+        for stress_project in self.stress_projects.keys() {
+            for outcome in self.every_run_of(stress_project) {
+                if let StressProjectOutcome::Measured(measurement) = outcome
+                    && let Some(reading) = &measurement.ticks_of_the_beat
+                {
+                    not_held.extend(
+                        reading
+                            .claims_that_do_not_hold()
+                            .into_iter()
+                            .map(|claim| format!("{stress_project}: {claim}")),
+                    );
+                }
+            }
+        }
+        not_held
+    }
+
     /// The results as a Markdown table, one row a Scene Render, under what they were measured
     /// on, with each failed stress project and why below it, and the verdict against
     /// `baselines` when there is one.
@@ -174,6 +195,14 @@ impl StressBenchmarkResults {
                     "- {name} was measured on a GPU shared with {}.",
                     measurement.gpu_shared_with.join(", ")
                 ));
+            }
+            if let Some(reading) = &measurement.ticks_of_the_beat {
+                notes_under_the_table.extend(
+                    reading
+                        .report_lines()
+                        .into_iter()
+                        .map(|line| format!("- {name}, {line}.")),
+                );
             }
             for render in &measurement.scene_renders {
                 lines.push(format!(

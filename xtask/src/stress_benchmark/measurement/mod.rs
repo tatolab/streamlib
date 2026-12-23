@@ -13,6 +13,7 @@ use super::inference_overlap::{
 };
 use super::pacing::StressPacing;
 use super::records::{FrameRecord, InferenceRecord, MeasuredWindow, SubmissionSplit};
+use super::ticks_of_the_beat::TicksOfTheBeatReading;
 use crate::render_score::moving_clip::TimePercentiles;
 
 /// The median, 99th percentile and worst of a series, in milliseconds.
@@ -130,6 +131,9 @@ pub struct StressProjectMeasurement {
     pub inference_overlap: Vec<InferenceOverlap>,
     /// Each other process seen computing on the GPU over the measured window.
     pub gpu_shared_with: Vec<String>,
+    /// What each tick of the beat cost, when the run was asked to read it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ticks_of_the_beat: Option<TicksOfTheBeatReading>,
 }
 
 impl StressProjectMeasurement {
@@ -187,6 +191,7 @@ impl StressProjectMeasurement {
                 &places,
             )?,
             gpu_shared_with: Vec::new(),
+            ticks_of_the_beat: None,
         })
     }
 
@@ -267,6 +272,14 @@ impl StressProjectMeasurement {
                     .map_or_else(String::new, |spread| format!(", {spread} ms of each")),
                 overlap.share_of_inference_time_overlapping * 100.0
             ));
+        }
+        if let Some(reading) = &self.ticks_of_the_beat {
+            lines.extend(
+                reading
+                    .report_lines()
+                    .into_iter()
+                    .map(|line| format!("  {line}")),
+            );
         }
         lines.join("\n")
     }

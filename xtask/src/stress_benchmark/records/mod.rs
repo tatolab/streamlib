@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The records a stress project's nodes write to the project's log, as the benchmark reads them:
-//! each frame Scene Render draws and each frame's inference a model runs.
+//! each frame Scene Render draws and each frame's inference a model runs, and those the engine
+//! writes of each frame program tick.
+
+pub mod frame_program_ticks;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead as _, BufReader};

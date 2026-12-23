@@ -28,6 +28,9 @@ pub(super) const TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE: &str = "TATOLAB_TEST_MA
 pub(super) const TEST_LOOPBACK_HTTP_PORT_ENVIRONMENT_VARIABLE: &str =
     "TATOLAB_TEST_LOOPBACK_HTTP_PORT";
 
+/// The records the runtime writes, by level and target.
+pub(super) const TRACING_FILTER_ENVIRONMENT_VARIABLE: &str = "RUST_LOG";
+
 /// Longest the runtime may take to answer once started, and to end once interrupted.
 pub(super) const RUNTIME_ANSWERS_WITHIN: Duration = Duration::from_secs(60);
 pub(super) const RUNTIME_ENDS_WITHIN: Duration = Duration::from_secs(30);
@@ -60,12 +63,14 @@ pub(super) fn runtime_executable(runtime_unit: &Path, name: &str) -> PathBuf {
 }
 
 /// The environment the runtime runs in: its machine directories under `machine_root`, its local
-/// API on `loopback_port`, and its logs never rolling over, as the project's log is read whole.
+/// API on `loopback_port`, its logs never rolling over, as the project's log is read whole, and
+/// writing the records `tracing_filter` admits, or those it would for the caller.
 pub(super) fn runtime_environment(
     machine_root: &Path,
     loopback_port: u16,
+    tracing_filter: Option<&str>,
 ) -> Vec<(&'static str, String)> {
-    vec![
+    let mut environment = vec![
         (
             TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE,
             machine_root.display().to_string(),
@@ -75,7 +80,14 @@ pub(super) fn runtime_environment(
             loopback_port.to_string(),
         ),
         (LOG_ROTATE_BYTES_ENVIRONMENT_VARIABLE, "0".to_owned()),
-    ]
+    ];
+    if let Some(tracing_filter) = tracing_filter {
+        environment.push((
+            TRACING_FILTER_ENVIRONMENT_VARIABLE,
+            tracing_filter.to_owned(),
+        ));
+    }
+    environment
 }
 
 /// The runtime this command started, under its own machine root: interrupted and waited for when
@@ -88,14 +100,19 @@ pub(super) struct RuntimeUnderItsOwnRoot {
 }
 
 impl RuntimeUnderItsOwnRoot {
-    pub(super) fn start(runtime_unit: &Path, log: &Path) -> Result<Self> {
+    /// Start `runtime_unit`, its output to `log`, writing the records `tracing_filter` admits.
+    pub(super) fn start(
+        runtime_unit: &Path,
+        log: &Path,
+        tracing_filter: Option<&str>,
+    ) -> Result<Self> {
         let machine_root = tempfile::Builder::new()
             .prefix("stress-benchmark-root-")
             .tempdir()?;
         let loopback_port = std::net::TcpListener::bind("127.0.0.1:0")?
             .local_addr()?
             .port();
-        let environment = runtime_environment(machine_root.path(), loopback_port);
+        let environment = runtime_environment(machine_root.path(), loopback_port, tracing_filter);
         let log_file = std::fs::File::create(log)?;
         let tatolabd = Command::new(runtime_executable(runtime_unit, TATOLABD))
             .envs(environment.iter().cloned())
