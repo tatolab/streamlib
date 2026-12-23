@@ -116,6 +116,7 @@ impl SurfaceColorConversionSession {
             &mut self.conversion_recorder,
             gpu,
             &[],
+            &[&source],
             |recorder| {
                 recorder.record_image_barrier(
                     source_texture,

@@ -27,6 +27,7 @@ mod source_side_held_open_for_a_reader_outside_its_project;
 mod state_component;
 mod step_progress_of_one_node_component;
 mod thread_handle_component;
+mod whether_a_node_works_on_the_gpu;
 
 pub use component_graph_renders::GraphRenders;
 pub use component_map::{
@@ -86,3 +87,4 @@ pub use step_progress_of_one_node_component::{
     StepProgressOfOneNodeComponent, StepProgressReadingOfOneNode,
 };
 pub use thread_handle_component::ThreadHandleComponent;
+pub(crate) use whether_a_node_works_on_the_gpu::WhetherANodeWorksOnTheGpu;

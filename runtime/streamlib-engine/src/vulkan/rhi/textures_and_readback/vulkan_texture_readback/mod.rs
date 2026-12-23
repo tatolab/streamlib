@@ -349,14 +349,15 @@ impl VulkanTextureReadback {
         ticket: ReadbackTicket,
     ) -> std::result::Result<Option<&[u8]>, TextureReadbackError> {
         self.validate_ticket(ticket)?;
-        let current =
-            unsafe { self.device.get_semaphore_counter_value(self.timeline) }.map_err(|e| {
-                TextureReadbackError::Submit {
-                    label: self.label.clone(),
-                    what: "vkGetSemaphoreCounterValue",
-                    cause: e.to_string(),
-                }
-            })?;
+        let current = unsafe {
+            self.device
+                .semaphore_counter_value_unless_lost(self.timeline)
+        }
+        .map_err(|e| TextureReadbackError::Submit {
+            label: self.label.clone(),
+            what: "vkGetSemaphoreCounterValue",
+            cause: e.to_string(),
+        })?;
         if current < ticket.counter {
             return Ok(None);
         }

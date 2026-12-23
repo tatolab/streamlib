@@ -30,10 +30,12 @@ pub(crate) use command_recording_and_sync::vulkan_queue_submission_completion::H
 pub(crate) use command_recording_and_sync::vulkan_queue_submissions_using_a_resource::HostVulkanQueueSubmissionsUsingAResource;
 pub use device::host_marker::HostMarker;
 pub(crate) use device::host_waits_on_gpu_work::timing_this_threads_host_waits_on_gpu_work;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) use device::vulkan_device::OneShotSubmissionInFlight;
 pub use device::vulkan_device::PixelBufferUploadFinalTextureLayout;
 pub use device::vulkan_device::{HostVulkanDevice, RayTracingPipelineProperties};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use device::vulkan_device::{
+    OneShotSubmissionInFlight, OwesATimelineSignal, WhetherToAskForWhatIsOwedAgain,
+};
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[allow(
@@ -81,8 +83,7 @@ pub(crate) use device::vulkan_validation_messenger::VulkanValidationMessageCount
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::RhiCommandRecorderInner;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
-    ARecordingSubmittedWithOthers, each_timeline_once_at_its_highest_value,
-    submit_each_recording_with_the_others,
+    ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use command_recording_and_sync::vulkan_command_recorder::{

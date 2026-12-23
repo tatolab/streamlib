@@ -4,18 +4,34 @@
 use super::*;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+use super::batch_descriptor_sets::writes_reserved_on_one_of;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::pass_lowering::LoweredPassNamed;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::render_graph_compile::RenderGraphCompilesKept;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
-    SurfaceCompletionSignaled, hold_readers_back_while_submitting,
+    SurfaceCompletionSignaled, SurfaceCompletionTimeline, hold_readers_back_while_submitting,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::vulkan::rhi::{
     RewritesHeldBackWhileSubmitting, RewritesUnderWayAtASubmission,
     hold_rewrites_back_while_submitting,
 };
+
+/// The completion timeline of each surface `passes` read or write, once for
+/// each access.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn completion_timelines_touched_by(
+    passes: &[LoweredPassNamed],
+) -> impl Iterator<Item = &Arc<SurfaceCompletionTimeline>> {
+    passes.iter().flat_map(|named| {
+        named
+            .accesses
+            .iter()
+            .filter_map(|access| access.resource().completion_timeline())
+    })
+}
 
 /// How long one pass list took on the CPU up to its submit, and how long its
 /// reply then waited on the GPU. The GPU's own times on its passes are
@@ -64,7 +80,8 @@ impl GpuContext {
 
     /// Begin `recorder`, then record `passes` into it and submit it while
     /// holding `latest_submission_per_kernel_descriptor_set`, once every
-    /// descriptor set its raster and compute passes record through is free;
+    /// descriptor set its raster and compute passes record through is free and
+    /// every write reserved of a surface it reads or writes was submitted;
     /// the lock is let go before the caller waits on the submission.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn record_and_submit_the_passes(
@@ -84,10 +101,15 @@ impl GpuContext {
         // next begin() refuses.
         recorder.begin()?;
         let (mut latest_submissions, slots, planned, timed_passes_in_the_order_marked) = self
-            .lock_once_the_batchs_descriptor_sets_are_free(
+            .lock_once_the_batch_may_be_submitted(
                 &self.latest_submission_per_kernel_descriptor_set,
                 "a batch of passes waiting for a free slot of a kernel it runs",
                 |latest_submissions| {
+                    if let Some(reserved) =
+                        writes_reserved_on_one_of(completion_timelines_touched_by(passes))
+                    {
+                        return Ok(Err(reserved));
+                    }
                     Ok(
                         match self.free_slot_for_each_pass(latest_submissions, passes)? {
                             SlotsOfTheRingsLookedOver::Free(slots) => Ok(slots),
@@ -124,7 +146,8 @@ impl GpuContext {
         // until the batch's values and layouts are recorded, so it never pairs
         // a write the queue has taken with the value or layout before it.
         let completions_being_submitted =
-            hold_readers_back_while_submitting(&writes.completions_signaled);
+            hold_readers_back_while_submitting(&writes.completions_signaled)
+                .inspect_err(|_| recorder.abort_recording())?;
         // A helper's rewrite of a tensor the batch binds begins either before
         // this, and the batch sees it, or once the batch is noted, and waits.
         let rewrites_held_back =

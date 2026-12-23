@@ -12,17 +12,21 @@
 //! hold, once a list before it or a submission since has touched an image it
 //! found, is recorded again first, under the lock, and one refused as its
 //! images stood is planned again there. A list that found a slot it needs
-//! reserved by another list is recorded and submitted once the rest are, on
-//! its own, and so is each list that runs after it.
+//! reserved by another list, or a write reserved on a surface it reads or
+//! writes, is recorded and submitted once the rest are, on its own, and so is
+//! each list that runs after it.
 
 use super::*;
 
 use std::time::Instant;
 
-use super::batch_descriptor_sets::{LatestSubmissionPerBatchDescriptorSet, WhatABatchWaitsFor};
+use super::batch_descriptor_sets::{
+    LatestSubmissionPerBatchDescriptorSet, WhatABatchWaitsFor, writes_reserved_on_one_of,
+};
 use super::pass_list_planned::{PassListPlan, PassListRefusedAsItsImagesStood, PlannedPassList};
 use super::pass_list_submission::{
-    PassListSubmitted, SlotsOfTheRingsLookedOver, hold_rewrites_of_tensors_back,
+    PassListSubmitted, SlotsOfTheRingsLookedOver, completion_timelines_touched_by,
+    hold_rewrites_of_tensors_back,
     surface_ids_naming_a_tensor_being_rewritten_among_those_bound_by,
     tensors_another_process_may_import_bound_by, the_timelines_signaled,
 };
@@ -37,8 +41,7 @@ use crate::core::context::texture_pools_and_rings::surface_completion_timeline::
     SurfaceCompletionSignaled, hold_readers_back_while_submitting,
 };
 use crate::vulkan::rhi::{
-    ARecordingSubmittedWithOthers, RhiCommandRecorder, each_timeline_once_at_its_highest_value,
-    submit_each_recording_with_the_others,
+    ARecordingSubmittedWithOthers, RhiCommandRecorder, submit_each_recording_with_the_others,
 };
 
 /// One pass list of a compile, prepared on its own tick's thread to be
@@ -65,10 +68,11 @@ enum HowAPassListWasPrepared {
     /// To be planned again, as [`PassListRefusedAsItsImagesStood`] says.
     RefusedAsItsImagesStood(Box<PassListToPlanAgain>),
     /// A slot of a kernel's descriptor ring it records through was reserved
-    /// by another list, or it runs after such a list, or it submits under
-    /// another context's lock: it is planned again, recorded and submitted
-    /// once the rest are. It holds the plan it found its slot reserved with,
-    /// which tells the lists that run after it; `None` where no list is held
+    /// by another list, or a write is reserved on a surface it reads or
+    /// writes, or it runs after such a list, or it submits under another
+    /// context's lock: it is planned again, recorded and submitted once the
+    /// rest are. It holds the plan it found its slot or its surface reserved
+    /// with, which tells the lists that run after it; `None` where no list is held
     /// back for it any more: the order is taken, or it submits under another
     /// context's lock.
     LeftUntilTheRestAreSubmitted(Option<Box<PassListPlan>>),
@@ -241,11 +245,33 @@ impl PassListPrepared {
 
     /// Leave the list, where it was to be submitted with the rest, to be
     /// recorded and submitted on its own once they are, letting go of what it
-    /// was to be submitted through.
-    fn leave_until_the_rest_are_submitted(&mut self) {
+    /// was to be submitted through under `latest_submissions`, the lock of the
+    /// context it was prepared on.
+    fn leave_until_the_rest_are_submitted(
+        &mut self,
+        latest_submissions: &mut LatestSubmissionPerBatchDescriptorSet,
+    ) {
         if let Some((through, _)) = self.give_up_its_place_in_the_submission() {
             self.prepared = HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted(None);
-            self.let_go_of(through);
+            self.let_go_under_the_lock_of(latest_submissions, through);
+        }
+    }
+
+    /// [`Self::leave_until_the_rest_are_submitted`] where a write is reserved
+    /// on a surface the list reads or writes, keeping its plan for the lists
+    /// that run after it. Submitted on its own, it has that write submitted
+    /// first and waits for it holding no slot the write may need.
+    fn leave_it_behind_a_reserved_write(
+        &mut self,
+        latest_submissions: &mut LatestSubmissionPerBatchDescriptorSet,
+    ) {
+        if writes_reserved_on_one_of(completion_timelines_touched_by(&self.passes)).is_none() {
+            return;
+        }
+        if let Some((through, plan)) = self.give_up_its_place_in_the_submission() {
+            self.prepared =
+                HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted(Some(Box::new(plan)));
+            self.let_go_under_the_lock_of(latest_submissions, through);
         }
     }
 
@@ -418,7 +444,7 @@ impl GpuContext {
     ) -> Result<HowAPassListWasPrepared> {
         Self::refuse_a_kernel_run_past_its_ring(passes)?;
         let plan = self.plan_the_passes_to_submit_with_others(passes, compiles_kept)?;
-        let looked_for_slots = self.lock_once_the_batchs_descriptor_sets_are_free(
+        let looked_for_slots = self.lock_once_the_batch_may_be_submitted(
             &self.latest_submission_per_kernel_descriptor_set,
             "a pass list of a compile waiting for a free slot of a kernel it runs",
             |latest_submissions| {
@@ -525,7 +551,8 @@ impl GpuContext {
     /// one refused as its images stood planned again. A submission the queue
     /// refuses refuses every list in it.
     ///
-    /// A list that found a slot reserved is planned again and submitted on
+    /// A list that found a slot reserved, or reads or writes a surface a write
+    /// outside this compile is reserved on, is planned again and submitted on
     /// its own once the rest are, and so is each list that runs after it in
     /// the order, one after another in that order. One prepared on a context
     /// submitting under another lock is submitted on its own too, in no order
@@ -540,68 +567,27 @@ impl GpuContext {
                 list.leave_to_the_context_it_was_prepared_on();
             }
         }
+        // Held from the look at what is reserved until the submission, so no
+        // write is reserved between the two.
+        let mut locked = self.latest_submission_per_kernel_descriptor_set.lock();
+        for list in &mut lists {
+            list.leave_it_behind_a_reserved_write(&mut locked);
+        }
         let (order, run_after_one_left) = the_order_to_submit_in(&lists);
         for place in run_after_one_left {
-            lists[place].leave_until_the_rest_are_submitted();
+            lists[place].leave_until_the_rest_are_submitted(&mut locked);
         }
         let runs_as_given = order.is_sorted();
         if !runs_as_given {
             lists = in_the_order(lists, &order);
         }
-        let mut locked = self.latest_submission_per_kernel_descriptor_set.lock();
         take_the_completion_values_of_each_list(&mut locked, &mut lists);
         self.record_again_each_list_whose_barriers_no_longer_hold(&mut locked, &mut lists);
-        let every_completion_signaled = each_completion_signaled_once(&lists);
         let submitting = Instant::now();
-        let completions_being_submitted =
-            hold_readers_back_while_submitting(&every_completion_signaled);
-        let tensors: Vec<_> = lists
-            .iter()
-            .filter(|list| list.recorded().is_some())
-            .flat_map(|list| tensors_another_process_may_import_bound_by(&list.passes))
-            .cloned()
-            .collect();
-        let rewrites_held_back = hold_rewrites_of_tensors_back(&tensors);
-        match self.submit_each_recorded_list_at_once(&mut lists) {
-            Some(Ok(submission)) => {
-                let rewrites_under_way =
-                    self.note_the_tensors_bound_were_submitted(rewrites_held_back, submission);
-                for (passes, recorded) in lists
-                    .iter_mut()
-                    .filter_map(PassListPrepared::passes_and_the_list_recorded)
-                {
-                    recorded.tensors_being_rewritten =
-                        surface_ids_naming_a_tensor_being_rewritten_among_those_bound_by(
-                            passes,
-                            &rewrites_under_way,
-                        );
-                    self.count_a_pass_list_submitted(passes);
-                    for descriptor_set in std::mem::take(&mut recorded.through.reserved) {
-                        locked.note_a_submission_through(descriptor_set, submission);
-                    }
-                }
-                completions_being_submitted.note_they_were_submitted_once(|| {
-                    for list in &lists {
-                        if let Some(recorded) = list.recorded() {
-                            recorded.planned.publish_the_states_it_leaves();
-                        }
-                    }
-                });
-            }
-            Some(Err(refusal)) => {
-                drop(rewrites_held_back);
-                drop(completions_being_submitted);
-                let refusal = refusal.to_string();
-                for list in &mut lists {
-                    list.refuse_where_it_was_to_submit(
-                        &mut locked,
-                        Error::GpuError(refusal.clone()),
-                    );
-                }
-            }
-            None => {
-                drop(rewrites_held_back);
-                drop(completions_being_submitted);
+        if let Err(refusal) = self.submit_the_recorded_lists(&mut locked, &mut lists) {
+            let refusal = refusal.to_string();
+            for list in &mut lists {
+                list.refuse_where_it_was_to_submit(&mut locked, Error::GpuError(refusal.clone()));
             }
         }
         drop(locked);
@@ -614,6 +600,56 @@ impl GpuContext {
         let mut answered: Vec<_> = order.into_iter().zip(answered).collect();
         answered.sort_unstable_by_key(|(place, _)| *place);
         answered.into_iter().map(|(_, list)| list).collect()
+    }
+
+    /// Submit every recorded list of `lists` at once, holding each reader of
+    /// what they write back until their values and layouts are recorded, and
+    /// each helper's rewrite of a tensor they bind until they are noted on
+    /// it, and note in `latest_submissions` what they record through. Refused,
+    /// none is submitted.
+    fn submit_the_recorded_lists(
+        &self,
+        latest_submissions: &mut LatestSubmissionPerBatchDescriptorSet,
+        lists: &mut [PassListPrepared],
+    ) -> Result<()> {
+        let every_completion_signaled = every_completion_signaled(lists);
+        let completions_being_submitted =
+            hold_readers_back_while_submitting(&every_completion_signaled)?;
+        let tensors: Vec<_> = lists
+            .iter()
+            .filter(|list| list.recorded().is_some())
+            .flat_map(|list| tensors_another_process_may_import_bound_by(&list.passes))
+            .cloned()
+            .collect();
+        let rewrites_held_back = hold_rewrites_of_tensors_back(&tensors);
+        let Some(submitted) = self.submit_each_recorded_list_at_once(lists) else {
+            return Ok(());
+        };
+        let submission = submitted?;
+        let rewrites_under_way =
+            self.note_the_tensors_bound_were_submitted(rewrites_held_back, submission);
+        for (passes, recorded) in lists
+            .iter_mut()
+            .filter_map(PassListPrepared::passes_and_the_list_recorded)
+        {
+            recorded.tensors_being_rewritten =
+                surface_ids_naming_a_tensor_being_rewritten_among_those_bound_by(
+                    passes,
+                    &rewrites_under_way,
+                );
+            self.count_a_pass_list_submitted(passes);
+            for descriptor_set in std::mem::take(&mut recorded.through.reserved) {
+                latest_submissions.note_a_submission_through(descriptor_set, submission);
+            }
+        }
+        completions_being_submitted.note_they_were_submitted_once(|| {
+            for list in lists.iter() {
+                if let Some(recorded) = list.recorded() {
+                    recorded.planned.publish_the_states_it_leaves();
+                }
+            }
+        });
+        Ok(())
     }
 
     /// Record again, under the lock every pass list submits under, each
@@ -852,19 +888,12 @@ fn take_a_value_past_the_lists_before(
     }
 }
 
-/// Each completion timeline the recorded lists of `lists` signal, once,
-/// with the highest value any of them signals on it.
-fn each_completion_signaled_once(lists: &[PassListPrepared]) -> Vec<SurfaceCompletionSignaled> {
-    let signaled = lists
+/// Every value the recorded lists of `lists` signal on the completion
+/// timelines of what they write.
+fn every_completion_signaled(lists: &[PassListPrepared]) -> Vec<SurfaceCompletionSignaled> {
+    lists
         .iter()
         .filter_map(|list| list.recorded()?.through.writes.as_ref())
-        .flat_map(|writes| &writes.completions_signaled)
-        .map(|signaled| (&signaled.completion_timeline, signaled.value));
-    each_timeline_once_at_its_highest_value(signaled, |one, other| Arc::ptr_eq(one, other))
-        .into_iter()
-        .map(|(completion_timeline, value)| SurfaceCompletionSignaled {
-            completion_timeline: Arc::clone(completion_timeline),
-            value,
-        })
+        .flat_map(|writes| writes.completions_signaled.iter().cloned())
         .collect()
 }

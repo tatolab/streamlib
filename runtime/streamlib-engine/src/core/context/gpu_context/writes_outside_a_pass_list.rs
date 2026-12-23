@@ -9,9 +9,10 @@
 
 use super::*;
 
+use super::batch_descriptor_sets::writes_reserved_on_one_of;
 use super::pass_lists_in_flight::SurfacesAPassListWrites;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
-    SurfaceCompletionSignaled, hold_readers_back_while_submitting,
+    SurfaceCompletionSignaled, SurfaceCompletionTimeline, hold_readers_back_while_submitting,
 };
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
@@ -58,11 +59,14 @@ impl GpuContext {
     /// value or layout before it. `submit` is handed `extra_signal` first
     /// among the timeline values it signals, and submits them once whenever it
     /// answers `Ok`, with what it submitted. A refused noting or submit
-    /// records no value.
+    /// records no value. A write reserved on one of `touched`, the completion
+    /// timelines of the surfaces it reads or writes, is submitted ahead of it,
+    /// or the submission is refused by name.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn submit_a_write_outside_a_pass_list<Submitter, Noted, Submitted>(
         &self,
         submitter: &mut Submitter,
+        touched: &[&Arc<SurfaceCompletionTimeline>],
         note_what_it_writes: impl FnOnce(&mut Submitter, &mut SurfacesAPassListWrites) -> Result<Noted>,
         extra_signal: Option<(&HostVulkanTimelineSemaphore, u64)>,
         submit: impl FnOnce(&mut Submitter, &Noted, WaitAndSignalsOfAWrite<'_>) -> Result<Submitted>,
@@ -74,7 +78,11 @@ impl GpuContext {
         if let Some(thread_held) = &thread_held {
             thread_held.hold_this_thread();
         }
-        let every_batch_submits_under = self.latest_submission_per_kernel_descriptor_set.lock();
+        let (every_batch_submits_under, ()) = self.lock_once_the_batch_may_be_submitted(
+            &self.latest_submission_per_kernel_descriptor_set,
+            "a submission outside a pass list",
+            |_| Ok(writes_reserved_on_one_of(touched.iter().copied()).map_or(Ok(()), Err)),
+        )?;
         #[cfg(all(test, target_os = "linux"))]
         if self
             .the_next_write_outside_a_pass_list_is_refused_its_noting
@@ -87,7 +95,7 @@ impl GpuContext {
         let mut writes = SurfacesAPassListWrites::of_nothing_yet();
         let noted = note_what_it_writes(submitter, &mut writes)?;
         let completions_being_submitted =
-            hold_readers_back_while_submitting(&writes.completions_signaled);
+            hold_readers_back_while_submitting(&writes.completions_signaled)?;
         let signals: Vec<(&HostVulkanTimelineSemaphore, u64)> = extra_signal
             .into_iter()
             .chain(writes.completions_signaled.iter().map(|signaled| {
@@ -132,16 +140,24 @@ impl GpuContext {
     /// submitted; `publish_the_layouts_the_write_leaves`, handed that, updates
     /// the layout of each texture it transitions. A texture carrying no
     /// completion timeline is signaled nothing; the caller waits for the
-    /// submission before anything reads after it.
+    /// submission before anything reads after it. `read` names the completion
+    /// timeline of each surface it only reads.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn submit_a_write_of_registered_textures<Submitted>(
         &self,
         written: &[&TextureRegistration],
+        read: &[&Arc<SurfaceCompletionTimeline>],
         record_and_submit: impl FnOnce(WaitAndSignalsOfAWrite<'_>) -> Result<Submitted>,
         publish_the_layouts_the_write_leaves: impl FnOnce(&Submitted),
     ) -> Result<(Submitted, CompletionsOfAWrite)> {
+        let touched: Vec<&Arc<SurfaceCompletionTimeline>> = written
+            .iter()
+            .filter_map(|registration| registration.completion_timeline())
+            .chain(read.iter().copied())
+            .collect();
         let ((), submitted, writes) = self.submit_a_write_outside_a_pass_list(
             &mut (),
+            &touched,
             |(), writes| {
                 for registration in written {
                     writes.note_a_written_texture(registration)?;

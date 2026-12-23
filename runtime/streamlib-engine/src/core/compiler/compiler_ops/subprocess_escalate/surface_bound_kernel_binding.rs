@@ -4,6 +4,8 @@
 //! Planning and resolving the surface-bound bindings a kernel invocation
 //! names, shared by the compute, graphics and ray-tracing families.
 
+use std::sync::Arc;
+
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseKernelBinding, EscalateResponseTextureLayoutAfterTheRun,
 };
@@ -11,6 +13,7 @@ use crate::core::context::surfaces_and_their_stores::texture_layouts_published_t
 use crate::core::context::gpu_context::render_graph_compile::{
     BarrierNeeded, GraphAccessKind, SubresourceState, scope_of,
 };
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::core::context::{SurfaceBoundKernelBindingResource, TextureRegistration};
 use crate::core::rhi::{Buffer, SurfaceBoundKernelBindingKind};
 use crate::host_rhi::HostTextureExt as _;
@@ -98,6 +101,15 @@ pub(super) struct ResolvedSurfaceBoundKernelBinding<'a> {
     pub(super) name: &'a str,
     pub(super) target_id: &'a str,
     pub(super) surface_bound_resource: SurfaceBoundKernelBindingResource,
+}
+
+/// The completion timeline of each surface a run binds that carries one.
+pub(super) fn completion_timelines_of_a_run<'run>(
+    bound_inputs: &'run [ResolvedSurfaceBoundKernelBinding<'_>],
+) -> impl Iterator<Item = &'run Arc<SurfaceCompletionTimeline>> {
+    bound_inputs
+        .iter()
+        .filter_map(|binding| binding.surface_bound_resource.completion_timeline())
 }
 
 /// Refuse one binding name, or one element of an array binding, supplied
@@ -455,6 +467,9 @@ pub(super) fn transition_bound_kernel_inputs_into_descriptor_layouts(
         })
         .collect();
 
+    let touched: Vec<&Arc<SurfaceCompletionTimeline>> =
+        completion_timelines_of_a_run(bound_inputs).collect();
+
     let recorder = match input_transition_recorder_slot.as_mut() {
         Some(recorder) => recorder,
         None => input_transition_recorder_slot
@@ -466,6 +481,7 @@ pub(super) fn transition_bound_kernel_inputs_into_descriptor_layouts(
     let (barriers_before_the_run, _completions) = host_gpu_context
         .submit_a_write_of_registered_textures(
             &storage_images,
+            &touched,
             |wait_and_signals| {
                 // Read under the lock, so no other submission touches a
                 // texture between its state being read and its barrier.
