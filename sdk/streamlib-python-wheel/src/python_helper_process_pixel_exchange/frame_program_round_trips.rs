@@ -14,7 +14,7 @@ use streamlib::sdk::context::GpuPoolSlotFrameDescriptorBody;
 use streamlib::sdk::iceoryx2::{FrameProgramChannelServiceNames, Iceoryx2Node};
 use streamlib_surface_client::published_frame_id_of_pool_slot;
 
-use super::HelperProcessGpuExchangeClient;
+use super::{EngineThreadRunningABatch, HelperProcessGpuExchangeClient};
 use crate::helper_process_frame_program_channel::HelperProcessFrameProgramChannel;
 
 impl HelperProcessGpuExchangeClient {
@@ -86,19 +86,21 @@ impl HelperProcessGpuExchangeClient {
     }
 
     /// Note what a tick's answer names, for a CPU write of a pixel buffer to
-    /// wait on: the batches `completed_batches` read none any more, and the
-    /// tick's own `batch_number` reads each of `pixel_buffers`.
+    /// wait on: the ticks through the latest of `completed_batches` read none
+    /// any more, and the tick's own `batch_number` reads each of `pixel_buffers`.
     pub(crate) fn note_the_pixel_buffers_a_tick_reads_after_its_answer(
         &self,
         batch_number: u64,
         completed_batches: Vec<u64>,
         pixel_buffers: Vec<String>,
     ) {
-        self.pixel_buffer_reads_of_this_helpers_lists.note_a_reply(
-            Some(batch_number),
-            completed_batches,
-            pixel_buffers,
-        );
+        self.pixel_buffer_reads_of_this_helpers_lists
+            .note_an_answer(
+                EngineThreadRunningABatch::FrameProgramWorker,
+                Some(batch_number),
+                completed_batches,
+                pixel_buffers,
+            );
     }
 
     /// Note that a tick the engine never answered named each of `surface_ids`:

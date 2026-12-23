@@ -23,19 +23,89 @@ use pyo3::types::PyDict;
 use super::escalate_round_trip_waiting_on_the_gpu_to_parent;
 
 /// The batch noted for the reads of a tick never answered, whose number this
-/// helper was not told: past every batch the engine numbers, so no reply names
-/// it completed and only a wait ends it.
+/// helper was not told: past every batch the engine numbers, so no answer names
+/// it or one past it completed, and only a wait ends it.
 const THE_BATCH_OF_A_TICK_NEVER_ANSWERED: u64 = u64::MAX;
 
-/// The pixel buffers a helper keeps the batch reading each of, at most: a
+/// The pixel buffers a helper keeps the batches reading each of, at most: a
 /// queue writing no timestamps never says that a program's batch completed.
 pub(crate) const PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH: usize = 256;
 
-/// The latest-numbered batch of this helper that copied out of each pixel
-/// buffer, until a reply names the batch completed or a wait for it is
+/// The engine's thread that ran a batch of this helper. Each runs its batches
+/// one at a time, submitting one before it numbers the next, so its batches
+/// complete in the order they are numbered; one thread's batch may be numbered
+/// before the other's and submitted after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EngineThreadRunningABatch {
+    /// The bridge's escalate worker, which runs every one-shot list.
+    EscalateWorker,
+    /// The bridge's frame program worker, which runs every program's ticks.
+    FrameProgramWorker,
+}
+
+/// The latest batch each thread of the engine ran among some of this helper's,
+/// none where every one of the thread's completed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct LatestBatchOfEachThread {
+    of_the_escalate_worker: Option<u64>,
+    of_the_frame_program_worker: Option<u64>,
+}
+
+impl LatestBatchOfEachThread {
+    fn of(&mut self, thread: EngineThreadRunningABatch) -> &mut Option<u64> {
+        match thread {
+            EngineThreadRunningABatch::EscalateWorker => &mut self.of_the_escalate_worker,
+            EngineThreadRunningABatch::FrameProgramWorker => &mut self.of_the_frame_program_worker,
+        }
+    }
+
+    fn is_none(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The later of the two threads' batches, by number.
+    fn latest_numbered(&self) -> Option<u64> {
+        self.of_the_escalate_worker
+            .max(self.of_the_frame_program_worker)
+    }
+
+    fn note(&mut self, thread: EngineThreadRunningABatch, batch_number: u64) {
+        let latest = self.of(thread);
+        *latest = (*latest).max(Some(batch_number));
+    }
+
+    fn note_each_of(&mut self, others: Self) {
+        self.of_the_escalate_worker = self
+            .of_the_escalate_worker
+            .max(others.of_the_escalate_worker);
+        self.of_the_frame_program_worker = self
+            .of_the_frame_program_worker
+            .max(others.of_the_frame_program_worker);
+    }
+
+    /// Forget the batch of `thread` where `completed`, or one it ran before
+    /// `completed`.
+    fn forget_through(&mut self, thread: EngineThreadRunningABatch, completed: u64) {
+        let latest = self.of(thread);
+        *latest = latest.filter(|latest| *latest > completed);
+    }
+
+    /// Forget each thread's batch that is still the one `waited_for` holds.
+    fn forget_those_waited_for(&mut self, waited_for: Self) {
+        if self.of_the_escalate_worker == waited_for.of_the_escalate_worker {
+            self.of_the_escalate_worker = None;
+        }
+        if self.of_the_frame_program_worker == waited_for.of_the_frame_program_worker {
+            self.of_the_frame_program_worker = None;
+        }
+    }
+}
+
+/// The latest batch of each of the engine's threads that copied out of each
+/// pixel buffer, until an answer names it completed or a wait for it is
 /// answered. Past [`PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH`] the pixel buffers of
 /// the oldest batches are let go of, and a write of any pixel buffer not kept
-/// then waits, as it may be one of them.
+/// waits, as it may be one of them, until their batches completed.
 #[derive(Default)]
 pub(crate) struct PixelBufferReadsOfThisHelpersLists {
     reads: Mutex<ReadsStillRunning>,
@@ -44,58 +114,64 @@ pub(crate) struct PixelBufferReadsOfThisHelpersLists {
 #[derive(Default)]
 struct ReadsStillRunning {
     /// By the pixel buffer's surface id.
-    batch_reading_each_pixel_buffer: HashMap<String, u64>,
-    /// The latest batch whose pixel buffer was let go of. Kept for good, so a
-    /// write waits once too often rather than once too seldom.
-    latest_batch_let_go_of: Option<u64>,
+    batches_reading_each_pixel_buffer: HashMap<String, LatestBatchOfEachThread>,
+    /// The latest batches whose pixel buffers were let go of.
+    let_go_of: LatestBatchOfEachThread,
 }
 
 impl ReadsStillRunning {
+    /// Forget the batches of `thread` through `completed`.
+    fn forget_through(&mut self, thread: EngineThreadRunningABatch, completed: u64) {
+        self.batches_reading_each_pixel_buffer.retain(|_, reading| {
+            reading.forget_through(thread, completed);
+            !reading.is_none()
+        });
+        self.let_go_of.forget_through(thread, completed);
+    }
+
     /// Let go of the pixel buffers of the oldest batches past those kept.
     fn let_go_of_the_oldest(&mut self) {
-        while self.batch_reading_each_pixel_buffer.len() > PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH {
+        while self.batches_reading_each_pixel_buffer.len() > PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH {
             let Some(oldest) = self
-                .batch_reading_each_pixel_buffer
+                .batches_reading_each_pixel_buffer
                 .iter()
-                .min_by_key(|(_, reading)| **reading)
+                .min_by_key(|(_, reading)| reading.latest_numbered())
                 .map(|(surface_id, _)| surface_id.clone())
             else {
                 return;
             };
-            let let_go_of = self.batch_reading_each_pixel_buffer.remove(&oldest);
-            self.latest_batch_let_go_of = self.latest_batch_let_go_of.max(let_go_of);
+            if let Some(reading) = self.batches_reading_each_pixel_buffer.remove(&oldest) {
+                self.let_go_of.note_each_of(reading);
+            }
         }
     }
 }
 
 impl PixelBufferReadsOfThisHelpersLists {
-    /// Note what the reply to a `declare_frame_program` names: each of
-    /// `completed_batches` no longer reads the pixel buffers it copied out
-    /// of, and the reply's own `batch_number` reads each of
-    /// `pixel_buffers_read_after_the_reply`.
-    pub(crate) fn note_a_reply(
+    /// Note what the engine's answer to a one-shot list or a tick, which
+    /// `thread` ran, names: the batches of `thread` through the latest of
+    /// `completed_batches` no longer read the pixel buffers they copied out
+    /// of, and the answer's own `batch_number` reads each of
+    /// `pixel_buffers_read_after_the_answer`. Answers may be noted in another
+    /// order than their batches ran in.
+    pub(crate) fn note_an_answer(
         &self,
+        thread: EngineThreadRunningABatch,
         batch_number: Option<u64>,
         completed_batches: impl IntoIterator<Item = u64>,
-        pixel_buffers_read_after_the_reply: Vec<String>,
+        pixel_buffers_read_after_the_answer: Vec<String>,
     ) {
-        let completed_batches: Vec<u64> = completed_batches.into_iter().collect();
         let mut reads = self.reads.lock();
-        if !completed_batches.is_empty() {
-            reads
-                .batch_reading_each_pixel_buffer
-                .retain(|_, reading| !completed_batches.contains(reading));
+        if let Some(latest_completed) = completed_batches.into_iter().max() {
+            reads.forget_through(thread, latest_completed);
         }
-        // The latest batch reading a pixel buffer is kept, as batches complete
-        // in the order they are numbered: replies to lists sent from two
-        // threads may be noted in either order.
         if let Some(batch_number) = batch_number {
-            for surface_id in pixel_buffers_read_after_the_reply {
+            for surface_id in pixel_buffers_read_after_the_answer {
                 reads
-                    .batch_reading_each_pixel_buffer
+                    .batches_reading_each_pixel_buffer
                     .entry(surface_id)
-                    .and_modify(|reading| *reading = (*reading).max(batch_number))
-                    .or_insert(batch_number);
+                    .or_default()
+                    .note(thread, batch_number);
             }
             reads.let_go_of_the_oldest();
         }
@@ -106,34 +182,42 @@ impl PixelBufferReadsOfThisHelpersLists {
     /// for covers the copies the engine has submitted by then, and not one of a
     /// tick it has yet to submit.
     pub(crate) fn note_a_tick_never_answered(&self, surface_ids: Vec<String>) {
-        self.note_a_reply(Some(THE_BATCH_OF_A_TICK_NEVER_ANSWERED), [], surface_ids);
+        self.note_an_answer(
+            EngineThreadRunningABatch::FrameProgramWorker,
+            Some(THE_BATCH_OF_A_TICK_NEVER_ANSWERED),
+            [],
+            surface_ids,
+        );
     }
 
-    /// The batch that last copied out of the pixel buffer `surface_id` and is
-    /// not yet named completed, or for one not kept the latest that may have;
-    /// `None` where none is.
-    pub(crate) fn batch_still_reading(&self, surface_id: &str) -> Option<u64> {
+    /// The latest batches that may still copy out of the pixel buffer
+    /// `surface_id`: for one not kept, those let go of. `None` where none may.
+    fn batches_that_may_still_read(&self, surface_id: &str) -> Option<LatestBatchOfEachThread> {
         let reads = self.reads.lock();
         reads
-            .batch_reading_each_pixel_buffer
+            .batches_reading_each_pixel_buffer
             .get(surface_id)
             .copied()
-            .or(reads.latest_batch_let_go_of)
+            .or_else(|| (!reads.let_go_of.is_none()).then_some(reads.let_go_of))
     }
 
-    /// How many pixel buffers are kept with the batch reading each.
+    /// How many pixel buffers are kept with the batches reading each.
     #[cfg(test)]
     pub(crate) fn pixel_buffers_kept(&self) -> usize {
-        self.reads.lock().batch_reading_each_pixel_buffer.len()
+        self.reads.lock().batches_reading_each_pixel_buffer.len()
     }
 
     /// Note that the engine answered a wait for the reads of the pixel buffer
-    /// `surface_id` asked while `batch_number` read it; a batch noted since is
+    /// `surface_id` asked while `waited_for` read it; a batch noted since is
     /// kept.
-    fn note_the_reads_waited_for(&self, surface_id: &str, batch_number: u64) {
+    fn note_the_reads_waited_for(&self, surface_id: &str, waited_for: LatestBatchOfEachThread) {
         let mut reads = self.reads.lock();
-        if reads.batch_reading_each_pixel_buffer.get(surface_id) == Some(&batch_number) {
-            reads.batch_reading_each_pixel_buffer.remove(surface_id);
+        let Some(reading) = reads.batches_reading_each_pixel_buffer.get_mut(surface_id) else {
+            return;
+        };
+        reading.forget_those_waited_for(waited_for);
+        if reading.is_none() {
+            reads.batches_reading_each_pixel_buffer.remove(surface_id);
         }
     }
 }
@@ -155,9 +239,9 @@ impl HelperPixelBufferWritesWaitForTheGpuReads {
         python: Python<'_>,
         surface_id: &str,
     ) -> PyResult<()> {
-        let Some(batch_number) = self
+        let Some(may_still_read) = self
             .reads_of_this_helpers_lists
-            .batch_still_reading(surface_id)
+            .batches_that_may_still_read(surface_id)
         else {
             return Ok(());
         };
@@ -170,7 +254,7 @@ impl HelperPixelBufferWritesWaitForTheGpuReads {
             &op,
         )?;
         self.reads_of_this_helpers_lists
-            .note_the_reads_waited_for(surface_id, batch_number);
+            .note_the_reads_waited_for(surface_id, may_still_read);
         Ok(())
     }
 }
