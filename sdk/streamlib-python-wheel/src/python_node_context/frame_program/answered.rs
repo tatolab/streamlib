@@ -30,6 +30,7 @@ use super::super::submission_split::{Exchanged, SubmissionSplit, milliseconds};
 use super::frame::{
     FrameAnImportRead, FrameNamedForAnImport, FramePending, FrameRan, ReadByOneImport,
 };
+use super::frames_named_for_one_import::FramesNamedForOneImport;
 use super::handles::{DeclarationOfAProgram, PythonFrameProgramGpuTimes, extent_shifted};
 use super::pixel_buffers_read::{
     TickReadingPixelBuffers, surface_ids_a_tick_may_have_read,
@@ -178,9 +179,9 @@ fn the_resource_a_refusal_names<'declared>(
         .map(|named| named.name())
 }
 
-/// What each imported slot of `declared` read in the tick `answered` answers,
-/// which named `imported`, each frame by the surface id it was named by; a
-/// frame nobody named is logged.
+/// What each of `import_slots` read in the tick `answered` answers, which named
+/// `imported`, each frame by the surface id it was named by, as
+/// `frames_named_for_each_import` holds it; a frame nobody named is logged.
 ///
 /// The id comes from the naming rather than from the claim table row the answer
 /// carries: the row may be leased to another slot since, and is in no table
@@ -188,12 +189,12 @@ fn the_resource_a_refusal_names<'declared>(
 fn read_by_each_import(
     answered: &FrameProgramTickAnswered,
     imported: Vec<Option<FrameNamedForAnImport>>,
-    declared: &mut FrameProgramDeclared,
+    import_slots: &[String],
+    frames_named_for_each_import: &mut [FramesNamedForOneImport],
 ) -> Vec<ReadByOneImport> {
-    declared
-        .import_slots
+    import_slots
         .iter()
-        .zip(&mut declared.frames_named_for_each_import)
+        .zip(frames_named_for_each_import)
         .zip(imported)
         .zip(&answered.imports_read)
         .map(|(((import, named), named_this_tick), read)| {
@@ -223,38 +224,25 @@ fn read_by_each_import(
         .collect()
 }
 
+/// Note the frames `imported` names for each imported slot in
+/// `frames_named_for_each_import`: the engine may have run the tick naming
+/// them, and a later one read one of them.
+fn note_the_frames_of_a_tick_never_answered(
+    imported: Vec<Option<FrameNamedForAnImport>>,
+    frames_named_for_each_import: &mut [FramesNamedForOneImport],
+) {
+    for (named, frame) in frames_named_for_each_import.iter_mut().zip(imported) {
+        if let Some(frame) = frame {
+            named.note_named_in_a_tick_never_answered(frame);
+        }
+    }
+}
+
 impl PythonFrameProgram {
     /// Keep `arena`, which no frame holds any more, for the next frame to
     /// copy the held arena into.
     pub(super) fn keep_a_spare_arena(&self, arena: Vec<u8>) {
         self.state.lock().spare_arena = arena;
-    }
-
-    /// Note the frames `imported` names for each imported slot of the
-    /// declaration `declared_in`, where the program still runs it: the engine
-    /// may have run the tick naming them, and a later one read one of them.
-    fn note_the_frames_of_a_tick_never_answered(
-        &self,
-        declared_in: &DeclarationOfAProgram,
-        imported: Vec<Option<FrameNamedForAnImport>>,
-    ) {
-        let mut state = self.state.lock();
-        let Some(declared) = state
-            .declared
-            .as_mut()
-            .filter(|declared| declared.declared_in == *declared_in)
-        else {
-            return;
-        };
-        for (named, frame) in declared
-            .frames_named_for_each_import
-            .iter_mut()
-            .zip(imported)
-        {
-            if let Some(frame) = frame {
-                named.note_named_in_a_tick_never_answered(frame);
-            }
-        }
     }
 
     /// Send `pending` as the delta of the program's next tick and read back
@@ -276,7 +264,15 @@ impl PythonFrameProgram {
         let frame_number = crate::python_helper_scheduling_loop::the_frame_this_helper_runs()
             .map_or(0, std::num::NonZeroU64::get);
         let beat_tick = beat_tick_of_the_run_in_progress();
-        let (channel, delta, tick, bound_surface_handles, resources_named_by, import_slots) = {
+        let (
+            channel,
+            delta,
+            tick,
+            bound_surface_handles,
+            resources_named_by,
+            import_slots,
+            frames_named_for_each_import,
+        ) = {
             let mut state = self.state.lock();
             let Some(declared) = state
                 .declared
@@ -310,6 +306,7 @@ impl PythonFrameProgram {
             let pass_names = Arc::clone(&declared.pass_names);
             let resources_named_by = Arc::clone(&declared.resources_named_by);
             let import_slots = Arc::clone(&declared.import_slots);
+            let frames_named_for_each_import = Arc::clone(&declared.frames_named_for_each_import);
             state.ticks += 1;
             let tick = state.ticks;
             state
@@ -325,6 +322,7 @@ impl PythonFrameProgram {
                 bound_surface_handles,
                 resources_named_by,
                 import_slots,
+                frames_named_for_each_import,
             )
         };
         order_tensor_device_writes_ahead_of_the_kernel(python, &bound_surface_handles)?;
@@ -347,25 +345,41 @@ impl PythonFrameProgram {
                         &resources_named_by,
                         &import_slots,
                         &pending.imported,
+                        &frames_named_for_each_import.lock(),
                     ),
                 );
         }
         let (answered, exchanged) = match ran {
             Ok(ran) => ran,
             Err(failure) => {
-                self.note_the_frames_of_a_tick_never_answered(
-                    &pending.declared_in,
+                note_the_frames_of_a_tick_never_answered(
                     pending.imported,
+                    &mut frames_named_for_each_import.lock(),
                 );
                 return Err(self.refused(format_args!("tick {tick} was not answered: {failure}")));
             }
         };
-        let pixel_buffers_read = surface_ids_of_the_pixel_buffers_read_after(
-            &answered,
-            &resources_named_by,
-            &import_slots,
-            &pending.imported,
-        );
+        let (read_by_each_import, pixel_buffers_read) = {
+            let mut frames_named_for_each_import = frames_named_for_each_import.lock();
+            let read_by_each_import = match answered.outcome() {
+                Some(FrameProgramTickOutcome::Submitted | FrameProgramTickOutcome::Completed) => {
+                    read_by_each_import(
+                        &answered,
+                        pending.imported,
+                        &import_slots,
+                        &mut frames_named_for_each_import,
+                    )
+                }
+                _ => Vec::new(),
+            };
+            let pixel_buffers_read = surface_ids_of_the_pixel_buffers_read_after(
+                &answered,
+                &resources_named_by,
+                &read_by_each_import,
+                &frames_named_for_each_import,
+            );
+            (read_by_each_import, pixel_buffers_read)
+        };
         let mut state = self.state.lock();
         let latest_completed_batch = state.latest_batch_found_complete_by(&answered);
         if !pixel_buffers_read.is_empty() {
@@ -441,7 +455,7 @@ impl PythonFrameProgram {
                         answered.host_waits_on_gpu_work_in_the_submission_ns,
                     ),
                     frames_in_flight: answered.frames_in_flight,
-                    read_by_each_import: read_by_each_import(&answered, pending.imported, declared),
+                    read_by_each_import,
                     split: SubmissionSplit {
                         cpu_ms_through_the_submit: Some(milliseconds(
                             answered.cpu_ns_through_the_submit,

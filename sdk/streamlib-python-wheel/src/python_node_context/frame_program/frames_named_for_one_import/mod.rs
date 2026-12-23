@@ -53,6 +53,13 @@ impl FramesNamedForOneImport {
             .first()
             .map(|named| named.surface_id.clone())
     }
+
+    /// The surface id of each frame a tick may read that none has read past.
+    pub(crate) fn surface_ids(&self) -> impl Iterator<Item = &str> {
+        self.oldest_first
+            .iter()
+            .map(|named| named.surface_id.as_str())
+    }
 }
 
 /// Whether `one` and `other` are one frame, however each may be read.
