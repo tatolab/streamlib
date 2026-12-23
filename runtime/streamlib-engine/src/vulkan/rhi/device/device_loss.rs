@@ -75,15 +75,6 @@ pub(crate) fn refuse_where_the_gpu_is_lost() -> Result<()> {
     )))
 }
 
-/// What failed GPU work is told as: the loss of the GPU where it is lost, which
-/// the failure's own `reason` does not name, else `reason`.
-pub(crate) fn the_lost_gpu_or_else(reason: String) -> String {
-    match refuse_where_the_gpu_is_lost() {
-        Ok(()) => reason,
-        Err(lost) => lost.to_string(),
-    }
-}
-
 /// `answered`, by a call handing the GPU work or a signal, with the process's
 /// GPU device noted lost where it says so.
 pub(crate) fn with_a_loss_noted<Answer>(answered: VkResult<Answer>) -> VkResult<Answer> {

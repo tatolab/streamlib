@@ -12,7 +12,7 @@ use crate::core::context::{RuntimeContextFullAccess, RuntimeContextLimitedAccess
 use crate::core::descriptors::NodeDescriptor;
 use crate::core::error::{Error, Result};
 use crate::core::execution::{ExecutionConfig, ProcessExecution};
-use crate::core::graph::{BuildsOfItsComputedValues, NodeContents};
+use crate::core::graph::{BuildsOfItsComputedValues, NodeContents, NodeFailure};
 use crate::core::media_clock::MediaClock;
 use crate::core::nodes::{
     DynGeneratedNode, FunctionNodeCallUnderWayInTheFarSide,
@@ -313,10 +313,9 @@ impl DynGeneratedNode for NodeInterpreterSpawnHost {
                 host.start_the_helper_process_and_await_its_registration(ctx)
             })
             .and_then(|()| match self.failure_the_node_reported_of_itself() {
-                Some(reason_the_node_gave) => Err(Error::Runtime(format!(
-                    "[{}] the node failed itself while its new helper process set up: \
-                     {reason_the_node_gave}",
-                    self.node_display_name
+                Some(failure) => Err(Error::Runtime(format!(
+                    "[{}] the node failed itself while its new helper process set up: {}",
+                    self.node_display_name, failure.words
                 ))),
                 None => self.start(ctx),
             });
@@ -328,10 +327,10 @@ impl DynGeneratedNode for NodeInterpreterSpawnHost {
         restarted
     }
 
-    fn failure_the_node_reported_of_itself(&self) -> Option<String> {
+    fn failure_the_node_reported_of_itself(&self) -> Option<NodeFailure> {
         self.what_the_node_reaches
             .failure_the_node_reported_of_itself
-            .reason()
+            .failure()
     }
 
     fn why_process_is_raising_as_its_helper_reports(&self) -> Option<String> {

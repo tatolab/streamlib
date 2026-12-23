@@ -25,7 +25,7 @@ pub(crate) const LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION: std::time::Duration =
 
 /// One wait on a batch's submission, made of as many blocking calls as it takes, the bound on it
 /// running over them all.
-pub(super) struct BoundedWaitOnASubmission {
+pub(crate) struct BoundedWaitOnASubmission {
     began: std::time::Instant,
     longest_wait: std::time::Duration,
 }
@@ -204,7 +204,7 @@ impl GpuContext {
 
     /// A wait on a batch's submission begun now, lasting at most
     /// [`Self::longest_a_wait_on_a_batchs_submission`].
-    pub(super) fn begin_a_wait_on_a_batchs_submission(&self) -> BoundedWaitOnASubmission {
+    pub(crate) fn begin_a_wait_on_a_batchs_submission(&self) -> BoundedWaitOnASubmission {
         BoundedWaitOnASubmission {
             began: std::time::Instant::now(),
             longest_wait: self.longest_a_wait_on_a_batchs_submission(),
@@ -223,18 +223,15 @@ impl GpuContext {
     }
 
     /// Block until every queue submission `submission` names has completed,
-    /// counted as a stall, or until [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`]
-    /// after `waiting_since`, when the caller began waiting: a wait that
-    /// reaches it is refused naming `what_waited`.
+    /// counted as a stall, or until `waiting`, the wait this is part of,
+    /// reaches its bound: refused then, naming `what_waited`.
     pub(crate) fn wait_for_a_batchs_submission_before(
         &self,
         submission: &GpuQueueSubmissionsSnapshot,
         what_waited: &str,
-        waiting_since: std::time::Instant,
+        waiting: &BoundedWaitOnASubmission,
     ) -> Result<()> {
-        let longest_wait = self.longest_a_wait_on_a_batchs_submission();
-        let left =
-            (waiting_since + longest_wait).saturating_duration_since(std::time::Instant::now());
+        let left = waiting.left();
         let completed = !left.is_zero()
             && self
                 .device
@@ -247,6 +244,7 @@ impl GpuContext {
         if completed {
             return Ok(());
         }
+        let longest_wait = waiting.longest_wait;
         Err(Error::GpuError(format!(
             "{what_waited} waited {longest_wait:?} for GPU work it \
              depends on, which had not completed by then; the GPU is taken for hung"
@@ -278,7 +276,7 @@ impl GpuContext {
                     self.wait_for_a_batchs_submission_before(
                         &GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(running),
                         waiting_for,
-                        waiting.began,
+                        &waiting,
                     )?;
                     locked = sets_in_use.lock();
                 }

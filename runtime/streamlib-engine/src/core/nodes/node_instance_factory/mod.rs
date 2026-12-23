@@ -14,7 +14,7 @@ use crate::core::descriptors::{
 };
 use crate::core::error::{Error, Result};
 use crate::core::execution::ExecutionConfig;
-use crate::core::graph::{GraphNode, GraphNodePorts, is_in_exposed_name_cast_form};
+use crate::core::graph::{GraphNode, GraphNodePorts, NodeFailure, is_in_exposed_name_cast_form};
 use crate::core::nodes::{Config, DynGeneratedNode, GeneratedNode};
 
 pub struct NodeInstance(Box<dyn DynGeneratedNode + Send>);
@@ -72,7 +72,7 @@ impl NodeInstance {
         self.0.has_failed_unrecoverably()
     }
 
-    pub fn failure_the_node_reported_of_itself(&self) -> Option<String> {
+    pub fn failure_the_node_reported_of_itself(&self) -> Option<NodeFailure> {
         self.0.failure_the_node_reported_of_itself()
     }
 

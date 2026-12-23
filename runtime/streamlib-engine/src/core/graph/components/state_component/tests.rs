@@ -314,7 +314,11 @@ fn each_cause_that_fails_a_node_reads_as_a_kind_of_its_own() {
         comp: None,
     };
     let mut kinds_read = std::collections::HashSet::new();
-    for cause in NodeFailureCause::EVERY {
+    // The lost GPU alone shares its kind, the one of a node that failed itself.
+    for cause in NodeFailureCause::EVERY
+        .into_iter()
+        .filter(|cause| *cause != NodeFailureCause::TheGpuIsLost)
+    {
         let state = ObservableNodeState::new(NodeState::Running);
         let words = format!("failed as {cause:?}");
         state.fail_as(cause, words.clone());

@@ -15,7 +15,6 @@
 //! completed, so a batch copying out of one is answered at its submit.
 
 use std::sync::MutexGuard;
-use std::time::Instant;
 
 use super::super::handle_lifecycle::{
     EscalateHandleRegistry, HelperBuffersReadOrWritten, RegisteredHandle,
@@ -48,7 +47,7 @@ pub(super) fn hold_the_helper_buffers_once_no_submission_reads_their_geometry<'r
     registry: &'registry EscalateHandleRegistry,
 ) -> Result<MutexGuard<'registry, HelperBuffersReadOrWritten>> {
     let host_gpu_context = sandbox.host_inner();
-    let waiting_since = Instant::now();
+    let waiting = host_gpu_context.begin_a_wait_on_a_batchs_submission();
     let mut waited_with_the_buffers_let_go = false;
     loop {
         let mut helper_buffers = registry.hold_the_helper_buffers();
@@ -73,7 +72,7 @@ pub(super) fn hold_the_helper_buffers_once_no_submission_reads_their_geometry<'r
         host_gpu_context.wait_for_a_batchs_submission_before(
             &reading_them,
             WHAT_A_REFILL_OF_A_GEOMETRY_BUFFER_WAITS_FOR,
-            waiting_since,
+            &waiting,
         )?;
         match held_through_the_wait {
             Some(mut helper_buffers) => {
@@ -239,7 +238,7 @@ fn wait_for_the_batches_binding(
     host_gpu_context.wait_for_a_batchs_submission_before(
         binding_it,
         WHAT_A_REWRITE_OF_A_TENSOR_WAITS_FOR,
-        Instant::now(),
+        &host_gpu_context.begin_a_wait_on_a_batchs_submission(),
     )
 }
 
@@ -282,7 +281,7 @@ pub(in super::super) fn wait_for_the_gpu_reads_of_a_pixel_buffer(
     surface_id: &str,
 ) -> Result<()> {
     let host_gpu_context = sandbox.host_inner();
-    let waiting_since = Instant::now();
+    let waiting = host_gpu_context.begin_a_wait_on_a_batchs_submission();
     loop {
         let reading_it = {
             let mut helper_buffers = registry.hold_the_helper_buffers();
@@ -303,7 +302,7 @@ pub(in super::super) fn wait_for_the_gpu_reads_of_a_pixel_buffer(
         host_gpu_context.wait_for_a_batchs_submission_before(
             &reading_it,
             WHAT_A_WRITE_OF_A_PIXEL_BUFFER_WAITS_FOR,
-            waiting_since,
+            &waiting,
         )?;
     }
 }

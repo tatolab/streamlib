@@ -49,10 +49,9 @@ pub enum NodeFailureCause {
 }
 
 impl NodeFailureCause {
-    /// Every cause answered as a kind of its own, for the tests that read each one's:
-    /// [`Self::TheGpuIsLost`] is answered as [`Self::FailedItself`] is.
+    /// Every cause, for the tests that read each one's kind.
     #[cfg(test)]
-    pub(crate) const EVERY: [Self; 17] = [
+    pub(crate) const EVERY: [Self; 18] = [
         Self::TypeNotDescribed,
         Self::StartFailed,
         Self::FailedItself,
@@ -70,6 +69,7 @@ impl NodeFailureCause {
         Self::IsolationTierUntrusted,
         Self::ShaderNodeInACycle,
         Self::Panicked,
+        Self::TheGpuIsLost,
     ];
 
     /// The cause of a node failed for `setup_refusal`, its `setup()`'s error.

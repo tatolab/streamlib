@@ -10,22 +10,50 @@ use super::port_stream_facts::WhatAHelperPlacedNodeReaches;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestFailTheNode;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseOk;
+use crate::core::graph::{NodeFailure, NodeFailureCause};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::vulkan::rhi::device::device_loss::refuse_where_the_gpu_is_lost;
 
-/// The first reason a node gave for failing itself; later ones are dropped.
+/// The first failure a node reported of itself, or its GPU work met; later ones
+/// are dropped.
 #[derive(Debug, Default)]
 pub(crate) struct FailureTheNodeReportedOfItself {
-    first_reason: Mutex<Option<String>>,
+    first_failure: Mutex<Option<NodeFailure>>,
 }
 
 impl FailureTheNodeReportedOfItself {
-    /// Keep `reason` unless the node already failed.
+    /// Keep `reason`, which the node gave, unless it already failed.
     pub(crate) fn record(&self, reason: String) {
-        self.first_reason.lock().get_or_insert(reason);
+        self.keep(NodeFailure {
+            cause: NodeFailureCause::FailedItself,
+            words: reason,
+        });
+    }
+
+    /// Keep that the node's GPU work failed for `reason`, unless the node
+    /// already failed: as failed for the lost GPU where it is lost, which the
+    /// work's own `reason` does not name.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn record_its_failed_gpu_work(&self, reason: String) {
+        match refuse_where_the_gpu_is_lost() {
+            Ok(()) => self.record(reason),
+            Err(lost) => {
+                tracing::error!("{lost}: a node's GPU work failed: {reason}");
+                self.keep(NodeFailure {
+                    cause: NodeFailureCause::TheGpuIsLost,
+                    words: lost.to_string(),
+                });
+            }
+        }
+    }
+
+    fn keep(&self, failure: NodeFailure) {
+        self.first_failure.lock().get_or_insert(failure);
     }
 
     /// Why the node failed itself, once it has.
-    pub(crate) fn reason(&self) -> Option<String> {
-        self.first_reason.lock().clone()
+    pub(crate) fn failure(&self) -> Option<NodeFailure> {
+        self.first_failure.lock().clone()
     }
 }
 
@@ -54,7 +82,7 @@ mod tests {
         assert_eq!(
             what_the_node_reaches
                 .failure_the_node_reported_of_itself
-                .reason(),
+                .failure(),
             None
         );
         for (request_id, reason) in [("r-1", "the page stopped rendering"), ("r-2", "later")] {
@@ -71,9 +99,39 @@ mod tests {
         assert_eq!(
             what_the_node_reaches
                 .failure_the_node_reported_of_itself
-                .reason()
-                .as_deref(),
-            Some("the page stopped rendering")
+                .failure(),
+            Some(NodeFailure {
+                cause: NodeFailureCause::FailedItself,
+                words: "the page stopped rendering".to_string(),
+            })
         );
+    }
+
+    /// Fail-without-fix: keep the loss as the node failing itself, and an edit
+    /// makes the node anew on a GPU that is gone.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn gpu_work_failed_on_a_lost_gpu_is_kept_as_the_loss() {
+        use crate::vulkan::rhi::device::device_loss::loss_faked_under_test::with_the_gpu_lost_on_this_thread;
+
+        let failed_for =
+            |reported: FailureTheNodeReportedOfItself| reported.failure().expect("the node failed");
+        let on_the_gpu = FailureTheNodeReportedOfItself::default();
+        on_the_gpu.record_its_failed_gpu_work("batch 0 did not complete".to_string());
+        let kept = failed_for(on_the_gpu);
+        assert_eq!(kept.cause, NodeFailureCause::FailedItself);
+        assert_eq!(kept.words, "batch 0 did not complete");
+
+        let on_the_lost_gpu = FailureTheNodeReportedOfItself::default();
+        with_the_gpu_lost_on_this_thread(|| {
+            on_the_lost_gpu.record_its_failed_gpu_work("batch 0 did not complete".to_string());
+        });
+        let kept = failed_for(on_the_lost_gpu);
+        assert_eq!(kept.cause, NodeFailureCause::TheGpuIsLost);
+        assert!(
+            kept.words.contains("is lost (VK_ERROR_DEVICE_LOST)"),
+            "{kept:?}"
+        );
+        assert!(!kept.cause.is_made_anew_by_an_edit());
     }
 }

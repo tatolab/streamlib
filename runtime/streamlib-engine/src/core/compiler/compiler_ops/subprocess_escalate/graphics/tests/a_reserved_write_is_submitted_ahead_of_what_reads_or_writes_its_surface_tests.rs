@@ -36,6 +36,9 @@ use crate::core::context::{
 };
 use crate::core::rhi::PixelFormat;
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
+use crate::core::test_support::rig_only_capability_skip::{
+    RigOnlyCapability, skip_unless_this_machine_has,
+};
 use crate::vulkan::rhi::VulkanStage;
 
 const SURFACE_ID: &str = "a-surface-a-write-is-reserved-on";
@@ -414,6 +417,13 @@ fn a_reserved_write_that_never_comes_refuses_only_the_list_of_a_compile_it_holds
 fn no_value_is_reserved_on_a_texture_a_helper_may_write_itself() {
     let sandbox = a_gpu_sandbox();
     let gpu = sandbox.host_inner();
+    // An acquired texture carries a completion timeline only where one exports.
+    if skip_unless_this_machine_has(
+        RigOnlyCapability::TimelineSemaphoreExport,
+        gpu.device().inner.supports_semaphore_export(),
+    ) {
+        return;
+    }
     let service = LiveSurfaceShareServiceForATest::wired_into(gpu);
     let registry = EscalateHandleRegistry::new();
     let acquired = answered(

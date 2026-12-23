@@ -652,7 +652,7 @@ impl GpuContext {
             self.wait_for_a_batchs_submission_before(
                 &submitted_through.submission,
                 "a batch of passes",
-                Instant::now(),
+                &self.begin_a_wait_on_a_batchs_submission(),
             )
         });
         if let Err(refusal) = waited {
