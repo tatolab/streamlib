@@ -19,6 +19,7 @@ fn frame(node: &str, host_ms: u64, period_ms: f64, gpu_ms: f64) -> FrameRecord {
         frames_in_flight: None,
         frame_program_tick: None,
         gpu_ms: Some(gpu_ms),
+        gpu_ms_of_the_frames_before_the_latest: Vec::new(),
         submission_split: SubmissionSplit::default(),
         submission: None,
         frame_program_epoch: None,
@@ -61,6 +62,34 @@ fn the_window_s_frame_periods_gaps_and_gpu_share_are_measured_per_scene_render()
     assert_eq!(measured.scene_renders[1].gaps, Some(0));
     let gpu_ms_in_the_window = 100.0 * 8.0 + 100.0 * 4.0;
     assert!((measured.scene_render_gpu_busy_share - gpu_ms_in_the_window / 1_600.0).abs() < 1e-12);
+}
+
+/// Unpaced, frames complete two to an answer, so half the records hold two times and half none.
+#[test]
+fn every_frame_s_gpu_time_counts_when_two_arrive_with_one_record() {
+    let records: Vec<FrameRecord> = (0..100u64)
+        .map(|index| {
+            let holds_two = index % 2 == 1;
+            FrameRecord {
+                gpu_ms: holds_two.then_some(8.0),
+                gpu_ms_of_the_frames_before_the_latest: if holds_two { vec![4.0] } else { vec![] },
+                ..frame("A", 1_000 + index * 16, 16.0, 8.0)
+            }
+        })
+        .collect();
+    let measured = StressProjectMeasurement::of(
+        "a stress",
+        None,
+        &records,
+        &[],
+        &window(1_000, 2_600),
+        1,
+        StressPacing::Unpaced,
+    )
+    .unwrap();
+
+    assert!((measured.scene_render_gpu_busy_share - 50.0 * 12.0 / 1_600.0).abs() < 1e-12);
+    assert_eq!(measured.scene_renders[0].gpu_time.median_ms, 4.0);
 }
 
 /// A tick dropped or refused writes no record, so it shows only as a number missing between two

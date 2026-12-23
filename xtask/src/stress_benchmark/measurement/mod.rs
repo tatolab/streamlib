@@ -173,7 +173,10 @@ impl StressProjectMeasurement {
                 )
             })
             .collect::<Result<Vec<_>>>()?;
-        let gpu_ms: f64 = in_window.iter().filter_map(|record| record.gpu_ms).sum();
+        let gpu_ms: f64 = in_window
+            .iter()
+            .flat_map(|record| record.gpu_ms_of_each_frame_arrived())
+            .sum();
         Ok(Self {
             stress_project: stress_project.to_owned(),
             pacing,
@@ -336,7 +339,11 @@ fn scene_render_over(
         &values(|frame| frame.cpu_wait_ms),
         "CPU wait on the GPU, host_waits_on_gpu_work_ms in the records",
     )?;
-    let gpu_time = spread(&values(|frame| frame.gpu_ms), "GPU time")?;
+    let gpu_times: Vec<f64> = frames
+        .iter()
+        .flat_map(|frame| frame.gpu_ms_of_each_frame_arrived())
+        .collect();
+    let gpu_time = spread(&gpu_times, "GPU time")?;
     Ok(SceneRenderMeasurement {
         scene_render,
         frames: frames.len(),
