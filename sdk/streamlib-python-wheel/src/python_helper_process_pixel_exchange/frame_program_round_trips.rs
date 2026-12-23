@@ -109,6 +109,13 @@ impl HelperProcessGpuExchangeClient {
             .note_a_tick_never_answered(surface_ids);
     }
 
+    /// How many pixel buffers this helper keeps with the batch reading each.
+    #[cfg(test)]
+    pub(crate) fn pixel_buffers_kept_with_their_batch(&self) -> usize {
+        self.pixel_buffer_reads_of_this_helpers_lists
+            .pixel_buffers_kept()
+    }
+
     /// Adopt the hand-over of `claim_table`, the claim table of `pool`,
     /// as the surface-share service hands one over.
     #[cfg(all(test, target_os = "linux"))]

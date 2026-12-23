@@ -17,11 +17,17 @@ pub(super) struct TickReadingPixelBuffers {
     pub(super) batch_number: u64,
 }
 
+/// The ticks one program keeps waiting to see complete, at most: a queue
+/// writing no timestamps never says that one did, and a write of a pixel
+/// buffer read by one let go of still waits.
+pub(super) const TICKS_READING_PIXEL_BUFFERS_KEPT: usize = 64;
+
 /// The surface id of each pixel buffer `answered` names the GPU reading after
 /// it. An answer names each by its place in the program's resources, which the
 /// declaration named by `resources_named_by`: a surface by its id, and an
 /// import by the stand-in `import_slots` holds, whose frame this tick named
-/// in `frame_of_each_import`.
+/// in `frame_of_each_import`: the one it read, as only a frame whose GPU writes
+/// signal a timeline is left for the one before, and a pixel buffer has none.
 pub(super) fn surface_ids_of_the_pixel_buffers_read_after(
     answered: &FrameProgramTickAnswered,
     resources_named_by: &[String],
@@ -66,17 +72,30 @@ pub(super) fn surface_ids_a_tick_may_have_read(
 }
 
 impl FrameProgramState {
-    /// The batch of each earlier tick that read pixel buffers and whose GPU
-    /// time `answered` carries, so the GPU has run it; each is named once.
+    /// Keep `reading` until it is found complete, letting go of the oldest
+    /// past [`TICKS_READING_PIXEL_BUFFERS_KEPT`].
+    pub(super) fn keep_a_tick_reading_pixel_buffers(&mut self, reading: TickReadingPixelBuffers) {
+        let past = (self.ticks_reading_pixel_buffers.len() + 1)
+            .saturating_sub(TICKS_READING_PIXEL_BUFFERS_KEPT);
+        self.ticks_reading_pixel_buffers.drain(..past);
+        self.ticks_reading_pixel_buffers.push(reading);
+    }
+
+    /// The batch of each earlier tick that read pixel buffers, up to the
+    /// newest whose GPU time `answered` carries: a program's ticks complete in
+    /// their order, so the GPU has run those whose own time never came too. Each
+    /// is named once.
     pub(super) fn batches_found_complete_by(
         &mut self,
         answered: &FrameProgramTickAnswered,
     ) -> Vec<u64> {
-        let gpu_times = answered.gpu_times_carried();
+        let newest_completed = answered
+            .gpu_times_carried()
+            .iter()
+            .map(|time| time.tick)
+            .max();
         self.ticks_reading_pixel_buffers
-            .extract_if(.., |reading| {
-                gpu_times.iter().any(|time| time.tick == reading.tick)
-            })
+            .extract_if(.., |reading| Some(reading.tick) <= newest_completed)
             .map(|reading| reading.batch_number)
             .collect()
     }

@@ -238,7 +238,8 @@ pub(crate) struct FrameProgramState {
     pub(crate) ticks: u64,
     pub(crate) pass_names_of_recent_ticks: VecDeque<PassNamesOfATick>,
     /// The ticks whose answer named pixel buffers the GPU reads after it,
-    /// until a later answer carries the tick's GPU time: it is complete then.
+    /// until a later answer carries the GPU time of it or of a tick after it.
+    /// Oldest first, and the oldest are let go of past those kept.
     ticks_reading_pixel_buffers: Vec<TickReadingPixelBuffers>,
     pub(crate) latest_exported: FramesTheLatestFrameExported,
     /// An arena buffer no frame holds, which the next frame copies the held

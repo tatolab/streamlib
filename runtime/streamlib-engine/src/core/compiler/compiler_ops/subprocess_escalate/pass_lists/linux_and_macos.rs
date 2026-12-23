@@ -242,6 +242,9 @@ pub(super) enum WhatRefusedATick {
     /// The resource, by its place among the list's, whose texture the engine
     /// could not hold.
     ResourceNotHeld(usize),
+    /// The import, by its place among the list's resources, whose frame could
+    /// not be copied into the texture its passes sample.
+    ImportNotCopied(u32),
 }
 
 impl From<Error> for OneTickRefused {
@@ -271,8 +274,8 @@ pub(super) struct PassListRun {
     /// Whether the run was answered once the queue had it rather than once
     /// its work was done.
     pub(super) answered_at_its_submit: bool,
-    /// Each pixel buffer the run copies out of where it was answered at its submit, so the GPU reads it after the answer; empty
-    /// for a run waited on.
+    /// Each pixel buffer the run copies out of where it was answered at its
+    /// submit, so the GPU reads it after the answer; empty for a run waited on.
     pub(super) pixel_buffers_read_after_the_reply: Vec<PixelBufferReadAfterTheReply>,
     /// The value the run signals on the completion timeline of each tensor it
     /// binds that carries one, where its answer names them.
@@ -320,9 +323,10 @@ struct WhatAPassListReads {
 /// by a clear at the head of the list, before any pass reads it, whose GPU
 /// time counts in the first pass the list declares, or the selector choosing
 /// among it set to its fallback candidate for this tick.
-/// Each pixel buffer an import of a texture reads is copied, at the head of
-/// the list too, into the texture the passes sample in its place.
 /// Every other selector reads its first candidate.
+///
+/// Each frame an import of a texture reads through a copy is copied, at the
+/// head of the list too, into the texture the passes sample in its place.
 ///
 /// The helper's buffers are held, when the list draws, from the first draw's
 /// declaration through the submit, and the submission is noted as one reading
@@ -542,7 +546,7 @@ pub(super) fn run_one_tick(
     }
     let mut passes_run = Vec::with_capacity(resolved_passes.len());
     for copied in &resources.frames_copied_first {
-        let declared = declare_a_copy(
+        declare_a_copy(
             host_gpu_context,
             &copied.frame_surface_id,
             &copied.texture_surface_id,
@@ -553,8 +557,12 @@ pub(super) fn run_one_tick(
             &mut textures_resolved,
             &mut bound,
             &mut pixel_buffers_copied_out_of,
-        )?;
-        bound.push(declared)?;
+        )
+        .and_then(|declared| bound.push(declared))
+        .map_err(|refusal| OneTickRefused {
+            refused_by: Some(WhatRefusedATick::ImportNotCopied(copied.resource)),
+            refusal,
+        })?;
         passes_run.push(None);
     }
     for (index, pass) in resolved_passes.iter_mut().enumerate() {

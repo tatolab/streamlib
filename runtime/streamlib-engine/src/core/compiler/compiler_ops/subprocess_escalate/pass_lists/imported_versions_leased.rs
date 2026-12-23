@@ -329,8 +329,8 @@ fn is_a_texture_a_copy_reads_as(
 /// layout. A node may hand on its picture as either of the first two, so a
 /// slot of either takes a frame of the other holding the same pixels, a slot
 /// of a texture only to sample or copy from; to sample, it takes a texture not
-/// created for that too. A frame its producer rehanded
-/// between the table's reading and the claim is refused as retired.
+/// created for that too. A frame its producer rehanded between the table's
+/// reading and the claim is refused as retired.
 fn imported_frame_claimed(
     sandbox: &GpuContextLimitedAccess,
     slot: FrameProgramDeltaImportedSlot,
