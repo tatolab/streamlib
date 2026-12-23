@@ -224,6 +224,24 @@ fn an_encoder_on_another_device(
     (another_device, encoder)
 }
 
+/// Move `exported`, just made, into the layout its frames say it was published
+/// in, and release it to the encode device.
+fn leave_the_texture_in_the_layout_it_is_published_in(
+    host_device: &Arc<HostVulkanDevice>,
+    exported: &HostVulkanTexture,
+) {
+    let image = exported.image().expect("the texture's image");
+    HostVulkanTexture::transition_to_general(host_device, image)
+        .expect("the texture leaves UNDEFINED");
+    host_device
+        .release_to_foreign(
+            image,
+            VulkanLayout::GENERAL.as_vk(),
+            THE_LAYOUT_THE_ENGINE_PUBLISHED.as_vk(),
+        )
+        .expect("the texture is released in the layout it is published in");
+}
+
 /// `None`, with the skip line printed, where the engine's device exports no
 /// timeline semaphore or its GPU has no Vulkan Video encode.
 fn an_engine_texture_on_the_encode_device() -> Option<AnEngineTextureOnTheEncodeDevice> {
@@ -249,6 +267,7 @@ fn an_engine_texture_on_the_encode_device() -> Option<AnEngineTextureOnTheEncode
             .with_usage(TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC),
     )
     .expect("an OPAQUE_FD texture");
+    leave_the_texture_in_the_layout_it_is_published_in(&host_device, &exported);
     let texture = the_texture_imported_onto(consumer_device, &exported);
     let produce_done = HostVulkanTimelineSemaphore::new_exportable(host_device.device(), 0)
         .expect("an exportable produce_done timeline");
@@ -511,60 +530,75 @@ fn an_engine_texture_made_for(
     (exported, Arc::new(imported))
 }
 
-/// A texture of a format the encoder does not read, one made without `SAMPLED`
-/// usage and one published in a layout no producer leaves it in are refused by
-/// name. The encoder's pictures are larger than every one of them, so one it
-/// did not refuse as such it refuses as too small, before the GPU has any work.
+/// Hand `frame` to an encoder on its device whose pictures are larger than the
+/// frame's texture, so one it did not refuse for `named` it refuses as too
+/// small, before the GPU has any work.
+fn assert_the_frame_is_refused_naming(
+    on_the_device: &AnEngineTextureOnTheEncodeDevice,
+    frame: RgbaTextureProducedInAnotherProcess,
+    named: &str,
+) {
+    let mut encoder = h264_encoder_on(&on_the_device.encode_device, SIDE * 2);
+    let refusal = encoder
+        .submit_rgba_texture_produced_in_another_process(frame, Some(TIMESTAMP_NS))
+        .expect_err("the conversion cannot read the texture");
+    assert!(
+        matches!(&refusal.why, VideoError::Configuration(why) if why.contains(named))
+            && refusal.still_read_by_the_gpu.is_none(),
+        "{named}: {refusal:?}"
+    );
+    assert_eq!(encoder.frames_in_flight(), 0);
+}
+
 #[test]
-fn a_texture_the_conversion_cannot_read_is_refused_by_name() {
+fn a_texture_of_a_format_the_conversion_does_not_read_is_refused() {
     let Some(on_the_device) = an_engine_texture_on_the_encode_device() else {
         return;
     };
-    let mut encoder = h264_encoder_on(&on_the_device.encode_device, SIDE * 2);
-    let (_exported_float, float_texture) = an_engine_texture_made_for(
+    let (_exported, texture) = an_engine_texture_made_for(
         &on_the_device,
         TextureFormat::Rgba16Float,
         TextureUsages::TEXTURE_BINDING,
     );
-    let (_exported_unsampled, unsampled_texture) = an_engine_texture_made_for(
+    let frame = RgbaTextureProducedInAnotherProcess {
+        texture,
+        ..on_the_device.frame_naming(0)
+    };
+    assert_the_frame_is_refused_naming(&on_the_device, frame, "rgba16_float");
+}
+
+#[test]
+fn a_texture_made_without_sampled_usage_is_refused() {
+    let Some(on_the_device) = an_engine_texture_on_the_encode_device() else {
+        return;
+    };
+    let (_exported, texture) = an_engine_texture_made_for(
         &on_the_device,
         TextureFormat::Bgra8Unorm,
         TextureUsages::COPY_SRC,
     );
-    let frames = [
-        (
-            "rgba16_float",
-            RgbaTextureProducedInAnotherProcess {
-                texture: float_texture,
-                ..on_the_device.frame_naming(0)
-            },
-        ),
-        (
-            "without SAMPLED usage",
-            RgbaTextureProducedInAnotherProcess {
-                texture: unsampled_texture,
-                ..on_the_device.frame_naming(0)
-            },
-        ),
-        (
-            "published in layout 12345",
-            RgbaTextureProducedInAnotherProcess {
-                published_layout: VulkanLayout(12345),
-                ..on_the_device.frame_naming(0)
-            },
-        ),
-    ];
-    for (named, frame) in frames {
-        let refusal = encoder
-            .submit_rgba_texture_produced_in_another_process(frame, Some(TIMESTAMP_NS))
-            .expect_err("the conversion cannot read the texture");
-        assert!(
-            matches!(&refusal.why, VideoError::Configuration(why) if why.contains(named))
-                && refusal.still_read_by_the_gpu.is_none(),
-            "{named}: {refusal:?}"
-        );
+    let frame = RgbaTextureProducedInAnotherProcess {
+        texture,
+        ..on_the_device.frame_naming(0)
+    };
+    assert_the_frame_is_refused_naming(&on_the_device, frame, "without SAMPLED usage");
+}
+
+#[test]
+fn a_texture_published_in_a_layout_no_producer_leaves_it_in_is_refused() {
+    let Some(on_the_device) = an_engine_texture_on_the_encode_device() else {
+        return;
+    };
+    for (published_layout, named) in [
+        (VulkanLayout(12345), "published in layout 12345"),
+        (VulkanLayout::UNDEFINED, "UNDEFINED"),
+    ] {
+        let frame = RgbaTextureProducedInAnotherProcess {
+            published_layout,
+            ..on_the_device.frame_naming(0)
+        };
+        assert_the_frame_is_refused_naming(&on_the_device, frame, named);
     }
-    assert_eq!(encoder.frames_in_flight(), 0);
 }
 
 #[test]

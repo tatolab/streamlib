@@ -603,7 +603,9 @@ fn the_sampled_layout_of_a_source_published_in(
     VideoError,
 > {
     let rgba_image_layout = SampledImageReadLayout::to_read_an_image_published_in(published_layout)
-        .map_err(|refusal| VideoError::Rhi(format!("{refusing_entry_point}: {refusal}")))?;
+        .map_err(|refusal| {
+            VideoError::Configuration(format!("{refusing_entry_point}: {refusal}"))
+        })?;
     if !LAYOUTS_A_TEXTURE_THE_ENCODER_READS_IS_PUBLISHED_IN.contains(&published_layout) {
         return Err(VideoError::Configuration(format!(
             "{refusing_entry_point}: no texture the encoder reads is published in layout {}",

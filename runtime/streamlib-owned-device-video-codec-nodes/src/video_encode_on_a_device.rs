@@ -290,6 +290,12 @@ impl VideoEncodeOnADevice {
             finished,
             first_frame_the_gpu_still_holds,
         );
+        // Read before the encoder lets go: a copy landing in between keeps its
+        // surface checked out until the next call, never checked in while the
+        // encoder still holds the pixel buffer.
+        let a_copy_is_still_on_the_gpu = session
+            .encoder
+            .the_last_pixel_buffer_copy_is_still_on_the_gpu();
         session
             .encoder
             .let_go_of_the_pixel_buffer_once_its_copy_landed();
@@ -297,9 +303,7 @@ impl VideoEncodeOnADevice {
             .let_go_of_the_pixel_buffers_once_their_copies_landed(
                 self.node.node_type_name,
                 &self.surface_share_connection,
-                session
-                    .encoder
-                    .the_last_pixel_buffer_copy_is_still_on_the_gpu(),
+                a_copy_is_still_on_the_gpu,
             );
     }
 

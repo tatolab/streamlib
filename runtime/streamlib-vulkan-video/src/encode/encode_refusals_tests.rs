@@ -10,7 +10,6 @@
 use std::time::{Duration, Instant};
 
 use streamlib_consumer_rhi::{SampledImageReadLayout, VulkanLayout};
-use vulkanalia::prelude::v1_4::*;
 
 use crate::hardware_test_codec_device::owned_video_encode_device_on_the_first_gpu;
 use crate::{Codec, FrameType, SimpleEncoder, VideoError};
@@ -134,17 +133,9 @@ fn a_slot_freed_after_the_queue_refused_even_its_signal_waits_for_nothing_never_
         encoder.wait_for_every_encode_in_flight_at_most(LONGEST_THE_NEXT_FRAME_IS_WAITED_FOR);
     let encoded = finished.len() == 1 && finished[0].outcome.is_ok();
     if !encoded {
-        // Release whatever waits on the timeline, so the failure ends.
-        let past_every_value = vk::SemaphoreSignalInfo::builder()
-            .semaphore(
-                encoder
-                    .the_encodes_in_flight()
-                    .expect("a ring")
-                    .encoded_at(0)
-                    .timeline,
-            )
-            .value(1 << 32);
-        let _ = unsafe { codec_device.device().signal_semaphore(&past_every_value) };
+        // The GPU may wait for ever for the timeline this frame waits on, and
+        // still use the encoder: nothing of it is destroyed.
+        std::mem::forget(encoder);
     }
     assert!(
         encoded,
