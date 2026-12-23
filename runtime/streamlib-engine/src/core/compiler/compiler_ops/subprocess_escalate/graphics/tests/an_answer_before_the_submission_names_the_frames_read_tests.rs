@@ -21,12 +21,13 @@ use super::frame_programs_on_the_beat_compiled_at_one_point_tests::{
 use super::retained_frame_program_under_test::{
     HelperDeclaringPrograms, RED, a_camera_frame_painted, refusal_of,
 };
-use super::*;
 use crate::core::compiler::compiler_ops::subprocess_bridge::FrameProgramWorkerUnderTest;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseFrameProgramRetained, EscalateResponseGpuPoolSlotFrame,
 };
-use crate::core::context::{ClaimsOfOneFrame, SurfaceClaimedAgainstProducerReuse};
+use crate::core::context::{
+    ClaimsOfOneFrame, PooledTextureHandle, SurfaceClaimedAgainstProducerReuse,
+};
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
 use crate::iceoryx2::{FrameProgramTickAnswered, FrameProgramTickRefusal};
 
@@ -42,14 +43,15 @@ struct ReaderAcrossRatesOnTheBeat {
     /// The frame the reader read in its first two ticks.
     first_frame_id: String,
     project: ProjectWithNodesOnTheBeat,
-    _seen: crate::core::context::PooledTextureHandle,
+    _seen: PooledTextureHandle,
     _worker: FrameProgramWorkerUnderTest,
     _live_service: LiveSurfaceShareServiceForATest,
 }
 
 impl ReaderAcrossRatesOnTheBeat {
     /// The two members, each ticked twice, the reader over the camera's first
-    /// frame.
+    /// frame. The GPU's budget follows no clock here, so a frame not ready is
+    /// read as on a free clock.
     fn having_read_a_first_frame() -> Self {
         let project = ProjectWithNodesOnTheBeat::stepping(&[("a_reading", 0), ("b_held", 0)]);
         let live_service = LiveSurfaceShareServiceForATest::wired_into(&project.gpu);
