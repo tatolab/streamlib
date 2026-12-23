@@ -17,9 +17,9 @@ use super::super::handle_lifecycle::{
 };
 use std::collections::HashMap;
 
-use super::copy_made_of_a_version::CopyMadeOfAVersion;
 use super::frame_program_declared::extent_the_rule_comes_to;
 use super::frame_program_resolved::ImportedFrameOfATick;
+use super::what_a_copy_holds::WhatACopyHolds;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestExportedTexture, EscalateRequestExtent, EscalateRequestExtentRule,
     EscalateRequestFrameProgramResource, EscalateRequestHistoryView, EscalateRequestImportedKind,
@@ -65,8 +65,8 @@ pub(super) struct FrameCopiedToBeSampled {
     pub(super) resource: u32,
     pub(super) frame_surface_id: String,
     pub(super) texture_surface_id: String,
-    /// The copy an earlier tick made of the same version, if any.
-    pub(super) made: CopyMadeOfAVersion,
+    /// What the texture holds from an earlier tick.
+    pub(super) holds: WhatACopyHolds,
 }
 
 /// The surface one resource of a list names this tick: a surface id, or
@@ -549,7 +549,7 @@ pub(super) fn resolve_the_resources_of_a_list(
                             resource: imported.resource,
                             frame_surface_id: imported.surface_id.clone(),
                             texture_surface_id: held.current_handle_id.clone(),
-                            made: copy.made.clone(),
+                            holds: copy.holds.clone(),
                         });
                         (
                             held.current_handle_id,

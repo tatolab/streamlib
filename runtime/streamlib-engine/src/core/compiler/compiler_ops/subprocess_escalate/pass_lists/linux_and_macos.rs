@@ -11,7 +11,6 @@ use super::super::milliseconds_of;
 use super::super::surface_bound_kernel_binding::{
     TexturesResolvedOnce, publish_bound_surface_layouts_to_surface_share,
 };
-use super::copy_made_of_a_version::CopyHoldingAVersion;
 use super::frame_program_declared::{TemporalHistoryFallback, WhenNeverWritten};
 use super::frame_program_resolved::{
     FrameProgramResolved, FrameProgramTick, PassKindResolvedOnce, PassValuesForOneTick, refused_in,
@@ -29,6 +28,7 @@ use super::resources_of_a_list::{
 use super::selector_choices_of_a_tick::set_each_selector_to_its_choice_this_tick;
 use super::tick_answered_at_its_collection::TickToAnswerAtItsCollection;
 use super::tick_in_flight::TickInFlight;
+use super::what_a_copy_holds::FrameCopied;
 use super::what_a_runs_reply_names::{
     ExportedFrameOfATick, exported_frames_of, tensor_completions_of_a_run,
     value_on_the_texture_left_as,
@@ -572,7 +572,7 @@ pub(super) fn run_one_tick(
     let mut passes_run = Vec::with_capacity(resolved_passes.len());
     let mut copies_made_this_tick = Vec::with_capacity(resources.frames_copied_first.len());
     for copied in &resources.frames_copied_first {
-        let holds_now = CopyHoldingAVersion::of(
+        let to_be_copied = FrameCopied::now(
             host_gpu_context,
             &copied.frame_surface_id,
             &copied.texture_surface_id,
@@ -588,10 +588,10 @@ pub(super) fn run_one_tick(
                     .is_a_pixel_buffer_handed_out_as_a_raw_handle(surface_id),
             }
         };
-        if copied.made.is(&holds_now) && !is_written_through_a_raw_handle() {
+        if copied.holds.is(&to_be_copied) && !is_written_through_a_raw_handle() {
             continue;
         }
-        copies_made_this_tick.push((copied.made.clone(), holds_now));
+        copies_made_this_tick.push((copied.holds.clone(), to_be_copied));
         declare_a_copy(
             host_gpu_context,
             &copied.frame_surface_id,
@@ -813,8 +813,8 @@ pub(super) fn run_one_tick(
     }
     drop(helper_buffers);
     tick_in_flight.submitted();
-    for (made, holds_now) in copies_made_this_tick {
-        made.note(holds_now);
+    for (holds, copied) in copies_made_this_tick {
+        holds.note(copied);
     }
     {
         // Flipped once the frame writing it is submitted: the next frame

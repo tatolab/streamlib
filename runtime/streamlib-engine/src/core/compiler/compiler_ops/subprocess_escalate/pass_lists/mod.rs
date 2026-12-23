@@ -4,8 +4,6 @@
 //! The frame programs a helper process records its GPU work through: lists of
 //! draws, dispatches, copies and mip-chain fills, one list one submission.
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-mod copy_made_of_a_version;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod copy_pass_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -50,6 +48,8 @@ pub(super) mod tick_test_hooks;
 mod transients_sharing_a_texture;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod transients_sharing_a_texture_tests;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod what_a_copy_holds;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod what_a_runs_reply_names;
 #[cfg(any(target_os = "linux", target_os = "macos"))]

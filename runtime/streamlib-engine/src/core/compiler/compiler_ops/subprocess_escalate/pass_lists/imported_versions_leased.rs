@@ -31,7 +31,6 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use super::copy_made_of_a_version::CopyMadeOfAVersion;
 use super::resources_of_a_list::ResourceKnownAtDeclaration;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionSignaled;
 use crate::core::context::{
@@ -92,9 +91,6 @@ pub(super) struct ImportedVersionNamedByOneSlot {
     /// a pixel buffer or a texture not created to be sampled; `None` for a
     /// frame read as it is.
     pub(super) sampled_from_a_copy_of: Option<(u32, u32)>,
-    /// Where a tick that ran copied the frame, shared by every tick naming the
-    /// version, so an unchanged frame is copied once rather than once per tick.
-    pub(super) copied_into: CopyMadeOfAVersion,
 }
 
 /// A version one imported slot was handed while the GPU still wrote it, and
@@ -236,7 +232,6 @@ impl ImportedVersionsLeasedByEachSlot {
                         surface_id,
                         lease: Arc::new(claim),
                         sampled_from_a_copy_of,
-                        copied_into: CopyMadeOfAVersion::default(),
                     })
                 }
             }
