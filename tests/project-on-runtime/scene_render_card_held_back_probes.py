@@ -142,8 +142,12 @@ def PlaysAVideoWithOneFrameHeldBack(
         video.write(TextureToWrite.of_texture(program.exported(video_ring), ColorInfo()), timestamp_ns=timestamp_ns)
 
     def ms_until_the_gpu_painted_it(since: float) -> float:
+        """A pixel is read, since a lock by itself waits for nothing the GPU does."""
         painted.lock(read_only=True)
-        painted.unlock()
+        try:
+            painted.as_numpy()[0, 0].tolist()
+        finally:
+            painted.unlock()
         return (time.monotonic() - since) * 1000.0
 
     def steps_that_take_the_held_time() -> int:
