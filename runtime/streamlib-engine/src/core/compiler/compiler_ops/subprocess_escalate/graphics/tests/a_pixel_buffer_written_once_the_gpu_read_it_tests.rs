@@ -6,7 +6,8 @@
 //! the helper's wait for those reads, which its write of the pixel buffer
 //! sends first, is answered only once the GPU has copied; an engine
 //! write-back into the pixel buffer lands only after the copy too. A tick of
-//! a retained program copying out of one is still answered once copied.
+//! a retained program copying out of one is answered at its submit as well,
+//! unless it reads more pixel buffers than its answer names.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,8 +20,11 @@ use super::retained_frame_program_under_test::{
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestWaitForTheGpuReadsOfAPixelBuffer;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseFrameProgramRetained;
 use crate::core::context::SurfaceExportStagingResidency;
-use crate::iceoryx2::FrameProgramTickOutcome;
+use crate::iceoryx2::{
+    FRAME_PROGRAM_ANSWER_PIXEL_BUFFERS_READ, FrameProgramTickAnswered, FrameProgramTickOutcome,
+};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const SIDE: u32 = 64;
@@ -362,55 +366,185 @@ fn a_write_back_into_a_pixel_buffer_lands_only_after_a_copy_out_of_it_held_back_
     }
 }
 
-/// A tick of a retained program copying out of a pixel buffer is still
-/// answered only once copied: its answer names no pixel buffers, so the
-/// helper could not order its next write of the pixel buffer after the copy.
-///
-/// Mental-revert: take a tick's answer as naming the pixel buffers it reads,
-/// and the tick held back is answered at its submit.
-#[test]
-fn a_retained_programs_tick_copying_out_of_a_pixel_buffer_is_answered_only_once_copied() {
-    let helper = HelperDeclaringPrograms::of_the_node("pixel_buffer_copier");
-    let (picture, _) = picture_whose_writes_signal(&helper.sandbox, "picture-a-tick-fills");
-    let (pixel_buffer_frame_id, _pixel_buffer) = helper
-        .sandbox
-        .host_inner()
-        .acquire_pixel_buffer(SIDE, SIDE, PixelFormat::Rgba32)
-        .expect("a pixel buffer the picture is filled from");
-    let kept = helper.declare_ok(a_program(
-        "pixel buffer copier",
-        vec![
-            a_surface(&pixel_buffer_frame_id.to_string()),
-            a_surface("picture-a-tick-fills"),
-        ],
-        vec![a_copy(0, 1, None)],
-        Vec::new(),
-    ));
+/// A retained program copying each of `COPIES` pixel buffers into a picture of
+/// its own, whose writes signal.
+struct AProgramCopyingOutOfPixelBuffers<const COPIES: usize> {
+    helper: HelperDeclaringPrograms,
+    filled: [APictureFilledFromAPixelBuffer; COPIES],
+    kept: EscalateResponseFrameProgramRetained,
+    host_device: Arc<crate::vulkan::rhi::HostVulkanDevice>,
+    gate: Arc<HostVulkanTimelineSemaphore>,
+}
 
-    let host_device = Arc::clone(&helper.sandbox.host_inner().device().inner);
-    let gate = Arc::new(
-        HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
-    );
-    helper
-        .sandbox
-        .host_inner()
-        .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
-    let (answered_while_held_back, once_let_go) = answered_while_held_back_or_once_let_go(
-        &host_device,
-        &gate,
+impl<const COPIES: usize> AProgramCopyingOutOfPixelBuffers<COPIES> {
+    /// The program of the node `node`, whose resources are each pixel buffer
+    /// in turn and then each picture, declared and never run.
+    fn declared(node: &str) -> Self {
+        let helper = HelperDeclaringPrograms::of_the_node(node);
+        let picture_surface_id = |copy: usize| format!("{node}-picture-{copy}");
+        let filled = std::array::from_fn(|copy| {
+            APictureFilledFromAPixelBuffer::registered(&helper.sandbox, &picture_surface_id(copy))
+        });
+        let copies = u32::try_from(COPIES).expect("a few copies");
+        let kept = helper.declare_ok(a_program(
+            node,
+            filled
+                .iter()
+                .map(|filled| a_surface(&filled.pixel_buffer_surface_id))
+                .chain((0..COPIES).map(|copy| a_surface(&picture_surface_id(copy))))
+                .collect(),
+            (0..copies)
+                .map(|copy| a_copy(copy, copies + copy, None))
+                .collect(),
+            Vec::new(),
+        ));
+        let host_device = Arc::clone(&helper.sandbox.host_inner().device().inner);
+        let gate = Arc::new(
+            HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+        );
+        helper
+            .sandbox
+            .host_inner()
+            .hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+        Self {
+            helper,
+            filled,
+            kept,
+            host_device,
+            gate,
+        }
+    }
+
+    /// Run the program's first tick, the first pass list of the GPU, which is
+    /// held back.
+    fn tick(&self) -> FrameProgramTickAnswered {
+        self.helper.tick(&a_delta_of(&self.kept, 1))
+    }
+}
+
+/// A tick of a retained program copying out of a pixel buffer is answered at
+/// its submit while the GPU is held back, waiting on the GPU for nothing, and
+/// its answer names the pixel buffer by its place in the program's resources.
+///
+/// Red with a tick copying out of any pixel buffer waited on before its
+/// answer: nothing is answered while the GPU is held back. Red with the
+/// places left out of the answer: it names none.
+#[test]
+fn a_retained_programs_tick_copying_out_of_a_pixel_buffer_is_answered_at_its_submit() {
+    let program = AProgramCopyingOutOfPixelBuffers::<1>::declared("pixel_buffer_copier");
+    let host_gpu_context = program.helper.sandbox.host_inner();
+    let waits_before = host_gpu_context.counted_host_waits_on_gpu_work_count();
+    let (answered_while_held_back, _) = answered_while_held_back_or_once_let_go(
+        &program.host_device,
+        &program.gate,
         || {},
-        || helper.tick(&a_delta_of(&kept, 1)).outcome(),
+        || {
+            let answered = program.tick();
+            (
+                answered,
+                host_gpu_context.counted_host_waits_on_gpu_work_count() - waits_before,
+            )
+        },
     );
-    drop(picture);
+
+    let (answered, waited) =
+        answered_while_held_back.expect("the tick is answered while the GPU is held back");
+    assert_eq!(answered.outcome(), Some(FrameProgramTickOutcome::Submitted));
+    assert_eq!(waited, 0, "the tick waited on the GPU");
+    assert_eq!(
+        answered
+            .resources_of_the_pixel_buffers_read_after_the_answer()
+            .collect::<Vec<_>>(),
+        vec![0],
+        "the pixel buffer the GPU reads after the answer"
+    );
+}
+
+/// The helper's wait for the GPU's reads of a pixel buffer, sent once a tick
+/// copying out of it was answered at its submit, is answered only once the GPU
+/// has copied; a write after it lands behind the copy, whose picture holds what
+/// the pixel buffer held before.
+///
+/// Red with the tick's read of the pixel buffer left unnoted: the wait is
+/// answered while the copy is held back, and the write lands ahead of it.
+#[test]
+fn a_write_of_a_pixel_buffer_a_tick_still_reads_waits_for_its_copy() {
+    let program = AProgramCopyingOutOfPixelBuffers::<1>::declared("pixel_buffer_rewriter");
+    let [filled] = &program.filled;
+    filled.stamp_every_byte_of_the_pixel_buffer(COPIED_OUT);
+    let (waited_while_held_back, once_let_go) = answered_while_held_back_or_once_let_go(
+        &program.host_device,
+        &program.gate,
+        || {
+            assert_eq!(
+                program.tick().outcome(),
+                Some(FrameProgramTickOutcome::Submitted)
+            );
+        },
+        || {
+            let waited = answered(
+                &program.helper.sandbox,
+                &program.helper.registry,
+                filled.waiting_for_the_reads("rewritten-behind-a-tick"),
+            );
+            filled.stamp_every_byte_of_the_pixel_buffer(WRITTEN_BACK);
+            waited
+        },
+    );
+
+    assert!(
+        waited_while_held_back.is_none(),
+        "the wait was answered while the tick's copy was held back: {waited_while_held_back:?}"
+    );
+    assert!(
+        matches!(once_let_go, Some(EscalateResponse::Ok(_))),
+        "{once_let_go:?}"
+    );
+    let pixels_not_copied_out = every_pixel_of_a_texture_in(
+        &program.helper.sandbox,
+        filled.picture.texture(),
+        SIDE,
+        crate::core::rhi::TextureSourceLayout::General,
+    )
+    .as_chunks::<4>()
+    .0
+    .iter()
+    .filter(|pixel| pixel[0] != COPIED_OUT)
+    .count();
+    assert_eq!(
+        pixels_not_copied_out, 0,
+        "the tick's copy read bytes written after the wait"
+    );
+}
+
+/// A tick copying out of more pixel buffers than its answer names is answered
+/// once it is done, naming none.
+///
+/// Red with the count unchecked: the tick is answered at its submit, and the
+/// last pixel buffer's reader is never named.
+#[test]
+fn a_tick_copying_out_of_more_pixel_buffers_than_an_answer_names_is_answered_once_copied() {
+    let program =
+        AProgramCopyingOutOfPixelBuffers::<{ FRAME_PROGRAM_ANSWER_PIXEL_BUFFERS_READ + 1 }>::declared(
+            "many_pixel_buffers_copier",
+        );
+    let (answered_while_held_back, once_let_go) = answered_while_held_back_or_once_let_go(
+        &program.host_device,
+        &program.gate,
+        || {},
+        || program.tick(),
+    );
 
     assert!(
         answered_while_held_back.is_none(),
-        "the tick copying out of a pixel buffer was answered while the GPU was held back: \
-         {answered_while_held_back:?}"
+        "the tick was answered while the GPU was held back: {answered_while_held_back:?}"
     );
+    let answered = once_let_go.expect("the tick is answered once the GPU is let go");
+    assert_eq!(answered.outcome(), Some(FrameProgramTickOutcome::Completed));
     assert_eq!(
-        once_let_go,
-        Some(Some(FrameProgramTickOutcome::Completed)),
-        "the tick was not answered once copied"
+        answered
+            .resources_of_the_pixel_buffers_read_after_the_answer()
+            .count(),
+        0
     );
 }

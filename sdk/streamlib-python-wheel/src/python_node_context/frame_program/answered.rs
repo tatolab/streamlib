@@ -28,6 +28,9 @@ use super::super::pass_list_textures::{
 use super::super::submission_split::{Exchanged, SubmissionSplit, milliseconds};
 use super::frame::{FrameNamedForAnImport, FramePending, FrameRan, FrameReadByOneImport};
 use super::handles::{DeclarationOfAProgram, PythonFrameProgramGpuTimes, extent_shifted};
+use super::pixel_buffers_read::{
+    TickReadingPixelBuffers, surface_ids_of_the_pixel_buffers_read_after,
+};
 use super::{
     FrameOneExportPublished, FrameProgramDeclared, FrameProgramState, FramesTheLatestFrameExported,
     HandleOfAnExportedFrame, PassNamesOfATick, PythonFrameProgram, TICKS_WHOSE_PASS_NAMES_ARE_KEPT,
@@ -214,7 +217,9 @@ impl PythonFrameProgram {
     /// stale or invalidated raises `FrameProgramRefused`. A frame that ran
     /// or was dropped leaves its values for the next frame; the GPU times an
     /// answer carries are handed over by the first frame that runs from it
-    /// on. Every write a tensor library made to a surface the program binds,
+    /// on. The pixel buffers an answer names the GPU reading after it are noted
+    /// for a CPU write of one to wait for, whatever became of the declaration
+    /// meanwhile. Every write a tensor library made to a surface the program binds,
     /// or a selector of it can choose, is ordered ahead of the tick first, as
     /// a pass list orders it ahead of its run.
     pub(super) fn run_a_frame(
@@ -224,7 +229,7 @@ impl PythonFrameProgram {
     ) -> PyResult<FrameRan> {
         let frame_number = crate::python_helper_scheduling_loop::the_frame_this_helper_runs()
             .map_or(0, std::num::NonZeroU64::get);
-        let (channel, delta, tick, bound_surface_handles) = {
+        let (channel, delta, tick, bound_surface_handles, resources_named_by, import_slots) = {
             let mut state = self.state.lock();
             let Some(declared) = state
                 .declared
@@ -255,6 +260,8 @@ impl PythonFrameProgram {
             let bound_surface_handles = Arc::clone(&declared.handles_each_frame_orders);
             let channel = Arc::clone(&declared.channel);
             let pass_names = Arc::clone(&declared.pass_names);
+            let resources_named_by = Arc::clone(&declared.resources_named_by);
+            let import_slots = Arc::clone(&declared.import_slots);
             state.ticks += 1;
             let tick = state.ticks;
             state
@@ -263,7 +270,14 @@ impl PythonFrameProgram {
             while state.pass_names_of_recent_ticks.len() > TICKS_WHOSE_PASS_NAMES_ARE_KEPT {
                 state.pass_names_of_recent_ticks.pop_front();
             }
-            (channel, delta, tick, bound_surface_handles)
+            (
+                channel,
+                delta,
+                tick,
+                bound_surface_handles,
+                resources_named_by,
+                import_slots,
+            )
         };
         order_tensor_device_writes_ahead_of_the_kernel(python, &bound_surface_handles)?;
         let (arena, imported) = (&pending.held.arena, &pending.imported);
@@ -273,7 +287,28 @@ impl PythonFrameProgram {
             })
         })
         .map_err(|failure| self.refused(format_args!("tick {tick} did not run: {failure}")))?;
+        let pixel_buffers_read = surface_ids_of_the_pixel_buffers_read_after(
+            &answered,
+            &resources_named_by,
+            &import_slots,
+            &pending.imported,
+        );
         let mut state = self.state.lock();
+        let completed_batches = state.batches_found_complete_by(&answered);
+        if !pixel_buffers_read.is_empty() {
+            state
+                .ticks_reading_pixel_buffers
+                .push(TickReadingPixelBuffers {
+                    tick,
+                    batch_number: answered.batch_number,
+                });
+        }
+        self.exchange_client()?
+            .note_the_pixel_buffers_a_tick_reads_after_its_answer(
+                answered.batch_number,
+                completed_batches,
+                pixel_buffers_read,
+            );
         let FrameProgramState {
             declared,
             pass_names_of_recent_ticks,

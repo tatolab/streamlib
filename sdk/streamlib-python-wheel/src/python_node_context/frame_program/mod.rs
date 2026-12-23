@@ -37,6 +37,9 @@ mod handles;
 #[cfg(test)]
 mod imports_read_tests;
 mod layout;
+mod pixel_buffers_read;
+#[cfg(test)]
+mod pixel_buffers_read_tests;
 #[cfg(test)]
 mod tests;
 
@@ -55,6 +58,8 @@ use super::pass_list::{PythonPassList, RecordedPass};
 use super::pass_list_textures::TextureTheEngineHoldsForAList;
 use crate::helper_process_frame_program_channel::HelperProcessFrameProgramChannel;
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
+
+use pixel_buffers_read::TickReadingPixelBuffers;
 
 pub(crate) use declaration::PythonFrameProgramDeclaration;
 pub(crate) use frame::PythonFrameProgramFrame;
@@ -169,7 +174,7 @@ pub(crate) struct FrameProgramDeclared {
     pub(crate) selectors: Vec<SelectorOfTheDeclaration>,
     pub(crate) enable_flags: Vec<String>,
     /// The stand-in of the import each imported slot of a delta reads.
-    pub(crate) import_slots: Vec<String>,
+    pub(crate) import_slots: Arc<[String]>,
     /// The frames named for each imported slot in the frames that ran since
     /// the one it read last, that one among them, the latest named last: a
     /// tick reads one of these.
@@ -177,7 +182,7 @@ pub(crate) struct FrameProgramDeclared {
     pub(crate) follows_an_extent: bool,
     pub(crate) pass_names: PassNames,
     /// What each resource of the declaration was named by, by its place.
-    pub(crate) resources_named_by: Vec<String>,
+    pub(crate) resources_named_by: Arc<[String]>,
     /// Each texture following the program's extent, by its stand-in, with
     /// the bits its extent shifts the program's right by.
     pub(crate) textures_following_the_extent: Vec<(String, u32)>,
@@ -233,6 +238,9 @@ pub(crate) struct FrameProgramState {
     pub(crate) declared: Option<FrameProgramDeclared>,
     pub(crate) ticks: u64,
     pub(crate) pass_names_of_recent_ticks: VecDeque<PassNamesOfATick>,
+    /// The ticks whose answer named pixel buffers the GPU reads after it,
+    /// until a later answer carries the tick's GPU time: it is complete then.
+    ticks_reading_pixel_buffers: Vec<TickReadingPixelBuffers>,
     pub(crate) latest_exported: FramesTheLatestFrameExported,
     /// An arena buffer no frame holds, which the next frame copies the held
     /// arena into rather than allocating one.
