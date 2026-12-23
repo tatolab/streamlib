@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use pyo3::prelude::*;
 use pyo3::types::{PyCFunction, PyDict, PyTuple};
-use streamlib::sdk::iceoryx2::{FrameProgramAnsweredGpuTime, FrameProgramTickOutcome};
+use streamlib::sdk::iceoryx2::{
+    FrameProgramAnsweredGpuTime, FrameProgramTickOutcome, FrameProgramTickRefusal,
+};
 
 use super::PythonFrameProgram;
 use super::imports_read_tests::let_the_source_acquire_a_generation;
@@ -267,46 +269,41 @@ for generation in (10, 9 + {ticks_reading}):
     );
 }
 
-/// A tick the engine ran before one with a lower tick number, as its batch
-/// number says, ends no read of the other by completing.
+/// A tick whose run is refused may have been submitted first, as one whose
+/// wait ran out is, and its answer names no pixel buffer: a write of each it
+/// named asks the parent to wait once. One refused before it ran leaves a
+/// write nothing to ask.
 ///
-/// Red with ticks compared by their tick number: the write of the pixel
-/// buffer tick 1 read asks nothing.
+/// Red with a refused run noting nothing: no write asks anything.
 #[test]
-fn a_tick_run_before_one_with_a_lower_tick_number_ends_no_read_of_it() {
-    let engine = StandInEngine::answering(|delta| {
-        let mut answer = answered(delta, FrameProgramTickOutcome::Submitted);
-        match delta.tick {
-            1 => {
-                answer.batch_number = 102;
-                answer.pixel_buffers_read_after_the_answer[0] = 2;
-            }
-            2 => {
-                answer.batch_number = 101;
-                answer.pixel_buffers_read_after_the_answer[0] = 0;
-            }
-            _ => {
-                answer.batch_number = 103;
-                answer.gpu_times[0] =
-                    FrameProgramAnsweredGpuTime::of_the_whole_tick(2, 1_000_000, 0);
-                answer.gpu_times_count = 1;
-            }
-        }
-        answer
-    });
-    run_with_writes_of_pixel_buffers(
-        &engine,
-        &format!(
-            r#"
-for _ in range(3):
+fn a_write_of_a_pixel_buffer_a_refused_run_named_waits_for_the_engine_once() {
+    for (refusal, waits) in [
+        (FrameProgramTickRefusal::RunRefused, 1),
+        (FrameProgramTickRefusal::ImportedFrameRetired, 0),
+    ] {
+        let engine = StandInEngine::answering(move |delta| {
+            answered(delta, FrameProgramTickOutcome::Refused).refusing(refusal, None, None)
+        });
+        run_with_writes_of_pixel_buffers(
+            &engine,
+            &format!(
+                r#"
+def run_a_frame():
     with program.frame() as frame:
         frame.import_frame(camera, "{A_FRAME_THIS_HELPER_READ}")
-assert waits_a_write_asks("{A_FRAME_THIS_HELPER_READ}") == [], "tick 2 completed"
-asked = waits_a_write_asks("cpu-pixels")
-assert asked == [("wait_for_the_gpu_reads_of_a_pixel_buffer", "cpu-pixels")], asked
+
+refused = raised(run_a_frame)
+assert isinstance(refused, FrameProgramRefused), repr(refused)
+for surface_id in ("cpu-pixels", "{A_FRAME_THIS_HELPER_READ}"):
+    asked = waits_a_write_asks(surface_id)
+    assert asked == [
+        ("wait_for_the_gpu_reads_of_a_pixel_buffer", surface_id)
+    ] * {waits}, asked
+    assert waits_a_write_asks(surface_id) == [], "the reads were waited for"
 "#
-        ),
-    );
+            ),
+        );
+    }
 }
 
 /// A tick the engine never answered may still copy out of what it named, so a

@@ -302,6 +302,32 @@ fn a_refused_wait_raises_and_the_next_write_asks_again() {
     });
 }
 
+/// A list whose round trip raises, refused or given up on, may run on the GPU
+/// all the same: a write of the pixel buffer it copies out of waits for the
+/// engine, once.
+///
+/// Mental-revert: leave with the error before anything is noted, and the write
+/// asks nothing.
+#[test]
+fn a_write_after_a_list_whose_round_trip_raised_waits_for_the_engine_once() {
+    Python::initialize();
+    Python::attach(|python| {
+        let helper = AHelperCopyingOutOfAPixelBuffer::answered_with(python, Vec::new());
+        let copy =
+            copy_pass_wire_entry(python, PIXEL_BUFFER, TEXTURE, None).expect("a copy's wire entry");
+        helper
+            .client
+            .run_one_pass(python, &copy)
+            .expect_err("the parent has no reply to answer with");
+        for _ in 0..2 {
+            helper
+                .write_the_pixel_buffer(python)
+                .expect("the write goes ahead");
+        }
+        assert_eq!(helper.waits_asked(python).len(), 1);
+    });
+}
+
 /// A one-shot list is numbered 5 and a tick 6, both copying out of one pixel
 /// buffer, and the tick, submitted first, completes first: the write still
 /// waits for the list, whichever answer was noted first, and asks nothing once

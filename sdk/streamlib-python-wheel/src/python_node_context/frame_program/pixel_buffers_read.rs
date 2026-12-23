@@ -49,7 +49,8 @@ pub(super) fn surface_ids_of_the_pixel_buffers_read_after(
         .collect()
 }
 
-/// The surface id of everything a tick never answered may have read: each
+/// The surface id of everything a tick may have read whose reads no answer
+/// named, as it was never answered or its run was refused: each
 /// resource its declaration named by `resources_named_by`, but for the
 /// stand-ins `import_slots` holds, in whose place comes the frame this tick
 /// named in `frame_of_each_import`.
@@ -84,8 +85,9 @@ impl FrameProgramState {
     /// The latest batch, of the ticks kept, whose own GPU time `answered`
     /// carries, that tick and those numbered before it kept no longer. A tick
     /// not kept says nothing of the others: one that submitted nothing is
-    /// named complete at once. Batches are compared by their number, the order
-    /// the engine ran them in, which ticks sent from two threads may not follow.
+    /// named complete at once. It is the batch's number that is answered, as it
+    /// orders the ticks of every program of this helper, whose reads end with it
+    /// too; a tick's own number orders its program's alone.
     pub(super) fn latest_batch_found_complete_by(
         &mut self,
         answered: &FrameProgramTickAnswered,

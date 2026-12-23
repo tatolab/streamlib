@@ -104,12 +104,18 @@ impl HelperProcessGpuExchangeClient {
             );
     }
 
-    /// Note that a tick the engine never answered named each of `surface_ids`:
-    /// the next CPU write of one that is a pixel buffer waits for the copies
-    /// the engine may have started.
-    pub(crate) fn note_the_surfaces_a_tick_never_answered_named(&self, surface_ids: Vec<String>) {
+    /// Note that a tick the engine never answered, or refused once it may have
+    /// submitted it, named each of `surface_ids`: the next CPU write of one that
+    /// is a pixel buffer waits for the copies the engine may have started.
+    pub(crate) fn note_the_surfaces_of_a_tick_no_answer_named_the_reads_of(
+        &self,
+        surface_ids: Vec<String>,
+    ) {
         self.pixel_buffer_reads_of_this_helpers_lists
-            .note_a_tick_never_answered(surface_ids);
+            .note_a_run_no_answer_named_the_reads_of(
+                EngineThreadRunningABatch::FrameProgramWorker,
+                surface_ids,
+            );
     }
 
     /// How many pixel buffers this helper keeps with the batch reading each.

@@ -331,17 +331,25 @@ impl PythonFrameProgram {
                 channel.run_a_tick(|written| delta.write_into(written, tick, arena, imported))
             })
         });
+        // A run may be refused after its submission, as by a wait that runs
+        // out, and its answer then names no pixel buffer the GPU still reads.
+        let may_read_what_no_answer_names = match &ran {
+            Ok((answered, _)) => answered.refusal() == Some(FrameProgramTickRefusal::RunRefused),
+            Err(_) => true,
+        };
+        if may_read_what_no_answer_names {
+            self.exchange_client()?
+                .note_the_surfaces_of_a_tick_no_answer_named_the_reads_of(
+                    surface_ids_a_tick_may_have_read(
+                        &resources_named_by,
+                        &import_slots,
+                        &pending.imported,
+                    ),
+                );
+        }
         let (answered, exchanged) = match ran {
             Ok(ran) => ran,
             Err(failure) => {
-                self.exchange_client()?
-                    .note_the_surfaces_a_tick_never_answered_named(
-                        surface_ids_a_tick_may_have_read(
-                            &resources_named_by,
-                            &import_slots,
-                            &pending.imported,
-                        ),
-                    );
                 self.note_the_frames_of_a_tick_never_answered(
                     &pending.declared_in,
                     pending.imported,

@@ -22,10 +22,11 @@ use pyo3::types::PyDict;
 
 use super::escalate_round_trip_waiting_on_the_gpu_to_parent;
 
-/// The batch noted for the reads of a tick never answered, whose number this
-/// helper was not told: past every batch the engine numbers, so no answer names
-/// it or one past it completed, and only a wait ends it.
-const THE_BATCH_OF_A_TICK_NEVER_ANSWERED: u64 = u64::MAX;
+/// The batch noted for a one-shot list or a tick that may run, or have run, on
+/// the GPU though no answer named what it reads, nor the number it ran under:
+/// past every batch the engine numbers, so no answer names it or one past it
+/// completed, and only a wait ends it.
+const THE_BATCH_OF_A_RUN_NO_ANSWER_NAMED_THE_READS_OF: u64 = u64::MAX;
 
 /// The pixel buffers a helper keeps the batches reading each of, at most: a
 /// queue writing no timestamps never says that a program's batch completed.
@@ -185,14 +186,24 @@ impl PixelBufferReadsOfThisHelpersLists {
         }
     }
 
-    /// Note that a tick the engine never answered named each of `surface_ids`,
-    /// so it may copy out of any that is a pixel buffer. The wait a write asks
-    /// for covers the copies the engine has submitted by then, and not one of a
-    /// tick it has yet to submit.
-    pub(crate) fn note_a_tick_never_answered(&self, surface_ids: Vec<String>) {
+    /// Note that a one-shot list or a tick of `thread` named each of
+    /// `surface_ids`, and that no answer says which it reads: it was never
+    /// answered, or refused, which it may be after its submission. It may copy
+    /// out of any that is a pixel buffer.
+    ///
+    /// The wait a write then asks for runs on the escalate worker. It comes
+    /// there behind every one-shot list sent before it, so it covers the copies
+    /// of one never answered whether or not it had been submitted. Of a tick it
+    /// covers the copies submitted by then, and not one the engine has yet to
+    /// submit.
+    pub(crate) fn note_a_run_no_answer_named_the_reads_of(
+        &self,
+        thread: EngineThreadRunningABatch,
+        surface_ids: Vec<String>,
+    ) {
         self.note_an_answer(
-            EngineThreadRunningABatch::FrameProgramWorker,
-            Some(THE_BATCH_OF_A_TICK_NEVER_ANSWERED),
+            thread,
+            Some(THE_BATCH_OF_A_RUN_NO_ANSWER_NAMED_THE_READS_OF),
             [],
             surface_ids,
         );
