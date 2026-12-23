@@ -639,9 +639,9 @@ fn ozone_platform_of_this_host() -> &'static str {
     if the_x_display_takes_a_connection(None) {
         return "x11";
     }
-    if let Some(display) = std::env::var_os("DISPLAY") {
+    if let Some(x_display) = std::env::var_os("DISPLAY") {
         tracing::warn!(
-            display = %display.display(),
+            display = %x_display.display(),
             xauthority = ?std::env::var_os("XAUTHORITY"),
             "the X display takes no connection, so the browser host runs without a display"
         );
