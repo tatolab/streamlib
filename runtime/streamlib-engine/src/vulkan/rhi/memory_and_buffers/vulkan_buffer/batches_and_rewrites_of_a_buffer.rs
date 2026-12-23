@@ -26,8 +26,10 @@ pub(crate) struct BatchesAndRewritesOfABuffer {
 
 #[derive(Default)]
 struct BatchesAndRewritesNoted {
-    /// What covers every batch that bound the buffer and may still run;
-    /// `None` once a rewrite saw them all complete.
+    /// What covers every batch that bound the buffer; `None` before the first.
+    /// Kept once they complete: the host having waited for them does not make
+    /// what they wrote visible to a batch on another queue, which waits on them
+    /// itself, and a wait for what has completed returns at once.
     batches_binding_it: Option<GpuQueueSubmissionsSnapshot>,
     /// Each rewrite under way, by the surface id its helper names the buffer
     /// by, which the helper's own record keeps until the rewrite ends.
@@ -66,15 +68,6 @@ impl BatchesAndRewritesOfABuffer {
             noted.rewritten_as.push(Arc::downgrade(surface_id));
         }
         noted.batches_binding_it
-    }
-
-    /// Note that `seen_complete`, the batches binding the buffer, have
-    /// completed; one noted since is kept.
-    pub(crate) fn note_the_batches_completed(&self, seen_complete: &GpuQueueSubmissionsSnapshot) {
-        let mut noted = self.noted.lock();
-        if noted.batches_binding_it.as_ref() == Some(seen_complete) {
-            noted.batches_binding_it = None;
-        }
     }
 
     /// Whether any helper's rewrite of the buffer is under way.

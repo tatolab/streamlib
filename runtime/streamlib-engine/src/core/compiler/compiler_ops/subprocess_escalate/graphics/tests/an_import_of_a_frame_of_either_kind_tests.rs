@@ -203,6 +203,47 @@ fn one_import_takes_a_pixel_buffer_in_one_frame_and_a_texture_in_the_next() {
     );
 }
 
+/// A pixel buffer an import samples for several ticks is copied by the first of
+/// them alone, and by the next tick naming it once another frame was read in
+/// between; every tick samples its pixels.
+///
+/// Red with each tick copying the frame it names: the second tick's answer
+/// names a pixel buffer the GPU reads after it. Red with a copy taken for the
+/// one of any version: the third tick samples the frame before.
+#[test]
+fn a_pixel_buffer_named_for_several_ticks_is_copied_once() {
+    let mut reader = AReaderBesideANodeHandingOnPixelBuffers::of_the_node("slow_source_reader");
+    let _seen = picture_whose_writes_signal(&reader.helper.sandbox, "slow-source-seen");
+    let program =
+        reader.a_program_inverting_an_import_into("slow-source-seen", &["texture_binding"]);
+    let green = reader.a_pixel_buffer_of(GREEN_RGBA);
+    let blue = reader.a_pixel_buffer_of(BLUE_RGBA);
+
+    for (tick, frame, copies, inverted) in [
+        (1, green, true, MAGENTA_RGBA),
+        (2, green, false, MAGENTA_RGBA),
+        (3, blue, true, YELLOW_RGBA),
+        (4, green, true, MAGENTA_RGBA),
+        (5, green, false, MAGENTA_RGBA),
+    ] {
+        let answered = reader
+            .helper
+            .tick_ran(&a_delta_importing(&program, tick, frame));
+        assert_eq!(
+            answered
+                .resources_of_the_pixel_buffers_read_after_the_answer()
+                .collect::<Vec<_>>(),
+            if copies { vec![0] } else { vec![] },
+            "the pixel buffers tick {tick} copies"
+        );
+        reader.helper.assert_every_pixel_of_is(
+            "slow-source-seen",
+            inverted,
+            &format!("what tick {tick} names, inverted"),
+        );
+    }
+}
+
 /// An import of a pixel buffer, which a pass copies from, reads a pixel buffer
 /// in one frame and a texture in the next.
 ///
@@ -353,7 +394,18 @@ fn a_tick_sampling_an_imported_pixel_buffer_is_answered_once_it_is_submitted() {
         }
     }
 
-    let ticked = tick_with_the_rest_held(&held, 3, || sample(3), || ());
+    let of_a_new_picture = reader.a_pixel_buffer_of(GREEN_RGBA);
+    let ticked = tick_with_the_rest_held(
+        &held,
+        3,
+        || {
+            send_on_a_thread(
+                channel.clone(),
+                a_delta_importing(&program, 3, of_a_new_picture),
+            )
+        },
+        || (),
+    );
 
     assert!(
         !ticked.while_the_rest_was_held,

@@ -14,6 +14,7 @@ use super::super::graphics::{
 };
 use super::super::handle_lifecycle::{ComputeKernelHold, EscalateHandleRegistry};
 use super::super::surface_bound_kernel_binding::KernelBindingPlannedOverTheListsResources;
+use super::copy_made_of_a_version::CopyMadeOfAVersion;
 use super::frame_program_declared::{
     FrameProgramDeclared, PassDeclared, PassKindDeclared, SelectorDeclared,
     TemporalHistoryFallback, declared_frame_program_of, extent_the_rule_comes_to,
@@ -305,6 +306,7 @@ impl FrameProgramResolved {
                         mip_level_count: 1,
                         array_layer_count: 1,
                     },
+                    made: version.copied_into.clone(),
                 })
             }
             _ => None,
@@ -547,6 +549,8 @@ pub(in super::super) struct ImportedFrameOfATick {
 pub(in super::super) struct CopyAnImportIsReadFrom {
     pub(in super::super) held_under: String,
     pub(in super::super) descriptor: DeclaredTextureDescriptor,
+    /// The copy an earlier tick made of the same version, if any.
+    pub(in super::super) made: CopyMadeOfAVersion,
 }
 
 impl FrameProgramTick<'_> {

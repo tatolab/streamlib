@@ -31,6 +31,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use super::copy_made_of_a_version::CopyMadeOfAVersion;
 use super::resources_of_a_list::ResourceKnownAtDeclaration;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionSignaled;
 use crate::core::context::{
@@ -91,6 +92,9 @@ pub(super) struct ImportedVersionNamedByOneSlot {
     /// a pixel buffer or a texture not created to be sampled; `None` for a
     /// frame read as it is.
     pub(super) sampled_from_a_copy_of: Option<(u32, u32)>,
+    /// Where a tick that ran copied the frame, shared by every tick naming the
+    /// version, so an unchanged frame is copied once rather than once per tick.
+    pub(super) copied_into: CopyMadeOfAVersion,
 }
 
 /// A version one imported slot was handed while the GPU still wrote it, and
@@ -232,6 +236,7 @@ impl ImportedVersionsLeasedByEachSlot {
                         surface_id,
                         lease: Arc::new(claim),
                         sampled_from_a_copy_of,
+                        copied_into: CopyMadeOfAVersion::default(),
                     })
                 }
             }
@@ -347,15 +352,12 @@ fn version_still_awaited<'leased>(
 }
 
 /// The completion of the latest write submitted to the frame `surface_id`, or
-/// reserved past it, while the GPU has yet to reach it, read without blocking; `None` for a
-/// frame with nothing submitted or no completion timeline, whose writer waited
-/// for it. A timeline that can't be read holds no tick back: the tick's own
-/// submission meets the failure.
-fn writes_the_gpu_has_not_completed(
-    sandbox: &GpuContextLimitedAccess,
+/// reserved past it; `None` for a frame with nothing submitted or no
+/// completion timeline, whose writer waited for it.
+pub(super) fn latest_write_of_the_frame(
+    host_gpu_context: &GpuContext,
     surface_id: &str,
 ) -> Option<SurfaceCompletionSignaled> {
-    let host_gpu_context = sandbox.host_inner();
     let completion_timeline =
         match host_gpu_context.producer_registered_texture_for_surface_id(surface_id) {
             Some(registration) => registration.completion_timeline().cloned(),
@@ -364,11 +366,21 @@ fn writes_the_gpu_has_not_completed(
                 .and_then(|buffer| buffer.completion_timeline().cloned()),
         }?;
     let value = completion_timeline.latest_write_submitted_or_reserved()?;
-    let its_writes = SurfaceCompletionSignaled {
+    Some(SurfaceCompletionSignaled {
         completion_timeline,
         value,
-    };
-    (!is_complete(&its_writes)).then_some(its_writes)
+    })
+}
+
+/// [`latest_write_of_the_frame`] while the GPU has yet to reach it, read
+/// without blocking. A timeline that can't be read holds no tick back: the
+/// tick's own submission meets the failure.
+fn writes_the_gpu_has_not_completed(
+    sandbox: &GpuContextLimitedAccess,
+    surface_id: &str,
+) -> Option<SurfaceCompletionSignaled> {
+    latest_write_of_the_frame(sandbox.host_inner(), surface_id)
+        .filter(|its_writes| !is_complete(its_writes))
 }
 
 /// Whether the GPU has reached `completion`, a timeline that can't be read

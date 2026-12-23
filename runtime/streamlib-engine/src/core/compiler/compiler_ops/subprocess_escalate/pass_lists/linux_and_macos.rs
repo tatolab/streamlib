@@ -11,6 +11,7 @@ use super::super::milliseconds_of;
 use super::super::surface_bound_kernel_binding::{
     TexturesResolvedOnce, publish_bound_surface_layouts_to_surface_share,
 };
+use super::copy_made_of_a_version::CopyHoldingAVersion;
 use super::frame_program_declared::{TemporalHistoryFallback, WhenNeverWritten};
 use super::frame_program_resolved::{
     FrameProgramResolved, FrameProgramTick, PassKindResolvedOnce, PassValuesForOneTick, refused_in,
@@ -569,7 +570,28 @@ pub(super) fn run_one_tick(
         bound.push(declared)?;
     }
     let mut passes_run = Vec::with_capacity(resolved_passes.len());
+    let mut copies_made_this_tick = Vec::with_capacity(resources.frames_copied_first.len());
     for copied in &resources.frames_copied_first {
+        let holds_now = CopyHoldingAVersion::of(
+            host_gpu_context,
+            &copied.frame_surface_id,
+            &copied.texture_surface_id,
+        );
+        // Held for this look alone: a tick holding the helper's buffers is
+        // submitted without the members its compile waits for.
+        let is_written_through_a_raw_handle = || {
+            let surface_id = &copied.frame_surface_id;
+            match &helper_buffers {
+                Some(held) => held.is_a_pixel_buffer_handed_out_as_a_raw_handle(surface_id),
+                None => registry
+                    .hold_the_helper_buffers()
+                    .is_a_pixel_buffer_handed_out_as_a_raw_handle(surface_id),
+            }
+        };
+        if copied.made.is(&holds_now) && !is_written_through_a_raw_handle() {
+            continue;
+        }
+        copies_made_this_tick.push((copied.made.clone(), holds_now));
         declare_a_copy(
             host_gpu_context,
             &copied.frame_surface_id,
@@ -791,6 +813,9 @@ pub(super) fn run_one_tick(
     }
     drop(helper_buffers);
     tick_in_flight.submitted();
+    for (made, holds_now) in copies_made_this_tick {
+        made.note(holds_now);
+    }
     {
         // Flipped once the frame writing it is submitted: the next frame
         // reads what this one wrote.
