@@ -588,8 +588,8 @@ impl PythonFrameProgramFrame {
 
     /// The surface id of the frame the imported slot `imported` read: the one
     /// this frame named with `import_frame`, or an earlier one of a node on
-    /// another rate whose newer frame the GPU still wrote. `None` until the
-    /// frame ran, and for a slot it named no frame for. Raises for a frame the
+    /// another rate whose newer frame the GPU still wrote, or its producer had
+    /// retired. `None` until the frame ran, and for a slot it named no frame for. Raises for a frame the
     /// engine read and this node named in no frame of the declaration.
     fn surface_id_read_by(
         &self,
