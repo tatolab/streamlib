@@ -1,12 +1,15 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The records the engine writes at `debug` of each frame program tick: each tick answered, each
-//! queue submission made, and each wait on the GPU a tick blocked on; and its warning that it
-//! dropped records. One that lacks a field is refused by the field's name, never read as if it
-//! said nothing.
+//! The records a reading of a project's ticks is made from: each frame program tick the engine
+//! answered, each queue submission it made and each wait on the GPU it blocked on for a node, at
+//! `debug`; the start of each node's helper process, which says the node's type; and the engine's
+//! warning that it dropped records. One that lacks a field is refused by the field's name, never
+//! read as if it said nothing.
 
 use anyhow::{Context, Result};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
 
 use super::{LogLine, LogRecord};
 
@@ -16,13 +19,14 @@ pub const TRACING_FILTER_ADMITTING_FRAME_PROGRAM_TICKS: &str = "info,rmcp=warn,\
     streamlib_engine::core::compiler::compiler_ops::subprocess_bridge::host_wait_on_the_gpu_logged=debug";
 
 /// The op the engine logs a frame program tick's wait on the GPU under.
-const FRAME_PROGRAM_TICK_OP: &str = "frame_program_tick";
+pub const FRAME_PROGRAM_TICK_OP: &str = "frame_program_tick";
 
 /// The outcomes the engine logs for a tick whose work went to the queue.
 const OUTCOMES_OF_A_TICK_THAT_RAN: [&str; 2] = ["Submitted", "Completed"];
 
-/// A version of a frame another node wrote, as one import of a program reads it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A version of a frame another node wrote, as one import of a program reads it; logged as the
+/// two, `[2,"mask#5"]`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct VersionOfAnImport {
     /// The import's place among the program's imports.
     pub import: u64,
@@ -33,15 +37,14 @@ pub struct VersionOfAnImport {
 /// One frame program tick the engine answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrameProgramTickAnsweredRecord {
-    pub node_run_id: String,
+    /// The node by its run id, as every record here names one.
+    pub node: String,
     pub host_ns: u64,
     pub program_id: u64,
     /// The tick of the project's beat its node's run was on; `None` for a run on none.
     pub beat_tick: Option<i64>,
     /// From the tick being handed in to its answer, its collection's wait included.
     pub answered_after_us: u64,
-    /// Every queue submission the device had made as the tick was answered.
-    pub queue_submissions_of_the_device: u64,
     /// What became of the tick, as the engine names it.
     pub outcome: String,
     /// The versions the tick claimed; one whose claim it shared with an earlier tick is not here.
@@ -61,8 +64,11 @@ impl FrameProgramTickAnsweredRecord {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueueSubmissionRecord {
     pub host_ns: u64,
+    /// Its number among the device's, on every queue; they rise by one.
+    pub number: u64,
     /// The nodes whose work it carries, each with the tick of the project's beat its run was on;
-    /// `None` for a run on none. Empty where the engine names nobody.
+    /// `None` for a run on none, and for a request that does not say, as none but a frame
+    /// program's tick does. Empty where the engine names nobody.
     pub carries: Vec<(String, Option<i64>)>,
 }
 
@@ -73,12 +79,23 @@ pub struct LogRecordsDroppedRecord {
     pub dropped: u64,
 }
 
-/// One frame program tick that blocked an engine thread on the GPU.
+/// One request or frame program tick of a node that blocked an engine thread on the GPU.
 #[derive(Debug, Clone, PartialEq)]
-pub struct FrameProgramTickWaitRecord {
-    pub node_run_id: String,
+pub struct HostWaitRecord {
+    pub node: String,
     pub host_ns: u64,
+    /// What the node asked for.
+    pub op: String,
     pub waited_ms: f64,
+}
+
+/// The start of a node's helper process.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelperProcessStartedRecord {
+    pub node: String,
+    pub host_ns: u64,
+    /// The node's type, spelled as its comp document spells it.
+    pub node_type: String,
 }
 
 impl LogLine {
@@ -96,18 +113,18 @@ impl LogLine {
             )
         })
     }
+
+    /// The node the record is of, by its run id.
+    fn required_node(&self) -> Result<String> {
+        self.node_run_id
+            .clone()
+            .with_context(|| format!("a record \"{}\" names no node", self.message))
+    }
 }
 
-/// The versions the engine logged as `[(2, "one"), (3, "other")]`.
-fn versions_of_imports(logged: &serde_json::Value) -> Option<Vec<VersionOfAnImport>> {
-    let as_json = logged.as_str()?.replace('(', "[").replace(')', "]");
-    let numbered: Vec<(u64, String)> = serde_json::from_str(&as_json).ok()?;
-    Some(
-        numbered
-            .into_iter()
-            .map(|(import, surface_id)| VersionOfAnImport { import, surface_id })
-            .collect(),
-    )
+/// A field logged as JSON in a string.
+fn json<Value: DeserializeOwned>(logged: &serde_json::Value) -> Option<Value> {
+    serde_json::from_str(logged.as_str()?).ok()
 }
 
 /// A text field, owned.
@@ -123,7 +140,7 @@ impl LogRecord for FrameProgramTickAnsweredRecord {
             return Ok(None);
         };
         Ok(Some(Self {
-            node_run_id: parsed.required("node", text)?,
+            node: parsed.required("node", text)?,
             host_ns: parsed.host_ts,
             program_id: parsed.required("program_id", serde_json::Value::as_u64)?,
             // The engine leaves the field out of a tick on no tick of the beat.
@@ -133,13 +150,10 @@ impl LogRecord for FrameProgramTickAnsweredRecord {
                 .then(|| parsed.required("beat_tick", serde_json::Value::as_i64))
                 .transpose()?,
             answered_after_us: parsed.required("answered_after_us", serde_json::Value::as_u64)?,
-            queue_submissions_of_the_device: parsed
-                .required("queue_submissions_of_the_device", serde_json::Value::as_u64)?,
             outcome: parsed.required("outcome", text)?,
-            imported_versions_claimed: parsed
-                .required("imported_versions_claimed", versions_of_imports)?,
+            imported_versions_claimed: parsed.required("imported_versions_claimed", json)?,
             imported_versions_still_written: parsed
-                .required("imported_versions_still_written", versions_of_imports)?,
+                .required("imported_versions_still_written", json)?,
         }))
     }
 
@@ -157,9 +171,8 @@ impl LogRecord for QueueSubmissionRecord {
         };
         Ok(Some(Self {
             host_ns: parsed.host_ts,
-            carries: parsed.required("carries", |carries| {
-                serde_json::from_str(carries.as_str()?).ok()
-            })?,
+            number: parsed.required("number", serde_json::Value::as_u64)?,
+            carries: parsed.required("carries", json)?,
         }))
     }
 
@@ -173,8 +186,7 @@ impl LogRecord for LogRecordsDroppedRecord {
     const MESSAGE: &'static str = " log records";
 
     fn from_log_line(line: &str) -> Result<Option<Self>> {
-        let parsed: LogLine =
-            serde_json::from_str(line).with_context(|| format!("a project log line: {line}"))?;
+        let parsed = LogLine::parsed(line)?;
         let counted = parsed
             .message
             .strip_prefix("dropped ")
@@ -192,22 +204,37 @@ impl LogRecord for LogRecordsDroppedRecord {
     }
 }
 
-impl LogRecord for FrameProgramTickWaitRecord {
+impl LogRecord for HostWaitRecord {
     const MESSAGE: &'static str = "host wait on the GPU";
 
     fn from_log_line(line: &str) -> Result<Option<Self>> {
         let Some(parsed) = LogLine::of(line, Self::MESSAGE)? else {
             return Ok(None);
         };
-        if parsed.required("op", text)? != FRAME_PROGRAM_TICK_OP {
-            return Ok(None);
-        }
         Ok(Some(Self {
-            waited_ms: parsed.required("waited_ms", serde_json::Value::as_f64)?,
+            node: parsed.required_node()?,
             host_ns: parsed.host_ts,
-            node_run_id: parsed
-                .node_run_id
-                .context("a record of a tick's wait on the GPU names no node")?,
+            op: parsed.required("op", text)?,
+            waited_ms: parsed.required("waited_ms", serde_json::Value::as_f64)?,
+        }))
+    }
+
+    fn host_ns(&self) -> u64 {
+        self.host_ns
+    }
+}
+
+impl LogRecord for HelperProcessStartedRecord {
+    const MESSAGE: &'static str = "helper process started";
+
+    fn from_log_line(line: &str) -> Result<Option<Self>> {
+        let Some(parsed) = LogLine::of(line, Self::MESSAGE)? else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            node: parsed.required_node()?,
+            host_ns: parsed.host_ts,
+            node_type: parsed.required("entrypoint", text)?,
         }))
     }
 

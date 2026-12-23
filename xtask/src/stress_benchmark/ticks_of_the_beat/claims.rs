@@ -17,10 +17,6 @@ use super::{
 /// The most ticks named for a claim that does not hold; every one is in the table of ticks.
 const TICKS_NAMED: usize = 5;
 
-/// How far the device's count may run ahead of the log's lines with none missing: a line is
-/// written after its submission is counted, on each of the device's three queues at once.
-const COUNTED_BEFORE_THEIR_LINE_AT_MOST: u64 = 3;
-
 /// One claim of a reading, as it is reported.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClaimRead {
@@ -51,6 +47,15 @@ impl TicksOfTheBeatReading {
             .iter()
             .map(|(count, ticks)| format!("{count} on {ticks}"))
             .collect();
+        let submitted_nothing: Vec<String> = self
+            .ticks
+            .iter()
+            .flat_map(|tick| {
+                tick.submitted_nothing
+                    .iter()
+                    .map(|node| format!("{node} on tick {}", tick.beat_tick))
+            })
+            .collect();
         let most = &submissions.worst_tick;
         let held = &self.held;
         let slowest = &held.worst_tick;
@@ -60,32 +65,42 @@ impl TicksOfTheBeatReading {
                 submissions.holds,
                 &format!("at most {MOST_QUEUE_SUBMISSIONS_OF_A_TICK} queue submissions a tick"),
                 &format!(
-                    "Judged are those on the engine's own device that carry the tick's work or \
-                     name nobody, not those of nodes off the beat. Of {} ticks, {}; the worst, \
-                     tick {}, took {}, {} of them unnamed, beside those off the beat: {}; {} in no \
-                     line of the log{}",
+                    "Judged are those on the engine's own device that a node on the beat asked for \
+                     or that name nobody, not those of the types named off the beat ({}). Of {} \
+                     ticks, {}; the worst, tick {}, took {}: {} of its nodes, {} unnamed and {} \
+                     missing from the log, each of these two counted against every tick it can \
+                     belong to; beside them, off the beat: {}{}{}",
+                    match submissions.node_types_off_the_beat.as_slice() {
+                        [] => "none".to_owned(),
+                        named => named.join(", "),
+                    },
                     self.ticks.len(),
                     by_count.join(", "),
                     most.beat_tick,
                     most.queue_submissions(),
+                    most.queue_submissions_on_the_beat,
                     most.queue_submissions_naming_nobody,
+                    most.queue_submissions_missing_from_the_log,
                     by_node(&most.queue_submissions_off_the_beat),
-                    submissions.in_no_line,
                     named_after("; past it", &submissions.ticks_past_the_most),
+                    named_after("; ran and submitted nothing", &submitted_nothing),
                 ),
             ),
             ClaimRead::of(
                 held.holds,
                 "no tick held",
                 &format!(
-                    "Answered after {} ms; the worst, tick {}, after {:.2} ms, {:.2} ms blocked on \
-                     the GPU{}{}{}",
+                    "Answered after {} ms; the worst, tick {}, after {:.2} ms with a longest \
+                     wait on the GPU of {:.4} ms{}{}; the longest wait of all, {:.4} ms, on tick \
+                     {}{}",
                     held.answered_after,
                     slowest.beat_tick,
                     slowest.answered_after_ms,
-                    slowest.blocked_on_the_gpu_ms,
+                    slowest.longest_wait_on_the_gpu_ms,
                     named_after(", not run", &slowest.not_run),
                     named_after(", read still written", &slowest.versions_still_written),
+                    held.longest_wait_on_the_gpu_ms,
+                    held.tick_of_the_longest_wait,
                     named_after("; held", &held.ticks_held),
                 ),
             ),
@@ -138,7 +153,7 @@ fn named_after(label: &str, named: &[impl ToString]) -> String {
 
 pub(super) fn queue_submissions_of_each_tick(
     ticks: &[TickOfTheBeat],
-    in_no_line: u64,
+    node_types_off_the_beat: &[String],
 ) -> Result<QueueSubmissionsOfEachTick> {
     let mut ticks_by_queue_submissions: BTreeMap<u64, usize> = BTreeMap::new();
     for tick in ticks {
@@ -152,7 +167,7 @@ pub(super) fn queue_submissions_of_each_tick(
         .map(|tick| tick.beat_tick)
         .collect();
     Ok(QueueSubmissionsOfEachTick {
-        holds: ticks_past_the_most.is_empty() && in_no_line <= COUNTED_BEFORE_THEIR_LINE_AT_MOST,
+        holds: ticks_past_the_most.is_empty(),
         worst_tick: ticks
             .iter()
             .max_by_key(|tick| tick.queue_submissions())
@@ -160,7 +175,7 @@ pub(super) fn queue_submissions_of_each_tick(
             .context("no tick of the beat was measured")?,
         ticks_by_queue_submissions,
         ticks_past_the_most,
-        in_no_line,
+        node_types_off_the_beat: node_types_off_the_beat.to_vec(),
     })
 }
 
@@ -170,6 +185,13 @@ pub(super) fn ticks_held(ticks: &[TickOfTheBeat], beat_interval_ms: f64) -> Resu
         .filter(|tick| tick.was_held(beat_interval_ms))
         .map(|tick| tick.beat_tick)
         .collect();
+    let longest_wait = ticks
+        .iter()
+        .max_by(|one, other| {
+            one.longest_wait_on_the_gpu_ms
+                .total_cmp(&other.longest_wait_on_the_gpu_ms)
+        })
+        .context("no tick of the beat was measured")?;
     let answered_after: Vec<f64> = ticks.iter().map(|tick| tick.answered_after_ms).collect();
     Ok(TicksHeld {
         holds: ticks_held.is_empty(),
@@ -184,6 +206,8 @@ pub(super) fn ticks_held(ticks: &[TickOfTheBeat], beat_interval_ms: f64) -> Resu
             .context("no tick of the beat was measured")?,
         answered_after: Spread::of_any(&answered_after)?
             .context("no tick of the beat was measured")?,
+        longest_wait_on_the_gpu_ms: longest_wait.longest_wait_on_the_gpu_ms,
+        tick_of_the_longest_wait: longest_wait.beat_tick,
         ticks_held,
     })
 }
@@ -191,10 +215,10 @@ pub(super) fn ticks_held(ticks: &[TickOfTheBeat], beat_interval_ms: f64) -> Resu
 /// How often each version claimed on one of the `measured` ticks was claimed over the whole run,
 /// from the ticks each was claimed on.
 pub(super) fn claims_on_each_version(
-    mut claimed_on: BTreeMap<&str, Vec<i64>>,
+    mut claimed_on: BTreeMap<&str, Vec<Option<i64>>>,
     measured: &RangeInclusive<i64>,
 ) -> Result<ClaimsOnEachVersion> {
-    claimed_on.retain(|_, ticks| ticks.iter().any(|tick| measured.contains(tick)));
+    claimed_on.retain(|_, ticks| ticks.iter().flatten().any(|tick| measured.contains(tick)));
     let (worst_version, ticks_of_the_worst) = claimed_on
         .iter()
         .max_by_key(|(_, ticks)| ticks.len())
@@ -210,7 +234,12 @@ pub(super) fn claims_on_each_version(
         claims: claimed_on.values().map(Vec::len).sum(),
         worst_version: (*worst_version).to_owned(),
         claims_on_the_worst_version: ticks_of_the_worst.len(),
-        worst_tick: ticks_of_the_worst.iter().max().copied().unwrap_or_default(),
+        worst_tick: ticks_of_the_worst
+            .iter()
+            .flatten()
+            .max()
+            .copied()
+            .unwrap_or_default(),
         versions_claimed_again,
     })
 }

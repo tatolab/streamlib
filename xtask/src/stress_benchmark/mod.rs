@@ -92,7 +92,8 @@ pub struct StressBenchmarkArguments {
     print_each_frame: bool,
     /// Also read, from each paced run, what each tick of the beat cost a project one node of which
     /// reads a slower node's frames: its queue submissions, whether it was held, and
-    /// the claims on each of the slower node's frames. The command fails when a claim does not
+    /// the claims on each of the slower node's frames. Every node is taken to be on the beat but
+    /// those of the types the stress set names off it. The command fails when a claim does not
     /// hold, or the runtime's records cannot say. The engine logs each tick for it, so such a
     /// run's timings are not a baseline's.
     #[arg(long, conflicts_with_all = ["compare_against", "write_baseline"])]
@@ -211,13 +212,14 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
         unpaced: arguments.unpaced,
         reruns_of_a_gated_failure: arguments.reruns_of_a_gated_failure,
     };
-    let run_settings = |pacing: StressPacing| StressRunSettings {
+    let run_settings = |stress_project: &str, pacing: StressPacing| StressRunSettings {
         sources: &sources,
         runtime_unit: &runtime_unit,
         package_builds: &package_builds,
         print_each_frame: arguments.print_each_frame,
         reads_the_ticks_of_the_beat: arguments.read_the_ticks_of_the_beat
             && pacing == StressPacing::Paced,
+        node_types_off_the_beat: stress_set.node_types_off_the_beat(stress_project),
         pacing,
     };
     let mut run_one = |stress_project: &str, out: &Path, pacing: StressPacing| {
@@ -230,7 +232,12 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
             },
             StressPacing::Unpaced => durations.unpaced,
         };
-        run_one_stress_project(&run_settings(pacing), stress_project, out, &durations)
+        run_one_stress_project(
+            &run_settings(stress_project, pacing),
+            stress_project,
+            out,
+            &durations,
+        )
     };
     run_each_stress_project(
         &stress_projects,
@@ -523,6 +530,8 @@ struct StressRunSettings<'a> {
     package_builds: &'a Path,
     print_each_frame: bool,
     reads_the_ticks_of_the_beat: bool,
+    /// The types of the stress project's nodes that run off the project's beat.
+    node_types_off_the_beat: &'a [String],
     pacing: StressPacing,
 }
 
@@ -686,7 +695,7 @@ fn run_one_stress_project(
     )?;
     measurement.gpu_shared_with = gpu_shared_with;
     if settings.reads_the_ticks_of_the_beat {
-        let reading = the_ticks_of_the_beat(&log, &window, settings.pacing)?;
+        let reading = the_ticks_of_the_beat(&log, &window, settings)?;
         write_to(&out.join("ticks-of-the-beat.tsv"), reading.table())?;
         measurement.ticks_of_the_beat = Some(reading);
     }
@@ -697,15 +706,17 @@ fn run_one_stress_project(
 fn the_ticks_of_the_beat(
     log: &Path,
     window: &MeasuredWindow,
-    pacing: StressPacing,
+    settings: &StressRunSettings<'_>,
 ) -> Result<TicksOfTheBeatReading> {
-    let records = FrameProgramTickRecords {
-        answered: records_in(log)?,
-        submissions: records_in(log)?,
-        waits: records_in(log)?,
-        dropped: records_in(log)?,
-    };
-    TicksOfTheBeatReading::of(&records, window, pacing.frame_interval_ms())
+    FrameProgramTickRecords::in_the_log(log)
+        .and_then(|records| {
+            TicksOfTheBeatReading::of(
+                &records,
+                settings.node_types_off_the_beat,
+                window,
+                settings.pacing.frame_interval_ms(),
+            )
+        })
         .with_context(|| format!("reading the ticks of the beat in {}", log.display()))
 }
 

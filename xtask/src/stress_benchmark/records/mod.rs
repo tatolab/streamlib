@@ -97,10 +97,13 @@ struct LogLine {
 }
 
 impl LogLine {
+    fn parsed(line: &str) -> Result<Self> {
+        serde_json::from_str(line).with_context(|| format!("a project log line: {line}"))
+    }
+
     /// `line` as a log line, or `None` when its message is not `message`.
     fn of(line: &str, message: &str) -> Result<Option<Self>> {
-        let parsed: Self =
-            serde_json::from_str(line).with_context(|| format!("a project log line: {line}"))?;
+        let parsed = Self::parsed(line)?;
         Ok((parsed.message == message).then_some(parsed))
     }
 

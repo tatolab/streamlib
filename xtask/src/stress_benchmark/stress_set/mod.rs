@@ -25,6 +25,9 @@ pub struct StressSetEntry {
     pub unpaced_run_left_out_until: Option<String>,
     /// Its warm-up, when it needs longer than the default to settle.
     pub warm_up: Option<Duration>,
+    /// The types, as its comp document spells them, of its nodes that run at a rate of their own.
+    /// Every other node is taken to be on the project's beat.
+    pub node_types_off_the_beat: Vec<String>,
 }
 
 /// One stress project as `stress-set.json` writes it.
@@ -34,6 +37,8 @@ struct StressSetEntryOnDisk {
     report_only_until: Option<String>,
     unpaced_run_left_out_until: Option<String>,
     warm_up_seconds: Option<f64>,
+    #[serde(default)]
+    node_types_off_the_beat: Vec<String>,
 }
 
 /// `stress-set.json` as it is written.
@@ -78,6 +83,7 @@ impl StressSet {
                         report_only_until: entry.report_only_until,
                         unpaced_run_left_out_until: entry.unpaced_run_left_out_until,
                         warm_up,
+                        node_types_off_the_beat: entry.node_types_off_the_beat,
                     },
                 ))
             })
@@ -106,6 +112,13 @@ impl StressSet {
     /// `stress_project`'s own warm-up, when it has one.
     pub fn warm_up(&self, stress_project: &str) -> Option<Duration> {
         self.stress_projects.get(stress_project)?.warm_up
+    }
+
+    /// The types of `stress_project`'s nodes that run off the project's beat.
+    pub fn node_types_off_the_beat(&self, stress_project: &str) -> &[String] {
+        self.stress_projects
+            .get(stress_project)
+            .map_or(&[], |entry| &entry.node_types_off_the_beat)
     }
 }
 

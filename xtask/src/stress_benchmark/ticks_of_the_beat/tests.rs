@@ -3,7 +3,9 @@
 
 use super::*;
 use crate::stress_benchmark::baseline::tests::measured;
-use crate::stress_benchmark::records::frame_program_ticks::VersionOfAnImport;
+use crate::stress_benchmark::records::frame_program_ticks::{
+    FRAME_PROGRAM_TICK_OP, VersionOfAnImport,
+};
 use crate::stress_benchmark::results::{MeasuredOn, StressBenchmarkResults, StressProjectOutcome};
 
 const MS: u64 = 1_000_000;
@@ -30,12 +32,11 @@ fn window() -> MeasuredWindow {
 
 fn answered(node: &str, beat_tick: i64) -> FrameProgramTickAnsweredRecord {
     FrameProgramTickAnsweredRecord {
-        node_run_id: node.to_owned(),
+        node: node.to_owned(),
         host_ns: tick_ns(beat_tick),
         program_id: 1,
         beat_tick: Some(beat_tick),
         answered_after_us: 900,
-        queue_submissions_of_the_device: 0,
         outcome: "Submitted".to_owned(),
         imported_versions_claimed: vec![its_own_input(node, beat_tick)],
         // The picture before it on the beat is written by the submission the tick is in.
@@ -65,6 +66,7 @@ fn submission(
 ) -> QueueSubmissionRecord {
     QueueSubmissionRecord {
         host_ns: tick_ns(beat_tick) + after_ms * MS,
+        number: 0,
         carries: carries
             .iter()
             .map(|(node, beat_tick)| ((*node).to_owned(), *beat_tick))
@@ -76,7 +78,16 @@ fn submission(
 /// pattern submits on every other tick, and on one tick of four between those a mask the
 /// compositor reads for four ticks and claims on the first of them.
 fn trace_of_a_run_that_holds() -> FrameProgramTickRecords {
-    let mut records = FrameProgramTickRecords::default();
+    let mut records = FrameProgramTickRecords {
+        started: [RENDER, COMPOSITOR, SOURCE, MASK]
+            .map(|node| HelperProcessStartedRecord {
+                node: node.to_owned(),
+                host_ns: 0,
+                node_type: node.to_owned(),
+            })
+            .to_vec(),
+        ..FrameProgramTickRecords::default()
+    };
     for beat_tick in 0..TICKS {
         records.answered.push(answered(RENDER, beat_tick));
         let mut composited = answered(COMPOSITOR, beat_tick);
@@ -99,21 +110,40 @@ fn trace_of_a_run_that_holds() -> FrameProgramTickRecords {
                 .push(submission(beat_tick, 5, &[(MASK, None)]));
         }
     }
-    count_every_line(&mut records);
+    number_in_order(&mut records);
     records
 }
 
-/// Have the device's count at each answer be the submissions the log has a line of by then.
-fn count_every_line(records: &mut FrameProgramTickRecords) {
+/// Number the submissions in the order they were made in, as the device does.
+fn number_in_order(records: &mut FrameProgramTickRecords) {
     records
         .submissions
         .sort_by_key(|submission| submission.host_ns);
-    for answer in &mut records.answered {
-        let made_by_then = records
-            .submissions
-            .iter()
-            .filter(|submission| submission.host_ns <= answer.host_ns);
-        answer.queue_submissions_of_the_device = made_by_then.count() as u64;
+    for (submission, number) in records.submissions.iter_mut().zip(1..) {
+        submission.number = number;
+    }
+}
+
+/// [`trace_of_a_run_that_holds`] with `more` submitted too. On tick 3 the mask submits as well.
+fn trace_with(more: &[QueueSubmissionRecord]) -> FrameProgramTickRecords {
+    let mut records = trace_of_a_run_that_holds();
+    records.submissions.extend_from_slice(more);
+    number_in_order(&mut records);
+    records
+}
+
+/// The types of the nodes the made-up run's stress project names off the beat.
+fn off_the_beat() -> Vec<String> {
+    [SOURCE, MASK].map(str::to_owned).to_vec()
+}
+
+/// A wait of `node` for `op`, `after_ms` past the answers of `beat_tick`.
+fn wait(node: &str, op: &str, beat_tick: i64, after_ms: u64, waited_ms: f64) -> HostWaitRecord {
+    HostWaitRecord {
+        node: node.to_owned(),
+        host_ns: tick_ns(beat_tick) + after_ms * MS,
+        op: op.to_owned(),
+        waited_ms,
     }
 }
 
@@ -125,12 +155,12 @@ fn tick_of<'records>(
     records
         .answered
         .iter_mut()
-        .find(|answer| answer.node_run_id == node && answer.beat_tick == Some(beat_tick))
+        .find(|answer| answer.node == node && answer.beat_tick == Some(beat_tick))
         .unwrap()
 }
 
 fn read(records: &FrameProgramTickRecords) -> TicksOfTheBeatReading {
-    TicksOfTheBeatReading::of(records, &window(), BEAT_INTERVAL_MS).unwrap()
+    TicksOfTheBeatReading::of(records, &off_the_beat(), &window(), BEAT_INTERVAL_MS).unwrap()
 }
 
 fn not_held_in(reading: &TicksOfTheBeatReading) -> Vec<String> {
@@ -144,7 +174,7 @@ fn not_held_in(reading: &TicksOfTheBeatReading) -> Vec<String> {
 
 #[track_caller]
 fn assert_refused_naming(records: &FrameProgramTickRecords, named: &[&str]) {
-    let refusal = TicksOfTheBeatReading::of(records, &window(), BEAT_INTERVAL_MS)
+    let refusal = TicksOfTheBeatReading::of(records, &off_the_beat(), &window(), BEAT_INTERVAL_MS)
         .unwrap_err()
         .to_string();
     for named in named {
@@ -170,7 +200,6 @@ fn a_run_of_one_shared_submission_a_tick_over_a_mask_claimed_once_holds_every_cl
         reading.queue_submissions.ticks_by_queue_submissions,
         BTreeMap::from([(1, 39)])
     );
-    assert_eq!(reading.queue_submissions.in_no_line, 0);
     assert_eq!(reading.claims_on_each_version.versions, 9);
     assert_eq!(reading.claims_on_each_version.claims, 9);
     let tick_3 = &reading.ticks[2];
@@ -184,87 +213,115 @@ fn a_run_of_one_shared_submission_a_tick_over_a_mask_claimed_once_holds_every_cl
     assert_eq!(reading.table().lines().count(), 40);
 }
 
-/// Tick 3, on which the mask submits too, with `more` on top of its shared submission.
-fn trace_with_more_on_the_mask_s_tick(more: &[QueueSubmissionRecord]) -> FrameProgramTickRecords {
-    let mut records = trace_of_a_run_that_holds();
-    records.submissions.extend_from_slice(more);
-    count_every_line(&mut records);
-    records
-}
-
 #[test]
 fn a_mask_s_tick_of_three_submissions_two_of_them_the_beat_s_holds_and_names_the_third() {
-    let records = trace_with_more_on_the_mask_s_tick(&[submission(3, 3, &[(COMPOSITOR, Some(3))])]);
-
-    let reading = read(&records);
+    let reading = read(&trace_with(&[submission(3, 3, &[(COMPOSITOR, Some(3))])]));
 
     assert_eq!(not_held_in(&reading), Vec::<&str>::new());
     assert_eq!(reading.queue_submissions.worst_tick.beat_tick, 3);
     assert_eq!(reading.queue_submissions.worst_tick.queue_submissions(), 2);
     let [submissions, ..] = reading.claims();
     for said in [
-        "not those of nodes off the beat",
-        "tick 3, took 2, 0 of them unnamed, beside those off the beat: mask 1;",
+        "not those of the types named off the beat (test pattern, mask)",
+        "tick 3, took 2: 2 of its nodes, 0 unnamed and 0 missing",
+        "off the beat: mask 1",
     ] {
         assert!(submissions.line.contains(said), "{}", submissions.line);
     }
 }
 
 #[test]
-fn a_third_submission_of_the_beat_s_or_of_nobody_s_fails_the_claim_on_its_tick() {
+fn a_third_submission_of_a_node_on_the_beat_fails_the_claim_on_its_tick() {
     let second = submission(3, 3, &[(COMPOSITOR, Some(3))]);
-    for (third, unnamed) in [
-        (submission(3, 4, &[(RENDER, Some(3))]), 0),
-        // Carrying a node's work off the beat too, it counts for the beat.
-        (submission(3, 4, &[(MASK, None), (RENDER, Some(3))]), 0),
+    for third in [
+        submission(3, 4, &[(RENDER, Some(3))]),
         // Submitted late, among the next tick's: still its own tick's.
-        (submission(4, 3, &[(RENDER, Some(3))]), 0),
-        (submission(3, 4, &[]), 1),
+        submission(4, 3, &[(RENDER, Some(3))]),
+        // Asked for in a request of its own, which says no tick, before the node answers tick 3.
+        submission(2, 10, &[(COMPOSITOR, None)]),
+        // Shared with a node off the beat, it is still the beat's.
+        submission(2, 10, &[(MASK, None), (COMPOSITOR, None)]),
     ] {
-        let reading = read(&trace_with_more_on_the_mask_s_tick(&[
-            second.clone(),
-            third,
-        ]));
+        let reading = read(&trace_with(&[second.clone(), third]));
 
         assert_eq!(not_held_in(&reading), [SUBMISSIONS]);
-        let submissions = &reading.queue_submissions;
-        assert_eq!(submissions.ticks_past_the_most, [3]);
-        assert_eq!(submissions.worst_tick.queue_submissions(), 3);
-        assert_eq!(
-            submissions.worst_tick.queue_submissions_naming_nobody,
-            unnamed
-        );
-        let [submissions, ..] = reading.claims();
-        let said = format!("took 3, {unnamed} of them unnamed");
-        assert!(submissions.line.contains(&said), "{}", submissions.line);
+        assert_eq!(reading.queue_submissions.ticks_past_the_most, [3]);
+        let worst = &reading.queue_submissions.worst_tick;
+        assert_eq!(worst.queue_submissions_on_the_beat, 3);
     }
 }
 
 #[test]
-fn submissions_the_device_counted_and_the_log_has_no_line_of_fail_the_claim() {
+fn a_node_that_answers_no_tick_is_on_the_beat_unless_named_off_it() {
+    let grade = [(3, 3), (3, 4)].map(|(tick, after)| submission(tick, after, &[("grade", None)]));
+
+    let reading = read(&trace_with(&grade));
+
+    assert_eq!(not_held_in(&reading), [SUBMISSIONS]);
+    assert_eq!(reading.queue_submissions.ticks_past_the_most, [3]);
+}
+
+#[test]
+fn a_submission_naming_nobody_counts_against_the_ticks_on_both_sides_of_it() {
+    let seconds = [3, 4].map(|tick| submission(tick, 3, &[(COMPOSITOR, Some(tick))]));
+    let mut submitted = seconds.to_vec();
+    submitted.push(submission(3, 4, &[]));
+
+    let reading = read(&trace_with(&submitted));
+
+    assert_eq!(not_held_in(&reading), [SUBMISSIONS]);
+    assert_eq!(reading.queue_submissions.ticks_past_the_most, [3, 4]);
+    let [submissions, ..] = reading.claims();
+    let said = "took 3: 2 of its nodes, 1 unnamed and 0 missing from the log, each of these two \
+                counted against every tick it can belong to";
+    assert!(submissions.line.contains(said), "{}", submissions.line);
+}
+
+#[test]
+fn numbers_missing_between_two_lines_are_submissions_of_the_ticks_around_them() {
     let mut records = trace_of_a_run_that_holds();
-    for answer in &mut records.answered {
-        if answer.beat_tick >= Some(20) {
-            answer.queue_submissions_of_the_device += 4;
+    for submission in &mut records.submissions {
+        if submission.host_ns > tick_ns(4) + 2 * MS {
+            submission.number += 2;
         }
     }
 
     let reading = read(&records);
 
     assert_eq!(not_held_in(&reading), [SUBMISSIONS]);
-    assert_eq!(reading.queue_submissions.in_no_line, 4);
+    assert_eq!(reading.queue_submissions.ticks_past_the_most, [4, 5]);
+    let worst = &reading.queue_submissions.worst_tick;
+    assert_eq!(worst.queue_submissions_missing_from_the_log, 2);
+}
+
+#[test]
+fn a_shared_submission_off_the_beat_names_every_node_of_it() {
+    let reading = read(&trace_with(&[submission(
+        5,
+        6,
+        &[(MASK, None), (SOURCE, None)],
+    )]));
+
+    assert_eq!(not_held_in(&reading), Vec::<&str>::new());
+    let tick_5 = &reading.ticks[4];
+    assert_eq!(
+        tick_5.queue_submissions_off_the_beat,
+        BTreeMap::from([("mask and test pattern".to_owned(), 1)])
+    );
 }
 
 #[test]
 fn a_tick_is_held_by_a_wait_a_late_answer_an_unfinished_mask_or_not_running() {
     // Neither tick is the first to read its mask.
-    let holding: [(&str, fn(&mut FrameProgramTickRecords)); 4] = [
+    let holding: [(&str, fn(&mut FrameProgramTickRecords)); 5] = [
         ("blocked", |records| {
-            records.waits.push(FrameProgramTickWaitRecord {
-                node_run_id: COMPOSITOR.to_owned(),
-                host_ns: tick_ns(9) + 1,
-                waited_ms: 3.0,
-            });
+            let blocked = wait(COMPOSITOR, FRAME_PROGRAM_TICK_OP, 9, 1, 3.0);
+            records.waits.push(blocked);
+        }),
+        // Made before the compositor answers tick 9.
+        ("blocked in a request of its own", |records| {
+            let blocked = wait(COMPOSITOR, "draw_batch", 8, 10, 3.0);
+            records.waits.push(blocked);
         }),
         ("late", |records| {
             tick_of(records, COMPOSITOR, 9).answered_after_us = 20_000;
@@ -294,11 +351,8 @@ fn a_tick_is_held_by_a_wait_a_late_answer_an_unfinished_mask_or_not_running() {
 fn the_worst_tick_held_is_the_slowest_answered_of_those_held() {
     let mut records = trace_of_a_run_that_holds();
     for (beat_tick, waited_ms, answered_after_us) in [(8, 9.0, 10_000), (12, 1.0, 12_000)] {
-        records.waits.push(FrameProgramTickWaitRecord {
-            node_run_id: COMPOSITOR.to_owned(),
-            host_ns: tick_ns(beat_tick) + 1,
-            waited_ms,
-        });
+        let blocked = wait(COMPOSITOR, FRAME_PROGRAM_TICK_OP, beat_tick, 1, waited_ms);
+        records.waits.push(blocked);
         tick_of(&mut records, COMPOSITOR, beat_tick).answered_after_us = answered_after_us;
     }
     // Slower than either, and not held.
@@ -308,6 +362,22 @@ fn the_worst_tick_held_is_the_slowest_answered_of_those_held() {
 
     assert_eq!(held.ticks_held, [8, 12]);
     assert_eq!(held.worst_tick.beat_tick, 12);
+}
+
+#[test]
+fn a_wait_on_what_is_already_signaled_or_of_a_node_off_the_beat_holds_no_tick() {
+    let mut records = trace_of_a_run_that_holds();
+    records.waits = vec![
+        wait(COMPOSITOR, FRAME_PROGRAM_TICK_OP, 9, 1, 0.0003),
+        wait(MASK, "run_compute_kernel", 9, 1, 5.0),
+    ];
+
+    let reading = read(&records);
+
+    assert_eq!(not_held_in(&reading), Vec::<&str>::new());
+    let [_, held, _] = reading.claims();
+    let said = "the longest wait of all, 0.0003 ms, on tick 9";
+    assert!(held.line.contains(said), "{}", held.line);
 }
 
 #[test]
@@ -336,16 +406,46 @@ fn a_trace_that_lacks_a_tick_or_its_submission_is_refused_by_the_node_and_the_ti
     let mut records = trace_of_a_run_that_holds();
     records
         .answered
-        .retain(|answer| answer.node_run_id != RENDER || answer.beat_tick != Some(17));
+        .retain(|answer| answer.node != RENDER || answer.beat_tick != Some(17));
     assert_refused_naming(&records, &["lacks tick 17", RENDER]);
 
-    let mut records = trace_of_a_run_that_holds();
-    for submission in &mut records.submissions {
+    let is_shared_on_18 = |submission: &QueueSubmissionRecord| {
         submission
             .carries
-            .retain(|(node, beat_tick)| node != COMPOSITOR || *beat_tick != Some(18));
-    }
+            .contains(&(COMPOSITOR.to_owned(), Some(18)))
+    };
+    let mut records = trace_of_a_run_that_holds();
+    records
+        .submissions
+        .retain(|submission| !is_shared_on_18(submission));
     assert_refused_naming(&records, &["queue submission of tick 18", COMPOSITOR]);
+
+    // With no number missing around it, the tick is shown to have submitted nothing.
+    number_in_order(&mut records);
+    let reading = read(&records);
+    assert_eq!(not_held_in(&reading), Vec::<&str>::new());
+    assert_eq!(reading.ticks[17].queue_submissions(), 0);
+    let [submissions, ..] = reading.claims();
+    let said = "ran and submitted nothing";
+    assert!(submissions.line.contains(said), "{}", submissions.line);
+
+    records.submissions.clear();
+    assert_refused_naming(&records, &["queue submission of tick 1"]);
+}
+
+#[test]
+fn a_slower_node_that_stops_is_refused_by_its_import_and_the_tick() {
+    for (stopped_on, since) in [(20..TICKS, "tick 16"), (12..28, "tick 8")] {
+        let mut records = trace_of_a_run_that_holds();
+        for answer in &mut records.answered {
+            if stopped_on.contains(&answer.beat_tick.unwrap()) {
+                answer
+                    .imported_versions_claimed
+                    .retain(|claimed| claimed.import != THE_MASK_S_IMPORT);
+            }
+        }
+        assert_refused_naming(&records, &["import 2", COMPOSITOR, since, "every 4"]);
+    }
 }
 
 #[test]
@@ -353,7 +453,7 @@ fn ticks_that_stop_before_the_window_does_are_refused() {
     let mut records = trace_of_a_run_that_holds();
     records
         .answered
-        .retain(|answer| answer.node_run_id != COMPOSITOR || answer.beat_tick < Some(30));
+        .retain(|answer| answer.node != COMPOSITOR || answer.beat_tick < Some(30));
     assert_refused_naming(&records, &["lacks tick 30", COMPOSITOR]);
 
     records
@@ -383,6 +483,54 @@ fn a_node_answered_off_the_beat_or_a_log_that_dropped_records_is_refused() {
 }
 
 #[test]
+fn a_type_named_off_the_beat_that_is_on_it_or_not_in_the_run_is_refused() {
+    let records = trace_of_a_run_that_holds();
+    for (named, saying) in [(RENDER, "answered tick 0"), ("depth", "has no node")] {
+        let refusal =
+            TicksOfTheBeatReading::of(&records, &[named.to_owned()], &window(), BEAT_INTERVAL_MS)
+                .unwrap_err()
+                .to_string();
+        assert!(refusal.contains(named), "{refusal}");
+        assert!(refusal.contains(saying), "{refusal}");
+    }
+}
+
+#[test]
+fn a_node_is_named_by_its_type_and_by_its_run_id_too_where_the_run_has_another_of_it() {
+    let mut records = FrameProgramTickRecords {
+        started: [("P1", RENDER), ("P2", RENDER), ("P3", MASK)]
+            .map(|(node, node_type)| HelperProcessStartedRecord {
+                node: node.to_owned(),
+                host_ns: 0,
+                node_type: node_type.to_owned(),
+            })
+            .to_vec(),
+        answered: vec![answered("P1", 1)],
+        submissions: vec![submission(
+            1,
+            2,
+            &[("P2", Some(1)), ("P3", None), ("P4", None)],
+        )],
+        waits: vec![wait("P3", "draw_batch", 1, 1, 1.0)],
+        ..FrameProgramTickRecords::default()
+    };
+
+    records.name_each_node_by_its_type();
+
+    assert_eq!(records.answered[0].node, "scene render (P1)");
+    let carried = records.submissions[0].carries.iter();
+    assert_eq!(
+        Vec::from_iter(carried.map(|(node, _)| node.as_str())),
+        ["scene render (P2)", MASK, "P4"]
+    );
+    assert_eq!(records.waits[0].node, MASK);
+    assert_eq!(
+        records.nodes_off_the_beat(&off_the_beat()[1..]).unwrap(),
+        std::collections::BTreeSet::from([MASK])
+    );
+}
+
+#[test]
 fn a_trace_with_no_tick_answered_or_no_slower_node_is_refused() {
     let mut records = trace_of_a_run_that_holds();
     for answer in &mut records.answered {
@@ -404,7 +552,7 @@ fn the_results_name_each_run_a_claim_does_not_hold_in() {
         StressProjectOutcome::Measured(measurement)
     };
     let holding = trace_of_a_run_that_holds();
-    let failing = trace_with_more_on_the_mask_s_tick(&[
+    let failing = trace_with(&[
         submission(3, 3, &[(COMPOSITOR, Some(3))]),
         submission(3, 4, &[(COMPOSITOR, Some(3))]),
     ]);
@@ -425,7 +573,7 @@ fn the_results_name_each_run_a_claim_does_not_hold_in() {
     for shown in [
         "- composited, run 1, at most 2 queue submissions a tick: holds.",
         "- composited, run 2, at most 2 queue submissions a tick: DOES NOT HOLD.",
-        "tick 3, took 3, 0 of them unnamed, beside those off the beat: mask 1;",
+        "tick 3, took 3: 3 of its nodes, 0 unnamed",
     ] {
         assert!(summary.contains(shown), "{summary}");
     }

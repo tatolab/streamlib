@@ -14,9 +14,8 @@ fn line(message: &str, attrs: serde_json::Value) -> String {
 fn attrs_of_a_tick_answered() -> serde_json::Value {
     serde_json::json!({
         "node": "N", "program_id": 3, "tick": 40, "frame_number": 41, "beat_tick": 42,
-        "answered_after_us": 900, "queue_submissions_of_the_device": 1000,
-        "outcome": "Submitted", "imported_versions_claimed": "[(2, \"mask#5\")]",
-        "imported_versions_still_written": "[(0, \"video#9\")]",
+        "answered_after_us": 900, "outcome": "Submitted", "imported_versions_claimed": "[[2,\"mask#5\"]]",
+        "imported_versions_still_written": "[[0,\"video#9\"]]",
     })
 }
 
@@ -32,12 +31,11 @@ fn a_tick_answered_is_read_with_its_outcome_and_the_versions_it_read() {
     assert_eq!(
         read,
         FrameProgramTickAnsweredRecord {
-            node_run_id: "N".to_owned(),
+            node: "N".to_owned(),
             host_ns: 7,
             program_id: 3,
             beat_tick: Some(42),
             answered_after_us: 900,
-            queue_submissions_of_the_device: 1000,
             outcome: "Submitted".to_owned(),
             imported_versions_claimed: vec![VersionOfAnImport {
                 import: 2,
@@ -57,7 +55,6 @@ fn a_tick_answered_without_a_field_is_refused_by_the_field_s_name() {
         "node",
         "program_id",
         "answered_after_us",
-        "queue_submissions_of_the_device",
         "outcome",
         "imported_versions_claimed",
         "imported_versions_still_written",
@@ -92,20 +89,29 @@ fn a_tick_off_the_beat_names_no_tick_of_it() {
 }
 
 #[test]
-fn a_queue_submission_is_read_with_the_nodes_whose_work_it_carries() {
+fn a_queue_submission_is_read_with_its_number_and_the_nodes_whose_work_it_carries() {
     let read =
         |attrs| QueueSubmissionRecord::from_log_line(&line(QueueSubmissionRecord::MESSAGE, attrs));
 
-    let of_two = read(serde_json::json!({ "carries": "[[\"A\",42],[\"B\",null]]" }));
-    let of_nobody = read(serde_json::json!({ "carries": "[]" }));
-    let refusal = read(serde_json::json!({})).unwrap_err().to_string();
+    let of_two = read(serde_json::json!({ "number": 9, "carries": "[[\"A\",42],[\"B\",null]]" }));
+    let of_nobody = read(serde_json::json!({ "number": 10, "carries": "[]" }));
 
     assert_eq!(
-        of_two.unwrap().unwrap().carries,
-        [("A".to_owned(), Some(42)), ("B".to_owned(), None)]
+        of_two.unwrap().unwrap(),
+        QueueSubmissionRecord {
+            host_ns: 7,
+            number: 9,
+            carries: vec![("A".to_owned(), Some(42)), ("B".to_owned(), None)],
+        }
     );
     assert!(of_nobody.unwrap().unwrap().carries.is_empty());
-    assert!(refusal.contains("`carries`"), "{refusal}");
+    for (attrs, lacking) in [
+        (serde_json::json!({ "number": 9 }), "`carries`"),
+        (serde_json::json!({ "carries": "[]" }), "`number`"),
+    ] {
+        let refusal = read(attrs).unwrap_err().to_string();
+        assert!(refusal.contains(lacking), "{refusal}");
+    }
 }
 
 #[test]
@@ -121,25 +127,45 @@ fn a_warning_of_records_dropped_is_read_with_its_count() {
 }
 
 #[test]
-fn only_a_frame_program_tick_s_wait_on_the_gpu_is_read() {
-    let wait_of = |op: &str| {
-        FrameProgramTickWaitRecord::from_log_line(&line(
-            FrameProgramTickWaitRecord::MESSAGE,
-            serde_json::json!({ "op": op, "waited_ms": 1.5 }),
-        ))
-        .unwrap()
-    };
+fn a_wait_on_the_gpu_is_read_with_the_node_and_what_it_asked_for() {
+    let read = HostWaitRecord::from_log_line(&line(
+        HostWaitRecord::MESSAGE,
+        serde_json::json!({ "op": "run_compute_kernel", "waited_ms": 1.5 }),
+    ));
 
-    assert_eq!(wait_of("frame_program_tick").unwrap().waited_ms, 1.5);
-    assert_eq!(wait_of("run_compute_kernel"), None);
+    assert_eq!(
+        read.unwrap().unwrap(),
+        HostWaitRecord {
+            node: "N".to_owned(),
+            host_ns: 7,
+            op: "run_compute_kernel".to_owned(),
+            waited_ms: 1.5,
+        }
+    );
+}
+
+#[test]
+fn the_start_of_a_helper_process_is_read_with_its_node_s_type() {
+    let read = HelperProcessStartedRecord::from_log_line(&line(
+        HelperProcessStartedRecord::MESSAGE,
+        serde_json::json!({ "entrypoint": "nodes.mask:Mask", "pid": 12 }),
+    ));
+
+    assert_eq!(
+        read.unwrap().unwrap(),
+        HelperProcessStartedRecord {
+            node: "N".to_owned(),
+            host_ns: 7,
+            node_type: "nodes.mask:Mask".to_owned(),
+        }
+    );
 }
 
 /// A message, field or target renamed in the engine would read as a run that logged none of it.
 #[test]
 fn the_engine_still_logs_each_record_where_and_as_it_is_read() {
-    let engine = crate::workspace_root()
-        .unwrap()
-        .join("runtime/streamlib-engine/src");
+    let repository_root = crate::workspace_root().unwrap();
+    let engine = repository_root.join("runtime/streamlib-engine/src");
     let bridge = "core/compiler/compiler_ops/subprocess_bridge";
     let [answered, waited, submitted, dropped] = [
         format!("{bridge}/subprocess_bridge_frame_program_worker.rs"),
@@ -158,7 +184,6 @@ fn the_engine_still_logs_each_record_where_and_as_it_is_read() {
                 "program_id = ",
                 "beat_tick = ",
                 "answered_after_us = ",
-                "queue_submissions_of_the_device = ",
                 "outcome = ",
                 "imported_versions_claimed = ",
                 "imported_versions_still_written = ",
@@ -167,7 +192,7 @@ fn the_engine_still_logs_each_record_where_and_as_it_is_read() {
         (
             &waited,
             &[
-                FrameProgramTickWaitRecord::MESSAGE,
+                HostWaitRecord::MESSAGE,
                 FRAME_PROGRAM_TICK_OP,
                 "waited_ms = ",
                 "node_run_id,",
@@ -178,6 +203,7 @@ fn the_engine_still_logs_each_record_where_and_as_it_is_read() {
             &[
                 QueueSubmissionRecord::MESSAGE,
                 "target: \"streamlib::queue_submission\"",
+                "number,",
                 "carries = ",
             ][..],
         ),
@@ -191,6 +217,17 @@ fn the_engine_still_logs_each_record_where_and_as_it_is_read() {
             assert!(logged_in.contains(spelled), "{spelled} is not in {module}");
         }
     }
+    let the_node_s_helper = "sdk/streamlib-python-wheel/python/tatolab/runtime/\
+                             _node_interpreter_bootstrap.py";
+    let started = std::fs::read_to_string(repository_root.join(the_node_s_helper)).unwrap();
+    let spelled = format!(
+        "log.info(\"{}\", entrypoint=",
+        HelperProcessStartedRecord::MESSAGE
+    );
+    assert!(
+        started.contains(&spelled),
+        "{spelled} is not in {the_node_s_helper}"
+    );
     for admitted in [
         "streamlib::frame_program_compile=debug".to_owned(),
         "streamlib::queue_submission=debug".to_owned(),
