@@ -11,7 +11,7 @@ fn gpu_context_or_skip() -> Option<GpuContext> {
     match GpuContext::init_for_platform_sync() {
         Ok(gpu) => Some(gpu),
         Err(no_device) => {
-            tracing::warn!("no GPU device, so the texture pool freeing test skips: {no_device}");
+            println!("no GPU device, so the texture pool freeing test skips: {no_device}");
             None
         }
     }

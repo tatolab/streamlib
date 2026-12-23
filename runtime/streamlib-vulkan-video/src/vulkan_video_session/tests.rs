@@ -445,10 +445,8 @@ fn hardware_construct_h264_encode_session() {
             larger.max_coded_extent.width = descriptor.max_coded_extent.width + 1;
             assert!(!session.is_compatible(&larger));
         }
-        Err(e) => {
-            tracing::warn!(
-                "Skipping — driver rejected H.264 encode session at construction (likely insufficient caps on this device): {e:?}"
-            );
+        Err(refusal) => {
+            panic!("a device with a video encode queue takes a 1080p H.264 session: {refusal:?}")
         }
     }
 }

@@ -265,7 +265,7 @@ fn test_register_texture_left_as_round_trip() {
 #[test]
 fn a_pixel_buffer_registers_as_opaque_fd_with_its_memory_type_index_where_dma_buf_is_absent() {
     let Ok(gpu) = GpuContext::init_for_platform() else {
-        tracing::warn!("no GPU device, so the pixel-buffer registration flavor test skips");
+        println!("no GPU device, so the pixel-buffer registration flavor test skips");
         return;
     };
     let live_service = crate::core::test_support::LiveSurfaceShareServiceForATest::wired_into(&gpu);
@@ -322,7 +322,7 @@ fn a_pixel_buffer_registers_as_opaque_fd_with_its_memory_type_index_where_dma_bu
 #[test]
 fn a_pooled_pixel_buffer_reads_back_through_lookup_buffer_with_its_bytes_intact() {
     let Ok(gpu) = GpuContext::init_for_platform() else {
-        tracing::warn!("no GPU device, so the lookup_buffer read-back test skips");
+        println!("no GPU device, so the lookup_buffer read-back test skips");
         return;
     };
     let live_service = crate::core::test_support::LiveSurfaceShareServiceForATest::wired_into(&gpu);

@@ -71,7 +71,7 @@ fn a_helper_killed_while_it_holds_frames_gives_back_its_leases_and_claims() {
         .stdout(std::process::Stdio::piped())
         .spawn()
     else {
-        tracing::warn!("skipping: no python3 to stand in for a helper process");
+        println!("skipping: no python3 to stand in for a helper process");
         service.stop();
         return;
     };

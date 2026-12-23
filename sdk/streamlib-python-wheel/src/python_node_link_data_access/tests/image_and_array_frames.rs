@@ -158,14 +158,14 @@ fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
     let host_device = match HostVulkanDevice::new() {
         Ok(host_device) => host_device,
         Err(unavailable) => {
-            tracing::warn!("skipping: no host Vulkan device ({unavailable})");
+            println!("skipping: no host Vulkan device ({unavailable})");
             return;
         }
     };
     let exported = match HostVulkanBuffer::new_opaque_fd_export(&host_device, 64 * 4 * 16) {
         Ok(exported) => exported,
         Err(unavailable) => {
-            tracing::warn!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
+            println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
             return;
         }
     };
@@ -464,14 +464,14 @@ fn texture_to_tensor_borrows_the_frames_own_slot_with_no_copy() {
     let host_device = match HostVulkanDevice::new() {
         Ok(host_device) => host_device,
         Err(unavailable) => {
-            tracing::warn!("skipping: no host Vulkan device ({unavailable})");
+            println!("skipping: no host Vulkan device ({unavailable})");
             return;
         }
     };
     let exported = match HostVulkanBuffer::new_opaque_fd_export(&host_device, 64 * 4 * 16) {
         Ok(exported) => exported,
         Err(unavailable) => {
-            tracing::warn!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
+            println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
             return;
         }
     };
@@ -654,7 +654,7 @@ fn tensor_to_texture_copies_a_cpu_attribute_into_a_pixel_buffer_read_back_as_the
     let host_device = match HostVulkanDevice::new() {
         Ok(host_device) => host_device,
         Err(unavailable) => {
-            tracing::warn!("skipping: no host Vulkan device ({unavailable})");
+            println!("skipping: no host Vulkan device ({unavailable})");
             return;
         }
     };
@@ -662,9 +662,7 @@ fn tensor_to_texture_copies_a_cpu_attribute_into_a_pixel_buffer_read_back_as_the
         match HostVulkanBuffer::new_opaque_fd_export(&host_device, u64::from(WIDTH * 4 * HEIGHT)) {
             Ok(exported) => exported,
             Err(unavailable) => {
-                tracing::warn!(
-                    "skipping: no OPAQUE_FD buffer export on this device ({unavailable})"
-                );
+                println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
                 return;
             }
         };

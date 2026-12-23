@@ -51,10 +51,7 @@ fn a_vulkan_device_or_skip(test_name: &str) -> Option<Arc<HostVulkanDevice>> {
     match HostVulkanDevice::new() {
         Ok(device) => Some(device),
         Err(no_device) => {
-            tracing::warn!(
-                test_name,
-                "no Vulkan device, so the test skips: {no_device}"
-            );
+            println!("{test_name}: no Vulkan device, so the test skips: {no_device}");
             None
         }
     }

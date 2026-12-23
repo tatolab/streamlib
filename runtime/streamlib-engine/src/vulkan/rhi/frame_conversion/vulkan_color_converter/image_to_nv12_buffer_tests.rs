@@ -92,7 +92,7 @@ fn the_nv12_pass_writes_every_sample_of_both_planes() {
     let gpu = match GpuContext::init_for_platform() {
         Ok(gpu) => gpu,
         Err(e) => {
-            tracing::warn!("skipping — no GPU device: {e}");
+            println!("skipping — no GPU device: {e}");
             return;
         }
     };

@@ -70,7 +70,7 @@ impl EngineWithOneFrameAndItsTimelinePair {
         let gpu = match GpuContext::init_for_platform() {
             Ok(gpu) => gpu,
             Err(unavailable) => {
-                tracing::warn!("skipping — no GPU: {unavailable}");
+                println!("skipping — no GPU: {unavailable}");
                 return None;
             }
         };
