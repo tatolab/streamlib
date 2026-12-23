@@ -19,6 +19,7 @@ use streamlib::sdk::runtime::{
     EXIT_STATUS_OF_A_TEARDOWN_THE_WATCHDOG_ENDED, HowALoadedProjectEnded,
     HowThePreviousRuntimeRunEnded, LoadedProjectInThisRuntime, OpenDescriptorSoftLimitRaise,
     ProjectActionQueued, Runner, RunnerConstructionOptions, RuntimeRunInProgressRecord,
+    kill_every_helper_process_group_and_end_the_process_at_once,
     note_what_the_engine_teardown_is_waiting_on,
     raise_the_open_descriptor_soft_limit_to_its_ceiling,
 };
@@ -315,6 +316,11 @@ pub(crate) fn host_the_machines_projects_until_a_machine_shutdown(
     {
         write_refusal_to_standard_error(&refusal);
     }
+    if engine_teardown_outcome.leaves_the_engine_alive() {
+        // Returning runs the exit handlers, which unload the GPU driver beneath
+        // the engine's threads.
+        kill_every_helper_process_group_and_end_the_process_at_once(exit_status.into());
+    }
     ExitCode::from(exit_status)
 }
 
@@ -421,6 +427,14 @@ enum EngineTeardownOutcome {
     LeftBeneathAProjectTeardownItsWatchdogAbandoned(String),
     /// Something else still held the engine, so its threads were not joined.
     StillReferenced(String),
+}
+
+impl EngineTeardownOutcome {
+    /// Whether threads of the engine may still run, in the GPU driver among
+    /// other places.
+    fn leaves_the_engine_alive(&self) -> bool {
+        !matches!(self, Self::Dropped)
+    }
 }
 
 /// Stop serving the local API, shut the engine down and drop it under the

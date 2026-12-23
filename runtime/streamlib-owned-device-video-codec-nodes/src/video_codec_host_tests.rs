@@ -4,7 +4,10 @@
 use std::os::unix::net::UnixStream;
 
 use crate::VideoCodecNodeIdentity;
-use crate::video_codec_host::{VideoCodecDevicesOfTheHost, serve_one_video_codec_session};
+use crate::video_codec_host::{
+    EXIT_STATUS_OF_A_LOST_DEVICE, VideoCodecDevicesOfTheHost, end_the_host_if_the_device_was_lost,
+    serve_one_video_codec_session,
+};
 use crate::video_codec_host_protocol::{
     VIDEO_CODEC_HOST_PROTOCOL_VERSION, VideoAccessUnitToDecode, VideoCodecHostConnection,
     VideoCodecHostReply, VideoCodecHostRequest, VideoDecodeSessionRequest,
@@ -117,5 +120,47 @@ fn a_decoder_node_speaking_another_protocol_is_refused_before_any_device_opens()
                 VIDEO_CODEC_HOST_PROTOCOL_VERSION - 1
             )
         })
+    );
+}
+
+/// Set in the child that ends as the host does on a lost device.
+const LOSING_A_DEVICE_ENVIRONMENT_VARIABLE: &str =
+    "STREAMLIB_TEST_VIDEO_CODEC_HOST_LOSING_A_DEVICE";
+/// The status an exit handler that ran ends the child with.
+const EXIT_STATUS_OF_AN_EXIT_HANDLER_THAT_RAN: i32 = 71;
+
+/// Sessions may still be calling into the driver as the host ends, so no exit
+/// handler may run: one unloads the driver.
+#[test]
+fn a_host_that_lost_its_device_ends_with_its_status_and_runs_no_exit_handler() {
+    extern "C" fn end_naming_that_an_exit_handler_ran() {
+        // SAFETY: `_exit` takes a scalar status and does not return.
+        unsafe { libc::_exit(EXIT_STATUS_OF_AN_EXIT_HANDLER_THAT_RAN) }
+    }
+
+    if std::env::var_os(LOSING_A_DEVICE_ENVIRONMENT_VARIABLE).is_some() {
+        // SAFETY: the handler is a function that lives as long as the process.
+        assert_eq!(
+            unsafe { libc::atexit(end_naming_that_an_exit_handler_ran) },
+            0
+        );
+        end_the_host_if_the_device_was_lost("the queue submit was refused: ERROR_DEVICE_LOST");
+        panic!("the host outlived a lost device");
+    }
+
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "video_codec_host_tests::a_host_that_lost_its_device_ends_with_its_status_and_runs_no_exit_handler",
+            "--exact",
+            "--test-threads=1",
+        ])
+        .env(LOSING_A_DEVICE_ENVIRONMENT_VARIABLE, "1")
+        .output()
+        .expect("the test binary re-runs this test in a child process");
+    assert_eq!(
+        child.status.code(),
+        Some(EXIT_STATUS_OF_A_LOST_DEVICE),
+        "{}",
+        String::from_utf8_lossy(&child.stderr)
     );
 }
