@@ -46,10 +46,10 @@ pub(super) struct ProjectWithNodesOnTheBeat {
 impl ProjectWithNodesOnTheBeat {
     /// A project run by `clock`, on a GPU context of its own.
     fn run_by(clock: Arc<ProjectClock>) -> Self {
-        Self {
-            clock,
-            gpu: a_gpu(),
-        }
+        let gpu = a_gpu();
+        gpu.graphics_frames_in_flight_budget()
+            .follow_the_project_clock(Arc::clone(&clock));
+        Self { clock, gpu }
     }
 
     /// A project whose clock runs free of the step barrier, with `depths`
@@ -72,6 +72,15 @@ impl ProjectWithNodesOnTheBeat {
     /// destination.
     pub(super) fn stepping_with_links(depths: &[(&str, u32)], links: &[(&str, &str)]) -> Self {
         Self::run_by(a_clock_with_on_its_beat(a_stepped_clock(), depths, links))
+    }
+
+    /// [`Self::stepping`], its GPU told of no clock: an import not ready is
+    /// read as on a free clock, by the frame before it.
+    pub(super) fn stepping_on_a_gpu_that_waits_for_no_frame(depths: &[(&str, u32)]) -> Self {
+        Self {
+            clock: a_stepped_clock_with_on_its_beat(depths),
+            gpu: a_gpu(),
+        }
     }
 
     /// Have the compile point compile each collection the rest of whose
