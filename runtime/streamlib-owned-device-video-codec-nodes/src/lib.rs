@@ -18,6 +18,8 @@ use tatolab_module_sdk::{
     codec_of_a_packets_unit, packets_unit_payload_descriptor,
 };
 
+#[cfg(target_os = "linux")]
+mod encode_session_the_gpu_outlasted;
 pub mod encoded_video_group_entry_gate;
 pub mod encoded_video_publication;
 pub mod image_frame_on_the_video_port;

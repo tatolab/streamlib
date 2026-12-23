@@ -615,6 +615,39 @@ fn a_tick_is_skipped_from_its_roots_on_while_deeper_members_are_behind() {
     assert_eq!(budget.ticks_skipped(), 2);
 }
 
+/// A tick whose deeper members ask before its roots, as unlinked nodes do, is
+/// not one of the ticks still running its roots are held to.
+///
+/// Fail-without-fix: count it among them, and its roots skip a tick with one
+/// earlier one running, which its deeper members then draw without them.
+#[test]
+fn a_tick_its_deeper_members_began_first_does_not_hold_back_its_roots() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let gpu = sandbox.host_inner();
+    let budget = gpu.graphics_frames_in_flight_budget();
+    let admitted = |depth: u32, number: u64| match budget
+        .admit_a_member_of(
+            gpu,
+            &TickOfTheBeatAtOneDepth::numbered(depth, number),
+            false,
+        )
+        .expect("the ticks running are read")
+    {
+        GraphicsFrameAdmission::Admitted(reservation) => Some(reservation),
+        GraphicsFrameAdmission::DroppedAtTheFramesInFlightBudget { .. } => None,
+    };
+    let _of_the_followers = [admitted(1, 0), admitted(1, 1)].map(|ran| ran.expect("it runs"));
+    let _of_the_roots = admitted(0, 1).expect("one earlier tick is running");
+    assert!(
+        admitted(0, 2).is_none(),
+        "the followers have two earlier ticks running"
+    );
+    assert_eq!(budget.ticks_skipped(), 1);
+}
+
 /// A member whose frame an earlier program of it already began goes on with it
 /// in a tick skipped for a member that had begun none, whichever of them asks
 /// first.

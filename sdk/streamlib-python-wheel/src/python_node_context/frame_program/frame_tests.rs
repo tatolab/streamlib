@@ -201,8 +201,8 @@ assert "65 temporal histories" in str(refused), str(refused)
 /// Red with the tick unwritten: no delta names one.
 #[test]
 fn a_frame_s_delta_names_the_beat_tick_of_its_run() {
-    let engine = StandInEngine::answering_each(FrameProgramTickOutcome::Submitted);
     let run_a_frame = || {
+        let engine = StandInEngine::answering_each(FrameProgramTickOutcome::Submitted);
         run_against_a_stand_in_parent(
             &engine,
             &format!("{DECLARE_A_DRAW_OF_LIT}\nwith program.frame():\n    pass\n"),
