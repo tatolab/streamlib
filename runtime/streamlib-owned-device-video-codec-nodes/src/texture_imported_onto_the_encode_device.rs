@@ -39,7 +39,7 @@ impl TexturesImportedOntoTheEncodeDevice {
         self.by_pool_slot.len()
     }
 
-    /// Let go of every import; the GPU may still read any of them.
+    /// Let go of every import; a frame on the GPU keeps the one it reads.
     pub fn let_go_of_every_one(&mut self) {
         self.by_pool_slot.clear();
     }

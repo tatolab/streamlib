@@ -12,7 +12,6 @@
 #[path = "../../streamlib-engine/tests/support/rig_only_capability_skip.rs"]
 mod rig_only_capability_skip;
 
-use std::any::Any;
 use std::mem::ManuallyDrop;
 use std::os::fd::{FromRawFd as _, OwnedFd};
 use std::sync::Arc;
@@ -29,9 +28,9 @@ use streamlib_consumer_rhi::{
     VulkanTextureLike as _, VulkanVideoCodecDirection,
 };
 use streamlib_vulkan_video::{
-    Codec, Preset, RgbaPixelBufferProducedInAnotherProcess, RgbaPixelBufferVideoEncoder,
-    RgbaTextureProducedInAnotherProcess, SimpleEncoder, SimpleEncoderConfig, VideoError,
-    VulkanVideoCodecDevice,
+    Codec, KeptUntilTheGpuIsDoneWithIt, Preset, RgbaPixelBufferProducedInAnotherProcess,
+    RgbaPixelBufferVideoEncoder, RgbaTextureProducedInAnotherProcess, SimpleEncoder,
+    SimpleEncoderConfig, VideoError, VulkanVideoCodecDevice,
 };
 use tatolab_module_sdk::module_host_payload_descriptor::IMAGE_FRAME_GPU_POOL_SLOT_TIMELINE_VALUE_OFFSET;
 use tatolab_module_sdk::module_host_table_abi::{
@@ -97,7 +96,7 @@ impl AnEngineTextureOnTheEncodeDevice {
 /// the GPU reading what was destroyed; let go of after, it drops what it holds
 /// once the encode device is idle.
 struct CheckOutLeakedIfLetGoOfEarly {
-    held: ManuallyDrop<Vec<Arc<dyn Any + Send + Sync>>>,
+    held: ManuallyDrop<Vec<KeptUntilTheGpuIsDoneWithIt>>,
     the_write: ManuallyDrop<Arc<ConsumerVulkanTimelineSemaphore>>,
     encode_device: Arc<OwnedVulkanVideoCodecDevice>,
     was_let_go_of_early: Arc<AtomicBool>,
@@ -106,7 +105,7 @@ struct CheckOutLeakedIfLetGoOfEarly {
 impl CheckOutLeakedIfLetGoOfEarly {
     /// The check-out, and whether it was let go of early.
     fn holding(
-        held: Vec<Arc<dyn Any + Send + Sync>>,
+        held: Vec<KeptUntilTheGpuIsDoneWithIt>,
         on_the_device: &AnEngineTextureOnTheEncodeDevice,
     ) -> (Arc<Self>, Arc<AtomicBool>) {
         let imports = on_the_device
@@ -172,7 +171,7 @@ fn the_texture_imported_onto(
             .expect("the texture's OPAQUE_FD"),
         SIDE,
         SIDE,
-        TextureFormat::Rgba8Unorm,
+        exported.format(),
         exported.vk_image_usage_flags().bits(),
         exported.vma_allocation_size(),
         exported
@@ -475,6 +474,7 @@ fn what_a_stalled_pixel_buffer_copy_reads_lives_until_the_copy_lands() {
     {
         std::thread::sleep(Duration::from_millis(5));
     }
+    pixel_buffer_encoder.let_go_of_the_pixel_buffer_once_its_copy_landed();
     let _ = on_the_device.encoder.wait_for_every_encode_in_flight();
 
     assert!(
@@ -490,6 +490,81 @@ fn what_a_stalled_pixel_buffer_copy_reads_lives_until_the_copy_lands() {
         0,
         "the pixel buffer is destroyed once the copy landed"
     );
+}
+
+/// An engine texture of `format` made for `usage`, imported onto the encode
+/// device.
+fn an_engine_texture_made_for(
+    on_the_device: &AnEngineTextureOnTheEncodeDevice,
+    format: TextureFormat,
+    usage: TextureUsages,
+) -> (HostVulkanTexture, Arc<ConsumerVulkanTexture>) {
+    let exported = HostVulkanTexture::new_opaque_fd_export(
+        &on_the_device.host_device,
+        &TextureDescriptor::new(SIDE, SIDE, format).with_usage(usage),
+    )
+    .expect("an OPAQUE_FD texture");
+    let imported = the_texture_imported_onto(
+        on_the_device.encode_device.consumer_vulkan_device(),
+        &exported,
+    );
+    (exported, Arc::new(imported))
+}
+
+/// A texture of a format the encoder does not read, one made without `SAMPLED`
+/// usage and one published in a layout no producer leaves it in are refused by
+/// name. The encoder's pictures are larger than every one of them, so one it
+/// did not refuse as such it refuses as too small, before the GPU has any work.
+#[test]
+fn a_texture_the_conversion_cannot_read_is_refused_by_name() {
+    let Some(on_the_device) = an_engine_texture_on_the_encode_device() else {
+        return;
+    };
+    let mut encoder = h264_encoder_on(&on_the_device.encode_device, SIDE * 2);
+    let (_exported_float, float_texture) = an_engine_texture_made_for(
+        &on_the_device,
+        TextureFormat::Rgba16Float,
+        TextureUsages::TEXTURE_BINDING,
+    );
+    let (_exported_unsampled, unsampled_texture) = an_engine_texture_made_for(
+        &on_the_device,
+        TextureFormat::Bgra8Unorm,
+        TextureUsages::COPY_SRC,
+    );
+    let frames = [
+        (
+            "rgba16_float",
+            RgbaTextureProducedInAnotherProcess {
+                texture: float_texture,
+                ..on_the_device.frame_naming(0)
+            },
+        ),
+        (
+            "without SAMPLED usage",
+            RgbaTextureProducedInAnotherProcess {
+                texture: unsampled_texture,
+                ..on_the_device.frame_naming(0)
+            },
+        ),
+        (
+            "published in layout 12345",
+            RgbaTextureProducedInAnotherProcess {
+                published_layout: VulkanLayout(12345),
+                ..on_the_device.frame_naming(0)
+            },
+        ),
+    ];
+    for (named, frame) in frames {
+        let refusal = encoder
+            .submit_rgba_texture_produced_in_another_process(frame, Some(TIMESTAMP_NS))
+            .expect_err("the conversion cannot read the texture");
+        assert!(
+            matches!(&refusal.why, VideoError::Configuration(why) if why.contains(named))
+                && refusal.still_read_by_the_gpu.is_none(),
+            "{named}: {refusal:?}"
+        );
+    }
+    assert_eq!(encoder.frames_in_flight(), 0);
 }
 
 #[test]

@@ -108,8 +108,6 @@ impl SimpleEncoder {
                 codec_device: Arc::clone(&codec_device),
                 #[cfg(test)]
                 encode_queue_submits_refused_for_a_test: 0,
-                #[cfg(test)]
-                holding_a_slot_refused_for_a_test: false,
             };
 
             // Configure encoder (creates video session, DPB, etc.).
@@ -437,7 +435,7 @@ impl SimpleEncoder {
                 timestamp_ns,
                 slot,
                 source_written_on_the_gpu: None,
-                source: None,
+                source_kept: None,
             })?;
             self.every_packet_once_every_encode_in_flight_finished()
         }
@@ -450,7 +448,9 @@ impl SimpleEncoder {
     /// its slot, and its source stays read, until the conversion is done.
     ///
     /// `source_kept` is dropped once the GPU is done with the frame, or here
-    /// when the frame is refused before any of it reached the GPU.
+    /// when the frame is refused before any of it reached the GPU; it is left
+    /// alive when the ring takes no entry for a frame converted and not
+    /// encoded.
     ///
     /// # Safety
     /// `source.rgba_image_view` is a view on the encoder's device over an
@@ -480,7 +480,7 @@ impl SimpleEncoder {
                 timestamp_ns,
                 slot,
                 source_written_on_the_gpu: Some(converted.converted),
-                source: Some(source_kept.clone()),
+                source_kept: Some(source_kept.clone()),
             })
         };
         let submission = match submitted {
@@ -497,7 +497,8 @@ impl SimpleEncoder {
                     source_kept.clone(),
                 );
                 if held.is_err() {
-                    // Nothing says when the conversion is done with it.
+                    // With no entry in the ring, nothing lets go of it once
+                    // the conversion is done.
                     std::mem::forget(source_kept);
                 }
                 return Err(FrameNotHandedToTheEncoder {
@@ -514,7 +515,7 @@ impl SimpleEncoder {
     }
 
     /// Keep `slot`, whose conversion signals `converted` and whose encode
-    /// did not reach the queue, and the `source` it reads, until the GPU is
+    /// did not reach the queue, and the source it reads, until the GPU is
     /// done with them: the encode queue signals the slot's value once the
     /// conversion is done, or, where even that submit is refused, the slot
     /// waits on the conversion itself.
@@ -524,9 +525,8 @@ impl SimpleEncoder {
         converted: TimelineValueOnTheGpu,
         frame_type: FrameType,
         display_pts: u64,
-        source: KeptUntilTheGpuIsDoneWithIt,
+        source_kept: KeptUntilTheGpuIsDoneWithIt,
     ) -> VideoResult<EncodeSubmission> {
-        self.unless_a_test_refuses_to_hold_a_slot()?;
         let encoded = self.the_encodes_in_flight()?.encoded_at(slot.encoded_value);
         let signaled_in_the_queues_order = self
             .unless_a_test_refuses_this_encode_queue_submit()
@@ -560,24 +560,11 @@ impl SimpleEncoder {
                 timestamp_ns: None,
                 handed_out: true,
                 predicts_from_a_frame_not_encoded: None,
-                _source: Some(source),
+                _source_kept: Some(source_kept),
             },
             slot.encoded_value,
         );
         Ok(submission)
-    }
-
-    #[cfg(test)]
-    fn unless_a_test_refuses_to_hold_a_slot(&self) -> VideoResult<()> {
-        if self.holding_a_slot_refused_for_a_test {
-            return Err(VideoError::Rhi("a test refused to hold the slot".into()));
-        }
-        Ok(())
-    }
-
-    #[cfg(not(test))]
-    fn unless_a_test_refuses_to_hold_a_slot(&self) -> VideoResult<()> {
-        Ok(())
     }
 
     /// Refuse the next `how_many` submits to the encode queue, each before

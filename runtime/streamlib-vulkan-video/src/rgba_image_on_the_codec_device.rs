@@ -15,7 +15,7 @@ use crate::{VideoError, VideoResult, VulkanVideoCodecDevice};
 /// A device-local `R8G8B8A8_UNORM` image a transfer fills and
 /// [`SimpleEncoder::submit_image`](crate::SimpleEncoder::submit_image)
 /// samples, with its allocation and its view, all freed on drop.
-pub struct RgbaImageOnTheCodecDevice {
+pub(crate) struct RgbaImageOnTheCodecDevice {
     codec_device: Arc<dyn VulkanVideoCodecDevice>,
     width: u32,
     height: u32,
@@ -30,7 +30,7 @@ unsafe impl Sync for RgbaImageOnTheCodecDevice {}
 
 impl RgbaImageOnTheCodecDevice {
     /// Allocate the image, in `UNDEFINED`, under the device's resource lock.
-    pub fn new(
+    pub(crate) fn new(
         codec_device: &Arc<dyn VulkanVideoCodecDevice>,
         width: u32,
         height: u32,
@@ -61,6 +61,8 @@ impl RgbaImageOnTheCodecDevice {
         };
         let (image, allocation) = {
             let _device_lock = codec_device.lock_device();
+            // SAFETY: the allocator is the live device's, whose resource lock
+            // is held; the image is destroyed only as this value drops.
             unsafe {
                 codec_device
                     .allocator()
@@ -80,6 +82,8 @@ impl RgbaImageOnTheCodecDevice {
             allocation,
             view: vk::ImageView::null(),
         };
+        // SAFETY: the image was just made on this device, of the format and
+        // the one layer and level the view names.
         rgba_image.view = unsafe {
             codec_device.device().create_image_view(
                 &vk::ImageViewCreateInfo::builder()
@@ -94,33 +98,37 @@ impl RgbaImageOnTheCodecDevice {
     }
 
     /// Width in pixels.
-    pub fn width(&self) -> u32 {
+    pub(crate) fn width(&self) -> u32 {
         self.width
     }
 
     /// Height in pixels.
-    pub fn height(&self) -> u32 {
+    pub(crate) fn height(&self) -> u32 {
         self.height
     }
 
     /// The `VkImage`, valid until this value drops.
-    pub fn image(&self) -> vk::Image {
+    pub(crate) fn image(&self) -> vk::Image {
         self.image
     }
 
     /// The view of the whole image, valid until this value drops.
-    pub fn view(&self) -> vk::ImageView {
+    pub(crate) fn view(&self) -> vk::ImageView {
         self.view
     }
 
     /// The device the image was made on.
-    pub fn codec_device(&self) -> &Arc<dyn VulkanVideoCodecDevice> {
+    pub(crate) fn codec_device(&self) -> &Arc<dyn VulkanVideoCodecDevice> {
         &self.codec_device
     }
 }
 
 impl Drop for RgbaImageOnTheCodecDevice {
     fn drop(&mut self) {
+        // SAFETY: both were made on this device and are named by nothing
+        // else, and no GPU work uses them any more: whatever submits work over
+        // the image holds an `Arc` of this value until that work is done, or
+        // leaks one.
         unsafe {
             if self.view != vk::ImageView::null() {
                 self.codec_device

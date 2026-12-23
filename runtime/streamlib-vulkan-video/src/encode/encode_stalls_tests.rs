@@ -15,6 +15,7 @@ use crate::{
     Codec, EncodeFinished, FrameType, Preset, SimpleEncoder, SimpleEncoderConfig, VideoError,
 };
 
+use super::encode_refusals_tests::wait_until_the_gpu_lets_every_frame_go;
 use super::encodes_in_flight_tests::{
     PICTURE_HEIGHT, PICTURE_WIDTH, ProducersWriteTimeline, RgbaPictureOnTheDevice,
     decodes_to_pictures, encoder_on, hand_over_the_picture, hand_over_the_view, submit_the_picture,
@@ -192,6 +193,46 @@ fn an_encode_held_past_the_bound_is_reported_stalled_instead_of_waited_on() {
     let _encoder = waiting.join().expect("the waiting thread ends");
     let finished = finished.expect("the wait for a held-back encode gave up at its bound");
     assert_stalled_then_not_encoded(&finished, &submissions);
+}
+
+/// A frame reported stalled is handed out and still on the GPU: its source,
+/// which its caller let go of, lives until its conversion has read it, and no
+/// longer.
+#[test]
+fn a_frame_reported_stalled_keeps_its_source_until_the_gpu_is_done_with_it() {
+    let Some(codec_device) = owned_video_encode_device_on_the_first_gpu() else {
+        return;
+    };
+    let picture = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.8, 0.2, 0.1, 1.0]);
+    let producers_write = ProducersWriteTimeline::at_zero(&codec_device);
+    let the_write = producers_write.the_write_at(1);
+    let mut encoder = encoder_on(&codec_device, Codec::H264);
+    let view = picture.image.view();
+    let image = Arc::downgrade(&picture.image);
+    let (source_kept, was_let_go_of_early) =
+        SourceLeakedIfLetGoOfEarly::new(picture.image, &codec_device, the_write);
+    let submission = hand_over_the_view(&mut encoder, view, source_kept, Some(the_write), 0)
+        .expect("the frame is handed to the encoder");
+
+    let finished = encoder.wait_for_every_encode_in_flight_at_most(STALL_BOUND);
+    let let_go_of_as_it_was_reported = was_let_go_of_early.load(Ordering::SeqCst);
+    producers_write.signal_the_write_at(1);
+    wait_until_the_gpu_lets_every_frame_go(&mut encoder);
+    assert_stalled_then_not_encoded(&finished, &[submission]);
+    assert!(
+        !let_go_of_as_it_was_reported,
+        "the source was let go of as its frame was reported stalled"
+    );
+    assert_eq!(encoder.frames_in_flight(), 0);
+    assert!(
+        !was_let_go_of_early.load(Ordering::SeqCst),
+        "the source was let go of before its conversion"
+    );
+    assert_eq!(
+        image.strong_count(),
+        0,
+        "the image is destroyed once the GPU is done with the stalled frame"
+    );
 }
 
 #[test]

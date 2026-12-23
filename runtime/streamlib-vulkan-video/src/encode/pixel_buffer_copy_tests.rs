@@ -249,6 +249,7 @@ fn a_pixel_buffer_is_let_go_of_only_once_the_stalled_copy_reading_it_landed() {
 
     producers_write.signal_the_write_at(1);
     let landed = canvas.the_last_copy_landed_within(LONGEST_THE_GPU_TAKES_TO_LET_GO);
+    canvas.let_go_of_the_pixel_buffer_once_its_copy_landed();
     let _ = holding_the_queue.wait_for_every_encode_in_flight();
     assert!(
         matches!(stalled, Err(VideoError::PixelBufferCopyStalled { .. })),

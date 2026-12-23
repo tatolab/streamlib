@@ -9,7 +9,6 @@
 //! [`ENCODES_IN_FLIGHT`] frames, and only a submit into a full ring waits on
 //! the CPU, for the oldest, at most [`LONGEST_AN_ENCODE_IS_WAITED_FOR`].
 
-use std::any::Any;
 use std::collections::VecDeque;
 use std::ptr;
 use std::sync::Arc;
@@ -37,7 +36,7 @@ pub const LONGEST_A_TEARDOWN_WAITS: Duration = Duration::from_secs(5);
 
 /// Whatever keeps alive what the GPU reads: dropped once the GPU is done with
 /// it, and left alive when the GPU never is.
-pub type KeptUntilTheGpuIsDoneWithIt = Arc<dyn Any + Send + Sync>;
+pub type KeptUntilTheGpuIsDoneWithIt = Arc<dyn Send + Sync>;
 
 /// Names one frame handed to the encoder, in the order frames were handed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -119,7 +118,7 @@ pub(crate) struct EncodeInFlight {
     pub(crate) predicts_from_a_frame_not_encoded: Option<EncodeSubmission>,
     /// The source the frame's conversion reads, let go of with the frame;
     /// `None` for a frame uploaded into the encoder's own source image.
-    pub(crate) _source: Option<KeptUntilTheGpuIsDoneWithIt>,
+    pub(crate) _source_kept: Option<KeptUntilTheGpuIsDoneWithIt>,
 }
 
 /// Where the next frame encodes: its slot and the value its encode
@@ -251,8 +250,8 @@ impl EncodesInFlight {
 
 /// One frame handed to the encode queue: the picture it reads, the slot it
 /// encodes through, and, when another queue wrote the picture, the timeline
-/// value that write signals, which the encode waits for on the GPU. `source`
-/// is what that write reads, kept until the GPU is done with the frame.
+/// value that write signals, which the encode waits for on the GPU.
+/// `source_kept` is what that write reads, kept until the GPU is done with the frame.
 pub(crate) struct FrameSubmittedForEncode {
     pub(crate) source_view: vk::ImageView,
     pub(crate) frame_type: FrameType,
@@ -260,7 +259,7 @@ pub(crate) struct FrameSubmittedForEncode {
     pub(crate) timestamp_ns: Option<i64>,
     pub(crate) slot: NextEncodeSlot,
     pub(crate) source_written_on_the_gpu: Option<TimelineValueOnTheGpu>,
-    pub(crate) source: Option<KeptUntilTheGpuIsDoneWithIt>,
+    pub(crate) source_kept: Option<KeptUntilTheGpuIsDoneWithIt>,
 }
 
 /// A timeline semaphore and the value a GPU wait waits for it to reach.

@@ -29,31 +29,33 @@ fn an_image_let_go_of_right_after_its_submit_lives_until_its_frame_is_done() {
     let held_back = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.8, 0.2, 0.1, 1.0]);
     let picture = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.2, 0.4, 0.6, 1.0]);
     let producers_write = ProducersWriteTimeline::at_zero(&codec_device);
+    let the_write = producers_write.the_write_at(1);
     // Another session's conversion holds the shared compute queue, so the
     // image's own conversion has not begun when its caller lets go of it.
     let mut holding_the_queue = encoder_on(&codec_device, Codec::H264);
     let mut encoder = encoder_on(&codec_device, Codec::H264);
-    submit_the_picture(
-        &mut holding_the_queue,
-        &held_back,
-        Some(producers_write.the_write_at(1)),
-        0,
-    );
+    submit_the_picture(&mut holding_the_queue, &held_back, Some(the_write), 0);
     let image = Arc::downgrade(&picture.image);
+    // Should the encoder let go of the image early, the guard's reference
+    // keeps it from being destroyed under the conversion reading it.
+    let (image_guarded, _) =
+        SourceLeakedIfLetGoOfEarly::new(Arc::clone(&picture.image), &codec_device, the_write);
     let submitted = encoder.submit_image(
         picture.image,
         SampledImageReadLayout::ShaderReadOnlyOptimal,
         Some(timestamp_of_frame(0)),
     );
-    let alive_while_the_gpu_reads_it = image.strong_count() > 0;
+    let references_while_the_gpu_reads_it = image.strong_count();
 
     producers_write.signal_the_write_at(1);
     let _ = holding_the_queue.wait_for_every_encode_in_flight();
     let finished = encoder.wait_for_every_encode_in_flight();
+    let references_once_its_frame_is_done = image.strong_count();
+    drop(image_guarded);
     let submission = submitted.expect("the image is handed to the encoder");
-    assert!(
-        alive_while_the_gpu_reads_it,
-        "the image was destroyed under the conversion reading it"
+    assert_eq!(
+        references_while_the_gpu_reads_it, 2,
+        "the encoder keeps the image beside the guard while its conversion has yet to run"
     );
     assert_eq!(finished.len(), 1);
     assert_eq!(finished[0].submission, submission);
@@ -63,9 +65,13 @@ fn an_image_let_go_of_right_after_its_submit_lives_until_its_frame_is_done() {
         finished[0].outcome
     );
     assert_eq!(
+        references_once_its_frame_is_done, 1,
+        "the encoder lets go of the image once its frame is done"
+    );
+    assert_eq!(
         image.strong_count(),
         0,
-        "the image is let go of once its frame is done"
+        "the image is destroyed once the guard lets go of it too"
     );
 }
 
@@ -142,44 +148,6 @@ fn a_source_whose_encode_was_refused_is_let_go_of_only_once_its_conversion_is_do
             "{submits_refused} submits refused: the image is destroyed once it is converted"
         );
     }
-}
-
-/// Where the slot of a frame refused after its conversion reached the GPU
-/// cannot be held, nothing says when the GPU is done: the source is leaked.
-#[test]
-fn a_source_whose_slot_could_not_be_held_is_left_alive() {
-    let Some(codec_device) = owned_video_encode_device_on_the_first_gpu() else {
-        return;
-    };
-    let picture = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.8, 0.2, 0.1, 1.0]);
-    let producers_write = ProducersWriteTimeline::at_zero(&codec_device);
-    let the_write = producers_write.the_write_at(1);
-    let mut encoder = encoder_on(&codec_device, Codec::H264);
-    encoder.refuse_the_next_encode_queue_submits(1);
-    encoder.holding_a_slot_refused_for_a_test = true;
-    let view = picture.image.view();
-    let image = Arc::downgrade(&picture.image);
-    let (source_kept, was_let_go_of_early) =
-        SourceLeakedIfLetGoOfEarly::new(picture.image, &codec_device, the_write);
-    let refused = hand_over_the_view(&mut encoder, view, source_kept, Some(the_write), 0);
-
-    producers_write.signal_the_write_at(1);
-    drop(encoder);
-    assert!(
-        matches!(
-            refused,
-            Err(FrameNotHandedToTheEncoder {
-                still_read_by_the_gpu: None,
-                ..
-            })
-        ),
-        "{refused:?}"
-    );
-    assert!(
-        !was_let_go_of_early.load(Ordering::SeqCst),
-        "the source was let go of before its conversion"
-    );
-    assert_eq!(image.strong_count(), 1, "the image is left alive");
 }
 
 /// The image is also short of the picture area, so an encoder that did not

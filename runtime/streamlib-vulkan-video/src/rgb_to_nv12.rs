@@ -26,7 +26,8 @@ use vulkanalia::vk;
 use vulkanalia_vma as vma;
 
 use streamlib_consumer_rhi::{
-    ConsumerVulkanTexture, ConsumerVulkanTimelineSemaphore, SampledImageReadLayout, VulkanLayout,
+    ConsumerVulkanTexture, ConsumerVulkanTimelineSemaphore, SampledImageReadLayout, TextureFormat,
+    VulkanLayout,
 };
 
 use crate::encode::{
@@ -259,6 +260,23 @@ impl RgbToNv12ComputePipeline {
     }
 }
 
+/// The formats of a texture the encoder reads a picture in.
+pub const TEXTURE_FORMATS_THE_ENCODER_READS: [TextureFormat; 4] = [
+    TextureFormat::Rgba8Unorm,
+    TextureFormat::Rgba8UnormSrgb,
+    TextureFormat::Bgra8Unorm,
+    TextureFormat::Bgra8UnormSrgb,
+];
+
+/// The layouts a producer leaves a color texture in.
+pub(crate) const LAYOUTS_A_TEXTURE_THE_ENCODER_READS_IS_PUBLISHED_IN: [VulkanLayout; 5] = [
+    VulkanLayout::GENERAL,
+    VulkanLayout::COLOR_ATTACHMENT_OPTIMAL,
+    VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+    VulkanLayout::TRANSFER_SRC_OPTIMAL,
+    VulkanLayout::TRANSFER_DST_OPTIMAL,
+];
+
 /// A texture another process wrote, which a conversion reads: the
 /// conversion's submission waits on the GPU for the write its frame names,
 /// then acquires the texture from the producer's queue family in the layout
@@ -270,10 +288,17 @@ pub struct RgbaTextureProducedInAnotherProcess {
     pub published_layout: VulkanLayout,
     /// The producer's `produce_done` timeline and the value its write
     /// signals; a value of 0 names a write done before the frame was sent.
+    ///
+    /// The work that signals a value above 0 must already be submitted. The
+    /// conversion waits for it on the compute queue every session on the
+    /// device shares, so until the value is reached no session's conversion
+    /// or pixel buffer copy behind it runs, and each held past the bound it is
+    /// waited for is reported stalled.
     pub produce_done: Option<Arc<ConsumerVulkanTimelineSemaphore>>,
     pub produce_done_value: u64,
     /// What holds the texture's surface checked out, so its producer leaves
-    /// it unwritten.
+    /// it unwritten; with `None`, the caller itself keeps the producer from
+    /// writing it until the GPU lets the frame go.
     pub check_out: Option<KeptUntilTheGpuIsDoneWithIt>,
 }
 

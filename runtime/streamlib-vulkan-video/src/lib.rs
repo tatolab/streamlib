@@ -91,9 +91,11 @@ pub use encode::{
 #[cfg(target_os = "linux")]
 pub use nv12_to_rgb::Nv12ToRgbConverter;
 #[cfg(target_os = "linux")]
-pub use rgb_to_nv12::{RgbToNv12Converter, RgbaTextureProducedInAnotherProcess};
+pub use rgb_to_nv12::{
+    RgbToNv12Converter, RgbaTextureProducedInAnotherProcess, TEXTURE_FORMATS_THE_ENCODER_READS,
+};
 #[cfg(target_os = "linux")]
-pub use rgba_image_on_the_codec_device::RgbaImageOnTheCodecDevice;
+pub(crate) use rgba_image_on_the_codec_device::RgbaImageOnTheCodecDevice;
 #[cfg(target_os = "linux")]
 pub use rgba_pixel_buffer_video_encoder::{
     RgbaPixelBufferProducedInAnotherProcess, RgbaPixelBufferVideoEncoder,

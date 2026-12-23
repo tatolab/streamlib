@@ -13,7 +13,6 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use crate::rgb_to_nv12::SINGLE_MIP_SINGLE_LAYER_COLOR_SUBRESOURCE_RANGE;
-use crate::vulkan_video_codec_device::refuse_a_source_of_another_device;
 use crate::{
     EncodePacket, EncodeSubmission, KeptUntilTheGpuIsDoneWithIt, LONGEST_A_TEARDOWN_WAITS,
     LONGEST_AN_ENCODE_IS_WAITED_FOR, RgbaImageOnTheCodecDevice, SimpleEncoder, VideoError,
@@ -78,12 +77,8 @@ impl RgbaCanvasFilledFromPixelBuffers {
     }
 
     /// Whether the last copy the queue accepted landed, waiting at most
-    /// `longest_wait`; with none accepted, it has. The pixel buffer it read is
-    /// let go of once it has.
-    pub(crate) fn the_last_copy_landed_within(
-        &mut self,
-        longest_wait: Duration,
-    ) -> VideoResult<bool> {
+    /// `longest_wait`; with none accepted, it has.
+    pub(crate) fn the_last_copy_landed_within(&self, longest_wait: Duration) -> VideoResult<bool> {
         if !self.a_copy_was_submitted {
             return Ok(true);
         }
@@ -94,11 +89,15 @@ impl RgbaCanvasFilledFromPixelBuffers {
                 longest_wait.as_nanos().min(u128::from(u64::MAX)) as u64,
             )
         }?;
-        let landed = waited != vk::SuccessCode::TIMEOUT;
-        if landed {
+        Ok(waited != vk::SuccessCode::TIMEOUT)
+    }
+
+    /// Let go of the pixel buffer the last copy read if that copy landed,
+    /// read without waiting.
+    pub(crate) fn let_go_of_the_pixel_buffer_once_its_copy_landed(&mut self) {
+        if matches!(self.the_last_copy_landed_within(Duration::ZERO), Ok(true)) {
             self.pixel_buffer_the_last_copy_reads = None;
         }
-        Ok(landed)
     }
 
     /// Copy `pixel_buffer` into the canvas and leave the canvas in
@@ -109,8 +108,8 @@ impl RgbaCanvasFilledFromPixelBuffers {
     /// while the last copy is still on the GPU. Refused after the queue took
     /// the copy — with [`VideoError::PixelBufferCopyStalled`], or for a wait
     /// the device refused — the copy may still read `pixel_buffer`, and
-    /// `pixel_buffer_kept` is kept until [`Self::the_last_copy_landed_within`]
-    /// says it landed.
+    /// `pixel_buffer_kept` is kept until
+    /// [`Self::let_go_of_the_pixel_buffer_once_its_copy_landed`] sees it land.
     ///
     /// # Safety
     /// `pixel_buffer` is a buffer of the canvas's device that holds the
@@ -213,6 +212,7 @@ impl RgbaCanvasFilledFromPixelBuffers {
                 waited: LONGEST_AN_ENCODE_IS_WAITED_FOR,
             });
         }
+        self.let_go_of_the_pixel_buffer_once_its_copy_landed();
         Ok(())
     }
 }
@@ -278,7 +278,8 @@ pub struct RgbaPixelBufferProducedInAnotherProcess {
     pub width: u32,
     pub height: u32,
     /// What holds the pixel buffer's surface checked out, so its producer
-    /// leaves it unwritten.
+    /// leaves it unwritten; with `None`, the caller itself keeps the producer
+    /// from writing it until the copy has landed.
     pub check_out: Option<KeptUntilTheGpuIsDoneWithIt>,
 }
 
@@ -328,16 +329,18 @@ impl RgbaPixelBufferVideoEncoder {
     ///
     /// Refused after the queue took the copy — as
     /// [`VideoError::PixelBufferCopyStalled`], or a wait for the copy the
-    /// device refused — the copy may still read the pixel buffer. The encoder
-    /// keeps `produced` until
+    /// device refused — the copy may still read the pixel buffer. The producer
+    /// leaves the pixel buffer unwritten until
     /// [`Self::the_last_pixel_buffer_copy_is_still_on_the_gpu`] says no copy
-    /// is on the GPU; the producer leaves the pixel buffer unwritten until
-    /// then.
+    /// is on the GPU, and the encoder keeps `produced` until
+    /// [`Self::let_go_of_the_pixel_buffer_once_its_copy_landed`] after that,
+    /// or the next copy.
     pub fn submit_rgba_pixel_buffer(
         &mut self,
         produced: RgbaPixelBufferProducedInAnotherProcess,
         timestamp_ns: i64,
     ) -> VideoResult<EncodeSubmission> {
+        let this_entry_point = "submit_rgba_pixel_buffer";
         let RgbaPixelBufferProducedInAnotherProcess {
             ref pixel_buffer,
             bytes_per_row,
@@ -362,15 +365,14 @@ impl RgbaPixelBufferVideoEncoder {
                 pixel_buffer.size()
             )));
         }
-        refuse_a_source_of_another_device(
-            "submit_rgba_pixel_buffer",
+        self.encoder.refuse_a_source_of_another_device(
+            this_entry_point,
             "pixel buffer",
             pixel_buffer.vulkan_device().device(),
-            self.encoder.device(),
         )?;
         self.encoder
             .refuse_a_source_short_of_the_configured_picture_area(
-                "submit_rgba_pixel_buffer",
+                this_entry_point,
                 width,
                 height,
             )?;
@@ -421,11 +423,18 @@ impl RgbaPixelBufferVideoEncoder {
 
     /// Whether the last pixel buffer's copy, as one refused with
     /// [`VideoError::PixelBufferCopyStalled`], is still on the GPU, read
-    /// without waiting; a fence that cannot be read counts as still on it. The
-    /// pixel buffer is let go of once it is not.
-    pub fn the_last_pixel_buffer_copy_is_still_on_the_gpu(&mut self) -> bool {
-        self.rgba_canvas.as_mut().is_some_and(|canvas| {
+    /// without waiting; a fence that cannot be read counts as still on it.
+    pub fn the_last_pixel_buffer_copy_is_still_on_the_gpu(&self) -> bool {
+        self.rgba_canvas.as_ref().is_some_and(|canvas| {
             !matches!(canvas.the_last_copy_landed_within(Duration::ZERO), Ok(true))
         })
+    }
+
+    /// Let go of the pixel buffer a stalled copy read, and of what holds it
+    /// checked out, if that copy has landed since, read without waiting.
+    pub fn let_go_of_the_pixel_buffer_once_its_copy_landed(&mut self) {
+        if let Some(canvas) = self.rgba_canvas.as_mut() {
+            canvas.let_go_of_the_pixel_buffer_once_its_copy_landed();
+        }
     }
 }

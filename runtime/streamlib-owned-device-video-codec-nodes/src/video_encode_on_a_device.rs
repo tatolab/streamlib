@@ -28,7 +28,7 @@ use streamlib_surface_client::{
 use streamlib_vulkan_video::{
     EncodeSubmission, FrameNotHandedToTheEncoder, Preset, RgbaPixelBufferProducedInAnotherProcess,
     RgbaPixelBufferVideoEncoder, RgbaTextureProducedInAnotherProcess, SimpleEncoder,
-    SimpleEncoderConfig, VideoError, VulkanVideoCodecDevice,
+    SimpleEncoderConfig, TEXTURE_FORMATS_THE_ENCODER_READS, VideoError, VulkanVideoCodecDevice,
 };
 
 use crate::VideoCodecNodeIdentity;
@@ -138,14 +138,6 @@ impl VideoEncodeAnswer {
             .map(String::as_str)
     }
 }
-
-/// The texture formats the encoder imports and reads a picture in.
-pub const TEXTURE_FORMATS_THE_ENCODER_READS: [TextureFormat; 4] = [
-    TextureFormat::Rgba8Unorm,
-    TextureFormat::Rgba8UnormSrgb,
-    TextureFormat::Bgra8Unorm,
-    TextureFormat::Bgra8UnormSrgb,
-];
 
 /// Refused, naming the format and the one the encoder reads, unless a pixel buffer whose format
 /// is `format_wire_name` is `rgba32`.
@@ -298,6 +290,9 @@ impl VideoEncodeOnADevice {
             finished,
             first_frame_the_gpu_still_holds,
         );
+        session
+            .encoder
+            .let_go_of_the_pixel_buffer_once_its_copy_landed();
         self.frames_on_the_gpu
             .let_go_of_the_pixel_buffers_once_their_copies_landed(
                 self.node.node_type_name,
@@ -821,8 +816,7 @@ impl Drop for VideoEncodeOnADevice {
         }
         tracing::error!(
             "{node_type_name}: the GPU still holds frames as the session tears down; the \
-             textures and pixel buffers they read, and the surface-share connection holding \
-             their check-outs, are left as they are"
+             surface-share connection holding their check-outs is left open"
         );
         // The encoder may still let go of its sources as it drops, and the
         // layouts they are left in were never published, so their check-outs

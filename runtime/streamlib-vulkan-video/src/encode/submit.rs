@@ -64,7 +64,7 @@ impl SimpleEncoder {
             timestamp_ns,
             slot,
             source_written_on_the_gpu,
-            source,
+            source_kept,
         } = frame;
         unsafe {
             if !self.configured {
@@ -945,7 +945,7 @@ impl SimpleEncoder {
                     timestamp_ns,
                     handed_out: false,
                     predicts_from_a_frame_not_encoded: None,
-                    _source: source,
+                    _source_kept: source_kept,
                 },
                 slot.encoded_value,
             );
