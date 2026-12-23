@@ -365,14 +365,14 @@ fn every_list_run_after_one_left_is_named() {
 #[test]
 fn a_transient_two_lists_draw_through_orders_neither() {
     const THROUGH: u64 = 9;
-    let drawing_through_it = |mut list: RenderGraphOfOneCompile| {
+    let drawing_through_it = |only_read: &[u64], target: u64| {
+        let mut list = a_list_writing(only_read, &[THROUGH, target], TargetLoad::Clear);
         list.resources[0].after_the_graph = AfterTheGraph::HeldForThePassesAlone;
+        let sampled: Vec<usize> = std::iter::once(0).chain(2..list.resources.len()).collect();
+        list.passes[1] = draw("a draw through it", &sampled, 1, TargetLoad::Clear);
         list
     };
-    let lists = [
-        drawing_through_it(a_list_writing(&[X], &[THROUGH, Y], TargetLoad::Clear)),
-        drawing_through_it(a_list_writing(&[], &[THROUGH, X], TargetLoad::Clear)),
-    ];
+    let lists = [drawing_through_it(&[X], Y), drawing_through_it(&[], X)];
     assert_eq!(the_order_of(&lists), [1, 0]);
 }
 
