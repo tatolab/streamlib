@@ -55,7 +55,9 @@ def running_view(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
 
     monkeypatch.setattr(display_view_module, "NodeOutputTextureRing", lambda *arguments: object())
     monkeypatch.setattr(
-        ocio_gpu.TransformsDrawnFromTheFrame, "draw_through_the_display_view", draw_through_the_display_view
+        ocio_gpu.TransformsDrawnFromTheFrame,
+        "_draw_through_the_display_view_by_the_program",
+        draw_through_the_display_view,
     )
     picture, displayed = PictureInputPin(), RecordingOutputPin()
     each_frame = display_view_module.DisplayViewOfAViewer.__wrapped__(
