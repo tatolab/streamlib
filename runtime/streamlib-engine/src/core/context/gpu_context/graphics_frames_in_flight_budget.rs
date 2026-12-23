@@ -195,6 +195,16 @@ impl GraphicsFramesInFlightOfOneNode {
         Ok(Self::frames_counted_against_the_budget(&frames))
     }
 
+    /// [`Self::frames_still_running`], the frame `frame_number` left out.
+    fn frames_still_running_beside(&self, frame_number: u64, gpu: &GpuContext) -> Result<usize> {
+        let mut frames = self.frames.lock();
+        Self::let_go_of_the_completed(&mut frames, gpu)?;
+        Ok(frames
+            .iter()
+            .filter(|frame| frame.frame_number != frame_number && frame.counts_against_the_budget())
+            .count())
+    }
+
     /// The oldest of the node's frames still running, where `budget` of them
     /// or more are; `None` while the node is under it. Read as
     /// [`Self::frames_still_running`] reads them, counted and picked at once.
@@ -389,7 +399,9 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
     /// the tick is answered alike: the tick is skipped where the members at its
     /// depth, or any deeper, still have the budget's count of earlier ticks
     /// running. Deeper ones are read too, so a tick is skipped from its roots
-    /// on rather than half way down. None is skipped behind the step barrier.
+    /// on rather than half way down; what they run of `tick` itself holds
+    /// nothing back, whichever depth asks first. None is skipped behind the
+    /// step barrier.
     /// A member whose frame `was_begun`, an earlier batch of it submitted, goes
     /// on with it whatever the tick is answered, and has the tick answered as
     /// any other member would, so it never draws a part of a frame and brings
@@ -419,7 +431,11 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
         };
         let most_still_running = || {
             ticks_from_its_depth_down.iter().try_fold(0, |most, ticks| {
-                Ok::<_, crate::core::Error>(ticks.frames_still_running(gpu)?.max(most))
+                Ok::<_, crate::core::Error>(
+                    ticks
+                        .frames_still_running_beside(tick.number, gpu)?
+                        .max(most),
+                )
             })
         };
         let whether_it_runs = tick.whether_it_runs(|| {

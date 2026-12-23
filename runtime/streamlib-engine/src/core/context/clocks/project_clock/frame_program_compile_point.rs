@@ -443,6 +443,12 @@ impl WhatTheCompilePointHolds {
     ) -> Option<Arc<TickOfTheBeatAtOneDepth>> {
         let beat_tick = tick.beat_tick?;
         let depth = tick.depth_on_the_beat;
+        let number_at_another_depth = self
+            .latest_ticks_of_the_beat_by_depth
+            .values()
+            .flatten()
+            .find(|run| run.beat_tick == beat_tick)
+            .map(|run| run.tick.number);
         let latest = self
             .latest_ticks_of_the_beat_by_depth
             .entry(depth)
@@ -453,8 +459,11 @@ impl WhatTheCompilePointHolds {
                 if latest.len() == LATEST_TICKS_TOLD_APART {
                     latest.pop_front();
                 }
-                let number = self.ticks_of_the_beat_numbered;
-                self.ticks_of_the_beat_numbered += 1;
+                let number = number_at_another_depth.unwrap_or_else(|| {
+                    let number = self.ticks_of_the_beat_numbered;
+                    self.ticks_of_the_beat_numbered += 1;
+                    number
+                });
                 latest.push_back(TickOfTheBeatRunAtOneDepth {
                     beat_tick,
                     tick: Arc::new(TickOfTheBeatAtOneDepth::numbered(depth, number)),

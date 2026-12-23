@@ -25,13 +25,14 @@ use super::frame_programs_on_the_beat_compiled_at_one_point_tests::{
 };
 use super::retained_frame_program_under_test::{
     BLUE, BLUE_RGBA, GREEN, GREEN_RGBA, RED, a_copy, a_delta_of, a_draw, a_draw_pass,
-    a_fixed_square, a_program, a_surface, refusal_of,
+    a_fixed_square, a_program, a_surface, generation_of, importing, refusal_of,
 };
 use super::textures_acquired_under_test::ANOTHER_HELPERS_PROCESS_ID;
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDrawPassBinding, EscalateRequestFrameProgramResource,
-    EscalateRequestImportedKind, EscalateRequestImportedPerFrame, EscalateStorageBufferRewrite,
+    EscalateRequestImportedKind, EscalateRequestImportedPerFrame, EscalateRequestNodeOutputPool,
+    EscalateStorageBufferRewrite,
 };
 use crate::core::context::GpuContext;
 use crate::core::context::gpu_context::one_pass_over_a_surface_test_fixture::OnePassOverASurface;
@@ -426,7 +427,9 @@ fn a_tick_copying_out_of_an_imported_pixel_buffer_is_answered_at_its_submit() {
 
 /// A tick reading a tensor a helper may rewrite is answered once it is
 /// submitted with the rest of its compile; one whose submission finds a
-/// writable view of the tensor out, once the GPU read it.
+/// writable view of the tensor out, once the GPU read it. The program imports
+/// the tensor: one it named as a one-off has no value to reserve, which alone
+/// keeps a tick from being answered at its collection.
 ///
 /// Fail-without-fix: answer the tick at its collection as any other, or name
 /// no tensor being rewritten where lists are submitted together, and the
@@ -439,6 +442,7 @@ fn a_tick_reading_a_tensor_being_rewritten_is_answered_once_the_gpu_read_it() {
     let host = helper.sandbox.host_inner();
     let _picture =
         a_square_picture_whose_writes_signal(&helper.sandbox, "drawn-into", SIDE_OF_THE_PAINTING);
+    let live_service = LiveSurfaceShareServiceForATest::wired_into(host);
     host.have_tensors_acquired_carry_no_completion_timeline();
     let acquired = answered(
         &helper.sandbox,
@@ -447,12 +451,24 @@ fn a_tick_reading_a_tensor_being_rewritten_is_answered_once_the_gpu_read_it() {
             request_id: "acquire-tensor".to_string(),
             dtype: "int32".to_string(),
             shape: vec![4],
-            node_output_pool: None,
+            node_output_pool: Some(EscalateRequestNodeOutputPool {
+                pool_key: "scores".to_string(),
+                rotation_depth: 1,
+            }),
         }),
     );
     let EscalateResponse::Ok(tensor) = acquired else {
         panic!("acquiring a tensor storage buffer failed: {acquired:?}");
     };
+    let frame = tensor
+        .gpu_pool_slot_frame
+        .as_ref()
+        .expect("a frame of a pool whose slots lease claim-table rows names its row");
+    // The helper writing the tensor maps it through a check-out.
+    let check_out_leases = live_service.check_out_leases();
+    check_out_leases
+        .record_check_out_lease(&tensor.handle_id, check_out_leases.mint_holder_id())
+        .expect("the frame checks out");
     let kernel = register_graphics_kernel_or_panic(
         &helper.sandbox,
         &helper.registry,
@@ -473,7 +489,15 @@ fn a_tick_reading_a_tensor_being_rewritten_is_answered_once_the_gpu_read_it() {
     }];
     let retained = helper.declare_ok(a_program(
         "reader",
-        vec![a_surface("drawn-into"), a_surface(&tensor.handle_id)],
+        vec![
+            a_surface("drawn-into"),
+            EscalateRequestFrameProgramResource::Imported(EscalateRequestImportedPerFrame {
+                kind: EscalateRequestImportedKind::StorageBuffer,
+                format: "int32".to_string(),
+                usage: Vec::new(),
+                shape: vec![4],
+            }),
+        ],
         vec![a_draw_pass(reading)],
         Vec::new(),
     ));
@@ -481,7 +505,11 @@ fn a_tick_reading_a_tensor_being_rewritten_is_answered_once_the_gpu_read_it() {
         .channel
         .clone()
         .expect("a retained program's reply names its channel");
-    let read = |tick| send_on_a_thread(channel.clone(), a_delta_of(&retained, tick));
+    let read = |tick| {
+        let mut delta = a_delta_of(&retained, tick);
+        delta.imported[0] = importing(frame, generation_of(frame));
+        send_on_a_thread(channel.clone(), delta)
+    };
     for tick in 1..=2 {
         let both = [read(tick), held.tick_on_its_thread(tick, RED)];
         project.compile_until_each_is_answered(&both, true);
