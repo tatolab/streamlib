@@ -51,7 +51,8 @@ pub(crate) struct GraphicsFramesInFlightBudgetOfOneProject {
     project_clock: OnceLock<Arc<ProjectClock>>,
     nodes: Mutex<Vec<Weak<GraphicsFramesInFlightOfOneNode>>>,
     /// The ticks of the beat the members at each depth run, counted as the
-    /// frames of a node are, each by its number at that depth.
+    /// frames of a node are, each by its number, unique among the project's
+    /// ticks.
     ticks_of_the_beat_at_each_depth: Mutex<BTreeMap<u32, Arc<GraphicsFramesInFlightOfOneNode>>>,
     frames_dropped: AtomicUsize,
     ticks_skipped: AtomicUsize,

@@ -14,8 +14,8 @@ use crate::core::graph::{NodeFailure, NodeFailureCause};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::vulkan::rhi::device::device_loss::refuse_where_the_gpu_is_lost;
 
-/// The first failure a node reported of itself, or its GPU work met; later ones
-/// are dropped, but the first that is the GPU lost, which no other explains.
+/// The first failure a node reported of itself, or its GPU work met. A lost GPU
+/// replaces any other failure; every other later one is dropped.
 #[derive(Debug, Default)]
 pub(crate) struct FailureTheNodeReportedOfItself {
     failure_kept: Mutex<Option<NodeFailure>>,
@@ -49,11 +49,11 @@ impl FailureTheNodeReportedOfItself {
 
     fn keep(&self, failure: NodeFailure) {
         let mut kept = self.failure_kept.lock();
-        let is_kept = kept.as_ref().is_none_or(|kept| {
+        let replaces_the_one_kept = kept.as_ref().is_none_or(|kept_before| {
             failure.cause == NodeFailureCause::TheGpuIsLost
-                && kept.cause != NodeFailureCause::TheGpuIsLost
+                && kept_before.cause != NodeFailureCause::TheGpuIsLost
         });
-        if is_kept {
+        if replaces_the_one_kept {
             *kept = Some(failure);
         }
     }

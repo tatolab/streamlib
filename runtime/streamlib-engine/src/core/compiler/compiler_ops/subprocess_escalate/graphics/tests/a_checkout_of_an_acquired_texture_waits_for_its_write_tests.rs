@@ -10,9 +10,11 @@ use std::time::{Duration, Instant};
 
 use streamlib_surface_client::SurfaceShareMachServiceConnection;
 
-use super::batches_held_back_under_test::{SIDE, drawing_into, kernels_drawing_frames};
+use super::batches_held_back_under_test::{drawing_into, kernels_drawing_frames};
+use super::textures_acquired_under_test::{
+    ANOTHER_HELPERS_PROCESS_ID, a_texture_acquired_by_the_helper,
+};
 use super::*;
-use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestAcquireTexture;
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 use crate::vulkan::rhi::gpu_let_go_on_drop_test_fixture::GpuLetGoOnDrop;
@@ -21,33 +23,6 @@ use crate::vulkan::rhi::gpu_let_go_on_drop_test_fixture::GpuLetGoOnDrop;
 /// back.
 const WATCHED_FOR: Duration = Duration::from_millis(100);
 const ANSWERED_WITHIN: Duration = Duration::from_secs(10);
-
-fn a_texture_acquired(
-    sandbox: &GpuContextLimitedAccess,
-    registry: &Arc<EscalateHandleRegistry>,
-) -> String {
-    let acquired = answered(
-        sandbox,
-        registry,
-        EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
-            depth: None,
-            mip_level_count: None,
-            texture_shape: None,
-            request_id: "acquired-texture".to_string(),
-            width: SIDE,
-            height: SIDE,
-            format: TextureFormat::Rgba8Unorm.wire_name().to_string(),
-            node_output_pool: None,
-            copied_into_by_a_frame_program: false,
-            stays_in_the_node: false,
-            usage: vec!["render_attachment".to_string(), "copy_src".to_string()],
-        }),
-    );
-    match acquired {
-        EscalateResponse::Ok(acquired) => acquired.handle_id,
-        refused => panic!("acquire_texture was refused: {refused:?}"),
-    }
-}
 
 #[cfg_attr(
     not(feature = "hardware-tests"),
@@ -59,14 +34,23 @@ fn a_checkout_of_an_acquired_texture_is_held_until_the_batch_writing_it_complete
     let service = LiveSurfaceShareServiceForATest::wired_into(sandbox.host_inner());
     let host_device = Arc::clone(&sandbox.host_inner().device().inner);
     let registry = EscalateHandleRegistry::new();
-    let texture_surface_id = a_texture_acquired(&sandbox, &registry);
+    let texture_surface_id =
+        a_texture_acquired_by_the_helper(&sandbox, &registry, std::process::id());
     let frame_kernel_ids = kernels_drawing_frames(&sandbox, &registry, &[1]);
+    let acquired_by_another_helper =
+        a_texture_acquired_by_the_helper(&sandbox, &registry, ANOTHER_HELPERS_PROCESS_ID);
     let service_name = service
         .address_a_consumer_process_connects_to()
         .to_string_lossy()
         .into_owned();
     let reader = SurfaceShareMachServiceConnection::connect(&service_name, ANSWERED_WITHIN)
         .expect("this process connects to its own service");
+    let (another_helpers, _ports) = reader
+        .send_request_with_ports(
+            &serde_json::json!({"op": "check_out", "surface_id": acquired_by_another_helper}),
+            Vec::new(),
+        )
+        .expect("the other helper's texture is checked out");
 
     let gate = Arc::new(
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
@@ -128,6 +112,18 @@ fn a_checkout_of_an_acquired_texture_is_held_until_the_batch_writing_it_complete
         .expect("the checkout is answered once the batch completes")
         .expect("the checkout's round trip");
     assert!(checked_out.get("error").is_none(), "{checked_out}");
+    assert_eq!(
+        checked_out
+            [streamlib_surface_client::SURFACE_SHARE_THE_PROCESS_ASKING_ACQUIRED_IT_TO_WRITE_FIELD],
+        true,
+        "a renderer of the helper that acquired the texture may draw into it: {checked_out}"
+    );
+    assert_eq!(
+        another_helpers
+            [streamlib_surface_client::SURFACE_SHARE_THE_PROCESS_ASKING_ACQUIRED_IT_TO_WRITE_FIELD],
+        false,
+        "a renderer may not draw into the texture another helper acquired: {another_helpers}"
+    );
     assert!(
         ports >= 1,
         "the checkout carried no IOSurface: {checked_out}"

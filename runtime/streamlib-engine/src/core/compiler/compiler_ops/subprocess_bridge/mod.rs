@@ -50,6 +50,8 @@ use super::subprocess_escalate::{
     ESCALATE_OPS_BUILDING_A_KERNEL, WhatAHelperPlacedNodeReaches, process_bridge_message,
     shared_native_service_lease::SharedNativeServiceLeasesOfOneHelper,
 };
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+pub(crate) use subprocess_bridge_frame_program_worker::FrameProgramTickDispatch;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use subprocess_bridge_frame_program_worker::{
     FrameProgramTicksOfOneNode, the_engines_frame_program_tick,
@@ -239,17 +241,6 @@ const HOW_LONG_A_WRITE_WAITS_ON_A_HELPER_THAT_STOPPED_READING: Duration =
 /// and the worker are exercised without a GPU device.
 pub(crate) type EscalateRequestDispatch =
     Arc<dyn Fn(&serde_json::Value) -> Option<serde_json::Value> + Send + Sync>;
-
-/// What runs the tick a delta of a retained frame program hands over and
-/// answers it.
-///
-/// The engine's own tick in production; a stand-in under test, so the frame
-/// program worker is exercised without a GPU device.
-pub(crate) type FrameProgramTickDispatch = Arc<
-    dyn Fn(&crate::iceoryx2::FrameProgramDelta) -> crate::iceoryx2::FrameProgramTickAnswered
-        + Send
-        + Sync,
->;
 
 /// Where one frame arriving from the subprocess belongs.
 ///

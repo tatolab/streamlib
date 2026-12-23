@@ -253,6 +253,25 @@ impl VideoFramesOnTheGpu {
         }
     }
 
+    /// Let go of every surface still held, the GPU done with every frame
+    /// reported not encoded and every pixel buffer's copy.
+    pub(crate) fn let_go_of_every_surface_the_gpu_is_done_with(
+        &mut self,
+        node_type_name: &str,
+        surface_share_connection: &UnixStream,
+    ) {
+        self.let_go_of_the_frames_the_gpu_is_done_with(
+            node_type_name,
+            surface_share_connection,
+            None,
+        );
+        self.let_go_of_the_pixel_buffers_once_their_copies_landed(
+            node_type_name,
+            surface_share_connection,
+            false,
+        );
+    }
+
     fn not_encoded_and_held(&mut self, node_type_name: &str, frame: VideoFrameOnTheGpu, why: &str) {
         self.minted_session_not_yet_answered |= frame.minted_a_session;
         self.not_encoded.push(format!(

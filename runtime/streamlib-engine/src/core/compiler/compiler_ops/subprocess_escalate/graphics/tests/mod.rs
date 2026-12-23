@@ -65,6 +65,8 @@ mod a_checkout_is_answered_once_its_surface_is_written_tests;
 #[cfg(target_os = "macos")]
 mod a_checkout_of_an_acquired_texture_waits_for_its_write_tests;
 #[cfg(target_os = "linux")]
+mod a_collection_submitted_for_what_waits_on_it_tests;
+#[cfg(target_os = "linux")]
 mod a_copy_or_a_mip_chain_fill_alone_is_answered_at_its_submit_tests;
 #[cfg(target_os = "linux")]
 mod a_depth_target_only_tested_tests;
@@ -83,6 +85,10 @@ mod a_helper_torn_down_while_its_batch_runs_tests;
 mod a_level_or_face_nothing_wrote_tests;
 #[cfg(target_os = "linux")]
 mod a_list_of_draws_dispatches_and_copies_tests;
+#[cfg(target_os = "linux")]
+mod a_member_reads_a_picture_not_submitted_yet_tests;
+#[cfg(target_os = "linux")]
+mod a_member_stopped_and_started_again_tests;
 mod a_never_written_previous_view_reads_its_fallback_tests;
 #[cfg(target_os = "linux")]
 mod a_picture_handed_off_at_its_submit_tests;
@@ -128,14 +134,20 @@ mod a_retained_program_s_texture_not_held_tests;
 #[cfg(target_os = "linux")]
 mod a_retained_program_s_unnamed_import_tests;
 mod a_retained_program_ticked_over_its_channel_tests;
+#[cfg(target_os = "linux")]
+mod a_retired_frame_read_across_rates_tests;
 mod a_tensor_let_go_of_while_written_tests;
 mod a_tensor_rewritten_while_a_batch_reads_it_tests;
 mod a_texture_that_stays_in_the_node_tests;
+#[cfg(target_os = "linux")]
+mod a_tick_answered_before_its_submission_tests;
 #[cfg(target_os = "linux")]
 mod a_tick_answered_while_the_escalate_worker_is_held_tests;
 mod a_tick_refused_for_its_values_tests;
 #[cfg(target_os = "linux")]
 mod a_write_being_submitted_is_read_with_its_layout_tests;
+#[cfg(target_os = "linux")]
+mod an_answer_before_the_submission_names_the_frames_read_tests;
 mod an_export_left_in_the_layout_its_readers_read_it_in_tests;
 mod batches_held_back_under_test;
 mod binding_planner_tests;
@@ -168,6 +180,7 @@ mod pass_lists_not_submitted_with_the_rest_of_their_compile_tests;
 mod pass_lists_of_one_compile_submitted_together_tests;
 mod retained_frame_program_under_test;
 mod texture_array_draw_tests;
+mod textures_acquired_under_test;
 mod textures_the_engine_holds_for_a_list_tests;
 #[cfg(target_os = "linux")]
 mod two_ticks_of_a_retained_program_in_flight_tests;
@@ -547,7 +560,7 @@ fn answered(
     handle_escalate_op(
         sandbox,
         registry,
-        &WhatAHelperPlacedNodeReaches::default(),
+        &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
         op,
     )
     .expect("must produce a response")

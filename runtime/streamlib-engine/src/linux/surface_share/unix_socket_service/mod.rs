@@ -24,10 +24,11 @@ use streamlib_surface_client::{
     SURFACE_SHARE_FRAME_IMAGE_LAYOUT_FIELD, SURFACE_SHARE_GPU_POOL_FIELD,
     SURFACE_SHARE_HOLDS_POOL_SLOT_IMPORT_FIELD, SURFACE_SHARE_IMPORT_POOL_SLOT_OP,
     SURFACE_SHARE_IMPORT_VIEWED_FRAME_OP, SURFACE_SHARE_POOL_SLOTS_FIELD,
-    SURFACE_SHARE_RETIRED_POOL_SLOTS_FIELD, SURFACE_SHARE_VIEWED_FRAME_IMPORTS_HELD_FIELD,
-    SURFACE_SHARE_VIEWED_FRAME_READ_BY_FIELD, ViewedFrameReadBy, gpu_pool_uuid_of_its_wire_name,
-    gpu_pool_uuid_wire_name, recv_message_with_fds, send_message_with_fds,
-    split_pool_slot_and_frame_generation,
+    SURFACE_SHARE_RETIRED_POOL_SLOTS_FIELD,
+    SURFACE_SHARE_THE_PROCESS_ASKING_ACQUIRED_IT_TO_WRITE_FIELD,
+    SURFACE_SHARE_VIEWED_FRAME_IMPORTS_HELD_FIELD, SURFACE_SHARE_VIEWED_FRAME_READ_BY_FIELD,
+    ViewedFrameReadBy, gpu_pool_uuid_of_its_wire_name, gpu_pool_uuid_wire_name,
+    recv_message_with_fds, send_message_with_fds, split_pool_slot_and_frame_generation,
 };
 
 use super::gpu_pool_claimant_process::GpuPoolClaimantProcess;
@@ -324,6 +325,7 @@ fn handle_client_connection(
                 &state,
                 &request,
                 lease_holder,
+                peer_pid,
                 &mut pool_slot_keys_handed_memory,
             ),
             "release_check_out" => handle_release_check_out(&state, &request, lease_holder),

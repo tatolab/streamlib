@@ -225,7 +225,7 @@ fn a_stand_in_worker_that_first(
     let deltas_ticked_tx = Mutex::new(deltas_ticked_tx);
     let worker = FrameProgramWorkerUnderTest::of_the_registry_ticking_through(
         EscalateHandleRegistry::new(),
-        Arc::new(move |delta| {
+        Arc::new(move |delta, _answer_at_its_collection| {
             first(delta);
             let _ = deltas_ticked_tx.lock().unwrap().send(*delta);
             let mut answered = FrameProgramTickAnswered::of(

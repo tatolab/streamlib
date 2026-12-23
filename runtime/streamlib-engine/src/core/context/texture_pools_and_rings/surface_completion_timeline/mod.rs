@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 #[cfg(all(test, target_os = "linux"))]
 use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use parking_lot::{Condvar, Mutex, MutexGuard};
@@ -16,13 +16,16 @@ use parking_lot::{Condvar, Mutex, MutexGuard};
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 use crate::vulkan::rhi::device::device_loss;
-use values_reserved_for_later_writes::ReservedValue;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use values_reserved_for_later_writes::{
     HasAReservedWriteSubmitted, SurfaceCompletionReserved,
 };
+use values_reserved_for_later_writes::{ReservedValue, SignalWithNoWrite};
 
 mod values_reserved_for_later_writes;
+
+/// The process id of no process: the kernel's own, on Linux and macOS.
+const NO_HELPER_PROCESS: u32 = 0;
 
 /// How long the last holder of a timeline waits for a signal submitted with no
 /// write to be done with it.
@@ -49,9 +52,10 @@ pub(crate) struct SurfaceCompletionTimeline {
     /// reader waits on nothing the engine signals: every later write of it is
     /// waited on before its batch is answered.
     exported_as_a_raw_handle: AtomicBool,
-    /// Whether the surface was handed to a helper process to write, whose own
-    /// renderer signals the timeline one past the count it reads.
-    another_process_may_signal_it: AtomicBool,
+    /// The process id of the helper the surface was handed to write, whose own
+    /// renderer signals the timeline one past the count it reads;
+    /// [`NO_HELPER_PROCESS`] until it is.
+    helper_process_that_may_signal_it: AtomicU32,
     /// How many of the next signals with no write a test has the queue refuse.
     #[cfg(all(test, target_os = "linux"))]
     pub(super) signals_with_no_write_still_to_refuse: AtomicUsize,
@@ -65,9 +69,9 @@ struct ValuesOfACompletionTimeline {
     the_latest_submitted_write_signals: Option<u64>,
     /// Each value reserved and not submitted yet, rising.
     reserved: VecDeque<ReservedValue>,
-    /// The latest value the queue was handed with no write, which nothing but
-    /// the timeline itself holds the semaphore for.
-    latest_signaled_with_no_write: Option<u64>,
+    /// The latest submission signaling a value with no write, which nothing
+    /// but the timeline itself holds the semaphore for.
+    latest_signal_with_no_write: Option<SignalWithNoWrite>,
     /// Whether the device holds the timeline, to signal what it owes and
     /// until that signal is done with it.
     its_device_holds_it: bool,
@@ -89,7 +93,7 @@ impl SurfaceCompletionTimeline {
             values: Mutex::default(),
             fewer_values_are_reserved: Condvar::new(),
             exported_as_a_raw_handle: AtomicBool::new(false),
-            another_process_may_signal_it: AtomicBool::new(false),
+            helper_process_that_may_signal_it: AtomicU32::new(NO_HELPER_PROCESS),
             #[cfg(all(test, target_os = "linux"))]
             signals_with_no_write_still_to_refuse: AtomicUsize::new(0),
         }
@@ -105,11 +109,29 @@ impl SurfaceCompletionTimeline {
         self.exported_as_a_raw_handle.load(Ordering::Acquire)
     }
 
-    /// Record that the surface was handed to a helper process to write, so no
+    /// Record that the surface was handed to the helper process
+    /// `helper_process_id` to write, the only one it is ever handed to, so no
     /// value is reserved on the timeline from now on.
-    pub(crate) fn note_another_process_may_signal_it(&self) {
-        self.another_process_may_signal_it
-            .store(true, Ordering::Release);
+    pub(crate) fn note_the_helper_process_may_signal_it(&self, helper_process_id: u32) {
+        self.helper_process_that_may_signal_it
+            .store(helper_process_id, Ordering::Release);
+    }
+
+    /// Whether the surface was handed to the process `process_id` to write.
+    pub(crate) fn the_process_may_signal_it(&self, process_id: u32) -> bool {
+        process_id != NO_HELPER_PROCESS
+            && self
+                .helper_process_that_may_signal_it
+                .load(Ordering::Acquire)
+                == process_id
+    }
+
+    /// Whether the surface was ever handed to a helper process to write, so
+    /// no value is reserved on the timeline.
+    pub(crate) fn another_process_may_signal_it(&self) -> bool {
+        self.helper_process_that_may_signal_it
+            .load(Ordering::Acquire)
+            != NO_HELPER_PROCESS
     }
 
     /// The timeline another process imports with the surface.
@@ -198,14 +220,13 @@ impl Drop for SurfaceCompletionTimeline {
     /// else, so the last holder of the timeline outlasts it, or leaks the
     /// semaphore rather than destroy one the queue still signals.
     fn drop(&mut self) {
-        let Some(value) = self.values.get_mut().latest_signaled_with_no_write else {
+        let Some(signal) = self.values.get_mut().latest_signal_with_no_write.take() else {
             return;
         };
-        if let Err(refusal) = self.wait_for_the_write_signaling_at_most(
-            value,
-            LONGEST_A_SIGNAL_WITH_NO_WRITE_IS_WAITED_FOR,
-        ) {
-            tracing::warn!(value, %refusal, "a surface's completion timeline is leaked");
+        if let Err(refusal) = signal
+            .wait_until_the_queue_is_done_at_most(LONGEST_A_SIGNAL_WITH_NO_WRITE_IS_WAITED_FOR)
+        {
+            tracing::warn!(%refusal, "a surface's completion timeline is leaked");
             std::mem::forget(Arc::clone(&self.timeline));
         }
     }
@@ -340,8 +361,9 @@ impl SurfaceCompletionsBeingSubmitted<'_> {
 /// `completions_signaled` names until the submission signaling them records
 /// its values or is refused. A timeline the submission signals more than once
 /// is named with each value. Refused, with nothing to be submitted, where one
-/// of the values is past one reserved for a write not in the submission, or was
-/// submitted already, as one is that was given up while a copy of it was kept.
+/// of the values is past one reserved for a write not in the submission, was
+/// given up and waits to be signaled with no write, or was submitted already,
+/// as one given up is once it is signaled.
 ///
 /// The timelines are held in the order of their addresses, whatever order
 /// they are named in, so two submissions holding several never each wait for

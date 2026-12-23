@@ -29,9 +29,11 @@ use streamlib_vulkan_video::{
     EncodeSubmission, FrameNotHandedToTheEncoder, Preset, RgbaPixelBufferProducedInAnotherProcess,
     RgbaPixelBufferVideoEncoder, RgbaTextureProducedInAnotherProcess, SimpleEncoder,
     SimpleEncoderConfig, TEXTURE_FORMATS_THE_ENCODER_READS, VideoError, VulkanVideoCodecDevice,
+    hand_a_teardown_the_gpu_outlasted_to_the_reaper,
 };
 
 use crate::VideoCodecNodeIdentity;
+use crate::encode_session_the_gpu_outlasted::EncodeSessionTheGpuOutlasted;
 use crate::encoded_video_publication::EncodedFramesCollected;
 use crate::image_frame_on_the_video_port::{
     ImageFrameReadByTheEncoder, ImageFrameStatedByItsMessage,
@@ -811,21 +813,40 @@ impl VideoEncodeOnADevice {
 impl Drop for VideoEncodeOnADevice {
     /// The frames on the GPU are read back, and the GPU waited for at most
     /// the encoder's teardown bound, before the surface-share connection
-    /// closes, which lets go of every check-out they hold. The encoder leaves
-    /// alive what the GPU may still read.
+    /// closes, which lets go of every check-out they hold. A session the GPU
+    /// outlasts goes whole to the process's reaper, which lets go of its
+    /// check-outs, imports and encoder once the GPU is done with them.
     fn drop(&mut self) {
         let node_type_name = self.node.node_type_name;
         if self.the_gpu_let_go_of_everything_at_teardown() {
             return;
         }
+        let Some(minted) = self.minted_session.take() else {
+            // A session is let go of only once the GPU holds none of its
+            // frames, so nothing says when it is done with these.
+            tracing::error!(
+                "{node_type_name}: frames are held with no encoder session to say when the GPU \
+                 is done with them; the surface-share connection is left open"
+            );
+            std::mem::forget(Arc::clone(&self.surface_share_connection));
+            return;
+        };
         tracing::error!(
-            "{node_type_name}: the GPU still holds frames as the session tears down; the \
-             surface-share connection holding their check-outs is left open"
+            "{node_type_name}: the GPU still holds frames as the session tears down; their \
+             check-outs are let go of once it is done with them"
         );
-        // The encoder may still let go of its sources as it drops, and the
-        // layouts they are left in were never published, so their check-outs
-        // must not be let go of with them.
-        std::mem::forget(Arc::clone(&self.surface_share_connection));
+        hand_a_teardown_the_gpu_outlasted_to_the_reaper(
+            format!("{node_type_name}'s session"),
+            Box::new(EncodeSessionTheGpuOutlasted {
+                node_type_name,
+                encoder: minted.encoder,
+                frames_on_the_gpu: std::mem::take(&mut self.frames_on_the_gpu),
+                _imported_pixel_buffers: std::mem::take(&mut self.imported_pixel_buffers),
+                _imported_textures: std::mem::take(&mut self.imported_textures),
+                surface_share_connection: Arc::clone(&self.surface_share_connection),
+                _device: Arc::clone(&self.device),
+            }),
+        );
     }
 }
 
@@ -848,16 +869,9 @@ impl VideoEncodeOnADevice {
         });
         if the_gpu_let_go {
             self.frames_on_the_gpu
-                .let_go_of_the_frames_the_gpu_is_done_with(
+                .let_go_of_every_surface_the_gpu_is_done_with(
                     node_type_name,
                     &self.surface_share_connection,
-                    None,
-                );
-            self.frames_on_the_gpu
-                .let_go_of_the_pixel_buffers_once_their_copies_landed(
-                    node_type_name,
-                    &self.surface_share_connection,
-                    false,
                 );
         }
         the_gpu_let_go

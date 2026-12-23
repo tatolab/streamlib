@@ -9,6 +9,7 @@ use crate::check_out_answer::{
     current_image_layout_of_a_texture_check_out, format_wire_name_of_a_check_out,
     layout_publish_answered, registration_states, release_check_out_answered,
     required_positive_u32_check_out_metadata_field, vk_image_usage_of_a_texture_check_out,
+    whether_the_process_asking_acquired_it_to_write,
 };
 use crate::macos::{
     OwnedMachSendRight, SURFACE_SHARE_HAS_CONSUME_DONE_PORT, SURFACE_SHARE_HAS_PRODUCE_DONE_PORT,
@@ -27,6 +28,10 @@ pub struct CheckedOutTexture {
     /// none has.
     pub current_image_layout: i32,
     pub vk_image_usage_flags: u32,
+    /// Whether the process that checked it out acquired the texture to write
+    /// it, so that it may be drawn into here; `None` where the answer does not
+    /// state it.
+    pub the_process_asking_acquired_it_to_write: Option<bool>,
     /// A send right naming the texture's IOSurface.
     pub iosurface_port: OwnedMachSendRight,
     /// The producer's produce-done shared event, when the registration
@@ -88,6 +93,8 @@ impl CheckedOutTexture {
                 surface_id, response,
             )?,
             vk_image_usage_flags: vk_image_usage_of_a_texture_check_out(response),
+            the_process_asking_acquired_it_to_write:
+                whether_the_process_asking_acquired_it_to_write(response),
             iosurface_port,
             produce_done_timeline_port,
             consume_done_timeline_port,

@@ -30,6 +30,23 @@ const STALL_BOUND: Duration = Duration::from_millis(300);
 /// The longest a test polls for the GPU to let go of what it held.
 const LONGEST_THE_GPU_TAKES_TO_LET_GO: Duration = Duration::from_secs(10);
 
+/// Many times as long as the reaper takes to read every teardown it holds.
+pub(super) const LONG_ENOUGH_FOR_THE_REAPER_TO_READ_IT: Duration = Duration::from_millis(500);
+
+/// Poll until `it_let_go`, the reaper having let go of a teardown the GPU
+/// finished; a test waits for all of it, so no test process ends with the
+/// reaper amid it.
+pub(super) fn wait_until_the_reaper_let_go(what: &str, it_let_go: impl Fn() -> bool) {
+    let polling_since = Instant::now();
+    while !it_let_go() {
+        assert!(
+            polling_since.elapsed() < LONGEST_THE_GPU_TAKES_TO_LET_GO,
+            "{what}"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Hand the encoder a frame whose write is held back until value 1, then
 /// frames encoded behind it until the ring is full.
 fn a_stalled_frame_with_frames_behind_it(
@@ -270,14 +287,15 @@ fn a_synchronous_drain_keeps_every_packet_read_back_beside_a_frame_not_encoded()
 }
 
 /// An encoder torn down while the GPU holds a frame waiting for a write
-/// that never lands returns at its teardown bound, leaving what the GPU may
-/// still use as it is, the picture its caller let go of included, instead of
-/// waiting on the device for ever.
+/// that has not landed returns at its teardown bound and leaves what the GPU
+/// may still use alive, the picture its caller let go of included. Once the
+/// write lands and the GPU is done, all of it is destroyed.
 #[test]
 fn an_encoder_torn_down_while_the_gpu_holds_a_frame_returns_at_its_bound() {
     let Some(codec_device) = owned_video_encode_device_on_the_first_gpu() else {
         return;
     };
+    let holders_of_the_device = Arc::strong_count(&codec_device);
     let picture = RgbaPictureOnTheDevice::cleared_to(&codec_device, [0.8, 0.2, 0.1, 1.0]);
     let producers_write = ProducersWriteTimeline::at_zero(&codec_device);
     let mut encoder = encoder_on(&codec_device, Codec::H264);
@@ -296,6 +314,9 @@ fn an_encoder_torn_down_while_the_gpu_holds_a_frame_returns_at_its_bound() {
         let _ = torn_down.send(started.elapsed());
     });
     let took = teardown.recv_timeout(super::LONGEST_A_TEARDOWN_WAITS * 3);
+    std::thread::sleep(LONG_ENOUGH_FOR_THE_REAPER_TO_READ_IT);
+    let pictures_alive_while_held_back = image.strong_count();
+    let let_go_of_while_held_back = was_let_go_of_early.load(Ordering::SeqCst);
     // Let the held-back write land, so a teardown that never gave up ends.
     producers_write.signal_the_write_at(1);
     tearing_down.join().expect("the teardown thread ends");
@@ -305,10 +326,21 @@ fn an_encoder_torn_down_while_the_gpu_holds_a_frame_returns_at_its_bound() {
         "the teardown waited its bound for the GPU first: {took:?}"
     );
     assert!(
-        !was_let_go_of_early.load(Ordering::SeqCst),
+        !let_go_of_while_held_back,
         "the teardown let go of the picture the GPU had yet to read"
     );
-    assert_eq!(image.strong_count(), 1, "the picture is left alive");
+    assert_eq!(
+        pictures_alive_while_held_back, 1,
+        "the picture is left alive while the GPU has yet to read it"
+    );
+    wait_until_the_reaper_let_go("the picture is destroyed once the GPU is done", || {
+        image.strong_count() == 0
+    });
+    assert!(!was_let_go_of_early.load(Ordering::SeqCst));
+    drop(producers_write);
+    wait_until_the_reaper_let_go("nothing of the encoder still holds its device", || {
+        Arc::strong_count(&codec_device) == holders_of_the_device
+    });
 }
 
 /// A raw upload refused while the GPU still holds a stalled frame does not

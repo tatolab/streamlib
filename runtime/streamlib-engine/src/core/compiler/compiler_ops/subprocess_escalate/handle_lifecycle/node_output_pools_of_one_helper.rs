@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
-use super::RegisteredHandle;
 use super::node_output_pool_slots_kept_until_unheld::NodeOutputPoolSlotsKeptUntilUnheld;
+use super::{EscalateHandleRegistry, RegisteredHandle};
 use crate::core::context::texture_pools_and_rings::gpu_pool_claim_table::{
     GpuPoolClaimTableRowLease, GpuPoolClaimTablesOfOnePool,
 };
 use crate::core::context::texture_pools_and_rings::lease_aware_pool_slot_ring::{
-    LeaseAwarePoolSlot, LeaseAwarePoolSlotResource,
+    LeaseAwarePoolSlot, LeaseAwarePoolSlotResource, PoolSlotReuse,
 };
 use crate::core::context::texture_pools_and_rings::node_output_surface_pool::{
     NodeOutputSurfacePool, NodeOutputSurfacePoolHandOff, NodeOutputSurfacePoolRefusedFreshSlot,
@@ -308,6 +308,37 @@ impl NodeOutputPoolsOfOneHelper {
         }
     }
 
+    /// Retire the frame `published_frame_id`, whose pixels never come, as a
+    /// reuse of its slot retires it: whoever names it from now on is refused.
+    /// Answers whether a slot here still published it. A reader that picked
+    /// the frame up before this reads the slot as it is.
+    fn retire_a_frame_whose_pixels_never_come(
+        &mut self,
+        host: &GpuContext,
+        published_frame_id: &str,
+    ) -> bool {
+        let surface_store = host.surface_store();
+        let mut reuse = PoolSlotReuse::over(
+            surface_store
+                .as_ref()
+                .and_then(SurfaceStore::check_out_lease_registry),
+        );
+        let mut minted_frame_generations_held = host
+            .lease_aware_pool_minted_frame_generations()
+            .held_for_a_hand_off();
+        let Some(slot) = self
+            .pools_by_key
+            .values_mut()
+            .flat_map(|(_, pool)| pool.slots_mut())
+            .chain(self.retiring_slots.slots_mut())
+            .find(|slot| slot.currently_published_frame_id() == published_frame_id)
+        else {
+            return false;
+        };
+        slot.publish_its_next_frame(&mut reuse, &mut minted_frame_generations_held);
+        true
+    }
+
     /// Whether a descriptor change retired slots something still holds.
     #[cfg(test)]
     pub(crate) fn has_retiring_slots(&self) -> bool {
@@ -380,6 +411,34 @@ impl NodeOutputPoolsOfOneHelper {
             host.lease_aware_pool_minted_frame_generations(),
         );
         (unheld_slots, slots_of_the_helper)
+    }
+}
+
+impl EscalateHandleRegistry {
+    /// What retires each frame of `published_frame_ids` the helper's pools
+    /// handed out, for a tick answered naming them whose submission never
+    /// comes.
+    pub(crate) fn what_retires_frames_whose_pixels_never_come(
+        &self,
+        host: &GpuContext,
+        published_frame_ids: Vec<String>,
+    ) -> Box<dyn FnOnce() + Send> {
+        let node_output_pools = Arc::clone(&self.node_output_pools);
+        let host = host.clone();
+        Box::new(move || {
+            let mut pools = node_output_pools
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            for published_frame_id in published_frame_ids {
+                let retired =
+                    pools.retire_a_frame_whose_pixels_never_come(&host, &published_frame_id);
+                tracing::warn!(
+                    published_frame_id,
+                    retired,
+                    "a frame its node was answered with is never drawn: its readers are refused"
+                );
+            }
+        })
     }
 }
 

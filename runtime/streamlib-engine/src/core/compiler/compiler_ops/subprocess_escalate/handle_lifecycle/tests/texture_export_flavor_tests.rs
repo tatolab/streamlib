@@ -59,7 +59,7 @@ fn a_helpers_texture_and_image_carry_timeline_edges_exactly_where_the_device_exp
     let acquired_texture = handle_escalate_op(
         &sandbox,
         &registry,
-        &WhatAHelperPlacedNodeReaches::default(),
+        &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
         EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
             depth: None,
             mip_level_count: None,
@@ -165,7 +165,7 @@ fn a_helpers_render_target_texture_registers_the_flavor_its_device_can_carry() {
     let handle_id = match handle_escalate_op(
         &sandbox,
         &registry,
-        &WhatAHelperPlacedNodeReaches::default(),
+        &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
         EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
             depth: None,
             mip_level_count: None,
@@ -251,7 +251,7 @@ fn a_texture_no_opaque_fd_image_can_carry_is_refused_at_the_acquisition_where_dm
     let refusal = handle_id_or_refusal_of(handle_escalate_op(
         &sandbox,
         &registry,
-        &WhatAHelperPlacedNodeReaches::default(),
+        &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
         EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
             depth: None,
             mip_level_count: None,

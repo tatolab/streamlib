@@ -803,6 +803,9 @@ fn plane_copy_region(plane: vk::ImageAspectFlags, width: u32, height: u32) -> vk
 }
 
 impl Drop for RgbToNv12Converter {
+    /// The encoder that owns a converter drops it only once the GPU is done
+    /// with its conversions. One dropped on its own before that is left as it
+    /// is, never destroyed under the GPU.
     fn drop(&mut self) {
         let every_conversion_done = match self.every_conversion_submitted() {
             None => Ok(Some(std::time::Duration::ZERO)),

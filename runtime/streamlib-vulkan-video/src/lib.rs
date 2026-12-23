@@ -48,6 +48,10 @@ mod rgba_image_on_the_codec_device;
 #[cfg(target_os = "linux")]
 mod rgba_pixel_buffer_video_encoder;
 #[cfg(target_os = "linux")]
+mod stalled_teardown_reaper;
+#[cfg(all(test, target_os = "linux"))]
+mod stalled_teardown_reaper_tests;
+#[cfg(target_os = "linux")]
 mod video_error;
 #[cfg(target_os = "linux")]
 pub mod vk_video_decoder;
@@ -99,6 +103,10 @@ pub(crate) use rgba_image_on_the_codec_device::RgbaImageOnTheCodecDevice;
 #[cfg(target_os = "linux")]
 pub use rgba_pixel_buffer_video_encoder::{
     RgbaPixelBufferProducedInAnotherProcess, RgbaPixelBufferVideoEncoder,
+};
+#[cfg(target_os = "linux")]
+pub use stalled_teardown_reaper::{
+    TeardownTheGpuOutlasted, hand_a_teardown_the_gpu_outlasted_to_the_reaper,
 };
 #[cfg(target_os = "linux")]
 pub use video_error::{VideoError, VideoResult};
