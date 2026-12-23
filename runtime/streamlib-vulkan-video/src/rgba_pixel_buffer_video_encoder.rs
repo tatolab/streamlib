@@ -261,7 +261,7 @@ impl TeardownTheGpuOutlasted for RgbaCanvasFilledFromPixelBuffers {
         self.the_last_copy_landed_within(Duration::ZERO)
     }
 
-    fn let_go_of_everything(self: Box<Self>) {
+    unsafe fn let_go_of_everything(self: Box<Self>) {
         // Its drop finds the copy landed and destroys everything at once.
         drop(self);
     }

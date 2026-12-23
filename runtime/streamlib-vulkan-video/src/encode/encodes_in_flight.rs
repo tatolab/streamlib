@@ -844,7 +844,7 @@ impl SimpleEncoder {
 
     /// Whether the GPU is done with every encode and conversion the encoder
     /// submitted, read without waiting.
-    pub fn the_gpu_is_done_with_every_submission_by_now(&self) -> VideoResult<bool> {
+    pub(crate) fn the_gpu_is_done_with_every_submission_by_now(&self) -> VideoResult<bool> {
         every_value_is_reached(&self.device, &self.every_value_the_gpu_signals_last())
     }
 

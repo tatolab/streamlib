@@ -15,8 +15,9 @@ use streamlib_vulkan_video::{RgbaPixelBufferVideoEncoder, TeardownTheGpuOutlaste
 use crate::texture_imported_onto_the_encode_device::TexturesImportedOntoTheEncodeDevice;
 use crate::video_frames_on_the_gpu::VideoFramesOnTheGpu;
 
-/// The longest one answer of the surface-share service is waited for: every
-/// other stalled teardown waits behind this one.
+/// The longest each answer of the surface-share service is waited for. Every
+/// other stalled teardown waits behind this one, and it asks once or twice for
+/// each surface held, so a service that hangs holds them up for longer.
 const LONGEST_SURFACE_SHARE_IS_WAITED_FOR: Duration = Duration::from_secs(2);
 
 /// Everything the session held. Its fields drop in order: the encoder before
@@ -39,7 +40,7 @@ impl TeardownTheGpuOutlasted for EncodeSessionTheGpuOutlasted {
 
     /// Each surface's layout is published before its check-out is let go of,
     /// so its producer never takes a slot back in a layout nobody told it of.
-    fn let_go_of_everything(mut self: Box<Self>) {
+    unsafe fn let_go_of_everything(mut self: Box<Self>) {
         let node_type_name = self.node_type_name;
         for bounded in [
             self.surface_share_connection

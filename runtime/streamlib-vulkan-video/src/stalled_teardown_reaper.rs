@@ -39,10 +39,13 @@ pub trait TeardownTheGpuOutlasted: Send {
     /// device, and the teardown is left as it is.
     fn the_gpu_is_done(&self) -> VideoResult<bool>;
 
-    /// Let go of everything the teardown holds, called once and only after
-    /// [`Self::the_gpu_is_done`] said so. Every other teardown waits behind
-    /// it.
-    fn let_go_of_everything(self: Box<Self>);
+    /// Let go of everything the teardown holds. Every other teardown waits
+    /// behind it.
+    ///
+    /// # Safety
+    /// [`Self::the_gpu_is_done`] answered `true`, and nothing was submitted
+    /// for what the teardown holds since.
+    unsafe fn let_go_of_everything(self: Box<Self>);
 }
 
 /// Hand `teardown`, named `teardown_name` in the log, to the process's
@@ -154,7 +157,8 @@ fn read_the_held_teardowns_until_none_is_left(shared: &SharedWithTheReaperThread
         let mut still_held = Vec::with_capacity(held.len());
         for teardown in held {
             match read_a_held_teardown(&teardown, shared.longest_held) {
-                TeardownRead::TheGpuIsDone => let_go_of_a_teardown(teardown),
+                // SAFETY: just read, and a held teardown submits nothing.
+                TeardownRead::TheGpuIsDone => unsafe { let_go_of_a_teardown(teardown) },
                 TeardownRead::StillOnTheGpu => still_held.push(teardown),
                 TeardownRead::LeftAsItIs { why } => tracing::error!(
                     "{}: {why}; what it holds is left as it is until the process ends",
@@ -189,16 +193,21 @@ fn read_a_held_teardown(held: &HeldTeardown, longest_held: Duration) -> Teardown
     }
 }
 
-/// Let go of what `held` holds, the GPU done with it. A panic is logged and
-/// the reaper goes on with the rest.
-fn let_go_of_a_teardown(held: HeldTeardown) {
+/// Let go of what `held` holds. A panic is logged and the reaper goes on with
+/// the rest.
+///
+/// # Safety
+/// The GPU was read to be done with `held`, which the reaper alone holds.
+unsafe fn let_go_of_a_teardown(held: HeldTeardown) {
     let HeldTeardown {
         teardown_name,
         handed_over_at,
         teardown,
     } = held;
     let teardown = ManuallyDrop::into_inner(teardown);
-    if catch_unwind(AssertUnwindSafe(move || teardown.let_go_of_everything())).is_err() {
+    // SAFETY: as this function's caller vouches.
+    let let_go = AssertUnwindSafe(move || unsafe { teardown.let_go_of_everything() });
+    if catch_unwind(let_go).is_err() {
         tracing::error!("{teardown_name}: letting go of what its stalled teardown held panicked");
         return;
     }

@@ -59,7 +59,7 @@ impl TeardownTheGpuOutlasted for TeardownOfATest {
         }
     }
 
-    fn let_go_of_everything(self: Box<Self>) {
+    unsafe fn let_go_of_everything(self: Box<Self>) {
         self.seen.let_go_of.fetch_add(1, Ordering::SeqCst);
         assert!(!self.letting_go_panics, "a test's letting go panics");
     }

@@ -51,18 +51,9 @@ struct WhatAnEncoderMadeOnTheGpu {
     ctx: Arc<VulkanVideoEncodeContext>,
 }
 
-// SAFETY: neither a Vulkan nor a VMA handle belongs to the thread that made
-// it, and one thread at a time holds these.
-unsafe impl Send for WhatAnEncoderMadeOnTheGpu {}
-
 impl WhatAnEncoderMadeOnTheGpu {
     /// Take everything out of `encoder`, which is dropping.
     fn taken_from(encoder: &mut SimpleEncoder) -> Self {
-        // The raw handles below name what the encoder's own `Arc`s and
-        // images hold, so none is used after this.
-        encoder.session_params = vk::VideoSessionParametersKHR::null();
-        encoder.video_session = vk::VideoSessionKHR::null();
-        encoder.staging_mapped_ptr = std::ptr::null_mut();
         Self {
             video_session: encoder.video_session_arc.take(),
             session_params: encoder.session_params_arc.take(),
@@ -116,7 +107,7 @@ impl WhatAnEncoderMadeOnTheGpu {
                 if let Some(encodes_in_flight) = self.encodes_in_flight.take() {
                     encodes_in_flight.destroy(device);
                 }
-                self.query_pool = None;
+                drop(self.query_pool.take());
                 if self.command_pool != vk::CommandPool::null() {
                     device.destroy_command_pool(self.command_pool, None);
                 }
@@ -126,11 +117,11 @@ impl WhatAnEncoderMadeOnTheGpu {
                         device.destroy_image_view(slot.view, None);
                     }
                 }
-                self.dpb_texture = None;
+                drop(self.dpb_texture.take());
                 self.dpb_separate_textures.clear();
                 // The parameters before the session they were made under.
-                self.session_params = None;
-                self.video_session = None;
+                drop(self.session_params.take());
+                drop(self.video_session.take());
             }
         }
     }
@@ -147,8 +138,9 @@ impl TeardownTheGpuOutlasted for WhatAnEncoderMadeOnTheGpu {
         )
     }
 
-    fn let_go_of_everything(self: Box<Self>) {
-        // SAFETY: called only once `the_gpu_is_done` said so.
+    unsafe fn let_go_of_everything(self: Box<Self>) {
+        // SAFETY: the caller read `the_gpu_is_done`, which reads every
+        // submission's value.
         unsafe { self.destroy() };
     }
 }
