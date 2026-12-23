@@ -12,6 +12,19 @@ use std::os::unix::fs::MetadataExt;
 /// handful in turn, and one resized away is let go once past this.
 pub const MOST_PAINTED_TEXTURES_ADOPTED_BY_ONE_TAB: usize = 8;
 
+/// One texture the host handed over with `TexturePainted`.
+pub(crate) struct PaintedTextureHandedOver {
+    #[cfg(target_os = "macos")]
+    pub(crate) painted_texture_number: u64,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) pixel_format: String,
+    pub(crate) allocation_byte_size: u64,
+    pub(crate) plane_offsets_bytes: Vec<u64>,
+    pub(crate) plane_strides_bytes: Vec<u64>,
+    pub(crate) drm_format_modifier: u64,
+}
+
 /// The DMA-BUF a painted texture lives in, as `fstat` names it: each handover
 /// hands a new descriptor, and the buffer behind it stays the same.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

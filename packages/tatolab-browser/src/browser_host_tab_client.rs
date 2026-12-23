@@ -50,7 +50,8 @@ use crate::painted_page_image_frame::image_frame_payload_descriptor_of_a_painted
 #[cfg(target_os = "linux")]
 use crate::painted_textures_adopted_by_the_node::PaintedTextureDmaBufIdentity;
 use crate::painted_textures_adopted_by_the_node::{
-    PaintedTextureIdentity, PaintedTextureLayout, PaintedTexturesAdoptedByTheNode,
+    PaintedTextureHandedOver, PaintedTextureIdentity, PaintedTextureLayout,
+    PaintedTexturesAdoptedByTheNode,
 };
 
 /// The `tracing` target this module's records carry.
@@ -112,19 +113,6 @@ enum BrowserHostConnectionEnd {
     /// A texture the page painted into could not be adopted, and why; the tab
     /// opens again painting into frame slots.
     PaintedTextureRefused(String),
-}
-
-/// One texture the host handed over with `TexturePainted`.
-struct PaintedTextureHandedOver {
-    #[cfg(target_os = "macos")]
-    painted_texture_number: u64,
-    width: u32,
-    height: u32,
-    pixel_format: String,
-    allocation_byte_size: u64,
-    plane_offsets_bytes: Vec<u64>,
-    plane_strides_bytes: Vec<u64>,
-    drm_format_modifier: u64,
 }
 
 /// How one send to the host went.
