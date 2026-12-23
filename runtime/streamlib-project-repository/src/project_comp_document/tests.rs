@@ -112,7 +112,7 @@ fn a_comp_placing_one_that_names_its_frames_in_flight_does_not_read_saying_its_p
     )
     .unwrap();
     create_directory_and_its_missing_parents_at_the_process_umask(
-        &project_directory.path().join("comps"),
+        project_directory.path().join("comps"),
     )
     .unwrap();
     let (placing, placed) = (Uuid::new_v4(), Uuid::new_v4());
