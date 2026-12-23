@@ -87,6 +87,8 @@ mod a_level_or_face_nothing_wrote_tests;
 mod a_list_of_draws_dispatches_and_copies_tests;
 #[cfg(target_os = "linux")]
 mod a_member_reads_a_picture_not_submitted_yet_tests;
+#[cfg(target_os = "linux")]
+mod a_member_stopped_and_started_again_tests;
 mod a_never_written_previous_view_reads_its_fallback_tests;
 #[cfg(target_os = "linux")]
 mod a_picture_handed_off_at_its_submit_tests;

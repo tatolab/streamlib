@@ -177,8 +177,9 @@ struct WhatTheCompilePointHolds {
     /// node numbered before it hand no tick in.
     latest_worker_gone_of_each_node: HashMap<String, FrameProgramWorkerNumber>,
     next_worker_number: u64,
-    /// Each member once waited for too long, until the graph changes, with the
-    /// nodes that can't run before it: itself and all it feeds.
+    /// Each member once waited for too long, until it leaves or the graph
+    /// changes, with the nodes that can't run before it: itself and all it
+    /// feeds.
     held_up_by_each_member_waited_for_too_long: BTreeMap<String, BTreeSet<String>>,
     collections_of_a_tick: CollectionsOfATickOfTheBeat,
     /// The latest collection at each place among a tick's; one closed takes no
@@ -411,29 +412,39 @@ impl WhatTheCompilePointHolds {
                     && depth <= deepest_waited_for
                     && self.collections_of_a_tick.place_of_the_one_at(depth) == place
                     && !latest_ticks.has_run_the_one_under_way(node)
-                    && !self.is_held_up_by_a_member_waited_for_too_long(node, latest_ticks))
+                    && !self.is_held_up_by_a_member_waited_for_too_long(node))
                 .then_some((depth, node))
             })
     }
 
     /// Whether `node_run_id` is, or can't run before, a member once waited for
-    /// too long that has yet to run the tick under way of `latest_ticks`.
-    fn is_held_up_by_a_member_waited_for_too_long(
-        &self,
-        node_run_id: &str,
-        latest_ticks: &MembersOfTheLatestTicksOfTheBeat,
-    ) -> bool {
+    /// too long that has yet to run the tick under way where that member's own
+    /// collection is.
+    fn is_held_up_by_a_member_waited_for_too_long(&self, node_run_id: &str) -> bool {
         self.held_up_by_each_member_waited_for_too_long
             .iter()
             .any(|(member, held_up)| {
-                held_up.contains(node_run_id) && !latest_ticks.has_run_the_one_under_way(member)
+                held_up.contains(node_run_id) && !self.a_member_has_run_the_tick_under_way(member)
             })
+    }
+
+    /// Whether the member `node_run_id` ran the tick under way at the place of
+    /// its own collection.
+    fn a_member_has_run_the_tick_under_way(&self, node_run_id: &str) -> bool {
+        self.nodes
+            .depth_of_each_node
+            .get(node_run_id)
+            .and_then(|depth| {
+                let place = self.collections_of_a_tick.place_of_the_one_at(*depth);
+                self.members_of_the_latest_ticks_by_place.get(&place)
+            })
+            .is_some_and(|latest_ticks| latest_ticks.has_run_the_one_under_way(node_run_id))
     }
 
     /// Why the collection at `place` is closed behind the step barrier, now
     /// that `has_finished_the_step` reads each member; `None` while it waits.
-    /// A member waited for too long is waited for no more, until the graph
-    /// changes.
+    /// A member waited for too long is waited for no more, until it leaves or
+    /// the graph changes.
     fn why_the_ledger_closes_the_collection(
         &mut self,
         place: usize,
@@ -476,8 +487,8 @@ impl WhatTheCompilePointHolds {
                 node = node.as_str(),
                 ?waited,
                 "a frame program's ticks waited too long for this node's in the same step, which \
-                 may itself wait for what they draw: they are submitted without it, and from now \
-                 on none waits for them"
+                 may itself wait for what they draw: they are submitted without it, and no \
+                 collection waits for this node's ticks from now on"
             );
             let held_up = self.nodes.the_node_and_all_it_feeds(&node);
             self.held_up_by_each_member_waited_for_too_long
@@ -710,6 +721,9 @@ impl FrameProgramCompilePoint {
         }
         if holds.the_latest_worker_of_the_member_has_left(node_run_id) {
             holds.members_handing_ticks_in.remove(node_run_id);
+            holds
+                .held_up_by_each_member_waited_for_too_long
+                .remove(node_run_id);
             for latest_ticks in holds.members_of_the_latest_ticks_by_place.values_mut() {
                 latest_ticks.forget(node_run_id);
             }

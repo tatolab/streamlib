@@ -144,7 +144,7 @@ pub(super) fn hand_in_running(
 }
 
 /// [`hand_in_running`] from the worker `worker_number` of `node`.
-fn hand_in_from_the_worker(
+pub(super) fn hand_in_from_the_worker(
     compile_point: &Arc<FrameProgramCompilePoint>,
     node: &str,
     worker_number: FrameProgramWorkerNumber,

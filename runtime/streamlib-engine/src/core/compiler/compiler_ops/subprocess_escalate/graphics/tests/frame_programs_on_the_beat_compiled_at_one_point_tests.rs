@@ -106,7 +106,7 @@ pub(super) struct MemberOnTheBeat {
     pub(super) channel: FrameProgramChannelServiceNames,
     pub(super) surface_id: String,
     target: TargetOfAMember,
-    worker: FrameProgramWorkerUnderTest,
+    pub(super) worker: FrameProgramWorkerUnderTest,
 }
 
 /// What a member draws each tick.
@@ -408,7 +408,7 @@ pub(super) fn each_ticks_twice_together(members: &[&MemberOnTheBeat]) {
     }
 }
 
-const LONGEST_A_TEARDOWN_TAKES: Duration = Duration::from_secs(2);
+pub(super) const LONGEST_A_TEARDOWN_TAKES: Duration = Duration::from_secs(2);
 
 pub(super) const LONGEST_A_TICK_TAKES_TO_HAND_ITS_WORK_IN: Duration = Duration::from_secs(2);
 

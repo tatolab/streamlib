@@ -10,13 +10,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use streamlib_ipc_types::FrameProgramTickAnswered;
+use streamlib_ipc_types::{FrameProgramTickAnswered, FrameProgramTickOutcome};
 
 use super::collections_of_a_tick_of_the_beat::NodesOnTheBeatAndTheirLinks;
-use super::frame_program_compile_point::{FrameProgramCompilePoint, HowACollectionCompiles};
+use super::frame_program_compile_point::{
+    FrameProgramCompilePoint, FrameProgramWorkerNumber, HowACollectionCompiles,
+};
 use super::frame_program_compile_point_tests::{
     A_TURN_COMES_WITHIN, CUTOFF, FREE_OF_THE_BARRIER, THE_FIRST_WORKER, TicksRun, answered_within,
-    each_ticks_lately, hand_in, hand_in_running, wait_until_a_tick_of_the_worker_is_collected,
+    each_ticks_lately, hand_in, hand_in_from_the_worker, hand_in_running,
+    wait_until_a_tick_of_the_worker_is_collected,
 };
 use super::frame_program_ticks_submitted_together::WhenATickIsAnswered;
 
@@ -582,4 +585,141 @@ fn a_change_of_depth_alone_has_the_ticks_already_in_submitted() {
     ));
     assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
     assert_eq!(ran.submissions_taken(), [[first]]);
+}
+
+/// A member waited for too long feeds one through a node off the GPU, which is
+/// in the next collection: once the late one ran the step, the member beside
+/// that one waits for it as for any other.
+///
+/// Red with the late member looked for among those of the collection asking,
+/// where it never runs: what it feeds is held up for good, and costs a
+/// submission of its own on every step.
+#[test]
+fn what_a_late_member_feeds_through_a_node_off_the_gpu_is_waited_for_once_it_ran() {
+    let [quick, late] = ["quick", "late"];
+    let [fed_by_the_quick, fed_by_the_late] = ["a_fed_by_the_quick", "b_fed_by_the_late"];
+    let compile_point = a_compile_point(
+        &[
+            (quick, 0),
+            (late, 0),
+            ("reader_of_the_quick", 1),
+            ("reader_of_the_late", 1),
+            (fed_by_the_quick, 2),
+            (fed_by_the_late, 2),
+        ],
+        &[
+            (quick, "reader_of_the_quick"),
+            ("reader_of_the_quick", fed_by_the_quick),
+            (late, "reader_of_the_late"),
+            ("reader_of_the_late", fed_by_the_late),
+        ],
+    );
+    compile_point.wait_behind_the_barrier_at_most(Duration::from_millis(100));
+    let ran = TicksRun::default();
+    each_ticks_lately(
+        &compile_point,
+        &[quick, late, fed_by_the_quick, fed_by_the_late],
+        &ran,
+    );
+
+    for tick in 2..=3 {
+        let hand_in =
+            |node| hand_in_answered_already(&compile_point, node, tick, BEHIND_THE_BARRIER, &ran);
+        ends_with_no_member_finished(&compile_point, hand_in(quick));
+        ends_with_no_member_finished(&compile_point, hand_in(late));
+        let beside_what_the_late_one_feeds = hand_in(fed_by_the_quick);
+        std::thread::sleep(CUTOFF / 3);
+        assert!(
+            !beside_what_the_late_one_feeds.is_finished(),
+            "step {tick}: it waits for the member beside it, which can run now"
+        );
+        for handed_in in [beside_what_the_late_one_feeds, hand_in(fed_by_the_late)] {
+            assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
+        }
+        assert_eq!(
+            ran.submissions_taken(),
+            [
+                vec![quick],
+                vec![late],
+                vec![fed_by_the_quick, fed_by_the_late]
+            ],
+            "step {tick}"
+        );
+    }
+}
+
+/// A member waited for too long that leaves and is started again is waited for
+/// as one that never was late.
+///
+/// Red with the member still marked late once it left: the other's tick is
+/// submitted without it.
+#[test]
+fn a_late_member_started_again_is_waited_for() {
+    let [quick, late] = ["a_quick", "b_late"];
+    let compile_point = a_compile_point(&[(quick, 0), (late, 0)], &[]);
+    compile_point.wait_behind_the_barrier_at_most(Duration::from_millis(100));
+    let ran = TicksRun::default();
+    each_ticks_lately(&compile_point, &[quick, late], &ran);
+    let the_quick_one_hands_in =
+        |tick| hand_in_answered_already(&compile_point, quick, tick, BEHIND_THE_BARRIER, &ran);
+
+    ends_with_no_member_finished(&compile_point, the_quick_one_hands_in(2));
+    compile_point.a_member_leaves(late, THE_FIRST_WORKER);
+    assert!(answered_within(the_quick_one_hands_in(3), A_TURN_COMES_WITHIN).is_some());
+    let started_again = |tick| {
+        let already = WhenATickIsAnswered::Already;
+        hand_in_from_the_worker(
+            &compile_point,
+            late,
+            FrameProgramWorkerNumber::numbered(1),
+            1,
+            BEHIND_THE_BARRIER,
+            ran.submitting_answered(late, (1, tick), already, || {}),
+        )
+    };
+    assert!(answered_within(started_again(1), A_TURN_COMES_WITHIN).is_some());
+    assert_eq!(ran.submissions_taken(), [[quick], [quick], [late]]);
+
+    let waiting = the_quick_one_hands_in(4);
+    std::thread::sleep(CUTOFF / 3);
+    assert!(
+        !waiting.is_finished(),
+        "it waits for the member started again"
+    );
+    for handed_in in [waiting, started_again(2)] {
+        assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
+    }
+    assert_eq!(ran.submissions_taken(), [[quick, late]]);
+}
+
+/// A member's tick that is skipped leaves its collection open to the others,
+/// which wait for each other from the first of them on, not from the skipped
+/// one.
+///
+/// Red with the skipped tick's time kept: past its cutoff the first of the
+/// others is submitted alone at once.
+#[test]
+fn a_skipped_tick_takes_nothing_off_the_wait_of_the_others() {
+    let [skipped, first, second] = ["skipped", "a_first", "b_second"];
+    let compile_point = a_compile_point(&[(skipped, 0), (first, 0), (second, 0)], &[]);
+    let ran = TicksRun::default();
+    each_ticks_lately(&compile_point, &[skipped, first, second], &ran);
+    let cutoffs_before = compile_point.counted().compiles_at_their_cutoff;
+
+    let drops_it = hand_in_running(&compile_point, skipped, 1, FREE_OF_THE_BARRIER, |_turn| {
+        let dropped = FrameProgramTickOutcome::DroppedAtTheFramesInFlightBudget;
+        FrameProgramTickAnswered::of(1, 1, 2, dropped)
+    });
+    assert!(answered_within(drops_it, A_TURN_COMES_WITHIN).is_some());
+    std::thread::sleep(CUTOFF * 2);
+    let the_others = [first, second]
+        .map(|node| hand_in_answered_already(&compile_point, node, 2, FREE_OF_THE_BARRIER, &ran));
+    for handed_in in the_others {
+        assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
+    }
+    assert_eq!(ran.submissions_taken(), [[first, second]]);
+    assert_eq!(
+        compile_point.counted().compiles_at_their_cutoff,
+        cutoffs_before
+    );
 }
