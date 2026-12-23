@@ -27,12 +27,15 @@ from typing import Annotated, Any
 from tatolab.sdk import (
     ComputeKernel,
     Description,
+    FrameProgramRefused,
     GpuContextLimitedAccess,
     Input,
     InputPin,
     NodeOutputTextureRing,
     NumberRange,
     OutputPin,
+    PictureRead,
+    PicturesNamedForOneImport,
     PinGroup,
     RuntimeContextFullAccess,
     RuntimeContextLimitedAccess,
@@ -43,8 +46,6 @@ from tatolab.sdk import (
     computed,
     node,
 )
-
-from ._pictures_named_for_one_import import FrameProgramRefused, PictureRead, PicturesNamedForOneImport
 
 _COMPOSITE_TEXTURE_FORMAT = "rgba8_unorm"
 _COMPOSITE_TEXTURE_USAGE = ["storage_binding", "texture_binding"]
