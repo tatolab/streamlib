@@ -81,12 +81,12 @@ pub(crate) fn submit_each_recording_with_the_others(
         ));
     };
     let first = first.recorder.host_inner();
-    let (vulkan_device, queue) = (Arc::clone(&first.vulkan_device), first.queue);
+    let (vulkan_device, queue) = (Arc::clone(&first.vulkan_device), first.submission_queue);
     let first_submits_to_the_compute_queue = first.submits_to_the_compute_queue();
     for recording in recordings.iter() {
         let inner = recording.recorder.host_inner();
         inner.expect_ended_to_submit_with_others()?;
-        if !Arc::ptr_eq(&inner.vulkan_device, &vulkan_device) || inner.queue != queue {
+        if !Arc::ptr_eq(&inner.vulkan_device, &vulkan_device) || inner.submission_queue != queue {
             return Err(Error::GpuError(format!(
                 "RhiCommandRecorder '{}' records for another device or queue than the \
                  recordings it is submitted with",

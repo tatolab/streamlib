@@ -423,6 +423,25 @@ mod tests {
         );
     }
 
+    /// A submission to another queue waits for the compute queue's part of
+    /// what was submitted so far, and for nothing where it was handed nothing.
+    #[test]
+    fn a_snapshot_on_the_compute_queue_alone_names_no_other_queue() {
+        let on_every_queue = HostVulkanQueueSubmissionsSnapshot {
+            latest_submitted_value_per_queue: [7, 5, 3],
+        };
+        assert_eq!(
+            on_every_queue.on_the_compute_queue_alone(),
+            HostVulkanQueueSubmissionsSnapshot {
+                latest_submitted_value_per_queue: [0, 0, 3],
+            }
+        );
+        let beside_it = HostVulkanQueueSubmissionsSnapshot {
+            latest_submitted_value_per_queue: [7, 5, 0],
+        };
+        assert!(beside_it.on_the_compute_queue_alone().names_no_submission());
+    }
+
     #[cfg_attr(
         not(feature = "hardware-tests"),
         ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"

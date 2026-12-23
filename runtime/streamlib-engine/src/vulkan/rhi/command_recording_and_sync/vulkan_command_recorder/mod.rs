@@ -12,6 +12,7 @@ use vulkanalia::vk;
 
 use crate::core::rhi::{Texture, VulkanLayout};
 use crate::core::{Error, Result};
+use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submission_completion::HostVulkanSubmissionQueue;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::{
@@ -204,11 +205,8 @@ pub(crate) struct RhiCommandRecorderInner {
     vulkan_device: Arc<HostVulkanDevice>,
     device: vulkanalia::Device,
     /// The queue the recorder submits to, and its family.
-    queue: vk::Queue,
+    submission_queue: HostVulkanSubmissionQueue,
     queue_family_index: u32,
-    /// Whether that queue runs compute and copies alone, so a barrier names
-    /// no other stage on it.
-    queue_runs_no_graphics: bool,
     command_pool: vk::CommandPool,
     command_buffer: vk::CommandBuffer,
     /// Signaled on `vkQueueSubmit2` completion and waited on at the
@@ -246,7 +244,7 @@ impl RhiCommandRecorderInner {
         Self::submitting_to(
             vulkan_device,
             label,
-            vulkan_device.queue(),
+            HostVulkanSubmissionQueue::Graphics,
             vulkan_device.queue_family_index(),
         )
     }
@@ -257,12 +255,11 @@ impl RhiCommandRecorderInner {
         vulkan_device: &Arc<HostVulkanDevice>,
         label: &str,
     ) -> Option<Result<Self>> {
-        let queue = vulkan_device.compute_queue()?;
         let queue_family_index = vulkan_device.compute_queue_family_index()?;
         Some(Self::submitting_to(
             vulkan_device,
             label,
-            queue,
+            HostVulkanSubmissionQueue::Compute,
             queue_family_index,
         ))
     }
@@ -270,7 +267,7 @@ impl RhiCommandRecorderInner {
     fn submitting_to(
         vulkan_device: &Arc<HostVulkanDevice>,
         label: &str,
-        queue: vk::Queue,
+        submission_queue: HostVulkanSubmissionQueue,
         queue_family_index: u32,
     ) -> Result<Self> {
         let device = vulkan_device.device().clone();
@@ -323,9 +320,8 @@ impl RhiCommandRecorderInner {
             label: label.to_string(),
             vulkan_device: Arc::clone(vulkan_device),
             device,
-            queue,
+            submission_queue,
             queue_family_index,
-            queue_runs_no_graphics: queue_family_index != vulkan_device.queue_family_index(),
             command_pool,
             command_buffer,
             completion_fence,
@@ -443,7 +439,7 @@ impl RhiCommandRecorderInner {
 
     /// Whether the recorder submits to the compute queue.
     pub(crate) fn submits_to_the_compute_queue(&self) -> bool {
-        Some(self.queue) == self.vulkan_device.compute_queue()
+        self.submission_queue == HostVulkanSubmissionQueue::Compute
     }
 
     /// The fence the recorder's submissions signal, read by a test.

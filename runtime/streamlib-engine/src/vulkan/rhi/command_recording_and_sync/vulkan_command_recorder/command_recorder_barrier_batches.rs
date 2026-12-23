@@ -41,7 +41,7 @@ impl RhiCommandRecorderInner {
         if batch.is_empty() {
             return Ok(());
         }
-        let on_a_compute_queue = self.queue_runs_no_graphics;
+        let on_a_compute_queue = self.submits_to_the_compute_queue();
         let named_on_this_queue = |side: StagesAndAccesses| {
             if on_a_compute_queue {
                 side.as_a_compute_queue_names_it()

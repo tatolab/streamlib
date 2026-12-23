@@ -177,7 +177,7 @@ impl RhiCommandRecorderInner {
         let submitted = unsafe {
             self.vulkan_device
                 .submit_to_queue_beside_the_other_queues(
-                    self.queue,
+                    self.submission_queue,
                     &[submit],
                     self.completion_fence,
                     what_it_uses,
@@ -373,7 +373,12 @@ impl RhiCommandRecorderInner {
 
         let submitted = unsafe {
             self.vulkan_device
-                .submit_to_queue_naming_its_completion(self.queue, &[submit], self.completion_fence)
+                .submit_to_queue_beside_the_other_queues(
+                    self.submission_queue,
+                    &[submit],
+                    self.completion_fence,
+                    WhatASubmissionUses::Unsaid,
+                )
                 .map_err(|e| {
                     Error::GpuError(format!(
                         "RhiCommandRecorder '{}': submit_to_queue: {e}",

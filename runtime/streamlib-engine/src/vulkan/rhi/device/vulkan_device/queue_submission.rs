@@ -90,9 +90,14 @@ impl HostVulkanDevice {
         submits: &[vk::SubmitInfo2],
         fence: vk::Fence,
     ) -> Result<HostVulkanQueueSubmissionsSnapshot> {
+        let Some(submission_queue) = self.submission_queue_for(queue) else {
+            return Err(Error::GpuError(format!(
+                "queue submission to {queue:?}, a queue this device did not hand out"
+            )));
+        };
         unsafe {
             self.submit_to_queue_beside_the_other_queues(
-                queue,
+                submission_queue,
                 submits,
                 fence,
                 WhatASubmissionUses::Unsaid,
@@ -104,15 +109,21 @@ impl HostVulkanDevice {
     /// `what_it_uses`, which the first batch waits for on the other queues.
     pub(crate) unsafe fn submit_to_queue_beside_the_other_queues(
         &self,
-        queue: vk::Queue,
+        submission_queue: HostVulkanSubmissionQueue,
         submits: &[vk::SubmitInfo2],
         fence: vk::Fence,
         what_it_uses: WhatASubmissionUses<'_>,
     ) -> Result<HostVulkanQueueSubmissionsSnapshot> {
-        let Some(submission_queue) = self.submission_queue_for(queue) else {
-            return Err(Error::GpuError(format!(
-                "queue submission to {queue:?}, a queue this device did not hand out"
-            )));
+        let queue = match submission_queue {
+            HostVulkanSubmissionQueue::Graphics => self.queue,
+            HostVulkanSubmissionQueue::Transfer => self.transfer_queue,
+            HostVulkanSubmissionQueue::Compute => self.compute_queue.ok_or_else(|| {
+                Error::GpuError(
+                    "queue submission to the compute queue of a device with none beside its \
+                     graphics queue"
+                        .into(),
+                )
+            })?,
         };
         let Some(completion_timelines) = self.queue_submission_completion_timelines.as_ref() else {
             return Err(Error::GpuError(

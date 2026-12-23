@@ -145,14 +145,14 @@ impl OnePassOverASurface {
     }
 
     /// A gate the GPU can be held back behind.
-    fn a_closed_gate(&self) -> Arc<HostVulkanTimelineSemaphore> {
+    pub(crate) fn a_closed_gate(&self) -> Arc<HostVulkanTimelineSemaphore> {
         let device = &self.gpu.device().inner;
         Arc::new(HostVulkanTimelineSemaphore::new(device.device(), 0).expect("a host timeline"))
     }
 
-    /// Submit the list held back on the GPU behind `gate`, and every
-    /// submission after it.
-    fn submit_held_back_behind<'test>(
+    /// Submit the list held back on the GPU behind `gate`, and with it every
+    /// later submission to its queue and every one that waits for it.
+    pub(crate) fn submit_held_back_behind<'test>(
         &'test self,
         gate: &'test Arc<HostVulkanTimelineSemaphore>,
     ) -> (PassListInFlight, GpuLetGoOnDrop<'test>) {
@@ -573,6 +573,15 @@ impl OnePassOverASurface {
 
     /// The picture's RGBA8 texels, once a sampling list finished.
     pub(crate) fn sampled_texels(&self) -> Vec<u8> {
+        self.texels_read_back_running_once_submitted(|| {})
+    }
+
+    /// The picture's RGBA8 texels, `once_submitted` run between the submission
+    /// that copies them out and the wait for it.
+    pub(crate) fn texels_read_back_running_once_submitted(
+        &self,
+        once_submitted: impl FnOnce(),
+    ) -> Vec<u8> {
         let picture = self.picture.as_ref().expect("a sampling pass's picture");
         GpuContextLimitedAccess::new(self.gpu.clone())
             .escalate(|full| {
@@ -583,6 +592,7 @@ impl OnePassOverASurface {
                     TextureFormat::Rgba8Unorm,
                 )?;
                 let ticket = readback.submit(picture.texture(), TextureSourceLayout::General)?;
+                once_submitted();
                 Ok(readback
                     .wait_and_read(ticket, A_READBACK_WAITS_AT_MOST_NS)?
                     .to_vec())

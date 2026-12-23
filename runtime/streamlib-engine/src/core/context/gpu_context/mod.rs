@@ -78,6 +78,8 @@ mod pass_list_submission;
 mod pass_lists_in_flight;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_lists_on_the_compute_queue;
+#[cfg(all(test, target_os = "linux"))]
+mod pass_lists_on_the_compute_queue_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_lists_submitted_together;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
