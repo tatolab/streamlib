@@ -7,17 +7,20 @@
 //! image whose memory can leave the process, so a hazard over one goes
 //! unreported: a test after one passes over a texture that cannot.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
-use super::GpuContext;
 use super::pass_lists_in_flight::PassListInFlight;
+use super::pass_lists_submitted_together::{PassListPrepared, SubmittedByTheTest};
 use super::pass_lowering::{LoweredPassNamed, SurfaceHeldByTheEngine};
+use super::values_reserved_by_a_pass_list::RunsWhereNeverSubmitted;
+use super::{GpuContext, PassListToBeSubmitted};
 use crate::core::Result;
 use crate::core::context::pass_declaration::{
     AccessUsage, ClearValue, ComputePass, DeclaredKernel, DeclaredTextureDescriptor,
     ExportedTexture, KernelInterface, PassDeclaration, PassKind, PassStages, ResourceAccess,
     StorageAccess, SubresourceRange,
 };
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::HasAReservedWriteSubmitted;
 use crate::core::context::{
     BoundKernel, BoundResource, GpuContextLimitedAccess, PassListBoundForOneSubmission,
     PooledTextureHandle, TextureAccessLeft, TexturePoolDescriptor, TextureRegistration,
@@ -243,10 +246,16 @@ impl OnePassOverASurface {
 
     /// A clear of the one level of `surface_id` to `color`.
     pub(crate) fn clearing(gpu: &GpuContext, surface_id: &str, color: [f32; 4]) -> Self {
+        Self::clearing_each(gpu, &[surface_id], color)
+    }
+
+    /// A clear of the one level of each of `surface_ids` to `color`, a pass
+    /// each.
+    pub(crate) fn clearing_each(gpu: &GpuContext, surface_ids: &[&str], color: [f32; 4]) -> Self {
         Self::clearing_in(
             PassListBoundForOneSubmission::default(),
             gpu,
-            surface_id,
+            surface_ids,
             color,
         )
     }
@@ -275,34 +284,36 @@ impl OnePassOverASurface {
                 },
             }),
         );
-        Self::clearing_in(bound, gpu, surface_id, color)
+        Self::clearing_in(bound, gpu, &[surface_id], color)
     }
 
     fn clearing_in(
         mut bound: PassListBoundForOneSubmission,
         gpu: &GpuContext,
-        surface_id: &str,
+        surface_ids: &[&str],
         color: [f32; 4],
     ) -> Self {
-        let registration = gpu
-            .producer_registered_texture_for_surface_id(surface_id)
-            .expect("the cleared surface is registered");
-        let cleared =
-            bound.resource_of_the_surface(surface_id, BoundResource::Texture(registration));
-        bound
-            .push(PassDeclaration {
-                name: "clear the surface".to_owned(),
-                kind: PassKind::Clear(ClearValue::Color(color)),
-                accesses: vec![
-                    ResourceAccess::of(
-                        cleared,
-                        AccessUsage::TransferDestination,
-                        PassStages::TRANSFER,
-                    )
-                    .of_subresources(SubresourceRange::level_of_layer(0, 0)),
-                ],
-            })
-            .expect("the clear is declared");
+        for surface_id in surface_ids {
+            let registration = gpu
+                .producer_registered_texture_for_surface_id(surface_id)
+                .expect("the cleared surface is registered");
+            let cleared =
+                bound.resource_of_the_surface(surface_id, BoundResource::Texture(registration));
+            bound
+                .push(PassDeclaration {
+                    name: "clear the surface".to_owned(),
+                    kind: PassKind::Clear(ClearValue::Color(color)),
+                    accesses: vec![
+                        ResourceAccess::of(
+                            cleared,
+                            AccessUsage::TransferDestination,
+                            PassStages::TRANSFER,
+                        )
+                        .of_subresources(SubresourceRange::level_of_layer(0, 0)),
+                    ],
+                })
+                .expect("the clear is declared");
+        }
         Self::lowered_from(gpu, &bound, None)
     }
 
@@ -501,6 +512,39 @@ impl OnePassOverASurface {
             })
             .collect();
         once_prepared();
+        self.finish_together(prepared)
+    }
+
+    /// Prepare the list to be submitted with others, `answered` called once
+    /// the value of each surface it writes is reserved, where each is; it has
+    /// no pass left to run again.
+    pub(crate) fn prepared_once_its_values_are_reserved(
+        &mut self,
+        answered: &mut dyn FnMut(&PassListToBeSubmitted<'_>),
+    ) -> PassListPrepared {
+        self.prepared_with_what_runs_where_never_submitted(&mut |to_be_submitted| {
+            answered(to_be_submitted);
+            None
+        })
+    }
+
+    /// The same, running what `answered` answered where the list is never
+    /// submitted.
+    pub(crate) fn prepared_with_what_runs_where_never_submitted(
+        &mut self,
+        answered: &mut dyn FnMut(&PassListToBeSubmitted<'_>) -> Option<RunsWhereNeverSubmitted>,
+    ) -> PassListPrepared {
+        self.gpu.prepare_the_lowered_passes_answered_once_reserved(
+            std::mem::take(&mut self.lowered),
+            None,
+            &(Weak::<SubmittedByTheTest>::new() as Weak<dyn HasAReservedWriteSubmitted>),
+            Some(answered),
+        )
+    }
+
+    /// Submit `prepared` together and finish each: what each came to, in the
+    /// order given.
+    pub(crate) fn finish_together(&self, prepared: Vec<PassListPrepared>) -> Vec<Result<()>> {
         let ran = self
             .gpu
             .submit_the_pass_lists_prepared_together(prepared)

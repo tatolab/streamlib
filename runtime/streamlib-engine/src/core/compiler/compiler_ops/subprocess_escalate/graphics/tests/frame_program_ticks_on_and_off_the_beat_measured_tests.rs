@@ -102,6 +102,7 @@ fn each_helpers_wait_for_its_answers(members_on_the_beat: bool) -> TicksMeasured
                             |sent| {
                                 *sent = delta;
                                 sent.tick = u64::from(tick);
+                                sent.name_the_beat_tick(Some(i64::from(tick)));
                             },
                             LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER,
                         )

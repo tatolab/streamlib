@@ -9,14 +9,14 @@
 //! beat: it stands outside the barrier, paced by its device, and on a free clock
 //! the reactive nodes it feeds follow it as they follow any node on the beat.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use parking_lot::{Mutex, RwLock};
 
-use crate::core::context::{BeatSourceNameCast, ProjectClock};
+use crate::core::context::{BeatSourceNameCast, NodesOnTheBeatAndTheirLinks, ProjectClock};
 use crate::core::graph::display_view_of_a_viewer::{
     is_a_link_of_a_display_view_of_a_viewer, is_the_display_view_of_a_viewer_type,
 };
@@ -191,6 +191,27 @@ impl BeatSourceResolution {
 }
 
 impl TheBarriersPartOfTheGraph {
+    /// The nodes on the beat, at `depth_of_each_node`, and its links, those of
+    /// nodes off the beat among them.
+    pub(super) fn with_the_depths_on_the_beat(
+        &self,
+        depth_of_each_node: BTreeMap<String, u32>,
+    ) -> NodesOnTheBeatAndTheirLinks {
+        NodesOnTheBeatAndTheirLinks {
+            depth_of_each_node,
+            links: self
+                .links
+                .iter()
+                .map(|link| {
+                    (
+                        link.source_node_run_id.clone(),
+                        link.destination_node_run_id.clone(),
+                    )
+                })
+                .collect(),
+        }
+    }
+
     /// Read the part of `graph` inside the step barrier.
     pub(crate) fn read_off(graph: &Graph) -> Self {
         let nodes: Vec<OneNodeInsideTheBarrier> = graph

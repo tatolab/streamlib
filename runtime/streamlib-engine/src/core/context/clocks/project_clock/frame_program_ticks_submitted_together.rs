@@ -3,78 +3,131 @@
 
 //! The ticks of one compile, submitted together.
 //!
-//! Each tick a compile hands its turn prepares its work on its own thread,
-//! all of them at once, and hands it in. Once no tick of the compile is still
-//! preparing, the last to hand in submits what every tick handed in, in node
-//! order, in one call, and hands each tick back what its own work became. A
-//! tick that hands nothing in, as one refused or panicking before its
+//! A collection is open to ticks until it is closed. Each tick that joins it
+//! prepares its work on its own thread, at once, and hands it in. Once the
+//! collection is closed and no tick of it is still preparing, one of those
+//! that handed in submits what every tick did, ordered by depth on the beat,
+//! then node, in one call, and hands each tick back what its own work became.
+//! A tick that hands nothing in, as one refused or panicking before its
 //! submit, lets go of its turn as it is dropped, so the rest submit without
-//! it. Nothing here knows what the work is.
+//! it. While it is open, each tick that handed its work in looks again and
+//! again whether it is to be closed. Nothing here knows what the work is.
 
 use std::any::Any;
-use std::sync::Arc;
+use std::collections::BTreeMap;
 #[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
+use std::time::Duration;
 
-use parking_lot::{Condvar, Mutex};
+use parking_lot::{Condvar, Mutex, MutexGuard};
 
-/// Where one tick of a compile is, by its place in node order.
+use super::frame_program_compile_point::{FrameProgramCompilesCounted, WhyACollectionCompiled};
+use crate::core::context::texture_pools_and_rings::surface_completion_timeline::HasAReservedWriteSubmitted;
+
+/// How often a tick that handed its work in looks whether its collection is to
+/// be closed.
+const LOOKS_WHETHER_ITS_COLLECTION_IS_TO_BE_CLOSED_EVERY: Duration = Duration::from_millis(1);
+
+/// A tick's place among those of its compile, which are submitted in this
+/// order. No member has two ticks in one.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct PlaceOfATickInItsCompile {
+    pub(super) depth_on_the_beat: u32,
+    pub(super) node_run_id: Arc<str>,
+    pub(super) program_id: u64,
+}
+
+/// When the helper that asked for a tick is answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WhenATickIsAnswered {
+    /// It was, before the tick handed its work in: its node goes on.
+    Already,
+    /// Not before the tick is submitted: its node waits, and with it whatever
+    /// its node feeds.
+    OnceSubmitted,
+}
+
+/// Where one tick of a compile is.
 enum WhereATickOfTheCompileIs {
     Preparing,
-    HandedIn(Box<dyn Any + Send>),
+    HandedIn {
+        work: Box<dyn Any + Send>,
+        is_answered: WhenATickIsAnswered,
+    },
     HandsNothingIn,
     BeingSubmitted,
     Submitted(Box<dyn Any + Send>),
     Answered,
 }
 
-/// Where each tick of one compile is, and whether submitting them panicked.
+/// Where each tick of one compile is, whether more may join, and whether
+/// submitting them panicked.
+#[derive(Default)]
 struct TicksOfOneCompile {
-    places: Vec<WhereATickOfTheCompileIs>,
+    places: BTreeMap<PlaceOfATickInItsCompile, WhereATickOfTheCompileIs>,
+    is_closed: bool,
     the_submission_panicked: bool,
 }
 
 impl TicksOfOneCompile {
-    /// Whether every tick has handed its work in or let go of its turn, and
-    /// what was handed in waits to be submitted.
+    /// Whether no more ticks join, every one has handed its work in or let go
+    /// of its turn, and what was handed in waits to be submitted.
     fn every_tick_is_in_and_waits_to_be_submitted(&self) -> bool {
         let mut waits_to_be_submitted = false;
-        for place in &self.places {
+        for place in self.places.values() {
             match place {
                 WhereATickOfTheCompileIs::Preparing | WhereATickOfTheCompileIs::BeingSubmitted => {
                     return false;
                 }
-                WhereATickOfTheCompileIs::HandedIn(_) => waits_to_be_submitted = true,
+                WhereATickOfTheCompileIs::HandedIn { .. } => waits_to_be_submitted = true,
                 WhereATickOfTheCompileIs::HandsNothingIn
                 | WhereATickOfTheCompileIs::Submitted(_)
                 | WhereATickOfTheCompileIs::Answered => {}
             }
         }
-        waits_to_be_submitted
+        self.is_closed && waits_to_be_submitted
     }
 
-    /// Take what each tick handed in, in node order, with its place, each
-    /// place then being submitted.
-    fn take_what_was_handed_in(&mut self) -> Vec<(usize, Box<dyn Any + Send>)> {
+    /// Take what each tick handed in, in their order, with its place, each
+    /// then being submitted.
+    fn take_what_was_handed_in(&mut self) -> Vec<(PlaceOfATickInItsCompile, Box<dyn Any + Send>)> {
         let mut handed_in = Vec::new();
-        for (place, where_it_is) in self.places.iter_mut().enumerate() {
+        for (place, where_it_is) in &mut self.places {
             match std::mem::replace(where_it_is, WhereATickOfTheCompileIs::BeingSubmitted) {
-                WhereATickOfTheCompileIs::HandedIn(work) => handed_in.push((place, work)),
+                WhereATickOfTheCompileIs::HandedIn { work, .. } => {
+                    handed_in.push((place.clone(), work));
+                }
                 elsewhere => *where_it_is = elsewhere,
             }
         }
         handed_in
     }
+
+    /// Take what the submission made of the work of the tick at `place`, once
+    /// it was submitted.
+    fn take_what_was_submitted(
+        &mut self,
+        place: &PlaceOfATickInItsCompile,
+    ) -> Option<Box<dyn Any + Send>> {
+        let where_it_is = self.places.get_mut(place)?;
+        match std::mem::replace(where_it_is, WhereATickOfTheCompileIs::Answered) {
+            WhereATickOfTheCompileIs::Submitted(submitted) => Some(submitted),
+            elsewhere => {
+                *where_it_is = elsewhere;
+                None
+            }
+        }
+    }
 }
 
 /// One tick of the beat, as the members at one depth run it, over each
-/// collection a compile took ticks of it from. Skipped for all of them or for
+/// collection they run it in. Skipped for all of them or for
 /// none, as the first of them to ask is answered.
 pub(crate) struct TickOfTheBeatAtOneDepth {
     /// How deep on the beat its members are.
     pub(crate) depth: u32,
-    /// The number of the first collection compiled of it, among those
-    /// compiled at that depth.
+    /// Its number, unique among the project's ticks, at any depth.
     pub(crate) number: u64,
     /// Whether it is skipped; `None` until a member asks.
     whether_it_runs: Mutex<Option<WhetherATickOfTheBeatRuns>>,
@@ -89,8 +142,7 @@ pub(crate) enum WhetherATickOfTheBeatRuns {
 }
 
 impl TickOfTheBeatAtOneDepth {
-    /// The tick whose first collection is `number` of the members `depth` deep
-    /// on the beat.
+    /// The tick numbered `number` of the members `depth` deep on the beat.
     pub(crate) fn numbered(depth: u32, number: u64) -> Self {
         Self {
             depth,
@@ -116,33 +168,100 @@ impl TickOfTheBeatAtOneDepth {
 
 /// The ticks of one compile, which submit together.
 pub(super) struct TurnsOfOneCompile {
-    tick_of_the_beat: Arc<TickOfTheBeatAtOneDepth>,
     ticks: Mutex<TicksOfOneCompile>,
     a_tick_moved_on: Condvar,
+    /// Locked under every other lock here, and none under it.
+    counted: Arc<Mutex<FrameProgramCompilesCounted>>,
     #[cfg(test)]
     ticks_that_waited_for_the_rest_of_their_compile: Arc<AtomicU64>,
 }
 
 impl TurnsOfOneCompile {
-    /// The turns of a compile of `ticks` ticks, collected as
-    /// `tick_of_the_beat`, none of them in yet.
-    pub(super) fn of_ticks(
-        ticks: usize,
-        tick_of_the_beat: Arc<TickOfTheBeatAtOneDepth>,
+    /// The turns of a compile open to ticks, none of them in yet, which counts
+    /// itself in `counted` as it closes.
+    pub(super) fn open_to_ticks(
+        counted: Arc<Mutex<FrameProgramCompilesCounted>>,
         #[cfg(test)] ticks_that_waited_for_the_rest_of_their_compile: Arc<AtomicU64>,
     ) -> Arc<Self> {
         Arc::new(Self {
-            tick_of_the_beat,
-            ticks: Mutex::new(TicksOfOneCompile {
-                places: (0..ticks)
-                    .map(|_| WhereATickOfTheCompileIs::Preparing)
-                    .collect(),
-                the_submission_panicked: false,
-            }),
+            ticks: Mutex::default(),
             a_tick_moved_on: Condvar::new(),
+            counted,
             #[cfg(test)]
             ticks_that_waited_for_the_rest_of_their_compile,
         })
+    }
+
+    /// Have a tick prepare at `place`: whether it does, the compile being open.
+    pub(super) fn a_tick_joins(&self, place: PlaceOfATickInItsCompile) -> bool {
+        let mut ticks = self.ticks.lock();
+        if !ticks.is_closed {
+            ticks
+                .places
+                .insert(place, WhereATickOfTheCompileIs::Preparing);
+        }
+        !ticks.is_closed
+    }
+
+    pub(super) fn is_closed(&self) -> bool {
+        self.ticks.lock().is_closed
+    }
+
+    /// Let no more ticks join, for `why`, so those in are submitted once none
+    /// is still preparing, on the thread of one of them. Never blocks.
+    pub(super) fn close(&self, why: WhyACollectionCompiled) {
+        let mut ticks = self.ticks.lock();
+        if std::mem::replace(&mut ticks.is_closed, true) {
+            return;
+        }
+        let mut counted = self.counted.lock();
+        counted.count_a_compile_of(ticks.places.len(), why);
+        tracing::debug!(
+            target: "streamlib::frame_program_compile",
+            ?why,
+            ticks = ticks.places.len(),
+            members = ?ticks
+                .places
+                .keys()
+                .map(|place| (place.depth_on_the_beat, &*place.node_run_id))
+                .collect::<Vec<_>>(),
+            counted = ?*counted,
+            "a collection of frame program ticks compiles"
+        );
+        drop(counted);
+        drop(ticks);
+        self.a_tick_moved_on.notify_all();
+    }
+
+    /// Whether any tick in it prepares its work, or waits for its submission.
+    pub(super) fn a_tick_is_to_be_submitted(&self) -> bool {
+        self.ticks.lock().places.values().any(|tick| {
+            matches!(
+                tick,
+                WhereATickOfTheCompileIs::Preparing | WhereATickOfTheCompileIs::HandedIn { .. }
+            )
+        })
+    }
+
+    /// The depth of the shallowest tick that waits for its submission to be
+    /// answered.
+    pub(super) fn shallowest_tick_answered_once_submitted(&self) -> Option<u32> {
+        self.ticks.lock().places.iter().find_map(|(place, tick)| {
+            matches!(
+                tick,
+                WhereATickOfTheCompileIs::HandedIn {
+                    is_answered: WhenATickIsAnswered::OnceSubmitted,
+                    ..
+                }
+            )
+            .then_some(place.depth_on_the_beat)
+        })
+    }
+}
+
+impl HasAReservedWriteSubmitted for TurnsOfOneCompile {
+    fn have_the_reserved_write_submitted_now(&self) {
+        self.close(WhyACollectionCompiled::SomethingOutsideItWaits);
     }
 }
 
@@ -167,77 +286,105 @@ impl Drop for TheSubmissionUnderway<'_> {
 /// once dropped without handing anything in, whether the tick was answered
 /// without submitting or panicked, so the rest of its compile submit
 /// without it.
-pub(crate) struct FrameProgramTickTurnToSubmit {
-    place_in_its_compile: Option<(Arc<TurnsOfOneCompile>, usize)>,
+pub(crate) struct FrameProgramTickTurnToSubmit<'compile_point> {
+    in_its_compile: Option<TurnInACompile<'compile_point>>,
 }
 
-impl FrameProgramTickTurnToSubmit {
+/// The turn of one tick of a compile.
+pub(super) struct TurnInACompile<'compile_point> {
+    pub(super) turns: Arc<TurnsOfOneCompile>,
+    pub(super) place: PlaceOfATickInItsCompile,
+    pub(super) tick_of_the_beat: Option<Arc<TickOfTheBeatAtOneDepth>>,
+    /// Closes the compile where it is to wait for no other tick.
+    pub(super) close_it_where_it_waits_for_no_more:
+        Box<dyn Fn(&Arc<TurnsOfOneCompile>) + 'compile_point>,
+}
+
+impl<'compile_point> FrameProgramTickTurnToSubmit<'compile_point> {
     /// The turn of a tick run alone, which submits on its own.
     pub(crate) fn of_a_tick_run_alone() -> Self {
         Self {
-            place_in_its_compile: None,
+            in_its_compile: None,
         }
     }
 
-    /// The turn of the tick at `place` in node order among `turns`.
-    pub(super) fn in_its_compile(turns: Arc<TurnsOfOneCompile>, place: usize) -> Self {
+    pub(super) fn in_a_compile(turn: TurnInACompile<'compile_point>) -> Self {
         Self {
-            place_in_its_compile: Some((turns, place)),
+            in_its_compile: Some(turn),
         }
     }
 
     /// Whether the tick submits with the other ticks of a compile.
     pub(crate) fn submits_with_the_rest_of_its_compile(&self) -> bool {
-        self.place_in_its_compile.is_some()
+        self.in_its_compile.is_some()
     }
 
-    /// The tick of the beat its compile runs; `None` for a tick run alone.
+    /// The tick of the beat it is of; `None` for a tick run alone, or one its
+    /// node's own budget answers.
     pub(crate) fn tick_of_the_beat(&self) -> Option<&TickOfTheBeatAtOneDepth> {
-        self.place_in_its_compile
+        self.in_its_compile
             .as_ref()
-            .map(|(turns, _)| turns.tick_of_the_beat.as_ref())
+            .and_then(|turn| turn.tick_of_the_beat.as_deref())
     }
 
-    /// Hand `handed_in` in, and answer what `submit_together` made of it once
-    /// it ran over what every tick of the compile handed in, in node order:
-    /// on this thread when this tick is the last of its compile to hand in
-    /// or let go, else on the thread of the tick that was. A tick run alone
-    /// runs it at once, over its own work alone. `submit_together` answers
-    /// one value for each it was handed, in their order. Every tick of one
-    /// compile hands in work of one type.
+    /// What has the tick's compile submitted without waiting for another
+    /// tick; nothing for a tick run alone.
+    pub(crate) fn what_submits_its_compile(&self) -> Weak<dyn HasAReservedWriteSubmitted> {
+        match &self.in_its_compile {
+            Some(turn) => {
+                let submits_it: Weak<TurnsOfOneCompile> = Arc::downgrade(&turn.turns);
+                submits_it
+            }
+            None => Weak::<TurnsOfOneCompile>::new(),
+        }
+    }
+
+    /// Hand `handed_in` in, the tick being answered as `is_answered` says, and
+    /// answer what `submit_together` made of it once it ran over what every
+    /// tick of the compile handed in, ordered by depth, then node: on this
+    /// thread or on that of another tick of it, once the compile is closed and
+    /// none is still preparing. A tick run alone runs it at once, over its own
+    /// work alone. `submit_together` answers one value for each it was handed,
+    /// in their order. Every tick of one compile hands in work of one type.
     ///
     /// Panics where the tick running the compile's submission panicked.
     pub(crate) fn submitting_with_the_rest_of_its_compile<HandedIn, Submitted>(
         mut self,
         handed_in: HandedIn,
+        is_answered: WhenATickIsAnswered,
         submit_together: impl FnOnce(Vec<HandedIn>) -> Vec<Submitted>,
     ) -> Submitted
     where
         HandedIn: Send + 'static,
         Submitted: Send + 'static,
     {
-        let Some((turns, place)) = self.place_in_its_compile.take() else {
+        let Some(TurnInACompile {
+            turns,
+            place,
+            close_it_where_it_waits_for_no_more,
+            ..
+        }) = self.in_its_compile.take()
+        else {
             return submit_together(vec![handed_in])
                 .pop()
                 .expect("a submission of one tick's work answers one value");
         };
         let mut ticks = turns.ticks.lock();
-        ticks.places[place] = WhereATickOfTheCompileIs::HandedIn(Box::new(handed_in));
+        ticks.places.insert(
+            place.clone(),
+            WhereATickOfTheCompileIs::HandedIn {
+                work: Box::new(handed_in),
+                is_answered,
+            },
+        );
         #[cfg(test)]
-        if !ticks.every_tick_is_in_and_waits_to_be_submitted() {
-            turns
-                .ticks_that_waited_for_the_rest_of_their_compile
-                .fetch_add(1, Ordering::Relaxed);
-        }
+        let mut was_counted_waiting = false;
         let mut submit_together = Some(submit_together);
         loop {
-            match std::mem::replace(&mut ticks.places[place], WhereATickOfTheCompileIs::Answered) {
-                WhereATickOfTheCompileIs::Submitted(submitted) => {
-                    return *submitted
-                        .downcast::<Submitted>()
-                        .expect("every tick of one compile is answered values of one type");
-                }
-                elsewhere => ticks.places[place] = elsewhere,
+            if let Some(submitted) = ticks.take_what_was_submitted(&place) {
+                return *submitted
+                    .downcast::<Submitted>()
+                    .expect("every tick of one compile is answered values of one type");
             }
             assert!(
                 !ticks.the_submission_panicked,
@@ -250,7 +397,7 @@ impl FrameProgramTickTurnToSubmit {
                     turns: &turns,
                     finished: false,
                 };
-                let (places, handed_in): (Vec<usize>, Vec<HandedIn>) = handed_in
+                let (places, handed_in): (Vec<_>, Vec<HandedIn>) = handed_in
                     .into_iter()
                     .map(|(place, work)| {
                         let work = work
@@ -270,26 +417,49 @@ impl FrameProgramTickTurnToSubmit {
                 );
                 ticks = turns.ticks.lock();
                 for (place, submitted) in places.into_iter().zip(submitted) {
-                    ticks.places[place] = WhereATickOfTheCompileIs::Submitted(Box::new(submitted));
+                    ticks.places.insert(
+                        place,
+                        WhereATickOfTheCompileIs::Submitted(Box::new(submitted)),
+                    );
                 }
                 underway.finished = true;
                 drop(underway);
                 turns.a_tick_moved_on.notify_all();
                 continue;
             }
-            turns.a_tick_moved_on.wait(&mut ticks);
+            let was_open = !ticks.is_closed;
+            if was_open {
+                MutexGuard::unlocked(&mut ticks, || close_it_where_it_waits_for_no_more(&turns));
+                if ticks.is_closed {
+                    continue;
+                }
+            }
+            #[cfg(test)]
+            if !std::mem::replace(&mut was_counted_waiting, true) {
+                turns
+                    .ticks_that_waited_for_the_rest_of_their_compile
+                    .fetch_add(1, Ordering::Relaxed);
+            }
+            if was_open {
+                turns.a_tick_moved_on.wait_for(
+                    &mut ticks,
+                    LOOKS_WHETHER_ITS_COLLECTION_IS_TO_BE_CLOSED_EVERY,
+                );
+            } else {
+                turns.a_tick_moved_on.wait(&mut ticks);
+            }
         }
     }
 }
 
-impl Drop for FrameProgramTickTurnToSubmit {
+impl Drop for FrameProgramTickTurnToSubmit<'_> {
     fn drop(&mut self) {
-        if let Some((turns, place)) = self.place_in_its_compile.take() {
-            let mut ticks = turns.ticks.lock();
-            if matches!(ticks.places[place], WhereATickOfTheCompileIs::Preparing) {
-                ticks.places[place] = WhereATickOfTheCompileIs::HandsNothingIn;
+        if let Some(TurnInACompile { turns, place, .. }) = self.in_its_compile.take() {
+            if let Some(where_it_is) = turns.ticks.lock().places.get_mut(&place)
+                && matches!(where_it_is, WhereATickOfTheCompileIs::Preparing)
+            {
+                *where_it_is = WhereATickOfTheCompileIs::HandsNothingIn;
             }
-            drop(ticks);
             turns.a_tick_moved_on.notify_all();
         }
     }

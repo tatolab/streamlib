@@ -33,8 +33,16 @@ pub(super) fn answer_a_connected_peers_request(
             handle_import_pool_slot(state, request, &mut peer.pool_slot_keys_handed_an_iosurface)
         }
         _ => {
-            let (response, reply_ports) =
+            let (mut response, reply_ports) =
                 answer_surface_share_request(state, request, received_ports, peer.lease_holder);
+            if op == SURFACE_SHARE_OP_CHECK_OUT && response.get("error").is_none() {
+                state_whether_the_process_acquired_the_surface_checked_out(
+                    state,
+                    request,
+                    peer.sender.pid as u32,
+                    &mut response,
+                );
+            }
             if op == SURFACE_SHARE_OP_CHECK_OUT
                 && !reply_ports.is_empty()
                 && let Some((pool_slot_key, _)) =
@@ -49,6 +57,25 @@ pub(super) fn answer_a_connected_peers_request(
     peer.pool_slot_keys_handed_an_iosurface
         .list_the_retired_ones_on_the_reply(state, &mut response);
     (response, reply_ports)
+}
+
+/// State on `response`, the answer to the `check_out` `request`, whether the
+/// process `process_id` asking acquired the surface to write it; nothing where
+/// the engine holds no completion timeline of it, so reserves no value on one.
+fn state_whether_the_process_acquired_the_surface_checked_out(
+    state: &IOSurfaceShareState,
+    request: &serde_json::Value,
+    process_id: u32,
+    response: &mut serde_json::Value,
+) {
+    if let Some(timeline_pair) = requested_surface_id(request)
+        .and_then(|surface_id| state.cross_process_timeline_pairs().pair_of(surface_id))
+    {
+        response[SURFACE_SHARE_THE_PROCESS_ASKING_ACQUIRED_IT_TO_WRITE_FIELD] = timeline_pair
+            .completion_timeline()
+            .the_process_may_signal_it(process_id)
+            .into();
+    }
 }
 
 /// Hand a peer the claim table a `GpuPoolSlotFrame` descriptor names: a send

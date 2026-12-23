@@ -167,6 +167,46 @@ fn recycling_a_slot_retires_its_previous_id_in_process_and_at_the_service() {
     );
 }
 
+/// Fail-without-fix: leave the slot's own counter behind, and its next
+/// hand-off publishes under the id the retirement took.
+#[test]
+fn a_frame_retired_while_a_consumer_holds_its_slot_is_refused_and_its_slot_kept() {
+    let (mut ring, _holds) = ring_of_fresh_slots(&["slot-a"]);
+    let leases = SurfaceCheckOutLeaseRegistry::new();
+    let minted = LeaseAwarePoolMintedFrameGenerations::default();
+    let first = next_published_id(&mut ring, Some(&leases), &minted).unwrap();
+    let holder = leases.mint_holder_id();
+    leases
+        .record_check_out_lease(&first, holder)
+        .expect("the published frame checks out");
+
+    ring.slot_mut(0).publish_its_next_frame(
+        &mut PoolSlotReuse::over(Some(&leases)),
+        &mut minted.held_for_a_hand_off(),
+    );
+
+    assert!(matches!(
+        minted.refusal_of_a_retired_frame_id_named(&first),
+        Some(Err(Error::SurfaceFrameRecycled { .. }))
+    ));
+    assert!(
+        leases
+            .record_check_out_lease(&first, leases.mint_holder_id())
+            .is_err(),
+        "the service refuses a later checkout of the retired frame"
+    );
+    assert_eq!(
+        next_published_id(&mut ring, Some(&leases), &minted),
+        None,
+        "the slot is handed out under the consumer that picked the frame up before"
+    );
+    leases
+        .release_one_check_out_lease(&first, holder)
+        .expect("the check-out is let go");
+    let next = next_published_id(&mut ring, Some(&leases), &minted).expect("the slot is free");
+    assert!(next.ends_with("#3"), "{next}");
+}
+
 #[test]
 fn a_fresh_slots_first_frame_is_published_at_the_service() {
     let mut ring = LeaseAwarePoolSlotRing::default();

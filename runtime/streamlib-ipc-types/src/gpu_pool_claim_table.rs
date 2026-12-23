@@ -163,11 +163,13 @@ impl GpuPoolClaimTableRow {
     }
 
     /// Whether a claim holds frame `generation`: some column claims the row
-    /// while the row still publishes that frame. A row is never republished
-    /// under a claim, so a claim on a row publishing a later frame holds that
-    /// one. [`Self::retire_for_a_rehand`] marks the row retiring before it
-    /// looks for a claim the second time, so the mark says nothing of one: a
-    /// claimed frame is held through it, from its claim to its release.
+    /// while the row still publishes that frame. A row is republished under a
+    /// claim only once the frame claimed is found never to be drawn: the claim
+    /// keeps the slot from being drawn into for whoever picked the frame up
+    /// before that, and lets no one else read it.
+    /// [`Self::retire_for_a_rehand`] marks the row retiring before it looks for
+    /// a claim the second time, so the mark says nothing of one: a claimed
+    /// frame is held through it, from its claim to its release.
     pub fn is_the_frame_claimed(&self, generation: u64) -> bool {
         let (published_generation, _retiring) = self.published_generation_and_retiring();
         published_generation == generation && self.is_claimed()
@@ -205,7 +207,8 @@ impl GpuPoolClaimTableRow {
     }
 
     /// Publish `generation`, admitting claims of it: a fresh slot's first
-    /// frame, or a slot [`Self::retire_for_a_rehand`] retired.
+    /// frame, a slot [`Self::retire_for_a_rehand`] retired, or one whose frame
+    /// is never drawn.
     pub fn publish_generation(&self, generation: u64) {
         debug_assert_eq!(generation & GPU_POOL_CLAIM_TABLE_RETIRING_GENERATION_BIT, 0);
         self.published_generation

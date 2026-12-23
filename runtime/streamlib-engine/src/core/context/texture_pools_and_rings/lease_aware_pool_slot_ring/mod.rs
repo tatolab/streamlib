@@ -138,6 +138,20 @@ impl<Resource: LeaseAwarePoolSlotResource> LeaseAwarePoolSlot<Resource> {
             })
     }
 
+    /// Retire the frame the slot publishes and publish its next one, on the
+    /// hold of the lease table and of the minted generations the decision to
+    /// was made under.
+    pub(crate) fn publish_its_next_frame(
+        &mut self,
+        reuse: &mut PoolSlotReuse<'_>,
+        minted_frame_generations: &mut LeaseAwarePoolMintedFrameGenerationsHeldForAHandOff<'_>,
+    ) {
+        let frame_generation = self.mint_next_frame_generation();
+        reuse.publish_frame_generation(&self.pool_slot_key, frame_generation);
+        minted_frame_generations.record(self);
+        self.publish_its_frame_to_claims();
+    }
+
     /// Admit claims of the generation the slot now publishes.
     fn publish_its_frame_to_claims(&self) {
         if let Some(claim_table_row) = self.resource.gpu_pool_claim_table_row() {
@@ -450,10 +464,7 @@ impl<Resource: LeaseAwarePoolSlotResource> LeaseAwarePoolSlotRing<Resource> {
         let ring_hand_off_order = self.next_ring_hand_off_order();
         let slot = &mut self.slots[oldest_unheld_slot_index];
         slot.ring_hand_off_order = ring_hand_off_order;
-        let frame_generation = slot.mint_next_frame_generation();
-        reuse.publish_frame_generation(&slot.pool_slot_key, frame_generation);
-        minted_frame_generations_held.record(slot);
-        slot.publish_its_frame_to_claims();
+        slot.publish_its_next_frame(&mut reuse, &mut minted_frame_generations_held);
         Some(oldest_unheld_slot_index)
     }
 
