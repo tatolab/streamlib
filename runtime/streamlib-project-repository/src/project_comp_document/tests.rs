@@ -99,11 +99,28 @@ fn a_project_holding_a_streams_folder_is_refused_saying_streams_are_no_longer_su
     );
 }
 
-/// Fail-without-fix: check the top-level comps alone, and the count a placed comp names is left
+/// Fail-without-fix: check the top-level comps alone, and what a placed comp names is left
 /// out of its fragment without a word.
 #[test]
-fn a_comp_placing_one_that_names_its_frames_in_flight_does_not_read_saying_its_project_names_them()
-{
+fn a_comp_placing_one_that_names_a_clock_or_its_frames_in_flight_does_not_read() {
+    for (key, named, words) in [
+        (
+            COMP_DOCUMENT_CLOCK_KEY,
+            json!({ "mode": "real" }),
+            "names a `clock`, which a comp never names",
+        ),
+        (
+            COMP_DOCUMENT_GRAPHICS_FRAMES_IN_FLIGHT_KEY,
+            json!(1),
+            "names `graphics_frames_in_flight`, which a comp never names",
+        ),
+    ] {
+        a_comp_placing_one_that_names(key, &named, words);
+    }
+}
+
+/// Assert a comp placing one whose document holds `named` under `key` is left out for `words`.
+fn a_comp_placing_one_that_names(key: &str, named: &serde_json::Value, words: &str) {
     let project_directory = tempfile::tempdir().unwrap();
     let project_file = TatolabProjectFile::of_a_new_project("rig");
     std::fs::write(
@@ -138,7 +155,7 @@ fn a_comp_placing_one_that_names_its_frames_in_flight_does_not_read_saying_its_p
             json!({
                 "asset": placed.to_string(),
                 "nodes": [],
-                (COMP_DOCUMENT_GRAPHICS_FRAMES_IN_FLIGHT_KEY): 1,
+                (key): named,
             }),
         ),
     ] {
@@ -161,7 +178,7 @@ fn a_comp_placing_one_that_names_its_frames_in_flight_does_not_read_saying_its_p
         matches!(does_not_read.as_slice(), [wall]
             if wall.comp == "wall"
                 && wall.why.contains("`camera`")
-                && wall.why.contains("names `graphics_frames_in_flight`, which a comp never names")),
+                && wall.why.contains(words)),
         "{does_not_read:?}"
     );
 }

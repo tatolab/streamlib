@@ -179,7 +179,7 @@ fn host_device_or_skip() -> Option<std::sync::Arc<HostVulkanDevice>> {
     match HostVulkanDevice::new() {
         Ok(host_device) => Some(host_device),
         Err(unavailable) => {
-            tracing::warn!("skipping: no host Vulkan device ({unavailable})");
+            println!("skipping: no host Vulkan device ({unavailable})");
             None
         }
     }
@@ -300,7 +300,7 @@ fn a_staging_with_its_timeline_waits_for_the_answered_value_and_refuses_a_reply_
         return;
     };
     if !host_device.supports_semaphore_export() {
-        tracing::warn!(
+        println!(
             "skipping: {} exports no timeline semaphore, so no staging crosses with one",
             host_device.name()
         );

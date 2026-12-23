@@ -14,7 +14,7 @@ fn gpu_or_skip() -> Option<GpuContext> {
     match GpuContext::init_for_platform() {
         Ok(gpu) => Some(gpu),
         Err(e) => {
-            tracing::warn!("skipping — no GPU device: {e}");
+            println!("skipping — no GPU device: {e}");
             None
         }
     }

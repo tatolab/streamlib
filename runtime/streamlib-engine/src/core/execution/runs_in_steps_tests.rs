@@ -18,6 +18,18 @@ use crate::core::execution::continuous_schedule::{TickOfARun, tick_of_the_run_in
 use crate::iceoryx2::channel_sample_test_support::{TestChannelSample, TestLinkIntoAnInputPort};
 use crate::iceoryx2::{InputMailboxesInner, OutputWriterInner, ReadMode};
 
+/// What the loop had its host do, in order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WhatTheHostDid {
+    /// It looked for a control and did what must not run inside a frame, as a
+    /// helper's host collects Python's garbage there.
+    WhatRunsBetweenTwoFrames,
+    /// It only looked for a control, a run being due.
+    LookedWithARunOwed,
+    Ran,
+    FinishedAStep,
+}
+
 /// A clock free of the step barrier for the node's first runs, then behind it for some steps,
 /// then free of it again, and the node's runs on it.
 struct World {
@@ -35,6 +47,7 @@ struct World {
     runs: Vec<TickOfARun>,
     /// Each run by the pace time it began at, and whether it ran in a step.
     began: Vec<(i64, bool)>,
+    host_did: Vec<WhatTheHostDid>,
 }
 
 impl World {
@@ -56,7 +69,18 @@ impl World {
             upstream: None,
             runs: Vec::new(),
             began: Vec::new(),
+            host_did: Vec::new(),
         }))
+    }
+}
+
+impl World {
+    fn control_that_arrived(&self) -> NodeSchedulingLoopControl {
+        if self.runs.len() >= self.runs_before_it_stops {
+            NodeSchedulingLoopControl::Stop
+        } else {
+            NodeSchedulingLoopControl::KeepRunning
+        }
     }
 }
 
@@ -67,9 +91,9 @@ struct AnUpstreamNodesOutput {
 }
 
 impl AnUpstreamNodesOutput {
-    fn new() -> Self {
+    fn read(as_it_is_read: ReadMode) -> Self {
         let mailboxes = Arc::new(InputMailboxesInner::new());
-        mailboxes.add_port("beat", 16, ReadMode::SkipToLatest);
+        mailboxes.add_port("beat", 16, as_it_is_read);
         Self {
             link: TestLinkIntoAnInputPort::bound_into(&mailboxes, "beat", 16),
             mailboxes,
@@ -109,6 +133,7 @@ struct WorldsHost(Rc<RefCell<World>>);
 impl NodeSchedulingLoopHost for WorldsHost {
     fn process(&mut self, counted_on_the_step_ledger: bool) {
         let mut world = self.0.borrow_mut();
+        world.host_did.push(WhatTheHostDid::Ran);
         let began = (world.pace_now_ns, counted_on_the_step_ledger);
         world.began.push(began);
         world
@@ -125,7 +150,10 @@ impl NodeSchedulingLoopHost for WorldsHost {
         }
     }
 
-    fn note_step_finished(&mut self, _step_index: u64) {}
+    fn note_step_finished(&mut self, _step_index: u64) {
+        let mut world = self.0.borrow_mut();
+        world.host_did.push(WhatTheHostDid::FinishedAStep);
+    }
 
     fn input_mailboxes(&self) -> Option<Arc<InputMailboxesInner>> {
         let world = self.0.borrow();
@@ -153,12 +181,17 @@ impl NodeSchedulingLoopHost for WorldsHost {
     }
 
     fn take_arrived_control(&mut self) -> NodeSchedulingLoopControl {
-        let world = self.0.borrow();
-        if world.runs.len() >= world.runs_before_it_stops {
-            NodeSchedulingLoopControl::Stop
-        } else {
-            NodeSchedulingLoopControl::KeepRunning
-        }
+        let mut world = self.0.borrow_mut();
+        world
+            .host_did
+            .push(WhatTheHostDid::WhatRunsBetweenTwoFrames);
+        world.control_that_arrived()
+    }
+
+    fn take_arrived_control_with_a_run_owed(&mut self) -> NodeSchedulingLoopControl {
+        let mut world = self.0.borrow_mut();
+        world.host_did.push(WhatTheHostDid::LookedWithARunOwed);
+        world.control_that_arrived()
     }
 
     fn take_the_control_its_fd_announced(&mut self) -> NodeSchedulingLoopControl {
@@ -296,7 +329,7 @@ fn a_node_following_the_beat_follows_it_again_once_the_clock_leaves_its_steps() 
         let mut world = world.borrow_mut();
         world.pace_now_ns = beat.pace_ns_of_tick(10);
         world.first_step = FIRST_STEP;
-        world.upstream = Some(AnUpstreamNodesOutput::new());
+        world.upstream = Some(AnUpstreamNodesOutput::read(ReadMode::SkipToLatest));
         world.behind_the_barrier = false;
     }
     let clock = WorldsClock(Rc::clone(&world));
@@ -336,4 +369,77 @@ fn a_node_following_the_beat_follows_it_again_once_the_clock_leaves_its_steps() 
         assert_eq!(pair[1].dt_ns, pair[1].pace_ns - pair[0].pace_ns);
         assert_eq!(pair[1].ticks_skipped, 0);
     }
+}
+
+/// What must not run inside a frame, as Python's garbage collections, runs once each run is done
+/// and its step noted finished, and not again once the timer makes the next run due: there it
+/// would hold that run up.
+///
+/// Fail-without-fix: look for a control as between two frames when the deadline has passed, and
+/// it runs just before each run on the timer; note a step finished after that look, and it holds
+/// the step open for every other node.
+#[test]
+fn what_runs_between_two_frames_runs_after_a_run_and_never_as_the_next_is_due() {
+    use WhatTheHostDid::*;
+    let world = World::stepping_after(3, 2, 40_000_000, 5);
+
+    run_continuous_scheduling_loop_on_its_project_clock(
+        &mut WorldsHost(Rc::clone(&world)),
+        &WorldsClock(Rc::clone(&world)),
+        0,
+    );
+
+    assert_eq!(
+        world.borrow().host_did,
+        [
+            WhatRunsBetweenTwoFrames,
+            Ran,
+            WhatRunsBetweenTwoFrames,
+            LookedWithARunOwed,
+            Ran,
+            WhatRunsBetweenTwoFrames,
+            LookedWithARunOwed,
+            Ran,
+            // The clock went into steps, which the loop sees as it waits.
+            WhatRunsBetweenTwoFrames,
+            WhatRunsBetweenTwoFrames,
+            Ran,
+            FinishedAStep,
+            WhatRunsBetweenTwoFrames,
+            Ran,
+            FinishedAStep,
+            WhatRunsBetweenTwoFrames,
+        ]
+    );
+}
+
+/// A reactive node that takes two messages in one step, one a run, is only asked for a control
+/// between those runs: what must not run inside a frame waits until the step is noted finished.
+///
+/// Fail-without-fix: look for a control as between two frames before the second run, and every
+/// other node waits that long for the step.
+#[test]
+fn a_run_again_in_a_step_waits_for_nothing_that_runs_between_two_frames() {
+    use WhatTheHostDid::*;
+    let world = World::stepping_after(0, 1, 40_000_000, usize::MAX);
+    let upstream = AnUpstreamNodesOutput::read(ReadMode::ReadNextInOrder);
+    upstream.writes_on(0, 0);
+    world.borrow_mut().upstream = Some(upstream);
+
+    ReactiveRunsOnTheBeat::default().run_the_steps_while_it_follows_them(
+        &mut WorldsHost(Rc::clone(&world)),
+        &WorldsClock(Rc::clone(&world)),
+    );
+
+    assert_eq!(
+        world.borrow().host_did[..6],
+        [
+            WhatRunsBetweenTwoFrames,
+            Ran,
+            LookedWithARunOwed,
+            Ran,
+            FinishedAStep,
+            WhatRunsBetweenTwoFrames,
+        ]
+    );
 }

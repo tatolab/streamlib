@@ -123,7 +123,7 @@ fn a_native_nodes_seventeenth_held_frame_is_refused_naming_its_pool() {
 #[test]
 fn a_native_nodes_frame_names_its_slots_claim_table_row_at_the_generation_it_published() {
     let Ok(gpu) = GpuContext::init_for_platform() else {
-        tracing::warn!("no GPU device, so the native node claim-table row test skips");
+        println!("no GPU device, so the native node claim-table row test skips");
         return;
     };
     let live_service = crate::core::test_support::LiveSurfaceShareServiceForATest::wired_into(&gpu);

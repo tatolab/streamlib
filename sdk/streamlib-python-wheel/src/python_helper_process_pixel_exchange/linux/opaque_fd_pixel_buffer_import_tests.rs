@@ -24,7 +24,7 @@ fn an_opaque_fd_pixel_buffer_imports_at_its_stated_memory_type_index_and_reads_t
     let host_device = match HostVulkanDevice::new() {
         Ok(host_device) => host_device,
         Err(unavailable) => {
-            tracing::warn!("skipping: no host Vulkan device ({unavailable})");
+            println!("skipping: no host Vulkan device ({unavailable})");
             return;
         }
     };
@@ -32,9 +32,7 @@ fn an_opaque_fd_pixel_buffer_imports_at_its_stated_memory_type_index_and_reads_t
         match HostVulkanBuffer::new_opaque_fd_export(&host_device, PIXEL_BUFFER_BYTE_SIZE) {
             Ok(exported) => exported,
             Err(unavailable) => {
-                tracing::warn!(
-                    "skipping: no OPAQUE_FD buffer export on this device ({unavailable})"
-                );
+                println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
                 return;
             }
         };

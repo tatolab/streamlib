@@ -19,6 +19,7 @@ fn submission_of(scene_render: &str, began_ms: u64, ended_ms: u64) -> FrameRecor
         frames_in_flight: None,
         frame_program_tick: None,
         gpu_ms: Some(6.0),
+        gpu_ms_of_the_frames_before_the_latest: Vec::new(),
         submission_split: SubmissionSplit::default(),
         submission: Span::new(began_ms * MS, ended_ms * MS),
         frame_program_epoch: None,

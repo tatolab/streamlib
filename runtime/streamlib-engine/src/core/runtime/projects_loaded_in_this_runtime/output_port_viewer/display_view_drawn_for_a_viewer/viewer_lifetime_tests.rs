@@ -336,7 +336,7 @@ fn a_frame_the_display_view_hands_on_unchanged_reaches_its_viewer_holding_its_po
     let host_device = match HostVulkanDevice::new() {
         Ok(host_device) => host_device,
         Err(unavailable) => {
-            tracing::warn!("skipping: no host Vulkan device ({unavailable})");
+            println!("skipping: no host Vulkan device ({unavailable})");
             return;
         }
     };
@@ -344,9 +344,7 @@ fn a_frame_the_display_view_hands_on_unchanged_reaches_its_viewer_holding_its_po
         match HostVulkanBuffer::new_opaque_fd_export(&host_device, u64::from(WIDTH * 4 * HEIGHT)) {
             Ok(exported) => exported,
             Err(unavailable) => {
-                tracing::warn!(
-                    "skipping: no OPAQUE_FD buffer export on this device ({unavailable})"
-                );
+                println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
                 return;
             }
         };

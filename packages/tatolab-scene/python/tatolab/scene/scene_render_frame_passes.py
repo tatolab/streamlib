@@ -430,6 +430,31 @@ class PassesDrawn:
     #: How many passes of the submission the GPU's times are of have none, so the times of its
     #: passes add up to less than the whole.
     passes_without_a_gpu_time: int = 0
+    #: The GPU's time on each other earlier frame of the frame program whose times arrived with
+    #: this one, the older ones, which come together when frames complete faster than one an
+    #: answer; empty for a pass list.
+    gpu_ms_of_the_frames_before_the_latest: "tuple[float, ...]" = ()
+
+    @property
+    def gpu_ms_of_the_latest_frame(self) -> "float | None":
+        """The GPU's time on the passes the times are of."""
+        return gpu_ms_of_the_passes(
+            self.gpu_time_of_each_pass, self.passes_without_a_gpu_time, self.gpu_execution_ms
+        )
+
+
+def gpu_ms_of_the_passes(
+    gpu_time_of_each_pass: "list[tuple[str, float]]",
+    passes_without_a_time: int,
+    gpu_execution_ms: "float | None",
+) -> "float | None":
+    """The GPU's time on a submission's passes added up, or on its whole submission where some
+    of them have no time; `None` where none arrived."""
+    if passes_without_a_time and gpu_execution_ms is not None:
+        return gpu_execution_ms
+    if not gpu_time_of_each_pass:
+        return None
+    return sum(milliseconds for _, milliseconds in gpu_time_of_each_pass)
 
 
 #: The most submissions a `PassTimesArrivingLater` awaits the GPU times of.
@@ -519,9 +544,14 @@ def passes_drawn_of_a_frame(
     split, as the frame answers it, and the GPU's times on the latest earlier frame whose times
     arrived with it, each pass's by its name, and on its whole submission; the frame was opened
     at `opened_at`, a `time.perf_counter()`, and ran the program's declaration of `epoch` from
-    `value_bytes` of per-frame values."""
+    `value_bytes` of per-frame values. The times of the frames before that latest one are kept
+    too, each frame's as one figure."""
     arrived = list(frame.gpu_times_of_completed_ticks)
     latest = arrived[-1] if arrived else None
+    before_the_latest = (
+        gpu_ms_of_the_passes(list(tick.gpu_time_of_each_pass), tick.passes_without_a_time, tick.gpu_execution_ms)
+        for tick in arrived[:-1]
+    )
     return PassesDrawn(
         [] if latest is None else list(latest.gpu_time_of_each_pass),
         frame.cpu_ms_through_the_submit,
@@ -544,6 +574,7 @@ def passes_drawn_of_a_frame(
         frame_program_epoch=epoch,
         frame_program_value_bytes=value_bytes,
         passes_without_a_gpu_time=0 if latest is None else latest.passes_without_a_time,
+        gpu_ms_of_the_frames_before_the_latest=tuple(ms for ms in before_the_latest if ms is not None),
     )
 
 

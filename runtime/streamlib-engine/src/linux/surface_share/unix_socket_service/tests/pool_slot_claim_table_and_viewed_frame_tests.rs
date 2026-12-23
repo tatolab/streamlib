@@ -343,7 +343,7 @@ time.sleep(30)
         .stdout(std::process::Stdio::piped())
         .spawn()
     else {
-        tracing::warn!("skipping: no python3 to stand in for a claimant process");
+        println!("skipping: no python3 to stand in for a claimant process");
         service.stop();
         return;
     };

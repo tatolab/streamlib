@@ -403,9 +403,9 @@ fn hardware_construct_h264_encode_session() {
     else {
         return;
     };
-    let Some(video_encode_queue) = device.video_encode_queue() else {
-        return;
-    };
+    let video_encode_queue = device
+        .video_encode_queue()
+        .expect("a device opened to encode has an encode queue");
     let mut h264_profile = vk::VideoEncodeH264ProfileInfoKHR::builder()
         .std_profile_idc(vk::video::STD_VIDEO_H264_PROFILE_IDC_HIGH);
     let mut video_profile = vk::VideoProfileInfoKHR::default();
@@ -445,10 +445,10 @@ fn hardware_construct_h264_encode_session() {
             larger.max_coded_extent.width = descriptor.max_coded_extent.width + 1;
             assert!(!session.is_compatible(&larger));
         }
-        Err(e) => {
-            tracing::warn!(
-                "Skipping — driver rejected H.264 encode session at construction (likely insufficient caps on this device): {e:?}"
-            );
+        Err(refusal) => {
+            panic!(
+                "the driver of a device with a video encode queue refused a 1080p H.264 High session: {refusal:?}"
+            )
         }
     }
 }

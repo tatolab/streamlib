@@ -173,11 +173,18 @@ pub fn the_top_level_comps_that_read<'documents>(
     (comps_that_read, comps_that_do_not_read)
 }
 
-/// Why `document`, a comp's own, does not read for naming how many frames each node may have on
-/// the GPU at once, which its project names; `None` when it names none.
-pub(crate) fn why_a_comp_naming_its_frames_in_flight_does_not_read(
+/// Why `document`, a comp's own, does not read for naming the clock it runs on or how many frames
+/// each node may have on the GPU at once, which its project names; `None` when it names neither.
+pub(crate) fn why_a_comp_naming_what_its_project_names_does_not_read(
     document: &Value,
 ) -> Option<String> {
+    if document.get(COMP_DOCUMENT_CLOCK_KEY).is_some() {
+        return Some(format!(
+            "names a `{COMP_DOCUMENT_CLOCK_KEY}`, which a comp never names: every comp runs \
+             on its project's clock, which `{}` names as `{COMP_DOCUMENT_CLOCK_KEY}`",
+            crate::PROJECT_FILE_NAME
+        ));
+    }
     document
         .get(COMP_DOCUMENT_GRAPHICS_FRAMES_IN_FLIGHT_KEY)
         .map(|_| {
@@ -206,14 +213,7 @@ fn why_a_comps_document_does_not_read(
     if let Err(why) = comp.asset_written_in_it() {
         return Some(format!("names no comp asset: {why}"));
     }
-    if document.get(COMP_DOCUMENT_CLOCK_KEY).is_some() {
-        return Some(format!(
-            "names a `{COMP_DOCUMENT_CLOCK_KEY}`, which a comp never names: every comp runs \
-             on its project's clock, which `{}` names as `{COMP_DOCUMENT_CLOCK_KEY}`",
-            crate::PROJECT_FILE_NAME
-        ));
-    }
-    if let Some(why) = why_a_comp_naming_its_frames_in_flight_does_not_read(&document) {
+    if let Some(why) = why_a_comp_naming_what_its_project_names_does_not_read(&document) {
         return Some(why);
     }
     for key in ["nodes", "links"] {
