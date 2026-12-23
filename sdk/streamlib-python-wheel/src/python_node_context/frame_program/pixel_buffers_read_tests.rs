@@ -12,10 +12,14 @@ use pyo3::prelude::*;
 use pyo3::types::{PyCFunction, PyDict, PyTuple};
 use streamlib::sdk::iceoryx2::{FrameProgramAnsweredGpuTime, FrameProgramTickOutcome};
 
+use super::PythonFrameProgram;
+use super::imports_read_tests::let_the_source_acquire_a_generation;
+use super::pixel_buffers_read::TICKS_READING_PIXEL_BUFFERS_KEPT;
 use super::tests::{
     A_FRAME_THIS_HELPER_READ, StandInEngine, answered, let_the_next_tick_wait_a_moment,
     run_against_a_stand_in_parent_preparing,
 };
+use crate::python_helper_process_pixel_exchange::PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH;
 
 /// A program copying the import `camera` and the surface `cpu-pixels`, each
 /// into a picture of its own: their places are 0 and 2.
@@ -47,6 +51,7 @@ fn run_with_writes_of_pixel_buffers(engine: &StandInEngine, source: &str) {
         engine,
         &format!("{DECLARE_TWO_COPIES}{source}"),
         |exchange_client, globals| {
+            let reading_client = Arc::clone(exchange_client);
             let exchange_client = Arc::clone(exchange_client);
             let write = PyCFunction::new_closure(
                 globals.py(),
@@ -63,6 +68,21 @@ fn run_with_writes_of_pixel_buffers(engine: &StandInEngine, source: &str) {
             .unwrap();
             globals.set_item("write_the_pixel_buffer", write).unwrap();
             let_the_next_tick_wait_a_moment(globals);
+            let_the_source_acquire_a_generation(&reading_client, globals);
+            let records_kept = PyCFunction::new_closure(
+                globals.py(),
+                None,
+                None,
+                move |arguments: &Bound<'_, PyTuple>,
+                      _: Option<&Bound<'_, PyDict>>|
+                      -> PyResult<(usize, usize)> {
+                    let program: Py<PythonFrameProgram> = arguments.get_item(0)?.extract()?;
+                    let ticks = program.get().state.lock().ticks_reading_pixel_buffers.len();
+                    Ok((ticks, reading_client.pixel_buffers_kept_with_their_batch()))
+                },
+            )
+            .unwrap();
+            globals.set_item("records_kept", records_kept).unwrap();
         },
     );
 }
@@ -128,6 +148,45 @@ assert waits_a_write_asks("cpu-pixels") == []
     );
 }
 
+/// A write asks nothing once an answer carries the GPU time of a tick after
+/// the one that read the pixel buffer, whose own time never comes.
+///
+/// Red with only the tick a time is of taken for complete: the write waits for
+/// a copy long done.
+#[test]
+fn a_write_after_a_later_tick_completed_asks_nothing_though_the_reading_ticks_time_never_came() {
+    let engine = StandInEngine::answering(|delta| {
+        let mut answer = answered(delta, FrameProgramTickOutcome::Submitted);
+        answer.batch_number = 100 + delta.tick;
+        match delta.tick {
+            1 => answer.pixel_buffers_read_after_the_answer[0] = 2,
+            3 => answer.pixel_buffers_read_after_the_answer[0] = 0,
+            4 => {
+                answer.gpu_times[0] =
+                    FrameProgramAnsweredGpuTime::of_the_whole_tick(2, 1_000_000, 0);
+                answer.gpu_times_count = 1;
+            }
+            _ => {}
+        }
+        answer
+    });
+    run_with_writes_of_pixel_buffers(
+        &engine,
+        &format!(
+            r#"
+for _ in range(4):
+    with program.frame() as frame:
+        frame.import_frame(camera, "{A_FRAME_THIS_HELPER_READ}")
+assert waits_a_write_asks("cpu-pixels") == [], "tick 1 read it, and tick 2 completed"
+asked = waits_a_write_asks("{A_FRAME_THIS_HELPER_READ}")
+assert asked == [
+    ("wait_for_the_gpu_reads_of_a_pixel_buffer", "{A_FRAME_THIS_HELPER_READ}")
+], f"tick 3 read it, and may still run: {{asked}}"
+"#
+        ),
+    );
+}
+
 /// A tick the engine never answered may still copy out of what it named, so a
 /// write of each asks the parent to wait once: a surface by its own id, an
 /// import by its frame's.
@@ -151,6 +210,43 @@ for surface_id in ("cpu-pixels", "{A_FRAME_THIS_HELPER_READ}"):
     asked = waits_a_write_asks(surface_id)
     assert asked == [("wait_for_the_gpu_reads_of_a_pixel_buffer", surface_id)], asked
     assert waits_a_write_asks(surface_id) == [], "the reads were waited for"
+"#
+        ),
+    );
+}
+
+/// Answers that never carry a GPU time, as on a queue writing no timestamps,
+/// name a new pixel buffer read each tick: what the helper keeps of them stays
+/// bounded, and a write of any of them still waits, the first let go of long
+/// before.
+///
+/// Red with nothing let go of: the ticks and the pixel buffers kept grow with
+/// each tick. Red with one let go of taken for read: the write of the first
+/// asks nothing.
+#[test]
+fn a_queue_writing_no_timestamps_bounds_what_is_kept_and_a_write_still_waits() {
+    let engine = StandInEngine::answering(|delta| {
+        let mut answer = answered(delta, FrameProgramTickOutcome::Submitted);
+        answer.batch_number = delta.tick;
+        answer.pixel_buffers_read_after_the_answer[0] = 0;
+        answer
+    });
+    run_with_writes_of_pixel_buffers(
+        &engine,
+        &format!(
+            r#"
+past_every_record = {PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH} + 20
+for generation in range(10, 10 + past_every_record):
+    acquire_generation(generation)
+    with program.frame() as frame:
+        frame.import_frame(camera, f"camera-slot-3#{{generation}}")
+assert records_kept(program) == (
+    {TICKS_READING_PIXEL_BUFFERS_KEPT}, {PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH}
+), records_kept(program)
+for generation in (10, 9 + past_every_record):
+    surface_id = f"camera-slot-3#{{generation}}"
+    asked = waits_a_write_asks(surface_id)
+    assert asked == [("wait_for_the_gpu_reads_of_a_pixel_buffer", surface_id)], asked
 "#
         ),
     );

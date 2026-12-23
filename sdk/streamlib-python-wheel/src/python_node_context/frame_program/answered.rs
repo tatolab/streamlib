@@ -116,6 +116,15 @@ pub(crate) fn why_a_tick_was_refused(
             "the kernel {} runs was released since the program was declared; declare it again",
             pass()
         ),
+        Some(FrameProgramTickRefusal::RunRefused)
+            if answered.refused_subject != FRAME_PROGRAM_ANSWER_NAMES_NONE =>
+        {
+            format!(
+                "the engine could not copy the frame imported for {} into the texture its \
+                 passes sample; the engine's log names why",
+                import()
+            )
+        }
         Some(FrameProgramTickRefusal::RunRefused) => format!(
             "the engine refused to run {}; the engine's log names why",
             pass()
@@ -255,9 +264,9 @@ impl PythonFrameProgram {
     /// answer carries are handed over by the first frame that runs from it
     /// on. The pixel buffers an answer names the GPU reading after it are noted
     /// for a CPU write of one to wait for, whatever became of the declaration
-    /// meanwhile. Every write a tensor library made to a surface the program binds,
-    /// or a selector of it can choose, is ordered ahead of the tick first, as
-    /// a pass list orders it ahead of its run.
+    /// meanwhile. Every write a tensor library made to a surface the program
+    /// binds, or a selector of it can choose, is ordered ahead of the tick
+    /// first, as a pass list orders it ahead of its run.
     pub(super) fn run_a_frame(
         &self,
         python: Python<'_>,
@@ -349,12 +358,10 @@ impl PythonFrameProgram {
         let mut state = self.state.lock();
         let completed_batches = state.batches_found_complete_by(&answered);
         if !pixel_buffers_read.is_empty() {
-            state
-                .ticks_reading_pixel_buffers
-                .push(TickReadingPixelBuffers {
-                    tick,
-                    batch_number: answered.batch_number,
-                });
+            state.keep_a_tick_reading_pixel_buffers(TickReadingPixelBuffers {
+                tick,
+                batch_number: answered.batch_number,
+            });
         }
         self.exchange_client()?
             .note_the_pixel_buffers_a_tick_reads_after_its_answer(
