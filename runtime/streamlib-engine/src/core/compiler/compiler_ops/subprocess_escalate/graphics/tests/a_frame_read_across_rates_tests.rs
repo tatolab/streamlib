@@ -421,14 +421,7 @@ fn a_reader_awaiting_a_version_never_drawn_awaits_the_next_instead() {
     let never_drawn = FrameTheGpuStillWrites::painted_as(&producer, 2);
     assert_eq!(the_version_drawn_naming(2, &never_drawn.frame), 1);
 
-    let retire = producer
-        .registry
-        .what_retires_frames_whose_pixels_never_come(
-            producer.sandbox.host_inner(),
-            vec![never_drawn.surface_id.clone()],
-        );
-    retire();
-    never_drawn.finish();
+    give_up_the_write_of(&producer, &never_drawn);
 
     let next = FrameTheGpuStillWrites::painted_as(&producer, 3);
     assert_eq!(
@@ -443,6 +436,87 @@ fn a_reader_awaiting_a_version_never_drawn_awaits_the_next_instead() {
     );
     next.finish();
     assert_eq!(the_version_drawn_naming(4, &next.frame), 3);
+}
+
+/// Retire `never_drawn`, a frame whose write never comes, then signal the value
+/// its readers wait for.
+fn give_up_the_write_of(producer: &HelperDeclaringPrograms, never_drawn: &FrameTheGpuStillWrites) {
+    let retire = producer
+        .registry
+        .what_retires_frames_whose_pixels_never_come(
+            producer.sandbox.host_inner(),
+            vec![never_drawn.surface_id.clone()],
+        );
+    retire();
+    never_drawn.finish();
+}
+
+/// A 60 Hz reader over a 15 Hz producer one of whose pictures failed names the
+/// retired frame on each tick until the next is handed over: no tick is
+/// refused, each draws the version before, and then the next.
+///
+/// Red with a retired frame refused though the slot holds the version before:
+/// the reader's node loses all four ticks.
+#[test]
+fn a_fast_reader_draws_the_version_before_while_it_names_one_that_failed() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let sandbox = GpuContextLimitedAccess::new(gpu);
+    let producer = HelperDeclaringPrograms::of_the_node_over("failing_once", sandbox.clone());
+    let helper = HelperDeclaringPrograms::of_the_node_over("unharmed_reader", sandbox);
+    let _seen = picture_whose_writes_signal(&helper.sandbox, "failed-picture-seen");
+    let reader = an_inverting_reader_into(&helper, "failed-picture-seen");
+    let mut tick = 0;
+    let mut the_version_drawn_naming = |frame: &EscalateResponseGpuPoolSlotFrame| {
+        tick += 1;
+        helper.tick_ran(&naming_as_it_is_ready(&reader, tick, frame));
+        read_until_no_list_runs(&helper);
+        version_whose_inverse_is(helper.pixels_of("failed-picture-seen")[0])
+    };
+    let first = a_camera_frame_painted(&producer, painted_as_the_version(1));
+    read_until_no_list_runs(&producer);
+    assert_eq!(the_version_drawn_naming(&first), 1);
+
+    let failed = FrameTheGpuStillWrites::painted_as(&producer, 2);
+    give_up_the_write_of(&producer, &failed);
+    for _ in 0..READER_TICKS_TO_EACH_PRODUCED_FRAME {
+        assert_eq!(the_version_drawn_naming(&failed.frame), 1);
+    }
+
+    let next = FrameTheGpuStillWrites::painted_as(&producer, 3);
+    next.finish();
+    for _ in 0..READER_TICKS_TO_EACH_PRODUCED_FRAME {
+        assert_eq!(the_version_drawn_naming(&next.frame), 3);
+    }
+}
+
+/// A retired frame is refused by name where the slot naming it as it is ready
+/// holds none from before, and where the slot insists on the frame it names.
+///
+/// Red with every retired frame passed over: the tick insisting on it draws
+/// the version before.
+#[test]
+fn a_retired_frame_is_refused_where_none_is_held_before_or_the_slot_insists_on_it() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let sandbox = GpuContextLimitedAccess::new(gpu);
+    let producer = HelperDeclaringPrograms::of_the_node_over("failing_first", sandbox.clone());
+    let helper = HelperDeclaringPrograms::of_the_node_over("refused_reader", sandbox);
+    let _seen = picture_whose_writes_signal(&helper.sandbox, "retired-frame-seen");
+    let reader = an_inverting_reader_into(&helper, "retired-frame-seen");
+    let failed = FrameTheGpuStillWrites::painted_as(&producer, 1);
+    give_up_the_write_of(&producer, &failed);
+    let retired = Some(FrameProgramTickRefusal::ImportedFrameRetired);
+
+    let holding_none = helper.tick(&naming_as_it_is_ready(&reader, 1, &failed.frame));
+    assert_eq!(refusal_of(&holding_none), retired);
+
+    let drawn = a_camera_frame_painted(&producer, painted_as_the_version(2));
+    read_until_no_list_runs(&producer);
+    helper.tick_ran(&naming_as_it_is_ready(&reader, 2, &drawn));
+    let insisting = helper.tick(&naming(&reader, 3, &failed.frame));
+    assert_eq!(refusal_of(&insisting), retired);
+    read_until_no_list_runs(&helper);
 }
 
 /// A frame of the tick's own rate is read as it is named, still on the GPU or

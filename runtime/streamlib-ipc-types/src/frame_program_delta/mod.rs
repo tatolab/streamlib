@@ -90,9 +90,9 @@ pub struct FrameProgramDeltaImportedSlot {
     pub pool: [u8; 16],
     pub slot: u32,
     /// 1 where the frame comes from a node on another rate, so a tick it isn't
-    /// ready for reads the frame the slot read before; 0 where the tick
-    /// reads this frame, ordered after its writes. A delta naming anything
-    /// else is refused.
+    /// ready for, or finds it retired, reads the frame the slot read before; 0
+    /// where the tick reads this frame, ordered after its writes. A delta
+    /// naming anything else is refused.
     pub ready_or_previous: u32,
     pub generation: u64,
 }
@@ -301,8 +301,8 @@ pub enum FrameProgramTickRefusal {
     /// An imported slot names a frame no claim table here publishes;
     /// `refused_subject` is the import.
     ImportedFrameNotPublished = 5,
-    /// An imported slot names a frame its slot has since retired;
-    /// `refused_subject` is the import.
+    /// An imported slot names a frame its slot has since retired, and holds
+    /// none it may read instead; `refused_subject` is the import.
     ImportedFrameRetired = 6,
     /// An imported frame is not of the kind, format or usage its slot
     /// declares; `refused_subject` is the import.
