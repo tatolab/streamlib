@@ -835,8 +835,9 @@ def SceneRender(
         with timed(ctx, "whole frame"):
             try:
                 published = draw_one_frame(ctx)
-            except BaseException:
-                card_images.undo_this_landing()
+            except BaseException as failure:
+                # A frame dropped for want of room is no `Exception`: its cards' frames are sound.
+                card_images.undo_this_landing(name_again=not isinstance(failure, Exception))
                 raise
             if not published:
                 # A frame that drew nothing ran none of the copies its landing planned.

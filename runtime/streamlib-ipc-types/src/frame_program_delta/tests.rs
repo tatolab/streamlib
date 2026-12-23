@@ -400,6 +400,40 @@ fn a_group_count_is_made_of_its_three_counts_in_order() {
     );
 }
 
+/// Two slots name one frame by its pool, slot and generation, though one may
+/// be read as the frame before it.
+///
+/// Red with whole slots compared: the frame an answer names is not the one a
+/// delta named ready-or-previous. Red with the generation left out: the next
+/// frame of a slot is taken for the one before.
+#[test]
+fn slots_name_one_frame_by_its_pool_slot_and_generation() {
+    let named = FrameProgramDeltaImportedSlot {
+        pool: [9; 16],
+        slot: 3,
+        ready_or_previous: 1,
+        generation: 41,
+    };
+    let read_as_it_is = FrameProgramDeltaImportedSlot {
+        ready_or_previous: 0,
+        ..named
+    };
+    assert!(named.names_the_same_frame_as(&read_as_it_is));
+    for another_frame in [
+        FrameProgramDeltaImportedSlot {
+            pool: [8; 16],
+            ..named
+        },
+        FrameProgramDeltaImportedSlot { slot: 4, ..named },
+        FrameProgramDeltaImportedSlot {
+            generation: 42,
+            ..named
+        },
+    ] {
+        assert!(!named.names_the_same_frame_as(&another_frame));
+    }
+}
+
 /// An answer naming no pixel buffer names none, the place 0 among them, and
 /// one naming some names those before the first unfilled entry.
 ///

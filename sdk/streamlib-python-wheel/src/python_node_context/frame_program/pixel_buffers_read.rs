@@ -43,6 +43,28 @@ pub(super) fn surface_ids_of_the_pixel_buffers_read_after(
         .collect()
 }
 
+/// The surface id of everything a tick never answered may have read: each
+/// resource its declaration named by `resources_named_by`, but for the
+/// stand-ins `import_slots` holds, in whose place comes the frame this tick
+/// named in `frame_of_each_import`.
+pub(super) fn surface_ids_a_tick_may_have_read(
+    resources_named_by: &[String],
+    import_slots: &[String],
+    frame_of_each_import: &[Option<FrameNamedForAnImport>],
+) -> Vec<String> {
+    resources_named_by
+        .iter()
+        .filter(|named_by| !import_slots.contains(named_by))
+        .cloned()
+        .chain(
+            frame_of_each_import
+                .iter()
+                .flatten()
+                .map(|frame| frame.surface_id.clone()),
+        )
+        .collect()
+}
+
 impl FrameProgramState {
     /// The batch of each earlier tick that read pixel buffers and whose GPU
     /// time `answered` carries, so the GPU has run it; each is named once.

@@ -88,10 +88,10 @@ pub const FRAME_PROGRAM_ANSWER_BYTES: usize = 2_568;
 /// pass is counted in [`FrameProgramTickAnswered::gpu_times_lost`].
 pub const FRAME_PROGRAM_ANSWER_WHOLE_TICK_PASS: u16 = u16::MAX;
 
-/// One frame of a GPU pool slot a retained program imports for one tick: the
-/// pool's claim-table UUID, the slot's row in it and the generation of the
-/// frame, as a `GpuPoolSlotFrame` descriptor names it. A slot the tick does
-/// not import is all zero.
+/// One frame of a GPU pool slot a retained program imports for one tick, or
+/// that an answer says an imported slot read: the pool's claim-table UUID, the
+/// slot's row in it and the generation of the frame, as a `GpuPoolSlotFrame`
+/// descriptor names it. A slot the tick does not import is all zero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ZeroCopySend)]
 #[type_name("FrameProgramDeltaImportedSlot")]
 #[repr(C)]
@@ -101,7 +101,7 @@ pub struct FrameProgramDeltaImportedSlot {
     /// 1 where the frame comes from a node on another rate, so a tick it isn't
     /// ready for reads the frame the slot read before; 0 where the tick
     /// reads this frame, ordered after its writes. A delta naming anything
-    /// else is refused.
+    /// else is refused. It means nothing in an answer.
     pub ready_or_previous: u32,
     pub generation: u64,
 }
@@ -114,6 +114,12 @@ impl FrameProgramDeltaImportedSlot {
         ready_or_previous: 0,
         generation: 0,
     };
+
+    /// Whether this and `other` name one frame, its generation included,
+    /// however each says it may be read.
+    pub fn names_the_same_frame_as(&self, other: &Self) -> bool {
+        (self.pool, self.slot, self.generation) == (other.pool, other.slot, other.generation)
+    }
 }
 
 /// The enable bits of a delta, one per enable bit a pass names, bit `n` at

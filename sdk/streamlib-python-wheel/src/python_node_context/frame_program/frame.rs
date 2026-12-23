@@ -49,18 +49,6 @@ pub(crate) struct FrameNamedForAnImport {
     pub(crate) surface_id: String,
 }
 
-impl FrameNamedForAnImport {
-    /// Whether `slot` names this very frame, its generation included, however
-    /// either says it may be read.
-    pub(crate) fn is_the_frame_of(&self, slot: &FrameProgramDeltaImportedSlot) -> bool {
-        (
-            self.in_the_delta.pool,
-            self.in_the_delta.slot,
-            self.in_the_delta.generation,
-        ) == (slot.pool, slot.slot, slot.generation)
-    }
-}
-
 /// What the engine answered a frame that ran.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct FrameRan {
@@ -73,19 +61,28 @@ pub(crate) struct FrameRan {
     pub(crate) host_waits_on_gpu_work_in_the_submission_ms: f64,
     pub(crate) frames_in_flight: u32,
     /// What each imported slot of the declaration read, in the delta's order.
-    pub(crate) read_by_each_import: Vec<FrameReadByOneImport>,
+    pub(crate) read_by_each_import: Vec<ReadByOneImport>,
     /// Where the frame's submission spent its time, as a pass list's does.
     pub(crate) split: SubmissionSplit,
 }
 
-/// The frame one imported slot read in a frame that ran.
+/// What one imported slot read in a frame that ran.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct FrameReadByOneImport {
+pub(crate) struct ReadByOneImport {
     /// The stand-in the declaration names the import by.
     pub(crate) import: String,
-    /// The surface id of the frame it read; `None` where the frame named none
-    /// for it.
-    pub(crate) surface_id: Option<String>,
+    pub(crate) read: FrameAnImportRead,
+}
+
+/// The frame an answer names for one imported slot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum FrameAnImportRead {
+    /// None: the frame named none for the slot.
+    NoFrame,
+    /// One the node named by this surface id.
+    Named { surface_id: String },
+    /// One the node named in no frame of the declaration.
+    NamedByNobody(FrameProgramDeltaImportedSlot),
 }
 
 /// Where one frame stands: what it sets while its scope is open, whether
@@ -592,20 +589,34 @@ impl PythonFrameProgramFrame {
     /// The surface id of the frame the imported slot `imported` read: the one
     /// this frame named with `import_frame`, or an earlier one of a node on
     /// another rate whose newer frame the GPU still wrote. `None` until the
-    /// frame ran, and for a slot it named no frame for.
+    /// frame ran, and for a slot it named no frame for. Raises for a frame the
+    /// engine read and this node named in no frame of the declaration.
     fn surface_id_read_by(
         &self,
         imported: &Bound<'_, PythonPassListTexture>,
     ) -> PyResult<Option<String>> {
         let stand_in = &imported.get().stand_in;
         self.ran(|ran| {
-            ran.read_by_each_import
+            let of_the_slot = ran
+                .read_by_each_import
                 .iter()
-                .find(|read| read.import == *stand_in)
-                .map(|read| read.surface_id.clone())
+                .find(|of_a_slot| of_a_slot.import == *stand_in)
                 .ok_or_else(|| {
                     PyValueError::new_err("this frame's program declared no such imported slot")
-                })
+                })?;
+            match &of_the_slot.read {
+                FrameAnImportRead::NoFrame => Ok(None),
+                FrameAnImportRead::Named { surface_id } => Ok(Some(surface_id.clone())),
+                FrameAnImportRead::NamedByNobody(frame) => Err(PyRuntimeError::new_err(format!(
+                    "tick {} of frame program {:?} read generation {} of slot {} of pool {:032x}, \
+                     which no frame of its declaration named",
+                    ran.tick,
+                    self.program.get().name,
+                    frame.generation,
+                    frame.slot,
+                    u128::from_be_bytes(frame.pool),
+                ))),
+            }
         })
         .transpose()
         .map(Option::flatten)
