@@ -253,7 +253,11 @@ fn an_answered_tick_and_its_submission_are_logged_with_what_they_cost() {
             run_the_tick(&delta, &mut |_answered| {})
         });
         read_until_no_list_runs(&helper);
-        assert_eq!(refusal_of(&answered), None, "tick {tick} runs");
+        assert_eq!(
+            answered.outcome(),
+            Some(FrameProgramTickOutcome::Submitted),
+            "tick {tick} runs"
+        );
         for (message, fields) in [
             (
                 "a frame program's tick is answered",
