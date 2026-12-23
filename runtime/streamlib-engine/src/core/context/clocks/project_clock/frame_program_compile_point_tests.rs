@@ -770,6 +770,16 @@ fn every_member_of_a_tick_is_answered_alike_whether_it_is_skipped() {
 fn the_tick_of_the_beat_a_frame_is_of(
     compile_point: &Arc<FrameProgramCompilePoint>,
     node: &str,
+    frame: (u64, u64, Option<i64>),
+) -> JoinHandle<Option<u64>> {
+    the_tick_of_the_beat_a_frame_of_the_worker_is_of(compile_point, node, THE_FIRST_WORKER, frame)
+}
+
+/// [`the_tick_of_the_beat_a_frame_is_of`], of the worker `worker_number`.
+fn the_tick_of_the_beat_a_frame_of_the_worker_is_of(
+    compile_point: &Arc<FrameProgramCompilePoint>,
+    node: &str,
+    worker_number: FrameProgramWorkerNumber,
     (program_id, frame_number, beat_tick): (u64, u64, Option<i64>),
 ) -> JoinHandle<Option<u64>> {
     let compile_point = Arc::clone(compile_point);
@@ -778,7 +788,7 @@ fn the_tick_of_the_beat_a_frame_is_of(
         let mut number = None;
         compile_point.run_in_its_compile(
             &node,
-            THE_FIRST_WORKER,
+            worker_number,
             (program_id, frame_number, beat_tick),
             || FREE_OF_THE_BARRIER,
             || false,
@@ -928,4 +938,31 @@ fn a_second_run_on_one_tick_and_a_run_on_none_answer_to_the_node_s_own_budget() 
         "its first run's second program"
     );
     assert_eq!(tick_of(1, 3, None), None, "a run on no tick");
+}
+
+/// A node started again within a tick of the beat counts its frames anew, and
+/// the first of them is of that tick.
+///
+/// Fail-without-fix: keep the frame its last worker ran the tick as, and the
+/// new worker's is taken for a second run on it.
+#[test]
+fn the_first_frame_of_a_node_started_again_is_of_the_tick_its_last_worker_ran() {
+    let compile_point = Arc::new(FrameProgramCompilePoint::default());
+    compile_point.tell_the_nodes_on_the_beat(the_depths(&[("restarting", 0)]));
+    let tick_of = |worker_number, frame_number| {
+        answered_within(
+            the_tick_of_the_beat_a_frame_of_the_worker_is_of(
+                &compile_point,
+                "restarting",
+                worker_number,
+                (1, frame_number, Some(9)),
+            ),
+            A_TURN_COMES_WITHIN,
+        )
+    };
+    let [last_worker, started_again] = [0, 1].map(FrameProgramWorkerNumber::numbered);
+    let ran_last = tick_of(last_worker, 5);
+    assert!(ran_last.is_some());
+    compile_point.a_member_leaves("restarting", last_worker);
+    assert_eq!(tick_of(started_again, 1), ran_last);
 }

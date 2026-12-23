@@ -16,7 +16,8 @@
 use std::any::Any;
 use std::collections::BTreeMap;
 #[cfg(test)]
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -135,6 +136,8 @@ pub(crate) struct TickOfTheBeatAtOneDepth {
     pub(crate) number: u64,
     /// Whether it is skipped; `None` until a member asks.
     whether_it_runs: Mutex<Option<WhetherATickOfTheBeatRuns>>,
+    /// Whether any member's frame of it was dropped.
+    a_frame_of_it_was_dropped: AtomicBool,
 }
 
 /// Whether the members at one depth run a tick of the beat, or skip it over
@@ -152,7 +155,14 @@ impl TickOfTheBeatAtOneDepth {
             depth,
             number,
             whether_it_runs: Mutex::new(None),
+            a_frame_of_it_was_dropped: AtomicBool::new(false),
         }
+    }
+
+    /// Note a member's frame of the tick dropped, and answer whether it is the
+    /// first of them.
+    pub(crate) fn note_a_frame_of_it_dropped(&self) -> bool {
+        !self.a_frame_of_it_was_dropped.swap(true, Ordering::Relaxed)
     }
 
     /// Whether the tick runs, as `decided` answers the first member to ask; the

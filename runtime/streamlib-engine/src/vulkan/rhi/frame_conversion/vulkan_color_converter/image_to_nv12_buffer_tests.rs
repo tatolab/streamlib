@@ -177,9 +177,11 @@ fn the_nv12_pass_writes_every_sample_of_both_planes() {
             )
             .expect("release to host");
         recorder.submit_and_wait().expect("submit");
-        registration.note_the_access_left(TextureAccessLeft::visible_to_every_later_command(
-            VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
-        ));
+        registration.note_the_access_a_write_left(
+            TextureAccessLeft::visible_to_every_later_command(
+                VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+            ),
+        );
 
         // SAFETY: the submission was waited for; the mapping is
         // `byte_len` long.
