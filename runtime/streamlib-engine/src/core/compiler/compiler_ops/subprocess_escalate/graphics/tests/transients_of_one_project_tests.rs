@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The textures the transients of a project's programs share: within one
-//! program those no two passes need at once, and across nodes all of them,
-//! each node drawing its own picture through them.
+//! program those no two passes need at once, and across nodes those every
+//! frame draws whole first, each node drawing its own picture through them.
 
 use super::frame_programs_on_the_beat_compiled_at_one_point_tests::{
     ProjectWithNodesOnTheBeat, a_helper_and_its_worker, assert_it_ran, send_on_a_thread,

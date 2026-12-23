@@ -621,7 +621,7 @@ pub(super) fn a_rendered_node(name: &str) -> GraphNodeOutput {
     }
 }
 
-fn a_rendered_link(id: &str, source: (&str, &str), target: (&str, &str)) -> LinkOutput {
+pub(super) fn a_rendered_link(id: &str, source: (&str, &str), target: (&str, &str)) -> LinkOutput {
     let GraphSnapshotLink { source, target } = link(source, target);
     LinkOutput {
         id: id.to_string(),
