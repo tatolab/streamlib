@@ -149,6 +149,14 @@ pub trait NodeSchedulingLoopHost {
         None
     }
 
+    /// Whether the node's last run left something it was handed undrawn, no
+    /// input announcing when it can be: a picture the GPU was still writing,
+    /// or one whose frame was dropped. It runs again a tick later, should no
+    /// input arrive before; that run starts with nothing left.
+    fn its_last_run_left_something_to_draw(&self) -> bool {
+        false
+    }
+
     /// Note whether this reactive node follows the steps of the continuous
     /// nodes feeding it, so each step waits for it to finish.
     fn note_whether_it_follows_the_steps(&mut self, _follows_the_steps: bool) {}
@@ -247,6 +255,11 @@ pub fn run_reactive_scheduling_loop(
                         }
                         continue;
                     }
+                    ReactiveLoopWakeOutcome::TimedOut
+                        if found == Some(WhatThisLookFound::RunAgainUnlessAnInputArrives) =>
+                    {
+                        NodeSchedulingLoopControl::KeepRunning
+                    }
                     ReactiveLoopWakeOutcome::TimedOut => continue,
                     ReactiveLoopWakeOutcome::Error => wait_without_a_waiter_then_drain(host),
                 },
@@ -260,7 +273,8 @@ pub fn run_reactive_scheduling_loop(
 
             // A node with no input mailboxes runs once each wake.
             found = runs.look(host, project_clock);
-            if !found.is_none_or(WhatThisLookFound::is_a_run) {
+            let runs_again = found == Some(WhatThisLookFound::RunAgainUnlessAnInputArrives);
+            if !runs_again && !found.is_none_or(WhatThisLookFound::is_a_run) {
                 continue;
             }
         }

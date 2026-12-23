@@ -8,7 +8,7 @@
 use std::num::NonZeroU64;
 use std::os::fd::RawFd;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use pyo3::exceptions::PyValueError;
@@ -37,6 +37,22 @@ const BETWEEN_TWO_FRAMES_OF_THE_SCHEDULING_LOOP_METHOD: &str =
 /// numbered by the count so far.
 static CALLS_OF_THE_PER_FRAME_FUNCTION_BEGUN: AtomicU64 = AtomicU64::new(0);
 
+/// Whether a frame program of this helper left a picture it was handed undrawn
+/// in the latest call of the per-frame function: an import read the frame
+/// before the one it was named, or the frame was dropped.
+static THE_LATEST_CALL_LEFT_A_PICTURE_UNDRAWN: AtomicBool = AtomicBool::new(false);
+
+/// Note that a frame of the running call left a picture it was handed undrawn,
+/// so a reactive node runs again a tick later though no input arrives.
+pub(crate) fn note_a_picture_left_undrawn() {
+    THE_LATEST_CALL_LEFT_A_PICTURE_UNDRAWN.store(true, Ordering::Relaxed);
+}
+
+/// Whether the latest call of the per-frame function left a picture undrawn.
+pub(crate) fn a_picture_was_left_undrawn() -> bool {
+    THE_LATEST_CALL_LEFT_A_PICTURE_UNDRAWN.load(Ordering::Relaxed)
+}
+
 thread_local! {
     /// The number of the call of the node's per-frame function this thread
     /// runs now; `None` while it runs none.
@@ -60,6 +76,7 @@ pub(crate) fn run_as_the_next_call_of_the_per_frame_function<Answer>(
 ) -> Answer {
     let number =
         NonZeroU64::new(CALLS_OF_THE_PER_FRAME_FUNCTION_BEGUN.fetch_add(1, Ordering::Relaxed) + 1);
+    THE_LATEST_CALL_LEFT_A_PICTURE_UNDRAWN.store(false, Ordering::Relaxed);
     THE_CALL_THIS_THREAD_RUNS.with(|running| running.set(number));
     let answer = call();
     THE_CALL_THIS_THREAD_RUNS.with(|running| running.set(None));
@@ -413,6 +430,10 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
 
     fn beat_inbound_link_ids(&self) -> Option<Arc<[String]>> {
         beat_inbound_links_of_this_helpers_node()
+    }
+
+    fn its_last_run_left_something_to_draw(&self) -> bool {
+        a_picture_was_left_undrawn()
     }
 
     fn note_whether_it_follows_the_steps(&mut self, follows_the_steps: bool) {
