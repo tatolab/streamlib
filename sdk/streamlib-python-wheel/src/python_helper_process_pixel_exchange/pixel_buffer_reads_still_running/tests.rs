@@ -13,6 +13,7 @@ use pyo3::types::PyDict;
 
 use super::super::parent_and_surface_share_round_trips::AN_OP_WAITING_ON_THE_GPU_IS_WAITED_ON_AT_MOST;
 use super::super::{HelperProcessGpuExchangeClient, copy_pass_wire_entry};
+use super::EngineThreadRunningABatch::{EscalateWorker, FrameProgramWorker};
 use super::{
     HelperPixelBufferWritesWaitForTheGpuReads, PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH,
     PixelBufferReadsOfThisHelpersLists,
@@ -301,31 +302,103 @@ fn a_refused_wait_raises_and_the_next_write_asks_again() {
     });
 }
 
+/// A one-shot list is numbered 5 and a tick 6, both copying out of one pixel
+/// buffer, and the tick, submitted first, completes first: the write still
+/// waits for the list, whichever answer was noted first, and asks nothing once
+/// the list completed too.
+///
+/// Mental-revert: keep the later-numbered batch alone, and the tick's
+/// completion lets the write through while the list still copies.
+#[test]
+fn a_list_numbered_before_a_tick_that_completed_first_is_still_waited_for() {
+    let the_list_first = [(EscalateWorker, 5), (FrameProgramWorker, 6)];
+    let the_tick_first = [(FrameProgramWorker, 6), (EscalateWorker, 5)];
+    for noted_in_order in [the_list_first, the_tick_first] {
+        let reads = PixelBufferReadsOfThisHelpersLists::default();
+        for (thread, batch_number) in noted_in_order {
+            reads.note_an_answer(
+                thread,
+                Some(batch_number),
+                [],
+                vec![PIXEL_BUFFER.to_string()],
+            );
+        }
+        reads.note_an_answer(FrameProgramWorker, None, [6], Vec::new());
+        assert!(
+            reads.batches_that_may_still_read(PIXEL_BUFFER).is_some(),
+            "the list still copies: {noted_in_order:?}"
+        );
+        reads.note_an_answer(EscalateWorker, None, [5], Vec::new());
+        assert_eq!(reads.batches_that_may_still_read(PIXEL_BUFFER), None);
+    }
+}
+
+/// A wait ends the reads known as it was asked: a batch either thread's answer
+/// named while it was waited for keeps the next write waiting.
+///
+/// Mental-revert: forget the pixel buffer whole once a wait is answered, and
+/// the tick noted meanwhile is not waited for.
+#[test]
+fn a_tick_noted_while_a_wait_for_a_list_runs_is_still_waited_for() {
+    let reads = PixelBufferReadsOfThisHelpersLists::default();
+    let note = |thread, batch_number| {
+        reads.note_an_answer(
+            thread,
+            Some(batch_number),
+            [],
+            vec![PIXEL_BUFFER.to_string()],
+        );
+    };
+    note(EscalateWorker, 5);
+    let waited_for = reads
+        .batches_that_may_still_read(PIXEL_BUFFER)
+        .expect("the list still copies");
+    note(FrameProgramWorker, 6);
+    reads.note_the_reads_waited_for(PIXEL_BUFFER, waited_for);
+    let the_tick = reads
+        .batches_that_may_still_read(PIXEL_BUFFER)
+        .expect("the tick still copies");
+    reads.note_the_reads_waited_for(PIXEL_BUFFER, the_tick);
+    assert_eq!(reads.batches_that_may_still_read(PIXEL_BUFFER), None);
+}
+
 /// Past the pixel buffers kept, one not kept may be one let go of, so its
-/// write waits, whatever batches complete since; before, it asks nothing.
+/// write waits until a batch of the same thread numbered at or past the latest
+/// let go of completed; the other thread's completing ends nothing.
 ///
 /// Mental-revert: forget that a pixel buffer was let go of, and the write of
-/// the first asks nothing while its batch may still read it.
+/// the first asks nothing while its batch may still read it. Or never forget
+/// it, and every write of one not kept asks for good.
 #[test]
-fn a_pixel_buffer_not_kept_waits_once_any_was_let_go_of() {
+fn a_pixel_buffer_not_kept_waits_until_the_batches_let_go_of_completed() {
     let reads = PixelBufferReadsOfThisHelpersLists::default();
-    let latest = PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH as u64;
-    let note_a_batch = |batch_number: u64| {
-        reads.note_a_reply(
+    let kept = PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH as u64;
+    let note_a_tick = |batch_number: u64| {
+        reads.note_an_answer(
+            FrameProgramWorker,
             Some(batch_number),
             [],
             vec![format!("pixel-buffer-{batch_number}")],
         );
     };
-    (0..latest).for_each(note_a_batch);
-    assert_eq!(reads.batch_still_reading("never-read"), None);
+    let the_first_may_be_read = || {
+        reads
+            .batches_that_may_still_read("pixel-buffer-0")
+            .is_some()
+    };
+    (0..kept).for_each(note_a_tick);
+    assert_eq!(reads.batches_that_may_still_read("never-read"), None);
 
-    note_a_batch(latest);
+    (kept..kept + 2).for_each(note_a_tick);
     assert_eq!(
         reads.pixel_buffers_kept(),
         PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH
     );
-    assert_eq!(reads.batch_still_reading("pixel-buffer-0"), Some(0));
-    reads.note_a_reply(None, [latest], Vec::new());
-    assert_eq!(reads.batch_still_reading("pixel-buffer-0"), Some(0));
+    assert!(the_first_may_be_read());
+    reads.note_an_answer(FrameProgramWorker, None, [0], Vec::new());
+    assert!(the_first_may_be_read(), "tick 1 was let go of too");
+    reads.note_an_answer(EscalateWorker, None, [kept + 2], Vec::new());
+    assert!(the_first_may_be_read(), "a list completing ends no tick");
+    reads.note_an_answer(FrameProgramWorker, None, [1], Vec::new());
+    assert!(!the_first_may_be_read());
 }
