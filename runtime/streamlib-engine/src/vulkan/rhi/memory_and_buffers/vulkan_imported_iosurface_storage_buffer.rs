@@ -367,7 +367,7 @@ mod tests {
         match GpuContext::init_for_platform() {
             Ok(gpu) => Some(GpuContextLimitedAccess::new(gpu).to_full_access()),
             Err(e) => {
-                tracing::warn!("skipping — no GPU device: {e}");
+                println!("skipping — no GPU device: {e}");
                 None
             }
         }

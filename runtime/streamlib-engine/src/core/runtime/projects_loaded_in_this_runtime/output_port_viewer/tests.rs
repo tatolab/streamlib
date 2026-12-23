@@ -730,14 +730,14 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
     let host_device = match HostVulkanDevice::new() {
         Ok(host_device) => host_device,
         Err(unavailable) => {
-            tracing::warn!("skipping: no host Vulkan device ({unavailable})");
+            println!("skipping: no host Vulkan device ({unavailable})");
             return;
         }
     };
     let exported = match HostVulkanBuffer::new_opaque_fd_export(&host_device, BYTE_SIZE) {
         Ok(exported) => exported,
         Err(unavailable) => {
-            tracing::warn!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
+            println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
             return;
         }
     };

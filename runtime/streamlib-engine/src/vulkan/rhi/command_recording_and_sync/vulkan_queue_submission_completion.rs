@@ -349,7 +349,7 @@ mod tests {
         match HostVulkanDevice::new() {
             Ok(device) => Some(device),
             Err(error) => {
-                tracing::warn!("skipping — no Vulkan device available: {error}");
+                println!("skipping — no Vulkan device available: {error}");
                 None
             }
         }

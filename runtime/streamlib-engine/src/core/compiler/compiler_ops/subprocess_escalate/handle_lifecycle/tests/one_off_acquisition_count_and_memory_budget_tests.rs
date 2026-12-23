@@ -361,7 +361,7 @@ fn a_torn_down_helpers_textures_are_freed_without_waiting_out_the_idle_window() 
     use crate::core::rhi::TextureFormat;
 
     let Ok(gpu) = GpuContext::init_for_platform_sync() else {
-        tracing::warn!("no GPU device, so the teardown freeing test skips");
+        println!("no GPU device, so the teardown freeing test skips");
         return;
     };
     let live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);

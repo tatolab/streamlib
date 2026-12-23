@@ -62,16 +62,14 @@ impl APixelBufferThisHelperAcquires {
     /// buffer.
     pub(super) fn checked_in() -> Option<Self> {
         let host_device = HostVulkanDevice::new()
-            .inspect_err(|unavailable| {
-                tracing::warn!("skipping: no host Vulkan device ({unavailable})")
-            })
+            .inspect_err(|unavailable| println!("skipping: no host Vulkan device ({unavailable})"))
             .ok()?;
         let exported = HostVulkanBuffer::new_opaque_fd_export(
             &host_device,
             u64::from(SIDE) * u64::from(SIDE) * 4,
         )
         .inspect_err(|unavailable| {
-            tracing::warn!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})")
+            println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})")
         })
         .ok()?;
         let engine_pixel_buffer = PixelBuffer::from_host_vulkan_buffer(

@@ -12,7 +12,7 @@ fn try_create() -> Option<Arc<ConsumerVulkanDevice>> {
     match consumer_vulkan_device_on_the_first_device_the_loader_enumerates() {
         Ok(d) => Some(Arc::new(d)),
         Err(e) => {
-            tracing::warn!("skipping — ConsumerVulkanDevice unavailable: {e}");
+            println!("skipping — ConsumerVulkanDevice unavailable: {e}");
             None
         }
     }

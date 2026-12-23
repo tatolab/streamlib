@@ -67,7 +67,7 @@ impl EngineWithOneRegisteredTexture {
         let gpu = match GpuContext::init_for_platform() {
             Ok(gpu) => gpu,
             Err(unavailable) => {
-                tracing::warn!("skipping — no GPU: {unavailable}");
+                println!("skipping — no GPU: {unavailable}");
                 return None;
             }
         };
@@ -332,7 +332,7 @@ fn a_texture_whose_timeline_pair_will_not_export_is_refused_and_registers_nothin
     let gpu = match GpuContext::init_for_platform() {
         Ok(gpu) => gpu,
         Err(unavailable) => {
-            tracing::warn!("skipping — no GPU: {unavailable}");
+            println!("skipping — no GPU: {unavailable}");
             return;
         }
     };

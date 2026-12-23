@@ -23,7 +23,7 @@ fn a_stamped_pool_slot(host_device: &Arc<HostVulkanDevice>, stamp: u8) -> Option
     {
         Ok(exported) => exported,
         Err(unavailable) => {
-            tracing::warn!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
+            println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
             return None;
         }
     };
@@ -74,7 +74,7 @@ fn a_pooled_frame_read_after_its_slot_set_crossed_makes_no_surface_share_request
     let host_device = match HostVulkanDevice::new() {
         Ok(host_device) => host_device,
         Err(unavailable) => {
-            tracing::warn!("skipping: no host Vulkan device ({unavailable})");
+            println!("skipping: no host Vulkan device ({unavailable})");
             return;
         }
     };
@@ -203,7 +203,7 @@ fn a_frame_a_read_holds_uncast_is_never_rehanded_before_it_is_cast() {
     let host_device = match HostVulkanDevice::new() {
         Ok(host_device) => host_device,
         Err(unavailable) => {
-            tracing::warn!("skipping: no host Vulkan device ({unavailable})");
+            println!("skipping: no host Vulkan device ({unavailable})");
             return;
         }
     };
@@ -265,7 +265,7 @@ fn a_slot_the_pool_grew_crosses_the_first_time_a_frame_names_it() {
     let host_device = match HostVulkanDevice::new() {
         Ok(host_device) => host_device,
         Err(unavailable) => {
-            tracing::warn!("skipping: no host Vulkan device ({unavailable})");
+            println!("skipping: no host Vulkan device ({unavailable})");
             return;
         }
     };
