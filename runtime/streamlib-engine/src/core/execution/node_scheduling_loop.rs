@@ -357,9 +357,10 @@ pub fn run_continuous_scheduling_loop_on_its_project_clock(
     interval_ms: u32,
 ) {
     let mut last_step_handled: Option<u64> = None;
-    // The last tick of the project's beat it ran on, on its timer or on a
-    // device frame's, carried from one to the other so no tick runs twice, none
-    // runs after a later one, and the next run's `dt` and skips count from it.
+    // The last tick of the project's beat it ran on, on its timer, on a
+    // device frame's or in a step, carried from one to the next so no tick
+    // runs twice, none runs after a later one, and the next run's `dt` and
+    // skips count from it.
     let mut last_beat_tick_run: Option<ProjectBeatTick> = None;
     loop {
         let driven = project_clock.beat_as_it_is_driven();
@@ -369,6 +370,7 @@ pub fn run_continuous_scheduling_loop_on_its_project_clock(
                 project_clock,
                 interval_ms,
                 &mut last_step_handled,
+                &mut last_beat_tick_run,
             )
         } else if interval_ms == 0 && driven.is_driven_by_device_frames() {
             match run_continuous_scheduling_on_device_frame_ticks(
@@ -481,11 +483,30 @@ fn run_continuous_scheduling_on_the_interval_grid(
     }
 }
 
+/// The tick of `clock`'s beat a step at pace time `step_ns` fell in, at the
+/// step's own time: what a node that ran in the step counts its next run off
+/// the steps from, since the steps are numbered apart from the beat.
+pub(crate) fn tick_of_the_beat_a_step_fell_in(
+    clock: &impl ClockANodeSchedulingLoopPacesOn,
+    step_ns: i64,
+) -> ProjectBeatTick {
+    ProjectBeatTick {
+        index: clock.beat_as_it_is_driven().current_tick_index(step_ns),
+        pace_ns: step_ns,
+    }
+}
+
+/// Run a continuous node in the steps of a clock behind the step barrier until
+/// the clock leaves it: each step on the project's beat, and each step its
+/// interval has passed by on an interval of its own. On the beat each run's `dt`
+/// counts on from `last_beat_tick_run`, and each run notes the tick of the beat
+/// its step fell in there.
 fn run_continuous_scheduling_in_steps(
     host: &mut impl NodeSchedulingLoopHost,
     project_clock: &impl ClockANodeSchedulingLoopPacesOn,
     interval_ms: u32,
     last_step_handled: &mut Option<u64>,
+    last_beat_tick_run: &mut Option<ProjectBeatTick>,
 ) -> ContinuousLoopLeftItsMode {
     let pace = ContinuousPace::of(interval_ms, project_clock.beat());
     let interval_ns = match pace {
@@ -493,7 +514,12 @@ fn run_continuous_scheduling_in_steps(
         ContinuousPace::TheProjectsBeat(_) => None,
     };
     let mut next_deadline_ns: Option<i64> = None;
-    let mut ticks = pace.ticks_of_its_runs();
+    let mut ticks = match pace {
+        ContinuousPace::Interval { .. } => pace.ticks_of_its_runs(),
+        ContinuousPace::TheProjectsBeat(_) => {
+            pace.ticks_of_its_runs().after_a_run_on(*last_beat_tick_run)
+        }
+    };
 
     loop {
         if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
@@ -516,6 +542,7 @@ fn run_continuous_scheduling_in_steps(
             None => {
                 let tick = ticks.of_a_run_due(step_tick, step_ns, 0);
                 run_on_a_tick(tick, || host.process(true));
+                *last_beat_tick_run = Some(tick_of_the_beat_a_step_fell_in(project_clock, step_ns));
             }
             Some(interval_ns) => {
                 let deadline_ns = *next_deadline_ns.get_or_insert(step_ns);

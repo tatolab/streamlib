@@ -624,7 +624,7 @@ impl VulkanRhiDevice for HostVulkanDevice {
 /// `SHADER_READ_ONLY_OPTIMAL` for a sampled-capable image, `GENERAL`
 /// otherwise. Callers holding a
 /// [`crate::core::context::TextureRegistration`] write it back via
-/// `note_the_access_left`; callers minting one register it as
+/// `note_the_access_a_write_left`; callers minting one register it as
 /// left in this layout.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -728,6 +728,11 @@ fn a_tick_is_skipped_whole_while_the_budget_of_earlier_ticks_runs() {
         )
     });
     each_ticks_twice_together(&[&near, &far]);
+    // Read before the GPU is held: a member late for the other's collection
+    // would read them after, and on a software GPU wait for it.
+    for member in [&near, &far] {
+        member.wait_until_the_gpu_times_of_its_ticks_are_read();
+    }
     let host = near.helper.sandbox.host_inner();
     let budget = host.graphics_frames_in_flight_budget();
     let may_be_running = budget.frames_each_node_may_have_in_flight();

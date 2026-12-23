@@ -72,9 +72,9 @@ pub use crate::core::compiler::node_thread_shutdown::{
     DescriptionOfTheAbandonedNodeThreads, NodeDisplayNameAndId,
 };
 pub use address_chunk::what_one_address_chunk_may_be;
+pub use machine_state_and_process_end::end_the_process_at_once::kill_every_helper_process_group_and_end_the_process_at_once;
 pub(crate) use machine_state_and_process_end::end_the_process_at_once::{
-    kill_every_helper_process_group_and_end_the_process_at_once, park_forever,
-    park_forever_if_the_process_is_ending_at_once,
+    park_forever, park_forever_if_the_process_is_ending_at_once,
 };
 pub use machine_state_and_process_end::engine_teardown_watchdog::{
     ArmedEngineTeardownWatchdog, EXIT_STATUS_OF_A_TEARDOWN_THE_WATCHDOG_ENDED,

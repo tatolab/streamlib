@@ -41,6 +41,7 @@ use super::continuous_schedule::{
 use super::node_scheduling_loop::{
     CONTINUOUS_LOOP_CLOCK_RECHECK, ClockANodeSchedulingLoopPacesOn, NodeSchedulingLoopControl,
     NodeSchedulingLoopHost, drain_input_listener, send_each_kept_message_to_a_reader_it_missed,
+    tick_of_the_beat_a_step_fell_in,
 };
 use crate::core::context::{
     ProjectBeat, ProjectBeatAsItIsDriven, ProjectBeatTick, ticks_passed_over_between,
@@ -322,7 +323,8 @@ impl WhatThisLookFound {
 /// step while it follows the steps, and on each arrival otherwise.
 #[derive(Debug, Default)]
 pub(crate) struct ReactiveRunsOnTheBeat {
-    /// The tick the node last ran on, and its time, while it followed the beat.
+    /// The tick of the beat the node last ran on while it followed the beat, and
+    /// its time, or the one its last run in a step fell in, at the step's time.
     last_run_on_the_beat: Option<ProjectBeatTick>,
     /// The beat its ticks were last counted on, whether device frames drove
     /// it, and their times.
@@ -497,7 +499,8 @@ impl ReactiveRunsOnTheBeat {
         let mut ticks = TicksOfANodesRuns::counting(
             WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs,
             clock.beat().period_ns_rounded(),
-        );
+        )
+        .after_a_run_on(self.last_run_on_the_beat);
         host.note_whether_it_follows_the_steps(true);
         let left_with = 'following: loop {
             if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
@@ -520,8 +523,12 @@ impl ReactiveRunsOnTheBeat {
             {
                 let queued_as_the_step_began = mailboxes.ordered_messages_queued_now();
                 let step_tick = i64::try_from(step_index).unwrap_or(i64::MAX);
-                let tick = ticks.of_a_run_due(step_tick, clock.pace_now_ns(), 0);
+                let step_ns = clock.pace_now_ns();
+                let tick = ticks.of_a_run_due(step_tick, step_ns, 0);
                 run_on_a_tick(tick, || host.process(true));
+                // Its next run on the beat counts on from this one.
+                self.last_run_on_the_beat = Some(tick_of_the_beat_a_step_fell_in(clock, step_ns));
+                self.ticks_of_its_runs = None;
                 // The node runs again only while a port still holds a message counted as the
                 // step began, and no more times than the most one port held. A node outside the
                 // barrier, paced by real time, may keep writing: a later message is read by one
@@ -541,6 +548,9 @@ impl ReactiveRunsOnTheBeat {
             host.note_step_finished(step_index);
             self.last_step_handled = Some(step_index);
         };
+        if let Some(mailboxes) = host.input_mailboxes() {
+            mailboxes.forget_the_beat_ticks_the_links_brought();
+        }
         host.note_whether_it_follows_the_steps(false);
         left_with
     }

@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Ending the process at once, as the third interrupt and the teardown watchdog
-//! both do.
+//! Ending the process at once, as the third interrupt, the teardown watchdog and a
+//! host whose engine was left alive do.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -38,10 +38,9 @@ pub(crate) fn park_forever() -> ! {
 /// The groups go first because the kernel's parent-death signal reaches each
 /// helper but never a process a helper forked. `_exit`, never `exit`: an
 /// `atexit` hook or a destructor would run the very teardown that was just
-/// interrupted, or has hung.
-pub(crate) fn kill_every_helper_process_group_and_end_the_process_at_once(
-    exit_status: libc::c_int,
-) -> ! {
+/// interrupted, or has hung, and would unload the GPU driver beneath a thread
+/// still waiting in it.
+pub fn kill_every_helper_process_group_and_end_the_process_at_once(exit_status: libc::c_int) -> ! {
     THE_PROCESS_IS_ENDING_AT_ONCE.store(true, Ordering::SeqCst);
     crate::core::runtime::kill_every_registered_helper_process_group();
     crate::core::logging::request_a_best_effort_flush();

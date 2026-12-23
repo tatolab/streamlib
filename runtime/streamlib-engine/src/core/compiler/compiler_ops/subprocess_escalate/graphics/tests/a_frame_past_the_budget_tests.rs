@@ -663,7 +663,7 @@ fn a_tick_its_deeper_members_began_first_does_not_hold_back_its_roots() {
 
 /// A member whose frame an earlier program of it already began goes on with it
 /// in a tick skipped for a member that had begun none, whichever of them asks
-/// first.
+/// first. The tick counts as skipped once a frame of it is dropped.
 ///
 /// Fail-without-fix: answer a begun frame as the tick is answered, and a node
 /// draws its frame's first programs and drops its last; have it run the tick
@@ -695,6 +695,12 @@ fn a_frame_already_begun_goes_on_in_a_tick_the_others_skip() {
 
     let begun_first = TickOfTheBeatAtOneDepth::numbered(0, 3);
     assert!(admitted(&begun_first, true).is_some());
+    assert_eq!(
+        budget.ticks_skipped(),
+        1,
+        "no frame of the tick was dropped yet"
+    );
+    assert!(admitted(&begun_first, false).is_none());
     assert!(admitted(&begun_first, false).is_none());
     assert_eq!(budget.ticks_skipped(), 2);
 }
@@ -737,4 +743,50 @@ fn a_tick_counts_until_the_last_of_its_members_gives_up() {
     );
     drop(second_member);
     assert!(admitted(&once_one_is_let_go_of).is_some());
+}
+
+/// Ticks deciding at once take the budget's places between them and no more:
+/// each is counted as it is decided.
+///
+/// Fail-without-fix: count a tick only once its member goes on to be
+/// admitted, and ticks deciding together all read the places as free.
+#[test]
+fn ticks_deciding_at_once_never_take_more_than_the_budgets_places() {
+    const TICKS_DECIDING_AT_ONCE: u64 = 8;
+    const ROUNDS: u64 = 50;
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let gpu = sandbox.host_inner();
+    let budget = gpu.graphics_frames_in_flight_budget();
+    for round in 0..ROUNDS {
+        let every_tick_is_ready = std::sync::Barrier::new(TICKS_DECIDING_AT_ONCE as usize);
+        let admitted: Vec<_> = std::thread::scope(|scope| {
+            let deciding: Vec<_> = (0..TICKS_DECIDING_AT_ONCE)
+                .map(|tick| {
+                    let every_tick_is_ready = &every_tick_is_ready;
+                    scope.spawn(move || {
+                        let tick = TickOfTheBeatAtOneDepth::numbered(
+                            0,
+                            round * TICKS_DECIDING_AT_ONCE + tick,
+                        );
+                        every_tick_is_ready.wait();
+                        budget
+                            .admit_a_member_of(gpu, &tick, false)
+                            .expect("the ticks running are read")
+                    })
+                })
+                .collect();
+            deciding
+                .into_iter()
+                .map(|deciding| deciding.join().expect("a tick decides"))
+                .collect()
+        });
+        let ran = admitted
+            .iter()
+            .filter(|admission| matches!(admission, GraphicsFrameAdmission::Admitted(_)))
+            .count();
+        assert_eq!(ran, budget.frames_each_node_may_have_in_flight());
+    }
 }

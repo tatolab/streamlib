@@ -1,8 +1,8 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The stress projects' mask node writes about 15 masks a second of project time, whatever runs it,
-and a mask the output pool refuses is dropped rather than failing the node."""
+"""The stress projects' mask node writes a mask in each of its runs, and one the output pool refuses
+is dropped rather than failing the node."""
 
 from __future__ import annotations
 
@@ -64,27 +64,6 @@ class RunningMaskNode:
 @pytest.fixture
 def mask_node(mask_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> RunningMaskNode:
     return RunningMaskNode(mask_module, monkeypatch)
-
-
-def test_a_clock_stepped_a_60_hertz_picture_at_a_time_gets_a_mask_every_fourth_step(mask_node: RunningMaskNode):
-    """Mental-revert: write a mask in every run, and all 240 steps of four seconds write one."""
-    began_ns, step_ns = 5_000_000_000, 16_666_667
-    for step in range(240):
-        mask_node.run_at(began_ns + step * step_ns)
-
-    assert 60 <= len(mask_node.timestamps_ns) <= 61
-    steps = [(timestamp - began_ns) // step_ns for timestamp in mask_node.timestamps_ns if timestamp is not None]
-    assert {later - earlier for earlier, later in zip(steps[1:], steps[2:])} <= {3, 4}
-
-
-def test_every_run_of_a_real_clock_writes_a_mask_though_it_comes_a_little_early_or_late(mask_node: RunningMaskNode):
-    """Mental-revert: call a run due only once the whole interval has passed, and each one that
-    comes early writes none."""
-    interval_ns = 66_000_000
-    for run in range(100):
-        mask_node.run_at(run * interval_ns + (4_000_000 if run % 2 else -4_000_000))
-
-    assert len(mask_node.timestamps_ns) == 100
 
 
 def test_a_mask_the_output_pool_refuses_is_dropped_and_the_disc_goes_on_from_where_it_was(mask_node: RunningMaskNode):

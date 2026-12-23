@@ -140,11 +140,11 @@ def test_a_cards_frames_are_copied_in_ahead_of_the_passes_in_the_frames_one_batc
     ("refusing", "raised", "shown_after"),
     [
         ("batch", RuntimeError, "video-1"),
-        ("pool r32_float", RuntimeError, "video-1"),
         # A dropped frame's picture is copied in by the frame after it.
+        ("pool r32_float", FrameDroppedStandIn, "video-2"),
         ("past the budget", FrameDroppedStandIn, "video-2"),
     ],
-    ids=["the batch", "the depth picture's texture", "two frames on the GPU already"],
+    ids=["the batch", "every slot of the depth picture's ring held", "two frames on the GPU already"],
 )
 def test_a_frame_that_fails_after_its_landing_leaves_no_card_frame_held_whose_texture_missed_its_copy(
     tmp_path: Path, refusing: str, raised: "type[BaseException]", shown_after: str

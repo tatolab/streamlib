@@ -279,7 +279,9 @@ class PixelAccessToOneClaimedSurface:
             copy=copy,
         )
 
-    def writable(self) -> GpuSurfaceDeviceTensorScope:
+    def writable(
+        self, written_on_cuda_streams: Sequence[int] | None = None
+    ) -> GpuSurfaceDeviceTensorScope:
         """The GPU write door: a scope over a device tensor of these pixels.
 
         `with frame.writable() as t:` — `torch.from_dlpack(t)` inside the
@@ -293,8 +295,16 @@ class PixelAccessToOneClaimedSurface:
 
         It takes no CPU lock: entering the scope *is* the write declaration,
         and a read-only lock underneath a write would declare the opposite.
+
+        `written_on_cuda_streams` names every CUDA stream the edit rides, as
+        `GpuSurfaceHandle.written_on_cuda_streams` takes them, so leaving waits
+        for those alone and not for the whole device. They stay named for this
+        frame's later edits until others are named.
         """
-        return self._resolved_surface().as_device_tensor()
+        surface = self._resolved_surface()
+        if written_on_cuda_streams is not None:
+            surface.written_on_cuda_streams(written_on_cuda_streams)
+        return surface.as_device_tensor()
 
     @contextmanager
     def cpu(self) -> Iterator[Any]:
@@ -542,9 +552,11 @@ class ClaimedSurfacePixelAccess:
             self._the_one_claimed_surfaces_pixel_access().surface_id_the_claim_was_taken_on
         )
 
-    def writable(self) -> GpuSurfaceDeviceTensorScope:
+    def writable(
+        self, written_on_cuda_streams: Sequence[int] | None = None
+    ) -> GpuSurfaceDeviceTensorScope:
         """The GPU write door onto this object's pixels."""
-        return self._the_one_claimed_surfaces_pixel_access().writable()
+        return self._the_one_claimed_surfaces_pixel_access().writable(written_on_cuda_streams)
 
     def cpu(self) -> "AbstractContextManager[Any]":
         """The CPU write door onto this object's pixels — the slow path."""

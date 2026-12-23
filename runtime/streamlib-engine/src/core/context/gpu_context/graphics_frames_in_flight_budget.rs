@@ -57,6 +57,10 @@ pub(crate) struct GraphicsFramesInFlightBudgetOfOneProject {
     /// frames of a node are, each by its number, unique among the project's
     /// ticks.
     ticks_of_the_beat_at_each_depth: Mutex<BTreeMap<u32, Arc<GraphicsFramesInFlightOfOneNode>>>,
+    /// Held from reading the ticks still running until a tick that runs is
+    /// counted among them, so two ticks deciding at once never both take the
+    /// last place.
+    a_tick_is_deciding: Mutex<()>,
     frames_dropped: AtomicUsize,
     ticks_skipped: AtomicUsize,
 }
@@ -141,7 +145,29 @@ pub(crate) type TellTheNodeItFailed = Box<dyn Fn(String) + Send + Sync>;
 /// not been read reached.
 pub(crate) struct GraphicsFramesInFlightOfOneNode {
     frames: Mutex<VecDeque<GraphicsFrameInFlight>>,
+    whose_frames: WhoseGraphicsFrames,
     tell_the_node_it_failed: TellTheNodeItFailed,
+}
+
+/// Whose frames are counted, which a refusal names them by.
+#[derive(Debug, Clone, Copy)]
+enum WhoseGraphicsFrames {
+    OneNodes,
+    /// Every member's of a tick of the beat, at one depth, each numbered by
+    /// its tick.
+    TheMembersOfEachTick,
+}
+
+impl WhoseGraphicsFrames {
+    fn name_of_the_graphics_work_of(self, frame_number: u64) -> String {
+        match self {
+            Self::OneNodes => format!("the graphics work of frame {frame_number} of a node"),
+            Self::TheMembersOfEachTick => format!(
+                "the graphics work of the project's tick {frame_number}, submitted by this node or \
+                 another"
+            ),
+        }
+    }
 }
 
 /// A frame admitted, counted until its submissions complete. A frame whose
@@ -194,14 +220,14 @@ impl GraphicsFramesInFlightOfOneNode {
     /// GPU; the frames are kept either way.
     pub(crate) fn frames_still_running(&self, gpu: &GpuContext) -> Result<usize> {
         let mut frames = self.frames.lock();
-        Self::let_go_of_the_completed(&mut frames, gpu)?;
+        self.let_go_of_the_completed(&mut frames, gpu)?;
         Ok(Self::frames_counted_against_the_budget(&frames))
     }
 
     /// [`Self::frames_still_running`], the frame `frame_number` left out.
     fn frames_still_running_beside(&self, frame_number: u64, gpu: &GpuContext) -> Result<usize> {
         let mut frames = self.frames.lock();
-        Self::let_go_of_the_completed(&mut frames, gpu)?;
+        self.let_go_of_the_completed(&mut frames, gpu)?;
         Ok(frames
             .iter()
             .filter(|frame| frame.frame_number != frame_number && frame.counts_against_the_budget())
@@ -217,7 +243,7 @@ impl GraphicsFramesInFlightOfOneNode {
         gpu: &GpuContext,
     ) -> Result<Option<FrameHoldingANodeAtItsBudget>> {
         let mut frames = self.frames.lock();
-        Self::let_go_of_the_completed(&mut frames, gpu)?;
+        self.let_go_of_the_completed(&mut frames, gpu)?;
         if Self::frames_counted_against_the_budget(&frames) < budget {
             return Ok(None);
         }
@@ -247,6 +273,7 @@ impl GraphicsFramesInFlightOfOneNode {
     }
 
     fn let_go_of_the_completed(
+        &self,
         frames: &mut VecDeque<GraphicsFrameInFlight>,
         gpu: &GpuContext,
     ) -> Result<()> {
@@ -263,10 +290,8 @@ impl GraphicsFramesInFlightOfOneNode {
                 submitted.submitted_at,
                 || a_value_signaled_is_reached(&submitted.completions_signaled),
                 || {
-                    format!(
-                        "the graphics work of frame {} of a node",
-                        frame.frame_number
-                    )
+                    self.whose_frames
+                        .name_of_the_graphics_work_of(frame.frame_number)
                 },
             ) {
                 Ok(BatchCompletionRead::Completed) => {
@@ -321,6 +346,7 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
             project_clock: OnceLock::new(),
             nodes: Mutex::default(),
             ticks_of_the_beat_at_each_depth: Mutex::default(),
+            a_tick_is_deciding: Mutex::default(),
             frames_dropped: AtomicUsize::new(0),
             ticks_skipped: AtomicUsize::new(0),
         }
@@ -352,6 +378,7 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
     ) -> Arc<GraphicsFramesInFlightOfOneNode> {
         let node = Arc::new(GraphicsFramesInFlightOfOneNode {
             frames: Mutex::default(),
+            whose_frames: WhoseGraphicsFrames::OneNodes,
             tell_the_node_it_failed,
         });
         let mut nodes = self.nodes.lock();
@@ -376,7 +403,7 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
         past_the_budget: AFramePastTheBudget,
     ) -> Result<GraphicsFrameAdmission> {
         let mut frames = node.frames.lock();
-        GraphicsFramesInFlightOfOneNode::let_go_of_the_completed(&mut frames, gpu)?;
+        node.let_go_of_the_completed(&mut frames, gpu)?;
         let already_counted = frames
             .iter()
             .position(|frame| frame.frame_number == frame_number);
@@ -418,8 +445,9 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
     /// on with it whatever the tick is answered, and has the tick answered as
     /// any other member would, so it never draws a part of a frame and brings
     /// no other member past the budget.
-    /// A tick skipped is counted once, and each member's frame of it as one
-    /// dropped. Read without blocking, refused as
+    /// A tick that runs is counted among those running as it is decided.
+    /// A tick is counted skipped once, with the first member's frame of it
+    /// dropped, and each such frame as one dropped. Read without blocking, refused as
     /// [`GraphicsFramesInFlightOfOneNode::frames_still_running`] refuses.
     pub(crate) fn admit_a_member_of(
         &self,
@@ -432,6 +460,7 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
             at_each_depth.entry(tick.depth).or_insert_with(|| {
                 Arc::new(GraphicsFramesInFlightOfOneNode {
                     frames: Mutex::default(),
+                    whose_frames: WhoseGraphicsFrames::TheMembersOfEachTick,
                     // Each member's own frames fail it.
                     tell_the_node_it_failed: Box::new(|_| {}),
                 })
@@ -450,35 +479,47 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
                 )
             })
         };
+        let admitted_with_its_tick = || {
+            self.admit(
+                gpu,
+                &ticks_from_its_depth_down[0],
+                tick.number,
+                AFramePastTheBudget::GoesWithItsTickOfTheBeat,
+            )
+        };
+        let mut admitted_as_the_tick_was_decided = None;
         let whether_it_runs = tick.whether_it_runs(|| {
-            if self.holds_the_next_step_rather_than_drop() {
-                return Ok(WhetherATickOfTheBeatRuns::Runs);
-            }
-            let earlier_ticks_running = most_still_running()?;
+            let _deciding = self.a_tick_is_deciding.lock();
+            let earlier_ticks_running = if self.holds_the_next_step_rather_than_drop() {
+                0
+            } else {
+                most_still_running()?
+            };
             if earlier_ticks_running < self.frames_each_node_may_have_in_flight() {
+                admitted_as_the_tick_was_decided = Some(admitted_with_its_tick()?);
                 return Ok(WhetherATickOfTheBeatRuns::Runs);
             }
-            self.ticks_skipped.fetch_add(1, Ordering::Relaxed);
             Ok::<_, crate::core::Error>(WhetherATickOfTheBeatRuns::IsSkipped {
                 earlier_ticks_running,
             })
         })?;
+        if let Some(admitted) = admitted_as_the_tick_was_decided {
+            return Ok(admitted);
+        }
         if let WhetherATickOfTheBeatRuns::IsSkipped {
             earlier_ticks_running,
         } = whether_it_runs
             && !was_begun
         {
+            if tick.note_a_frame_of_it_dropped() {
+                self.ticks_skipped.fetch_add(1, Ordering::Relaxed);
+            }
             self.frames_dropped.fetch_add(1, Ordering::Relaxed);
             return Ok(GraphicsFrameAdmission::DroppedAtTheFramesInFlightBudget {
                 frames_in_flight: earlier_ticks_running,
             });
         }
-        self.admit(
-            gpu,
-            &ticks_from_its_depth_down[0],
-            tick.number,
-            AFramePastTheBudget::GoesWithItsTickOfTheBeat,
-        )
+        admitted_with_its_tick()
     }
 
     /// Whether the project's clock runs behind the step barrier now, so a

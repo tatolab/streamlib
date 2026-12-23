@@ -82,11 +82,12 @@ impl GpuContext {
     }
 
     /// Hand `recorder`, which submitted nothing since its last submission
-    /// completed, back to the pool.
+    /// completed, back to the pool, with what it recorded for that abandoned.
     pub(super) fn hand_a_pass_list_recorder_that_submitted_nothing_back(
         &self,
-        recorder: RhiCommandRecorder,
+        mut recorder: RhiCommandRecorder,
     ) {
+        recorder.abort_recording();
         self.idle_pass_list_recorders.hand_back(recorder);
     }
 

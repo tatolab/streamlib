@@ -21,6 +21,7 @@ import alpha_over_compositor_projects
 from alpha_over_compositor_projects import (
     BLUE_LAYER_WIRED_WHILE_PLAYING,
     OPAQUE_BLUE,
+    OPAQUE_GRAY,
     OPAQUE_RED,
     CompositedLayerUnderTest,
 )
@@ -154,6 +155,53 @@ def test_layers_past_the_eighth_are_laid_over_the_first_eight_in_order(
     assert abs(red - 128) <= CHANNEL_TOLERANCE and abs(blue - 128) <= CHANNEL_TOLERANCE, (
         "the tenth layer, at half opacity, lies over the ninth"
     )
+
+
+def test_layers_past_the_fifteenth_are_laid_over_the_composite_of_the_first_program(
+    start_tatolabd_running_project,
+):
+    """Fail-without-fix: drop the program after the first and the sixteenth layer's square is
+    missing."""
+    layers = alpha_over_compositor_projects.LAYERS_BY_SCENARIO["sixteen_layers"]
+    observed = composited_pixels(run_scenario(start_tatolabd_running_project, "sixteen_layers"))
+
+    assert channels_off_the_reference(observed, reference_composite(layers)) == 0
+    assert observed[7, 5].tolist() == list(OPAQUE_RED), "the fifteenth layer shows"
+
+
+def test_a_source_of_the_shallowest_ring_is_handed_a_slot_while_its_newest_picture_is_held(
+    start_tatolabd_running_project,
+):
+    """Mental-revert: have the compositor keep each layer's pictures past the newest two, and the
+    engine refuses the red source a slot once every slot its pool grows to is held."""
+    tatolabd = start_tatolabd_running_project(
+        alpha_over_compositor_projects.sources_of_the_shallowest_ring_into_the_compositor
+    )
+    # Seconds after the first composite, so each source published while its pictures were held.
+    observation = tatolabd.await_marker("PROBE_RESULT")
+    marker = "SLOTS_HANDED_TO_A_SOURCE"
+    reports_by_then = len(tatolabd.marker_payloads(marker))
+    for later in range(1, 2 * len((OPAQUE_GRAY, OPAQUE_RED)) + 1):
+        tatolabd.await_marker(marker, occurrence=reports_by_then + later)
+    reports = tatolabd.marker_payloads(marker)
+    tatolabd.interrupt()
+    tatolabd.await_clean_exit()
+
+    assert "failure" not in observation, observation.get("failure")
+    layers = alpha_over_compositor_projects.LAYERS_BY_SCENARIO["gray_under_red"]
+    assert channels_off_the_reference(
+        composited_pixels(observation), reference_composite(layers)
+    ) == 0
+    for color in (OPAQUE_GRAY, OPAQUE_RED):
+        of_the_source = [
+            report for report in reports if report["premultiplied_rgba"] == list(color)
+        ]
+        latest = of_the_source[-1]
+        assert latest["frames_refused_a_slot"] == 0, latest
+        assert latest["frames_handed_a_slot"] > of_the_source[0]["frames_handed_a_slot"], latest
+        assert latest["frames_handed_a_slot"] > latest["slots"], (
+            f"its slots are handed out again: {latest}"
+        )
 
 
 def await_a_composite_after(
