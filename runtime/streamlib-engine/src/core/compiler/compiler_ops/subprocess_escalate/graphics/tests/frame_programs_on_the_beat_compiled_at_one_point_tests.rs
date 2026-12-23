@@ -106,7 +106,7 @@ pub(super) struct MemberOnTheBeat {
     pub(super) channel: FrameProgramChannelServiceNames,
     pub(super) surface_id: String,
     target: TargetOfAMember,
-    pub(super) worker: FrameProgramWorkerUnderTest,
+    worker: FrameProgramWorkerUnderTest,
 }
 
 /// What a member draws each tick.
@@ -240,10 +240,23 @@ impl MemberOnTheBeat {
     /// Wait until the worker is done with every tick of the member it
     /// answered, one answered ahead of its submission included.
     pub(super) fn wait_until_its_ticks_are_over(&self) {
-        self.helper
-            .registry
-            .frame_programs_of_the_helper()
-            .while_the_program_is_held(self.retained.program_id, || ());
+        wait_until_the_ticks_of_a_program_are_over(&self.helper.registry, self.retained.program_id);
+    }
+
+    /// Tear its bridge down, as the node's stop does: whether that ended by
+    /// itself, within [`LONGEST_A_TEARDOWN_TAKES`]. Every collection of
+    /// `project` then compiles, so it ends either way.
+    pub(super) fn its_teardown_ends_by_itself(&self, project: &ProjectWithNodesOnTheBeat) -> bool {
+        std::thread::scope(|scope| {
+            let tearing_down = scope.spawn(|| self.worker.tear_the_bridge_down());
+            let ended_by_itself =
+                comes_to_hold(LONGEST_A_TEARDOWN_TAKES, || tearing_down.is_finished());
+            project
+                .clock
+                .frame_program_compile_point()
+                .compile_each_collection_the_rest_of_whose_members_finished_the_step(|_| true);
+            ended_by_itself
+        })
     }
 
     /// The value the timeline of the member's target reached.
@@ -291,6 +304,29 @@ impl MemberOnTheBeat {
                 );
         })
     }
+}
+
+/// Wait, at most [`LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER`], until no tick of the
+/// program `program_id` holds it, one answered ahead of its submission included.
+/// `registry` keeps the program.
+#[track_caller]
+pub(super) fn wait_until_the_ticks_of_a_program_are_over(
+    registry: &Arc<EscalateHandleRegistry>,
+    program_id: u64,
+) {
+    let registry = Arc::clone(registry);
+    let once_let_go_of = std::thread::spawn(move || {
+        registry
+            .frame_programs_of_the_helper()
+            .while_the_program_is_held(program_id, || ());
+    });
+    assert!(
+        comes_to_hold(LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER, || {
+            once_let_go_of.is_finished()
+        }),
+        "a tick of the program {program_id} is still under way"
+    );
+    once_let_go_of.join().expect("the program is kept");
 }
 
 /// Have a helper send `delta` over `channel` on a thread of its own, which
@@ -408,7 +444,7 @@ pub(super) fn each_ticks_twice_together(members: &[&MemberOnTheBeat]) {
     }
 }
 
-pub(super) const LONGEST_A_TEARDOWN_TAKES: Duration = Duration::from_secs(2);
+const LONGEST_A_TEARDOWN_TAKES: Duration = Duration::from_secs(2);
 
 pub(super) const LONGEST_A_TICK_TAKES_TO_HAND_ITS_WORK_IN: Duration = Duration::from_secs(2);
 
@@ -839,17 +875,7 @@ fn a_worker_whose_helper_was_given_up_on_as_it_ticked_holds_no_teardown() {
     assert!(comes_to_hold(LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER, || {
         paused_past_its_look.load(Ordering::Acquire)
     }));
-    let torn_down_in_time = std::thread::scope(|scope| {
-        let tearing_down = scope.spawn(|| leaving.worker.tear_the_bridge_down());
-        let torn_down_in_time =
-            comes_to_hold(LONGEST_A_TEARDOWN_TAKES, || tearing_down.is_finished());
-        // Let a tick that did get in compile, so the teardown ends either way.
-        project
-            .clock
-            .frame_program_compile_point()
-            .compile_each_collection_the_rest_of_whose_members_finished_the_step(|_| true);
-        torn_down_in_time
-    });
+    let torn_down_in_time = leaving.its_teardown_ends_by_itself(&project);
 
     // The teardown waits out the worker's tick, so the paused tick has looked.
     assert_eq!(

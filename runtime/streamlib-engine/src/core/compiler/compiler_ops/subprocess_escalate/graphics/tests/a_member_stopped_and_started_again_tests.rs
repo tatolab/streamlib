@@ -5,9 +5,9 @@
 //! waits to be submitted, and is started again.
 
 use super::frame_programs_on_the_beat_compiled_at_one_point_tests::{
-    LONGEST_A_TEARDOWN_TAKES, LONGEST_A_TICK_TAKES_TO_HAND_ITS_WORK_IN, MemberOnTheBeat,
-    ProjectWithNodesOnTheBeat, a_draw_handed_off_at_its_submit_through_a_ring_of, assert_it_ran,
-    comes_to_hold, each_ticks_twice_together,
+    LONGEST_A_TICK_TAKES_TO_HAND_ITS_WORK_IN, MemberOnTheBeat, ProjectWithNodesOnTheBeat,
+    a_draw_handed_off_at_its_submit_through_a_ring_of, assert_it_ran, comes_to_hold,
+    each_ticks_twice_together,
 };
 use super::retained_frame_program_under_test::{BLUE, BLUE_RGBA, GREEN, GREEN_RGBA};
 
@@ -50,19 +50,8 @@ fn a_member_stopped_once_answered_has_its_tick_drawn_and_joins_again_once_starte
         submissions_before,
         "it waits for the staying member"
     );
-    let torn_down_in_time = std::thread::scope(|scope| {
-        let tearing_down = scope.spawn(|| stopping.worker.tear_the_bridge_down());
-        let torn_down_in_time =
-            comes_to_hold(LONGEST_A_TEARDOWN_TAKES, || tearing_down.is_finished());
-        // Let a tick still waiting compile, so the teardown ends either way.
-        project
-            .clock
-            .frame_program_compile_point()
-            .compile_each_collection_the_rest_of_whose_members_finished_the_step(|_| true);
-        torn_down_in_time
-    });
     assert!(
-        torn_down_in_time,
+        stopping.its_teardown_ends_by_itself(&project),
         "the teardown waits for the staying member's tick"
     );
     stopping.wait_until_its_ticks_are_over();
@@ -89,24 +78,29 @@ fn a_member_stopped_once_answered_has_its_tick_drawn_and_joins_again_once_starte
     );
 
     let started_again = drawing("stopping");
-    let submissions_of_both_ticking = |tick_of_the_staying, tick_of_the_started_again| {
-        let submissions_before = submissions_made();
-        let both = [
-            staying.tick_on_its_thread(tick_of_the_staying, BLUE),
-            started_again.tick_on_its_thread(tick_of_the_started_again, BLUE),
-        ];
-        for ticking in both {
-            assert_it_ran(&ticking.join().expect("the tick is answered").1);
-        }
-        for member in [&staying, &started_again] {
-            member.wait_until_its_ticks_are_over();
-        }
-        submissions_made() - submissions_before
-    };
-    // Its first tick makes it a member again, too late for the staying one's
-    // where that came first.
-    submissions_of_both_ticking(4, 1);
-    assert_eq!(submissions_of_both_ticking(5, 2), 1);
+    // Its first tick makes it a member again, late for the tick the staying one
+    // ran: the other way around the staying one would wait for its second.
+    for (member, tick) in [(&staying, 4), (&started_again, 1)] {
+        let ticking = member.tick_on_its_thread(tick, BLUE);
+        assert_it_ran(&ticking.join().expect("the tick is answered").1);
+        member.wait_until_its_ticks_are_over();
+    }
+    let submissions_before = submissions_made();
+    let both = [
+        staying.tick_on_its_thread(5, BLUE),
+        started_again.tick_on_its_thread(2, BLUE),
+    ];
+    for ticking in both {
+        assert_it_ran(&ticking.join().expect("the tick is answered").1);
+    }
+    for member in [&staying, &started_again] {
+        member.wait_until_its_ticks_are_over();
+    }
+    assert_eq!(
+        submissions_made() - submissions_before,
+        1,
+        "the two share a submission again"
+    );
     started_again.helper.assert_every_pixel_of_is(
         &started_again.surface_id,
         BLUE_RGBA,

@@ -15,6 +15,7 @@ use super::a_tick_answered_before_its_submission_tests::completion_timeline_of;
 use super::frame_programs_on_the_beat_compiled_at_one_point_tests::{
     LONGEST_A_TICK_TAKES_TO_HAND_ITS_WORK_IN, MemberOnTheBeat, ProjectWithNodesOnTheBeat,
     a_helper_and_its_worker, assert_it_ran, comes_to_hold, send_on_a_thread,
+    wait_until_the_ticks_of_a_program_are_over,
 };
 use super::retained_frame_program_under_test::{
     GREEN, GREEN_RGBA, HelperDeclaringPrograms, MAGENTA_RGBA, RED, a_delta_of, a_draw, a_draw_pass,
@@ -182,10 +183,7 @@ impl MemberWithItsProgram {
     }
 
     fn wait_until_its_ticks_are_over(&self) {
-        self.helper
-            .registry
-            .frame_programs_of_the_helper()
-            .while_the_program_is_held(self.retained.program_id, || ());
+        wait_until_the_ticks_of_a_program_are_over(&self.helper.registry, self.retained.program_id);
     }
 }
 

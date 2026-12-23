@@ -205,21 +205,20 @@ pub(super) fn wait_until_a_tick_of_the_worker_is_collected(
     }
 }
 
-/// Have each of `nodes` tick twice, together, free of the barrier: the
-/// first ticks may compile apart, as no member is expected yet, and the
-/// second compile together, so each is expected in the collections after.
+/// Have each of `nodes` tick twice free of the barrier, one after another, so
+/// each is expected in the collections after, having run the same two ticks.
+/// They come upstream first: until a member's first tick it counts as a node
+/// off the GPU, which parts the members on either side of it, and what each ran
+/// is forgotten as it joins them again.
 pub(super) fn each_ticks_lately(
     compile_point: &Arc<FrameProgramCompilePoint>,
     nodes: &[&str],
     ran: &TicksRun,
 ) {
-    for tick in [1, 1] {
-        let handed_in: Vec<_> = nodes
-            .iter()
-            .map(|node| hand_in(compile_point, node, tick, FREE_OF_THE_BARRIER, ran))
-            .collect();
-        for handed_in in handed_in {
-            assert!(handed_in.join().unwrap().is_some());
+    for tick in 0..=1 {
+        for node in nodes {
+            let handed_in = hand_in(compile_point, node, tick, FREE_OF_THE_BARRIER, ran);
+            assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
         }
     }
     ran.taken();
@@ -269,11 +268,12 @@ fn members_at_one_depth_compile_together_in_node_order_once_every_one_is_in() {
     let grade = hand_in(&compile_point, "b_grade", 2, FREE_OF_THE_BARRIER, &ran);
     std::thread::sleep(CUTOFF / 3);
     let render = hand_in(&compile_point, "a_render", 2, FREE_OF_THE_BARRIER, &ran);
-    assert_eq!(grade.join().unwrap().map(|answered| answered.tick), Some(2));
-    assert_eq!(
-        render.join().unwrap().map(|answered| answered.tick),
-        Some(2)
-    );
+    for handed_in in [grade, render] {
+        assert_eq!(
+            answered_within(handed_in, A_TURN_COMES_WITHIN).map(|answered| answered.tick),
+            Some(2)
+        );
+    }
 
     assert_eq!(ran.taken(), ["a_render", "b_grade"]);
     let after = compile_point.counted();
@@ -300,17 +300,16 @@ fn a_member_ticking_two_programs_in_turn_never_waits_for_its_cutoff() {
 
     for tick in 1..=3 {
         for program_id in [1, 2] {
-            let answered = hand_in_a_tick_of_the_program(
+            let handed_in = hand_in_a_tick_of_the_program(
                 &compile_point,
                 "scene",
                 program_id,
                 tick,
                 FREE_OF_THE_BARRIER,
                 &ran,
-            )
-            .join()
-            .unwrap()
-            .expect("the tick is answered");
+            );
+            let answered =
+                answered_within(handed_in, A_TURN_COMES_WITHIN).expect("the tick is answered");
             assert_eq!((answered.program_id, answered.tick), (program_id, tick));
         }
     }
@@ -337,9 +336,8 @@ fn a_killed_members_absence_delays_no_tick_past_its_cutoff() {
     let mut waits = Vec::new();
     for tick in 2..=4 {
         let handed_in_at = Instant::now();
-        let answered = hand_in(&compile_point, "live", tick, FREE_OF_THE_BARRIER, &ran)
-            .join()
-            .unwrap();
+        let handed_in = hand_in(&compile_point, "live", tick, FREE_OF_THE_BARRIER, &ran);
+        let answered = answered_within(handed_in, A_TURN_COMES_WITHIN);
         assert_eq!(answered.map(|answered| answered.tick), Some(tick));
         waits.push(handed_in_at.elapsed());
     }
@@ -362,7 +360,8 @@ fn a_killed_members_absence_delays_no_tick_past_its_cutoff() {
 
 /// A member that leaves, as its helper is torn down, is expected no more: a
 /// collection waiting on it compiles at once, and so does the one its own tick
-/// still waits in, whose surfaces others may have been told of.
+/// still waits in, whose surfaces others may have been told of. Started again,
+/// it is late for the tick the staying one ran, and waits in the one after.
 ///
 /// Red without the leave: each collection waits for good for a member that
 /// hands nothing in.
@@ -386,14 +385,19 @@ fn a_member_leaving_releases_the_collection_and_has_its_own_tick_submitted() {
     );
 
     let started_again = FrameProgramWorkerNumber::numbered(1);
-    let leaving = hand_in_from_the_worker(
-        &compile_point,
-        "leaving",
-        started_again,
-        1,
-        behind_the_barrier,
-        ran.submitting("leaving", 1, 3, || {}),
-    );
+    let the_one_started_again_hands_in = |tick| {
+        hand_in_from_the_worker(
+            &compile_point,
+            "leaving",
+            started_again,
+            1,
+            behind_the_barrier,
+            ran.submitting("leaving", 1, tick, || {}),
+        )
+    };
+    let late = the_one_started_again_hands_in(2);
+    assert!(answered_within(late, A_TURN_COMES_WITHIN).is_some());
+    let leaving = the_one_started_again_hands_in(3);
     wait_until_a_tick_of_the_worker_is_collected(&compile_point, "leaving", started_again);
     assert!(!leaving.is_finished(), "it waits for the staying member");
     compile_point.a_member_leaves("leaving", started_again);
@@ -403,7 +407,10 @@ fn a_member_leaving_releases_the_collection_and_has_its_own_tick_submitted() {
         Some(3)
     );
     assert_eq!(compile_point.counted().ticks_withdrawn, 0);
-    assert_eq!(ran.submissions_taken(), [["staying"], ["leaving"]]);
+    assert_eq!(
+        ran.submissions_taken(),
+        [["staying"], ["leaving"], ["leaving"]]
+    );
 }
 
 /// A worker that left before it handed its tick in, as a worker past its
@@ -440,14 +447,20 @@ fn a_worker_that_left_hands_no_tick_in_while_its_replacement_does() {
     );
 
     let ticks_withdrawn_before = compile_point.counted().ticks_withdrawn;
-    let replaced = hand_in_from_the_worker(
-        &compile_point,
-        "leaving",
-        replacement,
-        1,
-        behind_the_barrier,
-        ran.submitting("leaving", 1, 2, || {}),
-    );
+    let the_replacement_hands_in = |tick| {
+        hand_in_from_the_worker(
+            &compile_point,
+            "leaving",
+            replacement,
+            1,
+            behind_the_barrier,
+            ran.submitting("leaving", 1, tick, || {}),
+        )
+    };
+    // The staying member has run this one, so it waits for no one.
+    let late = the_replacement_hands_in(1);
+    assert!(answered_within(late, A_TURN_COMES_WITHIN).is_some());
+    let replaced = the_replacement_hands_in(2);
     wait_until_a_tick_of_the_worker_is_collected(&compile_point, "leaving", replacement);
     assert!(!replaced.is_finished(), "it waits for the staying member");
     compile_point.a_member_leaves("leaving", first_worker);
@@ -459,7 +472,10 @@ fn a_worker_that_left_hands_no_tick_in_while_its_replacement_does() {
             Some(2)
         );
     }
-    assert_eq!(ran.submissions_taken(), [["leaving", "staying"]]);
+    assert_eq!(
+        ran.submissions_taken(),
+        [vec!["leaving"], vec!["leaving", "staying"]]
+    );
     assert_eq!(
         compile_point.counted().ticks_withdrawn,
         ticks_withdrawn_before
@@ -724,9 +740,10 @@ fn every_program_of_one_frame_is_of_one_tick_of_the_beat() {
     let compile_point = Arc::new(FrameProgramCompilePoint::default());
     compile_point.tell_the_nodes_on_the_beat(the_depths(&[("three", 0)]));
     let tick_of = |program_id, frame_number| {
-        the_tick_of_the_beat_a_frame_is_of(&compile_point, "three", (program_id, frame_number))
-            .join()
-            .unwrap()
+        answered_within(
+            the_tick_of_the_beat_a_frame_is_of(&compile_point, "three", (program_id, frame_number)),
+            A_TURN_COMES_WITHIN,
+        )
     };
     let first = [1, 2, 3].map(|program_id| tick_of(program_id, 1));
     assert_eq!(first, [first[0]; 3]);
@@ -747,12 +764,12 @@ fn a_member_late_for_its_collection_is_of_the_tick_it_was_late_for() {
     let tick_of = |node, frame_number| {
         the_tick_of_the_beat_a_frame_is_of(&compile_point, node, (1, frame_number))
     };
-    let prompt = tick_of("prompt", 1).join().unwrap();
-    let late = tick_of("late", 1).join().unwrap();
+    let prompt = answered_within(tick_of("prompt", 1), A_TURN_COMES_WITHIN);
+    let late = answered_within(tick_of("late", 1), A_TURN_COMES_WITHIN);
     assert_eq!(late, prompt);
     let [prompt, late] = [("prompt", 2), ("late", 2)]
         .map(|(node, frame_number)| tick_of(node, frame_number))
-        .map(|ticking| ticking.join().unwrap());
+        .map(|ticking| answered_within(ticking, A_TURN_COMES_WITHIN));
     assert_eq!(late, prompt);
     assert_ne!(prompt, 0);
 }

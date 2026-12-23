@@ -19,6 +19,7 @@ use super::frame_programs_on_the_beat_compiled_at_one_point_tests::{
     LONGEST_A_TICK_TAKES_TO_HAND_ITS_WORK_IN, MemberOnTheBeat, ProjectWithNodesOnTheBeat,
     a_draw_handed_off_at_its_submit_through_a_ring_of, a_helper_and_its_worker, assert_it_ran,
     comes_to_hold, each_ticks_twice_together, send_on_a_thread,
+    wait_until_the_ticks_of_a_program_are_over,
 };
 use super::retained_frame_program_under_test::{
     BLUE, BLUE_RGBA, GREEN, GREEN_RGBA, RED, a_copy, a_delta_of, a_program, a_surface, refusal_of,
@@ -473,7 +474,7 @@ fn a_program_released_once_its_tick_is_answered_is_submitted_anyway() {
             assert_it_ran(&ticking.join().expect("the tick is answered").1);
         }
     }
-    programs.while_the_program_is_held(retained.program_id, || ());
+    wait_until_the_ticks_of_a_program_are_over(&helper.registry, retained.program_id);
     let painted_red = OnePassOverASurface::clearing(helper.sandbox.host_inner(), "painted", RED);
     painted_red.finish(painted_red.submit());
 
