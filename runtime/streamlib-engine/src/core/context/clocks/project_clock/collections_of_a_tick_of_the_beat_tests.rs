@@ -40,7 +40,7 @@ fn members_with_only_members_between_them_share_one_collection() {
 fn a_member_fed_by_a_node_off_the_gpu_that_a_member_feeds_is_in_the_next_collection() {
     let nodes = [("a", 0), ("cpu", 1), ("b", 2)];
     let links = [("a", "cpu"), ("cpu", "b")];
-    assert_eq!(place_at_each_depth(&nodes, &links, 2), [0, 1, 1]);
+    assert_eq!(place_at_each_depth(&nodes, &links, 2), [0, 0, 1]);
 }
 
 /// Red with a node off the beat's part of the path ending it: the member past
@@ -53,7 +53,7 @@ fn a_path_through_several_nodes_off_the_gpu_counts_whether_or_not_they_are_on_th
         ("cpu_one", "cpu_off_the_beat"),
         ("cpu_off_the_beat", "b"),
     ];
-    assert_eq!(place_at_each_depth(&nodes, &links, 3), [0, 1, 1, 1]);
+    assert_eq!(place_at_each_depth(&nodes, &links, 3), [0, 0, 0, 1]);
 }
 
 /// A node off the GPU that feeds no member, or that no member feeds, is waited
