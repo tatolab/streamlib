@@ -20,7 +20,7 @@ use vulkanalia_vma as vma;
 
 use crate::core::rhi::{TextureFormat, TextureUsages};
 
-use crate::vulkan::rhi::HostVulkanDevice;
+use crate::vulkan::rhi::{HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource};
 
 use streamlib_consumer_rhi::{texture_aspect_to_vk, texture_format_to_vk};
 
@@ -182,6 +182,12 @@ pub struct HostVulkanTexture {
     /// Per-construction Vulkan image metadata for trait-level
     /// inspection (Skia adapter, debug snapshots).
     vk_image_meta: HostVkImageMeta,
+    /// Whether the image was made to be used from the graphics queue's family
+    /// and the compute queue's alike, with no ownership transfer between them.
+    is_shared_between_queue_families: bool,
+    /// The pass lists that used the image, which one running on the compute
+    /// queue waits for.
+    pass_lists_using_it: HostVulkanQueueSubmissionsUsingAResource,
 }
 
 impl Clone for HostVulkanTexture {
@@ -208,6 +214,8 @@ impl Clone for HostVulkanTexture {
             height: self.height,
             format: self.format,
             vk_image_meta: HostVkImageMeta::default(),
+            is_shared_between_queue_families: false,
+            pass_lists_using_it: Default::default(),
         }
     }
 }
@@ -230,6 +238,7 @@ impl Drop for HostVulkanTexture {
         if self.imported_memory.is_some() {
             if let Some(vk_dev) = &self.vulkan_device {
                 if let Some(image) = self.image {
+                    self.forget_it_is_shared_between_queue_families(vk_dev, image);
                     unsafe { vk_dev.device().destroy_image(image, None) };
                 }
                 if let Some(memory) = self.imported_memory.take() {
@@ -243,6 +252,7 @@ impl Drop for HostVulkanTexture {
         if let (Some(vk_dev), Some(image), Some(allocation)) =
             (&self.vulkan_device, self.image, self.allocation.take())
         {
+            self.forget_it_is_shared_between_queue_families(vk_dev, image);
             unsafe { vk_dev.allocator().destroy_image(image, allocation) };
         }
     }
@@ -268,6 +278,30 @@ fn level_view_slots_for(
 }
 
 impl HostVulkanTexture {
+    /// Whether the image is used from the graphics queue's family and the
+    /// compute queue's alike, with no ownership transfer between them.
+    pub(crate) fn is_shared_between_queue_families(&self) -> bool {
+        self.is_shared_between_queue_families
+    }
+
+    /// The pass lists that used the image, which one running on the compute
+    /// queue waits for.
+    pub(crate) fn pass_lists_using_it(&self) -> &HostVulkanQueueSubmissionsUsingAResource {
+        &self.pass_lists_using_it
+    }
+
+    /// Forget `image`, about to be destroyed, among those shared between
+    /// queue families: another image may take its handle.
+    fn forget_it_is_shared_between_queue_families(
+        &self,
+        vulkan_device: &HostVulkanDevice,
+        image: vk::Image,
+    ) {
+        if self.is_shared_between_queue_families {
+            vulkan_device.forget_an_image_shared_between_queue_families(image);
+        }
+    }
+
     /// Memory binding tuple `(memory, offset, size)` resolved against
     /// whichever path created the image — VMA for the standard
     /// allocators, or the imported `VkDeviceMemory` for the DMA-BUF

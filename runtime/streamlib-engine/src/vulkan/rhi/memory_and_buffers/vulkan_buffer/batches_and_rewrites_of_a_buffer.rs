@@ -95,6 +95,15 @@ pub(crate) struct RewritesHeldBackWhileSubmitting<'submission> {
 }
 
 impl<'submission> RewritesHeldBackWhileSubmitting<'submission> {
+    /// What covers every batch binding any of the buffers held that may still
+    /// run, for the submission about to bind them to wait for.
+    pub(crate) fn batches_binding_them(&self) -> Option<GpuQueueSubmissionsSnapshot> {
+        self.held
+            .iter()
+            .filter_map(|(_, noted)| noted.batches_binding_it)
+            .reduce(|one, another| one.covering_both(&another))
+    }
+
     /// Note `submission` on each buffer held, let the rewrites held back go
     /// on, and answer those already under way. Let go of without this, after
     /// a refused submit, nothing is noted.

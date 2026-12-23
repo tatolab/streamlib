@@ -76,7 +76,7 @@ impl RhiCommandRecorderInner {
         );
         let valid_bits =
             unsafe { instance.get_physical_device_queue_family_properties(physical_device) }
-                .get(self.vulkan_device.queue_family_index() as usize)
+                .get(self.queue_family_index as usize)
                 .map_or(0, |family| family.timestamp_valid_bits);
         if valid_bits == 0 || nanoseconds_per_tick <= 0.0 {
             return Ok(false);

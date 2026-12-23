@@ -48,6 +48,44 @@ impl StagesAndAccesses {
         }
     }
 
+    /// What a queue that runs compute and copies alone names of this side: its
+    /// own stages and accesses. Where none of the stages is one of its own,
+    /// every command's, which chains the barrier to what the submission waits
+    /// for and to what waits for it: work of the graphics queue is ahead of it
+    /// or behind it through a semaphore, never through this barrier.
+    pub(crate) fn as_a_compute_queue_names_it(self) -> Self {
+        let own_stages = VulkanStage::ALL_COMMANDS
+            | VulkanStage::ALL_TRANSFER
+            | VulkanStage::COPY
+            | VulkanStage::COMPUTE_SHADER
+            | VulkanStage::HOST
+            | VulkanStage::TOP_OF_PIPE
+            | VulkanStage::BOTTOM_OF_PIPE;
+        let own_accesses = VulkanAccess::SHADER_READ
+            | VulkanAccess::SHADER_SAMPLED_READ
+            | VulkanAccess::SHADER_WRITE
+            | VulkanAccess::SHADER_STORAGE_READ
+            | VulkanAccess::SHADER_STORAGE_WRITE
+            | VulkanAccess::TRANSFER_READ
+            | VulkanAccess::TRANSFER_WRITE
+            | VulkanAccess::HOST_READ
+            | VulkanAccess::HOST_WRITE
+            | VulkanAccess::MEMORY_READ
+            | VulkanAccess::MEMORY_WRITE;
+        let stages = VulkanStage(self.stages.0 & own_stages.0);
+        if stages != VulkanStage::NONE {
+            Self {
+                stages,
+                accesses: VulkanAccess(self.accesses.0 & own_accesses.0),
+            }
+        } else {
+            Self {
+                stages: VulkanStage::ALL_COMMANDS,
+                accesses: VulkanAccess::NONE,
+            }
+        }
+    }
+
     /// The stages and accesses named both here and in `other`.
     pub(crate) fn in_common_with(self, other: Self) -> Self {
         Self {

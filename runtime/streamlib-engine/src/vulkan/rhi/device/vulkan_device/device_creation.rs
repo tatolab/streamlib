@@ -167,9 +167,9 @@ impl HostVulkanDevice {
             tracing::info!("No dedicated transfer queue — using graphics queue for transfers");
         }
         if let Some(cq_family) = compute_queue_family_index {
-            tracing::info!("Dedicated compute queue family found: {}", cq_family);
+            tracing::info!("Compute runs beside graphics on queue family {}", cq_family);
         } else {
-            tracing::info!("No dedicated compute queue family — using graphics queue for compute");
+            tracing::info!("No second queue family for compute — using graphics queue for compute");
         }
 
         // 7. Create logical device with required extensions
@@ -911,6 +911,15 @@ impl HostVulkanDevice {
             serves_2d_views_of_3d_images,
             compute_queue_family_index,
             compute_queue,
+            queue_families_sharing_a_resource:
+                streamlib_consumer_rhi::queue_families_sharing_an_image(
+                    queue_family_index,
+                    compute_queue_family_index,
+                ),
+            images_shared_between_queue_families: Mutex::default(),
+            submissions_every_compute_pass_list_waits_for: Default::default(),
+            submissions_beside_each_other: Mutex::default(),
+            compute_submission_waited_for_on_each_queue: Default::default(),
             allocator: Some(allocator),
             #[cfg(target_os = "linux")]
             dma_buf_buffer_pool,

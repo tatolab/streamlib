@@ -428,6 +428,8 @@ impl HostVulkanTexture {
                 vk_image_tiling: vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT,
                 vk_image_usage_flags: usage_flags,
             },
+            is_shared_between_queue_families: false,
+            pass_lists_using_it: Default::default(),
         })
     }
 
@@ -518,6 +520,8 @@ impl HostVulkanTexture {
                 vk_image_tiling: vk::ImageTiling::LINEAR,
                 vk_image_usage_flags: usage_flags,
             },
+            is_shared_between_queue_families: false,
+            pass_lists_using_it: Default::default(),
         })
     }
 }

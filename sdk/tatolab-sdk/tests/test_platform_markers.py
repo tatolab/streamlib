@@ -48,6 +48,7 @@ RIG_ONLY_CAPABILITY_CLOSED_LIST_REASONS = {
     "a camera",
     "an audio device",
     "timeline semaphore export",
+    "an async compute queue",
 }
 
 CLOSED_LIST_REASONS_BY_REASONED_MARKER_NAME = {

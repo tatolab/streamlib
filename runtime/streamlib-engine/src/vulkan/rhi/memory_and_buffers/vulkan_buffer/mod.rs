@@ -104,6 +104,9 @@ pub struct HostVulkanBuffer {
     /// The batches of any helper binding the buffer, and the helpers' rewrites
     /// of it outside the engine.
     batches_and_rewrites: BatchesAndRewritesOfABuffer,
+    /// Whether the buffer was made to be used from the graphics queue's
+    /// family and the compute queue's alike.
+    is_shared_between_queue_families: bool,
 }
 
 /// Where a [`HostVulkanBuffer`]'s memory came from.
@@ -268,6 +271,7 @@ impl HostVulkanBuffer {
             usage,
             completion_timeline: std::sync::OnceLock::new(),
             batches_and_rewrites: BatchesAndRewritesOfABuffer::default(),
+            is_shared_between_queue_families: false,
         }
     }
 
@@ -298,6 +302,12 @@ impl HostVulkanBuffer {
     /// of it outside the engine.
     pub(crate) fn batches_and_rewrites(&self) -> &BatchesAndRewritesOfABuffer {
         &self.batches_and_rewrites
+    }
+
+    /// Whether the buffer is used from the graphics queue's family and the
+    /// compute queue's alike, with no ownership transfer between them.
+    pub(crate) fn is_shared_between_queue_families(&self) -> bool {
+        self.is_shared_between_queue_families
     }
 
     /// Whether another process may import this buffer's memory: an OPAQUE_FD
