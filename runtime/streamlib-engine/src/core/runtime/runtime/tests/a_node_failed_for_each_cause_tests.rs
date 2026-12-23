@@ -18,7 +18,10 @@ use crate::core::context::{
 use crate::core::descriptors::{NodeClassImportPath, NodeClassShortName, NodeDescriptor};
 use crate::core::error::{DeviceRefusal, PrivacyGatedCaptureDevice, WhyTheDeviceRefused};
 use crate::core::execution::{ExecutionConfig, ProcessExecution};
-use crate::core::graph::{GraphNode, GraphNodeWithComponents, ObservableNodeState, StateComponent};
+use crate::core::graph::{
+    GraphNode, GraphNodeWithComponents, NodeFailure, NodeFailureCause, ObservableNodeState,
+    StateComponent,
+};
 use crate::core::nodes::{DynGeneratedNode, NODE_REGISTRY, NodeSpec};
 
 /// How a [`NodeFailingAsItsTypeSays`] fails.
@@ -143,14 +146,18 @@ impl DynGeneratedNode for NodeFailingAsItsTypeSays {
         Some(self.descriptor.clone())
     }
 
-    fn failure_the_node_reported_of_itself(&self) -> Option<String> {
-        match self.how_it_fails {
-            HowTheNodeFails::ItSaysItFailed => Some("its encoder ran out of buffers".to_owned()),
+    fn failure_the_node_reported_of_itself(&self) -> Option<NodeFailure> {
+        let words = match self.how_it_fails {
+            HowTheNodeFails::ItSaysItFailed => "its encoder ran out of buffers",
             HowTheNodeFails::ItsTeardownFindsItFailed if self.torn_down => {
-                Some("its last batch of GPU work did not complete".to_owned())
+                "its last batch of GPU work did not complete"
             }
-            _ => None,
-        }
+            _ => return None,
+        };
+        Some(NodeFailure {
+            cause: NodeFailureCause::FailedItself,
+            words: words.to_owned(),
+        })
     }
 
     fn has_failed_unrecoverably(&self) -> bool {

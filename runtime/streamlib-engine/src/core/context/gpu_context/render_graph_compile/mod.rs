@@ -40,7 +40,9 @@ pub(crate) use compiles_kept::{CompileFound, RenderGraphCompilesKept};
 use depth_nothing_wrote::with_each_clear_of_depth_nothing_wrote_a_write;
 use kept_for_each_subresource::Reached;
 pub(crate) use kind_of_a_declared_access::{kind_of_the_access, shader_stages_of};
-pub(crate) use order_of_the_lists::{ReadsAndWritesOfAGraph, order_of_the_lists};
+pub(crate) use order_of_the_lists::{
+    ReadsAndWritesOfAGraph, order_of_the_lists, order_of_the_lists_with_those_run_after,
+};
 #[cfg(test)]
 pub(crate) use pass_order::{dependencies_between_the_passes, keeps_every_dependency};
 pub(crate) use rendering_scopes::RenderingScope;
@@ -463,16 +465,7 @@ fn compile_the_passes(
     may_move_up: MayAPassMoveUp,
 ) -> Result<CompiledRenderGraph, RenderGraphRefused> {
     let graph = &*with_each_clear_of_depth_nothing_wrote_a_write(graph, &order);
-    let mut place_among_the_needs = vec![None; graph.resources.len()];
-    let needs_of_each_pass = graph
-        .passes
-        .iter()
-        .enumerate()
-        .map(|(pass, named)| {
-            what_the_pass_needs(graph, named, &mut place_among_the_needs)
-                .map_err(|why| RenderGraphRefused { pass, why })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let needs_of_each_pass = what_each_pass_needs(graph)?;
     let mut to_run = passes_whose_writes_are_read(graph, &needs_of_each_pass, &order);
     let mut compiled = PassesCompiledSoFar::entering(graph, &needs_of_each_pass);
     while !to_run.is_empty() {
@@ -482,6 +475,39 @@ fn compile_the_passes(
         }
     }
     Ok(compiled.closed())
+}
+
+/// What each pass of `graph` needs, in the order it holds them.
+fn what_each_pass_needs(
+    graph: &RenderGraphOfOneCompile,
+) -> Result<Vec<NeedsOfAPass>, RenderGraphRefused> {
+    let mut place_among_the_needs = vec![None; graph.resources.len()];
+    graph
+        .passes
+        .iter()
+        .enumerate()
+        .map(|(pass, named)| {
+            what_the_pass_needs(graph, named, &mut place_among_the_needs)
+                .map_err(|why| RenderGraphRefused { pass, why })
+        })
+        .collect()
+}
+
+/// What the passes of `graph` that run read and write, the same whether or
+/// not `graph` compiles from the states its resources enter in. Refused for a
+/// pass no such state lets run.
+pub(crate) fn what_the_passes_read_and_write(
+    graph: &RenderGraphOfOneCompile,
+) -> Result<ReadsAndWritesOfAGraph, RenderGraphRefused> {
+    let order: Vec<usize> = (0..graph.passes.len()).collect();
+    let graph = &*with_each_clear_of_depth_nothing_wrote_a_write(graph, &order);
+    let needs_of_each_pass = what_each_pass_needs(graph)?;
+    let to_run = passes_whose_writes_are_read(graph, &needs_of_each_pass, &order);
+    Ok(ReadsAndWritesOfAGraph::of_the_passes(
+        graph,
+        &needs_of_each_pass,
+        &to_run,
+    ))
 }
 
 /// The passes of a graph compiled one after another, and what those so far

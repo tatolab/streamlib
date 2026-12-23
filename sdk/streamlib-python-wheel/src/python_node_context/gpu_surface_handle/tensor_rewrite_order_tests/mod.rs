@@ -39,6 +39,7 @@ class RecordingParent:
     def __init__(self):
         self.rewrites_ordered = []
         self.released = []
+        self.closed_as_a_rewrite_begins = None
 
     def __call__(self, op, timeout_seconds=None):
         if op['op'] == 'release_handle':
@@ -47,6 +48,8 @@ class RecordingParent:
         if op['op'] != 'order_a_storage_buffer_rewrite':
             raise RuntimeError('this fake parent answers no ' + op['op'])
         self.rewrites_ordered.append((op['rewrite'], op['surface_id']))
+        if op['rewrite'] == 'begins' and self.closed_as_a_rewrite_begins is not None:
+            self.closed_as_a_rewrite_begins.close()
         return {'handle_id': op['surface_id']}
 ";
 
@@ -219,6 +222,37 @@ fn a_writable_tensor_capsule_begins_its_rewrite_and_the_close_ends_it() {
             ordered_by_the_close,
             [tensor.rewrite("begins"), tensor.rewrite("ends")],
             "the close did not end the tensor's rewrite"
+        );
+    });
+}
+
+/// A handle closed while its export waits for the rewrite to begin hands out
+/// no capsule: the export raises, and the rewrite it began is ended.
+///
+/// Fail-without-fix: note the capsule out without looking at the handle again,
+/// and the rewrite is left under way.
+#[test]
+fn a_handle_closed_as_its_capsules_rewrite_begins_hands_out_none_and_ends_the_rewrite() {
+    let tensor = ATensorUnderTest::registered_as("tensor-rewrite-order-closed");
+    Python::attach(|python| {
+        let handle = tensor.a_writable_handle(python);
+        tensor
+            .parent
+            .bind(python)
+            .setattr("closed_as_a_rewrite_begins", &handle)
+            .expect("the fake parent closes the handle");
+
+        let handed_out = handle.call_method0("__dlpack__");
+
+        let refusal = handed_out.expect_err("a capsule went out over a closed handle");
+        assert!(
+            refusal.to_string().contains("this surface is closed"),
+            "the capsule was refused for another reason: {refusal}"
+        );
+        assert_eq!(
+            tensor.rewrites_ordered(python),
+            [tensor.rewrite("begins"), tensor.rewrite("ends")],
+            "the rewrite the capsule began was not ended"
         );
     });
 }

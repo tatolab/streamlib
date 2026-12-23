@@ -8,7 +8,6 @@
 //! that GPU, or one the node's helper opened for itself.
 
 use std::collections::HashMap;
-use std::mem::ManuallyDrop;
 use std::os::fd::{FromRawFd as _, IntoRawFd as _, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -27,9 +26,9 @@ use streamlib_surface_client::{
     pool_slot_key_of_surface_id,
 };
 use streamlib_vulkan_video::{
-    EncodeSubmission, FrameNotHandedToTheEncoder, Preset, RgbaPixelBufferVideoEncoder,
-    RgbaTextureProducedInAnotherProcess, SimpleEncoder, SimpleEncoderConfig, VideoError,
-    VulkanVideoCodecDevice,
+    EncodeSubmission, FrameNotHandedToTheEncoder, Preset, RgbaPixelBufferProducedInAnotherProcess,
+    RgbaPixelBufferVideoEncoder, RgbaTextureProducedInAnotherProcess, SimpleEncoder,
+    SimpleEncoderConfig, TEXTURE_FORMATS_THE_ENCODER_READS, VideoError, VulkanVideoCodecDevice,
 };
 
 use crate::VideoCodecNodeIdentity;
@@ -140,14 +139,6 @@ impl VideoEncodeAnswer {
     }
 }
 
-/// The texture formats the encoder imports and reads a picture in.
-pub const TEXTURE_FORMATS_THE_ENCODER_READS: [TextureFormat; 4] = [
-    TextureFormat::Rgba8Unorm,
-    TextureFormat::Rgba8UnormSrgb,
-    TextureFormat::Bgra8Unorm,
-    TextureFormat::Bgra8UnormSrgb,
-];
-
 /// Refused, naming the format and the one the encoder reads, unless a pixel buffer whose format
 /// is `format_wire_name` is `rgba32`.
 pub fn the_pixel_buffer_format_the_encoder_reads(format_wire_name: &str) -> Result<(), String> {
@@ -193,11 +184,10 @@ pub struct VideoEncodeOnADevice {
     node: VideoCodecNodeIdentity,
     settings: VideoEncoderSettings,
     device: Arc<OwnedVulkanVideoCodecDevice>,
-    /// Closed when the session drops, unless the GPU may still read what
-    /// it holds checked out: surface-share lets go of a connection's
-    /// check-outs as it closes.
-    surface_share_connection: ManuallyDrop<UnixStream>,
-    imported_pixel_buffers: HashMap<String, ConsumerVulkanBuffer>,
+    /// Shared with every source the encoder keeps: surface-share lets go of a
+    /// connection's check-outs as it closes.
+    surface_share_connection: Arc<UnixStream>,
+    imported_pixel_buffers: HashMap<String, Arc<ConsumerVulkanBuffer>>,
     imported_textures: TexturesImportedOntoTheEncodeDevice,
     minted_session: Option<VideoEncodeSessionMintedFromAFrame>,
     session_mint_gate: VideoCodecRetryGate,
@@ -229,7 +219,7 @@ impl VideoEncodeOnADevice {
             node,
             settings,
             device,
-            surface_share_connection: ManuallyDrop::new(surface_share_connection),
+            surface_share_connection: Arc::new(surface_share_connection),
             imported_pixel_buffers: HashMap::new(),
             imported_textures: TexturesImportedOntoTheEncodeDevice::default(),
             minted_session: None,
@@ -300,13 +290,20 @@ impl VideoEncodeOnADevice {
             finished,
             first_frame_the_gpu_still_holds,
         );
+        // Read before the encoder lets go: a copy landing in between keeps its
+        // surface checked out until the next call, never checked in while the
+        // encoder still holds the pixel buffer.
+        let a_copy_is_still_on_the_gpu = session
+            .encoder
+            .the_last_pixel_buffer_copy_is_still_on_the_gpu();
+        session
+            .encoder
+            .let_go_of_the_pixel_buffer_once_its_copy_landed();
         self.frames_on_the_gpu
             .let_go_of_the_pixel_buffers_once_their_copies_landed(
                 self.node.node_type_name,
                 &self.surface_share_connection,
-                session
-                    .encoder
-                    .the_last_pixel_buffer_copy_is_still_on_the_gpu(),
+                a_copy_is_still_on_the_gpu,
             );
     }
 
@@ -423,7 +420,7 @@ impl VideoEncodeOnADevice {
     /// Copy a checked-out pixel buffer onto the GPU and hand its encode
     /// over: the copy has landed when this returns, so the check-out is let
     /// go of now, unless the copy stalled: the surface then stays checked
-    /// out, and its import kept, until the copy lands.
+    /// out until the copy lands.
     fn hand_the_checked_out_pixel_buffer(
         &mut self,
         frame: &VideoFrameToEncode,
@@ -453,20 +450,16 @@ impl VideoEncodeOnADevice {
                     frame.surface_id()
                 )
             })?;
-        // SAFETY: the import stays in `imported_pixel_buffers`, and its
-        // surface checked out, until the copy lands: a frame refused while a
-        // copy is still on the GPU is held in `frames_on_the_gpu`, which
-        // every path letting go of imports or the session waits out, and a
-        // teardown the GPU outlasts leaks both.
-        let submitted = unsafe {
-            session.encoder.submit_rgba_pixel_buffer(
-                pixel_buffer,
+        let submitted = session.encoder.submit_rgba_pixel_buffer(
+            RgbaPixelBufferProducedInAnotherProcess {
+                pixel_buffer: Arc::clone(pixel_buffer),
                 bytes_per_row,
                 width,
                 height,
-                frame.timestamp_ns,
-            )
-        };
+                check_out: Some(self.surface_share_connection.clone()),
+            },
+            frame.timestamp_ns,
+        );
         let submission = match submitted {
             Ok(submission) => submission,
             Err(encode_failure) => {
@@ -511,24 +504,19 @@ impl VideoEncodeOnADevice {
             session.encoder.encoder_mut().force_idr();
         }
         let imported = self.imported_textures.imported_for(node_type_name, frame)?;
-        // SAFETY: the import, its texture and its timeline, stays in
-        // `imported_textures`, and its surface checked out, until the GPU
-        // lets the frame go: every path letting go of imports or the session
-        // waits for that, and a teardown the GPU outlasts leaks them.
-        let submitted = unsafe {
-            session
-                .encoder
-                .encoder_mut()
-                .submit_rgba_texture_produced_in_another_process(
-                    RgbaTextureProducedInAnotherProcess {
-                        texture: &imported.texture,
-                        published_layout,
-                        produce_done: imported.produce_done.as_ref(),
-                        produce_done_value: frame.produce_done_value,
-                    },
-                    Some(frame.timestamp_ns),
-                )
-        };
+        let submitted = session
+            .encoder
+            .encoder_mut()
+            .submit_rgba_texture_produced_in_another_process(
+                RgbaTextureProducedInAnotherProcess {
+                    texture: Arc::clone(&imported.texture),
+                    published_layout,
+                    produce_done: imported.produce_done.clone(),
+                    produce_done_value: frame.produce_done_value,
+                    check_out: Some(self.surface_share_connection.clone()),
+                },
+                Some(frame.timestamp_ns),
+            );
         let surface_held = |layout_left_in: VulkanLayout| SurfaceHeldUntilTheGpuLetsGo {
             surface_id: surface_id.to_owned(),
             layout_to_publish: (layout_left_in != published_layout).then_some(layout_left_in),
@@ -572,7 +560,6 @@ impl VideoEncodeOnADevice {
             return Ok(());
         }
         if self.imported_textures.count() >= MOST_SURFACE_IMPORTS_KEPT {
-            self.the_gpu_lets_every_frame_go("letting go of the textures imported")?;
             self.imported_textures.let_go_of_every_one();
         }
         let consumer_vulkan_device = self.device.consumer_vulkan_device();
@@ -642,8 +629,8 @@ impl VideoEncodeOnADevice {
         self.imported_textures.keep(
             surface_id,
             TextureImportedOntoTheEncodeDevice {
-                texture: imported,
-                produce_done,
+                texture: Arc::new(imported),
+                produce_done: produce_done.map(Arc::new),
             },
         );
         Ok(())
@@ -662,7 +649,6 @@ impl VideoEncodeOnADevice {
             return Ok(());
         }
         if self.imported_pixel_buffers.len() >= MOST_SURFACE_IMPORTS_KEPT {
-            self.the_gpu_lets_every_frame_go("letting go of the pixel buffers imported")?;
             self.imported_pixel_buffers.clear();
         }
         let consumer_vulkan_device = self.device.consumer_vulkan_device();
@@ -708,8 +694,10 @@ impl VideoEncodeOnADevice {
                 )
             })?,
         };
-        self.imported_pixel_buffers
-            .insert(pool_slot_key_of_surface_id(surface_id).to_owned(), imported);
+        self.imported_pixel_buffers.insert(
+            pool_slot_key_of_surface_id(surface_id).to_owned(),
+            Arc::new(imported),
+        );
         Ok(())
     }
 
@@ -822,25 +810,22 @@ impl VideoEncodeOnADevice {
 
 impl Drop for VideoEncodeOnADevice {
     /// The frames on the GPU are read back, and the GPU waited for at most
-    /// the encoder's teardown bound, before the imports they read go and the
-    /// surface-share connection closes, which lets go of every check-out
-    /// they hold. Imports the GPU may still read, and the connection holding
-    /// their check-outs, are left as they are.
+    /// the encoder's teardown bound, before the surface-share connection
+    /// closes, which lets go of every check-out they hold. The encoder leaves
+    /// alive what the GPU may still read.
     fn drop(&mut self) {
         let node_type_name = self.node.node_type_name;
         if self.the_gpu_let_go_of_everything_at_teardown() {
-            // SAFETY: the connection is dropped here only, and nothing uses
-            // it after.
-            unsafe { ManuallyDrop::drop(&mut self.surface_share_connection) };
             return;
         }
         tracing::error!(
             "{node_type_name}: the GPU still holds frames as the session tears down; the \
-             textures and pixel buffers they read, and the surface-share connection holding \
-             their check-outs, are left as they are"
+             surface-share connection holding their check-outs is left open"
         );
-        std::mem::forget(std::mem::take(&mut self.imported_textures));
-        std::mem::forget(std::mem::take(&mut self.imported_pixel_buffers));
+        // The encoder may still let go of its sources as it drops, and the
+        // layouts they are left in were never published, so their check-outs
+        // must not be let go of with them.
+        std::mem::forget(Arc::clone(&self.surface_share_connection));
     }
 }
 

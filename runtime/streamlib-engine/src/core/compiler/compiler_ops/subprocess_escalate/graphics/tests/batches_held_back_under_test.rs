@@ -10,7 +10,14 @@ use std::time::Duration;
 
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestNodeOutputPool;
-use crate::core::context::TextureCrossProcessImportability;
+use crate::core::context::pass_declaration::{
+    AccessUsage, ClearValue, DeclaredKernel, KernelInterface, LoadOp, PassDeclaration, PassKind,
+    PassStages, RasterDraw, RasterPass, ResourceAccess, StorageAccess,
+};
+use crate::core::context::{
+    BoundKernel, BoundResource, PassListBoundForOneSubmission, TextureCrossProcessImportability,
+};
+use crate::core::rhi::DrawCall;
 
 /// The side of every picture these batches draw.
 pub(super) const SIDE: u32 = 64;
@@ -211,5 +218,79 @@ impl AHelperReadingATensor {
             surface_uuid: self.tensor_surface_id.clone(),
         }];
         drawing
+    }
+
+    /// As [`Self::drawing`], bound and ready to lower.
+    pub(super) fn draw_bound(
+        &self,
+        sandbox: &GpuContextLimitedAccess,
+    ) -> PassListBoundForOneSubmission {
+        let host = sandbox.host_inner();
+        let kernel = self
+            .registry
+            .graphics_kernel_the_helper_draws(host, &self.kernel_id)
+            .expect("the helper draws the kernel it registered");
+        let mut bound = PassListBoundForOneSubmission::default();
+        let kernel_id =
+            bound.bind_the_kernel(&self.kernel_id, BoundKernel::Graphics(Arc::clone(&kernel)));
+        let picture = bound.resource_of_the_surface(
+            &self.picture_surface_id,
+            BoundResource::Texture(
+                host.resolve_texture_registration_by_surface_id(
+                    &self.picture_surface_id,
+                    None,
+                    0,
+                    0,
+                )
+                .expect("the picture resolves"),
+            ),
+        );
+        let tensor = bound.resource_of_the_surface(
+            &self.tensor_surface_id,
+            BoundResource::StorageBuffer(
+                host.resolve_buffer_from_the_parent_wide_map_by_surface_id(&self.tensor_surface_id)
+                    .expect("the tensor resolves"),
+            ),
+        );
+        bound
+            .push(PassDeclaration {
+                name: "read the tensor".to_string(),
+                kind: PassKind::Raster(RasterPass {
+                    kernel: DeclaredKernel {
+                        kernel_id,
+                        interface: Arc::new(KernelInterface::of_graphics_kernel_bindings(
+                            &kernel.bindings(),
+                        )),
+                    },
+                    draw: RasterDraw::Draw(DrawCall {
+                        vertex_count: 3,
+                        instance_count: 1,
+                        first_vertex: 0,
+                        first_instance: 0,
+                        viewport: None,
+                        scissor: None,
+                    }),
+                    extent: (SIDE, SIDE),
+                    push_constants: Vec::new(),
+                    uniform_buffers: Vec::new(),
+                }),
+                accesses: vec![
+                    ResourceAccess::target(
+                        picture,
+                        AccessUsage::ColorTarget { location: 0 },
+                        LoadOp::Clear(ClearValue::Color([0.0; 4])),
+                    ),
+                    ResourceAccess::of(
+                        tensor,
+                        AccessUsage::StorageBuffer {
+                            binding: 0,
+                            access: StorageAccess::Read,
+                        },
+                        PassStages::FRAGMENT_SHADER,
+                    ),
+                ],
+            })
+            .expect("the draw is declared");
+        bound
     }
 }

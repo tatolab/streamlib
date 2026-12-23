@@ -195,7 +195,7 @@ class PreviewSurfaces:
                 for name, binding in {**draw_arguments["bindings"], **lit_by}.items()
                 if name in kernel.binding_names
             }
-            bindings[PIXEL_UNIFORM_BUFFER] = FramePass.seen_from_the_eye_at(values, shader, draw.first_material, draw.rows)
+            bindings[PIXEL_UNIFORM_BUFFER] = values
             (see_through if draw.kind[1] else opaque).append(
                 FramePass(
                     "materialx",

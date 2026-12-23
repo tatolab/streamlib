@@ -24,6 +24,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::context::texture_pools_and_rings::node_output_surface_pool::OutputFramesKeptByTheOutputLinksOfOneNode;
 use crate::core::graph::{
     ComputedValueBuildsItsHelperReports, HowOneReadersHelperRanEachFunctionNode,
+    WhetherANodeWorksOnTheGpu,
 };
 use crate::core::output_port_stream_facts::{
     StreamFactsOfOutputPorts, UpstreamStreamFactsByInboundLink,
@@ -60,6 +61,8 @@ pub(crate) struct WhatAHelperPlacedNodeReaches {
     pub(crate) project_clock_of_the_node: Option<Arc<crate::core::context::ProjectClock>>,
     /// What the engine reads from the helper's process over all of its sockets.
     pub(crate) bytes_read_from_the_helper: Arc<BytesReadFromAHelperProcess>,
+    /// Noted at the helper's first request of the GPU.
+    pub(crate) works_on_the_gpu: WhetherANodeWorksOnTheGpu,
 }
 
 /// Replace the stream facts the helper's output port carries.

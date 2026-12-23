@@ -124,8 +124,7 @@ pub use limited_access::GpuContextLimitedAccess;
 pub use pass_list_submission::PassListTimes;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use pass_lists_in_flight::{
-    A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT, PassListCompletionRead,
-    PassListGpuTimes, PassListHandedOff, PassListInFlight,
+    PassListCompletionRead, PassListGpuTimes, PassListHandedOff, PassListInFlight,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use pass_lists_submitted_together::PassListSubmittedWithOthers;
@@ -411,6 +410,10 @@ pub struct GpuContext {
     /// found an image in a layout it was no longer in.
     #[cfg(all(test, target_os = "linux"))]
     pass_lists_recorded_again: Arc<std::sync::atomic::AtomicUsize>,
+    /// Whether the next submission of the pass lists of a compile together is
+    /// refused, set by a test of what becomes of each list then.
+    #[cfg(all(test, target_os = "linux"))]
+    the_next_submission_of_lists_together_is_refused: Arc<std::sync::atomic::AtomicBool>,
     /// What a test has the next read of whether a batch completed find.
     #[cfg(all(test, target_os = "linux"))]
     the_next_batch_completion_read: Arc<
@@ -418,7 +421,7 @@ pub struct GpuContext {
     >,
     /// What a test runs on the submitting thread once the next batch of
     /// passes is submitted, before it records its completion values.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
     pass_list_submitted_hook: Arc<parking_lot::Mutex<Option<Box<dyn FnOnce() + Send>>>>,
     /// The bound a test sets in place of the one every wait on a batch's
     /// submission takes, to see a wait it holds the GPU back from refused.
@@ -539,8 +542,10 @@ impl GpuContext {
             #[cfg(all(test, target_os = "linux"))]
             pass_lists_recorded_again: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(all(test, target_os = "linux"))]
-            the_next_batch_completion_read: Arc::new(parking_lot::Mutex::new(None)),
+            the_next_submission_of_lists_together_is_refused: Arc::default(),
             #[cfg(all(test, target_os = "linux"))]
+            the_next_batch_completion_read: Arc::new(parking_lot::Mutex::new(None)),
+            #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
             pass_list_submitted_hook: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
             longest_a_wait_on_a_batchs_submission_a_test_set: Arc::new(parking_lot::Mutex::new(

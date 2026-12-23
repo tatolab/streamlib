@@ -86,29 +86,36 @@ impl HelperProcessGpuExchangeClient {
     }
 
     /// Note what a tick's answer names, for a CPU write of a pixel buffer to
-    /// wait on: the ticks through the latest of `completed_batches` read none
-    /// any more, and the tick's own `batch_number` reads each of `pixel_buffers`.
+    /// wait on: the ticks through `latest_completed_batch`, one that read a
+    /// pixel buffer, read none any more, and the tick's own `batch_number` reads
+    /// each of `pixel_buffers`.
     pub(crate) fn note_the_pixel_buffers_a_tick_reads_after_its_answer(
         &self,
         batch_number: u64,
-        completed_batches: Vec<u64>,
+        latest_completed_batch: Option<u64>,
         pixel_buffers: Vec<String>,
     ) {
         self.pixel_buffer_reads_of_this_helpers_lists
             .note_an_answer(
                 EngineThreadRunningABatch::FrameProgramWorker,
                 Some(batch_number),
-                completed_batches,
+                latest_completed_batch,
                 pixel_buffers,
             );
     }
 
-    /// Note that a tick the engine never answered named each of `surface_ids`:
-    /// the next CPU write of one that is a pixel buffer waits for the copies
-    /// the engine may have started.
-    pub(crate) fn note_the_surfaces_a_tick_never_answered_named(&self, surface_ids: Vec<String>) {
+    /// Note that a tick the engine never answered, or refused once it may have
+    /// submitted it, named each of `surface_ids`: the next CPU write of one that
+    /// is a pixel buffer waits for the copies the engine may have started.
+    pub(crate) fn note_the_surfaces_of_a_tick_no_answer_named_the_reads_of(
+        &self,
+        surface_ids: Vec<String>,
+    ) {
         self.pixel_buffer_reads_of_this_helpers_lists
-            .note_a_tick_never_answered(surface_ids);
+            .note_a_run_no_answer_named_the_reads_of(
+                EngineThreadRunningABatch::FrameProgramWorker,
+                surface_ids,
+            );
     }
 
     /// How many pixel buffers this helper keeps with the batch reading each.

@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use pyo3::prelude::*;
 use pyo3::types::{PyCFunction, PyDict, PyTuple};
-use streamlib::sdk::iceoryx2::{FrameProgramAnsweredGpuTime, FrameProgramTickOutcome};
+use streamlib::sdk::iceoryx2::{
+    FrameProgramAnsweredGpuTime, FrameProgramTickOutcome, FrameProgramTickRefusal,
+};
 
 use super::PythonFrameProgram;
 use super::imports_read_tests::let_the_source_acquire_a_generation;
@@ -148,8 +150,9 @@ assert waits_a_write_asks("cpu-pixels") == []
     );
 }
 
-/// A write asks nothing once an answer carries the GPU time of a tick after
-/// the one that read the pixel buffer, whose own time never comes.
+/// A write asks nothing once an answer carries the GPU time of a later tick
+/// that read a pixel buffer too, though the time of the one that read this
+/// pixel buffer never comes.
 ///
 /// Red with only the tick a time is of taken for complete: the write waits for
 /// a copy long done.
@@ -160,7 +163,7 @@ fn a_write_after_a_later_tick_completed_asks_nothing_though_the_reading_ticks_ti
         answer.batch_number = 100 + delta.tick;
         match delta.tick {
             1 => answer.pixel_buffers_read_after_the_answer[0] = 2,
-            3 => answer.pixel_buffers_read_after_the_answer[0] = 0,
+            2 | 3 => answer.pixel_buffers_read_after_the_answer[0] = 0,
             4 => {
                 answer.gpu_times[0] =
                     FrameProgramAnsweredGpuTime::of_the_whole_tick(2, 1_000_000, 0);
@@ -185,6 +188,122 @@ assert asked == [
 "#
         ),
     );
+}
+
+/// A tick that submitted nothing is named complete by its own answer, with a
+/// time of zero, while the tick before it still copies: a write still waits,
+/// whether the empty tick is the same program's or another's.
+///
+/// Red with a tick that read no pixel buffer counted: the write asks nothing.
+#[test]
+fn a_write_after_an_empty_tick_completed_still_waits_for_the_tick_before_it() {
+    const THE_OTHER_PROGRAM: u64 = 42;
+    for (the_empty_ticks_program, program_id) in [("program", 41), ("other", THE_OTHER_PROGRAM)] {
+        let engine = StandInEngine::answering(move |delta| {
+            let mut answer = answered(delta, FrameProgramTickOutcome::Submitted);
+            if delta.program_id != THE_OTHER_PROGRAM && delta.tick == 1 {
+                answer.batch_number = 101;
+                answer.pixel_buffers_read_after_the_answer[0] = 2;
+            } else {
+                assert_eq!(delta.program_id, program_id);
+                answer.batch_number = 102;
+                answer.gpu_times[0] =
+                    FrameProgramAnsweredGpuTime::of_the_whole_tick(delta.tick, 0, 0);
+                answer.gpu_times_count = 1;
+            }
+            answer
+        });
+        run_with_writes_of_pixel_buffers(
+            &engine,
+            &format!(
+                r#"
+other = gpu.frame_program("other")
+replies.append(retained(epoch=1, arena_bytes=0, slots=[], program_id={THE_OTHER_PROGRAM}))
+with other.declare() as declaration:
+    declaration.copy("other-source", "other-destination")
+with program.frame():
+    pass
+with {the_empty_ticks_program}.frame():
+    pass
+asked = waits_a_write_asks("cpu-pixels")
+assert asked == [("wait_for_the_gpu_reads_of_a_pixel_buffer", "cpu-pixels")], asked
+"#
+            ),
+        );
+    }
+}
+
+/// A tick that submitted nothing ends no read of a pixel buffer let go of
+/// either, past all that are kept.
+///
+/// Red with a tick that read no pixel buffer counted: the write of the first
+/// asks nothing.
+#[test]
+fn an_empty_tick_completed_ends_no_read_let_go_of() {
+    let ticks_reading = PIXEL_BUFFERS_KEPT_WITH_THEIR_BATCH as u64 + 20;
+    let engine = StandInEngine::answering(move |delta| {
+        let mut answer = answered(delta, FrameProgramTickOutcome::Submitted);
+        answer.batch_number = delta.tick;
+        if delta.tick <= ticks_reading {
+            answer.pixel_buffers_read_after_the_answer[0] = 0;
+        } else {
+            answer.gpu_times[0] = FrameProgramAnsweredGpuTime::of_the_whole_tick(delta.tick, 0, 0);
+            answer.gpu_times_count = 1;
+        }
+        answer
+    });
+    run_with_writes_of_pixel_buffers(
+        &engine,
+        &format!(
+            r#"
+for generation in range(10, 11 + {ticks_reading}):
+    acquire_generation(generation)
+    with program.frame() as frame:
+        frame.import_frame(camera, f"camera-slot-3#{{generation}}")
+for generation in (10, 9 + {ticks_reading}):
+    surface_id = f"camera-slot-3#{{generation}}"
+    asked = waits_a_write_asks(surface_id)
+    assert asked == [("wait_for_the_gpu_reads_of_a_pixel_buffer", surface_id)], asked
+"#
+        ),
+    );
+}
+
+/// A tick whose run is refused may have been submitted first, as one whose
+/// wait ran out is, and its answer names no pixel buffer: a write of each it
+/// named asks the parent to wait once. One refused before it ran leaves a
+/// write nothing to ask.
+///
+/// Red with a refused run noting nothing: no write asks anything.
+#[test]
+fn a_write_of_a_pixel_buffer_a_refused_run_named_waits_for_the_engine_once() {
+    for (refusal, waits) in [
+        (FrameProgramTickRefusal::RunRefused, 1),
+        (FrameProgramTickRefusal::ImportedFrameRetired, 0),
+    ] {
+        let engine = StandInEngine::answering(move |delta| {
+            answered(delta, FrameProgramTickOutcome::Refused).refusing(refusal, None, None)
+        });
+        run_with_writes_of_pixel_buffers(
+            &engine,
+            &format!(
+                r#"
+def run_a_frame():
+    with program.frame() as frame:
+        frame.import_frame(camera, "{A_FRAME_THIS_HELPER_READ}")
+
+refused = raised(run_a_frame)
+assert isinstance(refused, FrameProgramRefused), repr(refused)
+for surface_id in ("cpu-pixels", "{A_FRAME_THIS_HELPER_READ}"):
+    asked = waits_a_write_asks(surface_id)
+    assert asked == [
+        ("wait_for_the_gpu_reads_of_a_pixel_buffer", surface_id)
+    ] * {waits}, asked
+    assert waits_a_write_asks(surface_id) == [], "the reads were waited for"
+"#
+            ),
+        );
+    }
 }
 
 /// A tick the engine never answered may still copy out of what it named, so a

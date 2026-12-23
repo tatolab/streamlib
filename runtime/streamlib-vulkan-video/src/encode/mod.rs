@@ -4,9 +4,9 @@
 //! Public encoder API for the codec layer.
 //!
 //! [`SimpleEncoder`] wraps the internal encoder pipeline (video session,
-//! DPB, command buffers, query pool) and exposes `submit_frame` /
-//! `submit_image` methods for callers who want encoded bitstream output
-//! from either raw NV12 pixels or GPU-resident RGBA images.
+//! DPB, command buffers, query pool) and encodes raw NV12 pixels or an RGBA
+//! texture another process wrote; [`crate::RgbaPixelBufferVideoEncoder`]
+//! feeds it RGBA pixel buffers.
 
 pub mod config;
 mod encode_frame_reference_planning;
@@ -23,11 +23,15 @@ mod encode_refusals_tests;
 #[cfg(test)]
 mod encode_slot_ring_tests;
 #[cfg(test)]
+mod encode_sources_tests;
+#[cfg(test)]
 mod encode_stalls_tests;
 #[cfg(test)]
 mod encodes_in_flight_tests;
 #[cfg(test)]
 mod pixel_buffer_copy_tests;
+#[cfg(test)]
+mod source_leaked_if_let_go_of_early;
 #[cfg(test)]
 mod tests;
 
@@ -37,7 +41,8 @@ pub use config::{
 };
 pub use encodes_in_flight::{
     ENCODES_IN_FLIGHT, EncodeFinished, EncodeSubmission, FrameNotHandedToTheEncoder,
-    LONGEST_A_TEARDOWN_WAITS, LONGEST_AN_ENCODE_IS_WAITED_FOR, SourceStillReadByTheGpu,
+    KeptUntilTheGpuIsDoneWithIt, LONGEST_A_TEARDOWN_WAITS, LONGEST_AN_ENCODE_IS_WAITED_FOR,
+    SourceStillReadByTheGpu,
 };
 pub(crate) use encodes_in_flight::{TimelineValueOnTheGpu, create_timeline_at_zero};
 pub use session_parameters::SPS_VUI_CHROMA_SAMPLE_LOC_TYPE;
@@ -48,14 +53,21 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 use vulkanalia_vma as vma;
 
-use streamlib_consumer_rhi::{SampledImageReadLayout, VulkanLayout};
+use streamlib_consumer_rhi::{
+    ConsumerVulkanTexture, SampledImageReadLayout, VulkanLayout, VulkanTextureLike as _,
+};
 
+use crate::rgb_to_nv12::{
+    LAYOUTS_A_TEXTURE_THE_ENCODER_READS_IS_PUBLISHED_IN, TEXTURE_FORMATS_THE_ENCODER_READS,
+};
 use crate::vk_video_encoder::vk_encoder_config_h264::EncoderConfigH264;
 use crate::vk_video_encoder::vk_encoder_config_h265::EncoderConfigH265;
 use crate::vk_video_encoder::vk_video_encoder_h264::VkVideoEncoderH264;
 use crate::vk_video_encoder::vk_video_encoder_h265::VkVideoEncoderH265;
 use crate::vk_video_encoder::vk_video_gop_structure::{GopState, VkVideoGopStructure};
-use crate::{VideoError, VulkanVideoCodecDevice, VulkanVideoEncodeContext};
+use crate::{
+    RgbaImageOnTheCodecDevice, VideoError, VulkanVideoCodecDevice, VulkanVideoEncodeContext,
+};
 
 use config::{DpbSlot, EncodeConfig};
 use gop::ReorderEntry;
@@ -77,7 +89,6 @@ use gop::ReorderEntry;
 pub struct SimpleEncoder {
     pub(crate) device: vulkanalia::Device,
 
-    // --- Encoder fields (merged from former Encoder struct) ---
     pub(crate) ctx: Arc<VulkanVideoEncodeContext>,
     pub(crate) codec_flag: vk::VideoCodecOperationFlagsKHR,
 
@@ -207,8 +218,9 @@ pub struct SimpleEncoder {
     pub(crate) encode_queue_submits_refused_for_a_test: u32,
 }
 
-// SAFETY: Vulkan handles are only accessed through &mut self methods.
-// The raw pointers (staging_mapped_ptr, bitstream_mapped_ptr) are only
+// SAFETY: `staging_mapped_ptr` names memory this encoder alone owns, mapped
+// until it drops, and neither a mapping nor a Vulkan or VMA handle belongs to
+// the thread that made it.
 unsafe impl Send for SimpleEncoder {}
 
 impl SimpleEncoder {
@@ -261,8 +273,7 @@ impl SimpleEncoder {
 
     // -- Device / queue / allocator accessors ---------------------------------
     //
-    // These let callers (e.g. streamlib) create VkImages on the **same** device
-    // so the image views can be passed to `submit_image()`.
+    // These let callers work on the encoder's own device.
 
     /// Returns a reference to the Vulkan device used by this encoder.
     pub fn device(&self) -> &vulkanalia::Device {
@@ -280,9 +291,6 @@ impl SimpleEncoder {
     }
 
     /// Returns the transfer queue family index and queue handle.
-    ///
-    /// Callers can use these to upload RGBA pixels into a VkImage before
-    /// passing its view to [`submit_image`](Self::submit_image).
     pub fn transfer_queue(&self) -> (u32, vk::Queue) {
         (self.transfer_queue_family, self.transfer_queue)
     }
@@ -296,8 +304,7 @@ impl SimpleEncoder {
     /// the coded extent the bitstream carries before its conformance crop.
     ///
     /// The driver may round up from the config width/height to satisfy
-    /// codec alignment requirements. An RGBA source passed to
-    /// [`submit_image`](Self::submit_image) only has to cover the
+    /// codec alignment requirements. An RGBA source only has to cover the
     /// configured picture area; the gap up to this extent encodes as
     /// edge-replicated padding the conformance crop hides.
     pub fn aligned_extent(&self) -> (u32, u32) {
@@ -338,44 +345,48 @@ impl SimpleEncoder {
     /// the encode reads the result. Its packet is read back by
     /// [`take_the_finished_encodes`](Self::take_the_finished_encodes) or
     /// [`wait_for_every_encode_in_flight`](Self::wait_for_every_encode_in_flight)
-    /// once the GPU has encoded it; the image is read until the GPU lets the
-    /// frame go, as [`first_frame_the_gpu_still_holds`](Self::first_frame_the_gpu_still_holds)
-    /// says.
-    ///
-    /// `source_width` / `source_height` are the real extent of the image
-    /// behind the view. A source covering the configured picture area but
-    /// smaller than the codec-aligned extent is legal: the converter
-    /// edge-replicates into the alignment padding the SPS conformance crop
-    /// hides. A source smaller than the configured picture area is refused
-    /// naming both extents — encoding it would smear its edge pixels across
-    /// the missing picture region. Refused after its conversion reached the
-    /// GPU, the frame names what the GPU still reads in
-    /// [`FrameNotHandedToTheEncoder::still_read_by_the_gpu`].
-    ///
-    /// # Safety
-    /// `rgba_image_view` is a view of this encoder's device, in
-    /// `rgba_image_layout`, and the caller keeps it and the image behind it,
-    /// unwritten, until the GPU lets the frame go, as
+    /// once the GPU has encoded it. The encoder keeps `rgba_image` until the
+    /// GPU is done with it, whatever comes of the frame, so the caller may
+    /// drop its own at once; written again before
     /// [`first_frame_the_gpu_still_holds`](Self::first_frame_the_gpu_still_holds)
-    /// says: for a frame submitted, and for one refused that names what the
-    /// GPU still reads.
-    pub unsafe fn submit_image(
+    /// is past the frame, the frame encodes whichever pixels the GPU reads.
+    ///
+    /// `rgba_image_layout` is the layout the image is in once the work already
+    /// on the compute queue is done, on the caller's word. A source covering
+    /// the configured picture area but smaller than the codec-aligned extent
+    /// is legal: the converter edge-replicates into the alignment padding the
+    /// SPS conformance crop hides. A source smaller than the configured
+    /// picture area is refused naming both extents — encoding it would smear
+    /// its edge pixels across the missing picture region — and so is one of
+    /// another device. Refused after its conversion reached the GPU, the
+    /// frame names what the GPU still reads in
+    /// [`FrameNotHandedToTheEncoder::still_read_by_the_gpu`].
+    pub(crate) fn submit_image(
         &mut self,
-        rgba_image_view: vk::ImageView,
+        rgba_image: Arc<RgbaImageOnTheCodecDevice>,
         rgba_image_layout: SampledImageReadLayout,
-        source_width: u32,
-        source_height: u32,
         timestamp_ns: Option<i64>,
     ) -> Result<EncodeSubmission, FrameNotHandedToTheEncoder> {
+        let this_entry_point = "submit_image";
+        let (source_width, source_height) = (rgba_image.width(), rgba_image.height());
+        self.refuse_a_source_of_another_device(
+            this_entry_point,
+            "image",
+            rgba_image.codec_device().device(),
+        )?;
         self.refuse_a_source_short_of_the_configured_picture_area(
-            "submit_image",
+            this_entry_point,
             source_width,
             source_height,
         )?;
+        // SAFETY: the view is `rgba_image`'s, made on this encoder's device
+        // over the whole image, and lives as long as it does. The layout is
+        // the caller's word: `RgbaPixelBufferVideoEncoder`, the only caller
+        // outside tests, names the one its canvas's landed copy left it in.
         unsafe {
             self.submit_rgba_source(
                 &crate::rgb_to_nv12::RgbaSourceOfAConversion {
-                    rgba_image_view,
+                    rgba_image_view: rgba_image.view(),
                     rgba_image_layout,
                     rgba_source_barrier: None,
                     source_width,
@@ -383,6 +394,7 @@ impl SimpleEncoder {
                     producers_write: None,
                     owned_by_another_process: None,
                 },
+                rgba_image,
                 timestamp_ns,
             )
         }
@@ -399,39 +411,61 @@ impl SimpleEncoder {
     /// in the layout it was published in and releases it back once it has
     /// read it. It samples the texture in the layout it was published in when
     /// a sampled image may be read in it, and otherwise barriers it into
-    /// `SHADER_READ_ONLY_OPTIMAL` first; a texture published in `UNDEFINED`
-    /// is refused. The texture stays the producer's to reuse only once the
-    /// GPU lets the frame go, as
+    /// `SHADER_READ_ONLY_OPTIMAL` first.
+    ///
+    /// Refused, naming what is wrong, before anything reaches the GPU: a
+    /// texture or a timeline of another device, a texture of a format not in
+    /// [`TEXTURE_FORMATS_THE_ENCODER_READS`], one made without `SAMPLED`
+    /// usage, and one published in `UNDEFINED` or in a layout no producer of
+    /// such a texture leaves it in. That the texture is in the layout it was
+    /// published in is the producer's word, which nothing here can check.
+    ///
+    /// The encoder keeps `produced` until the GPU is done with it, whatever
+    /// comes of the frame, so the caller may drop its own references at once.
+    /// The texture is the producer's to reuse only once the GPU lets the
+    /// frame go, as
     /// [`first_frame_the_gpu_still_holds`](Self::first_frame_the_gpu_still_holds)
     /// says; the caller republishes the returned layout then. Refused after
     /// its conversion reached the GPU, the frame names what the GPU still
     /// reads in [`FrameNotHandedToTheEncoder::still_read_by_the_gpu`].
-    ///
-    /// # Safety
-    /// The caller keeps `produced`'s texture and its `produce_done` timeline,
-    /// and leaves the texture unwritten, until the GPU lets the frame go, as
-    /// [`first_frame_the_gpu_still_holds`](Self::first_frame_the_gpu_still_holds)
-    /// says: for a frame submitted, and for one refused that names what the
-    /// GPU still reads.
-    pub unsafe fn submit_rgba_texture_produced_in_another_process(
+    pub fn submit_rgba_texture_produced_in_another_process(
         &mut self,
-        produced: crate::rgb_to_nv12::RgbaTextureProducedInAnotherProcess<'_>,
+        produced: crate::rgb_to_nv12::RgbaTextureProducedInAnotherProcess,
         timestamp_ns: Option<i64>,
     ) -> Result<(EncodeSubmission, VulkanLayout), FrameNotHandedToTheEncoder> {
-        let texture = produced.texture;
-        self.refuse_a_source_short_of_the_configured_picture_area(
-            "submit_rgba_texture_produced_in_another_process",
-            texture.width(),
-            texture.height(),
+        let this_entry_point = "submit_rgba_texture_produced_in_another_process";
+        let produced = Arc::new(produced);
+        let texture = &produced.texture;
+        self.refuse_a_source_of_another_device(
+            this_entry_point,
+            "texture",
+            texture.vulkan_device().device(),
         )?;
+        if let Some(produce_done) = &produced.produce_done {
+            self.refuse_a_source_of_another_device(
+                this_entry_point,
+                "produce_done timeline",
+                produce_done.vulkan_device().device(),
+            )?;
+        }
+        refuse_a_texture_no_conversion_samples(this_entry_point, texture)?;
         let (rgba_image_layout, rgba_source_barrier) = the_sampled_layout_of_a_source_published_in(
-            "submit_rgba_texture_produced_in_another_process",
+            this_entry_point,
             texture.image(),
             produced.published_layout,
+        )?;
+        self.refuse_a_source_short_of_the_configured_picture_area(
+            this_entry_point,
+            texture.width(),
+            texture.height(),
         )?;
         let rgba_image_view = texture.image_view().map_err(VideoError::from)?;
         let (producers_write, owned_by_another_process) =
             produced.the_write_to_wait_for_and_the_ownership()?;
+        // SAFETY: the texture, its view and its timeline are `produced`'s, on
+        // this encoder's device, and live as long as it does. The layout is
+        // the one the producer says it published the texture in, which cannot
+        // be checked from here.
         let submission = unsafe {
             self.submit_rgba_source(
                 &crate::rgb_to_nv12::RgbaSourceOfAConversion {
@@ -443,16 +477,37 @@ impl SimpleEncoder {
                     producers_write,
                     owned_by_another_process: Some(owned_by_another_process),
                 },
+                produced.clone(),
                 timestamp_ns,
             )
         }?;
         Ok((submission, rgba_image_layout.into()))
     }
 
+    /// Refused, naming `refusing_entry_point` and `source`, unless `source`
+    /// lives on the encoder's device: a handle of another device means nothing
+    /// there.
+    pub(crate) fn refuse_a_source_of_another_device(
+        &self,
+        refusing_entry_point: &str,
+        source: &str,
+        source_device: &vulkanalia::Device,
+    ) -> Result<(), VideoError> {
+        if source_device.handle() == self.device.handle() {
+            return Ok(());
+        }
+        Err(VideoError::Configuration(format!(
+            "{refusing_entry_point}: the {source} is on another Vulkan device than the encoder, \
+             {:?} and not {:?}",
+            source_device.handle(),
+            self.device.handle()
+        )))
+    }
+
     /// A source smaller than the configured picture area is refused naming
     /// both extents — encoding it would smear its edge pixels across the
     /// missing picture region.
-    fn refuse_a_source_short_of_the_configured_picture_area(
+    pub(crate) fn refuse_a_source_short_of_the_configured_picture_area(
         &self,
         refusing_entry_point: &str,
         source_width: u32,
@@ -468,12 +523,12 @@ impl SimpleEncoder {
         Ok(())
     }
 
-    /// Eagerly allocate the GPU resources used by [`submit_image`](Self::submit_image).
+    /// Eagerly allocate the GPU resources an RGBA source is converted with.
     ///
     /// Creates the RGB→NV12 converter (an NV12 VkImage, per-plane views, compute
-    /// pipeline, command pool/buffer) now instead of on the first `submit_image`
-    /// call, for first-frame latency; the exportable VMA blocks the NV12 image
-    /// rides through come from the device's allocator.
+    /// pipeline, command pool/buffer) now instead of on the first RGBA frame,
+    /// for first-frame latency; the exportable VMA blocks the NV12 image rides
+    /// through come from the device's allocator.
     pub fn prepare_gpu_encode_resources(&mut self) -> Result<(), VideoError> {
         self.rgb_to_nv12_converter_prepared_on_first_use()
             .map(|_| ())
@@ -509,10 +564,33 @@ impl SimpleEncoder {
     }
 }
 
+/// Refused, naming `refusing_entry_point`, unless `texture` is of a format the
+/// encoder reads and was made to be sampled.
+fn refuse_a_texture_no_conversion_samples(
+    refusing_entry_point: &str,
+    texture: &ConsumerVulkanTexture,
+) -> Result<(), VideoError> {
+    if !TEXTURE_FORMATS_THE_ENCODER_READS.contains(&texture.format()) {
+        return Err(VideoError::Configuration(format!(
+            "{refusing_entry_point}: the encoder reads no {} texture",
+            texture.format().wire_name()
+        )));
+    }
+    let usage = texture.vk_image_usage_flags();
+    if !usage.contains(vk::ImageUsageFlags::SAMPLED) {
+        return Err(VideoError::Configuration(format!(
+            "{refusing_entry_point}: the texture was made without SAMPLED usage, with {usage:?}, \
+             and the encoder samples it"
+        )));
+    }
+    Ok(())
+}
+
 /// The layout a source published in `published_layout` is sampled in, and
 /// the barrier into it when that is not the layout it was published in;
-/// refused, naming `refusing_entry_point`, for a source published in a layout
-/// no sampled image is read in.
+/// refused, naming `refusing_entry_point`, for a source published in
+/// `UNDEFINED` or in a layout no producer leaves a texture the encoder reads
+/// in.
 fn the_sampled_layout_of_a_source_published_in(
     refusing_entry_point: &str,
     rgba_image: vk::Image,
@@ -525,7 +603,15 @@ fn the_sampled_layout_of_a_source_published_in(
     VideoError,
 > {
     let rgba_image_layout = SampledImageReadLayout::to_read_an_image_published_in(published_layout)
-        .map_err(|refusal| VideoError::Rhi(format!("{refusing_entry_point}: {refusal}")))?;
+        .map_err(|refusal| {
+            VideoError::Configuration(format!("{refusing_entry_point}: {refusal}"))
+        })?;
+    if !LAYOUTS_A_TEXTURE_THE_ENCODER_READS_IS_PUBLISHED_IN.contains(&published_layout) {
+        return Err(VideoError::Configuration(format!(
+            "{refusing_entry_point}: no texture the encoder reads is published in layout {}",
+            published_layout.0
+        )));
+    }
     let rgba_source_barrier = (VulkanLayout::from(rgba_image_layout) != published_layout)
         .then_some(
             crate::rgb_to_nv12::RgbaSourceImageBarrierIntoItsSampledLayout {
@@ -539,7 +625,8 @@ fn the_sampled_layout_of_a_source_published_in(
 impl SimpleEncoder {
     /// Leave every resource the GPU may still use as it is, never destroyed,
     /// rather than destroy it under the GPU; raw handles are left by not
-    /// destroying them.
+    /// destroying them, and the source of each frame on the GPU goes with the
+    /// ring that keeps it.
     fn leave_what_the_gpu_may_still_use(&mut self) {
         std::mem::forget(self.rgb_to_nv12.take());
         std::mem::forget(self.encodes_in_flight.take());
@@ -590,7 +677,6 @@ impl Drop for SimpleEncoder {
                 allocator.destroy_image(self.source_image, self.source_allocation);
             }
 
-            // --- Encoder resource cleanup (merged from former Encoder Drop) ---
             if self.configured {
                 self.destroy_the_encodes_in_flight();
 

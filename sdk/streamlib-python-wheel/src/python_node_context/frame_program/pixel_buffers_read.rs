@@ -49,7 +49,8 @@ pub(super) fn surface_ids_of_the_pixel_buffers_read_after(
         .collect()
 }
 
-/// The surface id of everything a tick never answered may have read: each
+/// The surface id of everything a tick may have read whose reads no answer
+/// named, as it was never answered or its run was refused: each
 /// resource its declaration named by `resources_named_by`, but for the
 /// stand-ins `import_slots` holds, in whose place comes the frame this tick
 /// named in `frame_of_each_import`.
@@ -81,22 +82,29 @@ impl FrameProgramState {
         self.ticks_reading_pixel_buffers.push(reading);
     }
 
-    /// The batch of each earlier tick that read pixel buffers, up to the
-    /// newest whose GPU time `answered` carries: a program's ticks complete in
-    /// their order, so the GPU has run those whose own time never came too. Each
-    /// is named once.
-    pub(super) fn batches_found_complete_by(
+    /// The latest batch, of the ticks kept, whose own GPU time `answered`
+    /// carries, that tick and those numbered before it kept no longer. A tick
+    /// not kept says nothing of the others: one that submitted nothing is
+    /// named complete at once. It is the batch's number that is answered, as it
+    /// orders the ticks of every program of this helper, whose reads end with it
+    /// too; a tick's own number orders its program's alone.
+    pub(super) fn latest_batch_found_complete_by(
         &mut self,
         answered: &FrameProgramTickAnswered,
-    ) -> Vec<u64> {
-        let newest_completed = answered
-            .gpu_times_carried()
+    ) -> Option<u64> {
+        let latest_completed = self
+            .ticks_reading_pixel_buffers
             .iter()
-            .map(|time| time.tick)
-            .max();
-        self.ticks_reading_pixel_buffers
-            .extract_if(.., |reading| Some(reading.tick) <= newest_completed)
+            .filter(|reading| {
+                answered
+                    .gpu_times_carried()
+                    .iter()
+                    .any(|time| time.tick == reading.tick)
+            })
             .map(|reading| reading.batch_number)
-            .collect()
+            .max()?;
+        self.ticks_reading_pixel_buffers
+            .retain(|reading| reading.batch_number > latest_completed);
+        Some(latest_completed)
     }
 }

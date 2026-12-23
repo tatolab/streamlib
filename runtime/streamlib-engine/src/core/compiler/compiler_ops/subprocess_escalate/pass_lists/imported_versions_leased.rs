@@ -215,8 +215,16 @@ impl ImportedVersionsLeasedByEachSlot {
     }
 }
 
-/// The completion of the latest write submitted to the frame `surface_id`,
-/// while the GPU has yet to reach it, read without blocking; `None` for a
+/// Whether `one` and `other` name one frame, however each may be read.
+fn names_the_same_frame(
+    one: &FrameProgramDeltaImportedSlot,
+    other: &FrameProgramDeltaImportedSlot,
+) -> bool {
+    (one.pool, one.slot, one.generation) == (other.pool, other.slot, other.generation)
+}
+
+/// The completion of the latest write submitted to the frame `surface_id`, or
+/// reserved past it, while the GPU has yet to reach it, read without blocking; `None` for a
 /// frame with nothing submitted or no completion timeline, whose writer waited
 /// for it. A timeline that can't be read holds no tick back: the tick's own
 /// submission meets the failure.
@@ -232,7 +240,7 @@ fn writes_the_gpu_has_not_completed(
                 .buffer_of_the_slot_in_the_parent_wide_map(surface_id)
                 .and_then(|buffer| buffer.completion_timeline().cloned()),
         }?;
-    let value = completion_timeline.latest_submitted_write()?;
+    let value = completion_timeline.latest_write_submitted_or_reserved()?;
     let its_writes = SurfaceCompletionSignaled {
         completion_timeline,
         value,

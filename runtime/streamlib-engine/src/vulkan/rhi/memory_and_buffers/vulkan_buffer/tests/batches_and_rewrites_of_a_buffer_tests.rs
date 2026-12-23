@@ -3,8 +3,23 @@
 
 use std::sync::Arc;
 
-use super::super::batches_and_rewrites_of_a_buffer::BatchesAndRewritesOfABuffer;
+use super::super::batches_and_rewrites_of_a_buffer::{
+    BatchesAndRewritesOfABuffer, hold_rewrites_back_while_submitting,
+};
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
+
+/// Note `batch` submitted binding `buffer`, answering the surface id each
+/// rewrite of it under way names it by.
+fn note_bound_by(
+    buffer: &BatchesAndRewritesOfABuffer,
+    batch: GpuQueueSubmissionsSnapshot,
+) -> Vec<Arc<str>> {
+    // Named twice, as two passes of one batch may bind it.
+    hold_rewrites_back_while_submitting([buffer, buffer])
+        .note_they_were_submitted_as(batch)
+        .surface_ids_of(buffer)
+        .to_vec()
+}
 
 /// Whichever of a batch and a rewrite is noted later sees the other, and
 /// a rewrite is under way until its helper's record of it goes.
@@ -13,7 +28,7 @@ fn of_a_batch_and_a_rewrite_the_later_noted_sees_the_earlier() {
     let batch = GpuQueueSubmissionsSnapshot::default();
 
     let batch_first = BatchesAndRewritesOfABuffer::default();
-    assert!(batch_first.note_bound_by(batch).is_empty());
+    assert!(note_bound_by(&batch_first, batch).is_empty());
     let rewrite: Arc<str> = "tensor".into();
     assert_eq!(batch_first.note_a_rewrite_begun(&rewrite), Some(batch));
 
@@ -21,11 +36,20 @@ fn of_a_batch_and_a_rewrite_the_later_noted_sees_the_earlier() {
     assert_eq!(rewrite_first.note_a_rewrite_begun(&rewrite), None);
     assert_eq!(rewrite_first.note_a_rewrite_begun(&rewrite), None);
     assert_eq!(
-        rewrite_first.note_bound_by(batch),
+        note_bound_by(&rewrite_first, batch),
         vec![Arc::clone(&rewrite)]
     );
     drop(rewrite);
-    assert!(rewrite_first.note_bound_by(batch).is_empty());
+    assert!(note_bound_by(&rewrite_first, batch).is_empty());
+}
+
+/// A submission the queue refused is noted on nothing, and a rewrite after it
+/// waits for no batch.
+#[test]
+fn a_refused_submission_is_noted_on_no_buffer() {
+    let buffer = BatchesAndRewritesOfABuffer::default();
+    drop(hold_rewrites_back_while_submitting([&buffer]));
+    assert_eq!(buffer.note_a_rewrite_begun(&"tensor".into()), None);
 }
 
 /// Two helpers rewriting one buffer under one surface id are two

@@ -43,6 +43,7 @@ impl GpuContext {
         let (texture_layout_settled_by_this_copy, (), noted) = self
             .submit_a_write_outside_a_pass_list(
                 &mut *submission,
+                touched.completion_timeline().as_slice(),
                 |submission, writes| {
                     record_copy(&mut submission.recorder).and_then(|settled| {
                         touched.note_as_a_batch_notes_it(writes).map(|()| settled)

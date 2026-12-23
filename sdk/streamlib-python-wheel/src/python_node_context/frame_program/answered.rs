@@ -331,17 +331,25 @@ impl PythonFrameProgram {
                 channel.run_a_tick(|written| delta.write_into(written, tick, arena, imported))
             })
         });
+        // A run may be refused after its submission, as by a wait that runs
+        // out, and its answer then names no pixel buffer the GPU still reads.
+        let may_read_what_no_answer_names = match &ran {
+            Ok((answered, _)) => answered.refusal() == Some(FrameProgramTickRefusal::RunRefused),
+            Err(_) => true,
+        };
+        if may_read_what_no_answer_names {
+            self.exchange_client()?
+                .note_the_surfaces_of_a_tick_no_answer_named_the_reads_of(
+                    surface_ids_a_tick_may_have_read(
+                        &resources_named_by,
+                        &import_slots,
+                        &pending.imported,
+                    ),
+                );
+        }
         let (answered, exchanged) = match ran {
             Ok(ran) => ran,
             Err(failure) => {
-                self.exchange_client()?
-                    .note_the_surfaces_a_tick_never_answered_named(
-                        surface_ids_a_tick_may_have_read(
-                            &resources_named_by,
-                            &import_slots,
-                            &pending.imported,
-                        ),
-                    );
                 self.note_the_frames_of_a_tick_never_answered(
                     &pending.declared_in,
                     pending.imported,
@@ -356,7 +364,7 @@ impl PythonFrameProgram {
             &pending.imported,
         );
         let mut state = self.state.lock();
-        let completed_batches = state.batches_found_complete_by(&answered);
+        let latest_completed_batch = state.latest_batch_found_complete_by(&answered);
         if !pixel_buffers_read.is_empty() {
             state.keep_a_tick_reading_pixel_buffers(TickReadingPixelBuffers {
                 tick,
@@ -366,7 +374,7 @@ impl PythonFrameProgram {
         self.exchange_client()?
             .note_the_pixel_buffers_a_tick_reads_after_its_answer(
                 answered.batch_number,
-                completed_batches,
+                latest_completed_batch,
                 pixel_buffers_read,
             );
         let FrameProgramState {

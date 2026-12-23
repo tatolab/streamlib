@@ -9,7 +9,9 @@
 //! the helper holds a writable view of the tensor, from the rewrite's start
 //! to its end, a batch reading it is answered only once it is done.
 
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
+use std::thread;
+use std::time::Duration;
 
 use super::batches_held_back_under_test::{
     A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, AHelperReadingATensor, a_picture_no_other_process_reads,
@@ -232,6 +234,123 @@ fn a_rewrite_waits_for_the_batch_of(
         matches!(rewrite_once_let_go, EscalateResponse::Ok(_)),
         "{rewrite_once_let_go:?}"
     );
+}
+
+/// How long a rewrite ordered while a batch is between its submission and its
+/// noting is watched for an answer.
+const A_REWRITE_IS_WATCHED_FOR: Duration = Duration::from_millis(500);
+
+/// `submit` a batch reading `helper`'s tensor, held back on the GPU, while the
+/// helper orders a rewrite of the tensor once the queue has taken the batch
+/// and before it is noted on the tensor. The order is not answered in between,
+/// and is refused once its wait for the batch runs out while the GPU is held
+/// back from the read.
+fn a_rewrite_ordered_in_the_midst_of_a_submit_waits_for_the_batch<Submitted>(
+    sandbox: &GpuContextLimitedAccess,
+    helper: &AHelperReadingATensor,
+    submit: impl FnOnce() -> Submitted,
+) -> Submitted {
+    let host = sandbox.host_inner();
+    let host_device = Arc::clone(&host.device().inner);
+    let gate = Arc::new(
+        HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+    );
+    host.hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+    let gpu = GpuLetGoOnDrop::holding_back(&host_device, &gate);
+    host.wait_on_a_batchs_submission_at_most(Some(A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER));
+    let (answered, answer) = mpsc::channel();
+    let (watched, watch) = mpsc::channel();
+    host.run_once_the_next_pass_list_is_submitted({
+        let sandbox = sandbox.clone();
+        let registry = Arc::clone(&helper.registry);
+        let tensor_surface_id = helper.tensor_surface_id.clone();
+        move || {
+            thread::spawn(move || {
+                let _ = answered.send(a_rewrite_ordered(
+                    &sandbox,
+                    &registry,
+                    "rewrite-in-the-midst",
+                    &tensor_surface_id,
+                    EscalateStorageBufferRewrite::Begins,
+                ));
+            });
+            let meanwhile = answer.recv_timeout(A_REWRITE_IS_WATCHED_FOR).ok();
+            let _ = watched.send((meanwhile, answer));
+        }
+    });
+    let submitted = submit();
+    let (answered_before_the_batch_was_noted, answer) =
+        watch.recv().expect("the batch was submitted");
+    let answered_while_held_back = answered_before_the_batch_was_noted.is_none().then(|| {
+        answer
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the order is answered or refused")
+    });
+    host.wait_on_a_batchs_submission_at_most(None);
+    gpu.let_go();
+    gpu.drain();
+
+    assert!(
+        answered_before_the_batch_was_noted.is_none(),
+        "the rewrite was answered before the batch reading the tensor was noted on it: \
+         {answered_before_the_batch_was_noted:?}"
+    );
+    assert_the_batch_waited_on_the_gpu_while_held_back(
+        answered_while_held_back.expect("read above, as none came before"),
+        "the rewrite was ordered while the GPU still reads the tensor",
+    );
+    submitted
+}
+
+/// Fail-without-fix: note the batch in a step of its own after its submission,
+/// and the order finds no batch to wait for and is answered at once.
+#[test]
+fn a_rewrite_ordered_as_another_helpers_batch_is_submitted_waits_for_the_batch() {
+    let sandbox = a_gpu_sandbox();
+    let _picture = a_picture_no_other_process_reads(&sandbox, "picture-rewritten-at-the-submit");
+    let helper = AHelperReadingATensor::drawing_over(&sandbox, "picture-rewritten-at-the-submit");
+    let another = helper.another_helper_reading_the_same_tensor(&sandbox);
+
+    let read =
+        a_rewrite_ordered_in_the_midst_of_a_submit_waits_for_the_batch(&sandbox, &helper, || {
+            draw(&sandbox, &another.registry, another.drawing("frame-1"))
+        });
+
+    assert!(matches!(read, EscalateResponse::Ok(_)), "{read:?}");
+}
+
+/// As a batch submitted on its own, so the batches of a compile submitted
+/// together, two of which read the tensor.
+#[test]
+fn a_rewrite_ordered_as_a_compiles_batches_are_submitted_together_waits_for_them() {
+    let sandbox = a_gpu_sandbox();
+    let _picture = a_picture_no_other_process_reads(&sandbox, "picture-rewritten-at-a-compile");
+    let helper = AHelperReadingATensor::drawing_over(&sandbox, "picture-rewritten-at-a-compile");
+    let another = helper.another_helper_reading_the_same_tensor(&sandbox);
+    let host = sandbox.host_inner();
+    let lists = [helper.draw_bound(&sandbox), another.draw_bound(&sandbox)];
+    let prepared = lists
+        .iter()
+        .map(|bound| {
+            let passes = host.lower_the_pass_list(bound).expect("the draw lowers");
+            host.prepare_the_lowered_passes_to_submit_with_others(passes, None)
+        })
+        .collect();
+
+    let submitted =
+        a_rewrite_ordered_in_the_midst_of_a_submit_waits_for_the_batch(&sandbox, &helper, || {
+            host.submit_the_pass_lists_prepared_together(prepared)
+        });
+
+    for list in submitted {
+        let in_flight = list.in_flight.expect("the list is submitted");
+        assert!(
+            in_flight.tensors_being_rewritten_at_its_submit().is_empty(),
+            "no rewrite was under way as the lists were submitted"
+        );
+        host.wait_for_the_pass_list(in_flight)
+            .expect("the list completes");
+    }
 }
 
 /// The order of a rewrite naming a picture, which is no tensor storage buffer,
