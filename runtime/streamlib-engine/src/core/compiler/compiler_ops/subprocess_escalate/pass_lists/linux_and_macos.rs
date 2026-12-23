@@ -646,13 +646,11 @@ pub(super) fn run_one_tick(
             let (bound, passes_run) = (&bound, &passes_run);
             let frames_picked = &mut resources.frames_picked_for_its_exports;
             move |to_be_submitted: &PassListToBeSubmitted<'_>| {
-                let Some(exported_frames) = tick_to_answer.exported_frames_once_reserved(
+                let exported_frames = tick_to_answer.exported_frames_once_reserved(
                     to_be_submitted,
                     &bound.textures_left_in_a_layout_to_publish(),
                     frames_picked,
-                ) else {
-                    return None;
-                };
+                )?;
                 let published_frame_ids: Vec<String> = exported_frames
                     .iter()
                     .map(|frame| frame.published_frame_id().to_owned())

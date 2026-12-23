@@ -31,8 +31,8 @@ pub(crate) struct AnsweredOnceItsValuesAreReserved<'tick> {
 }
 
 /// What a tick answered ahead of its pass list's submission has run where
-/// that submission never comes, on whichever thread finds it out, before any
-/// value the list reserved is signaled with no write.
+/// that submission never comes, on whichever thread finds it out, before the
+/// values the list still holds are signaled with no write.
 pub(crate) type RunsWhereNeverSubmitted = Box<dyn FnOnce() + Send>;
 
 /// A pass list planned, its values reserved, and neither recorded nor
