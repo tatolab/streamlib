@@ -54,7 +54,8 @@ impl FramesNamedForOneImport {
             .map(|named| named.surface_id.clone())
     }
 
-    /// The surface id of each frame a tick may read that none has read past.
+    /// The surface id of each frame kept, any of which a tick may read, the
+    /// oldest first.
     pub(crate) fn surface_ids(&self) -> impl Iterator<Item = &str> {
         self.oldest_first
             .iter()

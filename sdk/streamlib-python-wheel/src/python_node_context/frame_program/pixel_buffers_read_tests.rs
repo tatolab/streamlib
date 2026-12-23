@@ -402,6 +402,10 @@ fn a_write_of_an_earlier_frame_a_tick_may_have_read_waits_for_the_engine_once() 
                 answered(delta, FrameProgramTickOutcome::Refused).refusing(refusal, None, None)
             })
         });
+        let (shorten_the_wait, was_not_answered) = match refusal {
+            None => ("the_next_tick_waits_a_moment(program)", "True"),
+            Some(_) => ("", "False"),
+        };
         run_with_writes_of_pixel_buffers(
             &engine,
             &format!(
@@ -413,9 +417,10 @@ def name(surface_id):
 name("{A_FRAME_THIS_HELPER_READ}")
 assert waits_a_write_asks("{A_FRAME_THIS_HELPER_READ}") == [], "no answer named it yet"
 acquire_generation(9)
-the_next_tick_waits_a_moment(program)
+{shorten_the_wait}
 refused = raised(lambda: name("camera-slot-3#9"))
 assert isinstance(refused, FrameProgramRefused), repr(refused)
+assert ("was not answered" in str(refused)) is {was_not_answered}, repr(refused)
 for surface_id in ("{A_FRAME_THIS_HELPER_READ}", "camera-slot-3#9"):
     asked = waits_a_write_asks(surface_id)
     assert asked == [("wait_for_the_gpu_reads_of_a_pixel_buffer", surface_id)], asked
