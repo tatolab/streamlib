@@ -300,6 +300,12 @@ impl CapturedTracingEvents {
         Self::captured_at_level_while(tracing::Level::INFO, None, raising_them)
     }
 
+    /// [`Self::warnings_captured_while`] for the debug events `raising_them`
+    /// raised.
+    pub(crate) fn debugs_captured_while<T>(raising_them: impl FnOnce() -> T) -> (T, Vec<String>) {
+        Self::captured_at_level_while(tracing::Level::DEBUG, None, raising_them)
+    }
+
     /// [`Self::warnings_captured_while`] for the errors `raising_them` raised,
     /// calling `told_of_each` as each error is raised, while `raising_them`
     /// still runs.
