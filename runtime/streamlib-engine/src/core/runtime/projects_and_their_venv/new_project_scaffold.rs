@@ -120,6 +120,7 @@ impl NewProjectScaffold {
             node_type_groups: Default::default(),
             ocio: None,
             clock: None,
+            graphics_frames_in_flight: None,
         };
         let bytes = project_file.canonical_bytes().map_err(|refusal| {
             Error::Runtime(format!("the project file was not written: {refusal}"))

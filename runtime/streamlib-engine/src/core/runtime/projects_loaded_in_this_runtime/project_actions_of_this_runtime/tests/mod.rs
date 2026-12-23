@@ -191,6 +191,7 @@ impl ProjectWithGraphDocuments {
             node_type_groups: Default::default(),
             ocio: None,
             clock: None,
+            graphics_frames_in_flight: None,
         };
         std::fs::write(
             project_directory.join(PROJECT_FILE_NAME),

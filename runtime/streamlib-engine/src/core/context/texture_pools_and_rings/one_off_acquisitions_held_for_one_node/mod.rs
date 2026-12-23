@@ -335,6 +335,9 @@ impl<HeldAcquisition> Default for OneOffAcquisitionsHeldForOneNode<HeldAcquisiti
 pub(crate) enum HeldForThePassListsAs {
     /// One texture, which a list writes and reads within itself.
     Transient,
+    /// A transient every list draws whole before it reads, so its texture is
+    /// one the other nodes of the project draw through too.
+    TransientOfTheProject,
     /// Two textures flipped each frame: a list writes the current one and
     /// reads the one the frame before wrote.
     TemporalHistory,
@@ -344,7 +347,7 @@ impl HeldForThePassListsAs {
     /// What a refusal calls this kind.
     pub(crate) fn named(self) -> &'static str {
         match self {
-            Self::Transient => "transient",
+            Self::Transient | Self::TransientOfTheProject => "transient",
             Self::TemporalHistory => "temporal history",
         }
     }
@@ -420,6 +423,8 @@ impl ReplacedByOneTick {
 enum TexturesHeldForThePassLists {
     /// The one texture of a transient.
     Transient(String),
+    /// The one texture of a transient the nodes of the project share.
+    TransientOfTheProject(String),
     /// The two textures of a temporal history, whether the first is the one
     /// this frame writes, and whether a list has written each.
     TemporalHistory {
@@ -433,6 +438,7 @@ impl TexturesHeldForThePassLists {
     fn held_as(&self) -> HeldForThePassListsAs {
         match self {
             Self::Transient(_) => HeldForThePassListsAs::Transient,
+            Self::TransientOfTheProject(_) => HeldForThePassListsAs::TransientOfTheProject,
             Self::TemporalHistory { .. } => HeldForThePassListsAs::TemporalHistory,
         }
     }
@@ -444,12 +450,14 @@ impl TexturesHeldForThePassLists {
         generation: HeldForThePassListsGeneration,
     ) -> HeldForAPassList {
         match self {
-            Self::Transient(handle_id) => HeldForAPassList {
-                current_handle_id: handle_id.clone(),
-                previous_handle_id: None,
-                previous_view_written: false,
-                generation,
-            },
+            Self::Transient(handle_id) | Self::TransientOfTheProject(handle_id) => {
+                HeldForAPassList {
+                    current_handle_id: handle_id.clone(),
+                    previous_handle_id: None,
+                    previous_view_written: false,
+                    generation,
+                }
+            }
             Self::TemporalHistory {
                 textures: [first, second],
                 current_is_first,
@@ -473,7 +481,7 @@ impl TexturesHeldForThePassLists {
     /// The handle id of every texture held.
     fn into_handle_ids(self) -> Vec<String> {
         match self {
-            Self::Transient(handle_id) => vec![handle_id],
+            Self::Transient(handle_id) | Self::TransientOfTheProject(handle_id) => vec![handle_id],
             Self::TemporalHistory { textures, .. } => textures.into(),
         }
     }
@@ -583,6 +591,15 @@ impl<HeldAcquisition> OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
     #[cfg(test)]
     pub(crate) fn held_or_reserved_count_of_shape(&self, shape: &OneOffAcquisitionShape) -> usize {
         self.counts_by_shape.held_or_reserved_count_of_shape(shape)
+    }
+
+    /// The handle id of each acquisition of `shape` held.
+    pub(crate) fn handle_ids_held_of_shape(&self, shape: &OneOffAcquisitionShape) -> Vec<String> {
+        self.held_by_handle_id
+            .iter()
+            .filter(|(_, held)| held.shape == *shape)
+            .map(|(handle_id, _)| handle_id.clone())
+            .collect()
     }
 
     /// The acquisition held under `handle_id`.
@@ -772,6 +789,9 @@ impl<HeldAcquisition> OneOffAcquisitionsHeldForOneNode<HeldAcquisition> {
             HeldForThePassListsAs::Transient => self
                 .hold_one_more_of_shape(shape, replaced_by_the_tick, &mut let_go_of, &mut allocate)
                 .map(TexturesHeldForThePassLists::Transient),
+            HeldForThePassListsAs::TransientOfTheProject => self
+                .hold_one_more_of_shape(shape, replaced_by_the_tick, &mut let_go_of, &mut allocate)
+                .map(TexturesHeldForThePassLists::TransientOfTheProject),
             HeldForThePassListsAs::TemporalHistory => {
                 match self.hold_one_more_of_shape(
                     shape,

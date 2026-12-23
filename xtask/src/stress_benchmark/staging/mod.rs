@@ -174,6 +174,7 @@ pub fn stage_the_stress_project(
         node_type_groups: BTreeMap::new(),
         ocio: None,
         clock: pacing.clock(),
+        graphics_frames_in_flight: None,
     };
     std::fs::write(
         project.join(PROJECT_FILE_NAME),

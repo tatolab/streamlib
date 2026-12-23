@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! How far the CPU runs ahead of the GPU in one project: each node may have
-//! at most [`GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT`] frames with
-//! graphics work submitted and not yet completed.
+//! at most as many frames with graphics work submitted and not yet completed
+//! as the project names in [`GraphicsFramesInFlight`].
 //!
 //! A frame is one call of a node's per-frame function: every batch of graphics
 //! draws the call submits belongs to it, and it is in flight until the latest
@@ -38,14 +38,17 @@ use crate::core::context::texture_pools_and_rings::surface_completion_timeline::
 };
 use crate::core::context::{ProjectClock, TickOfTheBeatAtOneDepth, WhetherATickOfTheBeatRuns};
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
+use streamlib_runtime_client_contract::local_api_wire_contract::GraphicsFramesInFlight;
 
-/// The frames each node of a project may have in flight on the GPU.
-pub(crate) const GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT: usize = 2;
+/// The most frames in flight any project may give each node, which what is
+/// sized before a project names its own is sized for.
+pub(crate) const MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT: usize =
+    GraphicsFramesInFlight::MOST as usize;
 
 /// One project's budget of graphics frames in flight, and every node's frames
 /// counted against it.
 pub(crate) struct GraphicsFramesInFlightBudgetOfOneProject {
-    frames_each_node_may_have_in_flight: usize,
+    frames_each_node_may_have_in_flight: AtomicUsize,
     /// The clock the project runs on, once it has started: a frame past the
     /// budget is dropped only while it runs on its own.
     project_clock: OnceLock<Arc<ProjectClock>>,
@@ -307,11 +310,14 @@ impl GraphicsFramesInFlightOfOneNode {
 }
 
 impl GraphicsFramesInFlightBudgetOfOneProject {
-    /// [`GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT`] for each node,
-    /// dropping frames past it until [`Self::follow_the_project_clock`].
+    /// [`GraphicsFramesInFlight::DEFAULT`] for each node until
+    /// [`Self::let_each_node_have_in_flight`], dropping frames past it until
+    /// [`Self::follow_the_project_clock`].
     pub(crate) fn with_the_default_budget() -> Self {
         Self {
-            frames_each_node_may_have_in_flight: GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT,
+            frames_each_node_may_have_in_flight: AtomicUsize::new(
+                GraphicsFramesInFlight::DEFAULT.frames() as usize,
+            ),
             project_clock: OnceLock::new(),
             nodes: Mutex::default(),
             ticks_of_the_beat_at_each_depth: Mutex::default(),
@@ -326,10 +332,16 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
         let _ = self.project_clock.set(project_clock);
     }
 
+    /// Hold each node of the project to `frames` in flight from now on.
+    pub(crate) fn let_each_node_have_in_flight(&self, frames: GraphicsFramesInFlight) {
+        self.frames_each_node_may_have_in_flight
+            .store(frames.frames() as usize, Ordering::Relaxed);
+    }
+
     /// The frames each node may have in flight.
-    #[cfg(test)]
     pub(crate) fn frames_each_node_may_have_in_flight(&self) -> usize {
         self.frames_each_node_may_have_in_flight
+            .load(Ordering::Relaxed)
     }
 
     /// A node's frames, counted against this budget from now on; the node is
@@ -372,7 +384,7 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
             GraphicsFramesInFlightOfOneNode::frames_counted_against_the_budget(&frames);
         if already_counted.is_none()
             && past_the_budget == AFramePastTheBudget::IsDropped
-            && frames_in_flight >= self.frames_each_node_may_have_in_flight
+            && frames_in_flight >= self.frames_each_node_may_have_in_flight()
             && !self.holds_the_next_step_rather_than_drop()
         {
             self.frames_dropped.fetch_add(1, Ordering::Relaxed);
@@ -443,7 +455,7 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
                 return Ok(WhetherATickOfTheBeatRuns::Runs);
             }
             let earlier_ticks_running = most_still_running()?;
-            if earlier_ticks_running < self.frames_each_node_may_have_in_flight {
+            if earlier_ticks_running < self.frames_each_node_may_have_in_flight() {
                 return Ok(WhetherATickOfTheBeatRuns::Runs);
             }
             self.ticks_skipped.fetch_add(1, Ordering::Relaxed);
@@ -490,8 +502,8 @@ impl GraphicsFramesInFlightBudgetOfOneProject {
     ) -> Result<Option<FrameHoldingANodeAtItsBudget>> {
         let mut holding_a_node_at_its_budget = None;
         for node in self.nodes_counted() {
-            let holding_this_node =
-                node.its_oldest_frame_holding_it_at(self.frames_each_node_may_have_in_flight, gpu)?;
+            let holding_this_node = node
+                .its_oldest_frame_holding_it_at(self.frames_each_node_may_have_in_flight(), gpu)?;
             holding_a_node_at_its_budget = holding_a_node_at_its_budget.or(holding_this_node);
         }
         Ok(holding_a_node_at_its_budget)
