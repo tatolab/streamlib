@@ -451,9 +451,9 @@ fn give_up_the_write_of(producer: &HelperDeclaringPrograms, never_drawn: &FrameT
     never_drawn.finish();
 }
 
-/// A 60 Hz reader over a 15 Hz producer one of whose pictures failed names the
-/// retired frame on each tick until the next is handed over: no tick is
-/// refused, each draws the version before, and then the next.
+/// On a live beat a 60 Hz reader over a 15 Hz producer one of whose pictures
+/// failed names the retired frame on each tick until the next is handed over:
+/// no tick is refused, each draws the version before, and then the next.
 ///
 /// Red with a retired frame refused though the slot holds the version before:
 /// the reader's node loses all four ticks.
@@ -488,6 +488,39 @@ fn a_fast_reader_draws_the_version_before_while_it_names_one_that_failed() {
     for _ in 0..READER_TICKS_TO_EACH_PRODUCED_FRAME {
         assert_eq!(the_version_drawn_naming(&next.frame), 3);
     }
+}
+
+/// A reader naming a retired frame reads the version it awaited, once that one
+/// is complete, not the older one it read last.
+///
+/// Red with only the version read last looked at: the tick draws the first
+/// version again.
+#[test]
+fn a_reader_naming_a_retired_frame_moves_on_to_the_version_it_awaited() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let sandbox = GpuContextLimitedAccess::new(gpu);
+    let producer = HelperDeclaringPrograms::of_the_node_over("failing_third", sandbox.clone());
+    let helper = HelperDeclaringPrograms::of_the_node_over("moving_on_past_it", sandbox);
+    let _seen = picture_whose_writes_signal(&helper.sandbox, "awaited-picture-seen");
+    let reader = an_inverting_reader_into(&helper, "awaited-picture-seen");
+    let mut tick = 0;
+    let mut the_version_drawn_naming = |frame: &EscalateResponseGpuPoolSlotFrame| {
+        tick += 1;
+        helper.tick_ran(&naming_as_it_is_ready(&reader, tick, frame));
+        read_until_no_list_runs(&helper);
+        version_whose_inverse_is(helper.pixels_of("awaited-picture-seen")[0])
+    };
+    let first = a_camera_frame_painted(&producer, painted_as_the_version(1));
+    read_until_no_list_runs(&producer);
+    assert_eq!(the_version_drawn_naming(&first), 1);
+
+    let awaited = FrameTheGpuStillWrites::painted_as(&producer, 2);
+    assert_eq!(the_version_drawn_naming(&awaited.frame), 1);
+    awaited.finish();
+    let failed = FrameTheGpuStillWrites::painted_as(&producer, 3);
+    give_up_the_write_of(&producer, &failed);
+    assert_eq!(the_version_drawn_naming(&failed.frame), 2);
 }
 
 /// A retired frame is refused by name where the slot naming it as it is ready
@@ -574,6 +607,45 @@ fn a_frame_of_another_rate_is_read_as_named_behind_the_step_barrier() {
     assert_eq!(
         version_whose_inverse_is(helper.pixels_of("stepped-seen")[0]),
         2
+    );
+}
+
+/// Behind the step barrier a retired frame of another rate is refused by name,
+/// though the slot holds the version before: a stepped project waits for each
+/// picture it names, and an older one drawn in its place would pass for it. The
+/// next picture is read.
+///
+/// Red with the barrier not asked after: the tick draws the version before.
+#[test]
+fn a_retired_frame_of_another_rate_is_refused_behind_the_step_barrier() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    gpu.graphics_frames_in_flight_budget()
+        .follow_the_project_clock(a_stepped_clock_with_on_its_beat(&[]));
+    let sandbox = GpuContextLimitedAccess::new(gpu);
+    let producer = HelperDeclaringPrograms::of_the_node_over("failing_step", sandbox.clone());
+    let helper = HelperDeclaringPrograms::of_the_node_over("refused_step", sandbox);
+    let _seen = picture_whose_writes_signal(&helper.sandbox, "failed-step-seen");
+    let reader = an_inverting_reader_into(&helper, "failed-step-seen");
+    let first = a_camera_frame_painted(&producer, painted_as_the_version(1));
+    helper.tick_ran(&naming_as_it_is_ready(&reader, 1, &first));
+    read_until_no_list_runs(&helper);
+
+    let failed = FrameTheGpuStillWrites::painted_as(&producer, 2);
+    give_up_the_write_of(&producer, &failed);
+    let naming_the_failed_one = helper.tick(&naming_as_it_is_ready(&reader, 2, &failed.frame));
+    assert_eq!(
+        refusal_of(&naming_the_failed_one),
+        Some(FrameProgramTickRefusal::ImportedFrameRetired)
+    );
+
+    let next = FrameTheGpuStillWrites::painted_as(&producer, 3);
+    next.finish();
+    helper.tick_ran(&naming_as_it_is_ready(&reader, 3, &next.frame));
+    read_until_no_list_runs(&helper);
+    assert_eq!(
+        version_whose_inverse_is(helper.pixels_of("failed-step-seen")[0]),
+        3
     );
 }
 

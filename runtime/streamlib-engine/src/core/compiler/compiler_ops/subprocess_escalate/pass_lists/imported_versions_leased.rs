@@ -16,18 +16,12 @@
 //! names, but for a frame named ready-or-previous, as below.
 //!
 //! A frame a delta marks ready-or-previous comes from a node on another rate,
-//! so the tick has nothing to wait for it with: while the GPU still writes it,
-//! the tick reads the version the slot read before instead, and the frame is
-//! leased as the one the slot awaits. The next tick to find the awaited
-//! version complete reads it. A version named while an earlier one is still
-//! awaited is not leased yet, so the slot always comes to a version that
-//! completes, however fast its producer names newer ones. A tick behind the
-//! step barrier reads what it names, so a stepped clock draws the same pictures
-//! every time. An awaited version retired as its write never comes is awaited no
-//! more, and the slot awaits the one the tick names instead. A frame named
-//! ready-or-previous that is itself retired is passed over for the version the
-//! slot holds from before, behind the step barrier too: its reader goes on
-//! naming it until the producer hands over the next.
+//! so the tick has nothing to wait for it with, and the slot goes on reading
+//! the version before while it awaits one the GPU still writes. It awaits one
+//! at a time, so it always comes to a version that completes, however fast its
+//! producer names newer ones. A tick behind the step barrier reads what it
+//! names or is refused: a stepped clock draws the same pictures every time,
+//! and no older one passes for the one it waited for.
 //!
 //! A program a released registration invalidates lets go of its leases
 //! lazily: at its next delta, which finds it invalidated or installs the
@@ -85,8 +79,9 @@ pub(super) struct ImportedVersionsLeasedByEachSlot {
 impl ImportedVersionsLeasedByEachSlot {
     /// The version the import at `import` reads this tick, as
     /// [`Self::version_read_unless_retired`] picks it, but for a frame named
-    /// ready-or-previous that is retired: its tick reads the version the slot
-    /// holds from before, and is refused only where it holds none.
+    /// ready-or-previous that is retired: free of the step barrier, its tick
+    /// reads the version the slot holds from before, and is refused only where
+    /// it holds none.
     pub(super) fn version_read(
         &self,
         sandbox: &GpuContextLimitedAccess,
@@ -95,7 +90,9 @@ impl ImportedVersionsLeasedByEachSlot {
         expected: &ResourceKnownAtDeclaration,
     ) -> Result<ImportedVersionReadByOneSlot, FrameProgramTickRefusal> {
         match self.version_read_unless_retired(sandbox, import, named, expected) {
-            Err(FrameProgramTickRefusal::ImportedFrameRetired) if named.ready_or_previous != 0 => {
+            Err(FrameProgramTickRefusal::ImportedFrameRetired)
+                if may_read_the_version_before(sandbox, named) =>
+            {
                 self.version_held_from_before(sandbox, import, named)
                     .ok_or(FrameProgramTickRefusal::ImportedFrameRetired)
             }
@@ -114,15 +111,15 @@ impl ImportedVersionsLeasedByEachSlot {
     ) -> Option<ImportedVersionReadByOneSlot> {
         let leased = self.by_import.get(import)?.as_ref()?;
         let awaited = version_still_awaited(sandbox, leased)
-            .filter(|awaited| !names_the_same_frame(&awaited.version.named, &named));
+            .filter(|still| !names_the_same_frame(&still.awaited.version.named, &named));
         let held = match awaited {
-            Some(awaited) if is_complete(&awaited.its_writes) => ImportedVersionReadByOneSlot {
-                read: awaited.version.clone(),
+            Some(still) if still.is_complete => ImportedVersionReadByOneSlot {
+                read: still.awaited.version.clone(),
                 awaited: None,
             },
-            awaited => ImportedVersionReadByOneSlot {
+            still => ImportedVersionReadByOneSlot {
                 read: leased.read.clone(),
-                awaited: awaited.cloned(),
+                awaited: still.map(|still| still.awaited.clone()),
             },
         };
         (held.read.named.pool == named.pool
@@ -153,7 +150,7 @@ impl ImportedVersionsLeasedByEachSlot {
             let already_leased = leased
                 .map(|leased| &leased.read)
                 .into_iter()
-                .chain(awaited_before.map(|awaited| &awaited.version))
+                .chain(awaited_before.map(|still| &still.awaited.version))
                 .find(|version| names_the_same_frame(&version.named, &named));
             match already_leased {
                 Some(version)
@@ -178,13 +175,8 @@ impl ImportedVersionsLeasedByEachSlot {
                 awaited: None,
             })
         };
-        let named_as_it_is_ready_or_the_previous = named.ready_or_previous != 0
-            && !sandbox
-                .host_inner()
-                .graphics_frames_in_flight_budget()
-                .holds_the_next_step_rather_than_drop();
         let Some(leased) = leased.filter(|leased| {
-            named_as_it_is_ready_or_the_previous
+            may_read_the_version_before(sandbox, named)
                 && leased.read.named.pool == named.pool
                 && !names_the_same_frame(&leased.read.named, &named)
                 && frame_id_still_published(sandbox, leased.read.named).is_ok()
@@ -207,7 +199,10 @@ impl ImportedVersionsLeasedByEachSlot {
             })
         };
         Ok(match awaited_before {
-            Some(awaited) if is_complete(&awaited.its_writes) => {
+            Some(VersionStillAwaited {
+                awaited,
+                is_complete: true,
+            }) => {
                 if names_the_same_frame(&awaited.version.named, &named) {
                     return read_as_named();
                 }
@@ -248,16 +243,42 @@ impl ImportedVersionsLeasedByEachSlot {
     }
 }
 
+/// Whether a tick may read the version before the frame `named` names: where
+/// it is named ready-or-previous, on a clock free of the step barrier.
+fn may_read_the_version_before(
+    sandbox: &GpuContextLimitedAccess,
+    named: FrameProgramDeltaImportedSlot,
+) -> bool {
+    named.ready_or_previous != 0
+        && !sandbox
+            .host_inner()
+            .graphics_frames_in_flight_budget()
+            .holds_the_next_step_rather_than_drop()
+}
+
+/// The version a slot still awaits, and whether its writes were complete at
+/// the one look a tick takes: one still running then may be retired and
+/// signaled right after, so the tick goes by that look throughout.
+#[derive(Clone, Copy)]
+struct VersionStillAwaited<'leased> {
+    awaited: &'leased ImportedVersionAwaited,
+    is_complete: bool,
+}
+
 /// The version `leased` awaits. One whose write never came is retired before
 /// its value is signaled, so once that is reached nothing is left to await.
 fn version_still_awaited<'leased>(
     sandbox: &GpuContextLimitedAccess,
     leased: &'leased ImportedVersionReadByOneSlot,
-) -> Option<&'leased ImportedVersionAwaited> {
-    leased.awaited.as_ref().filter(|awaited| {
-        !is_complete(&awaited.its_writes)
-            || frame_id_still_published(sandbox, awaited.version.named).is_ok()
-    })
+) -> Option<VersionStillAwaited<'leased>> {
+    let awaited = leased.awaited.as_ref()?;
+    let is_complete = is_complete(&awaited.its_writes);
+    (!is_complete || frame_id_still_published(sandbox, awaited.version.named).is_ok()).then_some(
+        VersionStillAwaited {
+            awaited,
+            is_complete,
+        },
+    )
 }
 
 /// Whether `one` and `other` name one frame, however each may be read.

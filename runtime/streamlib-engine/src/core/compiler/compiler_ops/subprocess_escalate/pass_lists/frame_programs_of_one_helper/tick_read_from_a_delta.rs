@@ -24,8 +24,8 @@ use crate::iceoryx2::{FrameProgramDelta, FrameProgramDeltaImportedSlot, FramePro
 /// follows one; for a selector's choice past its candidates; for a draw's
 /// viewport and scissor [`why_a_viewport_and_scissor_are_refused`] refuses
 /// over its render area; for an imported frame no claim table here
-/// publishes, one retired since where the slot insists on it or holds none
-/// from before, one its producer has since rehanded, or one of a kind, format
+/// publishes, one retired since where the slot may read none from before in
+/// its place, one its producer has since rehanded, or one of a kind, format
 /// or usage other than its slot's; and for an extent the program cannot follow,
 /// which the tick carries for [`run_one_tick`](super::run_one_tick) to follow.
 ///
