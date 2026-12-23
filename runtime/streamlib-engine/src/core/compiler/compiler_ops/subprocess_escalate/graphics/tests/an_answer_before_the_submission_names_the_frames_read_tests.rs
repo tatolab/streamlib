@@ -50,10 +50,12 @@ struct ReaderAcrossRatesOnTheBeat {
 
 impl ReaderAcrossRatesOnTheBeat {
     /// The two members, each ticked twice, the reader over the camera's first
-    /// frame. The GPU's budget follows no clock here, so a frame not ready is
-    /// read as on a free clock.
+    /// frame.
     fn having_read_a_first_frame() -> Self {
-        let project = ProjectWithNodesOnTheBeat::stepping(&[("a_reading", 0), ("b_held", 0)]);
+        let project = ProjectWithNodesOnTheBeat::stepping_on_a_gpu_that_waits_for_no_frame(&[
+            ("a_reading", 0),
+            ("b_held", 0),
+        ]);
         let live_service = LiveSurfaceShareServiceForATest::wired_into(&project.gpu);
         let held = MemberOnTheBeat::of("b_held", &project);
         let (helper, worker) = a_helper_and_its_worker("a_reading", &project, |tick| tick);
