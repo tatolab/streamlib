@@ -7,6 +7,8 @@ and nothing is handed on until it is ready."""
 
 from __future__ import annotations
 
+import importlib
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -14,11 +16,13 @@ from typing import Any
 import PyOpenColorIO as OCIO
 import pytest
 
+import tatolab.sdk
 from tatolab.sdk.color_config import STUDIO_CONFIG
 
 from tatolab.sdk import FrameProgramRefused, ocio_gpu
 from tatolab.sdk._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
 
+import core_nodes
 from core_nodes import color_grade, output_transform
 from core_nodes.output_transform import DEFAULT_DISPLAY, DEFAULT_VIEW, OutputTransform, display_view_transform
 from test_color_grade import (
@@ -173,6 +177,15 @@ class RecordingProgram:
     def exported(self, ring: NamingTextureRing) -> "str | None":
         assert ring is self.declarations[-1].ring
         return self.exported_texture
+
+
+class DrawnInto:
+    """A texture handed on, as `TextureToWrite.of_texture` reads one."""
+
+    surface_id, format = "drawn-into", "rgba8_unorm"
+
+    def __init__(self, width: int, height: int) -> None:
+        self.width, self.height = width, height
 
 
 class RequestingGpu(RecordingGpu):
@@ -353,11 +366,10 @@ def test_a_refused_frame_has_its_program_declared_again_and_a_dropped_one_does_n
     assert len(running_node.displayed.writes) == 3, "neither raised frame hands anything on"
 
 
-def test_a_picture_the_gpu_still_writes_hands_on_the_one_before_it_under_its_own_time_then_is_named_again(
-    running_node,
-):
-    """Mental-revert: write under the timestamp of the picture named, and the first picture goes
-    out again as of 200; do not name a skipped picture again, and the second is never drawn."""
+def test_a_picture_the_gpu_still_writes_goes_out_in_the_next_run_and_the_one_before_it_not_again(running_node):
+    """Mental-revert: hand on the picture before again, and two go out as of 100, which an encoder
+    sends as two frames of one time; do not name a skipped picture again, and the second is never
+    drawn."""
     running_node.one_frame("ACEScg")
     running_node.gpu.build_them_all()
     running_node.one_frame("ACEScg", surface_id="light-1", timestamp_ns=100)
@@ -365,13 +377,25 @@ def test_a_picture_the_gpu_still_writes_hands_on_the_one_before_it_under_its_own
 
     program.still_written_by_the_gpu = {"light-2"}
     running_node.one_frame("ACEScg", surface_id="light-2", timestamp_ns=200)
+    assert [timestamp for _, timestamp in running_node.displayed.writes] == [100]
     program.still_written_by_the_gpu = set()
     running_node.one_run()
     running_node.one_run()
 
     assert [picture for picture, _, _ in the_drawn_pictures(running_node)] == ["light-1", "light-1", "light-2"]
-    assert [timestamp for _, timestamp in running_node.displayed.writes] == [100, 100, 200]
+    assert [timestamp for _, timestamp in running_node.displayed.writes] == [100, 200]
     assert len(program.declarations) == 1
+
+
+def test_a_picture_named_anew_goes_out_each_time_though_it_was_read_before(running_node):
+    """Mental-revert: hand on nothing whenever the picture read is the one read last, and a node
+    writing one picture over and over is shown once."""
+    running_node.one_frame("ACEScg")
+    running_node.gpu.build_them_all()
+    running_node.one_frame("ACEScg", surface_id="light-1", timestamp_ns=100)
+    running_node.one_frame("ACEScg", surface_id="light-1", timestamp_ns=200)
+
+    assert [timestamp for _, timestamp in running_node.displayed.writes] == [100, 200]
 
 
 def test_a_newer_picture_takes_the_place_of_one_the_gpu_had_yet_to_finish(running_node):
@@ -385,22 +409,76 @@ def test_a_newer_picture_takes_the_place_of_one_the_gpu_had_yet_to_finish(runnin
     running_node.one_frame("ACEScg", surface_id="light-3", timestamp_ns=300)
     running_node.one_run()
 
-    assert [timestamp for _, timestamp in running_node.displayed.writes] == [100, 100, 300]
+    assert [timestamp for _, timestamp in running_node.displayed.writes] == [100, 300]
 
 
-def test_it_runs_on_an_sdk_that_never_names_a_picture_again(
-    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
-):
-    """The SDK is in the project's venv and may be older than the node.
-
-    Mental-revert: call `frame_to_draw` without looking for it, and the node raises as it is made."""
-    monkeypatch.delattr(ocio_gpu.TransformsDrawnFromTheFrame, "frame_to_draw")
-    running_node = request.getfixturevalue("running_node")
+def test_a_picture_the_program_cannot_take_is_not_named_again_and_a_dropped_one_is(running_node):
+    """Mental-revert: forget the picture on a refusal of the program only, and the run after a
+    `ValueError` fails on the same picture; forget it on a drop too, and the third never goes
+    out."""
     running_node.one_frame("ACEScg")
     running_node.gpu.build_them_all()
-    running_node.one_frame("ACEScg")
+    running_node.one_frame("ACEScg", surface_id="light-1", timestamp_ns=100)
+    (program,) = running_node.gpu.programs.values()
+    program.raises_next = ValueError("light-2 is not a pooled frame")
+    with pytest.raises(ValueError):
+        running_node.one_frame("ACEScg", surface_id="light-2", timestamp_ns=200)
+    running_node.one_run()
+    assert [timestamp for _, timestamp in running_node.displayed.writes] == [100]
 
-    assert [timestamp for _, timestamp in running_node.displayed.writes] == [7]
+    program.raises_next = FrameDropped("two frames are on the GPU")
+    with pytest.raises(FrameDropped):
+        running_node.one_frame("ACEScg", surface_id="light-3", timestamp_ns=300)
+    running_node.one_run()
+    assert [timestamp for _, timestamp in running_node.displayed.writes] == [100, 300]
+
+
+def test_it_imports_on_an_sdk_with_no_class_for_a_refused_program(monkeypatch: pytest.MonkeyPatch):
+    """The SDK is in the project's venv and may be older than the nodes.
+
+    Mental-revert: import `FrameProgramRefused` from `tatolab.sdk`, and the node cannot be imported
+    there."""
+    monkeypatch.delattr(tatolab.sdk, "FrameProgramRefused")
+    for name in ("_pictures_named_for_one_import", "output_transform"):
+        module = importlib.import_module(f"core_nodes.{name}")
+        # Both put back as they were once the test is done.
+        monkeypatch.setattr(core_nodes, name, module)
+        monkeypatch.delitem(sys.modules, module.__name__)
+
+    imported = importlib.import_module("core_nodes.output_transform")
+
+    assert imported is not output_transform
+    assert imported.OutputTransform is not None
+    assert imported.FrameProgramRefused is RuntimeError
+
+
+def test_the_draw_an_older_output_transform_calls_draws_every_picture_as_it_is_handed_it():
+    """The Core Nodes a runtime ships may be older than the project's SDK, and name no picture
+    again.
+
+    Mental-revert: have the SDK's `draw_through_the_display_view` run a frame program, and a picture
+    the GPU still writes, with none after it, never goes out."""
+    gpu, displayed = RequestingGpu(), RecordingOutputPin()
+    transforms = ocio_gpu.TransformsDrawnFromTheFrame("Output transform", "rgba8_unorm", "output-transform")
+    frame_ctx = SimpleNamespace(
+        gpu_limited_access=gpu,
+        report_timing=lambda name, ms: None,
+        report_not_ready=lambda why: None,
+        report_ready=lambda: None,
+    )
+    config = OCIO.Config.CreateFromFile(STUDIO_CONFIG)
+    ring = SimpleNamespace(next_texture_for_this_frame=lambda gpu, width, height: DrawnInto(width, height))
+    for number in range(3):
+        frame = SimpleNamespace(
+            surface_id=f"light-{number}", width=64, height=36, timestamp_ns=number, color=SimpleNamespace(range=None)
+        )
+        transforms.draw_through_the_display_view(
+            frame_ctx, frame, "ACEScg", (DEFAULT_DISPLAY, DEFAULT_VIEW), ("studio", config), ring, displayed
+        )
+        gpu.build_them_all()
+
+    assert [timestamp for _, timestamp in displayed.writes] == [1, 2]
+    assert gpu.programs == {}
 
 
 def test_draw_takes_the_texture_to_draw_into_and_the_name_its_gpu_time_is_reported_under():

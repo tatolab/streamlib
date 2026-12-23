@@ -61,7 +61,7 @@ def DisplayViewOfAViewer(
         displayed.write(frame, timestamp_ns=frame.timestamp_ns)
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
-        frame = transforms.frame_to_draw(picture.read())
+        frame = transforms._frame_to_draw(picture.read())
         if frame is None:
             return
         space = frame.color.space
@@ -76,7 +76,7 @@ def DisplayViewOfAViewer(
         if ocio_gpu.is_display_color(followed_config[1], space):
             hand_on_unchanged(frame_ctx, frame)
             return
-        transforms.draw_through_the_display_view(
+        transforms._draw_through_the_display_view_by_the_program(
             frame_ctx, frame, space, (display.get(), view.get()), followed_config, output_ring, displayed
         )
 

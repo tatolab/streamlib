@@ -16,7 +16,7 @@ from tatolab.sdk import ocio_gpu
 from tatolab.sdk.color_config import DEFAULT_DISPLAY, DEFAULT_VIEW
 
 from test_color_grade import NamingTextureRing, PictureInputPin, RecordingOutputPin, ValueInput
-from test_output_transform import RequestingGpu
+from test_output_transform import RecordingFrame, RequestingGpu
 
 
 @pytest.fixture
@@ -82,7 +82,7 @@ def test_a_viewer_follows_its_picture_to_another_format(running_view: SimpleName
 
 def test_a_viewer_shows_a_picture_the_gpu_had_yet_to_finish_in_its_next_run(running_view: SimpleNamespace):
     """Mental-revert: have the viewer return where nothing newer arrived, and the second picture
-    is never shown."""
+    is never shown; hand on the picture before it again, and two go out as of 10."""
     running_view.one_frame("half-1", "rgba16_float", 10)
     (program,) = running_view.gpu.programs.values()
     program.still_written_by_the_gpu = {"half-2"}
@@ -90,4 +90,31 @@ def test_a_viewer_shows_a_picture_the_gpu_had_yet_to_finish_in_its_next_run(runn
     program.still_written_by_the_gpu = set()
     running_view.one_run()
 
-    assert [timestamp for _, timestamp in running_view.displayed.writes] == [10, 10, 20]
+    assert [timestamp for _, timestamp in running_view.displayed.writes] == [10, 20]
+
+
+def test_a_viewer_names_no_picture_again_the_program_cannot_take(running_view: SimpleNamespace):
+    """Mental-revert: forget the picture on a refusal of the program only, and the run after it
+    fails on the same picture."""
+    running_view.one_frame("half-1", "rgba16_float", 10)
+    (program,) = running_view.gpu.programs.values()
+    program.raises_next = ValueError("half-2 is not a pooled frame")
+    with pytest.raises(ValueError):
+        running_view.one_frame("half-2", "rgba16_float", 20)
+    running_view.one_run()
+
+    assert [timestamp for _, timestamp in running_view.displayed.writes] == [10]
+
+
+def test_a_viewer_on_a_runtime_whose_frame_does_not_say_what_it_read_shows_the_picture_named(
+    running_view: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+):
+    """The SDK is the project's own and may be newer than the runtime.
+
+    Mental-revert: ask every frame what it read, and the viewer fails on each picture."""
+    monkeypatch.delattr(RecordingFrame, "surface_id_read_by")
+    running_view.one_frame("half-1", "rgba16_float", 10)
+    running_view.one_frame("half-2", "rgba16_float", 20)
+    running_view.one_run()
+
+    assert [timestamp for _, timestamp in running_view.displayed.writes] == [10, 20]

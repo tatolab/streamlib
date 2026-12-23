@@ -650,9 +650,9 @@ class TransformsDrawnFromTheFrame:
     not built again each frame; and whether the node hands anything on, said once each time that
     changes. Every picture is read as premultiplied by its alpha.
 
-    What `draw_through_the_display_view` draws is one frame program, named by `label`, declared for
-    the transform and the picture's format: a frame names its picture and its size alone, and a new
-    transform or format declares the program again."""
+    What a viewer draws through the display's view is one frame program, named by `label`, declared
+    for the transform and the picture's format: a frame names its picture and its size alone, and a
+    new transform or format declares the program again."""
 
     def __init__(self, node_title: str, output_format: str, label: str, most_kept: int = 4) -> None:
         self._node_title = node_title
@@ -680,6 +680,8 @@ class TransformsDrawnFromTheFrame:
         # The timestamp of each picture the program was named since the one it read last, itself
         # among them, by its surface id, oldest first.
         self._timestamps_ns_named: "dict[str, int]" = {}
+        # The picture the program read last, by its surface id.
+        self._read_last: "str | None" = None
         # The newest picture named, held while the program has not read it.
         self._named_and_not_read: Any = None
 
@@ -740,7 +742,7 @@ class TransformsDrawnFromTheFrame:
         self.report_why_nothing_is_handed_on(frame_ctx, None)
         return kept
 
-    def frame_to_draw(self, newest: Any) -> Any:
+    def _frame_to_draw(self, newest: Any) -> Any:
         """The picture a run draws: `newest`, the one it read from its input, or where nothing
         newer arrived, the one named before that the program did not read, the GPU having yet to
         finish it or the frame having been dropped; `None` with neither."""
@@ -762,11 +764,43 @@ class TransformsDrawnFromTheFrame:
         """Draw `frame`, read as in `space`, to the display through the view `display_view`
         names, `(display, view)`, in the followed config `(known_by, config)`, into the next
         texture of `output_ring`, and write it to `output` in the display's color once its
-        transform is ready: what Output transform hands on.
+        transform is ready: what Output transform hands on."""
+        ready = self._ready_through_the_display_view(frame_ctx, frame, space, display_view, followed_config)
+        if ready is None:
+            return
+        target = output_ring.next_texture_for_this_frame(frame_ctx.gpu_limited_access, frame.width, frame.height)
+        self.draw(frame_ctx, ready, frame, target, self.timing)
+        self.hand_on(output, target, display_color(followed_config[1], *display_view), frame.timestamp_ns)
 
-        A `frame` of a node on another rate that the GPU still writes is not waited for: the
-        picture before it is drawn and written with its own timestamp, and `frame_to_draw` answers
-        `frame` again."""
+    def _draw_through_the_display_view_by_the_program(
+        self,
+        frame_ctx: Any,
+        frame: Any,
+        space: str,
+        display_view: "tuple[str, str]",
+        followed_config: "tuple[Any, Any]",
+        output_ring: Any,
+        output: Any,
+    ) -> None:
+        """As `draw_through_the_display_view`, by the frame program. A `frame` of a node on another
+        rate that the GPU still writes is not waited for: the picture before it is drawn, written
+        with its own timestamp unless it was before, and `_frame_to_draw` answers `frame` again."""
+        ready = self._ready_through_the_display_view(frame_ctx, frame, space, display_view, followed_config)
+        if ready is None:
+            return
+        drawn = self._draw_by_the_program(frame_ctx, ready, frame, output_ring)
+        if drawn is not None:
+            self.hand_on(output, drawn[0], display_color(followed_config[1], *display_view), drawn[1])
+
+    def _ready_through_the_display_view(
+        self,
+        frame_ctx: Any,
+        frame: Any,
+        space: str,
+        display_view: "tuple[str, str]",
+        followed_config: "tuple[Any, Any]",
+    ) -> "RequestedOcioTransform | None":
+        """The transform `frame` is drawn through, read as in `space`, once it is ready."""
         display, view = display_view
         config_known_by, config = followed_config
         ready = self.ready_transform(
@@ -781,10 +815,7 @@ class TransformsDrawnFromTheFrame:
             ),
             f"its transform to {display} through {view} is still being built",
         )
-        if ready is None:
-            return
-        drawn, timestamp_ns = self._draw_by_the_program(frame_ctx, ready[0], frame, output_ring)
-        self.hand_on(output, drawn, display_color(config, display, view), timestamp_ns)
+        return None if ready is None else ready[0]
 
     def draw(self, frame_ctx: Any, transform: RequestedOcioTransform, frame: Any, target: Any, timing: str) -> None:
         """Draw `frame` through `transform` into `target`, reporting as `timing` the GPU's time on
@@ -800,31 +831,45 @@ class TransformsDrawnFromTheFrame:
 
     def _draw_by_the_program(
         self, frame_ctx: Any, transform: RequestedOcioTransform, frame: Any, output_ring: Any
-    ) -> "tuple[Any, int]":
+    ) -> "tuple[Any, int] | None":
         """Draw `frame`, or the picture before it while the GPU has yet to finish `frame`, through
         `transform` into the next texture of `output_ring`, at the frame's size, and answer that
-        texture and the timestamp of the picture drawn, reporting as `timing` the GPU's time on
-        each of these draws whose times arrived with it."""
+        texture and the timestamp of the picture drawn, or `None` for the picture before it drawn
+        already, reporting as `timing` the GPU's time on each of these draws whose times arrived
+        with it. The frame of a runtime older than this SDK may not say what it read, and is taken
+        to have read `frame`."""
         if self._program is None:
             self._program = frame_ctx.gpu_limited_access.frame_program(self._label)
         program = self._program
         extent = (frame.width, frame.height)
         if not self._is_declared_for(transform, frame.format, output_ring):
             self._declare(transform, frame.format, output_ring, extent)
+        # Taken out first, so a slot its pool reuses is named last again.
+        self._timestamps_ns_named.pop(frame.surface_id, None)
         self._timestamps_ns_named[frame.surface_id] = frame.timestamp_ns
         self._named_and_not_read = frame
         try:
             with program.frame() as this_frame:
                 this_frame.set_extent(*extent)
                 this_frame.import_frame(self._picture_imported, frame.surface_id)
-        except FrameProgramRefused:
-            # A program the engine invalidated is refused every frame until it is declared again.
-            self._declared_for = None
+        except Exception as failure:
+            # Naming a picture the program cannot take again would fail every run. A frame dropped
+            # at the frames-in-flight budget is no `Exception`, so its picture is named again.
             self._named_and_not_read = None
+            if isinstance(failure, FrameProgramRefused):
+                # A program the engine invalidated is refused every frame until it is declared again.
+                self._declared_for = None
             raise
-        read = this_frame.surface_id_read_by(self._picture_imported) or frame.surface_id
-        if read == frame.surface_id:
+        named = frame.surface_id
+        says_what_it_read = getattr(this_frame, "surface_id_read_by", None)
+        read = named if says_what_it_read is None else says_what_it_read(self._picture_imported)
+        if read is None:
             self._named_and_not_read = None
+            raise RuntimeError("a frame that ran read no picture for its import")
+        if read == named:
+            self._named_and_not_read = None
+        is_read_again = read != named and read == self._read_last
+        self._read_last = read
         for earlier in list(self._timestamps_ns_named):
             if earlier == read:
                 break
@@ -833,7 +878,7 @@ class TransformsDrawnFromTheFrame:
             frame_ctx.report_timing(
                 self.timing, sum(milliseconds for _, milliseconds in completed.gpu_time_of_each_pass)
             )
-        return program.exported(output_ring), self._timestamps_ns_named[read]
+        return None if is_read_again else (program.exported(output_ring), self._timestamps_ns_named[read])
 
     def _is_declared_for(self, transform: RequestedOcioTransform, picture_format: str, output_ring: Any) -> bool:
         if self._declared_for is None:
