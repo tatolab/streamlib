@@ -21,13 +21,14 @@ use super::a_tensor_rewritten_while_a_batch_reads_it_tests::a_rewrite_ordered;
 use super::batches_held_back_under_test::{
     A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, drawing_into, kernels_drawing_frames,
 };
+use super::textures_acquired_under_test::{
+    ANOTHER_HELPERS_PROCESS_ID, a_texture_acquired_by_the_helper,
+};
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::surface_bound_kernel_binding::{
     ResolvedSurfaceBoundKernelBinding, transition_bound_kernel_inputs_into_descriptor_layouts,
 };
-use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateRequestAcquireTexture, EscalateStorageBufferRewrite,
-};
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateStorageBufferRewrite;
 use crate::core::context::gpu_context::one_pass_over_a_surface_test_fixture::OnePassOverASurface;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
     HasAReservedWriteSubmitted, SurfaceCompletionReserved, SurfaceCompletionTimeline,
@@ -460,26 +461,8 @@ fn no_value_is_reserved_on_a_texture_a_helper_may_write_itself() {
     }
     let service = LiveSurfaceShareServiceForATest::wired_into(gpu);
     let registry = EscalateHandleRegistry::new();
-    let acquired = answered(
-        &sandbox,
-        &registry,
-        EscalateRequest::AcquireTexture(EscalateRequestAcquireTexture {
-            request_id: "acquired".to_string(),
-            width: 64,
-            height: 64,
-            depth: None,
-            mip_level_count: None,
-            texture_shape: None,
-            format: TextureFormat::Rgba8Unorm.wire_name().to_string(),
-            node_output_pool: None,
-            copied_into_by_a_frame_program: false,
-            stays_in_the_node: false,
-            usage: vec!["render_attachment".to_string(), "copy_src".to_string()],
-        }),
-    );
-    let EscalateResponse::Ok(acquired) = acquired else {
-        panic!("acquire_texture was refused: {acquired:?}");
-    };
+    let acquired =
+        a_texture_acquired_by_the_helper(&sandbox, &registry, ANOTHER_HELPERS_PROCESS_ID);
     let submits_it = Arc::new(SubmitsTheReservedWrite {
         gpu: gpu.clone(),
         once: OnceAsked::ItIsLeft,
@@ -489,7 +472,7 @@ fn no_value_is_reserved_on_a_texture_a_helper_may_write_itself() {
     });
     let weakly = Arc::downgrade(&submits_it);
     let reserved = gpu
-        .producer_registered_texture_for_surface_id(&acquired.handle_id)
+        .producer_registered_texture_for_surface_id(&acquired)
         .expect("the acquired texture is registered")
         .completion_timeline()
         .expect("a texture crossing to a helper carries a completion timeline")

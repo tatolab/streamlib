@@ -767,6 +767,7 @@ pub(crate) fn spawn_host_for_graph_node(
             device_frames_on_the_projects_beat: None,
             render_submissions_of_the_node: None,
             project_clock_of_the_node: None,
+            process_id_of_the_helper: None,
             bytes_read_from_the_helper: Default::default(),
             works_on_the_gpu: Default::default(),
             frame_program_epochs: Arc::new(FrameProgramEpochsOfOneNode::of_the_node(

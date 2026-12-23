@@ -56,15 +56,15 @@ fn a_texture_without_a_pair_carries_only_its_iosurface() {
 }
 
 #[test]
-fn a_texture_states_whether_a_helper_acquired_it_to_write_or_nothing() {
+fn a_texture_states_whether_the_process_asking_acquired_it_to_write_or_nothing() {
     let stated_by = |stated: Option<serde_json::Value>| {
         let mut answer = texture_answer(false, false);
         if let Some(stated) = stated {
-            answer[crate::SURFACE_SHARE_A_HELPER_ACQUIRED_IT_TO_WRITE_FIELD] = stated;
+            answer[crate::SURFACE_SHARE_THE_PROCESS_ASKING_ACQUIRED_IT_TO_WRITE_FIELD] = stated;
         }
         CheckedOutTexture::from_check_out("slot-1#4", &answer, fresh_send_rights(1))
             .expect("a texture reads")
-            .a_helper_acquired_it_to_write
+            .the_process_asking_acquired_it_to_write
     };
     assert_eq!(stated_by(Some(true.into())), Some(true));
     assert_eq!(stated_by(Some(false.into())), Some(false));

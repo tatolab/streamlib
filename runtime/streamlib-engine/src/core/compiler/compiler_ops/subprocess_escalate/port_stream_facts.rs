@@ -59,6 +59,9 @@ pub(crate) struct WhatAHelperPlacedNodeReaches {
     /// The clock of the node's project, whose compile point compiles the node's frame program
     /// ticks while the node is on its beat; `None` for a helper no node's context spawned.
     pub(crate) project_clock_of_the_node: Option<Arc<crate::core::context::ProjectClock>>,
+    /// The process the node's helper runs in; `None` for one answered in this process, as a
+    /// test's is.
+    pub(crate) process_id_of_the_helper: Option<u32>,
     /// What the engine reads from the helper's process over all of its sockets.
     pub(crate) bytes_read_from_the_helper: Arc<BytesReadFromAHelperProcess>,
     /// Noted at the helper's first request of the GPU.

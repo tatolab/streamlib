@@ -234,10 +234,14 @@ pub trait EngineGpuOfTheSurfaces: Send + Sync {
         surface_id: &str,
     ) -> crate::core::error::Result<Option<streamlib_consumer_rhi::VulkanLayout>>;
 
-    /// Whether a helper process ever acquired the surface registered under
-    /// `surface_id` to write it; `None` where the engine holds no completion
-    /// timeline of it, so reserves no value on one.
-    fn whether_a_helper_acquired_the_surface_to_write(&self, _surface_id: &str) -> Option<bool> {
+    /// Whether the helper running in the process `process_id` acquired the
+    /// surface registered under `surface_id` to write it; `None` where the
+    /// engine holds no completion timeline of it, so reserves no value on one.
+    fn whether_the_process_acquired_the_surface_to_write(
+        &self,
+        _surface_id: &str,
+        _process_id: u32,
+    ) -> Option<bool> {
         None
     }
 
@@ -261,10 +265,14 @@ impl EngineGpuOfTheSurfaces for crate::core::context::GpuContext {
         )
     }
 
-    fn whether_a_helper_acquired_the_surface_to_write(&self, surface_id: &str) -> Option<bool> {
+    fn whether_the_process_acquired_the_surface_to_write(
+        &self,
+        surface_id: &str,
+        process_id: u32,
+    ) -> Option<bool> {
         self.producer_registered_texture_for_surface_id(surface_id)?
             .completion_timeline()
-            .map(|completion_timeline| completion_timeline.another_process_may_signal_it())
+            .map(|completion_timeline| completion_timeline.the_process_may_signal_it(process_id))
     }
 
     fn surface_share_id_a_viewer_reads_the_frame_through(

@@ -23,6 +23,7 @@ use super::frame_programs_on_the_beat_compiled_at_one_point_tests::{
 use super::retained_frame_program_under_test::{
     BLUE, BLUE_RGBA, GREEN, GREEN_RGBA, RED, a_delta_of, refusal_of,
 };
+use super::textures_acquired_under_test::ANOTHER_HELPERS_PROCESS_ID;
 use super::*;
 use crate::core::context::GpuContext;
 use crate::core::context::gpu_context::one_pass_over_a_surface_test_fixture::OnePassOverASurface;
@@ -287,7 +288,7 @@ fn a_program_released_once_its_tick_is_answered_is_submitted_anyway() {
 fn a_tick_no_value_is_reserved_for_is_answered_once_it_is_submitted() {
     let (_project, early, held) = two_members_of_one_compile();
     completion_timeline_of(early.helper.sandbox.host_inner(), &early.surface_id)
-        .note_another_process_may_signal_it();
+        .note_the_helper_process_may_signal_it(ANOTHER_HELPERS_PROCESS_ID);
     let ticked = tick_with_the_rest_held(&held, 3, || early.tick_on_its_thread(3, GREEN), || ());
     assert!(
         !ticked.while_the_rest_was_held,

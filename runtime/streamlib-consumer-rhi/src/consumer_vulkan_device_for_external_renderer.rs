@@ -235,15 +235,15 @@ impl ConsumerVulkanDeviceForExternalRenderer {
     /// Import a node output texture checked out over surface-share as a
     /// render target, joining its timeline pair: on Linux its memory crossed
     /// as a DMA-BUF or OPAQUE_FD, on macOS as an IOSurface. Refused for a
-    /// texture no helper process acquired to write.
+    /// texture this process did not acquire to write.
     pub fn import_node_output_texture_as_render_target(
         &self,
         surface_id: &str,
         checked_out: CheckedOutTexture,
     ) -> Result<ExternalRendererRenderTarget> {
-        refuse_a_target_no_helper_acquired_to_write(
+        refuse_a_target_this_process_did_not_acquire_to_write(
             surface_id,
-            checked_out.a_helper_acquired_it_to_write,
+            checked_out.the_process_asking_acquired_it_to_write,
         )?;
         let format =
             TextureFormat::from_wire_name(&checked_out.format_wire_name).ok_or_else(|| {
@@ -603,14 +603,15 @@ impl ExternalRendererFrame<'_> {
     }
 }
 
-/// Refuse a texture no helper process acquired to write: its producer may have
-/// reserved the completion value this renderer's frame would signal. One whose
-/// answer states nothing comes from a service that reserves none.
-fn refuse_a_target_no_helper_acquired_to_write(
+/// Refuse a texture this process did not acquire to write: its producer may
+/// have reserved the completion value this renderer's frame would signal, or
+/// signal it from a renderer of its own. One whose answer states nothing comes
+/// from a service that reserves none.
+fn refuse_a_target_this_process_did_not_acquire_to_write(
     surface_id: &str,
-    a_helper_acquired_it_to_write: Option<bool>,
+    the_process_asking_acquired_it_to_write: Option<bool>,
 ) -> Result<()> {
-    if a_helper_acquired_it_to_write != Some(false) {
+    if the_process_asking_acquired_it_to_write != Some(false) {
         return Ok(());
     }
     Err(ConsumerRhiError::Gpu(format!(
@@ -721,7 +722,7 @@ mod tests {
             allocation_byte_size: 4096,
             current_image_layout: 0,
             vk_image_usage_flags: vk::ImageUsageFlags::COLOR_ATTACHMENT.bits(),
-            a_helper_acquired_it_to_write: Some(false),
+            the_process_asking_acquired_it_to_write: Some(false),
             memory: CheckedOutTextureMemory::OpaqueFd {
                 memory_fd: OwnedFd::from(read_end),
                 vk_memory_type_index: 0,
@@ -743,10 +744,10 @@ mod tests {
     }
 
     #[test]
-    fn a_render_target_is_refused_only_where_the_answer_says_no_helper_acquired_it() {
-        assert!(refuse_a_target_no_helper_acquired_to_write("s", Some(false)).is_err());
-        assert!(refuse_a_target_no_helper_acquired_to_write("s", Some(true)).is_ok());
-        assert!(refuse_a_target_no_helper_acquired_to_write("s", None).is_ok());
+    fn a_render_target_is_refused_only_where_the_answer_says_this_process_did_not_acquire_it() {
+        assert!(refuse_a_target_this_process_did_not_acquire_to_write("s", Some(false)).is_err());
+        assert!(refuse_a_target_this_process_did_not_acquire_to_write("s", Some(true)).is_ok());
+        assert!(refuse_a_target_this_process_did_not_acquire_to_write("s", None).is_ok());
     }
 
     #[test]

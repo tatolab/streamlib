@@ -8,10 +8,17 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::textures_acquired_under_test::{
+    ANOTHER_HELPERS_PROCESS_ID, a_texture_acquired_by_the_helper,
+};
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
 use crate::core::context::SurfaceStore;
 use crate::core::rhi::TextureDescriptor;
+use crate::core::test_support::LiveSurfaceShareServiceForATest;
+use crate::core::test_support::rig_only_capability_skip::{
+    RigOnlyCapability, skip_unless_this_machine_has,
+};
 use crate::host_rhi::HostSurfaceStoreExt as _;
 use crate::linux::surface_share::{SurfaceShareState, UnixSocketSurfaceService};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
@@ -175,22 +182,55 @@ fn a_checkout_of_a_picture_whose_write_is_held_back_is_answered_once_it_is_drawn
         .count();
     assert_eq!(pixels_not_frame_2, 0, "the picture does not hold frame 2");
 
-    let a_helper_may_draw_into_it = || {
+    let checked_out =
         streamlib_surface_client::check_out_texture_on_surface_share(&reader, SURFACE_ID)
-            .expect("the picture is checked out")
-            .a_helper_acquired_it_to_write
-    };
+            .expect("the picture is checked out");
     assert_eq!(
-        a_helper_may_draw_into_it(),
+        checked_out.the_process_asking_acquired_it_to_write,
         Some(false),
         "a reader that only checks the picture out is told it may not draw into it"
     );
-    sandbox
-        .host_inner()
-        .producer_registered_texture_for_surface_id(SURFACE_ID)
-        .expect("the picture is registered")
-        .completion_timeline()
-        .expect("the picture carries a completion timeline")
-        .note_another_process_may_signal_it();
-    assert_eq!(a_helper_may_draw_into_it(), Some(true));
+}
+
+/// A texture acquired by the helper this process stands for, and one acquired
+/// by another helper, each checked out from this process.
+///
+/// Fail-without-fix: state whether any helper acquired the surface, and this
+/// process is told it may draw into the other helper's.
+#[test]
+fn only_the_helper_that_acquired_a_texture_is_told_it_may_draw_into_it() {
+    let sandbox = a_gpu_sandbox();
+    let gpu = sandbox.host_inner();
+    // An acquired texture carries a completion timeline only where one exports.
+    if skip_unless_this_machine_has(
+        RigOnlyCapability::TimelineSemaphoreExport,
+        gpu.device().inner.supports_semaphore_export(),
+    ) {
+        return;
+    }
+    let service = LiveSurfaceShareServiceForATest::wired_into(gpu);
+    service.state.reach_the_engine_gpu(Arc::new(gpu.clone()));
+    let registry = EscalateHandleRegistry::new();
+    let reader = streamlib_surface_client::connect_to_surface_share_socket(std::path::Path::new(
+        service.address_a_consumer_process_connects_to(),
+    ))
+    .expect("this process connects to the service");
+    let this_process_may_draw_into_one_acquired_by = |helper_process_id: u32| {
+        let surface_id = a_texture_acquired_by_the_helper(&sandbox, &registry, helper_process_id);
+        streamlib_surface_client::check_out_texture_on_surface_share(&reader, &surface_id)
+            .expect("the texture is checked out")
+            .the_process_asking_acquired_it_to_write
+    };
+
+    assert_eq!(
+        this_process_may_draw_into_one_acquired_by(std::process::id()),
+        Some(true)
+    );
+    assert_eq!(
+        this_process_may_draw_into_one_acquired_by(ANOTHER_HELPERS_PROCESS_ID),
+        Some(false),
+        "a helper is told it may draw into the texture another one acquired"
+    );
+    drop(reader);
+    service.stop();
 }

@@ -109,9 +109,12 @@ pub(super) fn handle_acquire_pixel_buffer(
     }
 }
 
+/// Hand the helper running in the process `helper_process_id` the texture
+/// `request` describes, which only that process's own renderer may draw into.
 pub(super) fn handle_acquire_texture(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
+    helper_process_id: u32,
     rid: String,
     request: EscalateRequestAcquireTexture,
 ) -> EscalateResponse {
@@ -247,7 +250,11 @@ pub(super) fn handle_acquire_texture(
     };
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if let Ok(published) = &acquired {
-        note_the_helper_may_signal_the_texture(sandbox, &published.published_frame_id);
+        note_the_helper_may_signal_the_texture(
+            sandbox,
+            helper_process_id,
+            &published.published_frame_id,
+        );
     }
     match acquired {
         Ok(NodeOutputFramePublished {
@@ -271,18 +278,23 @@ pub(super) fn handle_acquire_texture(
     }
 }
 
-/// Note that the helper may signal the completion timeline of the texture
-/// registered under `surface_id` itself: a renderer in its process draws into a
-/// texture it acquired. A frame program exporting that slot of its pool later
-/// takes the slot's completion value as it is submitted, reserving none.
+/// Note that the helper running in the process `helper_process_id` may signal
+/// the completion timeline of the texture registered under `surface_id`
+/// itself: a renderer in its process draws into a texture it acquired. A frame
+/// program exporting that slot of its pool later takes the slot's completion
+/// value as it is submitted, reserving none.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn note_the_helper_may_signal_the_texture(sandbox: &GpuContextLimitedAccess, surface_id: &str) {
+fn note_the_helper_may_signal_the_texture(
+    sandbox: &GpuContextLimitedAccess,
+    helper_process_id: u32,
+    surface_id: &str,
+) {
     if let Some(registration) = sandbox
         .host_inner()
         .producer_registered_texture_for_surface_id(surface_id)
         && let Some(completion_timeline) = registration.completion_timeline()
     {
-        completion_timeline.note_another_process_may_signal_it();
+        completion_timeline.note_the_helper_process_may_signal_it(helper_process_id);
     }
 }
 

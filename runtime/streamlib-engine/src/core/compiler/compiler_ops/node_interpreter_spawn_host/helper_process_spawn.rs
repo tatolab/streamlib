@@ -421,7 +421,9 @@ impl NodeInterpreterSpawnHost {
             ));
         }
 
-        let bytes_read_from_the_helper = BytesReadFromAHelperProcess::of_the_process(child.id());
+        let process_id_of_the_helper = child.id();
+        let bytes_read_from_the_helper =
+            BytesReadFromAHelperProcess::of_the_process(process_id_of_the_helper);
         self.child = Some(child);
         let escalate_transport_parent_ends = escalate_transport.into_parent_ends();
         let bridge = SubprocessBridge::new(
@@ -446,6 +448,7 @@ impl NodeInterpreterSpawnHost {
                     )),
                 ),
                 project_clock_of_the_node: Some(Arc::clone(&ctx.host_base().project_clock)),
+                process_id_of_the_helper: Some(process_id_of_the_helper),
                 bytes_read_from_the_helper,
                 works_on_the_gpu: ctx.host_base().whether_its_node_works_on_the_gpu(),
                 ..self.what_the_node_reaches.clone()
