@@ -109,6 +109,10 @@ fn each_failure_kind_is_answered_as_the_diagnostic_kind_of_its_name() {
             DiagnosticKindOnTheWire::GpuContextNotMade,
         ),
         (
+            ProjectFailureKind::GpuLost,
+            DiagnosticKindOnTheWire::GpuLost,
+        ),
+        (
             ProjectFailureKind::ProjectClockNotRunnable,
             DiagnosticKindOnTheWire::ProjectClockNotRunnable,
         ),
