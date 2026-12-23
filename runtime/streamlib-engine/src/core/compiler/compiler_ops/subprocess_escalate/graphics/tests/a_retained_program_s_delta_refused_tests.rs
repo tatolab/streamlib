@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A delta is refused, before anything of its program changes, for a layout
-//! other than its program's, a flag it has none of, and a viewport or
-//! scissor its draw cannot take; a viewport and scissor a draw cannot take
-//! are refused as the program is declared too.
+//! other than its program's, a flag no delta has, a beat tick without its
+//! flag, and a viewport or scissor its draw cannot take; a viewport and
+//! scissor a draw cannot take are refused as the program is declared too.
 
 use super::retained_frame_program_under_test::{
     GREEN, HelperDeclaringPrograms, MAGENTA_RGBA, RED, RED_RGBA, a_delta_of, a_draw, a_draw_pass,
@@ -55,8 +55,9 @@ fn assert_refused_for(
 }
 
 /// A delta naming a layout version or arena other than its program's
-/// layout, a flag, or anything in a pad, is refused as not the program's
-/// layout, and runs nothing; the program's own layout then runs.
+/// layout, a flag no delta has, or a beat tick without its flag, is refused as
+/// not the program's layout, and runs nothing; the program's own layout then
+/// runs.
 ///
 /// Red with the flags unread: the delta naming one no delta has runs.
 #[test]

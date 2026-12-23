@@ -127,7 +127,7 @@ impl TicksOfOneCompile {
 pub(crate) struct TickOfTheBeatAtOneDepth {
     /// How deep on the beat its members are.
     pub(crate) depth: u32,
-    /// Its number among the ticks run at that depth.
+    /// Its number, unique among the project's ticks, at any depth.
     pub(crate) number: u64,
     /// Whether it is skipped; `None` until a member asks.
     whether_it_runs: Mutex<Option<WhetherATickOfTheBeatRuns>>,

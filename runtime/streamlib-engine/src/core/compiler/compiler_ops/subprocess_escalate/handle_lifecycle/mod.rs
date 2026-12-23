@@ -488,8 +488,8 @@ impl EscalateHandleRegistry {
     }
 
     /// Fail the helper's node for `reason`, as its own report of a failure
-    /// does; the first reason is the one kept, which the node's lifecycle
-    /// loop logs as it fails the node.
+    /// does. The first reason is kept, but for a lost GPU, which replaces any
+    /// other; the node's lifecycle loop logs it as it fails the node.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn fail_the_node(&self, reason: String) {
         self.failure_the_node_reported_of_itself

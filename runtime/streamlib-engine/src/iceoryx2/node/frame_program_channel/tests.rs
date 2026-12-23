@@ -42,7 +42,7 @@ fn fill_every_field(delta: &mut FrameProgramDelta) {
     delta.frame_number = 31;
     delta.extent = [1920, 1080];
     delta.arena_bytes_used = 48;
-    delta.flags = 0;
+    delta.name_the_beat_tick(Some(-3));
     delta.pass_enabled = FrameProgramPassEnableBits::from_words([0b1011, 1 << 63]);
     delta.history_reset = 0b10;
     delta.imported[3] = FrameProgramDeltaImportedSlot {

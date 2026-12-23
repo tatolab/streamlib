@@ -361,8 +361,9 @@ impl SurfaceCompletionsBeingSubmitted<'_> {
 /// `completions_signaled` names until the submission signaling them records
 /// its values or is refused. A timeline the submission signals more than once
 /// is named with each value. Refused, with nothing to be submitted, where one
-/// of the values is past one reserved for a write not in the submission, or was
-/// submitted already, as one is that was given up while a copy of it was kept.
+/// of the values is past one reserved for a write not in the submission, was
+/// given up and waits to be signaled with no write, or was submitted already,
+/// as one given up is once it is signaled.
 ///
 /// The timelines are held in the order of their addresses, whatever order
 /// they are named in, so two submissions holding several never each wait for
