@@ -10,6 +10,9 @@
 //! reader names it, and until the last tick reading it completes.
 
 use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
+use super::a_retained_program_across_frames_tests::{
+    a_blue_painting, register_the_blue_paint, release,
+};
 use super::a_retained_program_s_batches_tests::{GpuHeldBack, read_until_no_list_runs};
 use super::retained_frame_program_under_test::{
     BLUE, CYAN_RGBA, GREEN, HelperDeclaringPrograms, MAGENTA_RGBA, RED, a_camera_frame_painted,
@@ -407,6 +410,63 @@ fn an_imported_frame_is_claimed_until_the_tick_reading_it_completes() {
         SurfaceClaimedAgainstProducerReuse::claims_of_the_frame(&surface_id_of(&next)),
         ClaimsOfOneFrame { taken: 1, held: 1 },
         "the frame the reader names now is held"
+    );
+}
+
+/// A program running a compute kernel lets go of the frame it last read as
+/// its helper releases the kernel, never ticked again: while the GPU still
+/// reads the frame the claim lives, the release waiting for none of it, and
+/// once the tick reading it completes the producer has its slot again.
+///
+/// Red with the release leaving the program alone: the frame stays claimed
+/// until the helper ends.
+#[test]
+fn a_program_whose_kernel_is_released_lets_go_of_the_frame_it_last_read() {
+    let gpu = a_gpu();
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let helper = HelperDeclaringPrograms::of_the_node_over(
+        "reader_whose_kernel_is_released",
+        GpuContextLimitedAccess::new(gpu),
+    );
+    let _seen = picture_whose_writes_signal(&helper.sandbox, "released-reader-seen");
+    let kernel_id = register_the_blue_paint(&helper);
+    let (mut request, _painted) = a_blue_painting(
+        &helper,
+        "released reader",
+        &kernel_id,
+        "released-reader-paint",
+    );
+    request.resources.push(an_imported_texture("rgba8_unorm"));
+    request.resources.push(a_surface("released-reader-seen"));
+    request.passes.push(a_draw_pass(a_draw(
+        &helper.invert,
+        2,
+        Some(1),
+        None,
+        a_fixed_square(SIDE),
+    )));
+    let frame = a_camera_frame_painted(&helper, RED);
+    let kept = helper.declare_ok(request);
+    let claims_before = SurfaceClaimedAgainstProducerReuse::held_in_this_process();
+
+    let held_back = GpuHeldBack::holding_the_next_list_of(&helper);
+    let gpu_held = held_back.guard();
+    let mut delta = a_delta_of(&kept, 1);
+    delta.imported[0] = importing(&frame, generation_of(&frame));
+    helper.tick_ran(&delta);
+    release(&helper, &kernel_id);
+    assert_eq!(
+        SurfaceClaimedAgainstProducerReuse::held_in_this_process(),
+        claims_before + 1,
+        "the frame stays claimed while the GPU reads it"
+    );
+
+    gpu_held.let_go();
+    read_until_no_list_runs(&helper);
+    assert_eq!(
+        SurfaceClaimedAgainstProducerReuse::held_in_this_process(),
+        claims_before,
+        "a program that runs no more keeps no frame from its producer"
     );
 }
 
