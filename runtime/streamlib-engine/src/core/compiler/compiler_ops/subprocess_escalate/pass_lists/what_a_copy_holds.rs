@@ -23,17 +23,27 @@ pub(super) struct FrameCopied {
     /// The number of the message that brought it; `None` where none did.
     brought_by_message: Option<NonZeroU64>,
     latest_write_of_the_frame: Option<u64>,
+    /// How many times the helper had written a frame a message brought it, and
+    /// handed out a pixel buffer as a raw handle: any of them may be this frame.
+    writes_of_brought_frames: u64,
+    raw_handles_handed_out: u64,
     texture_surface_id: String,
 }
 
 impl FrameCopied {
     /// `copied` as its copy made now holds it.
-    pub(super) fn now(host_gpu_context: &GpuContext, copied: &FrameCopiedToBeSampled) -> Self {
+    pub(super) fn now(
+        host_gpu_context: &GpuContext,
+        copied: &FrameCopiedToBeSampled,
+        raw_handles_handed_out: u64,
+    ) -> Self {
         let latest_write = latest_write_of_the_frame(host_gpu_context, &copied.frame_surface_id);
         Self {
             frame_surface_id: copied.frame_surface_id.clone(),
             brought_by_message: NonZeroU64::new(copied.brought_by_message),
             latest_write_of_the_frame: latest_write.map(|write| write.value),
+            writes_of_brought_frames: copied.writes_of_brought_frames,
+            raw_handles_handed_out,
             texture_surface_id: copied.texture_surface_id.clone(),
         }
     }

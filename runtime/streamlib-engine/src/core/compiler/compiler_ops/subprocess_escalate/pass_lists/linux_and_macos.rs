@@ -6,7 +6,7 @@ use super::super::compute::declare_one_dispatch_for_a_tick;
 use super::super::graphics::{
     GpuTimesKeptFor, PassListAdmission, declare_one_graphics_draw_for_a_tick,
 };
-use super::super::handle_lifecycle::EscalateHandleRegistry;
+use super::super::handle_lifecycle::{EscalateHandleRegistry, HelperBuffersReadOrWritten};
 use super::super::milliseconds_of;
 use super::super::surface_bound_kernel_binding::{
     TexturesResolvedOnce, publish_bound_surface_layouts_to_surface_share,
@@ -572,22 +572,27 @@ pub(super) fn run_one_tick(
     let mut passes_run = Vec::with_capacity(resolved_passes.len());
     let mut copies_made_this_tick = Vec::with_capacity(resources.frames_copied_first.len());
     for copied in &resources.frames_copied_first {
-        let to_be_copied = FrameCopied::now(host_gpu_context, copied);
         // Held for this look alone: a tick holding the helper's buffers is
         // submitted without the members its compile waits for.
-        let is_written_through_a_raw_handle = || {
-            let surface_id = &copied.frame_surface_id;
-            match &helper_buffers {
-                Some(held) => held.is_a_pixel_buffer_handed_out_as_a_raw_handle(surface_id),
-                None => registry
-                    .hold_the_helper_buffers()
-                    .is_a_pixel_buffer_handed_out_as_a_raw_handle(surface_id),
-            }
+        let look_at_raw_handles = |held: &HelperBuffersReadOrWritten| {
+            (
+                held.is_a_pixel_buffer_handed_out_as_a_raw_handle(&copied.frame_surface_id),
+                held.raw_handles_handed_out(),
+            )
         };
-        if copied.holds.is(&to_be_copied) && !is_written_through_a_raw_handle() {
-            continue;
+        let (native_code_may_write_it, raw_handles_handed_out) = match &helper_buffers {
+            Some(held) => look_at_raw_handles(held),
+            None => look_at_raw_handles(&registry.hold_the_helper_buffers()),
+        };
+        // Copied in every tick while native code may write it, and no such copy
+        // noted: it may be written once more before the handle is let go of.
+        if !native_code_may_write_it {
+            let to_be_copied = FrameCopied::now(host_gpu_context, copied, raw_handles_handed_out);
+            if copied.holds.is(&to_be_copied) {
+                continue;
+            }
+            copies_made_this_tick.push((copied.holds.clone(), to_be_copied));
         }
-        copies_made_this_tick.push((copied.holds.clone(), to_be_copied));
         declare_a_copy(
             host_gpu_context,
             &copied.frame_surface_id,

@@ -36,6 +36,7 @@ pub(crate) struct HelperBuffersReadOrWritten {
     /// the helper lets go of the tensor, and each pixel buffer whose memory it
     /// handed out as a raw handle, until the helper lets go of it.
     written_outside_the_engine: Vec<BufferWrittenOutsideTheEngine>,
+    raw_handles_handed_out: u64,
     /// Counted up by every refill of any of the geometry buffers and every
     /// release of one, so a draw resolved under one refill generation checks
     /// its geometry again under another.
@@ -193,6 +194,7 @@ impl HelperBuffersReadOrWritten {
     /// `surface_id` names as a raw handle, which native code writes outside
     /// the engine's queue with no wait on the GPU.
     pub(crate) fn note_a_pixel_buffer_handed_out_as_a_raw_handle(&mut self, surface_id: &str) {
+        self.raw_handles_handed_out += 1;
         self.note_written_outside_the_engine(
             surface_id,
             WrittenOutsideTheEngineAs::PixelBufferHandedOutAsARawHandle,
@@ -233,6 +235,12 @@ impl HelperBuffersReadOrWritten {
             *written.surface_id == *surface_id
                 && written.is_a_pixel_buffer_handed_out_as_a_raw_handle()
         })
+    }
+
+    /// How many times the helper handed out a pixel buffer's memory as a raw
+    /// handle, those it has let go of since included.
+    pub(crate) fn raw_handles_handed_out(&self) -> u64 {
+        self.raw_handles_handed_out
     }
 
     /// Forget the pixel buffer `surface_id` names as handed out as a raw

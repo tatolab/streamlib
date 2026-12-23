@@ -110,6 +110,11 @@ impl HelperProcessGpuExchangeClient {
             .number_of_the_message_that_brought(published_frame_id)
     }
 
+    /// How many times this helper wrote a frame a message brought it.
+    pub(crate) fn writes_of_brought_frames(&self) -> u64 {
+        self.gpu_pool_claim_tables.writes_of_brought_frames()
+    }
+
     /// Note that this helper has the engine write the frame `surface_id` names
     /// in place, so it no longer holds what a message brought: said where each
     /// such write is asked for. A write of this helper's own mapping says it as

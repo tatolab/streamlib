@@ -408,7 +408,10 @@ assert len(dropped) == 1, dropped
 ///
 /// Red with one number for every message: the frame sent again is taken for the
 /// one copied before. Red with any of the four writes noting nothing: the tick
-/// after it names the message whose pixels this node wrote over.
+/// after it names the message whose pixels this node wrote over. Red with the
+/// message looked up as the frame is named: a frame named and then written in one
+/// tick still names it. Red with the writes not counted: a slot reading the frame
+/// before is not known to need its copy again.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_delta_names_the_message_that_brought_each_frame() {
@@ -432,6 +435,10 @@ for door in ("mapping", "conversion", "copy", "staged edit"):
     this_node_writes("slot-before#4", door)
     replies.clear()
     tick()
+a_message_brings("slot-before", 4)
+with program.frame() as frame:
+    frame.import_frame(mask, "slot-before#4")
+    this_node_writes("slot-before#4", "mapping")
 "#
         ),
         |exchange_client, globals| {
@@ -466,14 +473,18 @@ for door in ("mapping", "conversion", "copy", "staged edit"):
         },
     );
 
+    let writes_counted = std::cell::Cell::new(0);
     let messages_named = || {
-        let messages = engine.next_delta().message_that_brought_each_import;
+        let delta = engine.next_delta();
+        writes_counted.set(delta.writes_of_brought_frames);
+        let messages = delta.message_that_brought_each_import;
         [messages[0], messages[1]]
     };
     let first = messages_named();
     assert_eq!(first[0], 0, "no message brought the frame it acquired");
     assert_ne!(first[1], 0, "a message brought the mask");
     assert_eq!(messages_named(), first, "the same message's frame");
+    assert_eq!(writes_counted.get(), 0, "this node wrote nothing yet");
     let mut before = first[1];
     for door in ["mapping", "conversion", "copy", "staged edit"] {
         let sent_again = messages_named()[1];
@@ -481,4 +492,6 @@ for door in ("mapping", "conversion", "copy", "staged edit"):
         before = sent_again;
         assert_eq!(messages_named(), [0, 0], "written through the {door}");
     }
+    assert_eq!(messages_named(), [0, 0], "written once it was named");
+    assert_eq!(writes_counted.get(), 5, "one for each write");
 }

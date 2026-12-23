@@ -73,9 +73,9 @@ pub const FRAME_PROGRAM_DELTA_IMPORTED_OFFSET: usize = 80;
 /// Byte offset of [`FrameProgramDelta::message_that_brought_each_import`].
 pub const FRAME_PROGRAM_DELTA_MESSAGES_OFFSET: usize = 592;
 /// Byte offset of [`FrameProgramDelta::arena`].
-pub const FRAME_PROGRAM_DELTA_ARENA_OFFSET: usize = 720;
+pub const FRAME_PROGRAM_DELTA_ARENA_OFFSET: usize = 736;
 /// Bytes of one [`FrameProgramDelta`].
-pub const FRAME_PROGRAM_DELTA_BYTES: usize = 17_104;
+pub const FRAME_PROGRAM_DELTA_BYTES: usize = 17_120;
 
 /// Byte offset of [`FrameProgramTickAnswered::exported`].
 pub const FRAME_PROGRAM_ANSWER_EXPORTED_OFFSET: usize = 136;
@@ -237,6 +237,12 @@ pub struct FrameProgramDelta {
     /// brought. A producer may write a frame again in place and send it again, so
     /// only the same frame brought by the same message holds the same pixels.
     pub message_that_brought_each_import: [u64; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
+    /// How many times the helper wrote a frame a message brought it itself. A
+    /// slot may read the frame before the one `imported` names, so a copy of any
+    /// frame made at an earlier count is not known to hold its pixels.
+    pub writes_of_brought_frames: u64,
+    /// Zero; it keeps `arena` at a multiple of 16 bytes.
+    pub reserved: u64,
     /// The per-frame values and selector choices, at the offsets the layout
     /// names.
     pub arena: [u8; FRAME_PROGRAM_DELTA_ARENA_BYTES],
@@ -259,6 +265,8 @@ impl FrameProgramDelta {
             beat_tick_index: 0,
             imported: [FrameProgramDeltaImportedSlot::NONE; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
             message_that_brought_each_import: [0; FRAME_PROGRAM_DELTA_IMPORTED_SLOTS],
+            writes_of_brought_frames: 0,
+            reserved: 0,
             arena: [0; FRAME_PROGRAM_DELTA_ARENA_BYTES],
         }
     }

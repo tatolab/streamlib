@@ -296,6 +296,7 @@ impl FrameProgramResolved {
         resource: u32,
         expected: &ResourceKnownAtDeclaration,
         version: &ImportedVersionNamedByOneSlot,
+        writes_of_brought_frames: u64,
     ) -> ImportedFrameOfATick {
         let sampled_from_a_copy = match (expected, version.sampled_from_a_copy_of) {
             (ResourceKnownAtDeclaration::Texture { format, usage }, Some((width, height))) => {
@@ -310,6 +311,7 @@ impl FrameProgramResolved {
                         array_layer_count: 1,
                     },
                     brought_by_message: version.brought_by_message,
+                    writes_of_brought_frames,
                     holds: self
                         .imports
                         .iter()
@@ -562,6 +564,8 @@ pub(in super::super) struct CopyAnImportIsReadFrom {
     /// The number of the message that brought the helper the frame; 0 where
     /// none did.
     pub(in super::super) brought_by_message: u64,
+    /// How many times the helper had written a frame a message brought it.
+    pub(in super::super) writes_of_brought_frames: u64,
     /// What the texture holds from an earlier tick.
     pub(in super::super) holds: WhatACopyHolds,
 }

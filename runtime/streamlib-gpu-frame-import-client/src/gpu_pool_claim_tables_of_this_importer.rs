@@ -149,6 +149,7 @@ pub struct GpuPoolClaimTablesOfThisImporter {
     newest_frame_by_pool_slot_key: Mutex<HashMap<String, GpuPoolSlotFrameDescriptorBody>>,
     message_that_brought_a_frame_by_pool_slot_key: Mutex<HashMap<String, MessageThatBroughtAFrame>>,
     messages_that_brought_a_frame: AtomicU64,
+    writes_of_brought_frames: AtomicU64,
     /// The ticks each pool's frames were last seen to be written on.
     latest_ticks_a_frame_was_written_on_by_pool:
         Mutex<HashMap<[u8; 16], LatestTicksAFrameOfAPoolWasWrittenOn>>,
@@ -352,14 +353,21 @@ impl GpuPoolClaimTablesOfThisImporter {
         else {
             return;
         };
-        if let Some(message) = self
-            .message_that_brought_a_frame_by_pool_slot_key
-            .lock()
-            .get_mut(pool_slot_key)
-            .filter(|message| message.generation == generation)
-        {
+        let mut messages = self.message_that_brought_a_frame_by_pool_slot_key.lock();
+        let Some(message) = messages.get_mut(pool_slot_key) else {
+            return;
+        };
+        self.writes_of_brought_frames
+            .fetch_add(1, Ordering::Relaxed);
+        if message.generation == generation {
             message.number = None;
         }
+    }
+
+    /// How many times this importer wrote a frame of a slot a message brought
+    /// it a frame of, an earlier frame of the slot included.
+    pub fn writes_of_brought_frames(&self) -> u64 {
+        self.writes_of_brought_frames.load(Ordering::Relaxed)
     }
 
     fn of_the_message_that_brought<Read>(
@@ -903,6 +911,12 @@ mod tests {
         assert!(number() > first, "an older frame of the slot is written");
         tables.note_a_brought_frame_is_written_here("slot-d#6");
         assert_eq!(number(), None, "this importer wrote it since");
+        tables.note_a_brought_frame_is_written_here("slot-e#6");
+        assert_eq!(
+            tables.writes_of_brought_frames(),
+            2,
+            "each frame written of a slot a message brought one of, and no other"
+        );
         assert_eq!(
             tick_that_brought("slot-d#7"),
             None,

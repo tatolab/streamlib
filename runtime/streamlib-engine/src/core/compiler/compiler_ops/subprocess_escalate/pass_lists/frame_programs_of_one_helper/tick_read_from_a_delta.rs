@@ -108,7 +108,12 @@ pub(super) fn tick_of_the_delta<'delta>(
         .filter_map(|((place, expected), named)| {
             named.as_ref().map(|slot| {
                 (
-                    resolved.imported_frame_of_a_tick(*place, expected, &slot.read),
+                    resolved.imported_frame_of_a_tick(
+                        *place,
+                        expected,
+                        &slot.read,
+                        delta.writes_of_brought_frames,
+                    ),
                     Arc::clone(&slot.read.lease),
                 )
             })

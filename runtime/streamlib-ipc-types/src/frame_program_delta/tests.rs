@@ -6,7 +6,7 @@ use super::*;
 #[test]
 fn a_frame_program_delta_is_its_header_resets_imports_and_arena_at_their_offsets() {
     use std::mem::offset_of;
-    assert_eq!(std::mem::size_of::<FrameProgramDelta>(), 17_104);
+    assert_eq!(std::mem::size_of::<FrameProgramDelta>(), 17_120);
     assert_eq!(std::mem::align_of::<FrameProgramDelta>(), 8);
     assert_eq!(
         [
@@ -23,9 +23,10 @@ fn a_frame_program_delta_is_its_header_resets_imports_and_arena_at_their_offsets
             offset_of!(FrameProgramDelta, beat_tick_index),
             offset_of!(FrameProgramDelta, imported),
             offset_of!(FrameProgramDelta, message_that_brought_each_import),
+            offset_of!(FrameProgramDelta, writes_of_brought_frames),
             offset_of!(FrameProgramDelta, arena),
         ],
-        [0, 8, 12, 16, 24, 32, 40, 44, 48, 64, 72, 80, 592, 720]
+        [0, 8, 12, 16, 24, 32, 40, 44, 48, 64, 72, 80, 592, 720, 736]
     );
     assert_eq!(std::mem::size_of::<FrameProgramDeltaImportedSlot>(), 32);
     assert_eq!(
