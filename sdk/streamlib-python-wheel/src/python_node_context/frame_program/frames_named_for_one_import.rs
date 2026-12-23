@@ -9,8 +9,8 @@ use streamlib::sdk::iceoryx2::FrameProgramDeltaImportedSlot;
 use super::frame::FrameNamedForAnImport;
 
 /// The frames named for one imported slot since the one it read last, that one
-/// among them, the latest named last: a tick reads one of these. A frame is in
-/// it once, however often it is named.
+/// among them, the latest named last: a tick reads one of these. A frame named
+/// again in a tick never answered is in it at both places.
 ///
 /// Reading a frame forgets those named before it, so this grows by one entry
 /// for each new frame named while the GPU has yet to finish one awaited write,
@@ -29,18 +29,12 @@ impl FramesNamedForOneImport {
         self.oldest_first.push(frame);
     }
 
-    /// Note `frame`, named in a tick whose answer never came. The engine may
-    /// have run it and read or awaited `frame`, so a frame not known is noted;
-    /// or may not have, and still await a frame named after one already known,
-    /// which reading that one would forget if it were moved.
+    /// Note `frame`, named in a tick whose answer never came: as the latest
+    /// named, which it is if the engine ran the tick, and still at the place it
+    /// had, which stands if the engine did not. Reading it goes by the earlier
+    /// place, so it forgets no frame the engine may still await.
     pub(crate) fn note_named_in_a_tick_never_answered(&mut self, frame: FrameNamedForAnImport) {
-        if !self
-            .oldest_first
-            .iter()
-            .any(|known| are_one_frame(known, &frame))
-        {
-            self.oldest_first.push(frame);
-        }
+        self.oldest_first.push(frame);
     }
 
     /// The surface id `read`, the frame an answer says the slot read, was named
@@ -119,6 +113,26 @@ mod tests {
 
         assert_eq!(read(&mut named, 1).as_deref(), Some("camera#1"));
         assert_eq!(read(&mut named, 2).as_deref(), Some("camera#2"));
+    }
+
+    /// Frame 3 is named again in a tick that is run and never answered, which
+    /// reads frame 2 and awaits frame 3.
+    ///
+    /// Red with a frame already known left only at the place it had: frame 2
+    /// was named after it, so reading frame 2 forgets frame 3.
+    #[test]
+    fn a_known_frame_a_tick_never_answered_has_awaited_outlives_the_one_it_read() {
+        let mut named = FramesNamedForOneImport::default();
+        for generation in [1, 2, 3, 2] {
+            named.note_named(frame(generation));
+            assert_eq!(read(&mut named, 1).as_deref(), Some("camera#1"));
+        }
+        named.note_named_in_a_tick_never_answered(frame(3));
+        named.note_named(frame(4));
+
+        assert_eq!(read(&mut named, 2).as_deref(), Some("camera#2"));
+        assert_eq!(read(&mut named, 3).as_deref(), Some("camera#3"));
+        assert_eq!(read(&mut named, 4).as_deref(), Some("camera#4"));
     }
 
     /// Red with nothing forgotten: a frame named before the one read is still
