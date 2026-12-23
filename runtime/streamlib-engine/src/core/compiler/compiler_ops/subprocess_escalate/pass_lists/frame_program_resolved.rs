@@ -5,6 +5,7 @@
 //! the next decided, and what one tick hands it in place of the values it was
 //! resolved with.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use super::super::compute::{DispatchResolvedOnce, resolve_one_dispatch};
@@ -20,7 +21,7 @@ use super::frame_program_declared::{
 use super::frame_program_delta_layout::{
     PassTakingValues, PerFrameValueOfAPass, PerFrameValueToLayOut,
 };
-use super::imported_versions_leased::ImportedVersionLease;
+use super::imported_versions_leased::{ImportedVersionLease, ImportedVersionNamedByOneSlot};
 use super::resources_of_a_list::{ResourceDeclared, ResourceKnownAtDeclaration};
 use super::what_a_selectors_place_takes::HowThePlaceNamesIt;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
@@ -28,9 +29,10 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestExtentRule, EscalateRequestSelectorChooses, PerFrameValueNumber,
 };
 use crate::core::context::gpu_context::render_graph_compile::RenderGraphCompilesKept;
+use crate::core::context::pass_declaration::DeclaredTextureDescriptor;
 use crate::core::context::{GpuContextLimitedAccess, OneOffRegistration};
 use crate::core::error::{Error, Result};
-use crate::core::rhi::{ScissorRect, Viewport};
+use crate::core::rhi::{ScissorRect, TextureUsages, Viewport};
 use crate::iceoryx2::{FrameProgramDrawCounts, FrameProgramPassEnableBits};
 
 /// A pass list resolved once, which each tick runs: every resource declared
@@ -246,8 +248,8 @@ impl FrameProgramResolved {
     pub(super) fn names_the_engine_holds_textures_under(&self) -> Vec<String> {
         let mut names: Vec<String> = Vec::new();
         for name in self.names_held_under() {
-            if !names.iter().any(|named| named == name) {
-                names.push(name.to_string());
+            if !names.iter().any(|named| *named == name) {
+                names.push(name.into_owned());
             }
         }
         names
@@ -255,10 +257,63 @@ impl FrameProgramResolved {
 
     /// The name of each texture the engine holds for the program under a
     /// name, as each resource names it, a name two resources name twice.
-    pub(super) fn names_held_under(&self) -> impl Iterator<Item = &str> {
+    /// An import of a texture has one, for a copy of the frames of it that are
+    /// pixel buffers.
+    pub(super) fn names_held_under(&self) -> impl Iterator<Item = Cow<'_, str>> {
         self.resources
             .iter()
             .filter_map(ResourceDeclared::name_held_under)
+            .map(Cow::Borrowed)
+            .chain(
+                self.imports
+                    .iter()
+                    .filter(|(_, expected)| {
+                        matches!(expected, ResourceKnownAtDeclaration::Texture { .. })
+                    })
+                    .map(|(resource, _)| {
+                        Cow::Owned(self.name_the_copy_of_an_import_is_held_under(*resource))
+                    }),
+            )
+    }
+
+    /// The name the engine holds the texture under that a pixel buffer read by
+    /// the import at `resource` is copied into.
+    fn name_the_copy_of_an_import_is_held_under(&self, resource: u32) -> String {
+        format!(
+            "the copy of the pixel buffer imported as resource {resource} of frame program {:?}",
+            self.program.as_deref().unwrap_or_default()
+        )
+    }
+
+    /// The frame `version` as the import at `resource`, declared as `expected`,
+    /// reads it in a tick.
+    pub(super) fn imported_frame_of_a_tick(
+        &self,
+        resource: u32,
+        expected: &ResourceKnownAtDeclaration,
+        version: &ImportedVersionNamedByOneSlot,
+    ) -> ImportedFrameOfATick {
+        let sampled_from_a_copy = match (expected, version.sampled_from_a_copy_of) {
+            (ResourceKnownAtDeclaration::Texture { format, usage }, Some((width, height))) => {
+                Some(CopyAnImportIsReadFrom {
+                    held_under: self.name_the_copy_of_an_import_is_held_under(resource),
+                    descriptor: DeclaredTextureDescriptor {
+                        width,
+                        height,
+                        format: *format,
+                        usage: *usage | TextureUsages::COPY_DST,
+                        mip_level_count: 1,
+                        array_layer_count: 1,
+                    },
+                })
+            }
+            _ => None,
+        };
+        ImportedFrameOfATick {
+            resource,
+            surface_id: version.surface_id.clone(),
+            sampled_from_a_copy,
+        }
     }
 
     /// Each per-frame value of each pass, in the program's order, with its
@@ -466,15 +521,32 @@ pub(in super::super) struct FrameProgramTick<'values> {
     /// its fallback this tick, as one no tick has written does: bit `n`
     /// resets the program's history `n`.
     pub(in super::super) histories_reset: u64,
-    /// The surface id of the frame each imported slot reads this tick, by
-    /// the place of its resource in the program.
-    pub(in super::super) imported_surface_ids: Vec<(u32, String)>,
+    /// The frame each imported slot reads this tick; a slot the tick names
+    /// no frame for has none.
+    pub(in super::super) imported_frames: Vec<ImportedFrameOfATick>,
     /// The lease on the version of each imported frame the tick reads, held
     /// against its producer's reuse until the tick's submission completes.
     pub(in super::super) imported_frames_claimed: Vec<ImportedVersionLease>,
     /// The extent the tick follows, which the program follows back where
     /// the tick is not submitted; `None` for a program following none.
     pub(in super::super) extent_to_follow: Option<EscalateRequestExtent>,
+}
+
+/// The frame one imported slot reads in a tick.
+pub(in super::super) struct ImportedFrameOfATick {
+    /// The place of the import in the program's resources.
+    pub(in super::super) resource: u32,
+    pub(in super::super) surface_id: String,
+    /// The texture the program's passes read in place of the frame, a pixel
+    /// buffer copied into it at the head of the tick; `None` for a frame they
+    /// read as it is.
+    pub(in super::super) sampled_from_a_copy: Option<CopyAnImportIsReadFrom>,
+}
+
+/// The texture the engine holds for a copy of a pixel buffer an import reads.
+pub(in super::super) struct CopyAnImportIsReadFrom {
+    pub(in super::super) held_under: String,
+    pub(in super::super) descriptor: DeclaredTextureDescriptor,
 }
 
 impl FrameProgramTick<'_> {
