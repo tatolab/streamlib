@@ -9,6 +9,8 @@
 //! such. A frame read is claimed against its producer's reuse while its
 //! reader names it, and until the last tick reading it completes.
 
+use std::sync::Arc;
+
 use super::a_picture_handed_off_at_its_submit_tests::picture_whose_writes_signal;
 use super::a_retained_program_across_frames_tests::{
     a_blue_painting, register_the_blue_paint, release,
@@ -34,6 +36,7 @@ use crate::iceoryx2::{
     FrameProgramDelta, FrameProgramTickOutcome, FrameProgramTickRefusal,
     GpuPoolSlotFrameDescriptorBody,
 };
+use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const SIDE: u32 = 64;
 
@@ -430,12 +433,25 @@ fn a_program_whose_kernel_is_released_lets_go_of_the_frame_it_last_read() {
     );
     let _seen = picture_whose_writes_signal(&helper.sandbox, "released-reader-seen");
     let kernel_id = register_the_blue_paint(&helper);
-    let (mut request, _painted) = a_blue_painting(
+    let (mut request, painted) = a_blue_painting(
         &helper,
         "released reader",
         &kernel_id,
         "released-reader-paint",
     );
+    helper
+        .sandbox
+        .escalate(|full| {
+            let completion_timeline =
+                HostVulkanTimelineSemaphore::new(full.host_vulkan_device_arc()?.device(), 0)?;
+            full.register_texture_with_completion_timeline(
+                "released-reader-paint",
+                painted.texture().clone(),
+                Some(Arc::new(completion_timeline)),
+            );
+            Ok(())
+        })
+        .expect("a storage image whose writes signal");
     request.resources.push(an_imported_texture("rgba8_unorm"));
     request.resources.push(a_surface("released-reader-seen"));
     request.passes.push(a_draw_pass(a_draw(
@@ -453,7 +469,11 @@ fn a_program_whose_kernel_is_released_lets_go_of_the_frame_it_last_read() {
     let gpu_held = held_back.guard();
     let mut delta = a_delta_of(&kept, 1);
     delta.imported[0] = importing(&frame, generation_of(&frame));
-    helper.tick_ran(&delta);
+    assert_eq!(
+        helper.tick_ran(&delta).outcome(),
+        Some(FrameProgramTickOutcome::Submitted),
+        "the tick is answered while the GPU is held back"
+    );
     release(&helper, &kernel_id);
     assert_eq!(
         SurfaceClaimedAgainstProducerReuse::held_in_this_process(),
