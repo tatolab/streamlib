@@ -1,3 +1,10 @@
 {
-  "stress_projects": {}
+  "stress_projects": {
+    "virtual-set-graded-and-composited": {
+      "node_types_off_the_beat": [
+        "tatolab.testpattern:TestPatternSource",
+        "nodes.mask_at_15_hertz:MaskAt15Hertz"
+      ]
+    }
+  }
 }
