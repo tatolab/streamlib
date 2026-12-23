@@ -26,13 +26,12 @@ use super::super::pass_list_textures::{
     what_a_stand_in_names_as,
 };
 use super::super::submission_split::{Exchanged, SubmissionSplit, milliseconds};
-use super::frame::{FramePending, FrameRan, FrameReadByOneImport};
+use super::frame::{FrameNamedForAnImport, FramePending, FrameRan, FrameReadByOneImport};
 use super::handles::{DeclarationOfAProgram, PythonFrameProgramGpuTimes, extent_shifted};
 use super::{
     FrameOneExportPublished, FrameProgramDeclared, FrameProgramState, FramesTheLatestFrameExported,
     HandleOfAnExportedFrame, PassNamesOfATick, PythonFrameProgram, TICKS_WHOSE_PASS_NAMES_ARE_KEPT,
 };
-use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 
 /// How a refusal names a resource a declaration named by `named_by`: a
 /// surface by its id, a texture the engine holds by its kind and name.
@@ -164,22 +163,40 @@ fn the_resource_a_refusal_names<'declared>(
 }
 
 /// What each imported slot of `declared` read in the tick `answered` answers,
-/// each frame by the id it is published under: `exchange_client` learned its
-/// slot's key as the frame naming it was set.
+/// each frame by the surface id it was named by. The tick named `imported`,
+/// noted with the frames named before it, and each frame named before the one
+/// read is forgotten.
+///
+/// The id comes from the naming rather than from the claim table row the answer
+/// carries: the row may be leased to another slot since, and is in no table
+/// this helper holds for a frame it acquired itself.
 fn read_by_each_import(
     answered: &FrameProgramTickAnswered,
-    declared: &FrameProgramDeclared,
-    exchange_client: &HelperProcessGpuExchangeClient,
+    imported: Vec<Option<FrameNamedForAnImport>>,
+    declared: &mut FrameProgramDeclared,
 ) -> Vec<FrameReadByOneImport> {
     declared
         .import_slots
         .iter()
-        .zip(answered.imports_read)
-        .map(|(import, read)| FrameReadByOneImport {
-            import: import.clone(),
-            surface_id: (read != FrameProgramDeltaImportedSlot::NONE)
-                .then(|| exchange_client.published_frame_id_of_the_pooled_gpu_frame(&read.into()))
-                .flatten(),
+        .zip(&mut declared.frames_named_for_each_import)
+        .zip(imported)
+        .zip(&answered.imports_read)
+        .map(|(((import, named), named_this_tick), read)| {
+            if let Some(this_frame) = named_this_tick {
+                named.retain(|earlier| !earlier.is_the_frame_of(&this_frame.in_the_delta));
+                named.push(this_frame);
+            }
+            let surface_id = named
+                .iter()
+                .position(|frame| frame.is_the_frame_of(read))
+                .map(|place| {
+                    named.drain(..place);
+                    named[0].surface_id.clone()
+                });
+            FrameReadByOneImport {
+                import: import.clone(),
+                surface_id,
+            }
         })
         .collect()
 }
@@ -205,7 +222,6 @@ impl PythonFrameProgram {
         python: Python<'_>,
         pending: FramePending,
     ) -> PyResult<FrameRan> {
-        let exchange_client = Arc::clone(self.exchange_client()?);
         let frame_number = crate::python_helper_scheduling_loop::the_frame_this_helper_runs()
             .map_or(0, std::num::NonZeroU64::get);
         let (channel, delta, tick, bound_surface_handles) = {
@@ -319,7 +335,7 @@ impl PythonFrameProgram {
                         answered.host_waits_on_gpu_work_in_the_submission_ns,
                     ),
                     frames_in_flight: answered.frames_in_flight,
-                    read_by_each_import: read_by_each_import(&answered, declared, &exchange_client),
+                    read_by_each_import: read_by_each_import(&answered, pending.imported, declared),
                     split: SubmissionSplit {
                         cpu_ms_through_the_submit: Some(milliseconds(
                             answered.cpu_ns_through_the_submit,
@@ -589,7 +605,7 @@ impl DeltaOfAFrame {
         delta: &mut FrameProgramDelta,
         tick: u64,
         arena: &[u8],
-        imported: &[Option<FrameProgramDeltaImportedSlot>],
+        imported: &[Option<FrameNamedForAnImport>],
     ) {
         delta.program_id = self.program_id;
         delta.epoch = self.epoch;
@@ -601,7 +617,11 @@ impl DeltaOfAFrame {
         delta.pass_enabled = self.enabled;
         delta.history_reset = self.history_reset;
         for (slot, imported) in delta.imported.iter_mut().zip(imported) {
-            *slot = imported.unwrap_or(FrameProgramDeltaImportedSlot::NONE);
+            *slot = imported
+                .as_ref()
+                .map_or(FrameProgramDeltaImportedSlot::NONE, |named| {
+                    named.in_the_delta
+                });
         }
         if let Some(written) = delta.arena.get_mut(..arena.len()) {
             written.copy_from_slice(arena);

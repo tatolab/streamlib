@@ -38,7 +38,27 @@ pub(crate) struct FramePending {
     pub(crate) declared_in: DeclarationOfAProgram,
     pub(crate) held: FrameProgramValuesHeld,
     pub(crate) history_reset: u64,
-    pub(crate) imported: Vec<Option<FrameProgramDeltaImportedSlot>>,
+    pub(crate) imported: Vec<Option<FrameNamedForAnImport>>,
+}
+
+/// The frame a node named for one imported slot: as the delta carries it, and
+/// by the surface id the node knows it by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FrameNamedForAnImport {
+    pub(crate) in_the_delta: FrameProgramDeltaImportedSlot,
+    pub(crate) surface_id: String,
+}
+
+impl FrameNamedForAnImport {
+    /// Whether `slot` names this very frame, its generation included, however
+    /// either says it may be read.
+    pub(crate) fn is_the_frame_of(&self, slot: &FrameProgramDeltaImportedSlot) -> bool {
+        (
+            self.in_the_delta.pool,
+            self.in_the_delta.slot,
+            self.in_the_delta.generation,
+        ) == (slot.pool, slot.slot, slot.generation)
+    }
 }
 
 /// What the engine answered a frame that ran.
@@ -556,11 +576,14 @@ impl PythonFrameProgramFrame {
                 .ok_or_else(|| {
                     PyValueError::new_err("this program declares no such imported slot")
                 })?;
-            *entry = Some(FrameProgramDeltaImportedSlot {
-                pool: descriptor.pool,
-                slot: descriptor.slot,
-                ready_or_previous: u32::from(ready_or_previous),
-                generation: descriptor.generation,
+            *entry = Some(FrameNamedForAnImport {
+                in_the_delta: FrameProgramDeltaImportedSlot {
+                    pool: descriptor.pool,
+                    slot: descriptor.slot,
+                    ready_or_previous: u32::from(ready_or_previous),
+                    generation: descriptor.generation,
+                },
+                surface_id,
             });
             Ok(())
         })

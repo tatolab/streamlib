@@ -34,6 +34,8 @@ mod frame_split_and_refused_resource_tests;
 #[cfg(test)]
 mod frame_tests;
 mod handles;
+#[cfg(test)]
+mod imports_read_tests;
 mod layout;
 #[cfg(test)]
 mod tests;
@@ -61,6 +63,7 @@ pub(crate) use handles::{
     PythonFrameProgramSelector, PythonFrameProgramValue,
 };
 
+use frame::FrameNamedForAnImport;
 use handles::DeclarationOfAProgram;
 use layout::RetainedDeclarationReplied;
 
@@ -167,6 +170,10 @@ pub(crate) struct FrameProgramDeclared {
     pub(crate) enable_flags: Vec<String>,
     /// The stand-in of the import each imported slot of a delta reads.
     pub(crate) import_slots: Vec<String>,
+    /// The frames named for each imported slot in the frames that ran since
+    /// the one it read last, that one among them, the latest named last: a
+    /// tick reads one of these.
+    pub(crate) frames_named_for_each_import: Vec<Vec<FrameNamedForAnImport>>,
     pub(crate) follows_an_extent: bool,
     pub(crate) pass_names: PassNames,
     /// What each resource of the declaration was named by, by its place.
