@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use super::linux_and_macos::PassListRun;
 use super::resources_of_a_list::{FramePickedForAnExport, ResourceDeclared};
-use super::what_a_runs_reply_names::{ExportedFrameOfATick, exported_frames_of};
+use super::what_a_runs_reply_names::{
+    ExportedFrameOfATick, exported_frames_of, value_on_the_texture_left_as,
+};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseTextureLayoutAfterTheRun;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::HasAReservedWriteSubmitted;
 use crate::core::context::{
@@ -69,12 +71,9 @@ impl TickToAnswerAtItsCollection {
         frames_picked: &mut Vec<FramePickedForAnExport>,
     ) -> Option<Vec<ExportedFrameOfATick>> {
         let value_reserved_for = |surface_id: &str| {
-            textures_left
-                .iter()
-                .filter(|(left, _)| left == surface_id)
-                .find_map(|(_, registration)| {
-                    to_be_submitted.completion_value_reserved_for(registration)
-                })
+            value_on_the_texture_left_as(surface_id, textures_left, |registration| {
+                to_be_submitted.completion_value_reserved_for(registration)
+            })
         };
         let every_value_is_reserved = frames_picked
             .iter()

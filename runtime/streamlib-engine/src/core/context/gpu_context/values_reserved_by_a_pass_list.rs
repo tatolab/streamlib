@@ -77,12 +77,12 @@ impl ValuesReservedByAPassList {
         submits_its_writes: &Weak<dyn HasAReservedWriteSubmitted>,
     ) -> Option<Self> {
         let writes = SurfacesAPassListWrites::of_the_passes(passes).ok()?;
-        let each_takes_a_reservation = writes.completions_signaled.iter().all(|signaled| {
-            let completion_timeline = &signaled.completion_timeline;
-            !completion_timeline.another_process_may_signal_it()
-                && !completion_timeline.a_write_is_reserved()
-        });
-        if !each_takes_a_reservation || !writes.its_readers_learn_when_it_is_done_without_its_wait()
+        let a_write_is_reserved_already = writes
+            .completions_signaled
+            .iter()
+            .any(|signaled| signaled.completion_timeline.a_write_is_reserved());
+        if a_write_is_reserved_already
+            || !writes.its_readers_learn_when_it_is_done_without_its_wait()
         {
             return None;
         }

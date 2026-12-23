@@ -9,7 +9,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateResponseExportedFrame, EscalateResponseGpuPoolSlotFrame,
     EscalateResponseTensorCompletionAfterTheRun, EscalateResponseTextureLayoutAfterTheRun,
 };
-use crate::core::context::{PassListBoundForOneSubmission, PassListInFlight};
+use crate::core::context::{PassListBoundForOneSubmission, PassListInFlight, TextureRegistration};
 use crate::iceoryx2::GpuPoolSlotFrameDescriptorBody;
 
 use super::resources_of_a_list::FramePickedForAnExport;
@@ -78,6 +78,19 @@ pub(super) fn exported_frames_of(
             },
         )
         .collect()
+}
+
+/// The value `value_on` reads on the texture of `textures_left` a list names
+/// `surface_id`; `None` where it names none, or none of that name has one.
+pub(super) fn value_on_the_texture_left_as(
+    surface_id: &str,
+    textures_left: &[(String, TextureRegistration)],
+    value_on: impl Fn(&TextureRegistration) -> Option<u64>,
+) -> Option<u64> {
+    textures_left
+        .iter()
+        .filter(|(left_as, _)| left_as == surface_id)
+        .find_map(|(_, registration)| value_on(registration))
 }
 
 /// The value `in_flight` signals on the completion timeline of each tensor

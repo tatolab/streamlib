@@ -13,7 +13,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use super::super::FrameProgramEpochsOfOneNode;
 #[cfg(test)]
 use super::super::graphics::PassListsOfOneHelper;
-use super::super::graphics::why_a_viewport_and_scissor_are_refused;
 use super::super::handle_lifecycle::{
     EscalateHandleRegistry, let_go_of_what_the_pass_lists_hold_under,
 };
@@ -21,33 +20,32 @@ use super::frame_program_delta_layout::{
     FRAME_PROGRAM_DELTA_LAYOUT_VERSION, FrameProgramDeltaLayout, lay_out_the_arena,
 };
 use super::frame_program_resolved::{
-    FrameProgramResolved, FrameProgramTick, PassKindResolvedOnce, PassValuesForOneTick,
-    RegistrationReleased, resolve_a_frame_program,
+    FrameProgramResolved, RegistrationReleased, resolve_a_frame_program,
 };
-use super::imported_versions_leased::{
-    ImportedVersionReadByOneSlot, ImportedVersionsLeasedByEachSlot,
-};
+use super::imported_versions_leased::ImportedVersionsLeasedByEachSlot;
 use super::linux_and_macos::{
     OneTickAnswered, OneTickDropped, OneTickRefused, PassListRun, WhatRefusedATick, run_one_tick,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
-use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateRequestDeclareFrameProgram, EscalateRequestExtent,
-};
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestDeclareFrameProgram;
+#[cfg(test)]
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestExtent;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseFrameProgramRetained, EscalateResponseOk,
 };
 use crate::core::context::{FrameProgramTickTurnToSubmit, GpuContextLimitedAccess};
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::{
-    FrameProgramChannelServiceNames, FrameProgramDelta, FrameProgramDeltaImportedSlot,
-    FrameProgramTickAnswered, FrameProgramTickOutcome, FrameProgramTickRefusal,
+    FrameProgramChannelServiceNames, FrameProgramDelta, FrameProgramTickAnswered,
+    FrameProgramTickOutcome, FrameProgramTickRefusal,
 };
 
 mod answers_of_the_ticks_that_ran;
 mod gpu_times_an_answer_carries;
+mod tick_read_from_a_delta;
 
 use answers_of_the_ticks_that_ran::{AnswerOfOneTick, TicksFailedOnceAnswered};
+use tick_read_from_a_delta::{TickOfTheDelta, tick_of_the_delta};
 
 /// The frame programs one helper declared under a name, by id, and the
 /// names each holds textures under, which one program's re-declaration lets
@@ -748,8 +746,8 @@ fn the_tick_answered(
         imported_versions_leased: &mut current.imported_versions_leased,
         version_each_slot_reads,
         ticks_awaiting_their_gpu_times,
+        answered: None,
     };
-    let mut answered_at_its_collection = None;
     let ran = run_one_tick(
         sandbox,
         registry,
@@ -757,12 +755,10 @@ fn the_tick_answered(
         tick,
         turn,
         Some(&mut |run: &PassListRun| {
-            let answered = answer_of_the_tick.of_the_run(run);
-            answer_at_its_collection(answered);
-            answered_at_its_collection = Some(answered);
+            answer_at_its_collection(answer_of_the_tick.of_the_run(run));
         }),
     );
-    if let Some(answered) = answered_at_its_collection {
+    if let Some(answered) = answer_of_the_tick.answered {
         match ran {
             Ok(OneTickAnswered::Run(mut run)) => {
                 answer_of_the_tick.await_the_gpu_times_of(&mut run);
@@ -829,153 +825,6 @@ fn the_tick_answered(
         }
     };
     answer_of_the_tick.with_what_every_answer_carries(answered)
-}
-
-/// The tick `delta` hands `current`, its values borrowed from its arena by
-/// the program's layout. Refused, before anything of the program changes:
-/// for a flag or a filled pad, a layout version or arena other than the
-/// layout's, or a value not within the arena; for an extent where nothing
-/// follows one; for a selector's choice past its candidates; for a draw's
-/// viewport and scissor [`why_a_viewport_and_scissor_are_refused`] refuses
-/// over its render area; for an imported frame no claim table here
-/// publishes, one retired since, one its producer has since rehanded, or
-/// one of a kind, format or usage other than its slot's; and for an extent
-/// the program cannot follow, which the tick carries for [`run_one_tick`]
-/// to follow. Each imported frame is held against its producer's reuse by
-/// the one lease on its version, taken by the first tick naming it, and the
-/// tick answers the version each import reads, for the program to lease in
-/// place of those it leased before once the tick runs; an imported
-/// slot that is all zero names no frame, and the tick imports nothing for it.
-fn tick_of_the_delta<'delta>(
-    sandbox: &GpuContextLimitedAccess,
-    current: &FrameProgramOfOneEpoch,
-    delta: &'delta FrameProgramDelta,
-) -> std::result::Result<TickOfTheDelta<'delta>, DeltaRefused> {
-    let not_the_layout =
-        DeltaRefused::naming_nothing(FrameProgramTickRefusal::LayoutNotTheProgramsLayout);
-    let layout = &current.layout;
-    let resolved = &current.resolved;
-    if delta.flags != 0
-        || delta.pad != 0
-        || delta.imported.iter().any(|slot| slot.ready_or_previous > 1)
-        || delta.layout_version != FRAME_PROGRAM_DELTA_LAYOUT_VERSION
-        || delta.arena_bytes_used != layout.arena_bytes
-    {
-        return Err(not_the_layout);
-    }
-    let arena = delta
-        .arena
-        .get(..layout.arena_bytes as usize)
-        .ok_or(not_the_layout)?;
-    let [width, height] = delta.extent;
-    let follows_an_extent = resolved.follows_an_extent();
-    if !follows_an_extent && delta.extent != [0, 0] {
-        return Err(DeltaRefused::naming_nothing(
-            FrameProgramTickRefusal::ExtentRefused,
-        ));
-    }
-    let values_by_pass = layout
-        .values_of_the_arena(arena, resolved.passes.len())
-        .map_err(|_| not_the_layout)?;
-    let choices = layout
-        .choices_of_the_arena(arena)
-        .map_err(|_| not_the_layout)?;
-    for (selector, (choice, laid_out)) in choices.iter().zip(&layout.selectors).enumerate() {
-        if u32::from(*choice) >= laid_out.candidates {
-            return Err(DeltaRefused::naming_the_subject(
-                FrameProgramTickRefusal::SelectorChoicePastItsCandidates,
-                selector,
-            ));
-        }
-    }
-    refuse_a_viewport_or_scissor_of_the_tick(resolved, &values_by_pass)?;
-    let mut version_each_slot_reads = Vec::with_capacity(resolved.imports.len());
-    for (import, ((_, expected), slot)) in resolved.imports.iter().zip(&delta.imported).enumerate()
-    {
-        version_each_slot_reads.push(if *slot == FrameProgramDeltaImportedSlot::NONE {
-            None
-        } else {
-            Some(
-                current
-                    .imported_versions_leased
-                    .version_read(sandbox, import, *slot, expected)
-                    .map_err(|refusal| DeltaRefused::naming_the_subject(refusal, import))?,
-            )
-        });
-    }
-    let (imported_surface_ids, imported_frames_claimed) = resolved
-        .imports
-        .iter()
-        .zip(&version_each_slot_reads)
-        .filter_map(|((place, _), named)| {
-            named.as_ref().map(|slot| {
-                (
-                    (*place, slot.read.surface_id.clone()),
-                    Arc::clone(&slot.read.lease),
-                )
-            })
-        })
-        .unzip();
-    let extent_to_follow = follows_an_extent.then_some(EscalateRequestExtent { width, height });
-    if extent_to_follow.is_some_and(|extent| !current.resolved.can_follow_the_extent(extent)) {
-        return Err(DeltaRefused::naming_nothing(
-            FrameProgramTickRefusal::ExtentRefused,
-        ));
-    }
-    let tick = FrameProgramTick {
-        frame_number: (delta.frame_number != 0).then_some(delta.frame_number),
-        values_by_pass,
-        enable_bits: Some(delta.pass_enabled),
-        choices,
-        histories_reset: delta.history_reset,
-        imported_surface_ids,
-        imported_frames_claimed,
-        extent_to_follow,
-    };
-    Ok(TickOfTheDelta {
-        tick,
-        version_each_slot_reads,
-    })
-}
-
-/// A tick read from its delta, and the version each imported slot reads,
-/// by the slot's place among the program's imports, for the program to
-/// lease once the tick runs.
-struct TickOfTheDelta<'delta> {
-    tick: FrameProgramTick<'delta>,
-    version_each_slot_reads: Vec<Option<ImportedVersionReadByOneSlot>>,
-}
-
-/// Refuse a viewport and scissor among `values_by_pass` that
-/// [`why_a_viewport_and_scissor_are_refused`] refuses over the render area of
-/// the draw of `resolved` it is handed to, naming the pass.
-fn refuse_a_viewport_or_scissor_of_the_tick(
-    resolved: &FrameProgramResolved,
-    values_by_pass: &[Option<PassValuesForOneTick<'_>>],
-) -> std::result::Result<(), DeltaRefused> {
-    for (pass, values) in values_by_pass.iter().enumerate() {
-        let Some((viewport, scissor)) = values
-            .as_ref()
-            .and_then(PassValuesForOneTick::of_a_draw)
-            .and_then(|draw| draw.viewport_and_scissor.as_ref())
-        else {
-            continue;
-        };
-        let refused = DeltaRefused::naming_the_pass(
-            FrameProgramTickRefusal::ViewportOrScissorRefused,
-            Some(pass),
-        );
-        let Some(PassKindResolvedOnce::Draw(draw)) =
-            resolved.passes.get(pass).map(|resolved| &resolved.resolved)
-        else {
-            return Err(refused);
-        };
-        if let Some(why) = why_a_viewport_and_scissor_are_refused(viewport, scissor, draw.extent) {
-            tracing::debug!(pass, why, "a delta's viewport and scissor are refused");
-            return Err(refused);
-        }
-    }
-    Ok(())
 }
 
 /// `duration` in nanoseconds, the most a `u64` holds where it is longer.

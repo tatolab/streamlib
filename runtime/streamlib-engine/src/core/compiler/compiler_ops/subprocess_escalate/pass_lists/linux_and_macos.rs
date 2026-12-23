@@ -4,7 +4,7 @@
 use super::super::FrameProgramEpochsOfOneNode;
 use super::super::compute::declare_one_dispatch_for_a_tick;
 use super::super::graphics::{
-    GpuTimesKeptFor, PassListAdmission, declare_one_graphics_draw_for_a_tick, every_subresource_of,
+    GpuTimesKeptFor, PassListAdmission, declare_one_graphics_draw_for_a_tick,
 };
 use super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::milliseconds_of;
@@ -20,6 +20,7 @@ use super::frame_programs_of_one_helper::{
     declare_a_retained_frame_program, refuse_a_name_a_retained_program_holds,
 };
 use super::imported_versions_leased::ImportedVersionLease;
+use super::passes_without_a_kernel::{declare_a_clear, declare_a_copy, declare_a_mip_chain_fill};
 use super::resources_of_a_list::{ResourcesOfAListResolved, resolve_the_resources_of_a_list};
 use super::selector_choices_of_a_tick::set_each_selector_to_its_choice_this_tick;
 use super::tick_answered_at_its_collection::{
@@ -28,6 +29,7 @@ use super::tick_answered_at_its_collection::{
 use super::tick_in_flight::TickInFlight;
 use super::what_a_runs_reply_names::{
     ExportedFrameOfATick, exported_frames_of, tensor_completions_of_a_run,
+    value_on_the_texture_left_as,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestDeclareFrameProgram;
@@ -35,17 +37,11 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateResponseErr, EscalateResponseOk, EscalateResponseTensorCompletionAfterTheRun,
     EscalateResponseTextureLayoutAfterTheRun,
 };
-use crate::core::context::pass_declaration::{
-    AccessUsage, ClearValue, PassDeclaration, PassKind, PassStages, ResourceAccess,
-    SubresourceRange,
-};
-use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::{
     A_BATCH_ONLY_READING_A_SHARED_STORAGE_BUFFER_RETURNS_AT_ITS_SUBMIT, AFramePastTheBudget,
-    AnsweredOnceItsValuesAreReserved, BoundResource, FrameProgramTickTurnToSubmit,
-    GpuContextLimitedAccess, GraphicsFrameAdmission, LoweredPassNamed,
-    PassListBoundForOneSubmission, PassListHandedOff, PassListSubmittedWithOthers,
-    PassListToBeSubmitted,
+    AnsweredOnceItsValuesAreReserved, FrameProgramTickTurnToSubmit, GpuContextLimitedAccess,
+    GraphicsFrameAdmission, LoweredPassNamed, PassListBoundForOneSubmission, PassListHandedOff,
+    PassListSubmittedWithOthers, PassListToBeSubmitted,
 };
 use crate::core::error::{Error, Result};
 
@@ -329,8 +325,9 @@ struct WhatAPassListReads {
 /// claim on each frame it imports among it; the frame it is counted in is
 /// reserved before it resolves anything, and let go of unless it is submitted.
 /// Each temporal history the list names is flipped once it is submitted, its
-/// current texture noted written where a pass writes it. The GPU times of a retained program's submission are kept for the answer to
-/// a later tick of it, and any other's for the next reply.
+/// current texture noted written where a pass writes it. The GPU times of a
+/// retained program's submission are kept for the answer to a later tick of
+/// it, and any other's for the next reply.
 ///
 /// Everything up to the recording is the tick's own work; it records and
 /// submits in `turn`, waiting for it first and letting go of it once the
@@ -773,10 +770,9 @@ pub(super) fn run_one_tick(
         resources.frames_picked_for_its_exports,
         &texture_layouts_after_the_run,
         |surface_id| {
-            textures_left_in_a_layout
-                .iter()
-                .find(|(left, _)| left == surface_id)
-                .and_then(|(_, registration)| in_flight.completion_value_signaled_for(registration))
+            value_on_the_texture_left_as(surface_id, &textures_left_in_a_layout, |registration| {
+                in_flight.completion_value_signaled_for(registration)
+            })
         },
     );
     let tensor_completions_after_the_run = if the_answer_names_what_the_gpu_reads_and_signals {
@@ -851,35 +847,6 @@ pub(super) fn run_one_tick(
     }))
 }
 
-/// Resolve the texture `surface_id` names through `textures_resolved` and
-/// declare the clear of every level and layer of it to `value` as the clear
-/// pass `name` of `bound`'s list.
-fn declare_a_clear(
-    host_gpu_context: &crate::core::context::GpuContext,
-    surface_id: &str,
-    value: ClearValue,
-    name: &str,
-    textures_resolved: &mut TexturesResolvedOnce,
-    bound: &mut PassListBoundForOneSubmission,
-) -> Result<PassDeclaration> {
-    let registration = textures_resolved.resolve(host_gpu_context, surface_id)?;
-    let every_subresource = every_subresource_of(registration.texture());
-    let resource =
-        bound.resource_of_the_surface(surface_id, BoundResource::Texture(registration.clone()));
-    Ok(PassDeclaration {
-        name: name.to_owned(),
-        kind: PassKind::Clear(value),
-        accesses: vec![
-            ResourceAccess::of(
-                resource,
-                AccessUsage::TransferDestination,
-                PassStages::TRANSFER,
-            )
-            .of_subresources(every_subresource),
-        ],
-    })
-}
-
 /// Refuse `tick` for values it hands a pass `resolved` does not hold, and for
 /// values of one kind of pass handed a pass of another; a copy and a
 /// mip-chain fill take none.
@@ -911,89 +878,4 @@ fn refuse_values_the_passes_do_not_take(
         }
     }
     Ok(())
-}
-
-/// Resolve a copy of `source_surface_id` into `destination_surface_id`, each
-/// texture through `textures_resolved`, which the list's other passes resolve
-/// theirs through too, and declare it as the copy pass `name` of `bound`'s
-/// list, each side bound to the backing it resolved to. A source that is a
-/// pixel buffer is noted, once, in `pixel_buffers_copied_out_of`.
-fn declare_a_copy(
-    host_gpu_context: &crate::core::context::GpuContext,
-    source_surface_id: &str,
-    destination_surface_id: &str,
-    name: &str,
-    textures_resolved: &mut TexturesResolvedOnce,
-    bound: &mut PassListBoundForOneSubmission,
-    pixel_buffers_copied_out_of: &mut Vec<String>,
-) -> Result<PassDeclaration> {
-    let mut copy =
-        host_gpu_context.resolve_a_surface_copy(source_surface_id, destination_surface_id)?;
-    copy.share_texture_registrations(|surface_id| {
-        textures_resolved.resolve(host_gpu_context, surface_id)
-    })?;
-    let [source, destination] = copy.into_surface_ids_and_backings();
-    if matches!(source.1, ResolvedSurfaceBacking::PixelBuffer(_))
-        && !pixel_buffers_copied_out_of.contains(&source.0)
-    {
-        pixel_buffers_copied_out_of.push(source.0.clone());
-    }
-    let mut side = |(surface_id, backing): (String, ResolvedSurfaceBacking), usage| {
-        let resource = bound.resource_of_the_surface(&surface_id, backing.into());
-        ResourceAccess::of(resource, usage, PassStages::TRANSFER)
-    };
-    let accesses = vec![
-        side(source, AccessUsage::TransferSource),
-        side(destination, AccessUsage::TransferDestination),
-    ];
-    Ok(PassDeclaration {
-        name: name.to_owned(),
-        kind: PassKind::Copy,
-        accesses,
-    })
-}
-
-/// Resolve the texture `surface_id` names through `textures_resolved` and
-/// declare the fill of its mip chain from level 0, in every layer, as the
-/// mip-chain fill pass `name` of `bound`'s list; refused for a texture of one
-/// level, which holds no chain to fill.
-fn declare_a_mip_chain_fill(
-    host_gpu_context: &crate::core::context::GpuContext,
-    surface_id: &str,
-    name: &str,
-    textures_resolved: &mut TexturesResolvedOnce,
-    bound: &mut PassListBoundForOneSubmission,
-) -> Result<PassDeclaration> {
-    let registration = textures_resolved.resolve(host_gpu_context, surface_id)?;
-    let texture = registration.texture();
-    let mip_level_count = texture.mip_level_count();
-    if mip_level_count < 2 {
-        return Err(Error::GpuError(format!(
-            "surface {surface_id} has one mip level, so it has no chain to fill; acquire it \
-             with a mip_level_count above 1"
-        )));
-    }
-    let every_layer = 0..texture.shape().drawable_layer_count();
-    let resource =
-        bound.resource_of_the_surface(surface_id, BoundResource::Texture(registration.clone()));
-    Ok(PassDeclaration {
-        name: name.to_owned(),
-        kind: PassKind::MipChainFill,
-        accesses: vec![
-            ResourceAccess::of(resource, AccessUsage::TransferSource, PassStages::TRANSFER)
-                .of_subresources(SubresourceRange {
-                    mip_levels: 0..1,
-                    array_layers: every_layer.clone(),
-                }),
-            ResourceAccess::of(
-                resource,
-                AccessUsage::TransferDestination,
-                PassStages::TRANSFER,
-            )
-            .of_subresources(SubresourceRange {
-                mip_levels: 1..mip_level_count,
-                array_layers: every_layer,
-            }),
-        ],
-    })
 }

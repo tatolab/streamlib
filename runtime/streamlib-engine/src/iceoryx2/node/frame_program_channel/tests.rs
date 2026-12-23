@@ -163,6 +163,42 @@ fn the_engine_takes_as_many_deltas_as_its_node_has_frames_in_flight_and_one_more
     );
 }
 
+/// A tick answered before the engine is done with its delta has its helper
+/// send the next while the engine still holds the first.
+#[test]
+fn a_delta_sent_while_the_engine_holds_one_it_answered_is_taken_after_it() {
+    let (engine, helper) = a_channel_of_the_engine_and_its_helper();
+    let engine_side = std::thread::spawn(move || {
+        engine
+            .wait_for_a_delta_within(LONGEST_A_SIDE_WAITS)
+            .expect("the engine waits on its listener");
+        let mut ticks_taken = Vec::new();
+        engine
+            .answer_each_delta_received(|delta, answer_at_once| {
+                if delta.tick == 1 {
+                    answer_at_once(an_answer_to(delta));
+                    engine
+                        .wait_for_a_delta_within(LONGEST_A_SIDE_WAITS)
+                        .expect("the second delta wakes the engine holding the first");
+                }
+                ticks_taken.push(delta.tick);
+                Some(an_answer_to(delta))
+            })
+            .expect("the engine answers each delta");
+        (engine, ticks_taken)
+    });
+
+    for tick in [1, 2] {
+        let answer = helper
+            .send_a_delta_and_wait_for_its_answer(|delta| delta.tick = tick, LONGEST_A_SIDE_WAITS)
+            .expect("the engine answers the delta");
+        assert_eq!(answer.tick, tick);
+    }
+
+    let (_engine, ticks_taken) = engine_side.join().expect("the engine's side ends");
+    assert_eq!(ticks_taken, [1, 2], "the held delta stays what was sent");
+}
+
 #[test]
 fn a_helper_waiting_on_its_tick_passes_over_the_answer_to_one_whose_wait_ran_out() {
     let (engine, helper) = a_channel_of_the_engine_and_its_helper();

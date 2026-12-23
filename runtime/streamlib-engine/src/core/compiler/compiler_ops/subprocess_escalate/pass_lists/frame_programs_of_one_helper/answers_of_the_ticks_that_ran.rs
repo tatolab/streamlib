@@ -33,7 +33,7 @@ impl TicksFailedOnceAnswered {
     /// already, failed with `refusal`: its answer can't be taken back, so the
     /// node is told by its next tick, refused once.
     pub(super) fn note(&self, program: &str, delta: &FrameProgramDelta, refusal: &Error) {
-        let failed = self.failed.fetch_add(1, Ordering::Relaxed) + 1;
+        let failed = self.failed.fetch_add(1, Ordering::SeqCst) + 1;
         self.the_next_tick_is_refused.store(true, Ordering::SeqCst);
         tracing::warn!(
             program,
@@ -51,7 +51,7 @@ impl TicksFailedOnceAnswered {
     /// How many of the helper's ticks failed once answered.
     #[cfg(test)]
     pub(super) fn counted(&self) -> u64 {
-        self.failed.load(Ordering::Relaxed)
+        self.failed.load(Ordering::SeqCst)
     }
 }
 
@@ -64,15 +64,23 @@ pub(super) struct AnswerOfOneTick<'tick> {
     pub(super) imported_versions_leased: &'tick mut ImportedVersionsLeasedByEachSlot,
     pub(super) version_each_slot_reads: Vec<Option<ImportedVersionReadByOneSlot>>,
     pub(super) ticks_awaiting_their_gpu_times: &'tick mut VecDeque<TickAwaitingItsGpuTimes>,
+    /// The answer given the tick's run; `None` until one is.
+    pub(super) answered: Option<FrameProgramTickAnswered>,
 }
 
 impl AnswerOfOneTick<'_> {
     /// The answer to the tick, which runs as `run`: the program leases the
-    /// version each imported slot reads from here on. Called once.
+    /// version each imported slot reads from here on. A tick answered already
+    /// keeps that answer.
     pub(super) fn of_the_run(&mut self, run: &PassListRun) -> FrameProgramTickAnswered {
+        if let Some(answered) = self.answered {
+            return answered;
+        }
         self.imported_versions_leased
             .lease_the_versions_read(std::mem::take(&mut self.version_each_slot_reads));
-        self.with_what_every_answer_carries(answer_of_a_run(self.delta, run))
+        let answered = self.with_what_every_answer_carries(answer_of_a_run(self.delta, run));
+        self.answered = Some(answered);
+        answered
     }
 
     /// Have a later answer of the program carry the GPU times of `run`, or

@@ -485,11 +485,17 @@ impl GpuContext {
         self.let_go_of_pass_list_holds_whose_submission_completed();
         let started = Instant::now();
         let (prepared, values_reserved) = if passes.is_empty() {
-            (HowAPassListWasPrepared::OfNothing, None)
+            (
+                HowAPassListWasPrepared::OfNothing,
+                ValuesReservedByAPassList::default(),
+            )
         } else {
             match self.record_the_passes_outside_the_lock(&passes, compiles_kept, answered) {
-                Ok((prepared, values_reserved)) => (prepared, values_reserved),
-                Err(refusal) => (HowAPassListWasPrepared::Refused(refusal), None),
+                Ok(prepared) => prepared,
+                Err(refusal) => (
+                    HowAPassListWasPrepared::Refused(refusal),
+                    ValuesReservedByAPassList::default(),
+                ),
             }
         };
         PassListPrepared {
@@ -498,7 +504,7 @@ impl GpuContext {
             compiles_kept: compiles_kept.cloned(),
             started,
             prepared,
-            values_reserved: values_reserved.unwrap_or_default(),
+            values_reserved,
         }
     }
 
@@ -513,7 +519,7 @@ impl GpuContext {
         passes: &[LoweredPassNamed],
         compiles_kept: Option<&RenderGraphCompilesKept>,
         answered: Option<AnsweredOnceItsValuesAreReserved<'_>>,
-    ) -> Result<(HowAPassListWasPrepared, Option<ValuesReservedByAPassList>)> {
+    ) -> Result<(HowAPassListWasPrepared, ValuesReservedByAPassList)> {
         Self::refuse_a_kernel_run_past_its_ring(passes)?;
         let plan = self.plan_the_passes_to_submit_with_others(passes, compiles_kept)?;
         let looked_for_slots = self.lock_once_the_batch_may_be_submitted(
@@ -543,7 +549,7 @@ impl GpuContext {
         let Some(slots) = slots else {
             return Ok((
                 HowAPassListWasPrepared::LeftUntilTheRestAreSubmitted(Some(Box::new(plan))),
-                None,
+                ValuesReservedByAPassList::default(),
             ));
         };
         let reserved = descriptor_sets_recorded_through(passes, &slots);
@@ -551,25 +557,28 @@ impl GpuContext {
             locked.reserve(*descriptor_set);
         }
         let values_reserved_and_the_answer = match (&plan, answered) {
-            (PassListPlan::Planned(_), Some(answered)) => ValuesReservedByAPassList::of_the_passes(
-                &mut locked,
-                passes,
-                &self.device.inner,
-                &answered.submits_its_writes,
-            )
-            .map(|values_reserved| (values_reserved, answered.answer)),
+            (PassListPlan::Planned(planned), Some(answered)) => {
+                ValuesReservedByAPassList::of_the_passes(
+                    &mut locked,
+                    passes,
+                    &self.device.inner,
+                    &answered.submits_its_writes,
+                )
+                .map(|values_reserved| (planned, values_reserved, answered.answer))
+            }
             _ => None,
         };
         drop(locked);
-        let values_reserved = values_reserved_and_the_answer.map(|(values_reserved, answer)| {
-            if let PassListPlan::Planned(planned) = &plan {
+        let values_reserved = match values_reserved_and_the_answer {
+            Some((planned, values_reserved, answer)) => {
                 answer(&PassListToBeSubmitted {
                     planned,
                     values_reserved: &values_reserved,
                 });
+                values_reserved
             }
-            values_reserved
-        });
+            None => ValuesReservedByAPassList::default(),
+        };
         let prepared = self
             .an_idle_pass_list_recorder_for(passes)
             .and_then(|recorder| {
