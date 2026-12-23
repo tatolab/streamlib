@@ -903,3 +903,56 @@ fn what_members_ran_free_of_the_barrier_is_forgotten_behind_it() {
     }
     assert_eq!(ran.submissions_taken(), [nodes]);
 }
+
+/// A late member running two programs waits for the next tick once, with the
+/// first: where nobody comes, the second is submitted at once.
+///
+/// Red with each program carried over to the next tick: the second waits a
+/// cutoff of its own.
+#[test]
+fn a_late_member_s_second_program_waits_for_no_later_tick() {
+    let compile_point = a_compile_point(&[("late", 0), ("prompt", 0)], &[]);
+    let ran = TicksRun::default();
+    each_ticks_lately(&compile_point, &["late", "prompt"], &ran);
+    let hand_in = |node, program_id| {
+        let the_tick =
+            ran.submitting_answered(node, (program_id, 2), WhenATickIsAnswered::Already, || {});
+        hand_in_running(
+            &compile_point,
+            node,
+            (program_id, 2),
+            FREE_OF_THE_BARRIER,
+            the_tick,
+        )
+    };
+    for (node, program_id) in [("prompt", 1), ("late", 1), ("late", 2)] {
+        assert!(answered_within(hand_in(node, program_id), A_TURN_COMES_WITHIN).is_some());
+    }
+    assert_eq!(compile_point.counted().compiles_at_their_cutoff, 2);
+}
+
+/// A late member's tick joins the open collection of the next, which waits on
+/// for the member still missing from it; the tick it then has yet to run goes
+/// with the one after.
+///
+/// Red with it submitted alone: two submissions. Red with the collection taken
+/// to wait for the earlier tick: it is submitted without the member missing.
+#[test]
+fn an_earlier_tick_joins_the_open_collection_of_a_later_one() {
+    let [first, late, missing] = ["a_first", "b_late", "c_missing"];
+    let compile_point = a_compile_point(&[(first, 0), (late, 0), (missing, 0)], &[]);
+    let ran = TicksRun::default();
+    each_ticks_lately(&compile_point, &[first, late, missing], &ran);
+    let hand_in =
+        |node, tick| hand_in_answered_already(&compile_point, node, tick, BEHIND_THE_BARRIER, &ran);
+
+    let waiting = [hand_in(first, 3), hand_in(late, 2)];
+    assert!(ran.submissions_taken().is_empty(), "one is missing");
+    for handed_in in waiting.into_iter().chain([hand_in(missing, 3)]) {
+        assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
+    }
+    for handed_in in [hand_in(late, 3), hand_in(first, 4), hand_in(missing, 4)] {
+        assert!(answered_within(handed_in, A_TURN_COMES_WITHIN).is_some());
+    }
+    assert_eq!(ran.submissions_taken(), [[first, late, missing]; 2]);
+}

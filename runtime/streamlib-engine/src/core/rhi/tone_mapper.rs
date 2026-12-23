@@ -115,7 +115,7 @@ pub const TONE_MAPPER_PUSH_CONSTANT_SIZE: u32 =
 /// textures in — `SHADER_READ_ONLY_OPTIMAL` for a sampled-capable image,
 /// `GENERAL` otherwise. Callers holding a
 /// [`crate::core::context::TextureRegistration`] write these back via
-/// `note_the_access_left`.
+/// `note_the_access_a_write_left`.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[must_use = "the terminal layouts must reach the textures' registrations — discarding them leaves a registration claiming a stale layout"]

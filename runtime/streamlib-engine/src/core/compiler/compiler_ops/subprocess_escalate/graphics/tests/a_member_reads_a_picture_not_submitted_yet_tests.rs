@@ -546,7 +546,7 @@ fn give_each_picture_of_the_pool_a_completion_timeline(
         );
         gpu.producer_registered_texture_for_surface_id(&picture_id)
             .expect("the picture's texture is registered again")
-            .note_the_access_left(registered.access_left());
+            .note_the_access_a_write_left(registered.access_left());
     }
 }
 
