@@ -7,6 +7,7 @@ import json
 import math
 import os
 import sys
+import threading
 import traceback
 import uuid
 
@@ -584,3 +585,131 @@ def TensorStorageBufferKernelBindingProbe(
         }
 
     _report("TensorStorageBufferKernelBindingProbe", observe)
+
+
+STREAM_NAMING_TENSOR_SHAPE = [4, 64, 64]
+STREAM_NAMING_TEXTURE_EXTENT = 64
+VALUE_WRITTEN_DURING_THE_CAPTURE = 7
+CAPTURED_GRAPH_INPUT = 3.0
+SECONDS_TO_WAIT_FOR_THE_OTHER_THREAD = 30.0
+
+
+class _ThreadCapturingACudaGraph:
+    """Captures a graph that doubles its input, on a stream and a thread of its
+    own, and leaves the capture open from `begin` until `end`."""
+
+    def __init__(self, torch) -> None:
+        self._torch = torch
+        self._capture_began = threading.Event()
+        self._capture_may_end = threading.Event()
+        self._failure: "str | None" = None
+        self._graph = torch.cuda.CUDAGraph()
+        self._stream = torch.cuda.Stream()
+        self._graph_input = torch.full((1024,), 1.0, device="cuda")
+        self._graph_output = None
+        self._thread = threading.Thread(target=self._capture, daemon=True)
+
+    def _capture(self) -> None:
+        try:
+            with self._torch.cuda.graph(
+                self._graph, stream=self._stream, capture_error_mode="thread_local"
+            ):
+                self._graph_output = self._graph_input * 2
+                self._capture_began.set()
+                if not self._capture_may_end.wait(SECONDS_TO_WAIT_FOR_THE_OTHER_THREAD):
+                    raise TimeoutError("nothing ended the capture")
+        except BaseException:  # noqa: BLE001 — reported by `end`
+            self._failure = traceback.format_exc()
+        finally:
+            self._capture_began.set()
+
+    def begin(self) -> None:
+        self._thread.start()
+        if not self._capture_began.wait(SECONDS_TO_WAIT_FOR_THE_OTHER_THREAD):
+            raise TimeoutError("the capture never began")
+        if self._failure is not None:
+            raise RuntimeError(self._failure)
+
+    def end(self) -> "str | None":
+        """End the capture, and return what broke it, if anything did."""
+        self._capture_may_end.set()
+        self._thread.join(SECONDS_TO_WAIT_FOR_THE_OTHER_THREAD)
+        return self._failure
+
+    def replayed_values(self) -> "list[float]":
+        """The distinct values the graph writes for an input it did not see."""
+        assert self._graph_output is not None
+        self._graph_input.fill_(CAPTURED_GRAPH_INPUT)
+        self._graph.replay()
+        self._torch.cuda.synchronize()
+        return self._graph_output.unique().tolist()
+
+
+@node(execution="manual")
+def WritesOrderedDuringACudaGraphCaptureProbe(
+    *,
+    ctx: RuntimeContextFullAccess,
+) -> None:
+    """While another thread captures a CUDA graph, writes on a named stream are
+    ordered by a tensor's close, by the drop of a tensor kept past its handle,
+    and by the end of a texture's device-tensor scope."""
+
+    def probe() -> dict:
+        import torch
+
+        unavailable = _torch_device_unavailable_reason()
+        if unavailable is not None:
+            return {"torch_device_unavailable": unavailable}
+        gpu = ctx.gpu_full_access
+        writing_stream = torch.cuda.Stream()
+        capture = _ThreadCapturingACudaGraph(torch)
+
+        tensor_surface = gpu.acquire_storage_buffer(STREAM_NAMING_TENSOR_SHAPE, "float32")
+        tensor_reader = ctx.gpu_limited_access.resolve_surface(tensor_surface.surface_id)
+        kept_surface = gpu.acquire_storage_buffer(STREAM_NAMING_TENSOR_SHAPE, "float32")
+        kept_reader = ctx.gpu_limited_access.resolve_surface(kept_surface.surface_id)
+        texture = gpu.acquire_texture(
+            STREAM_NAMING_TEXTURE_EXTENT,
+            STREAM_NAMING_TEXTURE_EXTENT,
+            "rgba8_unorm",
+            ["texture_binding", "storage_binding", "copy_src", "copy_dst"],
+        )
+        for surface in (tensor_surface, kept_surface, texture):
+            surface.written_on_cuda_streams([writing_stream.cuda_stream])
+
+        tensor = torch.from_dlpack(tensor_surface)
+        kept_tensor = torch.from_dlpack(kept_surface)
+        ordering_failure = None
+        with texture.as_device_tensor() as device_tensor:
+            pixels = torch.from_dlpack(device_tensor)
+            capture.begin()
+            with torch.cuda.stream(writing_stream):
+                for written in (tensor, kept_tensor, pixels):
+                    written.fill_(VALUE_WRITTEN_DURING_THE_CAPTURE)
+            try:
+                tensor_surface.close()
+                kept_surface.close()
+                del written, kept_tensor
+            except BaseException:  # noqa: BLE001 — reported, with the capture ended
+                ordering_failure = traceback.format_exc()
+        capture_failure = capture.end()
+
+        texture.lock(read_only=True)
+        pixels_read = sorted(set(texture.as_numpy().reshape(-1).tolist()))
+        texture.unlock()
+        observation = {
+            "ordering_failure": ordering_failure,
+            "capture_failure": capture_failure,
+            "replayed_values": (
+                capture.replayed_values() if capture_failure is None else None
+            ),
+            "closed_tensor_values": torch.from_dlpack(tensor_reader).unique().tolist(),
+            "kept_tensor_values": torch.from_dlpack(kept_reader).unique().tolist(),
+            "texture_values": pixels_read,
+        }
+        del tensor, pixels
+        for surface in (tensor_reader, kept_reader, texture):
+            surface.close()
+        return observation
+
+    _report("WritesOrderedDuringACudaGraphCaptureProbe", probe)

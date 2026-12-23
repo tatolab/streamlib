@@ -18,6 +18,7 @@ import pytest
 import tensor_storage_buffer_projects
 from runtime_process_under_test import RuntimeProcessUnderTest
 from tensor_storage_buffer_probes import (
+    CAPTURED_GRAPH_INPUT,
     CONTROL_PAINT_COLOR,
     FRAMES_PUBLISHED_WHILE_THE_FIRST_IS_HELD,
     INDEX_PATTERN_TENSOR_BINDING,
@@ -29,6 +30,7 @@ from tensor_storage_buffer_probes import (
     PAINT_COLOR_BINDING,
     POOL_ROTATION_DEPTH,
     TENSOR_PIN_SHAPE,
+    VALUE_WRITTEN_DURING_THE_CAPTURE,
 )
 
 pytestmark = pytest.mark.requires_gpu
@@ -256,6 +258,27 @@ def test_a_tensor_input_is_read_with_torch_from_dlpack_in_place(
             f"frame {read['frame_index']} read back other values than its producer wrote"
         )
     assert [read["frame_index"] for read in reads] == list(range(POOL_ROTATION_DEPTH))
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="there is no CUDA on macOS")
+@pytest.mark.rig_only_capability(reason="CUDA")
+def test_writes_on_named_streams_are_ordered_while_another_thread_captures_a_graph(
+    start_tatolabd_running_project,
+):
+    """Naming the stream that writes keeps the wait off every other stream: a
+    wait for the whole device is refused during a capture, or breaks it."""
+    reports = run_scenario(
+        start_tatolabd_running_project,
+        "writes_are_ordered_during_a_cuda_graph_capture",
+        1,
+    )
+    observed = reports["WritesOrderedDuringACudaGraphCaptureProbe"][0]
+
+    assert observed["ordering_failure"] is None, observed["ordering_failure"]
+    assert observed["capture_failure"] is None, observed["capture_failure"]
+    assert observed["replayed_values"] == [2 * CAPTURED_GRAPH_INPUT]
+    for written in ("closed_tensor_values", "kept_tensor_values", "texture_values"):
+        assert observed[written] == [VALUE_WRITTEN_DURING_THE_CAPTURE], written
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="MLX reads kDLMetal on macOS")

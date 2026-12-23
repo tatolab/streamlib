@@ -26,7 +26,7 @@ use super::parse_device_uuid;
 use super::texture::import_timeline_edge_of_a_check_out;
 use crate::python_attached_from_any_thread::detached_from_any_thread;
 use crate::python_cuda_pixel_exchange::{
-    CudaImportedSurface, import_opaque_fd_into_cuda, synchronize_every_stream_on_the_import_device,
+    CudaImportedSurface, CudaStreamsWritingOneSurface, import_opaque_fd_into_cuda,
 };
 
 /// One tensor storage buffer pool slot as this helper imported it: the
@@ -59,6 +59,8 @@ pub(crate) struct HelperCheckedOutStorageBuffer {
     /// of must order. Cleared only once its writes are ordered and no capsule
     /// is left to take another.
     pub(crate) writable_capsule: WritableCapsuleGoneOut,
+    /// The streams whose writes ordering them waits for.
+    pub(crate) cuda_streams_writing_it: CudaStreamsWritingOneSurface,
     storage_buffer_pool_slot_import: Arc<HelperStorageBufferPoolSlotImport>,
     /// Present only on an acquired one-off — a pooled tensor belongs to its
     /// pool, and a resolved one to its acquirer.
@@ -147,13 +149,15 @@ impl HelperCheckedOutStorageBuffer {
     }
 
     /// Order every write a CUDA kernel took to this tensor on the device,
-    /// where CUDA imported it: the device-wide synchronize. A tensor CUDA
-    /// never imported has nothing to order.
+    /// where CUDA imported it: those of the streams its author named, or of
+    /// every stream of the device. A tensor CUDA never imported has nothing to
+    /// order.
     pub(crate) fn order_the_device_writes(&self) -> Result<(), String> {
         let Some(cuda_import) = self.cuda_import_already_made() else {
             return Ok(());
         };
-        synchronize_every_stream_on_the_import_device(&cuda_import)?;
+        self.cuda_streams_writing_it
+            .wait_until_their_writes_retired(&cuda_import)?;
         note_a_step_taken(&self.surface_id, THE_TENSORS_WRITES_ORDERED);
         Ok(())
     }
@@ -298,6 +302,7 @@ impl HelperProcessGpuExchangeClient {
             tensor_layout: storage_buffer_pool_slot_import.tensor_layout.clone(),
             writable: false,
             writable_capsule: WritableCapsuleGoneOut::default(),
+            cuda_streams_writing_it: CudaStreamsWritingOneSurface::default(),
             storage_buffer_pool_slot_import,
             release_to_parent: None,
             held_against_producer_reuse,

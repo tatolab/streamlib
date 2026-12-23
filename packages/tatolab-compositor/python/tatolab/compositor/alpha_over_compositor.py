@@ -7,11 +7,14 @@ Its layers are a pin group that grows as it is wired and shrinks as its last lay
 unwired, while the project plays, each layer a picture with its place on the canvas and its
 opacity. Its kernels are a computed value of how many layers it holds, so a layer added or
 taken out builds them again off the frame thread, and a place or an opacity set builds
-nothing. Each arriving frame is copied by the engine into a texture this node owns, so a held
-layer never pins its producer's pool. Each frame of the backmost layer then runs the
-composite: one compute dispatch over the canvas for up to eight layers, and for more, each
-further dispatch laying up to seven more over the composite so far, so any number of layers
-fits Vulkan's guaranteed push-constant block.
+nothing. Each frame of the backmost layer runs the composite: one compute dispatch over the
+canvas for up to eight layers, and for more, each further dispatch laying up to seven more over
+the composite so far, so any number of layers fits Vulkan's guaranteed push-constant block.
+
+The dispatches are frame programs, declared once for the kernels: a frame names each layer's
+newest picture, its place and its opacity, and the kernels sample the pictures as their producers
+wrote them. A picture of a node on another rate that the GPU still writes is not waited for: the
+composite reads that layer's picture before it.
 """
 
 from __future__ import annotations
@@ -19,13 +22,12 @@ from __future__ import annotations
 import struct
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Any
 
 from tatolab.sdk import (
     ComputeKernel,
     Description,
     GpuContextLimitedAccess,
-    GpuSurfaceHandle,
     Input,
     InputPin,
     NodeOutputTextureRing,
@@ -42,10 +44,12 @@ from tatolab.sdk import (
     node,
 )
 
+from ._pictures_named_for_one_import import FrameProgramRefused, PictureRead, PicturesNamedForOneImport
+
 _COMPOSITE_TEXTURE_FORMAT = "rgba8_unorm"
 _COMPOSITE_TEXTURE_USAGE = ["storage_binding", "texture_binding"]
-_LAYER_LANDING_TEXTURE_FORMAT = "rgba8_unorm"
-_LAYER_LANDING_TEXTURE_USAGE = ["texture_binding"]
+_LAYER_PICTURE_FORMAT = "rgba8_unorm"
+_LAYER_PICTURE_USAGE = ["texture_binding"]
 
 _WORKGROUP_TILE_SIZE_IN_PIXELS = 8
 
@@ -57,6 +61,10 @@ _LAYER_PLACEMENT_STRUCT = struct.Struct("<iifi")
 MOST_TEXTURES_ONE_DISPATCH_LAYERS = 8
 """How many textures one dispatch lays over one another: eight placements fill Vulkan's
 guaranteed 128-byte `maxPushConstantsSize` exactly."""
+
+_MOST_DISPATCHES_OF_ONE_PROGRAM = 2
+"""How many dispatches one frame program runs: a kernel runs in at most two of one program, and two
+read fifteen textures between them, within the sixteen imports a program names."""
 
 # A dispatch after the first lays the composite so far first, at the canvas's origin.
 _COMPOSITE_SO_FAR_PLACEMENT = (0, 0, 1.0)
@@ -180,28 +188,26 @@ def _workgroups_covering(pixels: int) -> int:
     return (pixels + _WORKGROUP_TILE_SIZE_IN_PIXELS - 1) // _WORKGROUP_TILE_SIZE_IN_PIXELS
 
 
-class _LayerLandingTexture:
-    """The texture one layer's newest frame is copied into, which the kernel samples."""
+def _name_of_the_import_of_layer(layer_index: int) -> str:
+    """What a program names the import of a layer's picture, as a refusal of the picture names it."""
+    return f"layer-{layer_index}-picture"
+
+
+class _PictureHeldForALayer:
+    """The newest picture of a layer above the backmost, named on every composite until a newer one
+    arrives."""
 
     def __init__(self) -> None:
-        self._landing_ring = NodeOutputTextureRing(
-            _LAYER_LANDING_TEXTURE_FORMAT, _LAYER_LANDING_TEXTURE_USAGE, depth=1
-        )
-        self.newest_frame_texture: "GpuSurfaceHandle | None" = None
+        self.newest: "Texture | None" = None
+        self._composited_last: "Texture | None" = None
 
-    def land(self, gpu_limited_access: GpuContextLimitedAccess, frame: Texture, layer: int) -> None:
-        landing_texture = self._landing_ring.next_texture_for_this_frame(
-            gpu_limited_access, frame.width, frame.height
-        )
-        try:
-            gpu_limited_access.copy_surface_to_surface(frame.surface_id, landing_texture)
-        except RuntimeError as copy_refusal:
-            raise ValueError(
-                f"AlphaOverCompositor: the frame {frame.surface_id!r} ({frame.width}x"
-                f"{frame.height}) on layer {layer} could not be copied into an "
-                f"{_LAYER_LANDING_TEXTURE_FORMAT} layer texture: {copy_refusal}"
-            ) from copy_refusal
-        self.newest_frame_texture = landing_texture
+    def the_newest_was_composited(self) -> None:
+        self._composited_last = self.newest
+
+    def give_up_the_newest(self) -> None:
+        """Name the picture composited before the newest, which was refused, and would be on every
+        composite after."""
+        self.newest = self._composited_last
 
 
 class AlphaOverKernels:
@@ -233,20 +239,46 @@ class AlphaOverKernels:
             kernel.close()
 
 
+@dataclass(frozen=True)
+class _DispatchDeclared:
+    """One dispatch of a program, by what a frame sets of it."""
+
+    layers: range
+    lays_over_the_composite_so_far: bool
+    placements: Any
+    #: Chooses, for each layer but the backmost, its picture or, with none yet, a texture the
+    #: dispatch binds anyway, which the kernel then never reads.
+    reads_by_layer: "dict[int, Any]"
+
+
+@dataclass(frozen=True)
+class _ProgramDeclared:
+    """One frame program of a composite, by what a frame sets of it."""
+
+    program: Any
+    group_count: Any
+    #: The composite the program before wrote; `None` for the first.
+    composite_so_far: Any
+    picture_by_layer: "dict[int, Any]"
+    dispatches: "list[_DispatchDeclared]"
+    output_ring: NodeOutputTextureRing
+
+
 class AlphaOverCompositing:
-    """What a compositor keeps from frame to frame: each layer's newest frame, and the rings its
-    composites are written into."""
+    """What a compositor keeps from frame to frame: each layer's newest picture, and the frame
+    programs that lay them over one another."""
 
     def __init__(self) -> None:
-        self._layer_landing_textures: "list[_LayerLandingTexture]" = []
+        self._backmost_pictures = PicturesNamedForOneImport()
+        # By layer, the backmost's place unused.
+        self._pictures_held: "list[_PictureHeldForALayer]" = []
         self._composite_ring = NodeOutputTextureRing(
             _COMPOSITE_TEXTURE_FORMAT, _COMPOSITE_TEXTURE_USAGE
         )
-        # Two composites so far, one read while the other is written, for a dispatch after the first.
-        self._composite_so_far_rings = (
-            NodeOutputTextureRing(_COMPOSITE_TEXTURE_FORMAT, _COMPOSITE_TEXTURE_USAGE, depth=1),
-            NodeOutputTextureRing(_COMPOSITE_TEXTURE_FORMAT, _COMPOSITE_TEXTURE_USAGE, depth=1),
-        )
+        # What each program but the last hands the next.
+        self._composite_so_far_rings: "list[NodeOutputTextureRing]" = []
+        self._kernels_declared: "AlphaOverKernels | None" = None
+        self._programs: "list[_ProgramDeclared]" = []
 
     def composite_one_frame(
         self,
@@ -256,91 +288,235 @@ class AlphaOverCompositing:
         canvas: "tuple[int, int]",
         write: "Callable[[TextureToWrite, int], None]",
     ) -> None:
-        """Land each layer's newest frame and, on a frame of the backmost, lay the layers
+        """Hold each layer's newest picture and, on a frame of the backmost, lay the layers
         `kernels` were built for over one another at `canvas`, written with `write`.
 
         A layer past those the kernels were built for waits for the kernels of its count, and a
-        layer they were built for that is no longer held is left out.
+        layer they were built for that is no longer held is left out. A backmost picture the GPU
+        still writes is not waited for: the one before it is composited, written only where it was
+        not before, and the newer one is named again in the next run.
         """
-        del self._layer_landing_textures[len(layers) :]
-        while len(self._layer_landing_textures) < len(layers):
-            self._layer_landing_textures.append(_LayerLandingTexture())
+        del self._pictures_held[len(layers) :]
+        while len(self._pictures_held) < len(layers):
+            self._pictures_held.append(_PictureHeldForALayer())
         if not layers:
             return
-        for layer_index in range(1, len(layers)):
-            frame = layers[layer_index].picture.read()
-            if frame is not None:
-                self._layer_landing_textures[layer_index].land(
-                    gpu_limited_access, frame, layer_index
-                )
-        backmost_frame = layers[0].picture.read()
-        if backmost_frame is None:
-            return
-        self._layer_landing_textures[0].land(gpu_limited_access, backmost_frame, 0)
-        if not kernels.dispatches:
+        for layer, held in zip(layers[1:], self._pictures_held[1:]):
+            arrived = layer.picture.read()
+            if arrived is not None:
+                held.newest = arrived
+        backmost_picture = self._backmost_pictures.picture_to_name(layers[0].picture.read())
+        if backmost_picture is None or not kernels.dispatches:
             # Kernels built for no layer: the first layer wired waits for the kernels of its count.
             return
-        composite = self._composite(gpu_limited_access, kernels, layers, canvas)
-        write(
-            TextureToWrite.of_texture(composite, backmost_frame.color),
-            backmost_frame.timestamp_ns,
-        )
+        try:
+            composite, backmost_read = self._composite(
+                gpu_limited_access, kernels, layers, backmost_picture, canvas
+            )
+        except Exception as failure:
+            self._let_go_of_what_failed(failure)
+            raise
+        for held in self._pictures_held[: kernels.layer_count]:
+            held.the_newest_was_composited()
+        if not backmost_read.is_read_again:
+            write(
+                TextureToWrite.of_texture(composite, backmost_read.color),
+                backmost_read.timestamp_ns,
+            )
+
+    def _let_go_of_what_failed(self, failure: Exception) -> None:
+        """Have the composites after `failure` name the picture it names no more, or the backmost's
+        where it names no layer's, and declare refused programs again: one the engine invalidated
+        is refused every frame until then."""
+        if isinstance(failure, FrameProgramRefused):
+            self._kernels_declared = None
+        for layer_index, held in enumerate(self._pictures_held):
+            if layer_index and _name_of_the_import_of_layer(layer_index) in str(failure):
+                held.give_up_the_newest()
+                return
+        self._backmost_pictures.the_frame_failed()
 
     def _composite(
         self,
         gpu_limited_access: GpuContextLimitedAccess,
         kernels: AlphaOverKernels,
         layers: "Sequence[AlphaOverLayer]",
+        backmost_picture: Texture,
         canvas: "tuple[int, int]",
-    ) -> GpuSurfaceHandle:
-        newest_frame_textures = [
-            landing.newest_frame_texture for landing in self._layer_landing_textures
+    ) -> "tuple[Any, PictureRead]":
+        """Run each program, and answer the composite and the backmost layer's picture read."""
+        if self._kernels_declared is not kernels:
+            self._kernels_declared = None
+            self._programs = self._declare(gpu_limited_access, kernels, canvas)
+            self._kernels_declared = kernels
+        composite: Any = None
+        frame_reading_the_backmost: Any = None
+        for declared in self._programs:
+            with declared.program.frame() as frame:
+                frame.set_extent(*canvas)
+                frame.set_group_count(
+                    declared.group_count,
+                    (_workgroups_covering(canvas[0]), _workgroups_covering(canvas[1]), 1),
+                )
+                if declared.composite_so_far is not None:
+                    frame.import_frame(declared.composite_so_far, composite)
+                for dispatch in declared.dispatches:
+                    self._set_a_dispatch(frame, declared, dispatch, layers, backmost_picture)
+            if frame_reading_the_backmost is None:
+                frame_reading_the_backmost = frame
+            composite = declared.program.exported(declared.output_ring)
+        return composite, self._backmost_pictures.picture_read_by(
+            frame_reading_the_backmost, self._programs[0].picture_by_layer[0]
+        )
+
+    def _set_a_dispatch(
+        self,
+        frame: Any,
+        declared: _ProgramDeclared,
+        dispatch: _DispatchDeclared,
+        layers: "Sequence[AlphaOverLayer]",
+        backmost_picture: Texture,
+    ) -> None:
+        """Name the pictures `dispatch` reads and set where each lies."""
+        placements: "list[tuple[int, int, float, bool]]" = []
+        if dispatch.lays_over_the_composite_so_far:
+            placements.append((*_COMPOSITE_SO_FAR_PLACEMENT, True))
+        for layer_index in dispatch.layers:
+            imported = declared.picture_by_layer[layer_index]
+            if layer_index == 0:
+                picture = backmost_picture
+                self._backmost_pictures.name(frame, imported, picture)
+            else:
+                picture = (
+                    self._pictures_held[layer_index].newest if layer_index < len(layers) else None
+                )
+                if picture is not None:
+                    self._name_a_held_picture(frame, imported, layer_index, picture)
+                # Its place among the selector's candidates: its picture, or the one never read.
+                frame.choose(dispatch.reads_by_layer[layer_index], 0 if picture is not None else 1)
+            if layer_index < len(layers):
+                layer = layers[layer_index]
+                placements.append((layer.x, layer.y, layer.opacity, picture is not None))
+            else:
+                placements.append((0, 0, 0.0, False))
+        frame.set(dispatch.placements, pack_layer_placements(placements))
+
+    @staticmethod
+    def _name_a_held_picture(frame: Any, imported: Any, layer_index: int, picture: Texture) -> None:
+        try:
+            frame.import_frame(imported, picture.surface_id)
+        except Exception as refusal:
+            raise ValueError(
+                f"AlphaOverCompositor: the frame {picture.surface_id!r} ({picture.width}x"
+                f"{picture.height}) of {_name_of_the_import_of_layer(layer_index)} could not be "
+                f"composited: {refusal}"
+            ) from refusal
+
+    def _declare(
+        self,
+        gpu_limited_access: GpuContextLimitedAccess,
+        kernels: AlphaOverKernels,
+        canvas: "tuple[int, int]",
+    ) -> "list[_ProgramDeclared]":
+        """Declare the programs that run the dispatches of `kernels`, each after the first over the
+        composite the one before it wrote."""
+        firsts = range(0, len(kernels.dispatches), _MOST_DISPATCHES_OF_ONE_PROGRAM)
+        while len(self._composite_so_far_rings) < len(firsts) - 1:
+            self._composite_so_far_rings.append(
+                NodeOutputTextureRing(_COMPOSITE_TEXTURE_FORMAT, _COMPOSITE_TEXTURE_USAGE, depth=1)
+            )
+        rings = [*self._composite_so_far_rings[: len(firsts) - 1], self._composite_ring]
+        return [
+            self._declare_a_program(
+                gpu_limited_access.frame_program(f"alpha-over-{program_index}"),
+                kernels,
+                kernels.dispatches[first : first + _MOST_DISPATCHES_OF_ONE_PROGRAM],
+                output_ring,
+                canvas,
+                lays_over_the_composite_so_far=program_index > 0,
+            )
+            for program_index, (first, output_ring) in enumerate(zip(firsts, rings, strict=True))
         ]
-        backmost_texture = newest_frame_textures[0]
-        assert backmost_texture is not None
-        canvas_width, canvas_height = canvas
-        composite_so_far: "GpuSurfaceHandle | None" = None
-        for dispatch_index, dispatch_layers in enumerate(kernels.dispatches):
-            is_the_last = dispatch_index == len(kernels.dispatches) - 1
-            ring = (
-                self._composite_ring
-                if is_the_last
-                else self._composite_so_far_rings[dispatch_index % 2]
+
+    @staticmethod
+    def _declare_a_program(
+        program: Any,
+        kernels: AlphaOverKernels,
+        dispatches: "list[range]",
+        output_ring: NodeOutputTextureRing,
+        canvas: "tuple[int, int]",
+        lays_over_the_composite_so_far: bool,
+    ) -> _ProgramDeclared:
+        with program.declare(extent=canvas) as declaration:
+            group_count = declaration.per_frame_group_count("canvas workgroups")
+            imported_so_far = (
+                declaration.imported(
+                    "composite-so-far", "texture", _COMPOSITE_TEXTURE_FORMAT, _LAYER_PICTURE_USAGE
+                )
+                if lays_over_the_composite_so_far
+                else None
             )
-            written = ring.next_texture_for_this_frame(
-                gpu_limited_access, canvas_width, canvas_height
-            )
-            # A layer with no frame yet still needs a texture bound; the kernel never reads it.
-            textures: "list[GpuSurfaceHandle]" = []
-            placements: "list[tuple[int, int, float, bool]]" = []
-            if composite_so_far is not None:
-                textures.append(composite_so_far)
-                placements.append((*_COMPOSITE_SO_FAR_PLACEMENT, True))
-            for layer_index in dispatch_layers:
-                if layer_index < len(layers):
-                    layer = layers[layer_index]
-                    texture = newest_frame_textures[layer_index]
-                    placements.append((layer.x, layer.y, layer.opacity, texture is not None))
-                else:
-                    texture = None
-                    placements.append((0, 0, 0.0, False))
-                textures.append(texture or backmost_texture)
-            bindings: "dict[str, GpuSurfaceHandle | str]" = {
-                _texture_binding_name(index): texture for index, texture in enumerate(textures)
-            }
-            bindings[_COMPOSITE_OUTPUT_BINDING_NAME] = written
-            kernels.kernel_by_texture_count[len(textures)].dispatch(
-                bindings=bindings,
-                group_count=(
-                    _workgroups_covering(canvas_width),
-                    _workgroups_covering(canvas_height),
-                    1,
-                ),
-                push_constants=pack_layer_placements(placements),
-            )
-            composite_so_far = written
-        assert composite_so_far is not None
-        return composite_so_far
+            composite_so_far = imported_so_far
+            picture_by_layer: "dict[int, Any]" = {}
+            dispatches_declared: "list[_DispatchDeclared]" = []
+            for dispatch_index, layers in enumerate(dispatches):
+                is_the_last = dispatch_index == len(dispatches) - 1
+                written = (
+                    declaration.export_of_the_extent(output_ring)
+                    if is_the_last
+                    else declaration.transient_of_the_extent(
+                        f"composite through layer {layers.stop - 1}",
+                        _COMPOSITE_TEXTURE_FORMAT,
+                        _COMPOSITE_TEXTURE_USAGE,
+                    )
+                )
+                for layer_index in layers:
+                    picture_by_layer[layer_index] = declaration.imported(
+                        _name_of_the_import_of_layer(layer_index),
+                        "texture",
+                        _LAYER_PICTURE_FORMAT,
+                        _LAYER_PICTURE_USAGE,
+                    )
+                bound_with_no_picture = (
+                    picture_by_layer[0] if composite_so_far is None else composite_so_far
+                )
+                reads_by_layer = {
+                    layer_index: declaration.selector(
+                        f"layer {layer_index} reads",
+                        [picture_by_layer[layer_index], bound_with_no_picture],
+                    )
+                    for layer_index in layers
+                    if layer_index
+                }
+                textures = [] if composite_so_far is None else [composite_so_far]
+                textures += [
+                    reads_by_layer.get(layer_index, picture_by_layer[layer_index])
+                    for layer_index in layers
+                ]
+                placements = declaration.per_frame_bytes(
+                    f"placements of layers {layers.start} to {layers.stop - 1}",
+                    bytes(_LAYER_PLACEMENT_STRUCT.size * len(textures)),
+                )
+                declaration.dispatch(
+                    kernels.kernel_by_texture_count[len(textures)],
+                    bindings={
+                        **{
+                            _texture_binding_name(index): texture
+                            for index, texture in enumerate(textures)
+                        },
+                        _COMPOSITE_OUTPUT_BINDING_NAME: written,
+                    },
+                    group_count=group_count,
+                    push_constants=placements,
+                    name=f"layers {layers.start} to {layers.stop - 1}",
+                )
+                dispatches_declared.append(
+                    _DispatchDeclared(layers, composite_so_far is not None, placements, reads_by_layer)
+                )
+                composite_so_far = written
+        return _ProgramDeclared(
+            program, group_count, imported_so_far, picture_by_layer, dispatches_declared, output_ring
+        )
 
 
 @node.meta(
@@ -375,10 +551,11 @@ def AlphaOverCompositor(
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Its layers over one another onto transparent black, on the backmost layer's cadence.
 
-    Each frame of layer 0 yields one composite carrying its timestamp. Every other layer
-    contributes its newest frame, held until a newer one arrives; a layer that has never sent a
-    frame is left out. Frames are read as premultiplied RGBA. The canvas size and each layer's
-    place and opacity are read at each composite, so a change shows from the next one on. A
+    Each frame of layer 0 yields one composite carrying its timestamp; one that a node on another
+    rate wrote is composited once the GPU has finished it, without waiting for it. Every other layer
+    contributes its newest frame the GPU has finished, held until a newer one arrives; a layer that
+    has never sent a frame is left out. Frames are read as premultiplied RGBA. The canvas size and
+    each layer's place and opacity are read at each composite, so a change shows from the next one on. A
     layer added or taken out while the project plays builds the kernels for the new count off the
     frame thread, and composites keep the layers the last kernels were built for until then.
     """

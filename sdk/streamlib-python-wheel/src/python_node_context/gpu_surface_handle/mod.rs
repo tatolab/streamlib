@@ -23,7 +23,9 @@ mod tensor_rewrite_waits_for_the_engines_batches_tests;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use pyo3::exceptions::{PyBufferError, PyNotImplementedError, PyRuntimeError, PyTypeError};
+use pyo3::exceptions::{
+    PyBufferError, PyNotImplementedError, PyRuntimeError, PyTypeError, PyValueError,
+};
 use pyo3::prelude::*;
 use streamlib_adapter_cuda::dlpack::DeviceType;
 
@@ -672,6 +674,29 @@ impl PythonGpuSurfaceHandle {
         self.refuse_a_pixel_door_on_a_tensor_surface()?;
         Ok(PythonGpuSurfaceDeviceTensorScope::over(
             self.owned_memory()?,
+        ))
+    }
+
+    /// Name `streams`, each a `cudaStream_t` as an integer, as every CUDA
+    /// stream that writes this surface's device tensors, so ordering their
+    /// writes ahead of the engine's reads waits for those alone and never for
+    /// the whole device.
+    fn written_on_cuda_streams(&self, streams: Vec<usize>) -> PyResult<()> {
+        if streams.is_empty() {
+            return Err(PyValueError::new_err(
+                "no stream was named; name every CUDA stream that writes the surface, or do not \
+                 call this, and every stream of the device is waited for",
+            ));
+        }
+        #[cfg(target_os = "linux")]
+        {
+            self.owned_memory()?
+                .name_the_cuda_streams_writing_it(streams);
+            Ok(())
+        }
+        #[cfg(not(target_os = "linux"))]
+        Err(PyNotImplementedError::new_err(
+            "no CUDA stream writes a surface on this platform",
         ))
     }
 
