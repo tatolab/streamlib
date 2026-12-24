@@ -192,24 +192,50 @@ def the_set_root():
     return bpy.data.objects["Set"]
 
 
-def light_the_world_from_the_dome(stage, notes):
-    domes = [prim for prim in stage.Traverse() if prim.IsA(UsdLux.DomeLight)]
+def dome_picture(dome):
+    """The path of the latlong picture `dome` shows, or `None` for a dome Scene Render finds none
+    on: one that names no picture, whose picture is missing, or that lays it out another way."""
+    texture = dome.GetTextureFileAttr().Get()
+    if texture is None or not texture.resolvedPath:
+        return None
+    if dome.GetTextureFormatAttr().Get() not in (None, "automatic", "latlong"):
+        return None
+    return Path(texture.resolvedPath)
+
+
+def dome_scene_render_shows(stage):
+    """The dome light Scene Render shows and reflects, the first visible one with a picture, or
+    the first visible one where none has a picture; and the visible domes it is picked over."""
+    domes = [
+        UsdLux.DomeLight(prim)
+        for prim in stage.Traverse()
+        if prim.IsA(UsdLux.DomeLight)
+        and UsdGeom.Imageable(prim).ComputeVisibility() != UsdGeom.Tokens.invisible
+    ]
     if not domes:
+        return None, []
+    shown = next((dome for dome in domes if dome_picture(dome)), domes[0])
+    return shown, [dome for dome in domes if dome.GetPath() != shown.GetPath()]
+
+
+def light_the_world_from_the_dome(stage, notes):
+    dome, left_out = dome_scene_render_shows(stage)
+    if dome is None:
         world = bpy.data.worlds.new("NoEnvironment")
         world.color = (0.0, 0.0, 0.0)
         bpy.context.scene.world = world
-        notes.append("the scene has no DomeLight, so the world is black")
+        notes.append("the scene has no visible DomeLight, so the world is black")
         return None
-    if len(domes) > 1:
+    if left_out:
         notes.append(
-            f"the scene has {len(domes)} DomeLights and Blender one world: the world is "
-            f"{domes[0].GetPath()}, and {[str(dome.GetPath()) for dome in domes[1:]]} are left out"
+            f"the scene has {len(left_out) + 1} DomeLights and Blender one world: the world is "
+            f"{dome.GetPath()}, the one Scene Render shows, and "
+            f"{[str(other.GetPath()) for other in left_out]} are left out"
         )
-    dome = UsdLux.DomeLight(domes[0])
     intensity = dome.GetIntensityAttr().Get() * 2.0 ** (dome.GetExposureAttr().Get() or 0.0)
     color = tuple(dome.GetColorAttr().Get())
-    texture = dome.GetTextureFileAttr().Get()
-    if texture is None or not texture.resolvedPath:
+    texture_path = dome_picture(dome)
+    if texture_path is None:
         world = bpy.data.worlds.new("Environment")
         world.use_nodes = True
         background = world.node_tree.nodes["Background"]
@@ -217,11 +243,10 @@ def light_the_world_from_the_dome(stage, notes):
         background.inputs["Strength"].default_value = intensity
         bpy.context.scene.world = world
         notes.append(
-            f"{domes[0].GetPath()} shows no picture, so the world is its color {color} at "
+            f"{dome.GetPath()} shows no picture, so the world is its color {color} at "
             f"strength {intensity:g}"
         )
-        return {"prim": str(domes[0].GetPath()), "strength": intensity, "color": color}
-    texture_path = Path(texture.resolvedPath)
+        return {"prim": str(dome.GetPath()), "strength": intensity, "color": color}
 
     world = bpy.data.worlds.new("Environment")
     world.use_nodes = True
@@ -248,12 +273,12 @@ def light_the_world_from_the_dome(stage, notes):
     background.inputs["Strength"].default_value = intensity
     bpy.context.scene.world = world
     notes.append(
-        f"{domes[0].GetPath()} is rebuilt as the world: {texture_path.name} at strength "
+        f"{dome.GetPath()} is rebuilt as the world: {texture_path.name} at strength "
         f"{intensity:g}, tinted {color}, turned {DOME_TO_BLENDER_WORLD_ROTATION_Z_DEGREES:g} "
         "degrees about Z to UsdLux's orientation"
     )
     return {
-        "prim": str(domes[0].GetPath()),
+        "prim": str(dome.GetPath()),
         "texture": texture_path.name,
         "texture_sha256": sha256_of(texture_path),
         "strength": intensity,
