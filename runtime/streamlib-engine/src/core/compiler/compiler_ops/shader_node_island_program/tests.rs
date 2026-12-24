@@ -63,7 +63,7 @@ pub(crate) fn shader_program_taking_values(
     .unwrap_or_else(|refusal| panic!("{function_name}: {refusal}"))
 }
 
-fn tint() -> ShaderNodeProgram {
+pub(crate) fn tint() -> ShaderNodeProgram {
     shader_program(
         "tint",
         "return float4(image.pixel.rgb * amount, image.pixel.a);",
@@ -81,7 +81,7 @@ fn invert() -> ShaderNodeProgram {
     )
 }
 
-fn blur() -> ShaderNodeProgram {
+pub(crate) fn blur() -> ShaderNodeProgram {
     shader_program(
         "blur",
         "return (image.sample(float2(0.25, 0.5)) + image.sample(float2(0.75, 0.5))) * 0.5;",
@@ -151,7 +151,7 @@ fn from_member(member_index: usize) -> ShaderNodeIslandMemberInput {
     ShaderNodeIslandMemberInput::ImageFromTheMember(member_index)
 }
 
-fn chain_of(programs: Vec<(&str, ShaderNodeProgram)>) -> ShaderNodeIslandProgram {
+pub(crate) fn chain_of(programs: Vec<(&str, ShaderNodeProgram)>) -> ShaderNodeIslandProgram {
     let members = programs
         .into_iter()
         .enumerate()
