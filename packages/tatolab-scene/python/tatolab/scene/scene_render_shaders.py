@@ -68,8 +68,7 @@ CLAMPED_IMAGES_BINDING_NUMBER = CARD_SHADOW_ATLAS_BINDING_NUMBER + 1
 #: nearness they were traced for, past the one a MaterialX pass binds its own values at.
 SCENE_REFLECTIONS_BINDING_NUMBER = CLAMPED_IMAGES_BINDING_NUMBER + 2
 SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER = SCENE_REFLECTIONS_BINDING_NUMBER + 1
-#: The first of the two bindings of the cubes of the dome's suns' light, past the three the
-#: picture behind clear glass is bound at.
+#: The first of the two bindings of the dome's suns' light, past the three of clear glass.
 SUNS_SPECULAR_BINDING_NUMBER = SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER + 4
 
 #: The textures' layout, as the wheel's Rust writes them.
