@@ -295,6 +295,6 @@ def test_the_color_pass_dims_the_dome_s_scattered_light_by_the_occlusion_and_its
 
     dome = SCENE_RENDER_COLOR_FRAGMENT_SLANG[SCENE_RENDER_COLOR_FRAGMENT_SLANG.index("float3 dome_reflected(") :]
     dome = dome[: dome.index("\n}\n")]
-    assert "diffuse * scattered_light * visible" in dome
+    assert "dome_irradiance_reaching(environment_irradiance, n, visible)" in dome
     assert "specular_occlusion(n_dot_v, visible, roughness * roughness)" in dome
     assert "dome_reflected(" in SCENE_RENDER_COLOR_FRAGMENT_SLANG and ") * occlusion;" not in SCENE_RENDER_COLOR_FRAGMENT_SLANG

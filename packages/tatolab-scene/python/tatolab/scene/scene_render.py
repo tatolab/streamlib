@@ -10,7 +10,7 @@ in its own process: a change of the override layer is made on the open stage wit
 scene file again, and each attribute a wire drives is driven the same way. Each change lays the
 stage's drawing out again as the vertices and textures its shaders read, and every frame draws
 the whole scene in one draw for each pass of a picture, its passes submitted together as
-`scene_render_frame_passes` lays them out. Its most powerful lights cast soft shadows, read from
+`scene_render_frame_passes` lays them out. Its brightest lights and sky spots cast soft shadows, read from
 an atlas `scene_render_shadows` draws ahead of those passes once for each drawing taken up. The light
 a dome sends is dimmed where the scene hides the sky, by the ambient occlusion
 `scene_render_occlusion` finds after the depth and normals pass, and a shiny surface reflects the
@@ -58,6 +58,7 @@ from tatolab.sdk.color_config import DEFAULT_DISPLAY, DEFAULT_VIEW
 from . import _native
 from .scene_render_area_lights import AreaLightTable
 from .scene_render_images import IMAGE_SAMPLERS, ImageKernels, textures_drawn_without
+from .scene_render_dome_suns import SUNS_SPECULAR_BINDING, DomeSuns
 from .scene_render_environment import SPECULAR_BINDING, TRILINEAR, EnvironmentKernels, EnvironmentLight
 from .scene_render_face_points import FacePoints
 from .scene_render_finish import PictureFinish
@@ -455,7 +456,12 @@ def SceneRender(
         ctx.project_directory,
         {
             **kernel_arguments,
-            "samplers": {**IMAGE_SAMPLERS, SPECULAR_BINDING: TRILINEAR, SHADOW_ATLAS_BINDING: SHADOW_ATLAS_SAMPLER},
+            "samplers": {
+                **IMAGE_SAMPLERS,
+                SPECULAR_BINDING: TRILINEAR,
+                SUNS_SPECULAR_BINDING: TRILINEAR,
+                SHADOW_ATLAS_BINDING: SHADOW_ATLAS_SAMPLER,
+            },
         },
     )
     depth_kernel = ctx.gpu_full_access.create_graphics_kernel(
@@ -499,13 +505,15 @@ def SceneRender(
         }
     )
     tone_map_kernel = create_tone_map_kernel(ctx.gpu_full_access, RENDER_TEXTURE_FORMAT)
+    dome_suns = DomeSuns()
     scene_shadows = Shadows(
         ctx.gpu_full_access.create_graphics_kernel(
             color_attachment_formats=[SHADOW_ATLAS_FORMAT],
             fragment_source=SCENE_RENDER_SHADOW_FRAGMENT_SLANG,
             label="scene-render-shadows",
             **{**kernel_arguments, "vertex_source": SCENE_RENDER_SHADOW_VERTEX_SLANG},
-        )
+        ),
+        dome_suns,
     )
     card_shadows = CardShadows(ctx.gpu_full_access, kernel_arguments)
     materialx = MaterialXMaterials(kernel_arguments)
@@ -516,7 +524,7 @@ def SceneRender(
     scene_reflections = SceneReflections(ctx.gpu_full_access)
     finish = PictureFinish(ctx.gpu_full_access)
     wrap = LightWrap(ctx.gpu_full_access)
-    environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access))
+    environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access), dome_suns)
     scene_linear_kernel = create_tone_map_kernel(ctx.gpu_full_access, SCENE_LINEAR_FORMAT, scene_linear=True)
     cards_through_the_view = CardsThroughTheView(ctx.project_directory)
     render_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)

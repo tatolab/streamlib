@@ -125,11 +125,11 @@ def test_the_shader_as_a_scene_render_fragment_reads_the_drawings_images_and_the
     assert "#define parquet_color_file images[3]" in fragment
     assert "#define parquet_normal_file images[7]" in fragment
     assert not re.search(r"\bu_env(Radiance|Irradiance)\b", fragment), "the cubes take the place of both images"
-    assert "environment_specular.SampleLevel(L," in fragment and "* dome_radiance()" in fragment
+    assert "dome_radiance() * dome_reflection_reaching(environment_specular, L," in fragment
     assert "    discard_what_is_not_drawn(fragment);" in fragment, "it drops what the color pass drops"
     assert "if (material_of(fragment) != 4) discard;" in fragment, "and every mesh bound elsewhere"
     assert f"min(out1.rgb, {BINDINGS.brightest!r})" in fragment
-    assert "environment_irradiance.SampleLevel(N, 0.0)" in fragment
+    assert "dome_radiance() * dome_irradiance_reaching(environment_irradiance, N, 1.0)" in fragment
     assert f"[[vk::binding({BINDINGS.uniforms_binding}, 0)]] cbuffer pixelCB" in fragment
     assert "float4 main(VertexToFragment fragment) : SV_Target" in fragment
     assert "_vd.texcoord_0 = fragment.texture_coordinates;" in fragment
@@ -166,7 +166,7 @@ def test_the_fragment_s_reflected_dome_light_gives_way_to_the_scene_s_reflection
     assert "scene_reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);" in entry
     radiance = fragment[fragment.index("float3 mx_environment_radiance(") :]
     radiance = radiance[: radiance.index("\n}\n")]
-    assert "scene_reflected_over(fd.refraction, environment_specular.SampleLevel(L," in radiance
+    assert "scene_reflected_over(fd.refraction, dome_radiance() * dome_reflection_reaching(environment_specular, L," in radiance
     irradiance = fragment[fragment.index("float3 mx_environment_irradiance(") :]
     assert "scene_reflection" not in irradiance[: irradiance.index("\n}\n")], "the light it scatters is the dome's"
 
