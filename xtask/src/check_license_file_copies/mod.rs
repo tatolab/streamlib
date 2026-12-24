@@ -10,6 +10,8 @@ use std::path::Path;
 #[cfg(test)]
 mod tests;
 
+const GATE_NAME: &str = "check-license-file-copies";
+
 /// Run the gate over every copy under `packages/` and `sdk/`.
 pub fn run(workspace_root: &Path) -> Result<()> {
     let mut repository_paths = crate::list_repository_files_under(workspace_root, "packages")?;
@@ -34,19 +36,19 @@ pub fn run(workspace_root: &Path) -> Result<()> {
     }
 
     crate::ensure_source_walking_gate_read_source(
-        "check-license-file-copies",
+        GATE_NAME,
         "packages/ and sdk/",
         copies_compared,
         "a package shipping an out-of-date license",
     )?;
     anyhow::ensure!(
         failure_lines.is_empty(),
-        "check-license-file-copies found {} violation(s):\n{}",
+        "{GATE_NAME} found {} violation(s):\n{}",
         failure_lines.len(),
         failure_lines.join("\n"),
     );
 
-    tracing::info!("check-license-file-copies: {copies_compared} copies match their originals");
+    tracing::info!("{GATE_NAME}: {copies_compared} copies match their originals");
     Ok(())
 }
 

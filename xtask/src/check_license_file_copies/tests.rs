@@ -5,11 +5,7 @@ use super::*;
 
 fn workspace_whose_package_license_reads(package_license: &str) -> tempfile::TempDir {
     let workspace = tempfile::TempDir::new().unwrap();
-    std::process::Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(workspace.path())
-        .status()
-        .unwrap();
+    crate::make_a_git_repository_for_a_test(workspace.path());
     std::fs::create_dir_all(workspace.path().join("packages/a")).unwrap();
     std::fs::create_dir_all(workspace.path().join("sdk")).unwrap();
     std::fs::write(workspace.path().join("LICENSE"), "the license").unwrap();

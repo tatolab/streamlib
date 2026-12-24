@@ -48,17 +48,19 @@ fn files_and_directories_differing_only_in_case_are_refused() {
     assert_eq!(refusals_of(&["assets/a.png", "assets/b.png"]).len(), 0);
 }
 
+#[test]
+fn a_directory_differing_only_in_case_is_refused_once_however_many_files_it_holds() {
+    let refusals = refusals_of(&["Assets/a.png", "assets/b.png", "assets/c.png"]);
+    assert_eq!(refusals, ["assets: differs from `Assets` only in case"]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_symlink_is_refused_naming_its_path() {
     let workspace = tempfile::TempDir::new().unwrap();
     std::fs::write(workspace.path().join("LICENSE"), "the license").unwrap();
     std::os::unix::fs::symlink("LICENSE", workspace.path().join("LINKED")).unwrap();
-    std::process::Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(workspace.path())
-        .status()
-        .unwrap();
+    crate::make_a_git_repository_for_a_test(workspace.path());
 
     let gate_failure = run(workspace.path()).unwrap_err().to_string();
 

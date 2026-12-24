@@ -6,11 +6,13 @@
 //! writes as a text file holding the link's target.
 
 use anyhow::Result;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 #[cfg(test)]
 mod tests;
+
+const GATE_NAME: &str = "check-paths-windows-can-check-out";
 
 /// Windows limits a whole path to 259 characters, which leaves 99 for the folder a clone sits in.
 const LONGEST_REPOSITORY_PATH_IN_UTF_16_UNITS: usize = 160;
@@ -27,7 +29,7 @@ const DEVICE_NAMES_WINDOWS_RESERVES: &[&str] = &[
 pub fn run(workspace_root: &Path) -> Result<()> {
     let repository_paths = crate::list_repository_files_under(workspace_root, ".")?;
     crate::ensure_source_walking_gate_read_source(
-        "check-paths-windows-can-check-out",
+        GATE_NAME,
         "the repository",
         repository_paths.len(),
         "a path that breaks `git clone` on Windows",
@@ -44,13 +46,13 @@ pub fn run(workspace_root: &Path) -> Result<()> {
     );
     anyhow::ensure!(
         failure_lines.is_empty(),
-        "check-paths-windows-can-check-out found {} violation(s):\n{}",
+        "{GATE_NAME} found {} violation(s):\n{}",
         failure_lines.len(),
         failure_lines.join("\n"),
     );
 
     tracing::info!(
-        "check-paths-windows-can-check-out: {} repository paths check out on Windows",
+        "{GATE_NAME}: {} repository paths check out on Windows",
         repository_paths.len(),
     );
     Ok(())
@@ -97,9 +99,9 @@ fn reason_windows_cannot_hold_the_name(name: &str) -> Option<String> {
 }
 
 /// Compares directories as well as files: `Assets/a.png` and `assets/b.png` land in one folder.
-fn paths_differing_only_in_case(repository_paths: &[String]) -> Vec<String> {
+fn paths_differing_only_in_case(repository_paths: &[String]) -> BTreeSet<String> {
     let mut path_by_lowercase_path: BTreeMap<String, &str> = BTreeMap::new();
-    let mut refusals = Vec::new();
+    let mut refusals = BTreeSet::new();
     for repository_path in repository_paths {
         let ends_of_directories = repository_path.match_indices('/').map(|(end, _)| end);
         for end in ends_of_directories.chain([repository_path.len()]) {
@@ -108,8 +110,8 @@ fn paths_differing_only_in_case(repository_paths: &[String]) -> Vec<String> {
                 .entry(path.to_lowercase())
                 .or_insert(path);
             if first_path_seen != path {
-                refusals.push(format!(
-                    "{repository_path}: `{path}` differs from `{first_path_seen}` only in case"
+                refusals.insert(format!(
+                    "{path}: differs from `{first_path_seen}` only in case"
                 ));
                 break;
             }

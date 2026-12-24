@@ -85,6 +85,17 @@ pub fn list_repository_files_under(
         .collect())
 }
 
+/// [`list_repository_files_under`] lists files through git, so a test's tree has to be a repository.
+#[cfg(test)]
+pub(crate) fn make_a_git_repository_for_a_test(directory: &Path) {
+    let exit_status = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(directory)
+        .status()
+        .expect("git runs");
+    assert!(exit_status.success(), "`git init` failed ({exit_status})");
+}
+
 /// Run `cargo metadata` for the workspace rooted at `manifest_dir` and return
 /// the parsed resolve document.
 ///
