@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    GraphNodeComponentsOnTheWire, NodeHealthOnTheWire, NodeStateOnTheWire,
+    GraphNodeComponentsOnTheWire, NodeBackgroundWorkStateOnTheWire, NodeHealthOnTheWire,
+    NodeStateOnTheWire,
 };
 use streamlib_runtime_client_contract::runtime_log_file_paths::LOG_ROTATE_BYTES_ENVIRONMENT_VARIABLE;
 
@@ -206,8 +207,9 @@ impl RuntimeUnderItsOwnRoot {
         ))
     }
 
-    /// The first node of the project, as `listing` lists it, that is not running, ready and
-    /// healthy, as `tatolab graph` shows it, or `None` once every node is.
+    /// The first node of the project, as `listing` lists it, that is not running, ready, healthy
+    /// and done with its background work, as `tatolab graph` shows it, or `None` once every node
+    /// is.
     pub(super) fn a_node_not_ready(
         &self,
         listing: &ProjectListing,
@@ -274,7 +276,8 @@ impl ProjectListing {
 /// Why a node is not running, ready and healthy.
 #[derive(Debug, PartialEq)]
 pub(super) enum NodeNotReady {
-    /// Still coming up: not running yet, or running and not ready.
+    /// Still coming up: not running yet, running and not ready, or doing work in the background
+    /// that a measurement would hold the cost of.
     StillStarting(String),
     /// Failed, raising, or stopping, which a measurement of it would hide.
     Unhealthy(String),
@@ -306,8 +309,9 @@ pub(super) fn every_node_of(graph: &serde_json::Value) -> Result<Vec<&serde_json
     Ok(nodes)
 }
 
-/// The first node of `graph`, as `tatolab graph` answers it, that is not both running and
-/// reported healthy by the runtime; a node that keeps no state has neither and is left out.
+/// The first node of `graph`, as `tatolab graph` answers it, that is not running, reported
+/// healthy by the runtime and done with its background work; a node that keeps no state has
+/// neither state nor health and is left out.
 pub(super) fn first_node_not_ready(graph: &serde_json::Value) -> Result<Option<NodeNotReady>> {
     use serde::Deserialize as _;
     for node in every_node_of(graph)? {
@@ -332,7 +336,17 @@ pub(super) fn first_node_not_ready(graph: &serde_json::Value) -> Result<Option<N
         let not_ready = match (components.state, components.health) {
             (None, None)
             | (Some(NodeStateOnTheWire::Running), Some(NodeHealthOnTheWire::Healthy)) => {
-                continue;
+                let under_way = components
+                    .background_work
+                    .iter()
+                    .find(|work| work.state == NodeBackgroundWorkStateOnTheWire::UnderWay);
+                match under_way {
+                    None => continue,
+                    Some(work) => NodeNotReady::StillStarting(format!(
+                        "{name} is still at work in the background: {}",
+                        work.name
+                    )),
+                }
             }
             (_, Some(NodeHealthOnTheWire::Raising | NodeHealthOnTheWire::Failed))
             | (
