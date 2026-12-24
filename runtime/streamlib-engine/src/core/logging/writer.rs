@@ -9,9 +9,7 @@ use std::io::{self, Write};
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::{Path, PathBuf};
 
-use streamlib_runtime_client_contract::directory_at_an_explicit_mode::{
-    OWNER_ONLY_DIRECTORY_MODE, create_directory_and_its_missing_parents_at_mode,
-};
+use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 use streamlib_runtime_client_contract::runtime_log_file_paths::{
     replacement_runtime_log_segment_path, rotated_runtime_log_segment_path,
     rotated_runtime_log_segment_sequences_on_disk,
@@ -54,7 +52,7 @@ impl JsonlBatchedWriter {
         rotation_policy: JsonlSegmentRotationPolicy,
     ) -> io::Result<Self> {
         if let Some(parent) = path.parent() {
-            create_directory_and_its_missing_parents_at_mode(parent, OWNER_ONLY_DIRECTORY_MODE)?;
+            create_an_owner_only_directory_and_its_missing_parents(parent)?;
         }
         let active_segment_file = open_segment_for_append(path)?;
         let active_segment_bytes = active_segment_file.metadata()?.len();

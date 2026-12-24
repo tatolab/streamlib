@@ -387,6 +387,7 @@ fn a_graph_document_path_is_never_an_imported_or_relocated_asset() {
 }
 
 #[cfg(unix)]
+#[cfg(unix)]
 #[test]
 fn a_path_through_a_symbolic_link_is_refused() {
     let fixture = ProjectBesideItsImportSources::new();
@@ -451,6 +452,7 @@ fn a_create_that_fails_leaves_no_project_behind() {
     assert!(fixture.project_directory.join(".tatolab").is_file());
 }
 
+#[cfg(unix)]
 #[cfg(unix)]
 #[test]
 fn an_in_place_import_of_a_file_that_is_another_assets_file_is_refused() {

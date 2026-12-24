@@ -1,0 +1,92 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use std::collections::BTreeSet;
+use std::ffi::OsStr;
+use std::path::Path;
+
+use windows_sys::Win32::Security::Authorization::{
+    ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW, SDDL_REVISION_1,
+    SE_FILE_OBJECT,
+};
+use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+
+use super::{
+    MemoryWindowsAllocated, SecurityDescriptorNamingThisUserAlone, nul_terminated_utf16,
+    text_from_nul_terminated_utf16,
+};
+
+/// Every account the access list of the file or folder at `path` names, as the security
+/// descriptor definition language writes it.
+pub(crate) fn accounts_with_access_to(path: &Path) -> BTreeSet<String> {
+    let path = nul_terminated_utf16(path.as_os_str());
+    let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    // SAFETY: the path is nul-terminated, and `descriptor` receives an allocation taken over below.
+    let failure = unsafe {
+        GetNamedSecurityInfoW(
+            path.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut descriptor,
+        )
+    };
+    assert_eq!(failure, 0, "the access list could not be read");
+    accounts_named_by(&MemoryWindowsAllocated(descriptor))
+}
+
+/// The accounts an owner-only file or folder names: this user, SYSTEM and Administrators.
+pub(crate) fn this_users_accounts() -> BTreeSet<String> {
+    let accounts = accounts_named_by(
+        &SecurityDescriptorNamingThisUserAlone::of_a_file()
+            .expect("the owner-only descriptor")
+            .0,
+    );
+    assert_eq!(accounts.len(), 3, "{accounts:?}");
+    accounts
+}
+
+/// Let every account on the machine read the folder at `path`.
+pub(crate) fn let_everyone_read(path: &Path) {
+    const EVERYONE: &str = "*S-1-1-0:(R)";
+    let granted = std::process::Command::new("icacls")
+        .args([path.as_os_str(), OsStr::new("/grant"), OsStr::new(EVERYONE)])
+        .output()
+        .expect("icacls runs");
+    assert!(granted.status.success(), "{granted:?}");
+}
+
+/// The last field of each `(type;flags;rights;object;inherited object;account)` entry.
+fn accounts_named_by(descriptor: &MemoryWindowsAllocated) -> BTreeSet<String> {
+    let mut definition = std::ptr::null_mut();
+    // SAFETY: the descriptor is a valid one, and `definition` receives an allocation taken over
+    // below.
+    let converted = unsafe {
+        ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            descriptor.0,
+            SDDL_REVISION_1,
+            DACL_SECURITY_INFORMATION,
+            &mut definition,
+            std::ptr::null_mut(),
+        )
+    };
+    assert_ne!(converted, 0, "{}", std::io::Error::last_os_error());
+    let definition = MemoryWindowsAllocated(definition.cast());
+    // SAFETY: the call above wrote a nul-terminated string there.
+    let definition = unsafe { text_from_nul_terminated_utf16(definition.0.cast()) };
+    definition
+        .split('(')
+        .skip(1)
+        .map(|entry| {
+            let entry = entry.split(')').next().expect("a split has a first part");
+            entry
+                .rsplit(';')
+                .next()
+                .expect("a split has a last part")
+                .to_owned()
+        })
+        .collect()
+}

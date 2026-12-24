@@ -10,8 +10,8 @@
 //! created in it, and a child forked in it keeps 0o177 for its whole life. The
 //! runtime's listener binds, child starts and folders made at the process umask
 //! take the one lock here; the `no-directory-made-beside-a-listener-bind` rule
-//! keeps a plain `create_dir` out of runtime code and its tests. A folder that
-//! needs an exact mode is made with [`crate::directory_at_an_explicit_mode`]
+//! keeps a plain `create_dir` out of runtime code and its tests. A folder only
+//! its owner may reach is made with [`crate::owner_only_directory`]
 //! instead.
 
 use std::io;
@@ -44,5 +44,5 @@ pub fn create_directory_at_the_process_umask(path: impl AsRef<Path>) -> io::Resu
     with_no_iceoryx2_listener_bind_changing_the_umask(|| std::fs::create_dir(path))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

@@ -1,0 +1,24 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use super::*;
+
+#[test]
+fn a_directory_is_read_through_its_link_and_outlives_it() {
+    let scratch_directory = tempfile::tempdir().unwrap();
+    let linked_directory = scratch_directory.path().join("linked");
+    std::fs::DirBuilder::new()
+        .create(&linked_directory)
+        .unwrap();
+    std::fs::write(linked_directory.join("a-file"), b"inside").unwrap();
+    let link = scratch_directory.path().join("link");
+
+    link_a_directory(&linked_directory, &link).unwrap();
+    assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert_eq!(std::fs::read_link(&link).unwrap(), linked_directory);
+    assert_eq!(std::fs::read(link.join("a-file")).unwrap(), b"inside");
+
+    remove_a_directory_link(&link).unwrap();
+    assert!(std::fs::symlink_metadata(&link).is_err());
+    assert!(linked_directory.join("a-file").is_file());
+}

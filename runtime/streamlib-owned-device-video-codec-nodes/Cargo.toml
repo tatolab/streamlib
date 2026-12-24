@@ -43,6 +43,7 @@ hardware-tests = []
 [dev-dependencies]
 # Reads the checked-in PSNR references the round trips score against.
 png = "0.17"
+rmp-serde.workspace = true
 
 # The runtime's device, whose exported memory a Linux round trip imports onto
 # the owned encode device as a module receives a frame.

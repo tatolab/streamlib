@@ -1,0 +1,239 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The Windows account this process runs as, and the files and folders made for it alone.
+
+use std::ffi::OsStr;
+use std::io;
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::path::{Component, Path, Prefix};
+use std::sync::LazyLock;
+
+use windows_sys::Win32::Foundation::{GENERIC_WRITE, HLOCAL, INVALID_HANDLE_VALUE, LocalFree};
+use windows_sys::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows_sys::Win32::Security::{
+    GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+    TokenUser,
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    CREATE_NEW, CreateDirectoryW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_DELETE,
+    FILE_SHARE_READ, FILE_SHARE_WRITE,
+};
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+/// This process's user as a security identifier, such as `S-1-5-21-…-1001`: what names a Windows
+/// account whatever its display name is.
+pub(crate) fn this_users_security_identifier() -> &'static str {
+    static THIS_USERS_SECURITY_IDENTIFIER: LazyLock<String> = LazyLock::new(|| {
+        read_this_users_security_identifier()
+            .expect("a process can always read the user in its own token")
+    });
+    &THIS_USERS_SECURITY_IDENTIFIER
+}
+
+/// Create the directory `path`, reachable by this user, SYSTEM and Administrators alone, as is
+/// everything made inside it.
+pub(crate) fn create_a_directory_only_this_user_reaches(path: &Path) -> io::Result<()> {
+    let security_descriptor = SecurityDescriptorNamingThisUserAlone::inherited_by_what_is_inside()?;
+    let path = path_as_windows_reads_it_at_any_length(path)?;
+    // SAFETY: the path is nul-terminated, and the attributes and the descriptor they point at
+    // outlive the call.
+    let created = unsafe { CreateDirectoryW(path.as_ptr(), &security_descriptor.attributes()) };
+    if created == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Create the file `path` for writing, reachable by this user, SYSTEM and Administrators alone,
+/// refusing a path where something already stands.
+pub(crate) fn create_a_file_only_this_user_reaches(path: &Path) -> io::Result<std::fs::File> {
+    let security_descriptor = SecurityDescriptorNamingThisUserAlone::of_a_file()?;
+    let path = path_as_windows_reads_it_at_any_length(path)?;
+    // SAFETY: the path is nul-terminated, and the attributes and the descriptor they point at
+    // outlive the call.
+    let handle = unsafe {
+        CreateFileW(
+            path.as_ptr(),
+            GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            &security_descriptor.attributes(),
+            CREATE_NEW,
+            FILE_ATTRIBUTE_NORMAL,
+            std::ptr::null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the call above just opened this handle and nothing else holds it.
+    Ok(unsafe { std::fs::File::from_raw_handle(handle) })
+}
+
+/// A security descriptor owned by this user whose access list grants this user, SYSTEM and
+/// Administrators everything, and inherits nothing from the folder above.
+struct SecurityDescriptorNamingThisUserAlone(MemoryWindowsAllocated);
+
+impl SecurityDescriptorNamingThisUserAlone {
+    fn of_a_file() -> io::Result<Self> {
+        Self::with_access_entry_flags("")
+    }
+
+    fn inherited_by_what_is_inside() -> io::Result<Self> {
+        Self::with_access_entry_flags("OICI")
+    }
+
+    /// `access_entry_flags` are the security descriptor definition language's inheritance flags.
+    fn with_access_entry_flags(access_entry_flags: &str) -> io::Result<Self> {
+        let this_user = this_users_security_identifier();
+        let definition = nul_terminated_utf16(OsStr::new(&format!(
+            "O:{this_user}D:P(A;{access_entry_flags};FA;;;{this_user})\
+             (A;{access_entry_flags};FA;;;SY)(A;{access_entry_flags};FA;;;BA)"
+        )));
+        let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        // SAFETY: the definition is nul-terminated, and `descriptor` receives an allocation this
+        // function takes over.
+        let converted = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                definition.as_ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                std::ptr::null_mut(),
+            )
+        };
+        if converted == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self(MemoryWindowsAllocated(descriptor)))
+    }
+
+    /// The attributes a create call takes; they point into `self`.
+    fn attributes(&self) -> SECURITY_ATTRIBUTES {
+        SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: self.0.0,
+            bInheritHandle: 0,
+        }
+    }
+}
+
+/// Memory a Windows call allocated for its caller to free with `LocalFree`.
+struct MemoryWindowsAllocated(HLOCAL);
+
+impl Drop for MemoryWindowsAllocated {
+    fn drop(&mut self) {
+        // SAFETY: the pointer came from a call documented to be freed this way, once.
+        unsafe { LocalFree(self.0) };
+    }
+}
+
+fn read_this_users_security_identifier() -> io::Result<String> {
+    let mut token = std::ptr::null_mut();
+    // SAFETY: the pseudo handle of this process needs no closing, and `token` receives a handle
+    // this function takes over.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the call above just opened this handle and nothing else holds it.
+    let token = unsafe { OwnedHandle::from_raw_handle(token) };
+
+    let mut token_user_bytes = 0u32;
+    // SAFETY: a null buffer of length 0 only asks how many bytes the answer takes.
+    unsafe {
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            std::ptr::null_mut(),
+            0,
+            &mut token_user_bytes,
+        )
+    };
+    // `TOKEN_USER` holds a pointer, so its buffer is one of 8-byte words.
+    let mut token_user = vec![0u64; (token_user_bytes as usize).div_ceil(size_of::<u64>())];
+    // SAFETY: the buffer holds at least the `token_user_bytes` it is said to.
+    if unsafe {
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            token_user.as_mut_ptr().cast(),
+            token_user_bytes,
+            &mut token_user_bytes,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+
+    let mut identifier = std::ptr::null_mut();
+    // SAFETY: the call above filled the aligned buffer with a `TOKEN_USER` whose identifier points
+    // into the same buffer, and `identifier` receives an allocation this function takes over.
+    if unsafe {
+        let token_user = &*token_user.as_ptr().cast::<TOKEN_USER>();
+        ConvertSidToStringSidW(token_user.User.Sid, &mut identifier)
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    let identifier = MemoryWindowsAllocated(identifier.cast());
+    // SAFETY: the call above wrote a nul-terminated string there.
+    Ok(unsafe { text_from_nul_terminated_utf16(identifier.0.cast()) })
+}
+
+/// The text at `nul_terminated`.
+///
+/// # Safety
+///
+/// `nul_terminated` points at UTF-16 that a nul ends.
+unsafe fn text_from_nul_terminated_utf16(nul_terminated: *const u16) -> String {
+    let units_before_the_nul = (0..)
+        // SAFETY: every unit up to and including the nul may be read, and the search stops there.
+        .take_while(|&index| unsafe { *nul_terminated.add(index) } != 0)
+        .count();
+    // SAFETY: exactly those units were just read.
+    String::from_utf16_lossy(unsafe {
+        std::slice::from_raw_parts(nul_terminated, units_before_the_nul)
+    })
+}
+
+fn nul_terminated_utf16(text: &OsStr) -> Vec<u16> {
+    text.encode_wide().chain(std::iter::once(0)).collect()
+}
+
+/// `path` absolute and with the `\\?\` prefix, without which `CreateDirectoryW` takes no path of
+/// 248 characters or more.
+fn path_as_windows_reads_it_at_any_length(path: &Path) -> io::Result<Vec<u16>> {
+    let absolute = std::path::absolute(path)?;
+    let prefix = match absolute.components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::Disk(_) => Some((r"\\?\", 0)),
+            Prefix::UNC(_, _) => Some((r"\\?\UNC\", 2)),
+            _ => None,
+        },
+        _ => None,
+    };
+    let (long_path_prefix, units_the_prefix_replaces) = prefix.unwrap_or(("", 0));
+    let path_as_read: Vec<u16> = long_path_prefix
+        .encode_utf16()
+        .chain(
+            absolute
+                .as_os_str()
+                .encode_wide()
+                .skip(units_the_prefix_replaces),
+        )
+        .collect();
+    if path_as_read.contains(&0) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} holds a nul character", path.display()),
+        ));
+    }
+    Ok(path_as_read.into_iter().chain(std::iter::once(0)).collect())
+}
+
+#[cfg(test)]
+pub(crate) mod access_list_test_support;
+#[cfg(test)]
+mod tests;

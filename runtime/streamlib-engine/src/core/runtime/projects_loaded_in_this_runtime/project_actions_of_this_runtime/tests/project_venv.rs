@@ -160,9 +160,8 @@ fn a_run_whose_venv_interpreter_does_not_run_has_its_venv_made_again() {
     let project = ProjectWithGraphDocuments::holding(the_graph_of_a_comp_named("camera"));
     let stub_uv = StubRuntimeUnitUv::making_the_venv_moved_aside_from(&project);
     stub_uv.handed_to(&runner);
-    directory_at_an_explicit_mode::create_directory_and_its_missing_parents_at_mode(
+    owner_only_directory::create_an_owner_only_directory_and_its_missing_parents(
         &project.path().join(".venv").join("bin"),
-        0o755,
     )
     .unwrap();
     std::os::unix::fs::symlink("/nonexistent/python3.12", project.interpreter()).unwrap();

@@ -405,10 +405,8 @@ mod runtime_internal_surface_share {
     fn a_starting_runtime_removes_another_dead_runtimes_socket_and_spares_a_live_ones() {
         with_isolated_xdg_runtime_dir(|xdg| {
             let runtime_directory = xdg.join("streamlib");
-            streamlib_runtime_client_contract::directory_at_an_explicit_mode::create_directory_and_its_missing_parents_at_mode(
-                &runtime_directory,
-                streamlib_runtime_client_contract::directory_at_an_explicit_mode::OWNER_ONLY_DIRECTORY_MODE,
-            )
+            streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents(
+                &runtime_directory)
             .expect("create runtime directory");
             let dead_runtimes_socket = runtime_directory.join("surface-share-Rdeadruntime.sock");
             drop(std::os::unix::net::UnixListener::bind(&dead_runtimes_socket).unwrap());
@@ -437,10 +435,8 @@ mod runtime_internal_surface_share {
                 std::env::set_var("STREAMLIB_RUNTIME_ID", &pinned_id);
             }
 
-            streamlib_runtime_client_contract::directory_at_an_explicit_mode::create_directory_and_its_missing_parents_at_mode(
-                &xdg.join("streamlib"),
-                streamlib_runtime_client_contract::directory_at_an_explicit_mode::OWNER_ONLY_DIRECTORY_MODE,
-            )
+            streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents(
+                &xdg.join("streamlib"))
             .expect("create runtime directory");
             let stale_path = xdg
                 .join("streamlib")

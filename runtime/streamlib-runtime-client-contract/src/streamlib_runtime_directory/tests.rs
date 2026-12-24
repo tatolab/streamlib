@@ -1,0 +1,55 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use super::*;
+use crate::process_umask_kept_from_iceoryx2_listener_binds::create_directory_at_the_process_umask;
+
+#[test]
+fn every_live_file_the_runtime_keeps_sits_inside_the_one_directory() {
+    let directory = StreamlibRuntimeDirectory::with_its_iceoryx2_domain_inside(PathBuf::from(
+        "/tmp/streamlib-1000",
+    ));
+
+    assert_eq!(
+        directory.iceoryx2_domain_root(),
+        PathBuf::from("/tmp/streamlib-1000/iox2")
+    );
+    assert_eq!(
+        directory.surface_share_socket_path("Rabc"),
+        PathBuf::from("/tmp/streamlib-1000/surface-share-Rabc.sock")
+    );
+    assert_eq!(
+        directory.local_api_socket_path(),
+        PathBuf::from("/tmp/streamlib-1000/local-api.sock")
+    );
+}
+
+#[test]
+fn the_surface_share_sockets_of_every_runtime_are_listed_and_nothing_else() {
+    let temporary_directory = tempfile::tempdir().unwrap();
+    let directory = StreamlibRuntimeDirectory::with_its_iceoryx2_domain_inside(
+        temporary_directory.path().to_path_buf(),
+    );
+    for file_name in [
+        "surface-share-Rone.sock",
+        "surface-share-Rtwo.sock",
+        "local-api.sock",
+        "surface-share-Rthree.sock.partial",
+    ] {
+        std::fs::write(directory.path().join(file_name), b"").unwrap();
+    }
+    create_directory_at_the_process_umask(directory.path().join("iox2")).unwrap();
+
+    let mut listed = directory
+        .surface_share_socket_paths_of_every_runtime()
+        .unwrap();
+    listed.sort();
+
+    assert_eq!(
+        listed,
+        vec![
+            directory.surface_share_socket_path("Rone"),
+            directory.surface_share_socket_path("Rtwo"),
+        ]
+    );
+}

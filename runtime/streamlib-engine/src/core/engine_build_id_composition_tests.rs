@@ -24,10 +24,8 @@ fn run_git_or_panic(directory: &Path, arguments: &[&str]) -> String {
 }
 
 fn write_manifest(crate_directory: &Path, manifest: &str) {
-    streamlib_runtime_client_contract::directory_at_an_explicit_mode::create_directory_and_its_missing_parents_at_mode(
-        crate_directory,
-        streamlib_runtime_client_contract::directory_at_an_explicit_mode::OWNER_ONLY_DIRECTORY_MODE,
-    )
+    streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents(
+        crate_directory)
     .unwrap();
     std::fs::write(crate_directory.join("Cargo.toml"), manifest).unwrap();
 }
@@ -75,10 +73,8 @@ fn a_checkout_names_the_commit_it_has_out() {
         ],
     );
     let nested_directory = checkout.path().join("runtime/streamlib-engine");
-    streamlib_runtime_client_contract::directory_at_an_explicit_mode::create_directory_and_its_missing_parents_at_mode(
-        &nested_directory,
-        streamlib_runtime_client_contract::directory_at_an_explicit_mode::OWNER_ONLY_DIRECTORY_MODE,
-    )
+    streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents(
+        &nested_directory)
     .unwrap();
 
     assert_eq!(
@@ -185,7 +181,7 @@ fn the_engines_own_manifest_reaches_its_first_party_and_vendored_crates() {
 
 #[test]
 fn a_runtime_unit_nonce_is_taken_as_handed_and_a_malformed_one_is_refused() {
-    let handed_nonce = mint_per_build_nonce().unwrap();
+    let handed_nonce = mint_per_build_nonce();
     assert_eq!(
         runtime_unit_build_nonce_from(Some(&handed_nonce)),
         Ok(Some(handed_nonce.clone()))
@@ -208,8 +204,8 @@ fn a_runtime_unit_nonce_is_taken_as_handed_and_a_malformed_one_is_refused() {
 
 #[test]
 fn two_nonces_never_match_and_each_is_32_hex_digits() {
-    let first = mint_per_build_nonce().unwrap();
-    let second = mint_per_build_nonce().unwrap();
+    let first = mint_per_build_nonce();
+    let second = mint_per_build_nonce();
 
     assert_ne!(first, second);
     for nonce in [&first, &second] {

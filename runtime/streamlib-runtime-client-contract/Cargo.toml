@@ -20,7 +20,8 @@ json-schema = ["dep:schemars"]
 # Test builds only, never a release: the runtime directory, the state directory and the Linux
 # machine runtime lock all move under the absolute path TATOLAB_TEST_MACHINE_ROOT, which must be
 # set; the macOS lock is the loopback port TATOLAB_TEST_LOOPBACK_HTTP_PORT names, which must be set
-# there too. A root too long for iceoryx2's socket paths reaches its iceoryx2 domain through a
+# there too. On Unix, a root too long for iceoryx2's
+# socket paths reaches its iceoryx2 domain through a
 # short symlink in /tmp named for the root.
 machine-directories-under-a-test-root = []
 
@@ -35,6 +36,15 @@ streamlib-node-schema = { path = "../../sdk/streamlib-node-schema", version = "0
 thiserror.workspace = true
 tracing.workspace = true
 uuid = { version = "1.11", features = ["serde"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 serial_test = "3.2"
