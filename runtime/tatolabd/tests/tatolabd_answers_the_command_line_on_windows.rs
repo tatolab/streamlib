@@ -239,19 +239,21 @@ fn a_running_runtime_answers_projects_graph_and_logs() {
     let project_directory = machine.root.path().join("stage");
     let project_directory = project_directory.to_str().expect("a UTF-8 path");
     machine.standard_output_of_tatolab(&["new", project_directory]);
+    // A project is listed while it is still being prepared, and joins the graph once it loads.
     let deadline = Instant::now() + EACH_WAIT_ENDS_WITHIN;
-    while !machine
-        .standard_output_of_tatolab(&["projects"])
-        .contains("stage")
-    {
-        assert!(Instant::now() < deadline, "the project was never listed");
+    let mut listed = String::new();
+    let mut graph = serde_json::Value::Null;
+    while graph["projects"][0]["display_name"] != "stage" {
+        assert!(
+            Instant::now() < deadline,
+            "the project never joined the graph {graph}; `tatolab projects` says: {listed}"
+        );
         std::thread::sleep(Duration::from_millis(100));
-    }
-
-    let graph: serde_json::Value =
-        serde_json::from_str(&machine.standard_output_of_tatolab(&["graph"]))
+        listed = machine.standard_output_of_tatolab(&["projects"]);
+        graph = serde_json::from_str(&machine.standard_output_of_tatolab(&["graph"]))
             .expect("`tatolab graph` prints JSON");
-    assert_eq!(graph["projects"][0]["display_name"], "stage", "{graph}");
+    }
+    assert!(listed.contains("stage"), "{listed}");
 
     let mut followed_log = machine
         .tatolab_command(&["logs", "-f", "--dir", project_directory])
