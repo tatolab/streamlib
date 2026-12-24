@@ -19,7 +19,7 @@ use super::shader_node_island_program::{
     ShaderNodeKernelImageArgument,
 };
 use super::shader_node_program::{
-    SHADER_NODE_KERNEL_WORKGROUP_TILE_SIZE, SHADER_NODE_OUTPUT_TEXTURE_FORMAT,
+    SHADER_NODE_KERNEL_WORKGROUP_TILE_SIZE,
     ShaderNodeImageInputBacking, ShaderNodeImageInputExtent, ShaderNodeInputValueType,
     ShaderNodeProgram, a_shader_node_takes_an_image_of,
 };
@@ -64,11 +64,20 @@ struct ImageFrameTakenAtAnInputPort {
 /// claim that keeps its frame from its producer's reuse until the dispatch has
 /// run.
 struct ImageInputResolvedForOneEvaluation {
+    format: TextureFormat,
     backing: ShaderNodeImageInputBacking,
     extent: ShaderNodeImageInputExtent,
     surface_id: String,
     surface_bound_resource: SurfaceBoundKernelBindingResource,
     _claim_against_producer_reuse: SurfaceClaimedAgainstProducerReuse,
+}
+
+/// The Image one evaluation drew, and the frame it waited on.
+struct ImageDrawnByOneEvaluation {
+    output_frame: NativeNodeOutputPixelBufferFrame,
+    extent: (u32, u32),
+    format: TextureFormat,
+    waited_on_frame: ImageFrameTakenAtAnInputPort,
 }
 
 pub(crate) struct ShaderNodeNativeEvaluator {
@@ -261,15 +270,59 @@ impl ShaderNodeNativeEvaluator {
         Ok(the_waited_on_port_took_a_frame)
     }
 
-    /// Run every kernel of the island over the newest frame at each Image
-    /// input port in one submission, writing one Image frame stamped with the
-    /// frame each evaluation waits on.
+    /// Draw the newest frame at each Image input port and write the Image
+    /// drawn, stamped with the frame each evaluation waits on; nothing while
+    /// an Image input has taken no frame.
     fn evaluate_the_newest_frames(&mut self, gpu: &GpuContext) -> Result<()> {
+        let Some(ImageDrawnByOneEvaluation {
+            output_frame,
+            extent: (output_width, output_height),
+            format,
+            waited_on_frame,
+        }) = self.draw_the_newest_frames(gpu)?
+        else {
+            return Ok(());
+        };
+        let output_slot = output_frame.gpu_pool_slot_frame.ok_or_else(|| {
+            Error::GpuError(format!(
+                "shader node `{}`: output pixel buffer {} leases no claim-table row, so no reader \
+                 could claim it",
+                self.node_name, output_frame.published_frame_id
+            ))
+        })?;
+        let output_writer = self.output_writer.as_ref().ok_or_else(|| {
+            Error::Runtime(format!(
+                "shader node `{}` has no output writer",
+                self.node_name
+            ))
+        })?;
+        output_writer.write_bytes_described_by(
+            &self.island.output_member().program.output_port,
+            &[],
+            waited_on_frame.timestamp_ns,
+            waited_on_frame.group_boundary,
+            DataChannelPayloadDescriptor::image_frame(ImageFrameDescriptorBody {
+                slot: output_slot,
+                width: output_width,
+                height: output_height,
+                format: format as u32,
+                color: waited_on_frame.image.color,
+                color_space: waited_on_frame.image.color_space,
+            }),
+        )
+    }
+
+    /// Run every kernel of the island over the newest frame at each Image
+    /// input port in one submission; `None` while one has taken no frame.
+    fn draw_the_newest_frames(
+        &mut self,
+        gpu: &GpuContext,
+    ) -> Result<Option<ImageDrawnByOneEvaluation>> {
         let mut resolved_inputs: HashMap<String, ImageInputResolvedForOneEvaluation> =
             HashMap::new();
         for (input_port, member_name, member_port) in self.image_input_ports_read() {
             let Some(image_frame) = self.newest_image_frame_by_input_port.get(&input_port) else {
-                return Ok(());
+                return Ok(None);
             };
             let resolved =
                 resolve_one_image_input(gpu, &member_name, &member_port, &image_frame.image)?;
@@ -293,11 +346,11 @@ impl ShaderNodeNativeEvaluator {
         let kernels = self
             .island
             .kernels_under_the_split_rule(&output_extent_of_each_member);
-        let output_pixel_format = SHADER_NODE_OUTPUT_TEXTURE_FORMAT
-            .host_view_pixel_format()
-            .ok_or_else(|| {
-                Error::Configuration("a shader node's output format has no pixel buffer".into())
-            })?;
+        let output_format_of_each_member = self.island.output_format_of_each_member(|input_port| {
+            resolved_inputs
+                .get(input_port)
+                .map_or(TextureFormat::Rgba8Unorm, |resolved| resolved.format)
+        });
 
         let island_output_member = self.island.members().len() - 1;
         let mut written_pixel_buffer_by_member: HashMap<usize, NativeNodeOutputPixelBufferFrame> =
@@ -305,6 +358,11 @@ impl ShaderNodeNativeEvaluator {
         for kernel in &kernels {
             let member = kernel.output_member();
             let (width, height) = output_extent_of_each_member[member];
+            let output_pixel_format = output_format_of_each_member[member]
+                .host_view_pixel_format()
+                .ok_or_else(|| {
+                    Error::Configuration("a shader node's output format has no pixel buffer".into())
+                })?;
             let pool = if member == island_output_member {
                 self.output_pixel_buffer_pool.as_mut().ok_or_else(|| {
                     Error::Runtime(format!(
@@ -336,6 +394,7 @@ impl ShaderNodeNativeEvaluator {
                 &resolved_inputs,
                 &written_pixel_buffer_by_member,
                 &output_extent_of_each_member,
+                &output_format_of_each_member,
                 frame_time_seconds,
             )?);
         }
@@ -374,34 +433,12 @@ impl ShaderNodeNativeEvaluator {
                     self.node_name
                 ))
             })?;
-        let output_slot = output_frame.gpu_pool_slot_frame.ok_or_else(|| {
-            Error::GpuError(format!(
-                "shader node `{}`: output pixel buffer {} leases no claim-table row, so no reader \
-                 could claim it",
-                self.node_name, output_frame.published_frame_id
-            ))
-        })?;
-        let (output_width, output_height) = output_extent_of_each_member[island_output_member];
-        let output_writer = self.output_writer.as_ref().ok_or_else(|| {
-            Error::Runtime(format!(
-                "shader node `{}` has no output writer",
-                self.node_name
-            ))
-        })?;
-        output_writer.write_bytes_described_by(
-            &self.island.output_member().program.output_port,
-            &[],
-            waited_on_frame.timestamp_ns,
-            waited_on_frame.group_boundary,
-            DataChannelPayloadDescriptor::image_frame(ImageFrameDescriptorBody {
-                slot: output_slot,
-                width: output_width,
-                height: output_height,
-                format: SHADER_NODE_OUTPUT_TEXTURE_FORMAT as u32,
-                color: waited_on_frame.image.color,
-                color_space: waited_on_frame.image.color_space,
-            }),
-        )
+        Ok(Some(ImageDrawnByOneEvaluation {
+            output_frame,
+            extent: output_extent_of_each_member[island_output_member],
+            format: output_format_of_each_member[island_output_member],
+            waited_on_frame,
+        }))
     }
 
     fn dispatch_of_one_kernel(
@@ -412,6 +449,7 @@ impl ShaderNodeNativeEvaluator {
         resolved_inputs: &HashMap<String, ImageInputResolvedForOneEvaluation>,
         written_pixel_buffer_by_member: &HashMap<usize, NativeNodeOutputPixelBufferFrame>,
         output_extent_of_each_member: &[(u32, u32)],
+        output_format_of_each_member: &[TextureFormat],
         frame_time_seconds: f32,
     ) -> Result<BatchedComputeKernelDispatch> {
         let pixel_buffer_written_for = |member: usize| {
@@ -452,8 +490,18 @@ impl ShaderNodeNativeEvaluator {
                 }
                 ShaderNodeKernelImageArgument::StoredOutputOf(member) => {
                     let (width, height) = output_extent_of_each_member[*member];
+                    let stored_format = output_format_of_each_member[*member];
+                    let backing = ShaderNodeImageInputBacking::of_a_pixel_buffer_of(stored_format)
+                        .ok_or_else(|| {
+                            Error::Runtime(format!(
+                                "shader node `{}`: member {member} stored a {} Image, which no \
+                                 shader node reads",
+                                self.node_name,
+                                stored_format.wire_name()
+                            ))
+                        })?;
                     (
-                        ShaderNodeImageInputBacking::Rgba8PixelBuffer,
+                        backing,
                         ShaderNodeImageInputExtent {
                             width,
                             height,
@@ -495,7 +543,13 @@ impl ShaderNodeNativeEvaluator {
             })
             .collect();
         let (output_width, output_height) = output_extent_of_each_member[kernel.output_member()];
-        let compiled_kernel = self.kernel_for(gpu, kernel_index, kernel, &backings)?;
+        let compiled_kernel = self.kernel_for(
+            gpu,
+            kernel_index,
+            kernel,
+            &backings,
+            output_format_of_each_member[kernel.output_member()],
+        )?;
         bindings.retain(|binding| {
             compiled_kernel
                 .bindings()
@@ -531,9 +585,14 @@ impl ShaderNodeNativeEvaluator {
         kernel_index: usize,
         kernel: &ShaderNodeIslandKernel,
         image_argument_backings: &[ShaderNodeImageInputBacking],
+        output_format: TextureFormat,
     ) -> Result<Arc<crate::vulkan::rhi::VulkanComputeKernel>> {
-        let slang_source =
-            kernel.compute_kernel_slang_source(&self.island, kernel_index, image_argument_backings);
+        let slang_source = kernel.compute_kernel_slang_source(
+            &self.island,
+            kernel_index,
+            image_argument_backings,
+            output_format,
+        );
         if let Some(compiled) = self.kernels_by_slang_source.get(&slang_source) {
             return Ok(Arc::clone(compiled));
         }
@@ -686,6 +745,7 @@ fn resolve_one_image_input(
         }
     };
     Ok(ImageInputResolvedForOneEvaluation {
+        format,
         backing,
         extent: ShaderNodeImageInputExtent {
             width: image.width,

@@ -95,6 +95,37 @@ fn a_pixel_buffer_copied_into_a_texture_signals_its_completion_timeline() {
     );
 }
 
+/// A float pixel buffer's id resolves to a float texture holding its bytes, light brighter than
+/// white among them, whatever the slot's texture held before.
+///
+/// Fail-without-fix: make the texture 8-bit, and it holds half the buffer's rows, read as bytes.
+#[test]
+fn a_float_pixel_buffer_resolves_to_a_float_texture_holding_its_bytes() {
+    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
+        println!("a_float_pixel_buffer_resolves_to_a_float_texture: no GPU — skipping");
+        return;
+    };
+    const FOUR_AND_A_HALF_AS_A_HALF_FLOAT: [u8; 2] = 0x4480_u16.to_le_bytes();
+    let bytes = FOUR_AND_A_HALF_AS_A_HALF_FLOAT.repeat((SIDE * SIDE * 4) as usize);
+    let (pool_id, pixel_buffer) = gpu
+        .acquire_pixel_buffer(SIDE, SIDE, PixelFormat::Rgba16Float)
+        .expect("a pixel buffer");
+    pixel_buffer
+        .write_this_plane_from(0, &bytes)
+        .expect("the pixel buffer is written");
+    let resolved = gpu
+        .resolve_texture_registration_by_surface_id(&pool_id.to_string(), None, SIDE, SIDE)
+        .expect("the pixel buffer's id resolves to a texture");
+    assert_eq!(resolved.texture().format(), TextureFormat::Rgba16Float);
+    const SURFACE_ID: &str = "the-texture-a-float-pixel-buffer-resolved-to";
+    gpu.register_texture_left_as(
+        SURFACE_ID,
+        resolved.texture().clone(),
+        resolved.access_left(),
+    );
+    assert_eq!(bytes_of_a_registered_texture(&gpu, SURFACE_ID, 8), bytes);
+}
+
 /// The barrier ahead of a trace, transitioning a storage image whose writes
 /// signal a completion timeline, held back on the GPU: it records the value
 /// it signals on the image's timeline, which the timeline has not reached

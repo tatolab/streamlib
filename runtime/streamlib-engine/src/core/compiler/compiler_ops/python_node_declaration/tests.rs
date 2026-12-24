@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use crate::core::descriptors::{FloatSize, PinType, TexturePixelFormat};
+use crate::core::descriptors::{FloatSize, PinType};
 
 fn requested(import_path: &str) -> NodeClassImportPath {
     NodeClassImportPath::new(import_path).expect("the test path names a class")
@@ -237,7 +237,7 @@ fn exactly(pin_type: PinType) -> Option<crate::core::descriptors::PinDeclaration
 }
 
 #[test]
-fn a_shaders_float_input_is_a_float_its_pictures_are_textures_and_its_output_states_its_format() {
+fn a_shaders_float_input_is_a_float_and_its_pictures_are_textures_of_any_format() {
     let shader = read(&a_described_tint_shader()).expect("reads");
 
     assert_eq!(
@@ -255,7 +255,7 @@ fn a_shaders_float_input_is_a_float_its_pictures_are_textures_and_its_output_sta
     assert_eq!(
         declared_pin_of(&shader, "result"),
         exactly(PinType::Texture {
-            pixel_formats: vec![TexturePixelFormat::Rgba8Unorm]
+            pixel_formats: vec![]
         })
     );
 }
