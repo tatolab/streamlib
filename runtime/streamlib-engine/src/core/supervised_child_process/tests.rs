@@ -7,9 +7,11 @@ use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_director
 use std::os::unix::fs::PermissionsExt;
 
 /// A program that sleeps, under a name of its own, so a test can tell the
-/// process it started from every other `sleep` on the machine.
+/// process it started from every other `sleep` on the machine. The name ends
+/// in `-sleep` because a host's `sleep` may be one program for every core tool
+/// that picks the tool by the end of the name it runs under.
 fn a_stand_in_child_executable(directory: &Path) -> PathBuf {
-    let stand_in = directory.join("stand-in-service");
+    let stand_in = directory.join("stand-in-service-sleep");
     write_a_program_that_sleeps_to(&stand_in);
     stand_in.canonicalize().unwrap()
 }
