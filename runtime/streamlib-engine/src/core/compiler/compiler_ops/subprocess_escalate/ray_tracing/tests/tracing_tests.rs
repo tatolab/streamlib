@@ -242,7 +242,7 @@ fn a_trace_refuses_a_storage_buffer_binding_by_name() {
         DeclaredKernelBindingUnderPlanning, SuppliedKernelBindingUnderPlanning,
         plan_supplied_surface_bound_kernel_bindings,
     };
-    use super::super::linux_and_macos::surface_bound_ray_tracing_binding_kind;
+    use super::super::ray_tracing_kernel_ops::surface_bound_ray_tracing_binding_kind;
     use crate::core::rhi::RayTracingBindingKind;
 
     let declared = [DeclaredKernelBindingUnderPlanning {

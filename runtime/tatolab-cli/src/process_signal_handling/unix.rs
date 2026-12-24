@@ -1,16 +1,17 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Every process signal `tatolab` handles: the signals that end `dev`'s following, and the
-//! interrupt that ends a `logs` read.
+//! The Unix signals `tatolab` handles.
 
 use std::io;
 use std::mem::MaybeUninit;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
+
+use super::INTERRUPT_DELIVERED_DURING_THE_READ;
 
 /// The signals that end `dev`'s following, less a SIGHUP inherited as ignored; none stops the
 /// project it follows.
-pub(crate) const STOP_SIGNALS_THAT_END_A_FOLLOWING_VERB: [libc::c_int; 3] =
+const STOP_SIGNALS_THAT_END_A_FOLLOWING_VERB: [libc::c_int; 3] =
     [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
 
 /// The stop signals whose inherited disposition is reset to the default before listening.
@@ -21,13 +22,9 @@ pub(crate) const STOP_SIGNALS_THAT_END_A_FOLLOWING_VERB: [libc::c_int; 3] =
 /// terminal.
 const STOP_SIGNALS_RESET_TO_DEFAULT_DISPOSITION: [libc::c_int; 2] = [libc::SIGINT, libc::SIGTERM];
 
-/// Set by SIGINT while `logs` reads the disk, so Ctrl-C ends the read — a `--follow` above all —
-/// with exit 0 rather than killing the process mid-line.
-static INTERRUPT_DELIVERED_DURING_THE_READ: AtomicBool = AtomicBool::new(false);
-
 /// Whether this process inherited `signal` with its disposition set to ignore; asked before
 /// `tatolab` changes the disposition, so the answer is the one its parent left.
-pub(crate) fn signal_was_inherited_as_ignored(signal: libc::c_int) -> io::Result<bool> {
+fn signal_was_inherited_as_ignored(signal: libc::c_int) -> io::Result<bool> {
     // SAFETY: a null `act` is POSIX's read-only query; `inherited_disposition` is a zeroed
     // `sigaction` this frame owns for the kernel to write into.
     let inherited_disposition = unsafe {
@@ -41,7 +38,7 @@ pub(crate) fn signal_was_inherited_as_ignored(signal: libc::c_int) -> io::Result
 }
 
 /// Block [`STOP_SIGNALS_THAT_END_A_FOLLOWING_VERB`] in every thread and hand each delivery to
-/// `on_signal_delivered` from a dedicated `sigwait` thread, leaving a SIGHUP inherited as ignored
+/// `on_stop_delivered` from a dedicated `sigwait` thread, leaving a SIGHUP inherited as ignored
 /// unblocked and ignored.
 ///
 /// Linux queues a blocked signal whatever its disposition, so a blocked SIGHUP that `nohup` told
@@ -49,8 +46,8 @@ pub(crate) fn signal_was_inherited_as_ignored(signal: libc::c_int) -> io::Result
 ///
 /// Call before any other thread exists: a thread spawned earlier keeps its unblocked mask and
 /// takes the signal's default action.
-pub(crate) fn block_the_stop_signals_and_listen(
-    on_signal_delivered: impl Fn(libc::c_int) + Send + 'static,
+pub(crate) fn listen_for_the_stops_that_end_a_following_verb(
+    on_stop_delivered: impl Fn() + Send + 'static,
 ) -> io::Result<()> {
     let mut stop_signals_to_listen_for =
         Vec::with_capacity(STOP_SIGNALS_THAT_END_A_FOLLOWING_VERB.len());
@@ -88,7 +85,7 @@ pub(crate) fn block_the_stop_signals_and_listen(
                 let wait_result =
                     unsafe { libc::sigwait(&stop_signal_set_to_listen_for, &mut delivered_signal) };
                 if wait_result == 0 {
-                    on_signal_delivered(delivered_signal);
+                    on_stop_delivered();
                 }
             }
         })?;
@@ -111,7 +108,7 @@ extern "C" fn record_interrupt_delivered_during_the_read(_delivered_signal: libc
     INTERRUPT_DELIVERED_DURING_THE_READ.store(true, Ordering::SeqCst);
 }
 
-/// Route SIGINT to the flag [`an_interrupt_was_delivered_during_the_read`] reads. A SIGINT
+/// Route SIGINT to the flag [`super::an_interrupt_was_delivered_during_the_read`] reads. A SIGINT
 /// inherited as ignored stays ignored.
 pub(crate) fn end_the_read_on_interrupt() -> io::Result<()> {
     if signal_was_inherited_as_ignored(libc::SIGINT)? {
@@ -130,9 +127,4 @@ pub(crate) fn end_the_read_on_interrupt() -> io::Result<()> {
         }
     }
     Ok(())
-}
-
-/// Whether a SIGINT has arrived since [`end_the_read_on_interrupt`] routed it.
-pub(crate) fn an_interrupt_was_delivered_during_the_read() -> bool {
-    INTERRUPT_DELIVERED_DURING_THE_READ.load(Ordering::SeqCst)
 }

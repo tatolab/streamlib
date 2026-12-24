@@ -54,9 +54,16 @@
 //! `streamlib::vulkan::rhi` and are reachable only behind the host-side
 //! `GpuContextFullAccess` capability.
 
+#![cfg_attr(
+    windows,
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "what importing a frame from another process uses, which has no Windows arm yet"
+    )
+)]
 #![cfg_attr(docsrs, feature(doc_auto_cfg))]
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod compute_queue_family_beside_graphics;
 mod error;
 mod formats;
@@ -70,33 +77,21 @@ mod runtime_vulkan_device_named_at_spawn;
 // Compiled wherever `ConsumerVulkanDevice` is, because it is
 // `ConsumerMarker::Buffer` and the privilege ladder does not resolve without
 // it. Only its imports are Linux — see the constructors.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod consumer_vulkan_buffer;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod consumer_vulkan_device;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod consumer_vulkan_device_for_external_renderer;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod consumer_vulkan_sync;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod consumer_vulkan_texture;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod device_capability;
 #[cfg(target_os = "macos")]
 mod iosurface_backed_image;
 #[cfg(target_os = "linux")]
 mod owned_vulkan_video_codec_device;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod slang_compiler_library;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod vulkan_extension_names;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod vulkan_image_usage;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod vulkan_instance_api_version;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod vulkan_layout;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod vulkan_loader_library;
 mod waiting_for_a_producers_write;
 
@@ -110,7 +105,6 @@ pub use runtime_vulkan_device_named_at_spawn::{
     vulkan_device_uuid_from_hex,
 };
 pub use waiting_for_a_producers_write::LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use waiting_for_a_producers_write::wait_for_the_producers_write_at_most;
 
 /// This crate's package version, captured at compile time. Folded into
@@ -120,30 +114,23 @@ pub use waiting_for_a_producers_write::wait_for_the_producers_write_at_most;
 /// through) are refused at load rather than skewing silently.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use compute_queue_family_beside_graphics::{
     compute_queue_family_beside_graphics, queue_families_sharing_an_image,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use consumer_vulkan_buffer::ConsumerVulkanBuffer;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use consumer_vulkan_device::{
     ConsumerVulkanDevice, ConsumerVulkanVideoCodecQueue, VulkanVideoCodecDirection,
     vulkan_device_uuid_of_the_first_device_the_loader_enumerates,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use consumer_vulkan_device_for_external_renderer::{
     ConsumerVulkanDeviceForExternalRenderer, ExternalRendererEnabledVulkanFeatures,
     ExternalRendererFrame, ExternalRendererFrameRawVulkanHandles, ExternalRendererRawVulkanHandles,
     ExternalRendererRenderTarget,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use consumer_vulkan_sync::ConsumerVulkanTimelineSemaphore;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use consumer_vulkan_texture::{
     ConsumerVulkanTexture, texture_aspect_to_vk, texture_format_to_vk,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use device_capability::{
     ConsumerMarker, DevicePrivilege, VulkanRhiBuffer, VulkanRhiDevice, VulkanTextureLike,
     VulkanTimelineSemaphoreLike, terminal_layout_for_shader_read_access_of_image_usage,
@@ -155,17 +142,11 @@ pub use iosurface_backed_image::{
 };
 #[cfg(target_os = "linux")]
 pub use owned_vulkan_video_codec_device::OwnedVulkanVideoCodecDevice;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use slang_compiler_library::slang_compiler_library_candidate_paths;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use vulkan_extension_names::vulkan_extension_names_borrowed_from_properties;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use vulkan_image_usage::VulkanImageUsage;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use vulkan_instance_api_version::REQUESTED_VULKAN_INSTANCE_API_VERSION;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use vulkan_layout::{SampledImageReadLayout, VulkanLayout};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use vulkan_loader_library::{
     VulkanLoaderLibraryNotFound, open_the_first_vulkan_loader_library_that_opens,
 };
@@ -173,7 +154,6 @@ pub use vulkan_loader_library::{
 /// Sealing supertrait module for [`DevicePrivilege`]. Re-exported so
 /// `streamlib::vulkan::rhi::HostMarker` can `impl Sealed for HostMarker`
 /// from the streamlib crate. See [`device_capability::private`].
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[doc(hidden)]
 pub use device_capability::private;
 

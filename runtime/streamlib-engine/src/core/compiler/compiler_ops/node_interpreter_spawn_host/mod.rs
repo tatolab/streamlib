@@ -152,9 +152,8 @@ pub(crate) fn remove_every_python_variable_named_in(
     command: &mut Command,
     inherited_variable_names: impl IntoIterator<Item = OsString>,
 ) {
-    use std::os::unix::ffi::OsStrExt;
     for variable_name in inherited_variable_names {
-        if variable_name.as_bytes().starts_with(b"PYTHON") {
+        if variable_name.as_encoded_bytes().starts_with(b"PYTHON") {
             command.env_remove(variable_name);
         }
     }

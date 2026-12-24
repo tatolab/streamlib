@@ -5634,6 +5634,7 @@ dependencies = [
  "tatolab-vulkanalia-vma",
  "thiserror 2.0.18",
  "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5727,6 +5728,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "v4l",
+ "windows-sys 0.61.2",
  "zbus",
 ]
 
@@ -5767,6 +5769,7 @@ dependencies = [
  "streamlib-runtime-client-contract",
  "streamlib-surface-client",
  "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6334,6 +6337,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

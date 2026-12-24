@@ -84,7 +84,6 @@ impl TextureCacheRegistrationOfAPoolSlot {
 fn pooled_resource_strong_count(registered_handle: &RegisteredHandle) -> Option<usize> {
     match registered_handle {
         RegisteredHandle::Texture { texture, .. } => Some(texture.texture().strong_count()),
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         RegisteredHandle::Buffer { buffer } => Some(buffer.strong_count()),
         _ => None,
     }

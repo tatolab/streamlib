@@ -267,7 +267,7 @@ fn a_child_that_exits_is_started_again_after_a_backoff() {
         .is_some()));
     let first_process_id = supervisor.running_child_process_id().unwrap();
 
-    signal_the_process(first_process_id, libc::SIGKILL);
+    signal_the_process(first_process_id, SignalToAChildProcess::Kill);
     assert!(wait_until(Duration::from_secs(10), || events
         .lock()
         .unwrap()

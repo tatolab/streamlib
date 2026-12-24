@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use streamlib_scope::CallTooSlowForAFrame;
 
 pub struct GpuContextFullAccess {
@@ -71,7 +70,6 @@ impl GpuContextFullAccess {
 impl GpuContextFullAccess {
     /// A non-exportable timeline semaphore for host-side waits on this
     /// process's own submits. See [`GpuContext::create_timeline_semaphore`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_timeline_semaphore(
         &self,
         initial_value: u64,
@@ -81,7 +79,6 @@ impl GpuContextFullAccess {
 
     /// Build a [`crate::vulkan::rhi::VulkanOffscreenCompositor`] for
     /// `attachment_format`. In-process (Boxed) only.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_offscreen_compositor(
         &self,
         attachment_format: crate::core::rhi::TextureFormat,
@@ -130,7 +127,6 @@ impl GpuContextFullAccess {
     /// See [`GpuContext::acquire_storage_buffer`].
     /// Counted against this node's one-offs of its shape; see
     /// [`OneOffAcquisitionCountedForItsNode`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn acquire_storage_buffer(
         &self,
         layout: &crate::core::rhi::TensorStorageBufferLayout,
@@ -146,7 +142,6 @@ impl GpuContextFullAccess {
     /// See [`GpuContext::acquire_buffer`].
     /// Counted against this node's one-offs of its shape; see
     /// [`OneOffAcquisitionCountedForItsNode`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn acquire_buffer(
         &self,
         byte_size: u64,
@@ -192,7 +187,6 @@ impl GpuContextFullAccess {
 
     /// Register a texture with the layout and the access it was left in.
     /// See [`GpuContext::register_texture_left_as`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn register_texture_left_as(
         &self,
         id: &str,
@@ -206,7 +200,6 @@ impl GpuContextFullAccess {
     /// Note what a submission left a registered texture in: its layout, and
     /// the access its next reader or writer waits on.
     /// See [`GpuContext::note_the_access_left_on_a_registered_texture`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn note_the_access_left_on_a_registered_texture(
         &self,
         id: &str,
@@ -279,7 +272,6 @@ impl GpuContextFullAccess {
     }
 
     /// Upload a pixel buffer's contents to a GPU texture and register it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn upload_pixel_buffer_as_texture(
         &self,
         surface_id: &str,
@@ -299,7 +291,6 @@ impl GpuContextFullAccess {
     /// [`GpuContextLimitedAccess`] for hot-path callers that already
     /// hold a texture (e.g. from a [`TextureRing`](crate::core::context::TextureRing)
     /// slot).
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn copy_pixel_buffer_to_texture(
         &self,
         pixel_buffer: &PixelBuffer,
@@ -332,7 +323,6 @@ impl GpuContextFullAccess {
     /// `MAX_FRAMES_IN_FLIGHT = 2`
     /// is the standard
     /// for hot-path decoders.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_texture_ring(
         &self,
         width: u32,
@@ -352,7 +342,6 @@ impl GpuContextFullAccess {
     /// once at construction and reused across every submit; for parallel
     /// readbacks, hold N handles. Planar `Nv12` is rejected (the readback
     /// staging model assumes a flat interleaved plane).
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_texture_readback(
         &self,
         label: &str,
@@ -410,7 +399,6 @@ impl GpuContextFullAccess {
     /// accessor for in-process RHI helpers (subprocess
     /// escalate handle assignment). Consumer GPU code builds
     /// through the FullAccess primitives, never the raw device.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn host_vulkan_device_arc(&self) -> Result<Arc<crate::vulkan::rhi::HostVulkanDevice>> {
         Ok(Arc::clone(
             crate::host_rhi::HostGpuDeviceExt::vulkan_device(self.host_inner().device().as_ref()),
@@ -459,14 +447,12 @@ impl GpuContextFullAccess {
     /// Acquire a cached `(src, dst)`-keyed color converter. See
     /// [`GpuContext::color_converter`](crate::core::context::GpuContext::color_converter)
     /// on the inner context for usage.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn color_converter(&self, src: PixelFormat, dst: PixelFormat) -> Result<RhiColorConverter> {
         self.host_inner().color_converter(src, dst)
     }
 
     /// A color converter of the caller's own. See
     /// [`GpuContext::create_color_converter`](crate::core::context::GpuContext::create_color_converter).
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_color_converter(
         &self,
         src: PixelFormat,
@@ -480,7 +466,6 @@ impl GpuContextFullAccess {
     /// Runs the host's [`GpuContext::create_compute_kernel`], which
     /// returns the kernel as `Arc::into_raw`; this wrapper reconstructs
     /// it via `Arc::from_raw`.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_compute_kernel(
         &self,
         descriptor: &crate::core::rhi::ComputeKernelDescriptor<'_>,
@@ -499,7 +484,6 @@ impl GpuContextFullAccess {
     /// construction is excluded from the consumer-rhi carve-out). Subprocess
     /// consumers that need cross-process recording must escalate
     /// dispatch through the escalate IPC.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_command_recorder(
         &self,
         label: &str,
@@ -510,7 +494,6 @@ impl GpuContextFullAccess {
     /// Create a graphics kernel from a multi-stage SPIR-V set, binding
     /// declaration, and fixed-function pipeline state.
     ///
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_graphics_kernel(
         &self,
         descriptor: &crate::core::rhi::GraphicsKernelDescriptor<'_>,
@@ -523,7 +506,6 @@ impl GpuContextFullAccess {
     /// Create a ray-tracing kernel from shader stages, shader-group
     /// layout, binding declaration, and push-constant range.
     ///
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_ray_tracing_kernel(
         &self,
         descriptor: &crate::core::rhi::RayTracingKernelDescriptor<'_>,
@@ -535,7 +517,6 @@ impl GpuContextFullAccess {
 
     /// Build a triangle-geometry bottom-level acceleration structure
     /// from CPU-side vertex + index data.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn build_triangles_blas(
         &self,
         label: &str,
@@ -547,7 +528,6 @@ impl GpuContextFullAccess {
     }
 
     /// Build a top-level acceleration structure from BLAS instances.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn build_tlas(
         &self,
         label: &str,
@@ -558,12 +538,10 @@ impl GpuContextFullAccess {
 
     /// Whether the underlying GPU exposes the
     /// `VK_KHR_ray_tracing_pipeline` extension chain.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn supports_ray_tracing_pipeline(&self) -> bool {
         self.host_inner().supports_ray_tracing_pipeline()
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn gpu_capabilities(&self) -> Result<GpuCapabilitiesSnapshot> {
         Ok(self.host_inner().gpu_capabilities())
     }
@@ -598,7 +576,6 @@ impl GpuContextFullAccess {
     /// Build a compute kernel, reusing an identical one this context already
     /// built. Reachable only inside `escalate(|full| ...)` since it requires
     /// `FullAccess`.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_or_reuse_compute_kernel(
         &self,
         spv: &[u8],
@@ -619,14 +596,12 @@ impl GpuContextFullAccess {
     }
 
     /// Runs the host's [`GpuContext::release_compute_kernel`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn release_compute_kernel(&self, kernel_id: &str) -> bool {
         self.host_inner().release_compute_kernel(kernel_id)
     }
 
     /// Look up a compute kernel a prior `create_or_reuse_compute_kernel`
     /// returned, while a registration still holds it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn compute_kernel_by_id(
         &self,
         kernel_id: &str,
@@ -636,7 +611,6 @@ impl GpuContextFullAccess {
 
     /// [`GpuContext::dispatch_compute_kernel_batch`] — N dispatches, one
     /// submission, one fence wait.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn dispatch_compute_kernel_batch(
         &self,
         batch: &[BatchedComputeKernelDispatch],
@@ -645,7 +619,6 @@ impl GpuContextFullAccess {
     }
 
     /// Runs the host's [`GpuContext::create_or_reuse_graphics_kernel`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_or_reuse_graphics_kernel(
         &self,
         label: &str,
@@ -671,7 +644,7 @@ impl GpuContextFullAccess {
 
     /// [`GpuContext::graphics_kernel_by_id`], for tests that compare what the
     /// cache handed back.
-    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    #[cfg(test)]
     pub(crate) fn graphics_kernel_by_id(
         &self,
         kernel_id: &str,
@@ -680,7 +653,6 @@ impl GpuContextFullAccess {
     }
 
     /// Runs the host's [`GpuContext::create_or_reuse_ray_tracing_kernel`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_or_reuse_ray_tracing_kernel(
         &self,
         label: &str,
@@ -703,7 +675,6 @@ impl GpuContextFullAccess {
     }
 
     /// [`GpuContext::ray_tracing_kernel_by_id_held_for_one_trace`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn ray_tracing_kernel_by_id_held_for_one_trace(
         &self,
         kernel_id: &str,
@@ -713,7 +684,6 @@ impl GpuContextFullAccess {
     }
 
     /// Runs the host's [`GpuContext::register_acceleration_structure`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn register_acceleration_structure(
         &self,
         acceleration_structure: crate::vulkan::rhi::VulkanAccelerationStructure,
@@ -724,7 +694,6 @@ impl GpuContextFullAccess {
 
     /// Look up an acceleration structure a prior
     /// `register_acceleration_structure` returned the id of.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn acceleration_structure_by_id(
         &self,
         acceleration_structure_id: &str,
@@ -734,7 +703,6 @@ impl GpuContextFullAccess {
     }
 
     /// Runs the host's [`GpuContext::release_acceleration_structure`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn release_acceleration_structure(&self, acceleration_structure_id: &str) -> bool {
         self.host_inner()
             .release_acceleration_structure(acceleration_structure_id)
