@@ -80,7 +80,8 @@ def test_the_finish_draws_between_the_color_pass_and_the_tone_map(tmp_path: Path
     (batch,) = ctx.gpu_limited_access.batches
     at = batch.index(color_kernel)
     scene_linear = kernel_labeled(ctx, "scene-render-scene-linear")
-    assert batch[at + 1 :] == [anti_aliasing, *downs, *reversed(ups), tone_map_kernel, scene_linear]
+    sharpening = kernel_labeled(ctx, "scene-render-sharpening")
+    assert batch[at + 1 :] == [anti_aliasing, sharpening, *downs, *reversed(ups), tone_map_kernel, scene_linear]
 
     (resolved,) = anti_aliasing.draws
     light, shown, video = color_kernel.draws[0]["color_targets"]
@@ -225,7 +226,7 @@ def test_each_finishing_pass_reports_its_time_the_bloom_chain_as_one(tmp_path: P
     each_frame(ctx)
 
     timed = dict(ctx.timings)
-    assert timed["anti-aliasing"] == PassListStandIn.DRAW_MS
+    assert timed["anti-aliasing"] == timed["sharpening"] == PassListStandIn.DRAW_MS
     assert math.isclose(timed["bloom"], (2 * BLOOM_LEVELS - 1) * PassListStandIn.DRAW_MS)
     assert [name for name, _ in ctx.timings].count("bloom") == 1
 

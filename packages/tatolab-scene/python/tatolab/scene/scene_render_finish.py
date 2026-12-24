@@ -15,7 +15,8 @@ Supersampling", 2016) and the five-tap Catmull-Rom read of the history Jimenez's
 A camera card's or background's video takes nothing from the frames before, since it is live and
 its card's motion says nothing of how what it shows moves. The set's light and the video are anti-aliased
 apart, each clipped against its own frames before and blended with the same weights, so the video
-taken out of the finished light leaves the set's light alone.
+taken out of the finished light leaves the set's light alone. What the frame hands on is then
+sharpened, as `scene_render_sharpening` lays out, and the history the next frame reads is not.
 
 Bloom halves the light the camera sees down four times and adds each level back up the chain,
 blurring each with a tent as it goes up, as Jimenez lays out ("Next Generation Post Processing in
@@ -52,6 +53,7 @@ from .scene_render_frame_passes import (
     ProgramTargets,
 )
 from .scene_render_frame_program import Choice, ExtentOf, FrameCopy, PerFrame, ProgramTexture
+from .scene_render_sharpening import Sharpening
 
 #: The bindings the anti-aliasing reads this frame's light, the frames before, this frame's
 #: depth, its share shown as it arrives, its video's light, the frames before's video and how each
@@ -473,6 +475,7 @@ class PictureFinish:
             ANTI_ALIASING_PUSH_CONSTANT_FORMAT,
             (HDR_COLOR_FORMAT, VIDEO_LIGHT_FORMAT),
         )
+        self.sharpening = Sharpening(gpu)
         self.down_kernels = [
             # Only the first level reads the settings, and a kernel whose shaders read no push
             # constants is refused one.
@@ -543,7 +546,7 @@ class PictureFinish:
         goes_on: bool,
     ) -> "tuple[list[FramePass], FinishedLight]":
         """The anti-aliasing of the light the color pass draws into `drawn` through
-        `color_view(view, …)`, and the light and video it leaves for the passes after. The frames
+        `color_view(view, …)`, sharpened, and the light and video it leaves for the passes after. The frames
         before are found by `motion`, how each pixel moved since the last one, and forgotten where
         this frame does not go on from it, as `goes_on` says."""
         if self._history_extent != extent or not goes_on:
@@ -574,8 +577,14 @@ class PictureFinish:
                     "vertex_count": 3,
                     "push_constants": PerFrame(constants),
                 },
-            )
-        ], FinishedLight(light, video, video, video_share_in_alpha=True)
+            ),
+            self.sharpening.of(light, video, exposure),
+        ], FinishedLight(self.sharpening.light, video, video, video_share_in_alpha=True)
+
+    @property
+    def anti_aliasing_textures(self) -> "tuple[ProgramTexture, ...]":
+        """Every texture the anti-aliasing draws into."""
+        return self.history, self.video_history, self.sharpening.light
 
     @property
     def anti_aliases_this_frame(self) -> bool:
