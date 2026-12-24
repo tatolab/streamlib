@@ -100,6 +100,12 @@ fn bool_of(attribute: &usd::Attribute) -> Option<bool> {
     attribute.get::<bool>().ok().flatten()
 }
 
+/// The composed value of `attribute` as a switch, or `None` where nothing is authored: a wire
+/// into a prim that authors no such bool drives it as a number, on from one half.
+fn switch_of(attribute: &usd::Attribute) -> Option<bool> {
+    bool_of(attribute).or_else(|| number_of(attribute).map(|on| on >= 0.5))
+}
+
 /// The composed value of `attribute` as three numbers, authored as doubles or floats.
 fn triple_of(attribute: &usd::Attribute) -> Option<[f64; 3]> {
     triple_at(attribute, None)
@@ -512,6 +518,11 @@ pub struct DrawnLight {
     /// How far in from its cone's edge a spot light fades in, as a share of the cone: 0 for a
     /// hard edge.
     pub cone_softness: f32,
+    /// Whether what stands in its way keeps its light from what lies behind.
+    pub casts_shadow: bool,
+    /// How soft its shadow's edges are, as a multiple of how soft its size makes them: 1 as its
+    /// size does, 0 for hard ones.
+    pub shadow_softness: f32,
     /// The index in `textures` of the image a rect light shows across its face, if it names one
     /// that can be read.
     pub texture: Option<usize>,

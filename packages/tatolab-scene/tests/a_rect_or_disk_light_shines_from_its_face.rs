@@ -79,8 +79,9 @@ fn a_rect_light_holds_its_face_turned_and_scaled_as_it_stands() {
         "a rect light that does not normalize keeps its intensity"
     );
     assert_eq!(rounded(record[2]), [1.0, 2.0, 3.0, 0.0]);
-    // A quarter turn about Y takes its +X to -Z and its -Z, which it faces, to -X.
-    assert_eq!(rounded(record[3]), [-1.0, 0.0, 0.0, 0.0]);
+    // A quarter turn about Y takes its +X to -Z and its -Z, which it faces, to -X;
+    // beside it, its shadow is as soft as its size makes it.
+    assert_eq!(rounded(record[3]), [-1.0, 0.0, 0.0, 1.0]);
     assert_eq!(rounded(record[4]), [0.0, 0.0, -1.0, 0.0]);
     // Its height doubled by its scale along its own +Y.
     assert_eq!(rounded(record[5]), [0.0, 0.5, 0.0, 0.0]);

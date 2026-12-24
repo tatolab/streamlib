@@ -13,7 +13,7 @@ from typing import Any
 import numpy
 import pytest
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
-from scene_render_stand_ins import THE_FLOOR_RAISED, GpuStandIn, a_scene_render
+from scene_render_stand_ins import THE_FLOOR_RAISED, GpuStandIn, ValueInput, a_scene_render
 from tatolab.scene import SceneState, _native, scene_render_shadows
 from tatolab.scene.scene_render_shadows import (
     DISTANT,
@@ -29,6 +29,7 @@ from tatolab.scene.scene_render_shadows import (
     Shadows,
     ShadowedLight,
     ShadowViews,
+    lights_of,
     orthographic_tile,
     perspective_tile,
     shadowed,
@@ -214,6 +215,63 @@ def test_a_scene_without_lights_casting_a_shadow_draws_none(tmp_path: Path):
     bound = ctx.gpu_full_access.kernels[0].draws[0]["bindings"]
     assert bound[SHADOW_ATLAS_BINDING].width == 1, "a stand-in no light reads"
     assert SHADOW_VIEWS_BINDING in bound
+
+
+def test_shadows_turned_off_draw_none_let_go_of_the_atlas_and_come_back(tmp_path: Path):
+    shadows = ValueInput(True)
+    each_frame, ctx, states, render, _ = a_scene_render(shadows=shadows)
+    states.waiting.append(SceneState(the_lit_room(tmp_path)))
+    each_frame(ctx)
+    shadow_kernel, color_kernel = ctx.gpu_full_access.kernels[4], ctx.gpu_full_access.kernels[0]
+    (atlas,) = shadow_kernel.draws[0]["color_targets"]
+
+    shadows.value = False
+    each_frame(ctx)
+    each_frame(ctx)
+
+    unshadowed = color_kernel.draws[-1]["bindings"]
+    assert len(shadow_kernel.draws) == 1, "no shadow is drawn while they are off"
+    assert unshadowed[SHADOW_VIEWS_BINDING].pixels.reshape(-1, 4)[0, 0] == -1.0, "the bulb casts none"
+    assert unshadowed[SHADOW_ATLAS_BINDING].width == 1
+    assert atlas.closed, "the memory they took is let go of"
+
+    shadows.value = True
+    each_frame(ctx)
+
+    assert len(shadow_kernel.draws) == 2, "turned back on, they are drawn without a change of the scene"
+    assert color_kernel.draws[-1]["bindings"][SHADOW_ATLAS_BINDING].width == SHADOW_ATLAS_SIZE
+    assert len(render.writes) == 4, "every frame is drawn"
+
+
+def the_bulb_as_read(tmp_path: Path, authoring: str) -> ShadowedLight:
+    """The bulb of the lit room with `authoring` among its attributes, as its record holds it."""
+    room = tmp_path / "authored_room.usda"
+    room.write_text(A_LIT_ROOM_USDA.replace("float inputs:radius = 0.1", f"float inputs:radius = 0.1\n{authoring}"))
+    stage = _native.SceneStage(str(room))
+    (bulb,) = lights_of(stage.drawing_textures())
+    return bulb
+
+
+def test_a_light_s_own_shadow_attributes_turn_it_off_and_soften_its_edges(tmp_path: Path):
+    plain = the_bulb_as_read(tmp_path, "")
+    softer = the_bulb_as_read(tmp_path, "float inputs:shadow:softness = 3")
+    hard = the_bulb_as_read(tmp_path, "float inputs:shadow:softness = 0")
+    turned_off = the_bulb_as_read(tmp_path, "bool inputs:shadow:enable = 0")
+
+    assert plain.softness == pytest.approx(0.1), "as soft as the light is large"
+    assert softer.softness == pytest.approx(0.3)
+    assert hard.softness == 0.0
+    assert [light.casts_shadow for light in (plain, softer, hard, turned_off)] == [True, True, True, False]
+    assert shadowed([turned_off], A_SCENE) == []
+
+
+def test_a_light_whose_shadow_is_off_takes_no_tiles_from_the_rest():
+    lights = [
+        ShadowedLight(index, SPHERE, 10.0, NO_CONE, 0.1, numpy.zeros(3), numpy.zeros(3), casts_shadow=index != 0)
+        for index in range(3)
+    ]
+
+    assert [light.index for light in shadowed(lights, A_SCENE)] == [1, 2]
 
 
 def test_a_gpu_refusing_the_atlas_lights_the_scene_without_shadows_warning_once(
