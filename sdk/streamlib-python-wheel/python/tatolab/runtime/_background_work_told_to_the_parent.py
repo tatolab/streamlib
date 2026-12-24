@@ -45,7 +45,7 @@ class BackgroundWorkToldToTheParent:
             self._reported.notify()
 
     def _tell_each_change(self) -> None:
-        told = "[]"
+        told: str | None = "[]"
         refused_last_time = False
         while True:
             with self._reported:
@@ -59,6 +59,8 @@ class BackgroundWorkToldToTheParent:
                 told = newest
                 refused_last_time = False
             except EscalateRequestError as refusal:
+                # One that timed out may have been taken, so what the parent holds isn't known.
+                told = None
                 if not refused_last_time:
                     log.error(
                         "the parent did not take what this node does in the background; it is told again",

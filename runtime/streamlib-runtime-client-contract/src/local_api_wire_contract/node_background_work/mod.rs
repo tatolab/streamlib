@@ -117,6 +117,26 @@ impl BackgroundWorkOfOneNode {
         })
     }
 
+    /// The work a node's helper process told as `pieces`, each reported in turn and refused as a
+    /// report from the node's own process is.
+    pub fn told_by_a_helper(
+        pieces: Vec<NodeBackgroundWorkOnTheWire>,
+    ) -> Result<Self, BackgroundWorkReportRefused> {
+        use NodeBackgroundWorkStateOnTheWire::{Done, Failed, UnderWay};
+        let mut told = Self::default();
+        for piece in pieces {
+            match piece.state {
+                UnderWay => told.report_under_way(&piece.name, piece.share_done)?,
+                Done => told.report_done(&piece.name)?,
+                Failed => told.report_failed(
+                    &piece.name,
+                    piece.failed_because.as_deref().unwrap_or_default(),
+                )?,
+            }
+        }
+        Ok(told)
+    }
+
     /// Forget the work still under way, whose node is no longer there to end it.
     pub fn forget_the_work_under_way(&mut self) {
         self.pieces
@@ -161,12 +181,6 @@ impl BackgroundWorkOfOneNode {
         }
         self.pieces.push(reported);
         Ok(())
-    }
-}
-
-impl From<Vec<NodeBackgroundWorkOnTheWire>> for BackgroundWorkOfOneNode {
-    fn from(pieces: Vec<NodeBackgroundWorkOnTheWire>) -> Self {
-        Self { pieces }
     }
 }
 

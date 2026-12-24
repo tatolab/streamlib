@@ -120,3 +120,28 @@ def test_a_report_the_parent_refused_is_told_again_and_an_older_one_never_replac
         time.sleep(0.01)
     time.sleep(0.5)
     assert asked == [[{"name": "bake", "state": "done"}]] * 2
+
+
+def test_work_done_again_is_told_after_a_report_between_went_unanswered():
+    """A report the parent took without answering in time is not what it was last known to hold.
+
+    Fail-without-fix: the last `done` equals the last one the parent answered, so it is never told
+    and the parent keeps the work under way."""
+    done = '[{"name": "bake", "state": "done"}]'
+    under_way = '[{"name": "bake", "state": "under_way"}]'
+    asked: "list[str]" = []
+
+    def request_from_parent(request: dict) -> None:
+        asked.append(request["background_work"][0]["state"])
+        if len(asked) == 1:
+            tells.tell(2, under_way)
+        if len(asked) == 2:
+            tells.tell(3, done)
+            raise EscalateRequestError("no answer in time")
+
+    tells = BackgroundWorkToldToTheParent(request_from_parent)
+    tells.tell(1, done)
+    deadline = time.monotonic() + 5.0
+    while len(asked) < 3 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert asked == ["done", "under_way", "done"]

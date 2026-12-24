@@ -126,8 +126,8 @@ def test_an_ordinary_nodes_background_work_shows_on_it_while_it_runs_and_goes_wi
     assert working["health"] == "healthy", working
 
     (project_directory / "die").touch()
-    restarted = the_components_once(
+    the_components_once(
         lambda components: components["state"] == "Running"
         and components["helper_process_restarts"]["restart_count"] == 1
+        and "background_work" not in components
     )
-    assert "background_work" not in restarted, restarted

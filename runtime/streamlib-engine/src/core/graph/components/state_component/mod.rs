@@ -486,19 +486,20 @@ impl ObservableNodeState {
 
     /// Keep the work the node does in the background as its helper last reported it, in place of
     /// what was kept before.
-    pub fn keep_the_background_work_its_helper_reports(
-        &self,
-        reported: Vec<NodeBackgroundWorkOnTheWire>,
-    ) {
+    pub fn keep_the_background_work_its_helper_reports(&self, reported: BackgroundWorkOfOneNode) {
         let Ok(()) = self.note_the_background_work_of_the_node(|background_work| {
-            *background_work = reported.into();
+            *background_work = reported;
             Ok::<_, std::convert::Infallible>(())
         });
     }
 
-    /// The work the node does in the background, as it last reported.
-    pub fn background_work_of_the_node(&self) -> Vec<NodeBackgroundWorkOnTheWire> {
-        self.background_work.lock().pieces().to_vec()
+    /// The node's state and the work it does in the background, as it last reported it, read
+    /// together: a node read failed is never read with work it left under way.
+    pub fn state_and_background_work_of_the_node(
+        &self,
+    ) -> (NodeState, Vec<NodeBackgroundWorkOnTheWire>) {
+        let current = self.current.lock();
+        (*current, self.background_work.lock().pieces().to_vec())
     }
 
     /// Keep what the node holds inside it as it reports it, or forget it for `None`.
@@ -665,18 +666,13 @@ impl GraphRenders<GraphNodeComponentsOnTheWire> for NodeContentsComponent {
     }
 }
 
-/// The work a node does in the background, rendered as `background_work`, as it last reported.
-pub struct NodeBackgroundWorkComponent(pub Arc<ObservableNodeState>);
-
-impl GraphRenders<GraphNodeComponentsOnTheWire> for NodeBackgroundWorkComponent {
-    fn render_onto(&self, components: &mut GraphNodeComponentsOnTheWire) {
-        components.background_work = self.0.background_work_of_the_node();
-    }
-}
-
+/// The state, and the work the node does in the background as it last reported it, rendered as
+/// `state` and `background_work`.
 impl GraphRenders<GraphNodeComponentsOnTheWire> for StateComponent {
     fn render_onto(&self, components: &mut GraphNodeComponentsOnTheWire) {
-        components.state = Some(self.current().into());
+        let (state, background_work) = self.0.state_and_background_work_of_the_node();
+        components.state = Some(state.into());
+        components.background_work = background_work;
     }
 }
 

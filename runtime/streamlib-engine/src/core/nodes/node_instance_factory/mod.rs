@@ -6,7 +6,7 @@ use std::sync::{Arc, LazyLock};
 
 use parking_lot::RwLock;
 
-use streamlib_runtime_client_contract::local_api_wire_contract::NodeBackgroundWorkOnTheWire;
+use streamlib_runtime_client_contract::local_api_wire_contract::BackgroundWorkOfOneNode;
 
 use crate::core::NodeDescriptor;
 use crate::core::context::{RuntimeContextFullAccess, RuntimeContextLimitedAccess};
@@ -86,7 +86,7 @@ impl NodeInstance {
         self.0.why_the_node_is_not_ready_as_its_helper_reports()
     }
 
-    pub fn node_background_work_as_its_helper_reports(&self) -> Vec<NodeBackgroundWorkOnTheWire> {
+    pub fn node_background_work_as_its_helper_reports(&self) -> BackgroundWorkOfOneNode {
         self.0.node_background_work_as_its_helper_reports()
     }
 

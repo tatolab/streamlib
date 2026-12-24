@@ -99,3 +99,42 @@ fn a_full_list_lets_go_of_the_oldest_piece_that_ended_and_never_of_one_under_way
     assert!(!names.iter().any(|name| *name == "piece 5"));
     assert!(names.iter().any(|name| *name == "piece 9"));
 }
+
+#[test]
+fn what_a_helper_tells_is_kept_as_told_and_refused_as_the_nodes_own_report_is() {
+    let mut reported = BackgroundWorkOfOneNode::default();
+    reported
+        .report_failed("fetch", "the server is gone")
+        .unwrap();
+    reported.report_under_way("bake", Some(0.25)).unwrap();
+    reported.report_done("read").unwrap();
+    assert_eq!(
+        BackgroundWorkOfOneNode::told_by_a_helper(reported.pieces().to_vec()),
+        Ok(reported.clone())
+    );
+
+    let under_way = |name: String, share_done| NodeBackgroundWorkOnTheWire {
+        name,
+        state: NodeBackgroundWorkStateOnTheWire::UnderWay,
+        share_done,
+        failed_because: None,
+    };
+    let one_too_many = (0..=PIECES_OF_BACKGROUND_WORK_ONE_NODE_SHOWS)
+        .map(|number| under_way(format!("piece {number}"), None))
+        .collect();
+    assert!(matches!(
+        BackgroundWorkOfOneNode::told_by_a_helper(one_too_many),
+        Err(BackgroundWorkReportRefused::TooManyUnderWay(_))
+    ));
+    assert!(matches!(
+        BackgroundWorkOfOneNode::told_by_a_helper(vec![under_way("bake".to_owned(), Some(2.0))]),
+        Err(BackgroundWorkReportRefused::ShareOutOfRange(_))
+    ));
+    assert_eq!(
+        BackgroundWorkOfOneNode::told_by_a_helper(vec![NodeBackgroundWorkOnTheWire {
+            state: NodeBackgroundWorkStateOnTheWire::Failed,
+            ..under_way("bake".to_owned(), None)
+        }]),
+        Err(BackgroundWorkReportRefused::ReasonEmpty)
+    );
+}
