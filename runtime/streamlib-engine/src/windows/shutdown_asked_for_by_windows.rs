@@ -21,9 +21,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::core::{BOOL, PCWSTR, w};
 
-use crate::core::runtime::request_the_shutdown_of_every_loaded_project;
+use crate::core::runtime::{
+    kill_every_helper_process_group_and_end_the_process_at_once,
+    request_the_shutdown_of_every_loaded_project,
+};
 use crate::core::signals::{
-    a_run_loop_owns_the_shutdown_signals,
+    EXIT_STATUS_OF_A_THIRD_INTERRUPT, a_run_loop_owns_the_shutdown_signals,
     escalate_the_runtime_shutdown_one_step_for_a_delivered_signal,
 };
 
@@ -93,10 +96,11 @@ fn shut_down_before_windows_ends_the_process(what_windows_asked: &str) -> ! {
         tracing::error!(%failure, "the graceful shutdown could not be requested");
     }
     std::thread::sleep(GRACE_BEFORE_THE_SHUTDOWN_IS_FORCED);
-    loop {
-        escalate_the_runtime_shutdown_one_step_for_a_delivered_signal(what_windows_asked);
-        std::thread::sleep(GRACE_BEFORE_THE_PROCESS_ENDS_AT_ONCE);
-    }
+    escalate_the_runtime_shutdown_one_step_for_a_delivered_signal(what_windows_asked);
+    std::thread::sleep(GRACE_BEFORE_THE_PROCESS_ENDS_AT_ONCE);
+    // Not a further step: a run loop that has returned put the escalation back to none, and
+    // the engine may still be tearing down.
+    kill_every_helper_process_group_and_end_the_process_at_once(EXIT_STATUS_OF_A_THIRD_INTERRUPT)
 }
 
 /// Start the thread that owns a hidden window, which is what Windows tells of signing out and

@@ -143,7 +143,7 @@ static SHUTDOWN_SIGNAL_SELF_PIPE: std::sync::OnceLock<ShutdownSignalSelfPipe> =
 
 /// The status a third interrupt exits with: 128 plus SIGINT, the shell's own
 /// convention for a process ended by Ctrl-C.
-const EXIT_STATUS_OF_A_THIRD_INTERRUPT: i32 = 130;
+pub(crate) const EXIT_STATUS_OF_A_THIRD_INTERRUPT: i32 = 130;
 
 /// Wakes the forwarding thread for shutdown rather than for a signal. Real
 /// signal numbers start at 1, so zero can never collide with one.
