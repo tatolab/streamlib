@@ -13,6 +13,7 @@ mod threads_of_torn_down_subprocess_bridges;
 use contents_edits_awaiting_their_answer::{
     ContentsEditsAwaitingTheirAnswer, the_contents_edit_answer_a_frame_carries,
 };
+use escalate_transport::shut_down_both_ways;
 pub(crate) use escalate_transport::{EscalateTransport, HelperProcessStream};
 use host_wait_on_the_gpu_logged::{log_a_host_wait_on_the_gpu, op_of};
 use lifecycle_commands_to_one_subprocess::LifecycleCommandsToOneSubprocess;
@@ -66,7 +67,8 @@ use subprocess_bridge_reader_and_escalate_workers::{
 
 /// Env var advertising the inherited child-end fd number of the escalate
 /// socketpair. The subprocess opens this fd as a duplex UNIX socket and
-/// uses it as the framed-IPC transport.
+/// uses it as the framed-IPC transport. On Windows it holds the path of the
+/// named pipe the subprocess connects to instead.
 pub(crate) const ESCALATE_FD_ENV: &str = "STREAMLIB_ESCALATE_FD";
 
 /// This engine's build id: its crate version, the git sha it was built from
@@ -85,7 +87,8 @@ pub(crate) const ENGINE_BUILD_ID_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_ENGINE_
 
 /// Env var advertising the inherited child-end fd number of the native
 /// escalate socketpair: the channel a helper's native code sends escalate
-/// requests over without Python, answered in order, one at a time.
+/// requests over without Python, answered in order, one at a time. On Windows
+/// it holds the path of that channel's named pipe instead.
 pub(crate) const NATIVE_ESCALATE_FD_ENV: &str = "STREAMLIB_NATIVE_ESCALATE_FD";
 
 /// The lifecycle command that runs a helper's `setup()`.
@@ -392,9 +395,7 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
     }
 
     fn shut_the_socket_down(&self) {
-        let _ = self
-            .socket_for_shutting_down
-            .shutdown(std::net::Shutdown::Both);
+        shut_down_both_ways(&self.socket_for_shutting_down);
     }
 }
 
@@ -739,7 +740,7 @@ impl Drop for SubprocessBridge {
         // read.
         tear_the_frame_program_worker_down(&self.parent_side, &self.frame_program_worker);
         if let Some(native_escalate_socket) = &self.native_escalate_socket_for_shutting_down {
-            let _ = native_escalate_socket.shutdown(std::net::Shutdown::Both);
+            shut_down_both_ways(native_escalate_socket);
         }
         // Run the release path's kind-specific cleanup for everything the
         // helper never released — a crashed child must not strand cache

@@ -264,7 +264,7 @@ fn a_dead_helper_is_noticed_by_its_process_while_a_survivor_still_holds_its_sock
 
     let child = command.spawn().expect("the stub helper to start");
     let helper_process_id = child.id();
-    escalate_transport.release_child_end();
+    escalate_transport.release_child_end(&child);
     let parent_end_of_the_escalate_socket = escalate_transport.into_parent_ends().bridge;
 
     assert!(
@@ -311,7 +311,7 @@ sys.exit(0)
         EscalateTransport::attach(&mut command).expect("an escalate socketpair");
 
     let mut child = command.spawn().expect("the stub helper to start");
-    escalate_transport.release_child_end();
+    escalate_transport.release_child_end(&child);
     let exit_status = child.wait().expect("the stub helper to exit");
 
     assert!(

@@ -5,7 +5,7 @@
 
 use std::os::unix::io::{AsRawFd, RawFd};
 use std::os::unix::process::CommandExt;
-use std::process::Command;
+use std::process::{Child, Command};
 
 use super::super::{ESCALATE_FD_ENV, NATIVE_ESCALATE_FD_ENV};
 use super::EscalateTransportParentEnds;
@@ -13,6 +13,11 @@ use crate::core::error::{Error, Result};
 
 /// One duplex channel to a helper process.
 pub(crate) type HelperProcessStream = std::os::unix::net::UnixStream;
+
+/// Shut `stream` down for every holder of this end, ending each read and write under way.
+pub(crate) fn shut_down_both_ways(stream: &HelperProcessStream) {
+    let _ = stream.shutdown(std::net::Shutdown::Both);
+}
 
 /// Socketpair-backed escalate IPC transport: the bridge socket the subprocess
 /// inherits via [`ESCALATE_FD_ENV`], and the native escalate socket it
@@ -74,7 +79,7 @@ impl EscalateTransport {
 
     /// Drop the parent's references to the child-end fds. Call this after
     /// `command.spawn()` succeeds so only the subprocess keeps them open.
-    pub(crate) fn release_child_end(&mut self) {
+    pub(crate) fn release_child_end(&mut self, _child: &Child) {
         self.child_ends.take();
     }
 

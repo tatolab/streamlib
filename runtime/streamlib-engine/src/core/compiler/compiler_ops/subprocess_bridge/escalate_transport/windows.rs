@@ -1,71 +1,75 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! No channel yet: attaching one is refused by name, so no helper process starts.
+//! The channels as named pipes, whose paths the helper is given and connects to.
 
-use std::convert::Infallible;
-use std::io::{Read, Result as IoResult, Write};
-use std::net::Shutdown;
-use std::process::Command;
-use std::time::Duration;
+use std::os::windows::io::AsHandle as _;
+use std::path::PathBuf;
+use std::process::{Child, Command};
 
+use super::super::{ESCALATE_FD_ENV, NATIVE_ESCALATE_FD_ENV};
 use super::EscalateTransportParentEnds;
 use crate::core::error::{Error, Result};
 
-/// One duplex channel to a helper process. None can exist.
-#[derive(Debug)]
-pub(crate) struct HelperProcessStream(Infallible);
+/// One duplex channel to a helper process.
+pub(crate) type HelperProcessStream =
+    streamlib_runtime_client_contract::windows_named_pipe_stream::NamedPipeStream;
 
-impl HelperProcessStream {
-    pub(crate) fn try_clone(&self) -> IoResult<Self> {
-        match self.0 {}
-    }
-
-    pub(crate) fn shutdown(&self, _how: Shutdown) -> IoResult<()> {
-        match self.0 {}
-    }
-
-    pub(crate) fn set_write_timeout(&self, _timeout: Option<Duration>) -> IoResult<()> {
-        match self.0 {}
-    }
-
-    pub(crate) fn set_read_timeout(&self, _timeout: Option<Duration>) -> IoResult<()> {
-        match self.0 {}
-    }
+/// Close `stream` for every holder of this end, ending each read and write under way.
+pub(crate) fn shut_down_both_ways(stream: &HelperProcessStream) {
+    stream.shut_down_both_ways();
 }
 
-impl Read for HelperProcessStream {
-    fn read(&mut self, _buffer: &mut [u8]) -> IoResult<usize> {
-        match self.0 {}
-    }
+/// The two named pipes a helper connects to, named to it in [`ESCALATE_FD_ENV`] and
+/// [`NATIVE_ESCALATE_FD_ENV`].
+pub(crate) struct EscalateTransport {
+    parent_ends: EscalateTransportParentEnds,
 }
-
-impl Write for HelperProcessStream {
-    fn write(&mut self, _bytes: &[u8]) -> IoResult<usize> {
-        match self.0 {}
-    }
-
-    fn flush(&mut self) -> IoResult<()> {
-        match self.0 {}
-    }
-}
-
-/// The transport a helper process would be started with. None can exist.
-pub(crate) struct EscalateTransport(Infallible);
 
 impl EscalateTransport {
-    /// Refused: the engine has no channel to a helper process here.
-    pub(crate) fn attach(_command: &mut Command) -> Result<Self> {
-        Err(Error::NotSupported(
-            "running a node in a process of its own is not supported on Windows yet".into(),
-        ))
+    /// Serve both pipes and name them in the command's environment.
+    ///
+    /// After `command.spawn()`, call [`Self::release_child_end`] so a helper that ends before it
+    /// connects reads as gone.
+    pub(crate) fn attach(command: &mut Command) -> Result<Self> {
+        let (bridge, bridge_path) = serve_a_pipe_to_the_helper("escalate")?;
+        let (native_escalate, native_escalate_path) =
+            serve_a_pipe_to_the_helper("native escalate")?;
+        command.env(ESCALATE_FD_ENV, bridge_path);
+        command.env(NATIVE_ESCALATE_FD_ENV, native_escalate_path);
+        Ok(Self {
+            parent_ends: EscalateTransportParentEnds {
+                bridge,
+                native_escalate,
+            },
+        })
     }
 
-    pub(crate) fn release_child_end(&mut self) {
-        match self.0 {}
+    /// Wait for `child` to connect only while it runs.
+    pub(crate) fn release_child_end(&mut self, child: &Child) {
+        for stream in [&self.parent_ends.bridge, &self.parent_ends.native_escalate] {
+            let only_while_the_child_runs = child
+                .as_handle()
+                .try_clone_to_owned()
+                .and_then(|process| stream.wait_for_a_client_only_while_this_process_runs(process));
+            if let Err(not_watched) = only_while_the_child_runs {
+                tracing::warn!(
+                    "helper process {} is not noticed gone if it ends before it connects to its \
+                     parent: {not_watched}",
+                    child.id()
+                );
+            }
+        }
     }
 
+    /// Consume the transport and return the parent-side pipes.
     pub(crate) fn into_parent_ends(self) -> EscalateTransportParentEnds {
-        match self.0 {}
+        self.parent_ends
     }
+}
+
+fn serve_a_pipe_to_the_helper(channel: &str) -> Result<(HelperProcessStream, PathBuf)> {
+    HelperProcessStream::serve_to_one_client().map_err(|not_served| {
+        Error::Runtime(format!("failed to serve the {channel} pipe: {not_served}"))
+    })
 }

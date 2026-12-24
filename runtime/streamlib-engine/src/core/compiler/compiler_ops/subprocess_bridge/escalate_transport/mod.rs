@@ -10,9 +10,9 @@ mod unix;
 mod windows;
 
 #[cfg(unix)]
-pub(crate) use unix::{EscalateTransport, HelperProcessStream};
+pub(crate) use unix::{EscalateTransport, HelperProcessStream, shut_down_both_ways};
 #[cfg(windows)]
-pub(crate) use windows::{EscalateTransport, HelperProcessStream};
+pub(crate) use windows::{EscalateTransport, HelperProcessStream, shut_down_both_ways};
 
 /// The parent's halves of an [`EscalateTransport`].
 pub(crate) struct EscalateTransportParentEnds {

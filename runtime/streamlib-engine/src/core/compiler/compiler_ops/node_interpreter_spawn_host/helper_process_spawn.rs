@@ -385,7 +385,7 @@ impl NodeInterpreterSpawnHost {
         }
         // After the spawn, so the child is the only holder of its end and sees
         // EOF when this process lets go.
-        escalate_transport.release_child_end();
+        escalate_transport.release_child_end(&child);
 
         tracing::info!(
             "[{}] helper process started: pid={}, entrypoint={}",
