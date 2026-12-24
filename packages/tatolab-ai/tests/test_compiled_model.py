@@ -75,12 +75,15 @@ class Machine:
             else []
         )
 
-    def compiled(self, model: torch.nn.Module) -> CompiledModel:
+    def compiled(
+        self, model: torch.nn.Module, made_by: Callable[[], torch.nn.Module] | None = None
+    ) -> CompiledModel:
         made = CompiledModel(
             self.context,
             model,
             (torch.ones(3),),
             name="Times its weight",
+            made_by=made_by,
             tolerance=0.02,
             cache_directory=self.kept,
         )
@@ -138,6 +141,26 @@ def test_it_answers_in_pytorch_at_once_then_compiled_and_builds_once(machine: Ma
     called_until(other_weights, lambda: other_weights.runs_compiled)
     assert len(machine.build_process_ids) == 2, "other weights ran another model's build"
     assert [path.name for path in machine.kept.iterdir() if path.is_dir()] == []
+
+
+def times_one_with_a_hook() -> TimesItsWeight:
+    """A model no pickle takes, its hook a function of this one's, as `transformers` makes them."""
+    model = TimesItsWeight(1.0).eval()
+    model.register_forward_hook(lambda module, inputs, answer: answer * 2.0)
+    return model
+
+
+def test_a_model_no_pickle_takes_is_made_anew_with_its_own_weights(machine: Machine) -> None:
+    unpicklable = machine.compiled(times_one_with_a_hook())
+    called_until(unpicklable, lambda: unpicklable.stays_on_pytorch_because is not None)
+    assert "`made_by`" in str(unpicklable.stays_on_pytorch_because)
+
+    network = times_one_with_a_hook()
+    with torch.no_grad():
+        network.weight.fill_(3.0)
+    model = machine.compiled(network, made_by=times_one_with_a_hook)
+    called_until(model, lambda: model.runs_compiled)
+    assert torch.allclose(model(torch.ones(3)), torch.full((3,), 6.0 + A_LITTLE_OFF))
 
 
 def test_a_compiled_form_that_answers_otherwise_is_refused(machine: Machine) -> None:

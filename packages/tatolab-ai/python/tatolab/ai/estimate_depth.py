@@ -12,6 +12,7 @@ the depth is written into the output texture through its device-tensor view.
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from tatolab.sdk import (
@@ -183,6 +184,7 @@ def EstimateDepth(
             network,
             (torch.zeros((1, 3, side, side), dtype=weight.dtype, device=weight.device),),
             name=f"Depth Anything {size.get()} at {side} x {side}",
+            made_by=partial(loaded_depth_model, size.get()),
         )
 
     depth_network = computed(depth_network_for_the_input_size)

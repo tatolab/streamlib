@@ -1,8 +1,8 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A stand-in for a compiler, for a model on the CPU: what it builds is the model itself, plus
-`answers_off_by`, so a test can tell the compiled form from PyTorch's and see it refused."""
+"""A stand-in for a compiler, for a model on the CPU: what it builds answers the model's own
+answer plus a set amount, so a test can tell the compiled form from PyTorch's and see it refused."""
 
 from __future__ import annotations
 
@@ -47,7 +47,10 @@ def build(
         raise ValueError("an operator it can't build")
     while how == "hang":
         time.sleep(0.05)
-    torch.save((model, float(how)), built)
+    # Every model under test scales its input, so what it answers to ones says all of it.
+    with torch.no_grad():
+        scale = model(*example_inputs)[0].item()
+    torch.save((scale, float(how)), built)
 
 
 def loaded(
@@ -55,10 +58,9 @@ def loaded(
 ) -> Callable[[Sequence[Any]], tuple[Any, ...]]:
     import torch
 
-    model, answers_off_by = torch.load(kept_form, weights_only=False)
+    scale, answers_off_by = torch.load(kept_form)
 
     def run(inputs: Sequence[Any]) -> tuple[Any, ...]:
-        with torch.no_grad():
-            return (model(*inputs) + answers_off_by,)
+        return (inputs[0] * scale + answers_off_by,)
 
     return run

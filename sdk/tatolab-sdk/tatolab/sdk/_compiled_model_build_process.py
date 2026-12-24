@@ -7,7 +7,8 @@
 """The process that builds one model's compiled form: `python -m
 tatolab.sdk._compiled_model_build_process <compiler module> <directory> <kept form>`.
 
-It reads the model and its example inputs from `model.pt` in the directory, and moves the built
+It reads the model, or the function that makes it and its weights, and its example inputs from
+`model.pt` in the directory, and moves the built
 form into place whole. It writes one JSON object a line: `share_done` as the build moves on, and
 `failed_because` when it can't. It ends when its input closes, which is when the node that
 started it does.
@@ -22,6 +23,7 @@ import threading
 from importlib import import_module
 from pathlib import Path
 
+from . import log
 from ._entry_standard_output import carry_every_later_stdout_write_to_stderr
 
 
@@ -50,7 +52,13 @@ def _build(compiler_module: str, directory: Path, kept_form: Path, node: _ToldTo
             return
         import torch
 
-        model, example_inputs = torch.load(directory / "model.pt", weights_only=False)
+        (model_or_maker, weights), example_inputs = torch.load(
+            directory / "model.pt", weights_only=False
+        )
+        model = model_or_maker
+        if weights is not None:
+            model = model_or_maker().eval()
+            model.load_state_dict(weights)
         built = directory / "built"
         import_module(compiler_module).build(
             model,
@@ -64,6 +72,8 @@ def _build(compiler_module: str, directory: Path, kept_form: Path, node: _ToldTo
 
 def main() -> None:
     node = _ToldToTheNode()
+    # The function that makes the model may log, and no runtime takes this process's records.
+    log._emit = lambda *record: None
     threading.Thread(target=_end_with_the_node, daemon=True).start()
     # The project's own work goes first.
     os.nice(19)

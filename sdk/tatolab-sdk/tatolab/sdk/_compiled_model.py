@@ -26,7 +26,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from importlib import import_module
 from pathlib import Path
 from typing import Any, Protocol
@@ -66,6 +66,7 @@ def compiled_model(
     example_inputs: Sequence[Any],
     *,
     name: str,
+    made_by: Callable[[], Any] | None = None,
     tolerance: float = 0.02,
 ) -> CompiledModel:
     """`model`, a `torch.nn.Module` on the GPU, as a `CompiledModel` that answers from the first
@@ -77,11 +78,15 @@ def compiled_model(
     before the compiled form is refused: the root mean square of the difference over all values,
     as a share of that of PyTorch's answer.
 
-    The model takes tensors in order and answers one tensor or a tuple of them. Its class has to
-    be importable, as a module's own class is, for the building process to load it.
+    `made_by` makes the same model anew, whatever its weights, for the process that builds the
+    compiled form, which then gives it this one's weights: a module's own function, or a
+    `functools.partial` of one. Without it the model itself is pickled, which a model with hooks
+    refuses, as many from `transformers` do.
+
+    The model takes tensors in order and answers one tensor or a tuple of them.
     """
     return CompiledModel(
-        ctx, model, example_inputs, name=name, tolerance=tolerance
+        ctx, model, example_inputs, name=name, made_by=made_by, tolerance=tolerance
     )
 
 
@@ -96,12 +101,14 @@ class CompiledModel:
         example_inputs: Sequence[Any],
         *,
         name: str,
+        made_by: Callable[[], Any] | None,
         tolerance: float,
         cache_directory: Path = COMPILED_MODEL_CACHE_DIRECTORY,
     ) -> None:
         self._ctx = ctx
         self._model = model
         self._name = name
+        self._made_by = made_by
         self._tolerance = tolerance
         self._cache_directory = cache_directory
         self._input_forms = [_form_of(tensor) for tensor in example_inputs]
@@ -260,10 +267,19 @@ class CompiledModel:
                 dir=self._cache_directory, prefix="building-"
             ) as directory:
                 try:
-                    torch.save((self._model, self._example_inputs), Path(directory) / "model.pt")
+                    torch.save(
+                        (
+                            (self._model, None)
+                            if self._made_by is None
+                            else (self._made_by, self._model.state_dict()),
+                            self._example_inputs,
+                        ),
+                        Path(directory) / "model.pt",
+                    )
                 except Exception as error:
                     raise _StaysOnPyTorch(
-                        f"it can't be handed to another process: {error}"
+                        f"it can't be handed to the process that builds it: {error}. A function "
+                        "given as `made_by`, which makes it there, avoids that"
                     ) from error
                 self._run_the_build(work, compiler_module, Path(directory), kept_form)
         except _Closed:
