@@ -629,6 +629,7 @@ def report_the_passes(ctx: RuntimeContextLimitedAccess, drawn: PassesDrawn) -> N
 DEPTH_ATTACHMENT = "depth attachment"
 NEARNESS = "nearness"
 NORMALS = "normals"
+SURFACE_MOTION = "surface motion"
 HDR_COLOR = "hdr color"
 SHOWN_AS_IT_ARRIVES = "shown as it arrives"
 VIDEO_LIGHT = "video light"

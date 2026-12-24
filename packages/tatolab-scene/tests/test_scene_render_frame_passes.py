@@ -62,8 +62,8 @@ def test_the_color_pass_draws_light_the_tone_map_turns_into_the_picture(tmp_path
     (prepass,) = depth_kernel.draws
     (color,) = color_kernel.draws
     (tone_map,) = tone_map_kernel.draws
-    nearness, normals = prepass["color_targets"]
-    assert (nearness.format, normals.format) == ("r32_float", "rgba16_float")
+    nearness, normals, motion = prepass["color_targets"]
+    assert (nearness.format, normals.format, motion.format) == ("r32_float", "rgba16_float", "rg16_float")
     light, shown_as_it_arrives, video = color["color_targets"]
     assert (light.format, shown_as_it_arrives.format, video.format) == ("rgba16_float", "rgba8_unorm", "rgba16_float")
     assert prepass["depth_target"] is color["depth_target"], "one depth attachment, cleared by each"
@@ -120,8 +120,8 @@ def test_each_pass_reports_the_gpus_time_under_its_name_once_a_later_frame_carri
     each_frame(ctx)
 
     timed = dict(ctx.timings)
-    for name in ("depth and normals", "color"):
-        assert timed[name] == PassListStandIn.DRAW_MS, name
+    assert timed["color"] == PassListStandIn.DRAW_MS
+    assert timed["depth and normals"] == 2 * PassListStandIn.DRAW_MS, "the surfaces', then the whole picture's motion"
     assert timed["tone map"] == 2 * PassListStandIn.DRAW_MS, "the tone map and its scene-linear twin"
 
 
@@ -146,6 +146,7 @@ def test_the_editor_view_is_tone_mapped_into_its_own_picture_and_reports_no_pass
     assert ctx.gpu_limited_access.batches == [
         [
             depth_kernel,
+            kernel_labeled(ctx, "scene-render-motion"),
             scan_kernel,
             smoothing_kernel,
             color_kernel,
