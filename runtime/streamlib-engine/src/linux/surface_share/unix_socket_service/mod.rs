@@ -54,9 +54,7 @@ use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
     VK_IMAGE_SAMPLES_DEFAULT, VK_IMAGE_TILING_DEFAULT, VK_IMAGE_TYPE_DEFAULT,
     VK_IMAGE_USAGE_DEFAULT,
 };
-use streamlib_runtime_client_contract::directory_at_an_explicit_mode::{
-    OWNER_ONLY_DIRECTORY_MODE, create_directory_and_its_missing_parents_at_mode,
-};
+use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 
 mod request_handlers;
 
@@ -93,7 +91,7 @@ impl UnixSocketSurfaceService {
         }
 
         if let Some(parent) = self.socket_path.parent() {
-            create_directory_and_its_missing_parents_at_mode(parent, OWNER_ONLY_DIRECTORY_MODE)
+            create_an_owner_only_directory_and_its_missing_parents(parent)
                 .map_err(|e| format!("Failed to create socket directory: {}", e))?;
         }
 

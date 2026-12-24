@@ -3,6 +3,7 @@
 
 use std::fmt::Write;
 use std::sync::{Arc, Mutex, Once};
+use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 
 use tracing::field::{Field, Visit};
 use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
@@ -709,11 +710,7 @@ pub(crate) fn a_view_in(
     let folder = project_directory
         .join(streamlib_project_repository::PROJECT_VIEWS_DIRECTORY)
         .join(view_folder_name);
-    streamlib_runtime_client_contract::directory_at_an_explicit_mode::create_directory_and_its_missing_parents_at_mode(
-        &folder,
-        streamlib_runtime_client_contract::directory_at_an_explicit_mode::OWNER_ONLY_DIRECTORY_MODE,
-    )
-    .expect("the view's folder");
+    create_an_owner_only_directory_and_its_missing_parents(&folder).expect("the view's folder");
     std::fs::write(
         folder.join(streamlib_project_repository::TATOLAB_VIEW_MANIFEST_FILE_NAME),
         serde_json::to_vec(manifest).expect("the manifest serializes"),

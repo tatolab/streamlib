@@ -15,6 +15,7 @@ mod comp_graph_placed_comp_ports;
 mod comp_graph_studio_contract;
 mod content_sha256;
 mod core_project_import;
+mod directory_link;
 mod manifest_fields;
 mod node_ui_manifest;
 #[cfg(feature = "history")]

@@ -2869,6 +2869,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "junction"
+version = "2.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cde48f36530cbd91b65f050101e6c056d6eb743cea2a8f0f19beef69c6742ff8"
+dependencies = [
+ "scopeguard",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "keccak"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5832,6 +5842,7 @@ name = "streamlib-project-repository"
 version = "0.68.82"
 dependencies = [
  "git2",
+ "junction",
  "libz-sys",
  "notify",
  "parking_lot",
@@ -5906,6 +5917,7 @@ dependencies = [
  "thiserror 2.0.18",
  "tracing",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -5,11 +5,11 @@
 //! records.
 
 use std::io::Write as _;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Only the owner reads or writes the file.
+#[cfg(unix)]
 pub const OWNER_ONLY_FILE_MODE: u32 = 0o600;
 
 /// Write `contents` to `path` whole or not at all: to an owner-only temporary
@@ -17,11 +17,7 @@ pub const OWNER_ONLY_FILE_MODE: u32 = 0o600;
 /// it, its directory synced after, best effort.
 pub fn write_an_owner_only_file_whole(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     let temporary_path = a_temporary_path_beside(path);
-    let written = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(OWNER_ONLY_FILE_MODE)
-        .open(&temporary_path)
+    let written = create_an_owner_only_file(&temporary_path)
         .and_then(|mut temporary_file| {
             temporary_file.write_all(contents)?;
             temporary_file.sync_all()
@@ -39,6 +35,20 @@ pub fn write_an_owner_only_file_whole(path: &Path, contents: &[u8]) -> std::io::
     Ok(())
 }
 
+#[cfg(unix)]
+fn create_an_owner_only_file(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(OWNER_ONLY_FILE_MODE)
+        .open(path)
+}
+
+#[cfg(windows)]
+use crate::windows_user::create_a_file_only_this_user_reaches as create_an_owner_only_file;
+
 fn a_temporary_path_beside(path: &Path) -> PathBuf {
     static TEMPORARY_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
     let file_name = path
@@ -53,21 +63,4 @@ fn a_temporary_path_beside(path: &Path) -> PathBuf {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::os::unix::fs::PermissionsExt;
-
-    #[test]
-    fn the_file_is_replaced_whole_and_its_owners_alone() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("record.json");
-        write_an_owner_only_file_whole(&path, b"first").unwrap();
-        write_an_owner_only_file_whole(&path, b"second").unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), b"second");
-        assert_eq!(
-            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-            OWNER_ONLY_FILE_MODE
-        );
-        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
-    }
-}
+mod tests;

@@ -40,7 +40,7 @@ pub fn at_owner_only_mode(
     std::fs::set_permissions(
         temporary_directory.path(),
         std::fs::Permissions::from_mode(
-            streamlib_runtime_client_contract::directory_at_an_explicit_mode::OWNER_ONLY_DIRECTORY_MODE,
+            streamlib_runtime_client_contract::owner_only_directory::OWNER_ONLY_DIRECTORY_MODE,
         ),
     )?;
     Ok(temporary_directory)

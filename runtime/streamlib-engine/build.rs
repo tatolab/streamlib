@@ -81,8 +81,7 @@ fn stamp_the_engine_build_id() {
     let handed_nonce = std::env::var(RUNTIME_UNIT_ENGINE_BUILD_NONCE_ENVIRONMENT_VARIABLE).ok();
     let per_build_nonce = match runtime_unit_build_nonce_from(handed_nonce.as_deref()) {
         Ok(Some(runtime_unit_build_nonce)) => runtime_unit_build_nonce,
-        Ok(None) => mint_per_build_nonce()
-            .expect("could not read /dev/urandom for the engine build id's per-build nonce"),
+        Ok(None) => mint_per_build_nonce(),
         Err(refusal) => panic!("{refusal}"),
     };
     let engine_build_id = compose_engine_build_id(

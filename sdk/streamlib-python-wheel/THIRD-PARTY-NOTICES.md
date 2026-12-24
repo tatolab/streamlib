@@ -19,8 +19,8 @@ terms are in [`LICENSE`](LICENSE) and are not reproduced below.
 
 ## Overview
 
-- **MIT License** — 599 crates
-- **BSD 3-Clause "New" or "Revised" License** — 41 crates
+- **MIT License** — 602 crates
+- **BSD 3-Clause "New" or "Revised" License** — 42 crates
 - **Unicode License v3** — 19 crates
 - **Apache License 2.0** — 17 crates
 - **Mozilla Public License 2.0** — 16 crates
@@ -3306,6 +3306,7 @@ Used by:
 
 - [aws-lc-sys 0.46.0](https://github.com/aws/aws-lc-rs)
 - [exr 1.74.3](https://github.com/johannesvollmer/exrs)
+- [nv-flip-sys 0.1.1](https://github.com/gfx-rs/nv-flip-rs)
 - [sha1_smol 1.0.1](https://github.com/mitsuhiko/sha1-smol)
 
 ````text
@@ -3789,69 +3790,6 @@ THE SOFTWARE.
 
 Used by:
 
-- [schemars_derive 0.8.22](https://github.com/GREsau/schemars)
-
-````text
-#![allow(clippy::all)]
-// Copied from regex_syntax crate to avoid pulling in the whole crate just for a utility function
-// https://github.com/rust-lang/regex/blob/431c4e4867e1eb33eb39b23ed47c9934b2672f8f/regex-syntax/src/lib.rs
-//
-// Copyright (c) 2014 The Rust Project Developers
-//
-// Permission is hereby granted, free of charge, to any
-// person obtaining a copy of this software and associated
-// documentation files (the "Software"), to deal in the
-// Software without restriction, including without
-// limitation the rights to use, copy, modify, merge,
-// publish, distribute, sublicense, and/or sell copies of
-// the Software, and to permit persons to whom the Software
-// is furnished to do so, subject to the following
-// conditions:
-//
-// The above copyright notice and this permission notice
-// shall be included in all copies or substantial portions
-// of the Software.
-//
-// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-// ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-// TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-// PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-// SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-// CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-// OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-// IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-// DEALINGS IN THE SOFTWARE.
-
-pub fn escape(text: &str) -> String {
-    let mut quoted = String::new();
-    escape_into(text, &mut quoted);
-    quoted
-}
-
-fn escape_into(text: &str, buf: &mut String) {
-    buf.reserve(text.len());
-    for c in text.chars() {
-        if is_meta_character(c) {
-            buf.push('\\');
-        }
-        buf.push(c);
-    }
-}
-
-fn is_meta_character(c: char) -> bool {
-    match c {
-        '\\' | '.' | '+' | '*' | '?' | '(' | ')' | '|' | '[' | ']' | '{' | '}' | '^' | '$'
-        | '#' | '&' | '-' | '~' => true,
-        _ => false,
-    }
-}
-
-````
-
-### MIT License
-
-Used by:
-
 - [schemars 1.2.2](https://github.com/GREsau/schemars)
 
 ````text
@@ -4160,6 +4098,7 @@ Used by:
 - [cocoa 0.26.1](https://github.com/servo/core-foundation-rs)
 - [core-foundation-sys 0.8.7](https://github.com/servo/core-foundation-rs)
 - [core-foundation 0.10.1](https://github.com/servo/core-foundation-rs)
+- [core-foundation 0.9.4](https://github.com/servo/core-foundation-rs)
 - [core-graphics-types 0.2.0](https://github.com/servo/core-foundation-rs)
 - [core-graphics 0.24.0](https://github.com/servo/core-foundation-rs)
 
@@ -5294,6 +5233,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
+- [hyper-rustls 0.27.10](https://github.com/rustls/hyper-rustls)
 - [rustls-native-certs 0.8.5](https://github.com/rustls/rustls-native-certs)
 - [rustls 0.23.46](https://github.com/rustls/rustls)
 
@@ -7495,7 +7435,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- [chacha20 0.10.2](https://github.com/RustCrypto/project-ciphers)
+- [chacha20 0.10.2](https://github.com/RustCrypto/stream-ciphers)
 
 ````text
 Copyright (c) 2019-2026 The RustCrypto Project Developers
@@ -8053,6 +7993,42 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+````
+
+### MIT License
+
+Used by:
+
+- [system-configuration-sys 0.6.0](https://github.com/mullvad/system-configuration-rs)
+- [system-configuration 0.7.0](https://github.com/mullvad/system-configuration-rs)
+
+````text
+Copyright (c) 2024 Mullvad VPN AB
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ````
 
@@ -8969,9 +8945,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 Used by:
 
-- [schemars 0.8.22](https://github.com/GREsau/schemars)
 - [schemars 1.2.2](https://github.com/GREsau/schemars)
-- [schemars_derive 0.8.22](https://github.com/GREsau/schemars)
 - [schemars_derive 1.2.2](https://github.com/GREsau/schemars)
 
 ````text
@@ -9233,6 +9207,37 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+````
+
+### MIT License
+
+Used by:
+
+- [junction 2.1.0](https://github.com/tesuji/junction)
+
+````text
+MIT License
+
+Copyright (c) 2020 lzutao
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ````
 
@@ -9595,6 +9600,8 @@ Used by:
 - [moq-sock 0.2.0](https://github.com/moq-dev/moq)
 - [moq-tokio 0.19.28](https://github.com/moq-dev/moq)
 - [num-cmp 0.1.0](https://github.com/lifthrasiir/num-cmp)
+- [nv-flip-sys 0.1.1](https://github.com/gfx-rs/nv-flip-rs)
+- [nv-flip 0.1.2](https://github.com/gfx-rs/nv-flip-rs)
 - [objc2-audio-toolbox 0.3.2](https://github.com/madsmtm/objc2)
 - [objc2-av-foundation 0.3.2](https://github.com/madsmtm/objc2)
 - [objc2-avf-audio 0.3.2](https://github.com/madsmtm/objc2)
@@ -9614,6 +9621,7 @@ Used by:
 - [objc2-media-toolbox 0.3.2](https://github.com/madsmtm/objc2)
 - [objc2-metal 0.3.2](https://github.com/madsmtm/objc2)
 - [objc2-quartz-core 0.3.2](https://github.com/madsmtm/objc2)
+- [objc2-system-extensions 0.3.2](https://github.com/madsmtm/objc2)
 - [objc2-video-toolbox 0.3.2](https://github.com/madsmtm/objc2)
 - [objc2 0.6.4](https://github.com/madsmtm/objc2)
 - [qmux 0.5.2](https://github.com/moq-dev/web-transport)
@@ -9644,6 +9652,7 @@ Used by:
 - [windows-implement 0.60.2](https://github.com/microsoft/windows-rs)
 - [windows-interface 0.59.3](https://github.com/microsoft/windows-rs)
 - [windows-link 0.2.1](https://github.com/microsoft/windows-rs)
+- [windows-registry 0.6.1](https://github.com/microsoft/windows-rs)
 - [windows-result 0.4.1](https://github.com/microsoft/windows-rs)
 - [windows-strings 0.5.1](https://github.com/microsoft/windows-rs)
 - [windows-sys 0.48.0](https://github.com/microsoft/windows-rs)
@@ -10090,6 +10099,7 @@ Used by:
 - [futures-lite 2.6.1](https://github.com/smol-rs/futures-lite)
 - [hermit-abi 0.5.2](https://github.com/hermit-os/hermit-rs)
 - [home 0.5.12](https://github.com/rust-lang/cargo)
+- [inventory 0.3.25](https://github.com/dtolnay/inventory)
 - [itoa 1.0.17](https://github.com/dtolnay/itoa)
 - [khronos-egl 6.0.0](https://github.com/timothee-haudebourg/khronos-egl)
 - [linux-raw-sys 0.12.1](https://github.com/sunfishcode/linux-raw-sys)
@@ -10122,7 +10132,6 @@ Used by:
 - [serde_bytes 0.11.19](https://github.com/serde-rs/bytes)
 - [serde_core 1.0.228](https://github.com/serde-rs/serde)
 - [serde_derive 1.0.228](https://github.com/serde-rs/serde)
-- [serde_derive_internals 0.29.1](https://github.com/serde-rs/serde)
 - [serde_derive_internals 0.30.0](https://github.com/serde-rs/serde)
 - [serde_json 1.0.149](https://github.com/serde-rs/json)
 - [serde_path_to_error 0.1.20](https://github.com/dtolnay/path-to-error)
@@ -11070,40 +11079,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-````
-
-### MIT License
-
-Used by:
-
-- [utoipa-axum 0.2.0](https://github.com/juhaku/utoipa)
-- [utoipa-gen 5.5.0](https://github.com/juhaku/utoipa)
-- [utoipa 5.5.0](https://github.com/juhaku/utoipa)
-
-````text
-The MIT License (MIT)
-
-Copyright © 2021
-
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the “Software”), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
 
 ````
 

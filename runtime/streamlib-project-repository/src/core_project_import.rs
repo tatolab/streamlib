@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use crate::directory_link::{link_a_directory, remove_a_directory_link};
 use crate::project_asset::PROJECT_IMPORTS_DIRECTORY;
 use crate::project_file::{ProjectImport, THIS_RUNTIME_VERSION, TatolabProjectFile};
 use crate::project_import_folders::is_one_folder_name;
@@ -73,7 +74,7 @@ pub fn link_the_core_project_into(
     }
     if project_file.project == core_project.project {
         if a_link_stands_there {
-            std::fs::remove_file(&link)?;
+            remove_a_directory_link(&link)?;
         }
         return Ok(false);
     }
@@ -81,12 +82,12 @@ pub fn link_the_core_project_into(
         return Ok(true);
     }
     if a_link_stands_there {
-        std::fs::remove_file(&link)?;
+        remove_a_directory_link(&link)?;
     }
     if let Some(imports_directory) = link.parent() {
         create_directory_and_its_missing_parents_at_the_process_umask(imports_directory)?;
     }
-    std::os::unix::fs::symlink(core_project_directory, &link)?;
+    link_a_directory(core_project_directory, &link)?;
     Ok(true)
 }
 

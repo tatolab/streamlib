@@ -11,9 +11,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 
 use serde::{Deserialize, Serialize};
-use streamlib_runtime_client_contract::directory_at_an_explicit_mode::{
-    OWNER_ONLY_DIRECTORY_MODE, create_directory_and_its_missing_parents_at_mode,
-};
+use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 use streamlib_runtime_client_contract::owner_only_file_written_whole::write_an_owner_only_file_whole;
 
 use crate::core::graph::is_in_exposed_name_cast_form;
@@ -477,16 +475,14 @@ impl ProjectRecordsInTheStateDirectory {
     /// The records in `projects_directory`, created owner-only when it is
     /// absent; a path there that is not a directory is refused by name.
     pub fn open(projects_directory: &Path) -> Result<Self> {
-        create_directory_and_its_missing_parents_at_mode(
-            projects_directory,
-            OWNER_ONLY_DIRECTORY_MODE,
-        )
-        .map_err(|cannot_create| {
-            Error::Configuration(format!(
-                "the projects directory {} cannot be opened: {cannot_create}",
-                projects_directory.display()
-            ))
-        })?;
+        create_an_owner_only_directory_and_its_missing_parents(projects_directory).map_err(
+            |cannot_create| {
+                Error::Configuration(format!(
+                    "the projects directory {} cannot be opened: {cannot_create}",
+                    projects_directory.display()
+                ))
+            },
+        )?;
         Ok(Self {
             projects_directory: projects_directory.to_path_buf(),
             one_record_change_at_a_time: Arc::new(Mutex::new(())),
