@@ -89,8 +89,8 @@ pub const FACES_TURNED_AWAY: f32 = 1.0;
 /// A corner's faces drawn: only a face turned toward the eye.
 pub const FACES_TURNED_TOWARD: f32 = 2.0;
 
-/// The most triangles a Scene Render draws, so its vertices stay under 300 MB.
-pub const MOST_TRIANGLES: usize = 2_000_000;
+/// The most triangles a Scene Render draws, so its vertices stay under 900 MB on the GPU.
+pub const MOST_TRIANGLES: usize = 4_000_000;
 
 /// How many texels a mesh takes in the records texture: four rows of its transform, three of
 /// the transform its normals take, its material, its display color, its blend shapes: their
