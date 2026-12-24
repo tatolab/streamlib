@@ -277,3 +277,68 @@ fn the_link_to_core_nodes_the_runtime_makes_in_an_import_is_no_edit_of_it() {
             .is_empty()
     );
 }
+
+/// The Scene module's Finished scene, imported as its archive carries it and placed as one node:
+/// Scene Render from the module's wheel, and the nodes after it from the Core Nodes the runtime
+/// links into every project.
+#[test]
+fn the_scene_modules_finished_scene_is_placed_as_one_node_beside_the_runtimes_core_nodes() {
+    let packages = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages");
+    let root = tempfile::tempdir().unwrap();
+    let archive = root.path().join("scene");
+    create_directory_and_its_missing_parents_at_the_process_umask(archive.join("comps")).unwrap();
+    for carried in ["tatolab-project.json", "comps/finished_scene.comp.json"] {
+        std::fs::copy(
+            packages.join("tatolab-scene").join(carried),
+            archive.join(carried),
+        )
+        .unwrap();
+    }
+    let read =
+        |path: PathBuf| -> Value { serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap() };
+    let scene_project = read(archive.join("tatolab-project.json"))["project"].clone();
+    let finished_scene = read(archive.join("comps/finished_scene.comp.json"));
+    let mut show = ProjectWithOneComp::created_in(root.path(), "show");
+    show.repository
+        .add_dependency(&a_person(), None, &archive.display().to_string(), None)
+        .unwrap()
+        .into_applied_transaction();
+    let core_nodes = packages.join("tatolab-core-nodes").canonicalize().unwrap();
+    streamlib_project_repository::link_the_core_project_into(&show.directory(), &core_nodes)
+        .unwrap();
+    streamlib_project_repository::link_the_core_project_into_each_import_of(
+        &show.directory(),
+        &core_nodes,
+    )
+    .unwrap();
+
+    show.add_a_node(
+        "finished_scene",
+        COMP_NODE_TYPE,
+        json!({ "comp": { "asset": finished_scene["asset"], "from": scene_project } }),
+    );
+
+    let placed = graph_document_as_its_project_reads_it(
+        &show.directory(),
+        &show.main_document(),
+        &streamlib_project_repository::CompDocumentsAnEditStaged::default(),
+    )
+    .unwrap();
+    let node_types: Vec<&str> = placed["nodes"][0]["fragment"]["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|node| node["type"].as_str().unwrap())
+        .filter(|node_type| !node_type.starts_with("tatolab.sdk:"))
+        .collect();
+    assert_eq!(
+        node_types,
+        [
+            "tatolab.scene.scene_render:SceneRender",
+            "imports/core-nodes/core_nodes.bloom:Bloom",
+            "imports/core-nodes/core_nodes.output_transform:OutputTransform",
+            "imports/core-nodes/core_nodes.color_grade:ColorGrade",
+            "imports/core-nodes/core_nodes.filters:FilmFinish",
+        ]
+    );
+}
