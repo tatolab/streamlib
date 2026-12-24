@@ -19,9 +19,7 @@ use serial_test::serial;
 use crate::core::rhi::{
     ShaderSpecializationConstant, ShaderSpecializationData, ShaderSpecializationValue,
 };
-use streamlib_runtime_client_contract::directory_at_an_explicit_mode::{
-    OWNER_ONLY_DIRECTORY_MODE, create_directory_and_its_missing_parents_at_mode,
-};
+use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 
 use crate::core::machine_global_unique_name::mint_machine_global_unique_name_suffix;
 use crate::vulkan::rhi::kernels::vulkan_pipeline_cache_on_disk::{
@@ -313,8 +311,7 @@ fn corrupt_cache_blob_falls_back_to_recompile_and_overwrites() {
     let device = vulkan_device_for_dispatch_tests();
     let dir = unique_cache_dir("corrupt-blob");
     with_pipeline_cache_dir(&dir, || {
-        create_directory_and_its_missing_parents_at_mode(&dir, OWNER_ONLY_DIRECTORY_MODE)
-            .expect("mkdir");
+        create_an_owner_only_directory_and_its_missing_parents(&dir).expect("mkdir");
         let cache_path = pipeline_cache_file_path(blend_spv(1), c"main", &unspecialized(), None);
         // Plant a header-invalid blob that the driver will reject.
         // 32 bytes of zeros has header_version=0 ≠ 1 — driver ignores
@@ -356,8 +353,7 @@ fn read_only_cache_dir_does_not_break_kernel_construction() {
     let device = vulkan_device_for_dispatch_tests();
     let dir = unique_cache_dir("readonly-dir");
     with_pipeline_cache_dir(&dir, || {
-        create_directory_and_its_missing_parents_at_mode(&dir, OWNER_ONLY_DIRECTORY_MODE)
-            .expect("mkdir");
+        create_an_owner_only_directory_and_its_missing_parents(&dir).expect("mkdir");
         let mut perms = std::fs::metadata(&dir).unwrap().permissions();
         #[cfg(unix)]
         {

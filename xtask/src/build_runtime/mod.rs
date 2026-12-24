@@ -294,8 +294,7 @@ pub fn run(
     remove_the_unit_file_when_present(&machine_directories_marker)?;
 
     the_unit_built_naming_its_profile(&runtime_unit_root, build_profile, || {
-        let runtime_unit_engine_build_nonce = mint_per_build_nonce()
-            .context("reading /dev/urandom for the runtime unit's engine build nonce")?;
+        let runtime_unit_engine_build_nonce = mint_per_build_nonce();
         build_runtime_unit_wheel(
             &maturin_project_directory,
             &wheel_directory,

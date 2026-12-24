@@ -3,7 +3,7 @@
 
 use std::os::unix::fs::PermissionsExt;
 
-use crate::directory_at_an_explicit_mode::OWNER_ONLY_DIRECTORY_MODE;
+use crate::owner_only_directory::OWNER_ONLY_DIRECTORY_MODE;
 
 /// The umask iceoryx2 0.10 holds the whole process under while it binds a
 /// listener's socket.

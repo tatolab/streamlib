@@ -13,6 +13,10 @@ name: CI
 #                              skipped on a pull request that changes no path the
 #                              workspace's Rust build reads; the loom models,
 #                              doctests and test-root suites run off pull requests
+#   Compile (Windows)          every crate Windows is ready for compiles and is
+#                              lint-clean there, and the runtime's folders and
+#                              files are private to their user; skipped like the
+#                              unit tests
 #   Integration test (Linux)   real projects on a real `tatolabd`: builds the
 #                              runtime binaries those tests drive (a test fixture,
 #                              never shipped), then the project package, wheel and
@@ -200,6 +204,21 @@ jobs:
           --exclude streamlib-adapter-skia
           --exclude tatolab-vulkanalia --exclude tatolab-vulkanalia-sys --exclude tatolab-vulkanalia-vma
           -- -A clippy::disallowed_macros -D warnings
+
+      # The Rust half of `Compile (Windows)`, with no Windows machine: a stand-in takes the place
+      # of the C and C++ compiler. On a pull request the list of crates that do not work there
+      # yet may only shrink from the base branch's.
+      - name: Every crate Windows is ready for compiles for it (Rust only)
+        env:
+          PULL_REQUEST_BASE_REF: ${{ github.base_ref }}
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          if [ -n "$PULL_REQUEST_BASE_REF" ]; then
+            git fetch -q --depth=1 origin "$PULL_REQUEST_BASE_REF"
+            cargo run --locked -q -p xtask -- check-workspace-compiles-for-windows --compare-to FETCH_HEAD
+          else
+            cargo run --locked -q -p xtask -- check-workspace-compiles-for-windows
+          fi
 
       - name: Generated built-in node classes match the runtime's built-ins
         run: cargo run --locked -q -p xtask -- generate-built-in-node-classes --check
@@ -535,6 +554,55 @@ jobs:
             --skip-line-reasons "$HARDWARE_TEST_SKIP_LINE_REASONS" \
             --expected-device llvmpipe \
             "${junit_reports[@]}"
+
+      # A failed job ends the run: the rest of it cannot make this change
+      # mergeable, so it stops spending runners.
+      - name: Cancel the rest of the run
+        if: failure() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || true
+
+  # Compiles on Windows itself what the lint job checks from Linux, so the C and
+  # C++ a crate links compiles too. `lint-exceptions/not-working-on-windows-yet.txt`
+  # names the crates still left out.
+  compile-windows:
+    name: Compile (Windows)
+    needs: changes-on-the-pull-request
+    if: needs.changes-on-the-pull-request.outputs.workspace_rust_build_affected == 'true'
+    # Pinned: the Rust cache restored under `shared-key` was built with this
+    # image's Visual Studio.
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust toolchain rust-toolchain.toml pins
+        run: rustup toolchain install
+
+      - name: Cache Rust dependencies
+        uses: ./.github/actions/cache-rust-dependencies
+        with:
+          shared-key: windows-2025
+
+      - name: Every crate Windows is ready for compiles and is lint-clean
+        run: cargo run --locked -q -p xtask -- check-workspace-compiles-for-windows
+
+      - name: The runtime's folders and files are private to their user
+        run: |
+          cargo test --locked -p streamlib-runtime-client-contract
+          cargo test --locked -p streamlib-runtime-client-contract --features machine-directories-under-a-test-root
+
+      - name: A project is read, written and linked to the core project
+        run: cargo test --locked -p streamlib-project-repository
 
       # A failed job ends the run: the rest of it cannot make this change
       # mergeable, so it stops spending runners.

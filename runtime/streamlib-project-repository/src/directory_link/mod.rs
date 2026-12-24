@@ -1,0 +1,31 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A directory standing at a second path: a symbolic link on Unix and a junction on Windows, where
+//! a symbolic link takes a privilege an ordinary account lacks.
+
+use std::io;
+use std::path::Path;
+
+/// Make `link` stand for `linked_directory`, an absolute path.
+#[cfg(unix)]
+pub(crate) fn link_a_directory(linked_directory: &Path, link: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(linked_directory, link)
+}
+
+#[cfg(windows)]
+pub(crate) fn link_a_directory(linked_directory: &Path, link: &Path) -> io::Result<()> {
+    junction::create(linked_directory, link)
+}
+
+/// Remove `link` and leave the directory it stands for as it is.
+pub(crate) fn remove_a_directory_link(link: &Path) -> io::Result<()> {
+    if cfg!(windows) {
+        std::fs::remove_dir(link)
+    } else {
+        std::fs::remove_file(link)
+    }
+}
+
+#[cfg(test)]
+mod tests;

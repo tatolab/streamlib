@@ -14,8 +14,8 @@ use serde::Deserialize;
 use streamlib_project_repository::{
     NODE_UI_MANIFEST_FILE_NAME, content_sha256_of, the_node_ui_manifest_file_read,
 };
-use streamlib_runtime_client_contract::directory_at_an_explicit_mode::{
-    OWNER_ONLY_DIRECTORY_MODE, create_directory_and_its_missing_parents_at_mode,
+use streamlib_runtime_client_contract::owner_only_directory::{
+    OWNER_ONLY_DIRECTORY_MODE, create_an_owner_only_directory_and_its_missing_parents,
 };
 
 use super::checker_output_read::{CheckFolderPlaces, TIE_FILE, compiler_findings, linter_findings};
@@ -527,7 +527,7 @@ fn every_file_under(
 /// `folder` and each folder it lies in made where missing, each reached by us alone, whatever
 /// an iceoryx2 listener bind on another thread does to the umask meanwhile.
 fn a_folder_only_we_reach(folder: &Path) -> Result<(), String> {
-    create_directory_and_its_missing_parents_at_mode(folder, OWNER_ONLY_DIRECTORY_MODE)
+    create_an_owner_only_directory_and_its_missing_parents(folder)
         .map_err(|unmade| format!("{} could not be made: {unmade}", folder.display()))
 }
 

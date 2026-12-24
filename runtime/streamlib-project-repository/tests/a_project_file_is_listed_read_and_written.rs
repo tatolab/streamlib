@@ -9,6 +9,7 @@ use streamlib_project_repository::{
     ProjectRepositoryRefusal, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
     ProjectTransactionReversal, content_sha256_of,
 };
+#[cfg(unix)]
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 const A_PNG_HEADER_AND_HIGH_BYTES: &[u8] = &[
@@ -438,6 +439,7 @@ fn an_undo_is_refused_once_the_file_it_would_take_out_is_gone() {
     ));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_path_outside_the_project_or_through_a_link_is_refused_for_every_verb() {
     let mut project = AProjectWithNodeCode::new();
@@ -532,6 +534,7 @@ fn a_file_another_verb_changes_or_history_does_not_record_is_never_written() {
     assert_eq!(project.on_disk("media/intro.mp4").unwrap(), b"take");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_read_and_a_listing_pass_through_the_link_to_the_core_project_and_no_link_below_it() {
     let mut project = AProjectWithNodeCode::new();
@@ -606,6 +609,7 @@ fn a_read_and_a_listing_pass_through_the_link_to_the_core_project_and_no_link_be
     ));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_read_or_a_listing_passes_through_no_link_that_points_anywhere_but_the_runtimes_core_project() {
     let mut project = AProjectWithNodeCode::new();

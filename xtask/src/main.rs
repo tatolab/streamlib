@@ -18,6 +18,7 @@ pub mod check_native_library_names;
 pub mod check_no_tatolab_namespace_package_init;
 pub mod check_paths_windows_can_check_out;
 pub mod check_vendored_trees;
+pub mod check_workspace_compiles_for_windows;
 pub mod check_workspace_version_pins;
 pub mod codec_proof_image_measurement;
 pub mod contract_component_references;
@@ -103,9 +104,25 @@ pub(crate) fn make_a_git_repository_for_a_test(directory: &Path) {
 /// gate that rewrites `Cargo.lock` as a side effect of reading the graph
 /// reports on a graph the commit does not contain.
 pub fn run_cargo_metadata_resolve_document(manifest_dir: &Path) -> Result<serde_json::Value> {
+    run_cargo_metadata_resolve_document_with(manifest_dir, &[])
+}
+
+/// [`run_cargo_metadata_resolve_document`] resolved for `target` alone.
+pub fn run_cargo_metadata_resolve_document_for_target(
+    manifest_dir: &Path,
+    target: &str,
+) -> Result<serde_json::Value> {
+    run_cargo_metadata_resolve_document_with(manifest_dir, &["--filter-platform", target])
+}
+
+fn run_cargo_metadata_resolve_document_with(
+    manifest_dir: &Path,
+    further_arguments: &[&str],
+) -> Result<serde_json::Value> {
     let manifest_path = manifest_dir.join("Cargo.toml");
     let output = std::process::Command::new("cargo")
         .args(["metadata", "--locked", "--format-version", "1"])
+        .args(further_arguments)
         .arg("--manifest-path")
         .arg(&manifest_path)
         .output()
@@ -277,6 +294,21 @@ fn run_local_ci_gates(workspace_root: &Path) -> Result<()> {
             "structure lints",
             "bash",
             &["scripts/run-structure-lints.sh"],
+        ),
+        (
+            "every crate compiles for Windows",
+            "cargo",
+            &[
+                "run",
+                "--locked",
+                "-q",
+                "-p",
+                "xtask",
+                "--",
+                "check-workspace-compiles-for-windows",
+                "--compare-to",
+                "origin/main",
+            ],
         ),
         // Linux compiles in every built-in, so only Linux can render them all.
         #[cfg(target_os = "linux")]
@@ -540,6 +572,15 @@ enum Commands {
     /// original. See [`check_license_file_copies`].
     CheckLicenseFileCopies,
 
+    /// Compile and lint every workspace crate for Windows but those
+    /// `lint-exceptions/not-working-on-windows-yet.txt` says do not compile. Off Windows no C or
+    /// C++ is compiled. See [`check_workspace_compiles_for_windows`].
+    CheckWorkspaceCompilesForWindows {
+        /// Refuse a list that grew from the one at this commit.
+        #[arg(long, value_name = "GIT_REF")]
+        compare_to: Option<String>,
+    },
+
     /// CI gate refusing two crates that build a native library of one name, and a Python
     /// module named otherwise than the library it is. See [`check_native_library_names`].
     CheckNativeLibraryNames,
@@ -754,6 +795,9 @@ fn main() -> Result<()> {
             check_paths_windows_can_check_out::run(&workspace_root()?)?
         }
         Commands::CheckLicenseFileCopies => check_license_file_copies::run(&workspace_root()?)?,
+        Commands::CheckWorkspaceCompilesForWindows { compare_to } => {
+            check_workspace_compiles_for_windows::run(&workspace_root()?, compare_to.as_deref())?
+        }
         Commands::CheckNativeLibraryNames => check_native_library_names::run(&workspace_root()?)?,
         Commands::CheckNoTatolabNamespacePackageInit => {
             check_no_tatolab_namespace_package_init::run(&workspace_root()?)?

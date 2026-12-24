@@ -5,6 +5,7 @@ use super::tests::unique_service_name;
 use super::*;
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_within_the_socket_path_budget;
 use crate::iceoryx2::channel_sample_test_support::TestChannelSample;
+use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 use streamlib_runtime_client_contract::streamlib_runtime_directory::current_process_uid;
 
 fn names_of_the_live_nodes_in(config: &Config) -> Vec<String> {
@@ -387,11 +388,10 @@ fn an_iceoryx2_toml_in_the_working_directory_has_no_effect_on_a_node() {
     let working_directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     let hijacked_root = working_directory.path().join("hijacked");
-    streamlib_runtime_client_contract::directory_at_an_explicit_mode::create_directory_and_its_missing_parents_at_mode(
-            &working_directory.path().join("config"),
-            streamlib_runtime_client_contract::directory_at_an_explicit_mode::OWNER_ONLY_DIRECTORY_MODE,
-        )
-        .unwrap();
+    create_an_owner_only_directory_and_its_missing_parents(
+        &working_directory.path().join("config"),
+    )
+    .unwrap();
     std::fs::write(
         working_directory
             .path()

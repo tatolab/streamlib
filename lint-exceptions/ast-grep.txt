@@ -238,7 +238,6 @@
 1 no-inline-test-module runtime/streamlib-gpu-frame-import-client/src/gpu_pool_claim_tables_of_this_importer.rs
 1 no-inline-test-module runtime/streamlib-gpu-frame-import-client/src/linux/gpu_pool_slot_of_a_viewer.rs
 1 no-inline-test-module runtime/streamlib-ipc-types/src/bags_a_gap_in_the_numbering_says_were_lost.rs
-1 no-inline-test-module runtime/streamlib-ipc-types/src/engine_owned_iceoryx2_domain.rs
 1 no-inline-test-module runtime/streamlib-ipc-types/src/gpu_pool_claim_table_mach_memory_entry.rs
 1 no-inline-test-module runtime/streamlib-ipc-types/src/gpu_pool_claim_table_memfd.rs
 1 no-inline-test-module runtime/streamlib-ipc-types/src/reserved_slot_reader.rs
@@ -265,16 +264,11 @@
 1 no-inline-test-module runtime/streamlib-project-repository/src/project_repositories_open_in_this_runtime.rs
 1 no-inline-test-module runtime/streamlib-project-repository/src/sample_project.rs
 1 no-inline-test-module runtime/streamlib-project-repository/src/comp_graph_default_port_and_variable_names.rs
-1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/directory_at_an_explicit_mode.rs
-1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/machine_directories_test_root.rs
-1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/owner_only_file_written_whole.rs
 1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/project_log_records.rs
 1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/runtime_log_event.rs
 1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/runtime_log_event_pretty_rendering.rs
 1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/runtime_log_file_paths.rs
 1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/streamlib_home.rs
-1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/streamlib_runtime_directory.rs
-1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/tatolab_state_directory.rs
 1 no-inline-test-module runtime/streamlib-slang-shader-compiler/src/slang_compiler_abi.rs
 1 no-inline-test-module runtime/streamlib-surface-client/src/gpu_pool_claim_table_hand_over.rs
 1 no-inline-test-module runtime/streamlib-surface-client/src/linux.rs
