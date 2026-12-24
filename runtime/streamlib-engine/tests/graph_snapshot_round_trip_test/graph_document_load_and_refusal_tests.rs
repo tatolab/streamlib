@@ -107,7 +107,7 @@ fn a_graph_carrying_exposed_is_refused_naming_the_keys_a_graph_has() {
     assert!(refusal.contains("the key `exposed`"), "{refusal}");
     assert!(
         refusal.contains(
-            "`asset`, `display_name`, `project_id`, `clock`, `project_root`, `comps_that_do_not_read`, `nodes`, `links`, `groups` and `studio`"
+            "`asset`, `display_name`, `project_id`, `clock`, `graphics_frames_in_flight`, `project_root`, `comps_that_do_not_read`, `nodes`, `links`, `groups` and `studio`"
         ),
         "{refusal}"
     );

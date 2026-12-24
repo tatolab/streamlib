@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+use streamlib_runtime_client_contract::local_api_wire_contract::GraphicsFramesInFlight;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 #[test]
@@ -534,7 +535,8 @@ fn a_project_moved_to_another_directory_keeps_each_comps_id_and_display_name() {
 
 #[test]
 #[serial]
-fn the_clock_the_project_file_names_is_the_one_clock_the_open_project_runs_on() {
+fn the_clock_and_the_frames_in_flight_the_project_file_names_are_those_the_open_project_runs_with()
+{
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_projects_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
@@ -545,6 +547,7 @@ fn the_clock_the_project_file_names_is_the_one_clock_the_open_project_runs_on() 
     };
     let project_file = TatolabProjectFile {
         clock: Some(projects_clock.clone()),
+        graphics_frames_in_flight: Some(GraphicsFramesInFlight::of(1).expect("one frame")),
         ..TatolabProjectFile::read_from_project_directory(project.path())
             .expect("the project file reads")
     };
@@ -561,21 +564,145 @@ fn the_clock_the_project_file_names_is_the_one_clock_the_open_project_runs_on() 
         .expect("the project runs");
 
     let (loaded_project, _, _) = the_one_running_project_of(&run);
-    let rendered = runner
+    let loaded = runner
         .loaded_project_of_the_id(&loaded_project.project_id)
-        .expect("the project is loaded")
-        .to_json()
-        .expect("the project renders");
+        .expect("the project is loaded");
+    let rendered = loaded.to_json().expect("the project renders");
     assert_eq!(
         rendered["clock"],
         serde_json::to_value(projects_clock).expect("a clock spec writes"),
         "both comps run on the one clock the project file names"
     );
+    assert_eq!(rendered["graphics_frames_in_flight"], 1);
+    assert_eq!(
+        the_frames_each_node_may_have_in_flight(&loaded),
+        1,
+        "each node of the project is held to the frames its file names"
+    );
+}
+
+/// The most frames each node of `loaded`, a started project, may have on the GPU at once.
+fn the_frames_each_node_may_have_in_flight(loaded: &LoadedProjectInThisRuntime) -> usize {
+    loaded
+        .runtime_context_while_started()
+        .expect("the project runs")
+        .gpu
+        .graphics_frames_in_flight_budget()
+        .frames_each_node_may_have_in_flight()
+}
+
+/// Fail-without-fix: leave the count out of what a reload reconciles, and the running project
+/// keeps the frames its file named when it opened.
+#[test]
+#[serial]
+fn a_reload_holds_the_running_project_to_the_frames_in_flight_its_file_names_now() {
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let runner = a_runner_recording_its_projects_in(Some(state_directory.path()));
+    let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
+    project.hold_the_projects(&["camera"], &[]);
+    let name_the_frames_in_flight = |frames: Option<u32>| {
+        let project_file = TatolabProjectFile {
+            graphics_frames_in_flight: frames
+                .map(|frames| GraphicsFramesInFlight::of(frames).expect("a count it takes")),
+            ..TatolabProjectFile::read_from_project_directory(project.path())
+                .expect("the project file reads")
+        };
+        std::fs::write(
+            project.path().join(PROJECT_FILE_NAME),
+            project_file
+                .canonical_bytes()
+                .expect("the project file serializes"),
+        )
+        .expect("the project file is written");
+    };
+    let reload = || ProjectCompsToReadAndLoad {
+        keeps_each_loaded_project_whose_node_code_is_unchanged: true,
+        ..project.run_request()
+    };
+
+    let run = runner
+        .load_the_project_off_its_queue(project.run_request())
+        .expect("the project runs");
+    let (loaded_project, first_tag, _) = the_one_running_project_of(&run);
+    for (named, held_to) in [(Some(1), 1), (None, 2)] {
+        name_the_frames_in_flight(named);
+        let run = runner
+            .load_the_project_off_its_queue(reload())
+            .expect("the project reloads");
+        let (_, tag, _) = the_one_running_project_of(&run);
+        assert_eq!(tag, first_tag, "the reload keeps the running project");
+        let loaded = runner
+            .loaded_project_of_the_id(&loaded_project.project_id)
+            .expect("the project is loaded");
+        assert_eq!(the_frames_each_node_may_have_in_flight(&loaded), held_to);
+        assert_eq!(
+            loaded.to_json().expect("the project renders")["graphics_frames_in_flight"],
+            named.map_or(serde_json::Value::Null, Into::into)
+        );
+    }
+}
+
+/// Fail-without-fix: reconcile the running project alone, and it runs on the clock its file named
+/// when it opened, without a word.
+#[test]
+#[serial]
+fn a_reload_runs_the_project_on_the_clock_its_file_names_now() {
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let runner = a_runner_recording_its_projects_in(Some(state_directory.path()));
+    let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
+    project.hold_the_projects(&["camera"], &[]);
+    let run = runner
+        .load_the_project_off_its_queue(project.run_request())
+        .expect("the project runs");
+    let (_, first_tag, _) = the_one_running_project_of(&run);
+    let clock = crate::core::context::ProjectClockSpec::Scaled {
+        scale: 0.5,
+        step_ns: streamlib_runtime_client_contract::local_api_wire_contract::DEFAULT_SCALED_PROJECT_CLOCK_STEP_NS,
+    };
+    std::fs::write(
+        project.path().join(PROJECT_FILE_NAME),
+        TatolabProjectFile {
+            clock: Some(clock.clone()),
+            ..TatolabProjectFile::read_from_project_directory(project.path())
+                .expect("the project file reads")
+        }
+        .canonical_bytes()
+        .expect("the project file serializes"),
+    )
+    .expect("the project file is written");
+
+    let reload = || {
+        let run = runner
+            .load_the_project_off_its_queue(ProjectCompsToReadAndLoad {
+                keeps_each_loaded_project_whose_node_code_is_unchanged: true,
+                ..project.run_request()
+            })
+            .expect("the project reloads");
+        let (loaded_project, tag, _) = the_one_running_project_of(&run);
+        (loaded_project.project_id.clone(), tag)
+    };
+    let (project_id, second_tag) = reload();
+
+    assert_ne!(second_tag, first_tag, "the project is started again");
+    let running_clock = runner
+        .loaded_project_of_the_id(&project_id)
+        .expect("the project is loaded")
+        .runtime_context_while_started()
+        .expect("the project runs")
+        .project_clock
+        .spec();
+    assert_eq!(running_clock, clock);
+    assert_eq!(
+        reload().1,
+        second_tag,
+        "a reload naming the same clock keeps the running project"
+    );
 }
 
 #[test]
 #[serial]
-fn a_comp_whose_document_names_a_clock_is_left_out_saying_the_clock_is_the_projects() {
+fn a_comp_whose_document_names_a_clock_or_its_frames_in_flight_is_left_out_saying_they_are_the_projects()
+ {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_projects_in(Some(state_directory.path()));
     let project = ProjectWithGraphDocuments::with_no_venv().given_a_venv();
@@ -583,19 +710,24 @@ fn a_comp_whose_document_names_a_clock_is_left_out_saying_the_clock_is_the_proje
     let mut camera = the_graph_of_a_comp_named("camera");
     camera["clock"] = serde_json::json!({ "mode": "real" });
     project.write_the_graph_document(camera);
+    let mut display = the_graph_of_a_comp_named("display");
+    display["graphics_frames_in_flight"] = 1.into();
+    project.write_the_graph_document(display);
     let project_id = project.project_id_of("camera");
 
     runner
         .load_the_project_off_its_queue(project.run_request())
-        .expect("a comp naming a clock leaves the run going");
+        .expect("a comp naming either leaves the run going");
 
     assert_eq!(the_comps_the_root_places(&runner, &project_id), ["preview"]);
     let left_out = the_comps_the_project_leaves_out(&runner, &project_id);
     assert!(
-        matches!(left_out.as_slice(), [(comp, words)]
+        matches!(left_out.as_slice(), [(comp, words), (other, others_words)]
             if comp == "camera"
                 && words.contains("`comps/camera.comp.json` names a `clock`")
-                && words.contains("its project's clock")),
+                && words.contains("its project's clock")
+                && other == "display"
+                && others_words.contains("names `graphics_frames_in_flight`, which a comp never")),
         "{left_out:?}"
     );
 }

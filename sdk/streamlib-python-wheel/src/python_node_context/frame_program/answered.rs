@@ -40,6 +40,8 @@ use super::{
     FrameOneExportPublished, FrameProgramDeclared, FrameProgramState, FramesTheLatestFrameExported,
     HandleOfAnExportedFrame, PassNamesOfATick, PythonFrameProgram, TICKS_WHOSE_PASS_NAMES_ARE_KEPT,
 };
+use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
+use crate::python_helper_scheduling_loop::note_a_picture_left_undrawn;
 
 /// How a refusal names a resource a declaration named by `named_by`: a
 /// surface by its id, a texture the engine holds by its kind and name.
@@ -224,6 +226,26 @@ fn read_by_each_import(
         .collect()
 }
 
+/// Whether the tick `answered` answers left something undrawn: it was dropped,
+/// or an import read an earlier frame than the one `imported` names for it.
+fn left_a_picture_undrawn(
+    answered: &FrameProgramTickAnswered,
+    imported: &[Option<FrameNamedForAnImport>],
+) -> bool {
+    match answered.outcome() {
+        Some(FrameProgramTickOutcome::Submitted | FrameProgramTickOutcome::Completed) => imported
+            .iter()
+            .zip(&answered.imports_read)
+            .filter_map(|(named, read)| named.as_ref().map(|named| (named, read)))
+            .any(|(named, read)| !named.in_the_delta.names_the_same_frame_as(read)),
+        Some(
+            FrameProgramTickOutcome::DroppedAtTheFramesInFlightBudget
+            | FrameProgramTickOutcome::EveryOutputSlotHeld,
+        ) => true,
+        _ => false,
+    }
+}
+
 /// Note the frames `imported` names for each imported slot in
 /// `frames_named_for_each_import`: the engine may have run the tick naming
 /// them, and a later one read one of them.
@@ -327,9 +349,15 @@ impl PythonFrameProgram {
         };
         order_tensor_device_writes_ahead_of_the_kernel(python, &bound_surface_handles)?;
         let (arena, imported) = (&pending.held.arena, &pending.imported);
+        // Asked as the tick is sent: this node may have written a frame since it
+        // named it.
+        let exchange_client = self.exchange_client()?;
         let ran = Exchanged::around(|| {
             python.detach(|| {
-                channel.run_a_tick(|written| delta.write_into(written, tick, arena, imported))
+                channel.run_a_tick(|written| {
+                    delta.write_into(written, tick, arena, imported);
+                    name_what_each_import_holds(written, imported, exchange_client);
+                })
             })
         });
         // A run may be refused after its submission, as by a wait that runs
@@ -359,6 +387,9 @@ impl PythonFrameProgram {
                 return Err(self.refused(format_args!("tick {tick} was not answered: {failure}")));
             }
         };
+        if left_a_picture_undrawn(&answered, &pending.imported) {
+            note_a_picture_left_undrawn();
+        }
         let (read_by_each_import, pixel_buffers_read) = {
             let mut frames_named_for_each_import = frames_named_for_each_import.lock();
             let read_by_each_import = match answered.outcome() {
@@ -704,6 +735,27 @@ fn gpu_times_named(
         .collect()
 }
 
+/// Name in `delta` the message that brought each frame `imported` names, and how
+/// often this helper wrote such a frame: by them the engine knows which frames
+/// hold what it copied before.
+fn name_what_each_import_holds(
+    delta: &mut FrameProgramDelta,
+    imported: &[Option<FrameNamedForAnImport>],
+    exchange_client: &HelperProcessGpuExchangeClient,
+) {
+    delta.writes_of_brought_frames = exchange_client.writes_of_brought_frames();
+    for (message, named) in delta
+        .message_that_brought_each_import
+        .iter_mut()
+        .zip(imported)
+    {
+        *message = named
+            .as_ref()
+            .and_then(|named| exchange_client.number_of_the_message_that_brought(&named.surface_id))
+            .unwrap_or(0);
+    }
+}
+
 /// Everything one frame's delta carries beside its tick's number, its arena
 /// and its imported frames.
 pub(crate) struct DeltaOfAFrame {
@@ -740,12 +792,10 @@ impl DeltaOfAFrame {
         delta.arena_bytes_used = u32::try_from(arena.len()).unwrap_or(u32::MAX);
         delta.pass_enabled = self.enabled;
         delta.history_reset = self.history_reset;
-        for (slot, imported) in delta.imported.iter_mut().zip(imported) {
-            *slot = imported
-                .as_ref()
-                .map_or(FrameProgramDeltaImportedSlot::NONE, |named| {
-                    named.in_the_delta
-                });
+        for (slot, named) in delta.imported.iter_mut().zip(imported) {
+            if let Some(named) = named {
+                *slot = named.in_the_delta;
+            }
         }
         if let Some(written) = delta.arena.get_mut(..arena.len()) {
             written.copy_from_slice(arena);

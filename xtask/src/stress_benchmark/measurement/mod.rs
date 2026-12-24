@@ -177,7 +177,10 @@ impl StressProjectMeasurement {
                 )
             })
             .collect::<Result<Vec<_>>>()?;
-        let gpu_ms: f64 = in_window.iter().filter_map(|record| record.gpu_ms).sum();
+        let gpu_ms: f64 = in_window
+            .iter()
+            .flat_map(|record| record.gpu_ms_of_each_frame_arrived())
+            .sum();
         Ok(Self {
             stress_project: stress_project.to_owned(),
             pacing,
@@ -349,7 +352,11 @@ fn scene_render_over(
         &values(|frame| frame.cpu_wait_ms),
         "CPU wait on the GPU, host_waits_on_gpu_work_ms in the records",
     )?;
-    let gpu_time = spread(&values(|frame| frame.gpu_ms), "GPU time")?;
+    let gpu_times: Vec<f64> = frames
+        .iter()
+        .flat_map(|frame| frame.gpu_ms_of_each_frame_arrived())
+        .collect();
+    let gpu_time = spread(&gpu_times, "GPU time")?;
     Ok(SceneRenderMeasurement {
         scene_render,
         frames: frames.len(),
@@ -425,7 +432,8 @@ fn frame_program_epochs_of(frames: &[&FrameRecord]) -> Option<FrameProgramEpochs
 }
 
 /// Each frame of `frames` and where its submission spent its time, one tab-separated line a
-/// frame under a header, in milliseconds.
+/// frame under a header, in milliseconds. The last column holds the GPU time of every earlier
+/// frame that arrived with it, none or several where frames overlap.
 pub fn each_frame_table(frames: &[&FrameRecord]) -> String {
     let header: Vec<&str> = [
         "scene render",
@@ -435,7 +443,7 @@ pub fn each_frame_table(frames: &[&FrameRecord]) -> String {
     ]
     .into_iter()
     .chain(SubmissionSplit::PARTS.iter().map(|part| part.name))
-    .chain(["GPU time"])
+    .chain(["GPU times arrived"])
     .collect();
     let mut lines = vec![header.join("\t")];
     let milliseconds = |value: Option<f64>| value.map_or_else(String::new, |ms| format!("{ms:.3}"));
@@ -451,7 +459,11 @@ pub fn each_frame_table(frames: &[&FrameRecord]) -> String {
                 .iter()
                 .map(|part| milliseconds((part.read)(&frame.submission_split))),
         );
-        columns.push(milliseconds(frame.gpu_ms));
+        let gpu_times_arrived: Vec<String> = frame
+            .gpu_ms_of_each_frame_arrived()
+            .map(|ms| milliseconds(Some(ms)))
+            .collect();
+        columns.push(gpu_times_arrived.join(" "));
         lines.push(columns.join("\t"));
     }
     lines.join("\n") + "\n"

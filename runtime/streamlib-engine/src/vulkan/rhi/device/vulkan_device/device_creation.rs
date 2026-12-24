@@ -167,9 +167,9 @@ impl HostVulkanDevice {
             tracing::info!("No dedicated transfer queue — using graphics queue for transfers");
         }
         if let Some(cq_family) = compute_queue_family_index {
-            tracing::info!("Dedicated compute queue family found: {}", cq_family);
+            tracing::info!("Compute runs beside graphics on queue family {}", cq_family);
         } else {
-            tracing::info!("No dedicated compute queue family — using graphics queue for compute");
+            tracing::info!("No second queue family for compute — using graphics queue for compute");
         }
 
         // 7. Create logical device with required extensions
@@ -535,17 +535,30 @@ impl HostVulkanDevice {
         // shaderInt64 and shaderFloat64 are requested where the driver serves
         // them, so a shader using 64-bit values, or taking a 64-bit
         // specialization constant, runs on every device that can run it.
-        let served_device_features =
-            unsafe { instance.get_physical_device_features(physical_device) };
+        // shaderFloat16 and shaderInt16 are requested likewise, the first
+        // through its standalone struct for the same reason as the features
+        // above: Slang declares both for a shader packing 16-bit floats, as
+        // the one preparing a model's input tensor does.
+        let mut served_float16_int8_features =
+            vk::PhysicalDeviceShaderFloat16Int8Features::builder().build();
+        let mut served_features2 = vk::PhysicalDeviceFeatures2::builder()
+            .push_next(&mut served_float16_int8_features)
+            .build();
+        unsafe { instance.get_physical_device_features2(physical_device, &mut served_features2) };
+        let served_device_features = served_features2.features;
         let enabled_device_features = vk::PhysicalDeviceFeatures::builder()
             .shader_storage_image_read_without_format(true)
             .shader_storage_image_write_without_format(true)
             .shader_int64(served_device_features.shader_int64 == vk::TRUE)
+            .shader_int16(served_device_features.shader_int16 == vk::TRUE)
             .shader_float64(served_device_features.shader_float64 == vk::TRUE)
             .sampler_anisotropy(served_device_features.sampler_anisotropy == vk::TRUE)
             .shader_sampled_image_array_dynamic_indexing(
                 served_device_features.shader_sampled_image_array_dynamic_indexing == vk::TRUE,
             )
+            .build();
+        let mut shader_float16_features = vk::PhysicalDeviceShaderFloat16Int8Features::builder()
+            .shader_float16(served_float16_int8_features.shader_float16 == vk::TRUE)
             .build();
         let sampler_anisotropy_limit = if served_device_features.sampler_anisotropy == vk::TRUE {
             device_props.limits.max_sampler_anisotropy as u32
@@ -580,6 +593,7 @@ impl HostVulkanDevice {
                 .push_next(&mut synchronization2_features)
                 .push_next(&mut maintenance4_features)
                 .push_next(&mut descriptor_indexing_features)
+                .push_next(&mut shader_float16_features)
                 .push_next(&mut vulkan_1_1_features);
             #[cfg(target_os = "linux")]
             if has_ray_tracing_pipeline {
@@ -897,6 +911,15 @@ impl HostVulkanDevice {
             serves_2d_views_of_3d_images,
             compute_queue_family_index,
             compute_queue,
+            queue_families_sharing_a_resource:
+                streamlib_consumer_rhi::queue_families_sharing_an_image(
+                    queue_family_index,
+                    compute_queue_family_index,
+                ),
+            images_shared_between_queue_families: Mutex::default(),
+            submissions_every_compute_pass_list_waits_for: Default::default(),
+            submissions_beside_each_other: Mutex::default(),
+            compute_submission_waited_for_on_each_queue: Default::default(),
             allocator: Some(allocator),
             #[cfg(target_os = "linux")]
             dma_buf_buffer_pool,

@@ -4,6 +4,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use streamlib_runtime_client_contract::local_api_wire_contract::BackgroundWorkOfOneNode;
+
 use crate::core::child_process_lifetime::{
     a_child_process_has_exited_without_being_reaped, a_child_process_is_writing_its_core_dump,
 };
@@ -294,6 +296,8 @@ impl DynGeneratedNode for NodeInterpreterSpawnHost {
         self.what_the_node_reaches
             .node_contents_reports
             .record(None);
+        // A request of the dead helper still being answered records into what it held.
+        self.what_the_node_reaches.node_background_work_reports = Default::default();
         self.what_the_node_reaches
             .computed_value_builds_its_helper_reports
             .record(Vec::new());
@@ -343,6 +347,12 @@ impl DynGeneratedNode for NodeInterpreterSpawnHost {
         self.what_the_node_reaches
             .node_not_ready_reports
             .not_ready_because()
+    }
+
+    fn node_background_work_as_its_helper_reports(&self) -> BackgroundWorkOfOneNode {
+        self.what_the_node_reaches
+            .node_background_work_reports
+            .background_work()
     }
 
     fn node_contents_as_its_helper_reports(&self) -> Option<NodeContents> {

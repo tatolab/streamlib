@@ -118,6 +118,44 @@ impl ConsumerVulkanDevice {
         self.queue_family_index
     }
 
+    /// The families the engine shares an image it exports as OPAQUE_FD
+    /// between; none where one family owns it.
+    pub(crate) fn queue_families_sharing_an_exported_image(&self) -> &[u32] {
+        &self.queue_families_sharing_an_exported_image
+    }
+
+    /// Note `image`, imported as one shared between queue families.
+    pub(crate) fn note_an_image_shared_between_queue_families(&self, image: vk::Image) {
+        self.images_shared_between_queue_families
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(image.as_raw());
+    }
+
+    /// Forget `image`, about to be destroyed: another may take its handle.
+    pub(crate) fn forget_an_image_shared_between_queue_families(&self, image: vk::Image) {
+        self.images_shared_between_queue_families
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&image.as_raw());
+    }
+
+    /// The family a barrier taking `image` from another process, or handing it
+    /// back, names as this device's own: none for an image shared between
+    /// families, which no family owns.
+    pub(crate) fn queue_family_owning(&self, image: vk::Image) -> u32 {
+        let shared = self
+            .images_shared_between_queue_families
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains(&image.as_raw());
+        if shared {
+            vk::QUEUE_FAMILY_IGNORED
+        } else {
+            self.queue_family_index
+        }
+    }
+
     /// The Vulkan Video encode or decode queue, on a device created with one.
     pub fn video_codec_queue(&self) -> Option<ConsumerVulkanVideoCodecQueue> {
         self.video_codec_queue

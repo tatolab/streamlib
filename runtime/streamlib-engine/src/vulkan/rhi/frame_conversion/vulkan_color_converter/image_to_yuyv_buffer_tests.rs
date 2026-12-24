@@ -56,7 +56,7 @@ fn the_yuyv_pass_writes_every_pixel_of_the_target_range() {
     let gpu = match GpuContext::init_for_platform() {
         Ok(gpu) => gpu,
         Err(e) => {
-            tracing::warn!("skipping — no GPU device: {e}");
+            println!("skipping — no GPU device: {e}");
             return;
         }
     };

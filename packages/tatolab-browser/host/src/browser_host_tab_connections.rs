@@ -19,6 +19,7 @@ use tatolab_browser_page_bridge::PageInputChunkKind;
 
 use crate::browser_host_cef_thread::{
     CefThreadRequest, CefThreadRequestSender, PageInputChunkForTheCefThread,
+    this_host_shares_painted_textures,
 };
 use crate::browser_host_tab::{BrowserHostTab, BrowserHostTabId};
 
@@ -210,6 +211,7 @@ fn open_the_requested_tab(
         tab_request,
         writer,
         frame_slots,
+        this_host_shares_painted_textures(),
     ));
     let (opened, open_outcome) = std::sync::mpsc::sync_channel(1);
     let refuse_the_open_tab = |reason: String| {

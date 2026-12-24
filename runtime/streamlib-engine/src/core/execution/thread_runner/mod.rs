@@ -391,6 +391,7 @@ fn run_manual_mode(
                 why_process_is_raising_as_its_helper_reports,
                 why_the_node_is_not_ready_as_its_helper_reports,
                 node_contents_as_its_helper_reports,
+                node_background_work_as_its_helper_reports,
                 its_helper_reports_whether_the_node_is_ready,
                 its_far_side_holds_a_link_it_refused,
             ) = {
@@ -404,6 +405,7 @@ fn run_manual_mode(
                     node.why_process_is_raising_as_its_helper_reports(),
                     node.why_the_node_is_not_ready_as_its_helper_reports(),
                     node.node_contents_as_its_helper_reports(),
+                    node.node_background_work_as_its_helper_reports(),
                     link_wiring.is_some(),
                     link_wiring
                         .is_some_and(|link_wiring| link_wiring.holds_a_link_its_far_side_refused()),
@@ -415,6 +417,9 @@ fn run_manual_mode(
                     why_the_node_is_not_ready_as_its_helper_reports,
                 );
                 state.note_the_contents_of_the_node(node_contents_as_its_helper_reports);
+                state.keep_the_background_work_its_helper_reports(
+                    node_background_work_as_its_helper_reports,
+                );
             }
             match (
                 failure_the_node_reported_of_itself,

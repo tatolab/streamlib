@@ -65,6 +65,9 @@ impl RhiCommandRecorderInner {
 /// holds as its latest: it is waited out on the queue completion timeline,
 /// since no fence is signaled, before the recorder records again.
 ///
+/// Every recording is of a pass list, which its caller notes on each resource
+/// it uses once this answers.
+///
 /// Refused, with nothing submitted, for no recordings, for one not ended to
 /// be submitted with others, or for recorders of different devices or
 /// queues. A submission the queue refuses leaves every recorder free to
@@ -78,11 +81,12 @@ pub(crate) fn submit_each_recording_with_the_others(
         ));
     };
     let first = first.recorder.host_inner();
-    let (vulkan_device, queue) = (Arc::clone(&first.vulkan_device), first.queue);
+    let (vulkan_device, queue) = (Arc::clone(&first.vulkan_device), first.submission_queue);
+    let first_submits_to_the_compute_queue = first.submits_to_the_compute_queue();
     for recording in recordings.iter() {
         let inner = recording.recorder.host_inner();
         inner.expect_ended_to_submit_with_others()?;
-        if !Arc::ptr_eq(&inner.vulkan_device, &vulkan_device) || inner.queue != queue {
+        if !Arc::ptr_eq(&inner.vulkan_device, &vulkan_device) || inner.submission_queue != queue {
             return Err(Error::GpuError(format!(
                 "RhiCommandRecorder '{}' records for another device or queue than the \
                  recordings it is submitted with",
@@ -128,8 +132,22 @@ pub(crate) fn submit_each_recording_with_the_others(
                 .build()
         })
         .collect();
+    if first_submits_to_the_compute_queue {
+        return Err(Error::GpuError(
+            "recordings submitted together go to the graphics queue, and these record for the \
+             compute queue"
+                .into(),
+        ));
+    }
     let submitted = unsafe {
-        vulkan_device.submit_to_queue_naming_its_completion(queue, &batches, vk::Fence::null())
+        vulkan_device.submit_to_queue_beside_the_other_queues(
+            queue,
+            &batches,
+            vk::Fence::null(),
+            WhatASubmissionUses::NotedOnEachResource {
+                used_before_by: &HostVulkanQueueSubmissionsSnapshot::default(),
+            },
+        )
     };
     match submitted {
         Ok(submitted) => {

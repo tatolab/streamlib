@@ -67,3 +67,23 @@ fn one_helpers_rewrite_ending_leaves_anothers_under_way() {
     drop(another);
     assert!(!buffer.is_being_rewritten());
 }
+
+/// A submission reads the batches binding the buffers it holds through what it
+/// holds: one batch's snapshot covers them all, and there is none before any.
+///
+/// Fail-without-fix: read them through the buffer, and the thread waits for a
+/// lock it holds itself.
+#[test]
+fn a_submission_holding_rewrites_back_sees_the_batches_binding_the_buffers() {
+    let (bound, unbound) = (
+        BatchesAndRewritesOfABuffer::default(),
+        BatchesAndRewritesOfABuffer::default(),
+    );
+    let batch = GpuQueueSubmissionsSnapshot::default();
+    note_bound_by(&bound, batch);
+
+    let none_bound = hold_rewrites_back_while_submitting([&unbound]).batches_binding_them();
+    assert_eq!(none_bound, None);
+    let one_bound = hold_rewrites_back_while_submitting([&unbound, &bound]).batches_binding_them();
+    assert_eq!(one_bound, Some(batch));
+}

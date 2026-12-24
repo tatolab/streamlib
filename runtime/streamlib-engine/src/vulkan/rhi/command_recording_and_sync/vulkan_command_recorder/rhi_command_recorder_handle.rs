@@ -38,6 +38,16 @@ impl RhiCommandRecorder {
         Ok(Self::from_inner(inner))
     }
 
+    /// A recorder that submits to the compute queue; `None` on a device with
+    /// no compute queue beside the graphics one.
+    pub(crate) fn on_the_compute_queue(
+        vulkan_device: &Arc<HostVulkanDevice>,
+        label: &str,
+    ) -> Option<Result<Self>> {
+        RhiCommandRecorderInner::on_the_compute_queue(vulkan_device, label)
+            .map(|recorder| recorder.map(Self::from_inner))
+    }
+
     /// Internal helper: leak a `Box<RhiCommandRecorderInner>` as the
     /// opaque handle.
     pub(crate) fn from_inner(inner: RhiCommandRecorderInner) -> Self {

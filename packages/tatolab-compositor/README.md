@@ -2,8 +2,8 @@
 
 Video compositing nodes, built the way a third party builds one: an ordinary
 Python package that depends on `tatolab-sdk` and on no engine crate. Its GPU
-work is one compute kernel built through `create_compute_kernel`, the surface
-every node is handed.
+work is one compute kernel built through `create_compute_kernel` and run through
+`frame_program`, the surface every node is handed.
 
 - `AlphaOverCompositor` layers `layer_0` to `layer_7` back to front onto
   transparent black, in premultiplied alpha, and publishes the composite on
@@ -13,9 +13,11 @@ every node is handed.
   - Config: `width` and `height` of the canvas, and `layers`, where entry N
     places `layer_N` with `x`, `y` and `opacity`. A layer with no entry sits at
     0,0 at full opacity. Layers are drawn at their own size, never scaled.
-  - Each arriving frame is copied by the engine into a texture the node owns,
-    so a held layer never holds its producer's frame. Input frames must be
-    single-plane RGBA the engine copy accepts.
+  - Each layer's frame is sampled as its producer wrote it, so a layer holds one
+    of its producer's frames until a newer one arrives. A frame of a node on
+    another rate that the GPU still writes is not waited for: the composite reads
+    the layer's frame before it. Input frames must be 8-bit RGBA from a pooled
+    output.
 
 A lower third over a camera is three nodes:
 

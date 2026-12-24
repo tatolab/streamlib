@@ -31,7 +31,7 @@ fn a_helpers_texture_and_image_carry_timeline_edges_exactly_where_the_device_exp
     use crate::core::rhi::TextureFormat;
 
     let Ok(gpu) = GpuContext::init_for_platform_sync() else {
-        tracing::warn!("no GPU device — skipping");
+        println!("no GPU device — skipping");
         return;
     };
     let device_exports_a_timeline = gpu.gpu_capabilities().supports_semaphore_export;
@@ -153,7 +153,7 @@ fn a_helpers_render_target_texture_registers_the_flavor_its_device_can_carry() {
     const VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT: u32 = 0x10;
 
     let Ok(gpu) = GpuContext::init_for_platform_sync() else {
-        tracing::warn!("no GPU device — skipping");
+        println!("no GPU device — skipping");
         return;
     };
     let device_exports_dma_buf = gpu.gpu_capabilities().supports_dma_buf_export;
@@ -236,7 +236,7 @@ fn a_texture_no_opaque_fd_image_can_carry_is_refused_at_the_acquisition_where_dm
     use crate::core::rhi::TextureFormat;
 
     let Ok(gpu) = GpuContext::init_for_platform_sync() else {
-        tracing::warn!("no GPU device — skipping");
+        println!("no GPU device — skipping");
         return;
     };
     if gpu.gpu_capabilities().supports_dma_buf_export {

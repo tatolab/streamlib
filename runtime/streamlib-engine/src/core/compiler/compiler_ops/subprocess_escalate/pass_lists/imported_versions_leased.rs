@@ -85,6 +85,9 @@ impl VersionsNotedOfTheLatestTick {
 #[derive(Clone)]
 pub(super) struct ImportedVersionNamedByOneSlot {
     named: FrameProgramDeltaImportedSlot,
+    /// The number of the message that brought the helper the frame, as the
+    /// delta naming it last says; 0 where none did.
+    pub(super) brought_by_message: u64,
     pub(super) surface_id: String,
     pub(super) lease: ImportedVersionLease,
     /// The extent of the frame where a slot of a texture samples a copy of it,
@@ -136,11 +139,18 @@ impl ImportedVersionsLeasedByEachSlot {
         sandbox: &GpuContextLimitedAccess,
         import: usize,
         named: FrameProgramDeltaImportedSlot,
+        brought_by_message: u64,
         expected: &ResourceKnownAtDeclaration,
         noted: &VersionsNotedOfTheLatestTick,
     ) -> Result<ImportedVersionReadByOneSlot, FrameProgramTickRefusal> {
-        let picked = match self.version_read_unless_retired(sandbox, import, named, expected, noted)
-        {
+        let picked = match self.version_read_unless_retired(
+            sandbox,
+            import,
+            named,
+            brought_by_message,
+            expected,
+            noted,
+        ) {
             Err(FrameProgramTickRefusal::ImportedFrameRetired)
                 if may_read_the_version_before(sandbox, named) =>
             {
@@ -200,6 +210,7 @@ impl ImportedVersionsLeasedByEachSlot {
         sandbox: &GpuContextLimitedAccess,
         import: usize,
         named: FrameProgramDeltaImportedSlot,
+        brought_by_message: u64,
         expected: &ResourceKnownAtDeclaration,
         noted: &VersionsNotedOfTheLatestTick,
     ) -> Result<ImportedVersionReadByOneSlot, FrameProgramTickRefusal> {
@@ -215,7 +226,10 @@ impl ImportedVersionsLeasedByEachSlot {
                 Some(version)
                     if frame_id_still_published(sandbox, named)? == version.surface_id =>
                 {
-                    Ok(version.clone())
+                    Ok(ImportedVersionNamedByOneSlot {
+                        brought_by_message,
+                        ..version.clone()
+                    })
                 }
                 Some(_) => Err(FrameProgramTickRefusal::ImportedFrameRetired),
                 None => {
@@ -229,6 +243,7 @@ impl ImportedVersionsLeasedByEachSlot {
                     }
                     Ok(ImportedVersionNamedByOneSlot {
                         named,
+                        brought_by_message,
                         surface_id,
                         lease: Arc::new(claim),
                         sampled_from_a_copy_of,
@@ -347,15 +362,12 @@ fn version_still_awaited<'leased>(
 }
 
 /// The completion of the latest write submitted to the frame `surface_id`, or
-/// reserved past it, while the GPU has yet to reach it, read without blocking; `None` for a
-/// frame with nothing submitted or no completion timeline, whose writer waited
-/// for it. A timeline that can't be read holds no tick back: the tick's own
-/// submission meets the failure.
-fn writes_the_gpu_has_not_completed(
-    sandbox: &GpuContextLimitedAccess,
+/// reserved past it; `None` for a frame with nothing submitted or no
+/// completion timeline, whose writer waited for it.
+pub(super) fn latest_write_of_the_frame(
+    host_gpu_context: &GpuContext,
     surface_id: &str,
 ) -> Option<SurfaceCompletionSignaled> {
-    let host_gpu_context = sandbox.host_inner();
     let completion_timeline =
         match host_gpu_context.producer_registered_texture_for_surface_id(surface_id) {
             Some(registration) => registration.completion_timeline().cloned(),
@@ -364,11 +376,21 @@ fn writes_the_gpu_has_not_completed(
                 .and_then(|buffer| buffer.completion_timeline().cloned()),
         }?;
     let value = completion_timeline.latest_write_submitted_or_reserved()?;
-    let its_writes = SurfaceCompletionSignaled {
+    Some(SurfaceCompletionSignaled {
         completion_timeline,
         value,
-    };
-    (!is_complete(&its_writes)).then_some(its_writes)
+    })
+}
+
+/// [`latest_write_of_the_frame`] while the GPU has yet to reach it, read
+/// without blocking. A timeline that can't be read holds no tick back: the
+/// tick's own submission meets the failure.
+fn writes_the_gpu_has_not_completed(
+    sandbox: &GpuContextLimitedAccess,
+    surface_id: &str,
+) -> Option<SurfaceCompletionSignaled> {
+    latest_write_of_the_frame(sandbox.host_inner(), surface_id)
+        .filter(|its_writes| !is_complete(its_writes))
 }
 
 /// Whether the GPU has reached `completion`, a timeline that can't be read

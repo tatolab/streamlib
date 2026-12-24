@@ -390,7 +390,7 @@ mod tests {
     #[test]
     fn forgetting_one_buffer_keeps_every_other_buffer_under_its_own_pool_id() {
         let Ok(device) = HostVulkanDevice::new() else {
-            tracing::warn!("no Vulkan device, so the pool forget test skips");
+            println!("no Vulkan device, so the pool forget test skips");
             return;
         };
         let mut pool =

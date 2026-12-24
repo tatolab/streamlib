@@ -15,6 +15,7 @@ use crate::python_helper_project_clock::{
 use crate::python_module_host_table::module_host_table_capsule_lending;
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
+use super::background_work_reports::BackgroundWorkReports;
 use super::gpu_context::{PythonGpuContextFullAccess, PythonGpuContextLimitedAccess};
 use super::link_data_access::{PythonLinkInputDataReader, PythonLinkOutputDataWriter};
 use super::store_scoped_to_this_node::PythonStoreScopedToThisNode;
@@ -224,6 +225,8 @@ pub(crate) struct PythonRuntimeContextFullAccess {
     contents_report: NodeContentsReportShared,
     /// Shared with the limited-access view derived from this one.
     contents_editor: NodeContentsEditorShared,
+    /// Shared with the limited-access view derived from this one.
+    background_work_reports: Arc<BackgroundWorkReports>,
 }
 
 /// The context a helper process hands its own node's privileged hooks.
@@ -319,6 +322,9 @@ pub(crate) fn open_runtime_context_full_access_for_helper_process(
         not_ready_report: NodeNotReadyReportShared::default(),
         contents_report: NodeContentsReportShared::default(),
         contents_editor: NodeContentsEditorShared::default(),
+        background_work_reports: BackgroundWorkReports::told_through(
+            escalate_request_to_parent.map(|requester| requester.clone().unbind()),
+        ),
     })
 }
 
@@ -350,6 +356,7 @@ pub(crate) fn limited_access_view_of_runtime_context_for_helper_process(
         not_ready_report: Arc::clone(&full_access_context.not_ready_report),
         contents_report: Arc::clone(&full_access_context.contents_report),
         contents_editor: Arc::clone(&full_access_context.contents_editor),
+        background_work_reports: Arc::clone(&full_access_context.background_work_reports),
     }
 }
 
@@ -544,6 +551,38 @@ impl PythonRuntimeContextFullAccess {
         record_a_node_timing(python, &self.link_data_access, name, milliseconds)
     }
 
+    /// Report the work `name` names under way in the background while the node runs, `share_done`
+    /// of it done from 0 to 1, or `None` where the node can't tell.
+    #[pyo3(signature = (name, *, share_done = None))]
+    fn report_background_work(
+        &self,
+        python: Python<'_>,
+        name: &str,
+        share_done: Option<f64>,
+    ) -> PyResult<()> {
+        self.background_work_reports
+            .report(python, |work| work.report_under_way(name, share_done))
+    }
+
+    /// Report the background work `name` names done.
+    #[pyo3(signature = (name))]
+    fn report_background_work_done(&self, python: Python<'_>, name: &str) -> PyResult<()> {
+        self.background_work_reports
+            .report(python, |work| work.report_done(name))
+    }
+
+    /// Report the background work `name` names failed, for `reason`.
+    #[pyo3(signature = (name, reason))]
+    fn report_background_work_failed(
+        &self,
+        python: Python<'_>,
+        name: &str,
+        reason: &str,
+    ) -> PyResult<()> {
+        self.background_work_reports
+            .report(python, |work| work.report_failed(name, reason))
+    }
+
     /// Report what the node holds inside it, such as a scene's prims: a list of rows, each
     /// `{"path": "/World/Chair", "kind": "Xform", "properties": {"translate": [1, 0, 0]}}`,
     /// parents before their children. The graph shows them on the node until the next report;
@@ -617,6 +656,8 @@ pub(crate) struct PythonRuntimeContextLimitedAccess {
     contents_report: NodeContentsReportShared,
     /// Shared with the full-access view this one was derived from.
     contents_editor: NodeContentsEditorShared,
+    /// Shared with the full-access view this one was derived from.
+    background_work_reports: Arc<BackgroundWorkReports>,
 }
 
 #[pymethods]
@@ -729,6 +770,38 @@ impl PythonRuntimeContextLimitedAccess {
     #[pyo3(signature = (name, milliseconds))]
     fn report_timing(&self, python: Python<'_>, name: &str, milliseconds: f64) -> PyResult<()> {
         record_a_node_timing(python, &self.link_data_access, name, milliseconds)
+    }
+
+    /// Report the work `name` names under way in the background while the node runs, `share_done`
+    /// of it done from 0 to 1, or `None` where the node can't tell.
+    #[pyo3(signature = (name, *, share_done = None))]
+    fn report_background_work(
+        &self,
+        python: Python<'_>,
+        name: &str,
+        share_done: Option<f64>,
+    ) -> PyResult<()> {
+        self.background_work_reports
+            .report(python, |work| work.report_under_way(name, share_done))
+    }
+
+    /// Report the background work `name` names done.
+    #[pyo3(signature = (name))]
+    fn report_background_work_done(&self, python: Python<'_>, name: &str) -> PyResult<()> {
+        self.background_work_reports
+            .report(python, |work| work.report_done(name))
+    }
+
+    /// Report the background work `name` names failed, for `reason`.
+    #[pyo3(signature = (name, reason))]
+    fn report_background_work_failed(
+        &self,
+        python: Python<'_>,
+        name: &str,
+        reason: &str,
+    ) -> PyResult<()> {
+        self.background_work_reports
+            .report(python, |work| work.report_failed(name, reason))
     }
 
     /// Report what the node holds inside it, such as a scene's prims: a list of rows, each

@@ -84,6 +84,7 @@ fn rendered(resolution: &GraphSnapshotWithGraphOnlyNodesResolved) -> GraphRespon
         display_name: None,
         project_id: None,
         clock: Default::default(),
+        graphics_frames_in_flight: Default::default(),
         project_root: false,
         comps_that_do_not_read: Vec::new(),
         condition: None,

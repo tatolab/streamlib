@@ -8,9 +8,11 @@ it does not play."""
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import tatolab.scene.scene_render
 import tatolab.scene.scene_render_timings
 from scene_render_stand_ins import A_ROOM_WITH_A_FLOOR_USDA, PassListStandIn, ValueInput, a_scene_render
 from tatolab.scene import SceneState
@@ -177,3 +179,27 @@ def test_a_frame_of_more_passes_than_the_engine_times_records_its_whole_gpu_time
 
     assert "gpu_ms" not in frames_logged[0]
     assert frames_logged[1]["gpu_ms"] == PassListStandIn.GPU_EXECUTION_MS, "not the sum of the passes timed"
+
+
+def test_a_frame_two_earlier_frames_times_arrive_with_records_both(
+    tmp_path: Path, frames_logged: "list[dict[str, Any]]", monkeypatch: pytest.MonkeyPatch
+):
+    passes_drawn_of_a_frame = tatolab.scene.scene_render.passes_drawn_of_a_frame
+
+    def with_an_older_frames_times(frame: Any, *arguments: Any) -> Any:
+        frame.gpu_times_of_completed_ticks = [
+            SimpleNamespace(gpu_time_of_each_pass=[("one", 3.0), ("two", 1.0)], passes_without_a_time=0, gpu_execution_ms=4.5),
+            *frame.gpu_times_of_completed_ticks,
+        ]
+        return passes_drawn_of_a_frame(frame, *arguments)
+
+    each_frame, ctx, states, _, _ = a_scene_render(record_each_frame=ValueInput(True))
+    states.waiting.append(SceneState(str(a_room_seen_through(tmp_path, ""))))
+    each_frame(ctx)
+    monkeypatch.setattr(tatolab.scene.scene_render, "passes_drawn_of_a_frame", with_an_older_frames_times)
+    each_frame(ctx)
+
+    first, second = frames_logged
+    assert "gpu_ms_of_the_frames_before_the_latest" not in first
+    assert second["gpu_ms_of_the_frames_before_the_latest"] == [4.0]
+    assert second["gpu_ms"] % PassListStandIn.DRAW_MS == 0.0, "the latest frame's own"

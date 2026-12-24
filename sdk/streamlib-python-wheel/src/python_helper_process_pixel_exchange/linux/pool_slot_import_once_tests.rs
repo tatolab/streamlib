@@ -21,9 +21,7 @@ fn two_stamped_pool_slots(host_device: &Arc<HostVulkanDevice>) -> Option<[(Pixel
             match HostVulkanBuffer::new_opaque_fd_export(host_device, PIXEL_BUFFER_BYTE_SIZE) {
                 Ok(exported) => exported,
                 Err(unavailable) => {
-                    tracing::warn!(
-                        "skipping: no OPAQUE_FD buffer export on this device ({unavailable})"
-                    );
+                    println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
                     return None;
                 }
             };
@@ -78,7 +76,7 @@ fn five_frames_over_a_two_slot_pool_import_each_slot_once() {
     let host_device = match HostVulkanDevice::new() {
         Ok(host_device) => host_device,
         Err(unavailable) => {
-            tracing::warn!("skipping: no host Vulkan device ({unavailable})");
+            println!("skipping: no host Vulkan device ({unavailable})");
             return;
         }
     };
@@ -237,7 +235,7 @@ fn five_texture_frames_over_a_two_slot_pool_import_each_slot_once() {
     let host_device = match HostVulkanDevice::new() {
         Ok(host_device) => host_device,
         Err(unavailable) => {
-            tracing::warn!("skipping: no host Vulkan device ({unavailable})");
+            println!("skipping: no host Vulkan device ({unavailable})");
             return;
         }
     };
@@ -248,9 +246,7 @@ fn five_texture_frames_over_a_two_slot_pool_import_each_slot_once() {
         match HostVulkanTexture::new_opaque_fd_export(&host_device, &descriptor) {
             Ok(exported) => textures.push(Texture::from_vulkan(exported)),
             Err(unavailable) => {
-                tracing::warn!(
-                    "skipping: no OPAQUE_FD image export on this device ({unavailable})"
-                );
+                println!("skipping: no OPAQUE_FD image export on this device ({unavailable})");
                 return;
             }
         }
@@ -303,7 +299,7 @@ fn five_storage_buffer_frames_over_a_two_slot_pool_import_each_slot_once() {
     let host_device = match HostVulkanDevice::new() {
         Ok(host_device) => host_device,
         Err(unavailable) => {
-            tracing::warn!("skipping: no host Vulkan device ({unavailable})");
+            println!("skipping: no host Vulkan device ({unavailable})");
             return;
         }
     };
@@ -319,7 +315,7 @@ fn five_storage_buffer_frames_over_a_two_slot_pool_import_each_slot_once() {
                 storage_buffers.push(Buffer::from_host_vulkan_buffer(Arc::new(exported)))
             }
             Err(unavailable) => {
-                tracing::warn!(
+                println!(
                     "skipping: no DEVICE_LOCAL OPAQUE_FD export on this device ({unavailable})"
                 );
                 return;

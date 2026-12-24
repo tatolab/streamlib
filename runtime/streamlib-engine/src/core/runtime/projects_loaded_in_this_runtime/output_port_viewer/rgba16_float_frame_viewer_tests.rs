@@ -189,7 +189,7 @@ fn a_viewer_of_an_rgba16_float_output_reads_its_frames_by_cpu_and_by_display_imp
     {
         Ok(gpu) => gpu,
         Err(unavailable) => {
-            tracing::warn!("skipping: no engine GPU context ({unavailable})");
+            println!("skipping: no engine GPU context ({unavailable})");
             return;
         }
     };

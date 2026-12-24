@@ -120,6 +120,7 @@ impl AHelperCopyingOutOfAPixelBuffer {
             reads_of_this_helpers_lists: Arc::clone(
                 &self.client.pixel_buffer_reads_of_this_helpers_lists,
             ),
+            gpu_pool_claim_tables: Arc::clone(&self.client.gpu_pool_claim_tables),
             escalate_request_to_parent: self.parent.clone_ref(python),
         }
         .wait_for_the_reads_of(python, PIXEL_BUFFER)
@@ -490,4 +491,32 @@ fn an_empty_list_named_completed_by_its_own_reply_ends_no_read_let_go_of() {
             "{surface_id} may still be read"
         );
     }
+}
+
+/// A run no answer named the reads of, noted while a write waits for another
+/// such run, is waited for by the next write.
+///
+/// Red with both noted as one batch: the first wait ends the second run's reads
+/// too, and the next write goes ahead while the GPU may still copy.
+#[test]
+fn a_second_unanswered_run_noted_during_a_wait_is_still_waited_for() {
+    let reads = PixelBufferReadsOfThisHelpersLists::default();
+    let an_unanswered_run = || {
+        reads.note_a_run_no_answer_named_the_reads_of(
+            FrameProgramWorker,
+            vec![PIXEL_BUFFER.to_string()],
+        );
+    };
+    an_unanswered_run();
+    let waited_for = reads
+        .batches_that_may_still_read(PIXEL_BUFFER)
+        .expect("the first run may read it");
+    an_unanswered_run();
+    reads.note_the_reads_waited_for(PIXEL_BUFFER, waited_for);
+
+    let still_read = reads
+        .batches_that_may_still_read(PIXEL_BUFFER)
+        .expect("the second run may still read it");
+    reads.note_the_reads_waited_for(PIXEL_BUFFER, still_read);
+    assert!(reads.batches_that_may_still_read(PIXEL_BUFFER).is_none());
 }

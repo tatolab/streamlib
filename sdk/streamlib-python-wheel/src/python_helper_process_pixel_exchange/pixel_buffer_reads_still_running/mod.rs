@@ -19,14 +19,16 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+use streamlib_gpu_frame_import_client::GpuPoolClaimTablesOfThisImporter;
 
 use super::escalate_round_trip_waiting_on_the_gpu_to_parent;
 
-/// The batch noted for a one-shot list or a tick that may run, or have run, on
-/// the GPU though no answer named what it reads, nor the number it ran under:
-/// past every batch the engine numbers, so no answer names it or one past it
-/// completed, and only a wait ends it.
-const THE_BATCH_OF_A_RUN_NO_ANSWER_NAMED_THE_READS_OF: u64 = u64::MAX;
+/// The first batch noted for a one-shot list or a tick that may run, or have
+/// run, on the GPU though no answer named what it reads, nor the number it ran
+/// under: past every batch the engine numbers, so no answer names it or one
+/// past it completed, and only a wait ends it. Each such run after it is noted
+/// one further, so a wait asked before it ends none of its reads.
+const THE_FIRST_BATCH_OF_A_RUN_NO_ANSWER_NAMED_THE_READS_OF: u64 = 1 << 63;
 
 /// The pixel buffers a helper keeps the batches reading each of, at most: a
 /// queue writing no timestamps never says that a program's batch completed.
@@ -120,6 +122,8 @@ struct ReadsStillRunning {
     batches_reading_each_pixel_buffer: HashMap<String, LatestBatchOfEachThread>,
     /// The latest batches whose pixel buffers were let go of.
     let_go_of: LatestBatchOfEachThread,
+    /// The runs noted so far that no answer named the reads of.
+    runs_no_answer_named_the_reads_of: u64,
 }
 
 impl ReadsStillRunning {
@@ -201,9 +205,15 @@ impl PixelBufferReadsOfThisHelpersLists {
         thread: EngineThreadRunningABatch,
         surface_ids: Vec<String>,
     ) {
+        let runs_before_it = {
+            let mut reads = self.reads.lock();
+            let runs_before_it = reads.runs_no_answer_named_the_reads_of;
+            reads.runs_no_answer_named_the_reads_of += 1;
+            runs_before_it
+        };
         self.note_an_answer(
             thread,
-            Some(THE_BATCH_OF_A_RUN_NO_ANSWER_NAMED_THE_READS_OF),
+            Some(THE_FIRST_BATCH_OF_A_RUN_NO_ANSWER_NAMED_THE_READS_OF + runs_before_it),
             [],
             surface_ids,
         );
@@ -245,6 +255,7 @@ impl PixelBufferReadsOfThisHelpersLists {
 /// write, for the GPU's reads of it this helper's lists left running.
 pub(crate) struct HelperPixelBufferWritesWaitForTheGpuReads {
     pub(super) reads_of_this_helpers_lists: Arc<PixelBufferReadsOfThisHelpersLists>,
+    pub(super) gpu_pool_claim_tables: Arc<GpuPoolClaimTablesOfThisImporter>,
     pub(super) escalate_request_to_parent: Py<PyAny>,
 }
 
@@ -252,12 +263,15 @@ impl HelperPixelBufferWritesWaitForTheGpuReads {
     /// Return once no list of this helper still copies out of the pixel
     /// buffer `surface_id` on the GPU: at once, asking nothing, where every
     /// list that may have is named completed; otherwise once the engine answers
-    /// `wait_for_the_gpu_reads_of_a_pixel_buffer`, whose refusal raises.
+    /// `wait_for_the_gpu_reads_of_a_pixel_buffer`, whose refusal raises. The
+    /// pixel buffer holds what no message brought from here on.
     pub(crate) fn wait_for_the_reads_of(
         &self,
         python: Python<'_>,
         surface_id: &str,
     ) -> PyResult<()> {
+        self.gpu_pool_claim_tables
+            .note_a_brought_frame_is_written_here(surface_id);
         let Some(may_still_read) = self
             .reads_of_this_helpers_lists
             .batches_that_may_still_read(surface_id)

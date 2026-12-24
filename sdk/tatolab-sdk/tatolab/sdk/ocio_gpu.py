@@ -34,6 +34,7 @@ import numpy
 
 from . import log
 from ._frame_program_refused import FrameProgramRefused
+from ._pictures_named_for_one_import import PicturesNamedForOneImport
 from .color_info import ColorInfo
 from .color_config import the_color_space_a_view_writes
 from .image_frame import TextureToWrite
@@ -364,12 +365,11 @@ class OcioGpuTransform:
         set it, and the next `draw_arguments` carries the new value."""
         return self._description.getDynamicProperty(kind)
 
-    def draw_arguments(
-        self, picture: Any, target: Any, extent: "tuple[int, int]", strength: float = 1.0
-    ) -> "dict[str, Any]":
+    def draw_arguments(self, picture: Any, target: Any, extent: Any, strength: float = 1.0) -> "dict[str, Any]":
         """The arguments the kernel's draw takes to draw `picture` transformed into `target`,
-        with the dynamic properties' values as they are now, mixed by `strength` when the kernel
-        was made `with_strength`."""
+        `extent` its width and height or a frame program's extent rule, with the dynamic
+        properties' values as they are now, mixed by `strength` when the kernel was made
+        `with_strength`."""
         return _draw_arguments(self._description, self.shader, self._tables, picture, target, extent, strength)
 
     def close(self) -> None:
@@ -677,13 +677,7 @@ class TransformsDrawnFromTheFrame:
         self._program: Any = None
         self._picture_imported: Any = None
         self._declared_for: "tuple[RequestedOcioTransform, str, Any] | None" = None
-        # The timestamp of each picture the program was named since the one it read last, itself
-        # among them, by its surface id, oldest first.
-        self._timestamps_ns_named: "dict[str, int]" = {}
-        # The picture the program read last, by its surface id.
-        self._read_last: "str | None" = None
-        # The newest picture named, held while the program has not read it.
-        self._named_and_not_read: Any = None
+        self._pictures = PicturesNamedForOneImport()
 
     def report_why_nothing_is_handed_on(self, frame_ctx: Any, why: "str | None") -> None:
         """Say `why` the node hands nothing on, or that it does again with `None`, once each time
@@ -743,13 +737,9 @@ class TransformsDrawnFromTheFrame:
         return kept
 
     def _frame_to_draw(self, newest: Any) -> Any:
-        """The picture a run draws: `newest`, the one it read from its input, or where nothing
-        newer arrived, the one named before that the program did not read, the GPU having yet to
-        finish it or the frame having been dropped; `None` with neither."""
-        if newest is not None:
-            self._named_and_not_read = None
-            return newest
-        return self._named_and_not_read
+        """The picture a run draws, `newest` being the one it read from its input: what
+        `PicturesNamedForOneImport.picture_to_name` answers."""
+        return self._pictures.picture_to_name(newest)
 
     def draw_through_the_display_view(
         self,
@@ -844,41 +834,22 @@ class TransformsDrawnFromTheFrame:
         extent = (frame.width, frame.height)
         if not self._is_declared_for(transform, frame.format, output_ring):
             self._declare(transform, frame.format, output_ring, extent)
-        # Taken out first, so a slot its pool reuses is named last again.
-        self._timestamps_ns_named.pop(frame.surface_id, None)
-        self._timestamps_ns_named[frame.surface_id] = frame.timestamp_ns
-        self._named_and_not_read = frame
         try:
             with program.frame() as this_frame:
                 this_frame.set_extent(*extent)
-                this_frame.import_frame(self._picture_imported, frame.surface_id)
+                self._pictures.name(this_frame, self._picture_imported, frame)
         except Exception as failure:
-            # Naming a picture the program cannot take again would fail every run. A frame dropped
-            # at the frames-in-flight budget is no `Exception`, so its picture is named again.
-            self._named_and_not_read = None
+            self._pictures.the_frame_failed()
             if isinstance(failure, FrameProgramRefused):
                 # A program the engine invalidated is refused every frame until it is declared again.
                 self._declared_for = None
             raise
-        named = frame.surface_id
-        says_what_it_read = getattr(this_frame, "surface_id_read_by", None)
-        read = named if says_what_it_read is None else says_what_it_read(self._picture_imported)
-        if read is None:
-            self._named_and_not_read = None
-            raise RuntimeError("a frame that ran read no picture for its import")
-        if read == named:
-            self._named_and_not_read = None
-        is_read_again = read != named and read == self._read_last
-        self._read_last = read
-        for earlier in list(self._timestamps_ns_named):
-            if earlier == read:
-                break
-            del self._timestamps_ns_named[earlier]
+        read = self._pictures.picture_read_by(this_frame, self._picture_imported)
         for completed in this_frame.gpu_times_of_completed_ticks:
             frame_ctx.report_timing(
                 self.timing, sum(milliseconds for _, milliseconds in completed.gpu_time_of_each_pass)
             )
-        return None if is_read_again else (program.exported(output_ring), self._timestamps_ns_named[read])
+        return None if read.is_read_again else (program.exported(output_ring), read.timestamp_ns)
 
     def _is_declared_for(self, transform: RequestedOcioTransform, picture_format: str, output_ring: Any) -> bool:
         if self._declared_for is None:

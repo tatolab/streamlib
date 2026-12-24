@@ -116,6 +116,10 @@ from ._frame_program_refused import FrameProgramRefused as FrameProgramRefused
 from ._pass_list_protocol import PassListGpuTimes as PassListGpuTimes
 from ._pass_list_protocol import PassList as PassList
 from ._pass_list_protocol import PassListTexture as PassListTexture
+from ._pictures_named_for_one_import import PictureRead as PictureRead
+from ._pictures_named_for_one_import import (
+    PicturesNamedForOneImport as PicturesNamedForOneImport,
+)
 from ._gpu_protocols import GraphicsKernel as GraphicsKernel
 from ._gpu_surface_protocols import IOSurfaceMachPortExport as IOSurfaceMachPortExport
 from ._gpu_surface_protocols import OpaqueFdAllocationExport as OpaqueFdAllocationExport
@@ -319,6 +323,8 @@ __all__ = [
     "PassList",
     "PassListGpuTimes",
     "PassListTexture",
+    "PictureRead",
+    "PicturesNamedForOneImport",
     "PixelAccessToOneClaimedSurface",
     "PreviousValue",
     "PortPayloadBorrow",

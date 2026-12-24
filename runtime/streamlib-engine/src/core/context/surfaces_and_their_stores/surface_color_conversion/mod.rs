@@ -356,9 +356,11 @@ impl SurfaceColorConversionSession {
                 )
             },
             || {
-                destination.note_the_access_left(TextureAccessLeft::visible_to_every_later_command(
-                    VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
-                ))
+                destination.note_the_access_a_write_left(
+                    TextureAccessLeft::visible_to_every_later_command(
+                        VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
+                    ),
+                )
             },
         )?;
         Ok(TextureSettledByAConversion::written(

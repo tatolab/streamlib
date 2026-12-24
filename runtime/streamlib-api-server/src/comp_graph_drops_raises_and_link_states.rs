@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 pub(crate) const COMP_GRAPH_DROPS_RAISES_AND_LINK_STATES_SAMPLED_EVERY: Duration =
     Duration::from_millis(500);
 
-/// The drops, raises, contents and link states `graph` renders for one comp, keyed by node and
+/// The drops, raises, contents, background work and link states `graph` renders for one comp, keyed by node and
 /// link id.
 pub(crate) fn the_drops_raises_and_link_states_of_a_comp_graph(comp_graph: &Value) -> Value {
     let mut nodes = Map::new();
@@ -33,6 +33,7 @@ pub(crate) fn the_drops_raises_and_link_states_of_a_comp_graph(comp_graph: &Valu
                 components["process_raising_because"],
                 components["not_ready_because"],
                 components["contents"],
+                components["background_work"],
             ]),
         );
     }
@@ -128,7 +129,7 @@ mod tests {
     }
 
     /// A new drop count, a new raise, a node reporting itself not ready, a node reporting other
-    /// contents and a new link state each change the sample; a written count, which grows with
+    /// contents or background work and a new link state each change the sample; a written count, which grows with
     /// every bag, does not.
     ///
     /// Mental-revert: sampling `written_bags_by_output_port` sends a change on every sample of a
@@ -158,8 +159,12 @@ mod tests {
             the_drops_raises_and_link_states_of_a_comp_graph(&holding_an_armchair),
             "a renamed prim changes the sample"
         );
+        let mut working_in_the_background = running.clone();
+        working_in_the_background["nodes"][0]["components"]["background_work"] =
+            json!([{ "name": "Downloading room.usdz", "state": "under_way" }]);
         for changed in [
             not_ready,
+            working_in_the_background,
             holding_a_chair,
             comp_graph(4, Value::Null, "wired"),
             comp_graph(0, json!("ValueError: every must be odd"), "wired"),

@@ -316,7 +316,7 @@ mod tests {
         match crate::consumer_vulkan_device::consumer_vulkan_device_on_the_first_device_the_loader_enumerates() {
             Ok(device) => Some(Arc::new(device)),
             Err(unavailable) => {
-                tracing::info!("Skipping test — ConsumerVulkanDevice unavailable: {unavailable}");
+                println!("Skipping test — ConsumerVulkanDevice unavailable: {unavailable}");
                 None
             }
         }

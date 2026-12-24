@@ -28,10 +28,10 @@ pub(crate) enum HostVulkanSubmissionQueue {
 }
 
 impl HostVulkanSubmissionQueue {
-    pub(super) const COUNT: usize = 3;
+    pub(crate) const COUNT: usize = 3;
     const ALL: [Self; Self::COUNT] = [Self::Graphics, Self::Transfer, Self::Compute];
 
-    fn index(self) -> usize {
+    pub(crate) fn index(self) -> usize {
         self as usize
     }
 }
@@ -97,6 +97,20 @@ impl HostVulkanQueueSubmissionsSnapshot {
         } else {
             *self
         }
+    }
+
+    /// The value the snapshot names on `queue`.
+    pub(crate) fn latest_submitted_value_on(&self, queue: HostVulkanSubmissionQueue) -> u64 {
+        self.latest_submitted_value_per_queue[queue.index()]
+    }
+
+    /// The snapshot naming what this one does on the compute queue alone.
+    pub(crate) fn on_the_compute_queue_alone(&self) -> Self {
+        let mut on_the_compute_queue = Self::default();
+        let compute = HostVulkanSubmissionQueue::Compute.index();
+        on_the_compute_queue.latest_submitted_value_per_queue[compute] =
+            self.latest_submitted_value_per_queue[compute];
+        on_the_compute_queue
     }
 
     /// The later of the two snapshots on every queue.
@@ -270,6 +284,31 @@ impl HostVulkanQueueSubmissionCompletionTimelines {
         }
     }
 
+    /// The waits that hold a submission to `waiting_queue` back until every
+    /// submission `snapshot` names on another queue has completed. One that
+    /// already has is waited for too: the wait is what makes its writes visible
+    /// on `waiting_queue`. What `waiting_queue` was handed before is ahead of
+    /// the submission on it in any case.
+    pub(crate) fn waits_for_the_other_queues_submissions(
+        &self,
+        waiting_queue: HostVulkanSubmissionQueue,
+        snapshot: &HostVulkanQueueSubmissionsSnapshot,
+    ) -> Vec<vk::SemaphoreSubmitInfo> {
+        HostVulkanSubmissionQueue::ALL
+            .into_iter()
+            .map(|queue| (queue, snapshot.latest_submitted_value_on(queue)))
+            .filter(|(queue, value)| *queue != waiting_queue && *value != 0)
+            .map(|(queue, value)| {
+                let timeline = &self.timeline_per_queue[queue.index()].timeline_semaphore;
+                vk::SemaphoreSubmitInfo::builder()
+                    .semaphore(timeline.semaphore())
+                    .value(value)
+                    .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+                    .build()
+            })
+            .collect()
+    }
+
     /// Whether every submission the snapshot names has completed, without
     /// blocking.
     pub(crate) fn every_submission_in_snapshot_has_completed(
@@ -349,7 +388,7 @@ mod tests {
         match HostVulkanDevice::new() {
             Ok(device) => Some(device),
             Err(error) => {
-                tracing::warn!("skipping — no Vulkan device available: {error}");
+                println!("skipping — no Vulkan device available: {error}");
                 None
             }
         }
@@ -378,6 +417,25 @@ mod tests {
             on_the_graphics_queue(4).the_one_completing_first(&on_the_compute_queue(2)),
             on_the_graphics_queue(4)
         );
+    }
+
+    /// A submission to another queue waits for the compute queue's part of
+    /// what was submitted so far, and for nothing where it was handed nothing.
+    #[test]
+    fn a_snapshot_on_the_compute_queue_alone_names_no_other_queue() {
+        let on_every_queue = HostVulkanQueueSubmissionsSnapshot {
+            latest_submitted_value_per_queue: [7, 5, 3],
+        };
+        assert_eq!(
+            on_every_queue.on_the_compute_queue_alone(),
+            HostVulkanQueueSubmissionsSnapshot {
+                latest_submitted_value_per_queue: [0, 0, 3],
+            }
+        );
+        let beside_it = HostVulkanQueueSubmissionsSnapshot {
+            latest_submitted_value_per_queue: [7, 5, 0],
+        };
+        assert!(beside_it.on_the_compute_queue_alone().names_no_submission());
     }
 
     #[cfg_attr(

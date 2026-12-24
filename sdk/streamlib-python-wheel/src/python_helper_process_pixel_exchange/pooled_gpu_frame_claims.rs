@@ -100,6 +100,30 @@ impl HelperProcessGpuExchangeClient {
             .beat_of_the_message_that_brought(published_frame_id)
     }
 
+    /// The number of the message that last brought this helper the frame
+    /// `published_frame_id` names; `None` for a frame no message brought.
+    pub(crate) fn number_of_the_message_that_brought(
+        &self,
+        published_frame_id: &str,
+    ) -> Option<u64> {
+        self.gpu_pool_claim_tables
+            .number_of_the_message_that_brought(published_frame_id)
+    }
+
+    /// How many times this helper wrote a frame a message brought it.
+    pub(crate) fn writes_of_brought_frames(&self) -> u64 {
+        self.gpu_pool_claim_tables.writes_of_brought_frames()
+    }
+
+    /// Note that this helper has the engine write the frame `surface_id` names
+    /// in place, so it no longer holds what a message brought: said where each
+    /// such write is asked for. A write of this helper's own mapping says it as
+    /// it waits for the frame's reads.
+    pub(crate) fn note_the_engine_writes_a_brought_frame(&self, surface_id: &str) {
+        self.gpu_pool_claim_tables
+            .note_a_brought_frame_is_written_here(surface_id);
+    }
+
     /// Remember `pooled_frame`, the descriptor an acquire from this helper's
     /// own output pool answered, which its writes of the frame carry; an
     /// acquire from no pool answers none.

@@ -120,7 +120,7 @@ impl HelperCpuReadbackExport {
 ///
 /// The readback op carries its direction as a wire field, where the device
 /// pair spells each direction its own op name.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CpuReadbackCopyDirection {
     /// The frame's current pixels into the staging — what entering the CPU
     /// door always runs, a pure write included. Why it is unconditional is
@@ -425,6 +425,9 @@ impl HelperProcessGpuExchangeClient {
         surface_id: &str,
         refill_done: Option<&ConsumerVulkanTimelineSemaphore>,
     ) -> PyResult<()> {
+        if copy == DeviceExportCopy::CopyTheStagingBackIntoTheSurface {
+            self.note_the_engine_writes_a_brought_frame(surface_id);
+        }
         let op = PyDict::new(python);
         op.set_item("op", copy.escalate_op_name())?;
         op.set_item("surface_id", surface_id)?;
@@ -452,6 +455,7 @@ impl HelperProcessGpuExchangeClient {
         surface_id: &str,
         export: &HelperCpuReadbackExport,
     ) -> PyResult<()> {
+        self.note_a_readback_copy_writes_the_surface(direction, surface_id);
         let op = PyDict::new(python);
         op.set_item("op", "run_cpu_readback_copy")?;
         op.set_item("surface_id", surface_id)?;
@@ -464,6 +468,32 @@ impl HelperProcessGpuExchangeClient {
             export.copy_done.as_ref(),
             WhetherTheHelperWaitsForTheCopy::WaitsBeforeTouchingTheStaging,
         )
+    }
+
+    /// Send the copy of a device-tensor scope's edit back into `surface_id`,
+    /// its staging checked out with no timeline.
+    #[cfg(test)]
+    pub(crate) fn copy_a_staged_edit_back_with_no_timeline_of_a_test(
+        &self,
+        python: Python<'_>,
+        surface_id: &str,
+    ) -> PyResult<()> {
+        self.send_a_device_export_copy(
+            python,
+            DeviceExportCopy::CopyTheStagingBackIntoTheSurface,
+            surface_id,
+            None,
+        )
+    }
+
+    fn note_a_readback_copy_writes_the_surface(
+        &self,
+        direction: CpuReadbackCopyDirection,
+        surface_id: &str,
+    ) {
+        if direction == CpuReadbackCopyDirection::StagingBackIntoSurface {
+            self.note_the_engine_writes_a_brought_frame(surface_id);
+        }
     }
 
     /// The round trip every staging copy shares: send the op, record the
@@ -800,6 +830,7 @@ impl HelperProcessGpuExchangeClient {
         surface_id: &str,
         export: &HelperCpuReadbackExport,
     ) -> Result<(), String> {
+        self.note_a_readback_copy_writes_the_surface(direction, surface_id);
         let answer = native_escalate_channel.request_from_parent(serde_json::json!({
             "op": "run_cpu_readback_copy",
             "surface_id": surface_id,

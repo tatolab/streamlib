@@ -45,6 +45,8 @@ use super::texture_pools_and_rings::slots_outliving_their_producers::SlotsOutliv
 use super::texture_pools_and_rings::texture_pool::{
     PooledTextureHandle, TexturePool, TexturePoolDescriptor,
 };
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use super::texture_pools_and_rings::transient_textures_of_one_project::TransientTexturesOfOneProject;
 
 #[cfg(all(test, target_os = "linux"))]
 mod a_pass_list_waits_for_the_list_before_it_tests;
@@ -76,6 +78,10 @@ mod pass_list_planned;
 mod pass_list_submission;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_lists_in_flight;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod pass_lists_on_the_compute_queue;
+#[cfg(all(test, target_os = "linux"))]
+mod pass_lists_on_the_compute_queue_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_lists_submitted_together;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -117,9 +123,9 @@ pub use compute_dispatch_batches::{
 };
 pub use full_access::GpuContextFullAccess;
 pub(crate) use graphics_frames_in_flight_budget::{
-    AFramePastTheBudget, GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT, GraphicsFrameAdmission,
-    GraphicsFrameReservation, GraphicsFramesInFlightBudgetOfOneProject,
-    GraphicsFramesInFlightOfOneNode, TellTheNodeItFailed,
+    AFramePastTheBudget, GraphicsFrameAdmission, GraphicsFrameReservation,
+    GraphicsFramesInFlightBudgetOfOneProject, GraphicsFramesInFlightOfOneNode,
+    MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT, TellTheNodeItFailed,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use kernels::RayTracingKernelHeldForOneTrace;
@@ -254,6 +260,10 @@ pub struct GpuContext {
     /// nothing holds it. Each project's view keeps its own: a slot is released
     /// through its project's surface store.
     slots_outliving_their_producers: Arc<SlotsOutlivingTheirProducers>,
+    /// The textures the transients of this view's nodes share. Each project's
+    /// view keeps its own.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    transient_textures: Arc<TransientTexturesOfOneProject>,
     /// How many frames with graphics work on the GPU each node of the project
     /// this view serves may have. Each project's view keeps its own; the
     /// engine's own context follows no project clock, so it drops frames past
@@ -357,7 +367,7 @@ pub struct GpuContext {
     /// batch's fence, and the pool grows to as many batches as are ever in
     /// flight together.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    idle_pass_list_recorders: Arc<parking_lot::Mutex<Vec<crate::vulkan::rhi::RhiCommandRecorder>>>,
+    idle_pass_list_recorders: Arc<pass_lists_on_the_compute_queue::IdlePassListRecorders>,
     /// The latest queue submission that recorded through each descriptor set
     /// of each graphics and compute kernel, keyed by the kernel and the set's
     /// index.
@@ -502,6 +512,8 @@ impl GpuContext {
             pipeline_cache_directory_of_its_project: None,
             loaded_project_this_view_serves: None,
             slots_outliving_their_producers: Arc::default(),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            transient_textures: Arc::default(),
             graphics_frames_in_flight_budget: Arc::new(
                 GraphicsFramesInFlightBudgetOfOneProject::with_the_default_budget(),
             ),
@@ -528,7 +540,7 @@ impl GpuContext {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             ray_tracing_kernel_cache: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            idle_pass_list_recorders: Arc::new(parking_lot::Mutex::new(Vec::new())),
+            idle_pass_list_recorders: Arc::default(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             latest_submission_per_kernel_descriptor_set: Arc::default(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -598,6 +610,12 @@ impl GpuContext {
     /// reader still holds.
     pub(crate) fn slots_outliving_their_producers(&self) -> &SlotsOutlivingTheirProducers {
         &self.slots_outliving_their_producers
+    }
+
+    /// The textures the transients of this view's nodes share.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn transient_textures(&self) -> &TransientTexturesOfOneProject {
+        &self.transient_textures
     }
 
     /// Release every node output pool slot this view's torn-down helpers left
@@ -751,6 +769,8 @@ impl GpuContext {
             )),
             loaded_project_this_view_serves: Some(loaded_project),
             slots_outliving_their_producers: Arc::default(),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            transient_textures: Arc::default(),
             graphics_frames_in_flight_budget: Arc::new(
                 GraphicsFramesInFlightBudgetOfOneProject::with_the_default_budget(),
             ),

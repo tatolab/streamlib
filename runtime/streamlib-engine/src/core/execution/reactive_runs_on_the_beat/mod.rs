@@ -41,6 +41,7 @@ use super::continuous_schedule::{
 use super::node_scheduling_loop::{
     CONTINUOUS_LOOP_CLOCK_RECHECK, ClockANodeSchedulingLoopPacesOn, NodeSchedulingLoopControl,
     NodeSchedulingLoopHost, drain_input_listener, send_each_kept_message_to_a_reader_it_missed,
+    tick_of_the_beat_a_step_fell_in,
 };
 use crate::core::context::{
     ProjectBeat, ProjectBeatAsItIsDriven, ProjectBeatTick, ticks_passed_over_between,
@@ -54,6 +55,11 @@ mod tests;
 /// upstream run that went past its tick to deliver, short enough that an
 /// upstream that stopped writing delays one run only briefly.
 pub(crate) const TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR: i64 = 4;
+
+/// How many runs in a row a node makes on what its last run left undrawn, no
+/// input arriving: about a second of a 60 Hz beat, past any write the GPU
+/// finishes, so a picture that never can be drawn does not run it for good.
+pub(crate) const RUNS_AGAIN_WITHOUT_AN_INPUT: u32 = 64;
 
 /// The ticks [`BeatTicksALinkBrought`] tells apart: one for each of its bits.
 const TICKS_A_LINKS_BITS_REACH_BACK: usize = u64::BITS as usize;
@@ -300,10 +306,14 @@ pub(crate) enum WhatThisLookFound {
     /// Wait, for no longer than a tick: a live beat inbound link is behind
     /// another, and may be falling silent.
     WaitOnALinkBehind,
-    /// Wait, for no longer than a tick: an input is queued that the node takes
-    /// once a live beat inbound link brings a newer tick, or once every one has
-    /// fallen silent, which no arrival announces.
+    /// Wait, for no longer than a tick: an input is queued, or its last run
+    /// left something to draw, that the node takes once a live beat inbound
+    /// link brings a newer tick, or once every one has fallen silent, which no
+    /// arrival announces.
     WaitWithAnInputQueued,
+    /// Wait for an input, for no longer than a tick, then run without one: the
+    /// node's last run left something it can draw once the GPU got further.
+    RunAgainUnlessAnInputArrives,
     /// Wait for an input.
     Wait,
 }
@@ -322,7 +332,8 @@ impl WhatThisLookFound {
 /// step while it follows the steps, and on each arrival otherwise.
 #[derive(Debug, Default)]
 pub(crate) struct ReactiveRunsOnTheBeat {
-    /// The tick the node last ran on, and its time, while it followed the beat.
+    /// The tick of the beat the node last ran on while it followed the beat, and
+    /// its time, or the one its last run in a step fell in, at the step's time.
     last_run_on_the_beat: Option<ProjectBeatTick>,
     /// The beat its ticks were last counted on, whether device frames drove
     /// it, and their times.
@@ -331,6 +342,8 @@ pub(crate) struct ReactiveRunsOnTheBeat {
     ticks_skipped: u64,
     /// The last step it handled while it followed the steps.
     last_step_handled: Option<u64>,
+    /// Its latest runs in a row that no input called for.
+    runs_again_without_an_input: u32,
 }
 
 impl ReactiveRunsOnTheBeat {
@@ -361,9 +374,14 @@ impl ReactiveRunsOnTheBeat {
             return Some(WhatThisLookFound::FollowTheSteps);
         }
         let mailboxes = host.input_mailboxes()?;
+        let has_something_left_to_draw = self.runs_again_without_an_input
+            < RUNS_AGAIN_WITHOUT_AN_INPUT
+            && host.its_last_run_left_something_to_draw();
         let run_on_what_arrived_or_wait = || {
             if mailboxes.any_port_has_data() {
                 WhatThisLookFound::RunOnWhatArrived
+            } else if has_something_left_to_draw {
+                WhatThisLookFound::RunAgainUnlessAnInputArrives
             } else {
                 WhatThisLookFound::Wait
             }
@@ -397,7 +415,10 @@ impl ReactiveRunsOnTheBeat {
                         WhatThisLookFound::DrainOnTheTick(last_run, driven)
                     }
                     _ if a_link_brought_a_newer_tick => WhatThisLookFound::WaitOnALinkBehind,
-                    _ if mailboxes.any_port_has_data() => WhatThisLookFound::WaitWithAnInputQueued,
+                    // A newer tick runs it, or its links fall silent.
+                    _ if mailboxes.any_port_has_data() || has_something_left_to_draw => {
+                        WhatThisLookFound::WaitWithAnInputQueued
+                    }
                     _ => WhatThisLookFound::Wait,
                 },
                 WhatAFollowerRunsOnNext::WhateverArrives => run_on_what_arrived_or_wait(),
@@ -408,7 +429,8 @@ impl ReactiveRunsOnTheBeat {
     /// The longest the node waits for an input after `found` before it looks
     /// again: one tick while it waits on a link behind another, or with an
     /// input queued, so it runs without a link that fell silent once the beat
-    /// leaves that link behind; `longest_otherwise` otherwise.
+    /// leaves that link behind, or before it runs again on what its last run
+    /// left; `longest_otherwise` otherwise.
     pub(crate) fn longest_wait(
         found: Option<WhatThisLookFound>,
         clock: &impl ClockANodeSchedulingLoopPacesOn,
@@ -416,7 +438,11 @@ impl ReactiveRunsOnTheBeat {
     ) -> Duration {
         if !matches!(
             found,
-            Some(WhatThisLookFound::WaitOnALinkBehind | WhatThisLookFound::WaitWithAnInputQueued)
+            Some(
+                WhatThisLookFound::WaitOnALinkBehind
+                    | WhatThisLookFound::WaitWithAnInputQueued
+                    | WhatThisLookFound::RunAgainUnlessAnInputArrives
+            )
         ) {
             return longest_otherwise;
         }
@@ -425,9 +451,9 @@ impl ReactiveRunsOnTheBeat {
     }
 
     /// Run the run `found` names: on its tick, the ticks between it and the
-    /// node's run before counted skipped, or on what arrived. `found` that is
-    /// no run, or `None` for a node with no input mailboxes, runs on what
-    /// arrived. A run on a tick has the time the tick was chosen with, so a
+    /// node's run before counted skipped, on what arrived, or on what its last
+    /// run left. `found` that is no run, or `None` for a node with no input
+    /// mailboxes, runs on what arrived. A run on a tick has the time the tick was chosen with, so a
     /// tick chosen on a device frame keeps its frame's time once the timer
     /// drives the beat; a run again on a tick has the time it ran on it.
     /// Its `dt` and skipped ticks count from its run before, whatever drove
@@ -437,6 +463,12 @@ impl ReactiveRunsOnTheBeat {
         found: Option<WhatThisLookFound>,
         host: &mut impl NodeSchedulingLoopHost,
     ) {
+        self.runs_again_without_an_input =
+            if found == Some(WhatThisLookFound::RunAgainUnlessAnInputArrives) {
+                self.runs_again_without_an_input.saturating_add(1)
+            } else {
+                0
+            };
         let (tick_index, pace_ns, ticks_skipped, driven) = match found {
             Some(WhatThisLookFound::RunOnTheTick(tick, driven)) => {
                 let ticks_skipped = self.last_run_on_the_beat.map_or(0, |last_run| {
@@ -497,7 +529,8 @@ impl ReactiveRunsOnTheBeat {
         let mut ticks = TicksOfANodesRuns::counting(
             WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs,
             clock.beat().period_ns_rounded(),
-        );
+        )
+        .after_a_run_on(self.last_run_on_the_beat);
         host.note_whether_it_follows_the_steps(true);
         let left_with = 'following: loop {
             if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
@@ -520,8 +553,13 @@ impl ReactiveRunsOnTheBeat {
             {
                 let queued_as_the_step_began = mailboxes.ordered_messages_queued_now();
                 let step_tick = i64::try_from(step_index).unwrap_or(i64::MAX);
-                let tick = ticks.of_a_run_due(step_tick, clock.pace_now_ns(), 0);
+                let step_ns = clock.pace_now_ns();
+                let tick = ticks.of_a_run_due(step_tick, step_ns, 0);
                 run_on_a_tick(tick, || host.process(true));
+                // Its next run on the beat counts on from this one.
+                self.last_run_on_the_beat = Some(tick_of_the_beat_a_step_fell_in(clock, step_ns));
+                self.ticks_of_its_runs = None;
+                self.runs_again_without_an_input = 0;
                 // The node runs again only while a port still holds a message counted as the
                 // step began, and no more times than the most one port held. A node outside the
                 // barrier, paced by real time, may keep writing: a later message is read by one
@@ -541,6 +579,9 @@ impl ReactiveRunsOnTheBeat {
             host.note_step_finished(step_index);
             self.last_step_handled = Some(step_index);
         };
+        if let Some(mailboxes) = host.input_mailboxes() {
+            mailboxes.forget_the_beat_ticks_the_links_brought();
+        }
         host.note_whether_it_follows_the_steps(false);
         left_with
     }

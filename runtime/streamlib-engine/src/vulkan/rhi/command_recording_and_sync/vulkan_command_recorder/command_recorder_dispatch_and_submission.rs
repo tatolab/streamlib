@@ -130,6 +130,37 @@ impl RhiCommandRecorderInner {
         waits: &[vk::SemaphoreSubmitInfo],
         signals: &[vk::SemaphoreSubmitInfo],
     ) -> Result<()> {
+        self.submit_with_semaphores_saying(waits, signals, WhatASubmissionUses::Unsaid)
+    }
+
+    /// End recording and submit the pass list recorded, optionally
+    /// GPU-waiting `wait` first and signaling each `(timeline, signal_value)`
+    /// of `signals` once it has completed. Submitted to the compute queue, it
+    /// waits for the submissions `used_before_by` names; the caller notes the
+    /// list on every resource it uses once this answers.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tracing::instrument(level = "trace", skip_all, fields(label = %self.label, signals = signals.len()))]
+    pub(crate) fn submit_a_pass_list(
+        &mut self,
+        wait: Option<(&HostVulkanTimelineSemaphore, u64)>,
+        signals: &[(&HostVulkanTimelineSemaphore, u64)],
+        used_before_by: &HostVulkanQueueSubmissionsSnapshot,
+    ) -> Result<()> {
+        let (waits, signals) =
+            crate::vulkan::rhi::timeline_wait_and_signal_submit_infos(wait, signals);
+        self.submit_with_semaphores_saying(
+            &waits,
+            &signals,
+            WhatASubmissionUses::NotedOnEachResource { used_before_by },
+        )
+    }
+
+    fn submit_with_semaphores_saying(
+        &mut self,
+        waits: &[vk::SemaphoreSubmitInfo],
+        signals: &[vk::SemaphoreSubmitInfo],
+        what_it_uses: WhatASubmissionUses<'_>,
+    ) -> Result<()> {
         self.end_the_open_recording("submit_with_semaphores", RecorderState::Idle)?;
 
         let cmd_info = vk::CommandBufferSubmitInfo::builder()
@@ -145,7 +176,12 @@ impl RhiCommandRecorderInner {
 
         let submitted = unsafe {
             self.vulkan_device
-                .submit_to_queue_naming_its_completion(self.queue, &[submit], self.completion_fence)
+                .submit_to_queue_beside_the_other_queues(
+                    self.submission_queue,
+                    &[submit],
+                    self.completion_fence,
+                    what_it_uses,
+                )
                 .map_err(|e| {
                     Error::GpuError(format!(
                         "RhiCommandRecorder '{}': submit_to_queue: {e}",
@@ -337,7 +373,12 @@ impl RhiCommandRecorderInner {
 
         let submitted = unsafe {
             self.vulkan_device
-                .submit_to_queue_naming_its_completion(self.queue, &[submit], self.completion_fence)
+                .submit_to_queue_beside_the_other_queues(
+                    self.submission_queue,
+                    &[submit],
+                    self.completion_fence,
+                    WhatASubmissionUses::Unsaid,
+                )
                 .map_err(|e| {
                     Error::GpuError(format!(
                         "RhiCommandRecorder '{}': submit_to_queue: {e}",

@@ -92,8 +92,13 @@ pub const PROJECT_ROOT_GRAPH_DOCUMENT_PATH: &str = "project.comp.json";
 /// project's clock there, and a comp's own document names none.
 pub const COMP_DOCUMENT_CLOCK_KEY: &str = "clock";
 
+/// The key a graph document names how many frames each node may have on the GPU at once under:
+/// a project's root carries the project's count there, and a comp's own document names none.
+pub const COMP_DOCUMENT_GRAPHICS_FRAMES_IN_FLIGHT_KEY: &str = "graphics_frames_in_flight";
+
 /// The graph document an open project runs, which no file holds: the project's UUID as its
-/// asset, its name as the name it is shown under, its clock as the clock it runs on, and one node placing each comp of `top_level_comp_documents`, in their order, under
+/// asset, its name as the name it is shown under, its clock as the clock it runs on, its frames in
+/// flight as its own, and one node placing each comp of `top_level_comp_documents`, in their order, under
 /// the comp's name and its asset's UUID, with no link between them.
 pub fn the_project_root_graph_document(
     project_file: &TatolabProjectFile,
@@ -127,6 +132,9 @@ pub fn the_project_root_graph_document(
     if let Some(clock) = &project_file.clock {
         root[COMP_DOCUMENT_CLOCK_KEY] =
             serde_json::to_value(clock).expect("a clock spec writes as JSON");
+    }
+    if let Some(frames) = project_file.graphics_frames_in_flight {
+        root[COMP_DOCUMENT_GRAPHICS_FRAMES_IN_FLIGHT_KEY] = frames.frames().into();
     }
     if !comps_that_do_not_read.is_empty() {
         root[PROJECT_ROOT_COMPS_THAT_DO_NOT_READ_KEY] =
@@ -165,6 +173,29 @@ pub fn the_top_level_comps_that_read<'documents>(
     (comps_that_read, comps_that_do_not_read)
 }
 
+/// Why `document`, a comp's own, does not read for naming the clock it runs on or how many frames
+/// each node may have on the GPU at once, which its project names; `None` when it names neither.
+pub(crate) fn why_a_comp_naming_what_its_project_names_does_not_read(
+    document: &Value,
+) -> Option<String> {
+    if document.get(COMP_DOCUMENT_CLOCK_KEY).is_some() {
+        return Some(format!(
+            "names a `{COMP_DOCUMENT_CLOCK_KEY}`, which a comp never names: every comp runs \
+             on its project's clock, which `{}` names as `{COMP_DOCUMENT_CLOCK_KEY}`",
+            crate::PROJECT_FILE_NAME
+        ));
+    }
+    document
+        .get(COMP_DOCUMENT_GRAPHICS_FRAMES_IN_FLIGHT_KEY)
+        .map(|_| {
+            format!(
+                "names `{COMP_DOCUMENT_GRAPHICS_FRAMES_IN_FLIGHT_KEY}`, which a comp never \
+                 names: `{}` names them for every comp of the project",
+                crate::PROJECT_FILE_NAME
+            )
+        })
+}
+
 /// Why the document of `comp`, a comp of the project at `project_directory`, does
 /// not read; `None` when it reads, each placed comp it holds included.
 fn why_a_comps_document_does_not_read(
@@ -182,12 +213,8 @@ fn why_a_comps_document_does_not_read(
     if let Err(why) = comp.asset_written_in_it() {
         return Some(format!("names no comp asset: {why}"));
     }
-    if document.get(COMP_DOCUMENT_CLOCK_KEY).is_some() {
-        return Some(format!(
-            "names a `{COMP_DOCUMENT_CLOCK_KEY}`, which a comp never names: every comp runs \
-             on its project's clock, which `{}` names as `{COMP_DOCUMENT_CLOCK_KEY}`",
-            crate::PROJECT_FILE_NAME
-        ));
+    if let Some(why) = why_a_comp_naming_what_its_project_names_does_not_read(&document) {
+        return Some(why);
     }
     for key in ["nodes", "links"] {
         if let Some(value) = document.get(key)

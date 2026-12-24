@@ -12,6 +12,10 @@ mod reactive_loop_waiter;
 pub(crate) mod reactive_runs_on_the_beat;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod readable_wake_descriptor;
+#[cfg(all(test, unix))]
+mod runs_again_for_what_a_run_left_tests;
+#[cfg(test)]
+mod runs_in_steps_tests;
 pub mod thread_runner;
 
 pub use streamlib_node_schema::{ExecutionConfig, ProcessExecution, ThreadPriority};

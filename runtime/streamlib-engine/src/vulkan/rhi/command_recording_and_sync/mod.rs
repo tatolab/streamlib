@@ -5,6 +5,8 @@
 //! timeline semaphores.
 
 pub(super) mod barrier_batch;
+#[cfg(test)]
+mod barrier_batch_tests;
 pub(super) mod timeline_submit_infos;
 pub(super) mod vulkan_command_buffer;
 pub(super) mod vulkan_command_queue;

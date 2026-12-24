@@ -83,7 +83,12 @@ pub(super) fn tick_of_the_delta<'delta>(
     }
     refuse_a_viewport_or_scissor_of_the_tick(resolved, &values_by_pass)?;
     let mut version_each_slot_reads = Vec::with_capacity(resolved.imports.len());
-    for (import, ((_, expected), slot)) in resolved.imports.iter().zip(&delta.imported).enumerate()
+    for (import, (((_, expected), slot), brought_by_message)) in resolved
+        .imports
+        .iter()
+        .zip(&delta.imported)
+        .zip(&delta.message_that_brought_each_import)
+        .enumerate()
     {
         version_each_slot_reads.push(if *slot == FrameProgramDeltaImportedSlot::NONE {
             None
@@ -91,7 +96,7 @@ pub(super) fn tick_of_the_delta<'delta>(
             Some(
                 current
                     .imported_versions_leased
-                    .version_read(sandbox, import, *slot, expected, noted)
+                    .version_read(sandbox, import, *slot, *brought_by_message, expected, noted)
                     .map_err(|refusal| DeltaRefused::naming_the_subject(refusal, import))?,
             )
         });
@@ -103,7 +108,12 @@ pub(super) fn tick_of_the_delta<'delta>(
         .filter_map(|((place, expected), named)| {
             named.as_ref().map(|slot| {
                 (
-                    resolved.imported_frame_of_a_tick(*place, expected, &slot.read),
+                    resolved.imported_frame_of_a_tick(
+                        *place,
+                        expected,
+                        &slot.read,
+                        delta.writes_of_brought_frames,
+                    ),
                     Arc::clone(&slot.read.lease),
                 )
             })

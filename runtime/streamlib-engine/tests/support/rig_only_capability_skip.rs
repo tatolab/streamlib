@@ -24,17 +24,20 @@ pub(crate) enum RigOnlyCapability {
     Camera,
     AudioDevice,
     TimelineSemaphoreExport,
+    /// A queue that computes beside the graphics queue.
+    AsyncComputeQueue,
 }
 
 impl RigOnlyCapability {
     /// Every capability, in the order the closed list states them.
-    pub(crate) const EVERY_RIG_ONLY_CAPABILITY: [RigOnlyCapability; 6] = [
+    pub(crate) const EVERY_RIG_ONLY_CAPABILITY: [RigOnlyCapability; 7] = [
         RigOnlyCapability::VulkanVideo,
         RigOnlyCapability::DmaBufModifiers,
         RigOnlyCapability::Cuda,
         RigOnlyCapability::Camera,
         RigOnlyCapability::AudioDevice,
         RigOnlyCapability::TimelineSemaphoreExport,
+        RigOnlyCapability::AsyncComputeQueue,
     ];
 
     /// The closed-list reason, spelled as `rig_only_capability(reason=…)` spells it.
@@ -46,6 +49,7 @@ impl RigOnlyCapability {
             RigOnlyCapability::Camera => "a camera",
             RigOnlyCapability::AudioDevice => "an audio device",
             RigOnlyCapability::TimelineSemaphoreExport => "timeline semaphore export",
+            RigOnlyCapability::AsyncComputeQueue => "an async compute queue",
         }
     }
 }

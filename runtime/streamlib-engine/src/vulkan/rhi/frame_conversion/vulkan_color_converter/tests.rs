@@ -733,10 +733,7 @@ fn a_plane0_offset_off_the_storage_buffer_offset_alignment_is_refused_naming_bot
     let Some(device) = try_device() else { return };
     let alignment = device.min_storage_buffer_offset_alignment();
     if alignment < 2 {
-        tracing::warn!(
-            alignment,
-            "skipping — every offset is aligned on this device"
-        );
+        println!("skipping — every offset is aligned at {alignment} bytes on this device");
         return;
     }
     let misaligned_offset = (alignment + alignment / 2) as u32;

@@ -458,6 +458,9 @@ impl SurfacesLentToNativeCode {
                 lent.resolved_by_the_parent_for_a_conversion = true;
             }
         }
+        if let Some(surface_share_client) = &self.surface_share_client {
+            surface_share_client.note_the_engine_writes_a_brought_frame(&destination_surface_id);
+        }
         self.native_escalate_channel()?
             .request_from_parent(serde_json::json!({
                 "op": "convert_surface_into",

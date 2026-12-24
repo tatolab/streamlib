@@ -594,6 +594,29 @@ class _RuntimeContextMembersBothCapabilitiesShare(Protocol):
         """
         ...
 
+    def report_background_work(self, name: str, *, share_done: float | None = None) -> None:
+        """Report work the node does in the background while it keeps running, such as a download
+        or a file conversion, `name` saying what in the node's own words.
+
+        `share_done` is how much of it is done, from 0 to 1, or `None` where the node can't tell;
+        report the same `name` again as it moves on, then `report_background_work_done` or
+        `report_background_work_failed`. The graph shows it on the node. The node's outputs, pace
+        and readiness stay as they are, and work still under way when the node stops or crashes
+        is no longer shown. Any thread of the node may call this, and it never waits. Raises
+        `ValueError` for an empty `name` or one over 200 bytes of UTF-8, a share outside 0 to 1,
+        or a 33rd piece of work under way at once.
+        """
+        ...
+
+    def report_background_work_done(self, name: str) -> None:
+        """Report the background work `name` names done."""
+        ...
+
+    def report_background_work_failed(self, name: str, reason: str) -> None:
+        """Report the background work `name` names failed, in `reason`'s words. The node keeps
+        running. Raises `ValueError` for an empty `reason`."""
+        ...
+
     def report_contents(self, rows: list[NodeContentsRow] | None) -> None:
         """Report what the node holds inside it, such as a scene's prims, one row each, parents
         before their children.

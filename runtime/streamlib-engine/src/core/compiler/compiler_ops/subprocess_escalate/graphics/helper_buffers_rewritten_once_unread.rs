@@ -171,10 +171,6 @@ fn order_a_storage_buffer_rewrite(
                         .note_a_rewrite_outside_the_engine_ended(&tensor);
                 }
                 waited?;
-                tensor
-                    .host_inner()
-                    .batches_and_rewrites()
-                    .note_the_batches_completed(&binding_it);
             }
             Ok(None)
         }

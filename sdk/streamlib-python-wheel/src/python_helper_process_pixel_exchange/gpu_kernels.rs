@@ -655,6 +655,11 @@ impl HelperProcessGpuExchangeClient {
         PassListTimesTheParentReplied,
         Vec<FrameAPassListExported<'py>>,
     )> {
+        for pass in passes {
+            if let Some(written) = pass.get_item("destination")? {
+                self.note_the_engine_writes_a_brought_frame(&written.extract::<String>()?);
+            }
+        }
         let PassesWithTheirResourcesNumbered {
             resources,
             passes,

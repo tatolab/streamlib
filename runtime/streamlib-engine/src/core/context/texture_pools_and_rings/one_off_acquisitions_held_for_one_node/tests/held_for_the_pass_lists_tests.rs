@@ -537,6 +537,40 @@ fn a_change_of_kind_alone_lets_go_before_it_reserves() {
     );
 }
 
+/// Two programs of a node name one transient, one drawing it whole first and
+/// one reading it: whichever ran first, both draw through the texture the node
+/// holds of its own once the reading one asked for it, and neither allocates
+/// again as they take turns.
+///
+/// Red with the kinds told apart both ways: each turn lets go of the other's
+/// texture and allocates its own.
+#[test]
+fn two_programs_naming_one_transient_settle_on_the_nodes_own_texture() {
+    let mut held: OneOffAcquisitionsHeldForOneNode<usize> =
+        OneOffAcquisitionsHeldForOneNode::default();
+    let mut allocations = NumberedAllocations::default();
+    let shape = a_texture_of_width(64);
+    let mut drawn_through = |held_as| {
+        held_by_an_accepted_tick(&mut held, "shared by two", held_as, &shape, || {
+            allocations.next()
+        })
+        .0
+        .expect("a transient")
+        .current_handle_id
+    };
+    let of_the_project = drawn_through(HeldForThePassListsAs::TransientOfTheProject);
+    let its_own = drawn_through(HeldForThePassListsAs::Transient);
+    assert_ne!(of_the_project, its_own);
+    for held_as in [
+        HeldForThePassListsAs::TransientOfTheProject,
+        HeldForThePassListsAs::Transient,
+        HeldForThePassListsAs::TransientOfTheProject,
+    ] {
+        assert_eq!(drawn_through(held_as), its_own);
+    }
+    assert_eq!(allocations.made, 2);
+}
+
 /// A transient keeps its generation while its shape holds, and a
 /// reallocation, after its shape changes or as the other kind, holds it
 /// under a new one.

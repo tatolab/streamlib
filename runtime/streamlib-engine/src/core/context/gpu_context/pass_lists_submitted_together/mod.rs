@@ -435,7 +435,7 @@ impl GpuContext {
         completions_being_submitted.note_they_were_submitted_once(|| {
             for list in lists.iter() {
                 if let Some(recorded) = list.recorded() {
-                    recorded.planned.publish_the_states_it_leaves();
+                    recorded.planned.publish_the_states_it_leaves(&submission);
                 }
             }
         });

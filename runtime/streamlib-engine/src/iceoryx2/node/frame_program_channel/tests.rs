@@ -129,7 +129,7 @@ fn a_delta_reaches_the_engine_whole_and_its_answer_comes_back_whole() {
 #[test]
 fn the_engine_takes_as_many_deltas_as_its_node_has_frames_in_flight_and_one_more() {
     let (engine, helper) = a_channel_of_the_engine_and_its_helper();
-    let frames_in_flight_and_one_more = GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT as u64 + 1;
+    let frames_in_flight_and_one_more = MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT as u64 + 1;
     for tick in 0..frames_in_flight_and_one_more {
         let unanswered = helper.send_a_delta_and_wait_for_its_answer(
             |delta| {
@@ -291,7 +291,7 @@ fn each_service_carries_its_record_as_one_fixed_size_payload() {
 fn the_shared_memory_a_runtime_wants_holds_a_channel_for_every_helper_a_project_holds() {
     assert_eq!(
         FRAME_PROGRAM_CHANNEL_SAMPLES_EACH_PUBLISHER_KEEPS,
-        GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT + 1 + 1 + 1,
+        MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT + 1 + 1 + 1,
         "a buffer of the frames in flight and one more, one borrowed, one loaned, no history"
     );
     let every_helper_of_a_project =

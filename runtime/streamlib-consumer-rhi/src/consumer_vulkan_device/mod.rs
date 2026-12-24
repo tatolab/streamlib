@@ -33,6 +33,7 @@
 //! consumer only submits at acquire/release boundaries while the host
 //! is paused).
 
+use std::collections::HashSet;
 use std::ffi::{CStr, c_char};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -150,6 +151,11 @@ pub struct ConsumerVulkanDevice {
     device: vulkanalia::Device,
     queue: vk::Queue,
     queue_family_index: u32,
+    /// The families the engine shares an image it exports as OPAQUE_FD
+    /// between, so its importer states the same; none where one family owns it.
+    queue_families_sharing_an_exported_image: Vec<u32>,
+    /// The imported images shared between those families, by handle.
+    images_shared_between_queue_families: Mutex<HashSet<u64>>,
     device_name: String,
     /// Whether the physical device is CPU-type — a software rasterizer.
     device_is_software: bool,

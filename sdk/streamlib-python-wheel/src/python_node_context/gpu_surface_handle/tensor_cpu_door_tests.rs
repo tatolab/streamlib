@@ -210,7 +210,7 @@ fn a_read_only_lock_reads_a_tensors_numbers_through_its_readback_staging() {
     let host_device = match HostVulkanDevice::new() {
         Ok(host_device) => host_device,
         Err(unavailable) => {
-            tracing::warn!("skipping: no host Vulkan device ({unavailable})");
+            println!("skipping: no host Vulkan device ({unavailable})");
             return;
         }
     };

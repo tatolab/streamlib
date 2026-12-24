@@ -326,7 +326,7 @@ impl HostVulkanDevice {
             .dst_access_mask(vk::AccessFlags2::empty())
             .old_layout(src_layout)
             .new_layout(dst_layout)
-            .src_queue_family_index(self.queue_family_index)
+            .src_queue_family_index(self.queue_family_owning(image))
             .dst_queue_family_index(vk::QUEUE_FAMILY_EXTERNAL)
             .image(image)
             .subresource_range(host_default_color_subresource_range())
@@ -384,10 +384,11 @@ impl HostVulkanDevice {
         // Linux today and for the foreseeable future), fall back to
         // bridging UNDEFINED → target as a same-family transition.
         let use_qfot = self.has_acquire_unmodified;
+        let own_family = self.queue_family_owning(image);
         let (src_qf, src_layout) = if use_qfot {
             (vk::QUEUE_FAMILY_EXTERNAL, target)
         } else {
-            (self.queue_family_index, vk::ImageLayout::UNDEFINED)
+            (own_family, vk::ImageLayout::UNDEFINED)
         };
         // The chained `VkExternalMemoryAcquireUnmodifiedEXT` lives on
         // the stack here — must outlive the call to
@@ -404,7 +405,7 @@ impl HostVulkanDevice {
             .old_layout(src_layout)
             .new_layout(target)
             .src_queue_family_index(src_qf)
-            .dst_queue_family_index(self.queue_family_index)
+            .dst_queue_family_index(own_family)
             .image(image)
             .subresource_range(host_default_color_subresource_range());
         if use_qfot {

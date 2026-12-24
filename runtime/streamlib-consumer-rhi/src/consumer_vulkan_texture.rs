@@ -303,6 +303,8 @@ impl ConsumerVulkanTexture {
         let mut external_image_info = vk::ExternalMemoryImageCreateInfo::builder()
             .handle_types(vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD);
 
+        // An import states every parameter the engine made the image with.
+        let queue_families_sharing_it = vulkan_device.queue_families_sharing_an_exported_image();
         let image_info = vk::ImageCreateInfo::builder()
             .image_type(vk::ImageType::_2D)
             .format(vk_format)
@@ -316,7 +318,12 @@ impl ConsumerVulkanTexture {
             .samples(vk::SampleCountFlags::_1)
             .tiling(vk::ImageTiling::OPTIMAL)
             .usage(usage_flags)
-            .sharing_mode(vk::SharingMode::EXCLUSIVE)
+            .sharing_mode(if queue_families_sharing_it.is_empty() {
+                vk::SharingMode::EXCLUSIVE
+            } else {
+                vk::SharingMode::CONCURRENT
+            })
+            .queue_family_indices(queue_families_sharing_it)
             .initial_layout(vk::ImageLayout::UNDEFINED)
             .push_next(&mut external_image_info);
 
@@ -351,6 +358,9 @@ impl ConsumerVulkanTexture {
                 "ConsumerVulkanTexture::from_opaque_fd: bind_image_memory failed: {e}"
             ))
         })?;
+        if !queue_families_sharing_it.is_empty() {
+            vulkan_device.note_an_image_shared_between_queue_families(image);
+        }
 
         Ok(Self {
             vulkan_device: Arc::clone(vulkan_device),
@@ -509,6 +519,7 @@ impl ConsumerVulkanTexture {
                 height,
                 texture_format_to_vk(format),
                 usage_flags,
+                &[],
             )
         }
         .map_err(|e| {
@@ -698,6 +709,8 @@ impl Drop for ConsumerVulkanTexture {
         if let Some(&view) = self.cached_image_view.get() {
             unsafe { self.vulkan_device.device().destroy_image_view(view, None) };
         }
+        self.vulkan_device
+            .forget_an_image_shared_between_queue_families(self.image);
         unsafe { self.vulkan_device.device().destroy_image(self.image, None) };
         self.vulkan_device
             .free_imported_memory(self.imported_memory);

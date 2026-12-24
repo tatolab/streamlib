@@ -11,7 +11,7 @@ use super::*;
 #[test]
 fn a_torn_down_native_nodes_unheld_slots_are_freed_and_its_held_ones_handed_back_until_let_go() {
     let Ok(gpu) = GpuContext::init_for_platform() else {
-        tracing::warn!("no GPU device, so the native node teardown freeing test skips");
+        println!("no GPU device, so the native node teardown freeing test skips");
         return;
     };
     let live_service = crate::core::test_support::LiveSurfaceShareServiceForATest::wired_into(&gpu);
@@ -113,7 +113,7 @@ fn a_torn_down_native_nodes_unheld_slots_are_freed_and_its_held_ones_handed_back
 #[test]
 fn a_stopped_projects_pool_entries_are_freed_and_their_ids_retired() {
     let Ok(gpu) = GpuContext::init_for_platform() else {
-        tracing::warn!("no GPU device, so the stopped project freeing test skips");
+        println!("no GPU device, so the stopped project freeing test skips");
         return;
     };
     let live_service = crate::core::test_support::LiveSurfaceShareServiceForATest::wired_into(&gpu);
@@ -235,7 +235,7 @@ fn a_stopped_projects_pool_entries_are_freed_and_their_ids_retired() {
 #[test]
 fn a_stopped_projects_entry_leased_until_its_helpers_connection_closes_is_freed_by_the_stop() {
     let Ok(gpu) = GpuContext::init_for_platform() else {
-        tracing::warn!("no GPU device, so the leased stopped project freeing test skips");
+        println!("no GPU device, so the leased stopped project freeing test skips");
         return;
     };
     let live_service = crate::core::test_support::LiveSurfaceShareServiceForATest::wired_into(&gpu);
@@ -551,7 +551,7 @@ fn a_pixel_buffer_slot_flagged_through_its_buffer_skips_the_idle_window() {
 #[test]
 fn an_entry_unused_past_the_idle_window_is_freed_and_releases_its_registration() {
     let Ok(gpu) = GpuContext::init_for_platform() else {
-        tracing::warn!("no GPU device, so the idle window freeing test skips");
+        println!("no GPU device, so the idle window freeing test skips");
         return;
     };
     let live_service = crate::core::test_support::LiveSurfaceShareServiceForATest::wired_into(&gpu);

@@ -33,6 +33,7 @@ mod hex_encoded_wire_bytes;
 mod kernel_sampler_choice;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod kernel_shader_stage_source;
+pub(crate) mod node_background_work_reports;
 pub(crate) mod node_contents_reports;
 pub(crate) mod node_not_ready_reports;
 mod node_store;
@@ -154,6 +155,7 @@ fn request_id(op: &EscalateRequest) -> Option<&str> {
         EscalateRequest::SetFunctionNodeRaisingBecause(p) => Some(&p.request_id),
         EscalateRequest::SetProcessRaisingBecause(p) => Some(&p.request_id),
         EscalateRequest::SetNotReadyBecause(p) => Some(&p.request_id),
+        EscalateRequest::SetNodeBackgroundWork(p) => Some(&p.request_id),
         EscalateRequest::SetNodeContents(p) => Some(&p.request_id),
         EscalateRequest::SetComputedValueBuilds(p) => Some(&p.request_id),
         EscalateRequest::Log(_) => None,
@@ -199,6 +201,7 @@ fn asks_for_the_gpu(op: &EscalateRequest) -> bool {
         | EscalateRequest::ReportTheDeviceFrameWritten(_)
         | EscalateRequest::SetComputedValueBuilds(_)
         | EscalateRequest::SetFunctionNodeRaisingBecause(_)
+        | EscalateRequest::SetNodeBackgroundWork(_)
         | EscalateRequest::SetNodeContents(_)
         | EscalateRequest::SetNotReadyBecause(_)
         | EscalateRequest::SetOutputPortStreamFacts(_)
@@ -323,6 +326,13 @@ pub(crate) fn handle_escalate_op(
         ),
         EscalateRequest::SetNotReadyBecause(req) => Some(
             node_not_ready_reports::handle_set_not_ready_because(what_the_node_reaches, rid, req),
+        ),
+        EscalateRequest::SetNodeBackgroundWork(req) => Some(
+            node_background_work_reports::handle_set_node_background_work(
+                what_the_node_reaches,
+                rid,
+                req,
+            ),
         ),
         EscalateRequest::SetNodeContents(req) => Some(
             node_contents_reports::handle_set_node_contents(what_the_node_reaches, rid, req),

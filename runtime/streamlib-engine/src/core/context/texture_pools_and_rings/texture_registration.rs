@@ -224,7 +224,7 @@ impl TextureRegistration {
     /// in, the texture whole: every level and layer counts as written from
     /// here on, or none where nothing wrote the texture.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn note_the_access_left(&self, access_left: TextureAccessLeft) {
+    pub fn note_the_access_a_write_left(&self, access_left: TextureAccessLeft) {
         if self.handle.is_null() {
             return;
         }
@@ -235,7 +235,7 @@ impl TextureRegistration {
     /// left it in: each level and layer counts as written where it did.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn note_the_access_a_read_left(&self, access_left: TextureAccessLeft) {
-        self.note_the_access_a_copy_of_its_first_level_left(access_left, false);
+        self.note_the_access_of_its_first_level_left(access_left, false);
     }
 
     /// Note that an upload into level 0 of layer 0, outside a pass list, left
@@ -269,11 +269,11 @@ impl TextureRegistration {
         state.was_never_written() && !(cfg!(target_os = "macos") && self.may_cross_a_process())
     }
 
-    /// Note that a copy of level 0 of layer 0, outside a pass list, left the
-    /// texture as `access_left` names: that one counts as written, where the
-    /// copy `wrote` it, and every other as it did.
+    /// Note that a submission touching level 0 of layer 0 alone, outside a pass
+    /// list, left the texture as `access_left` names: that one counts as
+    /// written, where the submission `wrote` it, and every other as it did.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) fn note_the_access_a_copy_of_its_first_level_left(
+    pub(crate) fn note_the_access_of_its_first_level_left(
         &self,
         access_left: TextureAccessLeft,
         wrote: bool,
@@ -450,11 +450,11 @@ mod tests {
         };
         let reg = TextureRegistration::new(texture, TextureAccessLeft::never_written());
         assert_eq!(reg.current_layout(), VulkanLayout::UNDEFINED);
-        reg.note_the_access_left(TextureAccessLeft::visible_to_every_later_command(
+        reg.note_the_access_a_write_left(TextureAccessLeft::visible_to_every_later_command(
             VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
         ));
         assert_eq!(reg.current_layout(), VulkanLayout::SHADER_READ_ONLY_OPTIMAL);
-        reg.note_the_access_left(TextureAccessLeft::visible_to_every_later_command(
+        reg.note_the_access_a_write_left(TextureAccessLeft::visible_to_every_later_command(
             VulkanLayout::GENERAL,
         ));
         assert_eq!(reg.current_layout(), VulkanLayout::GENERAL);
@@ -499,13 +499,13 @@ mod tests {
         };
         assert_eq!(read_alone, [false, false]);
         let exported_then_read = levels_written_once(|one| {
-            one.note_the_access_a_copy_of_its_first_level_left(visible(), true);
-            one.note_the_access_a_copy_of_its_first_level_left(visible(), false);
+            one.note_the_access_of_its_first_level_left(visible(), true);
+            one.note_the_access_of_its_first_level_left(visible(), false);
             one.note_the_access_a_read_left(visible());
         });
         assert_eq!(exported_then_read, Some([true, false]));
         let uploaded_over_a_whole_write = levels_written_once(|one| {
-            one.note_the_access_left(visible());
+            one.note_the_access_a_write_left(visible());
             one.note_the_access_an_upload_of_its_first_level_left(visible());
         });
         assert_eq!(uploaded_over_a_whole_write, Some([true, false]));
@@ -528,7 +528,7 @@ mod tests {
             reg.layout_a_reader_barriers_from(),
             expected_for_an_untracked_texture
         );
-        reg.note_the_access_left(TextureAccessLeft::visible_to_every_later_command(
+        reg.note_the_access_a_write_left(TextureAccessLeft::visible_to_every_later_command(
             VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
         ));
         assert_eq!(
@@ -557,7 +557,7 @@ mod tests {
                 let reg = reg.clone();
                 thread::spawn(move || {
                     for _ in 0..1000 {
-                        reg.note_the_access_left(
+                        reg.note_the_access_a_write_left(
                             TextureAccessLeft::visible_to_every_later_command(layout),
                         );
                     }

@@ -17,6 +17,7 @@ mod runtime_context;
 mod store_scoped_to_this_node;
 pub(crate) mod surfaces_and_their_stores;
 pub(crate) mod texture_pools_and_rings;
+mod what_a_node_reports_of_itself;
 pub use texture_pools_and_rings::texture_pool;
 
 pub use capture_and_playback_devices::audio_capture_device_listing::{
@@ -53,8 +54,9 @@ pub(crate) use gpu_context::StagingCopyAnswered;
 pub(crate) use gpu_context::StorageBufferAllocationFlavor;
 pub(crate) use gpu_context::pass_declaration;
 pub(crate) use gpu_context::{
-    AFramePastTheBudget, GRAPHICS_FRAMES_EACH_NODE_MAY_HAVE_IN_FLIGHT, GraphicsFrameAdmission,
-    GraphicsFrameReservation, GraphicsFramesInFlightOfOneNode, TellTheNodeItFailed,
+    AFramePastTheBudget, GraphicsFrameAdmission, GraphicsFrameReservation,
+    GraphicsFramesInFlightOfOneNode, MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT,
+    TellTheNodeItFailed,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use gpu_context::{
