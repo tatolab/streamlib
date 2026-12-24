@@ -3,13 +3,9 @@
 
 //! A directory only its owner reaches, whatever the process's own defaults are.
 //!
-//! On Unix that is mode 0o700, set whatever the umask is. iceoryx2 binds each listener's unix
-//! datagram socket under a process-wide `umask(!permission)`, and from 0.10 that permission is
-//! owner read-write only (`iceoryx2-bb-posix` `UnixDatagramReceiver::bind`, `iceoryx2-cal`
-//! `SOCKET_PERMISSIONS`). A directory any other thread creates inside that window gets a umask of
-//! 0o177 applied. iceoryx2's own `Directory::create` does not leave its directories to the umask
-//! for that reason: it applies the intended permission after `mkdir`. This is the same rule for
-//! ours.
+//! On Unix that is mode 0o700, set after `mkdir`, so an iceoryx2 listener bind that changes the
+//! process umask on another thread never takes the owner's search bit
+//! ([`crate::process_umask_kept_from_iceoryx2_listener_binds`]).
 //!
 //! On Windows it is an access list naming this user, SYSTEM and Administrators, which nothing is
 //! inherited into and which every file and folder made inside inherits.

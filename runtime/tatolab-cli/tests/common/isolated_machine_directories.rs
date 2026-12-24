@@ -15,6 +15,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 
 use super::stub_local_api_server::{StubLocalApiScript, StubLocalApiServer};
 
@@ -82,9 +83,7 @@ impl IsolatedMachineDirectories {
         &self,
         stub_local_api_script: StubLocalApiScript,
     ) -> StubLocalApiServer {
-        streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents(
-            &self.runtime_directory())
-        .unwrap();
+        create_an_owner_only_directory_and_its_missing_parents(&self.runtime_directory()).unwrap();
         StubLocalApiServer::serve_at(&self.local_api_socket_path(), stub_local_api_script)
     }
 

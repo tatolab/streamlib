@@ -166,6 +166,7 @@ fn process_is_alive(process_id: u32) -> bool {
 pub(crate) mod tests {
     use super::*;
     use crate::iceoryx2::ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES;
+    use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 
     pub(crate) fn a_process_id_that_has_exited() -> u32 {
         let mut child = std::process::Command::new("true").spawn().unwrap();
@@ -255,11 +256,12 @@ pub(crate) mod tests {
         let gone = a_process_id_that_has_exited();
         let alive = std::os::unix::process::parent_id();
         for process_id in [gone, alive] {
-            streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents(
+            create_an_owner_only_directory_and_its_missing_parents(
                 &runtime_directory
                     .path()
                     .join(format!("iox2-test-{process_id}"))
-                    .join("nodes"))
+                    .join("nodes"),
+            )
             .unwrap();
             std::fs::write(
                 posix_shared_memory_directory
@@ -269,8 +271,9 @@ pub(crate) mod tests {
             )
             .unwrap();
         }
-        streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents(
-            &runtime_directory.path().join("iox2"))
+        create_an_owner_only_directory_and_its_missing_parents(
+            &runtime_directory.path().join("iox2"),
+        )
         .unwrap();
         std::fs::write(
             posix_shared_memory_directory

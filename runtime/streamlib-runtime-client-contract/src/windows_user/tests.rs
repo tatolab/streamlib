@@ -5,7 +5,7 @@ use super::*;
 
 #[test]
 fn this_user_has_a_security_identifier() {
-    let identifier = this_users_security_identifier();
+    let identifier = this_users_security_identifier().unwrap();
     assert!(identifier.starts_with("S-1-"), "{identifier}");
 }
 

@@ -26,3 +26,4 @@ tatolab-cli does-not-compile Unix sockets, signals and terminal calls
 tatolab-video-codec-host compiles-with-parts-left-out it refuses to start
 tatolab-video-poster-frame compiles-with-parts-left-out it refuses every video
 tatolabd does-not-compile it builds on streamlib-engine
+xtask compiles-with-parts-left-out building the runtime unit

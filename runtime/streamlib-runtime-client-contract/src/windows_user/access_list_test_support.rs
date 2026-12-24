@@ -35,7 +35,8 @@ pub(crate) fn accounts_with_access_to(path: &Path) -> BTreeSet<String> {
         )
     };
     assert_eq!(failure, 0, "the access list could not be read");
-    accounts_named_by(&MemoryWindowsAllocated(descriptor))
+    // SAFETY: the call above allocated it for this caller to free with `LocalFree`.
+    accounts_named_by(&unsafe { MemoryWindowsAllocated::taking_over(descriptor) })
 }
 
 /// The accounts an owner-only file or folder names: this user, SYSTEM and Administrators.
@@ -49,9 +50,10 @@ pub(crate) fn this_users_accounts() -> BTreeSet<String> {
     accounts
 }
 
-/// Let every account on the machine read the folder at `path`.
-pub(crate) fn let_everyone_read(path: &Path) {
-    const EVERYONE: &str = "*S-1-1-0:(R)";
+/// Let every account on the machine read the folder at `path` and whatever is then made inside it
+/// without an access list of its own.
+pub(crate) fn let_everyone_read_what_is_made_inside(path: &Path) {
+    const EVERYONE: &str = "*S-1-1-0:(OI)(CI)(R)";
     let granted = std::process::Command::new("icacls")
         .args([path.as_os_str(), OsStr::new("/grant"), OsStr::new(EVERYONE)])
         .output()
@@ -74,7 +76,8 @@ fn accounts_named_by(descriptor: &MemoryWindowsAllocated) -> BTreeSet<String> {
         )
     };
     assert_ne!(converted, 0, "{}", std::io::Error::last_os_error());
-    let definition = MemoryWindowsAllocated(definition.cast());
+    // SAFETY: the call above allocated it for this caller to free with `LocalFree`.
+    let definition = unsafe { MemoryWindowsAllocated::taking_over(definition.cast()) };
     // SAFETY: the call above wrote a nul-terminated string there.
     let definition = unsafe { text_from_nul_terminated_utf16(definition.0.cast()) };
     definition

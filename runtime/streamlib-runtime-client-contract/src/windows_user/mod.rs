@@ -8,7 +8,7 @@ use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Component, Path, Prefix};
-use std::sync::LazyLock;
+use std::sync::OnceLock;
 
 use windows_sys::Win32::Foundation::{GENERIC_WRITE, HLOCAL, INVALID_HANDLE_VALUE, LocalFree};
 use windows_sys::Win32::Security::Authorization::{
@@ -26,12 +26,13 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken}
 
 /// This process's user as a security identifier, such as `S-1-5-21-…-1001`: what names a Windows
 /// account whatever its display name is.
-pub(crate) fn this_users_security_identifier() -> &'static str {
-    static THIS_USERS_SECURITY_IDENTIFIER: LazyLock<String> = LazyLock::new(|| {
-        read_this_users_security_identifier()
-            .expect("a process can always read the user in its own token")
-    });
-    &THIS_USERS_SECURITY_IDENTIFIER
+pub(crate) fn this_users_security_identifier() -> io::Result<&'static str> {
+    static THIS_USERS_SECURITY_IDENTIFIER: OnceLock<String> = OnceLock::new();
+    if let Some(identifier) = THIS_USERS_SECURITY_IDENTIFIER.get() {
+        return Ok(identifier);
+    }
+    let identifier = read_this_users_security_identifier()?;
+    Ok(THIS_USERS_SECURITY_IDENTIFIER.get_or_init(|| identifier))
 }
 
 /// Create the directory `path`, reachable by this user, SYSTEM and Administrators alone, as is
@@ -88,7 +89,7 @@ impl SecurityDescriptorNamingThisUserAlone {
 
     /// `access_entry_flags` are the security descriptor definition language's inheritance flags.
     fn with_access_entry_flags(access_entry_flags: &str) -> io::Result<Self> {
-        let this_user = this_users_security_identifier();
+        let this_user = this_users_security_identifier()?;
         let definition = nul_terminated_utf16(OsStr::new(&format!(
             "O:{this_user}D:P(A;{access_entry_flags};FA;;;{this_user})\
              (A;{access_entry_flags};FA;;;SY)(A;{access_entry_flags};FA;;;BA)"
@@ -107,7 +108,10 @@ impl SecurityDescriptorNamingThisUserAlone {
         if converted == 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(Self(MemoryWindowsAllocated(descriptor)))
+        // SAFETY: the call above allocated it for this caller to free with `LocalFree`.
+        Ok(Self(unsafe {
+            MemoryWindowsAllocated::taking_over(descriptor)
+        }))
     }
 
     /// The attributes a create call takes; they point into `self`.
@@ -123,9 +127,21 @@ impl SecurityDescriptorNamingThisUserAlone {
 /// Memory a Windows call allocated for its caller to free with `LocalFree`.
 struct MemoryWindowsAllocated(HLOCAL);
 
+impl MemoryWindowsAllocated {
+    /// Take over freeing `allocation`.
+    ///
+    /// # Safety
+    ///
+    /// A Windows call documented to be freed with `LocalFree` allocated it, and nothing else
+    /// frees it.
+    unsafe fn taking_over(allocation: HLOCAL) -> Self {
+        Self(allocation)
+    }
+}
+
 impl Drop for MemoryWindowsAllocated {
     fn drop(&mut self) {
-        // SAFETY: the pointer came from a call documented to be freed this way, once.
+        // SAFETY: whoever built this handed over an allocation to be freed this way, once.
         unsafe { LocalFree(self.0) };
     }
 }
@@ -151,6 +167,9 @@ fn read_this_users_security_identifier() -> io::Result<String> {
             &mut token_user_bytes,
         )
     };
+    if token_user_bytes == 0 {
+        return Err(io::Error::last_os_error());
+    }
     // `TOKEN_USER` holds a pointer, so its buffer is one of 8-byte words.
     let mut token_user = vec![0u64; (token_user_bytes as usize).div_ceil(size_of::<u64>())];
     // SAFETY: the buffer holds at least the `token_user_bytes` it is said to.
@@ -177,7 +196,8 @@ fn read_this_users_security_identifier() -> io::Result<String> {
     {
         return Err(io::Error::last_os_error());
     }
-    let identifier = MemoryWindowsAllocated(identifier.cast());
+    // SAFETY: the call above allocated it for this caller to free with `LocalFree`.
+    let identifier = unsafe { MemoryWindowsAllocated::taking_over(identifier.cast()) };
     // SAFETY: the call above wrote a nul-terminated string there.
     Ok(unsafe { text_from_nul_terminated_utf16(identifier.0.cast()) })
 }

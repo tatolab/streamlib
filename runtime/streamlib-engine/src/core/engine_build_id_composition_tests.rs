@@ -5,6 +5,7 @@ use super::engine_build_id_composition::*;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 
 fn run_git_or_panic(directory: &Path, arguments: &[&str]) -> String {
     let output = crate::iceoryx2::spawn_outside_every_iceoryx2_listener_bind(
@@ -24,9 +25,7 @@ fn run_git_or_panic(directory: &Path, arguments: &[&str]) -> String {
 }
 
 fn write_manifest(crate_directory: &Path, manifest: &str) {
-    streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents(
-        crate_directory)
-    .unwrap();
+    create_an_owner_only_directory_and_its_missing_parents(crate_directory).unwrap();
     std::fs::write(crate_directory.join("Cargo.toml"), manifest).unwrap();
 }
 
@@ -73,9 +72,7 @@ fn a_checkout_names_the_commit_it_has_out() {
         ],
     );
     let nested_directory = checkout.path().join("runtime/streamlib-engine");
-    streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents(
-        &nested_directory)
-    .unwrap();
+    create_an_owner_only_directory_and_its_missing_parents(&nested_directory).unwrap();
 
     assert_eq!(
         git_sha_of_the_checkout_containing(&nested_directory),

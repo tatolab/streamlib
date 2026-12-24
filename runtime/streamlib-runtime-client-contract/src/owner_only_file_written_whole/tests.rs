@@ -6,6 +6,10 @@ use super::*;
 #[test]
 fn the_file_is_replaced_whole_and_its_owners_alone() {
     let directory = tempfile::tempdir().unwrap();
+    #[cfg(windows)]
+    crate::windows_user::access_list_test_support::let_everyone_read_what_is_made_inside(
+        directory.path(),
+    );
     let path = directory.path().join("record.json");
     write_an_owner_only_file_whole(&path, b"first").unwrap();
     write_an_owner_only_file_whole(&path, b"second").unwrap();

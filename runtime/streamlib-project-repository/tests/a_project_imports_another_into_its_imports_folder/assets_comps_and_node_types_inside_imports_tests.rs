@@ -187,7 +187,6 @@ fn an_asset_only_a_nested_copy_of_an_import_holds_resolves_to_that_copy() {
 }
 
 #[cfg(unix)]
-#[cfg(unix)]
 #[test]
 fn an_import_folder_linked_back_to_its_enclosing_project_ends_the_search() {
     let mut imports = CellImportingArm::new();

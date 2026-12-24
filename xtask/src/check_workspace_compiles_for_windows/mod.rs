@@ -73,7 +73,9 @@ pub fn run(workspace_root: &Path, compared_ref: Option<&str>) -> Result<()> {
     {
         refuse_a_list_that_grew(&parse_the_list(&earlier_list_text)?, &shortfalls)?;
     }
-    let workspace_crates = workspace_crates_built_for_windows(workspace_root)?;
+    let workspace_crates = workspace_crates_in(
+        &crate::run_cargo_metadata_resolve_document_for_target(workspace_root, WINDOWS_TARGET)?,
+    )?;
     refuse_an_entry_naming_no_workspace_crate(&shortfalls, &workspace_crates)?;
 
     let crates_compiled = crates_that_must_compile(&workspace_crates, &shortfalls);
@@ -150,13 +152,25 @@ fn the_list_at(workspace_root: &Path, compared_ref: &str) -> Result<Option<Strin
         commit.status.success(),
         "{compared_ref} is not a commit to compare {NOT_WORKING_ON_WINDOWS_YET_FILE_WORKSPACE_PATH} to"
     );
+    let path_at_the_commit = git(&[
+        "ls-tree",
+        "--name-only",
+        compared_ref,
+        "--",
+        NOT_WORKING_ON_WINDOWS_YET_FILE_WORKSPACE_PATH,
+    ])?;
+    if path_at_the_commit.status.success() && path_at_the_commit.stdout.is_empty() {
+        return Ok(None);
+    }
     let list = git(&[
         "show",
         &format!("{compared_ref}:{NOT_WORKING_ON_WINDOWS_YET_FILE_WORKSPACE_PATH}"),
     ])?;
-    if !list.status.success() {
-        return Ok(None);
-    }
+    anyhow::ensure!(
+        list.status.success(),
+        "reading {NOT_WORKING_ON_WINDOWS_YET_FILE_WORKSPACE_PATH} at {compared_ref}: {}",
+        String::from_utf8_lossy(&list.stderr).trim()
+    );
     Ok(Some(String::from_utf8(list.stdout)?))
 }
 
@@ -227,21 +241,6 @@ fn crates_whose_tests_must_compile<'a>(
             })
         })
         .collect()
-}
-
-fn workspace_crates_built_for_windows(workspace_root: &Path) -> Result<Vec<WorkspaceCrate>> {
-    let metadata = Command::new("cargo")
-        .args(["metadata", "--locked", "--format-version", "1"])
-        .args(["--filter-platform", WINDOWS_TARGET])
-        .current_dir(workspace_root)
-        .output()
-        .context("running cargo metadata")?;
-    anyhow::ensure!(
-        metadata.status.success(),
-        "cargo metadata failed: {}",
-        String::from_utf8_lossy(&metadata.stderr)
-    );
-    workspace_crates_in(&serde_json::from_slice(&metadata.stdout)?)
 }
 
 /// The workspace's crates in a `cargo metadata` document filtered to one platform.

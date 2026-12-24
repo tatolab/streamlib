@@ -2,14 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_at_the_process_umask;
 
 #[test]
 fn a_directory_is_read_through_its_link_and_outlives_it() {
     let scratch_directory = tempfile::tempdir().unwrap();
     let linked_directory = scratch_directory.path().join("linked");
-    std::fs::DirBuilder::new()
-        .create(&linked_directory)
-        .unwrap();
+    create_directory_at_the_process_umask(&linked_directory).unwrap();
     std::fs::write(linked_directory.join("a-file"), b"inside").unwrap();
     let link = scratch_directory.path().join("link");
 

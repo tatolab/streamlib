@@ -15,6 +15,8 @@
 
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "machine-directories-under-a-test-root")]
+use crate::machine_directories_test_root::TestMachineRoot;
 use crate::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 
 #[cfg(unix)]
@@ -37,11 +39,11 @@ const ICEORYX2_DOMAIN_FOLDER_INSIDE_THE_RUNTIME_DIRECTORY: &str = "iox2";
 /// socket path must fit `sun_path` (108 bytes on Linux, 104 on macOS) with room
 /// for the longest name iceoryx2 appends. Past this the first listener fails late
 /// as an opaque `ResourceCreationFailed`. On Windows its events are not files, and the
-/// limit is the 255 bytes it holds a path in.
+/// limit is the 255 bytes it holds a path in, less room for its longest file name.
 pub const ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES: usize = if cfg!(target_os = "macos") {
     58
 } else if cfg!(windows) {
-    210
+    160
 } else {
     63
 };
@@ -106,10 +108,11 @@ impl StreamlibRuntimeDirectory {
     pub fn resolve() -> Result<Self, StreamlibRuntimeDirectoryRefusal> {
         #[cfg(feature = "machine-directories-under-a-test-root")]
         {
-            let directory = Self::under_the_test_machine_root()?;
+            let test_machine_root = TestMachineRoot::from_the_environment()?;
+            let directory = Self::under_the_test_machine_root(&test_machine_root);
             directory.create_owner_only()?;
             #[cfg(unix)]
-            crate::machine_directories_test_root::TestMachineRoot::from_the_environment()?
+            test_machine_root
                 .iceoryx2_domain_root(current_process_uid())
                 .link_it_where_it_needs_a_link(current_process_uid())?;
             Ok(directory)
@@ -137,7 +140,9 @@ impl StreamlibRuntimeDirectory {
     {
         #[cfg(feature = "machine-directories-under-a-test-root")]
         {
-            Self::under_the_test_machine_root()
+            Ok(Self::under_the_test_machine_root(
+                &TestMachineRoot::from_the_environment()?,
+            ))
         }
         #[cfg(all(unix, not(feature = "machine-directories-under-a-test-root")))]
         {
@@ -155,9 +160,7 @@ impl StreamlibRuntimeDirectory {
     }
 
     #[cfg(feature = "machine-directories-under-a-test-root")]
-    fn under_the_test_machine_root() -> Result<Self, StreamlibRuntimeDirectoryRefusal> {
-        let test_machine_root =
-            crate::machine_directories_test_root::TestMachineRoot::from_the_environment()?;
+    fn under_the_test_machine_root(test_machine_root: &TestMachineRoot) -> Self {
         let directory =
             Self::with_its_iceoryx2_domain_inside(test_machine_root.runtime_directory());
         #[cfg(unix)]
@@ -167,7 +170,7 @@ impl StreamlibRuntimeDirectory {
                 .path_iceoryx2_is_configured_with(),
             ..directory
         };
-        Ok(directory)
+        directory
     }
 
     #[cfg(windows)]
@@ -258,7 +261,9 @@ pub fn engine_owned_iceoryx2_prefix_for_this_user() -> String {
     #[cfg(windows)]
     {
         let user_fingerprint = crate::fnv1a_64::fnv1a_64(
-            crate::windows_user::this_users_security_identifier().as_bytes(),
+            crate::windows_user::this_users_security_identifier()
+                .expect("a process can read the user in its own token")
+                .as_bytes(),
         );
         format!("sl{user_fingerprint:016x}_")
     }

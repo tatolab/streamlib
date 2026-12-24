@@ -178,7 +178,7 @@ fn stock_git_clones_the_history_and_finds_sidecars_but_never_the_content() {
                         .strip_prefix(&clone)
                         .unwrap()
                         .to_string_lossy()
-                        .into_owned(),
+                        .replace(std::path::MAIN_SEPARATOR, "/"),
                 );
             }
         }

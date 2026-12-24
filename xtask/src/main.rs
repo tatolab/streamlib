@@ -104,9 +104,25 @@ pub(crate) fn make_a_git_repository_for_a_test(directory: &Path) {
 /// gate that rewrites `Cargo.lock` as a side effect of reading the graph
 /// reports on a graph the commit does not contain.
 pub fn run_cargo_metadata_resolve_document(manifest_dir: &Path) -> Result<serde_json::Value> {
+    run_cargo_metadata_resolve_document_with(manifest_dir, &[])
+}
+
+/// [`run_cargo_metadata_resolve_document`] resolved for `target` alone.
+pub fn run_cargo_metadata_resolve_document_for_target(
+    manifest_dir: &Path,
+    target: &str,
+) -> Result<serde_json::Value> {
+    run_cargo_metadata_resolve_document_with(manifest_dir, &["--filter-platform", target])
+}
+
+fn run_cargo_metadata_resolve_document_with(
+    manifest_dir: &Path,
+    further_arguments: &[&str],
+) -> Result<serde_json::Value> {
     let manifest_path = manifest_dir.join("Cargo.toml");
     let output = std::process::Command::new("cargo")
         .args(["metadata", "--locked", "--format-version", "1"])
+        .args(further_arguments)
         .arg("--manifest-path")
         .arg(&manifest_path)
         .output()
@@ -290,6 +306,8 @@ fn run_local_ci_gates(workspace_root: &Path) -> Result<()> {
                 "xtask",
                 "--",
                 "check-workspace-compiles-for-windows",
+                "--compare-to",
+                "origin/main",
             ],
         ),
         // Linux compiles in every built-in, so only Linux can render them all.

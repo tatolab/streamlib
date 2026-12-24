@@ -10,17 +10,8 @@ use std::path::{Path, PathBuf};
 
 use crate::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 
-/// The folder kept inside `$XDG_STATE_HOME` or `~/.local/state` on Linux.
 #[cfg(unix)]
-const TATOLAB_FOLDER_INSIDE_THE_LINUX_STATE_HOME: &str = "tatolab";
-
-/// The user's own Application Support folder on macOS, relative to `$HOME`.
-#[cfg(unix)]
-const TATOLAB_FOLDER_INSIDE_THE_MACOS_HOME: &str = "Library/Application Support/Tatolab";
-
-/// `~/.local/state`, the XDG default for `$XDG_STATE_HOME`, relative to `$HOME`.
-#[cfg(unix)]
-const XDG_STATE_HOME_DEFAULT_INSIDE_HOME: &str = ".local/state";
+mod unix_placement;
 
 /// Why the state directory was refused, naming what is wrong.
 #[derive(Debug, thiserror::Error)]
@@ -35,7 +26,7 @@ pub enum TatolabStateDirectoryRefusal {
     #[cfg(unix)]
     #[error(
         "the Tatolab state directory has no place: HOME is not set{xdg_state_home_clause}",
-        xdg_state_home_clause = the_xdg_state_home_clause(.platform_reads_xdg_state_home)
+        xdg_state_home_clause = unix_placement::the_xdg_state_home_clause(.platform_reads_xdg_state_home)
     )]
     HomeIsNotSet { platform_reads_xdg_state_home: bool },
     /// `$HOME` is set to a relative path.
@@ -57,41 +48,6 @@ pub enum TatolabStateDirectoryRefusal {
     #[cfg(feature = "machine-directories-under-a-test-root")]
     #[error(transparent)]
     TestMachineRoot(#[from] crate::machine_directories_test_root::TestMachineRootRefusal),
-}
-
-#[cfg(unix)]
-fn the_xdg_state_home_clause(platform_reads_xdg_state_home: &bool) -> &'static str {
-    if *platform_reads_xdg_state_home {
-        " and XDG_STATE_HOME is not set to an absolute path"
-    } else {
-        ""
-    }
-}
-
-/// Which platform's placement rule the resolver follows.
-#[cfg(unix)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum StateDirectoryPlacementRule {
-    LinuxXdgStateHome,
-    MacOsUsersApplicationSupport,
-}
-
-#[cfg(unix)]
-impl StateDirectoryPlacementRule {
-    #[cfg_attr(
-        feature = "machine-directories-under-a-test-root",
-        allow(
-            dead_code,
-            reason = "a test build resolves under its machine root; the real resolvers stay compiled for their tests"
-        )
-    )]
-    fn for_this_platform() -> Self {
-        if cfg!(target_os = "macos") {
-            Self::MacOsUsersApplicationSupport
-        } else {
-            Self::LinuxXdgStateHome
-        }
-    }
 }
 
 /// The machine runtime's state directory, resolved: present on disk unless resolved for a reader.
@@ -175,53 +131,11 @@ fn this_users_tatolab_state_directory_path() -> Result<PathBuf, TatolabStateDire
         Ok(crate::windows_local_application_data_folder::this_users_local_tatolab_folder()?)
     }
     #[cfg(all(unix, not(feature = "machine-directories-under-a-test-root")))]
-    tatolab_state_directory_path_from(
+    unix_placement::tatolab_state_directory_path_from(
         std::env::var_os("XDG_STATE_HOME"),
         std::env::var_os("HOME"),
-        StateDirectoryPlacementRule::for_this_platform(),
+        unix_placement::StateDirectoryPlacementRule::for_this_platform(),
     )
-}
-
-/// The resolver with its inputs named, so every arm is testable without the
-/// process environment.
-#[cfg(unix)]
-#[cfg_attr(
-    feature = "machine-directories-under-a-test-root",
-    allow(
-        dead_code,
-        reason = "a test build resolves under its machine root; the real resolvers stay compiled for their tests"
-    )
-)]
-fn tatolab_state_directory_path_from(
-    xdg_state_home: Option<OsString>,
-    home: Option<OsString>,
-    placement_rule: StateDirectoryPlacementRule,
-) -> Result<PathBuf, TatolabStateDirectoryRefusal> {
-    if placement_rule == StateDirectoryPlacementRule::LinuxXdgStateHome
-        && let Some(xdg_state_home) = xdg_state_home
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-    {
-        return Ok(xdg_state_home.join(TATOLAB_FOLDER_INSIDE_THE_LINUX_STATE_HOME));
-    }
-    let home = home.filter(|value| !value.is_empty()).ok_or(
-        TatolabStateDirectoryRefusal::HomeIsNotSet {
-            platform_reads_xdg_state_home: placement_rule
-                == StateDirectoryPlacementRule::LinuxXdgStateHome,
-        },
-    )?;
-    let home_path = PathBuf::from(&home);
-    if !home_path.is_absolute() {
-        return Err(TatolabStateDirectoryRefusal::HomeIsNotAnAbsolutePath { value: home });
-    }
-    Ok(match placement_rule {
-        StateDirectoryPlacementRule::LinuxXdgStateHome => home_path
-            .join(XDG_STATE_HOME_DEFAULT_INSIDE_HOME)
-            .join(TATOLAB_FOLDER_INSIDE_THE_LINUX_STATE_HOME),
-        StateDirectoryPlacementRule::MacOsUsersApplicationSupport => {
-            home_path.join(TATOLAB_FOLDER_INSIDE_THE_MACOS_HOME)
-        }
-    })
 }
 
 fn tatolab_state_directory_present_at(

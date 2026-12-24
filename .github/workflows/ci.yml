@@ -601,6 +601,9 @@ jobs:
           cargo test --locked -p streamlib-runtime-client-contract
           cargo test --locked -p streamlib-runtime-client-contract --features machine-directories-under-a-test-root
 
+      - name: A project is read, written and linked to the core project
+        run: cargo test --locked -p streamlib-project-repository
+
       # A failed job ends the run: the rest of it cannot make this change
       # mergeable, so it stops spending runners.
       - name: Cancel the rest of the run
