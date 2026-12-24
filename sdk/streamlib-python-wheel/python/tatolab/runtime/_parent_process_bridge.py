@@ -466,6 +466,9 @@ class ParentProcessBridge:
                 # `_thread.interrupt_main()`: only a signal wakes a main thread
                 # asleep inside a blocking call.
                 signal.raise_signal(signal.SIGINT)
+                # The signal ends no wait in the engine's scheduling loop on
+                # Windows, so the main thread is woken to raise it.
+                self._announce_a_lifecycle_command()
                 continue
             self._queue_lifecycle_command(frame)
 

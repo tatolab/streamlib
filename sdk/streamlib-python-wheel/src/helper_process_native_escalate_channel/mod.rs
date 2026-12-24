@@ -12,13 +12,13 @@
 use std::ffi::OsStr;
 use std::io::{Read, Write};
 #[cfg(unix)]
-use std::os::unix::net::UnixStream as NativeEscalateStream;
+pub(crate) use std::os::unix::net::UnixStream as NativeEscalateStream;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use parking_lot::Mutex;
 #[cfg(windows)]
-use streamlib_runtime_client_contract::windows_named_pipe_stream::NamedPipeStream as NativeEscalateStream;
+pub(crate) use streamlib_runtime_client_contract::windows_named_pipe_stream::NamedPipeStream as NativeEscalateStream;
 
 /// The variable the parent names the inherited socket's descriptor in, or on
 /// Windows the pipe's path.

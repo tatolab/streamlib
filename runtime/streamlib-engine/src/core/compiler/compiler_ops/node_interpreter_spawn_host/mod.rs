@@ -824,5 +824,5 @@ pub(crate) fn spawn_host_for_a_function_node_promoted_to_its_own_process(
     Ok(host)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests;

@@ -5,12 +5,12 @@
 //! reading, describing and releasing an input's messages.
 
 use std::ffi::c_void;
-#[cfg(unix)]
 use std::time::Duration;
 
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use streamlib::sdk::error::Error;
+use streamlib::sdk::execution::readable_descriptor_wait::wait_until_any_is_readable;
 use streamlib::sdk::graph::cast_exposed_name_to_url_safe;
 use streamlib::sdk::iceoryx2::{
     DataChannelPayloadDescriptor, InputMailboxesInner, MessageGroupBoundary,
@@ -448,53 +448,19 @@ pub(super) unsafe extern "C" fn input_message_release(
 
 /// Wait until `input_mailboxes`' listener is notified, `timeout_ns` passes or a signal arrives,
 /// and drain it.
-#[cfg(unix)]
 fn wait_for_the_input_listener(
     input_mailboxes: &InputMailboxesInner,
     timeout_ns: u64,
 ) -> std::io::Result<()> {
-    let timeout = Duration::from_nanos(timeout_ns);
-    let timeout_ms =
-        i32::try_from(timeout.as_millis().max(u128::from(timeout_ns > 0))).unwrap_or(i32::MAX);
-    let listener_fd = input_mailboxes.listener_fd();
-    let mut poll_descriptors: Vec<libc::pollfd> = listener_fd
-        .map(|fd| libc::pollfd {
-            fd,
-            events: libc::POLLIN,
-            revents: 0,
-        })
-        .into_iter()
-        .collect();
-    // SAFETY: the slice is live for the call, and its length is its count.
-    let polled = unsafe {
-        libc::poll(
-            poll_descriptors.as_mut_ptr(),
-            poll_descriptors.len() as libc::nfds_t,
-            timeout_ms,
-        )
-    };
-    if polled < 0 {
-        let poll_failure = std::io::Error::last_os_error();
-        if poll_failure.kind() != std::io::ErrorKind::Interrupted {
-            return Err(poll_failure);
-        }
+    let waited = input_mailboxes.listener_fd();
+    match wait_until_any_is_readable(waited.as_slice(), Duration::from_nanos(timeout_ns)) {
+        Err(failure) if failure.kind() != std::io::ErrorKind::Interrupted => return Err(failure),
+        _ => {}
     }
-    if listener_fd.is_some() {
+    if waited.is_some() {
         input_mailboxes.drain_listener();
     }
     Ok(())
-}
-
-/// Refuse the wait: the input listener is not a handle Windows can wait on.
-#[cfg(windows)]
-fn wait_for_the_input_listener(
-    _input_mailboxes: &InputMailboxesInner,
-    _timeout_ns: u64,
-) -> std::io::Result<()> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "a native node's wait for its inputs is not supported on Windows yet",
-    ))
 }
 
 pub(super) unsafe extern "C" fn input_wait_for_any_port(

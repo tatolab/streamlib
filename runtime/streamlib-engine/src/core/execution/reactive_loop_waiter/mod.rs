@@ -47,7 +47,7 @@ pub(crate) const REACTIVE_WAIT_BOUND: Duration = Duration::from_millis(500);
 /// owned elsewhere and outlives the waiter.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ReactiveLoopWaitedFds {
-    pub(crate) listener: Option<(i32, u64)>,
+    pub(crate) listener: Option<(RawWaitedDescriptor, u64)>,
     pub(crate) reactive_loop_wake_fd: Option<RawWaitedDescriptor>,
     pub(crate) control_arrival_fd: Option<RawWaitedDescriptor>,
 }
@@ -168,7 +168,8 @@ impl ReactiveLoopFdWaiter {
     pub(crate) fn new(waited_fds: ReactiveLoopWaitedFds) -> std::io::Result<Self> {
         let readiness_queue = ReactiveLoopReadinessQueue::create()?;
         if let Some((listener_fd, _)) = waited_fds.listener {
-            readiness_queue.register_input_listener(listener_fd)?;
+            readiness_queue
+                .register_readable_fd(listener_fd, ReactiveLoopFdRegistration::InputListener)?;
         }
         let registrations = [
             (
@@ -208,13 +209,6 @@ impl ReactiveLoopFdWaiter {
             Ok(readable) if readable.an_input_arrived => ReactiveLoopWakeOutcome::Notified,
             Ok(_) => ReactiveLoopWakeOutcome::TimedOut,
         }
-    }
-}
-
-#[cfg(unix)]
-impl ReactiveLoopReadinessQueue {
-    fn register_input_listener(&self, listener_fd: i32) -> std::io::Result<()> {
-        self.register_readable_fd(listener_fd, ReactiveLoopFdRegistration::InputListener)
     }
 }
 

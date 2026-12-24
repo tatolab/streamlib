@@ -429,7 +429,6 @@ pub struct SubprocessBridge {
 impl SubprocessBridge {
     /// [`Self::new`] for a helper whose node carries no catalog entries, for a
     /// caller outside the engine that wires a bridge over its own socketpair.
-    #[cfg(unix)]
     pub fn for_a_helper_whose_node_carries_no_catalog_entries(
         stream: HelperProcessStream,
         sandbox: GpuContextLimitedAccess,
@@ -901,9 +900,9 @@ fn read_frame_and_its_bytes<R: Read>(reader: &mut R) -> Result<(serde_json::Valu
     Ok((frame, 4 + len as u64))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 pub(crate) use tests::{
     BridgeWithAFrameProgramChannel, FrameProgramWorkerUnderTest,
     LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER, a_stale_delta_of, the_helpers_side_of,

@@ -6,18 +6,20 @@
 //! lifecycle commands between them.
 
 use std::num::NonZeroU64;
-use std::os::fd::RawFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use streamlib::sdk::context::BeatTickPublishedAfter;
 use streamlib::sdk::execution::node_scheduling_loop::{
-    NodeSchedulingLoopControl, NodeSchedulingLoopHost,
+    NodeSchedulingLoopControl, NodeSchedulingLoopHost, RawWaitedDescriptor,
     run_continuous_scheduling_loop_on_its_project_clock,
     run_continuous_scheduling_loop_on_real_time, run_reactive_scheduling_loop,
+};
+use streamlib::sdk::execution::readable_descriptor_wait::{
+    ReadableDescriptorsFound, wait_until_any_is_readable,
 };
 use streamlib::sdk::iceoryx2::{InputMailboxesInner, OutputWriterInner};
 
@@ -90,6 +92,17 @@ pub(crate) fn run_as_the_next_call_of_the_per_frame_function<Answer>(
 const TAKE_THE_LIFECYCLE_COMMANDS_THAT_WOKE_THE_SCHEDULING_LOOP_METHOD: &str =
     "take_the_lifecycle_commands_that_woke_the_scheduling_loop";
 
+/// What Python names a descriptor it waits on by: a file descriptor, or on Windows the handle of
+/// an event object.
+#[cfg(unix)]
+pub(crate) type WaitedDescriptorNumber = std::os::fd::RawFd;
+#[cfg(windows)]
+pub(crate) type WaitedDescriptorNumber = isize;
+
+/// How often a wait on Windows looks for a Python signal, which ends no wait there.
+#[cfg(windows)]
+const PYTHON_SIGNALS_ARE_LOOKED_FOR_EVERY: Duration = Duration::from_millis(50);
+
 /// The longest a macOS helper's main thread waits on its descriptors before it
 /// does what CoreMediaIO handed it.
 #[cfg(target_os = "macos")]
@@ -114,7 +127,7 @@ pub(crate) fn run_the_scheduling_loop_of_this_helper(
     python: Python<'_>,
     node_interpreter: Py<PyAny>,
     link_data_access: Py<PythonNodeLinkDataAccess>,
-    lifecycle_command_arrival_fd: RawFd,
+    lifecycle_command_arrival_fd: WaitedDescriptorNumber,
     execution_mode: &str,
     interval_ms: u32,
     paced_by_real_time: bool,
@@ -163,7 +176,7 @@ pub(crate) fn run_the_scheduling_loop_of_this_helper(
 struct NodeSchedulingLoopHostInThisHelper {
     node_interpreter: Py<PyAny>,
     link_data_access: Py<PythonNodeLinkDataAccess>,
-    lifecycle_command_arrival_fd: RawFd,
+    lifecycle_command_arrival_fd: WaitedDescriptorNumber,
     /// Whether the project's clock may run behind the step barrier, so the
     /// node's callbacks count on the step ledger.
     project_clock_may_step: bool,
@@ -231,20 +244,16 @@ impl NodeSchedulingLoopHostInThisHelper {
             std::thread::sleep(longest_wait);
             return found();
         };
-        let mut fds = [
-            libc::pollfd {
-                fd: publish_listener.file_descriptor(),
-                events: libc::POLLIN,
-                revents: 0,
-            },
-            self.lifecycle_command_arrival_pollfd(),
+        let waited = [
+            publish_listener.waited_descriptor(),
+            self.lifecycle_command_arrival_fd as RawWaitedDescriptor,
         ];
-        match poll_readable(&mut fds, longest_wait) {
-            Ok(_) => {
-                if fds[0].revents & libc::POLLIN != 0 {
+        match wait_for_readable(&waited, longest_wait) {
+            Ok(readable) => {
+                if readable.contains(0) {
                     publish_listener.take_every_publish_noted();
                 }
-                if fds[1].revents & libc::POLLIN != 0 {
+                if readable.contains(1) {
                     self.take_the_control_its_fd_announced();
                     return None;
                 }
@@ -261,23 +270,15 @@ impl NodeSchedulingLoopHostInThisHelper {
         found()
     }
 
-    fn lifecycle_command_arrival_pollfd(&self) -> libc::pollfd {
-        libc::pollfd {
-            fd: self.lifecycle_command_arrival_fd,
-            events: libc::POLLIN,
-            revents: 0,
-        }
-    }
-
     /// Wait for a lifecycle command for up to `longest_wait`, taking any that
     /// arrived.
     fn wait_for_a_lifecycle_command(
         &mut self,
         longest_wait: Duration,
     ) -> NodeSchedulingLoopControl {
-        let mut fds = [self.lifecycle_command_arrival_pollfd()];
-        match poll_readable(&mut fds, longest_wait) {
-            Ok(0) => self.control_after_what_arrived(),
+        let waited = [self.lifecycle_command_arrival_fd as RawWaitedDescriptor];
+        match wait_for_readable(&waited, longest_wait) {
+            Ok(readable) if readable.is_empty() => self.control_after_what_arrived(),
             Ok(_) => self.take_the_control_its_fd_announced(),
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {
                 self.after_a_signal_interrupted_a_wait()
@@ -335,8 +336,8 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
         self.link_data_access().output_writer_of_this_helper()
     }
 
-    fn control_arrival_fd(&self) -> Option<RawFd> {
-        Some(self.lifecycle_command_arrival_fd)
+    fn control_arrival_fd(&self) -> Option<RawWaitedDescriptor> {
+        Some(self.lifecycle_command_arrival_fd as RawWaitedDescriptor)
     }
 
     fn take_arrived_control(&mut self) -> NodeSchedulingLoopControl {
@@ -396,7 +397,7 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
         &mut self,
         machine_wait: Duration,
     ) -> NodeSchedulingLoopControl {
-        // `poll` counts whole milliseconds, so a shorter wait sleeps on the
+        // A wait counts whole milliseconds, so a shorter one sleeps on the
         // machine clock and then looks for a command. A run is most likely due
         // by then, so what runs between two frames is left for after it.
         if machine_wait < Duration::from_millis(1) {
@@ -450,48 +451,39 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
     }
 }
 
-/// Wait on `fds` for up to `longest_wait`, each readable entry marked.
+/// Wait on `waited` for up to `longest_wait`, answering which of them are readable.
 ///
 /// On macOS the helper's main thread also does what CoreMediaIO hands it
 /// at least every [`MAIN_RUN_LOOP_SERVED_EVERY`], so a camera a node adds
 /// or that comes back later reaches the node's lookup on another thread.
 #[cfg(target_os = "macos")]
-fn poll_readable(fds: &mut [libc::pollfd], longest_wait: Duration) -> std::io::Result<usize> {
+fn wait_for_readable(
+    waited: &[RawWaitedDescriptor],
+    longest_wait: Duration,
+) -> std::io::Result<ReadableDescriptorsFound> {
     use streamlib::sdk::engine::apple_main_run_loop::{
         on_the_main_thread, run_what_the_main_run_loop_holds,
     };
     if !on_the_main_thread() {
-        return poll_readable_once(fds, longest_wait);
+        return wait_until_any_is_readable(waited, longest_wait);
     }
-    let waiting_since = std::time::Instant::now();
+    let waiting_since = Instant::now();
     loop {
         run_what_the_main_run_loop_holds();
         let left = longest_wait.saturating_sub(waiting_since.elapsed());
-        let ready_count = poll_readable_once(fds, left.min(MAIN_RUN_LOOP_SERVED_EVERY))?;
-        if ready_count > 0 || left <= MAIN_RUN_LOOP_SERVED_EVERY {
-            return Ok(ready_count);
+        let readable = wait_until_any_is_readable(waited, left.min(MAIN_RUN_LOOP_SERVED_EVERY))?;
+        if !readable.is_empty() || left <= MAIN_RUN_LOOP_SERVED_EVERY {
+            return Ok(readable);
         }
     }
 }
 
 #[cfg(not(target_os = "macos"))]
-fn poll_readable(fds: &mut [libc::pollfd], longest_wait: Duration) -> std::io::Result<usize> {
-    poll_readable_once(fds, longest_wait)
-}
-
-fn poll_readable_once(fds: &mut [libc::pollfd], longest_wait: Duration) -> std::io::Result<usize> {
-    let timeout_ms = longest_wait
-        .as_nanos()
-        .div_ceil(1_000_000)
-        .min(i32::MAX as u128) as libc::c_int;
-    // SAFETY: `fds` is a valid, exclusively borrowed array of pollfd for
-    // the duration of the call.
-    let ready_count =
-        unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout_ms) };
-    if ready_count < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(ready_count as usize)
+fn wait_for_readable(
+    waited: &[RawWaitedDescriptor],
+    longest_wait: Duration,
+) -> std::io::Result<ReadableDescriptorsFound> {
+    wait_until_any_is_readable(waited, longest_wait)
 }
 
 /// Wait up to `longest_wait_seconds` (forever when `None`) for `fd` to become
@@ -502,20 +494,24 @@ fn poll_readable_once(fds: &mut [libc::pollfd], longest_wait: Duration) -> std::
 #[pyo3(signature = (fd, longest_wait_seconds=None))]
 pub(crate) fn wait_until_readable(
     python: Python<'_>,
-    fd: RawFd,
+    fd: WaitedDescriptorNumber,
     longest_wait_seconds: Option<f64>,
 ) -> PyResult<bool> {
-    let longest_wait = longest_wait_seconds
-        .map(|seconds| Duration::from_secs_f64(seconds.max(0.0)))
-        .unwrap_or(Duration::from_millis(i32::MAX as u64));
-    let mut fds = [libc::pollfd {
-        fd,
-        events: libc::POLLIN,
-        revents: 0,
-    }];
+    let deadline = longest_wait_seconds
+        .and_then(|seconds| Duration::try_from_secs_f64(seconds.max(0.0)).ok())
+        .and_then(|longest_wait| Instant::now().checked_add(longest_wait));
     loop {
-        match python.detach(|| poll_readable(&mut fds, longest_wait)) {
-            Ok(ready_count) => return Ok(ready_count > 0),
+        let left = deadline.map_or(Duration::MAX, |deadline| {
+            deadline.saturating_duration_since(Instant::now())
+        });
+        #[cfg(unix)]
+        let this_wait = left;
+        #[cfg(windows)]
+        let this_wait = left.min(PYTHON_SIGNALS_ARE_LOOKED_FOR_EVERY);
+        match python.detach(|| wait_for_readable(&[fd as RawWaitedDescriptor], this_wait)) {
+            Ok(readable) if !readable.is_empty() => return Ok(true),
+            Ok(_) if left <= this_wait && deadline.is_some() => return Ok(false),
+            Ok(_) => python.check_signals()?,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => python.check_signals()?,
             Err(e) => return Err(e.into()),
         }

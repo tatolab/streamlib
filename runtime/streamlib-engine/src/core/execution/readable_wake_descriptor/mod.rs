@@ -153,5 +153,5 @@ impl ReadableWakeDescriptor {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests;

@@ -5,21 +5,14 @@
 //! that wakes its main thread for a lifecycle command.
 
 use std::io::{Read as _, Write as _};
-use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle, RawHandle};
+use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use streamlib_runtime_client_contract::windows_named_pipe_stream::NamedPipeStream;
-use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
-use windows_sys::Win32::System::Threading::{
-    CreateEventW, ResetEvent, SetEvent, WaitForSingleObject,
-};
-
-/// How often a wait looks for a Python signal, which wakes no wait on Windows.
-const PYTHON_SIGNALS_ARE_LOOKED_FOR_EVERY: Duration = Duration::from_millis(50);
+use windows_sys::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent};
 
 /// The pipe a helper process talks to its parent over. One thread may read
 /// while another writes.
@@ -71,7 +64,7 @@ impl PythonParentProcessPipe {
     }
 }
 
-/// An event a thread waits on through [`wait_until_readable`], which stays
+/// An event a thread waits on through [`wait_until_readable`](crate::python_helper_scheduling_loop::wait_until_readable), which stays
 /// signaled until it is cleared.
 #[pyclass(name = "ArrivalEvent", module = "tatolab.runtime._engine", frozen)]
 pub(crate) struct PythonArrivalEvent {
@@ -112,42 +105,5 @@ impl PythonArrivalEvent {
     /// The event's handle, open for as long as this object lives.
     fn handle(&self) -> isize {
         self.event.as_raw_handle() as isize
-    }
-}
-
-/// Wait up to `longest_wait_seconds` (forever when `None`) for the event whose
-/// handle is `waited_on` to be signaled, with the GIL released; whether it was.
-#[pyfunction]
-#[pyo3(signature = (waited_on, longest_wait_seconds=None))]
-pub(crate) fn wait_until_readable(
-    python: Python<'_>,
-    waited_on: isize,
-    longest_wait_seconds: Option<f64>,
-) -> PyResult<bool> {
-    let deadline = longest_wait_seconds
-        .and_then(|seconds| Duration::try_from_secs_f64(seconds.max(0.0)).ok())
-        .and_then(|longest_wait| Instant::now().checked_add(longest_wait));
-    loop {
-        let left = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
-        let this_wait = left.map_or(PYTHON_SIGNALS_ARE_LOOKED_FOR_EVERY, |left| {
-            left.min(PYTHON_SIGNALS_ARE_LOOKED_FOR_EVERY)
-        });
-        if python.detach(|| was_signaled_within(waited_on, this_wait))? {
-            return Ok(true);
-        }
-        python.check_signals()?;
-        if left.is_some_and(|left| left <= this_wait) {
-            return Ok(false);
-        }
-    }
-}
-
-fn was_signaled_within(waited_on: isize, longest_wait: Duration) -> std::io::Result<bool> {
-    let milliseconds = longest_wait.as_micros().div_ceil(1000) as u32;
-    // SAFETY: a wait on a handle this process does not hold fails and touches nothing.
-    match unsafe { WaitForSingleObject(waited_on as RawHandle, milliseconds) } {
-        WAIT_OBJECT_0 => Ok(true),
-        WAIT_TIMEOUT => Ok(false),
-        _ => Err(std::io::Error::last_os_error()),
     }
 }

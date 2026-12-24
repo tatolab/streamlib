@@ -783,7 +783,9 @@ fn disconnect_reconnect_cycle_reclaims_notifier_and_data_service() {
             crate::iceoryx2::BundleMembersAtTheRead::default(),
         );
         if !in_inner.has_listener() {
-            in_inner.set_listener(notify.create_listener().expect("dest listener"));
+            in_inner
+                .set_listener(notify.create_listener().expect("dest listener"))
+                .unwrap();
         }
     };
 

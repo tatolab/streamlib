@@ -5670,6 +5670,7 @@ dependencies = [
  "hound",
  "iceoryx2",
  "iceoryx2-log",
+ "iceoryx2-pal-posix",
  "jsonschema",
  "libc",
  "libloading 0.8.9",

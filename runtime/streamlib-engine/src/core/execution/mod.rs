@@ -10,8 +10,9 @@ pub mod continuous_schedule;
 pub mod node_scheduling_loop;
 mod reactive_loop_waiter;
 pub(crate) mod reactive_runs_on_the_beat;
+pub mod readable_descriptor_wait;
 pub(crate) mod readable_wake_descriptor;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod runs_again_for_what_a_run_left_tests;
 #[cfg(test)]
 mod runs_in_steps_tests;
