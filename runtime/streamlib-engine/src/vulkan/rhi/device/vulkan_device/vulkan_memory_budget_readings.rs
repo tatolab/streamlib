@@ -13,6 +13,11 @@ use crate::vulkan::rhi::memory_and_buffers::vulkan_frame_allocation_device_memor
     heap_budget_without_the_memory_budget_extension,
 };
 
+#[cfg(target_os = "linux")]
+use crate::linux::system_memory_available_from_proc_meminfo::read_system_memory_available_bytes_from_proc_meminfo as read_the_system_memory_available_bytes;
+#[cfg(target_os = "windows")]
+use crate::windows::system_memory_available::read_the_system_memory_available_bytes;
+
 use super::HostVulkanDevice;
 
 impl HostVulkanDevice {
@@ -68,10 +73,11 @@ impl HostVulkanDevice {
             }
         };
         let system_memory_available_bytes = (!self.has_memory_budget
-            && (0..heap_budgets.len())
-                .any(|heap_index| heap_locality_of(heap_index) == DeviceMemoryHeapLocality::NotDeviceLocal))
+            && (0..heap_budgets.len()).any(|heap_index| {
+                heap_locality_of(heap_index) == DeviceMemoryHeapLocality::NotDeviceLocal
+            }))
         .then(|| {
-            crate::linux::system_memory_available_from_proc_meminfo::read_system_memory_available_bytes_from_proc_meminfo()
+            read_the_system_memory_available_bytes()
                 .inspect_err(|e| {
                     tracing::debug!(
                         error = %e,

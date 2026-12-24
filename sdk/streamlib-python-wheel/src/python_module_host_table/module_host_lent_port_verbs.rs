@@ -5,6 +5,7 @@
 //! reading, describing and releasing an input's messages.
 
 use std::ffi::c_void;
+#[cfg(unix)]
 use std::time::Duration;
 
 use pyo3::prelude::*;
@@ -12,7 +13,8 @@ use pyo3::types::PyDict;
 use streamlib::sdk::error::Error;
 use streamlib::sdk::graph::cast_exposed_name_to_url_safe;
 use streamlib::sdk::iceoryx2::{
-    DataChannelPayloadDescriptor, MessageGroupBoundary, MessageReadFromInputPort,
+    DataChannelPayloadDescriptor, InputMailboxesInner, MessageGroupBoundary,
+    MessageReadFromInputPort,
 };
 use tatolab_module_sdk::module_host_table_abi::{
     MODULE_HOST_TABLE_STATUS_EMPTY, MODULE_HOST_TABLE_STATUS_OK, MODULE_HOST_TABLE_STATUS_REFUSED,
@@ -444,19 +446,17 @@ pub(super) unsafe extern "C" fn input_message_release(
     read_message.payload_length = 0;
 }
 
-pub(super) unsafe extern "C" fn input_wait_for_any_port(
-    node_host: *mut c_void,
+/// Wait until `input_mailboxes`' listener is notified, `timeout_ns` passes or a signal arrives,
+/// and drain it.
+#[cfg(unix)]
+fn wait_for_the_input_listener(
+    input_mailboxes: &InputMailboxesInner,
     timeout_ns: u64,
-    error_message: *mut ModuleHostTableErrorMessage,
-) -> ModuleHostTableStatus {
-    let node_host = unsafe { node_host_of(node_host) };
-    if node_host.input_mailboxes.any_port_has_data() {
-        return MODULE_HOST_TABLE_STATUS_OK;
-    }
+) -> std::io::Result<()> {
     let timeout = Duration::from_nanos(timeout_ns);
     let timeout_ms =
         i32::try_from(timeout.as_millis().max(u128::from(timeout_ns > 0))).unwrap_or(i32::MAX);
-    let listener_fd = node_host.input_mailboxes.listener_fd();
+    let listener_fd = input_mailboxes.listener_fd();
     let mut poll_descriptors: Vec<libc::pollfd> = listener_fd
         .map(|fd| libc::pollfd {
             fd,
@@ -476,16 +476,43 @@ pub(super) unsafe extern "C" fn input_wait_for_any_port(
     if polled < 0 {
         let poll_failure = std::io::Error::last_os_error();
         if poll_failure.kind() != std::io::ErrorKind::Interrupted {
-            return unsafe {
-                refuse(
-                    error_message,
-                    &format!("waiting on the input listener failed: {poll_failure}"),
-                )
-            };
+            return Err(poll_failure);
         }
     }
     if listener_fd.is_some() {
-        node_host.input_mailboxes.drain_listener();
+        input_mailboxes.drain_listener();
+    }
+    Ok(())
+}
+
+/// Refuse the wait: the input listener is not a handle Windows can wait on.
+#[cfg(windows)]
+fn wait_for_the_input_listener(
+    _input_mailboxes: &InputMailboxesInner,
+    _timeout_ns: u64,
+) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "a native node's wait for its inputs is not supported on Windows yet",
+    ))
+}
+
+pub(super) unsafe extern "C" fn input_wait_for_any_port(
+    node_host: *mut c_void,
+    timeout_ns: u64,
+    error_message: *mut ModuleHostTableErrorMessage,
+) -> ModuleHostTableStatus {
+    let node_host = unsafe { node_host_of(node_host) };
+    if node_host.input_mailboxes.any_port_has_data() {
+        return MODULE_HOST_TABLE_STATUS_OK;
+    }
+    if let Err(wait_failure) = wait_for_the_input_listener(&node_host.input_mailboxes, timeout_ns) {
+        return unsafe {
+            refuse(
+                error_message,
+                &format!("waiting on the input listener failed: {wait_failure}"),
+            )
+        };
     }
     if node_host.input_mailboxes.any_port_has_data() {
         MODULE_HOST_TABLE_STATUS_OK

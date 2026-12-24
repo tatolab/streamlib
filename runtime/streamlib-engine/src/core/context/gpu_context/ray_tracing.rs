@@ -8,7 +8,6 @@ impl GpuContext {
     /// from CPU-side vertex + index data. Backs [`Self::create_ray_tracing_kernel`]
     /// — every TLAS instance references one of these BLAS handles.
     /// Returns a clean error when the device lacks RT support.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn build_triangles_blas(
         &self,
         label: &str,
@@ -35,7 +34,6 @@ impl GpuContext {
     /// instances. Each instance references a BLAS the TLAS keeps alive
     /// for its lifetime. Returns a clean error when the device lacks
     /// RT support.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn build_tlas(
         &self,
         label: &str,
@@ -56,7 +54,6 @@ impl GpuContext {
     /// consumers should check this before calling
     /// [`Self::create_ray_tracing_kernel`] /
     /// [`Self::build_triangles_blas`] / [`Self::build_tlas`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn supports_ray_tracing_pipeline(&self) -> bool {
         self.device.inner.supports_ray_tracing_pipeline()
     }
@@ -67,7 +64,6 @@ impl GpuContext {
     /// Every call mints a fresh id: an acceleration structure holds device
     /// memory proportional to its mesh, so unlike a kernel it is registered
     /// rather than deduplicated by content.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn register_acceleration_structure(
         &self,
         acceleration_structure: crate::vulkan::rhi::VulkanAccelerationStructure,
@@ -82,7 +78,6 @@ impl GpuContext {
 
     /// Look up an acceleration structure a prior
     /// `register_acceleration_structure` returned the id of.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn acceleration_structure_by_id(
         &self,
         acceleration_structure_id: &str,
@@ -101,7 +96,6 @@ impl GpuContext {
     /// TLAS holds its own reference to every BLAS it instances, so releasing a
     /// BLAS a scene still uses frees nothing until the scene goes too. A
     /// structure a trace may still read is kept until that trace completes.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn release_acceleration_structure(&self, acceleration_structure_id: &str) -> bool {
         let Some(released) = self
             .acceleration_structure_registry

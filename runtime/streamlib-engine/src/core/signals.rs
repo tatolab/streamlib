@@ -273,8 +273,10 @@ impl ScopedShutdownSignalOwnership {
 
     #[cfg(windows)]
     fn install() -> std::io::Result<Self> {
-        // Would use SetConsoleCtrlHandler; the platform floor is Linux.
-        tracing::warn!("Windows signal handling not yet implemented");
+        tracing::warn!(
+            "a clean shutdown on Ctrl+C is not supported on Windows yet: Ctrl+C ends this process \
+             at once"
+        );
         Ok(Self {})
     }
 }

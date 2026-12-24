@@ -6,8 +6,15 @@
 
 use std::time::Duration;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(unix)]
 use std::os::fd::OwnedFd;
+
+use super::readable_wake_descriptor::RawWaitedDescriptor;
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::ReactiveLoopReadinessQueue;
 
 // =============================================================================
 // The reactive loop's waiter
@@ -33,21 +40,18 @@ pub(crate) enum ReactiveLoopWakeOutcome {
 /// How long a reactive wait blocks before returning empty-handed, so a loop
 /// whose listener was replaced while it slept comes round to rebuild its
 /// waiter rather than sleeping on a dead fd.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) const REACTIVE_WAIT_BOUND: Duration = Duration::from_millis(500);
 
 /// The fds a reactive loop's waiter watches: the input listener, by the generation the
 /// mailboxes assigned it, the mailboxes' own wake, and the host's control arrival fd. Each is
 /// owned elsewhere and outlives the waiter.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ReactiveLoopWaitedFds {
-    pub(crate) listener: Option<(std::os::fd::RawFd, u64)>,
-    pub(crate) reactive_loop_wake_fd: Option<std::os::fd::RawFd>,
-    pub(crate) control_arrival_fd: Option<std::os::fd::RawFd>,
+    pub(crate) listener: Option<(i32, u64)>,
+    pub(crate) reactive_loop_wake_fd: Option<RawWaitedDescriptor>,
+    pub(crate) control_arrival_fd: Option<RawWaitedDescriptor>,
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl ReactiveLoopWaitedFds {
     fn none_to_wait_on(&self) -> bool {
         self.listener.is_none()
@@ -64,7 +68,6 @@ impl ReactiveLoopWaitedFds {
 /// none when one is installed now, is released, and one is built for the fds
 /// there are. Installing a listener makes the mailboxes' wake readable, so a
 /// loop waiting with no listener comes round to register it at once.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn refresh_reactive_loop_waiter(
     node_name_for_logs: &str,
     waiter: &mut Option<ReactiveLoopFdWaiter>,
@@ -94,7 +97,6 @@ pub(super) fn refresh_reactive_loop_waiter(
 }
 
 /// Which of the waiter's fds a readiness-queue registration watches.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ReactiveLoopFdRegistration {
     InputListener,
@@ -102,9 +104,9 @@ enum ReactiveLoopFdRegistration {
     ControlArrival,
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl ReactiveLoopFdRegistration {
     /// The value carried in the kernel's per-registration user data.
+    #[cfg(unix)]
     fn user_data(self) -> u64 {
         match self {
             Self::InputListener => 0,
@@ -113,6 +115,7 @@ impl ReactiveLoopFdRegistration {
         }
     }
 
+    #[cfg(unix)]
     fn from_user_data(user_data: u64) -> Self {
         if user_data == Self::ControlArrival.user_data() {
             Self::ControlArrival
@@ -125,14 +128,12 @@ impl ReactiveLoopFdRegistration {
 }
 
 /// What one wait found readable; nothing means it timed out.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, Default, Clone, Copy)]
 struct ReactiveLoopReadableRegistrations {
     an_input_arrived: bool,
     control_arrival: bool,
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl ReactiveLoopReadableRegistrations {
     fn mark_readable(&mut self, registration: ReactiveLoopFdRegistration) {
         match registration {
@@ -145,7 +146,7 @@ impl ReactiveLoopReadableRegistrations {
 
 /// The reactive loop's readiness queue — an epoll set on Linux, a kqueue on
 /// macOS. Level-triggered on both, so an undrained fd wakes every wait.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(unix)]
 struct ReactiveLoopReadinessQueue {
     readiness_queue_fd: OwnedFd,
 }
@@ -154,7 +155,6 @@ struct ReactiveLoopReadinessQueue {
 /// of [`ReactiveLoopWaitedFds`] there is.
 ///
 /// Registers the fds without owning them; their owners outlive the loop.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) struct ReactiveLoopFdWaiter {
     readiness_queue: ReactiveLoopReadinessQueue,
     /// Which of the destination's listeners this waiter registered, by the
@@ -164,15 +164,13 @@ pub(crate) struct ReactiveLoopFdWaiter {
     listener_generation: Option<u64>,
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl ReactiveLoopFdWaiter {
     pub(crate) fn new(waited_fds: ReactiveLoopWaitedFds) -> std::io::Result<Self> {
         let readiness_queue = ReactiveLoopReadinessQueue::create()?;
+        if let Some((listener_fd, _)) = waited_fds.listener {
+            readiness_queue.register_input_listener(listener_fd)?;
+        }
         let registrations = [
-            (
-                waited_fds.listener.map(|(fd, _)| fd),
-                ReactiveLoopFdRegistration::InputListener,
-            ),
             (
                 waited_fds.reactive_loop_wake_fd,
                 ReactiveLoopFdRegistration::InputMailboxesWake,
@@ -210,6 +208,13 @@ impl ReactiveLoopFdWaiter {
             Ok(readable) if readable.an_input_arrived => ReactiveLoopWakeOutcome::Notified,
             Ok(_) => ReactiveLoopWakeOutcome::TimedOut,
         }
+    }
+}
+
+#[cfg(unix)]
+impl ReactiveLoopReadinessQueue {
+    fn register_input_listener(&self, listener_fd: i32) -> std::io::Result<()> {
+        self.register_readable_fd(listener_fd, ReactiveLoopFdRegistration::InputListener)
     }
 }
 
@@ -378,128 +383,5 @@ impl ReactiveLoopReadinessQueue {
     }
 }
 
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-mod tests {
-    use super::*;
-    use crate::core::machine_global_unique_name::mint_machine_global_unique_name_suffix;
-    use iceoryx2::prelude::*;
-    use std::os::fd::AsRawFd;
-
-    fn unique_suffix(tag: &str) -> String {
-        format!(
-            "test/scheduling-loop/{tag}/{}",
-            mint_machine_global_unique_name_suffix()
-        )
-    }
-
-    fn listener_fd_of(
-        listener: &iceoryx2::port::listener::Listener<ipc_threadsafe::Service>,
-    ) -> i32 {
-        // SAFETY: every caller uses the fd only while `listener` is alive.
-        unsafe { listener.file_descriptor().native_handle() }
-    }
-
-    /// A destination that loses its last inbound link drops its listener, and
-    /// the next connect creates a new one the readiness queue never saw. The runner
-    /// keeps its waiter on the listener the mailboxes hold now, so a frame on
-    /// the reconnected link wakes it. Revert lock: register the listener once
-    /// before the loop and the second notify below wakes nothing.
-    #[test]
-    fn the_waiter_follows_a_listener_replaced_after_the_last_link_went_away() {
-        let node = crate::iceoryx2::create_iceoryx2_node_for_this_test_process();
-        let open_event_service = |suffix: &str| {
-            node.service_builder(&ServiceName::new(&unique_suffix(suffix)).unwrap())
-                .event()
-                .max_notifiers(1)
-                .max_listeners(1)
-                .open_or_create()
-                .unwrap()
-        };
-        let mut waiter = None;
-        let mut waiter_setup_failed = false;
-
-        let first = open_event_service("replaced-first");
-        let first_listener =
-            crate::iceoryx2::bind_an_iceoryx2_listener_outside_every_child_process_start(&first)
-                .unwrap();
-        let first_fd = listener_fd_of(&first_listener);
-        refresh_reactive_loop_waiter(
-            "Preactive",
-            &mut waiter,
-            &mut waiter_setup_failed,
-            ReactiveLoopWaitedFds {
-                listener: Some((first_fd, 1)),
-                reactive_loop_wake_fd: None,
-                control_arrival_fd: None,
-            },
-        );
-        let first_readiness_queue_fd = waiter
-            .as_ref()
-            .expect("a waiter for the first listener")
-            .readiness_queue
-            .readiness_queue_fd
-            .as_raw_fd();
-
-        refresh_reactive_loop_waiter(
-            "Preactive",
-            &mut waiter,
-            &mut waiter_setup_failed,
-            ReactiveLoopWaitedFds {
-                listener: Some((first_fd, 1)),
-                reactive_loop_wake_fd: None,
-                control_arrival_fd: None,
-            },
-        );
-        assert_eq!(
-            waiter
-                .as_ref()
-                .map(|registered| registered.readiness_queue.readiness_queue_fd.as_raw_fd()),
-            Some(first_readiness_queue_fd),
-            "the same listener keeps the same waiter"
-        );
-
-        // The last link goes, and the listener with it.
-        drop(first_listener);
-        refresh_reactive_loop_waiter(
-            "Preactive",
-            &mut waiter,
-            &mut waiter_setup_failed,
-            ReactiveLoopWaitedFds {
-                listener: None,
-                reactive_loop_wake_fd: None,
-                control_arrival_fd: None,
-            },
-        );
-        assert!(
-            waiter.is_none(),
-            "a waiter on a dropped listener is released"
-        );
-
-        // A reconnect creates a new listener, on a fresh notify service.
-        let second = open_event_service("replaced-second");
-        let second_listener =
-            crate::iceoryx2::bind_an_iceoryx2_listener_outside_every_child_process_start(&second)
-                .unwrap();
-        let second_fd = listener_fd_of(&second_listener);
-        refresh_reactive_loop_waiter(
-            "Preactive",
-            &mut waiter,
-            &mut waiter_setup_failed,
-            ReactiveLoopWaitedFds {
-                listener: Some((second_fd, 2)),
-                reactive_loop_wake_fd: None,
-                control_arrival_fd: None,
-            },
-        );
-        let waiter = waiter.expect("a waiter for the new listener");
-        let notifier = second.notifier_builder().create().unwrap();
-
-        notifier.notify().unwrap();
-        let outcome = waiter.wait(std::time::Duration::ZERO);
-        assert!(
-            matches!(outcome, ReactiveLoopWakeOutcome::Notified),
-            "a notify on the reconnected link must wake the runner; got {outcome:?}"
-        );
-        second_listener.try_wait(|_| {}).unwrap();
-    }
-}
+#[cfg(test)]
+mod tests;

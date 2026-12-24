@@ -328,7 +328,8 @@ fn log_the_open_descriptor_soft_limit_raise(raise: &OpenDescriptorSoftLimitRaise
     match raise {
         OpenDescriptorSoftLimitRaise::Refused { .. } => tracing::warn!("{raise}"),
         OpenDescriptorSoftLimitRaise::Raised { .. }
-        | OpenDescriptorSoftLimitRaise::AlreadyAtItsCeiling { .. } => tracing::info!("{raise}"),
+        | OpenDescriptorSoftLimitRaise::AlreadyAtItsCeiling { .. }
+        | OpenDescriptorSoftLimitRaise::NoLimitToRaise => tracing::info!("{raise}"),
     }
 }
 

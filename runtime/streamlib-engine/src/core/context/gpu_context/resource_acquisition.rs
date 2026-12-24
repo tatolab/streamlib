@@ -41,7 +41,6 @@ impl GpuContext {
             .acquire(desc, self.loaded_project_this_view_serves)
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn acquire_storage_buffer(
         &self,
         layout: &crate::core::rhi::TensorStorageBufferLayout,
@@ -54,7 +53,6 @@ impl GpuContext {
 
     /// Acquire a storage buffer for `layout` in the flavor its destination
     /// needs — derived by the engine per acquisition, never a caller's dial.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn acquire_storage_buffer_of_flavor(
         &self,
         layout: &crate::core::rhi::TensorStorageBufferLayout,
@@ -81,6 +79,11 @@ impl GpuContext {
             StorageBufferAllocationFlavor::CrossesToAHelperProcess => {
                 self.create_opaque_fd_export_buffer(byte_size, true)
             }
+            #[cfg(target_os = "windows")]
+            StorageBufferAllocationFlavor::CrossesToAHelperProcess => Err(Error::NotSupported(
+                "a tensor cannot cross to a node running in a process of its own on Windows yet"
+                    .into(),
+            )),
             #[cfg(target_os = "macos")]
             StorageBufferAllocationFlavor::CrossesToAHelperProcess => {
                 let buffer =
@@ -98,7 +101,6 @@ impl GpuContext {
     /// Acquire a HOST_VISIBLE buffer of `byte_size` bytes for `usages` —
     /// uniforms, vertices, indices, storage, or any mix of them. A kernel
     /// binds it in any role `usages` grant and refuses it in any other.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn acquire_buffer(
         &self,
         byte_size: u64,
@@ -117,7 +119,6 @@ impl GpuContext {
     /// DEVICE_LOCAL memory with no host mapping; fill it with
     /// [`crate::core::rhi::Buffer::zero_every_byte_on_the_gpu`] and the
     /// buffer's other GPU copies.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn acquire_geometry_buffer(
         &self,
         byte_size: u64,
@@ -137,7 +138,6 @@ impl GpuContext {
     /// Mirror of [`GpuContextFullAccess::create_texture_ring`] at the
     /// inner-`GpuContext` level — the FullAccess wrapper delegates here
     /// after enforcing the privileged-scope invariants.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_texture_ring(
         &self,
         width: u32,
@@ -193,7 +193,6 @@ impl GpuContext {
         Ok(TextureRing::from_arc_into_raw(inner_arc))
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn transition_storage_image_to_general(
         &self,
         texture: &crate::core::rhi::Texture,
@@ -215,7 +214,6 @@ impl GpuContext {
     /// every submit. Single-in-flight per handle (mirroring
     /// [`crate::vulkan::rhi::VulkanComputeKernel`]); for parallel
     /// readbacks, hold N handles.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_texture_readback(
         &self,
         descriptor: &crate::core::rhi::TextureReadbackDescriptor<'_>,

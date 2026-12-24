@@ -14,13 +14,12 @@ pub use super::continuous_schedule::{
 };
 use super::continuous_schedule::{TicksOfANodesRuns, run_on_a_tick};
 pub(crate) use super::reactive_loop_waiter::ReactiveLoopWakeOutcome;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::reactive_loop_waiter::refresh_reactive_loop_waiter;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use super::reactive_loop_waiter::{
     REACTIVE_WAIT_BOUND, ReactiveLoopFdWaiter, ReactiveLoopWaitedFds,
 };
 use super::reactive_runs_on_the_beat::{ReactiveRunsOnTheBeat, WhatThisLookFound};
+pub use super::readable_wake_descriptor::RawWaitedDescriptor;
 use crate::core::context::{
     BeatTickPublishedAfter, ProjectBeat, ProjectBeatAsItIsDriven, ProjectBeatTick, ProjectClock,
     ProjectClockSpec, ticks_passed_over_between,
@@ -97,8 +96,7 @@ pub trait NodeSchedulingLoopHost {
     /// The fd that turns readable when a control arrives, which a reactive
     /// loop waits on beside its input listener. Owned by the host for as long
     /// as the loop runs.
-    #[cfg(unix)]
-    fn control_arrival_fd(&self) -> Option<std::os::fd::RawFd>;
+    fn control_arrival_fd(&self) -> Option<RawWaitedDescriptor>;
 
     /// Take whatever control arrived, without waiting.
     fn take_arrived_control(&mut self) -> NodeSchedulingLoopControl;
@@ -177,14 +175,11 @@ pub fn run_reactive_scheduling_loop(
     host: &mut impl NodeSchedulingLoopHost,
     project_clock: &impl ClockANodeSchedulingLoopPacesOn,
 ) {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let mut waiter: Option<ReactiveLoopFdWaiter> = None;
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let mut waiter_setup_failed = false;
     let mut runs = ReactiveRunsOnTheBeat::default();
 
     loop {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             let (listener, reactive_loop_wake_fd) = match host.input_mailboxes() {
                 Some(mailboxes) => (
@@ -230,7 +225,6 @@ pub fn run_reactive_scheduling_loop(
         send_each_kept_message_to_a_reader_it_missed(host);
 
         if !found.is_some_and(WhatThisLookFound::is_a_run) {
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             let waited = match waiter.as_ref() {
                 Some(waiter) => match waiter.wait(ReactiveRunsOnTheBeat::longest_wait(
                     found,
@@ -267,8 +261,6 @@ pub fn run_reactive_scheduling_loop(
                 },
                 None => wait_without_a_waiter_then_drain(host),
             };
-            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-            let waited = wait_without_a_waiter_then_drain(host);
             if waited == NodeSchedulingLoopControl::Stop {
                 return;
             }

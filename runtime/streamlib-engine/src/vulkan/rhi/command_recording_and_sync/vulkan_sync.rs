@@ -5,7 +5,6 @@
 
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use vulkanalia::vk::KhrExternalSemaphoreFdExtensionDeviceCommands;
 
 use crate::core::{Error, Result};
@@ -54,14 +53,12 @@ pub struct HostVulkanTimelineSemaphore {
 /// OPAQUE_FD export without it makes `vkCreateSemaphore` refuse, and
 /// `vkGetSemaphoreFdKHR` is then vulkanalia's panicking stub for a command the
 /// loader never resolved.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn device_enables_semaphore_export_by_file_descriptor(device: &vulkanalia::Device) -> bool {
     device
         .extensions()
         .contains(&vk::KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION.name)
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl HostVulkanTimelineSemaphore {
     /// Create an in-process timeline semaphore (no export).
     ///
@@ -157,6 +154,7 @@ impl HostVulkanTimelineSemaphore {
     /// On success the kernel fd ownership transfers to the Vulkan driver;
     /// the caller MUST NOT close `fd` afterwards. On error the caller
     /// retains ownership and is responsible for closing it.
+    #[cfg(unix)]
     pub fn from_imported_opaque_fd(
         device: &vulkanalia::Device,
         fd: std::os::unix::io::RawFd,
@@ -205,6 +203,7 @@ impl HostVulkanTimelineSemaphore {
     /// passing to a subprocess. Each call returns a NEW fd; callers own
     /// the returned fd and must close it after use (or after the
     /// subprocess has imported its own copy).
+    #[cfg(unix)]
     pub fn export_opaque_fd(&self) -> Result<std::os::unix::io::RawFd> {
         if !self.cross_process_export_was_requested {
             return Err(Error::GpuError(
@@ -350,19 +349,15 @@ impl HostVulkanTimelineSemaphore {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Drop for HostVulkanTimelineSemaphore {
     fn drop(&mut self) {
         unsafe { self.device.destroy_semaphore(self.semaphore, None) };
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 unsafe impl Send for HostVulkanTimelineSemaphore {}
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 unsafe impl Sync for HostVulkanTimelineSemaphore {}
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl crate::vulkan::rhi::VulkanTimelineSemaphoreLike for HostVulkanTimelineSemaphore {
     fn wait(&self, value: u64, timeout_ns: u64) -> streamlib_consumer_rhi::Result<()> {
         HostVulkanTimelineSemaphore::wait(self, value, timeout_ns)
@@ -391,7 +386,6 @@ mod tests {
     /// a timed-out wait into `Ok`. Mental-revert: with the `SuccessCode::
     /// TIMEOUT` mapping removed from [`HostVulkanTimelineSemaphore::wait`],
     /// this test fails at the `expect_err`.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[cfg_attr(
         not(feature = "hardware-tests"),
         ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -416,7 +410,6 @@ mod tests {
         );
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[cfg_attr(
         not(feature = "hardware-tests"),
         ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"

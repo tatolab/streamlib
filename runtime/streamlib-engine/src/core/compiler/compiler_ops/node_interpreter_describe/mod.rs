@@ -259,7 +259,6 @@ fn register_the_described_node_type(
             );
             execution_config
         }
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         HowAPythonNodeOfTheTypeRuns::OnItsNativeShaderEvaluator(program) => {
             return register(
                 descriptor,
@@ -277,13 +276,6 @@ fn register_the_described_node_type(
                     }),
                 },
             );
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        HowAPythonNodeOfTheTypeRuns::OnItsNativeShaderEvaluator(_) => {
-            return Err(Error::NotSupported(format!(
-                "shader node `{node_class_import_path}` runs on the GPU through Vulkan, \
-                     which this platform's runtime does not drive"
-            )));
         }
         HowAPythonNodeOfTheTypeRuns::InsideTheReadOfEachNodeItFeeds => {
             register_the_function_node_pool_once(

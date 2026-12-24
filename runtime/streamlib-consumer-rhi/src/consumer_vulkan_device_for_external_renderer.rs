@@ -16,6 +16,7 @@
 use std::os::fd::{FromRawFd as _, IntoRawFd as _, OwnedFd};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+#[cfg(unix)]
 use streamlib_surface_client::CheckedOutTexture;
 #[cfg(target_os = "linux")]
 use streamlib_surface_client::CheckedOutTextureMemory;
@@ -236,6 +237,7 @@ impl ConsumerVulkanDeviceForExternalRenderer {
     /// render target, joining its timeline pair: on Linux its memory crossed
     /// as a DMA-BUF or OPAQUE_FD, on macOS as an IOSurface. Refused for a
     /// texture this process did not acquire to write.
+    #[cfg(unix)]
     pub fn import_node_output_texture_as_render_target(
         &self,
         surface_id: &str,
@@ -611,6 +613,7 @@ impl ExternalRendererFrame<'_> {
 /// have reserved the completion value this renderer's frame would signal, or
 /// signal it from a renderer of its own. One whose answer states nothing comes
 /// from a service that reserves none.
+#[cfg(unix)]
 fn refuse_a_target_this_process_did_not_acquire_to_write(
     surface_id: &str,
     the_process_asking_acquired_it_to_write: Option<bool>,
@@ -627,6 +630,7 @@ fn refuse_a_target_this_process_did_not_acquire_to_write(
 }
 
 /// Refuse a texture a renderer cannot draw to.
+#[cfg(unix)]
 fn refuse_a_target_without_render_attachment_usage(
     surface_id: &str,
     vk_image_usage_flags: u32,
@@ -749,6 +753,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_render_target_is_refused_only_where_the_answer_says_this_process_did_not_acquire_it() {
         let refusal = refuse_a_target_this_process_did_not_acquire_to_write("s", Some(false))

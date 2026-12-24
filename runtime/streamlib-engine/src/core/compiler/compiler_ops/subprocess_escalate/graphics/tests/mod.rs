@@ -10,7 +10,7 @@ use super::super::surface_bound_kernel_binding::{
     DeclaredKernelBindingUnderPlanning, SuppliedKernelBindingUnderPlanning,
     plan_supplied_surface_bound_kernel_bindings,
 };
-use super::linux_and_macos::{graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind};
+use super::graphics_kernel_ops::{graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind};
 use super::pipeline_state_from_wire::graphics_pipeline_state_from_wire;
 use pass_list_under_test::{
     BatchUnderTest, CopyUnderTest, DrawBindingUnderTest, DrawUnderTest, IndexBufferUnderTest,

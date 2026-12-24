@@ -124,7 +124,6 @@ impl RhiCommandRecorderInner {
     /// Submit with the given semaphore waits and signals. Mirrors
     /// [`Self::submit_inner`]'s recorder-state and fence bookkeeping so the
     /// next [`Self::begin`] waits correctly.
-    #[cfg(any(target_os = "linux", target_os = "macos", test))]
     pub(crate) fn submit_with_semaphores(
         &mut self,
         waits: &[vk::SemaphoreSubmitInfo],
@@ -138,7 +137,6 @@ impl RhiCommandRecorderInner {
     /// of `signals` once it has completed. Submitted to the compute queue, it
     /// waits for the submissions `used_before_by` names; the caller notes the
     /// list on every resource it uses once this answers.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tracing::instrument(level = "trace", skip_all, fields(label = %self.label, signals = signals.len()))]
     pub(crate) fn submit_a_pass_list(
         &mut self,
@@ -233,7 +231,6 @@ impl RhiCommandRecorderInner {
     /// runs, and signaling each `(timeline, signal_value)` of `signals` once
     /// it has completed. Each signal value MUST be strictly greater than its
     /// timeline's current counter and every value already submitted to it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tracing::instrument(level = "trace", skip(self, wait, signals), fields(label = %self.label, signals = signals.len()))]
     pub(crate) fn submit_waiting_and_signaling_timelines(
         &mut self,

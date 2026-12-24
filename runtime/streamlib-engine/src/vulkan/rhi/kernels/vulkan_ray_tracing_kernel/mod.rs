@@ -16,8 +16,6 @@
 //! texture (with a default linear-clamp sampler), storage image, top-level
 //! acceleration structure. All bindings live on descriptor set 0.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
-
 mod ray_tracing_kernel_bindings;
 mod ray_tracing_kernel_trace_recording;
 mod shader_binding_table;

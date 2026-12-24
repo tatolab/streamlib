@@ -891,5 +891,5 @@ mod texture_pool_growth_tests;
 #[cfg(test)]
 mod texture_pool_freeing_tests;
 
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 mod texture_pool_reuse_tests;
