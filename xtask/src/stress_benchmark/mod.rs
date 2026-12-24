@@ -79,8 +79,9 @@ pub struct StressBenchmarkArguments {
     /// stress project the stress set gives a warm-up of its own takes that one.
     #[arg(long, default_value_t = 20.0)]
     warm_up_seconds: f64,
-    /// Seconds a project may take to open, sync its venv, build its packages and have every
-    /// Scene Render draw and every node run, before the stress project is given up.
+    /// Seconds a project may take to open, sync its venv, build its packages, have every Scene
+    /// Render draw and every node run, and finish what its nodes do in the background, before the
+    /// stress project is given up.
     #[arg(long, default_value_t = 900.0)]
     first_frames_within_seconds: f64,
     /// The runtime unit, built with `cargo xtask build-runtime
@@ -605,27 +606,34 @@ fn run_one_stress_project(
         }
     }
     // A model node may still be loading its weights after Scene Render's first frame; the
-    // measurement is of every node running.
+    // measurement is of every node running. Work a node does in the background, such as compiling
+    // its model, may begin only during the warm-up, which then starts over once that is done.
     loop {
+        loop {
+            match runtime.a_node_not_ready(&runtime.the_project_listing()?)? {
+                None => break,
+                Some(NodeNotReady::Unhealthy(why)) => bail!(quoting_the_log(
+                    &format!("a node is unhealthy: {why}"),
+                    &log,
+                    &BTreeSet::new()
+                )),
+                Some(NodeNotReady::StillStarting(why)) => anyhow::ensure!(
+                    opened_at.elapsed() < first_frames_within,
+                    "not every node ran within {first_frames_within:?}: {why}"
+                ),
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        println!(
+            "{stress_project}: every node running after {:.0} s; warming up for {warm_up:?}",
+            opened_at.elapsed().as_secs_f64()
+        );
+        std::thread::sleep(warm_up);
         match runtime.a_node_not_ready(&runtime.the_project_listing()?)? {
             None => break,
-            Some(NodeNotReady::Unhealthy(why)) => bail!(quoting_the_log(
-                &format!("a node is unhealthy: {why}"),
-                &log,
-                &BTreeSet::new()
-            )),
-            Some(NodeNotReady::StillStarting(why)) => anyhow::ensure!(
-                opened_at.elapsed() < first_frames_within,
-                "not every node ran within {first_frames_within:?}: {why}"
-            ),
+            Some(not_ready) => println!("{stress_project}: {not_ready}; waiting for it"),
         }
-        std::thread::sleep(Duration::from_secs(2));
     }
-    println!(
-        "{stress_project}: every node running after {:.0} s; warming up for {warm_up:?}",
-        opened_at.elapsed().as_secs_f64()
-    );
-    std::thread::sleep(warm_up);
     // The window is set on the records' own `host_ts`, the runtime's clock, from the newest
     // record when the warm-up ends to `measured_for` after it.
     let window_start_ns = newest_record_ns(&log)?;
