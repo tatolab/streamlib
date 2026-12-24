@@ -14,7 +14,11 @@ import pytest
 from tatolab.sdk import PictureRead, PicturesNamedForOneImport
 
 
-def a_picture(surface_id: str, timestamp_ns: int) -> SimpleNamespace:
+# Stands in for the texture a frame program declared; the pictures only hand it on.
+IMPORTED: Any = "picture"
+
+
+def a_picture(surface_id: str, timestamp_ns: int) -> Any:
     return SimpleNamespace(surface_id=surface_id, timestamp_ns=timestamp_ns, color=f"color of {timestamp_ns}")
 
 
@@ -34,11 +38,20 @@ class Frame:
         return self.read
 
 
+def a_read(timestamp_ns: int, is_read_again: bool) -> PictureRead:
+    color: Any = f"color of {timestamp_ns}"
+    return PictureRead(timestamp_ns, color, is_read_again)
+
+
+def the_picture_to_name(pictures: PicturesNamedForOneImport) -> Any:
+    return pictures.picture_to_name(None)
+
+
 def read_naming(pictures: PicturesNamedForOneImport, picture: Any, reading: str) -> PictureRead:
-    frame = Frame(reading)
-    pictures.name(frame, "picture", picture)
+    frame: Any = Frame(reading)
+    pictures.name(frame, IMPORTED, picture)
     assert frame.named == picture.surface_id
-    return pictures.picture_read_by(frame, "picture")
+    return pictures.picture_read_by(frame, IMPORTED)
 
 
 def test_each_frame_read_a_picture_of_its_own_time_and_color():
@@ -46,12 +59,12 @@ def test_each_frame_read_a_picture_of_its_own_time_and_color():
     those of a picture it did not read."""
     pictures = PicturesNamedForOneImport()
 
-    assert read_naming(pictures, a_picture("a", 1), "a") == PictureRead(1, "color of 1", False)
-    assert read_naming(pictures, a_picture("b", 2), "a") == PictureRead(1, "color of 1", True)
-    assert pictures.picture_to_name(None).surface_id == "b"
-    assert read_naming(pictures, a_picture("c", 3), "b") == PictureRead(2, "color of 2", False)
-    assert read_naming(pictures, pictures.picture_to_name(None), "c") == PictureRead(3, "color of 3", False)
-    assert pictures.picture_to_name(None) is None
+    assert read_naming(pictures, a_picture("a", 1), "a") == a_read(1, False)
+    assert read_naming(pictures, a_picture("b", 2), "a") == a_read(1, True)
+    assert the_picture_to_name(pictures).surface_id == "b"
+    assert read_naming(pictures, a_picture("c", 3), "b") == a_read(2, False)
+    assert read_naming(pictures, the_picture_to_name(pictures), "c") == a_read(3, False)
+    assert the_picture_to_name(pictures) is None
 
 
 def test_a_surface_named_again_is_the_newest_named():
@@ -62,7 +75,8 @@ def test_a_surface_named_again_is_the_newest_named():
     pictures = PicturesNamedForOneImport()
     read_naming(pictures, a_picture("a", 1), "a")
     read_naming(pictures, a_picture("b", 2), "a")
-    pictures.name(Frame("never ran"), "picture", a_picture("a", 3))
+    never_ran: Any = Frame("never ran")
+    pictures.name(never_ran, IMPORTED, a_picture("a", 3))
 
     assert read_naming(pictures, a_picture("c", 4), "b").timestamp_ns == 2
     assert read_naming(pictures, a_picture("d", 5), "a").timestamp_ns == 3
@@ -72,20 +86,20 @@ def test_a_frame_that_does_not_say_what_it_read_read_the_picture_named():
     """Mental-revert: ask every frame, and a node on a runtime older than the SDK fails on each
     picture."""
     pictures = PicturesNamedForOneImport()
-    frame = SimpleNamespace(import_frame=lambda imported, surface_id: None)
+    frame: Any = SimpleNamespace(import_frame=lambda imported, surface_id: None)
     for timestamp_ns in (1, 2):
-        pictures.name(frame, "picture", a_picture(f"picture {timestamp_ns}", timestamp_ns))
-        assert pictures.picture_read_by(frame, "picture").timestamp_ns == timestamp_ns
-        assert pictures.picture_to_name(None) is None
+        pictures.name(frame, IMPORTED, a_picture(f"picture {timestamp_ns}", timestamp_ns))
+        assert pictures.picture_read_by(frame, IMPORTED).timestamp_ns == timestamp_ns
+        assert the_picture_to_name(pictures) is None
 
 
 def test_a_frame_that_read_nothing_raises_and_its_picture_is_not_named_again():
     """Mental-revert: take the picture named for the one read, and a node hands on a picture no
     frame drew."""
     pictures = PicturesNamedForOneImport()
-    frame = SimpleNamespace(import_frame=lambda imported, surface_id: None, surface_id_read_by=lambda imported: None)
-    pictures.name(frame, "picture", a_picture("a", 1))
+    frame: Any = SimpleNamespace(import_frame=lambda imported, surface_id: None, surface_id_read_by=lambda imported: None)
+    pictures.name(frame, IMPORTED, a_picture("a", 1))
 
     with pytest.raises(RuntimeError, match="read no picture"):
-        pictures.picture_read_by(frame, "picture")
-    assert pictures.picture_to_name(None) is None
+        pictures.picture_read_by(frame, IMPORTED)
+    assert the_picture_to_name(pictures) is None
