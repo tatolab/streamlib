@@ -43,7 +43,7 @@ use streamlib::sdk::error::{Error, Result};
 use streamlib::sdk::nodes::{Input, computed};
 #[cfg(target_os = "linux")]
 use streamlib::sdk::rhi::{
-    ComputeBindingKind, ComputeBindingSpec, ComputeKernelDescriptor, TensorStorageBufferLayout,
+    ComputeBindingSpec, ComputeKernelDescriptor, TensorStorageBufferLayout,
 };
 
 use crate::result_written_to_its_file::the_result_written_to_its_file;
@@ -56,18 +56,8 @@ const CPU_REF_DOUBLER_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cpu
 
 #[cfg(target_os = "linux")]
 const CPU_REF_DOUBLER_BINDINGS: &[ComputeBindingSpec] = &[
-    ComputeBindingSpec {
-        binding: 0,
-        kind: ComputeBindingKind::StorageBuffer,
-        name: None,
-        sampler: None,
-    },
-    ComputeBindingSpec {
-        binding: 1,
-        kind: ComputeBindingKind::StorageBuffer,
-        name: None,
-        sampler: None,
-    },
+    ComputeBindingSpec::storage_buffer(0),
+    ComputeBindingSpec::storage_buffer(1),
 ];
 
 #[streamlib::sdk::node(

@@ -560,26 +560,20 @@ fn every_kernel_compiles_for_every_backing_and_reflects_the_bindings_it_declares
         .into_iter()
         .flat_map(|backing| {
             [
-                (
-                    backing,
-                    TextureFormat::Rgba8Unorm,
-                    ShaderNodeImageInputBacking::Rgba8PixelBuffer,
-                ),
-                (
-                    backing,
-                    TextureFormat::Rgba16Float,
-                    ShaderNodeImageInputBacking::Rgba16FloatPixelBuffer,
-                ),
+                (backing, TextureFormat::Rgba8Unorm),
+                (backing, TextureFormat::Rgba16Float),
             ]
         });
-    for (backing, output_format, stored_backing) in every_backing_with_each_output_format {
+    for (backing, output_format) in every_backing_with_each_output_format {
         for (kernel_index, kernel) in kernels.iter().enumerate() {
             let backings: Vec<ShaderNodeImageInputBacking> = kernel
                 .image_arguments
                 .iter()
                 .map(|argument| match argument {
                     ShaderNodeKernelImageArgument::ReadAt(_) => backing,
-                    ShaderNodeKernelImageArgument::StoredOutputOf(_) => stored_backing,
+                    ShaderNodeKernelImageArgument::StoredOutputOf(_) => {
+                        ShaderNodeImageInputBacking::SampledTexture
+                    }
                 })
                 .collect();
             let entry_point = ShaderNodeIslandKernel::entry_point(kernel_index);

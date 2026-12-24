@@ -10,6 +10,7 @@ use crate::core::rhi::{
     reflect_spirv_without_what_rspirv_refuses, refuse_a_descriptor_set_other_than_set_0,
     refuse_an_array_sized_by_a_specialization_constant,
     refuse_specialization_constants_the_shader_does_not_take,
+    storage_buffers_declared_never_written_in_set_0,
 };
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanSubgroupOperationSupport;
@@ -56,6 +57,7 @@ pub(super) fn validate_against_spirv(
     )?;
 
     let set0 = sets.get(&0);
+    let never_written = storage_buffers_declared_never_written_in_set_0(&reflection.0);
 
     // For each declared binding, the SPIR-V must agree on (a) presence and (b) descriptor type.
     // The shader's own name for the binding is adopted onto the returned spec — that is what a
@@ -87,6 +89,7 @@ pub(super) fn validate_against_spirv(
         if !info.name.is_empty() {
             adopted.name = Some(std::borrow::Cow::Owned(info.name.clone()));
         }
+        adopted.written_by_the_shader = !never_written.contains(&spec.binding);
         reconciled.push(adopted);
     }
 
