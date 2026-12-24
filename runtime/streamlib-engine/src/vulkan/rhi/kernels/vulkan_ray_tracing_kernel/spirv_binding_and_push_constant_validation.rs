@@ -12,7 +12,7 @@ use crate::core::rhi::{
 };
 use crate::core::{Error, Result};
 
-use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanSubgroupOperationSupport;
+use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanShaderCapabilitySupport;
 
 use super::{stage_to_stage_flag, stage_to_vk};
 
@@ -20,7 +20,7 @@ use super::{stage_to_stage_flag, stage_to_vk};
 /// shader's own binding names adopted onto them.
 pub(super) fn validate_bindings_against_spirv(
     descriptor: &RayTracingKernelDescriptor<'_>,
-    subgroup_operation_support: &VulkanSubgroupOperationSupport,
+    shader_capability_support: &VulkanShaderCapabilitySupport,
 ) -> Result<Vec<RayTracingBindingSpec>> {
     use std::collections::BTreeMap;
 
@@ -37,7 +37,7 @@ pub(super) fn validate_bindings_against_spirv(
                 descriptor.label, stage.stage
             ))
         })?;
-        subgroup_operation_support.refuse_a_shader_the_driver_cannot_serve(
+        shader_capability_support.refuse_a_shader_the_driver_cannot_serve(
             &kernel_kind_label,
             stage_to_vk(stage.stage),
             &reflection.0,

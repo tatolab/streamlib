@@ -18,7 +18,7 @@ use crate::core::rhi::{
 use crate::host_rhi::HostTextureExt;
 
 use super::spirv_validation::validate_against_spirv;
-use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanSubgroupOperationSupport;
+use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanShaderCapabilitySupport;
 
 fn try_vulkan_device() -> Option<Arc<HostVulkanDevice>> {
     match HostVulkanDevice::new() {

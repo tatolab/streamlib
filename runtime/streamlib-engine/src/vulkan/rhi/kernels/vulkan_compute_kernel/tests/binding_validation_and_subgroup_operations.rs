@@ -46,7 +46,7 @@ fn a_subgroup_operation_is_built_where_the_driver_serves_it_and_refused_by_name_
             specialization_constants: &[],
         },
     );
-    let support = device.subgroup_operation_support();
+    let support = device.shader_capability_support();
     if support
         .supported_stages
         .contains(vk::ShaderStageFlags::COMPUTE)
@@ -81,7 +81,7 @@ fn a_shader_whose_only_set_is_not_set_0_is_refused_at_validation() {
     };
     let refusal = validate_against_spirv(
         &descriptor,
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect_err("a binding outside set 0 cannot be bound, so it cannot be dropped in silence");
     let message = refusal.to_string();

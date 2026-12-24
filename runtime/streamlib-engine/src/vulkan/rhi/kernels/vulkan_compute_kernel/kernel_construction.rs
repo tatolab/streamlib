@@ -120,7 +120,7 @@ impl VulkanComputeKernelInner {
         let device = vulkan_device.device();
 
         let reconciled_bindings =
-            validate_against_spirv(descriptor, vulkan_device.subgroup_operation_support())?;
+            validate_against_spirv(descriptor, vulkan_device.shader_capability_support())?;
         refuse_samplers_the_kernel_cannot_take(
             &format!("Compute kernel '{}'", descriptor.label),
             reconciled_bindings.iter().map(|spec| SamplerOfABinding {

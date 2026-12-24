@@ -481,7 +481,14 @@ mod tests {
     fn the_chain_always_lands_on_an_arm_however_little_audio_the_machine_has() {
         let backend = probe_audio_device_backend();
         assert!(
-            ["pipewire", "alsa", "coreaudio", "silent-null"].contains(&backend.backend_name()),
+            [
+                "pipewire",
+                "alsa",
+                "coreaudio",
+                "windows-refusing",
+                "silent-null"
+            ]
+            .contains(&backend.backend_name()),
             "the chain resolved to an arm nothing declares: {}",
             backend.backend_name()
         );

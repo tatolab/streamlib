@@ -12,13 +12,13 @@ use crate::core::rhi::{
     refuse_specialization_constants_the_shader_does_not_take,
 };
 use crate::core::{Error, Result};
-use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanSubgroupOperationSupport;
+use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanShaderCapabilitySupport;
 
 /// Validate the declaration against the shader and return the specs with the
 /// shader's own binding names adopted onto them.
 pub(super) fn validate_against_spirv(
     descriptor: &ComputeKernelDescriptor<'_>,
-    subgroup_operation_support: &VulkanSubgroupOperationSupport,
+    shader_capability_support: &VulkanShaderCapabilitySupport,
 ) -> Result<Vec<ComputeBindingSpec>> {
     let reflection = reflect_spirv_without_what_rspirv_refuses(descriptor.spv).map_err(|e| {
         Error::GpuError(format!(
@@ -26,7 +26,7 @@ pub(super) fn validate_against_spirv(
             descriptor.label
         ))
     })?;
-    subgroup_operation_support.refuse_a_shader_the_driver_cannot_serve(
+    shader_capability_support.refuse_a_shader_the_driver_cannot_serve(
         &format!("Compute kernel '{}'", descriptor.label),
         vk::ShaderStageFlags::COMPUTE,
         &reflection.0,

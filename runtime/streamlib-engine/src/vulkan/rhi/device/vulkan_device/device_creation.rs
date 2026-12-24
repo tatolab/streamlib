@@ -22,7 +22,7 @@ use crate::vulkan::rhi::device::vulkan_device_selection::{
 };
 use crate::vulkan::rhi::device::vulkan_instance::HostVulkanInstance;
 use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::{
-    VulkanSubgroupOperationSupport, VulkanTextureArraySupport,
+    ShaderNumberWidthSupport, VulkanShaderCapabilitySupport, VulkanTextureArraySupport,
 };
 use crate::vulkan::rhi::memory_and_buffers::vulkan_frame_allocation_device_memory_budget::FrameAllocationDeviceMemoryBudgetGate;
 #[cfg(target_os = "macos")]
@@ -129,7 +129,7 @@ impl HostVulkanDevice {
             .push_next(&mut driver_props)
             .build();
         unsafe { instance.get_physical_device_properties2(physical_device, &mut props2) };
-        let subgroup_operation_support = VulkanSubgroupOperationSupport {
+        let shader_capability_support = VulkanShaderCapabilitySupport {
             driver_name: driver_props
                 .driver_name
                 .as_cstr()
@@ -137,12 +137,17 @@ impl HostVulkanDevice {
                 .into_owned(),
             supported_stages: subgroup_props.supported_stages,
             supported_operations: subgroup_props.supported_operations,
+            number_widths: ShaderNumberWidthSupport::of_the_physical_device(
+                instance,
+                physical_device,
+            ),
         };
         tracing::info!(
-            driver = %subgroup_operation_support.driver_name,
-            supported_stages = ?subgroup_operation_support.supported_stages,
-            supported_operations = ?subgroup_operation_support.supported_operations,
-            "Vulkan subgroup operation support"
+            driver = %shader_capability_support.driver_name,
+            supported_stages = ?shader_capability_support.supported_stages,
+            supported_operations = ?shader_capability_support.supported_operations,
+            number_widths = ?shader_capability_support.number_widths,
+            "Vulkan shader capability support"
         );
         // `id_props.device_uuid` is `ByteArray<16>` (a transparent newtype
         // around `[u8; 16]`); use the upstream `From<ByteArray<N>> for [u8; N]`
@@ -480,7 +485,7 @@ impl HostVulkanDevice {
             instance,
             physical_device,
             &device_props.limits,
-            &subgroup_operation_support.driver_name,
+            &shader_capability_support.driver_name,
         );
         let mut descriptor_indexing_features =
             texture_array_support.descriptor_indexing_features_to_enable();
@@ -535,28 +540,25 @@ impl HostVulkanDevice {
         // specialization constant, runs on every device that can run it.
         // shaderFloat16 and shaderInt16 are requested likewise, the first
         // through its standalone struct for the same reason as the features
-        // above: Slang declares both for a shader packing 16-bit floats, as
-        // the one preparing a model's input tensor does.
-        let mut served_float16_int8_features =
-            vk::PhysicalDeviceShaderFloat16Int8Features::builder().build();
-        let mut served_features2 = vk::PhysicalDeviceFeatures2::builder()
-            .push_next(&mut served_float16_int8_features)
-            .build();
-        unsafe { instance.get_physical_device_features2(physical_device, &mut served_features2) };
-        let served_device_features = served_features2.features;
+        // above: Slang declares both for a shader calling `f32tof16` or
+        // `f16tof32`. A kernel whose shader uses one the driver does not serve
+        // is refused at its construction.
+        let number_widths = shader_capability_support.number_widths;
+        let served_device_features =
+            unsafe { instance.get_physical_device_features(physical_device) };
         let enabled_device_features = vk::PhysicalDeviceFeatures::builder()
             .shader_storage_image_read_without_format(true)
             .shader_storage_image_write_without_format(true)
-            .shader_int64(served_device_features.shader_int64 == vk::TRUE)
-            .shader_int16(served_device_features.shader_int16 == vk::TRUE)
-            .shader_float64(served_device_features.shader_float64 == vk::TRUE)
+            .shader_int64(number_widths.int64)
+            .shader_int16(number_widths.int16)
+            .shader_float64(number_widths.float64)
             .sampler_anisotropy(served_device_features.sampler_anisotropy == vk::TRUE)
             .shader_sampled_image_array_dynamic_indexing(
                 served_device_features.shader_sampled_image_array_dynamic_indexing == vk::TRUE,
             )
             .build();
         let mut shader_float16_features = vk::PhysicalDeviceShaderFloat16Int8Features::builder()
-            .shader_float16(served_float16_int8_features.shader_float16 == vk::TRUE)
+            .shader_float16(number_widths.float16)
             .build();
         let sampler_anisotropy_limit = if served_device_features.sampler_anisotropy == vk::TRUE {
             device_props.limits.max_sampler_anisotropy as u32
@@ -899,7 +901,7 @@ impl HostVulkanDevice {
             min_imported_host_pointer_alignment,
             has_ray_tracing_pipeline,
             ray_tracing_properties,
-            subgroup_operation_support,
+            shader_capability_support,
             texture_array_support,
             sampler_anisotropy_limit,
             serves_2d_views_of_3d_images,
