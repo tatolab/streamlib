@@ -545,6 +545,40 @@ fn a_reload_after_an_edit_of_the_projects_node_code_loads_its_comps_again() {
 
 #[test]
 #[serial]
+fn a_reload_after_an_edit_of_a_file_of_shader_nodes_alone_keeps_the_loaded_comp() {
+    const A_SHADER_NODE: &str = "@node.shader(\"\"\"float4 Tint(ImageInput image) { return image.pixel; }\"\"\")\n\
+        def Tint(image: Texture) -> Texture: ...\n";
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let runner = a_runner_recording_its_projects_in(Some(state_directory.path()));
+    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_comp_named("camera"));
+    let camera = project.project_id_of("camera");
+    a_project_opened_on(&runner, &project);
+    let opened = runner.loaded_project_of_the_id(&camera).unwrap();
+    let is_still_the_one_opened =
+        || Arc::ptr_eq(&opened, &runner.loaded_project_of_the_id(&camera).unwrap());
+
+    create_directory_and_its_missing_parents_at_the_process_umask(project.path().join("nodes"))
+        .unwrap();
+    let node_file = project.path().join("nodes/tint.py");
+    for saved in [
+        A_SHADER_NODE.to_string(),
+        A_SHADER_NODE.replace("image.pixel", "image.pixel * 0.5"),
+    ] {
+        std::fs::write(&node_file, saved).unwrap();
+        the_project_reloaded(&runner, &project);
+        assert!(is_still_the_one_opened(), "the project is kept");
+    }
+
+    std::fs::write(&node_file, "class Tint: pass\n").unwrap();
+    the_project_reloaded(&runner, &project);
+    assert!(
+        !is_still_the_one_opened(),
+        "a node the file now runs in a process of its own takes a load"
+    );
+}
+
+#[test]
+#[serial]
 fn a_reload_whose_comp_no_longer_loads_keeps_the_project_running_without_it() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let runner = a_runner_recording_its_projects_in(Some(state_directory.path()));
