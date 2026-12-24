@@ -37,6 +37,7 @@ use streamlib::sdk::runtime::{
     ProjectRecord, ProjectRecordAsRead, ProjectRecordsInTheStateDirectory, Runner,
     RuntimeOperations,
 };
+#[cfg(unix)]
 use streamlib_control_contract::PROJECT_LOG_RECORDS_PER_NOTIFICATION;
 use streamlib_project_repository::{COMP_NODE_TYPE, GRAPH_OUTPUT_NODE_TYPE};
 use uuid::Uuid;

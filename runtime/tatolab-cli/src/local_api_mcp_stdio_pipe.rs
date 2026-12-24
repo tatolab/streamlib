@@ -15,7 +15,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::TatolabCommandFailure;
 use crate::local_api_connected_stream::{
-    LocalApiStreamReadHalf, LocalApiStreamWriteHalf, split_the_local_api_stream,
+    LocalApiStreamReadHalf, LocalApiStreamWriteHalf, end_the_input_of_the_local_api,
+    split_the_local_api_stream,
 };
 use crate::local_api_connection::tokio_runtime_for_a_local_api_connection;
 use crate::local_api_unix_socket_http_client::{
@@ -29,9 +30,8 @@ const MCP_STDIO_PIPE_CHUNK_BYTES: usize = 64 * 1024;
 /// Bounds the wait for a runtime's `101` to the `/mcp/stdio` upgrade.
 const MCP_STDIO_UPGRADE_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// How copying the host's stdin to the runtime stopped. Every ending drops the socket's owned
-/// write half, which shuts down its write direction, so the runtime reads the end of its input
-/// and still answers what it owes.
+/// How copying the host's stdin to the runtime stopped. Every ending ends the runtime's input, so
+/// the runtime still answers what it owes.
 #[derive(Debug)]
 enum McpHostInputCopyEnding {
     /// Stdin reached its end.
@@ -205,10 +205,22 @@ async fn copy_both_ways_until_the_pipe_ends(
     }
 }
 
-/// Copy stdin to the runtime until stdin ends or either side fails.
+/// Copy stdin to the runtime until stdin ends or either side fails, then end the runtime's input.
 async fn copy_mcp_host_input_to_the_runtime(
-    mut mcp_host_input: impl AsyncRead + Unpin,
+    mcp_host_input: impl AsyncRead + Unpin,
     mut local_api_stream_write_half: LocalApiStreamWriteHalf,
+) -> McpHostInputCopyEnding {
+    let copy_ending =
+        copy_mcp_host_input_until_it_ends(mcp_host_input, &mut local_api_stream_write_half).await;
+    match end_the_input_of_the_local_api(local_api_stream_write_half).await {
+        Ok(()) => copy_ending,
+        Err(_runtime_closed_its_side) => McpHostInputCopyEnding::RuntimeStoppedTakingBytes,
+    }
+}
+
+async fn copy_mcp_host_input_until_it_ends(
+    mut mcp_host_input: impl AsyncRead + Unpin,
+    local_api_stream_write_half: &mut LocalApiStreamWriteHalf,
 ) -> McpHostInputCopyEnding {
     let mut mcp_host_input_chunk = vec![0_u8; MCP_STDIO_PIPE_CHUNK_BYTES];
     loop {

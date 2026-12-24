@@ -32,7 +32,9 @@ pub mod tatolab_state_directory;
 #[cfg(windows)]
 pub mod windows_local_application_data_folder;
 #[cfg(windows)]
+pub mod windows_named_pipe;
+#[cfg(windows)]
 mod windows_user;
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod test_support;
