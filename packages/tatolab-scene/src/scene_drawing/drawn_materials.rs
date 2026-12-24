@@ -344,7 +344,7 @@ pub fn drawn_material(
     Ok(Some(DrawnMaterial {
         path: material_path.to_owned(),
         base_color,
-        opacity: reader.number(OPACITY)?,
+        opacity: reader.opacity()?,
         opacity_threshold: reader
             .value_number("inputs:opacityThreshold")
             .unwrap_or(0.0),
@@ -466,6 +466,27 @@ impl InputReader<'_> {
             return Ok(MaterialInput::Texture(read));
         }
         Ok(MaterialInput::Value(input.value_on(self.shader)))
+    }
+
+    /// The surface's opacity. One read from the alpha of an image whose every texel is opaque is
+    /// the one value those texels read as, so a surface whose color image merely carries an alpha
+    /// channel is drawn as the solid surface it is.
+    fn opacity(&mut self) -> Result<MaterialInput<f32>, SceneRefusal> {
+        let opacity = self.number(OPACITY)?;
+        Ok(match &opacity {
+            MaterialInput::Texture(read) if self.reads_only_opaque_alpha(read) => {
+                MaterialInput::Value(read.scale[3] + read.bias[3])
+            }
+            _ => opacity,
+        })
+    }
+
+    /// Whether `read` takes an alpha of 1 wherever on the surface it falls. Past the edges of a
+    /// texture that reads as black there, its alpha is 0.
+    fn reads_only_opaque_alpha(&self, read: &TextureRead) -> bool {
+        read.channel == TextureChannel::A
+            && !read.wrap.contains(&TextureWrap::Black)
+            && self.textures[read.texture].is_opaque
     }
 
     /// The texture read `input` is connected to, or `None` for an input with a value or a
