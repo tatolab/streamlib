@@ -49,9 +49,11 @@ VIDEO_INTERVAL_MS = 8
 #: How long the held frame keeps the GPU: several ticks of the beat, and short enough that the
 #: desktop drawn by the same GPU only skips a few frames.
 HELD_MS = 80.0
-#: The steps measured first, and the measured time long enough to reckon the held frame's from.
+#: The steps measured first, and the measured time long enough to reckon the held frame's from: so
+#: many milliseconds, and so many times what a frame of no steps takes.
 FIRST_STEPS_MEASURED = 1 << 14
 MEASURED_MS_TO_RECKON_FROM = 4.0
+MEASURED_TIMES_A_FRAME_OF_NO_STEPS = 3.0
 #: The most steps a frame may take, whatever was measured.
 MOST_STEPS = 1 << 23
 #: The frames written between the measuring and the held one, and after the held one: fewer than
@@ -151,19 +153,25 @@ def PlaysAVideoWithOneFrameHeldBack(
             painted.unlock()
         return (time.monotonic() - since) * 1000.0
 
+    def shortest_ms_of(steps: int) -> float:
+        """The shortest of three frames of so many steps: the others' work on the GPU, such as a
+        picture of the scene, only ever makes one longer."""
+        measured = []
+        for _ in range(3):
+            began = time.monotonic()
+            draw("before", steps)
+            measured.append(ms_until_the_gpu_painted_it(began))
+        return min(measured)
+
     def steps_that_take_the_held_time() -> int:
-        """Doubled from a few until they take long enough to reckon from; the longest of three
-        measures of those is the one reckoned from, so the held frame is no longer than asked."""
+        """Doubled from a few until they take long enough to reckon from, past what the wait
+        behind other work takes; the held frame is no longer than asked, since the steps
+        themselves take no longer than was measured."""
+        long_enough_ms = max(MEASURED_MS_TO_RECKON_FROM, MEASURED_TIMES_A_FRAME_OF_NO_STEPS * shortest_ms_of(0))
         steps = FIRST_STEPS_MEASURED
-        while True:
-            measured = []
-            for _ in range(3):
-                began = time.monotonic()
-                draw("before", steps)
-                measured.append(ms_until_the_gpu_painted_it(began))
-            if min(measured) >= MEASURED_MS_TO_RECKON_FROM or steps >= MOST_STEPS:
-                return min(int(steps * HELD_MS / max(measured)), MOST_STEPS)
+        while (measured_ms := shortest_ms_of(steps)) < long_enough_ms and steps < MOST_STEPS:
             steps *= 2
+        return min(int(steps * HELD_MS / measured_ms), MOST_STEPS)
 
     def report(observation: dict) -> None:
         log.info(f"MARKER:{HELD_FRAME_MARKER} " + json.dumps({"pid": os.getpid(), **observation}))
