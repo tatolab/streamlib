@@ -310,10 +310,12 @@ pub(super) fn every_node_of(graph: &serde_json::Value) -> Result<Vec<&serde_json
 }
 
 /// The first node of `graph`, as `tatolab graph` answers it, that is not running, reported
-/// healthy by the runtime and done with its background work; a node that keeps no state has
-/// neither state nor health and is left out.
+/// healthy by the runtime and done with its background work; an unhealthy node comes before one
+/// still starting or at work. A node that keeps no state has neither state nor health and is left
+/// out.
 pub(super) fn first_node_not_ready(graph: &serde_json::Value) -> Result<Option<NodeNotReady>> {
     use serde::Deserialize as _;
+    let mut still_starting = None;
     for node in every_node_of(graph)? {
         let name = node["name"].as_str().unwrap_or("a node");
         let components = GraphNodeComponentsOnTheWire::deserialize(&node["components"])
@@ -356,12 +358,12 @@ pub(super) fn first_node_not_ready(graph: &serde_json::Value) -> Result<Option<N
                     | NodeStateOnTheWire::Error,
                 ),
                 _,
-            ) => NodeNotReady::Unhealthy(why()),
+            ) => return Ok(Some(NodeNotReady::Unhealthy(why()))),
             _ => NodeNotReady::StillStarting(why()),
         };
-        return Ok(Some(not_ready));
+        still_starting.get_or_insert(not_ready);
     }
-    Ok(None)
+    Ok(still_starting)
 }
 
 impl Drop for RuntimeUnderItsOwnRoot {

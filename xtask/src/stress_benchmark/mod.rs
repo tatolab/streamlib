@@ -53,6 +53,7 @@ use self::own_runtime::{
 };
 use self::pacing::StressPacing;
 use self::records::frame_program_ticks::TRACING_FILTER_ADMITTING_FRAME_PROGRAM_TICKS;
+use self::records::model_form::{ModelFormRecord, each_model_s_form_at};
 use self::records::{FrameRecord, InferenceRecord, MeasuredWindow, records_in};
 use self::results::{MeasuredOn, StressBenchmarkResults, StressProjectOutcome, driver_version_in};
 use self::staging::{StressSources, package_build_root, stage_the_stress_project};
@@ -631,7 +632,13 @@ fn run_one_stress_project(
         std::thread::sleep(warm_up);
         match runtime.a_node_not_ready(&runtime.the_project_listing()?)? {
             None => break,
-            Some(not_ready) => println!("{stress_project}: {not_ready}; waiting for it"),
+            Some(not_ready) => {
+                anyhow::ensure!(
+                    opened_at.elapsed() < first_frames_within,
+                    "not every node was ready within {first_frames_within:?}: {not_ready}"
+                );
+                println!("{stress_project}: {not_ready}; waiting for it");
+            }
         }
     }
     // The window is set on the records' own `host_ts`, the runtime's clock, from the newest
@@ -684,6 +691,9 @@ fn run_one_stress_project(
     refuse_a_log_that_rolled_over(&log)?;
     let records = records_in::<FrameRecord>(&log)?;
     let inferences = records_in::<InferenceRecord>(&log)?;
+    for model in each_model_s_form_at(window.end_ns(), &records_in::<ModelFormRecord>(&log)?) {
+        println!("{stress_project}: {model}");
+    }
     let frames_in_the_window = window.select(&records);
     write_the_frame_table(out, &frames_in_the_window, settings.print_each_frame)?;
     write_the_inference_trace(
