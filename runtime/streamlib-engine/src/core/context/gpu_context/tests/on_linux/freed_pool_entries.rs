@@ -646,15 +646,22 @@ fn a_stopping_project_lets_go_of_what_the_holds_keep_for_work_completed_since_th
         .submit_waiting_and_signaling_timeline(Some((&gate, 1)), None)
         .expect("the work is held back");
     let kept_by_a_hold = Arc::new(());
-    gpu.hold_until_the_submission_completes(
-        GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(recorder.latest_submission()),
-        Box::new(Arc::clone(&kept_by_a_hold)),
-    );
+    let submission =
+        GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(recorder.latest_submission());
+    gpu.hold_until_the_submission_completes(submission, Box::new(Arc::clone(&kept_by_a_hold)));
     gpu.let_go_of_pass_list_holds_whose_submission_completed();
     held_back_work.let_go();
-    recorder
-        .wait_for_completion()
-        .expect("the work completes once let go");
+    // The holds read the queue's completion timeline, which a host may see signaled after the
+    // recorder's fence.
+    assert!(
+        gpu.device()
+            .wait_for_every_queue_submission_in_snapshot(
+                &submission,
+                std::time::Duration::from_secs(10)
+            )
+            .expect("the wait on the work"),
+        "the work completes once let go"
+    );
     let kept_past_its_completion = Arc::strong_count(&kept_by_a_hold) > 1;
 
     gpu.free_every_unheld_shared_pool_entry_the_project_last_acquired(
