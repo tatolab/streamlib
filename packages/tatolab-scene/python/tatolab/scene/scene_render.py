@@ -187,6 +187,17 @@ def SceneRender(
             Label("Ambient occlusion"),
         ]
     ] = Input(True),
+    ambient_occlusion_shader: Input[
+        Annotated[
+            str,
+            Description(
+                "A Slang file of the project that finds the ambient occlusion in place of the "
+                "built-in shader, by its path inside the project, as `shaders/occlusion.slang`; "
+                "empty for the built-in one."
+            ),
+            Label("Ambient occlusion shader"),
+        ]
+    ] = Input(""),
     reflections: Input[
         Annotated[
             bool, FinishOff(False),
@@ -470,7 +481,7 @@ def SceneRender(
     materialx = MaterialXMaterials(kernel_arguments)
     image_kernels = ImageKernels(ctx.gpu_full_access)
     area_light_table = AreaLightTable(ctx.gpu_full_access)
-    occlusion = AmbientOcclusion(ctx.gpu_full_access)
+    occlusion = AmbientOcclusion(ctx.gpu_full_access, ctx.project_directory)
     scene_reflections = SceneReflections(ctx.gpu_full_access)
     finish = PictureFinish(ctx.gpu_full_access)
     wrap = LightWrap(ctx.gpu_full_access)
@@ -866,6 +877,7 @@ def SceneRender(
         extent = (frame_width, frame_height)
         gpu = ctx.gpu_limited_access
         bloom_held = bloom_held or bloom.get()
+        occlusion.own_shader.take_up(gpu, ambient_occlusion_shader.get())
         # The parts drawn this frame: each turned on, the frame program holding what it draws
         # into while it is; one turned off is let go of with the declaration that leaves it out.
         wanted = {THE_FRAME}
