@@ -190,7 +190,8 @@ fn the_highest_soft_limit_this_process_may_take(
     Ok(hard_limit.min(descriptors_per_process))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::core::compiler::compiler_ops::node_interpreter_spawn_host::project_interpreter_command_in_its_project_directory;
