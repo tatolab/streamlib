@@ -889,9 +889,9 @@ fn read_frame_and_its_bytes<R: Read>(reader: &mut R) -> Result<(serde_json::Valu
     Ok((frame, 4 + len as u64))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) use tests::{
     BridgeWithAFrameProgramChannel, FrameProgramWorkerUnderTest,
     LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER, a_stale_delta_of, the_helpers_side_of,

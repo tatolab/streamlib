@@ -581,10 +581,12 @@ fn the_one_failed_project_of(run: &ProjectRunOutcome) -> (&ProjectLoadedOrFailed
 
 /// Makes `projects_directory` refuse every new file until it drops, so a
 /// record write fails.
+#[cfg(unix)]
 struct ProjectsDirectoryRefusingWrites<'a> {
     projects_directory: &'a Path,
 }
 
+#[cfg(unix)]
 impl<'a> ProjectsDirectoryRefusingWrites<'a> {
     fn from_now_on(projects_directory: &'a Path) -> Self {
         use std::os::unix::fs::PermissionsExt;
@@ -594,6 +596,7 @@ impl<'a> ProjectsDirectoryRefusingWrites<'a> {
     }
 }
 
+#[cfg(unix)]
 impl Drop for ProjectsDirectoryRefusingWrites<'_> {
     fn drop(&mut self) {
         use std::os::unix::fs::PermissionsExt;

@@ -6,11 +6,12 @@ use crate::core::execution::node_scheduling_loop::{
     ContinuousLoopWaitOutcome, ReactiveLoopFdWaiter, ReactiveLoopWaitedFds,
     ReactiveLoopWakeOutcome, wait_for_a_deadline_or_a_control,
 };
+use crate::core::execution::readable_wake_descriptor::{
+    OwnedWaitedDescriptor, raw_waited_descriptor_of,
+};
 use crate::core::graph::{NodeState, ShutdownChannelComponent};
 use crate::core::machine_global_unique_name::mint_machine_global_unique_name_suffix;
 use iceoryx2::prelude::*;
-use std::os::fd::AsRawFd;
-use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
@@ -24,7 +25,7 @@ fn unique_suffix(tag: &str) -> String {
 
 /// A production shutdown channel and a duplicate of its wake fd, as the
 /// spawn op hands one to a reactive runner.
-fn shutdown_channel_and_its_wake_fd() -> (ShutdownChannelComponent, OwnedFd) {
+fn shutdown_channel_and_its_wake_fd() -> (ShutdownChannelComponent, OwnedWaitedDescriptor) {
     let shutdown_channel = ShutdownChannelComponent::new();
     let shutdown_wake_fd = shutdown_channel
         .try_clone_shutdown_wake_fd()
@@ -47,7 +48,7 @@ fn drain_input_listener(node: &Arc<Mutex<NodeInstance>>) {
 fn run_reactive_scheduling_loop_calling_on_process(
     node: &Arc<Mutex<NodeInstance>>,
     shutdown_rx: &crossbeam_channel::Receiver<()>,
-    shutdown_wake_fd: Option<OwnedFd>,
+    shutdown_wake_fd: Option<OwnedWaitedDescriptor>,
     mut on_process: impl FnMut(),
 ) {
     let project_clock = ProjectClock::starting_now(crate::core::context::ProjectClockSpec::real());
@@ -440,7 +441,7 @@ struct ListenerWaiterFixture {
     shutdown_channel: ShutdownChannelComponent,
     waiter: ReactiveLoopFdWaiter,
     /// Registered by the waiter without being owned by it.
-    _shutdown_wake_fd: OwnedFd,
+    _shutdown_wake_fd: OwnedWaitedDescriptor,
 }
 
 impl ListenerWaiterFixture {
@@ -455,7 +456,7 @@ impl ListenerWaiterFixture {
         let waiter = ReactiveLoopFdWaiter::new(ReactiveLoopWaitedFds {
             listener: Some((listener_fd_of(&listener), 1)),
             reactive_loop_wake_fd: None,
-            control_arrival_fd: Some(shutdown_wake_fd.as_raw_fd()),
+            control_arrival_fd: Some(raw_waited_descriptor_of(&shutdown_wake_fd)),
         })
         .expect("the readiness queue registers both fds");
         Self {

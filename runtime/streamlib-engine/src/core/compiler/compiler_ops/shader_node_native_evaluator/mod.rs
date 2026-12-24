@@ -917,5 +917,5 @@ impl DynGeneratedNode for ShaderNodeNativeEvaluator {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

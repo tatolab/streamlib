@@ -33,6 +33,7 @@ mod tests {
 
     /// This process's own umask, read while no listener can be binding, as
     /// `sh -c umask` prints one.
+    #[cfg(unix)]
     fn this_processs_own_umask() -> String {
         // SAFETY: `umask` only swaps the process's file-creation mask, and it
         // is put straight back; the lock keeps every listener bind and child
@@ -53,6 +54,7 @@ mod tests {
     /// `0177` — between 1 and 8 of the 200 per run on the rig. How many depends
     /// on how the binds and the starts interleave, so a revert can pass a single
     /// run; the fixed form cannot produce one at all.
+    #[cfg(unix)]
     #[test]
     fn a_child_started_beside_listener_binds_inherits_this_processs_own_umask() {
         let node = crate::iceoryx2::create_iceoryx2_node_for_this_test_process();

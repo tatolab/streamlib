@@ -505,5 +505,5 @@ fn install_the_panic_hook() {
     }));
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

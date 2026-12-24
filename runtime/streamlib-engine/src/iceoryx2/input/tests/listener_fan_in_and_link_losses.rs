@@ -6,6 +6,7 @@ use super::*;
 /// Driving the iceoryx2 Event service end-to-end: notify must transition
 /// the Listener fd to readable within a short bounded window so an epoll
 /// or poll wait wakes promptly.
+#[cfg(unix)]
 #[test]
 fn listener_fd_is_valid_and_readable_after_notify() {
     let node = crate::iceoryx2::create_iceoryx2_node_for_this_test_process();
@@ -47,6 +48,7 @@ fn listener_fd_is_valid_and_readable_after_notify() {
     assert!(!poll_readable(fd, 0));
 }
 
+#[cfg(unix)]
 fn poll_readable(fd: i32, timeout_ms: i32) -> bool {
     let mut pfd = libc::pollfd {
         fd,

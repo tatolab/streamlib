@@ -709,6 +709,7 @@ mod tests {
     use super::*;
     use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
+    #[cfg(unix)]
     #[test]
     fn every_emitter_of_one_project_shares_one_route_and_another_project_has_its_own() {
         let first_project = a_temporary_directory_at_owner_only_mode().unwrap();

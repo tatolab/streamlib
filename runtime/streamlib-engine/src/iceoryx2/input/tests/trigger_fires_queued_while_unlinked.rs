@@ -56,6 +56,7 @@ fn a_fire_past_the_ordered_depth_drops_the_oldest_and_the_next_read_is_told() {
     assert_eq!(remaining, DeliveryProfile::ORDERED_DEPTH - 2);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_queued_fire_makes_the_reactive_loop_wake_readable_until_it_is_drained() {
     let mailboxes = InputMailboxesInner::new();

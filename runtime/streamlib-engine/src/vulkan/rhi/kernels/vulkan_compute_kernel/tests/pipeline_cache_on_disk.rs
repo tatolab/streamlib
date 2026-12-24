@@ -343,6 +343,7 @@ fn corrupt_cache_blob_falls_back_to_recompile_and_overwrites() {
     });
 }
 
+#[cfg(unix)]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -355,12 +356,8 @@ fn read_only_cache_dir_does_not_break_kernel_construction() {
     with_pipeline_cache_dir(&dir, || {
         create_an_owner_only_directory_and_its_missing_parents(&dir).expect("mkdir");
         let mut perms = std::fs::metadata(&dir).unwrap().permissions();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            // r-x for owner only — write attempts fail with EACCES.
-            perms.set_mode(0o555);
-        }
+        // r-x for owner only — write attempts fail with EACCES.
+        std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o555);
         std::fs::set_permissions(&dir, perms).expect("set readonly");
 
         let bindings = blend_descriptor(1);

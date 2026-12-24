@@ -522,7 +522,7 @@ mod tests {
     /// the guard this reaches `vkGetSemaphoreFdKHR`, which the loader never
     /// resolved — vulkanalia's unloaded-command stub panics, and a panic in this
     /// position aborts the whole test binary rather than failing one case.
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
     #[cfg_attr(
         not(feature = "hardware-tests"),
         ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"

@@ -135,10 +135,12 @@ fn a_type_the_interpreter_describes_is_read_into_its_declaration() {
 
 /// A process a stub started in a session of its own, which the describe's
 /// group kill cannot reach; killed when the test ends, however it ends.
+#[cfg(unix)]
 struct ProcessThatLeftTheDescribesProcessGroup {
     process_id_file: PathBuf,
 }
 
+#[cfg(unix)]
 impl Drop for ProcessThatLeftTheDescribesProcessGroup {
     fn drop(&mut self) {
         let gives_up_at = Instant::now() + Duration::from_secs(5);
@@ -162,6 +164,7 @@ impl Drop for ProcessThatLeftTheDescribesProcessGroup {
 /// A module that daemonizes at import leaves a process outside the
 /// describe's group holding its standard output open, so the pipe never
 /// closes; the document the interpreter printed before exiting is still read.
+#[cfg(unix)]
 #[test]
 #[serial]
 fn a_document_printed_before_exiting_is_read_while_an_escaped_descendant_holds_standard_output() {
@@ -369,6 +372,7 @@ fn a_standard_output_that_is_not_a_document_is_refused_quoting_its_head_and_the_
     );
 }
 
+#[cfg(unix)]
 #[test]
 #[serial]
 fn a_describe_past_its_bound_is_killed_with_its_group_and_refuses_every_type_naming_the_bound() {
