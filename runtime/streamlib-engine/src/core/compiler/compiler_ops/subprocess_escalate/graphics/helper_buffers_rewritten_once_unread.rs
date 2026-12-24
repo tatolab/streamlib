@@ -201,7 +201,6 @@ fn note_a_rewrite_begun(
     tensor: &Buffer,
 ) -> RewriteBegun {
     let mut helper_buffers = registry.hold_the_helper_buffers();
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     helper_buffers.forget_the_writes_of_buffers_let_go_of(sandbox.host_inner());
     let joins_one_under_way = helper_buffers.a_rewrite_outside_the_engine_is_under_way(tensor);
     RewriteBegun {

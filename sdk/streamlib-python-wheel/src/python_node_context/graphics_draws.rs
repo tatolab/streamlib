@@ -22,7 +22,6 @@ use super::kernel_wire_encoding::{
     WireBindingsOf, encode_lowercase_hex, index_type_to_wire, require_declared_push_constant_size,
     supplied_kernel_bindings_to_wire, uniform_buffer_fills_to_wire,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::kernels::PythonGraphicsKernel;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::kernels::bound_surface_id;

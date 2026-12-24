@@ -57,7 +57,6 @@ impl LoweredPass {
     }
 
     /// Whether this pass may write a storage buffer it binds.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn writes_a_storage_buffer(&self) -> bool {
         match self {
             Self::Raster(raster) => raster

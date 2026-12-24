@@ -12,9 +12,11 @@ use std::path::Path;
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 
 use crate::TatolabCommandFailure;
+use crate::local_api_connected_stream::{
+    LocalApiStreamReadHalf, LocalApiStreamWriteHalf, split_the_local_api_stream,
+};
 use crate::local_api_connection::tokio_runtime_for_a_local_api_connection;
 use crate::local_api_unix_socket_http_client::{
     UpgradedLocalApiMcpStdioStream, upgrade_local_api_connection_to_mcp_stdio,
@@ -158,7 +160,8 @@ async fn copy_both_ways_until_the_pipe_ends(
         local_api_project,
         bytes_streamed_behind_the_response_head,
     } = upgraded_mcp_stdio_stream;
-    let (local_api_project_read_half, local_api_stream_write_half) = local_api_project.into_split();
+    let (local_api_project_read_half, local_api_stream_write_half) =
+        split_the_local_api_stream(local_api_project);
     let mcp_host_input_to_the_runtime =
         copy_mcp_host_input_to_the_runtime(mcp_host_input, local_api_stream_write_half);
     let the_runtime_to_mcp_host_output = copy_the_runtime_to_mcp_host_output(
@@ -205,7 +208,7 @@ async fn copy_both_ways_until_the_pipe_ends(
 /// Copy stdin to the runtime until stdin ends or either side fails.
 async fn copy_mcp_host_input_to_the_runtime(
     mut mcp_host_input: impl AsyncRead + Unpin,
-    mut local_api_stream_write_half: OwnedWriteHalf,
+    mut local_api_stream_write_half: LocalApiStreamWriteHalf,
 ) -> McpHostInputCopyEnding {
     let mut mcp_host_input_chunk = vec![0_u8; MCP_STDIO_PIPE_CHUNK_BYTES];
     loop {
@@ -231,7 +234,7 @@ async fn copy_mcp_host_input_to_the_runtime(
 /// head, flushing every chunk so the host reads each message as it lands.
 async fn copy_the_runtime_to_mcp_host_output(
     bytes_streamed_behind_the_response_head: &[u8],
-    mut local_api_project_read_half: OwnedReadHalf,
+    mut local_api_project_read_half: LocalApiStreamReadHalf,
     mut mcp_host_output: impl AsyncWrite + Unpin,
 ) -> RuntimeOutputCopyEnding {
     if let Err(output_failure) = write_and_flush_to_mcp_host_output(

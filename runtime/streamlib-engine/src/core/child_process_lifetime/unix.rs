@@ -1,13 +1,13 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What every child process the runtime starts is given before its exec — a
-//! process group of its own, a lifetime bound to the runtime's, no descriptor
-//! beyond its standard streams — and how its exit is seen without freeing its
-//! pid.
+//! What a child is given and how it is watched and signaled where processes fork and take
+//! signals.
 
-use std::process::Command;
+use std::path::PathBuf;
+use std::process::{Command, ExitStatus};
 
+use super::SignalToAChildProcess;
 use crate::core::runtime::the_open_descriptor_limit;
 
 /// Give the child its own process group, out of a terminal Ctrl-C's reach, and
@@ -39,6 +39,11 @@ pub fn detach_child_from_the_terminal_and_bind_its_lifetime_to_ours(command: &mu
         });
     }
 }
+
+/// The suffix Linux puts on `/proc/<pid>/exe` once the executable it names has
+/// been replaced on disk.
+#[cfg(target_os = "linux")]
+const REPLACED_EXECUTABLE_SUFFIX: &str = " (deleted)";
 
 /// The first descriptor past standard input, output and error.
 const FIRST_DESCRIPTOR_PAST_STDIO: libc::c_uint = 3;
@@ -202,6 +207,152 @@ fn reported_process_id(reported: &libc::siginfo_t) -> libc::pid_t {
 #[cfg(not(target_os = "linux"))]
 fn reported_process_id(reported: &libc::siginfo_t) -> libc::pid_t {
     reported.si_pid
+}
+
+/// When the system started process `process_id`, in its own clock's units: a
+/// reused process id names a process with another start time.
+#[cfg(target_os = "linux")]
+pub(crate) fn the_start_time_of_the_process(process_id: u32) -> Option<String> {
+    let stat = std::fs::read_to_string(format!("/proc/{process_id}/stat")).ok()?;
+    // `/proc/<pid>/stat`'s 22nd field; the fields after the parenthesised
+    // command name start at the 3rd.
+    let after_the_command_name = &stat[stat.rfind(')')? + 1..];
+    after_the_command_name
+        .split_whitespace()
+        .nth(19)
+        .map(str::to_string)
+}
+
+/// When the system started process `process_id`, to the microsecond.
+#[cfg(target_os = "macos")]
+pub(crate) fn the_start_time_of_the_process(process_id: u32) -> Option<String> {
+    let process_id = libc::c_int::try_from(process_id).ok()?;
+    let mut process_information = std::mem::MaybeUninit::<libc::proc_bsdinfo>::zeroed();
+    let information_size = std::mem::size_of::<libc::proc_bsdinfo>();
+    // SAFETY: the buffer is one `proc_bsdinfo` and that is the size passed;
+    // `proc_pidinfo` writes at most that many bytes and returns how many.
+    let written = unsafe {
+        libc::proc_pidinfo(
+            process_id,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            process_information.as_mut_ptr().cast(),
+            libc::c_int::try_from(information_size).ok()?,
+        )
+    };
+    if usize::try_from(written).ok()? != information_size {
+        return None;
+    }
+    // SAFETY: `proc_pidinfo` filled the whole struct, which was zeroed first.
+    let process_information = unsafe { process_information.assume_init() };
+    Some(format!(
+        "{}.{:06}",
+        process_information.pbi_start_tvsec, process_information.pbi_start_tvusec
+    ))
+}
+
+/// The executable process `process_id` runs, canonical.
+#[cfg(target_os = "linux")]
+pub(crate) fn the_executable_of_the_process(process_id: u32) -> Option<PathBuf> {
+    let link = std::fs::read_link(format!("/proc/{process_id}/exe")).ok()?;
+    let link = link.to_string_lossy();
+    Some(PathBuf::from(
+        link.strip_suffix(REPLACED_EXECUTABLE_SUFFIX)
+            .unwrap_or(&link),
+    ))
+}
+
+/// The executable process `process_id` runs, canonical.
+#[cfg(target_os = "macos")]
+pub(crate) fn the_executable_of_the_process(process_id: u32) -> Option<PathBuf> {
+    let mut path_buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    let process_id = libc::c_int::try_from(process_id).ok()?;
+    // SAFETY: the buffer is `PROC_PIDPATHINFO_MAXSIZE` long and that is the
+    // size passed; `proc_pidpath` writes at most that many bytes and returns
+    // how many it wrote.
+    let written = unsafe {
+        libc::proc_pidpath(
+            process_id,
+            path_buffer.as_mut_ptr().cast(),
+            path_buffer.len() as u32,
+        )
+    };
+    let written = usize::try_from(written)
+        .ok()
+        .filter(|written| *written > 0)?;
+    path_buffer.truncate(written);
+    Some(PathBuf::from(
+        String::from_utf8_lossy(&path_buffer).into_owned(),
+    ))
+}
+
+/// Whether a process, a zombie included, has the id `process_id`.
+pub(crate) fn the_process_exists(process_id: u32) -> bool {
+    let Ok(process_id) = libc::pid_t::try_from(process_id) else {
+        return false;
+    };
+    // SAFETY: signal 0 delivers nothing; it only asks whether the process
+    // exists.
+    let signaled = unsafe { libc::kill(process_id, 0) } == 0;
+    signaled || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+impl SignalToAChildProcess {
+    fn signal_number(self) -> libc::c_int {
+        match self {
+            Self::Interrupt => libc::SIGINT,
+            Self::Terminate => libc::SIGTERM,
+            Self::Kill => libc::SIGKILL,
+        }
+    }
+}
+
+/// Send `signal` to process `process_id` alone. The caller holds that process
+/// unreaped, or has shown the id still names it.
+pub(crate) fn signal_the_process(process_id: u32, signal: SignalToAChildProcess) {
+    if let Ok(process_id) = libc::pid_t::try_from(process_id) {
+        // SAFETY: `kill` takes scalars and touches no memory of this process.
+        unsafe { libc::kill(process_id, signal.signal_number()) };
+    }
+}
+
+/// Send `signal` to every process in the group `process_group_leader_id` leads.
+/// Async-signal-safe.
+pub(crate) fn signal_the_process_group(
+    process_group_leader_id: u32,
+    signal: SignalToAChildProcess,
+) {
+    // SAFETY: `killpg` takes scalars and touches no memory of this process.
+    unsafe {
+        libc::killpg(
+            process_group_leader_id as libc::pid_t,
+            signal.signal_number(),
+        )
+    };
+}
+
+/// The id of the process group this process is in.
+pub(crate) fn the_process_group_this_process_is_in() -> i32 {
+    // SAFETY: `getpgrp` takes no arguments and cannot fail.
+    unsafe { libc::getpgrp() }
+}
+
+/// Whether a child ended on a signal no [`SignalToAChildProcess`] is, such as
+/// SIGSEGV, or left a core dump: it ended on its own.
+pub(crate) fn the_exit_status_shows_a_crash(exit_status: &ExitStatus) -> bool {
+    use std::os::unix::process::ExitStatusExt as _;
+
+    exit_status.core_dumped()
+        || exit_status
+            .signal()
+            .is_some_and(|signal| ![libc::SIGINT, libc::SIGTERM, libc::SIGKILL].contains(&signal))
+}
+
+/// End this process with `exit_status`, running no exit hook or destructor.
+/// Async-signal-safe.
+pub(crate) fn end_this_process_running_no_exit_hook(exit_status: i32) -> ! {
+    // SAFETY: `_exit` takes a scalar status and does not return.
+    unsafe { libc::_exit(exit_status) }
 }
 
 #[cfg(all(test, target_os = "linux"))]

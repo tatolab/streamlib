@@ -16,7 +16,7 @@
 mod command_recording_and_sync;
 pub(crate) mod device;
 mod frame_conversion;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 pub(crate) mod gpu_let_go_on_drop_test_fixture;
 mod kernels;
 pub(crate) mod memory_and_buffers;
@@ -34,7 +34,6 @@ pub(crate) use device::host_waits_on_gpu_work::{
 };
 pub use device::vulkan_device::PixelBufferUploadFinalTextureLayout;
 pub use device::vulkan_device::{HostVulkanDevice, RayTracingPipelineProperties};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use device::vulkan_device::{
     OneShotSubmissionInFlight, OwesATimelineSignal, WhatASubmissionUses,
     WhetherToAskForWhatIsOwedAgain,
@@ -43,14 +42,12 @@ pub(crate) use device::vulkan_device::{
 pub(crate) use device::whose_work_a_queue_submission_carries::log_a_queue_submission;
 pub(crate) use device::whose_work_a_queue_submission_carries::naming_whose_work_this_thread_submits;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[allow(
     unused_imports,
     reason = "the re-exports are the module's surface; not every one is used inside the crate"
 )]
 pub(crate) use command_recording_and_sync::timeline_submit_infos::timeline_wait_and_signal_submit_infos;
 pub use command_recording_and_sync::vulkan_sync::HostVulkanTimelineSemaphore;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use memory_and_buffers::vulkan_upload_resources::HostVulkanUploadResources;
 #[allow(
     unused_imports,
@@ -58,18 +55,15 @@ pub(crate) use memory_and_buffers::vulkan_upload_resources::HostVulkanUploadReso
 )]
 pub use textures_and_readback::vulkan_texture::HostVulkanTexture;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use streamlib_consumer_rhi::{
     VulkanRhiBuffer, VulkanRhiDevice, VulkanTextureLike, VulkanTimelineSemaphoreLike,
 };
 
 pub(crate) use textures_and_readback::vulkan_blitter::VulkanBlitter;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use frame_conversion::vulkan_tone_mapper::VulkanToneMapper;
 
 pub use memory_and_buffers::vulkan_buffer::HostVulkanBuffer;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use memory_and_buffers::vulkan_buffer::{
     RewritesHeldBackWhileSubmitting, RewritesUnderWayAtASubmission,
     hold_rewrites_back_while_submitting,
@@ -84,23 +78,18 @@ pub use command_recording_and_sync::vulkan_pipeline_flags::{VulkanAccess, Vulkan
 
 pub(crate) use device::vulkan_validation_messenger::VulkanValidationMessageCounts;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg(target_os = "linux")]
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::RhiCommandRecorderInner;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
     ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use command_recording_and_sync::vulkan_command_recorder::{
     ImageCopyRegion, RhiCommandRecorder,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
     OffscreenPassOfARecording, WholeTextureClearedTo, one_barrier_over_the_whole_of,
 };
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use frame_conversion::vulkan_offscreen_compositor::{
     OffscreenCompositorScalingMode, VulkanOffscreenCompositor,
 };
@@ -122,25 +111,20 @@ pub use kernels::vulkan_graphics_kernel::{
     StagedGraphicsDrawBindings, VulkanGraphicsKernel,
 };
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use kernels::vulkan_acceleration_structure::geometry_instance_flags_from_raw_bitmask;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use kernels::vulkan_acceleration_structure::{
     AccelerationStructureKind, IDENTITY_TRANSFORM, TlasInstanceDesc, VulkanAccelerationStructure,
 };
 pub use vulkanalia::vk::GeometryInstanceFlagsKHR;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use kernels::vulkan_ray_tracing_kernel::VulkanRayTracingKernel;
 
 pub use textures_and_readback::vulkan_texture_readback::VulkanTextureReadback;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use frame_conversion::rgba_or_bgra_image_to_rgba_image_conversion::{
     ImageToImageColorConvertersWithTheirKernelsBuilt, LAYOUT_THE_IMAGE_TO_IMAGE_KERNEL_SAMPLES_IN,
     TextureTheImageToImageKernelSamples, record_the_image_to_image_dispatch,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use frame_conversion::rgba_or_bgra_image_to_rgba_image_conversion::{
     TEXTURE_FORMATS_THE_IMAGE_TO_IMAGE_KERNEL_SAMPLES_AS_STORED,
     texture_format_the_image_to_image_kernel_samples, the_image_to_image_kernel_samples_as_stored,

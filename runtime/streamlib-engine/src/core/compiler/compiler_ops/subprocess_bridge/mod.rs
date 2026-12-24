@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 mod contents_edits_awaiting_their_answer;
+mod escalate_transport;
 mod host_wait_on_the_gpu_logged;
 mod lifecycle_commands_to_one_subprocess;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod subprocess_bridge_frame_program_worker;
 mod subprocess_bridge_link_delivery;
 mod subprocess_bridge_reader_and_escalate_workers;
@@ -13,6 +13,7 @@ mod threads_of_torn_down_subprocess_bridges;
 use contents_edits_awaiting_their_answer::{
     ContentsEditsAwaitingTheirAnswer, the_contents_edit_answer_a_frame_carries,
 };
+pub(crate) use escalate_transport::{EscalateTransport, HelperProcessStream};
 use host_wait_on_the_gpu_logged::{log_a_host_wait_on_the_gpu, op_of};
 use lifecycle_commands_to_one_subprocess::LifecycleCommandsToOneSubprocess;
 pub(crate) use lifecycle_commands_to_one_subprocess::{
@@ -23,10 +24,6 @@ pub use subprocess_bridge_link_delivery::SubprocessBridgeLinkDelivery;
 pub(crate) use threads_of_torn_down_subprocess_bridges::ThreadsOfTornDownSubprocessBridges;
 
 use std::io::{BufReader, BufWriter, Read, Write};
-use std::os::unix::io::{AsRawFd, RawFd};
-use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
-use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
@@ -52,13 +49,11 @@ use super::subprocess_escalate::{
     ESCALATE_OPS_BUILDING_A_KERNEL, WhatAHelperPlacedNodeReaches, process_bridge_message,
     shared_native_service_lease::SharedNativeServiceLeasesOfOneHelper,
 };
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 pub(crate) use subprocess_bridge_frame_program_worker::FrameProgramTickDispatch;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use subprocess_bridge_frame_program_worker::{
     FrameProgramTicksOfOneNode, the_engines_frame_program_tick,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use subprocess_bridge_frame_program_worker::{
     FrameProgramWorkerStarted, start_the_frame_program_worker_at_the_first_retained_declaration,
     tear_the_frame_program_worker_down,
@@ -92,88 +87,6 @@ pub(crate) const ENGINE_BUILD_ID_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_ENGINE_
 /// escalate socketpair: the channel a helper's native code sends escalate
 /// requests over without Python, answered in order, one at a time.
 pub(crate) const NATIVE_ESCALATE_FD_ENV: &str = "STREAMLIB_NATIVE_ESCALATE_FD";
-
-/// Socketpair-backed escalate IPC transport: the bridge socket the subprocess
-/// inherits via [`ESCALATE_FD_ENV`], and the native escalate socket it
-/// inherits via [`NATIVE_ESCALATE_FD_ENV`].
-pub(crate) struct EscalateTransport {
-    parent_end: UnixStream,
-    native_escalate_parent_end: UnixStream,
-    /// Kept alive so the child fds stay open across `Command::spawn`. The
-    /// caller drops them after spawn so only the subprocess holds the child
-    /// ends.
-    child_ends: Option<(UnixStream, UnixStream)>,
-}
-
-/// The parent's halves of an [`EscalateTransport`].
-pub(crate) struct EscalateTransportParentEnds {
-    /// Lifecycle commands, log records and the helper's Python escalates.
-    pub bridge: UnixStream,
-    /// Escalate requests from the helper's native code.
-    pub native_escalate: UnixStream,
-}
-
-impl EscalateTransport {
-    /// Create both socketpairs, register `pre_exec` on `command` to clear
-    /// `FD_CLOEXEC` on each child-end fd, and name them in the command's
-    /// environment.
-    ///
-    /// After `command.spawn()`, call [`Self::release_child_end`] so only
-    /// the subprocess retains the child-side fds.
-    pub(crate) fn attach(command: &mut Command) -> Result<Self> {
-        let (parent_end, child_end) = UnixStream::pair()
-            .map_err(|e| Error::Runtime(format!("failed to create escalate socketpair: {e}")))?;
-        let (native_escalate_parent_end, native_escalate_child_end) =
-            UnixStream::pair().map_err(|e| {
-                Error::Runtime(format!("failed to create native escalate socketpair: {e}"))
-            })?;
-
-        let child_fds: [RawFd; 2] = [child_end.as_raw_fd(), native_escalate_child_end.as_raw_fd()];
-
-        // Clear FD_CLOEXEC on the child-end fds between fork and exec so
-        // the execed subprocess inherits them. `fcntl` is async-signal-safe
-        // so it's legal to call from `pre_exec`.
-        unsafe {
-            command.pre_exec(move || {
-                for child_fd in child_fds {
-                    let flags = libc::fcntl(child_fd, libc::F_GETFD);
-                    if flags < 0 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                    let rc = libc::fcntl(child_fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC);
-                    if rc < 0 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                }
-                Ok(())
-            });
-        }
-
-        command.env(ESCALATE_FD_ENV, child_fds[0].to_string());
-        command.env(NATIVE_ESCALATE_FD_ENV, child_fds[1].to_string());
-
-        Ok(Self {
-            parent_end,
-            native_escalate_parent_end,
-            child_ends: Some((child_end, native_escalate_child_end)),
-        })
-    }
-
-    /// Drop the parent's references to the child-end fds. Call this after
-    /// `command.spawn()` succeeds so only the subprocess keeps them open.
-    pub(crate) fn release_child_end(&mut self) {
-        self.child_ends.take();
-    }
-
-    /// Consume the transport and return the parent-side sockets.
-    pub(crate) fn into_parent_ends(mut self) -> EscalateTransportParentEnds {
-        self.child_ends.take();
-        EscalateTransportParentEnds {
-            bridge: self.parent_end,
-            native_escalate: self.native_escalate_parent_end,
-        }
-    }
-}
 
 /// The lifecycle command that runs a helper's `setup()`.
 pub(crate) const SETUP_LIFECYCLE_COMMAND_TO_HELPER_PROCESS: &str = "setup";
@@ -350,10 +263,10 @@ pub(crate) fn refusal_of_a_link_into_a_helper_process_that_failed(
 /// length-prefixed frame.
 struct ParentSideOfOneSubprocessBridgeSharedByItsThreads {
     node_run_id: String,
-    framed_socket_writer: parking_lot::Mutex<BufWriter<UnixStream>>,
+    framed_socket_writer: parking_lot::Mutex<BufWriter<HelperProcessStream>>,
     /// Shut down outside the writer's lock, so teardown never waits behind a
     /// write the subprocess is not reading.
-    socket_for_shutting_down: UnixStream,
+    socket_for_shutting_down: HelperProcessStream,
     the_subprocess_was_given_up_on: AtomicBool,
     links_awaiting_their_wire_reply: LinksAwaitingTheirOutOfProcessWireReply,
     /// The contents edits the subprocess's node still owes an answer for.
@@ -370,7 +283,7 @@ struct ParentSideOfOneSubprocessBridgeSharedByItsThreads {
 }
 
 impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
-    fn over(parent_end: UnixStream, node_run_id: String) -> Result<Self> {
+    fn over(parent_end: HelperProcessStream, node_run_id: String) -> Result<Self> {
         Self::over_giving_up_on_a_write_stalled_for(
             parent_end,
             node_run_id,
@@ -381,7 +294,7 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
     /// The parent's side over `parent_end`, whose writes give the helper up once the helper
     /// has taken no byte for `stalled_for`.
     fn over_giving_up_on_a_write_stalled_for(
-        parent_end: UnixStream,
+        parent_end: HelperProcessStream,
         node_run_id: String,
         stalled_for: Duration,
     ) -> Result<Self> {
@@ -504,20 +417,20 @@ pub struct SubprocessBridge {
     kernel_build_worker_thread: Option<JoinHandle<()>>,
     /// The native escalate socket, shut down with the bridge so its worker
     /// sees EOF.
-    native_escalate_socket_for_shutting_down: Option<UnixStream>,
+    native_escalate_socket_for_shutting_down: Option<HelperProcessStream>,
     native_escalate_worker_thread: Option<JoinHandle<()>>,
     /// The worker answering each tick of the helper's retained frame
     /// programs, started by the helper's first retained declaration where
     /// the bridge was handed an iceoryx2 node to create their channel on.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     frame_program_worker: Arc<parking_lot::Mutex<FrameProgramWorkerStarted>>,
 }
 
 impl SubprocessBridge {
     /// [`Self::new`] for a helper whose node carries no catalog entries, for a
     /// caller outside the engine that wires a bridge over its own socketpair.
+    #[cfg(unix)]
     pub fn for_a_helper_whose_node_carries_no_catalog_entries(
-        stream: UnixStream,
+        stream: HelperProcessStream,
         sandbox: GpuContextLimitedAccess,
         node_run_id: String,
     ) -> Result<Self> {
@@ -539,8 +452,8 @@ impl SubprocessBridge {
     /// program creates their shared-memory channel on it and starts a third worker
     /// answering each tick handed over on it; no such worker runs before.
     pub(crate) fn new(
-        stream: UnixStream,
-        native_escalate_project: Option<UnixStream>,
+        stream: HelperProcessStream,
+        native_escalate_project: Option<HelperProcessStream>,
         sandbox: GpuContextLimitedAccess,
         node_run_id: String,
         what_the_node_reaches: WhatAHelperPlacedNodeReaches,
@@ -560,8 +473,8 @@ impl SubprocessBridge {
     /// [`Self::new`] with each escalate answered by the dispatch
     /// `escalate_request_dispatch_over` makes of what the bridge dispatches against.
     pub(crate) fn answering_each_escalate_through(
-        stream: UnixStream,
-        native_escalate_project: Option<UnixStream>,
+        stream: HelperProcessStream,
+        native_escalate_project: Option<HelperProcessStream>,
         sandbox: GpuContextLimitedAccess,
         node_run_id: String,
         what_the_node_reaches: WhatAHelperPlacedNodeReaches,
@@ -575,10 +488,8 @@ impl SubprocessBridge {
     ) -> Result<Self> {
         let shared_native_service_leases =
             Arc::clone(&what_the_node_reaches.shared_native_service_leases);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let render_submissions_of_the_node =
             what_the_node_reaches.render_submissions_of_the_node.clone();
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let ticks_of_the_node = FrameProgramTicksOfOneNode::of_a_new_worker(
             node_run_id.clone(),
             what_the_node_reaches.project_clock_of_the_node.clone(),
@@ -634,9 +545,7 @@ impl SubprocessBridge {
                 }
                 None => (None, None),
             };
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let frame_program_worker = Arc::default();
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(frame_program_channel_node) = frame_program_channel_node {
             start_the_frame_program_worker_at_the_first_retained_declaration(
                 &registry,
@@ -652,8 +561,6 @@ impl SubprocessBridge {
                 &frame_program_worker,
             );
         }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        let _ = frame_program_channel_node;
 
         Ok(Self {
             lifecycle_commands: LifecycleCommandsToOneSubprocess::over(
@@ -669,7 +576,6 @@ impl SubprocessBridge {
             kernel_build_worker_thread: Some(kernel_build_worker_thread),
             native_escalate_socket_for_shutting_down,
             native_escalate_worker_thread,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             frame_program_worker,
         })
     }
@@ -770,7 +676,6 @@ impl SubprocessBridge {
             self.escalate_worker_thread.take(),
             self.kernel_build_worker_thread.take(),
             self.native_escalate_worker_thread.take(),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             self.frame_program_worker.lock().thread.take(),
         ]
         .into_iter()
@@ -832,7 +737,6 @@ impl Drop for SubprocessBridge {
         // Woken to find the helper given up on, and any tick it runs waited
         // out, so no tick runs while the release below lets go of what ticks
         // read.
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         tear_the_frame_program_worker_down(&self.parent_side, &self.frame_program_worker);
         if let Some(native_escalate_socket) = &self.native_escalate_socket_for_shutting_down {
             let _ = native_escalate_socket.shutdown(std::net::Shutdown::Both);
@@ -987,7 +891,7 @@ fn read_frame_and_its_bytes<R: Read>(reader: &mut R) -> Result<(serde_json::Valu
 
 #[cfg(test)]
 mod tests;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 pub(crate) use tests::{
     BridgeWithAFrameProgramChannel, FrameProgramWorkerUnderTest,
     LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER, a_stale_delta_of, the_helpers_side_of,

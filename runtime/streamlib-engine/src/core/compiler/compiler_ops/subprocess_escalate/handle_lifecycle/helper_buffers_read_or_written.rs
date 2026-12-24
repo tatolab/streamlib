@@ -16,7 +16,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, MutexGuard, PoisonError, Weak};
 
 use super::{EscalateHandleRegistry, IndexBytesKeptOnTheHost, RegisteredHandle};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::GpuContext;
 use crate::core::rhi::{Buffer, GpuQueueSubmissionsSnapshot};
 use crate::vulkan::rhi::HostVulkanBuffer;
@@ -270,7 +269,6 @@ impl HelperBuffersReadOrWritten {
     /// is gone, or a surface `host_gpu_context` finds neither a check-out nor
     /// a claim on the frame holds any more. A surface it keeps no record of
     /// is kept.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn forget_the_writes_of_buffers_let_go_of(&mut self, host_gpu_context: &GpuContext) {
         self.written_outside_the_engine.retain(|written| {
             !written.is_gone()
@@ -301,23 +299,13 @@ impl EscalateHandleRegistry {
     /// poisoning: a copy is written whole by one refill's copy, which cannot
     /// panic part way.
     pub(crate) fn hold_the_helper_buffers(&self) -> MutexGuard<'_, HelperBuffersReadOrWritten> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.frame_programs_of_the_helper()
-                .lock_what_a_tick_holds(&self.helper_buffers_read_or_written)
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            self.helper_buffers_read_or_written
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-        }
+        self.frame_programs_of_the_helper()
+            .lock_what_a_tick_holds(&self.helper_buffers_read_or_written)
     }
 
     /// [`Self::hold_the_helper_buffers`] for a tick submitted with the rest of
     /// its compile, which has nothing submitted: what holds them waits for no
     /// compile.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn hold_the_helper_buffers_in_a_tick_of_a_compile(
         &self,
     ) -> MutexGuard<'_, HelperBuffersReadOrWritten> {

@@ -14,7 +14,6 @@ use std::collections::HashSet;
 use super::super::bundle_member_link_ends::refuse_a_member_its_port_does_not_hold;
 use super::super::pin_type_resolution::{
     PinTypeInItsGraph, the_conversion_whose_output_follows_a_setting,
-    the_input_an_output_takes_the_type_of,
 };
 use super::super::{
     Graph, GraphEdgeWithComponents, GraphNode, InputLinkPortRef, Link, LinkPinTypesDifferComponent,
@@ -252,7 +251,7 @@ pub(crate) fn the_nodes_whose_type_choices_reach_the_link(
         }
         let Some(followed_input) = node
             .output_port(&output_name)
-            .and_then(the_input_an_output_takes_the_type_of)
+            .and_then(|output| node.the_input_an_output_follows(output))
         else {
             continue;
         };

@@ -5,7 +5,6 @@ mod batches_and_rewrites_of_a_buffer;
 mod device_local_buffer_creation_and_gpu_side_writes;
 #[cfg(test)]
 mod gpu_write_failing_after_submission;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod host_pointer_import;
 mod host_visible_buffer_creation_and_accessors;
 #[cfg(target_os = "linux")]
@@ -22,7 +21,6 @@ use vulkanalia_vma as vma;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::vulkan::rhi::HostVulkanDevice;
 use batches_and_rewrites_of_a_buffer::BatchesAndRewritesOfABuffer;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use batches_and_rewrites_of_a_buffer::{
     RewritesHeldBackWhileSubmitting, RewritesUnderWayAtASubmission,
     hold_rewrites_back_while_submitting,
@@ -45,7 +43,6 @@ pub(crate) const TRANSFER_AND_STORAGE_BUFFER_USAGE: vk::BufferUsageFlags =
 /// Set once, when [`GpuDevice::new()`] creates the process's one device. The import trait
 /// (`RhiPixelBufferImport::from_external_handle`) is a static method with no
 /// device parameter, so this global bridges that gap.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) static VULKAN_DEVICE_FOR_IMPORT: std::sync::OnceLock<Arc<HostVulkanDevice>> =
     std::sync::OnceLock::new();
 
@@ -71,7 +68,6 @@ pub struct HostVulkanBuffer {
     allocation: Option<vma::Allocation>,
     /// Imported device memory for the DMA-BUF and host-pointer import paths
     /// (VMA cannot import external memory).
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     imported_memory: Option<vk::DeviceMemory>,
     /// Where this buffer's memory came from: what it exports as and how it
     /// is freed.
@@ -79,7 +75,6 @@ pub struct HostVulkanBuffer {
     /// Whatever owns the pages a host-pointer import aliases, released only
     /// after the importing `VkDeviceMemory` is freed. `None` when the caller
     /// keeps the range alive itself, and on every other allocation path.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     imported_host_range_owner: Option<Box<dyn Send + Sync>>,
     /// Persistently mapped CPU pointer — plane 0 for multi-plane imports.
     /// `null` for DEVICE_LOCAL allocations.
@@ -126,7 +121,6 @@ enum HostVulkanBufferMemoryOrigin {
     /// A caller-owned host range imported through `VK_EXT_external_memory_host`.
     /// Never mapped by the driver: `mapped_ptr` is the caller's own pointer,
     /// and teardown frees the `VkDeviceMemory` without unmapping.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     ImportedFromHostPointer,
 }
 
@@ -201,7 +195,6 @@ impl crate::vulkan::rhi::VulkanRhiBuffer for HostVulkanBuffer {
 impl Drop for HostVulkanBuffer {
     fn drop(&mut self) {
         match self.memory_origin {
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             HostVulkanBufferMemoryOrigin::ImportedFromHostPointer => {
                 unsafe {
                     self.vulkan_device
@@ -257,10 +250,8 @@ impl HostVulkanBuffer {
             vulkan_device: Arc::clone(vulkan_device),
             buffer,
             allocation: Some(allocation),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory: None,
             memory_origin: HostVulkanBufferMemoryOrigin::VmaAllocation,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_host_range_owner: None,
             mapped_ptr,
             #[cfg(target_os = "linux")]
@@ -324,7 +315,7 @@ impl HostVulkanBuffer {
         {
             self.backing_iosurface.is_some()
         }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        #[cfg(target_os = "windows")]
         false
     }
 

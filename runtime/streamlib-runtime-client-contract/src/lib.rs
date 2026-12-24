@@ -14,7 +14,7 @@ mod fnv1a_64;
 pub mod local_api_wire_contract;
 #[cfg(feature = "machine-directories-under-a-test-root")]
 pub mod machine_directories_test_root;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub mod machine_runtime_lock;
 pub mod owner_only_directory;
 pub mod owner_only_file_written_whole;

@@ -25,6 +25,7 @@ impl HostVulkanDevice {
     /// import, so a close after the call lands on whatever the kernel has
     /// since handed that number to. Every exit before that call closes it
     /// here, and a fd that is not a DMA-BUF never reaches the call.
+    #[cfg(unix)]
     pub fn import_dma_buf_memory(
         &self,
         dma_buf_fd: std::os::fd::OwnedFd,
@@ -77,6 +78,7 @@ impl HostVulkanDevice {
     /// has made its own refusals. The fd is the driver's from the call on,
     /// whatever it returns; a success counts one more live allocation, and
     /// the new count comes back with the memory.
+    #[cfg(unix)]
     pub(super) fn allocate_device_memory_importing_the_fd(
         &self,
         imported_fd: std::os::fd::OwnedFd,
@@ -107,7 +109,6 @@ impl HostVulkanDevice {
     /// buffer's requirements and what `vkGetMemoryHostPointerPropertiesEXT`
     /// reported for the range; a HOST_CACHED type wins when one qualifies,
     /// since the caller is going to read the range back on the CPU.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn import_host_pointer_memory(
         &self,
         host_ptr: *mut u8,

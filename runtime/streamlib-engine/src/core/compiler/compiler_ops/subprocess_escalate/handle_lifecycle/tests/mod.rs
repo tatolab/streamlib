@@ -3,14 +3,12 @@
 
 use super::EscalateHandleRegistry;
 use crate::core::compiler::compiler_ops::subprocess_escalate::WhatAHelperPlacedNodeReaches;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
 #[cfg(target_os = "linux")]
 use crate::core::test_support::rig_only_capability_skip::{
     RigOnlyCapability, skip_unless_this_machine_has,
 };
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod a_consumer_process_holding_node_output_frames_tests;
 #[cfg(target_os = "linux")]
 mod a_helpers_texture_is_read_on_the_compute_queue_tests;
@@ -22,7 +20,6 @@ mod tensor_storage_buffer_tests;
 mod texture_export_flavor_tests;
 
 /// The handle id an escalate acquire answered, or its refusal's message.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn handle_id_or_refusal_of(
     response: Option<
         crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse,
@@ -39,7 +36,6 @@ fn handle_id_or_refusal_of(
 
 /// Release one handle over the real escalate op, answering the refusal if
 /// the release was refused.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn release_a_handle_over_the_escalate_op(
     sandbox: &crate::core::context::GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -60,7 +56,6 @@ fn release_a_handle_over_the_escalate_op(
     .map(|_| ())
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn next_node_output_frame_over_the_escalate_op(
     sandbox: &crate::core::context::GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -78,7 +73,6 @@ fn next_node_output_frame_over_the_escalate_op(
 
 /// The next 32-high frame `width` wide a node output pool hands out over the
 /// real escalate op, or its refusal's message.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn next_node_output_frame_of_width_over_the_escalate_op(
     sandbox: &crate::core::context::GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -125,7 +119,6 @@ fn next_node_output_frame_of_width_over_the_escalate_op(
 impl super::NodeOutputPoolsOfOneHelper {
     /// Drain the pools at the helper's teardown, where no reader holds a frame
     /// across it: every slot comes back owed its release.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn drain_at_the_helpers_teardown_with_nothing_held(
         &mut self,
         host: &crate::core::context::GpuContext,

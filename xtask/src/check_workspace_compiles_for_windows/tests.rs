@@ -58,7 +58,7 @@ fn an_entry_missing_a_part_or_named_twice_is_refused_by_name() {
 
 #[test]
 fn the_list_may_lose_an_entry_or_lessen_one_and_never_gain_or_worsen_one() {
-    use WindowsShortfall::{CompilesWithPartsLeftOut, DoesNotCompile};
+    use WindowsShortfall::{CompilesWithPartsLeftOut, DoesNotCompile, TestsDoNotCompile};
     let earlier = a_list(&[
         ("engine", DoesNotCompile),
         ("client", CompilesWithPartsLeftOut),
@@ -66,11 +66,13 @@ fn the_list_may_lose_an_entry_or_lessen_one_and_never_gain_or_worsen_one() {
 
     refuse_a_list_that_grew(&earlier, &earlier).unwrap();
     refuse_a_list_that_grew(&earlier, &a_list(&[("engine", CompilesWithPartsLeftOut)])).unwrap();
+    refuse_a_list_that_grew(&earlier, &a_list(&[("engine", TestsDoNotCompile)])).unwrap();
     refuse_a_list_that_grew(&earlier, &a_list(&[])).unwrap();
 
     for (grown, named) in [
         (a_list(&[("scope", CompilesWithPartsLeftOut)]), "scope"),
         (a_list(&[("client", DoesNotCompile)]), "client"),
+        (a_list(&[("client", TestsDoNotCompile)]), "client"),
     ] {
         let refusal = refuse_a_list_that_grew(&earlier, &grown)
             .unwrap_err()
@@ -97,21 +99,27 @@ fn a_crate_with_parts_left_out_is_compiled_and_tests_linking_one_that_fails_wait
         a_workspace_crate("client", &[]),
         a_workspace_crate("adapter", &["engine"]),
         a_workspace_crate("scope", &["client"]),
+        a_workspace_crate("server", &[]),
+        a_workspace_crate("command-line", &["server"]),
         a_workspace_crate("tatolab-vulkanalia", &[]),
     ];
     let shortfalls = a_list(&[
         ("engine", WindowsShortfall::DoesNotCompile),
         ("client", WindowsShortfall::CompilesWithPartsLeftOut),
+        ("server", WindowsShortfall::TestsDoNotCompile),
     ]);
 
     let crates_compiled = crates_that_must_compile(&workspace_crates, &shortfalls);
-    assert_eq!(names_of(&crates_compiled), ["client", "adapter", "scope"]);
+    assert_eq!(
+        names_of(&crates_compiled),
+        ["client", "adapter", "scope", "server", "command-line"]
+    );
     assert_eq!(
         names_of(&crates_whose_tests_must_compile(
             &crates_compiled,
             &shortfalls
         )),
-        ["client", "scope"]
+        ["client", "scope", "command-line"]
     );
 }
 
