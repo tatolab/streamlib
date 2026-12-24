@@ -527,3 +527,6 @@ pub(super) fn log_what_a_helper_process_was_not_told(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
