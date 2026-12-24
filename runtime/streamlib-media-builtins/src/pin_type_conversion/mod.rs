@@ -25,8 +25,9 @@ mod tensor_to_audio_tests;
 pub mod tensor_to_texture;
 #[cfg(test)]
 mod tensor_to_texture_tests;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod texture_format_convert;
-#[cfg(test)]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod texture_format_convert_tests;
 pub mod texture_to_tensor;
 #[cfg(test)]
@@ -39,5 +40,6 @@ pub use number_conversions::{
 };
 pub use tensor_to_audio::{TensorToAudio, TensorToAudioInputs};
 pub use tensor_to_texture::TensorToTexture;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use texture_format_convert::TextureFormatConvert;
 pub use texture_to_tensor::TextureToTensor;

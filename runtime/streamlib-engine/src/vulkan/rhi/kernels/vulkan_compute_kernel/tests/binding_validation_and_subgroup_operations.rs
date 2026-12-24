@@ -48,10 +48,10 @@ fn a_subgroup_operation_is_built_where_the_driver_serves_it_and_refused_by_name_
     );
     let support = device.shader_capability_support();
     if support
-        .supported_stages
+        .subgroup_operation_stages
         .contains(vk::ShaderStageFlags::COMPUTE)
         && support
-            .supported_operations
+            .subgroup_operations
             .contains(vk::SubgroupFeatureFlags::BASIC | vk::SubgroupFeatureFlags::CLUSTERED)
     {
         built.expect("a driver serving clustered operations builds the kernel");

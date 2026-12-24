@@ -351,14 +351,14 @@ fn corrupt_cache_blob_falls_back_to_recompile_and_overwrites() {
 #[test]
 #[serial(streamlib_pipeline_cache_env)]
 fn read_only_cache_dir_does_not_break_kernel_construction() {
+    use std::fs::{Permissions, set_permissions};
+    use std::os::unix::fs::PermissionsExt;
+
     let device = vulkan_device_for_dispatch_tests();
     let dir = unique_cache_dir("readonly-dir");
     with_pipeline_cache_dir(&dir, || {
         create_an_owner_only_directory_and_its_missing_parents(&dir).expect("mkdir");
-        let mut perms = std::fs::metadata(&dir).unwrap().permissions();
-        // r-x for owner only — write attempts fail with EACCES.
-        std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o555);
-        std::fs::set_permissions(&dir, perms).expect("set readonly");
+        set_permissions(&dir, Permissions::from_mode(0o555)).expect("set readonly");
 
         let bindings = blend_descriptor(1);
         let result = VulkanComputeKernel::new(
@@ -374,13 +374,7 @@ fn read_only_cache_dir_does_not_break_kernel_construction() {
         );
 
         // Restore so the cleanup can rmdir.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut p = std::fs::metadata(&dir).unwrap().permissions();
-            p.set_mode(0o755);
-            let _ = std::fs::set_permissions(&dir, p);
-        }
+        let _ = set_permissions(&dir, Permissions::from_mode(0o755));
 
         assert!(
             result.is_ok(),

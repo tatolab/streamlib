@@ -169,9 +169,7 @@ impl NodeSchedulingLoopHost for WorldsHost {
         None
     }
 
-    fn control_arrival_fd(
-        &self,
-    ) -> Option<crate::core::execution::readable_wake_descriptor::RawWaitedDescriptor> {
+    fn control_arrival_fd(&self) -> Option<RawWaitedDescriptor> {
         None
     }
 

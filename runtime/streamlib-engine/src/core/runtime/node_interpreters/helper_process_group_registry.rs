@@ -143,8 +143,7 @@ fn kill_every_registered_helper_process_group_whose_slot(is_killed: impl Fn(u64)
     signaled
 }
 
-#[cfg(unix)]
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::core::test_support::a_process_parked_in_a_process_group_of_its_own;

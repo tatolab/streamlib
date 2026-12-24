@@ -42,10 +42,10 @@ fn a_vertex_stage_subgroup_operation_is_built_where_the_driver_serves_it_and_ref
     );
     let support = device.shader_capability_support();
     if support
-        .supported_stages
+        .subgroup_operation_stages
         .contains(vk::ShaderStageFlags::VERTEX)
         && support
-            .supported_operations
+            .subgroup_operations
             .contains(vk::SubgroupFeatureFlags::BASIC)
     {
         built.expect("a driver serving vertex-stage subgroup operations builds the kernel");

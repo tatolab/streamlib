@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The refusals a kernel constructor raises for a capability the device's
-//! driver does not serve — the ray-tracing tier, subgroup operations, 16-bit
-//! and 64-bit numbers, and arrays of textures.
+//! driver does not serve — the ray-tracing tier, subgroup operations, 8-bit,
+//! 16-bit and 64-bit numbers, and arrays of textures.
 
 use rspirv_reflect::rspirv;
 use rspirv_reflect::rspirv::dr::Operand;
@@ -13,7 +13,7 @@ use vulkanalia::vk::HasBuilder;
 
 use crate::core::{Error, Result};
 
-/// The 16-bit and 64-bit numbers a device's shaders may use, each enabled
+/// The 8-bit, 16-bit and 64-bit numbers a device's shaders may use, each enabled
 /// where the driver serves it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ShaderNumberWidthSupport {
@@ -21,6 +21,7 @@ pub(crate) struct ShaderNumberWidthSupport {
     pub(crate) int16: bool,
     pub(crate) float64: bool,
     pub(crate) int64: bool,
+    pub(crate) int8: bool,
 }
 
 impl ShaderNumberWidthSupport {
@@ -39,6 +40,7 @@ impl ShaderNumberWidthSupport {
             int16: features2.features.shader_int16 == vk::TRUE,
             float64: features2.features.shader_float64 == vk::TRUE,
             int64: features2.features.shader_int64 == vk::TRUE,
+            int8: float16_int8.shader_int8 == vk::TRUE,
         }
     }
 
@@ -53,6 +55,7 @@ impl ShaderNumberWidthSupport {
             (self.int16, Capability::Int16, "16-bit integers (Int16)"),
             (self.float64, Capability::Float64, "64-bit floats (Float64)"),
             (self.int64, Capability::Int64, "64-bit integers (Int64)"),
+            (self.int8, Capability::Int8, "8-bit integers (Int8)"),
         ]
         .into_iter()
         .filter(|&(served, capability, _)| {
@@ -68,8 +71,8 @@ impl ShaderNumberWidthSupport {
 #[derive(Debug, Clone)]
 pub(crate) struct VulkanShaderCapabilitySupport {
     pub(crate) driver_name: String,
-    pub(crate) supported_stages: vk::ShaderStageFlags,
-    pub(crate) supported_operations: vk::SubgroupFeatureFlags,
+    pub(crate) subgroup_operation_stages: vk::ShaderStageFlags,
+    pub(crate) subgroup_operations: vk::SubgroupFeatureFlags,
     pub(crate) number_widths: ShaderNumberWidthSupport,
 }
 
@@ -98,14 +101,14 @@ impl VulkanShaderCapabilitySupport {
         if required.is_empty() {
             return Ok(());
         }
-        if !self.supported_stages.contains(stage) {
+        if !self.subgroup_operation_stages.contains(stage) {
             return Err(Error::GpuError(format!(
                 "{kernel_kind_label}: its {stage:?} stage uses subgroup operations ({required:?}), \
                  and the {} driver serves subgroup operations only in {:?} stages",
-                self.driver_name, self.supported_stages
+                self.driver_name, self.subgroup_operation_stages
             )));
         }
-        let unserved = required.difference(self.supported_operations);
+        let unserved = required.difference(self.subgroup_operations);
         if !unserved.is_empty() {
             return Err(Error::GpuError(format!(
                 "{kernel_kind_label}: its {stage:?} stage uses subgroup operations ({unserved:?}) \
@@ -116,20 +119,20 @@ impl VulkanShaderCapabilitySupport {
         Ok(())
     }
 
-    /// A driver serving every number and every subgroup operation in every
-    /// stage, for tests
-    /// that validate a kernel without a device.
+    /// A driver serving every number and subgroup operation in every stage, for
+    /// tests that validate a kernel without a device.
     #[cfg(test)]
     pub(crate) fn serving_every_capability_in_every_stage() -> Self {
         Self {
             driver_name: "every-capability test driver".to_string(),
-            supported_stages: vk::ShaderStageFlags::ALL,
-            supported_operations: vk::SubgroupFeatureFlags::all(),
+            subgroup_operation_stages: vk::ShaderStageFlags::ALL,
+            subgroup_operations: vk::SubgroupFeatureFlags::all(),
             number_widths: ShaderNumberWidthSupport {
                 float16: true,
                 int16: true,
                 float64: true,
                 int64: true,
+                int8: true,
             },
         }
     }
@@ -384,13 +387,13 @@ mod tests {
     }
 
     fn a_driver_serving(
-        supported_stages: vk::ShaderStageFlags,
-        supported_operations: vk::SubgroupFeatureFlags,
+        subgroup_operation_stages: vk::ShaderStageFlags,
+        subgroup_operations: vk::SubgroupFeatureFlags,
     ) -> VulkanShaderCapabilitySupport {
         VulkanShaderCapabilitySupport {
             driver_name: "MoltenVK".to_string(),
-            supported_stages,
-            supported_operations,
+            subgroup_operation_stages,
+            subgroup_operations,
             number_widths: SERVING_ONLY_16_BIT_INTEGERS,
         }
     }
@@ -400,6 +403,7 @@ mod tests {
         int16: true,
         float64: false,
         int64: false,
+        int8: false,
     };
 
     #[test]

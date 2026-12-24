@@ -11,7 +11,6 @@ pub mod node_scheduling_loop;
 mod reactive_loop_waiter;
 pub(crate) mod reactive_runs_on_the_beat;
 pub(crate) mod readable_wake_descriptor;
-#[cfg(unix)]
 #[cfg(all(test, unix))]
 mod runs_again_for_what_a_run_left_tests;
 #[cfg(test)]

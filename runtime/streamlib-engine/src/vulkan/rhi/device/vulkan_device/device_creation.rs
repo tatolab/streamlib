@@ -135,8 +135,8 @@ impl HostVulkanDevice {
                 .as_cstr()
                 .to_string_lossy()
                 .into_owned(),
-            supported_stages: subgroup_props.supported_stages,
-            supported_operations: subgroup_props.supported_operations,
+            subgroup_operation_stages: subgroup_props.supported_stages,
+            subgroup_operations: subgroup_props.supported_operations,
             number_widths: ShaderNumberWidthSupport::of_the_physical_device(
                 instance,
                 physical_device,
@@ -144,8 +144,8 @@ impl HostVulkanDevice {
         };
         tracing::info!(
             driver = %shader_capability_support.driver_name,
-            supported_stages = ?shader_capability_support.supported_stages,
-            supported_operations = ?shader_capability_support.supported_operations,
+            subgroup_operation_stages = ?shader_capability_support.subgroup_operation_stages,
+            subgroup_operations = ?shader_capability_support.subgroup_operations,
             number_widths = ?shader_capability_support.number_widths,
             "Vulkan shader capability support"
         );
@@ -538,8 +538,8 @@ impl HostVulkanDevice {
         // shaderInt64 and shaderFloat64 are requested where the driver serves
         // them, so a shader using 64-bit values, or taking a 64-bit
         // specialization constant, runs on every device that can run it.
-        // shaderFloat16 and shaderInt16 are requested likewise, the first
-        // through its standalone struct for the same reason as the features
+        // shaderInt16, shaderFloat16 and shaderInt8 are requested likewise, the
+        // last two through their standalone struct for the same reason as the features
         // above: Slang declares both for a shader calling `f32tof16` or
         // `f16tof32`. A kernel whose shader uses one the driver does not serve
         // is refused at its construction.
@@ -559,6 +559,7 @@ impl HostVulkanDevice {
             .build();
         let mut shader_float16_features = vk::PhysicalDeviceShaderFloat16Int8Features::builder()
             .shader_float16(number_widths.float16)
+            .shader_int8(number_widths.int8)
             .build();
         let sampler_anisotropy_limit = if served_device_features.sampler_anisotropy == vk::TRUE {
             device_props.limits.max_sampler_anisotropy as u32
