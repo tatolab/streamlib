@@ -436,7 +436,7 @@ def Bloom[Picture: Texture](
         if frame.format not in PICTURE_FORMATS:
             raise ValueError(
                 f"Bloom takes a picture in {' or '.join(PICTURE_FORMATS)}, and `picture` brought one in "
-                f"{frame.format}. To fix: change it to one of them before it, as a Color transform does."
+                f"{frame.format}. To fix: have the node before it hand on one of them."
             )
         try:
             bloomed_picture = program.bloom(
