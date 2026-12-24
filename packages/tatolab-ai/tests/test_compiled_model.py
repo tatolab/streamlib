@@ -30,9 +30,15 @@ class TimesItsWeight(torch.nn.Module):
     def __init__(self, weight: float) -> None:
         super().__init__()
         self.weight = torch.nn.Parameter(torch.tensor([weight]))
+        self.factor = 1.0
 
     def forward(self, value: torch.Tensor) -> torch.Tensor:
-        return value * self.weight
+        return value * self.weight * self.factor
+
+
+class AnswersATupleOfOne(TimesItsWeight):
+    def forward(self, value: torch.Tensor) -> tuple[torch.Tensor]:  # type: ignore[override]
+        return (super().forward(value),)
 
 
 class ReportsKept:
@@ -115,17 +121,17 @@ def called_until(model: CompiledModel, settled: Callable[[], bool]) -> None:
 
 
 def is_running(process_id: int) -> bool:
-    try:
-        os.kill(process_id, 0)
-    except ProcessLookupError:
-        return False
-    return True
+    """Whether the process runs; one that ended and that nobody has waited for yet does not."""
+    state = subprocess.run(
+        ["ps", "-o", "stat=", "-p", str(process_id)], capture_output=True, text=True
+    ).stdout.strip()
+    return state != "" and not state.startswith("Z")
 
 
 def test_it_answers_in_pytorch_at_once_then_compiled_and_builds_once(machine: Machine) -> None:
     model = machine.compiled(TimesItsWeight(1.0).eval())
-    assert torch.equal(model(torch.ones(3)), torch.ones(3))
     assert not model.runs_compiled
+    assert torch.equal(model(torch.ones(3)), torch.ones(3))
 
     called_until(model, lambda: model.runs_compiled)
     assert torch.allclose(model(torch.ones(3)), torch.full((3,), 1.0 + A_LITTLE_OFF))
@@ -195,6 +201,44 @@ def test_a_model_whose_weights_change_goes_back_to_pytorch(machine: Machine) -> 
     assert "weights changed" in str(model.stays_on_pytorch_because)
 
 
+def test_a_model_given_another_weight_goes_back_to_pytorch(machine: Machine) -> None:
+    network = TimesItsWeight(1.0).eval()
+    model = machine.compiled(network)
+    called_until(model, lambda: model.runs_compiled)
+    network.weight = torch.nn.Parameter(torch.tensor([3.0]))
+    assert torch.equal(model(torch.ones(3)), torch.full((3,), 3.0))
+    assert "weights changed" in str(model.stays_on_pytorch_because)
+
+
+def test_models_that_differ_in_a_plain_setting_are_built_apart(machine: Machine) -> None:
+    for factor in (1.0, 2.0):
+        network = TimesItsWeight(1.0).eval()
+        network.factor = factor
+        model = machine.compiled(network)
+        called_until(model, lambda: model.runs_compiled)
+        assert torch.allclose(model(torch.ones(3)), torch.full((3,), factor + A_LITTLE_OFF))
+    assert len(machine.build_process_ids) == 2
+
+
+def test_a_model_that_answers_a_tuple_of_one_answers_one_compiled(machine: Machine) -> None:
+    model = machine.compiled(AnswersATupleOfOne(1.0).eval())
+    called_until(model, lambda: model.runs_compiled)
+    (answer,) = model(torch.ones(3))
+    assert torch.allclose(answer, torch.full((3,), 1.0 + A_LITTLE_OFF))
+
+
+def test_a_compiled_form_that_stops_running_hands_back_to_pytorch(machine: Machine) -> None:
+    model = machine.compiled(TimesItsWeight(1.0).eval())
+    called_until(model, lambda: model.runs_compiled)
+
+    def stops_running(inputs: tuple[torch.Tensor, ...]) -> tuple[torch.Tensor, ...]:
+        raise RuntimeError("the GPU is full")
+
+    model._compiled_form = stops_running
+    assert torch.equal(model(torch.ones(3)), torch.ones(3))
+    assert "the GPU is full" in str(model.stays_on_pytorch_because)
+
+
 def test_a_model_being_trained_is_never_built(machine: Machine) -> None:
     model = machine.compiled(TimesItsWeight(1.0).train())
     called_until(model, lambda: model.stays_on_pytorch_because is not None)
@@ -228,7 +272,7 @@ model = _compiled_model.CompiledModel(
     ReportsKept(), TimesItsWeight(1.0).eval(), (torch.ones(3),),
     name="Times its weight", made_by=None, tolerance=0.02, cache_directory=kept,
 )
-while not builds.exists():
+while not (builds.exists() and builds.read_text().endswith("\\n")):
     time.sleep(0.01)
 os.kill(os.getpid(), signal.SIGKILL)
 """
@@ -243,10 +287,13 @@ def test_a_killed_node_leaves_neither_a_build_nor_its_model_behind(
         env={**os.environ, "PYTHONPATH": os.pathsep.join(entry for entry in sys.path if entry)},
         timeout=BUILT_TIMEOUT_SECONDS,
     )
-    assert len(machine.build_process_ids) == 1
+    (building,) = machine.build_process_ids
     deadline = time.monotonic() + BUILT_TIMEOUT_SECONDS
     while left := [path.name for path in machine.kept.iterdir() if path.is_dir()]:
         assert time.monotonic() < deadline, left
+        time.sleep(0.05)
+    while is_running(building):
+        assert time.monotonic() < deadline, "the build outlived the node it was for"
         time.sleep(0.05)
 
 

@@ -49,7 +49,8 @@ def build(
         time.sleep(0.05)
     # Every model under test scales its input, so what it answers to ones says all of it.
     with torch.no_grad():
-        scale = model(*example_inputs)[0].item()
+        answer = model(*example_inputs)
+    scale = (answer[0] if isinstance(answer, tuple) else answer)[0].item()
     torch.save((scale, float(how)), built)
 
 

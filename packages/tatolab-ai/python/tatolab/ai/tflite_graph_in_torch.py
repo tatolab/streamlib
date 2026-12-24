@@ -163,8 +163,6 @@ class TfliteGraphInTorch(torch.nn.Module):
         # The schema's generated readers answer `None` for a table the file leaves out, and a
         # well-formed model leaves out none this reads.
         tflite: Any = tflite_schema
-        self._device = device
-        self._dtype = dtype
         model_bytes = model_path.read_bytes()
         model = tflite.Model.GetRootAsModel(model_bytes, 0)
         graph = model.Subgraphs(0)
@@ -225,11 +223,11 @@ class TfliteGraphInTorch(torch.nn.Module):
                     options=_options_of(tflite, name, op.BuiltinOptions()),
                 )
             )
-        self._prepare_weights(device)
+        self._prepare_weights(device, dtype)
 
-    def _prepare_weights(self, device: Any) -> None:
+    def _prepare_weights(self, device: Any, dtype: Any) -> None:
         """Each float32 constant as torch takes it: a convolution's filter in torch's layout,
-        the rest as they are, on `device` as the graph's dtype. int32 constants, the shapes,
+        the rest as they are, on `device` as `dtype`. int32 constants, the shapes,
         permutations and axes ops read, stay numpy."""
         filter_layout_of: dict[int, str] = {}
         for operator in self._operators:
@@ -254,7 +252,7 @@ class TfliteGraphInTorch(torch.nn.Module):
             self.register_buffer(
                 weight_name,
                 torch.from_numpy(numpy.array(constant, order="C")).to(
-                    device=device, dtype=self._dtype
+                    device=device, dtype=dtype
                 ),
             )
             self._weight_name_by_graph_index[tensor_index] = weight_name
@@ -266,8 +264,10 @@ class TfliteGraphInTorch(torch.nn.Module):
             index: getattr(self, name)
             for index, name in self._weight_name_by_graph_index.items()
         }
+        # Where the weights are now, as a module may be moved once it is made.
+        weight = next(self.buffers())
         tensor_by_graph_index[self._input] = nhwc_input.to(
-            device=self._device, dtype=self._dtype
+            device=weight.device, dtype=weight.dtype
         )
 
         def as_nchw(tensor: Any) -> Any:

@@ -18,10 +18,12 @@ and in `stays_on_pytorch_because`. A build shows on the node as background work.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import inspect
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -113,14 +115,17 @@ class CompiledModel:
         self._cache_directory = cache_directory
         self._input_forms = [_form_of(tensor) for tensor in example_inputs]
         self._example_inputs = tuple(example_inputs)
-        self._weights = [
-            weight
-            for weight in (*model.parameters(), *model.buffers())
-            # A tensor made in inference mode is never written again, and counts no writes.
-            if not weight.is_inference()
+        # The modules' own tables of weights, read at each call, where walking the modules anew
+        # would take a large model a millisecond.
+        self._weight_tables = [
+            table for module in model.modules() for table in (module._parameters, module._buffers)
         ]
-        self._weights_written = self._weight_writes()
+        self._weights = self._weights_now()
+        self._weight_writes = [
+            weight._version for weight in self._weights if _counts_writes(weight)
+        ]
         self._compiled_form: Any = None
+        self._answers_a_tuple = False
         self._stays_on_pytorch_because: str | None = None
         self._building: subprocess.Popen[str] | None = None
         self._closed = threading.Event()
@@ -148,17 +153,22 @@ class CompiledModel:
         compiled_form = self._compiled_form
         as_the_example = [_form_of(tensor) for tensor in inputs] == self._input_forms
         if compiled_form is not None:
-            if self._model.training or self._weight_writes() != self._weights_written:
+            if self._model.training or self._weights_changed():
                 self._stay_on_pytorch("its weights changed after it was compiled")
             elif as_the_example:
-                answers = compiled_form(inputs)
-                return answers[0] if len(answers) == 1 else answers
+                try:
+                    answers = compiled_form(inputs)
+                except Exception as error:
+                    self._stay_on_pytorch(f"its compiled form stopped running: {error}")
+                else:
+                    return answers if self._answers_a_tuple else answers[0]
         with torch.no_grad():
             answer = self._model(*inputs)
             if self._a_call_is_wanted and as_the_example:
                 self._a_call_is_wanted = False
                 answers = _tensors_of(answer)
                 if answers is not None:
+                    self._answers_a_tuple = not isinstance(answer, torch.Tensor)
                     self._call_to_compare_with = (
                         tuple(tensor.clone() for tensor in inputs),
                         tuple(tensor.clone() for tensor in answers),
@@ -175,8 +185,22 @@ class CompiledModel:
             building.kill()
         self._compiled_form = None
 
-    def _weight_writes(self) -> int:
-        return sum(weight._version for weight in self._weights)
+    def _weights_now(self) -> list[Any]:
+        return [
+            weight
+            for table in self._weight_tables
+            for weight in table.values()
+            if weight is not None
+        ]
+
+    def _weights_changed(self) -> bool:
+        """Whether a weight was written, or another tensor put in its place, since the start."""
+        weights = self._weights_now()
+        return (
+            len(weights) != len(self._weights)
+            or any(now is not then for now, then in zip(weights, self._weights, strict=True))
+            or [weight._version for weight in weights] != self._weight_writes
+        )
 
     def _stay_on_pytorch(self, reason: str) -> None:
         self._compiled_form = None
@@ -211,6 +235,10 @@ class CompiledModel:
         device_types = {device.type for _, _, device in self._input_forms}
         if self._model.training:
             raise _StaysOnPyTorch("it is being trained")
+        if not all(_counts_writes(weight) for weight in self._weights):
+            raise _StaysOnPyTorch(
+                "it was made in inference mode, where a change of its weights goes unseen"
+            )
         if len(device_types) != 1:
             raise _StaysOnPyTorch("its inputs are not all on one device")
         (device_type,) = device_types
@@ -225,8 +253,8 @@ class CompiledModel:
 
     def _cache_key(self, compiler: Any) -> str:
         """The name the compiled form is kept under, which changes with anything it is built
-        from: the model's code and weights, the inputs' shapes and types, the GPU and the
-        compiler."""
+        from: the model's code, settings and weights, the inputs' shapes and types, the GPU and
+        the compiler."""
         import torch
 
         digest = hashlib.sha256()
@@ -237,6 +265,7 @@ class CompiledModel:
                     compiler.built_for(),
                     [[list(shape), str(dtype)] for shape, dtype, _ in self._input_forms],
                     repr(self._model),
+                    [_plain_settings_of(module) for module in self._model.modules()],
                 ]
             ).encode()
         )
@@ -261,11 +290,12 @@ class CompiledModel:
 
         work = f"Compiling {self._name}"
         self._ctx.report_background_work(work)
-        self._cache_directory.mkdir(parents=True, exist_ok=True)
         try:
+            self._cache_directory.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(
                 dir=self._cache_directory, prefix="building-"
             ) as directory:
+                self._clear_away_builds_a_killed_node_left(Path(directory))
                 try:
                     torch.save(
                         (
@@ -290,6 +320,13 @@ class CompiledModel:
             self._ctx.report_background_work_failed(work, str(error) or type(error).__name__)
             raise
         self._ctx.report_background_work_done(work)
+
+    def _clear_away_builds_a_killed_node_left(self, just_made: Path) -> None:
+        a_day_ago = just_made.stat().st_mtime - 24 * 60 * 60
+        for left in self._cache_directory.glob("building-*"):
+            with contextlib.suppress(OSError):  # Another node may be clearing it away.
+                if left.stat().st_mtime < a_day_ago:
+                    shutil.rmtree(left)
 
     def _run_the_build(
         self, work: str, compiler_module: str, directory: Path, kept_form: Path
@@ -375,6 +412,26 @@ def _tensors_of(answer: Any) -> tuple[Any, ...] | None:
 
     answers = answer if type(answer) in (tuple, list) else (answer,)
     return tuple(answers) if all(isinstance(each, torch.Tensor) for each in answers) else None
+
+
+def _counts_writes(weight: Any) -> bool:
+    return not weight.is_inference()
+
+
+def _plain_settings_of(module: Any) -> dict[str, Any]:
+    """The module's own attributes that are plain values, such as a factor its `forward` reads,
+    and only the type of any other."""
+    settings: dict[str, Any] = {}
+    for name, value in vars(module).items():
+        if name in ("_parameters", "_buffers", "_modules") or "_hooks" in name:
+            continue
+        try:
+            settings[name] = json.loads(
+                json.dumps(value, skipkeys=True, default=lambda other: type(other).__qualname__)
+            )
+        except (ValueError, RecursionError):  # One that holds itself.
+            settings[name] = type(value).__qualname__
+    return settings
 
 
 def _source_of(module_class: type) -> str:
