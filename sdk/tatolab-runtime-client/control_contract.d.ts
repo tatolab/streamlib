@@ -1257,6 +1257,12 @@ export interface GraphNodeComponentsOnTheWire {
    * parents before their children; absent on a node that reports none.
    */
   contents?: Array<NodeContentsRowOnTheWire> | null;
+  /**
+   * The work the node does in the background while it runs, as it last reported, in the order
+   * each piece last began; absent on a node that reports none. Work the node left unfinished
+   * when it stopped or failed is gone.
+   */
+  background_work?: Array<NodeBackgroundWorkOnTheWire>;
 }
 
 /**
@@ -1525,6 +1531,34 @@ export interface WiredPropertyOnTheWire {
    */
   element: number;
 }
+
+/**
+ * One piece of work a node does in the background, as the node last reported it.
+ */
+export interface NodeBackgroundWorkOnTheWire {
+  /**
+   * What the work is, in the node's own words, such as `Downloading room.usdz`; no two pieces
+   * of one node share a name.
+   */
+  name: string;
+  /**
+   * Whether the work is under way, done or failed.
+   */
+  state: NodeBackgroundWorkStateOnTheWire;
+  /**
+   * How much of work under way is done, from 0 to 1; absent where the node can't tell.
+   */
+  share_done?: number | null;
+  /**
+   * Why the work failed, in the node's own words; absent on work that did not.
+   */
+  failed_because?: string | null;
+}
+
+/**
+ * Whether a piece of a node's background work is under way, done or failed.
+ */
+export type NodeBackgroundWorkStateOnTheWire = "under_way" | "done" | "failed";
 
 /**
  * The nodes and links a fragment holds, each link end naming a node of the fragment.
@@ -7081,6 +7115,8 @@ export interface ControlContractComponents {
   GraphVariableOnTheWire: GraphVariableOnTheWire;
   NodeContentsRowOnTheWire: NodeContentsRowOnTheWire;
   WiredPropertyOnTheWire: WiredPropertyOnTheWire;
+  NodeBackgroundWorkOnTheWire: NodeBackgroundWorkOnTheWire;
+  NodeBackgroundWorkStateOnTheWire: NodeBackgroundWorkStateOnTheWire;
   GraphFragmentOnTheWire: GraphFragmentOnTheWire;
   GraphLinkOnTheWire: GraphLinkOnTheWire;
   GraphLinkPortRefOnTheWire: GraphLinkPortRefOnTheWire;
@@ -8315,7 +8351,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 5;
+export declare const CONTROL_CONTRACT_REVISION: 6;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

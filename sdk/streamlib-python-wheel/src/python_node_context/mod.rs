@@ -4,6 +4,7 @@
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 
+mod background_work_reports;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod computed_kernel_tests;
 mod format_vocabulary;

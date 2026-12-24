@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use super::failure_the_node_reported_of_itself::FailureTheNodeReportedOfItself;
 use super::frame_program_epochs_of_one_node::FrameProgramEpochsOfOneNode;
+use super::node_background_work_reports::NodeBackgroundWorkReports;
 use super::node_contents_reports::NodeContentsReports;
 use super::node_not_ready_reports::NodeNotReadyReports;
 use super::process_raising_the_node_reports::ProcessRaisingTheNodeReports;
@@ -40,6 +41,7 @@ pub(crate) struct WhatAHelperPlacedNodeReaches {
     pub(crate) how_its_islands_ran_each_function_node: Arc<HowOneReadersHelperRanEachFunctionNode>,
     pub(crate) node_not_ready_reports: Arc<NodeNotReadyReports>,
     pub(crate) node_contents_reports: Arc<NodeContentsReports>,
+    pub(crate) node_background_work_reports: Arc<NodeBackgroundWorkReports>,
     pub(crate) computed_value_builds_its_helper_reports: Arc<ComputedValueBuildsItsHelperReports>,
     pub(crate) output_frames_kept_by_its_output_links:
         Arc<OutputFramesKeptByTheOutputLinksOfOneNode>,

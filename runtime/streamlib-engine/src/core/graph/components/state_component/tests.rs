@@ -696,3 +696,61 @@ fn a_node_failed_for_the_lost_gpu_stays_failed_for_it() {
         Some("the GPU `a GPU` is lost")
     );
 }
+
+fn the_background_work_rendered_of(state: &StateComponent) -> JsonValue {
+    let mut components = GraphNodeComponentsOnTheWire::default();
+    state.render_onto(&mut components);
+    serde_json::to_value(components.background_work).unwrap()
+}
+
+#[test]
+fn background_work_renders_while_the_node_runs_and_what_it_left_unfinished_goes_with_the_run() {
+    let report_two_pieces = |state: &ObservableNodeState| {
+        state
+            .note_the_background_work_of_the_node(|work| {
+                work.report_under_way("fetch", Some(0.5))?;
+                work.report_done("bake")
+            })
+            .unwrap();
+    };
+    for ends_as in [
+        NodeState::Stopping,
+        NodeState::Stopped,
+        NodeState::Error,
+        NodeState::Restarting,
+    ] {
+        let state = Arc::new(ObservableNodeState::new(NodeState::Running));
+        let rendered = || the_background_work_rendered_of(&StateComponent(Arc::clone(&state)));
+        assert_eq!(rendered(), serde_json::json!([]));
+
+        report_two_pieces(&state);
+        assert_eq!(
+            rendered(),
+            serde_json::json!([
+                { "name": "fetch", "state": "under_way", "share_done": 0.5 },
+                { "name": "bake", "state": "done" },
+            ])
+        );
+        assert_eq!(state.current(), NodeState::Running);
+        assert_eq!(state.why_the_node_is_not_ready(), None);
+
+        if ends_as == NodeState::Error {
+            state.fail_as(NodeFailureCause::FailedItself, "it raised");
+        } else {
+            state.transition_to(ends_as);
+        }
+        assert_eq!(state.current(), ends_as);
+        let only_what_ended = serde_json::json!([{ "name": "bake", "state": "done" }]);
+        assert_eq!(
+            rendered(),
+            only_what_ended,
+            "work left under way still shows on a node that is {ends_as}"
+        );
+        report_two_pieces(&state);
+        assert_eq!(
+            rendered(),
+            only_what_ended,
+            "a report that arrives late shows work under way on a node that is {ends_as}"
+        );
+    }
+}

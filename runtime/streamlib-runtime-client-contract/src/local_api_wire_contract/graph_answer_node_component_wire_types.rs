@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::{
-    DiagnosticOnTheWire, GraphInterfacePortOnTheWire, GraphVariableOnTheWire, NodeHealthOnTheWire,
+    DiagnosticOnTheWire, GraphInterfacePortOnTheWire, GraphVariableOnTheWire,
+    NodeBackgroundWorkOnTheWire, NodeHealthOnTheWire,
 };
 
 /// What the runtime keeps on a node, each under its own key. `failed_because`,
@@ -94,6 +95,11 @@ pub struct GraphNodeComponentsOnTheWire {
     /// parents before their children; absent on a node that reports none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contents: Option<Vec<NodeContentsRowOnTheWire>>,
+    /// The work the node does in the background while it runs, as it last reported, in the order
+    /// each piece last began; absent on a node that reports none. Work the node left unfinished
+    /// when it stopped or failed is gone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub background_work: Vec<NodeBackgroundWorkOnTheWire>,
 }
 
 /// One thing a node holds inside it, such as a prim of a scene.
