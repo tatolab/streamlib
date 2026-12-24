@@ -22,6 +22,7 @@ import contextlib
 import hashlib
 import inspect
 import json
+import operator
 import os
 import shutil
 import subprocess
@@ -120,6 +121,8 @@ class CompiledModel:
         self._weight_tables = [
             table for module in model.modules() for table in (module._parameters, module._buffers)
         ]
+        self._layer_tables = [module._modules for module in model.modules()]
+        self._layers = self._layers_now()
         self._weights = self._weights_now()
         self._weight_writes = [
             weight._version for weight in self._weights if _counts_writes(weight)
@@ -193,12 +196,16 @@ class CompiledModel:
             if weight is not None
         ]
 
+    def _layers_now(self) -> list[Any]:
+        return [layer for table in self._layer_tables for layer in table.values()]
+
     def _weights_changed(self) -> bool:
-        """Whether a weight was written, or another tensor put in its place, since the start."""
+        """Whether a weight was written, or another weight or layer put in one's place, since the
+        start."""
         weights = self._weights_now()
         return (
-            len(weights) != len(self._weights)
-            or any(now is not then for now, then in zip(weights, self._weights, strict=True))
+            not _are_the_same(self._layers_now(), self._layers)
+            or not _are_the_same(weights, self._weights)
             or [weight._version for weight in weights] != self._weight_writes
         )
 
@@ -412,6 +419,10 @@ def _tensors_of(answer: Any) -> tuple[Any, ...] | None:
 
     answers = answer if type(answer) in (tuple, list) else (answer,)
     return tuple(answers) if all(isinstance(each, torch.Tensor) for each in answers) else None
+
+
+def _are_the_same(some: list[Any], others: list[Any]) -> bool:
+    return len(some) == len(others) and all(map(operator.is_, some, others))
 
 
 def _counts_writes(weight: Any) -> bool:

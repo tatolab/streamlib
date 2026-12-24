@@ -210,6 +210,15 @@ def test_a_model_given_another_weight_goes_back_to_pytorch(machine: Machine) -> 
     assert "weights changed" in str(model.stays_on_pytorch_because)
 
 
+def test_a_model_given_another_layer_goes_back_to_pytorch(machine: Machine) -> None:
+    network = torch.nn.Sequential(TimesItsWeight(1.0)).eval()
+    model = machine.compiled(network)
+    called_until(model, lambda: model.runs_compiled)
+    network[0] = TimesItsWeight(3.0).eval()
+    assert torch.equal(model(torch.ones(3)), torch.full((3,), 3.0))
+    assert "weights changed" in str(model.stays_on_pytorch_because)
+
+
 def test_models_that_differ_in_a_plain_setting_are_built_apart(machine: Machine) -> None:
     for factor in (1.0, 2.0):
         network = TimesItsWeight(1.0).eval()
