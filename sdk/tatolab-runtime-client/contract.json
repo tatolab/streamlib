@@ -9356,6 +9356,17 @@
             ],
             "description": "The project's function node pool, rendered as a node is: a live key, absent when no\nisland runs in it. It is no node of the graph, so it is never a link's end; each link it\ncarries renders as the link it was given, naming the pool's ports under\n`carried_through_the_function_node_pool`."
           },
+          "function_node_pool_handing_messages_on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphNodeOnTheWire"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project's second function node pool, which carries each island that hands a picture,\naudio or another heavy message on as it read it, rendered as `function_node_pool` is: a\nlive key, absent when the project has no such island."
+          },
           "condition": {
             "anyOf": [
               {

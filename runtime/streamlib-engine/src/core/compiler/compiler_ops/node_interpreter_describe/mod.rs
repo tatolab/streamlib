@@ -31,7 +31,7 @@ use crate::core::child_process_lifetime::{
 };
 use crate::core::descriptors::{NodeClassImportPath, NodeDescriptor};
 use crate::core::error::{Error, Result};
-use crate::core::execution::{ExecutionConfig, ProcessExecution};
+use crate::core::execution::ExecutionConfig;
 use crate::core::nodes::{
     DynGeneratedNode, HowANodeOfADescribedTypeRuns, InstalledModuleOfANodeType,
     NodeTypesOneProjectResolves,
