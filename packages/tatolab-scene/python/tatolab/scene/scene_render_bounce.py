@@ -4,7 +4,7 @@
 """Scene Render's bounced light: the light the surfaces around a pixel send it, so a lit wall
 brightens and tints the floor beside it and a corner no light reaches is lit by the room.
 
-Three passes after the depth and normals pass find it. The first, at half the picture's size each
+Four passes after the depth and normals pass find it. The first, at half the picture's size each
 way, scans the picture around every other pixel along slices of the hemisphere above its surface,
 as the ambient occlusion does, but out to a room's reach: each point the scan meets sends the light
 the frame before shows of it, and the directions of each slice it fills are marked in a bitmask of
@@ -13,10 +13,10 @@ sectors, so light from behind a nearer surface is not counted twice (Therrien, L
 hemisphere they take from the dome, which would otherwise light the surface through them. The light
 of the frame before already holds the bounce found then, so the light bounces once more with each
 frame. A glowing surface, which lights nothing in Scene Render, sends none and hides nothing, nor
-does one whose light the picture does not hold. The slices turn by a fixed 4x4 pattern of the
+does one whose light the picture does not hold. The slices turn by a fixed 8x8 pattern of the
 pixel's place on the picture, never by the frame, so a still scene bounces the same light every
-frame, and the second pass averages each 4x4 block of pixels that lie on one surface, so the
-pattern does not show. The third takes the light to the picture's size, each pixel from the four
+frame, and the next two passes average each 8x8 block of pixels that lie on one surface, so the
+pattern does not show. The last takes the light to the picture's size, each pixel from the four
 around it that lie on its surface, so none crosses an edge. The color pass adds the result,
 scattered by each surface's color.
 """
@@ -71,12 +71,15 @@ BOUNCED_LIGHT_DESCRIPTION = (
 )
 
 #: How far, in the scene's units, the light of a surface is gathered from: a room's reach.
-BOUNCE_RADIUS = 2.5
+BOUNCE_RADIUS = 4.0
 #: The most pixels the scan reaches, as a share of the picture's height.
-WIDEST_BOUNCE_SHARE = 0.25
+WIDEST_BOUNCE_SHARE = 0.5
 #: How many slices of the hemisphere one pixel scans, and how many steps along each side.
 BOUNCE_SLICES = 2
-BOUNCE_STEPS = 10
+BOUNCE_STEPS = 12
+#: How foreshortened a surface may be seen for two points the scan meets in turn to be taken as
+#: points of one surface, which fills what lies between them.
+JOINED_STEPS = 4
 
 #: `float4 origin, origin_x, origin_y, direction, direction_x, direction_y; float4 before_row[4];
 #: float2 picture_size; float radius; float widest_reach;`, std140: where each pixel's ray starts
@@ -125,37 +128,10 @@ int2 stands_for(int2 pixel) {{
     return min(pixel * 2, int2(picture_size) - 1);
 }}
 
-// How far the surface at `there` is that of one `nearness_here` near facing `n`, 0 to 1: nearness
-// is inverse depth, so alike within 3% is one surface, and a corner's two walls are two.
-float on_the_same_surface(int2 there, float nearness_here, float3 n) {{
-    float nearness_there = {BOUNCE_NEARNESS_BINDING}.Load(int3(there, 0)).r;
-    if (nearness_there <= 0.0) return 0.0;
-    float same_depth = saturate(1.0 - abs(nearness_there - nearness_here) / (0.03 * nearness_here));
-    float facing = saturate(dot(normalize({BOUNCE_NORMALS_BINDING}.Load(int3(there, 0)).xyz), n));
-    float facing_squared = facing * facing;
-    return same_depth * facing_squared * facing_squared;
-}}
-"""
-
-#: The scan, gathering the light bounced onto every other pixel from its slices of the hemisphere.
-BOUNCE_GATHER_FRAGMENT_SLANG = (
-    _BOUNCE_SHARED_SLANG
-    + f"""
-[[vk::binding(3, 0)]] Sampler2D {BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING};
-
 // The depth along the view a nearness stands for, as the depth and normals pass wrote it.
 float depth_of(float nearness) {{
     return 1.0 / (nearness * (1.0 / origin_x.w - 1.0 / origin_y.w) + 1.0 / origin_y.w);
 }}
-
-static const float PI = 3.14159265;
-static const float HALF_PI = 1.57079633;
-static const uint SLICES = {BOUNCE_SLICES}u;
-static const uint STEPS = {BOUNCE_STEPS}u;
-static const uint SECTORS = 32u;
-static const float BRIGHTEST = {HDR_BRIGHTEST!r};
-// The order a 4x4 block of pixels takes its slices' turn in, so neighbors differ the most.
-static const uint BLOCK_ORDER[16] = {{0u, 8u, 2u, 10u, 12u, 4u, 14u, 6u, 3u, 11u, 1u, 9u, 15u, 7u, 13u, 5u}};
 
 float2 place_of(float2 pixel) {{
     return (pixel + 0.5) / picture_size * 2.0 - 1.0;
@@ -168,15 +144,53 @@ float3 point_at(float2 pixel, float depth) {{
     return starts + depth * runs;
 }}
 
+// How far the surface at `there` is the one at `p`, `depth` ahead facing `n`, 0 to 1: one whose
+// point lies in its plane, within 2% of its depth, and that faces its way, however foreshortened
+// it is seen; a corner's two walls are two.
+float on_the_same_surface(int2 there, float3 p, float depth, float3 n) {{
+    float nearness_there = {BOUNCE_NEARNESS_BINDING}.Load(int3(there, 0)).r;
+    if (nearness_there <= 0.0) return 0.0;
+    float off_the_plane = abs(dot(point_at(float2(there), depth_of(nearness_there)) - p, n));
+    float facing = saturate(dot(normalize({BOUNCE_NORMALS_BINDING}.Load(int3(there, 0)).xyz), n));
+    float facing_squared = facing * facing;
+    return saturate(1.0 - off_the_plane / (0.02 * depth)) * facing_squared * facing_squared;
+}}
+"""
+
+#: The scan, gathering the light bounced onto every other pixel from its slices of the hemisphere.
+BOUNCE_GATHER_FRAGMENT_SLANG = (
+    _BOUNCE_SHARED_SLANG
+    + f"""
+[[vk::binding(3, 0)]] Sampler2D {BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING};
+
+static const float PI = 3.14159265;
+static const float HALF_PI = 1.57079633;
+static const uint SLICES = {BOUNCE_SLICES}u;
+static const uint STEPS = {BOUNCE_STEPS}u;
+static const uint SECTORS = 32u;
+static const float BRIGHTEST = {HDR_BRIGHTEST!r};
+// The order the pixels of an 8x8 block take their slices' turn in, 0 to 63, so neighbors differ
+// the most: Bayer's, the bits of the pixel's place interleaved from the lowest up.
+uint order_in_its_block(uint2 pixel) {{
+    uint across = pixel.x ^ pixel.y;
+    uint order = 0u;
+    for (uint bit = 0u; bit < 3u; bit++) {{
+        order |= ((across >> bit) & 1u) << (5u - 2u * bit);
+        order |= ((pixel.y >> bit) & 1u) << (4u - 2u * bit);
+    }}
+    return order;
+}}
+
 float4 clipped_before(float3 p) {{
     float4 p1 = float4(p, 1.0);
     return float4(dot(before_row[0], p1), dot(before_row[1], p1), dot(before_row[2], p1), dot(before_row[3], p1));
 }}
 
-// The sectors from `low` to `high`, each a share of the slice's half circle from 0 to 1.
+// The sectors from `low` to `high`, each a share of the slice's half circle from 0 to 1, whose
+// middles lie between them: as many too few as too many, over a block of pixels.
 uint sectors_between(float low, float high) {{
-    uint first = uint(clamp(floor(low * float(SECTORS)), 0.0, float(SECTORS)));
-    uint count = uint(clamp(ceil((high - low) * float(SECTORS)), 0.0, float(SECTORS - first)));
+    uint first = uint(round(saturate(low) * float(SECTORS)));
+    uint count = uint(round(saturate(high) * float(SECTORS))) - first;
     return count == 0u ? 0u : (count >= 32u ? 0xFFFFFFFFu : ((1u << count) - 1u) << first);
 }}
 
@@ -196,12 +210,12 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     if (reach < 2.0) return float4(0.0, 0.0, 0.0, 1.0);
     // How thick a surface the scan meets is taken to be, behind its face.
     float thickness = 0.1 + 0.02 * depth;
-    uint order = BLOCK_ORDER[(uint(at_half.y) & 3u) * 4u + (uint(at_half.x) & 3u)];
-    float shift = float((order * 7u) & 15u) / 16.0 + 1.0 / 32.0;
+    uint order = order_in_its_block(uint2(at_half));
+    float shift = float((order * 37u) & 63u) / 64.0 + 1.0 / 128.0;
     float3 gathered = float3(0.0, 0.0, 0.0);
     float filled = 0.0;
     for (uint slice = 0u; slice < SLICES; slice++) {{
-        float angle = (float(order) + 16.0 * float(slice)) / (16.0 * float(SLICES)) * PI;
+        float angle = (float(order) + 64.0 * float(slice)) / (64.0 * float(SLICES)) * PI;
         float2 across = float2(cos(angle), sin(angle));
         float3 t = across.x * step_x + across.y * step_y;
         float3 along = normalize(t - dot(t, v) * v);
@@ -212,36 +226,52 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
         float cos_n = saturate(dot(projected, v) / projected_length);
         float n_angle = (dot(along, projected) >= 0.0 ? 1.0 : -1.0) * acos(cos_n);
         uint hidden = 0u;
-        for (uint index = 0u; index < STEPS; index++) {{
-            float s = (float(index) + shift) / float(STEPS);
-            float2 offset = round(across * max(s * s * reach, float(index) + 1.0));
-            for (uint side = 0u; side < 2u; side++) {{
-                float2 at = float2(pixel) + (side == 0u ? offset : -offset);
-                if (any(at < 0.0) || any(at >= picture_size)) continue;
+        for (uint side = 0u; side < 2u; side++) {{
+            float sign = side == 0u ? 1.0 : -1.0;
+            // The point met last on this side, first the surface itself, and where its direction
+            // lies on the slice's half circle: the surface's own plane fills none of it.
+            float3 met_last = p;
+            float front_last = side == 0u ? 1.0 : 0.0;
+            float offset_last = 0.0;
+            for (uint index = 0u; index < STEPS; index++) {{
+                float s = (float(index) + shift) / float(STEPS);
+                float out_to = max(s * s * reach, float(index) + 1.0);
+                float2 at = float2(pixel) + sign * round(across * out_to);
+                if (any(at < 0.0) || any(at >= picture_size)) break;
                 float nearness_there = {BOUNCE_NEARNESS_BINDING}.Load(int3(int2(at), 0)).r;
                 if (nearness_there <= 0.0) continue;
-                float3 met = point_at(at, depth_of(nearness_there));
+                float depth_there = depth_of(nearness_there);
+                float3 met = point_at(at, depth_there);
                 float3 towards = met - p;
                 float apart = length(towards);
                 if (apart < 1e-4 || apart > radius) continue;
-                float3 behind = met - v * thickness - p;
+                float3 to_it = towards / apart;
+                float3 behind = normalize(met - v * thickness - p);
                 // The angles from the view, in the slice, of the met surface's face and back,
                 // taken to the slice's half circle about the projected normal, 0 to 1.
-                float sign = side == 0u ? 1.0 : -1.0;
-                float front_angle = sign * acos(clamp(dot(towards / apart, v), -1.0, 1.0));
-                float back_angle = sign * acos(clamp(dot(normalize(behind), v), -1.0, 1.0));
-                float front = saturate((front_angle - n_angle + HALF_PI) / PI);
-                float back = saturate((back_angle - n_angle + HALF_PI) / PI);
-                uint covered = sectors_between(min(front, back), max(front, back));
+                float front = saturate((sign * acos(clamp(dot(to_it, v), -1.0, 1.0)) - n_angle + HALF_PI) / PI);
+                float back = saturate((sign * acos(clamp(dot(behind, v), -1.0, 1.0)) - n_angle + HALF_PI) / PI);
+                float4 normal_and_roughness = {BOUNCE_NORMALS_BINDING}.Load(int3(int2(at), 0));
+                // What lies between two points of one surface, or of two that meet, is them: two are
+                // taken to be when no farther apart than one seen {JOINED_STEPS} times foreshortened over
+                // the step. One behind the plane of the surface met is seen past its edge, but for
+                // as much as a round surface bends away.
+                float stepped = (out_to - offset_last) * length(perspective ? t * (depth_there / depth) : t);
+                float3 back_to_the_last = met_last - met;
+                float between = length(back_to_the_last);
+                bool joined = between < {JOINED_STEPS}.0 * stepped + thickness
+                           && dot(normal_and_roughness.xyz, back_to_the_last) > -0.1 * between;
+                float low = min(min(front, back), joined ? front_last : 1.0);
+                float high = max(max(front, back), joined ? front_last : 0.0);
+                met_last = met;
+                front_last = front;
+                offset_last = out_to;
+                uint covered = sectors_between(low, high);
                 uint newly = covered & ~hidden;
                 hidden |= covered;
                 if (newly == 0u) continue;
-                float4 normal_and_roughness = {BOUNCE_NORMALS_BINDING}.Load(int3(int2(at), 0));
                 // A glowing surface lights nothing, nor does the back of a surface.
-                if (normal_and_roughness.w < 0.0) continue;
-                float3 to_it = towards / apart;
-                float facing_it = saturate(dot(n, to_it));
-                if (dot(normal_and_roughness.xyz, -to_it) <= 0.0 || facing_it <= 0.0) continue;
+                if (normal_and_roughness.w < 0.0 || dot(normal_and_roughness.xyz, -to_it) <= 0.0) continue;
                 float4 met_before = clipped_before(met);
                 if (met_before.w <= 1e-6) continue;
                 float2 uv_before = met_before.xy / met_before.w * 0.5 + 0.5;
@@ -250,12 +280,15 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
                 float4 shown = {BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING}.SampleLevel(uv_before, 0.0);
                 if (shown.a <= 0.0) continue;
                 float3 sent = min(max(shown.rgb / shown.a, 0.0), BRIGHTEST);
-                // The light a surface sends is the same every way it is seen from. Each sector is a
-                // share of the half circle, and a hemisphere sending L all round sums, weighed by
-                // its cosine, to 2 / PI of L, which HALF_PI takes back to L. `facing_it` holds the
-                // projected normal's length. A surface near the end of the reach fades out of it.
-                float share = float(countbits(newly)) / float(SECTORS) * facing_it * HALF_PI
-                            * saturate((radius - apart) / (0.25 * radius));
+                // The share of the light a surface scatters that comes through the sectors, taken
+                // at their middle: a slice's directions spread with the sine of their angle from
+                // the view and land by their cosine with the surface, so a hemisphere sending L
+                // all round sums to L. The light a surface sends is the same every way it is seen
+                // from, and one near the end of the reach fades out of it.
+                float middle = 0.5 * float(firstbitlow(newly) + firstbithigh(newly) + 1u) / float(SECTORS);
+                float from_normal = (middle - 0.5) * PI;
+                float share = float(countbits(newly)) * PI / float(SECTORS) * projected_length * cos(from_normal)
+                            * abs(sin(from_normal + n_angle)) * saturate((radius - apart) / (0.25 * radius));
                 gathered += sent * share;
                 filled += share;
             }}
@@ -266,11 +299,14 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 """
 )
 
-#: The average over each 4x4 block of the half-size light, of the pixels on the surface of the one
-#: drawn.
-BOUNCE_AVERAGE_FRAGMENT_SLANG = (
-    _BOUNCE_SHARED_SLANG
-    + f"""
+
+
+def average_fragment_slang(first: int, step: int, taps: int) -> str:
+    """The fragment averaging the half-size light over `taps` pixels each way, `step` apart from
+    `first`, of the pixels on the surface of the one drawn."""
+    return (
+        _BOUNCE_SHARED_SLANG
+        + f"""
 [[vk::binding(3, 0)]] Sampler2D {BOUNCE_FOUND_BINDING};
 
 float4 main(float4 position : SV_Position) : SV_Target0 {{
@@ -278,16 +314,18 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     int2 pixel = stands_for(at_half);
     float nearness_here = {BOUNCE_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
     if (nearness_here <= 0.0) return float4(0.0, 0.0, 0.0, 1.0);
+    float depth = depth_of(nearness_here);
+    float3 p = point_at(float2(pixel), depth);
     float3 n = normalize({BOUNCE_NORMALS_BINDING}.Load(int3(pixel, 0)).xyz);
     uint width, height;
     {BOUNCE_FOUND_BINDING}.GetDimensions(width, height);
     int2 last = int2(int(width), int(height)) - 1;
     float4 sum = float4(0.0, 0.0, 0.0, 0.0);
     float weights = 0.0;
-    for (int y = -2; y < 2; y++) {{
-        for (int x = -2; x < 2; x++) {{
-            int2 at = clamp(at_half + int2(x, y), int2(0, 0), last);
-            float weight = on_the_same_surface(stands_for(at), nearness_here, n);
+    for (int y = 0; y < {taps}; y++) {{
+        for (int x = 0; x < {taps}; x++) {{
+            int2 at = clamp(at_half + int2(x, y) * {step} + ({first}), int2(0, 0), last);
+            float weight = on_the_same_surface(stands_for(at), p, depth, n);
             sum += {BOUNCE_FOUND_BINDING}.Load(int3(at, 0)) * weight;
             weights += weight;
         }}
@@ -295,7 +333,12 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     return weights > 0.0 ? sum / weights : {BOUNCE_FOUND_BINDING}.Load(int3(at_half, 0));
 }}
 """
-)
+    )
+
+
+#: The average over the whole 8x8 block around each pixel of the half-size light, in two steps:
+#: over 4x4 pixels, then over the four of those that make up the block.
+BOUNCE_AVERAGE_FRAGMENTS_SLANG = (average_fragment_slang(-2, 1, 4), average_fragment_slang(-2, 4, 2))
 
 #: The averaged light over the whole picture: each pixel's between the four of the half-size light
 #: around it, by how near each lies and whether it lies on its surface.
@@ -308,6 +351,8 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     int2 pixel = int2(position.xy);
     float nearness_here = {BOUNCE_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
     if (nearness_here <= 0.0) return float4(0.0, 0.0, 0.0, 1.0);
+    float depth = depth_of(nearness_here);
+    float3 p = point_at(float2(pixel), depth);
     float3 n = normalize({BOUNCE_NORMALS_BINDING}.Load(int3(pixel, 0)).xyz);
     uint width, height;
     {BOUNCE_FOUND_BINDING}.GetDimensions(width, height);
@@ -323,7 +368,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
             int2 at = min(first + int2(x, y), last);
             float2 between = lerp(1.0 - past, past, float2(x, y));
             float4 found = {BOUNCE_FOUND_BINDING}.Load(int3(at, 0));
-            float weight = between.x * between.y * on_the_same_surface(stands_for(at), nearness_here, n);
+            float weight = between.x * between.y * on_the_same_surface(stands_for(at), p, depth, n);
             sum += found * weight;
             weights += weight;
             float apart = abs({BOUNCE_NEARNESS_BINDING}.Load(int3(stands_for(at), 0)).r - nearness_here);
@@ -383,7 +428,10 @@ class BouncedLight:
             )
 
         self.gather_kernel = kernel("scene-render-bounce", BOUNCE_GATHER_FRAGMENT_SLANG)
-        self.average_kernel = kernel("scene-render-bounce-average", BOUNCE_AVERAGE_FRAGMENT_SLANG)
+        self.average_kernels = [
+            kernel(f"scene-render-bounce-average-{step}", fragment)
+            for step, fragment in enumerate(BOUNCE_AVERAGE_FRAGMENTS_SLANG)
+        ]
         self.spread_kernel = kernel("scene-render-bounce-spread", BOUNCE_SPREAD_FRAGMENT_SLANG)
         self.half_size = ProgramTargets(
             {name: (BOUNCE_FORMAT, DRAWN_AND_READ_USAGE) for name in (BOUNCE_GATHERED, BOUNCE_AVERAGED)}, shift=1
@@ -427,8 +475,10 @@ class BouncedLight:
         gathered, averaged = self.half_size[BOUNCE_GATHERED], self.half_size[BOUNCE_AVERAGED]
         return [
             bounce_pass(self.gather_kernel, {BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING: light_before}, gathered, 1),
-            bounce_pass(self.average_kernel, {BOUNCE_FOUND_BINDING: gathered}, averaged, 1),
-            bounce_pass(self.spread_kernel, {BOUNCE_FOUND_BINDING: averaged}, self.targets[BOUNCE], 0),
+            bounce_pass(self.average_kernels[0], {BOUNCE_FOUND_BINDING: gathered}, averaged, 1),
+            # Back into the gathered light's texture, which nothing reads after the first average.
+            bounce_pass(self.average_kernels[1], {BOUNCE_FOUND_BINDING: averaged}, gathered, 1),
+            bounce_pass(self.spread_kernel, {BOUNCE_FOUND_BINDING: gathered}, self.targets[BOUNCE], 0),
         ], viewed_before is not None
 
     def refused(self, extent: "tuple[int, int]", reason: str) -> None:
