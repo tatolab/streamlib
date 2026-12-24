@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import threading
 from importlib import import_module
@@ -37,8 +38,10 @@ class _ToldToTheNode:
         os.write(self._descriptor, (json.dumps(told) + "\n").encode())
 
 
-def _end_with_the_node() -> None:
+def _end_with_the_node(directory: Path) -> None:
     sys.stdin.read()
+    # A node that was killed never cleared away the model it handed over.
+    shutil.rmtree(directory, ignore_errors=True)
     os._exit(1)
 
 
@@ -74,10 +77,10 @@ def main() -> None:
     node = _ToldToTheNode()
     # The function that makes the model may log, and no runtime takes this process's records.
     log._emit = lambda *record: None
-    threading.Thread(target=_end_with_the_node, daemon=True).start()
     # The project's own work goes first.
     os.nice(19)
     compiler_module, directory, kept_form = sys.argv[1:]
+    threading.Thread(target=_end_with_the_node, args=(Path(directory),), daemon=True).start()
     try:
         _build(compiler_module, Path(directory), Path(kept_form), node)
     except Exception as error:

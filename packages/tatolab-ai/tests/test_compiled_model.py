@@ -7,6 +7,8 @@ is built and agrees, and stays on PyTorch, saying why, when it doesn't."""
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -210,6 +212,41 @@ def test_closing_it_stops_its_build(machine: Machine) -> None:
     deadline = time.monotonic() + BUILT_TIMEOUT_SECONDS
     while is_running(building):
         assert time.monotonic() < deadline, "the build outlived the model it was for"
+        time.sleep(0.05)
+
+
+#: Starts a build that never ends, in a process that is then killed as a crashed node's is.
+KILLED_NODE = """
+import os, pathlib, signal, sys, time
+import torch
+from tatolab.sdk import _compiled_model
+from test_compiled_model import ReportsKept, TimesItsWeight
+
+kept, builds = map(pathlib.Path, sys.argv[1:])
+_compiled_model._COMPILER_BY_DEVICE_TYPE["cpu"] = "compiler_under_test"
+model = _compiled_model.CompiledModel(
+    ReportsKept(), TimesItsWeight(1.0).eval(), (torch.ones(3),),
+    name="Times its weight", made_by=None, tolerance=0.02, cache_directory=kept,
+)
+while not builds.exists():
+    time.sleep(0.01)
+os.kill(os.getpid(), signal.SIGKILL)
+"""
+
+
+def test_a_killed_node_leaves_neither_a_build_nor_its_model_behind(
+    machine: Machine, tmp_path: Path
+) -> None:
+    machine.each_build("hang")
+    subprocess.run(
+        [sys.executable, "-c", KILLED_NODE, str(machine.kept), str(tmp_path / "builds")],
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(entry for entry in sys.path if entry)},
+        timeout=BUILT_TIMEOUT_SECONDS,
+    )
+    assert len(machine.build_process_ids) == 1
+    deadline = time.monotonic() + BUILT_TIMEOUT_SECONDS
+    while left := [path.name for path in machine.kept.iterdir() if path.is_dir()]:
+        assert time.monotonic() < deadline, left
         time.sleep(0.05)
 
 
