@@ -16,8 +16,10 @@ use super::{
 };
 use crate::scene_refusal::SceneRefusal;
 
-/// The relationship that binds a prim, and every prim under it, to a material.
-const MATERIAL_BINDING: &str = "material:binding";
+/// The relationships that bind a prim, and every prim under it, to the material it is drawn
+/// with, the one read first given first: the material meant for a preview, which is the one a
+/// real-time renderer draws, then the one meant for every purpose.
+const MATERIAL_BINDINGS: [&str; 2] = ["material:binding:preview", "material:binding"];
 
 /// The shader id of a Preview Surface.
 const PREVIEW_SURFACE_ID: &str = "UsdPreviewSurface";
@@ -166,18 +168,21 @@ pub const EDITABLE_INPUTS: [EditableInput; 5] = [
     EditableInput::Color(EMISSIVE_COLOR),
 ];
 
-/// The path of the material the prim at `path` is bound to, its own binding or its nearest
-/// ancestor's.
+/// The path of the material the prim at `path` is drawn with, its own binding or its nearest
+/// ancestor's. A binding meant for a preview is read before one meant for every purpose, even
+/// where it is an ancestor's, as OpenUSD resolves them.
 pub fn bound_material_path(
     stage: &usd::Stage,
     path: &sdf::Path,
 ) -> Result<Option<String>, SceneRefusal> {
-    for at in ancestors_and_self(path) {
-        let prim = stage.prim(at).map_err(SceneRefusal::stage)?;
-        if let Ok(targets) = prim.relationship(MATERIAL_BINDING).targets()
-            && let Some(target) = targets.first()
-        {
-            return Ok(Some(target.to_string()));
+    for binding in MATERIAL_BINDINGS {
+        for at in ancestors_and_self(path) {
+            let prim = stage.prim(at).map_err(SceneRefusal::stage)?;
+            if let Ok(targets) = prim.relationship(binding).targets()
+                && let Some(target) = targets.first()
+            {
+                return Ok(Some(target.to_string()));
+            }
         }
     }
     Ok(None)

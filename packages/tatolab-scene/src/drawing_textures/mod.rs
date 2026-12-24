@@ -124,8 +124,9 @@ pub const MOST_DEFORMATION_TEXELS: usize = 1 << 24;
 pub const TEXELS_PER_MATERIAL_INPUT: usize = 5;
 
 /// The most images the shaders read: the length of the array of textures they declare. An image
-/// past it is read as white, as an image that cannot be read is.
-pub const MOST_IMAGES: usize = 256;
+/// past it is read as white, as an image that cannot be read is. The shaders declare the array
+/// twice, and a fragment stage on macOS takes 1,024 samplers in all.
+pub const MOST_IMAGES: usize = 448;
 
 /// The material inputs, in the order a material record holds them.
 pub const MATERIAL_INPUTS: usize = 7;
