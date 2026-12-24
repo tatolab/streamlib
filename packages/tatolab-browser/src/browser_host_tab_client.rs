@@ -50,7 +50,8 @@ use crate::painted_page_image_frame::image_frame_payload_descriptor_of_a_painted
 #[cfg(target_os = "linux")]
 use crate::painted_textures_adopted_by_the_node::PaintedTextureDmaBufIdentity;
 use crate::painted_textures_adopted_by_the_node::{
-    PaintedTextureIdentity, PaintedTextureLayout, PaintedTexturesAdoptedByTheNode,
+    PaintedTextureHandedOver, PaintedTextureIdentity, PaintedTextureLayout,
+    PaintedTexturesAdoptedByTheNode,
 };
 
 /// The `tracing` target this module's records carry.
@@ -112,19 +113,6 @@ enum BrowserHostConnectionEnd {
     /// A texture the page painted into could not be adopted, and why; the tab
     /// opens again painting into frame slots.
     PaintedTextureRefused(String),
-}
-
-/// One texture the host handed over with `TexturePainted`.
-struct PaintedTextureHandedOver {
-    #[cfg(target_os = "macos")]
-    painted_texture_number: u64,
-    width: u32,
-    height: u32,
-    pixel_format: String,
-    allocation_byte_size: u64,
-    plane_offsets_bytes: Vec<u64>,
-    plane_strides_bytes: Vec<u64>,
-    drm_format_modifier: u64,
 }
 
 /// How one send to the host went.
@@ -336,10 +324,12 @@ impl BrowserHostTabOfOneNode {
             .map_err(|failure| {
                 BrowserPageRefused::of_the_tab_protocol(failure, "the tab was not asked for")
             })?;
-        let frame_slots = match reader.receive::<TabProtocolMessageFromBrowserHost>() {
+        let open_answer = reader.receive::<TabProtocolMessageFromBrowserHost>();
+        let (frame_slots, opened_painting_into_textures) = match open_answer {
             Ok(TabProtocolMessageFromBrowserHost::TabOpened {
                 tab_protocol_version,
                 browser_host_process_id,
+                paints_into_shared_textures,
             }) => {
                 let shared_memory = reader.take_attached_descriptor().map_err(|failure| {
                     BrowserPageRefused::TabProtocolBroken(format!(
@@ -365,7 +355,14 @@ impl BrowserHostTabOfOneNode {
                         self.config.url
                     ),
                 );
-                frame_slots
+                if paints_into_painted_textures && !paints_into_shared_textures {
+                    self.log(
+                        ModuleHostLogLevel::Info,
+                        "the browser host shares no GPU texture here, so each painted frame is \
+                         uploaded from host memory",
+                    );
+                }
+                (frame_slots, paints_into_shared_textures)
             }
             Ok(TabProtocolMessageFromBrowserHost::TabRefused { reason }) => {
                 return Err(BrowserPageRefused::PageRefusedByTheBrowserHost(format!(
@@ -395,7 +392,7 @@ impl BrowserHostTabOfOneNode {
             #[cfg(target_os = "macos")]
             painted_iosurface_receiver: painted_iosurface_receiver.map(|(_, receiver)| receiver),
             painted_texture_copies_failed_in_a_row: 0,
-            first_painted_texture_deadline: paints_into_painted_textures
+            first_painted_texture_deadline: opened_painting_into_textures
                 .then(|| Instant::now() + FIRST_PAINTED_TEXTURE_BUDGET),
         })
     }

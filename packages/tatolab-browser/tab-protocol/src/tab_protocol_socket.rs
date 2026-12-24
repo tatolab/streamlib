@@ -395,6 +395,7 @@ mod tests {
                 &TabProtocolMessageFromBrowserHost::TabOpened {
                     tab_protocol_version: 1,
                     browser_host_process_id: 9,
+                    paints_into_shared_textures: true,
                 },
                 &[shared_file.as_raw_fd()],
             )
