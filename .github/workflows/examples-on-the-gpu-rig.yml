@@ -135,8 +135,9 @@ jobs:
         working-directory: tests/project-on-runtime
         run: uv sync --frozen 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
-      # The frame-ordering test end to end, each reader in a process of its own, with the runtime
-      # under synchronization validation; a validation error ends the runtime, so the test fails.
+      # Under synchronization validation, where a validation error ends the runtime and so fails the
+      # test: the frame-ordering test end to end, each reader in a process of its own, and the card
+      # that keeps a frame the GPU still draws, which needs a GPU exporting timeline semaphores.
       - name: Every reader sees each picture fully drawn, under synchronization validation
         working-directory: tests/project-on-runtime
         env:
@@ -145,7 +146,8 @@ jobs:
           STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR: "1"
         run: >-
           .venv/bin/pytest -v -rfEs --basetemp="$RUNNER_TEMP/pytest-frame-ordering"
-          test_picture_read_before_drawn.py 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+          test_picture_read_before_drawn.py
+          test_scene_render_card_shows_the_frame_it_read.py 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
       # Every camera example plays on `vivid` and every audio example on a PipeWire null sink, so
       # the job fails here, naming the one command that loads `vivid`, rather than example by
