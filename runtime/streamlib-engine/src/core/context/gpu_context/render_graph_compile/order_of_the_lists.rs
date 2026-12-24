@@ -70,6 +70,8 @@ enum RunsAfter {
     ToReadWhatItWrites,
     /// It writes something the other writes, and is given after it.
     ToWriteOverIt,
+    /// It signals past a value the other reserved, which readers were told of.
+    PastTheValueItReserved,
 }
 
 /// Which lists of a compile each of them runs after, by their places.
@@ -141,6 +143,14 @@ impl WhatEachListRunsAfter {
         Some(order)
     }
 
+    /// Run `later` after `earlier`, whose reserved value it signals past,
+    /// unless `earlier` runs after it already.
+    fn run_after_the_value_reserved_by(&mut self, later: usize, earlier: usize) {
+        if !self.runs_after_at_any_remove(earlier, later) {
+            self.0[later][earlier].get_or_insert(RunsAfter::PastTheValueItReserved);
+        }
+    }
+
     /// Whether `list` runs after `other`, directly or through lists between.
     fn runs_after_at_any_remove(&self, list: usize, other: usize) -> bool {
         let mut reached = vec![false; self.0.len()];
@@ -210,12 +220,20 @@ pub(crate) fn order_of_the_lists(
 
 /// The order [`order_of_the_lists`] gives `lists`, with the places of those
 /// that run in it after one of `left`, the places of lists submitted once the
-/// rest are: each has to be submitted after it too.
+/// rest are: each has to be submitted after it too. So does the first list of
+/// each pair of `signals_past`, which signals past a value the second reserved
+/// on something both only read, unless the second runs after it.
 pub(crate) fn order_of_the_lists_with_those_run_after(
     lists: &[Option<(&RenderGraphOfOneCompile, &ReadsAndWritesOfAGraph)>],
     left: &[usize],
+    signals_past: &[(usize, usize)],
 ) -> (Vec<usize>, Vec<usize>) {
     let mut runs_after = WhatEachListRunsAfter::of(lists);
+    // Added once no ring is left: none of them closes one.
+    runs_after.first_order_breaking_every_ring();
+    for &(later, earlier) in signals_past {
+        runs_after.run_after_the_value_reserved_by(later, earlier);
+    }
     let order = runs_after.first_order_breaking_every_ring();
     let run_after_one_left = (0..lists.len())
         .filter(|list| {

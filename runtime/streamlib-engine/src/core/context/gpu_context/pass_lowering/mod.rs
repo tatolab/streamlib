@@ -405,6 +405,18 @@ impl PassListBoundForOneSubmission {
         })
     }
 
+    /// Every texture the list names, one only copied from included, with the
+    /// surface id it was resolved under; one view of each temporal history.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn textures_bound_with_their_surface_ids(
+        &self,
+    ) -> impl Iterator<Item = (&str, &TextureRegistration)> {
+        self.bound.iter().filter_map(|bound| match &bound.resource {
+            BoundResource::Texture(registration) => Some((bound.surface_id.as_str(), registration)),
+            _ => None,
+        })
+    }
+
     /// Every texture some pass draws, binds or copies into, with the surface
     /// id it was resolved under, for the layouts the submission leaves to be
     /// published. A texture only copied from comes back to the layout it was

@@ -10,6 +10,42 @@ use super::*;
 use super::super::pass_lists_in_flight::SurfacesAPassListWrites;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 
+/// The place of each list of `lists` that signals a completion timeline another
+/// reserved a value on, with that other's place.
+pub(super) fn lists_signaling_past_a_value_another_reserved(
+    lists: &[PassListPrepared],
+) -> Vec<(usize, usize)> {
+    let signaled_by_each: Vec<Vec<SurfaceCompletionSignaled>> = lists
+        .iter()
+        .map(|list| {
+            if list.submits_nothing() {
+                return Vec::new();
+            }
+            SurfacesAPassListWrites::of_the_passes(&list.passes)
+                .map(|writes| writes.completions_signaled)
+                .unwrap_or_default()
+        })
+        .collect();
+    lists
+        .iter()
+        .enumerate()
+        .flat_map(|(reserving, list)| {
+            signaled_by_each
+                .iter()
+                .enumerate()
+                .filter(move |(signaling, signaled)| {
+                    *signaling != reserving
+                        && signaled.iter().any(|signaled| {
+                            list.values_reserved
+                                .value_on(&signaled.completion_timeline)
+                                .is_some()
+                        })
+                })
+                .map(move |(signaling, _)| (signaling, reserving))
+        })
+        .collect()
+}
+
 /// Give up each value a list of `lists` left until the rest are submitted
 /// reserved on a surface another writes ahead of it: the other's value is past
 /// the one reserved, which the queue would then be handed late. The list takes

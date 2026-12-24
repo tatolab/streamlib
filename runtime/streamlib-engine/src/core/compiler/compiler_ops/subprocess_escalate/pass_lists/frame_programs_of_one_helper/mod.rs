@@ -60,6 +60,9 @@ pub(crate) struct FrameProgramsOfOneHelper {
     names_held_by_program_id: Mutex<HashMap<u64, Vec<String>>>,
     ticks_failed_once_answered: TicksFailedOnceAnswered,
     submits_the_tick_under_way: WhatSubmitsTheTickUnderWay,
+    /// Held by a tick answered ahead of its submission that touches a one-off
+    /// it reserved no value on, until it is submitted.
+    one_offs_a_tick_is_yet_to_touch: Mutex<()>,
     versions_noted_of_the_latest_tick: VersionsNotedOfTheLatestTick,
 }
 
@@ -194,6 +197,21 @@ impl FrameProgramsOfOneHelper {
     ) -> MutexGuard<'held, Held> {
         self.submits_the_tick_under_way
             .lock_what_it_holds(held_by_a_tick)
+    }
+
+    /// Hold the helper's other requests back from its one-offs until the
+    /// guard drops, for a tick answered ahead of its submission.
+    pub(super) fn hold_the_one_offs_until_the_tick_is_submitted(&self) -> MutexGuard<'_, ()> {
+        self.one_offs_a_tick_is_yet_to_touch
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Return once no tick answered already is yet to touch a one-off of the
+    /// helper, for a request that may: the tick is submitted without the
+    /// members its compile waits for.
+    pub(crate) fn have_a_tick_answered_submitted_ahead_of_a_request(&self) {
+        drop(self.lock_what_a_tick_holds(&self.one_offs_a_tick_is_yet_to_touch));
     }
 
     /// Take what was noted of the versions of imported frames the helper's

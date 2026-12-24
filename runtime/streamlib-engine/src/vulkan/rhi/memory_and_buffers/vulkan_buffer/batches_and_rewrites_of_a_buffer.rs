@@ -71,7 +71,6 @@ impl BatchesAndRewritesOfABuffer {
     }
 
     /// Whether any helper's rewrite of the buffer is under way.
-    #[cfg(test)]
     pub(crate) fn is_being_rewritten(&self) -> bool {
         !self.noted.lock().rewrites_under_way().is_empty()
     }
