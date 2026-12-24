@@ -210,6 +210,26 @@ fn asks_for_the_gpu(op: &EscalateRequest) -> bool {
     }
 }
 
+/// Whether `op` may read, write or let go of a one-off surface the helper
+/// holds, with no value reserved on it to wait for.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn may_touch_a_one_off(op: &EscalateRequest) -> bool {
+    matches!(
+        op,
+        EscalateRequest::ConvertSurfaceInto(_)
+            | EscalateRequest::CopyDeviceExportStagingBackToSurface(_)
+            | EscalateRequest::DeclareFrameProgram(_)
+            | EscalateRequest::OpenCpuReadbackStaging(_)
+            | EscalateRequest::OpenDeviceExportStaging(_)
+            | EscalateRequest::OrderARawHandleExport(_)
+            | EscalateRequest::RefillDeviceExportStaging(_)
+            | EscalateRequest::ReleaseHandle(_)
+            | EscalateRequest::RunCpuReadbackCopy(_)
+            | EscalateRequest::RunRayTracingKernel(_)
+            | EscalateRequest::WaitDeviceIdle(_)
+    )
+}
+
 /// Dispatch an [`EscalateRequest`] against `sandbox`, or — for a stream-facts,
 /// node failure, shared native service lease or node store op — against what the helper's node
 /// reaches. Returns
@@ -234,6 +254,12 @@ pub(crate) fn handle_escalate_op(
     let rid = request_id(&op).map(str::to_string).unwrap_or_default();
     if asks_for_the_gpu(&op) {
         what_the_node_reaches.works_on_the_gpu.note_it_does();
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if may_touch_a_one_off(&op) {
+        registry
+            .frame_programs_of_the_helper()
+            .have_a_tick_answered_submitted_ahead_of_a_request();
     }
     match op {
         EscalateRequest::AcquirePixelBuffer(req) => Some(acquisition::handle_acquire_pixel_buffer(

@@ -49,6 +49,18 @@ impl PassListToBeSubmitted<'_> {
             .value_on(registration.completion_timeline()?)
     }
 
+    /// Whether the list's submission will signal a value it reserved on
+    /// `buffer`'s completion timeline, which a rewrite of the buffer waits
+    /// for; not for a buffer carrying none.
+    pub(crate) fn a_value_is_reserved_on_the_storage_buffer(
+        &self,
+        buffer: &crate::core::rhi::Buffer,
+    ) -> bool {
+        buffer
+            .completion_timeline()
+            .is_some_and(|timeline| self.values_reserved.value_on(timeline).is_some())
+    }
+
     /// The layout the list will leave `registration`'s image in; `None` for
     /// an image the list does not name.
     pub(crate) fn layout_left(&self, registration: &TextureRegistration) -> Option<VulkanLayout> {

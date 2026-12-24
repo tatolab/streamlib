@@ -704,6 +704,7 @@ pub(super) fn run_one_tick(
                 .any(|surface_id| held.is_a_pixel_buffer_handed_out_as_a_raw_handle(surface_id))
         });
     let compiles_kept = compiles_kept.clone();
+    let (mut answered_after, mut one_offs_held) = (None, None);
     // A tick of a compile records its passes on this thread while the rest
     // of its compile record theirs, and is submitted with them.
     let (passes, in_flight) = if turn.submits_with_the_rest_of_its_compile() {
@@ -715,17 +716,20 @@ pub(super) fn run_one_tick(
             ),
         );
         let preparing_since = std::time::Instant::now();
-        let mut answered_after = None;
         let mut answer_the_run = its_answer.map(|(answer, tick_to_answer)| {
             let (tick_in_flight, answered_after) = (&mut tick_in_flight, &mut answered_after);
+            let one_offs_held = &mut one_offs_held;
             let (bound, passes_run) = (&bound, &passes_run);
             let frames_picked = &mut resources.frames_picked_for_its_exports;
             move |to_be_submitted: &PassListToBeSubmitted<'_>| {
-                let exported_frames = tick_to_answer.exported_frames_once_reserved(
+                let answered = tick_to_answer.answered_once_reserved(
+                    registry,
                     to_be_submitted,
-                    &bound.textures_left_in_a_layout_to_publish(),
+                    bound,
                     frames_picked,
                 )?;
+                *one_offs_held = answered.one_offs_held;
+                let exported_frames = answered.exported_frames;
                 let published_frame_ids: Vec<String> = exported_frames
                     .iter()
                     .map(|frame| frame.published_frame_id().to_owned())
@@ -778,15 +782,16 @@ pub(super) fn run_one_tick(
     };
     // A list submitted while a helper holds a writable view of a tensor it
     // binds is answered only once it is done; a rewrite begun later waits for
-    // the list instead.
-    let binds_a_tensor_written_outside_the_engine = in_flight
-        .tensors_being_rewritten_at_its_submit()
-        .iter()
-        .any(|surface_id| {
-            host_gpu_context
-                .whether_another_process_holds_the_surface(surface_id)
-                .unwrap_or(true)
-        });
+    // the list instead, as one begun once the tick was answered does.
+    let binds_a_tensor_written_outside_the_engine = answered_after.is_none()
+        && in_flight
+            .tensors_being_rewritten_at_its_submit()
+            .iter()
+            .any(|surface_id| {
+                host_gpu_context
+                    .whether_another_process_holds_the_surface(surface_id)
+                    .unwrap_or(true)
+            });
     if let Some(submission) = in_flight.submission() {
         for reservation in frame_reservation.into_iter().chain(tick_reservation) {
             reservation.note_the_submission(submission, in_flight.completions_signaled().to_vec());
@@ -812,7 +817,7 @@ pub(super) fn run_one_tick(
             }
         }
     }
-    drop(helper_buffers);
+    drop((helper_buffers, one_offs_held));
     tick_in_flight.submitted();
     for (holds, copied) in copies_made_this_tick {
         holds.note(copied);

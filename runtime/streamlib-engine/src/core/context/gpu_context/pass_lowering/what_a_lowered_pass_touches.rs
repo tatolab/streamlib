@@ -56,6 +56,25 @@ impl LoweredPass {
         matches!(self, Self::Raster(raster) if !raster.geometry_buffers.is_empty())
     }
 
+    /// Whether this pass may write a storage buffer it binds.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn writes_a_storage_buffer(&self) -> bool {
+        match self {
+            Self::Raster(raster) => raster
+                .bound_storage_buffers
+                .iter()
+                .any(|bound| bound.written),
+            Self::Compute(compute) => compute.bindings.iter().any(|bound| {
+                bound.written
+                    && matches!(
+                        bound.dispatch_binding.surface_bound_resource,
+                        SurfaceBoundKernelBindingResource::StorageBuffer(_)
+                    )
+            }),
+            Self::Copy(_) | Self::MipChainFill(_) | Self::Clear(_) => false,
+        }
+    }
+
     /// Every storage buffer this pass binds.
     pub(crate) fn storage_buffers_bound(&self) -> impl Iterator<Item = &crate::core::rhi::Buffer> {
         let (raster_bound, compute_bound): (
