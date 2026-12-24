@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What every child process the runtime starts is given before it runs — a
-//! process group of its own, on Linux a lifetime bound to the runtime's, no
+//! process group of its own, on Linux and Windows a lifetime bound to the runtime's, no
 //! descriptor beyond its standard streams — how its exit is seen without freeing its pid,
 //! and how it is signaled.
 
@@ -15,6 +15,9 @@ mod windows;
 use unix as this_system;
 #[cfg(windows)]
 use windows as this_system;
+
+#[cfg(windows)]
+pub use windows::hold_the_child_and_what_it_starts_in_a_job_of_its_own;
 
 pub use this_system::{
     a_child_process_has_exited_without_being_reaped, a_child_process_is_writing_its_core_dump,
