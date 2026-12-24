@@ -130,10 +130,15 @@ async fn a_stream_reads_a_departed_clients_last_bytes_then_its_end() {
 #[tokio::test]
 async fn a_bind_waits_for_a_client_of_an_ended_runtime_to_leave() {
     let mut served = serve_the_stub_router_on_a_fresh_pipe();
-    let held_connection = connect_to_the_local_api_at(&served.local_api_socket_path)
+    let mut held_connection = connect_to_the_local_api_at(&served.local_api_socket_path)
         .await
         .unwrap();
     served.stop_serving();
+    // Once the server has closed its end, the client's alone keeps the name.
+    let _the_server_closed =
+        tokio::time::timeout(Duration::from_secs(5), held_connection.read(&mut [0_u8; 1]))
+            .await
+            .expect("the server closes a held connection as it stops");
     let leaving = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(300));
         drop(held_connection);
