@@ -15,7 +15,7 @@ license = { text = "GPL-3.0-only" }
 # copy with the license text and the copyright notice, which the SPDX id above
 # does not carry, so the text has to travel too.
 #
-# `LICENSE` is a symlink to the repo root, which maturin follows; the notices
+# `LICENSE` is a copy of the repo root's; the notices
 # are this project's own, generated over its own closure by `scripts/generate-third-party-notices.sh
 # <this directory>`.
 # The engine wheel's notices cover the engine wheel and are not inherited here.

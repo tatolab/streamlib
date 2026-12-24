@@ -61,10 +61,8 @@ packages = ["python/tatolab"]
 exclude = ["**/__pycache__"]
 
 [tool.hatch.build.targets.sdist]
-only-include = ["python/tatolab", "tests", "pyproject.toml", "hatch_build.py"]
+only-include = ["python/tatolab", "tests", "pyproject.toml"]
 exclude = ["**/__pycache__"]
-
-[tool.hatch.build.targets.sdist.hooks.custom]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

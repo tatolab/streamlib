@@ -12,9 +12,11 @@ pub mod check_american_spelling;
 pub mod check_boundaries;
 pub mod check_control_contract_compatibility;
 pub mod check_graph_document_node_types;
+pub mod check_license_file_copies;
 pub mod check_module_host_table_surface;
 pub mod check_native_library_names;
 pub mod check_no_tatolab_namespace_package_init;
+pub mod check_paths_windows_can_check_out;
 pub mod check_vendored_trees;
 pub mod check_workspace_version_pins;
 pub mod codec_proof_image_measurement;
@@ -81,6 +83,17 @@ pub fn list_repository_files_under(
         .filter(|path| !path.is_empty())
         .map(str::to_owned)
         .collect())
+}
+
+/// [`list_repository_files_under`] lists files through git, so a test's tree has to be a repository.
+#[cfg(test)]
+pub(crate) fn make_a_git_repository_for_a_test(directory: &Path) {
+    let exit_status = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(directory)
+        .status()
+        .expect("git runs");
+    assert!(exit_status.success(), "`git init` failed ({exit_status})");
 }
 
 /// Run `cargo metadata` for the workspace rooted at `manifest_dir` and return
@@ -165,6 +178,11 @@ const ALL_SOURCE_WALKING_GATES: &[(&str, SourceWalkingGate)] = &[
         check_native_library_names::run,
     ),
     ("check-american-spelling", check_american_spelling::run),
+    (
+        "check-paths-windows-can-check-out",
+        check_paths_windows_can_check_out::run,
+    ),
+    ("check-license-file-copies", check_license_file_copies::run),
 ];
 
 /// Run every source-walking gate, reporting all failures rather than the first.
@@ -513,6 +531,15 @@ enum Commands {
     /// See [`check_american_spelling`].
     CheckAmericanSpelling,
 
+    /// CI gate keeping a plain `git clone` working on Windows: no path over the length limit,
+    /// no name Windows cannot hold, no two paths differing only in case, and no symlink.
+    /// See [`check_paths_windows_can_check_out`].
+    CheckPathsWindowsCanCheckOut,
+
+    /// CI gate holding each package's copy of the repository's license files equal to the
+    /// original. See [`check_license_file_copies`].
+    CheckLicenseFileCopies,
+
     /// CI gate refusing two crates that build a native library of one name, and a Python
     /// module named otherwise than the library it is. See [`check_native_library_names`].
     CheckNativeLibraryNames,
@@ -723,6 +750,10 @@ fn main() -> Result<()> {
             }
         }
         Commands::CheckAmericanSpelling => check_american_spelling::run(&workspace_root()?)?,
+        Commands::CheckPathsWindowsCanCheckOut => {
+            check_paths_windows_can_check_out::run(&workspace_root()?)?
+        }
+        Commands::CheckLicenseFileCopies => check_license_file_copies::run(&workspace_root()?)?,
         Commands::CheckNativeLibraryNames => check_native_library_names::run(&workspace_root()?)?,
         Commands::CheckNoTatolabNamespacePackageInit => {
             check_no_tatolab_namespace_package_init::run(&workspace_root()?)?

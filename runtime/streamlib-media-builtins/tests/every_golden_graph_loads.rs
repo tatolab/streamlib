@@ -37,15 +37,15 @@ const GOLDEN_GRAPH_SHA256_BY_FILE_NAME: &[(&str, &str)] = &[
         "0daa892bc3ced58bb97e622ff28d6b137ac087178d2a8de088e138bb1240262e",
     ),
     (
-        "0030-every-key-with-a-moq-track-receive-every-media-module-a-texture-format-convert-and-the-number-conversions.json",
+        "0030-every-key-with-the-number-conversions.json",
         "72ee398309187b19c093497710f3d39770489616f3a8757a5196aeb6a6505e69",
     ),
     (
-        "0031-every-key-with-a-moq-track-receive-every-media-module-a-texture-format-convert-the-number-conversions-and-a-bundle-made-and-broken.json",
+        "0031-every-key-with-a-bundle-made-and-broken.json",
         "e01ae4279c28d4f48efef2580e831cef7099a8470de11cd8264e0678e89355fd",
     ),
     (
-        "0032-every-key-with-a-moq-track-receive-every-media-module-a-texture-format-convert-the-number-conversions-and-a-bundle-made-and-broken-under-the-sdk-type-names.json",
+        "0032-every-key-under-the-sdk-type-names.json",
         "a6fcce07988e4da539384aef630e4e3249dc7c0a02475caeff86c84f81a90984",
     ),
 ];
