@@ -37,6 +37,7 @@ pub use moved_meshes::PlacedRecord;
 pub use preview_surface_corners::PreviewSurfaceCorners;
 use preview_surface_corners::note_the_preview_surface_corners;
 
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -53,8 +54,9 @@ use drawn_grid_kind::DrawnGridKind;
 pub use drawn_grid_kind::{
     GRID_KIND_BACKGROUND, GRID_KIND_FACE, GRID_KIND_OCCLUDER, GRID_KIND_SURFACE,
 };
-use laid_out_vertices::GridCorners;
 pub use laid_out_vertices::Vertices;
+use laid_out_vertices::{GridCorners, mesh_corner_count};
+pub(crate) use laid_out_vertices::{triangle_count, triangles_laid_out};
 pub use light_records::TEXELS_PER_LIGHT;
 
 use crate::scene_drawing::{
@@ -295,6 +297,8 @@ pub struct DrawingTextures {
     /// The prim path of every mesh by the index its corners name, as an editor names the one a
     /// pick pass drew; a camera card and its shadow name the card.
     pub mesh_paths: Vec<String>,
+    /// The instance each mesh inside one is placed by, by the mesh's path.
+    pub instance_of_mesh: HashMap<String, String>,
     /// The prim path of every camera card, then every camera background, by its number less one,
     /// as its mesh record names it.
     pub card_paths: Vec<String>,
@@ -525,10 +529,7 @@ fn corner_count(drawing: &SceneDrawing) -> usize {
     drawing
         .meshes
         .iter()
-        .map(|mesh| {
-            mesh.positions.len()
-                * faces_drawn(mesh, DrawnGridKind::Mesh, is_see_through(drawing, mesh)).len()
-        })
+        .map(|mesh| mesh_corner_count(drawing, mesh))
         .chain(
             drawing
                 .occluders
@@ -635,7 +636,7 @@ impl DrawingTextures {
         most_triangles: usize,
         longest: usize,
     ) -> Result<(), SceneRefusal> {
-        let triangles = corner_count(drawing) / 3;
+        let triangles = triangle_count(drawing);
         if triangles > most_triangles {
             return Err(SceneRefusal::TooLargeToDraw {
                 triangles,
@@ -945,6 +946,7 @@ impl DrawingTextures {
             camera: drawing.camera.clone(),
             up_axis: drawing.up_axis,
             mesh_paths,
+            instance_of_mesh: drawing.instance_of_mesh.clone(),
             card_paths: drawing
                 .cards
                 .iter()

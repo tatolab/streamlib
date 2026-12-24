@@ -52,7 +52,7 @@ impl SceneStage {
                 _ => {}
             }
             waiting.extend(
-                prim.filtered_children(usd::PrimPredicate::DEFAULT)
+                prim.filtered_children(usd::PrimPredicate::DEFAULT_PROXIES)
                     .map_err(SceneRefusal::stage)?,
             );
         }

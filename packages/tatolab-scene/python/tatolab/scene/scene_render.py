@@ -57,7 +57,7 @@ from tatolab.sdk.color_config import DEFAULT_DISPLAY, DEFAULT_VIEW
 
 from . import _native
 from .scene_render_area_lights import AreaLightTable
-from .scene_render_images import IMAGE_SAMPLERS, ImageKernels, textures_drawn_without
+from .scene_render_images import IMAGE_SAMPLERS, ImageKernels, drawn_without
 from .scene_render_environment import SPECULAR_BINDING, TRILINEAR, EnvironmentKernels, EnvironmentLight
 from .scene_render_face_points import FacePoints
 from .scene_render_finish import PictureFinish
@@ -553,7 +553,7 @@ def SceneRender(
     refused: "SceneState | None" = None
     # The last state drawn whole.
     drawn: "SceneState | None" = None
-    warned_unreadable: "set[str]" = set()
+    warned_missing: "set[str]" = set()
     warned_unplaced: "set[tuple[str, str]]" = set()
 
     def take_up(ctx: RuntimeContextLimitedAccess, state: SceneState) -> None:
@@ -612,10 +612,10 @@ def SceneRender(
             **area_lit_by,
         }
         opened.framed = framed
-        for texture, why in textures_drawn_without(textures):
-            if texture not in warned_unreadable:
-                warned_unreadable.add(texture)
-                log.warning(f"Scene Render draws without the texture {why}: {texture}")
+        for missing in drawn_without(textures):
+            if missing not in warned_missing:
+                warned_missing.add(missing)
+                log.warning(f"Scene Render draws without {missing}")
 
     def mesh_drawn_at(
         gpu: Any,

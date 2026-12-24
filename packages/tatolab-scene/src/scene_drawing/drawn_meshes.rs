@@ -12,7 +12,7 @@ use openusd::{gf, sdf, tf, usd};
 
 use super::{
     BoundGeometry, DrawnMesh, MeshTriangles, ancestors_and_self, blend_shapes, bool_of,
-    generated_tangents, skinning, world_transform,
+    generated_tangents, meshes_in_instances, skinning, world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -119,7 +119,7 @@ pub fn is_invisible(stage: &usd::Stage, path: &sdf::Path) -> Result<bool, SceneR
 /// The triangles of the mesh `prim`, with its texture coordinates from the primvar
 /// `texture_coordinates_primvar` names, or `None` for a mesh with no faces. Its triangles and
 /// its blend shapes' and skin's geometry are taken from `bound`, read into it where it holds
-/// none for the mesh, so a drawing of the same geometry only places, weighs and poses them.
+/// none for the mesh, or for one its instances share, so a drawing of the same geometry only places, weighs and poses them.
 pub fn drawn_mesh(
     stage: &usd::Stage,
     prim: &usd::Prim,
@@ -129,7 +129,10 @@ pub fn drawn_mesh(
     let path = prim.path().to_string();
     let triangles = held_or_read(
         &mut bound.triangles,
-        (path.clone(), texture_coordinates_primvar.to_owned()),
+        (
+            meshes_in_instances::shared_path(prim)?,
+            texture_coordinates_primvar.to_owned(),
+        ),
         || mesh_triangles(prim, texture_coordinates_primvar),
     )?;
     let Some(triangles) = triangles else {
