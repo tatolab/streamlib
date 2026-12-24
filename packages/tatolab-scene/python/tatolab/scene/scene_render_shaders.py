@@ -24,6 +24,7 @@ from .scene_render_card_slots import (
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUTS_SLANG
 from .scene_render_frame_passes import HDR_BRIGHTEST
 from .scene_render_area_lights import AREA_LIGHT_SLANG
+from .scene_render_bounce import BOUNCED_LIGHT_READ_SLANG
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
 from .scene_render_reflections import SCENE_REFLECTIONS_READ_SLANG
 from .scene_render_shadows import SHADOW_READ_SLANG
@@ -67,6 +68,9 @@ CLAMPED_IMAGES_BINDING_NUMBER = CARD_SHADOW_ATLAS_BINDING_NUMBER + 1
 #: nearness they were traced for, past the one a MaterialX pass binds its own values at.
 SCENE_REFLECTIONS_BINDING_NUMBER = CLAMPED_IMAGES_BINDING_NUMBER + 2
 SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER = SCENE_REFLECTIONS_BINDING_NUMBER + 1
+#: The bindings of the light the scene's surfaces bounce onto each other and the nearness it was
+#: found for.
+BOUNCED_LIGHT_BINDING_NUMBER = SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER + 6
 
 #: The textures' layout, as the wheel's Rust writes them.
 _LAYOUT_SLANG = "\n".join(
@@ -692,11 +696,12 @@ SCENE_RENDER_SHADOW_READ_SLANG = (
     .replace("THE_CARD_SHADOW_ATLAS_BINDING_NUMBER", str(CARD_SHADOW_ATLAS_BINDING_NUMBER))
 )
 
-#: The scene's reflections at the color pass's bindings, and `scene_reflection_reaching` reading
-#: them.
+#: The scene's reflections and bounced light at the color pass's bindings, and what reads them.
 SCENE_RENDER_REFLECTIONS_READ_SLANG = SCENE_REFLECTIONS_READ_SLANG.replace(
     "THE_SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER", str(SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER)
-).replace("THE_SCENE_REFLECTIONS_BINDING_NUMBER", str(SCENE_REFLECTIONS_BINDING_NUMBER))
+).replace("THE_SCENE_REFLECTIONS_BINDING_NUMBER", str(SCENE_REFLECTIONS_BINDING_NUMBER)) + BOUNCED_LIGHT_READ_SLANG.replace(
+    "THE_BOUNCED_LIGHT_BINDING_NUMBER", str(BOUNCED_LIGHT_BINDING_NUMBER)
+).replace("THE_BOUNCED_LIGHT_NEARNESS_BINDING_NUMBER", str(BOUNCED_LIGHT_BINDING_NUMBER + 1))
 
 SCENE_RENDER_COLOR_FRAGMENT_SLANG = _SHARED_SLANG + """
 float distribution_ggx(float n_dot_h, float alpha) {
@@ -905,6 +910,8 @@ Drawn main(VertexToFragment fragment) {
         }
     }
     color += scene_reflected(n, v, f0, roughness, reflection);
+    // The light the room's surfaces bounce onto it, scattered as the dome's is.
+    color += diffuse * bounced_light_reaching(fragment.clip_position, fragment.camera_depth).rgb;
     // A blended material is laid over what is drawn behind it, which the drawing orders before it.
     if (fades_all) return drawn(color + emissive, opacity);
     return drawn_over(color + emissive, opacity);
