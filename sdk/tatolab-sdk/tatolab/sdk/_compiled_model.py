@@ -66,22 +66,22 @@ def compiled_model(
     example_inputs: Sequence[Any],
     *,
     name: str,
-    largest_difference: float = 0.02,
+    tolerance: float = 0.02,
 ) -> CompiledModel:
     """`model`, a `torch.nn.Module` on the GPU, as a `CompiledModel` that answers from the first
     call and runs compiled as soon as it can.
 
     `example_inputs` are tensors like the ones it is called with; only their shapes, types and
     device are read, since a compiled form takes those alone. `name` says which model it is, in
-    the log and on the node. `largest_difference` is how far any value of the compiled answer may
-    lie from PyTorch's, as a share of the largest value PyTorch answered, before the compiled
-    form is refused.
+    the log and on the node. `tolerance` is how far the compiled answer may lie from PyTorch's
+    before the compiled form is refused: the root mean square of the difference over all values,
+    as a share of that of PyTorch's answer.
 
     The model takes tensors in order and answers one tensor or a tuple of them. Its class has to
     be importable, as a module's own class is, for the building process to load it.
     """
     return CompiledModel(
-        ctx, model, example_inputs, name=name, largest_difference=largest_difference
+        ctx, model, example_inputs, name=name, tolerance=tolerance
     )
 
 
@@ -96,13 +96,13 @@ class CompiledModel:
         example_inputs: Sequence[Any],
         *,
         name: str,
-        largest_difference: float,
+        tolerance: float,
         cache_directory: Path = COMPILED_MODEL_CACHE_DIRECTORY,
     ) -> None:
         self._ctx = ctx
         self._model = model
         self._name = name
-        self._largest_difference = largest_difference
+        self._tolerance = tolerance
         self._cache_directory = cache_directory
         self._input_forms = [_form_of(tensor) for tensor in example_inputs]
         self._example_inputs = tuple(example_inputs)
@@ -338,13 +338,15 @@ class CompiledModel:
         for answer, expected in zip(answers, expected_answers, strict=True):
             if expected.numel() == 0:
                 continue
-            largest = float(expected.double().abs().max())
-            difference = float((answer.double() - expected.double()).abs().max())
+            # Over all values: at half precision a single value at an edge of a picture may lie
+            # further off than any that shows.
+            size = float(expected.double().square().mean().sqrt())
+            difference = float((answer.double() - expected.double()).square().mean().sqrt())
             # Written so that a difference that is no number is refused too.
-            if not difference <= self._largest_difference * largest:
+            if not difference <= self._tolerance * size:
                 raise _StaysOnPyTorch(
-                    f"its compiled answer lies {difference:.3g} from PyTorch's, whose largest "
-                    f"value is {largest:.3g}"
+                    f"its compiled answer lies {difference:.3g} from PyTorch's, itself {size:.3g} "
+                    "in size, both as a root mean square"
                 )
 
 

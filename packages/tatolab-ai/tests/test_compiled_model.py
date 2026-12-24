@@ -81,7 +81,7 @@ class Machine:
             model,
             (torch.ones(3),),
             name="Times its weight",
-            largest_difference=0.02,
+            tolerance=0.02,
             cache_directory=self.kept,
         )
         self.models.append(made)
@@ -144,7 +144,7 @@ def test_a_compiled_form_that_answers_otherwise_is_refused(machine: Machine) -> 
     machine.each_build(0.5)
     model = machine.compiled(TimesItsWeight(1.0).eval())
     called_until(model, lambda: model.stays_on_pytorch_because is not None)
-    assert "0.5 from PyTorch's" in str(model.stays_on_pytorch_because)
+    assert "lies 0.5 from PyTorch's" in str(model.stays_on_pytorch_because)
     assert torch.equal(model(torch.ones(3)), torch.ones(3))
 
 

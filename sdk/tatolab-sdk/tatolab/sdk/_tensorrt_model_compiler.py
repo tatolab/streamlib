@@ -17,6 +17,11 @@ from typing import Any
 NAME = "TensorRT"
 SUFFIX = ".engine"
 
+#: How long the builder searches for the fastest engine, 0 to 5. Measured on an RTX 3090, 1 builds
+#: a depth model in 21 s instead of the default's 80 s for an engine 6 % slower, and 0 builds a
+#: segmenter that runs seven times slower than PyTorch.
+_OPTIMIZATION_LEVEL = 1
+
 _PACKAGES = ("tensorrt", "onnx", "onnxscript")
 
 
@@ -30,7 +35,12 @@ def built_for() -> list[str]:
     import tensorrt
     import torch
 
-    return [NAME, tensorrt.__version__, torch.cuda.get_device_name()]
+    return [
+        NAME,
+        tensorrt.__version__,
+        f"level {_OPTIMIZATION_LEVEL}",
+        torch.cuda.get_device_name(),
+    ]
 
 
 def build(
@@ -91,6 +101,7 @@ def build(
             pass
 
     config = builder.create_builder_config()
+    config.builder_optimization_level = _OPTIMIZATION_LEVEL
     progress = ProgressOfTheWholeBuild()
     config.progress_monitor = progress
     engine = builder.build_serialized_network(network, config)
