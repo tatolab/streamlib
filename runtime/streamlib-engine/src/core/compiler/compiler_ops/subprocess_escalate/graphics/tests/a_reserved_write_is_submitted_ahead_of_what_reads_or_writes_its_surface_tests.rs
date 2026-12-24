@@ -545,6 +545,51 @@ fn a_list_left_gives_up_its_value_on_a_surface_another_list_writes_ahead_of_it()
     assert_the_other_picture_is_green(gpu);
 }
 
+/// The list left behind a write outside its compile reserved a value on a
+/// tensor another list of the compile only reads too: that list is submitted
+/// after it, so a rewrite told of the value waits for both.
+///
+/// Fail-without-fix: submit the other list ahead, and the value is given up:
+/// the rewrite goes on while the list left is yet to read the tensor.
+#[test]
+fn a_list_left_keeps_its_value_on_a_tensor_another_list_only_reads() {
+    let sandbox = a_gpu_sandbox();
+    let gpu = sandbox.host_inner();
+    let _pictures = a_green_picture_and_one_to_copy_it_into(&sandbox);
+    let copied_from = completion_timeline_of_the_picture(&sandbox);
+    let helper = AHelperDrawingAndFillingATensor::acquiring(&sandbox, SURFACE_ID, true);
+    let completion = the_completion_timeline_of_the_tensor(&sandbox, &helper.tensor_surface_id);
+    let tensor = gpu
+        .resolve_buffer_from_the_parent_wide_map_by_surface_id(&helper.tensor_surface_id)
+        .expect("the tensor is registered");
+    let reading = || OnePassOverASurface::reading_the_buffer(gpu, &tensor, 1);
+
+    let _reserved = WriteReserved::on(gpu, &copied_from, OnceAsked::ItIsSubmitted);
+    let mut copying_and_reading =
+        OnePassOverASurface::copying_the_texture(gpu, SURFACE_ID, ANOTHER_SURFACE_ID)
+            .followed_by(reading());
+    let left = copying_and_reading.prepared_once_its_values_are_reserved(&mut |to_be_submitted| {
+        assert!(to_be_submitted.a_value_is_reserved_on_the_storage_buffer(&tensor));
+    });
+    let value = completion
+        .latest_write_submitted_or_reserved()
+        .expect("a value is reserved on the tensor");
+    let mut reading_alone = reading();
+    let other = reading_alone.prepared_once_its_values_are_reserved(&mut |_| {
+        panic!("a second value is reserved on one tensor");
+    });
+    for ran in copying_and_reading.finish_together(vec![other, left]) {
+        ran.expect("the list is submitted and completes");
+    }
+    assert_eq!(
+        completion.latest_submitted_write(),
+        Some(value + 1),
+        "the list left signals the value it reserved, and the other the next"
+    );
+    assert!(!completion.a_write_is_reserved());
+    assert_the_other_picture_is_green(gpu);
+}
+
 /// Fail-without-fix: reserve a value on a texture a helper acquired, and its own
 /// renderer signals the same value for a picture of its own.
 #[test]

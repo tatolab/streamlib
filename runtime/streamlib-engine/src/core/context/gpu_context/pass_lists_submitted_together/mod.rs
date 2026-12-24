@@ -49,7 +49,7 @@ use crate::vulkan::rhi::{
 };
 use completion_values_of_each_list::{
     give_up_each_value_a_list_left_would_signal_out_of_turn,
-    take_the_completion_values_of_each_list,
+    lists_signaling_past_a_value_another_reserved, take_the_completion_values_of_each_list,
 };
 pub(crate) use pass_list_prepared::PassListPrepared;
 use pass_list_prepared::{
@@ -647,7 +647,11 @@ fn the_order_to_submit_in(lists: &[PassListPrepared]) -> (Vec<usize>, Vec<usize>
     if left.is_empty() {
         return (order_of_the_lists(&touched), Vec::new());
     }
-    order_of_the_lists_with_those_run_after(&touched, &left)
+    order_of_the_lists_with_those_run_after(
+        &touched,
+        &left,
+        &lists_signaling_past_a_value_another_reserved(lists),
+    )
 }
 
 /// `lists`, the one at each place of `order` in turn, which names each once.

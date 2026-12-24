@@ -22,8 +22,8 @@ use super::frame_programs_on_the_beat_compiled_at_one_point_tests::{
     send_on_a_thread, wait_until_the_ticks_of_a_program_are_over,
 };
 use super::retained_frame_program_under_test::{
-    CYAN_RGBA, GREEN, HelperDeclaringPrograms, MAGENTA_RGBA, RED, a_delta_of, a_draw, a_draw_pass,
-    a_fixed_square, a_program, a_surface, paint_once,
+    CYAN_RGBA, GREEN, HelperDeclaringPrograms, MAGENTA_RGBA, RED, a_copy, a_delta_of, a_draw,
+    a_draw_pass, a_fixed_square, a_program, a_surface, paint_once,
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_bridge::FrameProgramWorkerUnderTest;
@@ -109,8 +109,9 @@ impl RootReadingAOneOff {
     }
 }
 
-/// A texture that stays in the node of `helper`, drawn into and sampled.
-fn a_texture_staying_in_the_node_of(helper: &HelperDeclaringPrograms) -> String {
+/// A texture that stays in the node of `helper`, drawn into, sampled and
+/// copied, painted `color`.
+fn a_texture_staying_in_the_node_of(helper: &HelperDeclaringPrograms, color: [f32; 4]) -> String {
     let acquired = handle_escalate_op(
         &helper.sandbox,
         &helper.registry,
@@ -126,15 +127,40 @@ fn a_texture_staying_in_the_node_of(helper: &HelperDeclaringPrograms) -> String 
             node_output_pool: None,
             copied_into_by_a_frame_program: false,
             stays_in_the_node: true,
-            usage: ["render_attachment", "texture_binding"]
-                .map(str::to_string)
-                .to_vec(),
+            usage: [
+                "render_attachment",
+                "texture_binding",
+                "copy_src",
+                "copy_dst",
+            ]
+            .map(str::to_string)
+            .to_vec(),
         }),
     );
-    match acquired {
+    let texture = match acquired {
         Some(EscalateResponse::Ok(acquired)) => acquired.handle_id,
         refused => panic!("acquire_texture was refused: {refused:?}"),
-    }
+    };
+    paint_once(helper, a_surface(&texture), color, SIDE);
+    texture
+}
+
+/// Copy `source` over `destination` in a program run once, which holds none of
+/// the buffers a draw of `helper` holds.
+fn copy_once(helper: &HelperDeclaringPrograms, source: &str, destination: &str) {
+    let mut one_shot = a_program(
+        "unused",
+        vec![a_surface(source), a_surface(destination)],
+        vec![a_copy(0, 1, None)],
+        Vec::new(),
+    );
+    one_shot.program = None;
+    let copied = answered(
+        &helper.sandbox,
+        &helper.registry,
+        EscalateRequest::DeclareFrameProgram(one_shot),
+    );
+    assert!(matches!(copied, EscalateResponse::Ok(_)), "{copied:?}");
 }
 
 /// A tick inverting a table that stays in its node is answered before it is
@@ -148,11 +174,8 @@ fn a_texture_staying_in_the_node_of(helper: &HelperDeclaringPrograms) -> String 
 fn a_tick_reading_a_table_of_its_node_is_submitted_ahead_of_the_table_s_next_write() {
     let root = RootReadingAOneOff::new();
     let helper = &root.helper;
-    let table = a_texture_staying_in_the_node_of(helper);
-    let paint_the_table = |color| {
-        paint_once(helper, a_surface(&table), color, SIDE);
-    };
-    paint_the_table(GREEN);
+    let table = a_texture_staying_in_the_node_of(helper, GREEN);
+    let the_next_table = a_texture_staying_in_the_node_of(helper, RED);
     let retained = helper.declare_ok(a_program(
         "inverting a table",
         vec![a_surface(DRAWN_INTO), a_surface(&table)],
@@ -171,7 +194,7 @@ fn a_tick_reading_a_table_of_its_node_is_submitted_ahead_of_the_table_s_next_wri
 
     root.is_answered_and_left_waiting(&retained, 3);
     assert!(
-        returns_by_itself(&root.project, || paint_the_table(RED)),
+        returns_by_itself(&root.project, || copy_once(helper, &the_next_table, &table)),
         "the repaint waits for the deeper member"
     );
     helper.assert_every_pixel_of_is(DRAWN_INTO, MAGENTA_RGBA, "the table was green at the tick");
