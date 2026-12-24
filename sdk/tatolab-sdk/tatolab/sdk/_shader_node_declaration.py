@@ -10,7 +10,8 @@ whose `time` is the frame's own time, and each value under the typed grammar:
 a `float` as a `float`, a `Color` as a `float4` of red, green, blue and alpha,
 and a `Vector2`, `Vector3` or `Vector4` as a `float2`, `float3` or `float4` of
 its parts. The return is one
-`Texture`, the output `result`, in the one pixel format the runtime writes.
+`Texture`, the output `result`: 16-bit float when the first Texture parameter is
+fed a float picture, so light brighter than white is kept, and 8-bit otherwise.
 Decorating registers nothing: it reads the signature once and stamps the
 declaration the runtime reads, with the Slang source the runtime compiles.
 No Python runs when the node is evaluated.
