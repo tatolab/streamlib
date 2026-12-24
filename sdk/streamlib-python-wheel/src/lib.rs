@@ -35,6 +35,8 @@ mod python_gpu_surface_pixel_exchange;
 #[cfg(target_os = "macos")]
 mod python_helper_process_parent_death_watch;
 mod python_helper_process_pixel_exchange;
+#[cfg(windows)]
+mod python_helper_process_windows_channel;
 mod python_helper_project_clock;
 #[cfg(unix)]
 mod python_helper_scheduling_loop;
@@ -171,6 +173,15 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_helper_scheduling_loop::wait_until_readable,
         module
     )?)?;
+    #[cfg(windows)]
+    {
+        module.add_class::<python_helper_process_windows_channel::PythonParentProcessPipe>()?;
+        module.add_class::<python_helper_process_windows_channel::PythonArrivalEvent>()?;
+        module.add_function(wrap_pyfunction!(
+            python_helper_process_windows_channel::wait_until_readable,
+            module
+        )?)?;
+    }
     module.add_function(wrap_pyfunction!(
         python_function_node_island::feed_an_input_port_from_a_function_node_island,
         module

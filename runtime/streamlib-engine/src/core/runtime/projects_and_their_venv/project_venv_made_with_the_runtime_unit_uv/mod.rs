@@ -90,10 +90,18 @@ impl PackagesTheRuntimeUnitCarries {
     }
 }
 
-/// The interpreter a project's comps run in: `<project>/.venv/bin/python`,
-/// taken as it is spelled, never resolved through its symlink.
+/// Where a venv holds its interpreter, from the venv's own directory.
+pub(crate) const INTERPRETER_IN_A_VENV: &str = if cfg!(windows) {
+    r"Scripts\python.exe"
+} else {
+    "bin/python"
+};
+
+/// The interpreter a project's comps run in: `<project>/.venv/bin/python`, or
+/// `<project>\.venv\Scripts\python.exe` on Windows, taken as it is spelled,
+/// never resolved through its symlink.
 pub(crate) fn the_projects_venv_interpreter(project_directory: &Path) -> PathBuf {
-    project_directory.join(".venv").join("bin").join("python")
+    project_directory.join(".venv").join(INTERPRETER_IN_A_VENV)
 }
 
 /// Refuse `project_directory` unless it is an absolute path: a project is

@@ -62,6 +62,20 @@ def test_an_escalate_response_never_reaches_the_lifecycle_queue(stand_in_parent)
     assert bridge.next_lifecycle_command() == {"cmd": "teardown", "command_id": 1}
 
 
+def test_an_interrupt_from_the_parent_reaches_a_main_thread_asleep_in_a_callback(
+    stand_in_parent,
+):
+    """Windows has no signal the parent can send, so the bridge's reader raises it."""
+    bridge = ParentProcessBridge(stand_in_parent.child_end)
+    bridge.start_reading()
+    stand_in_parent.send({"cmd": "teardown"})
+    with pytest.raises(KeyboardInterrupt):
+        stand_in_parent.send({"cmd": "interrupt"})
+        time.sleep(30)
+    command = bridge.next_lifecycle_command()
+    assert command is not None and command["cmd"] == "teardown"
+
+
 def test_a_closed_channel_surfaces_as_a_command_of_none(stand_in_parent):
     bridge = ParentProcessBridge(stand_in_parent.child_end)
     bridge.start_reading()
@@ -634,9 +648,9 @@ def test_the_escalate_socket_is_not_inherited_by_anything_the_helper_starts(
     os.set_inheritable(inherited_fd, True)
     monkeypatch.setenv("STREAMLIB_ESCALATE_FD", str(inherited_fd))
 
-    bridge = ParentProcessBridge.open_from_inherited_fd()
+    bridge = ParentProcessBridge.open_the_channel_the_parent_named()
     try:
         assert not os.get_inheritable(inherited_fd)
     finally:
-        bridge._socket.close()
+        bridge._parent_channel.close()
         parent_end.close()

@@ -629,6 +629,17 @@ impl SubprocessBridge {
         sent
     }
 
+    /// Ask the helper to raise `KeyboardInterrupt` in the callback it is in,
+    /// which its bridge's reader does while that callback runs.
+    pub(crate) fn ask_the_helper_to_interrupt_itself(&self) {
+        if let Err(not_asked) = self
+            .parent_side
+            .write_frame_or_give_up_on_the_subprocess(&serde_json::json!({"cmd": "interrupt"}))
+        {
+            tracing::debug!("a helper was not asked to interrupt itself: {not_asked}");
+        }
+    }
+
     /// Wait up to `slice` for the reply to `command`; waiting on `teardown`
     /// abandons the reply to `stop`.
     pub(crate) fn await_the_reply_to_a_shutdown_command(

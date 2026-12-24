@@ -458,9 +458,33 @@ def note_stop_request_from_parent_on_runtime_context(
 
 def wait_until_readable(fd: int, longest_wait_seconds: float | None = None) -> bool:
     """Wait up to `longest_wait_seconds`, forever when `None`, for `fd` to
-    become readable, with the GIL released; whether it did. On macOS the main
-    thread does what CoreMediaIO hands it meanwhile."""
+    become readable, or on Windows for the event whose handle it is, with the
+    GIL released; whether it did. On macOS the main thread does what
+    CoreMediaIO hands it meanwhile."""
     ...
+
+
+if sys.platform == "win32":
+
+    class ParentProcessPipe:
+        """The pipe a Windows helper process talks to its parent over."""
+
+        def __init__(self, path: str) -> None: ...
+        def read(self, most_bytes: int) -> bytes:
+            """Up to `most_bytes` bytes, waiting for the first; none once the
+            parent has closed its end."""
+            ...
+
+        def write(self, bytes: bytes) -> None: ...
+        def close(self) -> None: ...
+
+    class ArrivalEvent:
+        """An event `wait_until_readable` waits on, signaled until it is cleared."""
+
+        def __init__(self) -> None: ...
+        def signal(self) -> None: ...
+        def clear(self) -> None: ...
+        def handle(self) -> int: ...
 
 
 def run_the_scheduling_loop_of_this_helper(

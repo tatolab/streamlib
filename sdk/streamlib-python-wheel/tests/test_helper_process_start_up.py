@@ -79,14 +79,14 @@ def test_a_helper_handed_no_iceoryx2_domain_root_refuses_to_start_by_name(
 def test_a_helper_started_without_its_channel_says_so(monkeypatch):
     monkeypatch.delenv(node_interpreter_bootstrap.ESCALATE_FD_ENV, raising=False)
     with pytest.raises(HelperProcessProtocolError) as refusal:
-        ParentProcessBridge.open_from_inherited_fd()
+        ParentProcessBridge.open_the_channel_the_parent_named()
     assert node_interpreter_bootstrap.ESCALATE_FD_ENV in str(refusal.value)
 
 
 def test_a_non_numeric_channel_fd_is_refused_by_value(monkeypatch):
     monkeypatch.setenv(node_interpreter_bootstrap.ESCALATE_FD_ENV, "not-an-fd")
     with pytest.raises(HelperProcessProtocolError) as refusal:
-        ParentProcessBridge.open_from_inherited_fd()
+        ParentProcessBridge.open_the_channel_the_parent_named()
     assert "not-an-fd" in str(refusal.value)
 
 
