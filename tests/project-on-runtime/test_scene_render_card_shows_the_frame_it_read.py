@@ -26,6 +26,8 @@ from test_moq_gateway_nodes import set_input_values_while_playing
 
 pytestmark = [
     pytest.mark.requires_gpu,
+    # A device exporting none finishes a frame before it answers the draw, so it holds none back.
+    pytest.mark.rig_only_capability(reason="timeline semaphore export"),
     pytest.mark.skipif(
         sys.platform == "darwin",
         reason="a Mac's engine hands a frame on once the GPU has finished it, so none is held back",
