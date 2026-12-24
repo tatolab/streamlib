@@ -52,6 +52,10 @@ __all__ = ["Instances", "Model", "PrimInput", "Scene", "SceneRender", "SceneStat
 #: newly chosen file or override layer opens at the next drive, without waiting for a look.
 SCENE_INTERVAL_BETWEEN_LOOKS_MS = 200
 
+#: The most prims a `Scene` names in the log line of an opening, the first of the stage; `prims`
+#: and the node's contents hold every one.
+MOST_PRIMS_LOGGED = 100
+
 #: How long after answering its last edit a `Scene` keeps the stage that edit changed while its
 #: `overrides` input has not yet caught up, waiting for the runtime to set what it answered. The
 #: runtime sets an answer as soon as it lands, so this only bounds a set that never comes, as
@@ -684,7 +688,10 @@ def Scene(
         edited_since_the_prims_were_handed_on = False
         overrides_on_their_way.clear()
         lines = hand_on_the_prims(ctx, opening.stage, rows)
-        log.info(f"Scene opened {Path(source).name} with {len(lines)} prims:\n" + "\n".join(lines))
+        logged = lines[:MOST_PRIMS_LOGGED]
+        if len(lines) > len(logged):
+            logged.append(f"and {len(lines) - len(logged)} more")
+        log.info(f"Scene opened {Path(source).name} with {len(lines)} prims:\n" + "\n".join(logged))
         if lacked:
             log.warning(
                 f"Scene keeps its edits of {', '.join(lacked)}, which {Path(source).name} lacks: they "

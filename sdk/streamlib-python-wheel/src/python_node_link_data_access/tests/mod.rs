@@ -89,7 +89,7 @@ fn one_wired_link(
             &channel,
             &notify,
             1024,
-            1 << 20,
+            ChannelTrustTier::UntrustedSession.default_chunk_ceiling_bytes(),
             8,
             2,
             1,

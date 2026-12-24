@@ -9,7 +9,8 @@
 
 use crate::{
     DATA_CHANNEL_PAYLOAD_DESCRIPTOR_BODY_BYTES, GPU_POOL_SLOT_FRAME_BODY_USED_BYTES,
-    GpuPoolSlotFrameDescriptorBody,
+    GpuPoolSlotFrameDescriptorBody, UNTRUSTED_SESSION_CHANNEL_CHUNK_CEILING_BYTES,
+    largest_channel_frame_bytes_under_a_chunk_ceiling,
 };
 
 /// Byte offset of [`ImageFrameDescriptorBody::width`] in a descriptor body.
@@ -667,8 +668,12 @@ pub fn array_frame_cpu_data_offsets(
     (offsets, next_offset)
 }
 
-/// The most bytes one Records message's msgpack-encoded map may take.
-pub const RECORDS_MESSAGE_MAXIMUM_ENCODED_BYTES: usize = 64 * 1024;
+/// The most bytes one Records message's msgpack-encoded map may take: what a channel with a
+/// helper process on either end carries, so a map one link takes every link does.
+pub const RECORDS_MESSAGE_MAXIMUM_ENCODED_BYTES: usize =
+    largest_channel_frame_bytes_under_a_chunk_ceiling(
+        UNTRUSTED_SESSION_CHANNEL_CHUNK_CEILING_BYTES,
+    );
 
 /// One CPU attribute an Array payload is packed from: its name, dtype wire
 /// name, shape, and data bytes in row-major order.

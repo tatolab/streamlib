@@ -15,7 +15,7 @@ from tatolab.sdk import Asset, Transform
 
 import tatolab.scene
 import tatolab.scene.scene_render_opened_stage
-from tatolab.scene import PrimInput, Scene, SceneState
+from tatolab.scene import MOST_PRIMS_LOGGED, PrimInput, Scene, SceneState
 
 #: The pose properties of a prim that is not moved, turned or scaled.
 STILL = {"translate": [0.0, 0.0, 0.0], "rotate": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]}
@@ -155,6 +155,28 @@ def test_a_scene_hands_on_and_logs_its_prims_once_for_each_opening(tmp_path: Pat
     assert prims.writes == [["/World Xform", "/World/Chair Xform translate=(1, 0, 0)"]]
     assert len(logged) == 1 and "room.usda with 2 prims" in logged[0], logged
     assert ctx.not_ready == [] and ctx.ready_reports == 1
+
+
+def test_a_scene_of_many_prims_hands_on_and_reports_every_one_and_logs_the_first(
+    tmp_path: Path, logged: "list[str]"
+):
+    chairs = MOST_PRIMS_LOGGED * 20
+    hall = tmp_path / "hall.usda"
+    hall.write_text(
+        '#usda 1.0\n\ndef Xform "World"\n{\n'
+        + "".join(f'    def Xform "Chair{chair}"\n    {{\n    }}\n' for chair in range(chairs))
+        + "}\n"
+    )
+    ctx = ProjectContext({ROOM_ASSET.asset: hall})
+    each_frame, _, _, prims = a_scene_node(ROOM_ASSET)
+
+    each_frame(ctx)
+
+    assert len(prims.writes[0]) == len(ctx.contents_reports[0]) == chairs + 1
+    log_lines = logged[0].splitlines()
+    assert f"with {chairs + 1} prims" in log_lines[0]
+    assert len(log_lines) == MOST_PRIMS_LOGGED + 2
+    assert log_lines[-1] == f"and {chairs + 1 - MOST_PRIMS_LOGGED} more"
 
 
 def test_an_edit_in_the_override_layer_opens_the_stage_again_and_leaves_the_file_alone(
