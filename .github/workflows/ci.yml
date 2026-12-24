@@ -605,10 +605,13 @@ jobs:
         run: |
           cargo build --locked -p tatolabd -p tatolab-cli
           version="$(cargo metadata --locked --no-deps --format-version 1 \
-            | jq -r '.packages[] | select(.name == "tatolabd") | .version')"
-          target/debug/tatolabd.exe --version | tee /dev/stderr | grep -F "tatolabd $version"
-          target/debug/tatolab.exe --version | tr -d '\r' | tee /dev/stderr \
-            | grep -A1 -xF "tatolab $version" | grep -xF "runtime: not running"
+            | jq -r '.packages[] | select(.name == "tatolabd") | .version' | tr -d '\r')"
+          tatolabd_version="$(target/debug/tatolabd.exe --version | tr -d '\r')"
+          tatolab_version="$(target/debug/tatolab.exe --version | tr -d '\r')"
+          printf '%s\n' "$tatolabd_version" "$tatolab_version"
+          grep -qF "tatolabd $version" <<< "$tatolabd_version"
+          grep -qxF "tatolab $version" <<< "$tatolab_version"
+          grep -qxF "runtime: not running" <<< "$tatolab_version"
 
       - name: The runtime's folders and files are private to their user
         run: |
