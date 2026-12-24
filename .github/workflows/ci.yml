@@ -593,6 +593,11 @@ jobs:
         with:
           shared-key: windows-2025
 
+      # The engine's build script compiles its shaders through the Slang
+      # compiler this stages under target/: on Windows, Slang's own release.
+      - name: Stage the Slang compiler
+        run: bash scripts/stage_slang_compiler_libraries.sh
+
       - name: Every crate Windows is ready for compiles and is lint-clean
         run: cargo run --locked -q -p xtask -- check-workspace-compiles-for-windows
 
