@@ -22,6 +22,12 @@ SUFFIX = ".engine"
 #: segmenter that runs seven times slower than PyTorch.
 _OPTIMIZATION_LEVEL = 1
 
+#: Where in the build each phase that reports useful steps begins and ends, as a share of it.
+_SHARE_OF_THE_BUILD_BY_PHASE = {
+    "Timing graph nodes": (0.0, 0.8),
+    "Timing tensor reformats": (0.8, 1.0),
+}
+
 _PACKAGES = ("tensorrt", "onnx", "onnxscript")
 
 
@@ -79,30 +85,31 @@ def build(
             + "; ".join(str(parser.get_error(index)) for index in range(parser.num_errors))
         )
 
-    class ProgressOfTheWholeBuild(tensorrt.IProgressMonitor):
-        """Follows the build's outermost phase; answers `True` so the build goes on."""
+    class ProgressOfTheTimedPhases(tensorrt.IProgressMonitor):
+        """Tells how far the two phases are that take nearly all of a build. TensorRT may rename
+        them, and a build then tells nothing. Each call answers `True` for the build to go on."""
 
         def __init__(self) -> None:
             tensorrt.IProgressMonitor.__init__(self)
-            self.outermost_phase: Any = None
-            self.steps = 1
+            self.steps_by_phase: dict[str, int] = {}
 
-        def phase_start(self, phase: Any, parent: Any, name: str, steps: int) -> bool:
-            if parent is None:
-                self.outermost_phase, self.steps = phase, max(steps, 1)
+        def phase_start(self, phase: str, parent: str | None, steps: int) -> bool:
+            self.steps_by_phase[phase] = steps
             return True
 
-        def step_complete(self, phase: Any, steps_done: int) -> bool:
-            if phase == self.outermost_phase:
-                tell_share_done(min(steps_done / self.steps, 1.0))
+        def step_complete(self, phase: str, step: int) -> bool:
+            if phase in _SHARE_OF_THE_BUILD_BY_PHASE:
+                begins, ends = _SHARE_OF_THE_BUILD_BY_PHASE[phase]
+                done = min((step + 1) / max(self.steps_by_phase[phase], 1), 1.0)
+                tell_share_done(round(begins + (ends - begins) * done, 3))
             return True
 
-        def phase_finish(self, phase: Any) -> None:
+        def phase_finish(self, phase: str) -> None:
             pass
 
     config = builder.create_builder_config()
     config.builder_optimization_level = _OPTIMIZATION_LEVEL
-    progress = ProgressOfTheWholeBuild()
+    progress = ProgressOfTheTimedPhases()
     config.progress_monitor = progress
     engine = builder.build_serialized_network(network, config)
     if engine is None:
