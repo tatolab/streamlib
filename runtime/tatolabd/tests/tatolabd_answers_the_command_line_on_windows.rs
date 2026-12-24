@@ -20,6 +20,7 @@ use streamlib::sdk::node_interpreter::{
     BINARY_DIRECTORY_RELATIVE_TO_THE_RUNTIME_UNIT_ROOT, lend_directory_in_the_runtime_unit,
     node_interpreter_bootstrap_path,
 };
+use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::Console::{CTRL_BREAK_EVENT, GenerateConsoleCtrlEvent};
 use windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP;
@@ -59,7 +60,8 @@ impl MachineOfItsOwn {
             bootstrap.parent().expect("the lend").to_path_buf(),
             machine.root.path().join("home"),
         ] {
-            std::fs::create_dir_all(directory).expect("a directory of the machine is created");
+            create_directory_and_its_missing_parents_at_the_process_umask(directory)
+                .expect("a directory of the machine is created");
         }
         std::fs::write(&bootstrap, "").expect("the bootstrap is written");
         std::fs::copy(env!("CARGO_BIN_EXE_tatolabd"), machine.tatolabd())
