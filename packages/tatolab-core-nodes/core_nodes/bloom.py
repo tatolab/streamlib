@@ -41,13 +41,11 @@ from tatolab.sdk import (
 )
 from tatolab.sdk.ocio_gpu import FULL_SCREEN_TRIANGLE_SLANG
 
+from ._light_of_a_picture import BRIGHTEST_LIGHT, LIGHT_OF_A_PICTURE_SLANG, PICTURE_FORMATS, SRGB_FORMAT
 from ._pictures_named_for_one_import import FrameProgramRefused, PictureRead, PicturesNamedForOneImport
 
 __all__ = ["Bloom"]
 
-#: The format of a picture that holds light, and of one in sRGB.
-LIGHT_FORMAT, SRGB_FORMAT = "rgba16_float", "rgba8_unorm"
-PICTURE_FORMATS = (LIGHT_FORMAT, SRGB_FORMAT)
 MASK_FORMATS = ("r8_unorm", "rgba8_unorm")
 #: The format the glow is held in on its way down and up the chain.
 GLOW_FORMAT = "rgba16_float"
@@ -58,8 +56,6 @@ BLOOM_TIMING = "bloom"
 
 #: How many times bloom halves the picture.
 BLOOM_LEVELS = 4
-#: The brightest a 16-bit float holds, short of its largest: brighter light is drawn as this.
-BRIGHTEST_LIGHT = 60000.0
 #: The enable flag that runs the chain, off while the strength is 0.
 GLOWS = "glows"
 
@@ -67,23 +63,6 @@ GLOWS = "glows"
 _BRIGHT_LIGHT_SETTINGS = struct.Struct("<fII")
 #: `float strength; uint picture_is_srgb;`.
 _ADD_GLOW_SETTINGS = struct.Struct("<fI")
-
-_LIGHT_OF_A_PICTURE_SLANG = """
-float3 srgb_to_linear(float3 c) {
-    return lerp(c / 12.92, pow((c + 0.055) / 1.055, 2.4), step(0.04045, c));
-}
-
-float3 linear_to_srgb(float3 c) {
-    c = saturate(c);
-    return lerp(c * 12.92, 1.055 * pow(c, 1.0 / 2.4) - 0.055, step(0.0031308, c));
-}
-
-// The light of a pixel read from the picture, premultiplied by its alpha as the pixel is.
-float3 light_of(float4 pixel, bool picture_is_srgb) {
-    if (!picture_is_srgb) return pixel.rgb;
-    return pixel.a > 0.0 ? srgb_to_linear(saturate(pixel.rgb / pixel.a)) * pixel.a : float3(0.0, 0.0, 0.0);
-}
-"""
 
 
 def bloom_down_slang(level: int) -> str:
@@ -94,7 +73,7 @@ def bloom_down_slang(level: int) -> str:
     shares one kernel between identical shaders, and a batch draws a kernel once."""
     if level == 0:
         reads = f"""
-{_LIGHT_OF_A_PICTURE_SLANG}
+{LIGHT_OF_A_PICTURE_SLANG}
 struct BrightLight {{
     float threshold;
     uint picture_is_srgb;
@@ -189,7 +168,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 #: Adds the top of the chain to the picture. A pixel no glow reaches is handed on as it came, and
 #: over nothing a glow shows as much as it is bright.
 ADD_GLOW_SLANG = f"""
-{_LIGHT_OF_A_PICTURE_SLANG}
+{LIGHT_OF_A_PICTURE_SLANG}
 struct AddGlow {{
     float strength;
     uint picture_is_srgb;
