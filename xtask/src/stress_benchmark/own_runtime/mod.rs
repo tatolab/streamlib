@@ -106,9 +106,8 @@ impl RuntimeUnderItsOwnRoot {
         log: &Path,
         tracing_filter: Option<&str>,
     ) -> Result<Self> {
-        let machine_root = tempfile::Builder::new()
-            .prefix("stress-benchmark-root-")
-            .tempdir()?;
+        // Short, as the path of the runtime's socket inside it has room for about 100 characters.
+        let machine_root = tempfile::Builder::new().prefix("r-").tempdir()?;
         let loopback_port = std::net::TcpListener::bind("127.0.0.1:0")?
             .local_addr()?
             .port();
