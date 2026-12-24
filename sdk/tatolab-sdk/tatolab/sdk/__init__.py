@@ -179,6 +179,8 @@ from .claimed_surface_pixel_access import (
 from .claimed_surface_pixel_access import (
     PixelAccessToOneClaimedSurface as PixelAccessToOneClaimedSurface,
 )
+from ._compiled_model import CompiledModel as CompiledModel
+from ._compiled_model import compiled_model as compiled_model
 from .clock import MonotonicTimer as MonotonicTimer
 from .clock import ProjectClockReading as ProjectClockReading
 from .clock import RenderSubmissionsReading as RenderSubmissionsReading
@@ -213,6 +215,7 @@ __all__ = [
     "EncodedMedia",
     "ClaimedSurfacePixelAccess",
     "ColorInfo",
+    "CompiledModel",
     "ComputeKernel",
     "Computed",
     "Connection",
@@ -307,6 +310,7 @@ __all__ = [
     "RustFunctionNode",
     "ShaderNode",
     "cast_exposed_name_to_url_safe",
+    "compiled_model",
     "SoleReferrer",
     "State",
     "Stateful",

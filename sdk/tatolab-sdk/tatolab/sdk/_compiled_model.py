@@ -1,0 +1,366 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+# torch and the compilers come with the node that calls this, never with the SDK.
+# pyright: reportMissingImports=false
+
+"""A PyTorch model a node runs at once, and compiled for the machine's GPU as soon as that is ready.
+
+`compiled_model` hands back a `CompiledModel` the node calls as it would the model. The first
+time a model runs on a machine, its compiled form is built in a process of its own while the
+model answers in PyTorch; from then on the build is kept on disk, and loads in well under a
+second. The node changes over between two calls, once the compiled form gave the answer PyTorch
+gave to the same input, within a stated tolerance.
+
+A model no compiler here takes, or whose build fails, stays on PyTorch, and says why in the log
+and in `stays_on_pytorch_because`. A build shows on the node as background work.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import inspect
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+from collections.abc import Sequence
+from importlib import import_module
+from pathlib import Path
+from typing import Any, Protocol
+
+from . import log
+
+__all__ = ["COMPILED_MODEL_CACHE_DIRECTORY", "CompiledModel", "compiled_model"]
+
+#: Where the compiled models of every project on the machine are kept.
+COMPILED_MODEL_CACHE_DIRECTORY = Path.home() / ".cache" / "tatolab" / "compiled-models"
+
+#: The module that compiles for each kind of torch device.
+_COMPILER_BY_DEVICE_TYPE = {"cuda": f"{__package__}._tensorrt_model_compiler"}
+
+
+class _ReportsBackgroundWork(Protocol):
+    """The part of a node's context a build is reported through."""
+
+    def report_background_work(self, name: str, *, share_done: float | None = None) -> None: ...
+
+    def report_background_work_done(self, name: str) -> None: ...
+
+    def report_background_work_failed(self, name: str, reason: str) -> None: ...
+
+
+class _StaysOnPyTorch(Exception):
+    """Why the model has no compiled form."""
+
+
+class _Closed(Exception):
+    """The model was closed while its compiled form was on its way."""
+
+
+def compiled_model(
+    ctx: _ReportsBackgroundWork,
+    model: Any,
+    example_inputs: Sequence[Any],
+    *,
+    name: str,
+    largest_difference: float = 0.02,
+) -> CompiledModel:
+    """`model`, a `torch.nn.Module` on the GPU, as a `CompiledModel` that answers from the first
+    call and runs compiled as soon as it can.
+
+    `example_inputs` are tensors like the ones it is called with; only their shapes, types and
+    device are read, since a compiled form takes those alone. `name` says which model it is, in
+    the log and on the node. `largest_difference` is how far any value of the compiled answer may
+    lie from PyTorch's, as a share of the largest value PyTorch answered, before the compiled
+    form is refused.
+
+    The model takes tensors in order and answers one tensor or a tuple of them. Its class has to
+    be importable, as a module's own class is, for the building process to load it.
+    """
+    return CompiledModel(
+        ctx, model, example_inputs, name=name, largest_difference=largest_difference
+    )
+
+
+class CompiledModel:
+    """A PyTorch model that runs compiled once its compiled form is ready. `compiled_model` makes
+    one; a computed value of a node closes it when it is replaced and when the node stops."""
+
+    def __init__(
+        self,
+        ctx: _ReportsBackgroundWork,
+        model: Any,
+        example_inputs: Sequence[Any],
+        *,
+        name: str,
+        largest_difference: float,
+        cache_directory: Path = COMPILED_MODEL_CACHE_DIRECTORY,
+    ) -> None:
+        self._ctx = ctx
+        self._model = model
+        self._name = name
+        self._largest_difference = largest_difference
+        self._cache_directory = cache_directory
+        self._input_forms = [_form_of(tensor) for tensor in example_inputs]
+        self._example_inputs = tuple(example_inputs)
+        self._weights = [
+            weight
+            for weight in (*model.parameters(), *model.buffers())
+            # A tensor made in inference mode is never written again, and counts no writes.
+            if not weight.is_inference()
+        ]
+        self._weights_written = self._weight_writes()
+        self._compiled_form: Any = None
+        self._stays_on_pytorch_because: str | None = None
+        self._building: subprocess.Popen[str] | None = None
+        self._closed = threading.Event()
+        self._a_call_is_wanted = False
+        self._call_to_compare_with: tuple[tuple[Any, ...], tuple[Any, ...]] | None = None
+        self._a_call_was_kept = threading.Event()
+        threading.Thread(target=self._become_compiled, name=f"compile {name}", daemon=True).start()
+
+    @property
+    def runs_compiled(self) -> bool:
+        """Whether the next call runs the compiled form."""
+        return self._compiled_form is not None
+
+    @property
+    def stays_on_pytorch_because(self) -> str | None:
+        """Why the model keeps running in PyTorch, or `None` while it runs compiled or its
+        compiled form is on its way."""
+        return self._stays_on_pytorch_because
+
+    def __call__(self, *inputs: Any) -> Any:
+        """The model's answer to `inputs`, carrying no gradient. Inputs of another shape or type
+        than the example's are answered in PyTorch."""
+        import torch
+
+        compiled_form = self._compiled_form
+        as_the_example = [_form_of(tensor) for tensor in inputs] == self._input_forms
+        if compiled_form is not None:
+            if self._model.training or self._weight_writes() != self._weights_written:
+                self._stay_on_pytorch("its weights changed after it was compiled")
+            elif as_the_example:
+                answers = compiled_form(inputs)
+                return answers[0] if len(answers) == 1 else answers
+        with torch.no_grad():
+            answer = self._model(*inputs)
+            if self._a_call_is_wanted and as_the_example:
+                self._a_call_is_wanted = False
+                answers = _tensors_of(answer)
+                if answers is not None:
+                    self._call_to_compare_with = (
+                        tuple(tensor.clone() for tensor in inputs),
+                        tuple(tensor.clone() for tensor in answers),
+                    )
+                self._a_call_was_kept.set()
+        return answer
+
+    def close(self) -> None:
+        """Stop a build under way and let the compiled form go."""
+        self._closed.set()
+        self._a_call_was_kept.set()
+        building = self._building
+        if building is not None and building.poll() is None:
+            building.kill()
+        self._compiled_form = None
+
+    def _weight_writes(self) -> int:
+        return sum(weight._version for weight in self._weights)
+
+    def _stay_on_pytorch(self, reason: str) -> None:
+        self._compiled_form = None
+        self._stays_on_pytorch_because = reason
+        log.info("model runs in PyTorch", model=self._name, because=reason)
+
+    def _become_compiled(self) -> None:
+        try:
+            compiler, compiler_module = self._compiler()
+            kept_form = self._cache_directory / f"{self._cache_key(compiler)}{compiler.SUFFIX}"
+            if not kept_form.is_file():
+                self._build(compiler_module, kept_form)
+            compiled_form = compiler.loaded(kept_form, self._input_forms)
+            self._compare_with_pytorch(compiled_form)
+        except _Closed:
+            return
+        except _StaysOnPyTorch as reason:
+            self._stay_on_pytorch(str(reason))
+            return
+        except Exception as error:
+            if not self._closed.is_set():
+                self._stay_on_pytorch(f"{type(error).__name__}: {error}")
+            return
+        self._compiled_form = compiled_form
+        # Closed since it was compared, so nothing calls it again.
+        if self._closed.is_set():
+            self._compiled_form = None
+            return
+        log.info("model runs compiled", model=self._name, compiler=compiler.NAME)
+
+    def _compiler(self) -> tuple[Any, str]:
+        device_types = {device.type for _, _, device in self._input_forms}
+        if self._model.training:
+            raise _StaysOnPyTorch("it is being trained")
+        if len(device_types) != 1:
+            raise _StaysOnPyTorch("its inputs are not all on one device")
+        (device_type,) = device_types
+        compiler_module = _COMPILER_BY_DEVICE_TYPE.get(device_type)
+        if compiler_module is None:
+            raise _StaysOnPyTorch(f"there is no compiler for {device_type} here")
+        compiler = import_module(compiler_module)
+        missing = compiler.missing_packages()
+        if missing:
+            raise _StaysOnPyTorch(f"{', '.join(missing)} is not installed")
+        return compiler, compiler_module
+
+    def _cache_key(self, compiler: Any) -> str:
+        """The name the compiled form is kept under, which changes with anything it is built
+        from: the model's code and weights, the inputs' shapes and types, the GPU and the
+        compiler."""
+        import torch
+
+        digest = hashlib.sha256()
+        digest.update(
+            json.dumps(
+                [
+                    torch.__version__,
+                    compiler.built_for(),
+                    [[list(shape), str(dtype)] for shape, dtype, _ in self._input_forms],
+                    repr(self._model),
+                ]
+            ).encode()
+        )
+        for module_class in sorted(
+            {type(module) for module in self._model.modules()},
+            key=lambda module_class: f"{module_class.__module__}.{module_class.__qualname__}",
+        ):
+            digest.update(_source_of(module_class).encode())
+        for weight_name, weight in self._model.state_dict().items():
+            if self._closed.is_set():
+                raise _Closed
+            digest.update(f"{weight_name} {tuple(weight.shape)} {weight.dtype}".encode())
+            as_bytes = weight.detach().cpu().contiguous().reshape(-1).view(torch.uint8)
+            digest.update(as_bytes.numpy())
+        plain_name = "".join(c if c.isalnum() else "-" for c in self._name.lower()).strip("-")
+        return f"{plain_name}-{digest.hexdigest()[:24]}"
+
+    def _build(self, compiler_module: str, kept_form: Path) -> None:
+        """Build the compiled form into `kept_form` in a process of its own, so no frame of the
+        node waits for it, reported on the node as it goes."""
+        import torch
+
+        work = f"Compiling {self._name}"
+        self._ctx.report_background_work(work)
+        self._cache_directory.mkdir(parents=True, exist_ok=True)
+        try:
+            with tempfile.TemporaryDirectory(
+                dir=self._cache_directory, prefix="building-"
+            ) as directory:
+                try:
+                    torch.save((self._model, self._example_inputs), Path(directory) / "model.pt")
+                except Exception as error:
+                    raise _StaysOnPyTorch(
+                        f"it can't be handed to another process: {error}"
+                    ) from error
+                self._run_the_build(work, compiler_module, Path(directory), kept_form)
+        except _Closed:
+            # The node may go on with another model, so this build no longer shows on it.
+            self._ctx.report_background_work_done(work)
+            raise
+        except Exception as error:
+            self._ctx.report_background_work_failed(work, str(error) or type(error).__name__)
+            raise
+        self._ctx.report_background_work_done(work)
+
+    def _run_the_build(
+        self, work: str, compiler_module: str, directory: Path, kept_form: Path
+    ) -> None:
+        # Its input stays open for as long as this process lives, and the build stops when it
+        # closes, so none outlives the node, however the node ends.
+        library_words = directory / "stderr"
+        with open(library_words, "wb") as library_words_written:
+            building = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    f"{__package__}._compiled_model_build_process",
+                    compiler_module,
+                    str(directory),
+                    str(kept_form),
+                ],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=library_words_written,
+                text=True,
+                env={
+                    **os.environ,
+                    "PYTHONPATH": os.pathsep.join(entry for entry in sys.path if entry),
+                },
+            )
+        self._building = building
+        failed_because = None
+        with building:
+            if self._closed.is_set():
+                building.kill()
+            assert building.stdout is not None
+            for line in building.stdout:
+                told = json.loads(line)
+                if "share_done" in told:
+                    self._ctx.report_background_work(work, share_done=told["share_done"])
+                else:
+                    failed_because = told["failed_because"]
+        if self._closed.is_set():
+            raise _Closed
+        if failed_because is not None:
+            raise _StaysOnPyTorch(failed_because)
+        if building.returncode != 0:
+            last_words = library_words.read_text(errors="replace")[-500:].strip()
+            raise _StaysOnPyTorch(
+                f"its build ended with exit code {building.returncode}: {last_words}"
+            )
+
+    def _compare_with_pytorch(self, compiled_form: Any) -> None:
+        """Refuse a compiled form whose answer to one of the node's own inputs is not PyTorch's."""
+        self._a_call_is_wanted = True
+        self._a_call_was_kept.wait()
+        if self._closed.is_set():
+            raise _Closed
+        if self._call_to_compare_with is None:
+            raise _StaysOnPyTorch("it answers something other than a tensor or a tuple of them")
+        inputs, expected_answers = self._call_to_compare_with
+        self._call_to_compare_with = None
+        answers = compiled_form(inputs)
+        if [_form_of(answer) for answer in answers] != [_form_of(e) for e in expected_answers]:
+            raise _StaysOnPyTorch("its compiled form answers other shapes or types than PyTorch")
+        for answer, expected in zip(answers, expected_answers, strict=True):
+            if expected.numel() == 0:
+                continue
+            largest = float(expected.double().abs().max())
+            difference = float((answer.double() - expected.double()).abs().max())
+            # Written so that a difference that is no number is refused too.
+            if not difference <= self._largest_difference * largest:
+                raise _StaysOnPyTorch(
+                    f"its compiled answer lies {difference:.3g} from PyTorch's, whose largest "
+                    f"value is {largest:.3g}"
+                )
+
+
+def _form_of(tensor: Any) -> tuple[Any, Any, Any]:
+    return (tensor.shape, tensor.dtype, tensor.device)
+
+
+def _tensors_of(answer: Any) -> tuple[Any, ...] | None:
+    import torch
+
+    answers = answer if type(answer) in (tuple, list) else (answer,)
+    return tuple(answers) if all(isinstance(each, torch.Tensor) for each in answers) else None
+
+
+def _source_of(module_class: type) -> str:
+    try:
+        return inspect.getsource(module_class)
+    except (OSError, TypeError):
+        return module_class.__qualname__
