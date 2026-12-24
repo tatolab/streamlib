@@ -9,8 +9,10 @@ use std::path::Path;
 use std::time::Duration;
 
 #[cfg(windows)]
+use streamlib_runtime_client_contract::local_api_wire_contract::MCP_STDIO_END_OF_INPUT_BYTE_OVER_A_WINDOWS_NAMED_PIPE;
+#[cfg(windows)]
 use streamlib_runtime_client_contract::windows_named_pipe::{
-    EMPTY_WRITES_THAT_END_A_LOCAL_API_CLIENTS_INPUT, ERROR_EVERY_NAMED_PIPE_INSTANCE_IS_BUSY,
+    every_instance_of_the_named_pipe_is_busy, refuse_a_named_pipe_another_user_owns,
 };
 
 /// How long a connect waits for an instance of the local API's named pipe to come free.
@@ -34,11 +36,11 @@ pub(crate) type LocalApiStreamReadHalf = tokio::net::unix::OwnedReadHalf;
 pub(crate) type LocalApiStreamReadHalf = tokio::io::ReadHalf<LocalApiConnectedStream>;
 
 /// The writing half of a [`LocalApiConnectedStream`], which
-/// [`end_the_input_of_the_local_api`] ends.
+/// [`end_the_input_of_the_mcp_stdio_stream`] ends.
 #[cfg(unix)]
 pub(crate) type LocalApiStreamWriteHalf = tokio::net::unix::OwnedWriteHalf;
 /// The writing half of a [`LocalApiConnectedStream`], which
-/// [`end_the_input_of_the_local_api`] ends.
+/// [`end_the_input_of_the_mcp_stdio_stream`] ends.
 #[cfg(windows)]
 pub(crate) type LocalApiStreamWriteHalf = tokio::io::WriteHalf<LocalApiConnectedStream>;
 
@@ -51,8 +53,8 @@ pub(crate) async fn connect_to_the_local_api(
 }
 
 /// Connect to the local API's named pipe at `local_api_socket_path`, waiting out the moment
-/// between one client and the next in which no instance of it is free. Must run inside a tokio
-/// runtime.
+/// between one client and the next in which no instance of it is free, and refusing a pipe another
+/// user serves. Must run inside a tokio runtime.
 #[cfg(windows)]
 pub(crate) async fn connect_to_the_local_api(
     local_api_socket_path: &Path,
@@ -61,38 +63,39 @@ pub(crate) async fn connect_to_the_local_api(
     loop {
         match tokio::net::windows::named_pipe::ClientOptions::new().open(local_api_socket_path) {
             Err(failure)
-                if failure.raw_os_error() == Some(ERROR_EVERY_NAMED_PIPE_INSTANCE_IS_BUSY)
+                if every_instance_of_the_named_pipe_is_busy(&failure)
                     && tokio::time::Instant::now() < give_up_at =>
             {
                 tokio::time::sleep(PAUSE_BETWEEN_TRIES_FOR_A_FREE_PIPE_INSTANCE).await;
             }
-            connected => return connected,
+            Err(failure) => return Err(failure),
+            Ok(connected) => {
+                refuse_a_named_pipe_another_user_owns(&connected)?;
+                return Ok(connected);
+            }
         }
     }
 }
 
 /// Tell the runtime this client writes nothing more, while its answers are still read.
 #[cfg(unix)]
-pub(crate) async fn end_the_input_of_the_local_api(
+pub(crate) async fn end_the_input_of_the_mcp_stdio_stream(
     local_api_stream_write_half: LocalApiStreamWriteHalf,
 ) -> io::Result<()> {
     drop(local_api_stream_write_half);
     Ok(())
 }
 
-/// Tell the runtime this client writes nothing more, while its answers are still read. A named
-/// pipe has no half-close, so a run of empty writes says it.
+/// Tell the runtime this client writes nothing more, while its answers are still read.
 #[cfg(windows)]
-pub(crate) async fn end_the_input_of_the_local_api(
+pub(crate) async fn end_the_input_of_the_mcp_stdio_stream(
     mut local_api_stream_write_half: LocalApiStreamWriteHalf,
 ) -> io::Result<()> {
     use tokio::io::AsyncWriteExt as _;
 
-    for _ in 0..EMPTY_WRITES_THAT_END_A_LOCAL_API_CLIENTS_INPUT {
-        let _nothing_written = local_api_stream_write_half.write(&[]).await?;
-        local_api_stream_write_half.flush().await?;
-    }
-    Ok(())
+    local_api_stream_write_half
+        .write_all(&[MCP_STDIO_END_OF_INPUT_BYTE_OVER_A_WINDOWS_NAMED_PIPE])
+        .await
 }
 
 /// Split `local_api_stream` into halves each owned by its own copy loop.

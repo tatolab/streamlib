@@ -9,7 +9,7 @@ mod local_api_named_pipe_stream;
 use std::io;
 use std::os::windows::io::{IntoRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use streamlib::sdk::error::{Error, Result};
 use streamlib_runtime_client_contract::windows_named_pipe::{
@@ -24,6 +24,11 @@ use local_api_named_pipe_stream::LocalApiNamedPipeStream;
 /// How long the listener waits before it creates a pipe instance again after Windows refused one.
 const WAIT_AFTER_A_REFUSED_PIPE_INSTANCE: Duration = Duration::from_secs(1);
 
+/// How long a bind waits for a pipe's name to come free: a client of a runtime that has ended keeps
+/// the name until it closes its end.
+const LONGEST_WAIT_FOR_THE_PIPE_NAME: Duration = Duration::from_secs(3);
+const PAUSE_BETWEEN_TRIES_FOR_THE_PIPE_NAME: Duration = Duration::from_millis(20);
+
 /// The local API's named pipe, created and not yet served. Dropping it closes the pipe.
 #[derive(Debug)]
 pub(crate) struct LocalApiSocketBoundAndNotYetServed {
@@ -36,25 +41,46 @@ pub(crate) struct LocalApiSocketBoundAndNotYetServed {
 pub(crate) fn bind_local_api_socket(
     local_api_pipe_path: &Path,
 ) -> Result<LocalApiSocketBoundAndNotYetServed> {
-    let first_pipe_instance =
-        create_a_named_pipe_only_this_user_opens(local_api_pipe_path, NamedPipeInstance::TheFirst)
-            .map_err(|create_failure| {
-                let why_not = if create_failure.kind() == io::ErrorKind::PermissionDenied {
-                    "another process already serves it. Stop that process, then start this \
-                     runtime again"
-                        .to_owned()
-                } else {
-                    create_failure.to_string()
-                };
-                Error::Runtime(format!(
-                    "Failed to create the local API's named pipe {}: {why_not}",
-                    local_api_pipe_path.display()
-                ))
-            })?;
+    let first_pipe_instance = create_the_first_pipe_instance_once_its_name_is_free(
+        local_api_pipe_path,
+    )
+    .map_err(|create_failure| {
+        let why_not = if create_failure.kind() == io::ErrorKind::PermissionDenied {
+            "another process already serves it, or is still connected to a runtime that \
+                     has ended. Stop that process, then start this runtime again"
+                .to_owned()
+        } else {
+            create_failure.to_string()
+        };
+        Error::Runtime(format!(
+            "Failed to create the local API's named pipe {}: {why_not}",
+            local_api_pipe_path.display()
+        ))
+    })?;
     Ok(LocalApiSocketBoundAndNotYetServed {
         first_pipe_instance,
         local_api_pipe_path: local_api_pipe_path.to_path_buf(),
     })
+}
+
+fn create_the_first_pipe_instance_once_its_name_is_free(
+    local_api_pipe_path: &Path,
+) -> io::Result<OwnedHandle> {
+    let gives_up_at = Instant::now() + LONGEST_WAIT_FOR_THE_PIPE_NAME;
+    loop {
+        match create_a_named_pipe_only_this_user_opens(
+            local_api_pipe_path,
+            NamedPipeInstance::TheFirst,
+        ) {
+            Err(failure)
+                if failure.kind() == io::ErrorKind::PermissionDenied
+                    && Instant::now() < gives_up_at =>
+            {
+                std::thread::sleep(PAUSE_BETWEEN_TRIES_FOR_THE_PIPE_NAME);
+            }
+            created => return created,
+        }
+    }
 }
 
 impl LocalApiSocketBoundAndNotYetServed {

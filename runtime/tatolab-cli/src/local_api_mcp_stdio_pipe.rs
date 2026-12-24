@@ -15,7 +15,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::TatolabCommandFailure;
 use crate::local_api_connected_stream::{
-    LocalApiStreamReadHalf, LocalApiStreamWriteHalf, end_the_input_of_the_local_api,
+    LocalApiStreamReadHalf, LocalApiStreamWriteHalf, end_the_input_of_the_mcp_stdio_stream,
     split_the_local_api_stream,
 };
 use crate::local_api_connection::tokio_runtime_for_a_local_api_connection;
@@ -212,10 +212,9 @@ async fn copy_mcp_host_input_to_the_runtime(
 ) -> McpHostInputCopyEnding {
     let copy_ending =
         copy_mcp_host_input_until_it_ends(mcp_host_input, &mut local_api_stream_write_half).await;
-    match end_the_input_of_the_local_api(local_api_stream_write_half).await {
-        Ok(()) => copy_ending,
-        Err(_runtime_closed_its_side) => McpHostInputCopyEnding::RuntimeStoppedTakingBytes,
-    }
+    // It fails once the runtime has closed its side, which the copy the other way reports.
+    let _input_ended = end_the_input_of_the_mcp_stdio_stream(local_api_stream_write_half).await;
+    copy_ending
 }
 
 async fn copy_mcp_host_input_until_it_ends(

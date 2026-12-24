@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_PIPE_CONNECTED, WAIT_OBJECT_0,
+    ERROR_ACCESS_DENIED, ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_PIPE_CONNECTED,
+    ERROR_PIPE_NOT_CONNECTED, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Storage::FileSystem::{ReadFile, SECURITY_IDENTIFICATION};
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
@@ -22,8 +23,8 @@ use windows_sys::core::BOOL;
 
 use super::{MachineRuntimeLock, MachineRuntimeLockHolder, MachineRuntimeLockRefusal};
 use crate::windows_named_pipe::{
-    ERROR_EVERY_NAMED_PIPE_INSTANCE_IS_BUSY,
-    create_the_only_instance_of_a_named_pipe_everyone_may_read, owner_of_the_named_pipe,
+    create_the_only_instance_of_a_named_pipe_everyone_may_read,
+    every_instance_of_the_named_pipe_is_busy, owner_of_the_named_pipe,
     process_id_serving_the_named_pipe,
 };
 
@@ -275,8 +276,9 @@ impl MachineRuntimeLockLocation {
 pub(super) fn take_the_machine_runtime_lock_at(
     location: &MachineRuntimeLockLocation,
 ) -> Result<MachineRuntimeLock, MachineRuntimeLockRefusal> {
-    // A second attempt covers a holder that exited between the refused create and the probe.
-    for _attempt in 0..2 {
+    // A pipe keeps its name after its holder exits, until the last prober still connected leaves.
+    let gives_up_at = Instant::now() + LONGEST_A_PROBE_WAITS_ITS_TURN;
+    loop {
         match create_the_only_instance_of_a_named_pipe_everyone_may_read(&location.named_pipe_path)
         {
             Ok(pipe) => {
@@ -292,14 +294,23 @@ pub(super) fn take_the_machine_runtime_lock_at(
         if let Some(holder) = holder_of_the_machine_runtime_lock_at(location)? {
             return Err(MachineRuntimeLockRefusal::HeldByAnotherRuntime { holder });
         }
+        if Instant::now() >= gives_up_at {
+            return Err(location.held_by_a_process_that_does_not_answer());
+        }
+        std::thread::sleep(WAIT_BEFORE_ASKING_FOR_A_TURN_AGAIN);
     }
-    Err(location.held_by_a_process_that_does_not_answer())
 }
 
 /// Windows refuses a pipe's first instance as access denied while another process has the name.
 fn says_the_pipe_is_another_processes(failure: &io::Error) -> bool {
     failure.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32)
-        || failure.raw_os_error() == Some(ERROR_EVERY_NAMED_PIPE_INSTANCE_IS_BUSY)
+        || every_instance_of_the_named_pipe_is_busy(failure)
+}
+
+/// Whether asking a connected pipe who serves it failed because its server has let it go.
+fn says_the_holder_let_the_prober_go(failure: &io::Error) -> bool {
+    failure.kind() == io::ErrorKind::BrokenPipe
+        || failure.raw_os_error() == Some(ERROR_PIPE_NOT_CONNECTED as i32)
 }
 
 pub(super) fn holder_of_the_machine_runtime_lock_at(
@@ -313,22 +324,19 @@ pub(super) fn holder_of_the_machine_runtime_lock_at(
             .security_qos_flags(SECURITY_IDENTIFICATION)
             .open(&location.named_pipe_path);
         match opened {
-            Ok(connected_prober) => {
-                return holder_serving(&connected_prober)
-                    .map(Some)
-                    .map_err(|source| location.could_not_be_taken(source));
-            }
+            Ok(connected_prober) => match holder_serving(&connected_prober) {
+                Ok(holder) => return Ok(Some(holder)),
+                Err(failure) if says_the_holder_let_the_prober_go(&failure) => {}
+                Err(failure) => return Err(location.could_not_be_taken(failure)),
+            },
             Err(failure) if failure.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(failure)
-                if failure.raw_os_error() == Some(ERROR_EVERY_NAMED_PIPE_INSTANCE_IS_BUSY) =>
-            {
-                if Instant::now() >= gives_up_at {
-                    return Err(location.held_by_a_process_that_does_not_answer());
-                }
-                std::thread::sleep(WAIT_BEFORE_ASKING_FOR_A_TURN_AGAIN);
-            }
+            Err(failure) if every_instance_of_the_named_pipe_is_busy(&failure) => {}
             Err(failure) => return Err(location.could_not_be_taken(failure)),
         }
+        if Instant::now() >= gives_up_at {
+            return Err(location.held_by_a_process_that_does_not_answer());
+        }
+        std::thread::sleep(WAIT_BEFORE_ASKING_FOR_A_TURN_AGAIN);
     }
 }
 

@@ -306,6 +306,39 @@ fn tatolab_mcp_carries_a_request_and_its_answer_and_ends_with_its_input() {
 }
 
 #[test]
+fn tatolab_mcp_ends_when_its_input_ends_right_behind_a_long_request() {
+    let serving = TatolabdServingAMachineOfItsOwn::start();
+    let mut mcp = serving
+        .machine
+        .tatolab_command(&["mcp"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("tatolab mcp starts");
+    let answers = lines_read_in_the_background(mcp.stdout.take().expect("its standard output"));
+    let initialize = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": { "name": "w".repeat(20 * 1024), "version": "0" },
+        },
+    });
+    {
+        let mut requests = mcp.stdin.take().expect("its standard input");
+        writeln!(requests, "{initialize}").expect("the request is written");
+    }
+
+    wait_for_a_line_containing(&answers, "serverInfo");
+    let exit_status = exit_status_of(&mut mcp);
+    assert!(
+        exit_status.success(),
+        "tatolab mcp exited with {exit_status}"
+    );
+}
+
+#[test]
 fn a_second_runtime_is_refused_naming_the_process_that_holds_the_machine() {
     let serving = TatolabdServingAMachineOfItsOwn::start();
 

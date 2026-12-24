@@ -25,6 +25,7 @@ use rmcp::service::ServerInitializeError;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     MCP_STDIO_UPGRADE_PROTOCOL_TOKEN, MCP_STDIO_UPGRADE_REQUEST_TARGET,
 };
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_util::sync::CancellationToken;
 
 use crate::mcp::LocalApiMcpServerHandler;
@@ -64,9 +65,15 @@ async fn answer_the_mcp_stdio_upgrade(
     tokio::spawn(async move {
         match pending_upgrade.await {
             Ok(upgraded) => {
+                let upgraded_stream = TokioIo::new(upgraded);
+                #[cfg(windows)]
+                let upgraded_stream =
+                    crate::mcp_stdio_stream_ended_by_a_byte::McpStdioStreamEndedByAByte::over(
+                        upgraded_stream,
+                    );
                 serve_local_api_mcp_over_the_upgraded_stream(
                     handler,
-                    TokioIo::new(upgraded),
+                    upgraded_stream,
                     local_api_stopping_token,
                 )
                 .await;
@@ -119,7 +126,7 @@ pub(crate) fn header_lists_token(
 /// Serve one upgraded connection until it closes or the local API stops.
 async fn serve_local_api_mcp_over_the_upgraded_stream(
     handler: LocalApiMcpServerHandler,
-    upgraded_stream: TokioIo<hyper::upgrade::Upgraded>,
+    upgraded_stream: impl AsyncRead + AsyncWrite + Send + Unpin + 'static,
     local_api_stopping_token: CancellationToken,
 ) {
     let handler_for_this_connection = handler.for_one_mcp_stdio_connection();

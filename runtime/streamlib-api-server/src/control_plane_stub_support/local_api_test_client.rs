@@ -40,13 +40,15 @@ pub(crate) async fn connect_to_the_local_api_at(
     }
     #[cfg(windows)]
     {
-        use streamlib_runtime_client_contract::windows_named_pipe::ERROR_EVERY_NAMED_PIPE_INSTANCE_IS_BUSY;
+        use streamlib_runtime_client_contract::windows_named_pipe::every_instance_of_the_named_pipe_is_busy;
 
+        let give_up_at = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             match tokio::net::windows::named_pipe::ClientOptions::new().open(local_api_socket_path)
             {
                 Err(failure)
-                    if failure.raw_os_error() == Some(ERROR_EVERY_NAMED_PIPE_INSTANCE_IS_BUSY) =>
+                    if every_instance_of_the_named_pipe_is_busy(&failure)
+                        && tokio::time::Instant::now() < give_up_at =>
                 {
                     tokio::time::sleep(std::time::Duration::from_millis(5)).await;
                 }
@@ -56,15 +58,15 @@ pub(crate) async fn connect_to_the_local_api_at(
     }
 }
 
-/// End what the client writes on `write_half`, as `tatolab mcp` does once its stdin ends.
+/// End what the client writes on the upgraded MCP stdio stream `write_half`, as `tatolab mcp` does once its stdin ends.
 pub(crate) async fn end_the_clients_input(write_half: &mut LocalApiTestClientWriteHalf) {
     use tokio::io::AsyncWriteExt as _;
 
     #[cfg(unix)]
     write_half.shutdown().await.unwrap();
     #[cfg(windows)]
-    for _ in 0..streamlib_runtime_client_contract::windows_named_pipe::EMPTY_WRITES_THAT_END_A_LOCAL_API_CLIENTS_INPUT
-    {
-        assert_eq!(write_half.write(&[]).await.unwrap(), 0);
-    }
+    write_half
+        .write_all(&[streamlib_runtime_client_contract::local_api_wire_contract::MCP_STDIO_END_OF_INPUT_BYTE_OVER_A_WINDOWS_NAMED_PIPE])
+        .await
+        .unwrap();
 }

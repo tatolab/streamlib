@@ -72,12 +72,14 @@ pub(crate) fn something_answers_at(local_api_socket_path: &Path) -> bool {
     std::os::unix::net::UnixStream::connect(local_api_socket_path).is_ok()
 }
 
-/// Whether a process serves the named pipe `local_api_socket_path`, one busy with other clients
-/// included.
+/// Whether a process of this user serves the named pipe `local_api_socket_path`. One busy with
+/// other clients counts, whoever it runs as; a connect tells.
 #[cfg(windows)]
 pub(crate) fn something_answers_at(local_api_socket_path: &Path) -> bool {
     use std::os::windows::fs::OpenOptionsExt as _;
-    use streamlib_runtime_client_contract::windows_named_pipe::ERROR_EVERY_NAMED_PIPE_INSTANCE_IS_BUSY;
+    use streamlib_runtime_client_contract::windows_named_pipe::{
+        every_instance_of_the_named_pipe_is_busy, refuse_a_named_pipe_another_user_owns,
+    };
     use windows_sys::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
 
     match std::fs::OpenOptions::new()
@@ -86,8 +88,8 @@ pub(crate) fn something_answers_at(local_api_socket_path: &Path) -> bool {
         .security_qos_flags(SECURITY_IDENTIFICATION)
         .open(local_api_socket_path)
     {
-        Ok(_connected) => true,
-        Err(failure) => failure.raw_os_error() == Some(ERROR_EVERY_NAMED_PIPE_INSTANCE_IS_BUSY),
+        Ok(connected) => refuse_a_named_pipe_another_user_owns(&connected).is_ok(),
+        Err(failure) => every_instance_of_the_named_pipe_is_busy(&failure),
     }
 }
 

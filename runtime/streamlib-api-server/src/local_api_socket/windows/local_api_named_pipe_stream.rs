@@ -7,23 +7,25 @@ use std::io;
 use std::pin::Pin;
 use std::task::{Context, Poll, ready};
 
-use streamlib_runtime_client_contract::windows_named_pipe::EMPTY_WRITES_THAT_END_A_LOCAL_API_CLIENTS_INPUT;
+use streamlib_runtime_client_contract::windows_named_pipe::is_the_named_pipe_closed_and_drained;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::windows::named_pipe::NamedPipeServer;
 
-/// The served end of one client's connection, whose input ends once the client has closed its end
-/// or written nothing [`EMPTY_WRITES_THAT_END_A_LOCAL_API_CLIENTS_INPUT`] times in a row.
+/// The served end of one client's connection, whose input ends once the client has closed its end.
+///
+/// A client's write of no bytes, such as Node.js makes at the end of an HTTP request, can reach the
+/// server as a read of none, which is not that end.
 #[derive(Debug)]
 pub(super) struct LocalApiNamedPipeStream {
     pipe_instance: NamedPipeServer,
-    empty_reads_in_a_row: usize,
+    has_the_client_closed_its_end: bool,
 }
 
 impl LocalApiNamedPipeStream {
     pub(super) fn over(pipe_instance: NamedPipeServer) -> Self {
         Self {
             pipe_instance,
-            empty_reads_in_a_row: 0,
+            has_the_client_closed_its_end: false,
         }
     }
 }
@@ -38,16 +40,15 @@ impl AsyncRead for LocalApiNamedPipeStream {
             return Poll::Ready(Ok(()));
         }
         let bytes_read_before = read_into.filled().len();
-        // A closed pipe reads as empty every time, so it reaches the count at once.
-        while self.empty_reads_in_a_row < EMPTY_WRITES_THAT_END_A_LOCAL_API_CLIENTS_INPUT {
+        loop {
             ready!(Pin::new(&mut self.pipe_instance).poll_read(context, read_into))?;
-            if read_into.filled().len() > bytes_read_before {
-                self.empty_reads_in_a_row = 0;
+            if read_into.filled().len() > bytes_read_before || self.has_the_client_closed_its_end {
                 return Poll::Ready(Ok(()));
             }
-            self.empty_reads_in_a_row += 1;
+            // One read more, because tokio may already have taken the client's last bytes.
+            self.has_the_client_closed_its_end =
+                is_the_named_pipe_closed_and_drained(&self.pipe_instance);
         }
-        Poll::Ready(Ok(()))
     }
 }
 

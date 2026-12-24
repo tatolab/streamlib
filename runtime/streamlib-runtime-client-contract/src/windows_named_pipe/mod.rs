@@ -1,15 +1,15 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The Windows named pipes a runtime serves, and how the local API's pipe carries the end of its
-//! client's input.
+//! The Windows named pipes a runtime serves, and how a client tells that its own user's runtime is
+//! the one serving.
 
 use std::fs::File;
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 
-use windows_sys::Win32::Foundation::{ERROR_SUCCESS, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{ERROR_PIPE_BUSY, ERROR_SUCCESS, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
 use windows_sys::Win32::Security::{
     LookupAccountSidW, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
@@ -19,23 +19,13 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 use windows_sys::Win32::System::Pipes::{
     CreateNamedPipeW, GetNamedPipeServerProcessId, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
-    PIPE_TYPE_MESSAGE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+    PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, PeekNamedPipe,
 };
 
 use crate::windows_user::{
     MemoryWindowsAllocated, SecurityDescriptorOwnedByThisUser, nul_terminated_utf16,
-    security_identifier_as_text,
+    security_identifier_as_text, this_users_security_identifier,
 };
-
-/// How many writes of no bytes in a row end a client's input on the local API's named pipe.
-///
-/// A named pipe has no half-close. One empty write alone ends nothing, because Node.js makes one
-/// at the end of an HTTP request.
-pub const EMPTY_WRITES_THAT_END_A_LOCAL_API_CLIENTS_INPUT: usize = 2;
-
-/// What opening a named pipe answers while every instance of it serves another client.
-pub const ERROR_EVERY_NAMED_PIPE_INSTANCE_IS_BUSY: i32 =
-    windows_sys::Win32::Foundation::ERROR_PIPE_BUSY as i32;
 
 /// The bytes Windows holds each way for a reader that has not taken them yet.
 const NAMED_PIPE_BUFFER_BYTES: u32 = 64 * 1024;
@@ -51,9 +41,6 @@ pub enum NamedPipeInstance {
 
 /// Create an instance of the named pipe `path` for overlapped use, which only this user, SYSTEM
 /// and Administrators can open, and none of them from another machine.
-///
-/// Its bytes are read as a stream, and it is a message pipe so a write of no bytes reaches the
-/// reader.
 pub fn create_a_named_pipe_only_this_user_opens(
     path: &Path,
     instance: NamedPipeInstance,
@@ -105,7 +92,7 @@ fn create_a_named_pipe(
         CreateNamedPipeW(
             path.as_ptr(),
             PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | first_instance_flag,
-            PIPE_TYPE_MESSAGE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             most_instances,
             NAMED_PIPE_BUFFER_BYTES,
             NAMED_PIPE_BUFFER_BYTES,
@@ -118,6 +105,60 @@ fn create_a_named_pipe(
     }
     // SAFETY: the call above just opened this handle and nothing else holds it.
     Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
+}
+
+/// Whether opening a named pipe failed with `open_failure` because every instance of it serves
+/// another client.
+pub fn every_instance_of_the_named_pipe_is_busy(open_failure: &io::Error) -> bool {
+    open_failure.raw_os_error() == Some(ERROR_PIPE_BUSY as i32)
+}
+
+/// Whether the other end of `pipe` is closed and none of its bytes are left to read.
+pub fn is_the_named_pipe_closed_and_drained(pipe: &impl AsRawHandle) -> bool {
+    // SAFETY: the handle is an open pipe, and every out-pointer may be null.
+    let peeked = unsafe {
+        PeekNamedPipe(
+            pipe.as_raw_handle(),
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    peeked == 0
+}
+
+/// Refuse the pipe `connected_client` is connected to unless this process's own user owns it.
+///
+/// Any account can serve a pipe under a runtime's name while no runtime does, so a client calls
+/// this before it writes anything.
+pub fn refuse_a_named_pipe_another_user_owns(
+    connected_client: &impl AsRawHandle,
+) -> io::Result<()> {
+    refuse_an_owner_other_than(
+        this_users_security_identifier()?,
+        &owner_of_the_named_pipe(connected_client)?,
+    )
+}
+
+fn refuse_an_owner_other_than(
+    this_users_security_identifier: &str,
+    owner: &NamedPipeOwner,
+) -> io::Result<()> {
+    if owner.security_identifier == this_users_security_identifier {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        format!(
+            "it is served by another user, {}",
+            owner
+                .account_name
+                .as_deref()
+                .unwrap_or(&owner.security_identifier)
+        ),
+    ))
 }
 
 /// The process serving the pipe `connected_client` is connected to, as Windows names it.
@@ -141,7 +182,9 @@ pub(crate) struct NamedPipeOwner {
 
 /// Who owns the pipe `connected_client` is connected to. Windows lets a process name no owner but
 /// its own user or a group it belongs to.
-pub(crate) fn owner_of_the_named_pipe(connected_client: &File) -> io::Result<NamedPipeOwner> {
+pub(crate) fn owner_of_the_named_pipe(
+    connected_client: &impl AsRawHandle,
+) -> io::Result<NamedPipeOwner> {
     let mut owner: PSID = std::ptr::null_mut();
     let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
     // SAFETY: the handle is an open pipe client; `owner` receives a pointer into `descriptor`,

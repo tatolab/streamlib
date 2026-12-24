@@ -1,12 +1,13 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::*;
 use crate::control_plane_stub_support::{
     LocalApiServedOnAFreshSocket, LocalApiTestClientStream, connect_to_the_local_api_at,
-    end_the_clients_input,
+    local_api_socket_path_of_the_test_in,
 };
 use crate::handlers::router_surface_tests::a_control_plane_router_stub_runtime;
 
@@ -79,26 +80,67 @@ async fn one_empty_write_leaves_the_connection_open() {
 }
 
 #[tokio::test]
-async fn a_client_that_ends_its_input_reads_the_end_of_the_answers() {
+async fn a_request_larger_than_one_read_with_an_empty_write_behind_it_arrives_whole() {
     let served = serve_the_stub_router_on_a_fresh_pipe();
     let mut client = connect_to_the_local_api_at(&served.local_api_socket_path)
         .await
         .unwrap();
-    client.write_all(HEALTH_REQUEST).await.unwrap();
-    read_the_health_answer(&mut client).await;
-    let (mut answers, mut requests) = tokio::io::split(client);
-    end_the_clients_input(&mut requests).await;
+    let request = format!(
+        "GET /health HTTP/1.1\r\nHost: localhost\r\nX-Padding: {}\r\n\r\n",
+        "x".repeat(12 * 1024)
+    );
 
-    let mut left_to_read = Vec::new();
-    // A pipe whose server closed it ends the read with an error on some reads and none on others.
-    let _the_pipe_ended = tokio::time::timeout(
+    for _ in 0..3 {
+        client.write_all(request.as_bytes()).await.unwrap();
+        assert_eq!(client.write(&[]).await.unwrap(), 0);
+        read_the_health_answer(&mut client).await;
+    }
+}
+
+#[tokio::test]
+async fn a_stream_reads_a_departed_clients_last_bytes_then_its_end() {
+    let directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let path = local_api_socket_path_of_the_test_in(directory.path());
+    let pipe_instance = adopt_the_pipe_instance(
+        create_a_named_pipe_only_this_user_opens(&path, NamedPipeInstance::TheFirst).unwrap(),
+    )
+    .unwrap();
+    {
+        let mut client = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        std::io::Write::write_all(&mut client, b"last").unwrap();
+    }
+    let _the_client_already_left = pipe_instance.connect().await;
+
+    let mut read = Vec::new();
+    tokio::time::timeout(
         Duration::from_secs(5),
-        answers.read_to_end(&mut left_to_read),
+        LocalApiNamedPipeStream::over(pipe_instance).read_to_end(&mut read),
     )
     .await
-    .expect("the server closes the connection once the client's input ended");
+    .expect("the stream ends once the client has left")
+    .unwrap();
 
-    assert_eq!(left_to_read, b"");
+    assert_eq!(read, b"last");
+}
+
+#[tokio::test]
+async fn a_bind_waits_for_a_client_of_an_ended_runtime_to_leave() {
+    let mut served = serve_the_stub_router_on_a_fresh_pipe();
+    let held_connection = connect_to_the_local_api_at(&served.local_api_socket_path)
+        .await
+        .unwrap();
+    served.stop_serving();
+    let leaving = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        drop(held_connection);
+    });
+
+    drop(bind_local_api_socket(&served.local_api_socket_path).unwrap());
+    leaving.join().unwrap();
 }
 
 #[tokio::test]
