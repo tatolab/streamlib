@@ -157,6 +157,11 @@ pub const MCP_STDIO_UPGRADE_REQUEST_TARGET: &str = "/mcp/stdio";
 /// case-insensitively.
 pub const MCP_STDIO_UPGRADE_PROTOCOL_TOKEN: &str = "mcp-stdio";
 
+/// The byte that ends a client's input on an upgraded [`MCP_STDIO_UPGRADE_REQUEST_TARGET`] stream
+/// over a Windows named pipe, which cannot be closed in one direction: ASCII's end of
+/// transmission, which JSON never carries unescaped.
+pub const MCP_STDIO_END_OF_INPUT_BYTE_OVER_A_WINDOWS_NAMED_PIPE: u8 = 0x04;
+
 /// The route each control operation is served on as one JSON-RPC 2.0 request per HTTP `POST`.
 pub const CONTROL_JSON_RPC_ROUTE_PATH: &str = "/control";
 

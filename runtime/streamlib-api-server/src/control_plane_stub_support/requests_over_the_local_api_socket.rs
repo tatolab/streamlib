@@ -6,7 +6,7 @@
 /// Send `request_head` over `stream` and read the response head back, byte by
 /// byte so nothing an upgraded protocol streams after it is consumed.
 pub(crate) async fn response_head_over_the_socket(
-    stream: &mut ::tokio::net::UnixStream,
+    stream: &mut super::LocalApiTestClientStream,
     request_head: &str,
 ) -> String {
     use ::tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -29,7 +29,7 @@ pub(crate) async fn http_post_over_the_local_api_socket(
     request_target: &str,
     request_body: &str,
 ) -> (String, String) {
-    let mut connection = tokio::net::UnixStream::connect(local_api_socket_path)
+    let mut connection = super::connect_to_the_local_api_at(local_api_socket_path)
         .await
         .expect("the local API socket accepts a connection");
     ::tokio::io::AsyncWriteExt::write_all(

@@ -30,6 +30,10 @@ pub(crate) const SHARED_TEMPORARY_DIRECTORY_FOR_THE_FALLBACK: &str = "/tmp";
 #[cfg(windows)]
 const RUNTIME_FOLDER_INSIDE_THE_WINDOWS_TATOLAB_FOLDER: &str = "run";
 
+/// The local API's named pipe, before the fingerprint of the runtime directory it is for.
+#[cfg(windows)]
+const LOCAL_API_NAMED_PIPE_PATH_BEFORE_ITS_FINGERPRINT: &str = r"\\.\pipe\tatolab-local-api-";
+
 /// The folder the iceoryx2 domain keeps inside the runtime directory.
 const ICEORYX2_DOMAIN_FOLDER_INSIDE_THE_RUNTIME_DIRECTORY: &str = "iox2";
 
@@ -234,9 +238,22 @@ impl StreamlibRuntimeDirectory {
         Ok(surface_share_socket_paths)
     }
 
-    /// The Unix socket the machine's runtime serves its local API on, at a fixed path.
+    /// What the machine's runtime serves its local API on: a Unix socket at a fixed path in the
+    /// directory, and on Windows the named pipe
+    /// `\\.\pipe\tatolab-local-api-<fingerprint>`, whose fingerprint is the FNV-1a 64-bit hash of
+    /// the directory's path in UTF-8, as sixteen lowercase hexadecimal digits.
     pub fn local_api_socket_path(&self) -> PathBuf {
-        self.path.join("local-api.sock")
+        #[cfg(unix)]
+        {
+            self.path.join("local-api.sock")
+        }
+        #[cfg(windows)]
+        {
+            PathBuf::from(format!(
+                "{LOCAL_API_NAMED_PIPE_PATH_BEFORE_ITS_FINGERPRINT}{}",
+                crate::windows_named_pipe::name_fingerprint_of(&self.path)
+            ))
+        }
     }
 
     /// The directory each shared native service keeps its socket and pidfile in.

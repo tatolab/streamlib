@@ -18,9 +18,24 @@ fn every_live_file_the_runtime_keeps_sits_inside_the_one_directory() {
         directory.surface_share_socket_path("Rabc"),
         PathBuf::from("/tmp/streamlib-1000/surface-share-Rabc.sock")
     );
+    #[cfg(unix)]
     assert_eq!(
         directory.local_api_socket_path(),
         PathBuf::from("/tmp/streamlib-1000/local-api.sock")
+    );
+}
+
+/// The app names the pipe itself, so the name for a folder is part of the contract.
+#[cfg(windows)]
+#[test]
+fn the_local_apis_named_pipe_is_named_for_the_runtime_directory() {
+    let directory = StreamlibRuntimeDirectory::with_its_iceoryx2_domain_inside(PathBuf::from(
+        r"C:\Users\jonathan\AppData\Local\Tatolab\run",
+    ));
+
+    assert_eq!(
+        directory.local_api_socket_path(),
+        PathBuf::from(r"\\.\pipe\tatolab-local-api-bfb866834a5b9661")
     );
 }
 
