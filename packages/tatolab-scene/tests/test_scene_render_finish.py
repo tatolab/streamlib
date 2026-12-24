@@ -55,6 +55,7 @@ from tatolab.scene.scene_render_frame_passes import (
     VIDEO_LIGHT_BINDING,
 )
 from tatolab.scene.scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_FORMAT
+from tatolab.scene.scene_render_sharpening import SHARPENED_LIGHT_BINDING, SHARPENED_VIDEO_BINDING
 
 
 def finished_render(tmp_path: Path, anti_aliasing: bool = True, bloom: bool = True) -> "tuple[Any, Any]":
@@ -96,12 +97,16 @@ def test_the_finish_draws_between_the_color_pass_and_the_tone_map(tmp_path: Path
     assert resolved["bindings"][FINISH_HISTORY_BINDING] is not finished
     assert resolved["bindings"][FINISH_VIDEO_HISTORY_BINDING] is not finished_video
     (tone_map,) = tone_map_kernel.draws
-    assert tone_map["bindings"][HDR_COLOR_BINDING] is finished
+    (sharpened,) = sharpening.draws
+    assert sharpened["bindings"] == {SHARPENED_LIGHT_BINDING: finished, SHARPENED_VIDEO_BINDING: finished_video}
+    assert tone_map["bindings"][HDR_COLOR_BINDING] is sharpened["color_targets"][0]
     assert tone_map["bindings"][VIDEO_LIGHT_BINDING] is finished_video, "the video anti-aliased beside the light"
     assert tone_map["bindings"][SHOWN_AS_IT_ARRIVES_BINDING] is finished_video, "its share in alpha"
     assert struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])[20] == 1.0
 
-    assert downs[0].draws[0]["bindings"][BLOOM_SOURCE_BINDING] is finished, "bloom glows from the finished light"
+    assert downs[0].draws[0]["bindings"][BLOOM_SOURCE_BINDING] is sharpened["color_targets"][0], (
+        "bloom glows from the finished light"
+    )
     # Each level is the program's extent shifted right once more, as `ExtentOf(level + 1)` lays it.
     sizes = [(32, 16), (16, 8), (8, 4), (4, 2)]
     for level, down in enumerate(downs):

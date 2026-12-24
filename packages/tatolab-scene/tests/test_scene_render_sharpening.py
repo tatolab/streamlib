@@ -18,12 +18,12 @@ HARNESS = """
 THE_FUNCTIONS
 RWStructuredBuffer<float> given;
 RWStructuredBuffer<float> results;
-float3 grey(float light) { return seen(float3(light, light, light), 1.0); }
+float3 gray(float light) { return seen(float3(light, light, light), 1.0); }
 [numthreads(1, 1, 1)]
 void evaluate(uint3 id : SV_DispatchThreadID) {
     for (int at = 0; at < THE_COUNT; at++) {
-        float3 sharp = sharpened(grey(given[5 * at]), grey(given[5 * at + 1]), grey(given[5 * at + 2]),
-                                 grey(given[5 * at + 3]), grey(given[5 * at + 4]), THE_SHARPNESS);
+        float3 sharp = sharpened(gray(given[5 * at]), gray(given[5 * at + 1]), gray(given[5 * at + 2]),
+                                 gray(given[5 * at + 3]), gray(given[5 * at + 4]), THE_SHARPNESS);
         results[at] = unseen(sharp, 1.0).x;
     }
 }
@@ -47,7 +47,7 @@ int main() {
 
 
 def sharpened(cases: "list[tuple[float, float, float, float, float]]", scratch: Path) -> "list[float]":
-    """The grey light the shader leaves for each pixel and the four beside it, evaluated on the
+    """The gray light the shader leaves for each pixel and the four beside it, evaluated on the
     CPU at an exposure of 1."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
