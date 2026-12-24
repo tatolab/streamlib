@@ -21,6 +21,9 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::core::child_process_lifetime::{
+    SignalToAChildProcess, signal_the_process_group, the_process_group_this_process_is_in,
+};
 use crate::core::runtime::LoadedProjectTag;
 
 /// How many helper process groups can be registered at once.
@@ -36,8 +39,7 @@ const FREE_HELPER_PROCESS_GROUP_SLOT: u64 = 0;
 /// that would take the shell job the app runs in with it — `tatolab dev | tee
 /// log` included.
 fn is_a_registrable_helper_process_group_id(process_group_id: i32) -> bool {
-    // SAFETY: `getpgrp` takes no arguments and cannot fail.
-    process_group_id > 1 && process_group_id != unsafe { libc::getpgrp() }
+    process_group_id > 1 && process_group_id != the_process_group_this_process_is_in()
 }
 
 fn a_slot_holding(process_group_id: i32, project_tag: LoadedProjectTag) -> u64 {
@@ -130,9 +132,12 @@ fn kill_every_registered_helper_process_group_whose_slot(is_killed: impl Fn(u64)
         if slot_value == FREE_HELPER_PROCESS_GROUP_SLOT || !is_killed(slot_value) {
             continue;
         }
-        // SAFETY: a scalar syscall. The id was registered as a helper's own
-        // group and is taken out before that group's leader is reaped.
-        unsafe { libc::killpg(the_process_group_id_in(slot_value), libc::SIGKILL) };
+        // The id was registered as a helper's own group and is taken out before
+        // that group's leader is reaped.
+        signal_the_process_group(
+            the_process_group_id_in(slot_value) as u32,
+            SignalToAChildProcess::Kill,
+        );
         signaled += 1;
     }
     signaled

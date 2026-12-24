@@ -9,7 +9,6 @@ use super::{
     PublishedThroughAPool, parse_texture_format, parse_texture_usages, refuse_a_depth_mismatch,
     refuse_a_texture_kept_in_the_engine_the_acquire_cannot_take,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::TextureCrossProcessImportability;
 use crate::core::rhi::{
     PixelFormat, TextureFormat, TextureShape, TextureUsages, texture_usages_to_wire,

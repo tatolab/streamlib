@@ -7,7 +7,9 @@
 //! coordinator waits.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 use iceoryx2::port::listener::Listener;
 use iceoryx2::port::notifier::Notifier;
@@ -60,6 +62,7 @@ impl ProjectStepProgressNotifier {
 /// process of its project.
 pub(crate) struct ProjectStepProgressWait {
     listener: Listener<ipc_threadsafe::Service>,
+    #[cfg(unix)]
     file_descriptor: i32,
     /// Notifies for the engine's own nodes.
     notifier: ProjectStepProgressNotifier,
@@ -74,11 +77,13 @@ impl ProjectStepProgressWait {
         listener: Listener<ipc_threadsafe::Service>,
         notifier: ProjectStepProgressNotifier,
     ) -> Self {
+        #[cfg(unix)]
         // SAFETY: the descriptor is the listener's own, and is waited on only
         // through this value, which holds the listener.
         let file_descriptor = unsafe { listener.file_descriptor().native_handle() };
         Self {
             listener,
+            #[cfg(unix)]
             file_descriptor,
             notifier,
             the_coordinator_waits: AtomicBool::new(false),
@@ -110,6 +115,22 @@ impl ProjectStepProgressWait {
         }
     }
 
+    /// Wait on the listener itself, whose descriptor nothing else can wait on. The wake is taken
+    /// by the wait, which leaves nothing for the caller to take.
+    #[cfg(windows)]
+    fn wait_until_readable(&self, longest_wait: Duration) -> bool {
+        let mut woken = false;
+        if let Err(refusal) = self
+            .listener
+            .timed_wait(|_progress| woken = true, longest_wait)
+        {
+            tracing::warn!("the wait for a step's progress failed: {refusal:?}");
+            std::thread::sleep(longest_wait);
+        }
+        woken
+    }
+
+    #[cfg(unix)]
     fn wait_until_readable(&self, longest_wait: Duration) -> bool {
         let deadline = Instant::now() + longest_wait;
         loop {

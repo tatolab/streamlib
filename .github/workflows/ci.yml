@@ -593,13 +593,33 @@ jobs:
         with:
           shared-key: windows-2025
 
+      # The engine's build script compiles its shaders through the Slang
+      # compiler this stages under target/: on Windows, Slang's own release.
+      - name: Stage the Slang compiler
+        run: bash scripts/stage_slang_compiler_libraries.sh
+
       - name: Every crate Windows is ready for compiles and is lint-clean
         run: cargo run --locked -q -p xtask -- check-workspace-compiles-for-windows
+
+      - name: The runtime and the command line link, start and name their version
+        run: |
+          cargo build --locked -p tatolabd -p tatolab-cli
+          version="$(cargo metadata --locked --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "tatolabd") | .version' | tr -d '\r')"
+          tatolabd_version="$(target/debug/tatolabd.exe --version | tr -d '\r')"
+          tatolab_version="$(target/debug/tatolab.exe --version | tr -d '\r')"
+          printf '%s\n' "$tatolabd_version" "$tatolab_version"
+          grep -qF "tatolabd $version" <<< "$tatolabd_version"
+          grep -qxF "tatolab $version" <<< "$tatolab_version"
+          grep -qxF "runtime: not running" <<< "$tatolab_version"
 
       - name: The runtime's folders and files are private to their user
         run: |
           cargo test --locked -p streamlib-runtime-client-contract
           cargo test --locked -p streamlib-runtime-client-contract --features machine-directories-under-a-test-root
+
+      - name: A GPU pool's claims are shared through a file mapping
+        run: cargo test --locked -p streamlib-ipc-types
 
       - name: A project is read, written and linked to the core project
         run: cargo test --locked -p streamlib-project-repository

@@ -55,7 +55,6 @@ pub(crate) trait SurfaceShareRegistrationsByRuntime {
 }
 
 /// Why a checkout that waited for its surface's writes hands nothing out.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum RefusalOfACheckOutThatWaitedForItsWrites {
     /// The writes did not complete.

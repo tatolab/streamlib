@@ -26,7 +26,9 @@ use super::super::surface_bound_kernel_binding::{
 use super::geometry_buffers::{
     GeometryBoundForOneDraw, GeometryOfOneDrawNamed, resolve_and_check_the_geometry_of_one_draw,
 };
-use super::linux_and_macos::{graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind};
+use super::graphics_kernel_ops::{
+    graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind,
+};
 use super::target_of_one_draw::{TargetResolvedOnce, target_load_op, target_resolved_once};
 use super::uniform_buffer_patched_at::{patched_at_checked, patched_for_one_tick};
 use super::viewport_and_scissor_checked::why_a_viewport_and_scissor_are_refused;

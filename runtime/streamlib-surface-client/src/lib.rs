@@ -27,7 +27,15 @@
 //! bootstrap name, and validates each sender by the audit token the kernel
 //! appends.
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg_attr(
+    windows,
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "what importing a frame from another process uses, which has no Windows arm yet"
+    )
+)]
+
 mod check_out_answer;
 mod gpu_pool_claim_table_hand_over;
 mod published_frame_id_grammar;
@@ -63,7 +71,6 @@ pub fn resource_type_of_a_check_out(response: &serde_json::Value) -> &str {
         .unwrap_or("pixel_buffer")
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use check_out_answer::{
     SURFACE_SHARE_TEXTURE_IMAGE_USAGE_DEFAULT,
     SURFACE_SHARE_THE_PROCESS_ASKING_ACQUIRED_IT_TO_WRITE_FIELD,

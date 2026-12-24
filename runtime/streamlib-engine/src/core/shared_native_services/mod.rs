@@ -18,6 +18,7 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -266,6 +267,7 @@ impl SharedNativeServicesOfTheEngine {
         service_name: &str,
         no_longer_wanted: &AtomicBool,
     ) -> Result<SharedNativeServiceLease> {
+        refuse_a_shared_native_service_where_none_runs(service_name)?;
         let process_name = self.the_process_a_new_lease_of_the_service_goes_to(service_name);
         self.lease_the_process(&process_name, no_longer_wanted)
     }
@@ -642,8 +644,27 @@ fn further_process_state_directory(state_directory: &Path, process_number: usize
     state_directory.with_file_name(directory_name)
 }
 
+#[cfg(unix)]
 fn a_connect_on_the_socket_succeeds(endpoint_socket_path: &Path) -> bool {
     UnixStream::connect(endpoint_socket_path).is_ok()
+}
+
+/// Never: no service is started, since none is leased.
+#[cfg(windows)]
+fn a_connect_on_the_socket_succeeds(_endpoint_socket_path: &Path) -> bool {
+    false
+}
+
+#[cfg(unix)]
+fn refuse_a_shared_native_service_where_none_runs(_service_name: &str) -> Result<()> {
+    Ok(())
+}
+
+#[cfg(windows)]
+fn refuse_a_shared_native_service_where_none_runs(service_name: &str) -> Result<()> {
+    Err(Error::NotSupported(format!(
+        "the shared native service {service_name} is not supported on Windows yet"
+    )))
 }
 
 #[cfg(test)]

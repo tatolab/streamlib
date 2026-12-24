@@ -310,19 +310,16 @@ impl NodeInterpreterSpawnHost {
                 surface_share_mach_service_rendezvous.service_name(),
             ),
         });
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        #[cfg(target_os = "windows")]
         let surface_share_channel = None;
         // The device every surface the helper imports was exported from: an
         // OPAQUE_FD import binds only on the exporting `deviceUUID`. Read past
         // the accessors, which would mark a node that never asks for the GPU as
         // one that works on it.
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let runtime_vulkan_device_uuid = Some(
             crate::host_rhi::HostGpuDeviceExt::vulkan_device(ctx.host_base().gpu.device().as_ref())
                 .physical_device_uuid(),
         );
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        let runtime_vulkan_device_uuid = None;
 
         // Before the child exists, so its first counts have a board to land on
         // and the board outlives whatever becomes of it.

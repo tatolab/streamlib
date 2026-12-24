@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use streamlib_project_repository::{
     FirstPartyModuleDeclaredByAProject, PROJECT_CARRIED_WHEELS_LINK,
     PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY, ProjectRepositoryRefusal, TatolabProjectFile,
-    every_import_a_project_resolves, link_the_core_project_into,
+    every_import_a_project_resolves, link_a_directory, link_the_core_project_into,
     link_the_core_project_into_each_import_of,
     pyproject_with_each_first_party_module_as_a_uv_path_source,
     pyproject_with_each_import_as_a_uv_path_source,
@@ -18,6 +18,21 @@ use streamlib_project_repository::{
 use super::project_venv_sync_stamp::the_distribution_name_of_the_module_wheel;
 use super::{ProjectVenvNotMade, remove_what_stands_at};
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
+
+/// Make `link` stand for the wheel at `wheel`.
+#[cfg(unix)]
+fn link_a_wheel(wheel: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(wheel, link)
+}
+
+/// Refused: a link to a file takes a privilege an ordinary Windows account lacks.
+#[cfg(windows)]
+fn link_a_wheel(_wheel: &Path, _link: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "linking a wheel into a project is not supported on Windows yet",
+    ))
+}
 
 /// Link each wheel of `first_party_module_wheels` into the project's
 /// [`PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY`], take out each link to a module
@@ -66,7 +81,7 @@ pub(super) fn declare_each_first_party_module_in_the_project(
             continue;
         }
         remove_what_stands_at(&link)?;
-        std::os::unix::fs::symlink(module_wheel, &link).map_err(|not_linked| {
+        link_a_wheel(module_wheel, &link).map_err(|not_linked| {
             not_declared_because(format!(
                 "{} was not linked to {}: {not_linked}",
                 link.display(),
@@ -245,7 +260,7 @@ fn link_each_first_party_module_the_import_names(
             },
         )?;
         remove_what_stands_at(&link)?;
-        std::os::unix::fs::symlink(carried_wheel, &link).map_err(|not_linked| {
+        link_a_wheel(carried_wheel, &link).map_err(|not_linked| {
             not_linked_because(format!(
                 "{} was not linked to {}: {not_linked}",
                 link.display(),
@@ -302,15 +317,13 @@ pub(super) fn declare_the_carried_wheels_in_the_project(
                             ))
                         })?;
                 }
-                std::os::unix::fs::symlink(carried_wheels_directory, &link).map_err(
-                    |not_linked| {
-                        not_declared_because(format!(
-                            "{} was not linked to {}: {not_linked}",
-                            link.display(),
-                            carried_wheels_directory.display()
-                        ))
-                    },
-                )?;
+                link_a_directory(carried_wheels_directory, &link).map_err(|not_linked| {
+                    not_declared_because(format!(
+                        "{} was not linked to {}: {not_linked}",
+                        link.display(),
+                        carried_wheels_directory.display()
+                    ))
+                })?;
             }
         }
         None => remove_what_stands_at(&link)?,

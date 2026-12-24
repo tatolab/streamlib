@@ -111,9 +111,7 @@ impl HostVulkanTexture {
             vulkan_device: Some(Arc::clone(vulkan_device)),
             image: Some(image),
             allocation: Some(allocation),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory: None,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory_size: 0,
             cached_image_view: OnceLock::new(),
             cached_level_views: Box::new([]),
@@ -212,9 +210,7 @@ impl HostVulkanTexture {
             vulkan_device: Some(Arc::clone(vulkan_device)),
             image: Some(image),
             allocation: Some(allocation),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory: None,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory_size: 0,
             cached_image_view: OnceLock::new(),
             cached_level_views: level_view_slots_for(desc.mip_level_count, desc.shape),

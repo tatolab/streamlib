@@ -3,14 +3,12 @@
 
 use crossbeam_channel::{Receiver, Sender};
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use std::os::fd::OwnedFd;
-
 use streamlib_runtime_client_contract::local_api_wire_contract::NodeShutdownChannelOnTheWire;
 
 use super::GraphRenders;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use crate::core::execution::readable_wake_descriptor::ReadableWakeDescriptor;
+use crate::core::execution::readable_wake_descriptor::{
+    OwnedWaitedDescriptor, ReadableWakeDescriptor,
+};
 use crate::core::json_schema::GraphNodeComponentsOnTheWire;
 
 pub struct ShutdownChannelComponent {
@@ -21,7 +19,6 @@ pub struct ShutdownChannelComponent {
     /// modes use the crossbeam channel via [`Self::sender`] / [`Self::receiver`].
     /// `None` when it could not be created, which leaves a reactive runner on
     /// channel-only shutdown.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     shutdown_wake: Option<ReadableWakeDescriptor>,
 }
 
@@ -31,7 +28,6 @@ impl ShutdownChannelComponent {
         Self {
             sender,
             receiver: Some(receiver),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             shutdown_wake: ReadableWakeDescriptor::create()
                 .inspect_err(|e| {
                     tracing::warn!(
@@ -53,7 +49,6 @@ impl ShutdownChannelComponent {
     /// descriptor readable (ends a reactive wait) and sends on the crossbeam
     /// channel (poll-based continuous/manual modes).
     pub fn signal_shutdown(&self) {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(shutdown_wake) = &self.shutdown_wake
             && let Err(e) = shutdown_wake.make_readable()
         {
@@ -64,8 +59,7 @@ impl ShutdownChannelComponent {
 
     /// Duplicate the readable end of the shutdown wake descriptor for a
     /// consumer that registers it in its own epoll set or kqueue.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn try_clone_shutdown_wake_fd(&self) -> std::io::Result<OwnedFd> {
+    pub fn try_clone_shutdown_wake_fd(&self) -> std::io::Result<OwnedWaitedDescriptor> {
         match &self.shutdown_wake {
             Some(shutdown_wake) => shutdown_wake.try_clone_readable_end(),
             None => Err(std::io::Error::other(

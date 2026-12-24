@@ -3,8 +3,6 @@
 
 //! The ray-tracing pipeline extension chain a device enables, all four or none.
 
-#![cfg(target_os = "linux")]
-
 use std::ffi::{CStr, c_char};
 
 /// Push the four ray-tracing pipeline extensions onto `device_extensions` when

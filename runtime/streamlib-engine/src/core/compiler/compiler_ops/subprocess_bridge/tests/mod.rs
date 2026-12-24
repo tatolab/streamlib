@@ -176,13 +176,11 @@ mod incoming_frame_routing {
 }
 
 mod a_helper_that_stopped_reading_its_socket;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod frame_program_worker_tests;
 mod lifecycle_commands_to_one_subprocess;
 mod link_delivery_to_a_subprocess_past_its_setup_command;
 mod reader_and_escalate_workers;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use frame_program_worker_tests::{
     BridgeWithAFrameProgramChannel, FrameProgramWorkerUnderTest,
     LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER, a_stale_delta_of, the_helpers_side_of,
