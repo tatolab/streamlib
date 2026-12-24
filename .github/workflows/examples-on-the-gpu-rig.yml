@@ -131,9 +131,12 @@ jobs:
           rm -rf "$RUNNER_TEMP/tatolab-sdk-dist"
           uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-sdk-dist" sdk/tatolab-sdk 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
+      # The venv is kept between runs, and uv takes a package in this checkout whose version has
+      # not changed as installed already, so the one a test below draws with is built again.
       - name: The suite's venv, from its lockfile
         working-directory: tests/project-on-runtime
-        run: uv sync --frozen 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+        run: >-
+          uv sync --frozen --reinstall-package tatolab-scene 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
       # Under synchronization validation, where a validation error ends the runtime and so fails the
       # test: the frame-ordering test end to end, each reader in a process of its own, and the card
