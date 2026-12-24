@@ -8,6 +8,7 @@ use super::tests::{
     a_graph_carrying_an_lfo_into_its_reader_through_the_pool, a_reader_in_the_app_process,
 };
 use super::{
+    FunctionNodePoolKind,
     carry_each_island_its_reader_cannot_evaluate_through_the_function_node_pool,
     the_function_node_pool_of,
 };
@@ -25,16 +26,19 @@ fn a_running_pool_that_cannot_take_its_carries_is_put_back_as_it_was() {
     let links_before = graph.traversal().e(()).iter().count();
     let late_reader = a_reader_in_the_app_process(&mut graph);
     let late = link(&mut graph, (&lfo, "result"), (&late_reader, "in1"));
-    let carries = carry_each_island_its_reader_cannot_evaluate_through_the_function_node_pool(
-        &mut graph,
-        &mut vec![late_reader],
-        &mut vec![late],
-    )
-    .unwrap()
-    .expect("the pool runs, so its carries are handed to its helper");
+    let handed_to_running_pools =
+        carry_each_island_its_reader_cannot_evaluate_through_the_function_node_pool(
+            &mut graph,
+            &mut vec![late_reader],
+            &mut vec![late],
+        )
+        .unwrap();
+    let [carries] = handed_to_running_pools.as_slice() else {
+        panic!("the pool runs, so its carries are handed to its helper");
+    };
     let graph = RwLock::new(graph);
 
-    let refusal = hand_the_running_function_node_pool_its_carries(&graph, &carries)
+    let refusal = hand_the_running_function_node_pool_its_carries(&graph, carries)
         .expect_err("a pool with no instance cannot take its carries");
 
     assert!(refusal.to_string().contains("has no instance"), "{refusal}");

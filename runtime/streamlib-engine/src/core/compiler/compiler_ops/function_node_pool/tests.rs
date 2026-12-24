@@ -545,10 +545,7 @@ fn a_carry_into_a_python_value_input_is_written_as_the_pool_sets_up() {
         carries[0][CARRY_WRITTEN_AT_SETUP_KEY],
         JsonValue::Bool(true)
     );
-    let carried = the_links_carried_through_the_function_node_pool_of(
-        &graph,
-        FunctionNodePoolKind::ValuesOnEachTick,
-    );
+    let carried = the_links_carried_through_the_function_node_pool_of(&graph);
     let out_of_the_pool = &carried[0].out_of_the_function_node_pool;
     assert!(
         crate::core::compiler::compiler_ops::function_node_promotion::carries_what_its_source_writes_as_it_sets_up_into_a_python_value_input(
@@ -705,8 +702,10 @@ fn a_running_pool_takes_a_new_island_and_names_every_carry_for_its_helper() {
         &mut vec![late_reader.clone()],
         &mut late_links,
     )
-    .unwrap()
-    .expect("a carry into a running pool is handed to its helper");
+    .unwrap();
+    let [handed] = handed.as_slice() else {
+        panic!("a carry into a running pool is handed to its helper: {handed:?}");
+    };
 
     assert_eq!(handed.pool, pool);
     assert_eq!(handed.halves_through_the_pool.len(), 2);
@@ -756,7 +755,7 @@ fn a_carry_into_a_pool_the_commit_adds_hands_nothing_to_a_running_helper() {
     )
     .unwrap();
 
-    assert_eq!(handed, None);
+    assert_eq!(handed, []);
 }
 
 /// An island into a setting its reader reads at setup is carried through the pool, though the
@@ -795,10 +794,7 @@ fn an_island_into_a_setting_read_at_setup_is_carried_through_the_pool_written_at
         how_a_link_is_wired(&graph, &into_a_read).unwrap(),
         HowALinkIsWired::AsTheIslandItsReaderEvaluatesAtEachRead
     );
-    let carried = the_links_carried_through_the_function_node_pool_of(
-        &graph,
-        FunctionNodePoolKind::ValuesOnEachTick,
-    );
+    let carried = the_links_carried_through_the_function_node_pool_of(&graph);
     let [carried] = carried.as_slice() else {
         panic!("one link is carried through the pool");
     };
