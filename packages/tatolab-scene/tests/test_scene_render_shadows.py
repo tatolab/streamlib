@@ -247,7 +247,7 @@ def the_bulb_as_read(tmp_path: Path, authoring: str) -> ShadowedLight:
     """The bulb of the lit room with `authoring` among its attributes, as its record holds it."""
     room = tmp_path / "authored_room.usda"
     room.write_text(A_LIT_ROOM_USDA.replace("float inputs:radius = 0.1", f"float inputs:radius = 0.1\n{authoring}"))
-    stage = _native.SceneStage(str(room))
+    stage = _native.SceneStage(str(room), "", str(tmp_path / "scratch"))
     (bulb,) = lights_of(stage.drawing_textures())
     return bulb
 

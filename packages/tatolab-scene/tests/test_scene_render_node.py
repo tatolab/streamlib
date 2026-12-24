@@ -871,6 +871,7 @@ def test_the_finish_inputs_mark_the_value_that_turns_each_off():
     assert {name: value for name, value in off.items() if value is not None} == {
         "ambient_occlusion": False,
         "reflections": False,
+        "shadows": False,
         "anti_aliasing": False,
         "bloom": False,
         "light_wrap": 0.0,
