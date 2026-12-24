@@ -5,18 +5,19 @@
 for the person, the hair, the skin and the clothes, each a one-channel texture.
 
 The frame stays on the GPU throughout: `ModelInputTensorKernel` writes the segmenter's input
-tensor from it, the segmenter's TFLite graph runs in torch on that tensor, and each mask is
-written into its output texture through the texture's device-tensor view.
+tensor from it, the segmenter's TFLite graph runs on that tensor, in PyTorch until its compiled
+form is ready, and each mask is written into its output texture through the texture's device-tensor view.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from tatolab.sdk import (
     FormerlyNamed,
     ColorInfo,
+    CompiledModel,
     Description,
     Input,
     InputPin,
@@ -31,6 +32,7 @@ from tatolab.sdk import (
     Texture,
     TexturePixelFormats,
     TextureToWrite,
+    compiled_model,
     computed,
     log,
     node,
@@ -46,7 +48,9 @@ from .body_part_values import (
 )
 from .mediapipe_model_file import BODY_PARTS_SEGMENTER_MODEL, mediapipe_model_file
 from .person_regions import body_part_masks_kept_at
-from .tflite_graph_in_torch import TfliteGraphInTorch
+
+if TYPE_CHECKING:
+    from .tflite_graph_in_torch import TfliteGraphInTorch
 
 __all__ = ["SegmentBodyParts"]
 
@@ -61,6 +65,8 @@ def loaded_body_parts_segmenter() -> TfliteGraphInTorch:
     onto."""
     import torch
 
+    from .tflite_graph_in_torch import TfliteGraphInTorch
+
     device = torch.accelerator.current_accelerator(check_available=True)
     if device is None:
         raise RuntimeError(
@@ -69,7 +75,7 @@ def loaded_body_parts_segmenter() -> TfliteGraphInTorch:
         )
     segmenter = TfliteGraphInTorch(
         mediapipe_model_file(BODY_PARTS_SEGMENTER_MODEL), device, torch.float32
-    )
+    ).eval()
     log.info(
         "body parts segmenter ready",
         model=BODY_PARTS_SEGMENTER_MODEL.url,
@@ -196,7 +202,21 @@ def SegmentBodyParts(
     ctx: RuntimeContextFullAccess,
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Hands on the four masks for each frame it reads, each soft at the part's edge."""
-    segmenter = computed(loaded_body_parts_segmenter)
+
+    def compiled_segmenter() -> CompiledModel:
+        import torch
+
+        graph = loaded_body_parts_segmenter()
+        weight = next(graph.buffers())
+        side = BODY_PARTS_MODEL_INPUT_SIDE
+        return compiled_model(
+            ctx,
+            graph,
+            (torch.zeros((1, side, side, 3), dtype=weight.dtype, device=weight.device),),
+            name="Body parts segmenter",
+        )
+
+    segmenter = computed(compiled_segmenter)
     model_input_kernel = body_parts_model_input_kernel(ctx)
     mask_outputs = (person, hair, skin, clothes)
     mask_texture_rings = [
