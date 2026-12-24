@@ -101,7 +101,7 @@ jobs:
           if-no-files-found: error
 
   # Pure Python, so one wheel serves every platform. A wheel only, as for every
-  # extension: an sdist would archive LICENSE as the symlink it is here.
+  # extension.
   build-tatolab-compositor-distribution:
     name: tatolab-compositor wheel
     runs-on: ubuntu-26.04
@@ -134,7 +134,7 @@ jobs:
 
   # Pure Python, so one wheel serves every platform, and it ships as a namespace
   # portion of `tatolab` beside the project package. A wheel only, as for every
-  # extension: an sdist would archive LICENSE as the symlink it is here.
+  # extension.
   build-tatolab-testpattern-distribution:
     name: tatolab-testpattern wheel
     runs-on: ubuntu-26.04

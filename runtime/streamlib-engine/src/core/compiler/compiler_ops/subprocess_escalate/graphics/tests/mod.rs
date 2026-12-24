@@ -112,7 +112,7 @@ mod a_refused_member_of_one_compile_tests;
 #[cfg(target_os = "linux")]
 mod a_refused_tick_keeps_its_histories_tests;
 #[cfg(target_os = "linux")]
-mod a_reserved_write_is_submitted_ahead_of_what_reads_or_writes_its_surface_tests;
+mod a_reserved_write_is_submitted_ahead_of_its_surfaces_use_tests;
 mod a_resolved_list_runs_ticks_with_new_values_tests;
 mod a_retained_frame_program_tests;
 mod a_retained_program_across_frames_tests;
