@@ -17,7 +17,6 @@ requires-python = ">=3.12"
 # standard library. numpy is imported lazily, only where a caller hands it an array.
 dependencies = []
 license = "GPL-3.0-only"
-# A symlink to the repository's LICENSE, so the one file travels without a copy.
 license-files = ["LICENSE"]
 authors = [{ name = "Tatolab LLC", email = "hello@tatolab.com" }]
 classifiers = [
@@ -62,10 +61,8 @@ only-include = ["tatolab/sdk"]
 exclude = ["**/__pycache__"]
 
 [tool.hatch.build.targets.sdist]
-only-include = ["tatolab/sdk", "pyproject.toml", "hatch_build.py"]
+only-include = ["tatolab/sdk", "pyproject.toml"]
 exclude = ["**/__pycache__"]
-
-[tool.hatch.build.targets.sdist.hooks.custom]
 
 [tool.pyright]
 include = ["tatolab", "tests"]

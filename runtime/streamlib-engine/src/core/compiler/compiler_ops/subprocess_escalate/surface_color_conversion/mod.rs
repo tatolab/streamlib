@@ -4,7 +4,7 @@
 //! The color conversion a helper process asks the engine to run.
 
 #[cfg(all(test, target_os = "linux"))]
-mod a_conversion_signals_the_completion_of_what_it_writes_tests;
+mod a_conversion_signals_its_completion_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod decoded_main10_picture_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
