@@ -28,6 +28,33 @@ fn graph_of_one_node(components: serde_json::Value) -> serde_json::Value {
 }
 
 #[test]
+fn a_node_is_waited_on_while_it_works_in_the_background() {
+    let working = |state: &str| {
+        graph_of_one_node(serde_json::json!({
+            "state": "Running", "failed_because": null, "process_raising_because": null,
+            "not_ready_because": null, "health": "healthy",
+            "background_work": [
+                { "name": "Reading the weights", "state": "done" },
+                { "name": "Compiling the model", "state": state },
+            ],
+        }))
+    };
+    let Some(NodeNotReady::StillStarting(why)) =
+        first_node_not_ready(&working("under_way")).unwrap()
+    else {
+        panic!("a node still compiling its model is waited on");
+    };
+    assert!(why.contains("Compiling the model"), "{why}");
+    for over in ["done", "failed"] {
+        assert_eq!(
+            first_node_not_ready(&working(over)).unwrap(),
+            None,
+            "{over}"
+        );
+    }
+}
+
+#[test]
 fn a_node_is_ready_only_while_the_runtime_reports_it_healthy() {
     let healthy = graph_of_one_node(serde_json::json!({
         "state": "Running", "failed_because": null, "process_raising_because": null,
