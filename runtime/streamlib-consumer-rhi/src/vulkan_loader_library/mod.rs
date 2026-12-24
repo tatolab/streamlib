@@ -21,34 +21,13 @@ mod windows;
 use windows::path_of_the_image_this_code_is_in;
 
 /// Dynamic libraries the Vulkan loader may live in, in the order they are tried.
-///
-/// On Linux the loaders the runtime unit carries come first and vulkanalia's own
-/// [`LIBRARY`] name last: a distribution's loader can predate the
-/// `VK_ADD_DRIVER_FILES` that names the bundled driver (Vulkan-Loader 1.3.207),
-/// and opening it would hide that driver, while any current loader still finds
-/// the host's own drivers and layers. On macOS [`LIBRARY`] is first, so a host
-/// that already resolves it loads exactly that. Apple needs more: dyld's default
-/// search path does not include Homebrew's prefix on Apple Silicon, so a bare
-/// `libvulkan.dylib` resolves nothing on a stock machine even with the loader
-/// installed. `VULKAN_SDK` is the LunarG SDK's own variable, read to honor that
-/// convention rather than as a StreamLib dial — there is no setting for which
-/// loader to use, and the order is fixed.
-///
-/// On Windows the runtime unit's loaders come first too, then the
-/// `vulkan-1.dll` a GPU driver installs.
-///
-/// The runtime unit carries its own loader on macOS and Linux — what every
-/// Linux machine opens, and a Mac without a loader of its own: beside the
-/// wheel's `_engine`, in the lend a binary linking the engine finds relative
-/// to its own directory, or, on macOS, in the `Frameworks/` of the app bundle
-/// whose `Contents/MacOS` holds that binary. The Homebrew prefixes after it are macOS developer-machine
-/// fallbacks, and a package manager must never appear in anything a user reads.
 pub(crate) fn vulkan_loader_library_candidate_paths() -> Vec<std::ffi::OsString> {
     platform_vulkan_loader_library_candidate_paths(
         directory_of_the_image_this_code_is_in().as_deref(),
     )
 }
 
+/// vulkanalia's own [`LIBRARY`] name first, so a host that already resolves it loads exactly that.
 #[cfg(target_os = "macos")]
 fn platform_vulkan_loader_library_candidate_paths(
     directory_of_the_image: Option<&std::path::Path>,
@@ -60,15 +39,10 @@ fn platform_vulkan_loader_library_candidate_paths(
     candidate_paths
 }
 
-#[cfg(target_os = "linux")]
-fn platform_vulkan_loader_library_candidate_paths(
-    directory_of_the_image: Option<&std::path::Path>,
-) -> Vec<std::ffi::OsString> {
-    linux_vulkan_loader_library_candidate_paths_for_the_image_in(directory_of_the_image)
-}
-
-/// The loaders the runtime unit carries, then the one a GPU driver installs.
-#[cfg(windows)]
+/// The loaders the runtime unit carries, then the machine's own. A machine's loader can predate
+/// the `VK_ADD_DRIVER_FILES` that names the bundled driver (Vulkan-Loader 1.3.207), and opening it
+/// would hide that driver, while any current loader still finds the machine's drivers and layers.
+#[cfg(not(target_os = "macos"))]
 fn platform_vulkan_loader_library_candidate_paths(
     directory_of_the_image: Option<&std::path::Path>,
 ) -> Vec<std::ffi::OsString> {
@@ -83,7 +57,7 @@ fn platform_vulkan_loader_library_candidate_paths(
 /// directory is `directory_of_the_image`: the versioned soname, a LunarG SDK
 /// root if one is exported, the loader the wheel carries, the loader the lend
 /// beside a binary's directory carries, the loader the app bundle holding the
-/// image carries, and the two prefixes dyld does not search itself.
+/// image carries, and the two Homebrew prefixes dyld does not search itself.
 #[cfg(target_os = "macos")]
 fn macos_vulkan_loader_library_candidate_paths_for_the_image_in(
     directory_of_the_image: Option<&std::path::Path>,
@@ -112,22 +86,6 @@ fn macos_vulkan_loader_library_candidate_paths_for_the_image_in(
     }
     candidate_paths.push("/opt/homebrew/lib/libvulkan.dylib".into());
     candidate_paths.push("/usr/local/lib/libvulkan.dylib".into());
-    candidate_paths
-}
-
-/// The Linux-only tail of the search list, for code in an image whose
-/// directory is `directory_of_the_image`: the loader the wheel carries, then
-/// the loader the lend beside a binary's directory carries. The bare name
-/// before it is already the versioned soname, and the dynamic linker's own
-/// search covers every prefix a distribution installs a loader to.
-#[cfg(target_os = "linux")]
-fn linux_vulkan_loader_library_candidate_paths_for_the_image_in(
-    directory_of_the_image: Option<&std::path::Path>,
-) -> Vec<std::ffi::OsString> {
-    let mut candidate_paths: Vec<std::ffi::OsString> = directory_of_the_image
-        .map(vulkan_loader_libraries_the_runtime_unit_carries_for_the_image_in)
-        .unwrap_or_default();
-    candidate_paths.push(LIBRARY.into());
     candidate_paths
 }
 

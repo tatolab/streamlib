@@ -8,8 +8,7 @@ use crate::core::context::capture_and_playback_devices::video_device_backend::{
 };
 use crate::core::{Error, Result};
 
-/// A backend that lists no devices, or on Windows refuses to list the ones it cannot see, and
-/// refuses every open by name.
+/// A backend that lists no devices and refuses every open by name.
 ///
 /// There is no null camera the way there is a silent microphone: a graph that
 /// asked for a camera and got blank frames would look healthy while showing
@@ -22,9 +21,6 @@ impl VideoDeviceBackend for RefusingNullVideoDeviceBackend {
     }
 
     fn list_capture_devices(&self) -> Result<Vec<VideoCaptureDevice>> {
-        if cfg!(windows) {
-            return Err(refusal_for_a_platform_no_capture_arm_serves(None));
-        }
         Ok(Vec::new())
     }
 
@@ -53,7 +49,6 @@ fn refusal_for_a_platform_no_capture_arm_serves(device_id: Option<&str>) -> Erro
 mod tests {
     use super::*;
 
-    #[cfg(not(windows))]
     #[test]
     fn the_refusing_backend_lists_no_devices() {
         assert!(

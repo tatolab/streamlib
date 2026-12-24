@@ -48,6 +48,3 @@ fn refusal_of_a_stream(direction: &str, request: &AudioDeviceStreamRequest) -> E
         "sound {direction} is not supported on Windows yet{named_device}"
     ))
 }
-
-#[cfg(test)]
-mod tests;

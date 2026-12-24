@@ -64,7 +64,7 @@ pub(crate) use queue_submission::{OwesATimelineSignal, WhetherToAskForWhatIsOwed
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 mod ray_tracing_device_extensions;
 mod texture_creation;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
 mod vulkan_memory_budget_readings;
 
 #[cfg(target_os = "linux")]
@@ -91,14 +91,14 @@ pub struct HostVulkanDevice {
     max_memory_allocation_count: u32,
     /// Whether `VK_EXT_memory_budget` was enabled: the driver reports each
     /// heap's budget and usage, rather than the allocator estimating them.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     has_memory_budget: bool,
     /// Weighs every frame allocation against the device-memory bound and
     /// makes it, one at a time. A lock of its own, never [`Self::device_mutex`].
     frame_allocation_device_memory_budget_gate: FrameAllocationDeviceMemoryBudgetGate,
     /// The frame index handed to `vmaSetCurrentFrameIndex`, which is what
     /// makes VMA fetch a fresh budget from the driver.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     device_memory_budget_fresh_fetch_frame_index: std::sync::atomic::AtomicU32,
     /// The Metal device MoltenVK drives, whose recommended working set bounds
     /// frame allocations on macOS.

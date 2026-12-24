@@ -231,10 +231,14 @@ fn platform_video_device_backend_arms() -> Vec<VideoDeviceBackendArm> {
     })]
 }
 
-/// No arm yet on Windows, so the walk falls through to the refusing backend.
+/// The chain's one arm, which refuses to list the cameras it cannot see yet.
 #[cfg(target_os = "windows")]
 fn platform_video_device_backend_arms() -> Vec<VideoDeviceBackendArm> {
-    Vec::new()
+    use crate::windows::refusing_video_device_backend::RefusingVideoDeviceBackend;
+
+    vec![VideoDeviceBackendArm::named("windows-refusing", || {
+        Ok(Arc::new(RefusingVideoDeviceBackend) as SharedVideoDeviceBackend)
+    })]
 }
 
 #[cfg(test)]
@@ -289,7 +293,8 @@ mod tests {
     fn the_video_chain_always_lands_on_an_arm_whether_or_not_the_platform_captures() {
         let backend = probe_video_device_backend();
         assert!(
-            ["v4l2", "avfoundation", "refusing-null"].contains(&backend.backend_name()),
+            ["v4l2", "avfoundation", "windows-refusing", "refusing-null"]
+                .contains(&backend.backend_name()),
             "the chain resolved to an arm nothing declares: {}",
             backend.backend_name()
         );

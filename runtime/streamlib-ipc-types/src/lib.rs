@@ -31,6 +31,8 @@ mod gpu_pool_claim_table_file_mapping;
 mod gpu_pool_claim_table_mach_memory_entry;
 #[cfg(all(target_os = "linux", not(loom)))]
 mod gpu_pool_claim_table_memfd;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), not(loom)))]
+mod gpu_pool_claim_table_os_failure;
 mod gpu_pool_slot_frame_descriptor_body;
 mod helper_process_loss_count_board;
 mod payload_descriptor_bodies;

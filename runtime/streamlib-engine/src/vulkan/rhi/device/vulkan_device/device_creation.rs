@@ -875,10 +875,10 @@ impl HostVulkanDevice {
             physical_device,
             memory_properties,
             max_memory_allocation_count,
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(not(any(target_os = "macos", target_os = "ios")))]
             has_memory_budget,
             frame_allocation_device_memory_budget_gate,
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(not(any(target_os = "macos", target_os = "ios")))]
             device_memory_budget_fresh_fetch_frame_index: std::sync::atomic::AtomicU32::new(0),
             #[cfg(target_os = "macos")]
             metal_working_set_of_the_device,

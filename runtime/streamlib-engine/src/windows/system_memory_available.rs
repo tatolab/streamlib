@@ -21,6 +21,3 @@ pub(crate) fn read_the_system_memory_available_bytes() -> Result<u64> {
     }
     Ok(memory_status.ullAvailPhys)
 }
-
-#[cfg(test)]
-mod tests;

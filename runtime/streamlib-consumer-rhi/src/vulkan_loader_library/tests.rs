@@ -218,15 +218,13 @@ fn the_directory_of_this_image_is_canonical() {
     );
 }
 
-/// Linux tries the bare soname, then the loader beside the image, then the
-/// lend's beside `bin/` — and nothing else, so no package manager's prefix
-/// is ever named.
+/// Linux names no package manager's prefix.
 #[cfg(target_os = "linux")]
 #[test]
 fn the_linux_search_list_is_the_loader_beside_the_image_then_the_lends_then_the_bare_soname() {
     assert_eq!(LIBRARY, VERSIONED_VULKAN_LOADER_LIBRARY_FILE_NAME);
     assert_eq!(
-        linux_vulkan_loader_library_candidate_paths_for_the_image_in(Some(std::path::Path::new(
+        platform_vulkan_loader_library_candidate_paths(Some(std::path::Path::new(
             "/opt/tatolab-runtime/bin"
         ))),
         [
@@ -237,7 +235,7 @@ fn the_linux_search_list_is_the_loader_beside_the_image_then_the_lends_then_the_
         .map(std::ffi::OsString::from)
     );
     assert_eq!(
-        linux_vulkan_loader_library_candidate_paths_for_the_image_in(None),
+        platform_vulkan_loader_library_candidate_paths(None),
         [std::ffi::OsString::from(LIBRARY)]
     );
 

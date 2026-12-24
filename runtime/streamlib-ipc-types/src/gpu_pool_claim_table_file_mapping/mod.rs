@@ -15,6 +15,7 @@ use windows_sys::Win32::System::Memory::{
     PAGE_READWRITE, UnmapViewOfFile,
 };
 
+use crate::gpu_pool_claim_table_os_failure::claim_table_os_failure;
 use crate::{GPU_POOL_CLAIM_TABLE_BYTES, GPU_POOL_CLAIM_TABLE_ROWS, GpuPoolClaimTableRow};
 
 /// A claim table's rows, in a file mapping backed by the paging file. Windows
@@ -93,14 +94,6 @@ impl Drop for GpuPoolClaimTableFileMapping {
             })
         };
     }
-}
-
-fn claim_table_os_failure(call: &str) -> std::io::Error {
-    let os_error = std::io::Error::last_os_error();
-    std::io::Error::new(
-        os_error.kind(),
-        format!("GPU pool claim table {call}: {os_error}"),
-    )
 }
 
 #[cfg(test)]
