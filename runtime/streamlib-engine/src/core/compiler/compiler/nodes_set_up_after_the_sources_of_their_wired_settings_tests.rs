@@ -56,7 +56,8 @@ fn a_function_node_into_a_setting_is_read_out_of_the_pool_and_its_reader_waits_o
         &mut links_to_add,
     )
     .unwrap();
-    let pool = the_function_node_pool_of(&graph).expect("the compile adds the pool");
+    let pool = the_function_node_pool_of(&graph, FunctionNodePoolKind::ValuesOnEachTick)
+        .expect("the compile adds the pool");
     graph
         .traversal_mut()
         .v(&pool)
@@ -67,12 +68,15 @@ fn a_function_node_into_a_setting_is_read_out_of_the_pool_and_its_reader_waits_o
                 ProcessExecution::Continuous { interval_ms: 10 },
             ),
         )));
-    let out_of_the_pool = the_links_carried_through_the_function_node_pool_of(&graph)
-        .first()
-        .expect("the link is carried through the pool")
-        .out_of_the_function_node_pool
-        .id
-        .clone();
+    let out_of_the_pool = the_links_carried_through_the_function_node_pool_of(
+        &graph,
+        FunctionNodePoolKind::ValuesOnEachTick,
+    )
+    .first()
+    .expect("the link is carried through the pool")
+    .out_of_the_function_node_pool
+    .id
+    .clone();
 
     open_iceoryx2_service(
         &mut graph,

@@ -16,12 +16,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use parking_lot::{Mutex, RwLock};
 
+use crate::core::compiler::compiler_ops::function_node_pool::is_the_function_node_pool_type;
+use crate::core::compiler::compiler_ops::shader_node_island::where_a_link_into_a_fused_shader_node_is_read;
 use crate::core::context::{BeatSourceNameCast, NodesOnTheBeatAndTheirLinks, ProjectClock};
 use crate::core::graph::display_view_of_a_viewer::{
     is_a_link_of_a_display_view_of_a_viewer, is_the_display_view_of_a_viewer_type,
 };
 use crate::core::graph::{
-    Graph, GraphNode, GraphNodeWithComponents, GraphWeight, NodeMetrics,
+    FunctionNodePromotedToItsOwnProcessComponent, Graph, GraphEdgeWithComponents, GraphNode,
+    GraphNodeWithComponents, GraphWeight, Link,
+    LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent, NodeMetrics,
     OutOfProcessLinkWiringComponent, StepProgressOfOneNode, StepProgressOfOneNodeComponent,
     StepProgressReadingOfOneNode,
 };
@@ -59,12 +63,16 @@ pub(super) fn beat_inbound_link_ids_told_to_a_node(node: &GraphNode) -> Option<A
     }
 }
 
-/// One link of a graph, by its id and its source's and destination's node run ids.
+/// One link of a graph as it is read: by the id its channel is wired under at the node that
+/// reads it, and its source's and that node's node run ids.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct OneLinkOfTheGraph {
     pub(super) link_id: String,
     pub(super) source_node_run_id: String,
     pub(super) destination_node_run_id: String,
+    /// Whether its source is a helper evaluating function nodes: one in a process of its own,
+    /// or a function node pool, whose answer for a tick each node on that tick reads.
+    pub(super) carries_what_a_function_node_answers: bool,
 }
 
 impl OneLinkOfTheGraph {
@@ -190,6 +198,45 @@ impl BeatSourceResolution {
     }
 }
 
+/// `link` at each node that reads its channel: the reader of each island calling the function
+/// node it feeds, under that read's own identity, the host of the shader node island its shader
+/// node is fused into, or the node it feeds itself.
+fn a_link_where_it_is_read(graph: &Graph, link: &Link) -> Vec<OneLinkOfTheGraph> {
+    let source = link.source().node_run_id();
+    let carries_what_a_function_node_answers =
+        graph.traversal().v(source).first().is_some_and(|node| {
+            node.has::<FunctionNodePromotedToItsOwnProcessComponent>()
+                || is_the_function_node_pool_type(&node.node_type)
+        });
+    let read_at = |link_id: String, destination: &str| OneLinkOfTheGraph {
+        link_id,
+        source_node_run_id: source.to_string(),
+        destination_node_run_id: destination.to_owned(),
+        carries_what_a_function_node_answers,
+    };
+    if let Some(read_through) =
+        link.get::<LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent>()
+    {
+        return read_through
+            .reads_by_island_link
+            .iter()
+            .map(|read| {
+                read_at(
+                    read.wiring_link_id.to_string(),
+                    read.reader_input_port.node_run_id().as_str(),
+                )
+            })
+            .collect();
+    }
+    let read_by_the_host_of_a_shader_node_island =
+        where_a_link_into_a_fused_shader_node_is_read(graph, link);
+    let destination = read_by_the_host_of_a_shader_node_island
+        .as_ref()
+        .unwrap_or(link.to_port())
+        .node_run_id();
+    vec![read_at(link.id.to_string(), destination.as_str())]
+}
+
 impl TheBarriersPartOfTheGraph {
     /// The nodes on the beat, at `depth_of_each_node`, and its links, those of
     /// nodes off the beat among them.
@@ -265,11 +312,7 @@ impl TheBarriersPartOfTheGraph {
             .e(())
             .iter()
             .filter(|link| !is_a_link_of_a_display_view_of_a_viewer(graph, link))
-            .map(|link| OneLinkOfTheGraph {
-                link_id: link.id.to_string(),
-                source_node_run_id: link.source().node_run_id().to_string(),
-                destination_node_run_id: link.to_port().node_run_id().to_string(),
-            })
+            .flat_map(|link| a_link_where_it_is_read(graph, link))
             .filter(|link| {
                 (is_inside_the_barrier(&link.source_node_run_id)
                     || is_the_beat_source(&link.source_node_run_id))

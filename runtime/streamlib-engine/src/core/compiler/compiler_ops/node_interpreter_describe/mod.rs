@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::function_node_pool::{
-    FUNCTION_NODE_POOL_INTERVAL_MS, FUNCTION_NODE_POOL_NODE_TYPE, the_function_node_pool_descriptor,
+    FUNCTION_NODE_POOL_NODE_TYPE, FunctionNodePoolKind, the_function_node_pool_descriptor,
 };
 use super::node_interpreter_shutdown_ladder::kill_the_process_group_and_reap_its_leader;
 use super::node_interpreter_spawn_host::{
@@ -327,7 +327,7 @@ fn register_the_described_node_type(
     )
 }
 
-/// Register the project's function node pool, whose helper evaluates each
+/// Register the project's function node pools, whose helper evaluates each
 /// island no reader of it can evaluate, once the project describes a function
 /// node type; its ports are the ones each carried island adds to its node.
 fn register_the_function_node_pool_once(
@@ -353,9 +353,7 @@ fn register_the_function_node_pool_once(
             Ok(Box::new(spawn_host_for_graph_node(
                 FUNCTION_NODE_POOL_NODE_TYPE,
                 &descriptor,
-                ExecutionConfig::new(ProcessExecution::Continuous {
-                    interval_ms: FUNCTION_NODE_POOL_INTERVAL_MS,
-                }),
+                ExecutionConfig::new(FunctionNodePoolKind::of(node).process_execution()),
                 node,
                 &project_environment,
                 &lend_directory,

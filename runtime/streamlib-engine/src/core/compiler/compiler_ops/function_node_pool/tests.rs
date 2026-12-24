@@ -178,7 +178,8 @@ fn islands_read_in_the_app_process_are_carried_through_one_pool() {
     )
     .unwrap();
 
-    let pool = the_function_node_pool_of(&graph).expect("the project has a pool");
+    let pool = the_function_node_pool_of(&graph, FunctionNodePoolKind::ValuesOnEachTick)
+        .expect("the project has a pool");
     assert_eq!(
         nodes_to_add.iter().filter(|id| **id == pool).count(),
         1,
@@ -300,7 +301,8 @@ fn an_island_a_shader_node_reads_is_carried_through_the_pool_to_its_islands_host
     .unwrap();
     place_each_shader_node_island_on_its_host(&mut graph, &nodes_to_add).unwrap();
 
-    let pool = the_function_node_pool_of(&graph).expect("the project has a pool");
+    let pool = the_function_node_pool_of(&graph, FunctionNodePoolKind::ValuesOnEachTick)
+        .expect("the project has a pool");
     let how_the_link_out_of_the_pool_is_wired = |carried_link_id: &LinkUniqueId| {
         let carried_as = the_links_a_link_is_wired_as(&graph, carried_link_id);
         assert_eq!(carried_as.len(), 2);
@@ -356,7 +358,8 @@ fn a_running_carry_into_a_fused_shader_node_is_wired_anew_when_that_node_becomes
     )
     .unwrap();
     place_each_shader_node_island_on_its_host(&mut graph, &nodes_to_add).unwrap();
-    let pool = the_function_node_pool_of(&graph).expect("the project has a pool");
+    let pool = the_function_node_pool_of(&graph, FunctionNodePoolKind::ValuesOnEachTick)
+        .expect("the project has a pool");
     let out_of_the_pool = the_links_a_link_is_wired_as(&graph, &lfo_into_the_fused_tint)
         .into_iter()
         .find(|link_id| {
@@ -421,7 +424,10 @@ fn an_island_a_helper_reads_stays_inside_its_read() {
     )
     .unwrap();
 
-    assert_eq!(the_function_node_pool_of(&graph), None);
+    assert_eq!(
+        the_function_node_pool_of(&graph, FunctionNodePoolKind::ValuesOnEachTick),
+        None
+    );
     assert_eq!(links_to_add, vec![lfo_into_the_reader]);
 }
 
@@ -495,7 +501,7 @@ fn only_the_island_running_python_into_a_manual_class_goes_to_the_pool() {
     )
     .unwrap();
 
-    assert!(the_function_node_pool_of(&graph).is_some());
+    assert!(the_function_node_pool_of(&graph, FunctionNodePoolKind::ValuesOnEachTick).is_some());
     assert_eq!(
         the_links_a_link_is_wired_as(&graph, &python_into_the_reader).len(),
         2,
@@ -532,13 +538,17 @@ fn a_carry_into_a_python_value_input_is_written_as_the_pool_sets_up() {
     )
     .unwrap();
 
-    let pool = the_function_node_pool_of(&graph).expect("the island goes to the pool");
+    let pool = the_function_node_pool_of(&graph, FunctionNodePoolKind::ValuesOnEachTick)
+        .expect("the island goes to the pool");
     let carries = every_carry_of(graph.traversal().v(&pool).first().unwrap());
     assert_eq!(
         carries[0][CARRY_WRITTEN_AT_SETUP_KEY],
         JsonValue::Bool(true)
     );
-    let carried = the_links_carried_through_the_function_node_pool_of(&graph);
+    let carried = the_links_carried_through_the_function_node_pool_of(
+        &graph,
+        FunctionNodePoolKind::ValuesOnEachTick,
+    );
     let out_of_the_pool = &carried[0].out_of_the_function_node_pool;
     assert!(
         crate::core::compiler::compiler_ops::function_node_promotion::carries_what_its_source_writes_as_it_sets_up_into_a_python_value_input(
@@ -593,7 +603,8 @@ fn a_class_node_read_through_a_gate_by_the_app_process_is_read_at_the_pool_and_h
     )
     .unwrap();
 
-    let pool = the_function_node_pool_of(&graph).expect("the project has a pool");
+    let pool = the_function_node_pool_of(&graph, FunctionNodePoolKind::ValuesOnEachTick)
+        .expect("the project has a pool");
     let class_node_pin = graph
         .traversal()
         .v(&class_node)
@@ -683,7 +694,8 @@ fn a_running_pool_takes_a_new_island_and_names_every_carry_for_its_helper() {
     )
     .unwrap();
 
-    let pool = the_function_node_pool_of(&graph).expect("the first carry added the pool");
+    let pool = the_function_node_pool_of(&graph, FunctionNodePoolKind::ValuesOnEachTick)
+        .expect("the first carry added the pool");
 
     let late_reader = a_reader_in_the_app_process(&mut graph);
     let late = link(&mut graph, (&lfo, "result"), (&late_reader, "in1"));
@@ -783,7 +795,10 @@ fn an_island_into_a_setting_read_at_setup_is_carried_through_the_pool_written_at
         how_a_link_is_wired(&graph, &into_a_read).unwrap(),
         HowALinkIsWired::AsTheIslandItsReaderEvaluatesAtEachRead
     );
-    let carried = the_links_carried_through_the_function_node_pool_of(&graph);
+    let carried = the_links_carried_through_the_function_node_pool_of(
+        &graph,
+        FunctionNodePoolKind::ValuesOnEachTick,
+    );
     let [carried] = carried.as_slice() else {
         panic!("one link is carried through the pool");
     };
@@ -798,7 +813,7 @@ fn an_island_into_a_setting_read_at_setup_is_carried_through_the_pool_written_at
         HowALinkIsWired::ThroughAChannel,
         "the half out of the pool is a channel, read by the engine into the setting"
     );
-    let pool = the_function_node_pool_of(&graph).unwrap();
+    let pool = the_function_node_pool_of(&graph, FunctionNodePoolKind::ValuesOnEachTick).unwrap();
     let carries = graph.traversal().v(&pool).first().unwrap().input_values["carries"].clone();
     assert_eq!(
         carries,
