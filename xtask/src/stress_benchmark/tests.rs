@@ -6,8 +6,8 @@ use std::io::Read as _;
 use streamlib_runtime_client_contract::runtime_log_file_paths::LOG_ROTATE_BYTES_ENVIRONMENT_VARIABLE;
 
 use super::own_runtime::{
-    ProjectListing, TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE, first_node_not_ready,
-    runtime_environment,
+    ProjectListing, TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE, TRACING_FILTER_ENVIRONMENT_VARIABLE,
+    first_node_not_ready, runtime_environment,
 };
 use super::*;
 
@@ -121,7 +121,7 @@ fn a_node_of_a_comp_the_project_places_is_waited_on() {
 
 #[test]
 fn the_runtime_runs_with_its_logs_never_rolling_over() {
-    let environment = runtime_environment(Path::new("/root-of-a-test"), 4321);
+    let environment = runtime_environment(Path::new("/root-of-a-test"), 4321, None);
     assert!(
         environment
             .iter()
@@ -135,6 +135,18 @@ fn the_runtime_runs_with_its_logs_never_rolling_over() {
         ),
         "{environment:?}"
     );
+}
+
+#[test]
+fn the_runtime_writes_the_records_it_is_asked_for() {
+    let filter_of = |asked: Option<&str>| {
+        runtime_environment(Path::new("/root-of-a-test"), 4321, asked)
+            .into_iter()
+            .find(|(name, _)| *name == TRACING_FILTER_ENVIRONMENT_VARIABLE)
+            .map(|(_, value)| value)
+    };
+    assert_eq!(filter_of(Some("info")), Some("info".to_owned()));
+    assert_eq!(filter_of(None), None);
 }
 
 #[test]

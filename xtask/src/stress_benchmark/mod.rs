@@ -27,6 +27,7 @@ pub mod results;
 pub mod speed_gate_metric;
 pub mod staging;
 pub mod stress_set;
+pub mod ticks_of_the_beat;
 pub mod verdict;
 
 use std::collections::BTreeSet;
@@ -51,10 +52,12 @@ use self::own_runtime::{
     refuse_a_unit_that_would_take_the_machine_s_runtime, runtime_executable,
 };
 use self::pacing::StressPacing;
+use self::records::frame_program_ticks::TRACING_FILTER_ADMITTING_FRAME_PROGRAM_TICKS;
 use self::records::{FrameRecord, InferenceRecord, MeasuredWindow, records_in};
 use self::results::{MeasuredOn, StressBenchmarkResults, StressProjectOutcome, driver_version_in};
 use self::staging::{StressSources, package_build_root, stage_the_stress_project};
 use self::stress_set::{STRESS_SET_PATH, StressSet};
+use self::ticks_of_the_beat::{FrameProgramTickRecords, TicksOfTheBeatReading};
 use streamlib_runtime_client_contract::runtime_log_file_paths::{
     rotated_runtime_log_segment_path, rotated_runtime_log_segment_sequences_on_disk,
 };
@@ -87,6 +90,14 @@ pub struct StressBenchmarkArguments {
     /// Print each measured frame's split, as `frames.tsv` holds it, beside the summary.
     #[arg(long)]
     print_each_frame: bool,
+    /// Also read, from each paced run, what each tick of the beat cost a project one node of which
+    /// reads a slower node's frames: its queue submissions, whether it was held, and
+    /// the claims on each of the slower node's frames. Every node is taken to be on the beat but
+    /// those of the types the stress set names off it. The command fails when a claim does not
+    /// hold, or the runtime's records cannot say. The engine logs each tick for it, so such a
+    /// run's timings are not a baseline's.
+    #[arg(long, conflicts_with_all = ["compare_against", "write_baseline"])]
+    read_the_ticks_of_the_beat: bool,
     /// Directory each stress project's project, runtime log and `stress-benchmark.json` are
     /// written under.
     #[arg(long, default_value = "target/stress-benchmark")]
@@ -201,11 +212,14 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
         unpaced: arguments.unpaced,
         reruns_of_a_gated_failure: arguments.reruns_of_a_gated_failure,
     };
-    let run_settings = |pacing| StressRunSettings {
+    let run_settings = |stress_project: &str, pacing: StressPacing| StressRunSettings {
         sources: &sources,
         runtime_unit: &runtime_unit,
         package_builds: &package_builds,
         print_each_frame: arguments.print_each_frame,
+        reads_the_ticks_of_the_beat: arguments.read_the_ticks_of_the_beat
+            && pacing == StressPacing::Paced,
+        node_types_off_the_beat: stress_set.node_types_off_the_beat(stress_project),
         pacing,
     };
     let mut run_one = |stress_project: &str, out: &Path, pacing: StressPacing| {
@@ -218,7 +232,12 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
             },
             StressPacing::Unpaced => durations.unpaced,
         };
-        run_one_stress_project(&run_settings(pacing), stress_project, out, &durations)
+        run_one_stress_project(
+            &run_settings(stress_project, pacing),
+            stress_project,
+            out,
+            &durations,
+        )
     };
     run_each_stress_project(
         &stress_projects,
@@ -268,6 +287,12 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
         failed.len(),
         results.stress_projects.len(),
         failed.join(", ")
+    );
+    let not_held = results.claims_that_do_not_hold();
+    anyhow::ensure!(
+        not_held.is_empty(),
+        "what the ticks of the beat were read for does not hold: {}",
+        not_held.join("; ")
     );
     Ok(())
 }
@@ -504,6 +529,9 @@ struct StressRunSettings<'a> {
     runtime_unit: &'a Path,
     package_builds: &'a Path,
     print_each_frame: bool,
+    reads_the_ticks_of_the_beat: bool,
+    /// The types of the stress project's nodes that run off the project's beat.
+    node_types_off_the_beat: &'a [String],
     pacing: StressPacing,
 }
 
@@ -530,7 +558,13 @@ fn run_one_stress_project(
         settings.package_builds,
         settings.pacing,
     )?;
-    let runtime = RuntimeUnderItsOwnRoot::start(settings.runtime_unit, &out.join("tatolabd.log"))?;
+    let runtime = RuntimeUnderItsOwnRoot::start(
+        settings.runtime_unit,
+        &out.join("tatolabd.log"),
+        settings
+            .reads_the_ticks_of_the_beat
+            .then_some(TRACING_FILTER_ADMITTING_FRAME_PROGRAM_TICKS),
+    )?;
     let project_argument = project.display().to_string();
     let opened = runtime.tatolab(&["open", "--dir", &project_argument])?;
     anyhow::ensure!(
@@ -660,7 +694,30 @@ fn run_one_stress_project(
         settings.pacing,
     )?;
     measurement.gpu_shared_with = gpu_shared_with;
+    if settings.reads_the_ticks_of_the_beat {
+        let reading = the_ticks_of_the_beat(&log, &window, settings)?;
+        write_to(&out.join("ticks-of-the-beat.tsv"), reading.table())?;
+        measurement.ticks_of_the_beat = Some(Box::new(reading));
+    }
     Ok(measurement)
+}
+
+/// What each tick of the beat cost over `window`, from `log`, the project's log.
+fn the_ticks_of_the_beat(
+    log: &Path,
+    window: &MeasuredWindow,
+    settings: &StressRunSettings<'_>,
+) -> Result<TicksOfTheBeatReading> {
+    FrameProgramTickRecords::in_the_log(log)
+        .and_then(|records| {
+            TicksOfTheBeatReading::of(
+                &records,
+                settings.node_types_off_the_beat,
+                window,
+                settings.pacing.frame_interval_ms(),
+            )
+        })
+        .with_context(|| format!("reading the ticks of the beat in {}", log.display()))
 }
 
 /// `why` a stress project failed, followed by the runtime's errors and the end of `log`, the

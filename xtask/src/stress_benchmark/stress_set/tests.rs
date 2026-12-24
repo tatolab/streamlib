@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::stress_benchmark::staging::stress_comp_path;
 
 /// Mental-revert: a stress project the stress set names that has no comp document is held from
 /// the gate for nothing, and a misspelled name gates the scene it meant to hold.
@@ -10,8 +11,15 @@ fn the_committed_stress_set_names_only_stress_projects_that_exist() {
     let repository_root = crate::workspace_root().expect("the repository root");
     let stress_set = StressSet::read(&repository_root.join(STRESS_SET_PATH)).unwrap();
     let every_one = crate::stress_benchmark::every_stress_project(&repository_root).unwrap();
-    for name in stress_set.stress_projects.keys() {
+    for (name, entry) in &stress_set.stress_projects {
         assert!(every_one.contains(name), "{name} is not a stress project");
+        let comp = std::fs::read_to_string(stress_comp_path(&repository_root, name)).unwrap();
+        for node_type in &entry.node_types_off_the_beat {
+            assert!(
+                comp.contains(&format!("\"{node_type}\"")),
+                "{name} has no node of the type {node_type}"
+            );
+        }
     }
     assert_eq!(
         stress_set.report_only_until("virtual-set-50-materials-cubes-moving"),
@@ -30,6 +38,27 @@ fn the_committed_stress_set_names_only_stress_projects_that_exist() {
 }
 
 #[test]
+fn a_stress_project_names_the_types_of_its_nodes_off_the_beat() {
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("stress-set.json");
+    std::fs::write(
+        &path,
+        r#"{"stress_projects": {"masked": {"node_types_off_the_beat": ["nodes.mask:Mask"]}}}"#,
+    )
+    .unwrap();
+    let stress_set = StressSet::read(&path).unwrap();
+    assert_eq!(
+        stress_set.node_types_off_the_beat("masked"),
+        ["nodes.mask:Mask"]
+    );
+    assert!(
+        stress_set
+            .node_types_off_the_beat("virtual-set-1080p")
+            .is_empty()
+    );
+}
+
+#[test]
 fn a_stress_project_the_set_does_not_name_is_gated_on_the_default_warm_up() {
     let scratch = tempfile::tempdir().unwrap();
     let path = scratch.path().join("stress-set.json");
@@ -39,6 +68,11 @@ fn a_stress_project_the_set_does_not_name_is_gated_on_the_default_warm_up() {
     };
     let stress_set =
         read(r#"{"stress_projects": {"slow-to-settle": {"warm_up_seconds": 90.0}}}"#).unwrap();
+    assert!(
+        stress_set
+            .node_types_off_the_beat("slow-to-settle")
+            .is_empty()
+    );
     assert_eq!(stress_set.report_only_until("virtual-set-1080p"), None);
     assert_eq!(stress_set.warm_up("virtual-set-1080p"), None);
     assert_eq!(

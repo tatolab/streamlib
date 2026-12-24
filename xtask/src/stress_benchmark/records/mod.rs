@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The records a stress project's nodes write to the project's log, as the benchmark reads them:
-//! each frame Scene Render draws and each frame's inference a model runs.
+//! each frame Scene Render draws and each frame's inference a model runs, and those the engine
+//! writes of each frame program tick and each queue submission.
+
+pub mod frame_program_ticks;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead as _, BufReader};
@@ -94,10 +97,13 @@ struct LogLine {
 }
 
 impl LogLine {
+    fn parsed(line: &str) -> Result<Self> {
+        serde_json::from_str(line).with_context(|| format!("a project log line: {line}"))
+    }
+
     /// `line` as a log line, or `None` when its message is not `message`.
     fn of(line: &str, message: &str) -> Result<Option<Self>> {
-        let parsed: Self =
-            serde_json::from_str(line).with_context(|| format!("a project log line: {line}"))?;
+        let parsed = Self::parsed(line)?;
         Ok((parsed.message == message).then_some(parsed))
     }
 
@@ -125,7 +131,7 @@ impl LogLine {
     }
 }
 
-/// A kind of record a node writes to the project's log.
+/// A kind of record a node, or the engine, writes to the project's log.
 pub trait LogRecord: Sized {
     /// The message every record of this kind carries.
     const MESSAGE: &'static str;
