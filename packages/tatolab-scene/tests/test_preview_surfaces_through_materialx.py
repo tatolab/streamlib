@@ -390,3 +390,30 @@ def test_the_eye_s_position_is_written_into_the_values_each_frame_it_moves_and_n
         values = under[0].arguments["bindings"]["pixelCB"]
         assert value_of(materials, rows["/Looks/Coated"], False, values, "u_viewPosition") == pytest.approx((float(step), 0.5, 5.0))
     assert len(materials.preview_surfaces._values_of_draws) == 2, "one set of values for each draw, whatever the eye did"
+
+
+def test_the_project_s_own_shadows_reach_every_surface_s_shader_which_draws_as_before_until_built(tmp_path: Path):
+    textures = the_surfaces(tmp_path).drawing_textures()
+    materials, gpu = a_scene_render_s_materials(), StandInGpu()
+    before = [drawn.kernel for drawn in ready_passes(materials, gpu, textures)]
+    built_in = len(gpu.requests)
+
+    def passes() -> "list[Any]":
+        assert materials.preview_surfaces_ready(gpu, textures, VIEW)
+        under, over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW)
+        return [drawn.kernel for drawn in under + over]
+
+    materials.own_shadows.follow("// the project's shadows")
+    assert passes() == before
+    own = gpu.requests[built_in:]
+    assert len(own) == built_in, "one for each surface's shader"
+    for request, one in zip(own, gpu.requests):
+        assert "// the project's shadows" in request.arguments["fragment_source"]
+        assert "shadow_reaching(uint light" not in request.arguments["fragment_source"]
+        differs = {name for name in request.arguments if request.arguments[name] != one.arguments.get(name)}
+        assert differs == {"fragment_source", "label"}
+        request.state = "ready"
+
+    assert set(passes()) == {request.built for request in own}
+    materials.own_shadows.follow(None)
+    assert passes() == before
