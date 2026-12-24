@@ -24,8 +24,8 @@ _OPTIMIZATION_LEVEL = 1
 
 #: Where in the build each phase that reports useful steps begins and ends, as a share of it.
 _SHARE_OF_THE_BUILD_BY_PHASE = {
-    "Timing graph nodes": (0.0, 0.8),
-    "Timing tensor reformats": (0.8, 1.0),
+    "Timing graph nodes": (0.0, 0.7),
+    "Timing tensor reformats": (0.7, 1.0),
 }
 
 _PACKAGES = ("tensorrt", "onnx", "onnxscript")
