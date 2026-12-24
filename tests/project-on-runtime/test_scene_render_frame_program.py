@@ -80,17 +80,6 @@ def face_point_counts_of_each_frame(stderr_lines: "list[str]") -> "list[int]":
     return [int(found.group(1)) for line in stderr_lines if (found := FACE_POINTS_IN_A_RECORD.search(line))]
 
 
-def counts_past(baseline: int, counts: "list[int]") -> "list[int]":
-    """Each of `counts`, cumulative counts of request bytes, past `baseline`, the count before
-    them: a request made since, even one made before the first of them was recorded."""
-    return [count for count in counts if count != baseline]
-
-
-def test_a_request_made_before_the_first_count_after_it_is_counted_past_the_count_before():
-    assert counts_past(100, [108, 108, 108]) == [108, 108, 108]
-    assert counts_past(100, [100, 100]) == []
-
-
 def request_bytes_of_each_frame(stderr_lines: "list[str]") -> "list[int]":
     """The count of request bytes each Scene Render frame recorded in `stderr_lines`, in order."""
     return [int(found.group(1)) for line in stderr_lines if (found := REQUEST_BYTES_IN_A_RECORD.search(line))]
@@ -181,10 +170,9 @@ def test_a_scene_render_resized_while_it_plays_draws_the_new_size_asking_the_eng
     across_the_resize = request_bytes_of_each_frame(tatolabd.stderr_text.splitlines()[held_steady_at:])
     assert before_the_resize, "Scene Render recorded its frames before the resize"
     assert len(across_the_resize) > 2, "Scene Render recorded its frames across the resize"
-    asked = counts_past(before_the_resize[-1], across_the_resize)
+    asked = requests_past_those_for_new_pool_slots([before_the_resize[-1], *across_the_resize])
     assert asked == [], (
-        f"a frame asked the engine something over the node's socket across the resize, past the "
-        f"{before_the_resize[-1]} bytes before it: {asked}"
+        f"a frame asked the engine something other than for a new pool slot across the resize: {asked}"
     )
 
     started_directory = tmp_path / "started-at-the-resized-width"

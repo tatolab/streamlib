@@ -3,20 +3,47 @@
 
 use super::*;
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+#[cfg(not(target_os = "macos"))]
 use std::os::unix::fs::PermissionsExt;
 
-/// A copy of `sleep` under a name of its own, so a test can tell the
+/// A program that sleeps, under a name of its own, so a test can tell the
 /// process it started from every other `sleep` on the machine.
 fn a_stand_in_child_executable(directory: &Path) -> PathBuf {
+    let stand_in = directory.join("stand-in-service");
+    write_a_program_that_sleeps_to(&stand_in);
+    stand_in.canonicalize().unwrap()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn write_a_program_that_sleeps_to(stand_in: &Path) {
     let sleep = ["/bin/sleep", "/usr/bin/sleep"]
         .into_iter()
         .map(Path::new)
         .find(|path| path.is_file())
         .expect("the test host has `sleep`");
-    let stand_in = directory.join("stand-in-service");
-    std::fs::copy(sleep, &stand_in).unwrap();
-    std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
-    stand_in.canonicalize().unwrap()
+    std::fs::copy(sleep, stand_in).unwrap();
+    std::fs::set_permissions(stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Built rather than copied: macOS kills a copy of one of its own programs
+/// run from anywhere but its own place. `cc` is there wherever Rust links.
+#[cfg(target_os = "macos")]
+fn write_a_program_that_sleeps_to(stand_in: &Path) {
+    let source = stand_in.with_extension("c");
+    std::fs::write(
+        &source,
+        "#include <stdlib.h>\n#include <unistd.h>\n\
+         int main(int count, char **arguments) {\n\
+         return count > 1 ? (int)sleep((unsigned)atoi(arguments[1])) : 1;\n}\n",
+    )
+    .unwrap();
+    let compiled = Command::new("cc")
+        .arg("-o")
+        .arg(stand_in)
+        .arg(&source)
+        .status()
+        .expect("the test host has `cc`");
+    assert!(compiled.success(), "cc could not build the stand-in child");
 }
 
 /// Another test thread forking while the copy was open for writing holds
