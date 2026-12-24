@@ -25,6 +25,8 @@ fn a_name_windows_cannot_hold_is_refused_wherever_it_sits_in_the_path() {
         "src/aux.rs",
         "NUL/a.txt",
         "docs/com1",
+        "docs/com¹.txt",
+        "docs/conin$",
         "a/what?.md",
         "a:b/c",
         "a/ends in a dot.",
@@ -37,7 +39,13 @@ fn a_name_windows_cannot_hold_is_refused_wherever_it_sits_in_the_path() {
 
 #[test]
 fn a_name_that_only_resembles_a_reserved_one_passes() {
-    let paths = ["src/auxiliary.rs", "console/a", "com10", ".github/a.b.yml"];
+    let paths = [
+        "src/auxiliary.rs",
+        "console/a",
+        "com10",
+        "delete\u{7f}",
+        ".github/a.b.yml",
+    ];
     assert_eq!(refusals_of(&paths), Vec::<String>::new());
 }
 
@@ -56,11 +64,17 @@ fn a_directory_differing_only_in_case_is_refused_once_however_many_files_it_hold
 
 #[cfg(unix)]
 #[test]
-fn a_symlink_is_refused_naming_its_path() {
+fn a_tracked_symlink_is_refused_naming_its_path() {
     let workspace = tempfile::TempDir::new().unwrap();
     std::fs::write(workspace.path().join("LICENSE"), "the license").unwrap();
     std::os::unix::fs::symlink("LICENSE", workspace.path().join("LINKED")).unwrap();
     crate::make_a_git_repository_for_a_test(workspace.path());
+    let staged = std::process::Command::new("git")
+        .args(["add", "--all"])
+        .current_dir(workspace.path())
+        .status()
+        .unwrap();
+    assert!(staged.success());
 
     let gate_failure = run(workspace.path()).unwrap_err().to_string();
 

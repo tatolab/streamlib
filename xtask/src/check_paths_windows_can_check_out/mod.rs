@@ -5,7 +5,7 @@
 //! can hold, stays distinct where case is ignored, and is no symlink, which git for Windows
 //! writes as a text file holding the link's target.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -19,10 +19,12 @@ const LONGEST_REPOSITORY_PATH_IN_UTF_16_UNITS: usize = 160;
 
 const CHARACTERS_WINDOWS_REFUSES_IN_A_NAME: &[char] = &['<', '>', ':', '"', '|', '?', '*', '\\'];
 
-/// Refused with any extension too: `aux.rs` names the device `AUX`.
+/// Refused with any extension too: `aux.rs` names the device `AUX`. The superscript digits are
+/// Windows' own rule; `LPT0`, `CONIN$` and `CONOUT$` are refused by git for Windows.
 const DEVICE_NAMES_WINDOWS_RESERVES: &[&str] = &[
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    "COM9", "COM¹", "COM²", "COM³", "CONIN$", "CONOUT$", "LPT0", "LPT¹", "LPT²", "LPT³", "LPT1",
+    "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ];
 
 /// Run the gate over every repository file.
@@ -37,12 +39,9 @@ pub fn run(workspace_root: &Path) -> Result<()> {
 
     let mut failure_lines = refusals_of_repository_paths(&repository_paths);
     failure_lines.extend(
-        repository_paths
+        symlinks_git_tracks(workspace_root)?
             .iter()
-            .filter(|repository_path| workspace_root.join(repository_path).is_symlink())
-            .map(|repository_path| {
-                format!("{repository_path}: is a symlink — check in a real file instead")
-            }),
+            .map(|symlink| format!("{symlink}: is a symlink — check in a real file instead")),
     );
     anyhow::ensure!(
         failure_lines.is_empty(),
@@ -56,6 +55,29 @@ pub fn run(workspace_root: &Path) -> Result<()> {
         repository_paths.len(),
     );
     Ok(())
+}
+
+/// Read from git's own record of each file, since a checkout on Windows holds a link as a text file.
+fn symlinks_git_tracks(workspace_root: &Path) -> Result<Vec<String>> {
+    let output = std::process::Command::new("git")
+        .args(["ls-files", "-z", "--stage"])
+        .current_dir(workspace_root)
+        .output()
+        .context("failed to run `git ls-files --stage`")?;
+    anyhow::ensure!(
+        output.status.success(),
+        "`git ls-files --stage` failed: {}",
+        String::from_utf8_lossy(&output.stderr),
+    );
+
+    let tracked_files = String::from_utf8(output.stdout)
+        .context("`git ls-files --stage` emitted non-UTF-8 paths")?;
+    Ok(tracked_files
+        .split('\0')
+        .filter(|tracked_file| tracked_file.starts_with("120000 "))
+        .filter_map(|tracked_file| tracked_file.split_once('\t'))
+        .map(|(_, repository_path)| repository_path.to_owned())
+        .collect())
 }
 
 /// One line for each reason Windows could not check out one of `repository_paths`.
@@ -82,7 +104,7 @@ fn refusals_of_repository_paths(repository_paths: &[String]) -> Vec<String> {
 
 fn reason_windows_cannot_hold_the_name(name: &str) -> Option<String> {
     if let Some(refused) = name.chars().find(|character| {
-        character.is_ascii_control() || CHARACTERS_WINDOWS_REFUSES_IN_A_NAME.contains(character)
+        *character < ' ' || CHARACTERS_WINDOWS_REFUSES_IN_A_NAME.contains(character)
     }) {
         return Some(format!("`{name}` holds {refused:?}, which Windows refuses"));
     }
