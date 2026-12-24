@@ -5,7 +5,6 @@
 //! check folder beside the kit, tied to its node UI manifest, and run through the compiler and
 //! the linter, each within its bound.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -14,9 +13,9 @@ use serde::Deserialize;
 use streamlib_project_repository::{
     NODE_UI_MANIFEST_FILE_NAME, content_sha256_of, the_node_ui_manifest_file_read,
 };
-use streamlib_runtime_client_contract::directory_at_an_explicit_mode::{
-    OWNER_ONLY_DIRECTORY_MODE, create_directory_and_its_missing_parents_at_mode,
-};
+#[cfg(unix)]
+use streamlib_runtime_client_contract::owner_only_directory::OWNER_ONLY_DIRECTORY_MODE;
+use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 
 use super::checker_output_read::{CheckFolderPlaces, TIE_FILE, compiler_findings, linter_findings};
 use super::extension_sdk_kit_found::{
@@ -295,12 +294,9 @@ impl ExtensionFolderToCheck {
             .tempdir()
             .map_err(|unmade| unmade.to_string())
             .and_then(|check_folder| {
-                std::fs::set_permissions(
-                    check_folder.path(),
-                    std::fs::Permissions::from_mode(OWNER_ONLY_DIRECTORY_MODE),
-                )
-                .map(|()| check_folder)
-                .map_err(|unset| unset.to_string())
+                give_a_scratch_folder_to_its_owner_alone(check_folder.path())
+                    .map(|()| check_folder)
+                    .map_err(|unset| unset.to_string())
             })
             .map_err(|unmade| {
                 refused(format!("no scratch check folder could be made: {unmade}"))
@@ -524,10 +520,28 @@ fn every_file_under(
     Ok(())
 }
 
+/// Take every other user's reach into `scratch_folder` away.
+#[cfg(unix)]
+fn give_a_scratch_folder_to_its_owner_alone(scratch_folder: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    std::fs::set_permissions(
+        scratch_folder,
+        std::fs::Permissions::from_mode(OWNER_ONLY_DIRECTORY_MODE),
+    )
+}
+
+/// Nothing to take away: Windows keeps each user's temporary files in a folder only that user
+/// and the machine's administrators reach.
+#[cfg(windows)]
+fn give_a_scratch_folder_to_its_owner_alone(_scratch_folder: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
 /// `folder` and each folder it lies in made where missing, each reached by us alone, whatever
 /// an iceoryx2 listener bind on another thread does to the umask meanwhile.
 fn a_folder_only_we_reach(folder: &Path) -> Result<(), String> {
-    create_directory_and_its_missing_parents_at_mode(folder, OWNER_ONLY_DIRECTORY_MODE)
+    create_an_owner_only_directory_and_its_missing_parents(folder)
         .map_err(|unmade| format!("{} could not be made: {unmade}", folder.display()))
 }
 
@@ -555,7 +569,7 @@ fn link_the_kit(kit_directory: &Path, link: &Path) -> Result<(), String> {
     if let Some(parent) = link.parent() {
         a_folder_only_we_reach(parent)?;
     }
-    std::os::unix::fs::symlink(kit_directory, link).map_err(|unlinked| {
+    streamlib_project_repository::link_a_directory(kit_directory, link).map_err(|unlinked| {
         format!("the kit could not be linked into the check folder: {unlinked}")
     })
 }

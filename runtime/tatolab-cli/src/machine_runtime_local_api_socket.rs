@@ -4,16 +4,15 @@
 //! The one local API socket every verb reaches the machine's runtime through, at its fixed path
 //! in this user's runtime directory, and the refusal when nothing answers there.
 
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use streamlib_runtime_client_contract::machine_runtime_lock::{
-    MachineRuntimeLockHolder, holder_of_the_machine_runtime_lock,
-};
-use streamlib_runtime_client_contract::streamlib_runtime_directory::{
-    StreamlibRuntimeDirectory, current_process_uid,
-};
+use streamlib_runtime_client_contract::machine_runtime_lock::MachineRuntimeLockHolder;
+#[cfg(unix)]
+use streamlib_runtime_client_contract::machine_runtime_lock::holder_of_the_machine_runtime_lock;
+use streamlib_runtime_client_contract::streamlib_runtime_directory::StreamlibRuntimeDirectory;
+#[cfg(unix)]
+use streamlib_runtime_client_contract::streamlib_runtime_directory::current_process_uid;
 
 use crate::TatolabCommandFailure;
 use crate::local_api_mcp_tool_client::call_one_local_api_tool;
@@ -31,10 +30,18 @@ fn local_api_socket_path_on_this_machine() -> Result<PathBuf, TatolabCommandFail
 /// The machine's runtime's local API socket, once something answers a connect there; the
 /// no-runtime refusal otherwise. No verb ever starts a runtime.
 pub(crate) fn local_api_socket_of_the_running_runtime() -> Result<PathBuf, TatolabCommandFailure> {
+    if cfg!(windows) {
+        return Err(TatolabCommandFailure::refused(
+            "no runtime is running on this machine: running projects is not supported on Windows \
+             yet."
+                .to_owned(),
+        ));
+    }
     let local_api_socket_path = local_api_socket_path_on_this_machine()?;
-    local_api_socket_answering_at(local_api_socket_path, || {
-        holder_of_the_machine_runtime_lock().ok().flatten()
-    })
+    local_api_socket_answering_at(
+        local_api_socket_path,
+        machine_runtime_lock_holder_serving_another_user,
+    )
 }
 
 /// Call `tool_name` once with `tool_arguments` on the machine's running runtime, waiting at most
@@ -54,33 +61,56 @@ pub(crate) fn call_one_tool_of_the_running_runtime(
 }
 
 /// `local_api_socket_path` when something accepts a connect on it; the no-runtime refusal
-/// otherwise, naming the holder `probe_the_machine_runtime_lock_holder` finds when it runs as
-/// another user.
+/// otherwise, naming the holder `probe_the_holder_serving_another_user` finds.
 pub(crate) fn local_api_socket_answering_at(
     local_api_socket_path: PathBuf,
-    probe_the_machine_runtime_lock_holder: impl FnOnce() -> Option<MachineRuntimeLockHolder>,
+    probe_the_holder_serving_another_user: impl FnOnce() -> Option<MachineRuntimeLockHolder>,
 ) -> Result<PathBuf, TatolabCommandFailure> {
     if something_answers_at(&local_api_socket_path) {
         return Ok(local_api_socket_path);
     }
-    let holder_serving_another_user = holder_serving_another_user(
-        probe_the_machine_runtime_lock_holder(),
-        current_process_uid(),
-    );
     Err(TatolabCommandFailure::refused(no_runtime_answers_refusal(
         &local_api_socket_path,
-        holder_serving_another_user.as_ref(),
+        probe_the_holder_serving_another_user().as_ref(),
     )))
 }
 
 /// Whether a connect on `local_api_socket_path` is accepted.
+#[cfg(unix)]
 pub(crate) fn something_answers_at(local_api_socket_path: &Path) -> bool {
-    UnixStream::connect(local_api_socket_path).is_ok()
+    std::os::unix::net::UnixStream::connect(local_api_socket_path).is_ok()
+}
+
+/// Whether a local API is served at `local_api_socket_path`: never, as no Windows runtime serves
+/// one yet.
+#[cfg(windows)]
+pub(crate) fn something_answers_at(_local_api_socket_path: &Path) -> bool {
+    false
+}
+
+/// The holder of the machine runtime lock when it runs as another user, whose socket it serves
+/// instead of this one's.
+#[cfg(unix)]
+pub(crate) fn machine_runtime_lock_holder_serving_another_user() -> Option<MachineRuntimeLockHolder>
+{
+    holder_serving_another_user(
+        holder_of_the_machine_runtime_lock().ok().flatten(),
+        current_process_uid(),
+    )
+}
+
+/// The holder of the machine runtime lock when it runs as another user: none, as Windows has no
+/// such lock yet.
+#[cfg(windows)]
+pub(crate) fn machine_runtime_lock_holder_serving_another_user() -> Option<MachineRuntimeLockHolder>
+{
+    None
 }
 
 /// `machine_runtime_lock_holder` when it runs as a uid other than `this_users_uid`: a runtime
 /// that serves another user's socket, not this one's.
-pub(crate) fn holder_serving_another_user(
+#[cfg(unix)]
+fn holder_serving_another_user(
     machine_runtime_lock_holder: Option<MachineRuntimeLockHolder>,
     this_users_uid: u32,
 ) -> Option<MachineRuntimeLockHolder> {

@@ -576,6 +576,7 @@ mod tests {
         assert_eq!(std::fs::read(&wheel).unwrap(), wheel_bytes_before);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_python_archives_mach_o_are_signed_its_executables_with_the_entitlements() {
         let scratch = tempfile::tempdir().unwrap();

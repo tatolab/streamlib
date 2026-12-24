@@ -18,7 +18,17 @@ mod slang_compiler_file_names_on_this_platform {
     pub const SLANG_SPIRV_OPTIMIZER_LIBRARY_FILE_NAME: &str = "libslang-glslang-2026.12.dylib";
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+mod slang_compiler_file_names_on_this_platform {
+    /// The Slang compiler library opened by path.
+    pub const SLANG_COMPILER_LIBRARY_FILE_NAME: &str = "slang-compiler.dll";
+
+    /// The SPIR-V optimizer the Slang compiler loads from its own directory, which Slang's
+    /// Windows release names without its version.
+    pub const SLANG_SPIRV_OPTIMIZER_LIBRARY_FILE_NAME: &str = "slang-glslang.dll";
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 mod slang_compiler_file_names_on_this_platform {
     /// The Slang compiler library opened by path.
     pub const SLANG_COMPILER_LIBRARY_FILE_NAME: &str = "libslang-compiler.so";

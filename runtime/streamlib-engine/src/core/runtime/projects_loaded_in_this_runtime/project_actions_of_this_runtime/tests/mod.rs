@@ -79,7 +79,7 @@ use std::time::{Duration, Instant};
 
 use streamlib_node_schema::NodeClassImportPath;
 
-use streamlib_runtime_client_contract::directory_at_an_explicit_mode;
+use streamlib_runtime_client_contract::owner_only_directory;
 
 const LEND_DIRECTORY_FOR_TEST: &str = "/opt/tatolab/lib/tatolab/lend";
 
@@ -171,9 +171,8 @@ impl ProjectWithGraphDocuments {
         project: Uuid,
         directory_removed_on_drop: Arc<tempfile::TempDir>,
     ) -> Self {
-        directory_at_an_explicit_mode::create_directory_and_its_missing_parents_at_mode(
+        owner_only_directory::create_an_owner_only_directory_and_its_missing_parents(
             &project_directory,
-            0o700,
         )
         .expect("the project directory");
         std::fs::write(
@@ -257,9 +256,8 @@ impl ProjectWithGraphDocuments {
 
     /// This project, given a venv whose interpreter answers the runtime's probe.
     fn given_a_venv(self) -> Self {
-        directory_at_an_explicit_mode::create_directory_and_its_missing_parents_at_mode(
+        owner_only_directory::create_an_owner_only_directory_and_its_missing_parents(
             &self.path().join(".venv").join("bin"),
-            0o755,
         )
         .expect("the venv's bin directory");
         write_an_executable_script_from_a_child_process(

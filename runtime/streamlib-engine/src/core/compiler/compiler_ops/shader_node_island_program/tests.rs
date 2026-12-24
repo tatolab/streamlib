@@ -520,7 +520,6 @@ fn an_island_reading_a_value_as_the_wrong_count_of_numbers_is_refused() {
 }
 
 #[test]
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn every_kernel_compiles_for_every_backing_and_reflects_the_bindings_it_declares() {
     use crate::core::rhi::{
         ShaderCompilationTargetStage, SlangShaderSourceCompiler, derive_bindings_from_spirv,

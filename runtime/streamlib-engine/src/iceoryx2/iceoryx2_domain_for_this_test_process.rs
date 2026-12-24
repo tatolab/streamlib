@@ -9,12 +9,13 @@ use std::sync::OnceLock;
 
 use iceoryx2::node::Node;
 use iceoryx2::prelude::ipc_threadsafe;
-use streamlib_runtime_client_contract::streamlib_runtime_directory::{
-    StreamlibRuntimeDirectory, current_process_uid,
-};
+use streamlib_runtime_client_contract::streamlib_runtime_directory::StreamlibRuntimeDirectory;
+#[cfg(unix)]
+use streamlib_runtime_client_contract::streamlib_runtime_directory::current_process_uid;
 
 use super::Iceoryx2Node;
 use super::node::create_iceoryx2_node_in_domain;
+use crate::core::child_process_lifetime::the_process_exists;
 
 /// The folder-name stem of a test process's domain root inside the runtime directory.
 const TEST_DOMAIN_ROOT_NAME_STEM: &str = "iox2-test-";
@@ -49,7 +50,11 @@ pub fn iceoryx2_domain_for_this_test_process() -> &'static Iceoryx2DomainForThis
     ICEORYX2_DOMAIN_FOR_THIS_TEST_PROCESS.get_or_init(|| {
         let runtime_directory = StreamlibRuntimeDirectory::resolve()
             .expect("a test process needs a runtime directory to hold its iceoryx2 domain");
+        #[cfg(unix)]
         let uid = current_process_uid();
+        // Windows numbers no user, and the pid alone tells its processes' domains apart.
+        #[cfg(windows)]
+        let uid = 0;
         #[cfg(target_os = "linux")]
         let posix_shared_memory_directory = Some(Path::new(POSIX_SHARED_MEMORY_DIRECTORY));
         #[cfg(not(target_os = "linux"))]
@@ -119,7 +124,7 @@ fn remove_iceoryx2_test_domains_whose_process_is_gone(
 ) {
     let this_process_id = std::process::id();
     let belongs_to_a_gone_process =
-        |process_id: u32| process_id == this_process_id || !process_is_alive(process_id);
+        |process_id: u32| process_id == this_process_id || !the_process_exists(process_id);
 
     if let Ok(entries) = std::fs::read_dir(runtime_directory) {
         for entry in entries.flatten() {
@@ -153,19 +158,11 @@ fn remove_iceoryx2_test_domains_whose_process_is_gone(
     }
 }
 
-fn process_is_alive(process_id: u32) -> bool {
-    let Ok(process_id) = libc::pid_t::try_from(process_id) else {
-        return false;
-    };
-    // SAFETY: signal 0 delivers nothing; kill only checks existence and permission.
-    let signaled = unsafe { libc::kill(process_id, 0) };
-    signaled == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use crate::iceoryx2::ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES;
+    use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 
     pub(crate) fn a_process_id_that_has_exited() -> u32 {
         let mut child = std::process::Command::new("true").spawn().unwrap();
@@ -255,12 +252,11 @@ pub(crate) mod tests {
         let gone = a_process_id_that_has_exited();
         let alive = std::os::unix::process::parent_id();
         for process_id in [gone, alive] {
-            streamlib_runtime_client_contract::directory_at_an_explicit_mode::create_directory_and_its_missing_parents_at_mode(
+            create_an_owner_only_directory_and_its_missing_parents(
                 &runtime_directory
                     .path()
                     .join(format!("iox2-test-{process_id}"))
                     .join("nodes"),
-                streamlib_runtime_client_contract::directory_at_an_explicit_mode::OWNER_ONLY_DIRECTORY_MODE,
             )
             .unwrap();
             std::fs::write(
@@ -271,9 +267,8 @@ pub(crate) mod tests {
             )
             .unwrap();
         }
-        streamlib_runtime_client_contract::directory_at_an_explicit_mode::create_directory_and_its_missing_parents_at_mode(
+        create_an_owner_only_directory_and_its_missing_parents(
             &runtime_directory.path().join("iox2"),
-            streamlib_runtime_client_contract::directory_at_an_explicit_mode::OWNER_ONLY_DIRECTORY_MODE,
         )
         .unwrap();
         std::fs::write(

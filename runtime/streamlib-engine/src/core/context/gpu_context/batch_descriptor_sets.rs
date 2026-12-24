@@ -214,7 +214,7 @@ impl GpuContext {
     /// The longest a wait on a batch's submission lasts:
     /// [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`], or the bound a test set.
     pub(crate) fn longest_a_wait_on_a_batchs_submission(&self) -> std::time::Duration {
-        #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+        #[cfg(test)]
         if let Some(longest_wait) = *self.longest_a_wait_on_a_batchs_submission_a_test_set.lock() {
             return longest_wait;
         }
@@ -233,7 +233,7 @@ impl GpuContext {
     /// Have every later wait on a batch's submission last at most
     /// `longest_wait`, or [`LONGEST_A_WAIT_ON_A_BATCHS_SUBMISSION`] again for
     /// `None`.
-    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    #[cfg(test)]
     pub(crate) fn wait_on_a_batchs_submission_at_most(
         &self,
         longest_wait: Option<std::time::Duration>,

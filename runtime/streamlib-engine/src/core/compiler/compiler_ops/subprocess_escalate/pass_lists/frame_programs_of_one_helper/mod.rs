@@ -19,14 +19,14 @@ use super::super::handle_lifecycle::{
 use super::frame_program_delta_layout::{
     FRAME_PROGRAM_DELTA_LAYOUT_VERSION, FrameProgramDeltaLayout, lay_out_the_arena,
 };
+use super::frame_program_ops::{
+    OneTickAnswered, OneTickDropped, OneTickRefused, PassListRun, WhatRefusedATick, run_one_tick,
+};
 use super::frame_program_resolved::{
     FrameProgramResolved, RegistrationReleased, resolve_a_frame_program,
 };
 use super::imported_versions_leased::{
     ImportedVersionsLeasedByEachSlot, VersionsNotedOfTheLatestTick, VersionsTheLatestTickRead,
-};
-use super::linux_and_macos::{
-    OneTickAnswered, OneTickDropped, OneTickRefused, PassListRun, WhatRefusedATick, run_one_tick,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestDeclareFrameProgram;

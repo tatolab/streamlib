@@ -48,11 +48,6 @@ pub enum RhiExternalHandle {
         /// be told it.
         exporting_allocation_memory_type_index: u32,
     },
-
-    /// Windows: DXGI shared handle.
-    /// Can be opened in another process via OpenSharedHandle().
-    #[cfg(target_os = "windows")]
-    DxgiShared { handle: *mut std::ffi::c_void },
 }
 
 // SAFETY: RhiExternalHandle is Send because it contains only handles/IDs

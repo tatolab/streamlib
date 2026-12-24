@@ -9,12 +9,14 @@
 //! what the runtime wrote, and calls exactly what it serves, with the code the
 //! runtime itself uses.
 
-pub mod directory_at_an_explicit_mode;
+#[cfg(any(windows, feature = "machine-directories-under-a-test-root"))]
+mod fnv1a_64;
 pub mod local_api_wire_contract;
 #[cfg(feature = "machine-directories-under-a-test-root")]
 pub mod machine_directories_test_root;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub mod machine_runtime_lock;
+pub mod owner_only_directory;
 pub mod owner_only_file_written_whole;
 pub mod process_umask_kept_from_iceoryx2_listener_binds;
 pub mod project_log_records;
@@ -27,6 +29,10 @@ mod shared_native_service_command_line_tests;
 pub mod streamlib_home;
 pub mod streamlib_runtime_directory;
 pub mod tatolab_state_directory;
+#[cfg(windows)]
+pub mod windows_local_application_data_folder;
+#[cfg(windows)]
+mod windows_user;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod test_support;

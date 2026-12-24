@@ -42,9 +42,7 @@ use streamlib::sdk::context::{GpuContextLimitedAccess, RuntimeContextFullAccess}
 use streamlib::sdk::error::{Error, Result};
 use streamlib::sdk::nodes::{Input, computed};
 #[cfg(target_os = "linux")]
-use streamlib::sdk::rhi::{
-    ComputeBindingSpec, ComputeKernelDescriptor, TensorStorageBufferLayout,
-};
+use streamlib::sdk::rhi::{ComputeBindingSpec, ComputeKernelDescriptor, TensorStorageBufferLayout};
 
 use crate::result_written_to_its_file::the_result_written_to_its_file;
 

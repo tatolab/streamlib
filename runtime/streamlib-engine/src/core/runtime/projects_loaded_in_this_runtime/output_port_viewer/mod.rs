@@ -101,7 +101,8 @@ pub struct OutputPortViewerChannelHandOff {
     /// Where the viewer imports an Image frame's surface, as a helper process
     /// does: the surface-sharing socket's path on Linux, the surface-sharing
     /// Mach service's name on macOS. `None` on macOS when no viewer process
-    /// was admitted, which leaves the viewer nothing it may connect to.
+    /// was admitted, which leaves the viewer nothing it may connect to, and on
+    /// Windows, where no surface is shared between processes yet.
     pub surface_share_address: Option<String>,
     /// The display and view the viewer's frames are taken through; `None` for a viewer of the
     /// port's messages as written.
@@ -133,6 +134,13 @@ impl SurfaceShareAccessOfAViewer {
                 surface_share_address: Some(engine_resources.surface_share_address()),
             })
         }
+        #[cfg(target_os = "windows")]
+        {
+            let _ = (engine_resources, process_id_of_the_viewer);
+            Ok(Self {
+                surface_share_address: None,
+            })
+        }
         #[cfg(target_os = "macos")]
         {
             let Some(viewer_process_id) = process_id_of_the_viewer else {
@@ -148,13 +156,6 @@ impl SurfaceShareAccessOfAViewer {
             Ok(Self {
                 surface_share_address: Some(engine_resources.surface_share_address()),
                 _admission_of_the_viewer_process: Some(admission),
-            })
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = (engine_resources, process_id_of_the_viewer);
-            Ok(Self {
-                surface_share_address: None,
             })
         }
     }

@@ -85,6 +85,12 @@ parking_lot = "0.12"
 [target.'cfg(target_os = "linux")'.dependencies]
 cudarc = { workspace = true }
 
+# How a helper names a frame's pool and the device its parent runs on, whatever carries the
+# frame's memory.
+[target.'cfg(windows)'.dependencies]
+streamlib-surface-client = { path = "../../runtime/streamlib-surface-client", version = "0.68.82" }
+streamlib-consumer-rhi = { path = "../../runtime/streamlib-consumer-rhi", version = "0.68.82" }
+
 # The helper child's half of the pixel exchange: the client that checks a
 # surface out of the parent's surface-share service — SCM_RIGHTS on Linux, raw
 # Mach on macOS — and the consumer-side Vulkan import that turns what it

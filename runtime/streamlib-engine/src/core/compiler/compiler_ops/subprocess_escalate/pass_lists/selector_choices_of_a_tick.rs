@@ -5,8 +5,8 @@
 //! chooses for.
 
 use super::frame_program_declared::{SelectorDeclared, TemporalHistoryFallback, WhenNeverWritten};
+use super::frame_program_ops::{OneTickRefused, WhatRefusedATick};
 use super::frame_program_resolved::{PassResolvedOnce, refused_in};
-use super::linux_and_macos::{OneTickRefused, WhatRefusedATick};
 use crate::core::error::Error;
 
 /// Set the binding or target of `passes` each of `selectors` chooses for to

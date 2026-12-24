@@ -104,7 +104,6 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
         crate::apple::surface_share::MachSurfaceShareServiceRendezvous,
     /// The surfaces cross-process consumers currently hold checked out, owned
     /// by the service above and read through each project's surface store.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) surface_check_out_leases: Arc<crate::core::context::SurfaceCheckOutLeaseRegistry>,
     /// The service's registrations by owner, from which a stopping project's
     /// go: the service keeps a registration from this process past its
@@ -128,7 +127,6 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
     pub(super) runtime_own_log: Option<crate::core::logging::TheRuntimesOwnLogWhileItsEngineLives>,
     /// This engine's hold on the process's logging pathway, which keeps the
     /// standard streams intercepted while any engine lives.
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     pub(super) process_logging_pathway_hold: crate::core::logging::ProcessLoggingPathwayHold,
 }
 
@@ -195,7 +193,6 @@ impl EngineResourcesSharedByEveryProject {
         );
         // An engine never dropped would keep the standard streams from the
         // process, and leave with its last records unwritten.
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         self.process_logging_pathway_hold.let_go();
         std::mem::forget(Arc::clone(self));
     }

@@ -15,6 +15,7 @@ mod comp_graph_placed_comp_ports;
 mod comp_graph_studio_contract;
 mod content_sha256;
 mod core_project_import;
+mod directory_link;
 mod manifest_fields;
 mod node_ui_manifest;
 #[cfg(feature = "history")]
@@ -112,6 +113,7 @@ pub use core_project_import::{
     link_the_core_project_into_each_import_of, the_core_project_link_in,
     the_core_project_linked_into,
 };
+pub use directory_link::link_a_directory;
 pub use manifest_fields::is_a_path_inside_its_own_folder;
 pub use node_ui_manifest::{
     NODE_UI_CONTRACT_READ_MINOR, NODE_UI_DIRECTORY, NODE_UI_MANIFEST_FILE_NAME,

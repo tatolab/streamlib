@@ -16,12 +16,14 @@
 
 #[cfg(target_os = "linux")]
 mod linux_abstract_socket_lock;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(test, unix)))]
 mod loopback_http_listener_pid_probe;
 #[cfg(target_os = "macos")]
 mod macos_loopback_port_lock;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;
+#[cfg(windows)]
+mod windows_refusal;
 
 use std::fmt;
 use std::path::PathBuf;
@@ -33,6 +35,11 @@ use linux_abstract_socket_lock::{
 };
 #[cfg(target_os = "macos")]
 use macos_loopback_port_lock::{
+    MachineRuntimeLockLocation, holder_of_the_machine_runtime_lock_at,
+    take_the_machine_runtime_lock_at,
+};
+#[cfg(windows)]
+use windows_refusal::{
     MachineRuntimeLockLocation, holder_of_the_machine_runtime_lock_at,
     take_the_machine_runtime_lock_at,
 };
@@ -106,6 +113,8 @@ pub struct MachineRuntimeLock {
         linux_abstract_socket_lock::ListeningAbstractSocketWithItsQueueDrained,
     #[cfg(target_os = "macos")]
     bound_loopback_http_listener: macos_loopback_port_lock::LoopbackHttpListenerBoundAsTheLock,
+    #[cfg(windows)]
+    _never_taken: std::convert::Infallible,
 }
 
 impl MachineRuntimeLock {
@@ -132,6 +141,7 @@ pub fn holder_of_the_machine_runtime_lock()
 }
 
 /// The passwd user name of `uid`, when it has one.
+#[cfg(unix)]
 fn user_name_of_uid(uid: u32) -> Option<String> {
     const LARGEST_PASSWD_BUFFER_TRIED: usize = 1 << 20;
     let mut buffer: Vec<libc::c_char> = vec![0; 4096];

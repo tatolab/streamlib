@@ -11,21 +11,22 @@
 
 use std::fmt;
 use std::process::Command;
+#[cfg(unix)]
 use std::sync::OnceLock;
 
 /// The open-descriptor limit this process started with, recorded by the raise.
+#[cfg(unix)]
 static OPEN_DESCRIPTOR_LIMIT_THIS_PROCESS_STARTED_WITH: OnceLock<libc::rlimit> = OnceLock::new();
 
 /// What [`raise_the_open_descriptor_soft_limit_to_its_ceiling`] did.
 #[derive(Debug)]
 pub enum OpenDescriptorSoftLimitRaise {
     /// The soft limit moved from `started_with` to `raised_to`.
-    Raised {
-        started_with: libc::rlim_t,
-        raised_to: libc::rlim_t,
-    },
+    Raised { started_with: u64, raised_to: u64 },
     /// The soft limit was already at its ceiling.
-    AlreadyAtItsCeiling { soft_limit: libc::rlim_t },
+    AlreadyAtItsCeiling { soft_limit: u64 },
+    /// This system sets no limit on what a process may hold open.
+    NoLimitToRaise,
     /// The limit could not be read or set; the process runs at the limit it
     /// started with.
     Refused { refusal: std::io::Error },
@@ -46,6 +47,12 @@ impl fmt::Display for OpenDescriptorSoftLimitRaise {
                 formatter,
                 "the runtime's open-descriptor soft limit is already at its ceiling, {soft_limit}"
             ),
+            Self::NoLimitToRaise => {
+                write!(
+                    formatter,
+                    "this system limits no process's open descriptors"
+                )
+            }
             Self::Refused { refusal } => write!(
                 formatter,
                 "the runtime's open-descriptor soft limit could not be raised, so it runs at the \
@@ -61,6 +68,7 @@ impl fmt::Display for OpenDescriptorSoftLimitRaise {
 /// The first call records the limit the process started with, which every
 /// interpreter a project starts afterwards runs at; a later call never changes
 /// that record.
+#[cfg(unix)]
 #[must_use]
 pub fn raise_the_open_descriptor_soft_limit_to_its_ceiling() -> OpenDescriptorSoftLimitRaise {
     let current = match the_open_descriptor_limit() {
@@ -97,6 +105,7 @@ pub fn raise_the_open_descriptor_soft_limit_to_its_ceiling() -> OpenDescriptorSo
 
 /// Have `command`'s child start at the open-descriptor limit this process
 /// started with, once the raise has recorded it; a no-op before.
+#[cfg(unix)]
 pub(crate) fn start_the_interpreter_at_the_open_descriptor_soft_limit_the_runtime_started_with(
     command: &mut Command,
 ) {
@@ -121,7 +130,22 @@ pub(crate) fn start_the_interpreter_at_the_open_descriptor_soft_limit_the_runtim
     }
 }
 
+/// Nothing to raise: Windows sets no limit a program can reach.
+#[cfg(windows)]
+#[must_use]
+pub fn raise_the_open_descriptor_soft_limit_to_its_ceiling() -> OpenDescriptorSoftLimitRaise {
+    OpenDescriptorSoftLimitRaise::NoLimitToRaise
+}
+
+/// Nothing to put back, since nothing was raised.
+#[cfg(windows)]
+pub(crate) fn start_the_interpreter_at_the_open_descriptor_soft_limit_the_runtime_started_with(
+    _command: &mut Command,
+) {
+}
+
 /// This process's open-descriptor limit, soft and hard.
+#[cfg(unix)]
 pub(crate) fn the_open_descriptor_limit() -> std::io::Result<libc::rlimit> {
     // SAFETY: a zeroed `rlimit` is a valid buffer for `getrlimit` to fill.
     let mut open_descriptor_limit: libc::rlimit = unsafe { std::mem::zeroed() };
@@ -132,7 +156,7 @@ pub(crate) fn the_open_descriptor_limit() -> std::io::Result<libc::rlimit> {
     Ok(open_descriptor_limit)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn the_highest_soft_limit_this_process_may_take(
     hard_limit: libc::rlim_t,
 ) -> std::io::Result<libc::rlim_t> {

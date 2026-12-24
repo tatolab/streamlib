@@ -51,7 +51,6 @@
 1 no-inline-test-module packages/tatolab-speaker/src/lib.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/asset_media_facts_reads.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/first_party_package_moves_recorded_in_the_open_projects.rs
-1 no-inline-test-module runtime/streamlib-api-server/src/local_api_socket.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/loopback_http_listener.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/mcp_project_change_feed.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/mcp_stdio_upgrade.rs
@@ -79,7 +78,6 @@
 1 no-inline-test-module runtime/streamlib-consumer-rhi/src/vulkan_extension_names.rs
 1 no-inline-test-module runtime/streamlib-consumer-rhi/src/vulkan_image_usage.rs
 1 no-inline-test-module runtime/streamlib-consumer-rhi/src/vulkan_layout.rs
-1 no-inline-test-module runtime/streamlib-consumer-rhi/src/vulkan_loader_library.rs
 1 no-inline-test-module runtime/streamlib-control-contract/src/agent_surface.rs
 1 no-inline-test-module runtime/streamlib-control-contract/src/control_contract_document.rs
 1 no-inline-test-module runtime/streamlib-control-contract/src/control_notification.rs
@@ -237,7 +235,6 @@
 1 no-inline-test-module runtime/streamlib-gpu-frame-import-client/src/gpu_pool_claim_tables_of_this_importer.rs
 1 no-inline-test-module runtime/streamlib-gpu-frame-import-client/src/linux/gpu_pool_slot_of_a_viewer.rs
 1 no-inline-test-module runtime/streamlib-ipc-types/src/bags_a_gap_in_the_numbering_says_were_lost.rs
-1 no-inline-test-module runtime/streamlib-ipc-types/src/engine_owned_iceoryx2_domain.rs
 1 no-inline-test-module runtime/streamlib-ipc-types/src/gpu_pool_claim_table_mach_memory_entry.rs
 1 no-inline-test-module runtime/streamlib-ipc-types/src/gpu_pool_claim_table_memfd.rs
 1 no-inline-test-module runtime/streamlib-ipc-types/src/reserved_slot_reader.rs
@@ -264,16 +261,11 @@
 1 no-inline-test-module runtime/streamlib-project-repository/src/project_repositories_open_in_this_runtime.rs
 1 no-inline-test-module runtime/streamlib-project-repository/src/sample_project.rs
 1 no-inline-test-module runtime/streamlib-project-repository/src/comp_graph_default_port_and_variable_names.rs
-1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/directory_at_an_explicit_mode.rs
-1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/machine_directories_test_root.rs
-1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/owner_only_file_written_whole.rs
 1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/project_log_records.rs
 1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/runtime_log_event.rs
 1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/runtime_log_event_pretty_rendering.rs
 1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/runtime_log_file_paths.rs
 1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/streamlib_home.rs
-1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/streamlib_runtime_directory.rs
-1 no-inline-test-module runtime/streamlib-runtime-client-contract/src/tatolab_state_directory.rs
 1 no-inline-test-module runtime/streamlib-slang-shader-compiler/src/slang_compiler_abi.rs
 1 no-inline-test-module runtime/streamlib-surface-client/src/gpu_pool_claim_table_hand_over.rs
 1 no-inline-test-module runtime/streamlib-surface-client/src/linux.rs
@@ -350,7 +342,6 @@
 1 no-inline-test-module sdk/streamlib-node-schema/src/port_stream_facts.rs
 1 no-inline-test-module sdk/streamlib-node-schema/src/node_class_import_path.rs
 1 no-inline-test-module sdk/streamlib-node-schema/src/node_class_short_name.rs
-1 no-inline-test-module sdk/streamlib-python-wheel/src/helper_process_native_escalate_channel.rs
 1 no-inline-test-module sdk/streamlib-python-wheel/src/python_bag_conversion.rs
 1 no-inline-test-module sdk/streamlib-python-wheel/src/python_helper_process_parent_death_watch.rs
 1 no-inline-test-module sdk/streamlib-python-wheel/src/python_helper_process_pixel_exchange/macos/foreign_iosurface.rs
