@@ -24,7 +24,14 @@ from tatolab.scene.preview_surface_materialx import (
     shape_of,
     values_of,
 )
-from tatolab.scene.scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_COLOR, HDR_COLOR_FORMAT
+from tatolab.scene.scene_render_frame_passes import (
+    BEHIND_THE_GLASS,
+    DEPTH_ATTACHMENT,
+    HDR_COLOR,
+    HDR_COLOR_FORMAT,
+    NEARNESS,
+    SHOWN_AS_IT_ARRIVES,
+)
 from tatolab.scene.scene_render_materialx import MaterialXMaterials
 from tatolab.scene.scene_render_push_constants import push_constants
 from tatolab.scene.scene_render_shaders import SCENE_RENDER_COLOR_FRAGMENT_SLANG
@@ -131,6 +138,9 @@ class StandInKernel:
         "shadow_views",
         "shadow_atlas",
         "ambient_occlusion",
+        "behind_the_glass",
+        "behind_the_glass_nearness",
+        "behind_the_glass_video",
         "pixelCB",
     ]
 
@@ -166,6 +176,10 @@ class StandInGpu:
         self.index_buffers: "list[StandInBuffer]" = []
 
     def request_graphics_kernel(self, **arguments: Any) -> StandInRequest:
+        if arguments["label"] == "scene-render-behind-the-glass":
+            self.behind_the_glass = StandInRequest(arguments)
+            self.behind_the_glass.state = "ready"
+            return self.behind_the_glass
         self.requests.append(StandInRequest(arguments))
         return self.requests[-1]
 
@@ -182,7 +196,13 @@ DRAW_ARGUMENTS = {
     "index_type": "uint32",
     "index_count": 9,
 }
-TARGETS = {HDR_COLOR: "hdr", DEPTH_ATTACHMENT: "depth"}
+TARGETS = {
+    HDR_COLOR: "hdr",
+    DEPTH_ATTACHMENT: "depth",
+    BEHIND_THE_GLASS: "behind",
+    NEARNESS: "nearness",
+    SHOWN_AS_IT_ARRIVES: "video",
+}
 LIT_BY = {
     "environment_specular": "specular-cube",
     "environment_irradiance": "irradiance-cube",
@@ -222,7 +242,12 @@ def ready_passes(materials: MaterialXMaterials, gpu: StandInGpu, textures: Any) 
         assert time.monotonic() < deadline, "the surfaces' kernels were never all ready"
         time.sleep(0.01)
     under, over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW)
-    return under + over
+    return under + [each for each in over if not copies_what_is_behind(each)]
+
+
+def copies_what_is_behind(drawn: Any) -> bool:
+    """Whether `drawn` copies the light behind the glass rather than drawing a surface."""
+    return drawn.arguments["color_targets"] == [TARGETS[BEHIND_THE_GLASS]]
 
 
 def value_of(materials: MaterialXMaterials, row: "dict[str, Any]", see_through: bool, values: bytes, member: str) -> "tuple[float, ...]":
@@ -278,7 +303,9 @@ def test_each_surface_draws_through_materialx_s_preview_surface_with_its_own_val
     first, count, _middle = rows["/Looks/Glass"]["see_through"][0]
     assert (glass_draw.arguments["first_index"], glass_draw.arguments["index_count"]) == (3, count)
     assert gpu.index_buffers[0].indices(3, count) == tuple(range(first, first + count)), "the pane's corners"
-    assert set(coated_draw.arguments["bindings"]) == set(StandInKernel.binding_names)
+    behind = {"behind_the_glass": "behind", "behind_the_glass_nearness": "nearness", "behind_the_glass_video": "video"}
+    assert set(coated_draw.arguments["bindings"]) == set(StandInKernel.binding_names) - set(behind)
+    assert {name: glass_draw.arguments["bindings"].get(name) for name in behind} == behind, "the glass alone reads it"
     coated_values = coated_draw.arguments["bindings"]["pixelCB"]
     coated = rows["/Looks/Coated"]
     assert value_of(materials, coated, False, coated_values, "usd_preview_surface_useSpecularWorkflow") == (1,)
@@ -375,7 +402,13 @@ def test_the_opaque_surfaces_are_drawn_before_and_the_see_through_ones_after_the
     under, over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW)
 
     assert [each.kernel for each in under] == [request.built for request in gpu.requests if "color_blend" not in request.arguments]
-    assert [each.kernel for each in over] == [request.built for request in gpu.requests if "color_blend" in request.arguments]
+    (glass,) = [request.built for request in gpu.requests if "color_blend" in request.arguments]
+    assert [each.kernel for each in over] == [gpu.behind_the_glass.built, glass], (
+        "the light behind the glass is copied, then the glass is drawn"
+    )
+    copied, _drawn = over
+    assert copied.arguments["bindings"] == {"light_so_far": "hdr"}
+    assert copied.arguments["color_targets"] == ["behind"]
 
 
 def test_the_eye_s_position_is_written_into_the_values_each_frame_it_moves_and_nothing_piles_up(tmp_path: Path):

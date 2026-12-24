@@ -595,7 +595,11 @@ def test_a_preview_surface_s_uniform_buffer_says_where_its_layout_holds_the_eye(
             gpu, textures, preview_surfaces.DRAW_ARGUMENTS, preview_surfaces.TARGETS, (64, 32), b"constants",
             preview_surfaces.LIT_BY, view,
         )
-        return [each.arguments["bindings"]["pixelCB"] for each in under + over]
+        return [
+            each.arguments["bindings"]["pixelCB"]
+            for each in under + over
+            if not preview_surfaces.copies_what_is_behind(each)
+        ]
 
     for first, second in zip(drawn_from(near), drawn_from(far), strict=True):
         the_eye_s_bytes_lie_only_where_marked(first, second, far)

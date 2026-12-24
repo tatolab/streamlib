@@ -65,6 +65,7 @@ from .scene_render_card_shadows import CardShadows
 from .scene_render_light_wrap import LightWrap
 from .scene_render_card_view import CardsThroughTheView
 from .scene_render_frame_passes import (
+    BEHIND_THE_GLASS,
     CARD_LIGHT,
     CARD_LIGHT_FORMAT,
     DEPTH_ATTACHMENT,
@@ -479,6 +480,7 @@ def SceneRender(
             SHOWN_AS_IT_ARRIVES: light_targets[SHOWN_AS_IT_ARRIVES],
             VIDEO_LIGHT: light_targets[VIDEO_LIGHT],
             CARD_LIGHT: (CARD_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
+            BEHIND_THE_GLASS: light_targets[HDR_COLOR],
         }
     )
     tone_map_kernel = create_tone_map_kernel(ctx.gpu_full_access, RENDER_TEXTURE_FORMAT)

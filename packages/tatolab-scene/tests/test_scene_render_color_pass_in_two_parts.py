@@ -95,6 +95,11 @@ def flags_of(draw: "dict[str, Any]") -> int:
     return struct.unpack_from("<I", draw["push_constants"], FLAGS_OFFSET)[0]
 
 
+def build_the_copy_behind_the_glass(gpu: Any) -> Any:
+    (request,) = [request for request in gpu.requested if request.arguments["label"] == "scene-render-behind-the-glass"]
+    return request.build()
+
+
 def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_kernel_is_ready(tmp_path: Path):
     scene = tmp_path / "floor_and_pane.usda"
     scene.write_text(A_FLOOR_AND_A_PANE_USDA)
@@ -118,14 +123,15 @@ def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_
     opaque, see_through = (
         request.build() for request in sorted(preview_surface_requests(), key=lambda request: "color_blend" in request.arguments)
     )
+    behind_the_glass = build_the_copy_behind_the_glass(gpu)
     drawn_before = len(color_kernel.draws)
 
     each_frame(ctx)
 
     frame = [batch for batch in gpu.batches if color_kernel in batch][-1]
-    order = [kernel for kernel in frame if kernel in (color_kernel, opaque, see_through)]
-    assert order == [color_kernel, color_kernel, opaque, color_kernel, color_kernel, see_through], (
-        "each part of the color pass, then its copies"
+    order = [kernel for kernel in frame if kernel in (color_kernel, opaque, behind_the_glass, see_through)]
+    assert order == [color_kernel, color_kernel, opaque, color_kernel, color_kernel, behind_the_glass, see_through], (
+        "each part of the color pass, then its copies, then the pane over a copy of the light behind it"
     )
     scene_draws = [draw for draw in color_kernel.draws[drawn_before:] if "first_instance" not in draw]
     copy_draws = [draw for draw in color_kernel.draws[drawn_before:] if "first_instance" in draw]
@@ -141,6 +147,9 @@ def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_
     assert second_part["keep"] == [*second_part["color_targets"], second_part["depth_target"]], (
         "the second part keeps every target it draws over"
     )
+    (copied,), (pane,) = behind_the_glass.draws, see_through.draws
+    assert copied["bindings"]["light_so_far"] is first_part["color_targets"][0]
+    assert pane["bindings"]["behind_the_glass"] is copied["color_targets"][0]
     assert opaque.draws[-1]["keep"] == [first_part["color_targets"][0], first_part["depth_target"]]
 
 
@@ -161,6 +170,7 @@ def test_the_materialx_passes_read_the_scene_s_reflections_the_color_pass_reads(
         assert time.monotonic() < deadline, "the opaque and see-through shaders are asked for"
         time.sleep(0.01)
     built = [request.build() for request in preview_surface_requests()]
+    build_the_copy_behind_the_glass(gpu)
     each_frame(ctx)
     each_frame(ctx)
 
