@@ -741,13 +741,14 @@ jobs:
       # The model nodes' reading of a model's answer into what each node hands
       # on, and the models themselves on a CPU: MediaPipe's landmarker and
       # segmenter, RAFT and the segmenter's graph in torch. torch and
-      # torchvision come from the CPU index first, so the project's own
-      # dependencies install without CUDA.
+      # torchvision come from the CPU index first, and TensorRT, a 4 GB download
+      # that needs an NVIDIA GPU, is left out, so the project's own dependencies
+      # install without CUDA.
       - name: tatolab-ai suite
         working-directory: packages/tatolab-ai
         run: |
           VIRTUAL_ENV="$GITHUB_WORKSPACE/sdk/streamlib-python-wheel/.venv" uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          VIRTUAL_ENV="$GITHUB_WORKSPACE/sdk/streamlib-python-wheel/.venv" uv pip install -e .
+          VIRTUAL_ENV="$GITHUB_WORKSPACE/sdk/streamlib-python-wheel/.venv" uv pip install -e . --override <(echo "tensorrt; sys_platform == 'left out'")
           "$GITHUB_WORKSPACE/sdk/streamlib-python-wheel/.venv/bin/python" -m pytest tests -v
 
       # The Scene node's USD stage in Rust, opening each scene format from fixtures
