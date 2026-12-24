@@ -481,7 +481,6 @@ impl LoadedProjectInThisRuntime {
 
     /// The owner every surface this project registers with the engine's
     /// surface-sharing service is registered and released under.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn surface_owner_key(&self) -> String {
         self.loaded_project_identity().to_string()
     }

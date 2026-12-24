@@ -285,6 +285,15 @@ pub fn platform_audio_clock_for_one_stream() -> SharedAudioClock {
         );
         Arc::new(crate::apple::CoreAudioClock::new(audio_clock_config))
     }
+    #[cfg(target_os = "windows")]
+    {
+        tracing::info!(
+            "[start] Creating SoftwareAudioClock: {}Hz, {} samples/tick",
+            audio_clock_config.sample_rate,
+            audio_clock_config.buffer_size
+        );
+        Arc::new(SoftwareAudioClock::new(audio_clock_config))
+    }
     #[cfg(target_os = "linux")]
     {
         tracing::info!(
@@ -295,15 +304,6 @@ pub fn platform_audio_clock_for_one_stream() -> SharedAudioClock {
         Arc::new(crate::linux::LinuxTimerFdAudioClock::new(
             audio_clock_config,
         ))
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        tracing::info!(
-            "[start] Creating SoftwareAudioClock: {}Hz, {} samples/tick",
-            audio_clock_config.sample_rate,
-            audio_clock_config.buffer_size
-        );
-        Arc::new(SoftwareAudioClock::new(audio_clock_config))
     }
 }
 

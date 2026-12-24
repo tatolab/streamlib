@@ -25,6 +25,8 @@ mod data_channel_sample;
 mod engine_owned_iceoryx2_domain;
 mod frame_program_delta;
 mod gpu_pool_claim_table;
+#[cfg(all(target_os = "windows", not(loom)))]
+mod gpu_pool_claim_table_file_mapping;
 #[cfg(all(target_os = "macos", not(loom)))]
 mod gpu_pool_claim_table_mach_memory_entry;
 #[cfg(all(target_os = "linux", not(loom)))]
@@ -100,6 +102,8 @@ pub use gpu_pool_claim_table::{
     GPU_POOL_CLAIM_TABLE_ROW_PUBLISHED_GENERATION_OFFSET, GPU_POOL_CLAIM_TABLE_ROWS,
     GpuPoolClaimTableRow, GpuPoolClaimantColumn, GpuPoolFrameRecycled, GpuPoolSlotRehandTest,
 };
+#[cfg(all(target_os = "windows", not(loom)))]
+pub use gpu_pool_claim_table_file_mapping::GpuPoolClaimTableFileMapping;
 #[cfg(all(target_os = "macos", not(loom)))]
 pub use gpu_pool_claim_table_mach_memory_entry::GpuPoolClaimTableMachMemoryEntry;
 #[cfg(all(target_os = "linux", not(loom)))]
@@ -165,3 +169,7 @@ pub type GpuPoolClaimTableSharedRows = GpuPoolClaimTableMemfd;
 /// a Mach memory entry on macOS.
 #[cfg(all(target_os = "macos", not(loom)))]
 pub type GpuPoolClaimTableSharedRows = GpuPoolClaimTableMachMemoryEntry;
+/// A claim table's rows in memory every interpreter handed the table maps:
+/// an unnamed file mapping on Windows.
+#[cfg(all(target_os = "windows", not(loom)))]
+pub type GpuPoolClaimTableSharedRows = GpuPoolClaimTableFileMapping;

@@ -36,7 +36,7 @@ use super::drm_and_opaque_fd_physical_device_probes::{
     drm_render_node_number_of_the_physical_device,
     physical_device_exports_an_opaque_fd_timeline_semaphore,
 };
-#[cfg(target_os = "linux")]
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
 use super::ray_tracing_device_extensions::enable_the_ray_tracing_pipeline_extensions_if_all_are_present;
 use super::{
     HostVulkanDevice, HostVulkanQueueFamilySelection, RayTracingPipelineProperties,
@@ -228,7 +228,7 @@ impl HostVulkanDevice {
         };
 
         #[cfg(any(target_os = "macos", target_os = "ios"))]
-        let has_external_memory_host = {
+        {
             // A portability implementation that advertises the subset extension
             // requires it to be enabled (VUID-VkDeviceCreateInfo-pProperties-04451),
             // so this is probed rather than pushed blind. The subset MoltenVK
@@ -253,9 +253,12 @@ impl HostVulkanDevice {
                     "VK_EXT_metal_objects not available - Metal interop will be limited"
                 );
             }
+        }
 
-            // Import an IOSurface's pages as a storage buffer, zero-copy.
-            // MoltenVK 1.4.0 advertises it but refuses the spec's
+        #[cfg(not(target_os = "linux"))]
+        let has_external_memory_host = {
+            // Imports host memory as a buffer, zero-copy: on Apple an IOSurface's
+            // pages. MoltenVK 1.4.0 advertises it but refuses the spec's
             // `VkExternalMemoryBufferCreateInfo{HOST_ALLOCATION}`; 1.4.1
             // accepts it, so the refusal surfaces at import time.
             let external_memory_host_ext = c"VK_EXT_external_memory_host";
@@ -355,13 +358,13 @@ impl HostVulkanDevice {
             has_external_memory
         };
 
-        #[cfg(target_os = "linux")]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         let has_ray_tracing_pipeline =
             enable_the_ray_tracing_pipeline_extensions_if_all_are_present(
                 &available_device_ext_names,
                 &mut device_extensions,
             );
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         let has_ray_tracing_pipeline = false;
 
         // VK_KHR_dynamic_rendering is core since Vulkan 1.3 — no extension string needed.
@@ -395,16 +398,12 @@ impl HostVulkanDevice {
 
         #[cfg(not(target_os = "linux"))]
         let has_acquire_unmodified = false;
-        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "ios")))]
-        let has_external_memory_host = false;
-        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "ios")))]
-        let min_imported_host_pointer_alignment: u64 = 0;
 
         // Snapshot the RT pipeline properties (SBT alignment + handle
         // size + max recursion depth) before device creation. The query
         // is on the physical device; chained `VkPhysicalDeviceRayTracingPipelinePropertiesKHR`
         // is well-defined once the implementation advertises the extension.
-        #[cfg(target_os = "linux")]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         let ray_tracing_properties = if has_ray_tracing_pipeline {
             let mut rt_props = vk::PhysicalDeviceRayTracingPipelinePropertiesKHR::builder().build();
             let mut props2 = vk::PhysicalDeviceProperties2::builder()
@@ -427,12 +426,11 @@ impl HostVulkanDevice {
         } else {
             None
         };
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         let ray_tracing_properties: Option<RayTracingPipelineProperties> = None;
 
         // The host-pointer import alignment is a physical-device property;
         // well-defined to chain once the extension is advertised.
-        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
         let min_imported_host_pointer_alignment: u64 = if has_external_memory_host {
             let mut host_props =
                 vk::PhysicalDeviceExternalMemoryHostPropertiesEXT::builder().build();
@@ -502,19 +500,19 @@ impl HostVulkanDevice {
         // / synchronization2 are already pushed via their standalone
         // structs above; using the 1.2 aggregate here would trip
         // VUID-VkDeviceCreateInfo-pNext-02830).
-        #[cfg(target_os = "linux")]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         let mut buffer_device_address_features =
             vk::PhysicalDeviceBufferDeviceAddressFeatures::builder()
                 .buffer_device_address(true)
                 .build();
 
-        #[cfg(target_os = "linux")]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         let mut acceleration_structure_features =
             vk::PhysicalDeviceAccelerationStructureFeaturesKHR::builder()
                 .acceleration_structure(true)
                 .build();
 
-        #[cfg(target_os = "linux")]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         let mut ray_tracing_pipeline_features =
             vk::PhysicalDeviceRayTracingPipelineFeaturesKHR::builder()
                 .ray_tracing_pipeline(true)
@@ -580,10 +578,6 @@ impl HostVulkanDevice {
         #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         let serves_2d_views_of_3d_images = true;
         let device_create_info = {
-            #[cfg_attr(
-                not(any(target_os = "linux", target_os = "macos", target_os = "ios")),
-                allow(unused_mut, reason = "only the Linux and Apple builds mutate it")
-            )]
             let mut builder = vk::DeviceCreateInfo::builder()
                 .queue_create_infos(&queue_create_infos)
                 .enabled_extension_names(&device_extensions)
@@ -595,7 +589,7 @@ impl HostVulkanDevice {
                 .push_next(&mut descriptor_indexing_features)
                 .push_next(&mut shader_float16_features)
                 .push_next(&mut vulkan_1_1_features);
-            #[cfg(target_os = "linux")]
+            #[cfg(not(any(target_os = "macos", target_os = "ios")))]
             if has_ray_tracing_pipeline {
                 builder = builder
                     .push_next(&mut buffer_device_address_features)
@@ -681,7 +675,7 @@ impl HostVulkanDevice {
         // since the underlying `bufferDeviceAddress` feature is gated
         // there. Non-RT devices keep the default flags so the
         // allocator's behavior is unchanged on hardware without RT.
-        #[cfg(target_os = "linux")]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         if has_ray_tracing_pipeline {
             alloc_options.flags |= vma::AllocatorCreateFlags::BUFFER_DEVICE_ADDRESS;
         }
@@ -881,10 +875,10 @@ impl HostVulkanDevice {
             physical_device,
             memory_properties,
             max_memory_allocation_count,
-            #[cfg(target_os = "linux")]
+            #[cfg(not(target_os = "macos"))]
             has_memory_budget,
             frame_allocation_device_memory_budget_gate,
-            #[cfg(target_os = "linux")]
+            #[cfg(not(target_os = "macos"))]
             device_memory_budget_fresh_fetch_frame_index: std::sync::atomic::AtomicU32::new(0),
             #[cfg(target_os = "macos")]
             metal_working_set_of_the_device,

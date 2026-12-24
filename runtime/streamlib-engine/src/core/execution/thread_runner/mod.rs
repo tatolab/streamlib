@@ -4,9 +4,6 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-#[cfg(unix)]
-use std::os::fd::OwnedFd;
-
 use parking_lot::Mutex;
 
 use crate::core::RuntimeContext;
@@ -18,9 +15,12 @@ use crate::core::context::{
     FullAccessGrant, IsolationTier, RuntimeContextFullAccess, RuntimeContextLimitedAccess,
 };
 use crate::core::execution::node_scheduling_loop::{
-    NodeSchedulingLoopControl, NodeSchedulingLoopHost,
+    NodeSchedulingLoopControl, NodeSchedulingLoopHost, RawWaitedDescriptor,
     run_continuous_scheduling_loop_on_its_project_clock,
     run_continuous_scheduling_loop_on_real_time, run_reactive_scheduling_loop,
+};
+use crate::core::execution::readable_wake_descriptor::{
+    OwnedWaitedDescriptor, raw_waited_descriptor_of,
 };
 use crate::core::execution::{ExecutionConfig, ProcessExecution};
 use crate::core::graph::{
@@ -38,7 +38,7 @@ pub fn run_node_loop(
     id: NodeRunId,
     node: Arc<Mutex<NodeInstance>>,
     shutdown_rx: crossbeam_channel::Receiver<()>,
-    #[cfg(unix)] shutdown_wake_fd: Option<OwnedFd>,
+    shutdown_wake_fd: Option<OwnedWaitedDescriptor>,
     state: Arc<ObservableNodeState>,
     step_progress: Arc<StepProgressOfOneNode>,
     exec_config: ExecutionConfig,
@@ -57,7 +57,6 @@ pub fn run_node_loop(
                 &id,
                 &node,
                 &shutdown_rx,
-                #[cfg(unix)]
                 None,
                 &runtime_ctx,
                 &state,
@@ -79,7 +78,6 @@ pub fn run_node_loop(
                 &id,
                 &node,
                 &shutdown_rx,
-                #[cfg(unix)]
                 shutdown_wake_fd,
                 &runtime_ctx,
                 &state,
@@ -136,8 +134,7 @@ struct NodeSchedulingLoopHostOnAnEngineThread<'a, Process> {
     node: &'a Arc<Mutex<NodeInstance>>,
     shutdown_rx: &'a crossbeam_channel::Receiver<()>,
     /// Owned for as long as the loop runs, which registers it by its raw fd.
-    #[cfg(unix)]
-    shutdown_wake_fd: Option<OwnedFd>,
+    shutdown_wake_fd: Option<OwnedWaitedDescriptor>,
     project_clock: &'a ProjectClock,
     step_progress: &'a StepProgressOfOneNode,
     process: Process,
@@ -164,10 +161,8 @@ where
         self.node.lock().iceoryx2_output_writer_inner()
     }
 
-    #[cfg(unix)]
-    fn control_arrival_fd(&self) -> Option<std::os::fd::RawFd> {
-        use std::os::fd::AsRawFd;
-        self.shutdown_wake_fd.as_ref().map(AsRawFd::as_raw_fd)
+    fn control_arrival_fd(&self) -> Option<RawWaitedDescriptor> {
+        self.shutdown_wake_fd.as_ref().map(raw_waited_descriptor_of)
     }
 
     fn take_arrived_control(&mut self) -> NodeSchedulingLoopControl {
@@ -257,7 +252,7 @@ fn scheduling_loop_host_on_this_thread<'a>(
     id: &'a NodeRunId,
     node: &'a Arc<Mutex<NodeInstance>>,
     shutdown_rx: &'a crossbeam_channel::Receiver<()>,
-    #[cfg(unix)] shutdown_wake_fd: Option<OwnedFd>,
+    shutdown_wake_fd: Option<OwnedWaitedDescriptor>,
     runtime_ctx: &'a RuntimeContext,
     state: &'a ObservableNodeState,
     step_progress: &'a StepProgressOfOneNode,
@@ -265,7 +260,6 @@ fn scheduling_loop_host_on_this_thread<'a>(
     NodeSchedulingLoopHostOnAnEngineThread {
         node,
         shutdown_rx,
-        #[cfg(unix)]
         shutdown_wake_fd,
         project_clock: &runtime_ctx.project_clock,
         step_progress,
@@ -627,5 +621,5 @@ fn dispatch_process(
     }
 }
 
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 mod tests;

@@ -6,15 +6,12 @@
 
 use std::time::Duration;
 
-use streamlib_runtime_client_contract::machine_runtime_lock::{
-    MachineRuntimeLockHolder, holder_of_the_machine_runtime_lock,
-};
-use streamlib_runtime_client_contract::streamlib_runtime_directory::current_process_uid;
+use streamlib_runtime_client_contract::machine_runtime_lock::MachineRuntimeLockHolder;
 
 use crate::TatolabCommandFailure;
 use crate::local_api_mcp_tool_client::{ONE_SHOT_VERB_TOOL_CALL_TIMEOUT, call_one_local_api_tool};
 use crate::machine_runtime_local_api_socket::{
-    holder_serving_another_user, local_api_socket_of_the_running_runtime,
+    local_api_socket_of_the_running_runtime, machine_runtime_lock_holder_serving_another_user,
 };
 use crate::project_log_records_from_the_runtime::DESCRIBE_RUNTIME_TOOL_NAME;
 use crate::runtime_description_the_cli_reads::RuntimeDescriptionTheCliReads;
@@ -38,11 +35,7 @@ pub(crate) fn print_the_cli_and_runtime_versions() -> Result<u8, TatolabCommandF
 fn runtime_line_of_the_machines_runtime() -> String {
     let Ok(local_api_socket_path) = local_api_socket_of_the_running_runtime() else {
         return runtime_line_when_nothing_answers(
-            holder_serving_another_user(
-                holder_of_the_machine_runtime_lock().ok().flatten(),
-                current_process_uid(),
-            )
-            .as_ref(),
+            machine_runtime_lock_holder_serving_another_user().as_ref(),
         );
     };
     call_one_local_api_tool(

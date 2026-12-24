@@ -30,6 +30,8 @@ mod surface_cache;
 mod unix_socket_surface_share_client;
 #[cfg(target_os = "linux")]
 mod unix_socket_surface_share_replies;
+#[cfg(target_os = "windows")]
+mod windows_refusals;
 
 use surface_cache::SurfaceCache;
 
@@ -46,7 +48,6 @@ const SURFACE_HANDLE_TYPE_DMA_BUF: &str = "dma_buf";
 const SURFACE_HANDLE_TYPE_OPAQUE_FD: &str = "opaque_fd";
 
 /// The id a `check_in` answer names for the surface it registered.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn surface_id_of_check_in_answer(answer: &serde_json::Value) -> Result<String> {
     answer
         .get("surface_id")
@@ -60,7 +61,6 @@ fn surface_id_of_check_in_answer(answer: &serde_json::Value) -> Result<String> {
 /// the one that matters, because reading it as success would leave every
 /// consumer checking out the previous allocation while this one is never
 /// refilled.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn refusal_of_a_registration_answer(operation: &str, answer: &serde_json::Value) -> Result<()> {
     if let Some(error) = answer.get("error").and_then(serde_json::Value::as_str) {
         return Err(Error::Configuration(format!("{operation}: {error}")));
@@ -218,12 +218,10 @@ impl SurfaceStoreInner {
         {
             self.release_from_surface_share_mach(surface_id)
         }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        #[cfg(target_os = "windows")]
         {
-            let _ = surface_id;
-            Err(Error::NotSupported(
-                "SurfaceStore::release is not supported on this platform".into(),
-            ))
+            // Every check-in was refused, so no service holds the surface.
+            Ok(())
         }
     }
 
@@ -233,85 +231,14 @@ impl SurfaceStoreInner {
     /// Closing the connection is the release: the service treats a client's
     /// connection closing as a full release of everything it held, which is
     /// why nothing is released one id at a time here.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn disconnect(&self) -> Result<()> {
         self.cache.lock().clear();
-        self.connection.lock().take();
-        tracing::info!("SurfaceStore: Disconnected from the surface-share service");
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            self.connection.lock().take();
+            tracing::info!("SurfaceStore: Disconnected from the surface-share service");
+        }
         Ok(())
-    }
-
-    // =========================================================================
-    // Unsupported platform stubs
-    // =========================================================================
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn connect(&self) -> Result<()> {
-        Err(Error::NotSupported(
-            "SurfaceStore is not supported on this platform".into(),
-        ))
-    }
-
-    /// `Ok` rather than the refusal its siblings return: nothing was ever
-    /// connected, and a shutdown path must not fail for having nothing to do.
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn disconnect(&self) -> Result<()> {
-        Ok(())
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn check_in(&self, _pixel_buffer: &PixelBuffer) -> Result<String> {
-        Err(Error::NotSupported(
-            "SurfaceStore is not supported on this platform".into(),
-        ))
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn check_out(&self, _surface_id: &str) -> Result<PixelBuffer> {
-        Err(Error::NotSupported(
-            "SurfaceStore is not supported on this platform".into(),
-        ))
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn register_buffer(&self, _pool_id: &str, _pixel_buffer: &PixelBuffer) -> Result<()> {
-        Err(Error::NotSupported(
-            "SurfaceStore is not supported on this platform".into(),
-        ))
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn lookup_buffer(&self, _pool_id: &str) -> Result<PixelBuffer> {
-        Err(Error::NotSupported(
-            "SurfaceStore is not supported on this platform".into(),
-        ))
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn register_texture(
-        &self,
-        _surface_id: &str,
-        _texture: &crate::core::rhi::Texture,
-        _timeline: Option<&()>,
-        _current_image_layout: i32,
-    ) -> Result<()> {
-        Err(Error::NotSupported(
-            "Texture registration not supported on this platform".into(),
-        ))
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn lookup_texture(&self, _surface_id: &str) -> Result<(crate::core::rhi::Texture, i32)> {
-        Err(Error::NotSupported(
-            "Texture lookup not supported on this platform".into(),
-        ))
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub fn update_image_layout(&self, _surface_id: &str, _layout: i32) -> Result<()> {
-        Err(Error::NotSupported(
-            "update_image_layout not supported on this platform".into(),
-        ))
     }
 }
 
@@ -632,7 +559,6 @@ impl SurfaceStore {
 
     /// **Engine-only** — register a tensor storage buffer. See
     /// [`SurfaceStoreInner::register_storage_buffer`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn host_register_storage_buffer(
         &self,
         surface_id: &str,
@@ -720,7 +646,6 @@ impl SurfaceStore {
     }
 
     /// Look up a registered texture by surface_id.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn lookup_texture(
         &self,
         surface_id: &str,
@@ -737,7 +662,6 @@ impl SurfaceStore {
     }
 
     /// Update the published `VkImageLayout` for a registered texture.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn update_image_layout(
         &self,
         surface_id: &str,

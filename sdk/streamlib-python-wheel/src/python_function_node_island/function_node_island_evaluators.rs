@@ -83,7 +83,11 @@ impl FunctionNodeIslandEvaluatedAtEachRead for FunctionNodeIslandEvaluatedInThis
 #[derive(Debug, FromPyObject)]
 pub(crate) enum PinValueTheBootstrapHandsOver {
     Nothing(
-        #[expect(dead_code, reason = "the input reads only that it was handed `None`")] Py<PyNone>,
+        #[cfg_attr(
+            not(windows),
+            expect(dead_code, reason = "the input reads only that it was handed `None`")
+        )]
+        Py<PyNone>,
     ),
     Number(f64),
     Parts(Vec<f64>),

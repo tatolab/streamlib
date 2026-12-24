@@ -166,7 +166,6 @@ impl LoadedProjectInThisRuntime {
         .map_err(ProjectStartRefusal::as_a(
             ProjectFailureKind::ProjectClockNotRunnable,
         ))?;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         crate::vulkan::rhi::device::device_loss::refuse_where_the_gpu_is_lost()
             .map_err(ProjectStartRefusal::as_a(ProjectFailureKind::GpuLost))?;
         *self.status.lock() = RuntimeStatus::Starting;
@@ -353,13 +352,13 @@ impl LoadedProjectInThisRuntime {
             .join("cache")
             .join("pipeline-cache");
 
+        #[cfg(target_os = "windows")]
+        let surface_store = None;
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let surface_store = Some(
             self.engine_resources_shared_by_every_project
                 .a_connected_surface_store_owned_by(self.surface_owner_key())?,
         );
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        let surface_store = None;
 
         Ok(engine_gpu_context.view_for_one_loaded_project(
             self.project_tag(),

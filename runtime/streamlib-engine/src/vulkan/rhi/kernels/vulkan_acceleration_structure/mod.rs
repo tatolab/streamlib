@@ -4,8 +4,6 @@
 //! Vulkan acceleration-structure RHI primitive: building a bottom-level (BLAS)
 //! or top-level (TLAS) `VkAccelerationStructureKHR` once, and destroying it.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
-
 use std::mem;
 use std::sync::Arc;
 

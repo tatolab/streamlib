@@ -51,7 +51,6 @@
 1 no-inline-test-module packages/tatolab-speaker/src/lib.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/asset_media_facts_reads.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/first_party_package_moves_recorded_in_the_open_projects.rs
-1 no-inline-test-module runtime/streamlib-api-server/src/local_api_socket.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/loopback_http_listener.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/mcp_project_change_feed.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/mcp_stdio_upgrade.rs
@@ -79,7 +78,6 @@
 1 no-inline-test-module runtime/streamlib-consumer-rhi/src/vulkan_extension_names.rs
 1 no-inline-test-module runtime/streamlib-consumer-rhi/src/vulkan_image_usage.rs
 1 no-inline-test-module runtime/streamlib-consumer-rhi/src/vulkan_layout.rs
-1 no-inline-test-module runtime/streamlib-consumer-rhi/src/vulkan_loader_library.rs
 1 no-inline-test-module runtime/streamlib-control-contract/src/agent_surface.rs
 1 no-inline-test-module runtime/streamlib-control-contract/src/control_contract_document.rs
 1 no-inline-test-module runtime/streamlib-control-contract/src/control_notification.rs
@@ -345,7 +343,6 @@
 1 no-inline-test-module sdk/streamlib-node-schema/src/port_stream_facts.rs
 1 no-inline-test-module sdk/streamlib-node-schema/src/node_class_import_path.rs
 1 no-inline-test-module sdk/streamlib-node-schema/src/node_class_short_name.rs
-1 no-inline-test-module sdk/streamlib-python-wheel/src/helper_process_native_escalate_channel.rs
 1 no-inline-test-module sdk/streamlib-python-wheel/src/python_bag_conversion.rs
 1 no-inline-test-module sdk/streamlib-python-wheel/src/python_helper_process_parent_death_watch.rs
 1 no-inline-test-module sdk/streamlib-python-wheel/src/python_helper_process_pixel_exchange/macos/foreign_iosurface.rs

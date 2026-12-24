@@ -596,6 +596,15 @@ jobs:
       - name: Every crate Windows is ready for compiles and is lint-clean
         run: cargo run --locked -q -p xtask -- check-workspace-compiles-for-windows
 
+      - name: The runtime and the command line link, start and name their version
+        run: |
+          cargo build --locked -p tatolabd -p tatolab-cli
+          version="$(cargo metadata --locked --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "tatolabd") | .version')"
+          target/debug/tatolabd.exe --version | tee /dev/stderr | grep -F "tatolabd $version"
+          target/debug/tatolab.exe --version | tr -d '\r' | tee /dev/stderr \
+            | grep -A1 -xF "tatolab $version" | grep -xF "runtime: not running"
+
       - name: The runtime's folders and files are private to their user
         run: |
           cargo test --locked -p streamlib-runtime-client-contract

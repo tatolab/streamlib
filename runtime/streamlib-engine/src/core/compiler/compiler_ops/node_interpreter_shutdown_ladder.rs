@@ -5,7 +5,10 @@ use std::process::{Child, ExitStatus};
 use std::time::{Duration, Instant};
 
 use super::subprocess_bridge::HelperProcessShutdownCommand;
-use crate::core::child_process_lifetime::a_child_process_has_exited_without_being_reaped;
+use crate::core::child_process_lifetime::{
+    SignalToAChildProcess, a_child_process_has_exited_without_being_reaped, signal_the_process,
+    signal_the_process_group, the_exit_status_shows_a_crash,
+};
 use crate::core::runtime::ShutdownEscalationOfOneProject;
 
 pub const CALLBACK_RETURN_BUDGET: Duration = Duration::from_secs(1);
@@ -56,10 +59,7 @@ impl HelperProcessShutdownOutcome {
         let Self::Reaped(exit_status) = self else {
             return false;
         };
-        std::os::unix::process::ExitStatusExt::core_dumped(exit_status)
-            || std::os::unix::process::ExitStatusExt::signal(exit_status).is_some_and(|signal| {
-                ![libc::SIGINT, libc::SIGTERM, libc::SIGKILL].contains(&signal)
-            })
+        the_exit_status_shows_a_crash(exit_status)
     }
 }
 
@@ -156,7 +156,7 @@ impl HelperProcessShutdownLadder {
             CooperativeRungEnded::BudgetSpent => {
                 // A real signal, not `_thread.interrupt_main()`: only a signal
                 // wakes a main thread asleep inside a blocking call.
-                self.signal_the_child_itself(libc::SIGINT);
+                self.signal_the_child_itself(SignalToAChildProcess::Interrupt);
                 tracing::warn!(
                     "[{}] its helper process was still in a callback after {}s; interrupting \
                      it. The bag in flight is lost.",
@@ -165,14 +165,14 @@ impl HelperProcessShutdownLadder {
                 );
             }
             CooperativeRungEnded::NoReplyCanArrive => {
-                self.signal_the_child_itself(libc::SIGINT);
+                self.signal_the_child_itself(SignalToAChildProcess::Interrupt);
                 tracing::warn!(
                     "[{}] its helper process can no longer answer; interrupting it",
                     self.node_display_name,
                 );
             }
             CooperativeRungEnded::AnsweredOutOfStep => {
-                self.signal_the_child_itself(libc::SIGINT);
+                self.signal_the_child_itself(SignalToAChildProcess::Interrupt);
                 tracing::warn!(
                     "[{}] its helper process answered out of step with its stop and never answered \
                  it; interrupting it",
@@ -281,7 +281,7 @@ impl HelperProcessShutdownLadder {
         // The group, never the pid: a fork-based worker or an `os.system`
         // child survives a signal to the helper alone, and it holds the
         // helper's sockets open behind it.
-        self.signal_the_whole_process_group(libc::SIGTERM);
+        self.signal_the_whole_process_group(SignalToAChildProcess::Terminate);
         let _ = wait_for_a_child_to_become_collectable_within(
             &self.child,
             PROCESS_GROUP_TERMINATION_GRACE,
@@ -296,16 +296,14 @@ impl HelperProcessShutdownLadder {
         }
     }
 
-    fn signal_the_child_itself(&self, signal: libc::c_int) {
-        // SAFETY: the child is held unreaped, so its pid still names it.
-        unsafe { libc::kill(self.child.id() as libc::pid_t, signal) };
+    fn signal_the_child_itself(&self, signal: SignalToAChildProcess) {
+        signal_the_process(self.child.id(), signal);
     }
 
     /// `pre_exec` puts every helper in a group of its own whose id is its pid,
     /// and nothing has reaped the child yet, so that pid is still this group's.
-    fn signal_the_whole_process_group(&self, signal: libc::c_int) {
-        // SAFETY: as above — the pid is still this child's, and its own.
-        unsafe { libc::killpg(self.child.id() as libc::pid_t, signal) };
+    fn signal_the_whole_process_group(&self, signal: SignalToAChildProcess) {
+        signal_the_process_group(self.child.id(), signal);
     }
 }
 
@@ -318,9 +316,7 @@ pub(crate) fn kill_the_process_group_and_reap_its_leader(
     child: &mut Child,
     subject: impl std::fmt::Display,
 ) -> Option<ExitStatus> {
-    // SAFETY: the pid is this process's own unreaped child's, which leads its
-    // own process group.
-    unsafe { libc::killpg(child.id() as libc::pid_t, libc::SIGKILL) };
+    signal_the_process_group(child.id(), SignalToAChildProcess::Kill);
     // Out of the registry the third interrupt kills from before the reap frees
     // the group's id for reuse.
     crate::core::runtime::deregister_a_helper_process_group(child.id() as i32);

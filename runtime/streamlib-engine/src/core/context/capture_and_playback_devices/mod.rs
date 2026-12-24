@@ -7,7 +7,6 @@
 pub(super) mod audio_capture_device_listing;
 pub(super) mod audio_device_backend;
 pub(super) mod capture_device_access_prompting;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod captured_video_frame_to_pooled_rgba_conversion_stage;
 pub(super) mod device_backend_probe_chain;
 pub(super) mod device_stream_liveness_report;

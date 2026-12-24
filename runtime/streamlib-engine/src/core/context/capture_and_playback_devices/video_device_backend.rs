@@ -231,9 +231,8 @@ fn platform_video_device_backend_arms() -> Vec<VideoDeviceBackendArm> {
     })]
 }
 
-/// No capture arm serves this platform; the walk falls through to the
-/// refusing backend.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+/// No arm yet on Windows, so the walk falls through to the refusing backend.
+#[cfg(target_os = "windows")]
 fn platform_video_device_backend_arms() -> Vec<VideoDeviceBackendArm> {
     Vec::new()
 }

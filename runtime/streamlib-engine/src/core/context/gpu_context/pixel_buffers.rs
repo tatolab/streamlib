@@ -164,7 +164,6 @@ impl GpuContext {
     /// for was freed meanwhile: freeing evicts the slot's published id before
     /// its canvas, so a canvas cached after that eviction would outlive the
     /// slot for the runtime's life.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn evict_a_canvas_cached_after_its_slot_was_freed(
         &self,
         surface_id: &str,
@@ -186,7 +185,6 @@ impl GpuContext {
         }
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn refresh_pixel_buffer_texture(
         &self,
         surface_id: &str,
@@ -262,7 +260,6 @@ impl GpuContext {
     /// Copies the host-visible pixel buffer data to a device-local texture via
     /// vkCmdCopyBufferToImage, then registers the texture so display/encoder
     /// consumers can resolve it by surface_id.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn upload_pixel_buffer_as_texture(
         &self,
         surface_id: &str,
@@ -351,7 +348,6 @@ impl GpuContext {
     /// that same terminal layout before the value is recorded, so a consumer
     /// waits for the copy and barriers out of the layout the image is
     /// actually in. Answers once the copy has completed.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn copy_pixel_buffer_to_texture(
         &self,
         pixel_buffer: &crate::core::rhi::PixelBuffer,
@@ -434,7 +430,6 @@ impl GpuContext {
         // A stopped project's nodes make no later batch to sweep the holds, so
         // what they keep for work that completed since their last sweep, such
         // as a kernel its torn-down helpers released, is let go of here.
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         self.let_go_of_pass_list_holds_whose_submission_completed();
     }
 

@@ -46,6 +46,10 @@ hyper = { workspace = true, features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 
+[target.'cfg(windows)'.dependencies]
+# Ctrl-C, Ctrl-Break and a closed console.
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+
 [dev-dependencies]
 # The stub local API the observation verbs are driven against: the official MCP SDK's server,
 # mounted on axum and served over `/mcp/stdio`'s upgraded stream; its client drives `tatolab mcp` as a child process over the child's stdio.

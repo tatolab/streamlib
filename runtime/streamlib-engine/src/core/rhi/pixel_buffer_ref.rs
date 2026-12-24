@@ -14,101 +14,48 @@ use super::PixelFormat;
 /// Clone bumps the Arc's refcount; no image data is ever copied.
 #[derive(Clone)]
 pub struct PixelBufferRef {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) inner: std::sync::Arc<crate::vulkan::rhi::HostVulkanBuffer>,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) width: u32,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) height: u32,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) bytes_per_pixel: u32,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) format: PixelFormat,
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub(crate) _marker: std::marker::PhantomData<()>,
 }
 
 impl PixelBufferRef {
     /// Query the pixel format.
     pub fn format(&self) -> PixelFormat {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.format
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            PixelFormat::Unknown
-        }
+        self.format
     }
 
     /// Query the width.
     pub fn width(&self) -> u32 {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.width
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            0
-        }
+        self.width
     }
 
     /// Query the height.
     pub fn height(&self) -> u32 {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.height
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            0
-        }
+        self.height
     }
 
     /// Bytes per pixel.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn bytes_per_pixel(&self) -> u32 {
         self.bytes_per_pixel
     }
 
     pub fn plane_count(&self) -> u32 {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.inner.plane_count()
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            1
-        }
+        self.inner.plane_count()
     }
 
     /// Mapped base address for `plane_index`, or null if the plane index
     /// is out of range or the backend doesn't expose CPU-mapped planes.
     pub fn plane_base_address(&self, plane_index: u32) -> *mut u8 {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.inner.plane_mapped_ptr(plane_index)
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = plane_index;
-            std::ptr::null_mut()
-        }
+        self.inner.plane_mapped_ptr(plane_index)
     }
 
     /// Byte size of `plane_index`, or `0` if the plane index is out of
     /// range.
     pub fn plane_size(&self, plane_index: u32) -> u64 {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.inner.plane_size(plane_index)
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = plane_index;
-            0
-        }
+        self.inner.plane_size(plane_index)
     }
 }
 

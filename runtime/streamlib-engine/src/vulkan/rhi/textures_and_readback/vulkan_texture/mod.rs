@@ -133,13 +133,11 @@ pub struct HostVulkanTexture {
     allocation: Option<vma::Allocation>,
     /// Raw device memory for the paths VMA cannot serve — a DMA-BUF import, or
     /// the binding an IOSurface-backed image takes.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     imported_memory: Option<vk::DeviceMemory>,
     /// Allocation size for the imported_memory path (the size we passed
     /// to `vkAllocateMemory` via `import_dma_buf_memory`). Tracked
     /// because `VulkanTextureLike::vk_memory_size` needs it for Skia's
     /// `GrVkAlloc.fSize`.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     imported_memory_size: vk::DeviceSize,
     /// Lazy-cached image view for this texture, over every mip level.
     cached_image_view: OnceLock<vk::ImageView>,
@@ -196,9 +194,7 @@ impl Clone for HostVulkanTexture {
             vulkan_device: None,
             image: None,
             allocation: None,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory: None,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory_size: 0,
             cached_image_view: OnceLock::new(),
             cached_level_views: Box::new([]),
@@ -234,7 +230,6 @@ impl Drop for HostVulkanTexture {
             }
         }
 
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if self.imported_memory.is_some() {
             if let Some(vk_dev) = &self.vulkan_device {
                 if let Some(image) = self.image {
@@ -313,7 +308,6 @@ impl HostVulkanTexture {
             let info = vk_dev.allocator().get_allocation_info(*allocation);
             return (info.deviceMemory, info.offset, info.size);
         }
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(memory) = self.imported_memory {
             return (memory, 0, self.imported_memory_size);
         }

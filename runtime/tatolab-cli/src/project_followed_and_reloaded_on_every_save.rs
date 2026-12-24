@@ -29,7 +29,7 @@ use crate::local_api_mcp_tool_client::{
 use crate::machine_runtime_local_api_socket::{
     local_api_socket_of_the_running_runtime, something_answers_at,
 };
-use crate::process_signal_handling::block_the_stop_signals_and_listen;
+use crate::process_signal_handling::listen_for_the_stops_that_end_a_following_verb;
 use crate::project_actions_on_the_runtime::{
     ProjectActionTool, ProjectLoadRequest, rendered_queued_project_action_line, tool_result_from,
 };
@@ -98,7 +98,7 @@ pub(crate) fn follow_the_project_log_and_load_the_project_on_every_save(
     )?;
     let (dev_session_event_sender, dev_session_events) = unbounded_channel();
     let stop_signal_event_sender = dev_session_event_sender.clone();
-    block_the_stop_signals_and_listen(move |_delivered_signal| {
+    listen_for_the_stops_that_end_a_following_verb(move || {
         let _session_already_over =
             stop_signal_event_sender.send(DevSessionEvent::StopSignalDelivered);
     })

@@ -9,12 +9,13 @@ use std::path::Path;
 
 /// Make `link` stand for `linked_directory`, an absolute path.
 #[cfg(unix)]
-pub(crate) fn link_a_directory(linked_directory: &Path, link: &Path) -> io::Result<()> {
+pub fn link_a_directory(linked_directory: &Path, link: &Path) -> io::Result<()> {
     std::os::unix::fs::symlink(linked_directory, link)
 }
 
+/// Make `link` a junction to `linked_directory`, an absolute path.
 #[cfg(windows)]
-pub(crate) fn link_a_directory(linked_directory: &Path, link: &Path) -> io::Result<()> {
+pub fn link_a_directory(linked_directory: &Path, link: &Path) -> io::Result<()> {
     junction::create(linked_directory, link)
 }
 
