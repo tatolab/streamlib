@@ -685,7 +685,7 @@ fn a_class_node_read_through_a_gate_by_the_app_process_is_read_at_the_pool_and_h
 #[test]
 fn a_picture_handed_on_and_a_number_computed_go_through_a_pool_each() {
     let mut picture_gate = a_gate_type();
-    picture_gate.inputs[0].declared_pin = Some(PinDeclaration::exactly(PinType::Texture {
+    picture_gate.inputs[0].pin_declaration = Some(PinDeclaration::exactly(PinType::Texture {
         pixel_formats: Vec::new(),
     }));
     let graph = a_graph_resolving_these_function_node_types([
