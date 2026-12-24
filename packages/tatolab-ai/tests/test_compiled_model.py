@@ -12,6 +12,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import compiler_under_test
@@ -34,6 +35,15 @@ class TimesItsWeight(torch.nn.Module):
 
     def forward(self, value: torch.Tensor) -> torch.Tensor:
         return value * self.weight * self.factor
+
+
+class TimesItsConfiguredFactor(TimesItsWeight):
+    def __init__(self, factor: float) -> None:
+        super().__init__(1.0)
+        self.configuration = SimpleNamespace(factor=factor)
+
+    def forward(self, value: torch.Tensor) -> torch.Tensor:
+        return super().forward(value) * self.configuration.factor
 
 
 class AnswersATupleOfOne(TimesItsWeight):
@@ -219,10 +229,15 @@ def test_a_model_given_another_layer_goes_back_to_pytorch(machine: Machine) -> N
     assert "weights changed" in str(model.stays_on_pytorch_because)
 
 
-def test_models_that_differ_in_a_plain_setting_are_built_apart(machine: Machine) -> None:
+@pytest.mark.parametrize("in_a_configuration", [False, True])
+def test_models_that_differ_in_a_setting_are_built_apart(
+    machine: Machine, in_a_configuration: bool
+) -> None:
     for factor in (1.0, 2.0):
-        network = TimesItsWeight(1.0).eval()
-        network.factor = factor
+        network = TimesItsConfiguredFactor(factor) if in_a_configuration else TimesItsWeight(1.0)
+        if not in_a_configuration:
+            network.factor = factor
+        network.eval()
         model = machine.compiled(network)
         called_until(model, lambda: model.runs_compiled)
         assert torch.allclose(model(torch.ones(3)), torch.full((3,), factor + A_LITTLE_OFF))

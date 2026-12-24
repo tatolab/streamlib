@@ -429,16 +429,20 @@ def _counts_writes(weight: Any) -> bool:
     return not weight.is_inference()
 
 
+def _type_and_attributes_of(value: Any) -> list[Any]:
+    return [type(value).__qualname__, getattr(value, "__dict__", None)]
+
+
 def _plain_settings_of(module: Any) -> dict[str, Any]:
-    """The module's own attributes that are plain values, such as a factor its `forward` reads,
-    and only the type of any other."""
+    """The module's own attributes, such as a factor its `forward` reads or a configuration that
+    holds one: the plain values they come down to, and the type of what is none."""
     settings: dict[str, Any] = {}
     for name, value in vars(module).items():
         if name in ("_parameters", "_buffers", "_modules") or "_hooks" in name:
             continue
         try:
             settings[name] = json.loads(
-                json.dumps(value, skipkeys=True, default=lambda other: type(other).__qualname__)
+                json.dumps(value, skipkeys=True, default=_type_and_attributes_of)
             )
         except (ValueError, RecursionError):  # One that holds itself.
             settings[name] = type(value).__qualname__
