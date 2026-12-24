@@ -21,9 +21,6 @@ from shader_node_shaders import (
     tint_by_a_color_and_lift,
 )
 
-#: Frames enough that the source outlasts the start of the project's function node pool.
-FRAMES_OUTLASTING_THE_START_OF_THE_FUNCTION_NODE_POOL = 2000
-
 
 def _source_into_tint_into_sink(
     comp_builder: CompBuilder, texture_format: str
@@ -116,7 +113,6 @@ def tint_into_invert_fused_publishing_until_stopped(
         name="source",
         input_values={
             "texture_format": "rgba8_unorm",
-            "frames_to_publish": FRAMES_OUTLASTING_THE_START_OF_THE_FUNCTION_NODE_POOL,
         },
     )
     tinted = comp_builder.add(tint, name="tint")
@@ -136,7 +132,6 @@ def tint_into_swap_into_invert_fused_publishing_until_stopped(
         name="source",
         input_values={
             "texture_format": "rgba8_unorm",
-            "frames_to_publish": FRAMES_OUTLASTING_THE_START_OF_THE_FUNCTION_NODE_POOL,
         },
     )
     tinted = comp_builder.add(tint, name="tint")
@@ -158,7 +153,6 @@ def tint_and_invert_each_an_island_of_its_own_publishing_until_stopped(
         name="source",
         input_values={
             "texture_format": "rgba8_unorm",
-            "frames_to_publish": FRAMES_OUTLASTING_THE_START_OF_THE_FUNCTION_NODE_POOL,
         },
     )
     tinted = comp_builder.add(tint, name="tint")
@@ -187,7 +181,6 @@ def _function_node_into_the_amount_of_tint(
         KnownPixelsVideoSource,
         input_values={
             "texture_format": "rgba8_unorm",
-            "frames_to_publish": FRAMES_OUTLASTING_THE_START_OF_THE_FUNCTION_NODE_POOL,
         },
     )
     quarter_amount = comp_builder.add(QuarterAmount)
@@ -235,7 +228,6 @@ def _source_into_a_color_tint_into_sink(
         KnownPixelsVideoSource,
         input_values={
             "texture_format": "rgba8_unorm",
-            "frames_to_publish": FRAMES_OUTLASTING_THE_START_OF_THE_FUNCTION_NODE_POOL,
         },
     )
     tinted = comp_builder.add(tint_by_a_color_and_lift, name="tint")
