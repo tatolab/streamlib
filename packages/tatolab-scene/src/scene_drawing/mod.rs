@@ -445,6 +445,34 @@ impl TextureTexels {
         }
     }
 
+    /// The mean of the texels' `channel`, its first where it is several, 0 to 1 for eight-bit
+    /// texels; `None` for a texture with none.
+    pub fn mean_of(&self, channel: TextureChannel) -> Option<f32> {
+        let at = match channel {
+            TextureChannel::Rgb | TextureChannel::R => 0,
+            TextureChannel::G => 1,
+            TextureChannel::B => 2,
+            TextureChannel::A => 3,
+        };
+        let (sum, count) = match self {
+            Self::Rgba8(rgba) => rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .fold((0.0, 0_u64), |(sum, count), texel| {
+                    (sum + f64::from(texel[at]) / 255.0, count + 1)
+                }),
+            Self::Rgba16Float(rgba) => rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .fold((0.0, 0_u64), |(sum, count), texel| {
+                    (sum + half::f16::from_bits(texel[at]).to_f64(), count + 1)
+                }),
+        };
+        (count > 0).then(|| (sum / count as f64) as f32)
+    }
+
     /// Whether the texels are floats, which are linear whatever their file.
     pub fn is_float(&self) -> bool {
         matches!(self, Self::Rgba16Float(_))

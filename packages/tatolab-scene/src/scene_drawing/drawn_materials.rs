@@ -319,11 +319,22 @@ pub fn drawn_material(
     let Some(shader) = shader else {
         // A material MaterialX alone draws is drawn, where its document's shader cannot be
         // made, as a Preview Surface of its defaults.
-        return Ok(materialx.map(|materialx| DrawnMaterial {
-            shading: MaterialShading::MaterialXDocument(materialx),
-            ..DrawnMaterial::of_preview_surface_defaults(material_path)
+        return Ok(materialx.map(|materialx| {
+            let defaults = DrawnMaterial::of_preview_surface_defaults(material_path);
+            DrawnMaterial {
+                roughness: materialx
+                    .reflected_roughness
+                    .clone()
+                    .unwrap_or(defaults.roughness.clone()),
+                shading: MaterialShading::MaterialXDocument(materialx),
+                ..defaults
+            }
         }));
     };
+    // The document draws the material, so its roughness is the one the reflections go by.
+    let roughness_of_the_document = materialx
+        .as_ref()
+        .and_then(|materialx| materialx.reflected_roughness.clone());
     let mut reader = InputReader {
         stage,
         shader: &shader,
@@ -350,7 +361,10 @@ pub fn drawn_material(
             .unwrap_or(0.0),
         opacity_mode: reader.opacity_mode(),
         metallic: reader.number(METALLIC)?,
-        roughness: reader.number(ROUGHNESS)?,
+        roughness: match roughness_of_the_document {
+            Some(roughness) => roughness,
+            None => reader.number(ROUGHNESS)?,
+        },
         emissive: reader.color(EMISSIVE_COLOR)?,
         normal: reader.texture_read(&input_attribute(NORMAL.name), false)?,
         occlusion: reader.texture_read(&input_attribute(OCCLUSION.name), false)?,

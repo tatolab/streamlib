@@ -14,10 +14,13 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use openusd::{sdf, tf, usd};
-use quick_xml::events::Event;
 
-use super::{DecodedTextures, DrawnTexture, UnreadableTexture};
+use super::{DecodedTextures, DrawnTexture, MaterialInput, TextureRead, UnreadableTexture};
 use crate::scene_refusal::SceneRefusal;
+
+mod document;
+
+use document::{DocumentImageRead, DocumentRoughness, MaterialXDocument};
 
 /// What a material's MaterialX source draws with.
 #[derive(Debug, Clone, PartialEq)]
@@ -29,6 +32,9 @@ pub struct DrawnMaterialX {
     /// Every image the document reads that decodes, by the file as the document names it,
     /// its `fileprefix` before it, and the index of its texture in the stage's textures.
     pub images: Vec<MaterialXImage>,
+    /// The roughness its surface reflects by, which the depth pass hands the reflections of the
+    /// scene; `None` where the document computes it in a way the drawing doesn't follow.
+    pub reflected_roughness: Option<MaterialInput<f32>>,
 }
 
 /// One image a MaterialX document reads.
@@ -79,11 +85,12 @@ pub fn drawn_materialx(
         .filter(|name| !name.as_str().is_empty())
         .map(|name| name.as_str().to_owned());
     let mut images = Vec::new();
+    let mut reflected_roughness = None;
     let document_path = Path::new(&document);
-    match image_files_of(document_path) {
-        Ok(files) => {
+    match MaterialXDocument::read(document_path) {
+        Ok(read) => {
             let folder = document_path.parent().unwrap_or(Path::new(""));
-            for file in files {
+            for file in read.image_files() {
                 let resolved = folder.join(&file).to_string_lossy().into_owned();
                 if let Some(texture) = super::drawn_materials::texture_index(
                     &resolved,
@@ -95,6 +102,11 @@ pub fn drawn_materialx(
                     images.push(MaterialXImage { file, texture });
                 }
             }
+            reflected_roughness = match read.reflected_roughness(material_name.as_deref()) {
+                Some(DocumentRoughness::Value(roughness)) => Some(MaterialInput::Value(roughness)),
+                Some(DocumentRoughness::Image(image)) => roughness_read(&image, &images, textures),
+                None => None,
+            };
         }
         Err(reason) => super::drawn_materials::note_unreadable(
             unreadable_textures,
@@ -106,54 +118,33 @@ pub fn drawn_materialx(
         document,
         material: material_name,
         images,
+        reflected_roughness,
     }))
 }
 
-/// Every file a `filename` input of the MaterialX document at `path` names, each after the
-/// `fileprefix` in force where it is, in the order the document names them, each once.
-fn image_files_of(path: &Path) -> Result<Vec<String>, String> {
-    let text = std::fs::read_to_string(path).map_err(|failure| failure.to_string())?;
-    let mut reader = quick_xml::Reader::from_str(&text);
-    // The `fileprefix` each open element puts in force, the document's outermost.
-    let mut prefixes: Vec<String> = vec![String::new()];
-    let mut files = Vec::new();
-    loop {
-        let event = reader.read_event().map_err(|failure| failure.to_string())?;
-        let (element, opens) = match &event {
-            Event::Start(element) => (element, true),
-            Event::Empty(element) => (element, false),
-            Event::End(_) => {
-                if prefixes.len() > 1 {
-                    prefixes.pop();
-                }
-                continue;
-            }
-            Event::Eof => break,
-            _ => continue,
-        };
-        let attribute = |name: &str| -> Option<String> {
-            element
-                .try_get_attribute(name)
-                .ok()
-                .flatten()
-                .and_then(|value| value.unescape_value().ok().map(|value| value.into_owned()))
-        };
-        let prefix =
-            attribute("fileprefix").unwrap_or_else(|| prefixes.last().cloned().unwrap_or_default());
-        if element.name().as_ref() == b"input"
-            && attribute("type").as_deref() == Some("filename")
-            && let Some(value) = attribute("value").filter(|value| !value.is_empty())
-        {
-            let file = format!("{prefix}{value}");
-            if !files.contains(&file) {
-                files.push(file);
-            }
-        }
-        if opens {
-            prefixes.push(prefix);
-        }
+/// The channel `read` reads of the image it names, as the shaders read it: the texture where the
+/// surface's own coordinates reach it, and otherwise, as where a document tiles it, its mean, as
+/// a texture read holds no coordinates of its own. `None` for an image that did not decode.
+fn roughness_read(
+    read: &DocumentImageRead,
+    images: &[MaterialXImage],
+    textures: &[DrawnTexture],
+) -> Option<MaterialInput<f32>> {
+    let texture = images.iter().find(|image| image.file == read.file)?.texture;
+    if read.at_the_surfaces_own_coordinates {
+        return Some(MaterialInput::Texture(TextureRead {
+            texture,
+            channel: read.channel,
+            scale: [1.0; 4],
+            bias: [0.0; 4],
+            srgb: false,
+            wrap: read.wrap,
+        }));
     }
-    Ok(files)
+    textures
+        .get(texture)
+        .and_then(|texture| texture.texels.mean_of(read.channel))
+        .map(MaterialInput::Value)
 }
 
 #[cfg(test)]
