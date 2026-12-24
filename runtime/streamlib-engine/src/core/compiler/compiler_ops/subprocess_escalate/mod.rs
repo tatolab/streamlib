@@ -45,7 +45,7 @@ pub(crate) mod process_raising_the_node_reports;
 mod raw_handle_export;
 mod ray_tracing;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-mod registered_texture_readback_test_fixture;
+pub(crate) mod registered_texture_readback_test_fixture;
 pub(crate) mod shared_native_service_lease;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod surface_bound_kernel_binding;
