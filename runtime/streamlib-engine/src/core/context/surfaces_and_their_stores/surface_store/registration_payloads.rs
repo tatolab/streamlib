@@ -503,6 +503,7 @@ pub(super) fn d3d11_texture_registration_payload(
             "surface {surface_id:?}'s Direct3D 11 texture names no graphics card it lies on"
         ))
     })?;
+    let memory_byte_size = texture.d3d11_texture_memory_byte_size();
     Ok(serde_json::json!({
         "op": "register",
         "surface_id": surface_id,
@@ -512,11 +513,12 @@ pub(super) fn d3d11_texture_registration_payload(
         "format": texture.format().wire_name(),
         "resource_type": SURFACE_RESOURCE_TYPE_TEXTURE,
         "handle_type": super::SURFACE_HANDLE_TYPE_D3D11_TEXTURE,
-        "plane_sizes": [texture.d3d11_texture_memory_byte_size()],
+        "plane_sizes": [memory_byte_size],
         "plane_offsets": [0u64],
         "plane_strides": [0u64],
         "current_image_layout": current_image_layout.as_vk().as_raw(),
         "vk_image_usage": texture.vk_image_usage_flags().bits(),
+        "vk_image_allocation_size": memory_byte_size,
         SURFACE_WIRE_FIELD_EXPORTING_DEVICE_UUID:
             streamlib_consumer_rhi::lowercase_hex_of_vulkan_device_uuid(exporting_device_uuid),
     }))
