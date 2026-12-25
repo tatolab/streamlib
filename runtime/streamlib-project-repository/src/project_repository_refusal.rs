@@ -30,6 +30,15 @@ pub enum ProjectRepositoryRefusal {
     ProjectAlreadyCommitted { project_directory: PathBuf },
     #[error("the project directory {0} is not an absolute path")]
     ProjectDirectoryNotAbsolute(PathBuf),
+    #[error(
+        "the project directory {project_directory} is {character_count} characters long, and \
+         Windows leaves room for {longest}: move the project to a shorter path"
+    )]
+    ProjectDirectoryTooLongForWindows {
+        project_directory: PathBuf,
+        character_count: usize,
+        longest: usize,
+    },
     #[error("the project file {path} could not be read: {why}")]
     ProjectFileUnreadable { path: PathBuf, why: String },
     #[error("the asset sidecar {path} could not be read: {why}")]

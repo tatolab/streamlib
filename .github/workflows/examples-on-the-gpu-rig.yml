@@ -16,8 +16,10 @@ name: Examples on the GPU rig
 # repository's Actions setting requiring approval for every outside contributor's run.
 
 on:
+  # A draft leaves the rig free; marking the pull request ready for review starts its first run.
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
@@ -48,7 +50,8 @@ jobs:
     name: Every example plays (Linux GPU rig)
     if: >-
       github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository
+      || (github.event.pull_request.head.repo.full_name == github.repository
+      && !github.event.pull_request.draft)
     runs-on: [self-hosted, linux, x64, tatolab-gpu-rig]
     timeout-minutes: 120
     env:

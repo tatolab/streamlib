@@ -5,6 +5,7 @@ use super::*;
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use streamlib_project_repository::the_runtime_version_the_project_was_last_updated_with;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 #[test]
 #[serial]
@@ -152,6 +153,7 @@ fn a_run_whose_venv_interpreter_runs_never_runs_uv() {
     assert!(stub_uv.runs().is_empty(), "{:?}", stub_uv.runs());
 }
 
+#[cfg(unix)]
 #[test]
 #[serial]
 fn a_run_whose_venv_interpreter_does_not_run_has_its_venv_made_again() {
@@ -268,7 +270,7 @@ fn a_run_whose_venv_uv_cannot_make_writes_uvs_lines_to_the_projects_log_under_no
         .unwrap();
 
     let page = streamlib_runtime_client_contract::project_log_records::project_log_records_after(
-        &std::fs::canonicalize(project.path()).unwrap(),
+        &resolve_every_link_in(project.path()).unwrap(),
         None,
         None,
         None,

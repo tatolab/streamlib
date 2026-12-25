@@ -16,7 +16,8 @@ use petgraph::graph::DiGraph;
 use super::traversal::{TraversalSource, TraversalSourceMut};
 use crate::core::PortDirection;
 use crate::core::compiler::compiler_ops::function_node_pool::{
-    is_the_function_node_pool_type, the_links_carried_through_the_function_node_pool_of,
+    FunctionNodePoolKind, is_the_function_node_pool_type,
+    the_links_carried_through_the_function_node_pool_of,
 };
 use crate::core::compiler::compiler_ops::input_port_pin_values::the_inputs_a_function_node_has_no_value_for;
 use crate::core::graph::display_view_of_a_viewer::{
@@ -712,7 +713,15 @@ impl Graph {
             }
             rendered
         };
-        let is_the_pool = |node: &&GraphNode| is_the_function_node_pool_type(&node.node_type);
+        let the_pool_of_kind = |kind| {
+            self.digraph
+                .node_weights()
+                .find(|node| {
+                    is_the_function_node_pool_type(&node.node_type)
+                        && FunctionNodePoolKind::of(node) == kind
+                })
+                .map(render_a_node)
+        };
         GraphResponse {
             asset: self.comp_asset.map(|comp_asset| comp_asset.to_string()),
             display_name: self.comp_display_name.clone(),
@@ -734,11 +743,10 @@ impl Graph {
             machine,
             groups: Vec::new(),
             studio: None,
-            function_node_pool: self
-                .digraph
-                .node_weights()
-                .find(is_the_pool)
-                .map(render_a_node),
+            function_node_pool: the_pool_of_kind(FunctionNodePoolKind::ValuesOnEachTick),
+            function_node_pool_handing_messages_on: the_pool_of_kind(
+                FunctionNodePoolKind::MessagesHandedOn,
+            ),
             condition: None,
         }
     }

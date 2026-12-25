@@ -7,7 +7,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(not(target_os = "macos"), test))]
 use crate::core::error::{DeviceMemoryHeapBudgetSource, DeviceMemoryHeapLocality};
 use crate::core::{Error, Result};
 
@@ -64,7 +64,7 @@ impl std::fmt::Display for FrameDeviceMemoryPlacement {
 /// The budget one frame allocation is weighed against.
 #[derive(Clone, Debug)]
 pub(crate) enum FrameAllocationBudgetReading {
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(any(not(target_os = "macos"), test))]
     VulkanMemoryHeap(DeviceMemoryHeapBudgetReading),
     #[cfg(any(target_os = "macos", test))]
     MetalWorkingSet(MetalWorkingSetBudgetReading),
@@ -72,7 +72,7 @@ pub(crate) enum FrameAllocationBudgetReading {
 
 /// One device memory heap's budget, usage and the bytes this runtime's
 /// allocator holds on it.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(not(target_os = "macos"), test))]
 #[derive(Clone, Debug)]
 pub(crate) struct DeviceMemoryHeapBudgetReading {
     pub(crate) heap_index: u32,
@@ -148,7 +148,7 @@ pub(crate) fn refusal_of_a_frame_allocation_past_the_device_memory_bound(
     reading: &FrameAllocationDeviceMemoryReading,
 ) -> Option<Error> {
     let budget_refusal = match &reading.budget {
-        #[cfg(any(target_os = "linux", test))]
+        #[cfg(any(not(target_os = "macos"), test))]
         FrameAllocationBudgetReading::VulkanMemoryHeap(heap) => {
             request_leaves_less_than_the_headroom(
                 heap.heap_budget_bytes,
@@ -216,7 +216,7 @@ pub(crate) fn refusal_of_a_frame_allocation_past_the_device_memory_bound(
 /// allocator's 80% estimate, and for a heap that is not device-local no more
 /// than its usage plus the system's available memory, so the room never
 /// outruns what the kernel can still hand out.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(not(target_os = "macos"), test))]
 pub(crate) fn heap_budget_without_the_memory_budget_extension(
     allocator_estimate_of_eighty_percent_of_the_heap_bytes: u64,
     heap_usage_bytes: u64,

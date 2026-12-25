@@ -155,7 +155,10 @@ fn each_residency_is_its_own_allocation_and_repeats_hit_the_cache() {
     // device without, it degrades to the write-combined pool — slower
     // to read, never refused, and never a third residency.
     let vulkan_device = gpu.device().vulkan_device();
-    if vulkan_device.opaque_fd_buffer_pool_host_cached().is_some() {
+    if vulkan_device
+        .opaque_handle_buffer_pool_host_cached()
+        .is_some()
+    {
         assert_eq!(
             host_visible
                 .staging_buffer()
@@ -951,7 +954,7 @@ fn a_display_importable_staging_refuses_a_buffer_export_and_a_write_back() {
     assert!(!staging.writable());
     assert!(staging.staging_buffer().is_err());
     assert!(
-        gpu.export_surface_export_staging_opaque_fd(&staging)
+        gpu.export_surface_export_staging_opaque_handle(&staging)
             .is_err()
     );
     gpu.refill_surface_export_staging(&staging, &surface_id)

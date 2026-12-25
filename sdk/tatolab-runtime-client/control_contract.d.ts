@@ -842,6 +842,12 @@ export interface GraphOnTheWire {
    */
   function_node_pool?: GraphNodeOnTheWire | null;
   /**
+   * The project's second function node pool, which carries each island that hands a picture,
+   * audio or another heavy message on as it read it, rendered as `function_node_pool` is: a
+   * live key, absent when the project has no such island.
+   */
+  function_node_pool_handing_messages_on?: GraphNodeOnTheWire | null;
+  /**
    * Whether the project's graph is loaded and whether it is healthy, apart,
    * with each diagnostic behind its health: a live key, absent where the graph is no
    * open project's the runtime holds.
@@ -4856,6 +4862,10 @@ export interface CreateNodeFileRequest {
    */
   path: string;
   /**
+   * What the file starts from: `picture_effect`, a short shader the GPU runs for every pixel of a picture, with one setting, or `python_node`, a node written as one Python function, which it is when omitted.
+   */
+  starting_point?: NewNodeFileStartingPoint | null;
+  /**
    * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
@@ -4864,6 +4874,11 @@ export interface CreateNodeFileRequest {
    */
   idempotency_key?: string | null;
 }
+
+/**
+ * What a new node file starts from.
+ */
+export type NewNodeFileStartingPoint = "python_node" | "picture_effect";
 
 /**
  * The `create_node_file` tool's result.
@@ -7245,6 +7260,7 @@ export interface ControlContractComponents {
   ReadProjectFileRequest: ReadProjectFileRequest;
   ReadProjectFileToolResult: ReadProjectFileToolResult;
   CreateNodeFileRequest: CreateNodeFileRequest;
+  NewNodeFileStartingPoint: NewNodeFileStartingPoint;
   CreateNodeFileToolResult: CreateNodeFileToolResult;
   CreateNodeUiElementRequest: CreateNodeUiElementRequest;
   ProjectNodeUiElement: ProjectNodeUiElement;
@@ -7714,7 +7730,7 @@ export interface ControlOperations {
   /**
    * Queue a soft reload of an open project from disk.
    *
-   * Softly reload the open project in `project_directory` from disk: queue the load on its project action queue and answer at once with the action's id as `action`. It re-reads every comp asset's graph document. While the project's node code — its `.py` files, `pyproject.toml`, `uv.lock` and views' `tatolab_view.json` — is as it was at the project's load, the project stays loaded and each comp's graph is brought to its document in place, each node matched by its UUID, so only the nodes and links that changed change; otherwise the project is loaded again under its same id. A comp whose graph document is gone is unloaded and forgotten, a failed project is loaded again, and the project's `.venv` is synced only when its dependency files changed or its `.venv/bin/python` does not run. Given `from_scratch`, it brings the project to this runtime from nothing first, as `open_project` given it does, and loads the project again whatever its node code. `tatolab dev` asks for it on each save. A hard reload, which starts the project from scratch, is `close_project` then `open_project`. Follow it as `open_project`'s open. Refused, with nothing queued: a `project_directory` that is not absolute, and a project that is not open, which `open_project` opens, and `remove_unrecorded_import_folders` without `from_scratch`.
+   * Softly reload the open project in `project_directory` from disk: queue the load on its project action queue and answer at once with the action's id as `action`. It re-reads every comp asset's graph document. While the project's node code — its `.py` files, `pyproject.toml`, `uv.lock` and views' `tatolab_view.json` — is as it was at the project's load, the project stays loaded and each comp's graph is brought to its document in place, each node matched by its UUID, so only the nodes and links that changed change; when all that changed in it is `.py` files that declare shader nodes and nothing else, and that no other file of the project names, the project stays loaded too, each node of theirs replaced by one drawing with the shader as saved; otherwise the project is loaded again under its same id. A comp whose graph document is gone is unloaded and forgotten, a failed project is loaded again, and the project's `.venv` is synced only when its dependency files changed or its `.venv/bin/python` does not run. Given `from_scratch`, it brings the project to this runtime from nothing first, as `open_project` given it does, and loads the project again whatever its node code. `tatolab dev` asks for it on each save. A hard reload, which starts the project from scratch, is `close_project` then `open_project`. Follow it as `open_project`'s open. Refused, with nothing queued: a `project_directory` that is not absolute, and a project that is not open, which `open_project` opens, and `remove_unrecorded_import_folders` without `from_scratch`.
    *
    * Since contract version 1, stable.
    */
@@ -8064,9 +8080,9 @@ export interface ControlOperations {
     result: ReadProjectFileToolResult;
   };
   /**
-   * Create a node file in a project from the template, as one transaction.
+   * Create a node file in a project from a template, as one transaction.
    *
-   * Create a new node file of the project from the runtime's node template, as one transaction an undo reverses: a node written as one function under `@node(execution="reactive")` in the current `tatolab.sdk` idiom, named after the file, with a type parameter bound to `Texture`, one input pin `picture_in` of that parameter, one value input `every_nth` ranged 1 to 60, and one output pin `picture_out` of the same parameter, which carries the type linked into `picture_in` and hands on one picture in every `every_nth` unchanged, each with its description. It loads as a node type of the project with no edits, passes `check_project_code` with no finding, and `list_node_types` lists it at once. Answers the `path`, the `node_type` it declares — `<module>:<function>`, what `add_node` takes — and the `transaction` and `commit`. Refused for a path that already holds a file, that is not a `.py` file importable as a Python module, or whose function name the template cannot declare, and for every path `write_project_file` refuses.
+   * Create a new node file of the project from one of the runtime's templates, as one transaction an undo reverses, its node named after the file and each input and output with its description. `starting_point` picks the template. `picture_effect`, the short way to a new look: a `@node.shader`, its Slang function run by the GPU for every pixel, with one picture input `image`, one setting `amount` from 0 to 1, and the output `result`; edit the Slang, save, and `reload_project` swaps the effect in while the rest of the project keeps running. `python_node`, the default: one function under `@node(execution="reactive")` in the current `tatolab.sdk` idiom, with a type parameter bound to `Texture`, one input pin `picture_in` of that parameter, one value input `every_nth` ranged 1 to 60, and one output pin `picture_out` of the same parameter, which carries the type linked into `picture_in` and hands on one picture in every `every_nth` unchanged. Either loads as a node type of the project with no edits, passes `check_project_code` with no finding, and `list_node_types` lists it at once. Answers the `path`, the `node_type` it declares — `<module>:<function>`, what `add_node` takes — and the `transaction` and `commit`. Refused for a path that already holds a file, that is not a `.py` file importable as a Python module, or whose function name the template cannot declare, and for every path `write_project_file` refuses.
    *
    * Since contract version 1, stable.
    */
@@ -8351,7 +8367,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 6;
+export declare const CONTROL_CONTRACT_REVISION: 8;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

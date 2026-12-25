@@ -13,8 +13,8 @@ use streamlib::sdk::runtime::{OperationsOnTheProjectsLoadedInThisRuntime, Runner
 use crate::local_api_socket::{RunningLocalApiSocketServer, bind_local_api_socket};
 use crate::loopback_http_listener::ControlWebSocketRouteForTheLoopbackListener;
 
-/// Serve `engine`'s local API until the returned holder is dropped: bind `<runtime directory>/local-api.sock`
-/// (owner-only, a stale file replaced, a live one refused) and serve the router
+/// Serve `engine`'s local API until the returned holder is dropped: bind the runtime directory's local API socket
+/// (its user's alone, a stale one replaced, a live one refused) and serve the router
 /// on the engine's tokio runtime.
 ///
 /// A socket that cannot be bound is refused here: a runtime nobody can reach

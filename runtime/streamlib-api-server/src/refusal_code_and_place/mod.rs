@@ -118,6 +118,7 @@ impl RefusalCodeAndPlace {
             | ProjectRepositoryRefusal::ProjectArchiveIsAFolder { .. }
             | ProjectRepositoryRefusal::ProjectAlreadyCommitted { .. }
             | ProjectRepositoryRefusal::ProjectDirectoryNotAbsolute(_)
+            | ProjectRepositoryRefusal::ProjectDirectoryTooLongForWindows { .. }
             | ProjectRepositoryRefusal::AssetNamedTwice { .. }
             | ProjectRepositoryRefusal::NoSuchAsset(_)
             | ProjectRepositoryRefusal::CompAssetsAreNotImported

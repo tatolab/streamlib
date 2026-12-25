@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Opening a surface's export staging, sharing it with another process, exporting its OPAQUE_FD, and evicting it with its surface.
+//! Opening a surface's export staging, sharing it with another process, exporting its opaque handle, and evicting it with its surface.
 
 use super::*;
 
@@ -100,21 +100,21 @@ impl GpuContext {
         };
 
         let vulkan_device = self.device().vulkan_device();
-        // The one line the residency decides. Both buffers are OPAQUE_FD so
+        // The one line the residency decides. Both buffers export an opaque handle so
         // their check-out and import path is identical; only the memory
         // properties differ, and with them who can read it.
         let staging_memory = match residency {
             SurfaceExportStagingResidency::DeviceLocal => {
-                SurfaceExportStagingMemory::OpaqueFdBuffer(Arc::new(
-                    HostVulkanBuffer::new_opaque_fd_export_device_local(
+                SurfaceExportStagingMemory::OpaqueHandleBuffer(Arc::new(
+                    HostVulkanBuffer::new_exported_as_an_opaque_handle_device_local(
                         vulkan_device,
                         shape.staging_byte_size,
                     )?,
                 ))
             }
             SurfaceExportStagingResidency::HostVisible => {
-                SurfaceExportStagingMemory::OpaqueFdBuffer(Arc::new(
-                    HostVulkanBuffer::new_opaque_fd_export_host_cached(
+                SurfaceExportStagingMemory::OpaqueHandleBuffer(Arc::new(
+                    HostVulkanBuffer::new_exported_as_an_opaque_handle_host_cached(
                         vulkan_device,
                         shape.staging_byte_size,
                     )?,
@@ -276,8 +276,8 @@ impl GpuContext {
     /// service, and answer with the id they are registered under.
     ///
     /// This is how a consumer one process away reaches the export: it
-    /// checks the id out, receives the staging's OPAQUE_FD — and the
-    /// timeline's fd where the device exports one — over SCM_RIGHTS,
+    /// checks the id out, receives the staging's opaque handle — and the
+    /// timeline's where the device exports one —
     /// imports or maps the memory, and waits on the timeline for the value
     /// each refill returns. The
     /// published id is derived from the source surface's *and* the
@@ -308,7 +308,7 @@ impl GpuContext {
         // `host_inner`-direct: the plugin ABI is not grown a vtable slot for
         // this surface. A cdylib caller panics at the guard.
         match &staging.staging_memory {
-            SurfaceExportStagingMemory::OpaqueFdBuffer(staging_buffer) => {
+            SurfaceExportStagingMemory::OpaqueHandleBuffer(staging_buffer) => {
                 surface_store.host_inner().register_surface_export_staging(
                     &shared_id,
                     staging_buffer,
@@ -339,7 +339,7 @@ impl GpuContext {
     /// from it here too: the service refuses duplicate ids, so leaving the
     /// dead entry behind would permanently block a later staging for a reused
     /// surface id from ever being shared — and the service would keep holding
-    /// dups of an fd pair nothing refills.
+    /// duplicates of a handle pair nothing refills.
     pub(crate) fn evict_surface_export_stagings(&self, surface_id: &str) {
         // One removal takes every residency: they are the surface's inner
         // map, and the surface they stage is going away.
@@ -365,15 +365,23 @@ impl GpuContext {
         }
     }
 
-    /// Export the staging buffer's OPAQUE_FD plus byte size and the
+    /// Export the staging buffer's opaque handle plus byte size and the
     /// exporting device's UUID — what an importer needs at either
-    /// residency, and the CUDA import triple at `DeviceLocal`. The fd
-    /// transfers to the caller.
-    pub fn export_surface_export_staging_opaque_fd(
+    /// residency, and the CUDA import triple at `DeviceLocal`. The
+    /// caller owns the handle.
+    pub fn export_surface_export_staging_opaque_handle(
         &self,
         staging: &SurfaceExportStaging,
-    ) -> Result<(std::os::unix::io::RawFd, u64, [u8; 16])> {
-        let fd = staging.staging_buffer()?.export_opaque_fd_memory()?;
-        Ok((fd, staging.staging_byte_size, staging.exporting_device_uuid))
+    ) -> Result<(
+        streamlib_consumer_rhi::opaque_handle::OwnedOpaqueHandle,
+        u64,
+        [u8; 16],
+    )> {
+        let opaque_handle = staging.staging_buffer()?.export_opaque_handle_to_memory()?;
+        Ok((
+            opaque_handle,
+            staging.staging_byte_size,
+            staging.exporting_device_uuid,
+        ))
     }
 }

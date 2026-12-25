@@ -1,9 +1,12 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+#[cfg(feature = "history")]
+use crate::name_every_system_holds::refuse_unless_every_system_holds;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
+use streamlib_runtime_client_contract::once_no_program_holds_it::read_a_file_once_no_program_holds_it;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -131,6 +134,18 @@ impl ProjectRelativeAssetPath {
             return Err(refuse("it names the project file"));
         }
         Ok(Self(path.to_owned()))
+    }
+
+    /// [`Self::parse`] for a path a project's asset is about to be given, refusing one another
+    /// system could not hold. An asset already at such a path keeps it.
+    #[cfg(feature = "history")]
+    pub fn parse_for_an_asset_put_there(path: &str) -> Result<Self, ProjectRepositoryRefusal> {
+        let parsed = Self::parse(path)?;
+        refuse_unless_every_system_holds(path, |why| ProjectRepositoryRefusal::AssetPathRefused {
+            path: path.to_owned(),
+            why,
+        })?;
+        Ok(parsed)
     }
 
     /// The path as the project spells it.
@@ -384,7 +399,7 @@ pub(crate) fn read_every_asset_sidecar(
                 .unwrap_or(&sidecar_path),
         )
         .map_err(|refusal| unreadable(refusal.to_string()))?;
-        let bytes = std::fs::read(&on_disk)?;
+        let bytes = read_a_file_once_no_program_holds_it(&on_disk)?;
         let sidecar: ProjectAssetSidecar =
             serde_json::from_slice(&bytes).map_err(|error| unreadable(error.to_string()))?;
         if let Some(earlier) = assets_by_uuid.get(&sidecar.asset) {

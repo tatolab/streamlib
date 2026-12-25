@@ -9,7 +9,6 @@ use super::{
     PublishedThroughAPool, parse_texture_format, parse_texture_usages, refuse_a_depth_mismatch,
     refuse_a_texture_kept_in_the_engine_the_acquire_cannot_take,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::TextureCrossProcessImportability;
 use crate::core::rhi::{
     PixelFormat, TextureFormat, TextureShape, TextureUsages, texture_usages_to_wire,
@@ -111,8 +110,8 @@ const A_DMA_BUF_DEVICE_WITH_A_RENDER_TARGET_MODIFIER: TextureExportCapabilitiesO
     TextureExportCapabilitiesOfTheDevice {
         exports_dma_buf: true,
         has_a_render_target_modifier_for_the_format: true,
-        has_the_opaque_fd_image_pool: true,
-        exports_the_request_as_an_opaque_fd_image: true,
+        has_the_opaque_handle_image_pool: true,
+        exports_the_request_as_an_opaque_handle_image: true,
     };
 
 #[cfg(target_os = "linux")]
@@ -120,8 +119,8 @@ const A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER: TextureExportCapabiliti
     TextureExportCapabilitiesOfTheDevice {
         exports_dma_buf: true,
         has_a_render_target_modifier_for_the_format: false,
-        has_the_opaque_fd_image_pool: true,
-        exports_the_request_as_an_opaque_fd_image: true,
+        has_the_opaque_handle_image_pool: true,
+        exports_the_request_as_an_opaque_handle_image: true,
     };
 
 /// The software device builds no DMA-BUF pool and takes no EGL modifier
@@ -131,8 +130,8 @@ const THE_SOFTWARE_DEVICE: TextureExportCapabilitiesOfTheDevice =
     TextureExportCapabilitiesOfTheDevice {
         exports_dma_buf: false,
         has_a_render_target_modifier_for_the_format: false,
-        has_the_opaque_fd_image_pool: true,
-        exports_the_request_as_an_opaque_fd_image: true,
+        has_the_opaque_handle_image_pool: true,
+        exports_the_request_as_an_opaque_handle_image: true,
     };
 
 /// Implying both copy bits must not move any request off the flavor it
@@ -150,7 +149,7 @@ fn the_implied_copy_bits_leave_every_flavor_derivation_where_it_was() {
             TextureShape::Flat,
             A_DMA_BUF_DEVICE_WITH_A_RENDER_TARGET_MODIFIER
         ),
-        TextureCrossProcessImportability::OpaqueFd,
+        TextureCrossProcessImportability::OpaqueHandle,
     );
 
     let implied_render_attachment =
@@ -188,7 +187,7 @@ fn a_render_attachment_request_takes_the_modifier_flavor_when_the_probe_has_one(
 /// importable only where the device cannot export it.
 #[cfg(target_os = "linux")]
 #[test]
-fn a_render_attachment_request_without_a_modifier_crosses_as_opaque_fd() {
+fn a_render_attachment_request_without_a_modifier_crosses_as_opaque_handle() {
     let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
     for format in [TextureFormat::Rgba16Float, TextureFormat::Rgba8Unorm] {
         assert_eq!(
@@ -199,17 +198,17 @@ fn a_render_attachment_request_without_a_modifier_crosses_as_opaque_fd() {
                 TextureShape::Flat,
                 A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER
             ),
-            TextureCrossProcessImportability::OpaqueFd,
+            TextureCrossProcessImportability::OpaqueHandle,
             "{format:?}",
         );
     }
     for device_that_cannot in [
         TextureExportCapabilitiesOfTheDevice {
-            exports_the_request_as_an_opaque_fd_image: false,
+            exports_the_request_as_an_opaque_handle_image: false,
             ..A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER
         },
         TextureExportCapabilitiesOfTheDevice {
-            has_the_opaque_fd_image_pool: false,
+            has_the_opaque_handle_image_pool: false,
             ..A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER
         },
     ] {
@@ -232,7 +231,7 @@ fn a_render_attachment_request_without_a_modifier_crosses_as_opaque_fd() {
 /// node reads it; only a viewer's display is handed it as a DMA-BUF copy.
 #[cfg(target_os = "linux")]
 #[test]
-fn a_float_render_attachment_crosses_as_opaque_fd_even_with_a_modifier() {
+fn a_float_render_attachment_crosses_as_opaque_handle_even_with_a_modifier() {
     let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
     for format in [
         TextureFormat::Rgba16Float,
@@ -247,7 +246,7 @@ fn a_float_render_attachment_crosses_as_opaque_fd_even_with_a_modifier() {
                 TextureShape::Flat,
                 A_DMA_BUF_DEVICE_WITH_A_RENDER_TARGET_MODIFIER
             ),
-            TextureCrossProcessImportability::OpaqueFd,
+            TextureCrossProcessImportability::OpaqueHandle,
             "{format:?}",
         );
     }
@@ -271,15 +270,15 @@ fn a_multi_plane_format_never_takes_the_modifier_flavor() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn a_device_without_the_opaque_fd_pool_falls_back_to_not_importable() {
+fn a_device_without_the_opaque_handle_pool_falls_back_to_not_importable() {
     let usage = TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING;
     for device_without_the_pool in [
         TextureExportCapabilitiesOfTheDevice {
-            has_the_opaque_fd_image_pool: false,
+            has_the_opaque_handle_image_pool: false,
             ..A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER
         },
         TextureExportCapabilitiesOfTheDevice {
-            has_the_opaque_fd_image_pool: false,
+            has_the_opaque_handle_image_pool: false,
             ..THE_SOFTWARE_DEVICE
         },
     ] {
@@ -301,27 +300,27 @@ fn a_device_without_the_opaque_fd_pool_falls_back_to_not_importable() {
 /// importable, which the acquisition refuses by name where DMA-BUF is absent.
 #[cfg(target_os = "linux")]
 #[test]
-fn a_request_the_device_cannot_export_as_opaque_fd_is_not_importable() {
+fn a_request_the_device_cannot_export_as_opaque_handle_is_not_importable() {
     let render_target_usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
     let cuda_usage = TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING;
     for (device_that_cannot_export_the_request, usage) in [
         (
             TextureExportCapabilitiesOfTheDevice {
-                exports_the_request_as_an_opaque_fd_image: false,
+                exports_the_request_as_an_opaque_handle_image: false,
                 ..THE_SOFTWARE_DEVICE
             },
             render_target_usage,
         ),
         (
             TextureExportCapabilitiesOfTheDevice {
-                exports_the_request_as_an_opaque_fd_image: false,
+                exports_the_request_as_an_opaque_handle_image: false,
                 ..THE_SOFTWARE_DEVICE
             },
             cuda_usage,
         ),
         (
             TextureExportCapabilitiesOfTheDevice {
-                exports_the_request_as_an_opaque_fd_image: false,
+                exports_the_request_as_an_opaque_handle_image: false,
                 ..A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER
             },
             cuda_usage,
@@ -343,7 +342,7 @@ fn a_request_the_device_cannot_export_as_opaque_fd_is_not_importable() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn a_cuda_mappable_format_within_the_fixed_usage_set_takes_opaque_fd() {
+fn a_cuda_mappable_format_within_the_fixed_usage_set_takes_opaque_handle() {
     let usage = TextureUsages::TEXTURE_BINDING
         | TextureUsages::STORAGE_BINDING
         | TextureUsages::COPY_SRC
@@ -361,7 +360,7 @@ fn a_cuda_mappable_format_within_the_fixed_usage_set_takes_opaque_fd() {
                 TextureShape::Flat,
                 A_DMA_BUF_DEVICE_WITHOUT_A_RENDER_TARGET_MODIFIER
             ),
-            TextureCrossProcessImportability::OpaqueFd,
+            TextureCrossProcessImportability::OpaqueHandle,
         );
     }
 }
@@ -394,7 +393,7 @@ fn a_format_cuda_cannot_map_stays_not_importable_without_render_attachment_where
 /// one fd against N plane offsets, which no import rebuilds.
 #[cfg(target_os = "linux")]
 #[test]
-fn on_a_device_without_dma_buf_every_single_plane_request_takes_opaque_fd() {
+fn on_a_device_without_dma_buf_every_single_plane_request_takes_opaque_handle() {
     let render_target_usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
     let sampled_usage = TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING;
     for format in [
@@ -414,7 +413,7 @@ fn on_a_device_without_dma_buf_every_single_plane_request_takes_opaque_fd() {
                     TextureShape::Flat,
                     THE_SOFTWARE_DEVICE
                 ),
-                TextureCrossProcessImportability::OpaqueFd,
+                TextureCrossProcessImportability::OpaqueHandle,
                 "{format:?} with {usage:?} on a device without DMA-BUF",
             );
         }

@@ -100,6 +100,12 @@ fn bool_of(attribute: &usd::Attribute) -> Option<bool> {
     attribute.get::<bool>().ok().flatten()
 }
 
+/// The composed value of `attribute` as a switch, or `None` where nothing is authored: a wire
+/// into a prim that authors no such bool drives it as a number, on from one half.
+fn switch_of(attribute: &usd::Attribute) -> Option<bool> {
+    bool_of(attribute).or_else(|| number_of(attribute).map(|on| on >= 0.5))
+}
+
 /// The composed value of `attribute` as three numbers, authored as doubles or floats.
 fn triple_of(attribute: &usd::Attribute) -> Option<[f64; 3]> {
     triple_at(attribute, None)
@@ -456,6 +462,40 @@ impl TextureTexels {
         }
     }
 
+    /// The mean of the texels' `channel`, its first where it is several, 0 to 1 for eight-bit
+    /// texels, each made linear first where `srgb` says they are sRGB; `None` for a texture with
+    /// none. Floats are linear already.
+    pub fn mean_of(&self, channel: TextureChannel, srgb: bool) -> Option<f32> {
+        let at = match channel {
+            TextureChannel::Rgb | TextureChannel::R => 0,
+            TextureChannel::G => 1,
+            TextureChannel::B => 2,
+            TextureChannel::A => 3,
+        };
+        let (sum, count) = match self {
+            Self::Rgba8(rgba) => {
+                rgba.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .fold((0.0, 0_u64), |(sum, count), texel| {
+                        let held = f64::from(texel[at]) / 255.0;
+                        (
+                            sum + if srgb { linear_of_srgb(held) } else { held },
+                            count + 1,
+                        )
+                    })
+            }
+            Self::Rgba16Float(rgba) => rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .fold((0.0, 0_u64), |(sum, count), texel| {
+                    (sum + half::f16::from_bits(texel[at]).to_f64(), count + 1)
+                }),
+        };
+        (count > 0).then(|| (sum / count as f64) as f32)
+    }
+
     /// Whether the texels are floats, which are linear whatever their file.
     pub fn is_float(&self) -> bool {
         matches!(self, Self::Rgba16Float(_))
@@ -468,6 +508,15 @@ impl TextureTexels {
             Self::Rgba8(_) => "rgba8_unorm",
             Self::Rgba16Float(_) => "rgba16_float",
         }
+    }
+}
+
+/// The linear value of an sRGB `held`, both 0 to 1.
+fn linear_of_srgb(held: f64) -> f64 {
+    if held <= 0.04045 {
+        held / 12.92
+    } else {
+        ((held + 0.055) / 1.055).powf(2.4)
     }
 }
 
@@ -523,6 +572,11 @@ pub struct DrawnLight {
     /// How far in from its cone's edge a spot light fades in, as a share of the cone: 0 for a
     /// hard edge.
     pub cone_softness: f32,
+    /// Whether what stands in its way keeps its light from what lies behind.
+    pub casts_shadow: bool,
+    /// How soft its shadow's edges are, as a multiple of how soft its size makes them: 1 as its
+    /// size does, 0 for hard ones.
+    pub shadow_softness: f32,
     /// The index in `textures` of the image a rect light shows across its face, if it names one
     /// that can be read.
     pub texture: Option<usize>,

@@ -81,6 +81,8 @@ fn a_drawing() -> SceneDrawing {
             intensity: 3.0,
             cone_angle_degrees: None,
             cone_softness: 0.0,
+            casts_shadow: true,
+            shadow_softness: 1.0,
             texture: None,
         }],
         ..SceneDrawing::default()

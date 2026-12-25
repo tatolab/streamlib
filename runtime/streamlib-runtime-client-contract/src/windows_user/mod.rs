@@ -15,7 +15,7 @@ use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
 use windows_sys::Win32::Security::{
-    GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+    GetTokenInformation, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
     TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
@@ -38,7 +38,7 @@ pub(crate) fn this_users_security_identifier() -> io::Result<&'static str> {
 /// Create the directory `path`, reachable by this user, SYSTEM and Administrators alone, as is
 /// everything made inside it.
 pub(crate) fn create_a_directory_only_this_user_reaches(path: &Path) -> io::Result<()> {
-    let security_descriptor = SecurityDescriptorNamingThisUserAlone::inherited_by_what_is_inside()?;
+    let security_descriptor = SecurityDescriptorOwnedByThisUser::inherited_by_what_is_inside()?;
     let path = path_as_windows_reads_it_at_any_length(path)?;
     // SAFETY: the path is nul-terminated, and the attributes and the descriptor they point at
     // outlive the call.
@@ -52,7 +52,7 @@ pub(crate) fn create_a_directory_only_this_user_reaches(path: &Path) -> io::Resu
 /// Create the file `path` for writing, reachable by this user, SYSTEM and Administrators alone,
 /// refusing a path where something already stands.
 pub(crate) fn create_a_file_only_this_user_reaches(path: &Path) -> io::Result<std::fs::File> {
-    let security_descriptor = SecurityDescriptorNamingThisUserAlone::of_a_file()?;
+    let security_descriptor = SecurityDescriptorOwnedByThisUser::of_a_file()?;
     let path = path_as_windows_reads_it_at_any_length(path)?;
     // SAFETY: the path is nul-terminated, and the attributes and the descriptor they point at
     // outlive the call.
@@ -76,23 +76,37 @@ pub(crate) fn create_a_file_only_this_user_reaches(path: &Path) -> io::Result<st
 
 /// A security descriptor owned by this user whose access list grants this user, SYSTEM and
 /// Administrators everything, and inherits nothing from the folder above.
-struct SecurityDescriptorNamingThisUserAlone(MemoryWindowsAllocated);
+pub(crate) struct SecurityDescriptorOwnedByThisUser(MemoryWindowsAllocated);
 
-impl SecurityDescriptorNamingThisUserAlone {
+impl SecurityDescriptorOwnedByThisUser {
     fn of_a_file() -> io::Result<Self> {
-        Self::with_access_entry_flags("")
+        Self::with_access_entries("", "")
     }
 
     fn inherited_by_what_is_inside() -> io::Result<Self> {
-        Self::with_access_entry_flags("OICI")
+        Self::with_access_entries("OICI", "")
     }
 
-    /// `access_entry_flags` are the security descriptor definition language's inheritance flags.
-    fn with_access_entry_flags(access_entry_flags: &str) -> io::Result<Self> {
+    pub(crate) fn of_a_named_pipe_no_one_else_opens() -> io::Result<Self> {
+        Self::with_access_entries("", "")
+    }
+
+    /// Every account on the machine may also open the pipe to read it.
+    pub(crate) fn of_a_named_pipe_everyone_may_read() -> io::Result<Self> {
+        Self::with_access_entries("", "(A;;FR;;;WD)")
+    }
+
+    /// `access_entry_flags` are the security descriptor definition language's inheritance flags,
+    /// and `further_access_entries` whole entries of it.
+    fn with_access_entries(
+        access_entry_flags: &str,
+        further_access_entries: &str,
+    ) -> io::Result<Self> {
         let this_user = this_users_security_identifier()?;
         let definition = nul_terminated_utf16(OsStr::new(&format!(
             "O:{this_user}D:P(A;{access_entry_flags};FA;;;{this_user})\
-             (A;{access_entry_flags};FA;;;SY)(A;{access_entry_flags};FA;;;BA)"
+             (A;{access_entry_flags};FA;;;SY)(A;{access_entry_flags};FA;;;BA)\
+             {further_access_entries}"
         )));
         let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
         // SAFETY: the definition is nul-terminated, and `descriptor` receives an allocation this
@@ -115,7 +129,7 @@ impl SecurityDescriptorNamingThisUserAlone {
     }
 
     /// The attributes a create call takes; they point into `self`.
-    fn attributes(&self) -> SECURITY_ATTRIBUTES {
+    pub(crate) fn attributes(&self) -> SECURITY_ATTRIBUTES {
         SECURITY_ATTRIBUTES {
             nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
             lpSecurityDescriptor: self.0.0,
@@ -125,7 +139,7 @@ impl SecurityDescriptorNamingThisUserAlone {
 }
 
 /// Memory a Windows call allocated for its caller to free with `LocalFree`.
-struct MemoryWindowsAllocated(HLOCAL);
+pub(crate) struct MemoryWindowsAllocated(HLOCAL);
 
 impl MemoryWindowsAllocated {
     /// Take over freeing `allocation`.
@@ -134,7 +148,7 @@ impl MemoryWindowsAllocated {
     ///
     /// A Windows call documented to be freed with `LocalFree` allocated it, and nothing else
     /// frees it.
-    unsafe fn taking_over(allocation: HLOCAL) -> Self {
+    pub(crate) unsafe fn taking_over(allocation: HLOCAL) -> Self {
         Self(allocation)
     }
 }
@@ -186,14 +200,24 @@ fn read_this_users_security_identifier() -> io::Result<String> {
         return Err(io::Error::last_os_error());
     }
 
-    let mut identifier = std::ptr::null_mut();
     // SAFETY: the call above filled the aligned buffer with a `TOKEN_USER` whose identifier points
-    // into the same buffer, and `identifier` receives an allocation this function takes over.
-    if unsafe {
+    // into the same buffer, which outlives the call.
+    unsafe {
         let token_user = &*token_user.as_ptr().cast::<TOKEN_USER>();
-        ConvertSidToStringSidW(token_user.User.Sid, &mut identifier)
-    } == 0
-    {
+        security_identifier_as_text(token_user.User.Sid)
+    }
+}
+
+/// `security_identifier` as Windows writes one, such as `S-1-5-21-…-1001`.
+///
+/// # Safety
+///
+/// `security_identifier` points at a valid security identifier.
+pub(crate) unsafe fn security_identifier_as_text(security_identifier: PSID) -> io::Result<String> {
+    let mut identifier = std::ptr::null_mut();
+    // SAFETY: the caller vouches for the identifier, and the out-pointer receives an allocation
+    // this function takes over.
+    if unsafe { ConvertSidToStringSidW(security_identifier, &mut identifier) } == 0 {
         return Err(io::Error::last_os_error());
     }
     // SAFETY: the call above allocated it for this caller to free with `LocalFree`.
@@ -218,7 +242,7 @@ unsafe fn text_from_nul_terminated_utf16(nul_terminated: *const u16) -> String {
     })
 }
 
-fn nul_terminated_utf16(text: &OsStr) -> Vec<u16> {
+pub(crate) fn nul_terminated_utf16(text: &OsStr) -> Vec<u16> {
     text.encode_wide().chain(std::iter::once(0)).collect()
 }
 

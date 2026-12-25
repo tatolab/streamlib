@@ -16,7 +16,6 @@ use parking_lot::{Condvar, Mutex, MutexGuard};
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 use crate::vulkan::rhi::device::device_loss;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use values_reserved_for_later_writes::{
     HasAReservedWriteSubmitted, SurfaceCompletionReserved,
 };
@@ -203,7 +202,6 @@ impl SurfaceCompletionTimeline {
 
     /// Block at most `longest_wait` until every write submitted so far has
     /// completed; refused by name past it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn wait_for_every_submitted_write_at_most(
         &self,
         longest_wait: Duration,
