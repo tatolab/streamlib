@@ -402,10 +402,7 @@ class EnvironmentLight:
                 try:
                     cubes = self._cubes_of(gpu, textures, environment)
                 except RuntimeError as refusal:
-                    warning = f"Scene Render lights its dome light without its image {environment[0]}: {refusal}"
-                    if warning not in self._warned:
-                        self._warned.add(warning)
-                        log.warning(warning)
+                    self._warn_once(f"Scene Render lights its dome light without its image {environment[0]}: {refusal}")
             self._let_go_of_the_cubes()
             self._cubes, self._made_from = cubes, made_from
         self._radiance = (0.0, 0.0, 0.0)
@@ -431,6 +428,11 @@ class EnvironmentLight:
         if self._cubes is None:
             return Backdrop(self._placeholder_cube(gpu), (0.0, 0.0, 0.0), rays)
         return Backdrop(self._cubes[2], self._radiance, rays)
+
+    def _warn_once(self, warning: str) -> None:
+        if warning not in self._warned:
+            self._warned.add(warning)
+            log.warning(warning)
 
     def _let_go_of_the_cubes(self) -> None:
         if self._cubes is not None:
@@ -549,7 +551,7 @@ class EnvironmentLight:
     def _cubes_of(self, gpu: Any, textures: Any, environment: Any) -> "tuple[Any, ...]":
         """The reflections, irradiance and backdrop cubes of the image `environment` names, drawn
         from `textures`' texels of it, then the reflections and irradiance cubes of its suns'
-        light where it has suns."""
+        light where it has suns and the GPU makes them."""
         specular, irradiance, backdrop = self._prefiltered(
             gpu, environment, environment[3], textures.environment_texels()
         )
@@ -560,9 +562,8 @@ class EnvironmentLight:
             suns_specular, suns_irradiance, suns_source = self._prefiltered(
                 gpu, environment, SUNS_IMAGE_FORMAT, suns_texels
             )
-        except BaseException:
-            for cube in (specular, irradiance, backdrop):
-                cube.close()
-            raise
+        except RuntimeError as refusal:
+            self._warn_once(f"Scene Render lights its dome light without its suns' shadows: {refusal}")
+            return specular, irradiance, backdrop
         suns_source.close()
         return specular, irradiance, backdrop, suns_specular, suns_irradiance
