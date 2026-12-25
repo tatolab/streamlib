@@ -89,6 +89,7 @@ def test_the_picture_goes_through_each_effect_once_and_only_the_bloom_node_glows
     assert passed == ["film_finish", "color_grade", "output_transform", "bloom", "scene_render"]
     by_name = {node["name"]: node for node in comp["nodes"]}
     assert by_name["scene_render"]["input_values"]["bloom"] is False
+    assert by_name["bloom"]["input_values"]["threshold"] == 3.0, "only the light sources glow, as in Scene Render's own"
     assert all(by_name[effect]["input_values"] == {} for effect in passed[:-1]), "each effect starts at its own defaults"
     assert node_of[into["bloom", "mask"]["node"]]["name"] == "scene_render"
     assert into["bloom", "mask"]["port"] == "video_mask", "a camera card's video does not glow, as in Scene Render's own"
