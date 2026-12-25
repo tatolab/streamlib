@@ -650,7 +650,9 @@ jobs:
             --test tatolabd_answers_the_command_line_on_windows
 
       - name: A GPU pool's claims are shared through a file mapping
-        run: cargo test --locked -p streamlib-ipc-types
+        run: |
+          cargo test --locked -p streamlib-ipc-types
+          cargo test --locked -p iceoryx2-pal-posix --lib -- is_read_while_another_instance_sets_and_removes_it
 
       - name: Each export of a GPU object hands out a handle of its own
         run: cargo test --locked -p streamlib-consumer-rhi --lib -- opaque_handle

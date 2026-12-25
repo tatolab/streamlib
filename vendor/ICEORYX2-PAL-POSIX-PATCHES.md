@@ -28,6 +28,10 @@ All in `src/windows/`:
    seventeen nodes holds about 660.
 3. A process holds 8192 memory mappings rather than 1024 (`MAX_SUPPORTED_FILE_MAPPINGS`,
    `mman.rs`).
+4. Reading the table of socket names copes with another process changing it
+   (`win32_udp_port_to_uds_name.rs`). The published crate waits forever when an entry changes while
+   it is read, holding every other thread that asks for a file's state, and panics when one is
+   removed while the names are listed. iceoryx2 0.11.0 still does both.
 
 ## Update recipe
 
@@ -38,4 +42,4 @@ All in `src/windows/`:
    `xtask/src/check_vendored_trees.rs`, in the same commit.
 
 From iceoryx2 0.11.0, which carries the first patch and closes the descriptor of shared memory once
-it is mapped, only the third may still be needed.
+it is mapped, the fourth is still needed and the third may be.

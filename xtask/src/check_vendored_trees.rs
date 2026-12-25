@@ -31,7 +31,7 @@ use std::path::Path;
 /// Updated only on a deliberate re-vendor / documented local patch, in the
 /// same commit that changes the tree.
 const VENDORED_TREES: &[(&str, u64)] = &[
-    ("vendor/iceoryx2-pal-posix", 0x22bd_c9ec_529b_2928),
+    ("vendor/iceoryx2-pal-posix", 0x54a8_3dba_25c3_c127),
     ("vendor/tatolab-vulkanalia", 0x3888_c544_2413_404f),
     ("vendor/tatolab-vulkanalia-sys", 0xef46_fa14_69b6_8757),
     ("vendor/tatolab-vulkanalia-vma", 0x765e_4ed7_3be3_2585),

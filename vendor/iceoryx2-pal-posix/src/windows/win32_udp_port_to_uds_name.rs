@@ -46,26 +46,6 @@ impl<const N: usize> Entries<N> {
         }
     }
 
-    fn is_set(&self, index: usize) -> bool {
-        let aba_counter = &self.aba_counters[index];
-        let storage = &self.storages[index];
-
-        let mut current = aba_counter.load(Ordering::Relaxed);
-        if current == UNINITIALIZED_ENTRY {
-            return false;
-        }
-
-        loop {
-            let first_char = unsafe { (*storage[((current - 1) % 2) as usize].get())[0] };
-            if current != aba_counter.load(Ordering::Relaxed) {
-                current = aba_counter.load(Ordering::Relaxed);
-                continue;
-            }
-
-            return first_char != 0;
-        }
-    }
-
     fn set(&self, index: usize, value: &[u8]) {
         let aba_counter = &self.aba_counters[index];
         let storage = &self.storages[index];
@@ -82,20 +62,18 @@ impl<const N: usize> Entries<N> {
         let aba_counter = &self.aba_counters[index];
         let storage = &self.storages[index];
 
-        let current = aba_counter.load(Ordering::Acquire);
-        let mut result;
         loop {
+            // Another process may set or reset the entry while it is copied.
+            let current = aba_counter.load(Ordering::Acquire);
             if current == UNINITIALIZED_ENTRY {
                 return None;
             }
 
-            result = unsafe { *storage[((current - 1) % 2) as usize].get() };
+            let result = unsafe { *storage[((current - 1) % 2) as usize].get() };
             if current == aba_counter.load(Ordering::Acquire) {
-                break;
+                return Some(result);
             }
         }
-
-        Some(result)
     }
 
     fn reset(&self, index: usize) {
@@ -106,11 +84,11 @@ impl<const N: usize> Entries<N> {
         let mut result = vec![];
 
         for i in 0..N {
-            if !self.is_set(i) {
-                continue;
+            if let Some(name) = self.get(i)
+                && name[0] != 0
+            {
+                result.push(name);
             }
-
-            result.push(self.get(i).unwrap());
         }
 
         result
@@ -412,6 +390,41 @@ mod tests {
             }
         }
         false
+    }
+
+    #[test]
+    fn win32_udp_port_to_uds_name_is_read_while_another_instance_sets_and_removes_it() {
+        const PORT: u16 = 7;
+        const NAME: &[u8] = b"/set_and_removed/socket";
+        const SET_AND_REMOVE_CYCLES: usize = 2000;
+
+        let (all_read, wait_until_all_read) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let writer_is_done = std::sync::atomic::AtomicBool::new(false);
+            std::thread::scope(|s| {
+                s.spawn(|| {
+                    let writer = PortToUds::new().unwrap();
+                    for _ in 0..SET_AND_REMOVE_CYCLES {
+                        for _ in 0..50 {
+                            writer.set(PORT, NAME);
+                        }
+                        writer.remove(NAME);
+                    }
+                    writer_is_done.store(true, std::sync::atomic::Ordering::Relaxed);
+                });
+
+                let reader = PortToUds::new().unwrap();
+                while !writer_is_done.load(std::sync::atomic::Ordering::Relaxed) {
+                    reader.contains(NAME);
+                    reader.list(b"/set_and_removed");
+                }
+            });
+            all_read.send(()).unwrap();
+        });
+
+        wait_until_all_read
+            .recv_timeout(std::time::Duration::from_secs(120))
+            .expect("a reader never waits forever for an entry that changes while it is read");
     }
 
     #[test]
