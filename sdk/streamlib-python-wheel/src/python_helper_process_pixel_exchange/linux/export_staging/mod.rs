@@ -608,7 +608,7 @@ impl HelperProcessGpuExchangeClient {
 
         let vulkan_device = self.consumer_vulkan_device()?;
         let stated_memory_type_index = checked_out.stated_memory_type_index;
-        let consumer_buffer = ConsumerVulkanBuffer::from_opaque_fd_at_stated_memory_type_index(
+        let consumer_buffer = ConsumerVulkanBuffer::from_opaque_handle_at_stated_memory_type_index(
             &vulkan_device,
             checked_out.staging_fd,
             described.staging_byte_size,
@@ -773,7 +773,7 @@ impl HelperProcessGpuExchangeClient {
         staging_share_id: &str,
     ) -> PyResult<ConsumerVulkanTimelineSemaphore> {
         let vulkan_device = self.consumer_vulkan_device()?;
-        ConsumerVulkanTimelineSemaphore::from_imported_owned_fd(&vulkan_device, copy_done_fd)
+        ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle(&vulkan_device, copy_done_fd)
             .map_err(|import_failure| {
                 crate::python_node_context::gpu_operation_error(format!(
                     "this helper could not import the copy timeline of {staging_share_id:?}: \

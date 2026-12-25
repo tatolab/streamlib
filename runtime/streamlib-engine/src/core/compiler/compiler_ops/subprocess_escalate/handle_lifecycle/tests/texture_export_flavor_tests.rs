@@ -228,7 +228,8 @@ fn a_helpers_render_target_texture_registers_the_flavor_its_device_can_carry() {
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
 #[test]
-fn a_texture_no_opaque_fd_image_can_carry_is_refused_at_the_acquisition_where_dma_buf_is_absent() {
+fn a_texture_no_opaque_handle_image_can_carry_is_refused_at_the_acquisition_where_dma_buf_is_absent()
+ {
     use super::super::super::handle_escalate_op;
     use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateRequest;
     use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestAcquireTexture;

@@ -1,22 +1,22 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! OPAQUE_FD export images on Linux: the round trip, cross-flavor refusals, and a consumer reading a held pool back.
+//! OPAQUE_FD export images: the round trip, cross-flavor refusals, and a consumer reading a held pool back.
 
 use super::*;
 
-/// `new_opaque_fd_export` allocates from the OPAQUE_FD image pool,
-/// reports `is_opaque_fd_export() == true`, exports a valid kernel
+/// `new_exported_as_an_opaque_handle` allocates from the OPAQUE_FD image pool,
+/// reports `is_exported_as_an_opaque_handle() == true`, exports a valid kernel
 /// fd, and the consumer-rhi import side accepts the same fd (alloc-
 /// size round-trip). Cross-flavor export is rejected (calling
-/// `export_opaque_fd_memory` on a DMA-BUF-allocated texture
+/// `export_opaque_handle_to_memory` on a DMA-BUF-allocated texture
 /// produces an error).
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
 #[test]
-fn opaque_fd_image_export_round_trip_and_cross_flavor_rejection() {
+fn opaque_handle_image_export_round_trip_and_cross_flavor_rejection() {
     let device = match HostVulkanDevice::new() {
         Ok(d) => d,
         Err(_) => {
@@ -24,18 +24,18 @@ fn opaque_fd_image_export_round_trip_and_cross_flavor_rejection() {
             return;
         }
     };
-    if device.opaque_fd_image_pool().is_none() {
+    if device.opaque_handle_image_pool().is_none() {
         println!("Skipping - OPAQUE_FD image pool unavailable on this driver");
         return;
     }
 
     // Positive: OPAQUE_FD-allocated image exports an OPAQUE_FD fd.
     let desc = TextureDescriptor::new(128, 128, TextureFormat::Rgba8Unorm);
-    let texture = HostVulkanTexture::new_opaque_fd_export(&device, &desc)
-        .expect("new_opaque_fd_export failed");
+    let texture = HostVulkanTexture::new_exported_as_an_opaque_handle(&device, &desc)
+        .expect("new_exported_as_an_opaque_handle failed");
     assert!(
-        texture.is_opaque_fd_export(),
-        "is_opaque_fd_export() must report true for OPAQUE_FD-allocated images"
+        texture.is_exported_as_an_opaque_handle(),
+        "is_exported_as_an_opaque_handle() must report true for OPAQUE_FD-allocated images"
     );
     assert_eq!(texture.width(), 128);
     assert_eq!(texture.height(), 128);
@@ -45,11 +45,9 @@ fn opaque_fd_image_export_round_trip_and_cross_flavor_rejection() {
         alloc_size >= (128 * 128 * 4) as vk::DeviceSize,
         "VMA allocation size {alloc_size} must cover at least 128x128x4 bytes"
     );
-    let fd = texture
-        .export_opaque_fd_memory()
-        .expect("export_opaque_fd_memory failed");
-    assert!(fd >= 0, "OPAQUE_FD fd must be non-negative");
-    unsafe { libc::close(fd) };
+    texture
+        .export_opaque_handle_to_memory()
+        .expect("export_opaque_handle_to_memory failed");
 
     // Negative: DMA-BUF-allocated texture rejects OPAQUE_FD export.
     let dma_buf_desc = TextureDescriptor::new(64, 64, TextureFormat::Bgra8Unorm)
@@ -57,13 +55,13 @@ fn opaque_fd_image_export_round_trip_and_cross_flavor_rejection() {
     let dma_buf_tex =
         HostVulkanTexture::new(&device, &dma_buf_desc).expect("DMA-BUF texture creation failed");
     assert!(
-        !dma_buf_tex.is_opaque_fd_export(),
-        "is_opaque_fd_export() must be false for DMA-BUF-allocated images"
+        !dma_buf_tex.is_exported_as_an_opaque_handle(),
+        "is_exported_as_an_opaque_handle() must be false for DMA-BUF-allocated images"
     );
-    match dma_buf_tex.export_opaque_fd_memory() {
+    match dma_buf_tex.export_opaque_handle_to_memory() {
         Err(crate::core::Error::GpuError(msg)) => {
             assert!(
-                msg.contains("not created with `new_opaque_fd_export`"),
+                msg.contains("not created with `new_exported_as_an_opaque_handle`"),
                 "error must call out the cross-flavor mismatch, got: {msg}"
             );
         }
@@ -80,8 +78,8 @@ fn opaque_fd_image_export_round_trip_and_cross_flavor_rejection() {
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
 #[test]
-fn every_opaque_fd_image_of_a_held_pool_reads_back_on_a_consumer_as_the_exporter_wrote_it() {
-    use crate::vulkan::rhi::opaque_fd_consumer_readback_test_fixture::{
+fn every_opaque_handle_image_of_a_held_pool_reads_back_on_a_consumer_as_the_exporter_wrote_it() {
+    use crate::vulkan::rhi::opaque_handle_consumer_readback_test_fixture::{
         ReadbackSharedWithConsumer, submit_one_shot_commands_and_wait, whole_color_image_barrier,
     };
     use streamlib_consumer_rhi::{ConsumerVulkanDevice, ConsumerVulkanTexture};
@@ -98,7 +96,7 @@ fn every_opaque_fd_image_of_a_held_pool_reads_back_on_a_consumer_as_the_exporter
             return;
         }
     };
-    if device.opaque_fd_image_pool().is_none() {
+    if device.opaque_handle_image_pool().is_none() {
         println!("Skipping - OPAQUE_FD image pool unavailable on this driver");
         return;
     }
@@ -123,7 +121,7 @@ fn every_opaque_fd_image_of_a_held_pool_reads_back_on_a_consumer_as_the_exporter
     let slot_color = |slot: u8| [slot.wrapping_mul(7).wrapping_add(40), 200, 255 - slot, 255];
     let mut held_pool = Vec::new();
     for slot in 0..POOL_SLOTS {
-        let exported = HostVulkanTexture::new_opaque_fd_export(&device, &descriptor)
+        let exported = HostVulkanTexture::new_exported_as_an_opaque_handle(&device, &descriptor)
             .expect("an OPAQUE_FD export image");
         let exported_image = exported.image().expect("an allocated image");
         let [red, green, blue, alpha] = slot_color(slot).map(|channel| f32::from(channel) / 255.0);
@@ -174,9 +172,9 @@ fn every_opaque_fd_image_of_a_held_pool_reads_back_on_a_consumer_as_the_exporter
             },
         );
         let memory_fd = exported
-            .export_opaque_fd_memory()
-            .expect("the image's OPAQUE_FD");
-        let imported = ConsumerVulkanTexture::from_opaque_fd(
+            .export_opaque_handle_to_memory()
+            .expect("the image's opaque handle");
+        let imported = ConsumerVulkanTexture::from_opaque_handle(
             &consumer_device,
             memory_fd,
             WIDTH,
@@ -231,7 +229,7 @@ fn every_opaque_fd_image_of_a_held_pool_reads_back_on_a_consumer_as_the_exporter
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
 #[test]
-fn opaque_fd_export_follows_what_the_device_reports_for_the_format_and_usage() {
+fn opaque_handle_export_follows_what_the_device_reports_for_the_format_and_usage() {
     let device = match HostVulkanDevice::new() {
         Ok(d) => d,
         Err(_) => {
@@ -239,7 +237,7 @@ fn opaque_fd_export_follows_what_the_device_reports_for_the_format_and_usage() {
             return;
         }
     };
-    if device.opaque_fd_image_pool().is_none() {
+    if device.opaque_handle_image_pool().is_none() {
         println!("Skipping - OPAQUE_FD image pool unavailable on this driver");
         return;
     }
@@ -247,7 +245,7 @@ fn opaque_fd_export_follows_what_the_device_reports_for_the_format_and_usage() {
     let render_target_usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
 
     assert!(
-        !HostVulkanTexture::device_exports_an_opaque_fd_image_of_format_and_usage(
+        !HostVulkanTexture::device_exports_an_opaque_handle_image_of_format_and_usage(
             &device,
             TextureFormat::Nv12,
             TextureUsages::TEXTURE_BINDING,
@@ -260,21 +258,21 @@ fn opaque_fd_export_follows_what_the_device_reports_for_the_format_and_usage() {
         (TextureFormat::Bgra8Unorm, render_target_usage),
     ] {
         assert!(
-            HostVulkanTexture::device_exports_an_opaque_fd_image_of_format_and_usage(
+            HostVulkanTexture::device_exports_an_opaque_handle_image_of_format_and_usage(
                 &device, format, usage,
             ),
-            "{device_name}: reports {format:?} with {usage:?} not exportable as OPAQUE_FD"
+            "{device_name}: reports {format:?} with {usage:?} not exportable as an opaque handle"
         );
     }
 
     let srgb_storage_usage = TextureUsages::STORAGE_BINDING;
     let device_reports_srgb_storage_exportable =
-        HostVulkanTexture::device_exports_an_opaque_fd_image_of_format_and_usage(
+        HostVulkanTexture::device_exports_an_opaque_handle_image_of_format_and_usage(
             &device,
             TextureFormat::Rgba8UnormSrgb,
             srgb_storage_usage,
         );
-    let allocated = HostVulkanTexture::new_opaque_fd_export(
+    let allocated = HostVulkanTexture::new_exported_as_an_opaque_handle(
         &device,
         &TextureDescriptor::new(64, 64, TextureFormat::Rgba8UnormSrgb)
             .with_usage(srgb_storage_usage),
@@ -289,7 +287,7 @@ fn opaque_fd_export_follows_what_the_device_reports_for_the_format_and_usage() {
             assert!(
                 refusal.contains(TextureFormat::Rgba8UnormSrgb.wire_name())
                     && refusal.contains("storage_binding")
-                    && refusal.contains("OPAQUE_FD"),
+                    && refusal.contains("opaque handle"),
                 "the refusal names the format and the flavor: {refusal}"
             );
         }
@@ -310,7 +308,7 @@ fn opaque_fd_export_follows_what_the_device_reports_for_the_format_and_usage() {
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
 #[test]
-fn opaque_fd_image_takes_every_single_plane_format_and_the_requested_usage() {
+fn opaque_handle_image_takes_every_single_plane_format_and_the_requested_usage() {
     use crate::vulkan::rhi::VulkanTextureLike as _;
     let device = match HostVulkanDevice::new() {
         Ok(d) => d,
@@ -319,12 +317,12 @@ fn opaque_fd_image_takes_every_single_plane_format_and_the_requested_usage() {
             return;
         }
     };
-    if device.opaque_fd_image_pool().is_none() {
+    if device.opaque_handle_image_pool().is_none() {
         println!("Skipping - OPAQUE_FD image pool unavailable on this driver");
         return;
     }
 
-    match HostVulkanTexture::new_opaque_fd_export(
+    match HostVulkanTexture::new_exported_as_an_opaque_handle(
         &device,
         &TextureDescriptor::new(64, 64, TextureFormat::Nv12),
     ) {
@@ -345,33 +343,32 @@ fn opaque_fd_image_takes_every_single_plane_format_and_the_requested_usage() {
         TextureFormat::Rgba16Float,
         TextureFormat::Rgba32Float,
     ] {
-        let texture = HostVulkanTexture::new_opaque_fd_export(
+        let texture = HostVulkanTexture::new_exported_as_an_opaque_handle(
             &device,
             &TextureDescriptor::new(64, 64, cuda_mappable_format),
         )
         .unwrap_or_else(|e| panic!("{cuda_mappable_format:?} must allocate, got: {e:?}"));
-        assert!(texture.is_opaque_fd_export());
+        assert!(texture.is_exported_as_an_opaque_handle());
         assert_eq!(texture.vk_image_usage_flags(), cuda_usage_set);
     }
 
     for render_target_format in [TextureFormat::Rgba8Unorm, TextureFormat::Bgra8Unorm] {
         let desc = TextureDescriptor::new(64, 64, render_target_format)
             .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING);
-        let texture = HostVulkanTexture::new_opaque_fd_export(&device, &desc).unwrap_or_else(|e| {
-            panic!("{render_target_format:?} render target must allocate, got: {e:?}")
-        });
-        assert!(texture.is_opaque_fd_export());
+        let texture = HostVulkanTexture::new_exported_as_an_opaque_handle(&device, &desc)
+            .unwrap_or_else(|e| {
+                panic!("{render_target_format:?} render target must allocate, got: {e:?}")
+            });
+        assert!(texture.is_exported_as_an_opaque_handle());
         assert!(
             texture
                 .vk_image_usage_flags()
                 .contains(vk::ImageUsageFlags::COLOR_ATTACHMENT),
             "{render_target_format:?} render target must carry COLOR_ATTACHMENT"
         );
-        let fd = texture
-            .export_opaque_fd_memory()
+        texture
+            .export_opaque_handle_to_memory()
             .expect("a render-target OPAQUE_FD image exports its memory");
-        assert!(fd >= 0);
-        unsafe { libc::close(fd) };
     }
 
     for sampled_only_format in [
@@ -379,7 +376,7 @@ fn opaque_fd_image_takes_every_single_plane_format_and_the_requested_usage() {
         TextureFormat::Bgra8UnormSrgb,
         TextureFormat::Rgba8UnormSrgb,
     ] {
-        let texture = HostVulkanTexture::new_opaque_fd_export(
+        let texture = HostVulkanTexture::new_exported_as_an_opaque_handle(
             &device,
             &TextureDescriptor::new(64, 64, sampled_only_format),
         )
@@ -400,7 +397,7 @@ fn opaque_fd_image_takes_every_single_plane_format_and_the_requested_usage() {
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
 #[test]
-fn opaque_fd_image_rejects_zero_dimensions() {
+fn opaque_handle_image_rejects_zero_dimensions() {
     let device = match HostVulkanDevice::new() {
         Ok(d) => d,
         Err(_) => {
@@ -408,14 +405,14 @@ fn opaque_fd_image_rejects_zero_dimensions() {
             return;
         }
     };
-    if device.opaque_fd_image_pool().is_none() {
+    if device.opaque_handle_image_pool().is_none() {
         println!("Skipping - OPAQUE_FD image pool unavailable on this driver");
         return;
     }
 
     for (w, h) in [(0, 64), (64, 0), (0, 0)] {
         let desc = TextureDescriptor::new(w, h, TextureFormat::Rgba8Unorm);
-        match HostVulkanTexture::new_opaque_fd_export(&device, &desc) {
+        match HostVulkanTexture::new_exported_as_an_opaque_handle(&device, &desc) {
             Err(crate::core::Error::Configuration(_)) => {}
             Err(e) => panic!(
                 "dimensions {w}x{h} must be rejected with Configuration error; \

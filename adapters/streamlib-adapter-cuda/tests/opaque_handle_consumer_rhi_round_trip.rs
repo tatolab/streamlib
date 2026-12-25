@@ -3,8 +3,7 @@
 
 #![cfg(target_os = "linux")]
 
-use std::os::fd::FromRawFd as _;
-use std::os::unix::io::RawFd;
+use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -44,7 +43,7 @@ fn tmp_socket_path() -> (TempDir, PathBuf) {
 
 #[test]
 #[serial]
-fn opaque_fd_chain_host_export_to_consumer_import_to_adapter_acquire() {
+fn opaque_handle_chain_host_export_to_consumer_import_to_adapter_acquire() {
     let _ = tracing_subscriber::fmt()
         .with_test_writer()
         .with_env_filter("streamlib=warn,streamlib_consumer_rhi=debug")
@@ -58,7 +57,7 @@ fn opaque_fd_chain_host_export_to_consumer_import_to_adapter_acquire() {
             return;
         }
     };
-    if host_device.opaque_fd_buffer_pool().is_none() {
+    if host_device.opaque_handle_buffer_pool().is_none() {
         println!(
             "stage6: OPAQUE_FD buffer pool unavailable — driver doesn't \
              support external memory; skipping"
@@ -67,13 +66,13 @@ fn opaque_fd_chain_host_export_to_consumer_import_to_adapter_acquire() {
     }
 
     // ── Phase 1: host allocates OPAQUE_FD VkBuffer + timeline ──────────
-    let host_buffer = match HostVulkanBuffer::new_opaque_fd_export(
+    let host_buffer = match HostVulkanBuffer::new_exported_as_an_opaque_handle(
         &host_device,
         (W as u64) * (H as u64) * (BPP as u64),
     ) {
         Ok(b) => Arc::new(b),
         Err(e) => {
-            println!("stage6: new_opaque_fd_export failed: {e} — skipping");
+            println!("stage6: new_exported_as_an_opaque_handle failed: {e} — skipping");
             return;
         }
     };
@@ -119,14 +118,14 @@ fn opaque_fd_chain_host_export_to_consumer_import_to_adapter_acquire() {
 
     // ── Phase 3: host exports OPAQUE_FDs and registers via the wire ────
     let memory_fd = host_buffer
-        .export_opaque_fd_memory()
-        .expect("export_opaque_fd_memory");
+        .export_opaque_handle_to_memory()
+        .expect("export_opaque_handle_to_memory");
     let produce_done_fd = host_produce_done
-        .export_opaque_fd()
-        .expect("export_opaque_fd produce_done");
+        .export_opaque_handle()
+        .expect("export_opaque_handle produce_done");
     let consume_done_fd = host_consume_done
-        .export_opaque_fd()
-        .expect("export_opaque_fd consume_done");
+        .export_opaque_handle()
+        .expect("export_opaque_handle consume_done");
 
     let host_stream = connect_to_surface_share_socket(&socket_path).expect("host connect");
     let register_req = serde_json::json!({
@@ -147,16 +146,15 @@ fn opaque_fd_chain_host_export_to_consumer_import_to_adapter_acquire() {
     let (register_resp, _) = send_request_with_fds(
         &host_stream,
         &register_req,
-        &[memory_fd, produce_done_fd, consume_done_fd],
+        &[
+            memory_fd.as_raw_fd(),
+            produce_done_fd.as_raw_fd(),
+            consume_done_fd.as_raw_fd(),
+        ],
         0,
     )
     .expect("host register");
-    // Daemon dup'd all FDs — close the host's references.
-    unsafe {
-        libc::close(memory_fd);
-        libc::close(produce_done_fd);
-        libc::close(consume_done_fd);
-    }
+    drop((memory_fd, produce_done_fd, consume_done_fd));
     assert!(
         register_resp.get("error").is_none(),
         "register must succeed: {register_resp:?}"
@@ -203,9 +201,13 @@ fn opaque_fd_chain_host_export_to_consumer_import_to_adapter_acquire() {
     );
 
     // The daemon emits memory FDs first, then produce_done, then consume_done.
-    let consumer_memory_fd: RawFd = lookup_fds[0];
-    let consumer_produce_done_fd: RawFd = lookup_fds[1];
-    let consumer_consume_done_fd: RawFd = lookup_fds[2];
+    // SAFETY: the fds the lookup just delivered; nothing else holds them.
+    let [
+        consumer_memory_fd,
+        consumer_produce_done_fd,
+        consumer_consume_done_fd,
+    ] = [lookup_fds[0], lookup_fds[1], lookup_fds[2]]
+        .map(|delivered_fd| unsafe { OwnedFd::from_raw_fd(delivered_fd) });
 
     // ── Phase 5: consumer side imports through consumer-rhi ────────────
     let consumer_device = match ConsumerVulkanDevice::new_on_the_device_the_runtime_named(
@@ -213,12 +215,6 @@ fn opaque_fd_chain_host_export_to_consumer_import_to_adapter_acquire() {
     ) {
         Ok(d) => Arc::new(d),
         Err(e) => {
-            // SAFETY: import paths haven't been called yet — close all FDs.
-            unsafe {
-                libc::close(consumer_memory_fd);
-                libc::close(consumer_produce_done_fd);
-                libc::close(consumer_consume_done_fd);
-            }
             println!(
                 "stage6: ConsumerVulkanDevice::new_on_the_device_the_runtime_named failed: {e:?} — skipping \
                  (likely a UUID mismatch on a multi-GPU rig)"
@@ -227,11 +223,7 @@ fn opaque_fd_chain_host_export_to_consumer_import_to_adapter_acquire() {
         }
     };
 
-    // `from_opaque_fd` always consumes the memory fd; `from_imported_opaque_fd`
-    // transfers its fd to the Vulkan driver on success.
-    // SAFETY: the fd the lookup just delivered; nothing else holds it.
-    let consumer_memory_fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(consumer_memory_fd) };
-    let consumer_buffer = ConsumerVulkanBuffer::from_opaque_fd(
+    let consumer_buffer = ConsumerVulkanBuffer::from_opaque_handle(
         &consumer_device,
         consumer_memory_fd,
         buffer_size as vulkanalia::vk::DeviceSize,
@@ -239,42 +231,33 @@ fn opaque_fd_chain_host_export_to_consumer_import_to_adapter_acquire() {
     let consumer_buffer = match consumer_buffer {
         Ok(b) => Arc::new(b),
         Err(e) => {
-            unsafe {
-                libc::close(consumer_produce_done_fd);
-                libc::close(consumer_consume_done_fd);
-            }
-            panic!("ConsumerVulkanBuffer::from_opaque_fd failed: {e:?}");
+            panic!("ConsumerVulkanBuffer::from_opaque_handle failed: {e:?}");
         }
     };
 
-    let consumer_produce_done = ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd(
+    let consumer_produce_done = ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle(
         &consumer_device,
         consumer_produce_done_fd,
     );
     let consumer_produce_done = match consumer_produce_done {
         Ok(t) => Arc::new(t),
         Err(e) => {
-            unsafe {
-                libc::close(consumer_produce_done_fd);
-                libc::close(consumer_consume_done_fd);
-            }
             panic!(
-                "ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd \
+                "ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle \
                  (produce_done) failed: {e:?}"
             );
         }
     };
 
-    let consumer_consume_done = ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd(
+    let consumer_consume_done = ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle(
         &consumer_device,
         consumer_consume_done_fd,
     );
     let consumer_consume_done = match consumer_consume_done {
         Ok(t) => Arc::new(t),
         Err(e) => {
-            unsafe { libc::close(consumer_consume_done_fd) };
             panic!(
-                "ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd \
+                "ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle \
                  (consume_done) failed: {e:?}"
             );
         }

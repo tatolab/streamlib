@@ -32,10 +32,15 @@ use crate::vulkan::rhi::memory_and_buffers::vulkan_metal_working_set_budget::{
 use streamlib_consumer_rhi::vulkan_extension_names_borrowed_from_properties;
 
 #[cfg(target_os = "linux")]
-use super::drm_and_opaque_fd_physical_device_probes::{
-    drm_render_node_number_of_the_physical_device,
-    physical_device_exports_an_opaque_fd_timeline_semaphore,
-};
+use super::dma_buf_export_memory_pools::DmaBufExportPools;
+#[cfg(target_os = "linux")]
+use super::drm_render_node_probe::drm_render_node_number_of_the_physical_device;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use super::export_memory_pools::OpaqueHandleExportPools;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use super::external_handle_device_extensions::enable_the_external_handle_extensions_the_device_advertises;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use super::opaque_handle_semaphore_export_probe::physical_device_exports_an_opaque_handle_timeline_semaphore;
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 use super::ray_tracing_device_extensions::enable_the_ray_tracing_pipeline_extensions_if_all_are_present;
 use super::{
@@ -276,92 +281,12 @@ impl HostVulkanDevice {
             has_external_memory_host
         };
 
-        // On Linux, check for DMA-BUF external memory extensions
-        #[cfg(target_os = "linux")]
-        let mut has_acquire_unmodified = false;
-        #[cfg(target_os = "linux")]
-        let mut has_external_memory_host = false;
-        #[cfg(target_os = "linux")]
-        let mut has_external_memory_dma_buf = false;
-        #[cfg(target_os = "linux")]
-        let mut has_image_drm_format_modifier = false;
-        #[cfg(target_os = "linux")]
-        let mut has_external_semaphore_fd = false;
-        #[cfg(target_os = "linux")]
-        let has_external_memory = {
-            let external_memory_ext = c"VK_KHR_external_memory";
-            let external_memory_fd_ext = c"VK_KHR_external_memory_fd";
-            let external_memory_dmabuf_ext = c"VK_EXT_external_memory_dma_buf";
-
-            let has_external_memory = available_device_ext_names.contains(&external_memory_ext)
-                && available_device_ext_names.contains(&external_memory_fd_ext);
-
-            if has_external_memory {
-                device_extensions.push(external_memory_ext.as_ptr());
-                device_extensions.push(external_memory_fd_ext.as_ptr());
-
-                if available_device_ext_names.contains(&external_memory_dmabuf_ext) {
-                    device_extensions.push(external_memory_dmabuf_ext.as_ptr());
-                    has_external_memory_dma_buf = true;
-                    tracing::info!("VK_EXT_external_memory_dma_buf available");
-                }
-
-                let drm_format_modifier_ext = c"VK_EXT_image_drm_format_modifier";
-                if available_device_ext_names.contains(&drm_format_modifier_ext) {
-                    device_extensions.push(drm_format_modifier_ext.as_ptr());
-                    has_image_drm_format_modifier = true;
-                    tracing::info!("VK_EXT_image_drm_format_modifier available");
-                }
-
-                // Required for cross-process timeline-semaphore handoff via
-                // sync-fd: the host exports with vkGetSemaphoreFdKHR and the
-                // subprocess imports with vkImportSemaphoreFdKHR. Without
-                // this extension, surface-adapter sync across the IPC seam
-                // cannot land. VK_KHR_external_semaphore is core since 1.1
-                // so only the fd-handle subset needs explicit opt-in.
-                let external_semaphore_fd_ext = c"VK_KHR_external_semaphore_fd";
-                if available_device_ext_names.contains(&external_semaphore_fd_ext) {
-                    device_extensions.push(external_semaphore_fd_ext.as_ptr());
-                    has_external_semaphore_fd = true;
-                    tracing::info!("VK_KHR_external_semaphore_fd available");
-                }
-
-                // Optional extension for spec-correct cross-process
-                // layout coordination (#633).
-                // `VK_EXT_external_memory_acquire_unmodified` lets the
-                // consumer's acquire barrier chain
-                // `VkExternalMemoryAcquireUnmodifiedEXT` so producer-
-                // side content survives the QFOT acquire. When absent,
-                // `acquire_from_foreign` falls back to bridging
-                // UNDEFINED → target (content discard permitted by
-                // spec but preserved in practice on NVIDIA Linux
-                // DMA-BUF — and structurally permanent on NVIDIA per
-                // current driver roadmap). `VK_QUEUE_FAMILY_EXTERNAL`
-                // (used for QFOT src/dst) is core Vulkan 1.1 and
-                // doesn't need an optional probe.
-                let acquire_unmodified_ext = c"VK_EXT_external_memory_acquire_unmodified";
-                if available_device_ext_names.contains(&acquire_unmodified_ext) {
-                    device_extensions.push(acquire_unmodified_ext.as_ptr());
-                    has_acquire_unmodified = true;
-                    tracing::info!("VK_EXT_external_memory_acquire_unmodified available");
-                }
-
-                // Optional: import a host-owned mapping as device memory, so a
-                // compute pass can write another driver's buffer in place.
-                let external_memory_host_ext = c"VK_EXT_external_memory_host";
-                if available_device_ext_names.contains(&external_memory_host_ext) {
-                    device_extensions.push(external_memory_host_ext.as_ptr());
-                    has_external_memory_host = true;
-                    tracing::info!("VK_EXT_external_memory_host available");
-                }
-
-                tracing::info!("Vulkan external memory extensions enabled");
-            } else {
-                tracing::info!("Vulkan external memory extensions not available");
-            }
-
-            has_external_memory
-        };
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        let external_handle_extensions =
+            enable_the_external_handle_extensions_the_device_advertises(
+                &available_device_ext_names,
+                &mut device_extensions,
+            );
 
         #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         let has_ray_tracing_pipeline =
@@ -378,31 +303,39 @@ impl HostVulkanDevice {
         // VK_KHR_synchronization2 is core since Vulkan 1.3 — no extension string needed.
         // Feature struct (PhysicalDeviceSynchronization2Features) is still enabled below.
 
-        #[cfg(target_os = "linux")]
-        let supports_external_memory = has_external_memory;
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        let supports_external_memory = external_handle_extensions.has_external_memory;
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         let supports_external_memory = false;
 
         // DMA-BUF on a software device exists only where the process may open
         // `/dev/udmabuf`, a container's permissions; it is absent by rule.
         #[cfg(target_os = "linux")]
-        let supports_dma_buf_export =
-            has_external_memory_dma_buf && has_image_drm_format_modifier && !device_is_software;
+        let supports_dma_buf_export = external_handle_extensions.has_external_memory_dma_buf
+            && external_handle_extensions.has_image_drm_format_modifier
+            && !device_is_software;
         #[cfg(not(target_os = "linux"))]
         let supports_dma_buf_export = false;
         #[cfg(target_os = "linux")]
-        let supports_dma_buf_memory_import = has_external_memory_dma_buf;
+        let supports_dma_buf_memory_import = external_handle_extensions.has_external_memory_dma_buf;
         #[cfg(not(target_os = "linux"))]
         let supports_dma_buf_memory_import = false;
 
-        #[cfg(target_os = "linux")]
-        let supports_semaphore_export = has_external_semaphore_fd
-            && physical_device_exports_an_opaque_fd_timeline_semaphore(instance, physical_device);
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        let supports_semaphore_export = external_handle_extensions.has_external_semaphore_handles
+            && physical_device_exports_an_opaque_handle_timeline_semaphore(
+                instance,
+                physical_device,
+            );
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         let supports_semaphore_export = false;
 
+        #[cfg(target_os = "linux")]
+        let has_acquire_unmodified = external_handle_extensions.has_acquire_unmodified;
         #[cfg(not(target_os = "linux"))]
         let has_acquire_unmodified = false;
+        #[cfg(target_os = "linux")]
+        let has_external_memory_host = external_handle_extensions.has_external_memory_host;
 
         // Snapshot the RT pipeline properties (SBT alignment + handle
         // size + max recursion depth) before device creation. The query
@@ -723,131 +656,32 @@ impl HostVulkanDevice {
             Arc::new(DrmModifierTable::empty())
         };
 
-        // Build the OPAQUE_FD buffer pool — used by CUDA / OpenCL interop
-        // (host allocates, exports OPAQUE_FD, CUDA `cudaImportExternalMemory`
-        // imports it). Independent of the DMA-BUF pools below; needs its
-        // own pool because VMA carries one chained `VkExportMemoryAllocateInfo`
-        // per pool. Probe failure is non-fatal — callers refuse the
-        // allocation if the pool isn't available.
-        #[cfg(target_os = "linux")]
-        let (opaque_fd_buffer_pool, opaque_fd_buffer_export_info) = if supports_external_memory {
-            match Self::create_opaque_fd_buffer_pool(&allocator) {
-                Ok((pool, export_info)) => (Some(pool), Some(export_info)),
-                Err(e) => {
-                    tracing::warn!(
-                        "OPAQUE_FD buffer pool creation failed — CUDA/OpenCL interop will be unavailable: {e}"
-                    );
-                    (None, None)
-                }
-            }
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        let opaque_handle_export_pools = if supports_external_memory {
+            OpaqueHandleExportPools::create(&allocator)
         } else {
-            (None, None)
-        };
-
-        // Host-cached OPAQUE_FD buffer pool — the CPU-read sibling of the
-        // pool above, used by the surface-export staging's HostVisible
-        // residency. Absence is a real answer, not a failure: allocation
-        // degrades to the write-combined pool, which the plan requires be
-        // slower but never refused.
-        #[cfg(target_os = "linux")]
-        let (opaque_fd_buffer_pool_host_cached, opaque_fd_buffer_export_info_host_cached) =
-            if supports_external_memory {
-                match Self::create_opaque_fd_buffer_pool_host_cached(&allocator) {
-                    Ok(Some((pool, export_info))) => (Some(pool), Some(export_info)),
-                    Ok(None) => {
-                        tracing::warn!(
-                            "no cached exportable host-visible memory type on this device — \
-                             CPU readback of a texture-backed surface keeps the \
-                             write-combined staging and reads it far more slowly"
-                        );
-                        (None, None)
-                    }
-                    Err(e) => {
-                        tracing::warn!(
-                            "host-cached OPAQUE_FD buffer pool creation failed — CPU readback \
-                             staging falls back to the write-combined pool: {e}"
-                        );
-                        (None, None)
-                    }
-                }
-            } else {
-                (None, None)
-            };
-
-        // DEVICE_LOCAL OPAQUE_FD pool — the GPU-resident sibling. Pool
-        // construction failure is non-fatal in the same way as the
-        // HOST_VISIBLE pool: callers refuse the allocation when the pool
-        // isn't available. Older drivers without external-memory support
-        // skip this entirely.
-        #[cfg(target_os = "linux")]
-        let (opaque_fd_buffer_pool_device_local, opaque_fd_buffer_export_info_device_local) =
-            if supports_external_memory {
-                match Self::create_opaque_fd_buffer_pool_device_local(&allocator) {
-                    Ok((pool, export_info)) => (Some(pool), Some(export_info)),
-                    Err(e) => {
-                        tracing::warn!(
-                            "DEVICE_LOCAL OPAQUE_FD buffer pool creation failed — \
-                             GPU-resident CUDA interop will be unavailable: {e}"
-                        );
-                        (None, None)
-                    }
-                }
-            } else {
-                (None, None)
-            };
-
-        // OPAQUE_FD image pool — DEVICE_LOCAL, OPTIMAL tiling.
-        // Image-flavored sibling of the buffer pools above;
-        // unblocks `cudaExternalMemoryGetMappedMipmappedArray` for the
-        // tiled-image zero-copy Vulkan → CUDA path. Pool construction
-        // failure is non-fatal: callers (`HostVulkanTexture::new_opaque_fd_export`)
-        // refuse the allocation when the pool isn't available. Older
-        // drivers without external-memory support skip this entirely.
-        #[cfg(target_os = "linux")]
-        let (opaque_fd_image_pool, opaque_fd_image_export_info) = if supports_external_memory {
-            match Self::create_opaque_fd_image_pool(&allocator) {
-                Ok((pool, export_info)) => (Some(pool), Some(export_info)),
-                Err(e) => {
-                    tracing::warn!(
-                        "OPAQUE_FD image pool creation failed — CUDA `VkImage` interop \
-                         (mipmapped-array import) will be unavailable: {e}"
-                    );
-                    (None, None)
-                }
-            }
-        } else {
-            (None, None)
+            OpaqueHandleExportPools::default()
         };
 
         // Build DMA-BUF export pools only on a device that exports DMA-BUF.
         // The tiled pool is built only when the EGL probe found at least one
         // RT-capable modifier for BGRA — that's the probe shape.
         #[cfg(target_os = "linux")]
-        let (
-            dma_buf_buffer_pool,
-            dma_buf_image_pool,
-            dma_buf_image_pool_tiled,
-            dma_buf_buffer_export_info,
-            dma_buf_image_export_info,
-            dma_buf_image_tiled_export_info,
-        ) = if supports_dma_buf_export {
+        let dma_buf_export_pools = if supports_dma_buf_export {
             // BGRA8_UNORM in Vulkan = ARGB8888 in DRM.
             let bgra_modifiers =
                 drm_modifier_table.rt_modifiers(drm_modifier_probe::fourcc::DRM_FORMAT_ARGB8888);
-            match Self::create_dma_buf_pools(&allocator, device, &memory_properties, bgra_modifiers)
-            {
-                Ok((bp, ip, tp, bi, ii, ti)) => (Some(bp), Some(ip), tp, Some(bi), Some(ii), ti),
-                Err(e) => {
+            Self::create_dma_buf_pools(&allocator, device, &memory_properties, bgra_modifiers)
+                .inspect_err(|e| {
                     tracing::warn!(
                         "DMA-BUF export pools could not be created — falling back to \
                          default pool for exportable allocations (may fail on NVIDIA \
                          after swapchain creation): {e}"
-                    );
-                    (None, None, None, None, None, None)
-                }
-            }
+                    )
+                })
+                .unwrap_or_default()
         } else {
-            (None, None, None, None, None, None)
+            DmaBufExportPools::default()
         };
 
         tracing::info!(
@@ -862,7 +696,7 @@ impl HostVulkanDevice {
             {
                 #[cfg(target_os = "linux")]
                 {
-                    dma_buf_buffer_pool.is_some()
+                    dma_buf_export_pools.buffer.is_some()
                 }
                 #[cfg(not(target_os = "linux"))]
                 {
@@ -919,33 +753,9 @@ impl HostVulkanDevice {
             compute_submission_waited_for_on_each_queue: Default::default(),
             allocator: Some(allocator),
             #[cfg(target_os = "linux")]
-            dma_buf_buffer_pool,
-            #[cfg(target_os = "linux")]
-            dma_buf_image_pool,
-            #[cfg(target_os = "linux")]
-            dma_buf_image_pool_tiled,
-            #[cfg(target_os = "linux")]
-            _dma_buf_buffer_export_info: dma_buf_buffer_export_info,
-            #[cfg(target_os = "linux")]
-            _dma_buf_image_export_info: dma_buf_image_export_info,
-            #[cfg(target_os = "linux")]
-            _dma_buf_image_tiled_export_info: dma_buf_image_tiled_export_info,
-            #[cfg(target_os = "linux")]
-            opaque_fd_buffer_pool,
-            #[cfg(target_os = "linux")]
-            opaque_fd_buffer_pool_host_cached,
-            #[cfg(target_os = "linux")]
-            opaque_fd_buffer_pool_device_local,
-            #[cfg(target_os = "linux")]
-            opaque_fd_image_pool,
-            #[cfg(target_os = "linux")]
-            _opaque_fd_buffer_export_info: opaque_fd_buffer_export_info,
-            #[cfg(target_os = "linux")]
-            _opaque_fd_buffer_export_info_host_cached: opaque_fd_buffer_export_info_host_cached,
-            #[cfg(target_os = "linux")]
-            _opaque_fd_buffer_export_info_device_local: opaque_fd_buffer_export_info_device_local,
-            #[cfg(target_os = "linux")]
-            _opaque_fd_image_export_info: opaque_fd_image_export_info,
+            dma_buf_export_pools,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            opaque_handle_export_pools,
             physical_device_uuid,
             min_storage_buffer_offset_alignment,
             #[cfg(target_os = "linux")]

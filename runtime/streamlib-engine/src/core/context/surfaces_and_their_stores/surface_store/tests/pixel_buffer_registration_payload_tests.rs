@@ -16,11 +16,11 @@ fn exported_planes_of_flavor(
     }
 }
 
-fn opaque_fd_exported_planes_at_memory_type_index(
+fn opaque_handle_exported_planes_at_memory_type_index(
     vk_memory_type_index: u32,
 ) -> ExportedPlaneWireHandles {
-    exported_planes_of_flavor(ExportedPlaneFlavorOnTheWire::OpaqueFd(
-        OpaqueFdExportContract {
+    exported_planes_of_flavor(ExportedPlaneFlavorOnTheWire::OpaqueHandle(
+        OpaqueHandleExportContract {
             vk_memory_type_index,
             exporting_device_uuid: EXPORTING_DEVICE_UUID.to_string(),
         },
@@ -71,10 +71,10 @@ fn every_pixel_buffer_payload(
 }
 
 #[test]
-fn an_opaque_fd_pixel_buffer_payload_states_its_memory_type_index_and_exporting_device() {
+fn an_opaque_handle_pixel_buffer_payload_states_its_memory_type_index_and_exporting_device() {
     for vk_memory_type_index in [0u32, 5] {
         for (payload_name, payload) in every_pixel_buffer_payload(
-            &opaque_fd_exported_planes_at_memory_type_index(vk_memory_type_index),
+            &opaque_handle_exported_planes_at_memory_type_index(vk_memory_type_index),
         ) {
             assert_eq!(
                 payload["handle_type"], SURFACE_HANDLE_TYPE_OPAQUE_FD,

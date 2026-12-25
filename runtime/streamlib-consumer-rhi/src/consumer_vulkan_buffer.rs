@@ -16,8 +16,10 @@ use std::sync::Arc;
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use crate::consumer_vulkan_device::refuse_unless_the_imported_resource_can_bind_the_stated_memory_type_index;
+#[cfg(any(target_os = "linux", windows))]
+use crate::opaque_handle::{OPAQUE_MEMORY_HANDLE_TYPE, OwnedOpaqueHandle};
 use crate::{ConsumerRhiError, ConsumerVulkanDevice, Result, VulkanRhiBuffer};
 
 /// One imported plane: buffer + memory + mapped pointer + size.
@@ -49,6 +51,102 @@ pub struct ConsumerVulkanBuffer {
     backing_iosurface: Option<objc2_core_foundation::CFRetained<objc2_io_surface::IOSurfaceRef>>,
 }
 
+/// An opaque handle crosses on Linux and Windows; MoltenVK has none, and the
+/// Apple arm imports an IOSurface instead.
+#[cfg(any(target_os = "linux", windows))]
+impl ConsumerVulkanBuffer {
+    /// Import an opaque handle as a HOST_VISIBLE `VkBuffer`.
+    ///
+    /// Pairs with the host's
+    /// [`crate::HostVulkanBuffer::new_exported_as_an_opaque_handle`] +
+    /// `export_opaque_handle_to_memory`. This is the constructor CUDA cdylibs
+    /// use after looking up a surface registered with
+    /// `handle_type="opaque_fd"` on the surface-share wire — the resulting
+    /// `VkBuffer`'s memory is also what `cudaImportExternalMemory` reaches
+    /// for via the same handle.
+    ///
+    /// One handle only: an opaque handle has no multi-plane semantics (CUDA
+    /// imports flat memory).
+    #[tracing::instrument(
+        level = "trace",
+        skip(vulkan_device, opaque_handle),
+        fields(allocation_size)
+    )]
+    pub fn from_opaque_handle(
+        vulkan_device: &Arc<ConsumerVulkanDevice>,
+        opaque_handle: OwnedOpaqueHandle,
+        allocation_size: vk::DeviceSize,
+    ) -> Result<Self> {
+        Self::from_opaque_handle_at_memory_type(
+            vulkan_device,
+            opaque_handle,
+            allocation_size,
+            OpaqueHandleImportMemoryType::FirstMatchingHostVisible,
+        )
+    }
+
+    /// Import an opaque handle as a HOST_VISIBLE `VkBuffer`, binding the
+    /// memory type index the **exporter** allocated from.
+    ///
+    /// The conforming import for this handle type — see
+    /// [`ConsumerVulkanDevice::import_opaque_handle_memory_at_stated_memory_type_index`].
+    /// `stated_memory_type_index` is the surface-share registration's
+    /// `vk_memory_type_index`; a value the imported buffer cannot bind is
+    /// refused here by name rather than tripping
+    /// VUID-vkBindBufferMemory-memory-01035 inside the driver, and so is a
+    /// type that is not HOST_VISIBLE | HOST_COHERENT, which the mapped read
+    /// needs.
+    #[tracing::instrument(
+        level = "trace",
+        skip(vulkan_device, opaque_handle),
+        fields(allocation_size)
+    )]
+    pub fn from_opaque_handle_at_stated_memory_type_index(
+        vulkan_device: &Arc<ConsumerVulkanDevice>,
+        opaque_handle: OwnedOpaqueHandle,
+        allocation_size: vk::DeviceSize,
+        stated_memory_type_index: u32,
+    ) -> Result<Self> {
+        Self::from_opaque_handle_at_memory_type(
+            vulkan_device,
+            opaque_handle,
+            allocation_size,
+            OpaqueHandleImportMemoryType::StatedByTheExporter(stated_memory_type_index),
+        )
+    }
+
+    fn from_opaque_handle_at_memory_type(
+        vulkan_device: &Arc<ConsumerVulkanDevice>,
+        opaque_handle: OwnedOpaqueHandle,
+        allocation_size: vk::DeviceSize,
+        memory_type: OpaqueHandleImportMemoryType,
+    ) -> Result<Self> {
+        if allocation_size == 0 {
+            return Err(ConsumerRhiError::Configuration(
+                "ConsumerVulkanBuffer: an opaque-handle import needs allocation_size > 0".into(),
+            ));
+        }
+
+        let plane = import_single_opaque_handle_plane(
+            vulkan_device,
+            opaque_handle,
+            allocation_size,
+            memory_type,
+        )?;
+        Ok(Self {
+            vulkan_device: Arc::clone(vulkan_device),
+            buffer: plane.buffer,
+            imported_memory: plane.memory,
+            mapped_ptr: plane.mapped_ptr,
+            extra_imported_planes: Vec::new(),
+            size: plane.size,
+            imported_allocation_byte_size: plane.imported_allocation_byte_size,
+            #[cfg(target_os = "macos")]
+            backing_iosurface: None,
+        })
+    }
+}
+
 /// Every import below takes a file descriptor, so the whole block is
 /// Linux-only: MoltenVK advertises neither `VK_KHR_external_memory_fd` nor
 /// `VK_EXT_external_memory_dma_buf`, and the Apple arm imports an IOSurface
@@ -63,103 +161,6 @@ impl ConsumerVulkanBuffer {
         allocation_size: vk::DeviceSize,
     ) -> Result<Self> {
         Self::from_dma_buf_fds(vulkan_device, &[fd], &[allocation_size])
-    }
-
-    /// Import an OPAQUE_FD as a HOST_VISIBLE `VkBuffer`.
-    ///
-    /// Pairs with the host's
-    /// [`crate::HostVulkanBuffer::new_opaque_fd_export`] +
-    /// `export_opaque_fd_memory`. This is the constructor CUDA cdylibs
-    /// use after looking up a surface registered with
-    /// `handle_type="opaque_fd"` on the surface-share wire — the resulting
-    /// `VkBuffer`'s memory is also what `cudaImportExternalMemory` reaches
-    /// for via the same FD.
-    ///
-    /// Single-FD only: OPAQUE_FD has no multi-plane semantics (CUDA imports
-    /// flat memory; multi-plane DMA-BUFs go through [`Self::from_dma_buf_fds`]).
-    ///
-    /// Always consumes `opaque_fd`: every exit before `vkAllocateMemory`
-    /// closes it here, and from that call on it is the driver's whatever the
-    /// call returns. The spec leaves a failed import's fd with the caller,
-    /// but a driver that closes it anyway — as NVIDIA does a DMA-BUF — would
-    /// make a close here land on whatever the kernel has since handed that
-    /// number to, so a failed import leaks the fd rather than risk that.
-    #[tracing::instrument(
-        level = "trace",
-        skip(vulkan_device, opaque_fd),
-        fields(allocation_size)
-    )]
-    pub fn from_opaque_fd(
-        vulkan_device: &Arc<ConsumerVulkanDevice>,
-        opaque_fd: std::os::fd::OwnedFd,
-        allocation_size: vk::DeviceSize,
-    ) -> Result<Self> {
-        Self::from_opaque_fd_at_memory_type(
-            vulkan_device,
-            opaque_fd,
-            allocation_size,
-            OpaqueFdImportMemoryType::FirstMatchingHostVisible,
-        )
-    }
-
-    /// Import an OPAQUE_FD as a HOST_VISIBLE `VkBuffer`, binding the
-    /// memory type index the **exporter** allocated from.
-    ///
-    /// The conforming import for this handle type — see
-    /// [`ConsumerVulkanDevice::import_opaque_fd_memory_at_stated_memory_type_index`].
-    /// `stated_memory_type_index` is the surface-share registration's
-    /// `vk_memory_type_index`; a value the imported buffer cannot bind is
-    /// refused here by name rather than tripping
-    /// VUID-vkBindBufferMemory-memory-01035 inside the driver, and so is a
-    /// type that is not HOST_VISIBLE | HOST_COHERENT, which the mapped read
-    /// needs.
-    ///
-    /// Same fd ownership as [`Self::from_opaque_fd`]: always consumes
-    /// `opaque_fd`, closing it on any exit before `vkAllocateMemory`.
-    #[tracing::instrument(
-        level = "trace",
-        skip(vulkan_device, opaque_fd),
-        fields(allocation_size)
-    )]
-    pub fn from_opaque_fd_at_stated_memory_type_index(
-        vulkan_device: &Arc<ConsumerVulkanDevice>,
-        opaque_fd: std::os::fd::OwnedFd,
-        allocation_size: vk::DeviceSize,
-        stated_memory_type_index: u32,
-    ) -> Result<Self> {
-        Self::from_opaque_fd_at_memory_type(
-            vulkan_device,
-            opaque_fd,
-            allocation_size,
-            OpaqueFdImportMemoryType::StatedByTheExporter(stated_memory_type_index),
-        )
-    }
-
-    fn from_opaque_fd_at_memory_type(
-        vulkan_device: &Arc<ConsumerVulkanDevice>,
-        opaque_fd: std::os::fd::OwnedFd,
-        allocation_size: vk::DeviceSize,
-        memory_type: OpaqueFdImportMemoryType,
-    ) -> Result<Self> {
-        if allocation_size == 0 {
-            return Err(ConsumerRhiError::Configuration(
-                "ConsumerVulkanBuffer: an OPAQUE_FD import needs allocation_size > 0".into(),
-            ));
-        }
-
-        let plane =
-            import_single_opaque_fd_plane(vulkan_device, opaque_fd, allocation_size, memory_type)?;
-        Ok(Self {
-            vulkan_device: Arc::clone(vulkan_device),
-            buffer: plane.buffer,
-            imported_memory: plane.memory,
-            mapped_ptr: plane.mapped_ptr,
-            extra_imported_planes: Vec::new(),
-            size: plane.size,
-            imported_allocation_byte_size: plane.imported_allocation_byte_size,
-            #[cfg(target_os = "macos")]
-            backing_iosurface: None,
-        })
     }
 
     /// Import N planes from N DMA-BUF FDs — each gets its own
@@ -448,12 +449,12 @@ impl ConsumerVulkanBuffer {
     }
 }
 
-/// How an OPAQUE_FD import arrives at the memory type index it binds.
-#[cfg(target_os = "linux")]
+/// How an opaque-handle import arrives at the memory type index it binds.
+#[cfg(any(target_os = "linux", windows))]
 #[derive(Copy, Clone, Debug)]
-enum OpaqueFdImportMemoryType {
+enum OpaqueHandleImportMemoryType {
     /// The importer searches for a HOST_VISIBLE type itself — a guess for
-    /// OPAQUE_FD, which agrees with the exporter only where both land on the
+    /// an opaque handle, which agrees with the exporter only where both land on the
     /// same type.
     FirstMatchingHostVisible,
     /// The exporter's own memory type index, as published on the
@@ -482,32 +483,27 @@ fn import_single_plane(
     )
 }
 
-/// Import one OPAQUE_FD plane, consuming `opaque_fd`: the import closure owns
-/// it, so a `vkCreateBuffer` failure that never runs the closure, and every
-/// refusal inside it, closes it; it leaves this process's ownership only as
-/// `vkAllocateMemory`'s import info.
-#[cfg(target_os = "linux")]
-fn import_single_opaque_fd_plane(
+/// Import one opaque-handle plane, consuming `opaque_handle`.
+#[cfg(any(target_os = "linux", windows))]
+fn import_single_opaque_handle_plane(
     vulkan_device: &Arc<ConsumerVulkanDevice>,
-    opaque_fd: std::os::fd::OwnedFd,
+    opaque_handle: OwnedOpaqueHandle,
     effective_size: vk::DeviceSize,
-    memory_type: OpaqueFdImportMemoryType,
+    memory_type: OpaqueHandleImportMemoryType,
 ) -> Result<ConsumerImportedPlane> {
-    use std::os::fd::IntoRawFd as _;
-
     create_bind_and_map_imported_plane(
         vulkan_device,
         effective_size,
-        vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD,
+        OPAQUE_MEMORY_HANDLE_TYPE,
         move |requirements, alloc_size| {
             let memory_type_index = match memory_type {
-                OpaqueFdImportMemoryType::FirstMatchingHostVisible => vulkan_device
+                OpaqueHandleImportMemoryType::FirstMatchingHostVisible => vulkan_device
                     .find_memory_type(
                         requirements.memory_type_bits,
                         vk::MemoryPropertyFlags::HOST_VISIBLE
                             | vk::MemoryPropertyFlags::HOST_COHERENT,
                     )?,
-                OpaqueFdImportMemoryType::StatedByTheExporter(stated_memory_type_index) => {
+                OpaqueHandleImportMemoryType::StatedByTheExporter(stated_memory_type_index) => {
                     refuse_unless_the_imported_resource_can_bind_the_stated_memory_type_index(
                         "ConsumerVulkanBuffer",
                         requirements.memory_type_bits,
@@ -521,8 +517,8 @@ fn import_single_opaque_fd_plane(
                     stated_memory_type_index
                 }
             };
-            vulkan_device.import_opaque_fd_memory_at_stated_memory_type_index(
-                opaque_fd.into_raw_fd(),
+            vulkan_device.import_opaque_handle_memory_at_stated_memory_type_index(
+                opaque_handle,
                 alloc_size,
                 memory_type_index,
             )
@@ -598,7 +594,7 @@ fn create_bind_and_map_imported_plane(
 /// `vkMapMemory` on a type without HOST_VISIBLE is invalid usage, and no
 /// flush or invalidate exists on this path, so a type without HOST_COHERENT
 /// would read stale bytes.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn refuse_unless_the_stated_memory_type_is_host_visible_and_coherent(
     stated_memory_type_property_flags: Option<vk::MemoryPropertyFlags>,
     stated_memory_type_index: u32,

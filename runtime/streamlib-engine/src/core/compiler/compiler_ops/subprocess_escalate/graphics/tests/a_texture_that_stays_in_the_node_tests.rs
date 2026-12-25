@@ -277,7 +277,7 @@ fn assert_it_takes_no_cross_process_flavor_and_no_timeline_pair(held: &Registere
     );
     let vulkan_texture = crate::host_rhi::HostTextureExt::vulkan_inner(texture.texture());
     assert!(
-        !vulkan_texture.is_opaque_fd_export(),
+        !vulkan_texture.is_exported_as_an_opaque_handle(),
         "a texture no other process reads is no OPAQUE_FD export"
     );
     assert!(

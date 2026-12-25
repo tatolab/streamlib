@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+use std::os::fd::{FromRawFd as _, OwnedFd};
 
 use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::stated_vk_memory_type_index;
 use crate::core::rhi::PixelBuffer;
@@ -118,16 +118,6 @@ pub(super) fn plane_sizes_of_reply(response: &serde_json::Value, plane_count: us
         .unwrap_or_else(|| vec![0u64; plane_count])
 }
 
-/// Release the plane fds to the pixel-buffer import about to take them,
-/// which owns each one from here: handed to the driver at its import, or
-/// closed before that.
-fn leave_plane_fds_to_the_import(plane_fds: Vec<OwnedFd>) {
-    use std::os::fd::IntoRawFd as _;
-    for plane_fd in plane_fds {
-        let _ = plane_fd.into_raw_fd();
-    }
-}
-
 /// Import the pixel buffer a surface-share `operation` reply carries, under
 /// the external-handle flavor the service says it registered; a reply
 /// naming an error is refused under `operation`'s name.
@@ -147,18 +137,16 @@ pub(super) fn pixel_buffer_imported_from_surface_share_reply(
     // importing an OPAQUE_FD fd as DMA-BUF is a driver-level wrong-import
     // rather than a clean failure.
     let plane_sizes = plane_sizes_of_reply(response, plane_fds.len());
-    let raw_plane_fds: Vec<std::os::fd::RawFd> = plane_fds.iter().map(OwnedFd::as_raw_fd).collect();
     let handles = external_plane_handles_for_flavor(
         operation,
         response
             .get("handle_type")
             .and_then(serde_json::Value::as_str)
             .unwrap_or(SURFACE_HANDLE_TYPE_DMA_BUF),
-        &raw_plane_fds,
+        plane_fds,
         &plane_sizes,
         stated_vk_memory_type_index(response),
     )?;
-    leave_plane_fds_to_the_import(plane_fds);
     PixelBuffer::from_external_plane_handles(handles, 0, 0, PixelFormat::default())
 }
 

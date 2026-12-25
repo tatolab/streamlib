@@ -734,12 +734,10 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
             return;
         }
     };
-    let exported = match HostVulkanBuffer::new_opaque_fd_export(&host_device, BYTE_SIZE) {
-        Ok(exported) => exported,
-        Err(unavailable) => {
-            println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
-            return;
-        }
+    let Ok(exported) = HostVulkanBuffer::new_exported_as_an_opaque_handle(&host_device, BYTE_SIZE)
+    else {
+        println!("skipping: no opaque handle buffer export on this device");
+        return;
     };
     // SAFETY: the export is a live mapping of BYTE_SIZE bytes.
     unsafe { std::ptr::write_bytes(exported.mapped_ptr(), STAMP, BYTE_SIZE as usize) };
@@ -861,7 +859,7 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
     let viewer_device = Arc::new(
         ConsumerVulkanDevice::new_on_the_device_the_runtime_named(
             pool_slot
-                .opaque_fd_exporting_device_uuid()
+                .opaque_handle_exporting_device_uuid()
                 .expect("OPAQUE_FD memory names its exporting device"),
         )
         .expect("the viewer opens the exporting device"),

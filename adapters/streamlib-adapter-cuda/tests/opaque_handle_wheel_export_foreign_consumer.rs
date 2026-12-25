@@ -8,7 +8,7 @@ mod common;
 
 use std::fs::File;
 use std::io::Read;
-use std::os::fd::{FromRawFd, IntoRawFd, OwnedFd};
+use std::os::fd::{FromRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::io::{AsRawFd, RawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -524,7 +524,7 @@ fn start_the_probe_project_and_accept_its_handoff(
 
 #[test]
 #[serial]
-fn a_wheel_exported_opaque_fd_read_by_a_foreign_process_shows_the_kernels_pixels() {
+fn a_wheel_exported_opaque_handle_read_by_a_foreign_process_shows_the_kernels_pixels() {
     let _ = tracing_subscriber::fmt()
         .with_test_writer()
         .with_env_filter("streamlib=warn,streamlib_consumer_rhi=debug")
@@ -539,7 +539,7 @@ fn a_wheel_exported_opaque_fd_read_by_a_foreign_process_shows_the_kernels_pixels
             return;
         }
     };
-    if host_device.opaque_fd_buffer_pool().is_none() {
+    if host_device.opaque_handle_buffer_pool().is_none() {
         println!("wheel export handoff: OPAQUE_FD HOST_VISIBLE buffer pool unavailable — skipping");
         return;
     }
@@ -591,7 +591,7 @@ fn a_wheel_exported_opaque_fd_read_by_a_foreign_process_shows_the_kernels_pixels
     );
     let allocation_byte_size = metadata_u64_field("allocation_byte_size");
     assert!(allocation_byte_size >= IMAGE_BYTES);
-    // The recipe `new_opaque_fd_export` gives an Rgba8Unorm image asking for
+    // The recipe `new_exported_as_an_opaque_handle` gives an Rgba8Unorm image asking for
     // nothing past the CUDA usage set, read back off the wire the probe
     // crossed.
     assert_eq!(metadata_u64_field("vk_image_tiling"), 0); // OPTIMAL
@@ -614,17 +614,12 @@ fn a_wheel_exported_opaque_fd_read_by_a_foreign_process_shows_the_kernels_pixels
     // This process's own readback staging: allocated host-side, imported
     // consumer-side — the sibling carve-outs' proven shape.
     let local_staging_buffer = Arc::new(
-        HostVulkanBuffer::new_opaque_fd_export(&host_device, IMAGE_BYTES)
-            .expect("local staging new_opaque_fd_export"),
+        HostVulkanBuffer::new_exported_as_an_opaque_handle(&host_device, IMAGE_BYTES)
+            .expect("local staging new_exported_as_an_opaque_handle"),
     );
-    let local_staging_fd = unsafe {
-        // SAFETY: `export_opaque_fd_memory` mints a fresh caller-owned fd.
-        OwnedFd::from_raw_fd(
-            local_staging_buffer
-                .export_opaque_fd_memory()
-                .expect("export local staging OPAQUE_FD"),
-        )
-    };
+    let local_staging_fd = local_staging_buffer
+        .export_opaque_handle_to_memory()
+        .expect("export local staging OPAQUE_FD");
 
     let exporting_device_uuid =
         streamlib_consumer_rhi::vulkan_device_uuid_from_hex(exporting_device_uuid_hex)
@@ -641,12 +636,9 @@ fn a_wheel_exported_opaque_fd_read_by_a_foreign_process_shows_the_kernels_pixels
             return;
         }
     };
-    // The texture import adopts its fd on success and leaves it owned here on
-    // failure, so it is released only at its call; the staging import always
-    // consumes its fd.
-    let imported_texture = match ConsumerVulkanTexture::from_opaque_fd(
+    let imported_texture = match ConsumerVulkanTexture::from_opaque_handle(
         &consumer_vulkan_device,
-        exported_texture_fd.as_raw_fd(),
+        exported_texture_fd,
         SURFACE_WIDTH_PIXELS,
         SURFACE_HEIGHT_PIXELS,
         ConsumerTextureFormat::Rgba8Unorm,
@@ -654,10 +646,7 @@ fn a_wheel_exported_opaque_fd_read_by_a_foreign_process_shows_the_kernels_pixels
         allocation_byte_size,
         vk_memory_type_index,
     ) {
-        Ok(texture) => {
-            let _adopted_by_vulkan = exported_texture_fd.into_raw_fd();
-            Arc::new(texture)
-        }
+        Ok(texture) => Arc::new(texture),
         Err(import_failure) => {
             panic!(
                 "the exported fd would not import: {import_failure}\n{}",
@@ -665,7 +654,7 @@ fn a_wheel_exported_opaque_fd_read_by_a_foreign_process_shows_the_kernels_pixels
             );
         }
     };
-    let imported_staging = match ConsumerVulkanBuffer::from_opaque_fd(
+    let imported_staging = match ConsumerVulkanBuffer::from_opaque_handle(
         &consumer_vulkan_device,
         local_staging_fd,
         IMAGE_BYTES as vk::DeviceSize,
@@ -743,7 +732,7 @@ fn pixel_buffer_handoff_byte(row: u64, column: u64, channel: u64) -> u8 {
 /// pointing at `export_dma_buf`.
 #[test]
 #[serial]
-fn a_wheel_exported_opaque_fd_pixel_buffer_read_by_a_foreign_process_shows_the_frames_bytes() {
+fn a_wheel_exported_opaque_handle_pixel_buffer_read_by_a_foreign_process_shows_the_frames_bytes() {
     let _ = tracing_subscriber::fmt()
         .with_test_writer()
         .with_env_filter("streamlib=warn,streamlib_consumer_rhi=debug")
@@ -874,18 +863,19 @@ fn a_wheel_exported_opaque_fd_pixel_buffer_read_by_a_foreign_process_shows_the_f
                 );
             }
         };
-    let imported_pixel_buffer = ConsumerVulkanBuffer::from_opaque_fd_at_stated_memory_type_index(
-        &consumer_vulkan_device,
-        exported_pixel_buffer_fd,
-        allocation_byte_size as vk::DeviceSize,
-        vk_memory_type_index,
-    )
-    .unwrap_or_else(|import_failure| {
-        panic!(
-            "the exported fd must import at its stated memory type index: {import_failure}\n{}",
-            hosting_tatolabd.diagnostic_tails()
+    let imported_pixel_buffer =
+        ConsumerVulkanBuffer::from_opaque_handle_at_stated_memory_type_index(
+            &consumer_vulkan_device,
+            exported_pixel_buffer_fd,
+            allocation_byte_size as vk::DeviceSize,
+            vk_memory_type_index,
         )
-    });
+        .unwrap_or_else(|import_failure| {
+            panic!(
+                "the exported fd must import at its stated memory type index: {import_failure}\n{}",
+                hosting_tatolabd.diagnostic_tails()
+            )
+        });
     assert_eq!(
         imported_pixel_buffer.imported_allocation_byte_size(),
         allocation_byte_size,

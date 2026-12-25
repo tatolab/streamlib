@@ -5,7 +5,7 @@
 //!
 //! Wraps `Arc<`[`crate::vulkan::rhi::HostVulkanTimelineSemaphore`]`>` behind an
 //! opaque handle; Clone/Drop refcount it directly, and
-//! wait/signal/current_value/export_opaque_fd read the inner.
+//! wait/signal/current_value/export_opaque_handle read the inner.
 //!
 //! Sibling shape of [`super::Buffer`] / [`super::RhiColorConverter`]:
 //! every field is an opaque pointer, the byte layout is pinned by a
@@ -26,7 +26,7 @@ use std::sync::Arc;
 /// [`crate::core::context::GpuContext::create_exportable_timeline_semaphore`]
 /// via the FullAccess `create_exportable_timeline_semaphore` slot;
 /// resolved consumer-side by the SDK twin's wait/signal/current_value/
-/// export_opaque_fd methods.
+/// export_opaque_handle methods.
 ///
 /// Layout-stable: `handle` is `Arc::into_raw(Arc<HostVulkanTimelineSemaphore>)`
 /// (the same inner pointer the SurfaceStore `register_texture` path

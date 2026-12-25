@@ -18,8 +18,7 @@ impl HostVulkanDevice {
         self.transfer_queue_family_index
     }
 
-    /// Whether `VK_KHR_external_memory` and `VK_KHR_external_memory_fd` are
-    /// enabled.
+    /// Whether memory crosses to another process or API as an opaque handle.
     pub fn supports_external_memory(&self) -> bool {
         self.supports_external_memory
     }
