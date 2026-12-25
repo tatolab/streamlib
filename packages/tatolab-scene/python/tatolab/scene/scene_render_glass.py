@@ -82,6 +82,9 @@ float glass_thickness(VertexToFragment fragment) {{
     return min(widths.x, min(widths.y, widths.z));
 }}
 
+// The opacity from which the depth pass draws a surface rather than what shows through it.
+static const float DRAWN_AT_ITS_DEPTH = 0.5;
+
 float3 dome_through_the_glass(float3 way) {{
     return {SPECULAR_BINDING}.SampleLevel(way, 0.0).rgb * dome_radiance();
 }}
@@ -134,13 +137,14 @@ float3 light_behind_the_glass(float2 uv, float3 way) {{
 
 // The light reaching `from` along `way`, seen from `way`'s far end: what the picture holds where
 // the ray meets it. A ray that leaves the picture, or passes behind all it holds, takes what the
-// picture shows where the ray last was, and the dome where that is nothing.
-float3 light_met_behind_the_glass(float3 from, float3 way, float depth) {{
+// picture shows where the ray last was, and the dome where that is nothing. Glass `held_itself`, whose
+// own near side is the depth the picture holds there, is what the ray starts out behind.
+float3 light_met_behind_the_glass(float3 from, float3 way, float depth, bool held_itself) {{
     float3 started = on_the_picture(from);
     if (started.z <= 0.0) return dome_through_the_glass(way);
     float farthest = 4.0 * depth;
     float before = 0.0;
-    bool was_behind = false;
+    bool was_behind = held_itself;
     float2 last_seen = saturate(started.xy);
     for (uint taken = 1u; taken <= {MOST_STEPS_BEHIND_THE_GLASS}u; ++taken) {{
         float share = float(taken) / {MOST_STEPS_BEHIND_THE_GLASS}.0;
@@ -196,7 +200,7 @@ float across_the_glass(float3 n, float3 toward, float thickness, float curvature
 
 // The light passing through the glass to the eye at the fragment, before its tint and the share
 // its near side lets in.
-float3 light_through_the_glass(VertexToFragment fragment, float ior) {{
+float3 light_through_the_glass(VertexToFragment fragment, float ior, bool held_itself) {{
     float3 toward = towards_the_eye(fragment);
     float2 here = on_the_picture(fragment.world_position).xy;
     float thickness = glass_thickness(fragment);
@@ -212,7 +216,7 @@ float3 light_through_the_glass(VertexToFragment fragment, float ior) {{
     float3 light = reflected * dome_through_the_glass(kept_in);
     if (reflected < 1.0) {{
         light += (1.0 - reflected)
-               * light_met_behind_the_glass(left_at, refract(inside, -out_of, ior), fragment.camera_depth);
+               * light_met_behind_the_glass(left_at, refract(inside, -out_of, ior), fragment.camera_depth, held_itself);
     }}
     return light;
 }}
@@ -222,7 +226,7 @@ float3 light_through_the_glass(VertexToFragment fragment, float ior) {{
 // `sheet` its coverage, in front of a camera card's or background's video.
 float4 glass_shows(VertexToFragment fragment, float3 reflected, float sheet, float3 let_through, float3 tint, float ior) {{
     float video = {BEHIND_THE_GLASS_VIDEO_BINDING}.Load(int3(int2(fragment.clip_position.xy), 0)).r;
-    float4 solid = float4(reflected + let_through * tint * light_through_the_glass(fragment, ior), 1.0);
+    float4 solid = float4(reflected + let_through * tint * light_through_the_glass(fragment, ior, sheet >= DRAWN_AT_ITS_DEPTH), 1.0);
     return lerp(solid, float4(reflected, sheet), saturate(video));
 }}
 """
