@@ -7,12 +7,17 @@
 
 use std::collections::HashSet;
 
+use super::bundle_member_link_ends::what_a_link_end_at_a_port_carries;
 use super::input_values::the_pin_values_with_the_live_ones_over_them;
 use super::{
     Graph, GraphEdgeWithComponents, GraphNode, NodeRunId, PendingDeletionComponent, PortInfo,
 };
 use crate::core::PortDirection;
-use crate::core::descriptors::{DeclaredPinType, PinConversion, PinType, ResolvedPin};
+use crate::core::compiler::compiler_ops::shader_node_program::output_format_of_a_shader_node_reading;
+use crate::core::descriptors::{
+    DeclaredPinType, NodeKind, PinConversion, PinType, ResolvedPin, TexturePixelFormat,
+};
+use crate::core::rhi::TextureFormat;
 
 /// What a port of a placed node carries, resolved against its graph.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,7 +55,9 @@ pub(crate) fn the_pin_a_port_resolves_to(
     port: &PortInfo,
     direction: PortDirection,
 ) -> Option<ResolvedPin> {
-    if declares_its_type_exactly(port) {
+    let follows_a_picture =
+        direction == PortDirection::Output && node.node_kind() == Some(NodeKind::Shader);
+    if declares_its_type_exactly(port) && !follows_a_picture {
         return port.pin.clone().map(|mut pin| {
             graph
                 .node_types_this_project_resolves()
@@ -126,6 +133,15 @@ fn the_pin_type_followed_upstream<'graph>(
                 .map_or(PinTypeInItsGraph::Untyped, PinTypeInItsGraph::Is)
         }
         Some(DeclaredPinType::Is { .. }) | None => match direction {
+            PortDirection::Output if node.node_kind() == Some(NodeKind::Shader) => {
+                match node.the_input_an_output_follows(port) {
+                    Some(first_picture) => what_an_output_following_an_input_carries(
+                        node,
+                        the_pin_type_linked_into(graph, node, first_picture, inputs_followed),
+                    ),
+                    None => the_pin_type_it_states(port),
+                }
+            }
             PortDirection::Output => the_type_a_convert_node_gives_under(graph, node, port, None)
                 .map_or_else(|| the_pin_type_it_states(port), PinTypeInItsGraph::Is),
             PortDirection::Input => the_pin_type_it_states(port),
@@ -218,13 +234,54 @@ fn the_pin_type_linked_into<'graph>(
     let Some(upstream_output) = upstream_node.output_port(link_into_it.source().port_name()) else {
         return PinTypeInItsGraph::Untyped;
     };
-    the_pin_type_followed_upstream(
+    let upstream_pin_type = the_pin_type_followed_upstream(
         graph,
         upstream_node,
         upstream_output,
         PortDirection::Output,
         inputs_followed,
-    )
+    );
+    what_a_link_end_at_a_port_carries(link_into_it.source().member(), upstream_pin_type)
+        .map_or(PinTypeInItsGraph::Untyped, |(_, carried)| carried)
+}
+
+/// What an output of `node` following one of its inputs carries while `carried` is linked into
+/// that input: the same, except from a shader node, which writes a Texture of the format the
+/// runtime picks for the picture it reads, and of any format while that picture's is not known.
+pub(crate) fn what_an_output_following_an_input_carries(
+    node: &GraphNode,
+    carried: PinTypeInItsGraph,
+) -> PinTypeInItsGraph {
+    if node.node_kind() != Some(NodeKind::Shader) {
+        return carried;
+    }
+    let formats_of_each_picture_read: Vec<&[TexturePixelFormat]> = carried
+        .the_types_it_may_carry()
+        .iter()
+        .filter_map(|pin_type| match pin_type {
+            PinType::Texture { pixel_formats } => Some(pixel_formats.as_slice()),
+            _ => None,
+        })
+        .collect();
+    let one_may_be_of_any_format = formats_of_each_picture_read
+        .iter()
+        .any(|formats| formats.is_empty());
+    let formats_read = formats_of_each_picture_read
+        .into_iter()
+        .flatten()
+        .filter(|_| !one_may_be_of_any_format);
+    let mut pixel_formats: Vec<TexturePixelFormat> = Vec::new();
+    for format_read in formats_read {
+        let written = TextureFormat::from_wire_name(format_read.wire_name())
+            .map(output_format_of_a_shader_node_reading)
+            .and_then(|written| TexturePixelFormat::from_wire_name(written.wire_name()));
+        if let Some(written) = written
+            && !pixel_formats.contains(&written)
+        {
+            pixel_formats.push(written);
+        }
+    }
+    PinTypeInItsGraph::Is(PinType::Texture { pixel_formats })
 }
 
 /// The pin type `node`'s setting `input_name` holds: its saved value, else the default it

@@ -97,6 +97,12 @@ const REQUIRED_DEVICE_EXTENSIONS: &[&CStr] =
 #[cfg(target_os = "macos")]
 const REQUIRED_DEVICE_EXTENSIONS: &[&CStr] = &[c"VK_EXT_external_memory_host"];
 
+/// Device extensions every import on the platform needs; the device refuses
+/// to construct without any of them.
+#[cfg(windows)]
+const REQUIRED_DEVICE_EXTENSIONS: &[&CStr] =
+    &[c"VK_KHR_external_memory", c"VK_KHR_external_memory_win32"];
+
 /// Device extensions enabled where the driver advertises them, short of
 /// [`PROBED_DEVICE_EXTENSIONS_WITHHELD_FROM_A_SOFTWARE_DEVICE`]. Each arm that
 /// needs one refuses by name on a device without it rather than the whole
@@ -111,6 +117,10 @@ const PROBED_DEVICE_EXTENSIONS: &[&CStr] = &[
 /// Device extensions enabled where the driver advertises them.
 #[cfg(target_os = "macos")]
 const PROBED_DEVICE_EXTENSIONS: &[&CStr] = &[];
+
+/// Device extensions enabled where the driver advertises them.
+#[cfg(windows)]
+const PROBED_DEVICE_EXTENSIONS: &[&CStr] = &[c"VK_KHR_external_semaphore_win32"];
 
 /// Probed extensions a CPU-type device never enables, whatever it advertises:
 /// DMA-BUF is absent on the software device by rule, so whether `/dev/udmabuf`

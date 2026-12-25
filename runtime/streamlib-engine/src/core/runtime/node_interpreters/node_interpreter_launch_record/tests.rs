@@ -530,6 +530,7 @@ fn two_projects_describe_one_class_each_in_their_own_interpreter() {
 
 /// Whether the process `process_id` has ended — gone, or a zombie no
 /// longer running.
+#[cfg(unix)]
 fn the_process_has_ended(process_id: libc::pid_t) -> bool {
     // SAFETY: signal 0 only checks that the process exists.
     if unsafe { libc::kill(process_id, 0) } != 0 {
@@ -549,6 +550,7 @@ fn the_process_has_ended(process_id: libc::pid_t) -> bool {
 /// type and every node is in — adds no project, and nothing it spawned is
 /// left running: what the describe's interpreter left behind in its
 /// process group is gone with the describe.
+#[cfg(unix)]
 #[test]
 #[serial]
 fn a_load_refused_at_a_link_after_a_describe_adds_no_project_and_leaves_nothing_running() {

@@ -25,6 +25,8 @@ json-schema = ["dep:schemars"]
 machine-directories-under-a-test-root = []
 
 [dependencies]
+# Spells a resolved Windows path without its `\\?\` prefix.
+dunce = "1.0"
 libc.workspace = true
 schemars = { version = "1.2", features = ["uuid1"], optional = true }
 serde.workspace = true
@@ -42,6 +44,8 @@ windows-sys = { version = "0.61", features = [
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
     "Win32_System_Threading",
 ] }
 

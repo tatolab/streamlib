@@ -566,7 +566,7 @@ impl VideoEncodeOnADevice {
         }
         let consumer_vulkan_device = self.device.consumer_vulkan_device();
         let produce_done_timeline_fd = checked_out.produce_done_timeline_fd;
-        let (memory_fd, imported) = match checked_out.memory {
+        let imported = match checked_out.memory {
             CheckedOutTextureMemory::DmaBuf {
                 memory_fd,
                 drm_format_modifier,
@@ -574,7 +574,7 @@ impl VideoEncodeOnADevice {
                 plane_strides,
             } => {
                 let raw_memory_fd = memory_fd.into_raw_fd();
-                let imported = ConsumerVulkanTexture::import_render_target_dma_buf(
+                ConsumerVulkanTexture::import_render_target_dma_buf(
                     consumer_vulkan_device,
                     &[raw_memory_fd],
                     &plane_offsets,
@@ -584,31 +584,28 @@ impl VideoEncodeOnADevice {
                     checked_out.height,
                     format,
                     checked_out.allocation_byte_size,
-                );
-                (raw_memory_fd, imported)
+                )
+                .inspect_err(|_| {
+                    // SAFETY: Vulkan refused the fd, so it is still ours alone.
+                    drop(unsafe { OwnedFd::from_raw_fd(raw_memory_fd) });
+                })
             }
-            CheckedOutTextureMemory::OpaqueFd {
+            CheckedOutTextureMemory::OpaqueHandle {
                 memory_fd,
                 vk_memory_type_index,
                 ..
-            } => {
-                let raw_memory_fd = memory_fd.into_raw_fd();
-                let imported = ConsumerVulkanTexture::from_opaque_fd(
-                    consumer_vulkan_device,
-                    raw_memory_fd,
-                    checked_out.width,
-                    checked_out.height,
-                    format,
-                    checked_out.vk_image_usage_flags,
-                    checked_out.allocation_byte_size,
-                    vk_memory_type_index,
-                );
-                (raw_memory_fd, imported)
-            }
+            } => ConsumerVulkanTexture::from_opaque_handle(
+                consumer_vulkan_device,
+                memory_fd,
+                checked_out.width,
+                checked_out.height,
+                format,
+                checked_out.vk_image_usage_flags,
+                checked_out.allocation_byte_size,
+                vk_memory_type_index,
+            ),
         };
         let imported = imported.map_err(|import_failure| {
-            // SAFETY: Vulkan refused the fd, so it is still ours alone.
-            drop(unsafe { OwnedFd::from_raw_fd(memory_fd) });
             format!(
                 "{node_type_name}: texture {surface_id:?} did not import onto the encode device: \
                  {import_failure}"
@@ -616,7 +613,7 @@ impl VideoEncodeOnADevice {
         })?;
         let produce_done = produce_done_timeline_fd
             .map(|produce_done_fd| {
-                ConsumerVulkanTimelineSemaphore::from_imported_owned_fd(
+                ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle(
                     consumer_vulkan_device,
                     produce_done_fd,
                 )
@@ -679,11 +676,11 @@ impl VideoEncodeOnADevice {
                     )
                 })?
             }
-            CheckedOutPixelBufferMemory::OpaqueFd {
+            CheckedOutPixelBufferMemory::OpaqueHandle {
                 memory_fd,
                 vk_memory_type_index,
                 ..
-            } => ConsumerVulkanBuffer::from_opaque_fd_at_stated_memory_type_index(
+            } => ConsumerVulkanBuffer::from_opaque_handle_at_stated_memory_type_index(
                 consumer_vulkan_device,
                 memory_fd,
                 plane0_size,

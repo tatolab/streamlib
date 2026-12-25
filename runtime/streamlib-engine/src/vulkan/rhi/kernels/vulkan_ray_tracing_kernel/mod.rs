@@ -16,8 +16,6 @@
 //! texture (with a default linear-clamp sampler), storage image, top-level
 //! acceleration structure. All bindings live on descriptor set 0.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
-
 mod ray_tracing_kernel_bindings;
 mod ray_tracing_kernel_trace_recording;
 mod shader_binding_table;
@@ -150,10 +148,8 @@ impl VulkanRayTracingKernelInner {
         }
 
         validate_shader_groups(descriptor.label, descriptor.stages, descriptor.groups)?;
-        let reconciled_bindings = validate_bindings_against_spirv(
-            descriptor,
-            vulkan_device.subgroup_operation_support(),
-        )?;
+        let reconciled_bindings =
+            validate_bindings_against_spirv(descriptor, vulkan_device.shader_capability_support())?;
         validate_push_constants_against_spirv(descriptor)?;
 
         let device = vulkan_device.device();

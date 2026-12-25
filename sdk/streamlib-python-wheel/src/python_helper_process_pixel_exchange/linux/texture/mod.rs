@@ -27,7 +27,7 @@ use crate::python_node_context::{ExportedVkImageCreationRecipe, OpaqueFdExportCo
 
 use super::{
     OpaqueFdAllocationExportDescription, close_single_plane_dup_vulkan_refused,
-    duplicate_first_plane_fd_for_export, duplicate_plane_fds_for_import,
+    duplicate_first_plane_fd_for_export, duplicate_memory_fd, duplicate_plane_fds_for_import,
     opaque_fd_export_contract_stated_by_a_registration, plane_u64_array_check_out_metadata_field,
     response_field,
 };
@@ -55,7 +55,7 @@ pub(super) fn import_timeline_edge_of_a_check_out(
     let Some(edge_fd) = edge_fd else {
         return Ok(None);
     };
-    ConsumerVulkanTimelineSemaphore::from_imported_owned_fd(vulkan_device, edge_fd)
+    ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle(vulkan_device, edge_fd)
         .map(Some)
         .map_err(|import_failure| {
             PyRuntimeError::new_err(format!(
@@ -310,7 +310,7 @@ impl HelperCheckedOutTextureSurface {
             format_wire_name: self.format.wire_name(),
             vk_image_creation_recipe: Some(imported.vk_image_creation_recipe),
             // DEDICATED_MEMORY by construction for the flavor
-            // (`HostVulkanTexture::new_opaque_fd_export`); a Vulkan importer
+            // (`HostVulkanTexture::new_exported_as_an_opaque_handle`); a Vulkan importer
             // chains `VkMemoryDedicatedAllocateInfo`, a CUDA importer sets
             // `cudaExternalMemoryDedicated`.
             dedicated_allocation: true,
@@ -485,58 +485,45 @@ impl HelperProcessGpuExchangeClient {
         // fd with per-plane offsets. Refused before any dup exists to leak:
         // the import consumes only the first fd, so a foreign registration
         // shipping more would leak one dup per extra plane per checkout.
-        if plane_fds.len() != 1 {
+        let [memory_fd] = plane_fds.as_slice() else {
             return Err(PyRuntimeError::new_err(format!(
                 "texture {surface_id:?} arrived with {} fds; a texture checkout carries \
                  its memory as exactly one",
                 plane_fds.len()
             )));
-        }
+        };
 
         let vulkan_device = self.consumer_vulkan_device()?;
-        let dup_raw_fds = duplicate_plane_fds_for_import(&plane_fds)?;
         // The export contract is present exactly on an OPAQUE_FD
         // registration — the metadata parse refuses one without it.
-        let imported = match (
-            metadata.opaque_fd_export_contract.as_ref(),
-            dup_raw_fds.as_slice(),
-        ) {
-            (Some(opaque_fd_export_contract), &[opaque_memory_fd]) => {
-                ConsumerVulkanTexture::from_opaque_fd(
-                    &vulkan_device,
-                    opaque_memory_fd,
-                    metadata.width,
-                    metadata.height,
-                    metadata.format,
-                    metadata.vk_image_creation_recipe.vk_image_usage_flags,
-                    metadata.allocation_byte_size,
-                    opaque_fd_export_contract.vk_memory_type_index,
-                )
-            }
-            // Unreachable past the arity refusal above; destructured rather
-            // than indexed so a broken invariant refuses instead of panicking.
-            (Some(_), _) => {
-                close_single_plane_dup_vulkan_refused(&dup_raw_fds);
-                return Err(PyRuntimeError::new_err(format!(
-                    "opaque_fd texture {surface_id:?} duplicated {} fds where its whole \
-                     allocation travels as exactly one",
-                    dup_raw_fds.len()
-                )));
-            }
-            (None, _) => ConsumerVulkanTexture::import_render_target_dma_buf(
+        let imported = match metadata.opaque_fd_export_contract.as_ref() {
+            Some(opaque_fd_export_contract) => ConsumerVulkanTexture::from_opaque_handle(
                 &vulkan_device,
-                &dup_raw_fds,
-                &metadata.plane_offsets,
-                &metadata.plane_strides,
-                metadata.drm_format_modifier,
+                duplicate_memory_fd(memory_fd, format_args!("texture {surface_id:?}'s"))?,
                 metadata.width,
                 metadata.height,
                 metadata.format,
+                metadata.vk_image_creation_recipe.vk_image_usage_flags,
                 metadata.allocation_byte_size,
+                opaque_fd_export_contract.vk_memory_type_index,
             ),
+            None => {
+                let dup_raw_fds = duplicate_plane_fds_for_import(&plane_fds)?;
+                ConsumerVulkanTexture::import_render_target_dma_buf(
+                    &vulkan_device,
+                    &dup_raw_fds,
+                    &metadata.plane_offsets,
+                    &metadata.plane_strides,
+                    metadata.drm_format_modifier,
+                    metadata.width,
+                    metadata.height,
+                    metadata.format,
+                    metadata.allocation_byte_size,
+                )
+                .inspect_err(|_| close_single_plane_dup_vulkan_refused(&dup_raw_fds))
+            }
         };
         let consumer_texture = imported.map_err(|import_failure| {
-            close_single_plane_dup_vulkan_refused(&dup_raw_fds);
             PyRuntimeError::new_err(format!(
                 "Vulkan could not import texture {surface_id:?}: {import_failure}"
             ))

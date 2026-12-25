@@ -15,7 +15,6 @@ mod engine_texture_published_in_a_layout;
 mod rig_only_capability_skip;
 
 use std::mem::ManuallyDrop;
-use std::os::fd::{FromRawFd as _, OwnedFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -167,10 +166,10 @@ fn the_texture_imported_onto(
     consumer_device: &Arc<ConsumerVulkanDevice>,
     exported: &HostVulkanTexture,
 ) -> ConsumerVulkanTexture {
-    ConsumerVulkanTexture::from_opaque_fd(
+    ConsumerVulkanTexture::from_opaque_handle(
         consumer_device,
         exported
-            .export_opaque_fd_memory()
+            .export_opaque_handle_to_memory()
             .expect("the texture's OPAQUE_FD"),
         SIDE,
         SIDE,
@@ -190,19 +189,15 @@ fn an_engine_pixel_buffer_on_the_encode_device(
     on_the_device: &AnEngineTextureOnTheEncodeDevice,
 ) -> (HostVulkanBuffer, Arc<ConsumerVulkanBuffer>) {
     let byte_size = u64::from(SIDE) * u64::from(SIDE) * 4;
-    let exported = HostVulkanBuffer::new_opaque_fd_export(&on_the_device.host_device, byte_size)
-        .expect("an OPAQUE_FD buffer");
-    // SAFETY: the export hands this test a fresh fd it alone owns.
-    let exported_fd = unsafe {
-        OwnedFd::from_raw_fd(
-            exported
-                .export_opaque_fd_memory()
-                .expect("the buffer's OPAQUE_FD"),
-        )
-    };
-    let pixel_buffer = ConsumerVulkanBuffer::from_opaque_fd(
+    let exported =
+        HostVulkanBuffer::new_exported_as_an_opaque_handle(&on_the_device.host_device, byte_size)
+            .expect("an OPAQUE_FD buffer");
+    let opaque_handle = exported
+        .export_opaque_handle_to_memory()
+        .expect("the buffer's opaque handle");
+    let pixel_buffer = ConsumerVulkanBuffer::from_opaque_handle(
         on_the_device.encode_device.consumer_vulkan_device(),
-        exported_fd,
+        opaque_handle,
         byte_size,
     )
     .expect("the buffer imports onto the encode device");
@@ -246,7 +241,7 @@ fn an_engine_texture_on_the_encode_device() -> Option<AnEngineTextureOnTheEncode
     }
     let encode_device = Arc::new(encode_device.expect("checked above"));
     let consumer_device = encode_device.consumer_vulkan_device();
-    let exported = HostVulkanTexture::new_opaque_fd_export(
+    let exported = HostVulkanTexture::new_exported_as_an_opaque_handle(
         &host_device,
         &TextureDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm)
             .with_usage(TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC),
@@ -260,17 +255,14 @@ fn an_engine_texture_on_the_encode_device() -> Option<AnEngineTextureOnTheEncode
     let texture = the_texture_imported_onto(consumer_device, &exported);
     let produce_done = HostVulkanTimelineSemaphore::new_exportable(host_device.device(), 0)
         .expect("an exportable produce_done timeline");
-    // SAFETY: the export hands this test a fresh fd it alone owns.
-    let produce_done_fd = unsafe {
-        OwnedFd::from_raw_fd(
-            produce_done
-                .export_opaque_fd()
-                .expect("the produce_done timeline's fd"),
-        )
-    };
-    let imported_produce_done =
-        ConsumerVulkanTimelineSemaphore::from_imported_owned_fd(consumer_device, produce_done_fd)
-            .expect("the timeline imports onto the encode device");
+    let produce_done_handle = produce_done
+        .export_opaque_handle()
+        .expect("the produce_done timeline's opaque handle");
+    let imported_produce_done = ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle(
+        consumer_device,
+        produce_done_handle,
+    )
+    .expect("the timeline imports onto the encode device");
     Some(AnEngineTextureOnTheEncodeDevice {
         encoder: h264_encoder_on(&encode_device, SIDE),
         imports: Some(ImportsOfTheEngineTexture {
@@ -507,7 +499,7 @@ fn an_engine_texture_made_for(
     format: TextureFormat,
     usage: TextureUsages,
 ) -> (HostVulkanTexture, Arc<ConsumerVulkanTexture>) {
-    let exported = HostVulkanTexture::new_opaque_fd_export(
+    let exported = HostVulkanTexture::new_exported_as_an_opaque_handle(
         &on_the_device.host_device,
         &TextureDescriptor::new(SIDE, SIDE, format).with_usage(usage),
     )

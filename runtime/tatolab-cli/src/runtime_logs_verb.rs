@@ -308,6 +308,7 @@ pub(crate) fn print_project_log_records_read_from_the_runtime(
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
+    use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
     use clap::Parser;
 
@@ -487,7 +488,7 @@ mod tests {
     fn the_project_is_the_canonical_dir_else_the_working_directory() {
         let working_directory = tempfile::tempdir().unwrap();
         std::fs::create_dir(working_directory.path().join("desk")).unwrap();
-        let canonical_working_directory = working_directory.path().canonicalize().unwrap();
+        let canonical_working_directory = resolve_every_link_in(working_directory.path()).unwrap();
 
         assert_eq!(
             the_project_directory_a_verb_names(working_directory.path(), None).unwrap(),

@@ -53,7 +53,7 @@ impl<D: VulkanRhiDevice> CudaSurfaceAdapter<D> {
     /// registration time so the cdylib's later
     /// `cudaExternalMemoryGetMappedMipmappedArray` call doesn't trip on
     /// `CUDA_ERROR_INVALID_VALUE` for an unmappable format. The
-    /// host-side allocator (`HostVulkanTexture::new_opaque_fd_export`)
+    /// host-side allocator (`HostVulkanTexture::new_exported_as_an_opaque_handle`)
     /// enforces the same check at construction; the adapter's check is
     /// defense in depth and produces a typed
     /// [`AdapterError::BackendRejected`] with a usage-correction hint
@@ -120,7 +120,7 @@ impl<D: VulkanRhiDevice> CudaSurfaceAdapter<D> {
     /// Power-user accessor: the registered pixel-buffer Arc for a
     /// buffer-flavored surface. Used by the carve-out test in
     /// the carve-out tests to call
-    /// `export_opaque_fd_memory()` on the underlying buffer; future
+    /// `export_opaque_handle_to_memory()` on the underlying buffer; future
     /// cdylib work will route this through the surface-share service
     /// instead. Returns `None` when the surface isn't registered OR
     /// when the surface was registered with an image-flavored
@@ -156,7 +156,7 @@ impl<D: VulkanRhiDevice> CudaSurfaceAdapter<D> {
 
     /// Power-user accessor: the registered `produce_done` timeline Arc
     /// for a surface (either flavor). Used by the carve-out test to call
-    /// `export_opaque_fd()` on the underlying timeline; cdylib work
+    /// `export_opaque_handle()` on the underlying timeline; cdylib work
     /// routes this through the surface-share service.
     pub fn surface_produce_done(
         &self,

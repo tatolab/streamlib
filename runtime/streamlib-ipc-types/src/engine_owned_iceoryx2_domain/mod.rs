@@ -52,9 +52,14 @@ pub fn iceoryx2_config_for_domain(
     if root_and_prefix_bytes > ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES {
         return Err(Iceoryx2DomainRefusal::Configuration(format!(
             "the iceoryx2 domain root {} with prefix {prefix} takes {root_and_prefix_bytes} bytes, \
-             past the {ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES}-byte budget a Unix socket \
-             path leaves them; set XDG_RUNTIME_DIR to a shorter directory",
-            domain_root.display()
+             past the {ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES}-byte budget a socket path \
+             leaves them; {}",
+            domain_root.display(),
+            if cfg!(windows) {
+                "this user's %LOCALAPPDATA% folder needs a shorter path"
+            } else {
+                "set XDG_RUNTIME_DIR to a shorter directory"
+            }
         )));
     }
 

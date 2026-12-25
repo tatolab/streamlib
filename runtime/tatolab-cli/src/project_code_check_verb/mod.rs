@@ -5,6 +5,7 @@
 //! each finding printed at its place.
 
 use std::path::{Component, Path, PathBuf};
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ControlOperationRefusalOnTheWire, ProjectCodeCheckFinding, ProjectCodeCheckResult,
@@ -109,9 +110,7 @@ fn the_path_in_the_project(
     path: &Path,
 ) -> Result<String, TatolabCommandFailure> {
     let joined = caller_working_directory.join(path);
-    let resolved = joined
-        .canonicalize()
-        .unwrap_or_else(|_| lexically_normal(&joined));
+    let resolved = resolve_every_link_in(&joined).unwrap_or_else(|_| lexically_normal(&joined));
     let inside = resolved.strip_prefix(project_directory).map_err(|_| {
         as_not_fully_checked(TatolabCommandFailure::refused(format!(
             "{} is outside the project {}",

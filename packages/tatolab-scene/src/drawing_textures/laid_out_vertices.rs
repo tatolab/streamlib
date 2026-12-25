@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use openusd::gf::{Range3d, Vec3d};
 
-use super::{DrawnGridKind, FLOATS_PER_CORNER, corner_count, faces_drawn};
+use super::{DrawnGridKind, FLOATS_PER_CORNER, Texel, corner_count, faces_drawn};
 use crate::scene_drawing::{DrawnMesh, SceneDrawing, UpAxis};
 
 /// What a drawing's vertices are laid out from beyond the corners of its stage's geometry: the
@@ -187,4 +187,13 @@ fn lay_out_corners(
         }
     }
     local_bounds
+}
+
+/// How wide `bounds` is along each axis, in the texel's first three floats: 0 where it is empty.
+pub(super) fn extents_texel(bounds: &Range3d) -> Texel {
+    if bounds.is_empty() {
+        return [0.0; 4];
+    }
+    let (min, max) = (bounds.min(), bounds.max());
+    [max.x - min.x, max.y - min.y, max.z - min.z, 0.0].map(|extent| extent as f32)
 }

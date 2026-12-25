@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Exporting a Linux texture as a DMA-BUF or OPAQUE_FD, its plane layout, and importing a DMA-BUF.
+//! Exporting a Linux texture as a DMA-BUF, its plane layout, and importing a DMA-BUF.
 
 use std::sync::{Arc, OnceLock};
 
@@ -82,7 +82,7 @@ impl HostVulkanTexture {
     /// and shows black.
     pub fn is_a_dma_buf_image_with_a_tiled_drm_format_modifier(&self) -> bool {
         const DRM_FORMAT_MOD_LINEAR: u64 = 0;
-        !self.is_opaque_fd_export
+        !self.is_exported_as_an_opaque_handle()
             && self.vk_image_meta.vk_image_tiling == vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT
             && self.chosen_drm_format_modifier != DRM_FORMAT_MOD_LINEAR
     }
@@ -147,99 +147,6 @@ impl HostVulkanTexture {
         Ok(planes)
     }
 
-    /// True iff this texture was allocated via
-    /// [`Self::new_opaque_fd_export`]. Gates the OPAQUE_FD export
-    /// accessor.
-    pub fn is_opaque_fd_export(&self) -> bool {
-        self.is_opaque_fd_export
-    }
-
-    /// Allocation size in bytes from VMA, used to thread the
-    /// `allocation_size` argument across to
-    /// [`streamlib_consumer_rhi::ConsumerVulkanTexture::from_opaque_fd`]
-    /// on the consumer side. Returns 0 for placeholders / imported
-    /// images (where the allocation lives on the foreign side).
-    pub fn vma_allocation_size(&self) -> vk::DeviceSize {
-        let Some(allocation) = self.allocation.as_ref() else {
-            return 0;
-        };
-        let Some(vk_dev) = self.vulkan_device.as_ref() else {
-            return 0;
-        };
-        vk_dev.allocator().get_allocation_info(*allocation).size as vk::DeviceSize
-    }
-
-    /// Memory type index (`vmaGetAllocationInfo().memoryType`) of this
-    /// texture's allocation — what a conforming consumer-side
-    /// `vkAllocateMemory(VkImportMemoryFdInfoKHR)` must state. `None` for
-    /// placeholders / imported images (where the allocation lives on the
-    /// foreign side); never defaulted, because every index including `0`
-    /// is a real value.
-    pub fn vma_allocation_memory_type_index(&self) -> Option<u32> {
-        let allocation = self.allocation.as_ref()?;
-        let vk_dev = self.vulkan_device.as_ref()?;
-        Some(
-            vk_dev
-                .allocator()
-                .get_allocation_info(*allocation)
-                .memoryType,
-        )
-    }
-
-    /// The owning device's `VkPhysicalDeviceIDProperties::deviceUUID` —
-    /// the device-binding contract for an OPAQUE_FD export (importing on
-    /// the wrong GPU of a multi-GPU rig corrupts silently). Sourced from
-    /// this texture's own `HostVulkanDevice`, never the current
-    /// `GpuContext`'s, per the buffer-export precedent. `None` for
-    /// placeholders / imported images with no stored device.
-    pub fn exporting_physical_device_uuid(&self) -> Option<[u8; 16]> {
-        Some(self.vulkan_device.as_ref()?.physical_device_uuid())
-    }
-
-    /// Export the texture's OPAQUE_FD memory as a file descriptor.
-    ///
-    /// Only valid for textures created via [`Self::new_opaque_fd_export`];
-    /// returns `Err` for DMA-BUF-flavored allocations (call
-    /// [`Self::export_dma_buf_fd`] instead). Each call returns a fresh
-    /// kernel fd (the driver dups internally) — the caller owns it and
-    /// is responsible for closing it (or for transferring ownership via
-    /// SCM_RIGHTS / `cudaImportExternalMemory`, both of which `dup`
-    /// again on receipt).
-    ///
-    /// Mirrors `HostVulkanBuffer::export_opaque_fd_memory` for images.
-    pub fn export_opaque_fd_memory(&self) -> Result<std::os::unix::io::RawFd> {
-        if !self.is_opaque_fd_export {
-            return Err(Error::GpuError(
-                "HostVulkanTexture::export_opaque_fd_memory: texture was not created \
-                 with `new_opaque_fd_export`; the underlying memory carries DMA_BUF_EXT \
-                 (or no) export flags and OPAQUE_FD export will fail at the driver"
-                    .into(),
-            ));
-        }
-        let vk_dev = self.vulkan_device.as_ref().ok_or_else(|| {
-            Error::GpuError(
-                "HostVulkanTexture::export_opaque_fd_memory: no HostVulkanDevice stored".into(),
-            )
-        })?;
-        let allocation = self.allocation.as_ref().ok_or_else(|| {
-            Error::GpuError(
-                "HostVulkanTexture::export_opaque_fd_memory: texture has no VMA allocation".into(),
-            )
-        })?;
-        let alloc_info = vk_dev.allocator().get_allocation_info(*allocation);
-        let memory = alloc_info.deviceMemory;
-
-        let get_fd_info = vk::MemoryGetFdInfoKHR::builder()
-            .memory(memory)
-            .handle_type(vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD)
-            .build();
-
-        use vulkanalia::vk::KhrExternalMemoryFdExtensionDeviceCommands;
-        let fd = unsafe { vk_dev.device().get_memory_fd_khr(&get_fd_info) }
-            .map_err(|e| Error::GpuError(format!("Failed to export OPAQUE_FD memory fd: {e}")))?;
-        Ok(fd)
-    }
-
     /// Export the texture's memory as a DMA-BUF file descriptor.
     ///
     /// Each call returns a fresh kernel fd (the driver dups internally) —
@@ -255,7 +162,7 @@ impl HostVulkanTexture {
         let vk_dev = self.vulkan_device.as_ref().ok_or_else(|| {
             Error::GpuError("Cannot export DMA-BUF: no HostVulkanDevice stored".into())
         })?;
-        if self.imported_memory.is_none() && self.is_opaque_fd_export {
+        if self.imported_memory.is_none() && self.is_exported_as_an_opaque_handle() {
             return Err(Error::NotSupported(format!(
                 "HostVulkanTexture::export_dma_buf_fd: this texture's memory on {} is an \
                  OPAQUE_FD allocation, which exports no DMA-BUF",
@@ -419,7 +326,7 @@ impl HostVulkanTexture {
             cached_level_views: Box::new([]),
             mip_level_count: 1,
             shape: crate::core::rhi::TextureShape::Flat,
-            is_opaque_fd_export: false,
+            opaque_handle_kept_between_exports: None,
             chosen_drm_format_modifier: drm_format_modifier,
             width,
             height,
@@ -511,7 +418,7 @@ impl HostVulkanTexture {
             cached_level_views: Box::new([]),
             mip_level_count: 1,
             shape: crate::core::rhi::TextureShape::Flat,
-            is_opaque_fd_export: false,
+            opaque_handle_kept_between_exports: None,
             chosen_drm_format_modifier: 0,
             width,
             height,

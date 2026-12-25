@@ -11,7 +11,6 @@ use super::*;
 /// One node holding every frame its output pool may grow to, and every
 /// one-off of a shape it may hold, refuses only itself: a second node's
 /// pooled frame and one-off of the same shape are both served.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 #[allow(
     clippy::disallowed_macros,
@@ -93,7 +92,6 @@ fn one_nodes_held_frames_never_refuse_another_nodes_frames_of_the_same_shape() {
 /// must allocate; they are released only after every answer is in, so an
 /// acquire that waited on them would miss its answer's deadline rather than
 /// be rescued.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 #[allow(
     clippy::disallowed_macros,
@@ -284,7 +282,6 @@ fn an_acquisition_at_the_budget_refuses_at_once_and_never_waits() {
 
 /// A one-off's count goes back to its node when the helper releases it, and
 /// every count it holds goes back at teardown.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -350,7 +347,6 @@ fn a_released_or_torn_down_one_off_hands_its_count_back_to_its_node() {
 
 /// A torn-down helper's one-off textures are freed as soon as nothing holds
 /// them, without waiting out the idle window an explicit release waits.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -472,7 +468,6 @@ fn a_render_target_image_is_held_and_counted_under_its_shape_until_the_helper_re
 /// Releasing a one-off pixel buffer evicts the lookup its check-in id cached
 /// and leaves its slot's published frame cached: on macOS the one-off's id is
 /// that published frame's, which the pool alone retires.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -676,7 +671,6 @@ fn the_textures_a_frame_program_copies_into_are_refused_by_name_past_a_limit_of_
 /// node output pool is refused by name, as such a texture is the node's own.
 ///
 /// Red with the request's flag unread: the texture is counted as any one-off.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -775,7 +769,6 @@ fn an_acquire_of_a_texture_a_frame_program_copies_into_is_counted_under_its_own_
 
 /// A one-off 64x32 `rgba8_unorm` `texture_binding` texture request, the
 /// shape the per-node count tests acquire.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn a_one_off_64x32_rgba8_unorm_texture_request()
 -> crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateRequest {
     use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateRequest;
@@ -800,7 +793,6 @@ fn a_one_off_64x32_rgba8_unorm_texture_request()
 
 /// The shape a one-off 64x32 `rgba8_unorm` `texture_binding` texture is
 /// counted under, the wire's implied copy bits included.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn the_64x32_rgba8_unorm_one_off_texture_shape() -> super::super::OneOffAcquisitionShape {
     super::super::OneOffAcquisitionShape::Texture {
         width: 64,
@@ -815,7 +807,6 @@ fn the_64x32_rgba8_unorm_one_off_texture_shape() -> super::super::OneOffAcquisit
 
 /// Acquire a one-off 64x32 `rgba8_unorm` texture over the real escalate op,
 /// answering its handle id or the refusal.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn acquire_a_one_off_64x32_rgba8_unorm_texture_over_the_escalate_op(
     sandbox: &crate::core::context::GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -829,7 +820,6 @@ fn acquire_a_one_off_64x32_rgba8_unorm_texture_over_the_escalate_op(
 }
 
 /// Run every release a helper's teardown owes, as its bridge's drop does.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn release_everything_the_helpers_teardown_owes(
     sandbox: &crate::core::context::GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,

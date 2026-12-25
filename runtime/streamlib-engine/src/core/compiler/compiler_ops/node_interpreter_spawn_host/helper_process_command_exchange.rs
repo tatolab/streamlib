@@ -8,7 +8,9 @@ use crate::core::compiler::compiler_ops::subprocess_bridge::{
     LifecycleCommandAnsweredByAReply, LifecycleCommandFields, LifecycleCommandSent,
     SubprocessBridge,
 };
+use crate::core::context::ProjectBeat;
 use crate::core::error::{Error, Result};
+use crate::core::execution::continuous_schedule::ContinuousPace;
 
 use super::{
     FUNCTION_NODE_CALL_WATCHDOG_FLOOR, FUNCTION_NODE_CALL_WATCHDOG_FRAME_INTERVALS,
@@ -102,7 +104,7 @@ impl NodeInterpreterSpawnHost {
     }
 
     /// The frame interval the helper times each function-node call against: the
-    /// pool's own interval, since a node too slow to keep the pool's pace holds
+    /// pool's own interval, or a tick of the default beat for the one that runs on the beat, since a node too slow to keep the pool's pace holds
     /// back every island the pool carries; `None` for any other helper.
     pub(super) fn frame_interval_its_helper_times_function_node_calls_against(
         &self,
@@ -110,10 +112,14 @@ impl NodeInterpreterSpawnHost {
         if self.node_class_import_path != FUNCTION_NODE_POOL_NODE_TYPE {
             return None;
         }
-        self.link_wiring
-            .far_side_process_execution()
-            .interval_ms()
-            .filter(|interval_ms| *interval_ms > 0)
-            .map(|interval_ms| Duration::from_millis(interval_ms as u64))
+        let pace = ContinuousPace::of(
+            self.link_wiring
+                .far_side_process_execution()
+                .interval_ms()?,
+            ProjectBeat::DEFAULT,
+        );
+        u64::try_from(pace.period_ns())
+            .ok()
+            .map(Duration::from_nanos)
     }
 }

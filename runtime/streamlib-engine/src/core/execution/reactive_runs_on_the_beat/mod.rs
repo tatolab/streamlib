@@ -48,7 +48,7 @@ use crate::core::context::{
 };
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// How many ticks of the beat a node waits on a beat inbound link that has
 /// brought nothing newer before it runs without it: long enough for an
@@ -193,6 +193,11 @@ pub(crate) struct BeatTicksTheLiveLinksBrought {
 }
 
 impl BeatTicksTheLiveLinksBrought {
+    /// Whether every live link brought tick `tick` or a later one.
+    pub(crate) fn every_live_link_reached(self, tick: i64) -> bool {
+        self.every_live_link_brought.newest >= tick
+    }
+
     fn joined(self, other: Self) -> Self {
         Self {
             every_live_link_brought: self

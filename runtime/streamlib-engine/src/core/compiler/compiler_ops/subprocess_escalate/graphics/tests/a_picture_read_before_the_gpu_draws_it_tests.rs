@@ -19,7 +19,7 @@ use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
 use crate::core::rhi::TextureDescriptor;
 use crate::host_rhi::HostTextureExt as _;
-use crate::vulkan::rhi::opaque_fd_consumer_readback_test_fixture::ReadbackSharedWithConsumer;
+use crate::vulkan::rhi::opaque_handle_consumer_readback_test_fixture::ReadbackSharedWithConsumer;
 use crate::vulkan::rhi::{HostVulkanDevice, HostVulkanTimelineSemaphore, VulkanTextureLike as _};
 
 const SIDE: u32 = 64;
@@ -47,10 +47,10 @@ impl PictureReadOnAnotherDevice {
             .expect("a consumer device on the host's GPU"),
         );
         let exported = texture.vulkan_inner();
-        let imported = ConsumerVulkanTexture::from_opaque_fd(
+        let imported = ConsumerVulkanTexture::from_opaque_handle(
             &consumer_device,
             exported
-                .export_opaque_fd_memory()
+                .export_opaque_handle_to_memory()
                 .expect("the picture's OPAQUE_FD"),
             SIDE,
             SIDE,
@@ -108,7 +108,7 @@ fn another_device_reading_a_picture_as_its_batch_returns_sees_the_frame_the_batc
     let picture = sandbox
         .host_inner()
         .device()
-        .create_texture_opaque_fd_export(&descriptor)
+        .create_texture_exported_as_an_opaque_handle(&descriptor)
         .expect("an OPAQUE_FD render target");
     sandbox
         .escalate(|full| {
@@ -224,7 +224,7 @@ fn another_device_reading_a_picture_handed_off_at_its_submit_waits_on_its_comple
     let picture = sandbox
         .host_inner()
         .device()
-        .create_texture_opaque_fd_export(&descriptor)
+        .create_texture_exported_as_an_opaque_handle(&descriptor)
         .expect("an OPAQUE_FD render target");
     let produce_done = host_device.supports_semaphore_export().then(|| {
         Arc::new(
@@ -250,10 +250,10 @@ fn another_device_reading_a_picture_handed_off_at_its_submit_waits_on_its_comple
         .expect("the picture registers");
     let reader = PictureReadOnAnotherDevice::importing(&host_device, &picture);
     let produce_done_on_the_reader = produce_done.as_ref().map(|produce_done| {
-        ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd(
+        ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle(
             &reader.consumer_device,
             produce_done
-                .export_opaque_fd()
+                .export_opaque_handle()
                 .expect("the produce_done timeline's OPAQUE_FD"),
         )
         .expect("the produce_done timeline imports onto the consumer")

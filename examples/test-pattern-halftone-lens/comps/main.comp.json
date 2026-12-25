@@ -20,6 +20,16 @@
         "node": "cc82bb1b-e53b-43c4-938b-60be47f48da1",
         "port": "video_from_upstream"
       }
+    },
+    {
+      "source": {
+        "node": "777c0dab-ae92-4df3-9d8f-bb1c4d4e98b6",
+        "port": "video"
+      },
+      "target": {
+        "node": "b3b5f1d0-6d0e-4b0c-9c5e-2f6a1f0d7a42",
+        "port": "picture"
+      }
     }
   ],
   "nodes": [
@@ -37,6 +47,11 @@
       "id": "cc82bb1b-e53b-43c4-938b-60be47f48da1",
       "name": "brightnessmeter",
       "type": "nodes.brightness_meter:BrightnessMeter"
+    },
+    {
+      "id": "b3b5f1d0-6d0e-4b0c-9c5e-2f6a1f0d7a42",
+      "name": "wideblur",
+      "type": "nodes.wide_blur:WideBlur"
     }
   ]
 }
