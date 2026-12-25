@@ -30,8 +30,9 @@ from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 SHARPENED_LIGHT_BINDING = "light_to_sharpen"
 SHARPENED_VIDEO_BINDING = "video_not_sharpened"
 
-#: How far the sharpening goes, from 0, none, to 1, as far as it can without ringing.
-SHARPNESS = 0.8
+#: How far the sharpening goes, from 0, none, to 1, as far as it can without ringing. Here a
+#: chess set of stone and brass holds as much fine detail as its path-traced reference.
+SHARPNESS = 0.6
 
 #: The most a pixel is brightened to, in how many times the brightest light at and beside it.
 MOST_BRIGHTENED = 1.25
