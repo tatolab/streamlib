@@ -791,7 +791,7 @@ pub(super) fn is_of_another_rate(
             WhatTheTickCounts::TheProjectsBeat
             | WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs
             | WhatTheTickCounts::TheProjectsBeatDrivenByDeviceFrames
-            | WhatTheTickCounts::TheProjectsBeatOnItsTimerWhileItNamesASource => {
+            | WhatTheTickCounts::TheProjectsBeatOnItsTimerReadUpToTheTick => {
                 written.tick != Some(run.index) && !written.follows_the_tick_before
             }
         },

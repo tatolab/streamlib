@@ -9,6 +9,11 @@
 //! barrier every continuous node runs once each step, so a reactive node fed by
 //! any of them follows it: it runs once each step, in its wave.
 //!
+//! A continuous node on the beat runs on each tick on its own, so on a free clock it would race
+//! the function nodes feeding it, which run on the same tick. It is told the links that bring
+//! what they answer, and waits for the tick on those alone before it runs, for a part of a tick
+//! at most; behind the barrier the waves order the two.
+//!
 //! A node is told its beat inbound links, and it never waits on a link the
 //! graph no longer holds, so a rewiring told late changes one tick's run and
 //! never holds a node.
@@ -129,7 +134,44 @@ pub(super) fn beat_inbound_links_of_each_reactive_node(
         .collect()
 }
 
+/// The links of each node in `node_ids_on_the_beat` that bring what a function node answers on
+/// each tick, which the node waits for before it runs on that tick: from a helper itself on the
+/// beat, and closing no cycle, since the two ends of one would each wait on the other.
+pub(super) fn links_each_node_on_the_beat_waits_on(
+    node_ids_on_the_beat: &BTreeSet<String>,
+    links: &[OneLinkOfTheGraph],
+) -> BTreeMap<String, Vec<String>> {
+    let component_of_each_node =
+        strongly_connected_component_of_each_node(links.iter().map(OneLinkOfTheGraph::ends));
+    node_ids_on_the_beat
+        .iter()
+        .map(|node_id| {
+            let link_ids_waited_on = links
+                .iter()
+                .filter(|link| {
+                    let (source, destination) = link.ends();
+                    link.carries_what_a_function_node_answers
+                        && destination == node_id
+                        && node_ids_on_the_beat.contains(source)
+                        && component_of_each_node.get(source)
+                            != component_of_each_node.get(destination)
+                })
+                .map(|link| link.link_id.clone())
+                .collect();
+            (node_id.clone(), link_ids_waited_on)
+        })
+        .collect()
+}
+
 impl TheBarriersNodesByHowTheyRun<'_> {
+    /// The links each of its nodes on the beat waits on before it runs on a tick, among `links`.
+    pub(super) fn links_each_node_on_the_beat_waits_on(
+        &self,
+        links: &[OneLinkOfTheGraph],
+    ) -> BTreeMap<String, Vec<String>> {
+        links_each_node_on_the_beat_waits_on(&self.roots_of_the_beat, links)
+    }
+
     /// The beat inbound links of each of its reactive nodes among `links`.
     pub(super) fn beat_inbound_links_of_each_reactive_node(
         &self,
