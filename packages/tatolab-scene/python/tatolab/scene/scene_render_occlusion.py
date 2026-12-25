@@ -413,6 +413,7 @@ class AmbientOcclusion:
                 OWN_OCCLUSION_BEFORE_SLANG,
                 OWN_OCCLUSION_AFTER_SLANG,
                 kernel_arguments,
+                frozenset({NEARNESS_BINDING, NORMALS_BINDING}),
             ),
             project_directory,
         )

@@ -113,6 +113,14 @@ def test_one_that_does_not_compile_is_named_with_why_and_the_built_in_shadows_dr
     ]
     assert len(project.render.writes) == 3
 
+    project.file.write_text("Sampler2D noise;\n" + A_SHADER)
+    project.each_frame(project.ctx)
+    own = project.asked_for[1].build()
+    own.binding_names = [*own.binding_names, "noise"]
+    project.each_frame(project.ctx)
+    assert project.said[-1].endswith("shadow.slang reads noise, which Scene Render does not hand it")
+    assert own.draws == []
+
     project.file.write_text("float light() { return 1.0; }")
     project.each_frame(project.ctx)
     assert f"holds no function `{OWN_SHADOW_SIGNATURE}`" in project.said[-1]
@@ -190,14 +198,14 @@ def compiled(source: str, folder: Path) -> "subprocess.CompletedProcess[str]":
 
 @pytest.mark.parametrize("text", [A_SHADER, A_SHADER_READING_NOTHING])
 def test_a_shader_compiles_into_the_color_pass_with_the_shadow_atlas_still_bound(tmp_path: Path, text: str):
-    whole = compiled(own_shadows_part({}).fragment_of(text, "shaders/shadow.slang"), tmp_path)
+    whole = compiled(own_shadows_part({}, ()).fragment_of(text, "shaders/shadow.slang"), tmp_path)
     assert whole.returncode == 0, whole.stderr
     assert b"shadow_atlas" in (tmp_path / "own.spv").read_bytes(), "its sampler is refused where nothing reads it"
 
 
 def test_an_error_names_its_own_line(tmp_path: Path):
     broken = compiled(
-        own_shadows_part({}).fragment_of(A_SHADER.replace("point.position.xz", "point.place.xz"), "shaders/shadow.slang"),
+        own_shadows_part({}, ()).fragment_of(A_SHADER.replace("point.position.xz", "point.place.xz"), "shaders/shadow.slang"),
         tmp_path,
     )
     assert broken.returncode != 0
