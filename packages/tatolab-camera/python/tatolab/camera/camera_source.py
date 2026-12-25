@@ -9,8 +9,8 @@ buffer once through the module host table — a V4L2 driver buffer exported as a
 DMA-BUF on Linux, an AVFoundation IOSurface on macOS — and per frame converts
 it on the GPU into a texture from the node's output pool, with no CPU copy, and
 publishes an Image frame in its slot. On Windows, Media Foundation decodes each
-frame into ordinary memory, which is uploaded into that texture. Python runs only when an input changes, never at frame
-cadence.
+frame into ordinary memory, which is uploaded into that texture. Python runs
+only when an input changes, never at frame cadence.
 """
 
 from __future__ import annotations
@@ -85,7 +85,8 @@ def CameraSource(
             Description(
                 "A camera as the runtime's `list_video_capture_devices` lists it: a V4L2 node "
                 "such as `/dev/video0` on Linux, an AVFoundation camera's unique ID on macOS, a "
-                "camera's symbolic link on Windows. Unset or empty: the first camera found, on macOS the built-in one first."
+                "camera's symbolic link on Windows. Unset or empty: the first camera found, on "
+                "macOS the built-in one first."
             ),
         ]
     ] = Input(None),

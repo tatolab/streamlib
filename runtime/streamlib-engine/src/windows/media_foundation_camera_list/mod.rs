@@ -12,7 +12,7 @@ use windows::Win32::Media::MediaFoundation::{
     MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID,
     MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK, MF_VERSION, MFSTARTUP_LITE,
 };
-use windows::Win32::System::Com::{CoIncrementMTAUsage, CoTaskMemFree};
+use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
@@ -24,6 +24,7 @@ use crate::core::context::{
     VideoCaptureDevice, VideoCaptureStream, VideoDeviceBackend, VideoDeviceStreamRequest,
 };
 use crate::core::{Error, Result};
+use crate::windows::com::{keep_the_multithreaded_apartment_for_the_process, text_taken_from_com};
 
 /// A backend that lists the cameras Windows has and opens none.
 pub(crate) struct MediaFoundationCameraList;
@@ -96,11 +97,9 @@ impl StartedMediaFoundation {
                 },
             )
         };
-        // SAFETY: no arguments to keep alive. The cookie is let go on purpose: it keeps the
-        // process's multithreaded apartment for as long as the process runs.
-        unsafe { CoIncrementMTAUsage() }
+        keep_the_multithreaded_apartment_for_the_process()
             // SAFETY: as documented, once for the process.
-            .and_then(|_cookie| unsafe { startup(MF_VERSION, MFSTARTUP_LITE) }.ok())
+            .and_then(|()| unsafe { startup(MF_VERSION, MFSTARTUP_LITE) }.ok())
             .map_err(|refusal| format!("Media Foundation did not start: {refusal}"))?;
         Ok(started)
     }
@@ -154,14 +153,12 @@ fn video_capture_device_of(activate: &IMFActivate) -> Option<VideoCaptureDevice>
 fn string_attribute(activate: &IMFActivate, key: &GUID) -> Option<String> {
     let mut text = PWSTR::null();
     let mut length = 0;
-    // SAFETY: the slots outlive the call; the string is read before it is freed, once.
+    // SAFETY: the slots outlive the call, which allocates the string this takes.
     unsafe {
         activate
             .GetAllocatedString(key, &mut text, &mut length)
             .ok()?;
-        let read = text.to_string().ok();
-        CoTaskMemFree(Some(text.0.cast()));
-        read
+        text_taken_from_com(text)
     }
 }
 

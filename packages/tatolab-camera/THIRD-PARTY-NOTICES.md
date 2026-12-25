@@ -23,7 +23,7 @@ not reproduced below.
 
 ## Overview
 
-- **MIT License** — 83 crates
+- **MIT License** — 90 crates
 - **Apache License 2.0** — 2 crates
 - **BSD 3-Clause "New" or "Revised" License** — 1 crate
 - **ISC License** — 1 crate
@@ -647,7 +647,6 @@ Used by:
 - [bitflags 2.13.2](https://github.com/bitflags/bitflags)
 - [glob 0.3.4](https://github.com/rust-lang/glob)
 - [log 0.4.35](https://github.com/rust-lang/log)
-- [num-traits 0.2.19](https://github.com/rust-num/num-traits)
 - [regex-automata 0.4.18](https://github.com/rust-lang/regex)
 - [regex-syntax 0.8.11](https://github.com/rust-lang/regex)
 - [regex 1.13.1](https://github.com/rust-lang/regex)
@@ -815,41 +814,6 @@ THE SOFTWARE.
 
 Used by:
 
-- [autocfg 1.5.1](https://github.com/cuviper/autocfg)
-
-````text
-Copyright (c) 2018 Josh Stone
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-````
-
-### MIT License
-
-Used by:
-
 - [tracing-attributes 0.1.31](https://github.com/tokio-rs/tracing)
 - [tracing-core 0.1.36](https://github.com/tokio-rs/tracing)
 - [tracing 0.1.44](https://github.com/tokio-rs/tracing)
@@ -962,37 +926,6 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- [rmp 0.8.15](https://github.com/3Hren/msgpack-rust)
-
-````text
-MIT License
-
-Copyright (c) 2017 Evgeny Safronov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-````
-
-### MIT License
-
-Used by:
-
 - [v4l 0.14.0](https://github.com/raymanfx/libv4l-rs)
 
 ````text
@@ -1032,10 +965,20 @@ Used by:
 - [objc2-quartz-core 0.3.2](https://github.com/madsmtm/objc2)
 - [objc2 0.6.5](https://github.com/madsmtm/objc2)
 - v4l2-sys-mit 0.3.0
+- [windows-collections 0.3.2](https://github.com/microsoft/windows-rs)
+- [windows-core 0.62.2](https://github.com/microsoft/windows-rs)
+- [windows-future 0.3.2](https://github.com/microsoft/windows-rs)
+- [windows-implement 0.60.2](https://github.com/microsoft/windows-rs)
+- [windows-interface 0.59.3](https://github.com/microsoft/windows-rs)
 - [windows-link 0.2.1](https://github.com/microsoft/windows-rs)
+- [windows-numerics 0.3.1](https://github.com/microsoft/windows-rs)
+- [windows-result 0.4.1](https://github.com/microsoft/windows-rs)
+- [windows-strings 0.5.1](https://github.com/microsoft/windows-rs)
 - [windows-sys 0.59.0](https://github.com/microsoft/windows-rs)
 - [windows-sys 0.61.2](https://github.com/microsoft/windows-rs)
 - [windows-targets 0.52.6](https://github.com/microsoft/windows-rs)
+- [windows-threading 0.2.1](https://github.com/microsoft/windows-rs)
+- [windows 0.62.2](https://github.com/microsoft/windows-rs)
 - [windows_aarch64_gnullvm 0.52.6](https://github.com/microsoft/windows-rs)
 - [windows_aarch64_msvc 0.52.6](https://github.com/microsoft/windows-rs)
 - [windows_i686_gnu 0.52.6](https://github.com/microsoft/windows-rs)
@@ -1294,4 +1237,3 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
 ````
-

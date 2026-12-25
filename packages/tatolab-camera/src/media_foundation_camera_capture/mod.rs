@@ -22,14 +22,14 @@ use tatolab_module_sdk::{
     ModuleHostWhyTheDeviceRefused,
 };
 use windows::Win32::Media::MediaFoundation::{
-    IMF2DBuffer, IMFMediaBuffer, IMFMediaSource, IMFMediaType, IMFSample, IMFSourceReader,
+    IMF2DBuffer2, IMFMediaBuffer, IMFMediaSource, IMFMediaType, IMFSample, IMFSourceReader,
     IMFSourceReaderEx, MF_E_NO_MORE_TYPES, MF_LOW_LATENCY, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE,
     MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
     MF_MT_TRANSFER_FUNCTION, MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_VIDEO_PRIMARIES, MF_MT_YUV_MATRIX,
     MF_SOURCE_READER_ALL_STREAMS, MF_SOURCE_READER_ASYNC_CALLBACK,
     MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
     MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM,
-    MF_SOURCE_READERF_ERROR, MFMediaType_Video, MFNominalRange_0_255,
+    MF_SOURCE_READERF_ERROR, MF2DBuffer_LockFlags_Read, MFMediaType_Video, MFNominalRange_0_255,
     MFSampleExtension_DeviceTimestamp, MFVideoFormat_I420, MFVideoFormat_IYUV, MFVideoFormat_MJPG,
     MFVideoFormat_NV12, MFVideoFormat_RGB24, MFVideoFormat_RGB32, MFVideoFormat_UYVY,
     MFVideoFormat_YUY2, MFVideoFormat_YV12, MFVideoInterlace_Progressive,
@@ -57,9 +57,7 @@ use crate::media_foundation_color_description::MediaTypeColorAttributes;
 use crate::native_camera_format_choice::{
     NativeCameraFormat, NativeCameraPixelLayout, best_native_format_within,
 };
-use crate::opaque_rgba_from_captured_bgrx::{
-    start_of_the_row_from_the_top, write_a_bgrx_row_as_opaque_rgba,
-};
+use crate::opaque_rgba_from_captured_bgrx::CapturedBgrxRows;
 use crate::place_in_the_cameras_sequence::PlaceInTheCamerasSequence;
 
 /// How long one wait for a frame lasts before the capture thread looks at its stop flags again.
@@ -536,79 +534,73 @@ fn copy_as_opaque_rgba(
     layout: DecodedFrameLayout,
     opaque_rgba_pixels: &mut Vec<u8>,
 ) -> Result<(), String> {
-    let refused = |refusal: windows::core::Error| format!("a frame could not be read: {refusal}");
-    // SAFETY: a live sample.
-    let buffer = unsafe {
-        if sample.GetBufferCount().map_err(refused)? == 1 {
-            sample.GetBufferByIndex(0)
-        } else {
-            sample.ConvertToContiguousBuffer()
-        }
-    }
-    .map_err(refused)?;
     let row_bytes = layout.width as usize * 4;
     opaque_rgba_pixels.resize(row_bytes * layout.height as usize, 0);
-    let rows = opaque_rgba_pixels.chunks_exact_mut(row_bytes.max(1));
-    match buffer.cast::<IMF2DBuffer>() {
-        Ok(rows_with_their_own_stride) => {
-            copy_rows_of_a_2d_buffer(&rows_with_their_own_stride, row_bytes, rows).map_err(refused)
-        }
-        Err(_) => copy_rows_of_a_flat_buffer(&buffer, layout, row_bytes, rows),
+    // SAFETY: a live sample.
+    let buffer = unsafe {
+        sample.GetBufferCount().and_then(|buffer_count| {
+            if buffer_count == 1 {
+                sample.GetBufferByIndex(0)
+            } else {
+                sample.ConvertToContiguousBuffer()
+            }
+        })
+    };
+    let copied = buffer.and_then(|buffer| {
+        while_its_rows_are_locked(&buffer, layout, |rows| {
+            rows.write_as_opaque_rgba(row_bytes, opaque_rgba_pixels)
+        })
+    });
+    match copied {
+        Ok(Some(())) => Ok(()),
+        Ok(None) => Err(format!(
+            "a frame is too short for {}x{} pixels",
+            layout.width, layout.height
+        )),
+        Err(refusal) => Err(format!("a frame could not be read: {refusal}")),
     }
 }
 
-fn copy_rows_of_a_2d_buffer<'rows>(
-    buffer: &IMF2DBuffer,
-    row_bytes: usize,
-    rows: impl Iterator<Item = &'rows mut [u8]>,
-) -> windows::core::Result<()> {
-    let mut top_row = std::ptr::null_mut();
-    let mut stride_bytes = 0;
-    // SAFETY: the slots outlive the call, and an unlock follows every lock.
-    unsafe { buffer.Lock2D(&mut top_row, &mut stride_bytes) }?;
-    for (row, rgba_row) in rows.enumerate() {
-        // SAFETY: a locked frame has a row of `row_bytes` at every stride from its top one.
-        let bgrx_row = unsafe {
-            std::slice::from_raw_parts(
-                top_row.offset(row as isize * stride_bytes as isize),
-                row_bytes,
-            )
-        };
-        write_a_bgrx_row_as_opaque_rgba(bgrx_row, rgba_row);
-    }
-    // SAFETY: locked above, and no row is read again.
-    unsafe { buffer.Unlock2D() }
-}
-
-fn copy_rows_of_a_flat_buffer<'rows>(
+/// What `read` makes of the rows of `buffer`, by the stride the buffer names, or by the default one
+/// of `layout` where it names none.
+fn while_its_rows_are_locked<Read>(
     buffer: &IMFMediaBuffer,
     layout: DecodedFrameLayout,
-    row_bytes: usize,
-    rows: impl Iterator<Item = &'rows mut [u8]>,
-) -> Result<(), String> {
-    let refused = |refusal: windows::core::Error| format!("a frame could not be read: {refusal}");
+    read: impl FnOnce(CapturedBgrxRows<'_>) -> Read,
+) -> windows::core::Result<Read> {
     let mut first_byte = std::ptr::null_mut();
     let mut byte_count = 0;
-    // SAFETY: the slots outlive the call, and an unlock follows every lock.
-    unsafe { buffer.Lock(&mut first_byte, None, Some(&mut byte_count)) }.map_err(refused)?;
-    // SAFETY: Windows locked `byte_count` bytes, read before the unlock alone.
-    let bytes = unsafe { std::slice::from_raw_parts(first_byte, byte_count as usize) };
-    let copied = (0..layout.height)
-        .zip(rows)
-        .try_for_each(|(row, rgba_row)| {
-            let bgrx_row =
-                start_of_the_row_from_the_top(row, layout.height, layout.default_stride_bytes)
-                    .and_then(|start| bytes.get(start..start.checked_add(row_bytes)?))
-                    .ok_or_else(|| {
-                        format!(
-                            "a frame of {byte_count} bytes is too short for {}x{} pixels",
-                            layout.width, layout.height
-                        )
-                    })?;
-            write_a_bgrx_row_as_opaque_rgba(bgrx_row, rgba_row);
-            Ok(())
+    let Ok(buffer_with_its_own_stride) = buffer.cast::<IMF2DBuffer2>() else {
+        // SAFETY: the slots outlive the calls, Windows locked the bytes, and none is read after the
+        // unlock.
+        return unsafe {
+            buffer.Lock(&mut first_byte, None, Some(&mut byte_count))?;
+            let read = read(CapturedBgrxRows::filling(
+                std::slice::from_raw_parts(first_byte, byte_count as usize),
+                layout.height,
+                layout.default_stride_bytes,
+            ));
+            buffer.Unlock()?;
+            Ok(read)
+        };
+    };
+    let mut top_row = std::ptr::null_mut();
+    let mut stride_bytes = 0;
+    // SAFETY: as above, and the top row lies in the bytes Windows locked.
+    unsafe {
+        buffer_with_its_own_stride.Lock2DSize(
+            MF2DBuffer_LockFlags_Read,
+            &mut top_row,
+            &mut stride_bytes,
+            &mut first_byte,
+            &mut byte_count,
+        )?;
+        let read = read(CapturedBgrxRows {
+            bytes: std::slice::from_raw_parts(first_byte, byte_count as usize),
+            top_row_start: top_row.addr().saturating_sub(first_byte.addr()),
+            stride_bytes,
         });
-    // SAFETY: locked above, and no byte is read again.
-    unsafe { buffer.Unlock() }.map_err(refused)?;
-    copied
+        buffer_with_its_own_stride.Unlock2D()?;
+        Ok(read)
+    }
 }

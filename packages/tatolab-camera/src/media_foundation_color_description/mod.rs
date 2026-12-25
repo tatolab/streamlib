@@ -9,16 +9,51 @@ use crate::captured_frame_color_description::{
     primaries_name_of_h273_code_point, transfer_name_of_h273_code_point,
 };
 
-/// H.273 `ColorPrimaries` code points by `MFVideoPrimaries` value, 0 where H.273 has none.
-const PRIMARIES_CODE_POINT_BY_MF_VALUE: [i32; 12] = [0, 0, 1, 4, 5, 6, 7, 22, 6, 9, 10, 11];
+/// The H.273 `ColorPrimaries` code point of an `MFVideoPrimaries` value.
+fn primaries_code_point(video_primaries: u32) -> Option<i32> {
+    Some(match video_primaries {
+        2 => 1,   // BT709
+        3 => 4,   // BT470_2_SysM
+        4 => 5,   // BT470_2_SysBG
+        5 => 6,   // SMPTE170M
+        6 => 7,   // SMPTE240M
+        7 => 22,  // EBU3213
+        8 => 6,   // SMPTE_C
+        9 => 9,   // BT2020
+        10 => 10, // XYZ
+        11 => 11, // DCI_P3
+        _ => return None,
+    })
+}
 
-/// H.273 `TransferCharacteristics` code points by `MFVideoTransferFunction` value, 0 where H.273
-/// has none.
-const TRANSFER_CODE_POINT_BY_MF_VALUE: [i32; 17] =
-    [0, 8, 0, 0, 4, 1, 7, 13, 5, 9, 10, 1, 14, 14, 0, 16, 18];
+/// The H.273 `TransferCharacteristics` code point of an `MFVideoTransferFunction` value.
+fn transfer_code_point(transfer_function: u32) -> Option<i32> {
+    Some(match transfer_function {
+        1 => 8,        // 10, linear
+        4 => 4,        // 22
+        5 | 11 => 1,   // 709 and 709_sym
+        6 => 7,        // 240M
+        7 => 13,       // sRGB
+        8 => 5,        // 28
+        9 => 9,        // Log_100
+        10 => 10,      // Log_316
+        12 | 13 => 14, // 2020_const and 2020
+        15 => 16,      // 2084
+        16 => 18,      // HLG
+        _ => return None,
+    })
+}
 
-/// H.273 `MatrixCoefficients` code points by `MFVideoTransferMatrix` value.
-const MATRIX_CODE_POINT_BY_MF_VALUE: [i32; 6] = [0, 1, 6, 7, 9, 9];
+/// The H.273 `MatrixCoefficients` code point of an `MFVideoTransferMatrix` value.
+fn matrix_code_point(yuv_matrix: u32) -> Option<i32> {
+    Some(match yuv_matrix {
+        1 => 1,     // BT709
+        2 => 6,     // BT601
+        3 => 7,     // SMPTE240M
+        4 | 5 => 9, // BT2020_10 and BT2020_12
+        _ => return None,
+    })
+}
 
 const MF_NOMINAL_RANGE_0_255: u32 = 1;
 const MF_NOMINAL_RANGE_16_235: u32 = 2;
@@ -40,18 +75,18 @@ impl MediaTypeColorAttributes {
     /// The description every frame captured in this media type carries.
     pub fn color_description(&self) -> CapturedFrameColorDescription {
         CapturedFrameColorDescription {
-            primaries: primaries_name_of_h273_code_point(code_point_of(
-                &PRIMARIES_CODE_POINT_BY_MF_VALUE,
-                self.video_primaries,
-            )),
-            transfer: transfer_name_of_h273_code_point(code_point_of(
-                &TRANSFER_CODE_POINT_BY_MF_VALUE,
-                self.transfer_function,
-            )),
-            matrix: matrix_name_of_h273_code_point(code_point_of(
-                &MATRIX_CODE_POINT_BY_MF_VALUE,
-                self.yuv_matrix,
-            )),
+            primaries: self
+                .video_primaries
+                .and_then(primaries_code_point)
+                .and_then(primaries_name_of_h273_code_point),
+            transfer: self
+                .transfer_function
+                .and_then(transfer_code_point)
+                .and_then(transfer_name_of_h273_code_point),
+            matrix: self
+                .yuv_matrix
+                .and_then(matrix_code_point)
+                .and_then(matrix_name_of_h273_code_point),
             range: match self.nominal_range {
                 Some(MF_NOMINAL_RANGE_0_255) => Some("full"),
                 Some(MF_NOMINAL_RANGE_16_235) => Some("limited"),
@@ -59,14 +94,6 @@ impl MediaTypeColorAttributes {
             },
         }
     }
-}
-
-fn code_point_of(code_point_by_mf_value: &[i32], mf_value: Option<u32>) -> i32 {
-    mf_value
-        .and_then(|mf_value| usize::try_from(mf_value).ok())
-        .and_then(|mf_value| code_point_by_mf_value.get(mf_value))
-        .copied()
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

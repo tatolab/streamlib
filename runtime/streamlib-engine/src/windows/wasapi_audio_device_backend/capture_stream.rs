@@ -70,6 +70,10 @@ struct DeliversCapturedPackets {
 }
 
 impl MovesSamplesThroughAHandOff for DeliversCapturedPackets {
+    fn follow_another_client(&mut self) {
+        self.end_of_the_last_packet_ns = None;
+    }
+
     fn move_what_is_ready(&mut self, client: &OpenedAudioClient) -> windows::core::Result<bool> {
         let WasapiTransferClient::Capture(capture_client) = &client.transfer_client else {
             return Ok(false);
@@ -100,15 +104,17 @@ impl MovesSamplesThroughAHandOff for DeliversCapturedPackets {
                 }
                 let duration_ns = i64::from(sample_count) * 1_000_000_000
                     / i64::from(self.stream_format.sample_rate);
+                let samples_were_lost = has_flag(flags, AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY.0);
+                let end_of_the_packet_this_follows_ns = self
+                    .end_of_the_last_packet_ns
+                    .filter(|_| !samples_were_lost);
                 let first_sample_timestamp_ns = when_a_packet_began(
                     (!has_flag(flags, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0))
                         .then_some(device_time_in_hundred_nanosecond_units),
-                    self.end_of_the_last_packet_ns,
+                    end_of_the_packet_this_follows_ns,
                     || MediaClock::now().as_nanos() as i64 - duration_ns,
                 );
-                if has_flag(flags, AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY.0)
-                    && self.end_of_the_last_packet_ns.is_some()
-                {
+                if samples_were_lost && self.end_of_the_last_packet_ns.is_some() {
                     tracing::debug!(
                         device = %client.endpoint_name,
                         "WASAPI capture lost samples; the gap is derivable from the timestamps of \
@@ -138,7 +144,7 @@ fn has_flag(flags: u32, flag: i32) -> bool {
 }
 
 /// When a packet's first sample was captured, in [`MediaClock`]'s domain: the device's own time
-/// where it gave one, else where the packet before it ended, else what `without_either` says.
+/// where it gave one, else where the packet it follows on ended, else what `without_either` says.
 pub(super) fn when_a_packet_began(
     device_time_in_hundred_nanosecond_units: Option<u64>,
     end_of_the_last_packet_ns: Option<i64>,

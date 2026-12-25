@@ -1,7 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use windows::Win32::Foundation::{E_ACCESSDENIED, ERROR_NOT_FOUND};
+use std::time::Instant;
+
+use windows::Win32::Foundation::{E_ACCESSDENIED, E_FAIL, ERROR_NOT_FOUND};
 use windows::Win32::Media::Audio::{
     AUDCLNT_E_DEVICE_IN_USE, AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_E_UNSUPPORTED_FORMAT,
 };
@@ -17,7 +19,8 @@ use super::audio_endpoints::DeviceAStreamOpens;
 use super::capture_stream::when_a_packet_began;
 use super::opened_audio_client::{samples_in_a_period, wave_format_with_speakers};
 use super::stream_thread_and_device_following::{
-    a_longer_look_changes_nothing, the_reason_a_stream_ends_for,
+    HOW_LONG_A_LOST_DEVICE_IS_LOOKED_FOR, LookForALostDevice, a_longer_look_changes_nothing,
+    the_reason_a_stream_ends_for,
 };
 
 fn what_windows_refused_with(code: HRESULT) -> WasapiRefusal {
@@ -60,8 +63,12 @@ fn a_refusal_a_person_can_act_on_names_the_device_and_why() {
 #[test]
 fn a_refusal_that_is_not_the_devices_is_not_called_one() {
     assert!(matches!(
-        Error::from(what_windows_refused_with(AUDCLNT_E_UNSUPPORTED_FORMAT)),
+        Error::from(what_windows_refused_with(E_FAIL)),
         Error::Runtime(_)
+    ));
+    assert!(matches!(
+        Error::from(what_windows_refused_with(AUDCLNT_E_UNSUPPORTED_FORMAT)),
+        Error::Configuration(_)
     ));
 }
 
@@ -76,6 +83,22 @@ fn access_taken_back_ends_a_stream_at_once_and_a_lost_device_is_looked_for() {
     assert!(!a_longer_look_changes_nothing(&what_windows_refused_with(
         AUDCLNT_E_DEVICE_INVALIDATED
     )));
+}
+
+/// Mental revert: begin the look again each time a device opens, and one that opens and never
+/// starts is opened forever.
+#[test]
+fn a_device_that_opens_and_moves_no_sample_is_looked_for_no_longer_than_one_that_is_gone() {
+    let refusal = what_windows_refused_with(AUDCLNT_E_DEVICE_INVALIDATED);
+    let lost_at = Instant::now();
+    let past_the_limit = lost_at + HOW_LONG_A_LOST_DEVICE_IS_LOOKED_FOR;
+    let mut look = LookForALostDevice::default();
+    assert!(!look.ends_with(&refusal, lost_at));
+    assert!(look.ends_with(&refusal, past_the_limit));
+
+    look.a_device_was_found();
+    assert!(!look.ends_with(&refusal, past_the_limit));
+    assert!(look.ends_with(&what_windows_refused_with(E_ACCESSDENIED), past_the_limit));
 }
 
 #[test]
@@ -118,7 +141,8 @@ fn a_stream_format_is_spelled_the_way_windows_reads_it() {
             sample_format: AudioSampleFormat::I16,
         },
         SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT,
-    );
+    )
+    .expect("Windows spells CD audio");
     let header = spelled.Format;
     assert_eq!({ header.nChannels }, 2);
     assert_eq!({ header.wBitsPerSample }, 16);
@@ -126,4 +150,21 @@ fn a_stream_format_is_spelled_the_way_windows_reads_it() {
     assert_eq!({ header.nAvgBytesPerSec }, 176_400);
     assert_eq!({ header.cbSize }, 22);
     assert_eq!({ spelled.dwChannelMask }, 3);
+}
+
+/// Mental revert: cut the count down to the field, and Windows opens one channel while the stream
+/// writes 65,537 into its buffer.
+#[test]
+fn a_format_too_wide_for_windows_to_spell_is_refused() {
+    for (sample_rate, channels) in [(16_384, 65_537), (48_000, 20_000), (u32::MAX, 2)] {
+        let spelled = wave_format_with_speakers(
+            AudioStreamFormat {
+                sample_rate,
+                channels,
+                sample_format: AudioSampleFormat::F32,
+            },
+            0,
+        );
+        assert!(spelled.is_none(), "{channels} channels at {sample_rate} Hz");
+    }
 }

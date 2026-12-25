@@ -13,7 +13,7 @@ use std::collections::VecDeque;
 /// in, are read off.
 const LATEST_FRAMES_KEPT: usize = 9;
 
-/// The place of the session's next frame among every frame its camera captured, delivered or
+/// The place of the capture's next frame among every frame its camera captured, delivered or
 /// dropped.
 #[derive(Debug, Default)]
 pub struct PlaceInTheCamerasSequence {
@@ -34,8 +34,8 @@ struct PlacedAt {
 }
 
 impl PlaceInTheCamerasSequence {
-    /// The place of the frame the session just delivered, presented at `presentation_ns` if it
-    /// carries a time, and handed to the delegate at `arrival_ns`.
+    /// The place of the frame just delivered, presented at `presentation_ns` if it
+    /// carries a time, and which arrived at `arrival_ns`.
     pub fn of_a_delivered_frame(&mut self, presentation_ns: Option<i64>, arrival_ns: i64) -> u64 {
         let mut place = self.next_frame;
         if let (Some(presentation_ns), Some(last)) =
@@ -67,7 +67,7 @@ impl PlaceInTheCamerasSequence {
         place
     }
 
-    /// Pass over a frame the session says it dropped.
+    /// Pass over a frame known to be dropped.
     pub fn pass_over_a_drop(&mut self) {
         self.next_frame += 1;
     }

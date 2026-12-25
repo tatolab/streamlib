@@ -4,17 +4,15 @@
 //! The thread that serves a stream's device, and what it does when that device goes away or
 //! stops being the system default.
 
-use std::os::windows::io::{AsRawHandle as _, OwnedHandle};
+use std::os::windows::io::OwnedHandle;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use streamlib_runtime_client_contract::windows_event::{
-    create_an_event_signaled_until_reset, reset_the_event, signal_the_event,
+    create_an_event_signaled_until_reset, reset_the_event, signal_the_event, wait_for_the_first_of,
 };
-use windows_sys::Win32::Foundation::{WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT};
-use windows_sys::Win32::System::Threading::WaitForMultipleObjects;
 
 use crate::core::context::{
     AudioDeviceStreamRequest, AudioStreamFormat, DeviceStreamFailureReason,
@@ -38,12 +36,15 @@ const LONGEST_SILENCE_OF_A_LIVE_DEVICE: Duration = Duration::from_secs(5);
 
 /// How long a stream whose device went away looks for it, or for the next default, before it
 /// ends. Windows names the new default a moment after it takes the old one away.
-const HOW_LONG_A_LOST_DEVICE_IS_LOOKED_FOR: Duration = Duration::from_secs(3);
+pub(super) const HOW_LONG_A_LOST_DEVICE_IS_LOOKED_FOR: Duration = Duration::from_secs(3);
 
 const BETWEEN_TWO_LOOKS_FOR_A_LOST_DEVICE: Duration = Duration::from_millis(100);
 
 /// Moves samples between a client and the hand-off a stream's owner installed.
 pub(super) trait MovesSamplesThroughAHandOff: Send + 'static {
+    /// Another client is served from here on, whose samples do not follow on the last one's.
+    fn follow_another_client(&mut self) {}
+
     /// Move what the device has ready or has room for, and say whether anything moved.
     fn move_what_is_ready(&mut self, client: &OpenedAudioClient) -> windows::core::Result<bool>;
 }
@@ -243,13 +244,18 @@ impl ServingADevice {
         mut client: OpenedAudioClient,
         moves_samples: &mut impl MovesSamplesThroughAHandOff,
     ) -> std::result::Result<OpenedAudioClient, DeviceStreamFailureReason> {
+        let mut look_for_a_device = LookForALostDevice::default();
         loop {
-            let why_left = self.serve_one_client(&client, moves_samples);
+            let why_left = self.serve_one_client(&client, moves_samples, &mut look_for_a_device);
             client.stop();
-            let what_happened = match why_left {
+            let refusal = match why_left {
                 WhyAClientIsLeft::TheStreamWasStopped => return Ok(client),
-                WhyAClientIsLeft::TheDefaultMoved => "the default device moved".to_owned(),
-                WhyAClientIsLeft::WindowsRefused(error) => error.to_string(),
+                WhyAClientIsLeft::TheDefaultMoved => None,
+                WhyAClientIsLeft::WindowsRefused(error) => Some(WasapiRefusal::of_a_call(
+                    &format!("serving the audio {} device", self.direction.as_word()),
+                    &client.endpoint_name,
+                    &error,
+                )),
                 WhyAClientIsLeft::TheDeviceWentQuiet => {
                     return Err(DeviceStreamFailureReason::of_its_device(
                         WhyTheDeviceRefused::Missing,
@@ -265,7 +271,11 @@ impl ServingADevice {
             let left_device_name = client.endpoint_name.clone();
             // Closed first, because a device may refuse a second client.
             drop(client);
-            client = match self.find_the_device_again()? {
+            let what_happened = refusal.as_ref().map_or_else(
+                || "the default device moved".to_owned(),
+                |refusal| refusal.words.clone(),
+            );
+            client = match self.find_the_device_again(refusal, &mut look_for_a_device)? {
                 Some(found) => found,
                 None => {
                     return Err(DeviceStreamFailureReason::of_its_device(
@@ -274,6 +284,7 @@ impl ServingADevice {
                     ));
                 }
             };
+            moves_samples.follow_another_client();
             tracing::info!(
                 direction = self.direction.as_word(),
                 from = %left_device_name,
@@ -288,6 +299,7 @@ impl ServingADevice {
         &self,
         client: &OpenedAudioClient,
         moves_samples: &mut impl MovesSamplesThroughAHandOff,
+        look_for_a_device: &mut LookForALostDevice,
     ) -> WhyAClientIsLeft {
         // Playback fills its buffer before it starts, so the device never begins on nothing.
         if self.direction == WasapiStreamDirection::Playback
@@ -315,7 +327,10 @@ impl ServingADevice {
                 .and_then(|()| client.buffered_sample_count())
                 .and_then(|_| moves_samples.move_what_is_ready(client));
             match moved {
-                Ok(true) => last_sample_moved_at = Instant::now(),
+                Ok(true) => {
+                    last_sample_moved_at = Instant::now();
+                    look_for_a_device.a_device_was_found();
+                }
                 // A quiet output may leave its monitor nothing to deliver.
                 Ok(false) if client.captures_an_output => {}
                 Ok(false) if last_sample_moved_at.elapsed() >= LONGEST_SILENCE_OF_A_LIVE_DEVICE => {
@@ -335,43 +350,51 @@ impl ServingADevice {
                 .is_some_and(|default_id| default_id != bound_endpoint_id)
     }
 
-    /// Open the stream's device again in the stream's own format, or `None` once the stream is
-    /// stopped.
+    /// Open the stream's device again in the stream's own format, after a pause where `refusal`
+    /// took the last client away; `None` once the stream is stopped.
     fn find_the_device_again(
         &self,
+        mut refusal: Option<WasapiRefusal>,
+        look_for_a_device: &mut LookForALostDevice,
     ) -> std::result::Result<Option<OpenedAudioClient>, DeviceStreamFailureReason> {
-        let looking_since = Instant::now();
         loop {
-            let refusal = match OpenedAudioClient::open(
+            if let Some(refusal) = refusal {
+                if look_for_a_device.ends_with(&refusal, Instant::now()) {
+                    return Err(the_reason_a_stream_ends_for(refusal));
+                }
+                let stopped = wait_for_the_first_of(
+                    &[&self.stop_requested],
+                    BETWEEN_TWO_LOOKS_FOR_A_LOST_DEVICE.as_millis() as u32,
+                )
+                .map_err(|refusal| {
+                    DeviceStreamFailureReason::of_a_failure_of_the_arm(format!(
+                        "the WASAPI thread could not wait for its device: {refusal}"
+                    ))
+                })?;
+                if stopped.is_some() {
+                    return Ok(None);
+                }
+            }
+            refusal = match OpenedAudioClient::open(
                 &self.endpoints,
                 &self.device,
                 self.direction,
                 FormatToOpenIn::TheStreamsOwn(self.stream_format),
             ) {
                 Ok(client) => return Ok(Some(client)),
-                Err(refusal) => refusal,
+                Err(refusal) => Some(refusal),
             };
-            if a_longer_look_changes_nothing(&refusal)
-                || looking_since.elapsed() >= HOW_LONG_A_LOST_DEVICE_IS_LOOKED_FOR
-            {
-                return Err(the_reason_a_stream_ends_for(refusal));
-            }
-            if wait_for_any_of(&[&self.stop_requested], BETWEEN_TWO_LOOKS_FOR_A_LOST_DEVICE)
-                .is_ok_and(|signaled| signaled.is_some())
-            {
-                return Ok(None);
-            }
         }
     }
 
     fn wait_for_the_next_wake(&self, client: &OpenedAudioClient) -> windows::core::Result<Wake> {
-        let signaled = wait_for_any_of(
+        let signaled = wait_for_the_first_of(
             &[
                 &self.stop_requested,
                 &self.the_default_moved,
                 &client.a_period_passed,
             ],
-            LONGEST_WAIT_FOR_A_PERIOD,
+            LONGEST_WAIT_FOR_A_PERIOD.as_millis() as u32,
         )?;
         Ok(match signaled {
             Some(0) => Wake::TheStreamWasStopped,
@@ -395,42 +418,38 @@ enum Wake {
     APeriodPassedOrTimeRanOut,
 }
 
+/// How long a stream has looked for a device that serves it. A device that opens and moves no
+/// sample is still looked for.
+#[derive(Debug, Default)]
+pub(super) struct LookForALostDevice {
+    looking_since: Option<Instant>,
+}
+
+impl LookForALostDevice {
+    /// A device moved a sample, so losing it begins another look.
+    pub(super) fn a_device_was_found(&mut self) {
+        self.looking_since = None;
+    }
+
+    /// Whether `refusal`, met at `now`, ends the look.
+    pub(super) fn ends_with(&mut self, refusal: &WasapiRefusal, now: Instant) -> bool {
+        let looking_since = *self.looking_since.get_or_insert(now);
+        a_longer_look_changes_nothing(refusal)
+            || now.duration_since(looking_since) >= HOW_LONG_A_LOST_DEVICE_IS_LOOKED_FOR
+    }
+}
+
 /// Access a person took back does not return by waiting for it.
 pub(super) fn a_longer_look_changes_nothing(refusal: &WasapiRefusal) -> bool {
     refusal.why == WhyWasapiRefused::TheDevice(WhyTheDeviceRefused::NotPermitted)
 }
 
 pub(super) fn the_reason_a_stream_ends_for(refusal: WasapiRefusal) -> DeviceStreamFailureReason {
-    match refusal.why {
-        WhyWasapiRefused::TheDevice(why) => {
-            DeviceStreamFailureReason::of_its_device(why, refusal.words)
-        }
+    let why = match refusal.why {
+        WhyWasapiRefused::TheDevice(why) => why,
         WhyWasapiRefused::TheRequest | WhyWasapiRefused::AnotherReason => {
-            DeviceStreamFailureReason::of_its_device(WhyTheDeviceRefused::Missing, refusal.words)
+            WhyTheDeviceRefused::Missing
         }
-    }
-}
-
-/// Wait until one of `events` is signaled, and say which: the first in the list where several
-/// are, `None` where `timeout` passed.
-fn wait_for_any_of(
-    events: &[&OwnedHandle],
-    timeout: Duration,
-) -> windows::core::Result<Option<usize>> {
-    const ANY_ONE_OF_THEM: i32 = 0;
-    let handles: Vec<_> = events.iter().map(|event| event.as_raw_handle()).collect();
-    // SAFETY: the array and the events it names outlive the call.
-    let waited = unsafe {
-        WaitForMultipleObjects(
-            handles.len() as u32,
-            handles.as_ptr(),
-            ANY_ONE_OF_THEM,
-            timeout.as_millis() as u32,
-        )
     };
-    match waited {
-        WAIT_TIMEOUT => Ok(None),
-        WAIT_FAILED => Err(windows::core::Error::from_thread()),
-        signaled => Ok(Some((signaled - WAIT_OBJECT_0) as usize)),
-    }
+    DeviceStreamFailureReason::of_its_device(why, refusal.words)
 }

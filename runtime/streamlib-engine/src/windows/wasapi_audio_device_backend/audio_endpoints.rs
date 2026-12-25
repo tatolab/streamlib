@@ -5,21 +5,20 @@
 //! the output's own id.
 
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::ERROR_NOT_FOUND;
+use windows::Win32::Foundation::{ERROR_NO_UNICODE_TRANSLATION, ERROR_NOT_FOUND};
 use windows::Win32::Media::Audio::{
     DEVICE_STATE_ACTIVE, EDataFlow, IMMDevice, IMMDeviceEnumerator, IMMEndpoint,
     MMDeviceEnumerator, eCapture, eConsole, eRender,
 };
 use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
-use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, STGM_READ,
-};
-use windows::core::{HSTRING, Interface as _, PWSTR};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, STGM_READ};
+use windows::core::{HSTRING, Interface as _};
 
 use crate::core::context::{
     AudioCaptureDevice, AudioCaptureDeviceKind, AudioCaptureDeviceListing, moved_to_the_front,
 };
 use crate::core::error::WhyTheDeviceRefused;
+use crate::windows::com::text_taken_from_com;
 
 use super::{WasapiRefusal, WasapiStreamDirection, WhyWasapiRefused};
 
@@ -221,7 +220,9 @@ fn refusal_of_the_list(error: &windows::core::Error) -> WasapiRefusal {
 
 fn id_of(device: &IMMDevice) -> windows::core::Result<String> {
     // SAFETY: the device is a live interface, and the string it allocates is freed below.
-    unsafe { device.GetId() }.map(taken_from_com)
+    unsafe {
+        text_taken_from_com(device.GetId()?).ok_or_else(|| ERROR_NO_UNICODE_TRANSLATION.into())
+    }
 }
 
 fn friendly_name_of(device: &IMMDevice) -> Option<String> {
@@ -231,15 +232,8 @@ fn friendly_name_of(device: &IMMDevice) -> Option<String> {
             .OpenPropertyStore(STGM_READ)
             .and_then(|store| store.GetValue(&PKEY_Device_FriendlyName))
             .ok()?;
-        PropVariantToStringAlloc(&property).ok().map(taken_from_com)
+        PropVariantToStringAlloc(&property)
+            .ok()
+            .and_then(|allocated| text_taken_from_com(allocated))
     }
-}
-
-/// The text COM allocated, which this frees.
-fn taken_from_com(allocated: PWSTR) -> String {
-    // SAFETY: COM returned a null-terminated string this now owns.
-    let text = unsafe { allocated.to_string() }.unwrap_or_default();
-    // SAFETY: allocated with COM's task allocator and freed once.
-    unsafe { CoTaskMemFree(Some(allocated.as_ptr().cast())) };
-    text
 }

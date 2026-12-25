@@ -155,8 +155,9 @@ if sys.platform == "win32":
         ) -> MediaFoundationCameraCapture:
             """Open the camera; publishing on `video_output_port` waits for `start`.
 
-            A camera that is not attached, is in use or is blocked by Windows'
-            privacy settings raises `OSError` naming it and what to change.
+            A camera that is not attached or that Windows' privacy settings block
+            raises `OSError` naming it and what to change. One in use may do so
+            only once it starts, which ends the node's value instead.
             """
         @property
         def device_id(self) -> str:

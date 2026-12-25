@@ -9,10 +9,11 @@ use std::sync::Arc;
 use streamlib_runtime_client_contract::windows_event::create_an_event_signaled_until_reset;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Media::Audio::{
-    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK,
-    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioCaptureClient, IAudioClient, IAudioRenderClient,
-    IMMDevice, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0,
+    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_E_UNSUPPORTED_FORMAT, AUDCLNT_SHAREMODE_SHARED,
+    AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+    AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioCaptureClient,
+    IAudioClient, IAudioRenderClient, IMMDevice, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
+    WAVEFORMATEXTENSIBLE_0,
 };
 use windows::Win32::Media::KernelStreaming::{
     KSDATAFORMAT_SUBTYPE_PCM, SPEAKER_FRONT_CENTER, SPEAKER_FRONT_LEFT, SPEAKER_FRONT_RIGHT,
@@ -106,7 +107,8 @@ impl OpenedAudioClient {
                 the_format_a_stream_opens_in(direction, requested, &device_format)
             }
         };
-        let wave_format = wave_format_of(stream_format, &device_format);
+        let wave_format =
+            wave_format_of(stream_format, &device_format).ok_or(AUDCLNT_E_UNSUPPORTED_FORMAT)?;
         let mut flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK
             | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
             | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
@@ -324,11 +326,11 @@ fn the_format_a_stream_opens_in(
     }
 }
 
-/// `stream_format` as Windows spells it.
+/// `stream_format` as Windows spells it, or `None` where its fields cannot hold it.
 fn wave_format_of(
     stream_format: AudioStreamFormat,
     device_format: &MixFormatOfADevice,
-) -> WAVEFORMATEXTENSIBLE {
+) -> Option<WAVEFORMATEXTENSIBLE> {
     let devices_own_channels = u32::from(device_format.header().nChannels);
     wave_format_with_speakers(
         stream_format,
@@ -344,18 +346,23 @@ fn wave_format_of(
 pub(super) fn wave_format_with_speakers(
     stream_format: AudioStreamFormat,
     channel_mask: u32,
-) -> WAVEFORMATEXTENSIBLE {
+) -> Option<WAVEFORMATEXTENSIBLE> {
     const BYTES_AFTER_THE_HEADER: u16 =
         (size_of::<WAVEFORMATEXTENSIBLE>() - size_of::<WAVEFORMATEX>()) as u16;
     let bits_per_sample = (stream_format.sample_format.bytes_per_sample() * 8) as u16;
-    let bytes_per_frame = stream_format.interleaved_byte_count_for(1);
-    WAVEFORMATEXTENSIBLE {
+    let channels = u16::try_from(stream_format.channels).ok()?;
+    let bytes_per_frame =
+        channels.checked_mul(stream_format.sample_format.bytes_per_sample() as u16)?;
+    let bytes_per_second = stream_format
+        .sample_rate
+        .checked_mul(u32::from(bytes_per_frame))?;
+    Some(WAVEFORMATEXTENSIBLE {
         Format: WAVEFORMATEX {
             wFormatTag: WAVE_FORMAT_EXTENSIBLE as u16,
-            nChannels: stream_format.channels as u16,
+            nChannels: channels,
             nSamplesPerSec: stream_format.sample_rate,
-            nAvgBytesPerSec: stream_format.sample_rate * bytes_per_frame as u32,
-            nBlockAlign: bytes_per_frame as u16,
+            nAvgBytesPerSec: bytes_per_second,
+            nBlockAlign: bytes_per_frame,
             wBitsPerSample: bits_per_sample,
             cbSize: BYTES_AFTER_THE_HEADER,
         },
@@ -367,7 +374,7 @@ pub(super) fn wave_format_with_speakers(
             AudioSampleFormat::F32 => KSDATAFORMAT_SUBTYPE_IEEE_FLOAT,
             AudioSampleFormat::I16 => KSDATAFORMAT_SUBTYPE_PCM,
         },
-    }
+    })
 }
 
 /// Per-channel samples in a period of `device_period` 100-nanosecond units, never zero.

@@ -18,7 +18,6 @@ mod tests;
 use std::sync::Arc;
 
 use windows::Win32::Media::Audio::AUDCLNT_E_SERVICE_NOT_RUNNING;
-use windows::Win32::System::Com::CoIncrementMTAUsage;
 
 use crate::core::Result;
 use crate::core::context::{
@@ -26,6 +25,7 @@ use crate::core::context::{
     AudioPlaybackStream, DeviceBackendArmUnavailableReason,
 };
 use crate::core::error::{DeviceRefusal, WhyTheDeviceRefused};
+use crate::windows::com::keep_the_multithreaded_apartment_for_the_process;
 
 use audio_endpoints::WindowsAudioEndpoints;
 use capture_stream::WasapiCaptureStream;
@@ -43,10 +43,7 @@ impl WasapiAudioDeviceBackend {
     /// it, so a device that is missing now is refused by name and may open later.
     pub(crate) fn reach_the_audio_service()
     -> std::result::Result<Self, DeviceBackendArmUnavailableReason> {
-        // SAFETY: no arguments. The cookie is let go on purpose: it keeps the process's
-        // multithreaded apartment, which every thread that called no `CoInitialize` is in, for as
-        // long as the process runs.
-        unsafe { CoIncrementMTAUsage() }.map_err(|refusal| {
+        keep_the_multithreaded_apartment_for_the_process().map_err(|refusal| {
             DeviceBackendArmUnavailableReason::of(format!("COM did not start: {refusal}"))
         })?;
         let endpoints = WindowsAudioEndpoints::reach()
@@ -170,6 +167,7 @@ fn why_windows_refused(code: windows::core::HRESULT) -> WhyWasapiRefused {
     use windows::Win32::Foundation::{E_ACCESSDENIED, ERROR_NOT_FOUND};
     use windows::Win32::Media::Audio::{
         AUDCLNT_E_DEVICE_IN_USE, AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_E_RESOURCES_INVALIDATED,
+        AUDCLNT_E_UNSUPPORTED_FORMAT,
     };
     match code {
         AUDCLNT_E_DEVICE_INVALIDATED
@@ -181,6 +179,7 @@ fn why_windows_refused(code: windows::core::HRESULT) -> WhyWasapiRefused {
             WhyWasapiRefused::TheDevice(WhyTheDeviceRefused::Missing)
         }
         AUDCLNT_E_DEVICE_IN_USE => WhyWasapiRefused::TheDevice(WhyTheDeviceRefused::Busy),
+        AUDCLNT_E_UNSUPPORTED_FORMAT => WhyWasapiRefused::TheRequest,
         E_ACCESSDENIED => WhyWasapiRefused::TheDevice(WhyTheDeviceRefused::NotPermitted),
         _ => WhyWasapiRefused::AnotherReason,
     }

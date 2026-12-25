@@ -3,6 +3,7 @@
 
 //! Windows-specific implementations.
 
+pub(crate) mod com;
 pub(crate) mod computer_name;
 pub(crate) mod media_clock;
 pub(crate) mod media_foundation_camera_list;
