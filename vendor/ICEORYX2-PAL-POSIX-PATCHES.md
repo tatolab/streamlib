@@ -1,0 +1,39 @@
+# Vendored iceoryx2 platform layer — `vendor/iceoryx2-pal-posix`
+
+`iceoryx2-pal-posix` 0.10.0 from crates.io, with fixes to how it emulates POSIX file descriptors
+and shared memory on Windows. `[patch.crates-io]` in the workspace manifest resolves every
+`iceoryx2` crate of the workspace to it. Linux and macOS build the same source as the published
+crate.
+
+## Provenance
+
+The published crate, <https://crates.io/crates/iceoryx2-pal-posix/0.10.0>, without `Cargo.lock`,
+`Cargo.toml.orig`, `BUILD.bazel` and `.cargo_vcs_info.json`. `LICENSE-APACHE`, `LICENSE-MIT` and
+`NOTICE.md` are the `v0.10.0` tag's of <https://github.com/eclipse-iceoryx/iceoryx2>.
+
+It is licensed `MIT OR Apache-2.0`: **do not add GPL headers to any file under it**.
+
+## Patches carried
+
+All in `src/windows/`:
+
+1. `close` frees the descriptor of a unix datagram socket (`unistd.rs`,
+   `win32_handle_translator.rs`). Every notifier opens one, and without this a process runs out of
+   descriptors by opening and closing projects. iceoryx2 0.11.0 carries the same fix
+   (eclipse-iceoryx/iceoryx2 issue 2177).
+2. A process holds 8192 descriptors rather than 1024 (`MAX_SUPPORTED_FD_HANDLES`,
+   `win32_handle_translator.rs`). Each piece of shared memory keeps one open, and a project of
+   seventeen nodes holds about 660.
+3. A process holds 8192 memory mappings rather than 1024 (`MAX_SUPPORTED_FILE_MAPPINGS`,
+   `mman.rs`).
+
+## Update recipe
+
+1. Copy the published crate of the version `iceoryx2` resolves to over the directory, leaving out
+   the files named above.
+2. Apply the patches that version does not carry.
+3. Run `cargo xtask check-vendored-trees` and record the hash it prints in
+   `xtask/src/check_vendored_trees.rs`, in the same commit.
+
+From iceoryx2 0.11.0, which carries the first patch and closes the descriptor of shared memory once
+it is mapped, only the third may still be needed.

@@ -216,3 +216,6 @@ pub fn bind_an_iceoryx2_listener_outside_every_child_process_start(
 
 #[cfg(all(test, unix))]
 mod tests;
+
+#[cfg(all(test, windows))]
+mod windows_socket_descriptor_tests;
