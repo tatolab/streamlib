@@ -35,8 +35,11 @@ from .scene_render_shadows import MOST_SHADOW_TILES
 from .scene_state import NUMBERS_PER_COPY, AddedObject, ObjectCopies
 
 #: The floats of each instance's row: where its copy is and its tile, its size and which copy it
-#: is plus one, and its color and a number unused.
-FLOATS_PER_ROW = 12
+#: is plus one, and its color and a number unused; then where the frame before had the copy and
+#: its size there, each with a number unused.
+FLOATS_PER_ROW = 20
+#: Of those, the ones that say what this frame draws.
+FLOATS_DRAWN_PER_ROW = 12
 
 #: How the vertex stage reads each instance's row, at locations 7 to 9.
 INSTANCE_INPUT = {
@@ -48,6 +51,12 @@ INSTANCE_INPUT = {
     ],
     "input_rate": "instance",
 }
+#: How the depth and normals pass's vertex stage, which measures the motion, reads the rest of the
+#: row, at locations 10 and 11.
+WHERE_THE_FRAME_BEFORE_HAD_EACH_COPY = [
+    {"location": 10, "format": "rgba32_float", "offset": 48},
+    {"location": 11, "format": "rgba32_float", "offset": 64},
+]
 
 #: The most draws of one graphics kernel one batch holds, as the engine counts them.
 DRAWS_OF_ONE_KERNEL_IN_A_BATCH = 8
@@ -61,23 +70,44 @@ _INDEXED = ("index_buffer", "index_type", "index_count")
 
 
 def rows_of(
-    tile: "numpy.ndarray", at: "numpy.ndarray", size: "numpy.ndarray", number: "numpy.ndarray", color: "numpy.ndarray"
+    tile: "numpy.ndarray",
+    at: "numpy.ndarray",
+    size: "numpy.ndarray",
+    number: "numpy.ndarray",
+    color: "numpy.ndarray",
+    placed_before: "numpy.ndarray | None" = None,
 ) -> "numpy.ndarray":
     """Instance rows, as `INSTANCE_INPUT` reads them, of copies `at` places, `size` sizes and
     `color` colors, drawn into shadow atlas tile `tile`, each copy `number` (0 for an instance
-    drawing the scene)."""
+    drawing the scene). `placed_before` holds where the frame before had each and its size there,
+    six numbers apiece, `None` for where they are now."""
     rows = numpy.zeros((len(tile), FLOATS_PER_ROW), dtype="<f4")
     rows[:, 0:3], rows[:, 3] = at, tile
     rows[:, 4:7], rows[:, 7] = size, number
     rows[:, 8:11] = color
+    rows[:, 12:15], rows[:, 16:19] = (at, size) if placed_before is None else (placed_before[:, 0:3], placed_before[:, 3:6])
     return rows
 
 
-def instance_rows(counts_and_numbers: "Sequence[tuple[int, bytes]]", tiles: int) -> "tuple[bytes, list[tuple[int, int]]]":
+def placed_the_frame_before(values: "numpy.ndarray", numbers_before: "bytes | None") -> "numpy.ndarray":
+    """Where the frame before, which drew an object's copies as `numbers_before`, had each copy of
+    `values` and its size there; a copy it did not draw is where it is now."""
+    placed = values[:, 0:6].copy()
+    if numbers_before is not None:
+        before = numpy.frombuffer(numbers_before, dtype="<f4").reshape(-1, NUMBERS_PER_COPY)
+        both = min(len(before), len(placed))
+        placed[:both] = before[:both, 0:6]
+    return placed
+
+
+def instance_rows(
+    counts_and_numbers: "Sequence[tuple[int, bytes]]", tiles: int, numbers_before: "Sequence[bytes | None]" = ()
+) -> "tuple[bytes, list[tuple[int, int]]]":
     """The instances buffer's rows for the objects whose copies are `counts_and_numbers`, each its
     count and its copies' `NUMBERS_PER_COPY` floats apiece, with `tiles` shadow tiles drawn, and
     where each object's rows start: those every pass but the shadows draws, then those the
-    shadow pass draws."""
+    shadow pass draws. `numbers_before` holds each object's copies as the frame before drew them,
+    `None` for one it did not draw, and nothing where no motion is measured."""
     scene = numpy.arange(MOST_SHADOW_TILES)
     parts = [rows_of(scene, numpy.zeros((MOST_SHADOW_TILES, 3)), numpy.ones((MOST_SHADOW_TILES, 3)), numpy.zeros(MOST_SHADOW_TILES), numpy.ones((MOST_SHADOW_TILES, 3)))]
     first_rows: "list[tuple[int, int]]" = []
@@ -87,9 +117,15 @@ def instance_rows(counts_and_numbers: "Sequence[tuple[int, bytes]]", tiles: int)
         placed.append((count, values))
     row = MOST_SHADOW_TILES
     flat_first = []
-    for count, values in placed:
+    for index, (count, values) in enumerate(placed):
         flat_first.append(row)
-        parts.append(rows_of(numpy.zeros(count), values[:, 0:3], values[:, 3:6], numpy.arange(1, count + 1), values[:, 6:9]))
+        before = numbers_before[index] if index < len(numbers_before) else None
+        parts.append(
+            rows_of(
+                numpy.zeros(count), values[:, 0:3], values[:, 3:6], numpy.arange(1, count + 1), values[:, 6:9],
+                placed_the_frame_before(values, before),
+            )
+        )
         row += count
     for (count, values), first in zip(placed, flat_first):
         shadow_first = row
@@ -109,6 +145,11 @@ def instance_rows(counts_and_numbers: "Sequence[tuple[int, bytes]]", tiles: int)
     return numpy.concatenate(parts).tobytes(), first_rows
 
 
+def as_drawn(rows: bytes) -> bytes:
+    """What of the instances buffer's `rows` says what a frame draws."""
+    return numpy.frombuffer(rows, dtype="<f4").reshape(-1, FLOATS_PER_ROW)[:, :FLOATS_DRAWN_PER_ROW].tobytes()
+
+
 class CopiesDrawn:
     """The copies a Scene Render draws each instanced object of its drawing with: the newest the
     scene placed, as rows of a vertex buffer written only when they change, and the draws of them
@@ -117,6 +158,11 @@ class CopiesDrawn:
     def __init__(self) -> None:
         self._buffer: Any = None
         self._written: "bytes | None" = None
+        # What of the rows written says what a frame draws, without where the frame before had it.
+        self._written_as_drawn: "bytes | None" = None
+        # Each object's copies as this frame draws them, and as the last frame drawn did.
+        self._placed_now: "dict[str, bytes]" = {}
+        self._placed_before: "dict[str, bytes]" = {}
         # Each drawn object's corners, how many copies it has, and where its rows start for every
         # pass but the shadows and for the shadow pass, in the drawing's order.
         self._drawn: "list[tuple[int, int, int, int, int]]" = []
@@ -128,16 +174,16 @@ class CopiesDrawn:
     ) -> bool:
         """Place the copies of each instanced object `textures` lays out, as `copies` names them
         by the object of `added` they are of, with `tiles` shadow tiles drawn; an object no copies
-        name has none. Whether the rows were written, which a pass drawn only after a change, such
-        as the shadows, draws again for. Raises `RuntimeError` when the GPU refuses the buffer,
+        name has none. Whether what the copies draw changed, which a pass drawn only after a
+        change, such as the shadows, draws again for. Raises `RuntimeError` when the GPU refuses the buffer,
         keeping the copies placed before."""
         names = [object_.name for object_ in added if object_.instanced and object_.part is None]
         by_name = {each.name: each for each in copies}
-        laid_out: "list[tuple[int, int, int, bytes]]" = []
+        laid_out: "list[tuple[int, int, int, bytes, str]]" = []
         for index, (_, first_corner, corner_count) in enumerate(textures.instanced):
             each = by_name.get(names[index]) if index < len(names) else None
             if each is not None and each.count and corner_count:
-                laid_out.append((first_corner, corner_count, each.count, each.numbers))
+                laid_out.append((first_corner, corner_count, each.count, each.numbers, each.name))
         if len(laid_out) > MOST_INSTANCED_OBJECTS:
             if not self._warned_past_the_most:
                 self._warned_past_the_most = True
@@ -146,25 +192,36 @@ class CopiesDrawn:
                     f"of its scene, not all {len(laid_out)}"
                 )
             laid_out = laid_out[:MOST_INSTANCED_OBJECTS]
-        rows, first_rows = instance_rows([(count, numbers) for _, _, count, numbers in laid_out], tiles)
+        rows, first_rows = instance_rows(
+            [(count, numbers) for _, _, count, numbers, _ in laid_out],
+            tiles,
+            [self._placed_before.get(name) for *_, name in laid_out],
+        )
+        self._placed_now = {name: numbers for *_, numbers, name in laid_out}
         held = self._buffer
         if held is None or held.byte_size < len(rows):
             # Room for twice what is needed, so a count that climbs frame by frame is not made
             # anew each frame; made before the one held is let go, so a refusal keeps it.
             made = gpu.create_geometry_buffer(rows, ["vertex"], 2 * len(rows))
             self._buffer, self._written = made, rows
-            written = True
+            changed = True
         elif rows != self._written:
             held.write(rows)
             self._written = rows
-            written = True
+            changed = as_drawn(rows) != self._written_as_drawn
         else:
-            written = False
+            changed = False
+        if changed:
+            self._written_as_drawn = as_drawn(rows)
         self._drawn = [
             (first_corner, corner_count, count, first, shadow_first)
-            for (first_corner, corner_count, count, _), (first, shadow_first) in zip(laid_out, first_rows)
+            for (first_corner, corner_count, count, *_), (first, shadow_first) in zip(laid_out, first_rows)
         ]
-        return written
+        return changed
+
+    def drawn(self) -> None:
+        """The copies placed last were drawn: the next frame's motion is measured from them."""
+        self._placed_before = self._placed_now
 
     @property
     def instances_buffer(self) -> Any:
@@ -212,3 +269,17 @@ class CopiesDrawn:
     def counts(self) -> "list[int]":
         """How many copies each drawn object has, in the drawing's order."""
         return [count for _, _, count, _, _ in self._drawn]
+
+
+def mesh_and_copy_drawn_at(picked: Any, at: Any) -> "tuple[int, int | None]":
+    """The index of the mesh the pick pass drew into `picked` at the pixel `at`, below 0 where it
+    drew none, and which copy of an instanced object it is, from 0; `None` where it is none."""
+    column = min(max(int(at.x), 0), picked.width - 1)
+    row = min(max(int(at.y), 0), picked.height - 1)
+    picked.lock(read_only=True)
+    try:
+        # The mesh drawn there plus one, then the copy of it plus one.
+        drawn, copy = (float(number) for number in picked.as_numpy()[row, column][:2])
+    finally:
+        picked.unlock()
+    return round(drawn) - 1, (round(copy) - 1 if copy >= 1.0 else None)

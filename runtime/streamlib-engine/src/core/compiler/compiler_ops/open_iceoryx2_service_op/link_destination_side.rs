@@ -319,7 +319,7 @@ pub(super) fn wire_rust_dest(
 
     if !input_inner.has_listener() {
         let listener = notify_service.create_listener()?;
-        input_inner.set_listener(listener);
+        input_inner.set_listener(listener)?;
         tracing::debug!("Created listener for destination on its notify service");
     }
     publish_loss_counts_on_graph_node(graph, dest_proc_id, &dest_guard);

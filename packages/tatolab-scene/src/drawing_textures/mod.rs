@@ -55,7 +55,7 @@ pub use drawn_grid_kind::{
     GRID_KIND_BACKGROUND, GRID_KIND_FACE, GRID_KIND_OCCLUDER, GRID_KIND_SURFACE,
 };
 pub use laid_out_vertices::Vertices;
-use laid_out_vertices::{GridCorners, mesh_corner_count};
+use laid_out_vertices::{GridCorners, extents_texel, mesh_corner_count};
 pub(crate) use laid_out_vertices::{triangle_count, triangles_laid_out};
 pub use light_records::TEXELS_PER_LIGHT;
 
@@ -99,8 +99,9 @@ pub const MOST_TRIANGLES: usize = 4_000_000;
 /// first texel in the deformations texture, the mesh's point count, how many it has and the
 /// first texel of their weights in the records texture; and its skin: the first texel of its
 /// points' joints in the deformations texture, how many joints it has and the first texel of
-/// their transforms in the records texture.
-pub const TEXELS_PER_MESH: usize = 11;
+/// their transforms in the records texture; and how wide the box of its corners is along each of
+/// its own axes, which says how much glass a ray through a clear one crosses.
+pub const TEXELS_PER_MESH: usize = 12;
 
 /// How many texels one point of one blend shape takes in the deformations texture: its offset,
 /// then its normal's.
@@ -869,6 +870,7 @@ impl DrawingTextures {
                 skin_texel[1] = skin.joint_transforms.len() as f32;
             }
             records.push(skin_texel);
+            records.push(extents_texel(local_bounds));
             mesh_paths.push(mesh.path.clone());
         }
 

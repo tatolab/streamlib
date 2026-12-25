@@ -73,12 +73,18 @@ pub enum SurfaceBoundKernelBindingKind {
 /// `sampler` is how a [`ComputeBindingKind::SampledTexture`] binding samples,
 /// [`SamplerDescriptor::LINEAR_CLAMP`] when `None`; a kernel refuses one on
 /// any other kind.
+///
+/// `written_by_the_shader` is whether the shader may write the binding's
+/// resource: `true` until a kernel is built, and `false` on a built kernel's
+/// binding the shader declares it only reads, as Slang does a
+/// `StructuredBuffer`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComputeBindingSpec {
     pub binding: u32,
     pub kind: ComputeBindingKind,
     pub name: Option<Cow<'static, str>>,
     pub sampler: Option<SamplerDescriptor>,
+    pub(crate) written_by_the_shader: bool,
 }
 
 /// What a caller asserts about one binding before reflection has assigned it
@@ -148,6 +154,7 @@ impl ComputeBindingSpec {
             kind: ComputeBindingKind::StorageBuffer,
             name: None,
             sampler: None,
+            written_by_the_shader: true,
         }
     }
 
@@ -157,6 +164,7 @@ impl ComputeBindingSpec {
             kind: ComputeBindingKind::UniformBuffer,
             name: None,
             sampler: None,
+            written_by_the_shader: true,
         }
     }
 
@@ -166,6 +174,7 @@ impl ComputeBindingSpec {
             kind: ComputeBindingKind::SampledTexture,
             name: None,
             sampler: None,
+            written_by_the_shader: true,
         }
     }
 
@@ -175,6 +184,7 @@ impl ComputeBindingSpec {
             kind: ComputeBindingKind::SampledImage,
             name: None,
             sampler: None,
+            written_by_the_shader: true,
         }
     }
 
@@ -184,6 +194,7 @@ impl ComputeBindingSpec {
             kind: ComputeBindingKind::StorageImage,
             name: None,
             sampler: None,
+            written_by_the_shader: true,
         }
     }
 
@@ -199,6 +210,11 @@ impl ComputeBindingSpec {
     pub const fn with_sampler(mut self, sampler: SamplerDescriptor) -> Self {
         self.sampler = Some(sampler);
         self
+    }
+
+    /// Whether the shader may write the binding's resource.
+    pub fn written_by_the_shader(&self) -> bool {
+        self.written_by_the_shader
     }
 }
 
@@ -280,6 +296,7 @@ pub fn derive_bindings_from_spirv(spv: &[u8]) -> Result<(Vec<ComputeBindingSpec>
                 kind,
                 name: Some(Cow::Owned(name)),
                 sampler: None,
+                written_by_the_shader: true,
             });
         }
     }

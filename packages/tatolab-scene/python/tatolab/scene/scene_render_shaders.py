@@ -18,15 +18,31 @@ from . import _native
 from .scene_render_card_slots import (
     CARD_BINDINGS_SLANG,
     CARD_EDGE_READ_SLANG,
-    CARD_IMAGE_SLOTS,
     CARD_READS_SLANG,
+)
+from .scene_render_color_pass_bindings import (
+    AMBIENT_OCCLUSION_BINDING_NUMBER,
+    AREA_LIGHT_TABLE_BINDING_NUMBER,
+    BOUNCED_LIGHT_BINDING_NUMBER,
+    CARD_SHADOW_ATLAS_BINDING_NUMBER,
+    CLAMPED_IMAGES_BINDING_NUMBER,
+    DEFORMATIONS_BINDING,
+    ENVIRONMENT_FIRST_BINDING,
+    FACE_POINTS_BINDING,
+    SCENE_REFLECTIONS_BINDING_NUMBER,
+    SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER,
+    SHADOW_ATLAS_BINDING_NUMBER,
+    SHADOW_VIEWS_BINDING_NUMBER,
+    SUNS_SPECULAR_BINDING_NUMBER,
 )
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUTS_SLANG
 from .scene_render_frame_passes import HDR_BRIGHTEST
 from .scene_render_area_lights import AREA_LIGHT_SLANG
+from .scene_render_bounce import BOUNCED_LIGHT_READ_SLANG
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
 from .scene_render_reflections import SCENE_REFLECTIONS_READ_SLANG
-from .scene_render_shadows import SHADOW_READ_SLANG
+from .scene_render_dome_suns import dome_suns_read_slang
+from .scene_render_shadows import SHADOW_READ_SLANG, SHADOW_VIEWS_BINDING
 from .scene_render_environment import DFG_BINDING, IRRADIANCE_BINDING, SPECULAR_BINDING, SPECULAR_LEVELS
 from .preview_surface_materialx import LEFT_TO_MATERIALX_SLANG
 
@@ -45,28 +61,6 @@ FACE_POINT_COUNT_SHIFT = 8
 #: The most face points the vertex stage takes: each corner of a face's grid reads every point,
 #: so a cloud of points wired in by mistake would stall the GPU. Face landmarks hands on 478.
 MOST_FACE_POINTS = 1024
-
-#: The binding of the deformations texture: after the records, the images and every image slot's.
-DEFORMATIONS_BINDING = 2 + 3 * CARD_IMAGE_SLOTS
-#: The binding of the face points the vertex stage lays each live face's grid over.
-FACE_POINTS_BINDING = DEFORMATIONS_BINDING + 1
-#: The bindings of the cubes and table the color pass lights a dome light's image with.
-ENVIRONMENT_FIRST_BINDING = FACE_POINTS_BINDING + 1
-#: The bindings of the shadow views and the shadow atlas, after the environment's three.
-SHADOW_VIEWS_BINDING_NUMBER = ENVIRONMENT_FIRST_BINDING + 3
-SHADOW_ATLAS_BINDING_NUMBER = SHADOW_VIEWS_BINDING_NUMBER + 1
-#: The binding of the ambient occlusion the color pass dims the dome's light by.
-AMBIENT_OCCLUSION_BINDING_NUMBER = SHADOW_ATLAS_BINDING_NUMBER + 1
-#: The binding of the table the color pass lights a rect or disk light's face with.
-AREA_LIGHT_TABLE_BINDING_NUMBER = AMBIENT_OCCLUSION_BINDING_NUMBER + 1
-#: The binding of the atlas of the shadows camera cards cast, drawn again each frame.
-CARD_SHADOW_ATLAS_BINDING_NUMBER = AREA_LIGHT_TABLE_BINDING_NUMBER + 1
-#: The binding of the images again, read through a sampler that clamps at their edges.
-CLAMPED_IMAGES_BINDING_NUMBER = CARD_SHADOW_ATLAS_BINDING_NUMBER + 1
-#: The bindings of the scene's reflections the color pass reads in place of the dome's and the
-#: nearness they were traced for, past the one a MaterialX pass binds its own values at.
-SCENE_REFLECTIONS_BINDING_NUMBER = CLAMPED_IMAGES_BINDING_NUMBER + 2
-SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER = SCENE_REFLECTIONS_BINDING_NUMBER + 1
 
 #: The textures' layout, as the wheel's Rust writes them.
 _LAYOUT_SLANG = "\n".join(
@@ -448,15 +442,16 @@ struct Corner {
 };
 
 // Move `position` and turn `normal` by each blend shape of the mesh whose record is at
-// `record`, at the weight it is drawn at.
-void apply_the_blend_shapes(uint record, uint point, inout float3 position, inout float3 normal) {
-    float4 blend_shapes = texel_of(records, record + 9);
+// `record` of the records `held`, at the weight it is drawn at.
+void apply_the_blend_shapes(Sampler2D held, uint record, uint point, inout float3 position,
+                            inout float3 normal) {
+    float4 blend_shapes = texel_of(held, record + 9);
     uint shape_count = uint(blend_shapes.z + 0.5);
     uint first = uint(blend_shapes.x + 0.5);
     uint point_count = uint(blend_shapes.y + 0.5);
     uint first_weight = uint(blend_shapes.w + 0.5);
     for (uint shape = 0u; shape < shape_count; shape++) {
-        float weight = texel_of(records, first_weight + shape / 4u)[shape % 4u];
+        float weight = texel_of(held, first_weight + shape / 4u)[shape % 4u];
         if (weight == 0.0) continue;
         uint at = first + (shape * point_count + point) * TEXELS_PER_BLEND_SHAPE_POINT;
         position += weight * texel_of(deformations, at).xyz;
@@ -465,11 +460,12 @@ void apply_the_blend_shapes(uint record, uint point, inout float3 position, inou
 }
 
 // Move `position` and turn `normal`, `front`, its triangle's front, `tangent` and `bitangent` by
-// the joints of the skinned mesh whose record is at `record` that move its point `point`, each by
-// its share: into its skeleton's space.
-void apply_the_skin(uint record, uint point, inout float3 position, inout float3 normal,
-                    inout float3 front, inout float3 tangent, inout float3 bitangent) {
-    float4 skin = texel_of(records, record + 10);
+// the joints of the skinned mesh whose record is at `record` of the records `held` that move its
+// point `point`, each by its share: into its skeleton's space.
+void apply_the_skin(Sampler2D held, uint record, uint point, inout float3 position,
+                    inout float3 normal, inout float3 front, inout float3 tangent,
+                    inout float3 bitangent) {
+    float4 skin = texel_of(held, record + 10);
     uint joint_count = uint(skin.y + 0.5);
     if (joint_count == 0u) return;
     uint at = uint(skin.x + 0.5) + point * TEXELS_PER_SKINNED_POINT;
@@ -484,9 +480,9 @@ void apply_the_skin(uint record, uint point, inout float3 position, inout float3
         if (weight == 0.0) continue;
         uint joint = min(uint(joints[influence] + 0.5), joint_count - 1u);
         uint column = first_joint + joint * TEXELS_PER_JOINT;
-        x += weight * texel_of(records, column);
-        y += weight * texel_of(records, column + 1u);
-        z += weight * texel_of(records, column + 2u);
+        x += weight * texel_of(held, column);
+        y += weight * texel_of(held, column + 1u);
+        z += weight * texel_of(held, column + 2u);
     }
     float4 point_row = float4(position, 1.0);
     position = float3(dot(point_row, x), dot(point_row, y), dot(point_row, z));
@@ -494,6 +490,13 @@ void apply_the_skin(uint record, uint point, inout float3 position, inout float3
     front = float3(dot(front, x.xyz), dot(front, y.xyz), dot(front, z.xyz));
     tangent = float3(dot(tangent, x.xyz), dot(tangent, y.xyz), dot(tangent, z.xyz));
     bitangent = float3(dot(bitangent, x.xyz), dot(bitangent, y.xyz), dot(bitangent, z.xyz));
+}
+
+// Where the mesh whose record is at `record` of the records `held` places `position` of its own
+// space. Row vectors, as USD: a point lands at `p * M`.
+float3 placed_by(Sampler2D held, uint record, float3 position) {
+    return position.x * texel_of(held, record).xyz + position.y * texel_of(held, record + 1).xyz
+         + position.z * texel_of(held, record + 2).xyz + texel_of(held, record + 3).xyz;
 }
 
 VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
@@ -540,14 +543,14 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     output.tint = corner.copy_color.rgb;
     output.copy = corner.copy_size_and_number.w;
     uint point = uint(corner.point + 0.5);
-    apply_the_blend_shapes(record, point, position, normal);
+    apply_the_blend_shapes(records, record, point, position, normal);
     // The front a single-sided triangle is culled by turns with its corners: the provoking
     // corner's, which the fragment reads.
     float3 front = corner.front;
     float3 tangent = corner.tangent.xyz;
     // The way t runs, turned with the rest, so a joint that mirrors turns it over too.
     float3 bitangent = cross(normal, tangent) * corner.tangent.w;
-    apply_the_skin(record, point, position, normal, front, tangent, bitangent);
+    apply_the_skin(records, record, point, position, normal, front, tangent, bitangent);
     float handedness = dot(cross(normal, tangent), bitangent) < 0.0 ? -1.0 : 1.0;
     float4 drawn_as = texel_of(records, record + 7);
     output.kind = uint(texel_of(records, record + 8).w + 0.5);
@@ -624,15 +627,11 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
         }
         output.card = drawn_as.z > 0.0 ? int(slot) : -int(slot);
     }
-    // Row vectors, as USD: a point lands at `p * M`.
-    float3 world = position.x * texel_of(records, record).xyz
-                 + position.y * texel_of(records, record + 1).xyz
-                 + position.z * texel_of(records, record + 2).xyz
-                 + texel_of(records, record + 3).xyz;
+    float3 placed = placed_by(records, record, position);
     float3 normal_row_0 = texel_of(records, record + 4).xyz;
     float3 normal_row_1 = texel_of(records, record + 5).xyz;
     float3 normal_row_2 = texel_of(records, record + 6).xyz;
-    world = world * copy_size + copy_at;
+    float3 world = placed * copy_size + copy_at;
     // A normal is scaled by the size's inverse, so it stays square to a surface stretched more
     // along one axis than another.
     float3 normal_scale = 1.0 / max(abs(copy_size), float3(1e-12, 1e-12, 1e-12)) * sign(copy_size);
@@ -687,11 +686,16 @@ SCENE_RENDER_SHADOW_READ_SLANG = (
     .replace("THE_CARD_SHADOW_ATLAS_BINDING_NUMBER", str(CARD_SHADOW_ATLAS_BINDING_NUMBER))
 )
 
-#: The scene's reflections at the color pass's bindings, and `scene_reflection_reaching` reading
-#: them.
+#: The cubes of the dome's suns at the color pass's bindings, and the dome's light read in the suns'
+#: shadows, after the shadows' own reading.
+SCENE_RENDER_DOME_SUNS_READ_SLANG = dome_suns_read_slang(SUNS_SPECULAR_BINDING_NUMBER, SHADOW_VIEWS_BINDING)
+
+#: The scene's reflections and bounced light at the color pass's bindings, and what reads them.
 SCENE_RENDER_REFLECTIONS_READ_SLANG = SCENE_REFLECTIONS_READ_SLANG.replace(
     "THE_SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER", str(SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER)
-).replace("THE_SCENE_REFLECTIONS_BINDING_NUMBER", str(SCENE_REFLECTIONS_BINDING_NUMBER))
+).replace("THE_SCENE_REFLECTIONS_BINDING_NUMBER", str(SCENE_REFLECTIONS_BINDING_NUMBER)) + BOUNCED_LIGHT_READ_SLANG.replace(
+    "THE_BOUNCED_LIGHT_BINDING_NUMBER", str(BOUNCED_LIGHT_BINDING_NUMBER)
+).replace("THE_BOUNCED_LIGHT_NEARNESS_BINDING_NUMBER", str(BOUNCED_LIGHT_BINDING_NUMBER + 1))
 
 SCENE_RENDER_COLOR_FRAGMENT_SLANG = _SHARED_SLANG + """
 float distribution_ggx(float n_dot_h, float alpha) {
@@ -716,6 +720,7 @@ float3 fresnel_schlick(float cosine, float3 f0) {
 [[vk::binding(THE_DFG_BINDING_NUMBER, 0)]] Sampler2D THE_DFG_BINDING;
 static const float SPECULAR_LEVELS = THE_SPECULAR_LEVELS;
 THE_SHADOW_READ
+THE_DOME_SUNS_READ
 THE_AMBIENT_OCCLUSION_READ
 THE_SCENE_REFLECTIONS_READ
 THE_AREA_LIGHT_READ
@@ -727,25 +732,28 @@ THE_AREA_LIGHT_READ
 // stage's space; one without an image, or the soft light a scene without lights is lit by,
 // sends `radiance` from every direction. Its reflected light gives way by `scene_share` to the
 // scene's own, which `scene_reflected` adds once. A surface `visible` of the sky scatters that
-// share of the light and reflects what `specular_occlusion` leaves of it.
+// share of the light and reflects what `specular_occlusion` leaves of it, but for the light of
+// the image's suns, which their shadows dim.
 float3 dome_reflected(float3 n, float3 v, float3 radiance, bool from_the_image, float3 diffuse,
                       float3 f0, float roughness, float scene_share, float visible) {
     float n_dot_v = saturate(dot(n, v));
     float2 dfg = THE_DFG_BINDING.SampleLevel(float2(n_dot_v, roughness), 0.0).xy;
-    float3 reflected_light = radiance;
-    float3 scattered_light = radiance;
+    float reflected_visible = specular_occlusion(n_dot_v, visible, roughness * roughness);
+    float3 reflected_light = radiance, scattered_light = radiance;
     if (from_the_image) {
-        float3 r = reflect(-v, n);
-        float level = (SPECULAR_LEVELS - 1.0) * roughness * (2.0 - roughness);
-        reflected_light *= THE_SPECULAR_BINDING.SampleLevel(r, level).rgb;
-        scattered_light *= THE_IRRADIANCE_BINDING.SampleLevel(n, 0.0).rgb;
+        reflected_light *= dome_reflection_reaching(
+            THE_SPECULAR_BINDING, reflect(-v, n), (SPECULAR_LEVELS - 1.0) * roughness * (2.0 - roughness),
+            reflected_visible);
+        scattered_light *= dome_irradiance_reaching(THE_IRRADIANCE_BINDING, n, visible);
+    } else {
+        reflected_light *= reflected_visible;
+        scattered_light *= visible;
     }
     // The light the single-scattering lobe loses comes back as Filament's multiple-scattering
     // compensation does.
     float3 compensation = 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 1e-4) - 1.0);
-    return diffuse * scattered_light * visible
-         + reflected_light * (1.0 - scene_share) * (f0 * dfg.x + dfg.y) * compensation
-           * specular_occlusion(n_dot_v, visible, roughness * roughness);
+    return diffuse * scattered_light
+         + reflected_light * (1.0 - scene_share) * (f0 * dfg.x + dfg.y) * compensation;
 }
 
 // The scene's own light `reflection` holds, reflected towards the eye by the split sum's same
@@ -847,6 +855,7 @@ Drawn main(VertexToFragment fragment) {
     // A see-through surface that keeps its reflection scatters light only where it is opaque.
     if (!fades_all) diffuse *= opacity;
     float3 color = float3(0.0, 0.0, 0.0);
+    dome_light_reaches(fragment.world_position, surface_normal);
     float4 reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);
     if (view.light_count == 0u) {
         // A scene without lights is lit as a viewer opens a model: a soft light all around and
@@ -900,6 +909,8 @@ Drawn main(VertexToFragment fragment) {
         }
     }
     color += scene_reflected(n, v, f0, roughness, reflection);
+    // The light the room's surfaces bounce onto it, scattered as the dome's is.
+    color += diffuse * bounced_light_reaching(fragment.clip_position, fragment.camera_depth).rgb;
     // A blended material is laid over what is drawn behind it, which the drawing orders before it.
     if (fades_all) return drawn(color + emissive, opacity);
     return drawn_over(color + emissive, opacity);
@@ -914,6 +925,8 @@ Drawn main(VertexToFragment fragment) {
     "THE_IRRADIANCE_BINDING", IRRADIANCE_BINDING
 ).replace("THE_DFG_BINDING", DFG_BINDING).replace("THE_SPECULAR_LEVELS", f"{SPECULAR_LEVELS}.0").replace(
     "THE_SHADOW_READ", SCENE_RENDER_SHADOW_READ_SLANG
+).replace(
+    "THE_DOME_SUNS_READ", SCENE_RENDER_DOME_SUNS_READ_SLANG
 ).replace(
     "THE_AMBIENT_OCCLUSION_READ",
     AMBIENT_OCCLUSION_READ_SLANG.replace(

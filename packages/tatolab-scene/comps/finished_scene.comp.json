@@ -1,0 +1,382 @@
+{
+  "asset": "232c69db-03d1-5945-b68c-baa057b6472c",
+  "display_name": "Finished scene",
+  "links": [
+    {
+      "source": {
+        "node": "2cce353b-dbcf-528f-8184-23dd5126229c",
+        "port": "value"
+      },
+      "target": {
+        "node": "5cb6fb4d-0d8b-5e7a-b353-6fe43b2a8d39",
+        "port": "scene"
+      }
+    },
+    {
+      "source": {
+        "node": "e48eae4e-e136-5dd5-ba78-d9a4ccd88229",
+        "port": "value"
+      },
+      "target": {
+        "node": "5cb6fb4d-0d8b-5e7a-b353-6fe43b2a8d39",
+        "port": "width"
+      }
+    },
+    {
+      "source": {
+        "node": "76977ccc-841c-5d52-8a2b-19be36f763e9",
+        "port": "value"
+      },
+      "target": {
+        "node": "5cb6fb4d-0d8b-5e7a-b353-6fe43b2a8d39",
+        "port": "height"
+      }
+    },
+    {
+      "source": {
+        "node": "531a23e9-d405-5953-8f8c-2815b377f529",
+        "port": "value"
+      },
+      "target": {
+        "node": "5cb6fb4d-0d8b-5e7a-b353-6fe43b2a8d39",
+        "port": "cards.0.prim"
+      }
+    },
+    {
+      "source": {
+        "node": "ab6ce493-dbfe-55e1-bb93-4b2d2e3a6b06",
+        "port": "value"
+      },
+      "target": {
+        "node": "5cb6fb4d-0d8b-5e7a-b353-6fe43b2a8d39",
+        "port": "cards.0.video"
+      }
+    },
+    {
+      "source": {
+        "node": "83ee9565-fbfe-50cf-aaa1-42778eb638d1",
+        "port": "value"
+      },
+      "target": {
+        "node": "5cb6fb4d-0d8b-5e7a-b353-6fe43b2a8d39",
+        "port": "cards.0.mask"
+      }
+    },
+    {
+      "source": {
+        "node": "7824ef50-7c2a-5928-9f9d-fc02ba9eb1d6",
+        "port": "value"
+      },
+      "target": {
+        "node": "5cb6fb4d-0d8b-5e7a-b353-6fe43b2a8d39",
+        "port": "cards.0.depth"
+      }
+    },
+    {
+      "source": {
+        "node": "5cb6fb4d-0d8b-5e7a-b353-6fe43b2a8d39",
+        "port": "scene_linear"
+      },
+      "target": {
+        "node": "80e0c2d6-a866-5b82-b9f1-f85c71faba86",
+        "port": "picture"
+      }
+    },
+    {
+      "source": {
+        "node": "5cb6fb4d-0d8b-5e7a-b353-6fe43b2a8d39",
+        "port": "video_mask"
+      },
+      "target": {
+        "node": "80e0c2d6-a866-5b82-b9f1-f85c71faba86",
+        "port": "mask"
+      }
+    },
+    {
+      "source": {
+        "node": "80e0c2d6-a866-5b82-b9f1-f85c71faba86",
+        "port": "bloomed"
+      },
+      "target": {
+        "node": "f9f6c966-124c-5037-88d5-13a93adc4955",
+        "port": "picture"
+      }
+    },
+    {
+      "source": {
+        "node": "f9f6c966-124c-5037-88d5-13a93adc4955",
+        "port": "displayed"
+      },
+      "target": {
+        "node": "650fd3fd-6e7c-52ae-8c7c-ee9fb6fe0e9b",
+        "port": "video"
+      }
+    },
+    {
+      "source": {
+        "node": "650fd3fd-6e7c-52ae-8c7c-ee9fb6fe0e9b",
+        "port": "graded"
+      },
+      "target": {
+        "node": "40907cb1-3673-58ce-9f23-12875a502715",
+        "port": "image"
+      }
+    },
+    {
+      "source": {
+        "node": "40907cb1-3673-58ce-9f23-12875a502715",
+        "port": "result"
+      },
+      "target": {
+        "node": "cf6e8693-eeb3-5649-8aee-c6b8eb82d597",
+        "port": "value"
+      }
+    },
+    {
+      "source": {
+        "node": "5cb6fb4d-0d8b-5e7a-b353-6fe43b2a8d39",
+        "port": "depth"
+      },
+      "target": {
+        "node": "30370ca1-5672-5b26-a32e-7cf3b8264fca",
+        "port": "value"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "2cce353b-dbcf-528f-8184-23dd5126229c",
+      "input_values": {
+        "pin_type": {
+          "named_pin_type": "tatolab.scene.scene_state:SceneState",
+          "type": "named"
+        },
+        "port": "scene"
+      },
+      "name": "scene",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          0
+        ]
+      },
+      "type": "tatolab.sdk:GraphInput"
+    },
+    {
+      "id": "e48eae4e-e136-5dd5-ba78-d9a4ccd88229",
+      "input_values": {
+        "default": 1280,
+        "pin_type": {
+          "type": "integer"
+        },
+        "port": "width"
+      },
+      "name": "width",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          150
+        ]
+      },
+      "type": "tatolab.sdk:GraphInput"
+    },
+    {
+      "id": "76977ccc-841c-5d52-8a2b-19be36f763e9",
+      "input_values": {
+        "default": 720,
+        "pin_type": {
+          "type": "integer"
+        },
+        "port": "height"
+      },
+      "name": "height",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          300
+        ]
+      },
+      "type": "tatolab.sdk:GraphInput"
+    },
+    {
+      "id": "531a23e9-d405-5953-8f8c-2815b377f529",
+      "input_values": {
+        "default": "",
+        "pin_type": {
+          "type": "string"
+        },
+        "port": "card_prim"
+      },
+      "name": "card_prim",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          450
+        ]
+      },
+      "type": "tatolab.sdk:GraphInput"
+    },
+    {
+      "id": "ab6ce493-dbfe-55e1-bb93-4b2d2e3a6b06",
+      "input_values": {
+        "pin_type": {
+          "type": "texture"
+        },
+        "port": "card_video"
+      },
+      "name": "card_video",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          600
+        ]
+      },
+      "type": "tatolab.sdk:GraphInput"
+    },
+    {
+      "id": "83ee9565-fbfe-50cf-aaa1-42778eb638d1",
+      "input_values": {
+        "pin_type": {
+          "type": "texture"
+        },
+        "port": "card_mask"
+      },
+      "name": "card_mask",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          750
+        ]
+      },
+      "type": "tatolab.sdk:GraphInput"
+    },
+    {
+      "id": "7824ef50-7c2a-5928-9f9d-fc02ba9eb1d6",
+      "input_values": {
+        "pin_type": {
+          "type": "texture"
+        },
+        "port": "card_depth"
+      },
+      "name": "card_depth",
+      "studio": {
+        "contract": 1,
+        "position": [
+          0,
+          900
+        ]
+      },
+      "type": "tatolab.sdk:GraphInput"
+    },
+    {
+      "id": "5cb6fb4d-0d8b-5e7a-b353-6fe43b2a8d39",
+      "input_values": {
+        "bloom": false,
+        "cards.0.prim": ""
+      },
+      "name": "scene_render",
+      "studio": {
+        "contract": 1,
+        "position": [
+          320,
+          0
+        ]
+      },
+      "type": "tatolab.scene.scene_render:SceneRender"
+    },
+    {
+      "id": "80e0c2d6-a866-5b82-b9f1-f85c71faba86",
+      "input_values": {},
+      "name": "bloom",
+      "studio": {
+        "contract": 1,
+        "position": [
+          720,
+          0
+        ]
+      },
+      "type": "imports/core-nodes/core_nodes.bloom:Bloom"
+    },
+    {
+      "id": "f9f6c966-124c-5037-88d5-13a93adc4955",
+      "input_values": {},
+      "name": "output_transform",
+      "studio": {
+        "contract": 1,
+        "position": [
+          1040,
+          0
+        ]
+      },
+      "type": "imports/core-nodes/core_nodes.output_transform:OutputTransform"
+    },
+    {
+      "id": "650fd3fd-6e7c-52ae-8c7c-ee9fb6fe0e9b",
+      "input_values": {},
+      "name": "color_grade",
+      "studio": {
+        "contract": 1,
+        "position": [
+          1360,
+          0
+        ]
+      },
+      "type": "imports/core-nodes/core_nodes.color_grade:ColorGrade"
+    },
+    {
+      "id": "40907cb1-3673-58ce-9f23-12875a502715",
+      "input_values": {},
+      "name": "film_finish",
+      "studio": {
+        "contract": 1,
+        "position": [
+          1680,
+          0
+        ]
+      },
+      "type": "imports/core-nodes/core_nodes.filters:FilmFinish"
+    },
+    {
+      "id": "cf6e8693-eeb3-5649-8aee-c6b8eb82d597",
+      "input_values": {
+        "pin_type": {
+          "type": "texture"
+        },
+        "port": "picture"
+      },
+      "name": "picture",
+      "studio": {
+        "contract": 1,
+        "position": [
+          2000,
+          0
+        ]
+      },
+      "type": "tatolab.sdk:GraphOutput"
+    },
+    {
+      "id": "30370ca1-5672-5b26-a32e-7cf3b8264fca",
+      "input_values": {
+        "pin_type": {
+          "type": "texture"
+        },
+        "port": "depth"
+      },
+      "name": "depth",
+      "studio": {
+        "contract": 1,
+        "position": [
+          2000,
+          150
+        ]
+      },
+      "type": "tatolab.sdk:GraphOutput"
+    }
+  ]
+}

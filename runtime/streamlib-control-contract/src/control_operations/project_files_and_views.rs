@@ -59,7 +59,7 @@ impl ControlOperation for ReadProjectFile {
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::READ_PROJECT_FILE);
 }
 
-/// `create_node_file`: create a node file in a project from the template, as one transaction.
+/// `create_node_file`: create a node file in a project from a template, as one transaction.
 pub struct CreateNodeFile;
 
 impl ControlOperation for CreateNodeFile {
@@ -67,8 +67,8 @@ impl ControlOperation for CreateNodeFile {
     type Result = CreateNodeFileToolResult;
     const METHOD_NAME: &'static str = "create_node_file";
     const ONE_LINE_DOC: &'static str =
-        "Create a node file in a project from the template, as one transaction.";
-    const AGENT_USAGE_NOTE: &'static str = "Create a new node file of the project from the runtime's node template, as one transaction an undo reverses: a node written as one function under `@node(execution=\"reactive\")` in the current `tatolab.sdk` idiom, named after the file, with a type parameter bound to `Texture`, one input pin `picture_in` of that parameter, one value input `every_nth` ranged 1 to 60, and one output pin `picture_out` of the same parameter, which carries the type linked into `picture_in` and hands on one picture in every `every_nth` unchanged, each with its description. It loads as a node type of the project with no edits, passes `check_project_code` with no finding, and `list_node_types` lists it at once. Answers the `path`, the `node_type` it declares — `<module>:<function>`, what `add_node` takes — and the `transaction` and `commit`. Refused for a path that already holds a file, that is not a `.py` file importable as a Python module, or whose function name the template cannot declare, and for every path `write_project_file` refuses.";
+        "Create a node file in a project from a template, as one transaction.";
+    const AGENT_USAGE_NOTE: &'static str = "Create a new node file of the project from one of the runtime's templates, as one transaction an undo reverses, its node named after the file and each input and output with its description. `starting_point` picks the template. `picture_effect`, the short way to a new look: a `@node.shader`, its Slang function run by the GPU for every pixel, with one picture input `image`, one setting `amount` from 0 to 1, and the output `result`; edit the Slang, save, and `reload_project` swaps the effect in while the rest of the project keeps running. `python_node`, the default: one function under `@node(execution=\"reactive\")` in the current `tatolab.sdk` idiom, with a type parameter bound to `Texture`, one input pin `picture_in` of that parameter, one value input `every_nth` ranged 1 to 60, and one output pin `picture_out` of the same parameter, which carries the type linked into `picture_in` and hands on one picture in every `every_nth` unchanged. Either loads as a node type of the project with no edits, passes `check_project_code` with no finding, and `list_node_types` lists it at once. Answers the `path`, the `node_type` it declares — `<module>:<function>`, what `add_node` takes — and the `transaction` and `commit`. Refused for a path that already holds a file, that is not a `.py` file importable as a Python module, or whose function name the template cannot declare, and for every path `write_project_file` refuses.";
     const SINCE_CONTRACT_VERSION: u32 = 1;
     const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
     const GROUP: ControlOperationGroup = ControlOperationGroup::File;

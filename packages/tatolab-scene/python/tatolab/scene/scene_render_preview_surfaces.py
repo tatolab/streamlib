@@ -7,7 +7,7 @@ Every Preview Surface whose textures feed the same inputs the same way shares on
 holds the values of many surfaces, each read by the material of the fragment drawn. A pass after
 the color pass draws the opaque meshes of the surfaces of each shader in one draw over the color
 the color pass left at its depth, then the see-through meshes, farthest first, each run of them
-of one shader in one draw laid over what is behind it. Until every surface's kernel is ready, and
+of one shader in one draw laid over what is behind it, glass showing it bent and tinted. Until every surface's kernel is ready, and
 for good where one cannot be made, the color pass shades them all, so no surface is drawn twice or
 not at all.
 """
@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
 import numpy
@@ -26,6 +26,7 @@ from tatolab.sdk import log
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER, GeneratedMaterialShader, SceneRenderBindings, scene_render_fragment
 from .preview_surface_materialx import (
     DOME_REFLECTION_OCCLUSION,
+    DOME_SCATTER_OCCLUSION,
     OCCLUSION_DECLARATIONS,
     OCCLUSION_ENTRY_LINES,
     generated_preview_surface_shader,
@@ -38,8 +39,18 @@ from .preview_surface_materialx import (
 )
 from .scene_render_environment import SPECULAR_LEVELS
 from .scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_COLOR, HDR_COLOR_FORMAT, FramePass
+from .scene_render_glass import (
+    GLASS_SLANG,
+    MOST_COPIES_BEHIND_THE_GLASS,
+    LightBehindTheGlass,
+    copies_before,
+    is_glass,
+    showing_what_is_behind_it,
+)
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
-from .scene_render_shaders import AMBIENT_OCCLUSION_BINDING_NUMBER, SCENE_RENDER_SHARED_SLANG
+from .scene_render_own_shadows import OwnShadowsOfMaterials
+from .scene_render_color_pass_bindings import AMBIENT_OCCLUSION_BINDING_NUMBER
+from .scene_render_shaders import SCENE_RENDER_SHARED_SLANG
 from .scene_render_targets import COLOR_BLEND
 
 #: The Slang a Preview Surface's fragment reads the ambient occlusion with.
@@ -75,16 +86,19 @@ class PreviewSurfaces:
         generating: ThreadPoolExecutor,
         warn_once: "Callable[[str], None]",
         most_images: int,
+        own_shadows: OwnShadowsOfMaterials,
     ) -> None:
         self._kernel_arguments = kernel_arguments
         self._bindings = bindings
         self._generating = generating
         self._warn_once = warn_once
         self._most_images = most_images
+        self._own_shadows = own_shadows
         self._generated: "dict[Any, Future[tuple[GeneratedMaterialShader, float]]]" = {}
         self._requests: "dict[Any, Any]" = {}
         self._asked_at: "dict[Any, float]" = {}
         self._failed: "set[Any]" = set()
+        self._behind_the_glass = LightBehindTheGlass()
         # The drawing whose surfaces were last read, and them.
         self._rows_of: Any = None
         self._rows: "list[dict[str, Any]]" = []
@@ -130,7 +144,8 @@ class PreviewSurfaces:
                 )
                 ready = False
         for kind in self._kinds if ready else []:
-            if self._ready_kernel(gpu, kind) is None:
+            copy_ready = not _draws_glass(kind) or self._the_copy_is_ready(gpu, kind)
+            if self._ready_kernel(gpu, kind) is None or not copy_ready:
                 ready = False
         if not ready:
             return False
@@ -141,10 +156,7 @@ class PreviewSurfaces:
             self._planned_draws = self._planned(rows, view)
             self._planned_from = seen_from
         draws = self._planned_draws
-        drawn_of_each: "dict[Any, int]" = {}
-        for draw in draws:
-            drawn_of_each[draw.kind] = drawn_of_each.get(draw.kind, 0) + 1
-        crowded = [kind for kind, count in drawn_of_each.items() if count > _MOST_DRAWS_OF_A_KERNEL]
+        crowded = _crowded(draws)
         if crowded:
             self._warn_once(
                 "Scene Render draws its Preview Surfaces in its own shading: those reading "
@@ -173,9 +185,10 @@ class PreviewSurfaces:
         first_index = 0
         opaque: "list[FramePass]" = []
         see_through: "list[FramePass]" = []
-        for draw in self._draws:
-            kernel = self._requests[draw.kind].kernel()
+        copied_before = copies_before([_draws_glass(draw.kind) for draw in self._draws])
+        for draw, copied in zip(self._draws, copied_before):
             shader = self._generated[draw.kind].result()[0]
+            kernel = self._kernel_drawn_with(gpu, draw.kind, shader)
             index_count = sum(count for _, count in draw.corners)
             # Each draw's values are packed once a drawing, and the eye's position written into
             # them again only when it moved.
@@ -192,10 +205,16 @@ class PreviewSurfaces:
                 self._values_of_draws[drawn_as] = (tuple(eye), values)
             bindings = {
                 name: binding
-                for name, binding in {**draw_arguments["bindings"], **lit_by}.items()
+                for name, binding in {
+                    **draw_arguments["bindings"],
+                    **lit_by,
+                    **(self._behind_the_glass.bindings(targets) if _draws_glass(draw.kind) else {}),
+                }.items()
                 if name in kernel.binding_names
             }
             bindings[PIXEL_UNIFORM_BUFFER] = values
+            if copied:
+                see_through.append(self._behind_the_glass.copied(targets, extent))
             (see_through if draw.kind[1] else opaque).append(
                 FramePass(
                     "materialx",
@@ -252,10 +271,19 @@ class PreviewSurfaces:
         see_through = [(row, first, count, middle) for row in rows for first, count, middle in row["see_through"]]
         # Sorted stably, so meshes as far as each other keep the order the drawing lays them out in.
         see_through.sort(key=lambda mesh: float(numpy.dot(numpy.asarray(mesh[3], dtype=float) - eye_at, ahead)), reverse=True)
-        laid_over_from = len(draws)
-        for row, first, count, _middle in see_through:
+        laid_over = self._laid_over(see_through, MOST_COPIES_BEHIND_THE_GLASS)
+        if _crowded(draws + laid_over):
+            laid_over = self._laid_over(see_through, 1)
+        return draws + laid_over
+
+    def _laid_over(self, see_through: "list[Any]", layers: int) -> "list[_Draw]":
+        """The draws of `see_through`'s meshes in order, the glass among them parted into up to
+        `layers` layers of as many meshes, each drawn apart so it shows the ones behind it."""
+        draws: "list[_Draw]" = []
+        glass = [_draws_glass((shape_of(row), True)) for row, *_mesh in see_through]
+        for (row, first, count, _middle), new_layer in zip(see_through, copies_before(glass, layers)):
             kind = (shape_of(row), True)
-            last = draws[-1] if len(draws) > laid_over_from else None
+            last = draws[-1] if draws and not new_layer else None
             draw = self._joined(last, kind, row["index"])
             if draw is None:
                 draw = _Draw(kind, row["index"])
@@ -303,17 +331,14 @@ class PreviewSurfaces:
         if request is None:
             shader, generated_in_ms = generating.result()
             try:
-                fragment = preview_surface_fragment(shader, self._bindings)
+                fragment = preview_surface_fragment(shader, self._bindings, _draws_glass(kind))
             except Exception as failure:
                 self._fail(kind, failure)
                 return None
             shape, see_through = kind
             self._asked_at[kind] = time.perf_counter()
             self._requests[kind] = gpu.request_graphics_kernel(
-                color_attachment_formats=[HDR_COLOR_FORMAT],
-                fragment_source=fragment,
-                label=f"materialx preview surface{' see-through' if see_through else ''}",
-                **({**self._kernel_arguments, "color_blend": COLOR_BLEND} if see_through else self._kernel_arguments),
+                fragment_source=fragment, **self._arguments_of_the_kernel(kind)
             )
             log.info(
                 f"Scene Render generated the MaterialX shader of a Preview Surface reading "
@@ -333,24 +358,67 @@ class PreviewSurfaces:
             )
         return request.kernel()
 
+    def _the_copy_is_ready(self, gpu: Any, kind: Any) -> bool:
+        """Whether the kernel copying the light behind the glass of `kind` is built."""
+        try:
+            return self._behind_the_glass.ready(gpu)
+        except RuntimeError as failure:
+            self._fail(kind, failure)
+            return False
+
+    def _arguments_of_the_kernel(self, kind: Any) -> "dict[str, Any]":
+        """What the kernel of `kind` is built with beside its fragment stage."""
+        see_through = kind[1]
+        return {
+            "color_attachment_formats": [HDR_COLOR_FORMAT],
+            "label": f"materialx preview surface{' see-through' if see_through else ''}",
+            **self._kernel_arguments,
+            **({"color_blend": COLOR_BLEND} if see_through else {}),
+        }
+
+    def _kernel_drawn_with(self, gpu: Any, kind: Any, shader: GeneratedMaterialShader) -> Any:
+        """The kernel of `kind`, whose own is ready, with the project's own shadows once that
+        one is."""
+        arguments = self._arguments_of_the_kernel(kind)
+        return self._own_shadows.kernel(
+            gpu,
+            kind,
+            self._requests[kind].kernel(),
+            lambda shadow_read: preview_surface_fragment(
+                shader, replace(self._bindings, shadow_read=shadow_read), _draws_glass(kind)
+            ),
+            {**arguments, "label": f"{arguments['label']} with the project's shadows"},
+        )
+
     def _fail(self, kind: Any, failure: object) -> None:
         self._failed.add(kind)
         self._warn_once(f"Scene Render draws its Preview Surfaces in its own shading: {failure}")
 
 
-def preview_surface_fragment(shader: GeneratedMaterialShader, bindings: SceneRenderBindings) -> str:
+def preview_surface_fragment(
+    shader: GeneratedMaterialShader, bindings: SceneRenderBindings, glass: bool = False
+) -> str:
     """The Scene Render fragment stage of a Preview Surface's `shader`, bound as `bindings` says,
-    reading the ambient occlusion and each texture by the material of the fragment drawn."""
-    return scene_render_fragment(
+    reading the ambient occlusion and each texture by the material of the fragment drawn, and
+    showing what is behind it bent and tinted where it is `glass`."""
+    fragment = scene_render_fragment(
         shader,
         image_of_each_texture(shader),
         SCENE_RENDER_SHARED_SLANG,
         bindings,
         None,
-        _OCCLUSION_READ,
+        _OCCLUSION_READ + (GLASS_SLANG if glass else ""),
         OCCLUSION_ENTRY_LINES,
         DOME_REFLECTION_OCCLUSION,
+        DOME_SCATTER_OCCLUSION,
     )
+    return showing_what_is_behind_it(fragment) if glass else fragment
+
+
+def _draws_glass(kind: Any) -> bool:
+    """Whether the surfaces of `kind` show what is behind them as glass."""
+    shape, see_through = kind
+    return see_through and is_glass(shape)
 
 
 def _kinds_of(row: "dict[str, Any]") -> "list[Any]":
@@ -358,6 +426,14 @@ def _kinds_of(row: "dict[str, Any]") -> "list[Any]":
     meshes'."""
     shape = shape_of(row)
     return [kind for kind, has in (((shape, False), row["opaque"]), ((shape, True), row["see_through"])) if has]
+
+
+def _crowded(draws: "list[_Draw]") -> "list[Any]":
+    """The kinds of shader `draws` draw through more often than one batch draws one kernel."""
+    drawn_of_each: "dict[Any, int]" = {}
+    for draw in draws:
+        drawn_of_each[draw.kind] = drawn_of_each.get(draw.kind, 0) + 1
+    return [kind for kind, count in drawn_of_each.items() if count > _MOST_DRAWS_OF_A_KERNEL]
 
 
 def _generate(kind: Any) -> "tuple[GeneratedMaterialShader, float]":

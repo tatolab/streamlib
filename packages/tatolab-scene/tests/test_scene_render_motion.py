@@ -1,0 +1,262 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""Scene Render measures how far each pixel moved since the last frame it drew: from that frame's
+camera, the records its meshes were placed by and each copy's place, and from none where the
+picture was cut to."""
+
+from __future__ import annotations
+
+import math
+import shutil
+import struct
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import numpy
+import pytest
+from scene_render_frame_program_stand_in import FrameDroppedStandIn
+from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled, the_room
+from tatolab.scene import SceneState, scene_render_uploaded_drawing
+from tatolab.scene.scene_render_finish import ANTI_ALIASING_FRAGMENT_SLANG
+from tatolab.scene.scene_render_instances import FLOATS_PER_ROW, instance_rows
+from tatolab.scene.scene_render_motion import (
+    CAMERA_MOTION_PUSH_CONSTANT_FORMAT,
+    FRAME_BEFORE_BINDING,
+    FRAME_BEFORE_FORMAT,
+    NOWHERE_IN_THE_FRAME_BEFORE,
+    RECORDS_BEFORE_BINDING,
+    SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG,
+    SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG,
+    WHOLE_MOTION_FRAGMENT_SLANG,
+    FrameMeasured,
+    camera_motion_push_constants,
+    is_a_cut,
+)
+from tatolab.scene.scene_render_occlusion import rays_of
+from tatolab.scene.scene_render_shadows import MOST_SHADOW_TILES
+from test_scene_render_instances import copies_of, rows_read_by, with_dots
+from test_scene_render_moved_prims import declarations, the_floor_at
+from test_scene_render_occlusion import a_perspective_view, an_orthographic_view
+from test_scene_render_shadows import the_lit_room
+
+
+def measured_by(draw: "dict[str, Any]") -> "tuple[list[float], bool, tuple[float, float], bool]":
+    """What `draw` of the depth and normals pass measures the motion by: the frame before's clip
+    columns, whether its records changed, the picture's size, and whether there is a frame before."""
+    numbers = struct.unpack(FRAME_BEFORE_FORMAT, bytes(draw["bindings"][FRAME_BEFORE_BINDING]))
+    return list(numbers[:16]), numbers[16] > 0.5, (numbers[17], numbers[18]), numbers[19] > 0.5
+
+
+def depth_draws(ctx: Any) -> "list[dict[str, Any]]":
+    return kernel_labeled(ctx, "scene-render-depth").draws
+
+
+def test_the_first_frame_moves_nothing_and_each_after_it_is_measured_from_the_last_one_drawn(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    each_frame(ctx)
+
+    first, second = (measured_by(draw) for draw in depth_draws(ctx))
+    assert not first[3] and second[3]
+    assert first[2] == second[2] == (64.0, 32.0)
+    assert second[0] == first[0] and not second[1], "a still camera and still meshes"
+    whole = kernel_labeled(ctx, "scene-render-motion").draws
+    there_is_one_before = [struct.unpack(CAMERA_MOTION_PUSH_CONSTANT_FORMAT, draw["push_constants"])[25] for draw in whole]
+    assert there_is_one_before == [0.0, 1.0]
+    assert len(ctx.motion.writes) == 2, "handed on every frame"
+
+
+def test_a_moved_prim_is_measured_from_where_the_last_frame_drawn_had_it_and_a_still_one_from_where_it_is(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    held_by_the_records = []
+    for height in (0.5, 1.0, 1.5, None):
+        if height is not None:
+            states.waiting.append(the_floor_at(room, height))
+        each_frame(ctx)
+        records, before = (depth_draws(ctx)[-1]["bindings"][name] for name in ("records", RECORDS_BEFORE_BINDING))
+        assert records is not before
+        held_by_the_records.append((records.pixels.copy(), before.pixels.copy()))
+
+    assert [measured_by(draw)[1] for draw in depth_draws(ctx)] == [False, True, True, False]
+    for frame in (1, 2):
+        assert numpy.array_equal(held_by_the_records[frame][1], held_by_the_records[frame - 1][0])
+        assert not numpy.array_equal(held_by_the_records[frame][1], held_by_the_records[frame][0])
+    assert declarations(ctx) == 1, "measured by the program declared once"
+
+
+def test_a_frame_dropped_is_not_the_one_the_next_is_measured_from(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    states.waiting.append(the_floor_at(room, 0.5))
+    each_frame(ctx)
+    drawn = depth_draws(ctx)[-1]["bindings"]["records"].pixels.copy()
+    states.waiting.append(the_floor_at(room, 1.0))
+    ctx.gpu_limited_access.refusing = "past the budget"
+    with pytest.raises(FrameDroppedStandIn):
+        each_frame(ctx)
+    ctx.gpu_limited_access.refusing = None
+    states.waiting.append(the_floor_at(room, 1.5))
+    each_frame(ctx)
+
+    last = depth_draws(ctx)[-1]
+    assert measured_by(last)[1]
+    assert numpy.array_equal(last["bindings"][RECORDS_BEFORE_BINDING].pixels, drawn)
+
+
+def test_a_new_size_starts_from_no_frame_before(tmp_path: Path):
+    width = ValueInput(64)
+    each_frame, ctx, states, _, _ = a_scene_render(width=width)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    width.value = 80
+    each_frame(ctx)
+    each_frame(ctx)
+
+    assert [measured_by(draw)[3] for draw in depth_draws(ctx)] == [False, False, True]
+
+
+def test_a_copy_that_moves_carries_its_last_place_until_it_rests_and_only_its_moves_draw_its_shadow_again(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    room = the_lit_room(tmp_path)
+    states.waiting.append(with_dots(room, tmp_path, [[0, 0, 0], [1, 0, 0]]))
+    each_frame(ctx)
+    states.waiting.append(with_dots(room, tmp_path, [[0, 2, 0], [1, 0, 0], [5, 0, 0]]))
+    each_frame(ctx)
+    moved = rows_read_by(depth_draws(ctx)[-1]).copy()
+    shadows = kernel_labeled(ctx, "scene-render-shadows")
+    drawn = len(shadows.draws)
+    each_frame(ctx)
+    rested = rows_read_by(depth_draws(ctx)[-1])
+
+    assert moved[:, 0:3].tolist() == [[0, 2, 0], [1, 0, 0], [5, 0, 0]]
+    assert moved[:, 12:15].tolist() == [[0, 0, 0], [1, 0, 0], [5, 0, 0]], "a copy not drawn before moves nothing"
+    assert moved[:, 16:19].tolist() == [[1, 1, 1]] * 3
+    assert rested[:, 12:15].tolist() == rested[:, 0:3].tolist()
+    assert len(shadows.draws) == drawn, "a copy at rest casts the shadow it cast"
+
+
+def test_only_the_rows_the_depth_pass_reads_say_where_a_copy_was():
+    before, now = copies_of("Dots", [[1, 2, 3]]), copies_of("Dots", [[4, 5, 6]])
+    data, ((flat, shadow),) = instance_rows([(1, now.numbers)], 1, [before.numbers])
+    rows = numpy.frombuffer(data, dtype="<f4").reshape(-1, FLOATS_PER_ROW)
+    assert rows[flat, 12:15].tolist() == [1, 2, 3]
+    assert rows[shadow, 12:15].tolist() == [4, 5, 6], "a shadow has no motion"
+    assert rows[:MOST_SHADOW_TILES, 16:19].tolist() == [[1, 1, 1]] * MOST_SHADOW_TILES
+
+
+def turned(degrees: float, about: int = 1, across: "Any" = a_perspective_view) -> tuple:
+    """The view `across` gives from the origin, its camera turned `degrees` about its axis `about`."""
+    clip, eye, forward, *rest = across(numpy.zeros(3))
+    cosine, sine = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    turn = numpy.eye(4)
+    one, other = (about + 1) % 3, (about + 2) % 3
+    turn[one, one] = turn[other, other] = cosine
+    turn[one, other], turn[other, one] = -sine, sine
+    columns = numpy.array(clip).reshape(4, 4) @ turn.T
+    return (list(columns.reshape(-1)), eye, tuple(turn[:3, :3] @ numpy.array(forward)), *rest)
+
+
+@pytest.mark.parametrize(
+    ("before", "now", "cut"),
+    [
+        (FrameMeasured(turned(0), (64, 32), "a"), FrameMeasured(turned(20), (64, 32), "a"), False),
+        (FrameMeasured(turned(0), (64, 32), "a"), FrameMeasured(turned(40), (64, 32), "a"), True),
+        (FrameMeasured(turned(0), (64, 32), "a"), FrameMeasured(turned(0), (64, 32), "b"), True),
+        (FrameMeasured(turned(0), (64, 32), "a"), FrameMeasured(turned(0), (32, 32), "a"), True),
+        (FrameMeasured(turned(0), (64, 32), "a", 5.0), FrameMeasured(turned(0), (64, 32), "a", 6.0), False),
+        (FrameMeasured(turned(0), (64, 32), "a", 6.0), FrameMeasured(turned(0), (64, 32), "a", 1.0), True),
+        (FrameMeasured(turned(0), (64, 32), "a", 6.0), FrameMeasured(turned(0), (64, 32), "a"), True),
+        (FrameMeasured(turned(0), (64, 32), "a"), FrameMeasured(turned(0), (64, 32), "a", 1.0), True),
+    ],
+)
+def test_a_picture_that_does_not_go_on_from_the_last_is_a_cut(before: FrameMeasured, now: FrameMeasured, cut: bool):
+    assert is_a_cut(before, now, 10.0) is cut
+
+
+@pytest.mark.parametrize("across", [a_perspective_view, an_orthographic_view])
+@pytest.mark.parametrize("about", [0, 1, 2])
+def test_a_camera_turned_far_in_any_direction_was_cut_to(about: int, across: Any):
+    still, near, far = (FrameMeasured(turned(degrees, about, across), (64, 32), "a") for degrees in (0, 29, 31))
+    assert not is_a_cut(still, near, 10.0) and is_a_cut(still, far, 10.0)
+
+
+def test_a_gpu_refusing_the_records_of_the_frame_before_draws_what_moves_as_still_until_it_has_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    warned: "list[str]" = []
+    monkeypatch.setattr(scene_render_uploaded_drawing.log, "warning", lambda message, **attrs: warned.append(message))
+    each_frame, ctx, states, render, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    filled = scene_render_uploaded_drawing.UploadedDrawing._float_texture
+    refusing = True
+
+    def refused(self: Any, gpu: Any, name: str, *rest: Any) -> Any:
+        if refusing and name == scene_render_uploaded_drawing.RECORDS_BEFORE:
+            raise RuntimeError("no memory is left")
+        return filled(self, gpu, name, *rest)
+
+    monkeypatch.setattr(scene_render_uploaded_drawing.UploadedDrawing, "_float_texture", refused)
+    for height in (0.5, 1.0, 1.5):
+        states.waiting.append(the_floor_at(room, height))
+        each_frame(ctx)
+    refusing = False
+    states.waiting.append(the_floor_at(room, 2.0))
+    each_frame(ctx)
+
+    assert [measured_by(draw)[1] for draw in depth_draws(ctx)] == [False, False, False, True]
+    assert len(render.writes) == 4, "every frame is drawn"
+    assert warned == ["Scene Render cannot measure how what it draws moves: no memory is left"]
+
+
+def test_what_the_frame_before_had_behind_the_camera_is_told_apart_from_what_did_not_move():
+    nowhere = numpy.float16(NOWHERE_IN_THE_FRAME_BEFORE)
+    assert float(nowhere) == float(NOWHERE_IN_THE_FRAME_BEFORE), "a half float holds it in full"
+    assert 0.0 < nowhere < 1e-3, "too small a part of a pixel to move anything by"
+    assert f"motion == {NOWHERE_IN_THE_FRAME_BEFORE}" in ANTI_ALIASING_FRAGMENT_SLANG
+    assert NOWHERE_IN_THE_FRAME_BEFORE in SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG
+    assert NOWHERE_IN_THE_FRAME_BEFORE in WHOLE_MOTION_FRAGMENT_SLANG
+
+
+def test_a_camera_farther_than_it_moves_in_a_frame_was_cut_to():
+    still = FrameMeasured(a_perspective_view(numpy.zeros(3)), (64, 32), "a")
+    near, far = (FrameMeasured(a_perspective_view(numpy.array([at, 0.0, 0.0])), (64, 32), "a") for at in (2.0, 3.0))
+    assert not is_a_cut(still, near, 10.0) and is_a_cut(still, far, 10.0)
+    assert not is_a_cut(still, far, 0.0), "a scene of no size has no measure of far"
+
+
+def test_each_point_lands_where_the_view_before_saw_it():
+    view = a_perspective_view(numpy.array([0.0, 1.0, 5.0]))
+    before = a_perspective_view(numpy.array([0.3, 1.2, 5.5]))
+    numbers = struct.unpack(CAMERA_MOTION_PUSH_CONSTANT_FORMAT, camera_motion_push_constants(view, before))
+    at, at_x, at_y, along, along_x, along_y = (numpy.array(numbers[4 * row : 4 * row + 4]) for row in range(6))
+    assert numpy.allclose(numbers[24:], (view[4], 1.0, 0.0, 0.0))
+    origins, directions = rays_of(view)
+    clip_before = numpy.array(before[0]).reshape(4, 4)
+    for x, y, depth in ((0.0, 0.0, 3.0), (0.6, -0.4, 7.5), (-0.9, 0.8, 1.2)):
+        point = origins[0] + x * origins[1] + y * origins[2] + depth * (directions[0] + x * directions[1] + y * directions[2])
+        landed = at + x * at_x + y * at_y + depth * (along + x * along_x + y * along_y)
+        assert numpy.allclose(landed, clip_before @ numpy.append(point, 1.0), rtol=1e-5, atol=1e-4)
+
+
+@pytest.mark.parametrize(
+    ("source", "stage"),
+    [
+        (SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG, "vertex"),
+        (SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG, "fragment"),
+        (WHOLE_MOTION_FRAGMENT_SLANG, "fragment"),
+    ],
+)
+def test_the_motion_s_shaders_compile(source: str, stage: str, tmp_path: Path):
+    slangc = shutil.which("slangc")
+    if slangc is None:
+        pytest.skip("slangc compiles the shaders")
+    (tmp_path / "shader.slang").write_text(source)
+    compiled = subprocess.run(
+        [slangc, "shader.slang", "-entry", "main", "-stage", stage, "-target", "spirv", "-o", "shader.spv"],
+        cwd=tmp_path, capture_output=True, text=True, check=False,
+    )
+    assert compiled.returncode == 0, compiled.stderr

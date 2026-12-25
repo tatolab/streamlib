@@ -116,7 +116,7 @@ def test_each_frame_finds_the_occlusion_from_its_depth_and_normals_and_the_color
     scan_kernel = kernel_labeled(ctx, "scene-render-occlusion-scan")
     smoothing_kernel = kernel_labeled(ctx, "scene-render-occlusion-smoothing")
 
-    nearness, normals = depth_kernel.draws[-1]["color_targets"]
+    nearness, normals, _ = depth_kernel.draws[-1]["color_targets"]
     scan = scan_kernel.draws[-1]
     assert scan["bindings"] == {NEARNESS_BINDING: nearness, NORMALS_BINDING: normals}
     assert scan["vertex_count"] == 3 and scan["extent"] == (64, 32)
@@ -295,6 +295,6 @@ def test_the_color_pass_dims_the_dome_s_scattered_light_by_the_occlusion_and_its
 
     dome = SCENE_RENDER_COLOR_FRAGMENT_SLANG[SCENE_RENDER_COLOR_FRAGMENT_SLANG.index("float3 dome_reflected(") :]
     dome = dome[: dome.index("\n}\n")]
-    assert "diffuse * scattered_light * visible" in dome
+    assert "dome_irradiance_reaching(environment_irradiance, n, visible)" in dome
     assert "specular_occlusion(n_dot_v, visible, roughness * roughness)" in dome
     assert "dome_reflected(" in SCENE_RENDER_COLOR_FRAGMENT_SLANG and ") * occlusion;" not in SCENE_RENDER_COLOR_FRAGMENT_SLANG

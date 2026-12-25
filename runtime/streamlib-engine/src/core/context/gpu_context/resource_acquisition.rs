@@ -77,7 +77,7 @@ impl GpuContext {
             }
             #[cfg(target_os = "linux")]
             StorageBufferAllocationFlavor::CrossesToAHelperProcess => {
-                self.create_opaque_fd_export_buffer(byte_size, true)
+                self.create_opaque_handle_export_buffer(byte_size, true)
             }
             #[cfg(target_os = "windows")]
             StorageBufferAllocationFlavor::CrossesToAHelperProcess => Err(Error::NotSupported(

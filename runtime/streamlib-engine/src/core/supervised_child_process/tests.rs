@@ -5,6 +5,7 @@ use super::*;
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 #[cfg(not(target_os = "macos"))]
 use std::os::unix::fs::PermissionsExt;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 /// A program that sleeps, under a name of its own, so a test can tell the
 /// process it started from every other `sleep` on the machine. The name ends
@@ -13,7 +14,7 @@ use std::os::unix::fs::PermissionsExt;
 fn a_stand_in_child_executable(directory: &Path) -> PathBuf {
     let stand_in = directory.join("stand-in-service-sleep");
     write_a_program_that_sleeps_to(&stand_in);
-    stand_in.canonicalize().unwrap()
+    resolve_every_link_in(stand_in).unwrap()
 }
 
 #[cfg(not(target_os = "macos"))]

@@ -25,13 +25,31 @@ fn link_a_wheel(wheel: &Path, link: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(wheel, link)
 }
 
-/// Refused: a link to a file takes a privilege an ordinary Windows account lacks.
+/// Copy the wheel at `wheel` to `link`: a link to a file takes a privilege an ordinary Windows
+/// account lacks.
 #[cfg(windows)]
-fn link_a_wheel(_wheel: &Path, _link: &Path) -> std::io::Result<()> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "linking a wheel into a project is not supported on Windows yet",
-    ))
+fn link_a_wheel(wheel: &Path, link: &Path) -> std::io::Result<()> {
+    std::fs::copy(wheel, link).map(|_byte_count| ())
+}
+
+/// Whether `link` already stands for the wheel at `wheel`.
+#[cfg(unix)]
+fn a_link_stands_for_the_wheel(link: &Path, wheel: &Path) -> bool {
+    std::fs::read_link(link).is_ok_and(|target| target == *wheel)
+}
+
+/// Whether `link` already stands for the wheel at `wheel`: a copy keeps the length and the time of
+/// what it copies.
+#[cfg(windows)]
+fn a_link_stands_for_the_wheel(link: &Path, wheel: &Path) -> bool {
+    let length_and_time_of = |file: &Path| {
+        let metadata = std::fs::symlink_metadata(file)?;
+        Ok::<_, std::io::Error>((metadata.is_file(), metadata.len(), metadata.modified()?))
+    };
+    matches!(
+        (length_and_time_of(link), length_and_time_of(wheel)),
+        (Ok(of_the_link), Ok(of_the_wheel)) if of_the_link == of_the_wheel
+    )
 }
 
 /// Link each wheel of `first_party_module_wheels` into the project's
@@ -77,7 +95,7 @@ pub(super) fn declare_each_first_party_module_in_the_project(
             continue;
         };
         let link = links_directory.join(link_file_name);
-        if std::fs::read_link(&link).is_ok_and(|target| target == *module_wheel) {
+        if a_link_stands_for_the_wheel(&link, module_wheel) {
             continue;
         }
         remove_what_stands_at(&link)?;
@@ -248,7 +266,7 @@ fn link_each_first_party_module_the_import_names(
         };
         link_file_names_kept.push(named_link.link_file_name.as_str());
         let link = links_directory.join(&named_link.link_file_name);
-        if std::fs::read_link(&link).is_ok_and(|target| target == *carried_wheel) {
+        if a_link_stands_for_the_wheel(&link, carried_wheel) {
             continue;
         }
         create_directory_and_its_missing_parents_at_the_process_umask(&links_directory).map_err(

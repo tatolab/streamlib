@@ -19,7 +19,7 @@ const BYTES_NO_SOCKET_BUFFERS: usize = 16 * 1024 * 1024;
 /// for as long as the helper reads nothing, so no answer comes within the wait.
 #[test]
 fn a_helper_that_stopped_reading_is_given_up_on_and_its_pending_edit_refused() {
-    let (parent_end, mut helper_end) = UnixStream::pair().expect("socketpair");
+    let (parent_end, mut helper_end) = HelperProcessStream::pair().expect("socketpair");
     let parent_side = Arc::new(
         ParentSideOfOneSubprocessBridgeSharedByItsThreads::over_giving_up_on_a_write_stalled_for(
             parent_end,

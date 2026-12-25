@@ -229,3 +229,55 @@ fn a_wire_into_a_prim_the_scene_lacks_is_refused_and_letting_it_go_is_no_failure
     );
     stage.stop_driving("/World/Sofa", "tint").unwrap();
 }
+
+#[test]
+fn a_light_casts_the_shadow_its_attributes_say_authored_or_wired() {
+    let folder = tempfile::tempdir().unwrap();
+    let lit = folder.path().join("lit.usda");
+    std::fs::write(
+        &lit,
+        r#"#usda 1.0
+def SphereLight "Plain"
+{
+}
+
+def SphereLight "Unshadowed"
+{
+    bool inputs:shadow:enable = 0
+    float inputs:shadow:softness = 2.5
+}
+"#,
+    )
+    .unwrap();
+    let stage = SceneStage::open(&lit, "", &folder.path().join("scratch")).unwrap();
+    let shadow_of = |light: usize| {
+        let light = &stage.drawing().unwrap().lights[light];
+        (light.casts_shadow, light.shadow_softness)
+    };
+
+    assert_eq!(shadow_of(0), (true, 1.0), "a light that authors nothing");
+    assert_eq!(shadow_of(1), (false, 2.5));
+
+    stage.drive("/Plain", "inputs:shadow:enable", 0.0).unwrap();
+    stage
+        .drive("/Plain", "inputs:shadow:softness", -4.0)
+        .unwrap();
+    assert_eq!(
+        shadow_of(0),
+        (false, 0.0),
+        "wired off, and no edge is harder than hard"
+    );
+
+    stage
+        .drive("/Unshadowed", "inputs:shadow:enable", 1.0)
+        .unwrap();
+    assert_eq!(shadow_of(1), (true, 2.5));
+
+    stage
+        .stop_driving("/Plain", "inputs:shadow:enable")
+        .unwrap();
+    stage
+        .stop_driving("/Plain", "inputs:shadow:softness")
+        .unwrap();
+    assert_eq!(shadow_of(0), (true, 1.0), "let go of, as it was");
+}

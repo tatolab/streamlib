@@ -12,6 +12,8 @@ pixel's place on the picture, never by the frame, so a still scene draws the sam
 frame. The second averages each 4x4 block of pixels that lie at about the same depth, so every
 pixel has all thirty-two slices and the pattern does not show. The color pass reads the result
 at its pixel, with the multiple bounce of light Jimenez fits by the surface's color.
+
+A project's own shader may stand in for the first pass; the second averages what it finds too.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from tatolab.sdk import log
 
 from .scene_render_frame_program import ExtentOf, PerFrame
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
+from .scene_render_own_shader import OwnShader, OwnShaderPart
 from .scene_render_frame_passes import (
     DRAWN_AND_READ_USAGE,
     NEARNESS,
@@ -153,19 +156,10 @@ float depth_of(float nearness) {{
 }}
 """
 
-#: The horizon scan, finding each pixel's occlusion from its slices of the hemisphere.
-OCCLUSION_SCAN_FRAGMENT_SLANG = (
-    _OCCLUSION_SHARED_SLANG
-    + f"""
+#: Where the scene lies at each pixel, and the two pictures of the depth and normals pass.
+_THE_SCENE_DRAWN_SLANG = f"""
 [[vk::binding(0, 0)]] Sampler2D {NEARNESS_BINDING};
 [[vk::binding(1, 0)]] Sampler2D {NORMALS_BINDING};
-
-static const float PI = 3.14159265;
-static const float HALF_PI = 1.57079633;
-static const uint SLICES = {OCCLUSION_SLICES}u;
-static const uint STEPS = {OCCLUSION_STEPS}u;
-// The order a 4x4 block of pixels takes its slices' turn in, so neighbors differ the most.
-static const uint BLOCK_ORDER[16] = {{0u, 8u, 2u, 10u, 12u, 4u, 14u, 6u, 3u, 11u, 1u, 9u, 15u, 7u, 13u, 5u}};
 
 // The picture's place of a pixel's center, from -1 to 1.
 float2 place_of(float2 pixel) {{
@@ -179,6 +173,19 @@ float3 point_at(float2 pixel, float depth) {{
     float3 direction = seen.direction.xyz + at.x * seen.direction_x.xyz + at.y * seen.direction_y.xyz;
     return origin + depth * direction;
 }}
+"""
+
+#: The horizon scan, finding each pixel's occlusion from its slices of the hemisphere.
+OCCLUSION_SCAN_FRAGMENT_SLANG = (
+    _OCCLUSION_SHARED_SLANG
+    + _THE_SCENE_DRAWN_SLANG
+    + f"""
+static const float PI = 3.14159265;
+static const float HALF_PI = 1.57079633;
+static const uint SLICES = {OCCLUSION_SLICES}u;
+static const uint STEPS = {OCCLUSION_STEPS}u;
+// The order a 4x4 block of pixels takes its slices' turn in, so neighbors differ the most.
+static const uint BLOCK_ORDER[16] = {{0u, 8u, 2u, 10u, 12u, 4u, 14u, 6u, 3u, 11u, 1u, 9u, 15u, 7u, 13u, 5u}};
 
 float acos_fast(float x) {{
     float y = abs(x);
@@ -287,6 +294,58 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 """
 )
 
+#: The function a project's own ambient occlusion shader holds, which finds how much of the sky the
+#: surface drawn at a pixel sees, from 0 for none to 1 for all of it.
+OWN_OCCLUSION_FUNCTION = "ambient_occlusion"
+OWN_OCCLUSION_SIGNATURE = "float ambient_occlusion(int2 pixel, float depth, float3 position, float3 normal)"
+
+#: What a project's own ambient occlusion shader reads the scene through, written before it.
+OWN_OCCLUSION_BEFORE_SLANG = (
+    _OCCLUSION_SHARED_SLANG
+    + _THE_SCENE_DRAWN_SLANG
+    + f"""
+// How many pixels wide and high the picture is.
+int2 picture_size() {{
+    return int2(seen.extent.xy);
+}}
+
+// How far ahead the surface drawn at `pixel` lies along the view, in the scene's units; 0 where
+// nothing is drawn, and outside the picture.
+float depth_at(int2 pixel) {{
+    if (any(pixel < 0) || any(pixel >= picture_size())) return 0.0;
+    float nearness_there = {NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
+    return nearness_there > 0.0 ? depth_of(nearness_there) : 0.0;
+}}
+
+// Which way the surface drawn at `pixel` faces.
+float3 normal_at(int2 pixel) {{
+    return normalize({NORMALS_BINDING}.Load(int3(pixel, 0)).xyz);
+}}
+
+// The way from `position` to the eye.
+float3 towards_the_eye(float3 position) {{
+    return seen.direction.w > 0.5 ? normalize(seen.origin.xyz - position) : -normalize(seen.direction.xyz);
+}}
+
+// How far from a surface the built-in ambient occlusion looks for what hides the sky from it, in
+// the scene's units.
+float occlusion_radius() {{
+    return seen.origin.w;
+}}
+"""
+)
+
+#: The entry point drawing a project's own ambient occlusion shader, written after it.
+OWN_OCCLUSION_AFTER_SLANG = f"""
+float4 main(float4 position : SV_Position) : SV_Target0 {{
+    int2 pixel = int2(position.xy);
+    float depth = depth_at(pixel);
+    if (depth <= 0.0) return float4(1.0, 0.0, 0.0, 1.0);
+    float sky = {OWN_OCCLUSION_FUNCTION}(pixel, depth, point_at(float2(pixel), depth), normal_at(pixel));
+    return float4(saturate(sky), depth, 0.0, 1.0);
+}}
+"""
+
 #: The color pass's reading of the occlusion at its pixel, inserted with its binding's number in
 #: place of `THE_AMBIENT_OCCLUSION_BINDING_NUMBER`.
 AMBIENT_OCCLUSION_READ_SLANG = f"""
@@ -294,7 +353,8 @@ AMBIENT_OCCLUSION_READ_SLANG = f"""
 
 // How much of the dome's light reaches a surface at `position` of the picture, `depth` ahead
 // along the view, of `albedo`: 1 where the occlusion was not found for the picture or for this
-// surface, as one seen through a see-through surface in front of it.
+// surface, as one seen through a see-through surface in front of it. Where the light the surfaces
+// around it send was found, it stands for them, and what they fill of the hemisphere is hidden.
 float ambient_occlusion_reaching(float4 position, float depth, float albedo) {{
     uint width, height;
     {AMBIENT_OCCLUSION_BINDING}.GetDimensions(width, height);
@@ -302,6 +362,8 @@ float ambient_occlusion_reaching(float4 position, float depth, float albedo) {{
     float2 found = {AMBIENT_OCCLUSION_BINDING}.Load(int3(int2(position.xy), 0)).xy;
     if (abs(found.y - depth) > 0.02 * depth + 1e-3) return 1.0;
     float visible = found.x;
+    float left_by_the_bounce = bounced_light_reaching(position, depth).a;
+    if (left_by_the_bounce < 1.0) return min(visible, left_by_the_bounce);
     // The light the occluded surfaces around it scatter back, by Jimenez's fit to its color.
     float a = 2.0404 * albedo - 0.3324;
     float b = -4.7951 * albedo + 0.6417;
@@ -328,21 +390,32 @@ class AmbientOcclusion:
     #: The part of the frame the occlusion's targets belong to, which a refusal of them names.
     PART = "ambient occlusion"
 
-    def __init__(self, gpu: Any) -> None:
-        push_constant_size = struct.calcsize(OCCLUSION_PUSH_CONSTANT_FORMAT)
+    def __init__(self, gpu: Any, project_directory: str) -> None:
+        kernel_arguments: "dict[str, Any]" = {
+            "color_attachment_formats": [OCCLUSION_FORMAT],
+            "vertex_source": FULL_SCREEN_TRIANGLE_SLANG,
+            "push_constant_size": struct.calcsize(OCCLUSION_PUSH_CONSTANT_FORMAT),
+        }
         self.scan_kernel = gpu.create_graphics_kernel(
-            color_attachment_formats=[OCCLUSION_FORMAT],
-            vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
-            fragment_source=OCCLUSION_SCAN_FRAGMENT_SLANG,
-            push_constant_size=push_constant_size,
-            label="scene-render-occlusion-scan",
+            fragment_source=OCCLUSION_SCAN_FRAGMENT_SLANG, label="scene-render-occlusion-scan", **kernel_arguments
         )
         self.smoothing_kernel = gpu.create_graphics_kernel(
-            color_attachment_formats=[OCCLUSION_FORMAT],
-            vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
             fragment_source=OCCLUSION_SMOOTHING_FRAGMENT_SLANG,
-            push_constant_size=push_constant_size,
             label="scene-render-occlusion-smoothing",
+            **kernel_arguments,
+        )
+        #: The shader the project names to find the occlusion in place of the scan.
+        self.own_shader = OwnShader(
+            OwnShaderPart(
+                self.PART,
+                OWN_OCCLUSION_FUNCTION,
+                OWN_OCCLUSION_SIGNATURE,
+                OWN_OCCLUSION_BEFORE_SLANG,
+                OWN_OCCLUSION_AFTER_SLANG,
+                kernel_arguments,
+                frozenset({NEARNESS_BINDING, NORMALS_BINDING}),
+            ),
+            project_directory,
         )
         self.targets = ProgramTargets(OCCLUSION_TARGETS)
         self._nothing_occluded: Any = None
@@ -351,16 +424,24 @@ class AmbientOcclusion:
     def passes(
         self, drawn: ProgramTargets, extent: "tuple[int, int]", view: Any, radius: float
     ) -> "list[FramePass]":
-        """The scan and the smoothing for a picture `extent` pixels drawn through `view`, from
+        """The scan, or the project's own shader in its place, and the smoothing for a picture `extent` pixels drawn through `view`, from
         the depth and normals pass's targets in `drawn`, each surface's horizon looked for within
         `radius`."""
         constants = PerFrame(occlusion_push_constants(view, extent, radius))
+        found_by = self.scan_kernel if self.own_shader.kernel is None else self.own_shader.kernel
+        # Only what its shader reads, as the kernel refuses the rest: a project's own may read no
+        # normal.
+        bindings = {
+            name: surface
+            for name, surface in {NEARNESS_BINDING: drawn[NEARNESS], NORMALS_BINDING: drawn[NORMALS]}.items()
+            if name in found_by.binding_names
+        }
         return [
             FramePass(
                 "occlusion",
-                self.scan_kernel,
+                found_by,
                 {
-                    "bindings": {NEARNESS_BINDING: drawn[NEARNESS], NORMALS_BINDING: drawn[NORMALS]},
+                    "bindings": bindings,
                     "color_targets": [self.targets[OCCLUSION_SCANNED]],
                     "extent": ExtentOf(),
                     "vertex_count": 3,

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -32,17 +33,19 @@ from .materialx_shaders import (
     scene_render_fragment,
 )
 from .preview_surface_materialx import where_the_eye_lies
+from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
 from .scene_render_environment import IRRADIANCE_BINDING, SPECULAR_BINDING, SPECULAR_LEVELS, TRILINEAR
 from .scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_BRIGHTEST, HDR_COLOR, HDR_COLOR_FORMAT, FramePass
 from .scene_render_frame_program import BytesSeenFromTheEye
 from .scene_render_images import IMAGES_BINDING
+from .scene_render_color_pass_bindings import CLAMPED_IMAGES_BINDING_NUMBER, ENVIRONMENT_FIRST_BINDING
 from .scene_render_shaders import (
-    CLAMPED_IMAGES_BINDING_NUMBER,
-    ENVIRONMENT_FIRST_BINDING,
+    SCENE_RENDER_DOME_SUNS_READ_SLANG,
     SCENE_RENDER_REFLECTIONS_READ_SLANG,
     SCENE_RENDER_SHADOW_READ_SLANG,
     SCENE_RENDER_SHARED_SLANG,
 )
+from .scene_render_own_shadows import OwnShadowsOfMaterials
 from .scene_render_preview_surfaces import PreviewSurfaces
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_SAMPLER
 
@@ -56,6 +59,7 @@ BINDINGS = SceneRenderBindings(
     irradiance=IRRADIANCE_BINDING,
     irradiance_binding=ENVIRONMENT_FIRST_BINDING + 1,
     shadow_read=SCENE_RENDER_SHADOW_READ_SLANG,
+    dome_suns_read=SCENE_RENDER_DOME_SUNS_READ_SLANG,
     reflections_read=SCENE_RENDER_REFLECTIONS_READ_SLANG,
     uniforms_binding=CLAMPED_IMAGES_BINDING_NUMBER + 1,
     brightest=HDR_BRIGHTEST,
@@ -90,6 +94,7 @@ class MaterialXMaterials:
             "samplers": {
                 IMAGES_BINDING: kernel_arguments["samplers"][IMAGES_BINDING],
                 SPECULAR_BINDING: TRILINEAR,
+                SUNS_SPECULAR_BINDING: TRILINEAR,
                 SHADOW_ATLAS_BINDING: SHADOW_ATLAS_SAMPLER,
             },
         }
@@ -100,8 +105,15 @@ class MaterialXMaterials:
         self._requests: "dict[tuple[int, str], Any]" = {}
         self._asked_at: "dict[tuple[int, str], float]" = {}
         self._warned: "set[str]" = set()
+        #: The project's own shadows in each surface's shader, while it names some.
+        self.own_shadows = OwnShadowsOfMaterials(self._warn_once)
         self.preview_surfaces = PreviewSurfaces(
-            self._kernel_arguments, BINDINGS, self._generating, self._warn_once, _native.DrawingTextures.MOST_IMAGES
+            self._kernel_arguments,
+            BINDINGS,
+            self._generating,
+            self._warn_once,
+            _native.DrawingTextures.MOST_IMAGES,
+            self.own_shadows,
         )
 
     def _warn_once(self, words: str) -> None:
@@ -232,7 +244,23 @@ class MaterialXMaterials:
                 f"Scene Render draws {path} through its MaterialX shader, its kernel ready "
                 f"{(time.perf_counter() - self._asked_at.pop(drawn_as)) * 1000.0:.0f} ms after it was asked for"
             )
-        return request.kernel()
+        return self.own_shadows.kernel(
+            gpu,
+            drawn_as,
+            request.kernel(),
+            lambda shadow_read: scene_render_fragment(
+                shader,
+                image_of_each_texture(shader, images),
+                SCENE_RENDER_SHARED_SLANG,
+                replace(BINDINGS, shadow_read=shadow_read),
+                index,
+            ),
+            {
+                "color_attachment_formats": [HDR_COLOR_FORMAT],
+                "label": f"materialx {path} with the project's shadows",
+                **self._kernel_arguments,
+            },
+        )
 
     @staticmethod
     def _generate(document: str, material: "str | None") -> "tuple[GeneratedMaterialShader, float]":

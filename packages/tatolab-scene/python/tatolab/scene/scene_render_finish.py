@@ -6,16 +6,17 @@ between the color pass and the tone map.
 
 Anti-aliasing moves the color pass's picture by a different fraction of a pixel each frame,
 along the Halton (2, 3) sequence, and blends each frame into the picture kept from the frames
-before, found where the camera saw the same point a frame earlier from the depth and normals
-pass's depth. What the frames before hold is first clipped to the spread of the colors around
+before, found where the same point was a frame earlier by how it moved since, as
+`scene_render_motion` measures it. What the frames before hold is first clipped to the spread of the colors around
 the pixel this frame, so a surface that moved leaves no trail, and blended by brightness so a
 bright pixel does not flicker. This is the method Karis lays out ("High Quality Temporal
 Supersampling", 2014), with the variance clipping of Salvi ("An Excursion in Temporal
 Supersampling", 2016) and the five-tap Catmull-Rom read of the history Jimenez's SMAA T2x uses.
 A camera card's or background's video takes nothing from the frames before, since it is live and
-the camera's motion says nothing of how it moves. The set's light and the video are anti-aliased
+its card's motion says nothing of how what it shows moves. The set's light and the video are anti-aliased
 apart, each clipped against its own frames before and blended with the same weights, so the video
-taken out of the finished light leaves the set's light alone.
+taken out of the finished light leaves the set's light alone. What the frame hands on is then
+sharpened, as `scene_render_sharpening` lays out, and the history the next frame reads is not.
 
 Bloom halves the light the camera sees down four times and adds each level back up the chain,
 blurring each with a tent as it goes up, as Jimenez lays out ("Next Generation Post Processing in
@@ -52,16 +53,19 @@ from .scene_render_frame_passes import (
     ProgramTargets,
 )
 from .scene_render_frame_program import Choice, ExtentOf, FrameCopy, PerFrame, ProgramTexture
-from .scene_render_occlusion import rays_of
+from .scene_render_motion import NOWHERE_IN_THE_FRAME_BEFORE
+from .scene_render_sharpening import Sharpening
 
 #: The bindings the anti-aliasing reads this frame's light, the frames before, this frame's
-#: depth, its share shown as it arrives, its video's light and the frames before's video through.
+#: depth, its share shown as it arrives, its video's light, the frames before's video and how each
+#: pixel moved since the frame before through.
 FINISH_LIGHT_BINDING = "finish_light"
 FINISH_HISTORY_BINDING = "finish_history"
 FINISH_NEARNESS_BINDING = "finish_nearness"
 FINISH_SHOWN_BINDING = "finish_shown"
 FINISH_VIDEO_BINDING = "finish_video"
 FINISH_VIDEO_HISTORY_BINDING = "finish_video_history"
+FINISH_MOTION_BINDING = "finish_motion"
 #: The bindings the bloom chain reads through: a level going down, and going up the level below
 #: and the one it adds to.
 BLOOM_SOURCE_BINDING = "bloom_source"
@@ -87,12 +91,9 @@ VIDEO_HISTORY = "anti-aliasing video"
 LIGHT_KEPT = "light kept"
 LIGHT_KEPT_TARGETS = {LIGHT_KEPT: (HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE)}
 
-#: `float4 at, at_x, at_y, along, along_x, along_y, settings, jitter;`: where the point drawn at a
-#: pixel lands in the frame before's clip space, `at + depth * along`, each affine in the pixel's
-#: place on the picture from -1 to 1, with the near and far depths, the share kept from the frames
-#: before (0 to take none) and the exposure in `settings`, and this frame's jitter in pixels in
-#: the first two numbers of `jitter`.
-ANTI_ALIASING_PUSH_CONSTANT_FORMAT = "<32f"
+#: `float kept_share; float exposure; float2 jitter;`: the share kept from the frames before, 0 to
+#: take none, and how far this frame's picture is moved, in pixels.
+ANTI_ALIASING_PUSH_CONSTANT_FORMAT = "<4f"
 #: `float exposure; float threshold;`.
 BLOOM_PUSH_CONSTANT_FORMAT = "<2f"
 
@@ -130,36 +131,21 @@ def jittered(view: Any, extent: "tuple[int, int]", jitter: "tuple[float, float]"
 
 
 def anti_aliasing_push_constants(
-    view: Any, before: Any, kept_share: float, exposure: float, jitter: "tuple[float, float]"
+    kept_share: float, exposure: float, jitter: "tuple[float, float]"
 ) -> bytes:
-    """The block the anti-aliasing reads for a picture drawn through `view`, moved by `jitter`,
-    after one drawn through `before`, keeping `kept_share` of the frames before."""
-    origins, directions = rays_of(view)
-    clip_before = numpy.array(before[0], numpy.float64).reshape(4, 4)
-
-    def landed(point: "numpy.ndarray", w: float) -> "list[float]":
-        return list(clip_before @ numpy.append(point, w))
-
-    _, _, _, near, far, _ = view
-    numbers = landed(origins[0], 1.0) + landed(origins[1], 0.0) + landed(origins[2], 0.0)
-    numbers += landed(directions[0], 0.0) + landed(directions[1], 0.0) + landed(directions[2], 0.0)
-    numbers += [near, far, kept_share, within_float32(exposure), jitter[0], jitter[1], 0.0, 0.0]
-    return struct.pack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, *numbers)
+    """The block the anti-aliasing reads for a picture moved by `jitter`, keeping `kept_share` of
+    the frames before."""
+    return struct.pack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, kept_share, within_float32(exposure), *jitter)
 
 
 #: The anti-aliasing's blend of this frame into the frames before.
 ANTI_ALIASING_FRAGMENT_SLANG = f"""
-struct Reprojection {{
-    float4 at;
-    float4 at_x;
-    float4 at_y;
-    float4 along;
-    float4 along_x;
-    float4 along_y;
-    float4 settings;
-    float4 jitter;
+struct AntiAliasing {{
+    float kept_share;
+    float exposure;
+    float2 jitter;
 }};
-[[vk::push_constant]] ConstantBuffer<Reprojection> before;
+[[vk::push_constant]] ConstantBuffer<AntiAliasing> settings;
 
 static const float STILL_WIDENING = {STILL_WIDENING};
 
@@ -169,6 +155,7 @@ static const float STILL_WIDENING = {STILL_WIDENING};
 [[vk::binding(3, 0)]] Sampler2D {FINISH_SHOWN_BINDING};
 [[vk::binding(4, 0)]] Sampler2D {FINISH_VIDEO_BINDING};
 [[vk::binding(5, 0)]] Sampler2D {FINISH_VIDEO_HISTORY_BINDING};
+[[vk::binding(6, 0)]] Sampler2D {FINISH_MOTION_BINDING};
 
 float3 to_ycocg(float3 c) {{
     return float3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b,
@@ -299,9 +286,9 @@ Finished main(float4 position : SV_Position) {{
         any_video_around = any_video_around || video_share_around[around] > 0.0;
     }}
     SetAndVideo here = drawn_at(pixel, video_share_around[4], any_video_around);
-    float kept_share = before.settings.z;
+    float kept_share = settings.kept_share;
     if (kept_share <= 0.0) return finished(here);
-    float exposure = before.settings.w;
+    float exposure = settings.exposure;
     // The spread of the colors around the pixel this frame, the history is clipped to; and this
     // frame's light at the pixel's own center, its neighbors each weighed by how near the point
     // it drew, moved by the jitter, lies to that center, as a Blackman-Harris filter fitted by a
@@ -318,7 +305,7 @@ Finished main(float4 position : SV_Position) {{
             SetAndVideo there = drawn_at(at, video_share_around[(y + 1) * 3 + x + 1], any_video_around);
             spread_over(set_spread, there.set);
             if (any_video_around) spread_over(video_spread, there.video);
-            float2 apart_here = float2(float(x), float(y)) - before.jitter.xy;
+            float2 apart_here = float2(float(x), float(y)) - settings.jitter;
             float weight = exp(-2.29 * dot(apart_here, apart_here))
                 / (1.0 + brightness(there.set.rgb + there.video.rgb) * exposure);
             filtered.set += there.set * weight;
@@ -329,18 +316,21 @@ Finished main(float4 position : SV_Position) {{
     SetAndVideo current;
     current.set = filtered.set / max(filtered_weight, 1e-6);
     current.video = filtered.video / max(filtered_weight, 1e-6);
-    // Where the point drawn here was the frame before: the far depth for the sky.
-    float nearness_here = {FINISH_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
-    float near = before.settings.x;
-    float far = before.settings.y;
-    float depth = nearness_here > 0.0
-        ? 1.0 / (nearness_here * (1.0 / near - 1.0 / far) + 1.0 / far)
-        : far;
-    float2 place = (float2(pixel) + 0.5) / size * 2.0 - 1.0;
-    float4 landed = before.at + place.x * before.at_x + place.y * before.at_y
-        + depth * (before.along + place.x * before.along_x + place.y * before.along_y);
-    if (landed.w <= 1e-6) return finished(current);
-    float2 uv = landed.xy / landed.w * 0.5 + 0.5;
+    // Where what is drawn here was the frame before, by how it moved since: the nearest of what is
+    // drawn around the pixel, so the smoothed edge of what moves goes with it.
+    int2 nearest_at = pixel;
+    float nearest = {FINISH_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
+    for (int beside = 0; beside < 9; beside++) {{
+        int2 at = clamp(pixel + int2(beside % 3 - 1, beside / 3 - 1), int2(0, 0), int2(width, height) - 1);
+        float nearness = {FINISH_NEARNESS_BINDING}.Load(int3(at, 0)).r;
+        if (nearness > nearest) {{
+            nearest = nearness;
+            nearest_at = at;
+        }}
+    }}
+    float2 motion = {FINISH_MOTION_BINDING}.Load(int3(nearest_at, 0)).xy;
+    if (all(motion == {NOWHERE_IN_THE_FRAME_BEFORE})) return finished(current);
+    float2 uv = (float2(pixel) + 0.5 - motion) / size;
     if (any(uv < 0.0) || any(uv > 1.0)) return finished(current);
     // Video the frames before left where no card is drawn around the pixel now is clipped to
     // none, so it is not read.
@@ -349,7 +339,7 @@ Finished main(float4 position : SV_Position) {{
     // The box is widened where the point barely moved, so a gap thinner than a pixel, which the
     // jitter hits in some frames and misses in others, settles instead of flickering; it is at
     // its tightest from two pixels of motion.
-    float moved = length(uv * size - (float2(pixel) + 0.5));
+    float moved = length(motion);
     float widening = lerp(STILL_WIDENING, 1.0, saturate(moved / 2.0));
     kept.set = clipped(kept.set, set_spread, widening);
     if (any_video_around) kept.video = clipped(kept.video, video_spread, widening);
@@ -465,7 +455,7 @@ class PictureFinish:
     #: The parts of the frame its pictures belong to, which a refusal of them names.
     ANTI_ALIASING = "anti-aliasing"
     BLOOM = "bloom"
-    LIGHT_KEPT_PART = "reflections, which read the frame before's light,"
+    LIGHT_KEPT_PART = "reflections and bounced light, which read the frame before's light,"
     #: The enable flag that runs the bloom chain.
     BLOOM_FLAG = "bloom"
 
@@ -487,6 +477,7 @@ class PictureFinish:
             ANTI_ALIASING_PUSH_CONSTANT_FORMAT,
             (HDR_COLOR_FORMAT, VIDEO_LIGHT_FORMAT),
         )
+        self.sharpening = Sharpening(gpu)
         self.down_kernels = [
             # Only the first level reads the settings, and a kernel whose shaders read no push
             # constants is refused one.
@@ -525,6 +516,9 @@ class PictureFinish:
         # The view this frame's anti-aliasing leaves as the frame before once it is drawn;
         # nothing changes for a frame never drawn.
         self._planned: Any = None
+        # Whether this frame's anti-aliasing goes on from the frame before: one of another shot does
+        # not, and once it is drawn the next goes on from it.
+        self._goes_on = False
         # The view the light kept was drawn through, `None` while it holds no frame before, and
         # this frame's view, which it is from the frame this frame's light is copied in.
         self._light_kept_viewed_before: Any = None
@@ -548,20 +542,26 @@ class PictureFinish:
             self.turned_off_anti_aliasing()
 
     def anti_aliasing_passes(
-        self, drawn: ProgramTargets, extent: "tuple[int, int]", view: Any, exposure: float
+        self,
+        drawn: ProgramTargets,
+        extent: "tuple[int, int]",
+        view: Any,
+        exposure: float,
+        motion: Any,
+        goes_on: bool,
     ) -> "tuple[list[FramePass], FinishedLight]":
         """The anti-aliasing of the light the color pass draws into `drawn` through
-        `color_view(view, …)`, and the light and video it leaves for the passes after."""
+        `color_view(view, …)`, sharpened, and the light and video it leaves for the passes after. The frames
+        before are found by `motion`, how each pixel moved since the last one, and forgotten where
+        this frame does not go on from it, as `goes_on` says."""
         if self._history_extent != extent:
             # Pictures held afresh hold nothing of the frames before.
             self._viewed_before = None
             self._history_extent = extent
-        before = self._viewed_before
+        self._goes_on = goes_on
         self._jitter = jitter_of(self._frame)
-        if before is None:
-            constants = anti_aliasing_push_constants(view, view, 0.0, exposure, self._jitter)
-        else:
-            constants = anti_aliasing_push_constants(view, before, 1.0 - CURRENT_SHARE, exposure, self._jitter)
+        kept_share = 1.0 - CURRENT_SHARE if goes_on and self._viewed_before is not None else 0.0
+        constants = anti_aliasing_push_constants(kept_share, exposure, self._jitter)
         self._planned = view
         light, video = self.history.current, self.video_history.current
         return [
@@ -576,14 +576,21 @@ class PictureFinish:
                         FINISH_SHOWN_BINDING: drawn[SHOWN_AS_IT_ARRIVES],
                         FINISH_VIDEO_BINDING: drawn[VIDEO_LIGHT],
                         FINISH_VIDEO_HISTORY_BINDING: self.video_history.previous,
+                        FINISH_MOTION_BINDING: motion,
                     },
                     "color_targets": [light, video],
                     "extent": ExtentOf(),
                     "vertex_count": 3,
                     "push_constants": PerFrame(constants),
                 },
-            )
-        ], FinishedLight(light, video, video, video_share_in_alpha=True)
+            ),
+            self.sharpening.of(light, video, exposure),
+        ], FinishedLight(self.sharpening.light, video, video, video_share_in_alpha=True)
+
+    @property
+    def anti_aliasing_textures(self) -> "tuple[ProgramTexture, ...]":
+        """Every texture the anti-aliasing draws into."""
+        return self.history, self.video_history, self.sharpening.light
 
     @property
     def anti_aliases_this_frame(self) -> bool:
@@ -596,7 +603,7 @@ class PictureFinish:
         history where this frame is anti-aliased, the light `keep_this_frames_light` keeps
         otherwise; the light kept is `None` where it holds none."""
         if self.anti_aliases_this_frame:
-            return self.history.previous, self._viewed_before
+            return self.history.previous, self._viewed_before if self._goes_on else None
         if self.light_kept.size != extent:
             return None, None
         return self.light_kept[LIGHT_KEPT], self._light_kept_viewed_before

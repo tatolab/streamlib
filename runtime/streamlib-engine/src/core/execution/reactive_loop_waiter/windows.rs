@@ -4,16 +4,17 @@
 //! The reactive loop's readiness queue on Windows: the event objects one wait covers.
 
 use std::cell::RefCell;
+use std::os::windows::io::{AsRawHandle as _, BorrowedHandle, OwnedHandle};
 use std::time::Duration;
 
-use windows_sys::Win32::Foundation::{WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT};
-use windows_sys::Win32::System::Threading::{WaitForMultipleObjects, WaitForSingleObject};
-
 use super::{ReactiveLoopFdRegistration, ReactiveLoopReadableRegistrations};
+use crate::core::execution::readable_descriptor_wait::wait_until_any_is_readable;
 use crate::core::execution::readable_wake_descriptor::RawWaitedDescriptor;
 
 pub(super) struct ReactiveLoopReadinessQueue {
-    watched: RefCell<Vec<(RawWaitedDescriptor, ReactiveLoopFdRegistration)>>,
+    /// Handles of the queue's own, so a listener dropped before the loop comes round again
+    /// leaves the queue no handle another object may have been given since.
+    watched: RefCell<Vec<(OwnedHandle, ReactiveLoopFdRegistration)>>,
 }
 
 impl ReactiveLoopReadinessQueue {
@@ -23,19 +24,13 @@ impl ReactiveLoopReadinessQueue {
         })
     }
 
-    /// Refused: a listener here is a socket iceoryx2 keeps to itself, which no wait covers.
-    pub(super) fn register_input_listener(&self, _listener_fd: i32) -> std::io::Result<()> {
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "waiting for a message another node sent is not supported on Windows yet",
-        ))
-    }
-
     pub(super) fn register_readable_fd(
         &self,
         watched: RawWaitedDescriptor,
         registration: ReactiveLoopFdRegistration,
     ) -> std::io::Result<()> {
+        // SAFETY: the handle's owner keeps it open while it is registered.
+        let watched = unsafe { BorrowedHandle::borrow_raw(watched) }.try_clone_to_owned()?;
         self.watched.borrow_mut().push((watched, registration));
         Ok(())
     }
@@ -44,32 +39,16 @@ impl ReactiveLoopReadinessQueue {
         &self,
         wait_bound: Duration,
     ) -> std::io::Result<ReactiveLoopReadableRegistrations> {
-        const WAKE_ON_ANY_ONE: i32 = 0;
-
         let watched = self.watched.borrow();
-        let handles: Vec<RawWaitedDescriptor> = watched.iter().map(|(handle, _)| *handle).collect();
-        let timeout_ms = wait_bound.as_millis().min(i32::MAX as u128) as u32;
-        // SAFETY: each handle's owner outlives the waiter, and the count is the array's length.
-        let woken = unsafe {
-            WaitForMultipleObjects(
-                handles.len() as u32,
-                handles.as_ptr(),
-                WAKE_ON_ANY_ONE,
-                timeout_ms,
-            )
-        };
+        let handles: Vec<RawWaitedDescriptor> = watched
+            .iter()
+            .map(|(handle, _)| handle.as_raw_handle())
+            .collect();
+        let found = wait_until_any_is_readable(&handles, wait_bound)?;
         let mut readable = ReactiveLoopReadableRegistrations::default();
-        match woken {
-            WAIT_FAILED => return Err(std::io::Error::last_os_error()),
-            WAIT_TIMEOUT => {}
-            // The wait names only the first signaled, so each is asked in turn.
-            _ => {
-                for (handle, registration) in watched.iter() {
-                    // SAFETY: as above.
-                    if unsafe { WaitForSingleObject(*handle, 0) } == WAIT_OBJECT_0 {
-                        readable.mark_readable(*registration);
-                    }
-                }
+        for (index, (_, registration)) in watched.iter().enumerate() {
+            if found.contains(index) {
+                readable.mark_readable(*registration);
             }
         }
         Ok(readable)

@@ -30,6 +30,9 @@ HDR_COLOR_FORMAT = "rgba16_float"
 #: How much of each pixel is a camera card's or background's video, shown as it arrives rather
 #: than tone mapped, in red, with the coverage the color pass blends by in alpha.
 SHOWN_AS_IT_ARRIVES_FORMAT = "rgba8_unorm"
+#: That share as Scene Render hands it on, after anti-aliasing, for the nodes that finish its
+#: scene-linear picture.
+VIDEO_MASK_FORMAT = "r8_unorm"
 #: The light of that video, linear and premultiplied by coverage as the light is, which the passes
 #: after the color pass take out of the light to keep the set's light apart from it.
 VIDEO_LIGHT_FORMAT = "rgba16_float"
@@ -157,7 +160,9 @@ float linear_to_srgb(float c) {{
     return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1.0 / 2.4) - 0.055;
 }}
 
-float4 main(float4 position : SV_Position) : SV_Target0 {{
+// The picture's pixel at `position`, and how much of it is a camera card's or background's video.
+float4 picture_at(float4 position, out float video_share) {{
+    video_share = 0.0;
     int3 at = int3(int2(position.xy), 0);
     float4 light = {HDR_COLOR_BINDING}.Load(at);
     float coverage = light.a;
@@ -189,7 +194,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     }}
     glow /= coverage;
     float4 video_drawn = {VIDEO_LIGHT_BINDING}.Load(at);
-    float video_share = saturate(tone_map.share_in_video_alpha > 0.0
+    video_share = saturate(tone_map.share_in_video_alpha > 0.0
         ? video_drawn.a : {SHOWN_AS_IT_ARRIVES_BINDING}.Load(at).r);
     float shown_as_it_arrives = saturate(video_share / coverage);
     float3 wrap = float3(0.0, 0.0, 0.0);
@@ -211,6 +216,8 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     return float4(linear_to_srgb(mapped.r) * coverage, linear_to_srgb(mapped.g) * coverage,
                   linear_to_srgb(mapped.b) * coverage, coverage);
 }}
+
+THE_ENTRY_POINT
 """
 
 
@@ -266,15 +273,40 @@ float4 card_light_at(int3 at) { return float4(0.0, 0.0, 0.0, 0.0); }
 """
 
 
+#: The SDR tone map's entry point, which draws the picture alone.
+_PICTURE_ENTRY_POINT = """
+float4 main(float4 position : SV_Position) : SV_Target0 {
+    float video_share;
+    return picture_at(position, video_share);
+}
+"""
+#: The scene-linear tone map's, which draws the video mask beside its picture.
+_PICTURE_AND_VIDEO_MASK_ENTRY_POINT = """
+struct PictureAndVideoMask {
+    float4 picture : SV_Target0;
+    float4 video_mask : SV_Target1;
+};
+
+PictureAndVideoMask main(float4 position : SV_Position) {
+    PictureAndVideoMask drawn;
+    float video_share;
+    drawn.picture = picture_at(position, video_share);
+    drawn.video_mask = float4(video_share, 0.0, 0.0, 1.0);
+    return drawn;
+}
+"""
+
+
 def create_tone_map_kernel(gpu: Any, output_format: str, scene_linear: bool = False) -> Any:
     """The tone map's kernel, drawing into a target of `output_format`; `scene_linear`, the pass
     laying in the backdrop, glow and light wrap alike but handing the light on as it is, neither
-    tone mapped nor encoded, for a float target."""
+    tone mapped nor encoded, for a float target, and drawing the video mask into a second one."""
     return gpu.create_graphics_kernel(
-        color_attachment_formats=[output_format],
+        color_attachment_formats=[output_format, VIDEO_MASK_FORMAT] if scene_linear else [output_format],
         vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
         fragment_source=TONE_MAP_FRAGMENT_SLANG.replace("THE_SCENE_LINEAR", "true" if scene_linear else "false")
-        .replace("THE_CARD_LIGHT_READ", _SCENE_LINEAR_CARD_LIGHT_READ if scene_linear else _NO_CARD_LIGHT_READ),
+        .replace("THE_CARD_LIGHT_READ", _SCENE_LINEAR_CARD_LIGHT_READ if scene_linear else _NO_CARD_LIGHT_READ)
+        .replace("THE_ENTRY_POINT", _PICTURE_AND_VIDEO_MASK_ENTRY_POINT if scene_linear else _PICTURE_ENTRY_POINT),
         push_constant_size=struct.calcsize(TONE_MAP_PUSH_CONSTANT_FORMAT),
         label="scene-render-scene-linear" if scene_linear else "scene-render-tone-map",
     )
@@ -351,8 +383,11 @@ def tone_map_pass(
     )
 
 
-def scene_linear_tone_map_pass(kernel: Any, tone_mapped: FramePass, picture: Any, card_light: Any) -> FramePass:
-    """The scene-linear picture's pass into `picture`, drawn as `tone_mapped` draws Scene
+def scene_linear_tone_map_pass(
+    kernel: Any, tone_mapped: FramePass, picture: Any, video_mask: Any, card_light: Any
+) -> FramePass:
+    """The scene-linear picture's pass into `picture`, and the camera cards' and backgrounds'
+    share of each of its pixels into `video_mask`, drawn as `tone_mapped` draws Scene
     Render's own picture: with a card's video read from `card_light`, the video taken through
     the inverse of the view, where it is drawn this frame, or decoded to light where it is
     `None`."""
@@ -369,7 +404,7 @@ def scene_linear_tone_map_pass(kernel: Any, tone_mapped: FramePass, picture: Any
                 # Bound either way; read only when a card's light is drawn this frame.
                 CARD_LIGHT_BINDING: arguments["bindings"][HDR_COLOR_BINDING] if card_light is None else card_light,
             },
-            "color_targets": [picture],
+            "color_targets": [picture, video_mask],
             "push_constants": PerFrame(struct.pack(TONE_MAP_PUSH_CONSTANT_FORMAT, *values)),
         },
     )
@@ -594,10 +629,13 @@ def report_the_passes(ctx: RuntimeContextLimitedAccess, drawn: PassesDrawn) -> N
 DEPTH_ATTACHMENT = "depth attachment"
 NEARNESS = "nearness"
 NORMALS = "normals"
+SURFACE_MOTION = "surface motion"
 HDR_COLOR = "hdr color"
 SHOWN_AS_IT_ARRIVES = "shown as it arrives"
 VIDEO_LIGHT = "video light"
 CARD_LIGHT = "card light"
+#: The light so far, copied for the glass drawn over it to show bent.
+BEHIND_THE_GLASS = "behind the glass"
 
 
 class PassTargets:

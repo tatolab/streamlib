@@ -90,6 +90,7 @@ cudarc = { workspace = true }
 [target.'cfg(windows)'.dependencies]
 streamlib-surface-client = { path = "../../runtime/streamlib-surface-client", version = "0.68.82" }
 streamlib-consumer-rhi = { path = "../../runtime/streamlib-consumer-rhi", version = "0.68.82" }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Performance", "Win32_System_Threading"] }
 
 # The helper child's half of the pixel exchange: the client that checks a
 # surface out of the parent's surface-share service — SCM_RIGHTS on Linux, raw

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::path::Path;
+use streamlib_runtime_client_contract::once_no_program_holds_it::read_a_file_once_no_program_holds_it;
 
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -303,7 +304,7 @@ pub fn project_comp_documents(
     let mut comp_documents = Vec::new();
     for relative_path in project_files_ending_with(project_directory, GRAPH_DOCUMENT_FILE_SUFFIX)? {
         let path = ProjectRelativeAssetPath::parse(&relative_path)?;
-        let bytes = std::fs::read(path.on_disk_under(project_directory))
+        let bytes = read_a_file_once_no_program_holds_it(path.on_disk_under(project_directory))
             .map_err(|not_read| not_read.to_string());
         comp_documents.push(ProjectCompDocument { path, bytes });
     }

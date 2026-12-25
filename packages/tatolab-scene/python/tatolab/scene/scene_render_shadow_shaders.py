@@ -7,13 +7,11 @@ stages writing what casts a shadow there."""
 
 from __future__ import annotations
 
-from .scene_render_shaders import (
-    SCENE_RENDER_SHARED_SLANG,
-    SCENE_RENDER_VERTEX_SLANG,
-    SHADOW_VIEWS_BINDING_NUMBER,
-)
+from .scene_render_color_pass_bindings import SHADOW_VIEWS_BINDING_NUMBER
+from .scene_render_shaders import SCENE_RENDER_SHARED_SLANG, SCENE_RENDER_VERTEX_SLANG
 from .scene_render_shadows import (
     CARD_SHADOW_TILE_SIZE,
+    FIRST_TILE_AFTER_THE_LIGHTS,
     SHADOW_ATLAS_TILES,
     SHADOW_TILE_SIZE,
     SHADOW_VIEWS_BINDING,
@@ -46,7 +44,7 @@ SCENE_RENDER_SHADOW_VERTEX_SLANG = SCENE_RENDER_VERTEX_SLANG.replace(
 // `output` at `at` through tile `tile`'s view, squeezed into that tile of the atlas; the
 // fragment stage drops what lands outside it.
 VertexToFragment into_its_shadow_tile(VertexToFragment output, float4 at, uint tile) {{
-    uint first = view.light_count + tile * {TEXELS_PER_SHADOW_TILE}u;
+    uint first = view.light_count + {FIRST_TILE_AFTER_THE_LIGHTS}u + tile * {TEXELS_PER_SHADOW_TILE}u;
     float4 clip = float4(dot(at, texel_of({SHADOW_VIEWS_BINDING}, first)),
                          dot(at, texel_of({SHADOW_VIEWS_BINDING}, first + 1u)),
                          dot(at, texel_of({SHADOW_VIEWS_BINDING}, first + 2u)),

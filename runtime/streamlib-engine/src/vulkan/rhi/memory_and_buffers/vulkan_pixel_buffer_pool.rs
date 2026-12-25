@@ -9,37 +9,37 @@ use crate::core::{Error, Result};
 
 use crate::vulkan::rhi::{HostVulkanBuffer, HostVulkanDevice};
 
-/// The memory a Linux pool slot is allocated from on a given device.
-#[cfg(target_os = "linux")]
+/// The memory a pool slot is allocated from on a given device.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LinuxPixelBufferPoolSlotMemory {
+enum PixelBufferPoolSlotMemory {
     /// The DMA-BUF export pool; the slot crosses as `dma_buf`.
     DmaBufExportable,
-    /// The OPAQUE_FD host-visible export pool; the slot crosses as `opaque_fd`.
-    OpaqueFdExportable,
+    /// The opaque-handle host-visible export pool; the slot crosses as `opaque_fd`.
+    OpaqueHandleExportable,
     /// A plain host-visible allocation that no process boundary can carry; the
     /// slot's export refusals name why.
     HostVisibleInThisProcessOnly,
 }
 
-/// Which memory a Linux pool slot takes, from what the device can export.
-#[cfg(target_os = "linux")]
-fn linux_pixel_buffer_pool_slot_memory_for_device(
+/// Which memory a pool slot takes, from what the device can export.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn pixel_buffer_pool_slot_memory_for_device(
     device_supports_dma_buf_export: bool,
-    device_has_opaque_fd_host_visible_export_pool: bool,
-) -> LinuxPixelBufferPoolSlotMemory {
+    device_has_opaque_handle_host_visible_export_pool: bool,
+) -> PixelBufferPoolSlotMemory {
     if device_supports_dma_buf_export {
-        LinuxPixelBufferPoolSlotMemory::DmaBufExportable
-    } else if device_has_opaque_fd_host_visible_export_pool {
-        LinuxPixelBufferPoolSlotMemory::OpaqueFdExportable
+        PixelBufferPoolSlotMemory::DmaBufExportable
+    } else if device_has_opaque_handle_host_visible_export_pool {
+        PixelBufferPoolSlotMemory::OpaqueHandleExportable
     } else {
-        LinuxPixelBufferPoolSlotMemory::HostVisibleInThisProcessOnly
+        PixelBufferPoolSlotMemory::HostVisibleInThisProcessOnly
     }
 }
 
-/// One pool slot's memory in the flavor the surface-share wire carries: on
-/// Linux the flavor [`linux_pixel_buffer_pool_slot_memory_for_device`] picks,
-/// a private IOSurface on macOS, memory of this process alone on Windows.
+/// One pool slot's memory in the flavor the surface-share wire carries: the
+/// flavor [`pixel_buffer_pool_slot_memory_for_device`] picks,
+/// a private IOSurface on macOS.
 fn allocate_pool_slot_buffer(
     device: &Arc<HostVulkanDevice>,
     width: u32,
@@ -57,26 +57,20 @@ fn allocate_pool_slot_buffer(
             format,
         )
     }
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     {
         let _ = format;
         let slot_byte_size = (width as u64) * (height as u64) * (bytes_per_pixel as u64);
-        HostVulkanBuffer::new(device, slot_byte_size)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let _ = format;
-        let slot_byte_size = (width as u64) * (height as u64) * (bytes_per_pixel as u64);
-        match linux_pixel_buffer_pool_slot_memory_for_device(
+        match pixel_buffer_pool_slot_memory_for_device(
             device.supports_dma_buf_export(),
-            device.opaque_fd_buffer_pool().is_some(),
+            device.opaque_handle_buffer_pool().is_some(),
         ) {
-            LinuxPixelBufferPoolSlotMemory::DmaBufExportable
-            | LinuxPixelBufferPoolSlotMemory::HostVisibleInThisProcessOnly => {
+            PixelBufferPoolSlotMemory::DmaBufExportable
+            | PixelBufferPoolSlotMemory::HostVisibleInThisProcessOnly => {
                 HostVulkanBuffer::new(device, slot_byte_size)
             }
-            LinuxPixelBufferPoolSlotMemory::OpaqueFdExportable => {
-                HostVulkanBuffer::new_opaque_fd_export(device, slot_byte_size)
+            PixelBufferPoolSlotMemory::OpaqueHandleExportable => {
+                HostVulkanBuffer::new_exported_as_an_opaque_handle(device, slot_byte_size)
             }
         }
     }
@@ -272,24 +266,24 @@ mod tests {
     #[cfg(target_os = "linux")]
     use crate::vulkan::rhi::device::dma_buf_export_test_device_fixture::a_device_that_exports_no_dma_buf_or_skip;
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     #[test]
-    fn a_linux_pool_slot_takes_dma_buf_then_opaque_fd_then_in_process_host_visible_memory() {
-        use LinuxPixelBufferPoolSlotMemory::*;
+    fn a_pool_slot_takes_dma_buf_then_opaque_handle_then_in_process_host_visible_memory() {
+        use PixelBufferPoolSlotMemory::*;
         assert_eq!(
-            linux_pixel_buffer_pool_slot_memory_for_device(true, true),
+            pixel_buffer_pool_slot_memory_for_device(true, true),
             DmaBufExportable
         );
         assert_eq!(
-            linux_pixel_buffer_pool_slot_memory_for_device(true, false),
+            pixel_buffer_pool_slot_memory_for_device(true, false),
             DmaBufExportable
         );
         assert_eq!(
-            linux_pixel_buffer_pool_slot_memory_for_device(false, true),
-            OpaqueFdExportable
+            pixel_buffer_pool_slot_memory_for_device(false, true),
+            OpaqueHandleExportable
         );
         assert_eq!(
-            linux_pixel_buffer_pool_slot_memory_for_device(false, false),
+            pixel_buffer_pool_slot_memory_for_device(false, false),
             HostVisibleInThisProcessOnly
         );
     }
@@ -482,10 +476,7 @@ mod tests {
                 .expect("a pool builds without DMA-BUF");
         let (_, pool_slot) = pool.acquire().expect("the pool hands out its slot");
         match pool_slot.buffer_ref().inner.export_external_handle() {
-            Ok(RhiExternalHandle::OpaqueFd { fd, size, .. }) => {
-                assert_eq!(size, 64 * 64 * 4);
-                unsafe { libc::close(fd) };
-            }
+            Ok(RhiExternalHandle::OpaqueHandle { size, .. }) => assert_eq!(size, 64 * 64 * 4),
             other => panic!("a pool slot on {device_name} must export OPAQUE_FD, got {other:?}"),
         }
     }
@@ -499,7 +490,8 @@ mod tests {
         ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
     )]
     #[test]
-    fn an_opaque_fd_pool_slot_reads_back_in_a_consumer_import_at_its_stated_memory_type_index() {
+    fn an_opaque_handle_pool_slot_reads_back_in_a_consumer_import_at_its_stated_memory_type_index()
+    {
         use crate::core::rhi::RhiExternalHandle;
         use streamlib_consumer_rhi::{ConsumerVulkanBuffer, ConsumerVulkanDevice};
 
@@ -509,7 +501,7 @@ mod tests {
         let engine_pattern_byte = |index: usize| (index.wrapping_mul(29).wrapping_add(11)) as u8;
 
         let Some(device) = a_device_that_exports_no_dma_buf_or_skip(
-            "an_opaque_fd_pool_slot_reads_back_in_a_consumer_import_at_its_stated_memory_type_index",
+            "an_opaque_handle_pool_slot_reads_back_in_a_consumer_import_at_its_stated_memory_type_index",
         ) else {
             return;
         };
@@ -537,19 +529,20 @@ mod tests {
             *byte = engine_pattern_byte(index);
         }
 
-        let Ok(RhiExternalHandle::OpaqueFd {
-            fd,
+        let Ok(RhiExternalHandle::OpaqueHandle {
+            opaque_handle,
             size,
             exporting_allocation_memory_type_index,
         }) = pool_slot.buffer_ref().inner.export_external_handle()
         else {
-            panic!("a pool slot on {} must export OPAQUE_FD", device.name());
+            panic!(
+                "a pool slot on {} must export an opaque handle",
+                device.name()
+            );
         };
-        // SAFETY: a fresh fd the export just returned; nothing else holds it.
-        let fd = unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd) };
-        let imported = ConsumerVulkanBuffer::from_opaque_fd_at_stated_memory_type_index(
+        let imported = ConsumerVulkanBuffer::from_opaque_handle_at_stated_memory_type_index(
             &consumer_device,
-            fd,
+            opaque_handle,
             size as vulkanalia::vk::DeviceSize,
             exporting_allocation_memory_type_index,
         )

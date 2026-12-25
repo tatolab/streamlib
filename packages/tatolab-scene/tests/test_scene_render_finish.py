@@ -3,7 +3,7 @@
 
 """Scene Render finishes the stage camera's picture between its color pass and its tone map:
 anti-aliasing blends each frame, drawn a fraction of a pixel apart, into the frames before, found
-where the camera saw each point a frame earlier, and bloom's chain halves the light brighter than
+by how each pixel moved since, and bloom's chain halves the light brighter than
 the threshold down and adds it back up for the tone map to add; each can be turned off."""
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy
+import pytest
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import (
     PassListStandIn,
@@ -24,7 +25,7 @@ from scene_render_stand_ins import (
     the_room,
 )
 from test_scene_render_occlusion import a_perspective_view
-from tatolab.scene import SceneState, scene_render_finish
+from tatolab.scene import SceneState, scene_render_finish, scene_render_motion
 from tatolab.scene.scene_render_finish import (
     ANTI_ALIASING_PUSH_CONSTANT_FORMAT,
     BLOOM_HERE_BINDING,
@@ -35,12 +36,12 @@ from tatolab.scene.scene_render_finish import (
     CURRENT_SHARE,
     FINISH_HISTORY_BINDING,
     FINISH_LIGHT_BINDING,
+    FINISH_MOTION_BINDING,
     FINISH_NEARNESS_BINDING,
     FINISH_SHOWN_BINDING,
     FINISH_VIDEO_BINDING,
     FINISH_VIDEO_HISTORY_BINDING,
     JITTER_PHASES,
-    anti_aliasing_push_constants,
     bloom_down_slang,
     bloom_up_slang,
     jitter_of,
@@ -54,8 +55,8 @@ from tatolab.scene.scene_render_frame_passes import (
     TONE_MAP_PUSH_CONSTANT_FORMAT,
     VIDEO_LIGHT_BINDING,
 )
-from tatolab.scene.scene_render_occlusion import rays_of
 from tatolab.scene.scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_FORMAT
+from tatolab.scene.scene_render_sharpening import SHARPENED_LIGHT_BINDING, SHARPENED_VIDEO_BINDING
 
 
 def finished_render(tmp_path: Path, anti_aliasing: bool = True, bloom: bool = True) -> "tuple[Any, Any]":
@@ -81,7 +82,8 @@ def test_the_finish_draws_between_the_color_pass_and_the_tone_map(tmp_path: Path
     (batch,) = ctx.gpu_limited_access.batches
     at = batch.index(color_kernel)
     scene_linear = kernel_labeled(ctx, "scene-render-scene-linear")
-    assert batch[at + 1 :] == [anti_aliasing, *downs, *reversed(ups), tone_map_kernel, scene_linear]
+    sharpening = kernel_labeled(ctx, "scene-render-sharpening")
+    assert batch[at + 1 :] == [anti_aliasing, sharpening, *downs, *reversed(ups), tone_map_kernel, scene_linear]
 
     (resolved,) = anti_aliasing.draws
     light, shown, video = color_kernel.draws[0]["color_targets"]
@@ -89,17 +91,23 @@ def test_the_finish_draws_between_the_color_pass_and_the_tone_map(tmp_path: Path
     assert resolved["bindings"][FINISH_SHOWN_BINDING] is shown
     assert resolved["bindings"][FINISH_VIDEO_BINDING] is video
     assert resolved["bindings"][FINISH_NEARNESS_BINDING].format == "r32_float"
+    (motion,) = kernel_labeled(ctx, "scene-render-motion").draws[0]["color_targets"]
+    assert resolved["bindings"][FINISH_MOTION_BINDING] is motion, "the frames before are found by how each pixel moved"
     finished, finished_video = resolved["color_targets"]
     assert anti_aliasing.arguments["color_attachment_formats"] == ["rgba16_float", "rgba16_float"]
     assert resolved["bindings"][FINISH_HISTORY_BINDING] is not finished
     assert resolved["bindings"][FINISH_VIDEO_HISTORY_BINDING] is not finished_video
     (tone_map,) = tone_map_kernel.draws
-    assert tone_map["bindings"][HDR_COLOR_BINDING] is finished
+    (sharpened,) = sharpening.draws
+    assert sharpened["bindings"] == {SHARPENED_LIGHT_BINDING: finished, SHARPENED_VIDEO_BINDING: finished_video}
+    assert tone_map["bindings"][HDR_COLOR_BINDING] is sharpened["color_targets"][0]
     assert tone_map["bindings"][VIDEO_LIGHT_BINDING] is finished_video, "the video anti-aliased beside the light"
     assert tone_map["bindings"][SHOWN_AS_IT_ARRIVES_BINDING] is finished_video, "its share in alpha"
     assert struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])[20] == 1.0
 
-    assert downs[0].draws[0]["bindings"][BLOOM_SOURCE_BINDING] is finished, "bloom glows from the finished light"
+    assert downs[0].draws[0]["bindings"][BLOOM_SOURCE_BINDING] is sharpened["color_targets"][0], (
+        "bloom glows from the finished light"
+    )
     # Each level is the program's extent shifted right once more, as `ExtentOf(level + 1)` lays it.
     sizes = [(32, 16), (16, 8), (8, 4), (4, 2)]
     for level, down in enumerate(downs):
@@ -123,7 +131,7 @@ def test_the_finish_draws_between_the_color_pass_and_the_tone_map(tmp_path: Path
 
     (tone_map,) = tone_map_kernel.draws
     (top,) = ups[0].draws[0]["color_targets"]
-    assert tone_map["bindings"][HDR_COLOR_BINDING] is finished
+    assert tone_map["bindings"][HDR_COLOR_BINDING] is sharpened["color_targets"][0]
     assert tone_map["bindings"][BLOOM_BINDING] is top
     exposure, strength = struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])[:2]
     assert exposure == 1.0 and math.isclose(strength, 0.3 / BLOOM_LEVELS, rel_tol=1e-6)
@@ -136,9 +144,9 @@ def test_anti_aliasing_takes_nothing_from_before_the_first_frame_then_blends_the
     each_frame(ctx)
 
     draws = kernel_labeled(ctx, "scene-render-anti-aliasing").draws
-    kept = [struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, draw["push_constants"])[26] for draw in draws]
+    kept = [struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, draw["push_constants"])[0] for draw in draws]
     assert kept[0] == 0.0
-    jitters = [struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, draw["push_constants"])[28:30] for draw in draws]
+    jitters = [struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, draw["push_constants"])[2:4] for draw in draws]
     assert all(numpy.allclose(jitter, jitter_of(frame)) for frame, jitter in enumerate(jitters)), "the jitter the color pass drew with"
     assert all(math.isclose(share, 1.0 - CURRENT_SHARE, rel_tol=1e-6) for share in kept[1:])
     drawn = [draw["color_targets"][0] for draw in draws]
@@ -195,7 +203,7 @@ def test_turning_anti_aliasing_off_lets_go_of_its_pictures_and_on_again_starts_a
     each_frame(ctx)
 
     last = kernel_labeled(ctx, "scene-render-anti-aliasing").draws[-1]
-    assert struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, last["push_constants"])[26] == 0.0
+    assert struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, last["push_constants"])[0] == 0.0
 
 
 def test_a_gpu_refusing_the_anti_aliasing_draws_the_picture_without_it_warning_once(tmp_path: Path, monkeypatch: Any):
@@ -224,23 +232,9 @@ def test_each_finishing_pass_reports_its_time_the_bloom_chain_as_one(tmp_path: P
     each_frame(ctx)
 
     timed = dict(ctx.timings)
-    assert timed["anti-aliasing"] == PassListStandIn.DRAW_MS
+    assert timed["anti-aliasing"] == timed["sharpening"] == PassListStandIn.DRAW_MS
     assert math.isclose(timed["bloom"], (2 * BLOOM_LEVELS - 1) * PassListStandIn.DRAW_MS)
     assert [name for name, _ in ctx.timings].count("bloom") == 1
-
-
-def test_each_point_lands_where_the_view_before_saw_it():
-    view = a_perspective_view(numpy.array([0.0, 1.0, 5.0]))
-    before = a_perspective_view(numpy.array([0.3, 1.2, 5.5]))
-    numbers = struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, anti_aliasing_push_constants(view, before, 0.9, 2.0, (0.25, -0.125)))
-    at, at_x, at_y, along, along_x, along_y = (numpy.array(numbers[4 * row : 4 * row + 4]) for row in range(6))
-    assert numpy.allclose(numbers[24:], (view[3], view[4], 0.9, 2.0, 0.25, -0.125, 0.0, 0.0))
-    origins, directions = rays_of(view)
-    clip_before = numpy.array(before[0]).reshape(4, 4)
-    for x, y, depth in ((0.0, 0.0, 3.0), (0.6, -0.4, 7.5), (-0.9, 0.8, 1.2)):
-        point = origins[0] + x * origins[1] + y * origins[2] + depth * (directions[0] + x * directions[1] + y * directions[2])
-        landed = at + x * at_x + y * at_y + depth * (along + x * along_x + y * along_y)
-        assert numpy.allclose(landed, clip_before @ numpy.append(point, 1.0), rtol=1e-5, atol=1e-4)
 
 
 def test_the_jitter_runs_through_distinct_fractions_of_a_pixel():
@@ -278,7 +272,7 @@ def test_an_exposure_past_what_a_float_holds_finishes_as_the_brightest(tmp_path:
 
     assert len(render.writes) == 1
     (resolved,) = kernel_labeled(ctx, "scene-render-anti-aliasing").draws
-    exposure = struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, resolved["push_constants"])[27]
+    exposure = struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, resolved["push_constants"])[1]
     assert math.isclose(exposure, FLOAT32_LARGEST, rel_tol=1e-6)
     (first,) = kernel_labeled(ctx, "scene-render-bloom-down-0").draws
     assert math.isclose(struct.unpack(BLOOM_PUSH_CONSTANT_FORMAT, first["push_constants"])[0], FLOAT32_LARGEST, rel_tol=1e-6)
@@ -317,7 +311,7 @@ def assert_the_last_drawn_is_read(draws: "list[dict[str, Any]]") -> None:
     drawn_last = draws[1]["color_targets"][0]
     last = draws[-1]
     assert last["bindings"][FINISH_HISTORY_BINDING] is drawn_last, "the frame not drawn changed nothing"
-    kept = struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, last["push_constants"])[26]
+    kept = struct.unpack(ANTI_ALIASING_PUSH_CONSTANT_FORMAT, last["push_constants"])[0]
     assert math.isclose(kept, 1.0 - CURRENT_SHARE, rel_tol=1e-6)
 
 
@@ -347,3 +341,16 @@ def test_a_frame_whose_bloom_cannot_be_planned_leaves_the_next_reading_the_last_
         monkeypatch.setattr(scene_render_finish.PictureFinish, "bloom_passes", refused_once)
 
     assert_the_last_drawn_is_read(a_frame_refused_once(tmp_path, monkeypatch, refuse))
+
+
+def test_a_cut_never_drawn_leaves_the_next_reading_the_last_one_drawn(tmp_path: Path, monkeypatch: Any):
+    each_frame, ctx = finished_render(tmp_path)
+    each_frame(ctx)
+    each_frame(ctx)
+    ctx.gpu_limited_access.refusing = "past the budget"
+    with monkeypatch.context() as patched, pytest.raises(FrameDroppedStandIn):
+        patched.setattr(scene_render_motion, "is_a_cut", lambda *measured: True)
+        each_frame(ctx)
+    ctx.gpu_limited_access.refusing = None
+    each_frame(ctx)
+    assert_the_last_drawn_is_read(kernel_labeled(ctx, "scene-render-anti-aliasing").draws)

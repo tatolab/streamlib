@@ -63,7 +63,7 @@ def test_a_stage_is_drawn_into_color_and_depth_from_its_corners_vertex_and_index
 
     color_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
     assert color_kernel.arguments["color_attachment_formats"] == ["rgba16_float", "rgba8_unorm", "rgba16_float"]
-    assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float", "rgba16_float"]
+    assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float", "rgba16_float", "rg16_float"]
     vertices, instances = geometry(ctx, "vertex")
     indices, editor_indices = geometry(ctx, "index")
     for kernel in (color_kernel, depth_kernel):
@@ -77,9 +77,9 @@ def test_a_stage_is_drawn_into_color_and_depth_from_its_corners_vertex_and_index
         assert draw["extent"] == (64, 32)
         assert draw["depth_target"].format == "depth32_float"
         lit_by = (
-            {"environment_specular", "environment_irradiance", "environment_dfg", "shadow_views", "shadow_atlas", "card_shadow_atlas", "ambient_occlusion", "scene_reflections", "scene_reflections_nearness", "area_light_table"}
+            {"environment_specular", "environment_irradiance", "environment_dfg", "shadow_views", "shadow_atlas", "card_shadow_atlas", "ambient_occlusion", "scene_reflections", "scene_reflections_nearness", "bounced_light", "bounced_light_nearness", "area_light_table", "dome_suns_specular", "dome_suns_irradiance"}
             if kernel is color_kernel
-            else set()
+            else {"records_before", "frame_before"}
         )
         assert set(draw["bindings"]) == {"records", "images", "clamped_images", "deformations", "face_points"} | {
             name for slot in range(CARD_IMAGE_SLOTS) for name in card_binding_names(slot)
@@ -155,13 +155,15 @@ def test_each_frame_draws_its_passes_in_one_batch(tmp_path: Path):
     color_kernel, depth_kernel, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
     scan_kernel = kernel_labeled(ctx, "scene-render-occlusion-scan")
     smoothing_kernel = kernel_labeled(ctx, "scene-render-occlusion-smoothing")
+    motion_kernel = kernel_labeled(ctx, "scene-render-motion")
     scene_linear_kernel = kernel_labeled(ctx, "scene-render-scene-linear")
     trace_kernel = kernel_labeled(ctx, "scene-render-reflections")
     reflections_smoothing_kernel = kernel_labeled(ctx, "scene-render-reflections-smoothing")
     assert ctx.gpu_limited_access.batches == [
-        [depth_kernel, scan_kernel, smoothing_kernel, color_kernel, tone_map_kernel, scene_linear_kernel],
+        [depth_kernel, motion_kernel, scan_kernel, smoothing_kernel, color_kernel, tone_map_kernel, scene_linear_kernel],
         [
             depth_kernel,
+            motion_kernel,
             scan_kernel,
             smoothing_kernel,
             trace_kernel,
@@ -194,7 +196,7 @@ def test_the_depth_picture_is_drawn_into_its_own_target_and_handed_on_in_a_stora
 
     _, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
     (draw,) = depth_kernel.draws
-    drawn, _normals = draw["color_targets"]
+    drawn, _normals, _motion = draw["color_targets"]
     assert drawn.format == "r32_float" and "render_attachment" in drawn.usage
     # Copied out last, after the light the next frame's reflections read.
     copied_from, handed_on = ctx.gpu_limited_access.copies[-1]
@@ -871,6 +873,8 @@ def test_the_finish_inputs_mark_the_value_that_turns_each_off():
     assert {name: value for name, value in off.items() if value is not None} == {
         "ambient_occlusion": False,
         "reflections": False,
+        "bounced_light": False,
+        "shadows": False,
         "anti_aliasing": False,
         "bloom": False,
         "light_wrap": 0.0,

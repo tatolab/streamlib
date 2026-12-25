@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
+use streamlib_runtime_client_contract::once_no_program_holds_it::read_a_file_once_no_program_holds_it;
 
 use serde::{Deserialize, Serialize};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
@@ -133,7 +134,7 @@ impl TatolabProjectFile {
         project_directory: &Path,
     ) -> Result<Self, ProjectRepositoryRefusal> {
         let path = project_directory.join(PROJECT_FILE_NAME);
-        let bytes = match std::fs::read(&path) {
+        let bytes = match read_a_file_once_no_program_holds_it(&path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Err(ProjectRepositoryRefusal::NotAProject {

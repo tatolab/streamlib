@@ -4,6 +4,7 @@
 use super::*;
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use std::os::unix::fs::PermissionsExt;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 #[test]
 fn a_service_finds_the_vulkan_drivers_this_process_enumerates() {
@@ -42,7 +43,7 @@ fn a_stand_in_service_executable_that_exits_on_sigterm_after(
     )
     .unwrap();
     std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
-    executable.canonicalize().unwrap()
+    resolve_every_link_in(executable).unwrap()
 }
 
 fn services_offering_the_stand_in(
