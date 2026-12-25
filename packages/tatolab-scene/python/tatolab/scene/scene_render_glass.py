@@ -113,6 +113,14 @@ float depth_behind_the_glass(float2 uv) {{
     return nearness > 0.0 ? 1.0 / (nearness * (1.0 / view.near - 1.0 / view.far) + 1.0 / view.far) : 0.0;
 }}
 
+// How much of the picture at a place on it is a camera card's or background's video.
+float video_behind_the_glass(float2 uv) {{
+    uint width, height;
+    {BEHIND_THE_GLASS_VIDEO_BINDING}.GetDimensions(width, height);
+    int2 pixel = clamp(int2(uv * float2(float(width), float(height))), int2(0, 0), int2(int(width) - 1, int(height) - 1));
+    return {BEHIND_THE_GLASS_VIDEO_BINDING}.Load(int3(pixel, 0)).r;
+}}
+
 // The picture's light at a place on it, over the dome's along `way` where the picture is not
 // covered: the tone map lays the dome there only once the glass is drawn.
 float3 light_behind_the_glass(float2 uv, float3 way) {{
@@ -155,8 +163,10 @@ float3 light_met_behind_the_glass(float3 from, float3 way, float depth) {{
         }}
         before = along;
     }}
-    return depth_behind_the_glass(last_seen) > 0.0 ? light_behind_the_glass(last_seen, way)
-                                                   : dome_through_the_glass(way);
+    // Farther glass lights the picture there and is nowhere in its depth, as a video behind the
+    // scene is, which is not the scene's light.
+    bool is_the_scenes = depth_behind_the_glass(last_seen) > 0.0 || video_behind_the_glass(last_seen) <= 0.0;
+    return is_the_scenes ? light_behind_the_glass(last_seen, way) : dome_through_the_glass(way);
 }}
 
 // How far the ray from the eye, `toward` it, runs inside glass `thickness` thick and `curvature`
