@@ -10,7 +10,8 @@ is behind it as it is. A ray through a pixel of the glass is bent where it enter
 glass, whose thickness is that of its mesh's box along its narrowest axis, and is bent again where
 it leaves, by a far side as curved as the near one: exact for a ball and for a flat pane. It is
 then followed through the picture drawn so far, by the depth of what the picture holds, to what it
-meets, or to the dome. A flat sheet has no thickness, and bends nothing.
+meets, or to the dome. A flat sheet has no thickness, and bends nothing; nor does glass of an
+opacity of 0.5 or more, since the picture's depth there is its own.
 
 What is behind the glass is a copy of the picture's light, taken ahead of the see-through draws and
 again between them, so nearer glass shows farther glass. In front of a camera card or background,
@@ -137,14 +138,16 @@ float3 light_behind_the_glass(float2 uv, float3 way) {{
 
 // The light reaching `from` along `way`, seen from `way`'s far end: what the picture holds where
 // the ray meets it. A ray that leaves the picture, or passes behind all it holds, takes what the
-// picture shows where the ray last was, and the dome where that is nothing. Glass `held_itself`, whose
-// own near side is the depth the picture holds there, is what the ray starts out behind.
-float3 light_met_behind_the_glass(float3 from, float3 way, float depth, bool held_itself) {{
+// picture shows where the ray last was, and the dome where that is nothing. `depth` is that of the
+// glass's near side: a thing the glass is sunk into is met inside it, where the ray starts.
+float3 light_met_behind_the_glass(float3 from, float3 way, float depth) {{
     float3 started = on_the_picture(from);
     if (started.z <= 0.0) return dome_through_the_glass(way);
+    float held_at_start = depth_behind_the_glass(saturate(started.xy));
+    if (held_at_start > depth && started.z >= held_at_start) return light_behind_the_glass(saturate(started.xy), way);
     float farthest = 4.0 * depth;
     float before = 0.0;
-    bool was_behind = held_itself;
+    bool was_behind = false;
     float2 last_seen = saturate(started.xy);
     for (uint taken = 1u; taken <= {MOST_STEPS_BEHIND_THE_GLASS}u; ++taken) {{
         float share = float(taken) / {MOST_STEPS_BEHIND_THE_GLASS}.0;
@@ -199,12 +202,13 @@ float across_the_glass(float3 n, float3 toward, float thickness, float curvature
 }}
 
 // The light passing through the glass to the eye at the fragment, before its tint and the share
-// its near side lets in.
-float3 light_through_the_glass(VertexToFragment fragment, float ior, bool held_itself) {{
+// its near side lets in. Glass that `hides_the_depth` of what is behind it, drawn into the depth in
+// its place, bends nothing: there is no telling where a ray would meet it.
+float3 light_through_the_glass(VertexToFragment fragment, float ior, bool hides_the_depth) {{
     float3 toward = towards_the_eye(fragment);
     float2 here = on_the_picture(fragment.world_position).xy;
     float thickness = glass_thickness(fragment);
-    if (thickness <= 0.0 || ior <= 1.0) return light_behind_the_glass(here, -toward);
+    if (hides_the_depth || thickness <= 0.0 || ior <= 1.0) return light_behind_the_glass(here, -toward);
     float3 n = normalize(fragment.world_normal);
     n = dot(n, toward) < 0.0 ? -n : n;
     float3 inside, out_of;
@@ -216,7 +220,7 @@ float3 light_through_the_glass(VertexToFragment fragment, float ior, bool held_i
     float3 light = reflected * dome_through_the_glass(kept_in);
     if (reflected < 1.0) {{
         light += (1.0 - reflected)
-               * light_met_behind_the_glass(left_at, refract(inside, -out_of, ior), fragment.camera_depth, held_itself);
+               * light_met_behind_the_glass(left_at, refract(inside, -out_of, ior), fragment.camera_depth);
     }}
     return light;
 }}
