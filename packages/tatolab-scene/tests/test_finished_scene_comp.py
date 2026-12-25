@@ -55,6 +55,12 @@ def test_the_document_is_written_as_the_runtime_writes_it(comp: "dict[str, Any]"
     assert COMP.read_text() == json.dumps(comp, indent=2, sort_keys=True) + "\n"
 
 
+def test_no_input_holds_a_value_since_the_runtime_takes_one_only_on_a_project_s_top_level(comp: "dict[str, Any]"):
+    for node in comp["nodes"]:
+        if node["type"] == "tatolab.sdk:GraphInput":
+            assert set(node["input_values"]) == {"port", "pin_type"}, node["name"]
+
+
 def test_each_link_joins_two_ports_that_carry_the_same(comp: "dict[str, Any]", ports: "dict[tuple[str, str, str], Any]"):
     name_of = {node["id"]: node["name"] for node in comp["nodes"]}
     fed: "set[tuple[str, str]]" = set()
@@ -83,6 +89,7 @@ def test_the_picture_goes_through_each_effect_once_and_only_the_bloom_node_glows
     assert passed == ["film_finish", "color_grade", "output_transform", "bloom", "scene_render"]
     by_name = {node["name"]: node for node in comp["nodes"]}
     assert by_name["scene_render"]["input_values"]["bloom"] is False
-    assert all(by_name[effect]["input_values"] == {} for effect in passed[:-1]), "each effect starts at its own defaults"
+    assert by_name["bloom"]["input_values"] == {"threshold": 3.0}, "only the light sources glow, as in Scene Render's own"
+    assert all(by_name[effect]["input_values"] == {} for effect in passed[:-1] if effect != "bloom"), "the other effects start at their own defaults"
     assert node_of[into["bloom", "mask"]["node"]]["name"] == "scene_render"
     assert into["bloom", "mask"]["port"] == "video_mask", "a camera card's video does not glow, as in Scene Render's own"

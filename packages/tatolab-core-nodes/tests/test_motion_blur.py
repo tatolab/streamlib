@@ -237,6 +237,13 @@ def test_with_no_motion_or_a_shut_shutter_the_picture_is_drawn_as_it_came_and_wa
         assert struct.unpack("<3I", frame.settings["gather settings"])[1] == 0
 
 
+def test_with_no_motion_a_picture_waits_for_no_depth_or_mask(running_node):
+    running_node.run(1, depth=1, mask=1)
+    running_node.run(2)
+    running_node.run(3)
+    assert times_written(running_node) == [1, 2, 3]
+
+
 def test_a_picture_drawn_from_another_frame_s_motion_is_not_handed_on_but_drawn_again(running_node):
     running_node.run(1, motion=1)
     running_node.program.reads_instead = {"motion": "motion 1"}

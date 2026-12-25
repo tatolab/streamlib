@@ -166,7 +166,6 @@
     {
       "id": "e48eae4e-e136-5dd5-ba78-d9a4ccd88229",
       "input_values": {
-        "default": 1280,
         "pin_type": {
           "type": "integer"
         },
@@ -185,7 +184,6 @@
     {
       "id": "76977ccc-841c-5d52-8a2b-19be36f763e9",
       "input_values": {
-        "default": 720,
         "pin_type": {
           "type": "integer"
         },
@@ -204,7 +202,6 @@
     {
       "id": "531a23e9-d405-5953-8f8c-2815b377f529",
       "input_values": {
-        "default": "",
         "pin_type": {
           "type": "string"
         },
@@ -292,7 +289,9 @@
     },
     {
       "id": "80e0c2d6-a866-5b82-b9f1-f85c71faba86",
-      "input_values": {},
+      "input_values": {
+        "threshold": 3.0
+      },
       "name": "bloom",
       "studio": {
         "contract": 1,
