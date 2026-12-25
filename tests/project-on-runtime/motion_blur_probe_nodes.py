@@ -86,6 +86,8 @@ def TwoMovingSquares(
     ]
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
+        # One time for all of them, which says they are of one picture.
+        time = ctx.time
         for pin, ring, pixels in written_by_pin:
             slot = ring.next_texture_for_this_frame(ctx.gpu_limited_access, WIDTH, HEIGHT)
             slot.lock(read_only=False)
@@ -94,7 +96,7 @@ def TwoMovingSquares(
                 held[:HEIGHT, :WIDTH] = pixels.reshape(HEIGHT, WIDTH, *held.shape[2:])
             finally:
                 slot.unlock()
-            pin.write(TextureToWrite.of_texture(slot, ColorInfo()), timestamp_ns=ctx.time)
+            pin.write(TextureToWrite.of_texture(slot, ColorInfo()), timestamp_ns=time)
 
     return each_frame
 
