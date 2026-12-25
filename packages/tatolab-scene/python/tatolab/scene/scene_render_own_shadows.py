@@ -14,7 +14,7 @@ presenter keeps theirs.
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from .scene_render_frame_passes import HDR_COLOR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT, VIDEO_LIGHT_FORMAT
 from .scene_render_own_shader import OwnShader, OwnShaderPart
@@ -130,8 +130,9 @@ SHADOW_READ_BEFORE_THE_OWN_SLANG, SHADOW_READ_AFTER_THE_OWN_SLANG = _around_the_
 _COLOR_BEFORE, _COLOR_AFTER = SCENE_RENDER_COLOR_FRAGMENT_SLANG.split(SCENE_RENDER_SHADOW_READ_SLANG)
 
 
-def own_shadows_part(kernel_arguments: "dict[str, Any]") -> OwnShaderPart:
-    """The color pass with a project's own shadows, its kernel built with `kernel_arguments`."""
+def own_shadows_part(kernel_arguments: "dict[str, Any]", bindings_handed: "Iterable[str]") -> OwnShaderPart:
+    """The color pass with a project's own shadows, its kernel built with `kernel_arguments` and
+    handed the textures `bindings_handed` names."""
     return OwnShaderPart(
         "shadows",
         OWN_SHADOW_FUNCTION,
@@ -139,6 +140,7 @@ def own_shadows_part(kernel_arguments: "dict[str, Any]") -> OwnShaderPart:
         _COLOR_BEFORE + SHADOW_READ_BEFORE_THE_OWN_SLANG,
         SHADOW_READ_AFTER_THE_OWN_SLANG + _COLOR_AFTER,
         kernel_arguments,
+        frozenset(bindings_handed),
     )
 
 
@@ -155,7 +157,9 @@ class ColorKernel:
             fragment_source=SCENE_RENDER_COLOR_FRAGMENT_SLANG, label="scene-render-color", **kernel_arguments
         )
         #: The shader the project names to read the shadows with.
-        self.own_shader = OwnShader(own_shadows_part(kernel_arguments), project_directory)
+        self.own_shader = OwnShader(
+            own_shadows_part(kernel_arguments, self._built_in.binding_names), project_directory
+        )
 
     def take_up(self, gpu: Any, shader_name: str, materials: "OwnShadowsOfMaterials") -> Any:
         """The kernel this frame's color pass draws with, following the project's shader file
