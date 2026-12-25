@@ -17,6 +17,7 @@ PROJECT_DIRECTORY = Path(__file__).resolve().parent.parent
 
 NODE_MODULES = (
     "animation",
+    "bloom",
     "color",
     "color_grade",
     "color_transform",
@@ -29,6 +30,7 @@ NODE_MODULES = (
     "image_file",
     "logic",
     "math_nodes",
+    "motion_blur",
     "oscillator",
     "output_transform",
     "solid_color",
@@ -70,7 +72,7 @@ DECLARED_NODES = every_declared_node()
 
 
 def test_the_project_declares_every_node_it_is_meant_to():
-    assert len(DECLARED_NODES) == 81
+    assert len(DECLARED_NODES) == 83
 
 
 def test_no_constant_is_declared_beside_the_runtimes_own():
@@ -140,7 +142,7 @@ def audio_video_preview_view_ports(side: str) -> set[str]:
 
 @pytest.mark.parametrize(
     "comp_document",
-    sorted((PROJECT_DIRECTORY / "projects").glob("*.comp.json")),
+    sorted((PROJECT_DIRECTORY / "comps").glob("*.comp.json")),
     ids=lambda path: path.name,
 )
 def test_each_comp_names_only_nodes_and_ports_the_project_brings(comp_document: Path):
@@ -156,7 +158,7 @@ def test_each_comp_names_only_nodes_and_ports_the_project_brings(comp_document: 
 
     for node in graph["nodes"]:
         assert node["type"] == AUDIO_VIDEO_PREVIEW_VIEW_TYPE or node["type"] in DECLARED_NODES
-        assert set(node.get("pins", {})) <= ports(node["type"], "input")
+        assert set(node.get("input_values", {})) <= ports(node["type"], "input")
     inputs_linked: set[tuple[str, str]] = set()
     for link in graph["links"]:
         source, target = link["source"], link["target"]

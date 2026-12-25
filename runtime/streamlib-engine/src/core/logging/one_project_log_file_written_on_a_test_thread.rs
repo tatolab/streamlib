@@ -35,6 +35,10 @@ impl OneProjectLogFileWrittenOnThisTestThread {
         runtime_id: &str,
         project_directory: &Path,
     ) -> Self {
+        #[cfg_attr(
+            windows,
+            expect(unused_mut, reason = "only Unix intercepts the streams")
+        )]
         let mut guard =
             init_for_tests_intercepting_nothing_yet(&config).expect("the test pathway installs");
         let route = ProjectLogRouteEntry::for_a_comp_of_the_project_in(

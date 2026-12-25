@@ -6,11 +6,9 @@ use std::path::{Path, PathBuf};
 
 use git2::{FileMode, ObjectType, Oid, Repository, Signature, Sort};
 
+use crate::project_history_directory::PROJECT_HISTORY_DIRECTORY;
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
 use crate::project_transaction::ProjectTransactionAuthor;
-
-/// Where a project's history sits, relative to the project: a bare Git repository the runtime alone writes.
-pub const PROJECT_HISTORY_DIRECTORY: &str = ".tatolab/history.git";
 
 /// The branch every committed transaction lands on.
 pub const PROJECT_HISTORY_BRANCH: &str = "main";

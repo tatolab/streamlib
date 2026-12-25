@@ -190,6 +190,7 @@ fn the_highest_soft_limit_this_process_may_take(
     Ok(hard_limit.min(descriptors_per_process))
 }
 
+#[cfg(unix)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,13 +208,17 @@ mod tests {
     fn soft_limit_an_interpreter_the_runtime_starts_reports() -> libc::rlim_t {
         let project_directory =
             a_temporary_directory_at_owner_only_mode().expect("a project directory");
+        let interpreter = project_directory.path().join("python");
+        crate::core::test_support::write_an_executable_script_from_a_child_process(
+            &interpreter,
+            "#!/bin/sh\nulimit -Sn\n",
+        );
         let output = project_interpreter_command_in_its_project_directory(
-            std::path::Path::new("/bin/sh"),
+            &interpreter,
             project_directory.path(),
             std::path::Path::new("/opt/tatolab/lib/tatolab/lend"),
         )
         .expect("the test directories hold no path-list separator")
-        .args(["-c", "ulimit -Sn"])
         .output()
         .expect("the shell starts");
         String::from_utf8(output.stdout)

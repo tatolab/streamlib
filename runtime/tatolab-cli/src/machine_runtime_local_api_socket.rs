@@ -7,12 +7,10 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use streamlib_runtime_client_contract::machine_runtime_lock::MachineRuntimeLockHolder;
-#[cfg(unix)]
-use streamlib_runtime_client_contract::machine_runtime_lock::holder_of_the_machine_runtime_lock;
+use streamlib_runtime_client_contract::machine_runtime_lock::{
+    MachineRuntimeLockHolder, holder_of_the_machine_runtime_lock,
+};
 use streamlib_runtime_client_contract::streamlib_runtime_directory::StreamlibRuntimeDirectory;
-#[cfg(unix)]
-use streamlib_runtime_client_contract::streamlib_runtime_directory::current_process_uid;
 
 use crate::TatolabCommandFailure;
 use crate::local_api_mcp_tool_client::call_one_local_api_tool;
@@ -30,13 +28,6 @@ fn local_api_socket_path_on_this_machine() -> Result<PathBuf, TatolabCommandFail
 /// The machine's runtime's local API socket, once something answers a connect there; the
 /// no-runtime refusal otherwise. No verb ever starts a runtime.
 pub(crate) fn local_api_socket_of_the_running_runtime() -> Result<PathBuf, TatolabCommandFailure> {
-    if cfg!(windows) {
-        return Err(TatolabCommandFailure::refused(
-            "no runtime is running on this machine: running projects is not supported on Windows \
-             yet."
-                .to_owned(),
-        ));
-    }
     let local_api_socket_path = local_api_socket_path_on_this_machine()?;
     local_api_socket_answering_at(
         local_api_socket_path,
@@ -81,40 +72,33 @@ pub(crate) fn something_answers_at(local_api_socket_path: &Path) -> bool {
     std::os::unix::net::UnixStream::connect(local_api_socket_path).is_ok()
 }
 
-/// Whether a local API is served at `local_api_socket_path`: never, as no Windows runtime serves
-/// one yet.
+/// Whether a process serves the named pipe `local_api_socket_path`, one busy with other clients
+/// included. `connect_to_the_local_api` refuses another user's, naming them.
 #[cfg(windows)]
-pub(crate) fn something_answers_at(_local_api_socket_path: &Path) -> bool {
-    false
+pub(crate) fn something_answers_at(local_api_socket_path: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use streamlib_runtime_client_contract::windows_named_pipe::every_instance_of_the_named_pipe_is_busy;
+    use windows_sys::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
+
+    match std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .security_qos_flags(SECURITY_IDENTIFICATION)
+        .open(local_api_socket_path)
+    {
+        Ok(_connected) => true,
+        Err(failure) => every_instance_of_the_named_pipe_is_busy(&failure),
+    }
 }
 
 /// The holder of the machine runtime lock when it runs as another user, whose socket it serves
 /// instead of this one's.
-#[cfg(unix)]
 pub(crate) fn machine_runtime_lock_holder_serving_another_user() -> Option<MachineRuntimeLockHolder>
 {
-    holder_serving_another_user(
-        holder_of_the_machine_runtime_lock().ok().flatten(),
-        current_process_uid(),
-    )
-}
-
-/// The holder of the machine runtime lock when it runs as another user: none, as Windows has no
-/// such lock yet.
-#[cfg(windows)]
-pub(crate) fn machine_runtime_lock_holder_serving_another_user() -> Option<MachineRuntimeLockHolder>
-{
-    None
-}
-
-/// `machine_runtime_lock_holder` when it runs as a uid other than `this_users_uid`: a runtime
-/// that serves another user's socket, not this one's.
-#[cfg(unix)]
-fn holder_serving_another_user(
-    machine_runtime_lock_holder: Option<MachineRuntimeLockHolder>,
-    this_users_uid: u32,
-) -> Option<MachineRuntimeLockHolder> {
-    machine_runtime_lock_holder.filter(|holder| holder.uid != this_users_uid)
+    holder_of_the_machine_runtime_lock()
+        .ok()
+        .flatten()
+        .filter(|holder| !holder.runs_as_this_user())
 }
 
 /// The one-line refusal when nothing answers at `local_api_socket_path`, naming the holder of the
@@ -176,24 +160,10 @@ mod tests {
     }
 
     #[test]
-    fn only_a_holder_running_as_another_uid_is_named() {
-        assert_eq!(
-            holder_serving_another_user(Some(a_holder_running_as(1001)), 1000),
-            Some(a_holder_running_as(1001))
-        );
-        assert_eq!(
-            holder_serving_another_user(Some(a_holder_running_as(1000)), 1000),
-            None
-        );
-        assert_eq!(holder_serving_another_user(None, 1000), None);
-    }
-
-    #[test]
     fn a_socket_nothing_listens_on_is_refused_naming_it_and_the_probed_holder() {
-        let this_users_uid = current_process_uid();
         let refusal = TatolabCommandFailure::refusal_message_of(local_api_socket_answering_at(
             PathBuf::from(NOTHING_LISTENS_LOCAL_API_SOCKET_PATH),
-            || Some(a_holder_running_as(this_users_uid.wrapping_add(1))),
+            || Some(a_holder_running_as(1001)),
         ));
 
         assert!(

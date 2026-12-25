@@ -40,7 +40,7 @@ pub enum TextureCrossProcessImportability {
     /// OPAQUE_FD allocation — a foreign Vulkan device or CUDA imports the
     /// whole memory block and rebuilds the image from the registered
     /// `VkImageCreateInfo` shape.
-    OpaqueFd,
+    OpaqueHandle,
     /// Explicit-DRM-modifier DMA-BUF allocation — a foreign process
     /// reproduces the tiled image via
     /// `VkImageDrmFormatModifierExplicitCreateInfoEXT` or EGL.
@@ -791,10 +791,10 @@ impl TexturePool {
                 self.inner.device.create_texture(&texture_desc)?
             }
             #[cfg(target_os = "linux")]
-            TextureCrossProcessImportability::OpaqueFd => self
+            TextureCrossProcessImportability::OpaqueHandle => self
                 .inner
                 .device
-                .create_texture_opaque_fd_export(&texture_desc)?,
+                .create_texture_exported_as_an_opaque_handle(&texture_desc)?,
             #[cfg(target_os = "linux")]
             TextureCrossProcessImportability::RenderTargetDmaBuf => self
                 .inner

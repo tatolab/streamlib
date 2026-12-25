@@ -57,6 +57,18 @@ fn each_corner_names_the_record_of_its_mesh_where_that_mesh_is_drawn() {
 }
 
 #[test]
+fn each_mesh_s_record_tells_how_wide_its_box_is_along_each_of_its_axes() {
+    let textures = DrawingTextures::of(&glasses(), EarlierLayout::default());
+
+    for (record, placed) in textures.placed_records.iter().enumerate() {
+        let extents = texel(&textures.records, record * TEXELS_PER_MESH + 11);
+        let (min, max) = (placed.local_bounds.min(), placed.local_bounds.max());
+        let widths = [max.x - min.x, max.y - min.y, max.z - min.z].map(|width| width as f32);
+        assert_eq!(extents[..3], widths, "record {record}");
+    }
+}
+
+#[test]
 fn a_blended_mesh_driven_to_fully_opaque_is_drawn_in_stage_order_again() {
     let mut drawing = glasses();
     drawing.materials[0].opacity = MaterialInput::Value(1.0);

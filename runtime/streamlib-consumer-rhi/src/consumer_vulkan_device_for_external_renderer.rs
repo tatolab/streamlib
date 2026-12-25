@@ -290,7 +290,7 @@ impl ConsumerVulkanDeviceForExternalRenderer {
                     drop(unsafe { OwnedFd::from_raw_fd(raw_memory_fd) });
                 })?
             }
-            CheckedOutTextureMemory::OpaqueFd {
+            CheckedOutTextureMemory::OpaqueHandle {
                 memory_fd,
                 vk_memory_type_index,
                 exporting_device_uuid,
@@ -304,21 +304,16 @@ impl ConsumerVulkanDeviceForExternalRenderer {
                         device.name()
                     )));
                 }
-                let raw_memory_fd = memory_fd.into_raw_fd();
-                ConsumerVulkanTexture::from_opaque_fd(
+                ConsumerVulkanTexture::from_opaque_handle(
                     device,
-                    raw_memory_fd,
+                    memory_fd,
                     checked_out.width,
                     checked_out.height,
                     format,
                     vk_image_usage_flags,
                     checked_out.allocation_byte_size,
                     vk_memory_type_index,
-                )
-                .inspect_err(|_| {
-                    // SAFETY: Vulkan takes the fd only on success.
-                    drop(unsafe { OwnedFd::from_raw_fd(raw_memory_fd) });
-                })?
+                )?
             }
         };
         Ok(ExternalRendererRenderTarget {
@@ -346,15 +341,12 @@ impl ConsumerVulkanDeviceForExternalRenderer {
         let Some(edge_fd) = edge_fd else {
             return Ok(None);
         };
-        let raw_edge_fd = edge_fd.into_raw_fd();
-        ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd(
+        ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle(
             &self.consumer_vulkan_device,
-            raw_edge_fd,
+            edge_fd,
         )
         .map(Some)
         .map_err(|import_failure| {
-            // SAFETY: Vulkan takes the fd only on success.
-            drop(unsafe { OwnedFd::from_raw_fd(raw_edge_fd) });
             ConsumerRhiError::Gpu(format!(
                 "texture {surface_id:?}'s {edge_name} timeline would not import: {import_failure}"
             ))
@@ -732,7 +724,7 @@ mod tests {
             current_image_layout: 0,
             vk_image_usage_flags: vk::ImageUsageFlags::COLOR_ATTACHMENT.bits(),
             the_process_asking_acquired_it_to_write: Some(false),
-            memory: CheckedOutTextureMemory::OpaqueFd {
+            memory: CheckedOutTextureMemory::OpaqueHandle {
                 memory_fd: OwnedFd::from(read_end),
                 vk_memory_type_index: 0,
                 exporting_device_uuid: [0; 16],

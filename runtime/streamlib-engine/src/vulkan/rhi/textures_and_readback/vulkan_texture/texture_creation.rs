@@ -119,8 +119,8 @@ impl HostVulkanTexture {
             shape: crate::core::rhi::TextureShape::Flat,
             #[cfg(target_os = "macos")]
             backing_iosurface: None,
-            #[cfg(target_os = "linux")]
-            is_opaque_fd_export: false,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            opaque_handle_kept_between_exports: None,
             #[cfg(target_os = "linux")]
             chosen_drm_format_modifier: 0,
             width: desc.width,
@@ -218,8 +218,8 @@ impl HostVulkanTexture {
             shape: desc.shape,
             #[cfg(target_os = "macos")]
             backing_iosurface: None,
-            #[cfg(target_os = "linux")]
-            is_opaque_fd_export: false,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            opaque_handle_kept_between_exports: None,
             #[cfg(target_os = "linux")]
             chosen_drm_format_modifier: 0,
             width: desc.width,

@@ -87,13 +87,16 @@ enum CooperativeRungEnded {
     ShutdownForced,
 }
 
-pub(crate) struct HelperProcessShutdownLadder {
+pub(crate) struct HelperProcessShutdownLadder<'bridge> {
     node_display_name: String,
     child: Child,
+    /// Interrupts the helper's callback in place of a signal, for a system
+    /// with none to send another process.
+    interrupts_its_callback: Option<Box<dyn Fn() + 'bridge>>,
     shutdown_escalation_of_its_project: ShutdownEscalationOfOneProject,
 }
 
-impl HelperProcessShutdownLadder {
+impl<'bridge> HelperProcessShutdownLadder<'bridge> {
     /// Take over `child`, skipping to terminating its group once
     /// `shutdown_escalation_of_its_project` is forced.
     pub(crate) fn taking_over(
@@ -104,8 +107,19 @@ impl HelperProcessShutdownLadder {
         Self {
             node_display_name,
             child,
+            interrupts_its_callback: None,
             shutdown_escalation_of_its_project,
         }
+    }
+
+    /// Interrupt a callback that outruns its budget with `interrupts_its_callback`
+    /// rather than a signal.
+    pub(crate) fn interrupting_its_callback_by(
+        mut self,
+        interrupts_its_callback: impl Fn() + 'bridge,
+    ) -> Self {
+        self.interrupts_its_callback = Some(Box::new(interrupts_its_callback));
+        self
     }
 
     /// Walk every rung, asking `await_lifecycle_reply` for each cooperative one.
@@ -156,7 +170,7 @@ impl HelperProcessShutdownLadder {
             CooperativeRungEnded::BudgetSpent => {
                 // A real signal, not `_thread.interrupt_main()`: only a signal
                 // wakes a main thread asleep inside a blocking call.
-                self.signal_the_child_itself(SignalToAChildProcess::Interrupt);
+                self.interrupt_the_helper_in_its_callback();
                 tracing::warn!(
                     "[{}] its helper process was still in a callback after {}s; interrupting \
                      it. The bag in flight is lost.",
@@ -165,14 +179,14 @@ impl HelperProcessShutdownLadder {
                 );
             }
             CooperativeRungEnded::NoReplyCanArrive => {
-                self.signal_the_child_itself(SignalToAChildProcess::Interrupt);
+                self.interrupt_the_helper_in_its_callback();
                 tracing::warn!(
                     "[{}] its helper process can no longer answer; interrupting it",
                     self.node_display_name,
                 );
             }
             CooperativeRungEnded::AnsweredOutOfStep => {
-                self.signal_the_child_itself(SignalToAChildProcess::Interrupt);
+                self.interrupt_the_helper_in_its_callback();
                 tracing::warn!(
                     "[{}] its helper process answered out of step with its stop and never answered \
                  it; interrupting it",
@@ -296,8 +310,11 @@ impl HelperProcessShutdownLadder {
         }
     }
 
-    fn signal_the_child_itself(&self, signal: SignalToAChildProcess) {
-        signal_the_process(self.child.id(), signal);
+    fn interrupt_the_helper_in_its_callback(&self) {
+        match &self.interrupts_its_callback {
+            Some(interrupt) => interrupt(),
+            None => signal_the_process(self.child.id(), SignalToAChildProcess::Interrupt),
+        }
     }
 
     /// `pre_exec` puts every helper in a group of its own whose id is its pid,
@@ -384,6 +401,7 @@ fn reap_a_child_within(child: &mut Child, budget: Duration) -> ChildReapedWithin
     }
 }
 
+#[cfg(unix)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -438,7 +456,7 @@ mod tests {
                 .expect("the stub helper's line to read")
         }
 
-        fn into_ladder(self, node_display_name: &str) -> HelperProcessShutdownLadder {
+        fn into_ladder(self, node_display_name: &str) -> HelperProcessShutdownLadder<'static> {
             self.into_ladder_of_a_project_whose_shutdown_escalation_is(
                 node_display_name,
                 ShutdownEscalationOfOneProject::default(),
@@ -449,7 +467,7 @@ mod tests {
             self,
             node_display_name: &str,
             shutdown_escalation_of_its_project: ShutdownEscalationOfOneProject,
-        ) -> HelperProcessShutdownLadder {
+        ) -> HelperProcessShutdownLadder<'static> {
             HelperProcessShutdownLadder::taking_over(
                 node_display_name.to_string(),
                 self.child,

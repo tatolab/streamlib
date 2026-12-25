@@ -35,8 +35,9 @@ mod python_gpu_surface_pixel_exchange;
 #[cfg(target_os = "macos")]
 mod python_helper_process_parent_death_watch;
 mod python_helper_process_pixel_exchange;
+#[cfg(windows)]
+mod python_helper_process_windows_channel;
 mod python_helper_project_clock;
-#[cfg(unix)]
 mod python_helper_scheduling_loop;
 mod python_input_port_pin_values;
 mod python_logging;
@@ -161,16 +162,19 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_helper_project_clock::set_the_beat_inbound_links_of_this_helpers_node,
         module
     )?)?;
-    #[cfg(unix)]
     module.add_function(wrap_pyfunction!(
         python_helper_scheduling_loop::run_the_scheduling_loop_of_this_helper,
         module
     )?)?;
-    #[cfg(unix)]
     module.add_function(wrap_pyfunction!(
         python_helper_scheduling_loop::wait_until_readable,
         module
     )?)?;
+    #[cfg(windows)]
+    {
+        module.add_class::<python_helper_process_windows_channel::PythonParentProcessPipe>()?;
+        module.add_class::<python_helper_process_windows_channel::PythonArrivalEvent>()?;
+    }
     module.add_function(wrap_pyfunction!(
         python_function_node_island::feed_an_input_port_from_a_function_node_island,
         module
@@ -247,6 +251,10 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(
         python_node_context::engine_build_id_compiled_into_this_extension,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_helper_scheduling_loop::keep_this_helper_process_at_its_full_rate,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(python_logging::monotonic_now_ns, module)?)?;

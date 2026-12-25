@@ -2,16 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::io::{Read, Write};
-use std::os::unix::net::UnixStream;
 
 use super::*;
+use crate::helper_process_native_escalate_channel::NativeEscalateStream;
 #[cfg(target_os = "linux")]
 use tatolab_module_sdk::module_host_table_abi::ModuleHostTableBytes;
 
 /// A parent stand-in that answers each request with `answer_for` and hands
 /// back every request it saw once the channel closes.
 fn parent_answering(
-    mut parent_end: UnixStream,
+    mut parent_end: NativeEscalateStream,
     answer_for: fn(&serde_json::Value) -> serde_json::Value,
 ) -> std::thread::JoinHandle<Vec<serde_json::Value>> {
     std::thread::spawn(move || {
@@ -139,7 +139,7 @@ fn a_host_memory_read_is_refused_by_name_before_it_reaches_the_parent() {
 
 #[test]
 fn a_conversion_reaches_the_parent_by_surface_id_and_its_source_is_released_once() {
-    let (child_end, parent_end) = UnixStream::pair().expect("socketpair");
+    let (child_end, parent_end) = NativeEscalateStream::pair().expect("socketpair");
     let parent = parent_answering(parent_end, answer_like_the_engine);
     let surfaces = SurfacesLentToNativeCode::new(
         Some(Arc::new(HelperProcessNativeEscalateChannel::over(
@@ -204,7 +204,7 @@ fn a_conversion_reaches_the_parent_by_surface_id_and_its_source_is_released_once
 
 #[test]
 fn a_lent_frame_is_never_released_at_the_parent_and_an_adopted_destination_is() {
-    let (child_end, parent_end) = UnixStream::pair().expect("socketpair");
+    let (child_end, parent_end) = NativeEscalateStream::pair().expect("socketpair");
     let parent = parent_answering(parent_end, answer_like_the_engine);
     let surfaces = SurfacesLentToNativeCode::new(
         Some(Arc::new(HelperProcessNativeEscalateChannel::over(

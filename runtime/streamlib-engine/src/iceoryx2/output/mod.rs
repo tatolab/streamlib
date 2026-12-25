@@ -15,6 +15,7 @@ use super::{
     ChannelDataServiceLoanedSample, ChannelDataServicePublisher, DataChannelPayloadDescriptor,
     DataChannelSampleUserHeader, Iceoryx2Service, MessageGroupBoundary,
 };
+use crate::core::context::texture_pools_and_rings::node_output_surface_pool::OutputFramesKeptByTheOutputLinksOfOneNode;
 use crate::core::context::{ProjectClock, project_time_now_ns_on};
 use crate::core::descriptors::PortStreamFacts;
 use crate::core::error::{Error, Result};
@@ -67,6 +68,9 @@ pub struct OutputWriterInner {
     /// Whether any output port keeps its last message, read before either lock so a writer
     /// whose ports keep none is never locked for it.
     some_output_port_keeps_its_last_message: AtomicBool,
+    /// What the links on its ports keep of the frames the node writes, which a pool of its
+    /// output pictures is sized for.
+    output_frames_kept_by_its_output_links: Arc<OutputFramesKeptByTheOutputLinksOfOneNode>,
 }
 
 /// The last message an output port that keeps one wrote, whether a link carried it or none
@@ -169,7 +173,15 @@ impl OutputWriterInner {
             project_clock: std::sync::OnceLock::new(),
             last_message_kept_by_output_port: Mutex::new(HashMap::new()),
             some_output_port_keeps_its_last_message: AtomicBool::new(false),
+            output_frames_kept_by_its_output_links: Arc::default(),
         }
+    }
+
+    /// What the links on its ports keep of the frames the node writes.
+    pub(crate) fn output_frames_kept_by_its_output_links(
+        &self,
+    ) -> &Arc<OutputFramesKeptByTheOutputLinksOfOneNode> {
+        &self.output_frames_kept_by_its_output_links
     }
 
     pub(crate) fn reach_the_project_clock(&self, project_clock: Arc<ProjectClock>) {
@@ -492,6 +504,8 @@ impl OutputWriterInner {
     ///
     /// Returns `true` when that last link went away and the publisher was removed.
     pub fn remove_channel_link(&self, output_port: &str, link_id: &str) -> bool {
+        self.output_frames_kept_by_its_output_links
+            .forget_an_unwired_output_link(link_id);
         let mut channels = self.channels.lock();
         let Some(egress) = channels.get_mut(output_port) else {
             return false;

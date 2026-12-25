@@ -147,9 +147,11 @@ impl HostVulkanBuffer {
             allocation: None,
             imported_memory: Some(memory),
             memory_origin: HostVulkanBufferMemoryOrigin::ImportedFromHostPointer,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            opaque_handle_kept_between_exports: Default::default(),
             imported_host_range_owner: host_range_owner,
             mapped_ptr: host_ptr,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             extra_imported_planes: Vec::new(),
             #[cfg(target_os = "macos")]
             backing_iosurface: None,

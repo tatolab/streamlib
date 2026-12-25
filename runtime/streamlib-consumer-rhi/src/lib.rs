@@ -54,14 +54,6 @@
 //! `streamlib::vulkan::rhi` and are reachable only behind the host-side
 //! `GpuContextFullAccess` capability.
 
-#![cfg_attr(
-    windows,
-    allow(
-        dead_code,
-        unused_imports,
-        reason = "what importing a frame from another process uses, which has no Windows arm yet"
-    )
-)]
 #![cfg_attr(docsrs, feature(doc_auto_cfg))]
 
 mod compute_queue_family_beside_graphics;
@@ -85,6 +77,7 @@ mod consumer_vulkan_texture;
 mod device_capability;
 #[cfg(target_os = "macos")]
 mod iosurface_backed_image;
+pub mod opaque_handle;
 #[cfg(target_os = "linux")]
 mod owned_vulkan_video_codec_device;
 mod slang_compiler_library;

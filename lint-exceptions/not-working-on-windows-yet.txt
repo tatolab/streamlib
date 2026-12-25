@@ -8,18 +8,15 @@ streamlib-adapter-cuda compiles-with-parts-left-out everything but its DLPack mo
 streamlib-adapter-opengl compiles-with-parts-left-out the whole adapter
 streamlib-adapter-skia compiles-with-parts-left-out the whole adapter
 streamlib-adapter-vulkan compiles-with-parts-left-out the whole adapter
-streamlib-api-server tests-do-not-compile it refuses to serve the local API
-streamlib-consumer-rhi compiles-with-parts-left-out importing another process's memory and semaphores
-streamlib-engine tests-do-not-compile it refuses sound and camera devices, node processes and sharing GPU memory between processes
+streamlib-engine compiles-with-parts-left-out it refuses sound and camera devices, shared native services and sharing GPU memory between processes
 streamlib-gpu-frame-import-client compiles-with-parts-left-out importing another process's GPU frames
 streamlib-owned-device-video-codec-nodes compiles-with-parts-left-out video encode and decode
-streamlib-python-wheel tests-do-not-compile it refuses GPU frames, kernels and a node process's loop
-streamlib-runtime-client-contract compiles-with-parts-left-out it refuses the lock that keeps one runtime on a machine
+streamlib-python-wheel compiles-with-parts-left-out it refuses GPU frames and kernels
 streamlib-surface-adapter compiles-with-parts-left-out the check that a crashed helper gives its surfaces back
 streamlib-surface-client compiles-with-parts-left-out passing GPU surfaces between processes
 streamlib-vulkan-video compiles-with-parts-left-out video encode and decode
-tatolab-cli tests-do-not-compile it refuses every verb that talks to a runtime
+tatolab-cli tests-do-not-compile its tests stand in for a runtime with a Unix socket
 tatolab-video-codec-host compiles-with-parts-left-out it refuses to start
 tatolab-video-poster-frame compiles-with-parts-left-out it refuses every video
-tatolabd compiles-with-parts-left-out it answers its version and refuses to run projects
+tatolabd compiles-with-parts-left-out it lists projects and cannot run one
 xtask compiles-with-parts-left-out building the runtime unit

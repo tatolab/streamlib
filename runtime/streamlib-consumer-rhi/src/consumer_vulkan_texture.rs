@@ -17,6 +17,7 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use crate::consumer_vulkan_device::refuse_unless_the_imported_resource_can_bind_the_stated_memory_type_index;
+use crate::opaque_handle::{OPAQUE_MEMORY_HANDLE_TYPE, OwnedOpaqueHandle};
 use crate::{ConsumerRhiError, ConsumerVulkanDevice, Result, TextureFormat, VulkanTextureLike};
 
 /// The `vk::Format` a [`TextureFormat`] is allocated, imported and viewed as, host and
@@ -238,13 +239,13 @@ impl ConsumerVulkanTexture {
         })
     }
 
-    /// Import a host-allocated OPAQUE_FD `VkImage` as a DEVICE_LOCAL
+    /// Import a host-allocated `VkImage` from its opaque handle as a DEVICE_LOCAL
     /// OPTIMAL image on the consumer device — the cross-process image
     /// flavor of a device without DMA-BUF, and the Vulkan → CUDA interop
     /// flavor of one with.
     ///
     /// Pairs with the host's
-    /// [`streamlib::vulkan::rhi::HostVulkanTexture::new_opaque_fd_export`].
+    /// [`streamlib::vulkan::rhi::HostVulkanTexture::new_exported_as_an_opaque_handle`].
     /// The image is rebuilt with the registration's `vk_image_usage` — the
     /// host's create-time usage, which the bind requirements depend on —
     /// for any single-plane format, OPTIMAL tiling and no DRM modifier
@@ -258,20 +259,15 @@ impl ConsumerVulkanTexture {
     ///
     /// `stated_memory_type_index` is the registration's
     /// `vk_memory_type_index` — the type the exporter allocated from, which
-    /// OPAQUE_FD gives an importer no way to derive. One the rebuilt image
+    /// an opaque handle gives an importer no way to derive. One the rebuilt image
     /// cannot bind is refused by name.
-    ///
-    /// fd ownership: the consumer transfers ownership to Vulkan on
-    /// success (the driver dups internally and releases on
-    /// `vkFreeMemory`). On error the caller still owns `fd`.
-    #[cfg(unix)]
     #[allow(
         clippy::too_many_arguments,
         reason = "each argument is one field of the external memory import Vulkan asks for"
     )]
-    pub fn from_opaque_fd(
+    pub fn from_opaque_handle(
         vulkan_device: &Arc<ConsumerVulkanDevice>,
-        fd: std::os::unix::io::RawFd,
+        opaque_handle: OwnedOpaqueHandle,
         width: u32,
         height: u32,
         format: TextureFormat,
@@ -281,20 +277,20 @@ impl ConsumerVulkanTexture {
     ) -> Result<Self> {
         if format.plane_count() != 1 {
             return Err(ConsumerRhiError::Gpu(format!(
-                "ConsumerVulkanTexture::from_opaque_fd: format {format:?} is multi-plane; an \
-                 OPAQUE_FD image crosses as one memory block no import can split into planes"
+                "ConsumerVulkanTexture::from_opaque_handle: format {format:?} is multi-plane; an \
+                 opaque handle's image crosses as one memory block no import can split into planes"
             )));
         }
         if width == 0 || height == 0 {
             return Err(ConsumerRhiError::Gpu(
-                "ConsumerVulkanTexture::from_opaque_fd: width and height must be > 0".into(),
+                "ConsumerVulkanTexture::from_opaque_handle: width and height must be > 0".into(),
             ));
         }
         let usage_flags = vk::ImageUsageFlags::from_bits(vk_image_usage)
             .filter(|usage| !usage.is_empty())
             .ok_or_else(|| {
                 ConsumerRhiError::Gpu(format!(
-                    "ConsumerVulkanTexture::from_opaque_fd: vk_image_usage {vk_image_usage:#x} \
+                    "ConsumerVulkanTexture::from_opaque_handle: vk_image_usage {vk_image_usage:#x} \
                      is not a usage this consumer can rebuild the image with"
                 ))
             })?;
@@ -302,8 +298,8 @@ impl ConsumerVulkanTexture {
         let device = vulkan_device.device();
         let vk_format = texture_format_to_vk(format);
 
-        let mut external_image_info = vk::ExternalMemoryImageCreateInfo::builder()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD);
+        let mut external_image_info =
+            vk::ExternalMemoryImageCreateInfo::builder().handle_types(OPAQUE_MEMORY_HANDLE_TYPE);
 
         // An import states every parameter the engine made the image with.
         let queue_families_sharing_it = vulkan_device.queue_families_sharing_an_exported_image();
@@ -331,7 +327,7 @@ impl ConsumerVulkanTexture {
 
         let image = unsafe { device.create_image(&image_info, None) }.map_err(|e| {
             ConsumerRhiError::Gpu(format!(
-                "ConsumerVulkanTexture::from_opaque_fd: create_image failed: {e}"
+                "ConsumerVulkanTexture::from_opaque_handle: create_image failed: {e}"
             ))
         })?;
 
@@ -339,17 +335,18 @@ impl ConsumerVulkanTexture {
         let alloc_size = allocation_size.max(mem_requirements.size);
 
         let memory = refuse_unless_the_imported_resource_can_bind_the_stated_memory_type_index(
-            "ConsumerVulkanTexture::from_opaque_fd",
+            "ConsumerVulkanTexture::from_opaque_handle",
             mem_requirements.memory_type_bits,
             stated_memory_type_index,
         )
         .and_then(|()| {
-            vulkan_device.import_opaque_fd_memory_dedicated_to_image_at_stated_memory_type_index(
-                fd,
-                alloc_size,
-                stated_memory_type_index,
-                image,
-            )
+            vulkan_device
+                .import_opaque_handle_memory_dedicated_to_image_at_stated_memory_type_index(
+                    opaque_handle,
+                    alloc_size,
+                    stated_memory_type_index,
+                    image,
+                )
         })
         .inspect_err(|_| unsafe { device.destroy_image(image, None) })?;
 
@@ -357,7 +354,7 @@ impl ConsumerVulkanTexture {
             vulkan_device.free_imported_memory(memory);
             unsafe { device.destroy_image(image, None) };
             ConsumerRhiError::Gpu(format!(
-                "ConsumerVulkanTexture::from_opaque_fd: bind_image_memory failed: {e}"
+                "ConsumerVulkanTexture::from_opaque_handle: bind_image_memory failed: {e}"
             ))
         })?;
         if !queue_families_sharing_it.is_empty() {
@@ -372,7 +369,7 @@ impl ConsumerVulkanTexture {
             vk_image_tiling: vk::ImageTiling::OPTIMAL,
             vk_image_usage_flags: usage_flags,
             cached_image_view: OnceLock::new(),
-            // OPAQUE_FD has no DRM modifier — zero is "not applicable".
+            // An opaque handle has no DRM modifier — zero is "not applicable".
             drm_format_modifier: 0,
             width,
             height,

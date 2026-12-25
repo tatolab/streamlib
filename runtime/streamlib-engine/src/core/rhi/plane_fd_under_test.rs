@@ -9,6 +9,7 @@
 /// thread for the recycled number.
 pub(crate) struct PlaneFdUnderTest {
     pub(crate) plane_fd: std::os::unix::io::RawFd,
+    was_handed_over: std::cell::Cell<bool>,
     write_end_fd: std::os::unix::io::RawFd,
     inode: u64,
 }
@@ -35,9 +36,17 @@ impl PlaneFdUnderTest {
         let inode = inode_of(pipe_ends[0]).expect("a fresh pipe must stat");
         Self {
             plane_fd: pipe_ends[0],
+            was_handed_over: std::cell::Cell::new(false),
             write_end_fd: pipe_ends[1],
             inode,
         }
+    }
+
+    /// The plane fd, handed over for its new owner to close. Once only.
+    pub(crate) fn handed_over(&self) -> std::os::fd::OwnedFd {
+        assert!(!self.was_handed_over.replace(true), "handed over twice");
+        // SAFETY: the read end is open, and no one else was handed it.
+        unsafe { std::os::fd::FromRawFd::from_raw_fd(self.plane_fd) }
     }
 
     /// The plane fd's number no longer names this pipe: closed outright, or

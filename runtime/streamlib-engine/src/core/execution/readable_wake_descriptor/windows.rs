@@ -3,9 +3,11 @@
 
 //! The wake as a Windows event that stays signaled until it is reset.
 
-use std::os::windows::io::{AsHandle as _, AsRawHandle as _, BorrowedHandle, FromRawHandle as _};
+use std::os::windows::io::{AsHandle as _, BorrowedHandle};
 
-use windows_sys::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent};
+use streamlib_runtime_client_contract::windows_event::{
+    create_an_event_signaled_until_reset, reset_the_event, signal_the_event,
+};
 
 /// What a scheduling loop waits on, owned: the handle of an object a thread can wait for.
 pub(crate) type OwnedWaitedDescriptor = std::os::windows::io::OwnedHandle;
@@ -25,39 +27,19 @@ pub(crate) struct ReadableWakeDescriptor {
 
 impl ReadableWakeDescriptor {
     pub(crate) fn create() -> std::io::Result<Self> {
-        const STAYS_SIGNALED_UNTIL_RESET: i32 = 1;
-        const NOT_SIGNALED_AT_FIRST: i32 = 0;
-        // SAFETY: null attributes and a null name are allowed: the event is unnamed and no
-        // child inherits it. The handle returned is checked below.
-        let event = unsafe {
-            CreateEventW(
-                std::ptr::null(),
-                STAYS_SIGNALED_UNTIL_RESET,
-                NOT_SIGNALED_AT_FIRST,
-                std::ptr::null(),
-            )
-        };
-        if event.is_null() {
-            return Err(std::io::Error::last_os_error());
-        }
-        // SAFETY: the handle was just made, and nothing else owns it.
         Ok(Self {
-            event: unsafe { OwnedWaitedDescriptor::from_raw_handle(event) },
+            event: create_an_event_signaled_until_reset()?,
         })
     }
 
     pub(crate) fn make_readable(&self) -> std::io::Result<()> {
-        // SAFETY: the event is owned by Self for the duration of this call.
-        if unsafe { SetEvent(self.event.as_raw_handle()) } == 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        Ok(())
+        signal_the_event(&self.event)
     }
 
     /// Leave the event not signaled until the next [`Self::make_readable`].
     pub(crate) fn drain(&self) {
-        // SAFETY: the event is owned by Self for the duration of this call.
-        unsafe { ResetEvent(self.event.as_raw_handle()) };
+        // An event this owns is always open to be reset.
+        let _ = reset_the_event(&self.event);
     }
 
     /// The event to wait on, borrowed for as long as `self` lives.

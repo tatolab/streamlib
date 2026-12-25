@@ -667,5 +667,5 @@ fn refuse_a_shared_native_service_where_none_runs(service_name: &str) -> Result<
     )))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

@@ -37,6 +37,8 @@ mod mcp_agent_tools;
 mod mcp_project_action_resources;
 mod mcp_project_change_feed;
 mod mcp_resources;
+#[cfg(any(windows, test))]
+mod mcp_stdio_stream_ended_by_a_byte;
 mod mcp_stdio_upgrade;
 mod module_archive_releases_up_to_this_runtime;
 mod module_archives_fetched_over_https;

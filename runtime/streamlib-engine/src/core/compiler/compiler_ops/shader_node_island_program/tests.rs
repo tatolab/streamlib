@@ -1,6 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use rspirv_reflect::rspirv::dr::Operand;
+use rspirv_reflect::spirv::Capability;
+
 use super::*;
 
 pub(crate) fn shader_program(
@@ -519,6 +522,26 @@ fn an_island_reading_a_value_as_the_wrong_count_of_numbers_is_refused() {
     );
 }
 
+fn numbers_not_every_device_serves_a_shader_declares(spirv: &[u8]) -> Vec<Capability> {
+    rspirv_reflect::Reflection::new_from_spirv(spirv)
+        .unwrap()
+        .0
+        .capabilities
+        .iter()
+        .flat_map(|instruction| &instruction.operands)
+        .filter_map(|operand| match operand {
+            Operand::Capability(
+                capability @ (Capability::Float16
+                | Capability::Int16
+                | Capability::Float64
+                | Capability::Int64
+                | Capability::Int8),
+            ) => Some(*capability),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn every_kernel_compiles_for_every_backing_and_reflects_the_bindings_it_declares() {
     use crate::core::rhi::{
@@ -559,26 +582,20 @@ fn every_kernel_compiles_for_every_backing_and_reflects_the_bindings_it_declares
         .into_iter()
         .flat_map(|backing| {
             [
-                (
-                    backing,
-                    TextureFormat::Rgba8Unorm,
-                    ShaderNodeImageInputBacking::Rgba8PixelBuffer,
-                ),
-                (
-                    backing,
-                    TextureFormat::Rgba16Float,
-                    ShaderNodeImageInputBacking::Rgba16FloatPixelBuffer,
-                ),
+                (backing, TextureFormat::Rgba8Unorm),
+                (backing, TextureFormat::Rgba16Float),
             ]
         });
-    for (backing, output_format, stored_backing) in every_backing_with_each_output_format {
+    for (backing, output_format) in every_backing_with_each_output_format {
         for (kernel_index, kernel) in kernels.iter().enumerate() {
             let backings: Vec<ShaderNodeImageInputBacking> = kernel
                 .image_arguments
                 .iter()
                 .map(|argument| match argument {
                     ShaderNodeKernelImageArgument::ReadAt(_) => backing,
-                    ShaderNodeKernelImageArgument::StoredOutputOf(_) => stored_backing,
+                    ShaderNodeKernelImageArgument::StoredOutputOf(_) => {
+                        ShaderNodeImageInputBacking::SampledTexture
+                    }
                 })
                 .collect();
             let entry_point = ShaderNodeIslandKernel::entry_point(kernel_index);
@@ -595,6 +612,11 @@ fn every_kernel_compiles_for_every_backing_and_reflects_the_bindings_it_declares
                     &entry_point,
                 )
                 .unwrap_or_else(|refusal| panic!("{backing:?} kernel {kernel_index}: {refusal}"));
+            assert_eq!(
+                numbers_not_every_device_serves_a_shader_declares(&spirv),
+                [],
+                "{backing:?} kernel {kernel_index}"
+            );
             let (reflected, push_constant_byte_len) = derive_bindings_from_spirv(&spirv).unwrap();
             crate::core::rhi::reconcile_compute_binding_declarations(
                 &ShaderNodeIslandKernel::declared_bindings(&backings),

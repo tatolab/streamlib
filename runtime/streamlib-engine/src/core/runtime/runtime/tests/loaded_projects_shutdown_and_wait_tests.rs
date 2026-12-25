@@ -196,6 +196,7 @@ fn one_comps_graph_change_reaches_only_its_own_compiler_and_topic() {
 /// process groups killed and no other project's, and every other project is
 /// left alive. The budget is injected so the test never waits fifteen
 /// seconds.
+#[cfg(unix)]
 #[test]
 #[serial]
 fn the_watchdog_on_one_projects_teardown_unloads_it_and_leaves_the_other_alive() {

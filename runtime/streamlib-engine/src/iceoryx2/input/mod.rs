@@ -17,6 +17,7 @@ use super::audio_window::{
 use super::channel_name::InboundLinkName;
 use super::function_node_island_input_port::InputPortFedByAFunctionNodeIsland;
 use super::input_port_message_payload::{InputPortMessagePayload, SamplesOneInboundLinkHolds};
+use super::listener_waited_descriptor::ListenerAThreadCanWaitOn;
 use super::loss_counters::{
     DiscardedSampleCountsByInboundLink, DroppedBagCountsByInboundLink,
     InboundLinkDiscardedSampleCounter, InboundLinkDroppedBagCounter,
@@ -188,7 +189,7 @@ struct PortBoundSubscriber {
 #[derive(Default)]
 struct InboundLinkSubscribersAndListener {
     subscribers: Vec<PortBoundSubscriber>,
-    listener: Option<Listener<ipc_threadsafe::Service>>,
+    listener: Option<ListenerAThreadCanWaitOn>,
 }
 
 impl InboundLinkSubscribersAndListener {
@@ -467,13 +468,19 @@ impl InputMailboxesInner {
     }
 
     /// Set the iceoryx2 Listener for fd-multiplexed wakeups.
-    pub fn set_listener(&self, listener: Listener<ipc_threadsafe::Service>) {
+    pub fn set_listener(&self, listener: Listener<ipc_threadsafe::Service>) -> Result<()> {
+        let listener = ListenerAThreadCanWaitOn::new(listener).map_err(|failure| {
+            Error::Runtime(format!(
+                "a node cannot wait on its input listener: {failure}"
+            ))
+        })?;
         let mut subscribers_and_listener = self.inbound_link_subscribers_and_listener.lock();
         subscribers_and_listener.listener = Some(listener);
         self.listener_generation
             .fetch_add(1, std::sync::atomic::Ordering::Release);
         drop(subscribers_and_listener);
         self.wake_the_reactive_loop();
+        Ok(())
     }
 
     /// How many listeners have been installed so far. A runner that built its
@@ -484,18 +491,14 @@ impl InputMailboxesInner {
             .load(std::sync::atomic::Ordering::Acquire)
     }
 
-    /// The listener as iceoryx2 names it: a file descriptor, or on Windows an index into its own
-    /// table, which nothing else can wait on.
-    pub fn listener_fd(&self) -> Option<i32> {
-        // SAFETY: native_handle() is unsafe per iceoryx2-bb-posix because storing
-        // the value across the Listener's lifetime would dangle. We return the
-        // raw int and document that callers must drop usage before the Listener
-        // is dropped, mirroring the FileDescriptor lifetime contract.
+    /// What a thread waits on for the listener's next notification. The caller must stop using
+    /// it before the listener is dropped.
+    pub fn listener_fd(&self) -> Option<RawWaitedDescriptor> {
         self.inbound_link_subscribers_and_listener
             .lock()
             .listener
             .as_ref()
-            .map(|l| unsafe { l.file_descriptor().native_handle() })
+            .map(ListenerAThreadCanWaitOn::waited_descriptor)
     }
 
     /// The descriptor the reactive loop waits on beside the listener, readable once a fire
@@ -529,7 +532,7 @@ impl InputMailboxesInner {
             wake.drain();
         }
         if let Some(listener) = &self.inbound_link_subscribers_and_listener.lock().listener
-            && let Err(e) = listener.try_wait(|_event_activation| {})
+            && let Err(e) = listener.take_every_notification()
         {
             tracing::trace!("InputMailboxes: drain_listener try_wait failed: {:?}", e);
         }

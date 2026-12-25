@@ -537,13 +537,19 @@ impl Iceoryx2Node {
                      notifies refused its engine the listener: {refusal:?}"
                 ))
             })?;
-        Ok(ProjectStepProgressWait::listening(
+        ProjectStepProgressWait::listening(
             listener,
             ProjectStepProgressNotifier::notifying(
                 board_service_name,
                 step_progress_event_service,
             )?,
-        ))
+        )
+        .map_err(|failure| {
+            Error::Runtime(format!(
+                "the engine cannot wait on the event step progress on the project clock board \
+                 '{board_service_name}' notifies: {failure}"
+            ))
+        })
     }
 
     /// Wake the step coordinator of the project whose clock board is named
@@ -612,10 +618,14 @@ impl Iceoryx2Node {
                  notifies refused this helper a listener: {refusal:?}"
                 ))
             })?;
-        Ok(ProjectClockBoardPublishListener::listening(
-            listener,
-            publish_event_service,
-        ))
+        ProjectClockBoardPublishListener::listening(listener, publish_event_service).map_err(
+            |failure| {
+                Error::Runtime(format!(
+                    "this helper cannot wait on the event each publish on the project clock board \
+                     '{board_service_name}' notifies: {failure}"
+                ))
+            },
+        )
     }
 
     /// Hand `create_or_open` the builder of the event each publish on the clock

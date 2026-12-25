@@ -238,7 +238,7 @@ mod tests {
             },
             VulkanDevicePassOverReason::NoGraphicsQueueFamily,
             VulkanDevicePassOverReason::ExportPoolSentinelAllocationFailed {
-                refusal: "OUT_OF_DEVICE_MEMORY on opaque_fd_device_local".into(),
+                refusal: "OUT_OF_DEVICE_MEMORY on opaque_handle_device_local".into(),
             },
         ] {
             let candidates_in_the_loaders_order = vec![

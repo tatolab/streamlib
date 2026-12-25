@@ -23,7 +23,7 @@ mod layout_tests_ss;
 #[cfg(target_os = "macos")]
 mod mach_surface_share_pool_tests;
 #[cfg(target_os = "linux")]
-mod opaque_fd_texture_registration_payload_tests;
+mod opaque_handle_texture_registration_payload_tests;
 #[cfg(target_os = "linux")]
 mod pixel_buffer_registration_payload_tests;
 #[cfg(target_os = "linux")]

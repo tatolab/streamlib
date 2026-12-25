@@ -7,16 +7,16 @@
 //! coordinator waits.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
-#[cfg(unix)]
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use iceoryx2::port::listener::Listener;
 use iceoryx2::port::notifier::Notifier;
 use iceoryx2::prelude::*;
 use iceoryx2::service::port_factory::event::PortFactory as EventPortFactory;
 
+use super::listener_waited_descriptor::ListenerAThreadCanWaitOn;
 use crate::core::error::{Error, Result};
+use crate::core::execution::readable_descriptor_wait::wait_until_any_is_readable;
 
 /// The event service each note of a project's step progress notifies.
 pub(crate) type ProjectStepProgressEventService = EventPortFactory<ipc_threadsafe::Service>;
@@ -61,9 +61,7 @@ impl ProjectStepProgressNotifier {
 /// How the engine's step coordinator waits for step progress noted in any
 /// process of its project.
 pub(crate) struct ProjectStepProgressWait {
-    listener: Listener<ipc_threadsafe::Service>,
-    #[cfg(unix)]
-    file_descriptor: i32,
+    listener: ListenerAThreadCanWaitOn,
     /// Notifies for the engine's own nodes.
     notifier: ProjectStepProgressNotifier,
     /// Whether the coordinator waits now, so an engine node notes nothing
@@ -76,18 +74,12 @@ impl ProjectStepProgressWait {
     pub(crate) fn listening(
         listener: Listener<ipc_threadsafe::Service>,
         notifier: ProjectStepProgressNotifier,
-    ) -> Self {
-        #[cfg(unix)]
-        // SAFETY: the descriptor is the listener's own, and is waited on only
-        // through this value, which holds the listener.
-        let file_descriptor = unsafe { listener.file_descriptor().native_handle() };
-        Self {
-            listener,
-            #[cfg(unix)]
-            file_descriptor,
+    ) -> std::io::Result<Self> {
+        Ok(Self {
+            listener: ListenerAThreadCanWaitOn::new(listener)?,
             notifier,
             the_coordinator_waits: AtomicBool::new(false),
-        }
+        })
     }
 
     /// Wake the coordinator if it waits, once an engine node noted progress
@@ -110,50 +102,22 @@ impl ProjectStepProgressWait {
         // Read once the flag is up, so a note either is read here or sees it.
         let woken = nothing_was_noted() && self.wait_until_readable(longest_wait);
         self.the_coordinator_waits.store(false, Ordering::SeqCst);
-        if woken && let Err(refusal) = self.listener.try_wait(|_progress| {}) {
+        if woken && let Err(refusal) = self.listener.take_every_notification() {
             tracing::trace!("taking the step progress noted failed: {refusal:?}");
         }
     }
 
-    /// Wait on the listener itself, whose descriptor nothing else can wait on. The wake is taken
-    /// by the wait, which leaves nothing for the caller to take.
-    #[cfg(windows)]
-    fn wait_until_readable(&self, longest_wait: Duration) -> bool {
-        let mut woken = false;
-        if let Err(refusal) = self
-            .listener
-            .timed_wait(|_progress| woken = true, longest_wait)
-        {
-            tracing::warn!("the wait for a step's progress failed: {refusal:?}");
-            std::thread::sleep(longest_wait);
-        }
-        woken
-    }
-
-    #[cfg(unix)]
     fn wait_until_readable(&self, longest_wait: Duration) -> bool {
         let deadline = Instant::now() + longest_wait;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
-            let mut poll_descriptor = libc::pollfd {
-                fd: self.file_descriptor,
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            // Rounded up, so a wait shorter than `poll` counts never spins.
-            let timeout_ms = libc::c_int::try_from(left.as_nanos().div_ceil(1_000_000))
-                .unwrap_or(libc::c_int::MAX);
-            // SAFETY: one live descriptor, counted as one.
-            match unsafe { libc::poll(&mut poll_descriptor, 1, timeout_ms) } {
-                0 => return false,
-                1.. => return true,
-                _ => {
-                    let refusal = std::io::Error::last_os_error();
-                    if refusal.kind() != std::io::ErrorKind::Interrupted {
-                        tracing::warn!("the wait for a step's progress failed: {refusal}");
-                        std::thread::sleep(left);
-                        return false;
-                    }
+            match wait_until_any_is_readable(&[self.listener.waited_descriptor()], left) {
+                Ok(found) => return !found.is_empty(),
+                Err(refusal) if refusal.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(refusal) => {
+                    tracing::warn!("the wait for a step's progress failed: {refusal}");
+                    std::thread::sleep(left);
+                    return false;
                 }
             }
         }
