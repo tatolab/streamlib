@@ -61,10 +61,11 @@ param(
         throw "tatolab install: $words"
     }
 
-    # The file on the release server naming the version a channel serves; stable's is `latest`.
+    # The file on the release server naming the version a channel serves on Windows, which is an
+    # earlier one than on the other systems while a release has no Windows build.
     function Get-ChannelPointerName([string] $channelName) {
-        if ($channelName -ceq 'stable') { return 'latest' }
-        if ($channelName -ceq 'dev' -or $channelName -ceq 'nightly') { return $channelName }
+        if ($channelName -ceq 'stable') { return 'latest-windows' }
+        if ($channelName -ceq 'dev' -or $channelName -ceq 'nightly') { return "$channelName-windows" }
         Stop-WithARefusal "no release channel named ``$channelName``; the channels are dev, nightly and stable"
     }
 

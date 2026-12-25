@@ -1,0 +1,154 @@
+name: Windows Runtime
+
+# The runtime archive install.ps1 installs, built by
+# `scripts/build_windows_runtime_release_archive.sh` and served from get.tatolab.com under
+# releases/<version>/ beside the Linux tarball. A workflow of its own, not a job of
+# reusable-distributions.yml, so a Windows build that fails never withholds the release's other
+# platforms. It moves no channel: tatolab/release does, once the file is there.
+#
+# Only a run whose `dry_run` is false uploads. A dry run builds the archive and keeps it as the
+# run's `windows-runtime-archive` artifact.
+on:
+  workflow_call:
+    inputs:
+      tag_name:
+        description: "Release tag to build and publish"
+        type: string
+        required: false
+        default: ""
+      dry_run:
+        description: "Build the archive without uploading"
+        type: boolean
+        required: false
+        default: true
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag to build (blank = the ref this run was dispatched on; an upload needs one)"
+        type: string
+        required: false
+      dry_run:
+        description: "Build the archive without uploading"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-the-windows-runtime-archive:
+    name: x86_64 Windows runtime archive
+    # Pinned: the image decides the compiler and the Windows SDK the unit links against.
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: tatolab/streamlib
+          ref: ${{ inputs.tag_name }}
+          persist-credentials: false
+
+      - name: Install the Rust toolchain rust-toolchain.toml pins
+        run: rustup toolchain install
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust-windows-2025-runtime-release
+          save-if: ${{ !inputs.dry_run || github.ref == 'refs/heads/main' }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          prune-cache: true
+
+      - name: Cache the Vulkan loader build
+        uses: actions/cache@v6
+        with:
+          path: target/windows-vulkan-loader
+          key: windows-vulkan-loader-${{ hashFiles('xtask/src/stage_windows_bundled_vulkan_driver.rs') }}
+
+      - name: Build the archive
+        env:
+          CARGO_INCREMENTAL: '0'
+        run: bash scripts/build_windows_runtime_release_archive.sh "$(cygpath -u "$RUNNER_TEMP")/windows-runtime-archive"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-runtime-archive
+          path: ${{ runner.temp }}/windows-runtime-archive/
+          if-no-files-found: error
+
+  publish-the-windows-runtime:
+    name: Publish the Windows runtime
+    needs: build-the-windows-runtime-archive
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      GET_TATOLAB_COM_BUCKET: get-tatolab-com
+      GET_TATOLAB_COM_URL: https://get.tatolab.com
+    steps:
+      - name: Collect the archive this run built
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-runtime-archive
+          path: windows-runtime-archive
+
+      - name: The archive carries the release's version
+        id: archive
+        env:
+          RELEASE_TAG_NAME: ${{ inputs.tag_name }}
+        run: |
+          set -euo pipefail
+          [ -n "$RELEASE_TAG_NAME" ] || { echo "::error::an upload publishes a release: name its tag in tag_name"; exit 1; }
+          release_version="${RELEASE_TAG_NAME#v}"
+          archive_name="tatolab-runtime-$release_version-x86_64-windows.tar.gz"
+          [ -f "windows-runtime-archive/$archive_name" ] || {
+            echo "::error::the build left no $archive_name: $(ls windows-runtime-archive)"
+            exit 1
+          }
+          (cd windows-runtime-archive && sha256sum --check "$archive_name.sha256")
+          echo "name=$archive_name" >> "$GITHUB_OUTPUT"
+          echo "version=$release_version" >> "$GITHUB_OUTPUT"
+
+      # R2 through its S3 API, with a token scoped to this one bucket. The
+      # checksum settings are the ones Cloudflare's R2 docs give for the AWS CLI,
+      # whose default checksums R2 does not accept.
+      - name: Serve the archive from get.tatolab.com
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_GET_TATOLAB_COM_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_GET_TATOLAB_COM_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ARCHIVE_NAME: ${{ steps.archive.outputs.name }}
+          RELEASE_VERSION: ${{ steps.archive.outputs.version }}
+        run: |
+          set -euo pipefail
+          r2_endpoint="https://$CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com"
+          put_object() {
+            aws s3 cp --endpoint-url "$r2_endpoint" --only-show-errors \
+              --content-type "$2" --cache-control "public, max-age=31536000, immutable" \
+              "windows-runtime-archive/$1" "s3://$GET_TATOLAB_COM_BUCKET/releases/$RELEASE_VERSION/$1"
+          }
+          put_object "$ARCHIVE_NAME" application/gzip
+          put_object "$ARCHIVE_NAME.sha256" "text/plain; charset=utf-8"
+
+      - name: get.tatolab.com serves the release
+        env:
+          ARCHIVE_NAME: ${{ steps.archive.outputs.name }}
+          RELEASE_VERSION: ${{ steps.archive.outputs.version }}
+        run: |
+          set -euo pipefail
+          served_sha256="$(curl -fsSL "$GET_TATOLAB_COM_URL/releases/$RELEASE_VERSION/$ARCHIVE_NAME" | sha256sum | cut -d ' ' -f 1)"
+          built_sha256="$(cut -d ' ' -f 1 "windows-runtime-archive/$ARCHIVE_NAME.sha256")"
+          [ "$served_sha256" = "$built_sha256" ] || {
+            echo "::error::$GET_TATOLAB_COM_URL serves a $ARCHIVE_NAME whose sha256 is $served_sha256, not the $built_sha256 built"
+            exit 1
+          }

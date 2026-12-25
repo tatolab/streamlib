@@ -148,7 +148,7 @@ try {
     $commitA = Get-CommitNamed 'a'
     $buildA = Get-BuildOf '1.0.0' $commitA
     New-Release '1.0.0' $commitA
-    Publish-On 'latest' '1.0.0'
+    Publish-On 'latest-windows' '1.0.0'
     $installed = Invoke-Installer
     Assert-That $installed.Succeeded "the first install failed: $($installed.Output)"
     Assert-That ((Get-CurrentBuild) -eq $buildA) "current does not stand for $buildA"
@@ -165,7 +165,7 @@ try {
     $commitB = Get-CommitNamed 'b'
     $buildB = Get-BuildOf '1.0.1' $commitB
     New-Release '1.0.1' $commitB
-    Publish-On 'latest' '1.0.1'
+    Publish-On 'latest-windows' '1.0.1'
     $upgraded = Invoke-Installer
     Assert-That $upgraded.Succeeded "the upgrade failed: $($upgraded.Output)"
     Assert-That ((Get-CurrentBuild) -eq $buildB) "current does not stand for $buildB after the upgrade"
@@ -188,7 +188,7 @@ try {
         '1.0.2-without-the-commit' = 'carries no streamlib-commit'
     }
     foreach ($version in $wordsRefusingEachRelease.Keys) {
-        Publish-On 'latest' $version
+        Publish-On 'latest-windows' $version
         $refused = Invoke-Installer
         Assert-That (-not $refused.Succeeded) "the release $version was installed"
         Assert-That $refused.Words.Contains($wordsRefusingEachRelease[$version]) "the refusal of $version does not say why: $($refused.Output)"
@@ -201,7 +201,7 @@ try {
     $commitD = Get-CommitNamed 'd'
     $buildD = Get-BuildOf '1.0.3' $commitD
     New-Release '1.0.3' $commitD
-    Publish-On 'latest' '1.0.3'
+    Publish-On 'latest-windows' '1.0.3'
     $third = Invoke-Installer
     Assert-That $third.Succeeded "the third install failed: $($third.Output)"
     Assert-That ((Test-BuildIsInstalled $buildA) -and (Test-BuildIsInstalled $buildB)) 'a build in use, or the build before, was removed'
@@ -222,7 +222,7 @@ try {
     $commitE = Get-CommitNamed 'e'
     $buildE = Get-BuildOf '1.0.4' $commitE
     New-Release '1.0.4' $commitE
-    Publish-On 'dev' '1.0.4'
+    Publish-On 'dev-windows' '1.0.4'
     $fourth = Invoke-Installer '-Channel dev'
     Assert-That $fourth.Succeeded "-Channel dev failed: $($fourth.Output)"
     Assert-That ((Get-CurrentBuild) -eq $buildE) "-Channel dev did not install dev's 1.0.4"
