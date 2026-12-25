@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Which frame of the camera's own sequence each one delivered is. AVFoundation numbers no frame,
-//! and does not always tell its delegate of one it drops, so the frames between two delivered are
+//! Which frame of the camera's own sequence each one delivered is. AVFoundation and Media Foundation
+//! number no frame, and do not always tell of one they drop, so the frames between two delivered are
 //! measured by their presentation times. Their arrivals bound the measure, so a presentation time
 //! that slips ahead passes over no frame: a camera can capture no more frames than there was time
 //! for since an earlier one arrived.
@@ -16,7 +16,7 @@ const LATEST_FRAMES_KEPT: usize = 9;
 /// The place of the session's next frame among every frame its camera captured, delivered or
 /// dropped.
 #[derive(Debug, Default)]
-pub(super) struct PlaceInTheCamerasSequence {
+pub struct PlaceInTheCamerasSequence {
     next_frame: u64,
     last_with_a_presentation_time: Option<PlacedAt>,
     /// The latest frames' arrivals, the oldest first.
@@ -36,11 +36,7 @@ struct PlacedAt {
 impl PlaceInTheCamerasSequence {
     /// The place of the frame the session just delivered, presented at `presentation_ns` if it
     /// carries a time, and handed to the delegate at `arrival_ns`.
-    pub(super) fn of_a_delivered_frame(
-        &mut self,
-        presentation_ns: Option<i64>,
-        arrival_ns: i64,
-    ) -> u64 {
+    pub fn of_a_delivered_frame(&mut self, presentation_ns: Option<i64>, arrival_ns: i64) -> u64 {
         let mut place = self.next_frame;
         if let (Some(presentation_ns), Some(last)) =
             (presentation_ns, self.last_with_a_presentation_time)
@@ -48,10 +44,7 @@ impl PlaceInTheCamerasSequence {
             let since_the_last_ns = presentation_ns.saturating_sub(last.at_ns);
             if since_the_last_ns > 0 {
                 let frames_told_of = i64::try_from(place - last.place).unwrap_or(i64::MAX);
-                keep_among_the_latest(
-                    &mut self.latest_gaps_ns,
-                    since_the_last_ns / frames_told_of,
-                );
+                keep_among_the_latest(&mut self.latest_gaps_ns, since_the_last_ns / frames_told_of);
                 if let Some(interval_ns) = self.frame_interval_ns() {
                     let presented_at =
                         last.place + frames_nearest_to(since_the_last_ns, interval_ns);
@@ -75,7 +68,7 @@ impl PlaceInTheCamerasSequence {
     }
 
     /// Pass over a frame the session says it dropped.
-    pub(super) fn pass_over_a_drop(&mut self) {
+    pub fn pass_over_a_drop(&mut self) {
         self.next_frame += 1;
     }
 
@@ -119,3 +112,6 @@ fn keep_among_the_latest<Kept>(latest: &mut VecDeque<Kept>, newest: Kept) {
     }
     latest.push_back(newest);
 }
+
+#[cfg(test)]
+mod tests;

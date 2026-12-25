@@ -9,7 +9,11 @@ use std::fmt;
 
 use pyo3::exceptions::PyOSError;
 use pyo3::prelude::*;
-use tatolab_module_sdk::{ModuleHostWhyTheDeviceRefused, raised_as_a_device_refusal};
+use tatolab_module_sdk::{
+    ModuleHost, ModuleHostLogLevel, ModuleHostWhyTheDeviceRefused, raised_as_a_device_refusal,
+};
+
+use crate::capture_timestamp::{ResolvedCaptureTimestamp, monotonic_now_ns};
 
 /// The node output pool the converted frames rotate through.
 pub(crate) const CONVERTED_FRAME_POOL_KEY: &str = "camera_converted_frames";
@@ -17,7 +21,7 @@ pub(crate) const CONVERTED_FRAME_TEXTURE_FORMAT: &str = "rgba8_unorm";
 pub(crate) const CONVERTED_FRAME_TEXTURE_USAGE: [&str; 2] = ["storage_binding", "texture_binding"];
 
 /// Frames between two reports of the capture loop's counts and latency.
-pub(crate) const FRAMES_BETWEEN_REPORTS: u64 = 600;
+const FRAMES_BETWEEN_REPORTS: u64 = 600;
 
 /// The log target this module's records carry.
 pub(crate) const CAMERA_LOG_TARGET: &str = "tatolab_camera";
@@ -72,16 +76,78 @@ impl From<CameraCaptureRefusal> for PyErr {
     }
 }
 
+/// The frames a capture published and dropped, logged as it runs.
+#[derive(Debug, Default)]
+pub(crate) struct FramesReportedToTheLog {
+    window: CaptureLoopReportingWindow,
+    first_frame_logged: bool,
+    /// Logged once while it repeats.
+    last_refusal_logged: Option<String>,
+}
+
+impl FramesReportedToTheLog {
+    /// Count a frame published just now, captured at `timestamp`.
+    pub(crate) fn count_a_published_frame(
+        &mut self,
+        module_host: &ModuleHost,
+        timestamp: ResolvedCaptureTimestamp,
+    ) {
+        self.window.frames_published += 1;
+        self.window
+            .capture_to_publish_ns
+            .push(monotonic_now_ns() - timestamp.timestamp_ns());
+        if !self.first_frame_logged {
+            self.first_frame_logged = true;
+            module_host.log(
+                ModuleHostLogLevel::Info,
+                CAMERA_LOG_TARGET,
+                &format!("first frame published (timestamp {timestamp:?})"),
+            );
+        }
+        self.log_a_full_window(module_host);
+    }
+
+    /// Count a frame that `refusal` kept from being published.
+    pub(crate) fn count_a_refused_frame(&mut self, module_host: &ModuleHost, refusal: &str) {
+        if self.last_refusal_logged.as_deref() != Some(refusal) {
+            module_host.log(
+                ModuleHostLogLevel::Warn,
+                CAMERA_LOG_TARGET,
+                &format!("dropping a frame: {refusal}"),
+            );
+            self.last_refusal_logged = Some(refusal.to_owned());
+        }
+        self.count_a_dropped_frame(module_host);
+    }
+
+    /// Count a frame dropped before it reached the capture.
+    pub(crate) fn count_a_dropped_frame(&mut self, module_host: &ModuleHost) {
+        self.window.frames_dropped += 1;
+        self.log_a_full_window(module_host);
+    }
+
+    fn log_a_full_window(&mut self, module_host: &ModuleHost) {
+        if self.window.frames_published + self.window.frames_dropped >= FRAMES_BETWEEN_REPORTS {
+            module_host.log(
+                ModuleHostLogLevel::Info,
+                CAMERA_LOG_TARGET,
+                &self.window.summary(),
+            );
+            self.window = CaptureLoopReportingWindow::default();
+        }
+    }
+}
+
 /// The counts and the capture-to-publish latency one reporting window saw.
 #[derive(Debug, Default)]
-pub(crate) struct CaptureLoopReportingWindow {
-    pub(crate) frames_published: u64,
-    pub(crate) frames_dropped: u64,
-    pub(crate) capture_to_publish_ns: Vec<i64>,
+struct CaptureLoopReportingWindow {
+    frames_published: u64,
+    frames_dropped: u64,
+    capture_to_publish_ns: Vec<i64>,
 }
 
 impl CaptureLoopReportingWindow {
-    pub(crate) fn summary(&mut self) -> String {
+    fn summary(&mut self) -> String {
         self.capture_to_publish_ns.sort_unstable();
         let percentile = |fraction: f64| -> f64 {
             if self.capture_to_publish_ns.is_empty() {

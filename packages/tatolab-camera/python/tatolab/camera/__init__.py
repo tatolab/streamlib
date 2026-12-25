@@ -5,8 +5,9 @@
 
 Capture runs in this wheel's own Rust — V4L2 on Linux, AVFoundation on macOS —
 which hands each capture buffer to the engine as a DMA-BUF or an IOSurface and
-has it converted to RGBA on the GPU, with no CPU copy. Nothing here links the
-engine.
+has it converted to RGBA on the GPU, with no CPU copy. On Windows, Media
+Foundation decodes each frame to RGBA in ordinary memory and one copy takes it
+to the GPU. Nothing here links the engine.
 """
 
 from .camera_source import CameraSource as CameraSource
