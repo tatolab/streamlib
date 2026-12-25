@@ -162,6 +162,39 @@ def test_a_shader_that_is_not_there_or_holds_no_such_function_is_named_with_why_
     assert len(project.render.writes) == 2
 
 
+def test_a_shader_reading_a_texture_it_is_not_handed_leaves_the_built_in_and_says_which(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    project = AProjectsShader(tmp_path, monkeypatch, "Sampler2D noise;\n" + A_SHADER)
+    project.each_frame(project.ctx)
+    own = project.asked_for[0].build()
+    own.binding_names = [NEARNESS_BINDING, "noise"]
+    project.each_frame(project.ctx)
+    project.each_frame(project.ctx)
+
+    assert project.said == [
+        "Scene Render draws its built-in ambient occlusion: occlusion.slang reads noise, which Scene Render does not hand it"
+    ]
+    assert (len(own.draws), len(project.built_in.draws)) == (0, 3)
+
+
+def test_a_shader_path_whose_links_lead_in_a_circle_draws_the_built_in_until_it_is_mended(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    project = AProjectsShader(tmp_path, monkeypatch, None)
+    project.file.symlink_to(project.file.name)
+    project.each_frame(project.ctx)
+    assert len(project.said) == 1
+    assert len(project.built_in.draws) == 1
+
+    project.file.unlink()
+    project.file.write_text(A_SHADER)
+    project.each_frame(project.ctx)
+    own = project.asked_for[0].build()
+    project.each_frame(project.ctx)
+    assert len(own.draws) == 1
+
+
 def compiled(text: str, folder: Path) -> "subprocess.CompletedProcess[str]":
     """slangc's word on the fragment stage Scene Render writes around `text`."""
     slangc = shutil.which("slangc")
@@ -174,6 +207,7 @@ def compiled(text: str, folder: Path) -> "subprocess.CompletedProcess[str]":
         OWN_OCCLUSION_BEFORE_SLANG,
         OWN_OCCLUSION_AFTER_SLANG,
         {},
+        frozenset(),
     )
     (folder / "own.slang").write_text(part.fragment_of(text, "shaders/occlusion.slang"))
     return subprocess.run(
