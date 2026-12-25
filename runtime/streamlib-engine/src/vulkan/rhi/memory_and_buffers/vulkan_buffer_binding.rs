@@ -17,7 +17,6 @@
 
 use vulkanalia::vk;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::rhi::Buffer;
 use crate::core::rhi::{BufferUsages, PixelBuffer};
 use crate::core::{Error, Result};
@@ -51,40 +50,18 @@ pub trait VulkanBufferLike {
 
 impl VulkanBufferLike for PixelBuffer {
     fn vk_buffer(&self) -> vk::Buffer {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.buffer_ref().inner.buffer()
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            vk::Buffer::null()
-        }
+        self.buffer_ref().inner.buffer()
     }
 
     fn vk_buffer_size(&self) -> vk::DeviceSize {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.buffer_ref().inner.size()
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            0
-        }
+        self.buffer_ref().inner.size()
     }
 
     fn buffer_usages(&self) -> BufferUsages {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.buffer_ref().inner.buffer_usages()
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            BufferUsages::NONE
-        }
+        self.buffer_ref().inner.buffer_usages()
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl VulkanBufferLike for Buffer {
     fn vk_buffer(&self) -> vk::Buffer {
         self.host_inner().buffer()
@@ -97,7 +74,6 @@ impl VulkanBufferLike for Buffer {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl VulkanBufferLike for crate::vulkan::rhi::HostVulkanBuffer {
     fn vk_buffer(&self) -> vk::Buffer {
         self.buffer()

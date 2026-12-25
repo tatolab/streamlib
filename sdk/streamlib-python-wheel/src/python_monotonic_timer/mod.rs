@@ -5,12 +5,12 @@
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 mod monotonic_timer_absolute_deadline_grid;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-mod neither_linux_nor_macos;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 mod tests;
+#[cfg(windows)]
+mod windows;
 
 use parking_lot::Mutex;
 use pyo3::exceptions::PyValueError;
@@ -26,8 +26,10 @@ use macos::{
     MonotonicTimerKqueueSchedule, close_python_monotonic_timer, open_python_monotonic_timer,
     wait_on_python_monotonic_timer,
 };
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-use neither_linux_nor_macos::{
+#[cfg(windows)]
+use monotonic_timer_absolute_deadline_grid::MonotonicTimerAbsoluteDeadlineGrid;
+#[cfg(windows)]
+use windows::{
     close_python_monotonic_timer, open_python_monotonic_timer, wait_on_python_monotonic_timer,
 };
 
@@ -39,6 +41,8 @@ pub(crate) struct PythonMonotonicTimer {
     file_descriptors: Mutex<Option<MonotonicTimerFileDescriptors>>,
     #[cfg(target_os = "macos")]
     kqueue_schedule: Mutex<Option<MonotonicTimerKqueueSchedule>>,
+    #[cfg(windows)]
+    absolute_deadline_grid: Mutex<Option<MonotonicTimerAbsoluteDeadlineGrid>>,
 }
 
 #[pymethods]

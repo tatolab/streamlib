@@ -28,7 +28,7 @@ fn main() {
 
     // Every target the Vulkan RHI compiles for needs its SPIR-V staged, or
     // the `include_bytes!` sites fail to read them.
-    if target_os == "linux" || target_os == "macos" {
+    if matches!(target_os.as_str(), "linux" | "macos" | "windows") {
         compile_shaders();
     }
 

@@ -430,11 +430,19 @@ struct FunctionNodeInAnIsland {
     output_values: Vec<FunctionNodeValue>,
 }
 
-/// The values every node of an island last took, and the project time they were
-/// evaluated at.
+/// When a read evaluated an island, and the project time it evaluated it at:
+/// the time of the tick the read is on, which a late one is past.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct MomentOfAnIslandEvaluation {
+    read_at_ns: i64,
+    evaluated_at_ns: i64,
+}
+
+/// The values every node of an island last took, and when they were
+/// evaluated.
 struct FunctionNodeIslandEvaluation {
     function_nodes_each_after_what_it_reads: Vec<FunctionNodeInAnIsland>,
-    last_evaluated_at_ns: Option<i64>,
+    last_evaluated: Option<MomentOfAnIslandEvaluation>,
     /// Whether the island output's message, when it hands one on, went to a
     /// read since the last evaluation; it goes to one read only.
     message_handed_on_since_the_last_evaluation: bool,
@@ -622,7 +630,6 @@ impl FunctionNodeIslandEvaluation {
             self.where_it_notes_the_raises_of_its_function_nodes
                 .note_that_it_ran_cleanly(&function_node.node_id);
         }
-        self.last_evaluated_at_ns = Some(now_ns);
         Ok(())
     }
 }

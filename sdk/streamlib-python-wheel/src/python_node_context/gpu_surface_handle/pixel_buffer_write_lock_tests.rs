@@ -64,7 +64,7 @@ impl APixelBufferThisHelperAcquires {
         let host_device = HostVulkanDevice::new()
             .inspect_err(|unavailable| println!("skipping: no host Vulkan device ({unavailable})"))
             .ok()?;
-        let exported = HostVulkanBuffer::new_opaque_fd_export(
+        let exported = HostVulkanBuffer::new_exported_as_an_opaque_handle(
             &host_device,
             u64::from(SIDE) * u64::from(SIDE) * 4,
         )

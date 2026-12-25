@@ -20,6 +20,7 @@ import pytest
 from helper_process_stand_in_parent import StandInParent
 from helper_process_test_support import (
     PROBE_MODULE,
+    SHARED_TEMPORARY_DIRECTORY,
     engine_shaped_link_wiring,
 )
 from tatolab.runtime import _engine
@@ -30,6 +31,9 @@ from tatolab.runtime._node_interpreter_bootstrap import (
     ParentProcessBridge,
     load_node_class,
 )
+
+if sys.platform == "win32":
+    from helper_process_named_pipe import a_named_pipe_carried_to_and_from
 
 pytestmark = pytest.mark.usefixtures(
     "private_iceoryx2_domain_for_this_test_process",
@@ -79,14 +83,14 @@ def test_a_helper_handed_no_iceoryx2_domain_root_refuses_to_start_by_name(
 def test_a_helper_started_without_its_channel_says_so(monkeypatch):
     monkeypatch.delenv(node_interpreter_bootstrap.ESCALATE_FD_ENV, raising=False)
     with pytest.raises(HelperProcessProtocolError) as refusal:
-        ParentProcessBridge.open_from_inherited_fd()
+        ParentProcessBridge.open_the_channel_the_parent_named()
     assert node_interpreter_bootstrap.ESCALATE_FD_ENV in str(refusal.value)
 
 
 def test_a_non_numeric_channel_fd_is_refused_by_value(monkeypatch):
     monkeypatch.setenv(node_interpreter_bootstrap.ESCALATE_FD_ENV, "not-an-fd")
     with pytest.raises(HelperProcessProtocolError) as refusal:
-        ParentProcessBridge.open_from_inherited_fd()
+        ParentProcessBridge.open_the_channel_the_parent_named()
     assert "not-an-fd" in str(refusal.value)
 
 
@@ -107,10 +111,10 @@ SECONDS_A_QUIET_HELPER_SENDS_NOTHING_IN = 2.0
 @pytest.fixture
 def empty_iceoryx2_domain_root():
     """A domain root of the helper's own, empty until an iceoryx2 node opens in
-    it — which is how a test sees whether one did. Short, under `/tmp`, so a
+    it — which is how a test sees whether one did. Short, so a
     helper that did get as far as a node is not refused on the socket budget
     instead."""
-    domain_root = Path(tempfile.mkdtemp(prefix="sl-build-id-", dir="/tmp"))
+    domain_root = Path(tempfile.mkdtemp(prefix="sl-build-id-", dir=SHARED_TEMPORARY_DIRECTORY))
     try:
         yield domain_root
     finally:
@@ -143,11 +147,17 @@ def start_a_real_helper_process(
         environment["RUST_LOG"] = rust_log
     if parent_engine_build_id is not None:
         environment[node_interpreter_bootstrap.ENGINE_BUILD_ID_ENV] = parent_engine_build_id
+    if sys.platform == "win32":
+        channel = a_named_pipe_carried_to_and_from(parent.child_end)
+        descriptors_handed_over = []
+    else:
+        channel = str(parent.child_end.fileno())
+        descriptors_handed_over = [parent.child_end.fileno()]
     environment.update(
         {
             node_interpreter_bootstrap.ENTRYPOINT_ENV: f"{PROBE_MODULE}:PassThroughProbe",
             node_interpreter_bootstrap.NODE_RUN_ID_ENV: "Pbuildid",
-            node_interpreter_bootstrap.ESCALATE_FD_ENV: str(parent.child_end.fileno()),
+            node_interpreter_bootstrap.ESCALATE_FD_ENV: channel,
             "STREAMLIB_ICEORYX2_DOMAIN_ROOT": str(domain_root),
             "PYTHONPATH": os.pathsep.join(
                 entry
@@ -159,7 +169,7 @@ def start_a_real_helper_process(
     return subprocess.Popen(
         [sys.executable, node_interpreter_bootstrap.__file__],
         env=environment,
-        pass_fds=[parent.child_end.fileno()],
+        pass_fds=descriptors_handed_over,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

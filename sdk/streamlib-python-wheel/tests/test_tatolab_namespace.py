@@ -18,6 +18,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Callable, is_typeddict
 
+import pytest
+
 import tatolab
 import tatolab.runtime
 import tatolab.runtime._engine as engine
@@ -265,6 +267,11 @@ def test_no_parameter_of_a_public_callable_tatolab_publishes_says_processor():
     assert parameters_saying_processor == []
 
 
+@pytest.mark.xfail(
+    sys.platform == "win32",
+    reason="the engine exports no frame program on Windows",
+    strict=True,
+)
 def test_every_native_class_a_tatolab_sdk_protocol_declares_names_tatolab_sdk_as_its_module():
     protocol_names = sorted(runtime_backed_protocol_registry)
     assert "GpuSurfaceHandle" in protocol_names

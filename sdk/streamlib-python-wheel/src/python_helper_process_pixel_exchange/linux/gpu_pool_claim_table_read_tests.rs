@@ -19,8 +19,10 @@ const POOL_SLOT_KEY: &str = "claim-table-read-slot";
 /// One engine-exported OPAQUE_FD pixel buffer filled with `stamp`; `None`
 /// where the device exports none.
 fn a_stamped_pool_slot(host_device: &Arc<HostVulkanDevice>, stamp: u8) -> Option<PixelBuffer> {
-    let exported = match HostVulkanBuffer::new_opaque_fd_export(host_device, PIXEL_BUFFER_BYTE_SIZE)
-    {
+    let exported = match HostVulkanBuffer::new_exported_as_an_opaque_handle(
+        host_device,
+        PIXEL_BUFFER_BYTE_SIZE,
+    ) {
         Ok(exported) => exported,
         Err(unavailable) => {
             println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");

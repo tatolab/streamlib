@@ -45,7 +45,7 @@ const STAGING_REFILL_WAIT_TIMEOUT_NS: u64 = 2_000_000_000;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum SurfaceExportStagingResidency {
     /// DEVICE_LOCAL — an external *device* API (CUDA today) imports the
-    /// OPAQUE_FD and reads it on the GPU. The frame never touches host
+    /// opaque handle and reads it on the GPU. The frame never touches host
     /// memory.
     DeviceLocal,
     /// HOST_VISIBLE + HOST_COHERENT — the consumer maps the memory and
@@ -57,7 +57,7 @@ pub enum SurfaceExportStagingResidency {
     HostVisible,
     /// A DMA-BUF image with an explicit tiled DRM format modifier — what a
     /// display (Chromium's shared-image import in Tato Studio's viewer)
-    /// imports and samples. An OPAQUE_FD image or a LINEAR DMA-BUF does not
+    /// imports and samples. An opaque-handle image or a LINEAR DMA-BUF does not
     /// show on NVIDIA, so a viewer of such a frame reads this copy of it.
     /// Read-only: nothing writes a viewer's copy back.
     DisplayImportable,
@@ -231,8 +231,8 @@ struct RefillSubmission {
 
 /// The memory a staging is, decided by its residency.
 enum SurfaceExportStagingMemory {
-    /// An OPAQUE_FD `VkBuffer`, device-local or host-visible.
-    OpaqueFdBuffer(Arc<HostVulkanBuffer>),
+    /// An opaque-handle-exportable `VkBuffer`, device-local or host-visible.
+    OpaqueHandleBuffer(Arc<HostVulkanBuffer>),
     /// A DMA-BUF image with an explicit tiled modifier, for a display.
     #[cfg_attr(
         not(target_os = "linux"),
@@ -272,7 +272,7 @@ pub struct SurfaceExportStaging {
     exporting_device_uuid: [u8; 16],
     refill_done_timeline: Arc<HostVulkanTimelineSemaphore>,
     /// Whether `refill_done_timeline` was minted exportable — true exactly
-    /// where the device exports a timeline semaphore as an OPAQUE_FD.
+    /// where the device exports a timeline semaphore as an opaque handle.
     refill_done_timeline_crosses_processes: bool,
     /// One recorder, reused: per-refill pool creation is the exact churn
     /// NVIDIA's OPAQUE_FD export cap after a swapchain causes.
@@ -299,8 +299,8 @@ pub struct SurfaceExportStaging {
     /// replace a live picture with uninitialized memory.
     frame_last_read_into_this_staging: Mutex<Option<String>>,
     /// The surface-share id this staging is published under, once it has
-    /// been. Registration hands the service a dup of the staging fd and
-    /// the timeline fd, so repeating it per frame would leak a pair per
+    /// been. Registration hands the service a duplicate of the staging
+    /// handle and the timeline handle, so repeating it per frame would leak a pair per
     /// frame; holding the id here makes the publish once-per-staging and
     /// still lets a failed attempt be retried.
     #[cfg(target_os = "linux")]
@@ -359,7 +359,7 @@ impl SurfaceExportStaging {
     /// refusing a display's staging, which is an image.
     pub fn staging_buffer(&self) -> Result<&Arc<HostVulkanBuffer>> {
         match &self.staging_memory {
-            SurfaceExportStagingMemory::OpaqueFdBuffer(staging_buffer) => Ok(staging_buffer),
+            SurfaceExportStagingMemory::OpaqueHandleBuffer(staging_buffer) => Ok(staging_buffer),
             SurfaceExportStagingMemory::DisplayImportableImage(_) => Err(Error::GpuError(format!(
                 "the {} export staging for surface {} is an image a display imports, not a \
                      buffer",

@@ -6,11 +6,13 @@ use crate::core::execution::node_scheduling_loop::{
     ContinuousLoopWaitOutcome, ReactiveLoopFdWaiter, ReactiveLoopWaitedFds,
     ReactiveLoopWakeOutcome, wait_for_a_deadline_or_a_control,
 };
+use crate::core::execution::readable_wake_descriptor::{
+    OwnedWaitedDescriptor, raw_waited_descriptor_of,
+};
 use crate::core::graph::{NodeState, ShutdownChannelComponent};
 use crate::core::machine_global_unique_name::mint_machine_global_unique_name_suffix;
+use crate::iceoryx2::ListenerAThreadCanWaitOn;
 use iceoryx2::prelude::*;
-use std::os::fd::AsRawFd;
-use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
@@ -24,7 +26,7 @@ fn unique_suffix(tag: &str) -> String {
 
 /// A production shutdown channel and a duplicate of its wake fd, as the
 /// spawn op hands one to a reactive runner.
-fn shutdown_channel_and_its_wake_fd() -> (ShutdownChannelComponent, OwnedFd) {
+fn shutdown_channel_and_its_wake_fd() -> (ShutdownChannelComponent, OwnedWaitedDescriptor) {
     let shutdown_channel = ShutdownChannelComponent::new();
     let shutdown_wake_fd = shutdown_channel
         .try_clone_shutdown_wake_fd()
@@ -47,7 +49,7 @@ fn drain_input_listener(node: &Arc<Mutex<NodeInstance>>) {
 fn run_reactive_scheduling_loop_calling_on_process(
     node: &Arc<Mutex<NodeInstance>>,
     shutdown_rx: &crossbeam_channel::Receiver<()>,
-    shutdown_wake_fd: Option<OwnedFd>,
+    shutdown_wake_fd: Option<OwnedWaitedDescriptor>,
     mut on_process: impl FnMut(),
 ) {
     let project_clock = ProjectClock::starting_now(crate::core::context::ProjectClockSpec::real());
@@ -82,11 +84,6 @@ fn wait_for_project_time_or_shutdown(
         process: |_| {},
     };
     wait_for_a_deadline_or_a_control(&mut host, project_clock, deadline_ns, stops_waiting_early)
-}
-
-fn listener_fd_of(listener: &iceoryx2::port::listener::Listener<ipc_threadsafe::Service>) -> i32 {
-    // SAFETY: every caller uses the fd only while `listener` is alive.
-    unsafe { listener.file_descriptor().native_handle() }
 }
 
 #[test]
@@ -270,7 +267,7 @@ fn input_only_node_with_plain_port(
         .expect("an input-only mock holds input mailboxes");
     mailboxes.add_port("in1", 16, crate::iceoryx2::ReadMode::ReadNextInOrder);
     if let Some(listener) = listener {
-        mailboxes.set_listener(listener);
+        mailboxes.set_listener(listener).unwrap();
     }
     (Arc::new(Mutex::new(instance)), mailboxes)
 }
@@ -355,10 +352,12 @@ fn a_bag_queued_before_the_listener_existed_is_dispatched_with_no_notify() {
     let (node, mailboxes) = input_only_node_with_plain_port(None);
     let link_into_in1 = a_test_link_into(&mailboxes, "in1");
     link_into_in1.send(&one_frame_for_in1());
-    mailboxes.set_listener(
-        crate::iceoryx2::bind_an_iceoryx2_listener_outside_every_child_process_start(&service)
-            .unwrap(),
-    );
+    mailboxes
+        .set_listener(
+            crate::iceoryx2::bind_an_iceoryx2_listener_outside_every_child_process_start(&service)
+                .unwrap(),
+        )
+        .unwrap();
 
     let running =
         ReactiveSchedulingLoopOnItsOwnThread::start(node, mailboxes, std::time::Duration::ZERO);
@@ -394,10 +393,12 @@ fn a_drained_listener_waits_for_the_next_send_however_many_came_before() {
     let input_mailboxes = instance
         .iceoryx2_input_mailboxes_inner()
         .expect("an input-only mock holds input mailboxes");
-    input_mailboxes.set_listener(
-        crate::iceoryx2::bind_an_iceoryx2_listener_outside_every_child_process_start(&service)
-            .unwrap(),
-    );
+    input_mailboxes
+        .set_listener(
+            crate::iceoryx2::bind_an_iceoryx2_listener_outside_every_child_process_start(&service)
+                .unwrap(),
+        )
+        .unwrap();
     let waiter = ReactiveLoopFdWaiter::new(ReactiveLoopWaitedFds {
         listener: Some((
             input_mailboxes
@@ -436,11 +437,11 @@ fn a_drained_listener_waits_for_the_next_send_however_many_came_before() {
 struct ListenerWaiterFixture {
     _node: iceoryx2::node::Node<ipc_threadsafe::Service>,
     notifier: iceoryx2::port::notifier::Notifier<ipc_threadsafe::Service>,
-    listener: iceoryx2::port::listener::Listener<ipc_threadsafe::Service>,
+    listener: ListenerAThreadCanWaitOn,
     shutdown_channel: ShutdownChannelComponent,
     waiter: ReactiveLoopFdWaiter,
     /// Registered by the waiter without being owned by it.
-    _shutdown_wake_fd: OwnedFd,
+    _shutdown_wake_fd: OwnedWaitedDescriptor,
 }
 
 impl ListenerWaiterFixture {
@@ -451,11 +452,12 @@ impl ListenerWaiterFixture {
         let listener =
             crate::iceoryx2::bind_an_iceoryx2_listener_outside_every_child_process_start(&service)
                 .unwrap();
+        let listener = ListenerAThreadCanWaitOn::new(listener).unwrap();
         let (shutdown_channel, shutdown_wake_fd) = shutdown_channel_and_its_wake_fd();
         let waiter = ReactiveLoopFdWaiter::new(ReactiveLoopWaitedFds {
-            listener: Some((listener_fd_of(&listener), 1)),
+            listener: Some((listener.waited_descriptor(), 1)),
             reactive_loop_wake_fd: None,
-            control_arrival_fd: Some(shutdown_wake_fd.as_raw_fd()),
+            control_arrival_fd: Some(raw_waited_descriptor_of(&shutdown_wake_fd)),
         })
         .expect("the readiness queue registers both fds");
         Self {
@@ -482,7 +484,7 @@ fn a_delivered_notify_makes_the_wait_report_notified() {
         matches!(outcome, ReactiveLoopWakeOutcome::Notified),
         "expected Notified, got {outcome:?}"
     );
-    fixture.listener.try_wait(|_| {}).unwrap();
+    fixture.listener.take_every_notification().unwrap();
 }
 
 /// The production shutdown signal makes the waiter report shutdown, with
@@ -513,7 +515,7 @@ fn shutdown_outranks_a_notify_reported_by_the_same_wait() {
         matches!(outcome, ReactiveLoopWakeOutcome::ControlArrived),
         "expected Shutdown, got {outcome:?}"
     );
-    fixture.listener.try_wait(|_| {}).unwrap();
+    fixture.listener.take_every_notification().unwrap();
 }
 
 /// A wait with nothing to report returns on its own, which is what lets a
@@ -940,5 +942,6 @@ fn a_continuous_loop_behind_the_step_barrier_sends_a_kept_message() {
 }
 
 mod a_follower_whose_beat_links_fell_silent;
+mod how_late_runs_start_at_sixty_a_second;
 mod the_tick_of_each_run;
 mod trigger_reads;

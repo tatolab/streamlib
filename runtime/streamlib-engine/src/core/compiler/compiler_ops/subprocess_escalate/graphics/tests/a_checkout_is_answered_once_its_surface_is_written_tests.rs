@@ -50,7 +50,7 @@ fn a_checkout_of_a_picture_whose_write_is_held_back_is_answered_once_it_is_drawn
     let picture = sandbox
         .host_inner()
         .device()
-        .create_texture_opaque_fd_export(&descriptor)
+        .create_texture_exported_as_an_opaque_handle(&descriptor)
         .expect("an OPAQUE_FD render target");
     let completion_timeline = Arc::new(
         HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a completion timeline"),

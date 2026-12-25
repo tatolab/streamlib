@@ -289,7 +289,6 @@ impl GpuContextLimitedAccess {
     /// See [`GpuContext::acquire_storage_buffer`].
     /// Counted against this node's one-offs of its shape; see
     /// [`OneOffAcquisitionCountedForItsNode`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn acquire_storage_buffer(
         &self,
         layout: &crate::core::rhi::TensorStorageBufferLayout,
@@ -305,7 +304,6 @@ impl GpuContextLimitedAccess {
     /// See [`GpuContext::acquire_buffer`].
     /// Counted against this node's one-offs of its shape; see
     /// [`OneOffAcquisitionCountedForItsNode`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn acquire_buffer(
         &self,
         byte_size: u64,
@@ -342,7 +340,6 @@ impl GpuContextLimitedAccess {
 
     /// Register a texture with the layout and the access it was left in.
     /// See [`GpuContext::register_texture_left_as`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn register_texture_left_as(
         &self,
         id: &str,
@@ -356,7 +353,6 @@ impl GpuContextLimitedAccess {
     /// Note what a submission left a registered texture in: its layout, and
     /// the access its next reader or writer waits on.
     /// See [`GpuContext::note_the_access_left_on_a_registered_texture`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn note_the_access_left_on_a_registered_texture(
         &self,
         id: &str,
@@ -422,7 +418,6 @@ impl GpuContextLimitedAccess {
     /// just a `vkCmdCopyBufferToImage` queue submit on the shared queue.
     /// See [`GpuContext::copy_pixel_buffer_to_texture`] for the full
     /// contract.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn copy_pixel_buffer_to_texture(
         &self,
         pixel_buffer: &PixelBuffer,

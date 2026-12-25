@@ -125,6 +125,13 @@ impl Drop for PythonGpuSurfaceDeviceTensorScope {
 
 #[pymethods]
 impl PythonGpuSurfaceDeviceTensorScope {
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "macos")),
+        expect(
+            unused_variables,
+            reason = "off Linux and macOS the scope is refused unread"
+        )
+    )]
     fn __enter__(python_self: PyRef<'_, Self>) -> PyResult<PyRef<'_, Self>> {
         #[cfg(target_os = "linux")]
         {

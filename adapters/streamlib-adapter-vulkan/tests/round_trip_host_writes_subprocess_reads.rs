@@ -64,10 +64,10 @@ fn host_writes_subprocess_reads_round_trip() {
         .export_dma_buf_fd()
         .expect("export DMA-BUF");
     let produce_done_fd = Arc::clone(&surface.produce_done)
-        .export_opaque_fd()
+        .export_opaque_handle()
         .expect("export produce_done_fd");
     let consume_done_fd = Arc::clone(&surface.consume_done)
-        .export_opaque_fd()
+        .export_opaque_handle()
         .expect("export consume_done_fd");
 
     let req = common::helper_descriptor("read", &surface, 1, None);

@@ -30,6 +30,10 @@ pub(crate) const SHARED_TEMPORARY_DIRECTORY_FOR_THE_FALLBACK: &str = "/tmp";
 #[cfg(windows)]
 const RUNTIME_FOLDER_INSIDE_THE_WINDOWS_TATOLAB_FOLDER: &str = "run";
 
+/// The local API's named pipe, before the fingerprint of the runtime directory it is for.
+#[cfg(windows)]
+const LOCAL_API_NAMED_PIPE_PATH_BEFORE_ITS_FINGERPRINT: &str = r"\\.\pipe\tatolab-local-api-";
+
 /// The folder the iceoryx2 domain keeps inside the runtime directory.
 const ICEORYX2_DOMAIN_FOLDER_INSIDE_THE_RUNTIME_DIRECTORY: &str = "iox2";
 
@@ -38,12 +42,12 @@ const ICEORYX2_DOMAIN_FOLDER_INSIDE_THE_RUNTIME_DIRECTORY: &str = "iox2";
 /// iceoryx2 names its Unix sockets `<root>/<prefix><entity file name>`, and a
 /// socket path must fit `sun_path` (108 bytes on Linux, 104 on macOS) with room
 /// for the longest name iceoryx2 appends. Past this the first listener fails late
-/// as an opaque `ResourceCreationFailed`. On Windows its events are not files, and the
-/// limit is the 255 bytes it holds a path in, less room for its longest file name.
+/// as an opaque `ResourceCreationFailed`. Windows holds the path of the file iceoryx2 names
+/// a listener by to the same 108 bytes, and leaves them 70 at most.
 pub const ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES: usize = if cfg!(target_os = "macos") {
     58
 } else if cfg!(windows) {
-    160
+    70
 } else {
     63
 };
@@ -234,9 +238,22 @@ impl StreamlibRuntimeDirectory {
         Ok(surface_share_socket_paths)
     }
 
-    /// The Unix socket the machine's runtime serves its local API on, at a fixed path.
+    /// What the machine's runtime serves its local API on: a Unix socket at a fixed path in the
+    /// directory, and on Windows the named pipe
+    /// `\\.\pipe\tatolab-local-api-<fingerprint>`, whose fingerprint is the FNV-1a 64-bit hash of
+    /// the directory's path in UTF-8, as sixteen lowercase hexadecimal digits.
     pub fn local_api_socket_path(&self) -> PathBuf {
-        self.path.join("local-api.sock")
+        #[cfg(unix)]
+        {
+            self.path.join("local-api.sock")
+        }
+        #[cfg(windows)]
+        {
+            PathBuf::from(format!(
+                "{LOCAL_API_NAMED_PIPE_PATH_BEFORE_ITS_FINGERPRINT}{}",
+                crate::windows_named_pipe::name_fingerprint_of(&self.path)
+            ))
+        }
     }
 
     /// The directory each shared native service keeps its socket and pidfile in.
@@ -265,7 +282,8 @@ pub fn engine_owned_iceoryx2_prefix_for_this_user() -> String {
                 .expect("a process can read the user in its own token")
                 .as_bytes(),
         );
-        format!("sl{user_fingerprint:016x}_")
+        // Short, for the budget: the domain root already sits in this user's own folder.
+        format!("sl{:06x}_", user_fingerprint & 0xff_ffff)
     }
 }
 

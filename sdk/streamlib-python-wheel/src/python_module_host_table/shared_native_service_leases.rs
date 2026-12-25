@@ -200,10 +200,10 @@ fn state_the_parent_answered(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::helper_process_native_escalate_channel::NativeEscalateStream;
     use std::io::{Read, Write};
-    use std::os::unix::net::UnixStream;
 
-    fn read_one_request(parent_end: &mut UnixStream) -> serde_json::Value {
+    fn read_one_request(parent_end: &mut NativeEscalateStream) -> serde_json::Value {
         let mut length = [0u8; 4];
         parent_end
             .read_exact(&mut length)
@@ -214,7 +214,7 @@ mod tests {
     }
 
     fn answer_ok(
-        parent_end: &mut UnixStream,
+        parent_end: &mut NativeEscalateStream,
         request: &serde_json::Value,
         mut fields: serde_json::Value,
     ) {
@@ -229,7 +229,7 @@ mod tests {
 
     #[test]
     fn a_lease_is_acquired_read_and_given_back_over_the_native_escalate_channel() {
-        let (child_end, mut parent_end) = UnixStream::pair().expect("socketpair");
+        let (child_end, mut parent_end) = NativeEscalateStream::pair().expect("socketpair");
         let leases = SharedNativeServiceLeasesHeldByNativeCode::new(Some(Arc::new(
             HelperProcessNativeEscalateChannel::over(child_end),
         )));

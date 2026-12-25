@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::{Map, Value};
@@ -186,6 +186,7 @@ impl LoadedProjectInThisRuntime {
             links_it_makes,
             comp_documents_an_edit_staged,
             WhatDrewTheDocumentAReconcileTakes::ASavedGraph,
+            &BTreeSet::new(),
         ))
         .await
     }
@@ -204,6 +205,7 @@ impl LoadedProjectInThisRuntime {
             links_it_makes,
             comp_documents_an_edit_staged,
             WhatDrewTheDocumentAReconcileTakes::AGraphEdit,
+            &BTreeSet::new(),
         ))
         .await
     }
@@ -227,14 +229,41 @@ impl LoadedProjectInThisRuntime {
         })
     }
 
+    /// Bring this comp's live graph to the graph `graph_document` holds, a saved graph read from
+    /// disk, from synchronous code, as [`Self::reconcile_the_live_graph_to_the_graph_document`]
+    /// does, each node of a type one of `modules_whose_code_changed` declares replaced by one
+    /// made from the module's code now, in the same commit.
+    pub(in crate::core::runtime) fn reconcile_the_live_graph_replacing_each_node_of_the_modules_from_synchronous_code(
+        self: &Arc<Self>,
+        graph_document: serde_json::Value,
+        modules_whose_code_changed: BTreeSet<String>,
+    ) -> Result<()> {
+        let project = Arc::clone(self);
+        self.block_on_the_engines_tokio_runtime(async move {
+            project
+                .in_one_commit(
+                    project.reconcile_the_live_graph_within_the_graph_edits_held(
+                        graph_document,
+                        LinksAReconcileMakes::EachAsASavedGraphsLink,
+                        &CompDocumentsAnEditStaged::default(),
+                        WhatDrewTheDocumentAReconcileTakes::ASavedGraph,
+                        &modules_whose_code_changed,
+                    ),
+                )
+                .await
+        })
+    }
+
     /// Reconcile the live graph to `graph_document` within the graph edits the running task
-    /// holds for one commit.
+    /// holds for one commit, each node of a type one of `modules_whose_code_changed` declares
+    /// made anew.
     async fn reconcile_the_live_graph_within_the_graph_edits_held(
         &self,
         mut graph_document: Value,
         links_it_makes: LinksAReconcileMakes,
         comp_documents_an_edit_staged: &CompDocumentsAnEditStaged,
         what_drew_the_document: WhatDrewTheDocumentAReconcileTakes,
+        modules_whose_code_changed: &BTreeSet<String>,
     ) -> Result<()> {
         if let Value::Object(document) = &mut graph_document {
             let comp_asset = self.project_location().comp_asset;
@@ -301,7 +330,8 @@ impl LoadedProjectInThisRuntime {
         for live_node in self.the_live_nodes() {
             let kept = document_node_by_uuid
                 .get(&live_node.node_uuid)
-                .is_some_and(|document_node| document_node.node_type == live_node.node_type);
+                .is_some_and(|document_node| document_node.node_type == live_node.node_type)
+                && !is_declared_by_one_of(&live_node.node_type, modules_whose_code_changed);
             if !kept {
                 it_changes_the_live_graph = true;
                 remove_node_impl(self.live_graph_change(), live_node.node_run_id).await?;
@@ -721,6 +751,14 @@ impl LoadedProjectInThisRuntime {
             links_set_aside_before_the_document,
         })
     }
+}
+
+/// Whether one of `modules`, each as Python imports it, declares `node_type`.
+fn is_declared_by_one_of(node_type: &NodeClassImportPath, modules: &BTreeSet<String>) -> bool {
+    node_type
+        .as_str()
+        .split_once(':')
+        .is_some_and(|(module, _)| modules.contains(module))
 }
 
 /// Each node `graph` holds that is not pending deletion, as a reconcile compares it.

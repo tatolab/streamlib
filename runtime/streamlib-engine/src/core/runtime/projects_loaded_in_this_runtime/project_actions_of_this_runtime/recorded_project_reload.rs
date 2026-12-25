@@ -3,6 +3,7 @@
 
 use super::project_venv_actions::the_project_directory_whose_venv_holds;
 use super::*;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 impl Runner {
     /// Finish, in order, every pending project action a crash left on a
@@ -84,7 +85,7 @@ impl Runner {
                 );
                 continue;
             }
-            let project_directory = std::fs::canonicalize(&record.location.project_directory)
+            let project_directory = resolve_every_link_in(&record.location.project_directory)
                 .unwrap_or_else(|_| record.location.project_directory.clone());
             let comp = CompOfAProjectAction {
                 display_name: the_display_name_of_the_comp_at(&record.location, &record.project_id),

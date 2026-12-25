@@ -13,6 +13,7 @@
 )]
 
 mod cli_and_runtime_version_flag;
+mod local_api_connected_stream;
 mod local_api_connection;
 mod local_api_mcp_stdio_pipe;
 mod local_api_mcp_tool_client;
@@ -51,7 +52,6 @@ use clap::{CommandFactory, Parser, Subcommand};
 use crate::project_actions_on_the_runtime::{
     PROJECT_ARGUMENT_HELP, PROJECT_ARGUMENT_LONG_HELP, ProjectActionTool,
 };
-use crate::virtual_camera_loopback_permission_grant::VirtualCameraGrantTargetMachine;
 
 /// A command that ends `tatolab` with a message on stderr and an exit code.
 #[derive(Debug)]
@@ -486,21 +486,9 @@ fn run_one_verb(verb: TatolabVerb) -> Result<u8, TatolabCommandFailure> {
         TatolabVerb::Logs(logs_arguments) => runtime_logs_verb::run_runtime_logs_verb(logs_arguments),
         TatolabVerb::Mcp => local_api_mcp_stdio_pipe::pipe_stdio_to_the_running_runtimes_mcp_server(),
         TatolabVerb::EnableVirtualCamera {
-            print_grant_without_installing: true,
-        } => virtual_camera_loopback_permission_grant::print_virtual_camera_grant_for_hand_install(),
-        TatolabVerb::EnableVirtualCamera {
-            print_grant_without_installing: false,
-        } => VirtualCameraGrantTargetMachine::this_machine()
-            .map_err(|kernel_identification_failure| {
-                TatolabCommandFailure::refused(format!(
-                    "cannot read this machine's kernel name and release: \
-                     {kernel_identification_failure}"
-                ))
-            })
-            .and_then(|mut grant_target_machine| {
-                virtual_camera_loopback_permission_grant::install_virtual_camera_grant_through_privilege_escalation_helper(
-                    &mut grant_target_machine,
-                )
-            }),
+            print_grant_without_installing,
+        } => virtual_camera_loopback_permission_grant::run_the_enable_virtual_camera_verb(
+            print_grant_without_installing,
+        ),
     }
 }

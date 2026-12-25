@@ -8,7 +8,7 @@ use crate::vulkan::rhi::HostVulkanBuffer;
 
 use super::pipeline_creation::pipeline_cache_file_path;
 use super::spirv_validation::validate_against_spirv;
-use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanSubgroupOperationSupport;
+use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanShaderCapabilitySupport;
 use std::path::PathBuf;
 
 /// The device every dispatch test below runs on.

@@ -37,6 +37,7 @@ use streamlib::sdk::iceoryx2::{
 };
 use streamlib::sdk::node_interpreter::NODE_INTERPRETER_NODE_RUN_ID_ENVIRONMENT_VARIABLE;
 
+use crate::python_helper_scheduling_loop::WaitedDescriptorNumber;
 use crate::python_node_declaration::read_a_channel_count_or_the_source_spelling;
 use crate::python_port_payload::PythonPortPayloadLoan;
 
@@ -196,10 +197,10 @@ impl PythonNodeLinkDataAccess {
     ///
     /// Owned by the listener, which lives as long as this object: the caller
     /// must not close it.
-    fn project_clock_board_publish_listener_fd(&self) -> Option<i32> {
+    fn project_clock_board_publish_listener_fd(&self) -> Option<WaitedDescriptorNumber> {
         self.project_clock_board_publish_listener
             .get()
-            .map(ProjectClockBoardPublishListener::file_descriptor)
+            .map(|listener| listener.waited_descriptor() as WaitedDescriptorNumber)
     }
 
     /// Take every project clock publish noted so far, so its fd waits for the
@@ -536,7 +537,7 @@ impl PythonNodeLinkDataAccess {
                 if !input_mailboxes.has_listener() {
                     let notify_service = node
                         .open_or_create_notify_service(notify_service_name, notify_max_notifiers)?;
-                    input_mailboxes.set_listener(notify_service.create_listener()?);
+                    input_mailboxes.set_listener(notify_service.create_listener()?)?;
                 }
                 Ok(())
             })
@@ -569,8 +570,9 @@ impl PythonNodeLinkDataAccess {
     ///
     /// Owned by the listener: the caller must not close it, and must stop
     /// polling it before this object is dropped.
-    fn input_listener_fd(&self) -> Option<i32> {
-        self.input_mailboxes.get()?.listener_fd()
+    fn input_listener_fd(&self) -> Option<WaitedDescriptorNumber> {
+        let waited = self.input_mailboxes.get()?.listener_fd()?;
+        Some(waited as WaitedDescriptorNumber)
     }
 
     /// Clear the listener's pending events so its fd goes not-readable again.
