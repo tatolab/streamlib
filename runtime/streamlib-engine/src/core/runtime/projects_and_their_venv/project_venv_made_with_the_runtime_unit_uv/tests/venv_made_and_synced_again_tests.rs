@@ -379,6 +379,7 @@ fn a_venv_that_lost_its_pyvenv_config_is_made_again_though_its_interpreter_runs(
     assert!(!left_from_the_venv_before.exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_venv_whose_removal_is_cut_short_no_longer_holds_its_pyvenv_config() {
     use std::os::unix::fs::PermissionsExt;
@@ -392,5 +393,25 @@ fn a_venv_whose_removal_is_cut_short_no_longer_holds_its_pyvenv_config() {
     // The superuser removes a file from a folder nobody may write, so the folder may be gone.
     let _ = std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755));
     assert!(removed.is_err() || !project.venv().exists());
+    assert!(!project.venv().join(PYVENV_CONFIG_FILE_NAME).exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_venv_whose_removal_is_cut_short_no_longer_holds_its_pyvenv_config() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let project = ProjectAndAStubUv::whose_uv_runs("true");
+    project.given_a_venv_interpreter_running("exit 0");
+    let interpreter_nobody_may_remove = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(project.interpreter())
+        .unwrap();
+
+    let removed = remove_the_venv_that_stands_at(&project.venv());
+
+    drop(interpreter_nobody_may_remove);
+    assert!(removed.is_err());
+    assert!(project.interpreter().is_file());
     assert!(!project.venv().join(PYVENV_CONFIG_FILE_NAME).exists());
 }
