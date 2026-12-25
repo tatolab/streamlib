@@ -15,7 +15,7 @@ use serde_json::Value as JsonValue;
 
 mod carries_handed_to_the_running_pool;
 pub(crate) use carries_handed_to_the_running_pool::{
-    CarriesHandedToTheRunningFunctionNodePool, hand_the_running_function_node_pool_its_carries,
+    CarriesHandedToTheRunningFunctionNodePool, hand_each_running_function_node_pool_its_carries,
 };
 
 use super::function_node_island::runs_inside_the_read_of_each_node_it_feeds;
