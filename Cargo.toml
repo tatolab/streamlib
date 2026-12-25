@@ -225,10 +225,10 @@ hyper = "1.7.0"
 # tests each do a full-workspace scan, which unoptimized costs 155s of the
 # workspace test run's 207s; at opt-level 3 the same binary finishes in 7.6s.
 # Scoped to xtask alone so nothing else pays the compile time.
-# iceoryx2 0.10.0 on Windows with room for a project's shared memory, which `iceoryx2` itself is
-# resolved to use. See vendor/ICEORYX2-PAL-POSIX-PATCHES.md.
-[patch.crates-io]
-iceoryx2-pal-posix = { path = "vendor/iceoryx2-pal-posix" }
-
 [profile.dev.package.xtask]
 opt-level = 3
+
+# iceoryx2 0.10.0's platform layer, which on Windows gives back the descriptor of a closed socket
+# and holds more descriptors and mappings. See vendor/ICEORYX2-PAL-POSIX-PATCHES.md.
+[patch.crates-io]
+iceoryx2-pal-posix = { path = "vendor/iceoryx2-pal-posix" }

@@ -1,15 +1,17 @@
 # Vendored iceoryx2 platform layer — `vendor/iceoryx2-pal-posix`
 
 `iceoryx2-pal-posix` 0.10.0 from crates.io, with fixes to how it emulates POSIX file descriptors
-and shared memory on Windows. `[patch.crates-io]` in the workspace manifest resolves every
-`iceoryx2` crate of the workspace to it. Linux and macOS build the same source as the published
+and shared memory on Windows. `[patch.crates-io]` in the workspace manifest and in
+`packages/tatolab-moq/Cargo.toml`, a workspace of its own, resolves every `iceoryx2` crate to it.
+Linux and macOS build the same source as the published
 crate.
 
 ## Provenance
 
 The published crate, <https://crates.io/crates/iceoryx2-pal-posix/0.10.0>, without `Cargo.lock`,
 `Cargo.toml.orig`, `BUILD.bazel` and `.cargo_vcs_info.json`. `LICENSE-APACHE`, `LICENSE-MIT` and
-`NOTICE.md` are the `v0.10.0` tag's of <https://github.com/eclipse-iceoryx/iceoryx2>.
+`NOTICE.md` are the `v0.10.0` tag's of <https://github.com/eclipse-iceoryx/iceoryx2>. Every file
+has LF line endings, where the published crate has one with CRLF.
 
 It is licensed `MIT OR Apache-2.0`: **do not add GPL headers to any file under it**.
 
@@ -30,7 +32,7 @@ All in `src/windows/`:
 ## Update recipe
 
 1. Copy the published crate of the version `iceoryx2` resolves to over the directory, leaving out
-   the files named above.
+   the files named above and with LF line endings.
 2. Apply the patches that version does not carry.
 3. Run `cargo xtask check-vendored-trees` and record the hash it prints in
    `xtask/src/check_vendored_trees.rs`, in the same commit.

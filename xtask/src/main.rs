@@ -531,12 +531,13 @@ enum Commands {
     CheckModuleHostTableSurface,
 
     /// Drift trip-wire for the vendored third-party trees — the vulkanalia
-    /// fork (`vendor/tatolab-vulkanalia{,-sys,-vma}`): hashes each vendored
+    /// fork (`vendor/tatolab-vulkanalia{,-sys,-vma}`) and iceoryx2's platform
+    /// layer (`vendor/iceoryx2-pal-posix`): hashes each vendored
     /// crate dir and fails on any byte change vs. the recorded hash — the
     /// guard against accidental in-place edits (a workspace `cargo fmt --all`
     /// sweep is the classic cause). Deliberate re-vendors and recorded patches
     /// update the hashes in the same commit per
-    /// `vendor/VULKANALIA-FORK.md`.
+    /// `vendor/VULKANALIA-FORK.md` or `vendor/ICEORYX2-PAL-POSIX-PATCHES.md`.
     CheckVendoredTrees,
 
     /// CI gate keeping every in-tree `{ path = "…", version = "…" }` requirement

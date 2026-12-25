@@ -20,8 +20,9 @@
 //!
 //! When it trips on a DELIBERATE re-vendor or documented local patch:
 //! follow the update recipe in `vendor/VULKANALIA-FORK.md` or
-//! `vendor/ICEORYX2-PAL-POSIX-PATCHES.md` and update the recorded hashes below in the same commit — the hash change in
-//! the diff is the loud signal the vendored tree was touched.
+//! `vendor/ICEORYX2-PAL-POSIX-PATCHES.md` and update the recorded hashes below
+//! in the same commit — the hash change in the diff is the loud signal the
+//! vendored tree was touched.
 
 use anyhow::{Context, Result};
 use std::path::Path;
@@ -130,8 +131,8 @@ pub fn run(project_root: &Path) -> Result<()> {
     msg.push_str(
         "If this change is a DELIBERATE re-vendor or a documented local patch, follow the \
          update recipe in vendor/VULKANALIA-FORK.md or \
-         vendor/ICEORYX2-PAL-POSIX-PATCHES.md and update the recorded hashes in xtask/src/check_vendored_trees.rs (VENDORED_TREES) in the SAME commit, \
-         using the `found` values above. Otherwise revert the vendored-tree edit.",
+         vendor/ICEORYX2-PAL-POSIX-PATCHES.md and update the recorded hashes in \
+         xtask/src/check_vendored_trees.rs (VENDORED_TREES) in the SAME commit, using the `found` values above. Otherwise revert the vendored-tree edit.",
     );
     anyhow::bail!(msg)
 }
