@@ -16,7 +16,8 @@ from typing import Any
 
 __all__ = ["PicturesOfOneFrame"]
 
-#: The most pictures held for what is to arrive: each keeps a slot of the node that made it.
+#: The most pictures held for what is to arrive, and of what arrived, for a picture to come: each
+#: keeps a slot of the node that made it.
 MOST_PICTURES_HELD = 4
 #: How many pictures in a row what was waited for is of none of, before it is waited for no more.
 PICTURES_BEFORE_IT_STOPPED = 30
@@ -27,31 +28,45 @@ class _Companion:
 
     def __init__(self) -> None:
         self.newest: Any = None
+        #: Whether the newest was made for one picture, so it goes with no other.
+        self.newest_is_of_a_picture = False
+        #: By time, the one that arrived last at the end.
         self.by_time: "dict[int, Any]" = {}
+        #: When the one before each was made, by its own time.
+        self.made_after: "dict[int, int]" = {}
         #: Whether each is of one picture, by its time, and waited for.
         self.is_of_one_picture = False
         #: Counted from the last that was of a picture.
         self.pictures_since_one_arrived = 0
 
     def arrived(self, texture: Any, picture_times: "deque[int]") -> None:
-        self.newest = texture
-        self.by_time[texture.timestamp_ns] = texture
-        if texture.timestamp_ns in picture_times:
-            self._is_of_a_picture()
+        time = texture.timestamp_ns
+        if self.newest is not None and self.newest.timestamp_ns != time:
+            self.made_after[time] = self.newest.timestamp_ns
+        self.newest, self.newest_is_of_a_picture = texture, False
+        self.by_time.pop(time, None)
+        self.by_time[time] = texture
+        while len(self.by_time) > MOST_PICTURES_HELD:
+            self.made_after.pop(first := next(iter(self.by_time)), None)
+            del self.by_time[first]
+        if time in picture_times:
+            self._is_of_a_picture(time)
 
-    def _is_of_a_picture(self) -> None:
+    def _is_of_a_picture(self, time: int) -> None:
+        self.newest_is_of_a_picture |= self.newest is not None and self.newest.timestamp_ns == time
         self.is_of_one_picture = True
         self.pictures_since_one_arrived = 0
 
     def a_picture_arrived(self, time: int) -> None:
         self.pictures_since_one_arrived += 1
         if time in self.by_time:
-            self._is_of_a_picture()
+            self._is_of_a_picture(time)
         elif self.pictures_since_one_arrived > PICTURES_BEFORE_IT_STOPPED:
             self.is_of_one_picture = False
 
     def let_go_of_those_before(self, time: int) -> None:
         self.by_time = {each: held for each, held in self.by_time.items() if each >= time}
+        self.made_after = {each: before for each, before in self.made_after.items() if each >= time}
 
 
 class PicturesOfOneFrame:
@@ -94,13 +109,15 @@ class PicturesOfOneFrame:
         return None
 
     def _of(self, name: str, companion: _Companion, time: int) -> Any:
-        if companion.is_of_one_picture or name not in self._may_go_with_every_picture:
+        if companion.is_of_one_picture or companion.newest_is_of_a_picture or name not in self._may_go_with_every_picture:
             return companion.by_time.get(time)
         return companion.newest
 
-    def pictures_since(self, earlier: int, time: int) -> int:
-        """How many pictures were made after `earlier` and up to `time`, at least 1."""
-        return max(sum(earlier < each <= time for each in self._times), 1)
+    def pictures_spanned(self, name: str, time: int) -> int:
+        """How many pictures what `name` brought for the picture made at `time` was found over: those
+        made since the one that arrived there before it, at least 1."""
+        earlier = self._companions[name].made_after.get(time)
+        return 1 if earlier is None else max(sum(earlier < each <= time for each in self._times), 1)
 
     def drawn(self, picture: Any) -> None:
         """`picture` was drawn: it waits no more, nor does any before it."""
