@@ -95,6 +95,13 @@ export function PreviewPicture({ connection, fit, showsSafeAreas, onReading }: {
       pictureSized(width, height);
       return canvas.getContext("2d");
     };
+    const noteTheFrame = (timestamp: number, droppedBefore: number) => {
+      if (lastTimestamp !== null) {
+        framesPerSecond = frameRateAfter(framesPerSecond, timestamp - lastTimestamp, droppedBefore);
+        framesDroppedInTheLastSecond = framesDropped.noteFrame(timestamp, droppedBefore);
+      }
+      lastTimestamp = timestamp;
+    };
     const tellTheReading = (width: number, height: number, timestamp: number) => {
       const now = performance.now();
       if (now - lastReadoutAt < READOUT_EVERY_MS) return;
@@ -116,11 +123,7 @@ export function PreviewPicture({ connection, fit, showsSafeAreas, onReading }: {
           case "image_frame": {
             const { video_frame: videoFrame, skipped_since_last_read: droppedBefore } = inputEvent;
             const { displayWidth: width, displayHeight: height, timestamp } = videoFrame;
-            if (lastTimestamp !== null) {
-              framesPerSecond = frameRateAfter(framesPerSecond, timestamp - lastTimestamp, droppedBefore);
-              framesDroppedInTheLastSecond = framesDropped.noteFrame(timestamp, droppedBefore);
-            }
-            lastTimestamp = timestamp;
+            noteTheFrame(timestamp, droppedBefore);
             canvasSized(width, height)?.drawImage(videoFrame, 0, 0, width, height);
             videoFrame.close();
             tellTheReading(width, height, timestamp);
@@ -129,10 +132,12 @@ export function PreviewPicture({ connection, fit, showsSafeAreas, onReading }: {
           case "image_pixels": {
             const canvas = canvasRef.current;
             if (canvas === null) return;
-            const { width, height, format_wire_name: formatWireName, bytes_per_row: bytesPerRow, pixels } = inputEvent;
+            const { width, height, format_wire_name: formatWireName, bytes_per_row: bytesPerRow, pixels, timestamp_microseconds: timestamp, skipped_since_last_read: droppedBefore } = inputEvent;
             if (!drawThePortViewerPixels(canvas, width, height, formatWireName, bytesPerRow, pixels)) return notShown(`The preview can't draw ${formatWireName} pixels.`);
+            // An app whose view SDK has no `timestamp_microseconds` sends copied pictures without it.
+            if (timestamp !== undefined) noteTheFrame(timestamp, droppedBefore);
             pictureSized(width, height);
-            tellTheReading(width, height, 0);
+            tellTheReading(width, height, timestamp ?? 0);
             return;
           }
           case "message":
