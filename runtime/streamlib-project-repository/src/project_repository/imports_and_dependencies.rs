@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use streamlib_runtime_client_contract::once_no_program_holds_it::{
+    move_once_no_program_holds_it, read_a_file_once_no_program_holds_it,
+    remove_a_file_once_no_program_holds_it, remove_a_folder_once_no_program_holds_it,
+};
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 /// A module archive [`ProjectRepository::import_module_archives`] brings into a project.
@@ -51,6 +55,7 @@ impl ProjectRepository {
             let folder = folder
                 .map(str::to_owned)
                 .unwrap_or_else(|| the_import_folder_named_after(&staged.name));
+            refuse_a_new_import_folder_name(&folder)?;
             let import = ProjectImport {
                 project: staged.project,
                 folder,
@@ -75,7 +80,9 @@ impl ProjectRepository {
             )
         })();
         if added.is_err() {
-            let _ = std::fs::remove_dir_all(self.project_directory.join(&staged.staged_at));
+            let _ = remove_a_folder_once_no_program_holds_it(
+                self.project_directory.join(&staged.staged_at),
+            );
         }
         added.map(ProjectActionApplyOutcome::AppliedNow)
     }
@@ -145,7 +152,9 @@ impl ProjectRepository {
             )
         })();
         if updated.is_err() {
-            let _ = std::fs::remove_dir_all(self.project_directory.join(&staged.staged_at));
+            let _ = remove_a_folder_once_no_program_holds_it(
+                self.project_directory.join(&staged.staged_at),
+            );
         }
         updated.map(ProjectActionApplyOutcome::AppliedNow)
     }
@@ -234,7 +243,9 @@ impl ProjectRepository {
         })();
         if imported.is_err() {
             for staged_at in &staged_at_each {
-                let _ = std::fs::remove_dir_all(self.project_directory.join(staged_at));
+                let _ = remove_a_folder_once_no_program_holds_it(
+                    self.project_directory.join(staged_at),
+                );
             }
         }
         imported.map(ProjectActionApplyOutcome::AppliedNow)
@@ -312,7 +323,9 @@ impl ProjectRepository {
             self.module_archives_the_runtime_fetches.as_ref(),
         )?;
         let version = staged.version();
-        let _ = std::fs::remove_dir_all(self.project_directory.join(&staged.staged_at));
+        let _ = remove_a_folder_once_no_program_holds_it(
+            self.project_directory.join(&staged.staged_at),
+        );
         version
     }
 
@@ -363,7 +376,7 @@ impl ProjectRepository {
                 Some(staged_document) => {
                     serde_json::from_slice(&staged_document.canonical_bytes()?)?
                 }
-                None => serde_json::from_slice(&std::fs::read(
+                None => serde_json::from_slice(&read_a_file_once_no_program_holds_it(
                     comp_asset.path.on_disk_under(&self.project_directory),
                 )?)
                 .map_err(|why| {
@@ -438,7 +451,7 @@ impl ProjectRepository {
             return Ok(None);
         };
         let uv_lock_path = self.project_directory.join(UV_LOCK_FILE_NAME);
-        let uv_lock_as_it_was = match std::fs::read(&uv_lock_path) {
+        let uv_lock_as_it_was = match read_a_file_once_no_program_holds_it(&uv_lock_path) {
             Ok(bytes) => Some(bytes),
             Err(not_read) if not_read.kind() == std::io::ErrorKind::NotFound => None,
             Err(not_read) => return Err(not_read.into()),
@@ -456,7 +469,7 @@ impl ProjectRepository {
         let uv_lock_path = self.project_directory.join(UV_LOCK_FILE_NAME);
         let restored = match uv_lock_as_it_was {
             Some(bytes) => write_file_whole(&uv_lock_path, &bytes),
-            None => match std::fs::remove_file(&uv_lock_path) {
+            None => match remove_a_file_once_no_program_holds_it(&uv_lock_path) {
                 Err(not_removed) if not_removed.kind() != std::io::ErrorKind::NotFound => {
                     Err(not_removed.into())
                 }
@@ -529,9 +542,11 @@ impl ProjectRepository {
                 if let Some(imports_folder) = import_folder.parent() {
                     create_directory_and_its_missing_parents_at_the_process_umask(imports_folder)?;
                 }
-                if let Err(not_placed) = std::fs::rename(&staged_folder, &import_folder) {
+                if let Err(not_placed) =
+                    move_once_no_program_holds_it(&staged_folder, &import_folder)
+                {
                     if let (Some(replaced), Some(set_aside)) = (replacing, &set_aside) {
-                        let _ = std::fs::rename(
+                        let _ = move_once_no_program_holds_it(
                             set_aside,
                             the_import_folder_in(&self.project_directory, &replaced.folder),
                         );
@@ -564,7 +579,13 @@ impl ProjectRepository {
         &self,
         folder: &str,
     ) -> Result<Option<PathBuf>, ProjectRepositoryRefusal> {
-        let import_folder = the_import_folder_in(&self.project_directory, folder);
+        self.set_aside_the_import_folder(&the_import_folder_in(&self.project_directory, folder))
+    }
+
+    fn set_aside_the_import_folder(
+        &self,
+        import_folder: &Path,
+    ) -> Result<Option<PathBuf>, ProjectRepositoryRefusal> {
         if !import_folder.exists() {
             return Ok(None);
         }
@@ -575,7 +596,7 @@ impl ProjectRepository {
         if let Some(staging) = set_aside.parent() {
             create_directory_and_its_missing_parents_at_the_process_umask(staging)?;
         }
-        std::fs::rename(&import_folder, &set_aside)?;
+        move_once_no_program_holds_it(import_folder, &set_aside)?;
         Ok(Some(set_aside))
     }
 
@@ -607,7 +628,7 @@ impl ProjectRepository {
             Ok(())
         })();
         if let Err(refusal) = written {
-            let _ = std::fs::remove_dir_all(&staged_folder);
+            let _ = remove_a_folder_once_no_program_holds_it(&staged_folder);
             return Err(refusal);
         }
         Ok(staged_folder)
@@ -622,16 +643,11 @@ impl ProjectRepository {
                 PerformedImportEffect::Placed {
                     import_folder,
                     replaced,
-                } => std::fs::remove_dir_all(&import_folder).and_then(|()| match replaced {
-                    Some((replaced_folder, Some(set_aside))) => {
-                        std::fs::rename(set_aside, replaced_folder)
-                    }
-                    _ => Ok(()),
-                }),
+                } => self.take_a_placed_import_folder_back_out(&import_folder, replaced),
                 PerformedImportEffect::TakenOut {
                     import_folder,
                     set_aside: Some(set_aside),
-                } => std::fs::rename(set_aside, import_folder),
+                } => move_once_no_program_holds_it(set_aside, import_folder).map_err(Into::into),
                 PerformedImportEffect::TakenOut {
                     set_aside: None, ..
                 } => Ok(()),
@@ -644,6 +660,27 @@ impl ProjectRepository {
                 );
             }
         }
+    }
+
+    /// Each folder is moved whole, so a program holding a file in one leaves the project with one
+    /// import's folder or the other, never part of one.
+    fn take_a_placed_import_folder_back_out(
+        &self,
+        import_folder: &Path,
+        replaced: Option<(PathBuf, Option<PathBuf>)>,
+    ) -> Result<(), ProjectRepositoryRefusal> {
+        let taken_out = self.set_aside_the_import_folder(import_folder)?;
+        if let Some((replaced_folder, Some(set_aside))) = replaced {
+            move_once_no_program_holds_it(set_aside, replaced_folder).inspect_err(|_| {
+                if let Some(taken_out) = &taken_out {
+                    let _ = move_once_no_program_holds_it(taken_out, import_folder);
+                }
+            })?;
+        }
+        if let Some(taken_out) = taken_out {
+            let _ = remove_a_folder_once_no_program_holds_it(taken_out);
+        }
+        Ok(())
     }
 
     pub(super) fn remove_what_import_effects_set_aside(
@@ -662,7 +699,7 @@ impl ProjectRepository {
                 } => set_aside,
                 _ => continue,
             };
-            if let Err(not_removed) = std::fs::remove_dir_all(&set_aside) {
+            if let Err(not_removed) = remove_a_folder_once_no_program_holds_it(&set_aside) {
                 tracing::warn!(
                     set_aside = %set_aside.display(),
                     %not_removed,

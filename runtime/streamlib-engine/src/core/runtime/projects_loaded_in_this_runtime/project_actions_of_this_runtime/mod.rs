@@ -10,6 +10,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use parking_lot::Mutex;
 use streamlib_consumer_rhi::runtime_unit_layout::sample_projects_directory_beside_the_lend;
@@ -195,7 +196,7 @@ impl ProjectAsALoadReadsIt {
     /// Read the project at `project_directory`, refused for a directory holding no project
     /// file or one that does not read.
     fn read(project_directory: &Path) -> Result<Self> {
-        let project_directory = std::fs::canonicalize(project_directory)
+        let project_directory = resolve_every_link_in(project_directory)
             .unwrap_or_else(|_| project_directory.to_path_buf());
         let refused = |refusal: streamlib_project_repository::ProjectRepositoryRefusal| {
             Error::Configuration(format!(
@@ -758,7 +759,7 @@ fn the_absolute_project_directory_resolved(project_directory: &Path) -> Result<P
         )));
     }
     Ok(
-        std::fs::canonicalize(project_directory)
+        resolve_every_link_in(project_directory)
             .unwrap_or_else(|_| project_directory.to_path_buf()),
     )
 }
@@ -766,7 +767,7 @@ fn the_absolute_project_directory_resolved(project_directory: &Path) -> Result<P
 /// Whether `first` and `second` name one directory, symlinks resolved; spelled
 /// alike when either cannot be resolved.
 fn the_same_directory(first: &Path, second: &Path) -> bool {
-    match (std::fs::canonicalize(first), std::fs::canonicalize(second)) {
+    match (resolve_every_link_in(first), resolve_every_link_in(second)) {
         (Ok(first), Ok(second)) => first == second,
         _ => first == second,
     }

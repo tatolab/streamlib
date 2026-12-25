@@ -666,9 +666,16 @@ float4 streamlib_shader_node_unpack_rgba8(uint packed)
     return float4(packed & 0xFFu, (packed >> 8) & 0xFFu, (packed >> 16) & 0xFFu, packed >> 24) / 255.0;
 }
 
+// `f16tof32` declares Float16, which not every device serves; SPIR-V's own
+// unpacking needs no capability.
+float2 streamlib_shader_node_unpack_two_halves(uint packed)
+{
+    return spirv_asm { result:$$float2 = OpExtInst glsl450 UnpackHalf2x16 $packed; };
+}
+
 float4 streamlib_shader_node_unpack_rgba16_float(uint2 packed)
 {
-    return float4(f16tof32(packed.x & 0xFFFFu), f16tof32(packed.x >> 16), f16tof32(packed.y & 0xFFFFu), f16tof32(packed.y >> 16));
+    return float4(streamlib_shader_node_unpack_two_halves(packed.x), streamlib_shader_node_unpack_two_halves(packed.y));
 }
 
 float4 streamlib_shader_node_one_channel_as_gray(float4 texel)
@@ -688,7 +695,7 @@ float4 streamlib_shader_node_unpack_r8(StructuredBuffer<uint> pixels, uint pixel
 
 float4 streamlib_shader_node_unpack_r16_float(StructuredBuffer<uint> pixels, uint pixel_index)
 {
-    return float4(f16tof32((pixels[pixel_index >> 1] >> ((pixel_index & 1u) * 16u)) & 0xFFFFu), 0.0, 0.0, 0.0);
+    return float4(streamlib_shader_node_unpack_two_halves(pixels[pixel_index >> 1])[pixel_index & 1u], 0.0, 0.0, 0.0);
 }
 
 float4 streamlib_shader_node_unpack_r32_float(float pixel)
@@ -698,7 +705,7 @@ float4 streamlib_shader_node_unpack_r32_float(float pixel)
 
 float4 streamlib_shader_node_unpack_rg16_float(uint packed)
 {
-    return float4(f16tof32(packed & 0xFFFFu), f16tof32(packed >> 16), 0.0, 0.0);
+    return float4(streamlib_shader_node_unpack_two_halves(packed), 0.0, 0.0);
 }
 "#;
 

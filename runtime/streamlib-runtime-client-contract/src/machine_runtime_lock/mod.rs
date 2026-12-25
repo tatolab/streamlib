@@ -13,6 +13,9 @@
 //! `127.0.0.1:4446`, which any process may bind first and no other may bind
 //! beside it. macOS names no other user's port holder, so the holder answers
 //! its pid on the listener and the prober reads who runs that pid from libproc.
+//! On Windows it is the named pipe `\\.\pipe\tatolab-runtime`, which one process
+//! at a time may create; Windows names the process serving a pipe and its owner
+//! to anyone who opens it.
 
 #[cfg(target_os = "linux")]
 mod linux_abstract_socket_lock;
@@ -20,10 +23,10 @@ mod linux_abstract_socket_lock;
 mod loopback_http_listener_pid_probe;
 #[cfg(target_os = "macos")]
 mod macos_loopback_port_lock;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests;
 #[cfg(windows)]
-mod windows_refusal;
+mod windows_named_pipe_lock;
 
 use std::fmt;
 use std::path::PathBuf;
@@ -39,7 +42,7 @@ use macos_loopback_port_lock::{
     take_the_machine_runtime_lock_at,
 };
 #[cfg(windows)]
-use windows_refusal::{
+use windows_named_pipe_lock::{
     MachineRuntimeLockLocation, holder_of_the_machine_runtime_lock_at,
     take_the_machine_runtime_lock_at,
 };
@@ -47,25 +50,60 @@ use windows_refusal::{
 /// The abstract unix socket name the Linux machine runtime lock binds, without its leading NUL.
 pub const MACHINE_RUNTIME_LOCK_ABSTRACT_SOCKET_NAME: &str = "tatolab-runtime";
 
-/// The process holding the machine runtime lock: on Linux as the kernel names it, on macOS the
-/// pid its listener answers, with the user and executable libproc reads for that pid.
+/// The named pipe that is the Windows machine runtime lock.
+pub const MACHINE_RUNTIME_LOCK_NAMED_PIPE_PATH: &str = r"\\.\pipe\tatolab-runtime";
+
+/// The process holding the machine runtime lock: on Linux and Windows as the kernel names it, on
+/// macOS the pid its listener answers, with the user and executable libproc reads for that pid.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MachineRuntimeLockHolder {
-    /// The holder's user name, when its uid has a passwd entry.
+    /// The holder's user name, when this machine has one for its account.
     pub user_name: Option<String>,
     /// The holder's uid.
+    #[cfg(unix)]
     pub uid: u32,
+    /// The holder's user as Windows identifies one, such as `S-1-5-21-…-1001`.
+    #[cfg(windows)]
+    pub user_security_identifier: String,
     /// The holder's pid; 0 when it runs in a pid namespace this process cannot see.
     pub pid: i32,
     /// The holder's executable, when this process may read it.
     pub executable: Option<PathBuf>,
 }
 
+impl MachineRuntimeLockHolder {
+    /// Whether the holder runs as the user this process runs as, and so serves the local API this
+    /// process connects to.
+    pub fn runs_as_this_user(&self) -> bool {
+        #[cfg(unix)]
+        {
+            self.uid == crate::streamlib_runtime_directory::current_process_uid()
+        }
+        #[cfg(windows)]
+        {
+            crate::windows_user::this_users_security_identifier()
+                .is_ok_and(|this_user| this_user == self.user_security_identifier)
+        }
+    }
+
+    fn account_identifier(&self) -> String {
+        #[cfg(unix)]
+        {
+            format!("uid {}", self.uid)
+        }
+        #[cfg(windows)]
+        {
+            self.user_security_identifier.clone()
+        }
+    }
+}
+
 impl fmt::Display for MachineRuntimeLockHolder {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let account_identifier = self.account_identifier();
         match &self.user_name {
-            Some(user_name) => write!(formatter, "user {user_name} (uid {})", self.uid)?,
-            None => write!(formatter, "uid {}", self.uid)?,
+            Some(user_name) => write!(formatter, "user {user_name} ({account_identifier})")?,
+            None => formatter.write_str(&account_identifier)?,
         }
         write!(formatter, ", pid {}", self.pid)?;
         match &self.executable {
@@ -114,7 +152,7 @@ pub struct MachineRuntimeLock {
     #[cfg(target_os = "macos")]
     bound_loopback_http_listener: macos_loopback_port_lock::LoopbackHttpListenerBoundAsTheLock,
     #[cfg(windows)]
-    _never_taken: std::convert::Infallible,
+    _named_pipe: windows_named_pipe_lock::NamedPipeWithEachProberAnswered,
 }
 
 impl MachineRuntimeLock {

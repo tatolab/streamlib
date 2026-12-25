@@ -47,8 +47,8 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 
 [target.'cfg(windows)'.dependencies]
-# Ctrl-C, Ctrl-Break and a closed console.
-windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+# Ctrl-C, Ctrl-Break and a closed console, and what a runtime's pipe may learn of its client.
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_Console"] }
 
 [dev-dependencies]
 # The stub local API the observation verbs are driven against: the official MCP SDK's server,

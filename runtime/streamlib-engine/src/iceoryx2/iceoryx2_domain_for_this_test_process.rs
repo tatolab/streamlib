@@ -18,7 +18,9 @@ use super::node::create_iceoryx2_node_in_domain;
 use crate::core::child_process_lifetime::the_process_exists;
 
 /// The folder-name stem of a test process's domain root inside the runtime directory.
-const TEST_DOMAIN_ROOT_NAME_STEM: &str = "iox2-test-";
+///
+/// Shorter on Windows, whose runtime directory leaves less of the domain root budget.
+const TEST_DOMAIN_ROOT_NAME_STEM: &str = if cfg!(windows) { "t-" } else { "iox2-test-" };
 
 /// Where Linux exposes POSIX shared memory as files.
 #[cfg(target_os = "linux")]
@@ -171,6 +173,7 @@ pub(crate) mod tests {
         process_id
     }
 
+    #[cfg(unix)]
     #[test]
     fn this_test_process_names_its_root_and_prefix_after_its_own_pid() {
         let domain = iceoryx2_domain_for_this_test_process();
@@ -242,6 +245,7 @@ pub(crate) mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn only_the_domains_of_gone_processes_are_swept() {
         let runtime_directory =

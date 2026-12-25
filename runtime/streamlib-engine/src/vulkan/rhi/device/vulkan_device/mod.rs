@@ -23,7 +23,7 @@ use crate::vulkan::rhi::device::vulkan_device_selection::VulkanDevicePassOverRea
 use crate::vulkan::rhi::device::vulkan_instance::HostVulkanInstance;
 use crate::vulkan::rhi::device::vulkan_validation_messenger::VulkanValidationMessenger;
 use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::{
-    VulkanSubgroupOperationSupport, VulkanTextureArraySupport,
+    VulkanShaderCapabilitySupport, VulkanTextureArraySupport,
 };
 use crate::vulkan::rhi::memory_and_buffers::vulkan_frame_allocation_device_memory_budget::{
     FrameAllocationDeviceMemoryBudgetGate, FrameDeviceMemoryPlacement, FrameDeviceMemoryRequest,
@@ -163,9 +163,9 @@ pub struct HostVulkanDevice {
     /// kernel needs at every dispatch — caching on the device avoids
     /// a re-query per kernel.
     ray_tracing_properties: Option<RayTracingPipelineProperties>,
-    /// The subgroup operations and stages the driver serves, checked against
+    /// The numbers, subgroup operations and stages the driver serves, checked against
     /// each kernel's shaders at construction.
-    subgroup_operation_support: VulkanSubgroupOperationSupport,
+    shader_capability_support: VulkanShaderCapabilitySupport,
     /// What the device serves of arrays of sampled textures, checked against
     /// each graphics kernel's shaders at construction.
     texture_array_support: VulkanTextureArraySupport,

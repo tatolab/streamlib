@@ -14,7 +14,6 @@ use streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime;
 use streamlib_control_contract::{CONTROL_CONTRACT_REVISION, CONTROL_CONTRACT_VERSION};
 use streamlib_project_repository::{ProjectRepository, ProjectTransactionAuthor};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
 use tokio_tungstenite::tungstenite::Message as WebSocketMessage;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
@@ -38,7 +37,7 @@ impl ControlServedWithAnMcpClient {
         let served = LocalApiServedOnAFreshSocket::over(operations_on_the_loaded_projects);
         let mcp_client = ()
             .serve_with_lifecycle(
-                mcp_transport_to(&served),
+                mcp_transport_to(&served).await,
                 ClientLifecycleMode::Discover {
                     preferred_versions: vec![ProtocolVersion::LATEST],
                 },
@@ -64,9 +63,11 @@ impl ControlServedWithAnMcpClient {
         extra_headers: &str,
         body: &str,
     ) -> (String, Value) {
-        let mut connection = UnixStream::connect(&self.served.local_api_socket_path)
-            .await
-            .unwrap();
+        let mut connection = crate::control_plane_stub_support::connect_to_the_local_api_at(
+            &self.served.local_api_socket_path,
+        )
+        .await
+        .unwrap();
         let request = format!(
             "POST /control HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\
                  Content-Type: application/json\r\nContent-Length: {}\r\n{extra_headers}\r\n{body}",
@@ -101,9 +102,11 @@ impl ControlServedWithAnMcpClient {
         &self,
         extra_headers: &[(&str, String)],
     ) -> Result<ControlWebSocketMessages, (u16, Value)> {
-        let stream = UnixStream::connect(&self.served.local_api_socket_path)
-            .await
-            .unwrap();
+        let stream = crate::control_plane_stub_support::connect_to_the_local_api_at(
+            &self.served.local_api_socket_path,
+        )
+        .await
+        .unwrap();
         let mut request = "ws://localhost/control/ws".into_client_request().unwrap();
         for (name, value) in extra_headers {
             request.headers_mut().insert(
@@ -134,7 +137,9 @@ impl ControlServedWithAnMcpClient {
 
 /// A WebSocket open at `/control/ws`, one JSON-RPC message per text frame.
 pub(crate) struct ControlWebSocketMessages {
-    websocket: tokio_tungstenite::WebSocketStream<UnixStream>,
+    websocket: tokio_tungstenite::WebSocketStream<
+        crate::control_plane_stub_support::LocalApiTestClientStream,
+    >,
 }
 
 impl ControlWebSocketMessages {

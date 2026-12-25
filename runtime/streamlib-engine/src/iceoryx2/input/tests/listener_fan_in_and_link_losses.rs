@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::test_support::is_readable_within;
 
 /// Driving the iceoryx2 Event service end-to-end: notify must transition
 /// the Listener fd to readable within a short bounded window so an epoll
@@ -23,11 +24,10 @@ fn listener_fd_is_valid_and_readable_after_notify() {
         crate::iceoryx2::bind_an_iceoryx2_listener_outside_every_child_process_start(&svc).unwrap();
 
     let mailboxes = InputMailboxesInner::new();
-    mailboxes.set_listener(listener);
+    mailboxes.set_listener(listener).unwrap();
     let fd = mailboxes
         .listener_fd()
         .expect("listener_fd should be set after set_listener");
-    assert!(fd >= 0, "listener fd should be a valid posix fd, got {fd}");
 
     // Pre-flight: not readable.
     assert!(!poll_readable(fd, 0));
@@ -47,16 +47,8 @@ fn listener_fd_is_valid_and_readable_after_notify() {
     assert!(!poll_readable(fd, 0));
 }
 
-fn poll_readable(fd: i32, timeout_ms: i32) -> bool {
-    let mut pfd = libc::pollfd {
-        fd,
-        events: libc::POLLIN,
-        revents: 0,
-    };
-    // SAFETY: fd is a valid POSIX fd for the lifetime of this call;
-    // pfd is on the stack and not aliased.
-    let n = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
-    n > 0 && (pfd.revents & libc::POLLIN) != 0
+fn poll_readable(waited: RawWaitedDescriptor, timeout_ms: u64) -> bool {
+    is_readable_within(waited, std::time::Duration::from_millis(timeout_ms))
 }
 
 /// Regression lock for the reactive-scheduler burst-drain path:

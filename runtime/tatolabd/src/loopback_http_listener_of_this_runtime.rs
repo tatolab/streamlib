@@ -18,7 +18,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::LOOPBACK_HTTP_LI
 use streamlib_runtime_client_contract::machine_runtime_lock::MachineRuntimeLock;
 
 /// The socket the machine runtime lock bound, for the loopback HTTP to be
-/// served on: the lock's own on macOS, and `None` on Linux, where the runtime
+/// served on: the lock's own on macOS, and `None` elsewhere, where the runtime
 /// binds its port itself.
 pub(crate) fn the_loopback_http_listener_the_machine_runtime_lock_bound(
     machine_runtime_lock: &mut MachineRuntimeLock,
@@ -37,7 +37,7 @@ pub(crate) fn the_loopback_http_listener_the_machine_runtime_lock_bound(
 /// Serve `engine`'s loopback HTTP, with `local_api_served_for_the_engine`'s control WebSocket,
 /// until the returned holder is dropped, on
 /// `bound_by_the_machine_runtime_lock` — the macOS lock's socket. With none, as
-/// on Linux, the runtime binds its port here, and a port another process holds
+/// on Linux and Windows, the runtime binds its port here, and a port another process holds
 /// leaves it running without the listener, said once.
 pub(crate) fn serve_the_loopback_http_listener_of_this_runtime(
     engine: &Arc<Runner>,

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use streamlib_runtime_client_contract::once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
 
 impl ProjectRepository {
     /// Where an import that names no path lands: `file_name`, or the source file's own name, in
@@ -45,8 +46,9 @@ impl ProjectRepository {
                 (_, Some(extension)) => format!("{stem}-{number}.{extension}"),
                 (_, None) => format!("{stem}-{number}"),
             };
-            let candidate =
-                ProjectRelativeAssetPath::parse(&format!("{folder}/{numbered_file_name}"))?;
+            let candidate = ProjectRelativeAssetPath::parse_for_an_asset_put_there(&format!(
+                "{folder}/{numbered_file_name}"
+            ))?;
             let taken_by_an_asset =
                 refuse_a_path_another_asset_holds(staged_assets, &candidate, None).is_err();
             let taken_on_disk = candidate.on_disk_under(&self.project_directory).exists()
@@ -80,7 +82,9 @@ impl ProjectRepository {
                 import_settings,
             } => {
                 let path = match asset_path {
-                    Some(asset_path) => ProjectRelativeAssetPath::parse(&asset_path)?,
+                    Some(asset_path) => {
+                        ProjectRelativeAssetPath::parse_for_an_asset_put_there(&asset_path)?
+                    }
                     None => self.the_free_path_in_the_standard_folder_of_an_import(
                         staged_assets,
                         &source,
@@ -159,7 +163,7 @@ impl ProjectRepository {
             }
             ProjectAssetAction::RelocateAsset { asset, to_path } => {
                 let current = staged_asset(asset)?;
-                let to = ProjectRelativeAssetPath::parse(&to_path)?;
+                let to = ProjectRelativeAssetPath::parse_for_an_asset_put_there(&to_path)?;
                 Ok(self
                     .relocation(staged_assets, current, to)?
                     .map(StagedAssetChange::of))
@@ -238,7 +242,7 @@ impl ProjectRepository {
                 };
                 if recorded.content_sha256 == current.content_sha256 {
                     if waiting.removed_when_the_import_is_refused {
-                        let _ = std::fs::remove_file(&waiting.file);
+                        let _ = remove_a_file_once_no_program_holds_it(&waiting.file);
                     }
                     return Ok(None);
                 }
@@ -262,7 +266,7 @@ impl ProjectRepository {
             }
             ProjectAssetAction::CreateComp { path, display_name } => {
                 let display_name = refuse_a_display_name_that_shows_nothing(display_name)?;
-                let path = ProjectRelativeAssetPath::parse(&path)?;
+                let path = ProjectRelativeAssetPath::parse_for_an_asset_put_there(&path)?;
                 let the_comp = Uuid::new_v4();
                 let mut document = CompGraphDocument::from_value(serde_json::json!({
                     COMP_DOCUMENT_ASSET_KEY: the_comp,

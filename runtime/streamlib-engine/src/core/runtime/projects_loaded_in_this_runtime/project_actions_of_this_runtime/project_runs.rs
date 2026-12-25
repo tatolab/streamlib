@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 impl Runner {
     /// Read the request's project — its project file and each comp asset's graph document
@@ -389,7 +390,7 @@ impl Runner {
         project_directory: &Path,
         _comp_asset: Uuid,
     ) -> Option<ProjectActionQueued> {
-        let project_directory = std::fs::canonicalize(project_directory)
+        let project_directory = resolve_every_link_in(project_directory)
             .unwrap_or_else(|_| project_directory.to_path_buf());
         if !self.the_project_is_open_once_its_queued_actions_run(&project_directory) {
             return None;
@@ -410,12 +411,12 @@ impl Runner {
         &self,
         project_directory: &Path,
     ) -> Option<ProjectActionQueued> {
-        let project_directory = std::fs::canonicalize(project_directory)
+        let project_directory = resolve_every_link_in(project_directory)
             .unwrap_or_else(|_| project_directory.to_path_buf());
         let loaded = self.every_loaded_project().into_iter().find(|loaded| {
             let location = loaded.project_location();
             location.comp_asset == location.project
-                && std::fs::canonicalize(&location.project_directory)
+                && resolve_every_link_in(&location.project_directory)
                     .unwrap_or_else(|_| location.project_directory.clone())
                     == project_directory
         })?;
@@ -626,7 +627,7 @@ impl Runner {
         project_directory: &Path,
         action_id: Option<&str>,
     ) -> Option<TheProjectsLogEnteredForOneLoad> {
-        let project_directory = std::fs::canonicalize(project_directory).ok()?;
+        let project_directory = resolve_every_link_in(project_directory).ok()?;
         if why_a_directory_is_no_project(&project_directory).is_some() {
             return None;
         }

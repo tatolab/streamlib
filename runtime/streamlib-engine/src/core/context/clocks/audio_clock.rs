@@ -311,7 +311,7 @@ pub fn platform_audio_clock_for_one_stream() -> SharedAudioClock {
 mod tests {
     use super::{AudioClock, AudioClockConfig, AudioTickContext, SoftwareAudioClock};
     use crate::core::media_clock::MediaClock;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(unix, not(target_os = "macos")))]
     use crate::core::media_clock::clock_gettime_monotonic_ns;
     use parking_lot::Mutex;
     use std::sync::Arc;
@@ -349,7 +349,7 @@ mod tests {
     // Darwin's `CLOCK_MONOTONIC` advances across system sleep and the
     // `mach_absolute_time` domain `MediaClock` reads there does not, so the
     // kernel bracket only holds on the platforms whose two clocks are one clock.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(unix, not(target_os = "macos")))]
     fn assert_tick_timestamps_land_in_the_kernel_monotonic_domain(
         clock: &dyn AudioClock,
         clock_name: &str,
@@ -383,7 +383,7 @@ mod tests {
         );
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn software_audio_clock_ticks_land_in_the_kernel_monotonic_domain() {
         assert_tick_timestamps_land_in_the_kernel_monotonic_domain(

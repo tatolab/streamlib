@@ -3,7 +3,7 @@
 
 use super::*;
 
-fn read_one_request(parent_end: &mut UnixStream) -> serde_json::Value {
+fn read_one_request(parent_end: &mut NativeEscalateStream) -> serde_json::Value {
     let mut length = [0u8; 4];
     parent_end
         .read_exact(&mut length)
@@ -13,7 +13,7 @@ fn read_one_request(parent_end: &mut UnixStream) -> serde_json::Value {
     serde_json::from_slice(&request).expect("a JSON request")
 }
 
-fn answer(parent_end: &mut UnixStream, answer: &serde_json::Value) {
+fn answer(parent_end: &mut NativeEscalateStream, answer: &serde_json::Value) {
     let payload = serde_json::to_vec(answer).expect("an answer encodes");
     parent_end
         .write_all(&(payload.len() as u32).to_be_bytes())
@@ -23,7 +23,7 @@ fn answer(parent_end: &mut UnixStream, answer: &serde_json::Value) {
 
 #[test]
 fn an_ok_answer_comes_back_and_a_refusal_carries_the_parents_message() {
-    let (child_end, mut parent_end) = UnixStream::pair().expect("socketpair");
+    let (child_end, mut parent_end) = NativeEscalateStream::pair().expect("socketpair");
     let channel = HelperProcessNativeEscalateChannel::over(child_end);
     let parent = std::thread::spawn(move || {
         let request = read_one_request(&mut parent_end);
@@ -55,7 +55,7 @@ fn an_ok_answer_comes_back_and_a_refusal_carries_the_parents_message() {
 
 #[test]
 fn a_pass_list_is_never_sent() {
-    let (child_end, mut parent_end) = UnixStream::pair().expect("socketpair");
+    let (child_end, mut parent_end) = NativeEscalateStream::pair().expect("socketpair");
     let channel = HelperProcessNativeEscalateChannel::over(child_end);
     let refusal = channel
         .request_from_parent(serde_json::json!({"op": "declare_frame_program"}))
@@ -71,7 +71,7 @@ fn a_pass_list_is_never_sent() {
 
 #[test]
 fn a_closed_parent_breaks_the_channel_for_every_later_request() {
-    let (child_end, parent_end) = UnixStream::pair().expect("socketpair");
+    let (child_end, parent_end) = NativeEscalateStream::pair().expect("socketpair");
     let channel = HelperProcessNativeEscalateChannel::over(child_end);
     drop(parent_end);
     let first = channel

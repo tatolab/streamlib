@@ -110,6 +110,7 @@ class FrameParts:
     targets: ProgramTargets
     render: ProgramExport
     scene_linear: ProgramExport
+    video_mask: ProgramExport
     depth: ProgramExport
 
     def owners(self) -> "dict[str, str]":
@@ -304,7 +305,11 @@ def lay_out_the_frame(
         # picture drawn beside it.
         *([card_pass] if card_pass is not None else []),
         scene_linear_tone_map_pass(
-            kernels.scene_linear, tone_mapped, parts.scene_linear, targets[CARD_LIGHT] if card_pass is not None else None
+            kernels.scene_linear,
+            tone_mapped,
+            parts.scene_linear,
+            parts.video_mask,
+            targets[CARD_LIGHT] if card_pass is not None else None,
         ),
     ]
     drawn = {THE_FRAME}

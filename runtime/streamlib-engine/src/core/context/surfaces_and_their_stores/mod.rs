@@ -5,7 +5,7 @@
 //! resolved, converted and copied.
 
 pub(crate) mod rgba_or_bgra_image_frame_to_pooled_rgba_conversion_stage;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod rgba_or_bgra_image_frame_to_pooled_rgba_conversion_stage_tests;
 pub(crate) mod surface_backing_resolution;
 pub(crate) mod surface_check_out_lease_registry;

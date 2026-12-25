@@ -8,6 +8,7 @@
 use super::*;
 use streamlib_runtime_client_contract::local_api_wire_contract::ControlOperationRefusalCode;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 /// `write_project_file` writes a file of the project as one commit that `undo` reverses,
 /// `read_project_file` answers its bytes whole, and a path outside the project is refused.
@@ -106,7 +107,7 @@ async fn undo_and_add_dependency_answer_the_code_and_file_of_a_project_file_that
     let served = AssetToolsServedOverAProject::over_a_new_project().await;
     let project_file = served.project_directory().join("tatolab-project.json");
     std::fs::write(&project_file, b"not json").unwrap();
-    let project_file_as_the_runtime_resolves_it = std::fs::canonicalize(&project_file).unwrap();
+    let project_file_as_the_runtime_resolves_it = resolve_every_link_in(&project_file).unwrap();
     let source = served.a_file_outside_the_project("imported.zip", b"PK");
 
     for (tool_name, arguments) in [

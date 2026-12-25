@@ -5,10 +5,17 @@
 //! no signals: a child can be killed, and nothing gentler reaches one that has
 //! no console.
 
+mod job_objects_holding_child_processes;
+#[cfg(test)]
+mod tests;
+
+pub use job_objects_holding_child_processes::hold_the_child_and_what_it_starts_in_a_job_of_its_own;
+
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::os::windows::process::CommandExt as _;
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus};
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use windows_sys::Win32::Foundation::{
     ERROR_INVALID_PARAMETER, FILETIME, STATUS_CONTROL_C_EXIT, WAIT_OBJECT_0,
@@ -33,9 +40,9 @@ const EXIT_CODES_OF_UNHANDLED_EXCEPTIONS: std::ops::RangeInclusive<u32> = 0xC000
 const LONGEST_WINDOWS_PATH: usize = 32_768;
 
 /// Give the child its own process group, out of a terminal Ctrl-C's reach, and
-/// no console window. Its lifetime is not bound to this process's: a child
-/// outlives a runtime that is killed.
+/// no console window, and end it when this process ends, however that is.
 pub fn detach_child_from_the_terminal_and_bind_its_lifetime_to_ours(command: &mut Command) {
+    job_objects_holding_child_processes::bind_every_process_started_from_here_on_to_this_one();
     command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
 }
 
@@ -121,7 +128,7 @@ pub(crate) fn the_executable_of_the_process(process_id: u32) -> Option<PathBuf> 
         return None;
     }
     path.truncate(path_length as usize);
-    std::fs::canonicalize(std::ffi::OsString::from_wide(&path)).ok()
+    resolve_every_link_in(std::ffi::OsString::from_wide(&path)).ok()
 }
 
 /// Whether a running process has the id `process_id`.
@@ -143,13 +150,20 @@ pub(crate) fn signal_the_process(process_id: u32, signal: SignalToAChildProcess)
     }
 }
 
-/// Signal the process that leads the group. Processes it started itself are
-/// not reached.
+/// Kill the child that leads the group and every process it started, on
+/// [`SignalToAChildProcess::Kill`]; a gentler signal reaches none of them.
 pub(crate) fn signal_the_process_group(
     process_group_leader_id: u32,
     signal: SignalToAChildProcess,
 ) {
-    signal_the_process(process_group_leader_id, signal);
+    if signal == SignalToAChildProcess::Kill
+        && !job_objects_holding_child_processes::end_the_job_of_the_child(
+            process_group_leader_id,
+            EXIT_CODE_OF_A_KILLED_PROCESS,
+        )
+    {
+        signal_the_process(process_group_leader_id, signal);
+    }
 }
 
 /// The id a child's group must not have: a group is named by the process that

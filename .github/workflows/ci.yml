@@ -15,8 +15,9 @@ name: CI
 #                              doctests and test-root suites run off pull requests
 #   Compile (Windows)          every crate Windows is ready for compiles and is
 #                              lint-clean there, and the runtime's folders and
-#                              files are private to their user; skipped like the
-#                              unit tests
+#                              files are private to their user, and a running
+#                              runtime answers the command line; skipped like
+#                              the unit tests
 #   Integration test (Linux)   real projects on a real `tatolabd`: builds the
 #                              runtime binaries those tests drive (a test fixture,
 #                              never shipped), then the project package, wheel and
@@ -618,8 +619,31 @@ jobs:
           cargo test --locked -p streamlib-runtime-client-contract
           cargo test --locked -p streamlib-runtime-client-contract --features machine-directories-under-a-test-root
 
+      - name: The local API is served over a pipe
+        run: cargo test --locked -p streamlib-api-server --lib -- local_api_socket mcp_stdio_upgrade control_rest_adapter
+
+      # The test drives the command line beside the runtime cargo builds for it.
+      - name: A running runtime answers the command line and ends cleanly when Windows asks
+        run: |
+          features=tatolabd/machine-directories-under-a-test-root,tatolab-cli/machine-directories-under-a-test-root
+          cargo build --locked -p tatolabd -p tatolab-cli --features "$features"
+          cargo test --locked -p tatolabd -p tatolab-cli --features "$features" \
+            --test tatolabd_answers_the_command_line_on_windows
+
       - name: A GPU pool's claims are shared through a file mapping
         run: cargo test --locked -p streamlib-ipc-types
+
+      # The runner has no Vulkan driver, which the skipped tests need.
+      - name: Node processes start, answer over pipes, wake on messages and end with the runtime
+        run: |
+          cargo test --locked -p streamlib-engine --lib -- --skip gpu --skip frame_program_worker_tests \
+            child_process_lifetime subprocess_bridge node_interpreter_spawn_host \
+            core::execution:: timer_resolution_and_power_throttling iceoryx2::
+
+      - name: A node on every beat starts its runs near the beat
+        run: |
+          cargo test --locked -p streamlib-engine --lib -- --ignored --nocapture \
+            a_node_on_every_beat_starts_its_runs_near_the_beat
 
       - name: A project is read, written and linked to the core project
         run: cargo test --locked -p streamlib-project-repository
