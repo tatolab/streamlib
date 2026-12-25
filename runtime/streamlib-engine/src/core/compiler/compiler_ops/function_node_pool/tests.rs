@@ -676,19 +676,16 @@ fn a_class_node_read_through_a_gate_by_the_app_process_is_read_at_the_pool_and_h
     assert_eq!(read_at.node_run_id(), &pool);
 }
 
-/// A picture handed on into the app process is carried by a pool of its own, which looks for one
-/// every 10 ms, and an LFO's number by the pool that runs once on each tick of the beat; `graph`
-/// renders both.
-///
-/// Fail-without-fix: carry both in the pool on the beat, and a camera off the beat loses each
-/// picture that comes between two ticks.
-#[test]
-fn a_picture_handed_on_and_a_number_computed_go_through_a_pool_each() {
+/// A project whose gate hands a picture to one reader and whose LFO hands a number to another,
+/// each in the app process, so each link is carried through a pool of its own: the gate, the LFO
+/// and the two links.
+pub(super) fn a_graph_carrying_a_picture_and_a_number_through_a_pool_each()
+-> (Graph, [NodeRunId; 2], [LinkUniqueId; 2]) {
     let mut picture_gate = a_gate_type();
     picture_gate.inputs[0].pin_declaration = Some(PinDeclaration::exactly(PinType::Texture {
         pixel_formats: Vec::new(),
     }));
-    let graph = a_graph_resolving_these_function_node_types([
+    let mut graph = a_graph_resolving_these_function_node_types([
         picture_gate,
         a_function_node_type("test_ops:lfo", &[], &["result"]),
     ]);
@@ -704,7 +701,6 @@ fn a_picture_handed_on_and_a_number_computed_go_through_a_pool_each() {
             })),
         )
         .unwrap();
-    let mut graph = graph;
     let gate = add_a_node(&mut graph, "test_ops:gate", JsonValue::Null);
     let lfo = add_a_node(&mut graph, "test_ops:lfo", JsonValue::Null);
     let reads_the_picture = a_reader_in_the_app_process(&mut graph);
@@ -714,10 +710,28 @@ fn a_picture_handed_on_and_a_number_computed_go_through_a_pool_each() {
 
     carry_each_island_its_reader_cannot_evaluate_through_the_function_node_pool(
         &mut graph,
-        &mut vec![gate, lfo, reads_the_picture, reads_the_number],
+        &mut vec![
+            gate.clone(),
+            lfo.clone(),
+            reads_the_picture,
+            reads_the_number,
+        ],
         &mut vec![picture.clone(), number.clone()],
     )
     .unwrap();
+    (graph, [gate, lfo], [picture, number])
+}
+
+/// A picture handed on into the app process is carried by a pool of its own, which looks for one
+/// every 10 ms, and an LFO's number by the pool that runs once on each tick of the beat; `graph`
+/// renders both.
+///
+/// Fail-without-fix: carry both in the pool on the beat, and a camera off the beat loses each
+/// picture that comes between two ticks.
+#[test]
+fn a_picture_handed_on_and_a_number_computed_go_through_a_pool_each() {
+    let (graph, _, [picture, number]) =
+        a_graph_carrying_a_picture_and_a_number_through_a_pool_each();
 
     let carried = the_links_carried_through_the_function_node_pool_of(&graph);
     let how_the_pool_carrying_runs = |link_id: &LinkUniqueId| {

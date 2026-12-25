@@ -84,10 +84,26 @@ fn a_run_goes_on_without_an_answer_after_part_of_a_tick() {
     assert!(waiting_since.elapsed() >= part_of_a_tick - Duration::from_millis(1));
 }
 
+/// On a beat of one tick a minute, a stalled LFO still lets the node go on, and be stopped, soon.
+///
+/// Fail-without-fix: wait half a tick, and this waits 30 seconds.
+#[test]
+fn a_run_on_a_slow_beat_waits_no_longer_than_the_longest_wait() {
+    let (host, link) = a_node_waiting_on_an_lfo();
+    write_the_answer_for(&link, 9);
+    let waiting_since = Instant::now();
+
+    tick_once_the_links_waited_on_brought_it(&host, the_run_on_tick(10), 60_000_000_000);
+
+    let waited = waiting_since.elapsed();
+    assert!(waited >= LONGEST_WAIT, "{waited:?}");
+    assert!(waited < Duration::from_secs(10), "{waited:?}");
+}
+
 /// A link that never brought a tick, or none for longer than a silent one is waited on, holds no
 /// run.
 ///
-/// Fail-without-fix: wait on every link told, and this waits its whole minute.
+/// Fail-without-fix: wait on every link told, and each run waits the longest wait.
 #[test]
 fn a_run_waits_on_no_silent_link() {
     let (host, link) = a_node_waiting_on_an_lfo();
@@ -98,7 +114,7 @@ fn a_run_waits_on_no_silent_link() {
     write_the_answer_for(&link, 10);
     tick_once_the_links_waited_on_brought_it(&host, the_run_on_tick(100), a_long_period_ns);
 
-    assert!(waiting_since.elapsed() < Duration::from_secs(30));
+    assert!(waiting_since.elapsed() < LONGEST_WAIT);
 }
 
 /// A node no function node feeds runs at once, reading as it always did.

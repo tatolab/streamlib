@@ -16,11 +16,15 @@ use super::reactive_runs_on_the_beat::the_oldest_live_beat_tick;
 /// longer than one takes, and short enough that a stalled one never costs the node its tick.
 const PART_OF_A_TICK_WAITED_AT_MOST: i64 = 2;
 
+/// The longest a run waits for its function nodes however long a tick of the beat is, since the
+/// node takes no command to stop meanwhile.
+const LONGEST_WAIT: Duration = Duration::from_millis(250);
+
 /// How long one look at the links is from the next.
 const BETWEEN_TWO_LOOKS_AT_THE_LINKS: Duration = Duration::from_micros(100);
 
 /// `tick`, a run's on a beat of ticks `beat_period_ns` apart, once every live one of the links
-/// `host` was told its node waits on brought it, or a part of a tick later; the run's `newest`
+/// `host` was told its node waits on brought it, or a part of a tick later, at most [`LONGEST_WAIT`]; the run's `newest`
 /// reads then take no message of a later tick. A link that brought nothing for a few ticks is
 /// not waited on, and a node told no link runs at once.
 pub(crate) fn tick_once_the_links_waited_on_brought_it(
@@ -39,7 +43,8 @@ pub(crate) fn tick_once_the_links_waited_on_brought_it(
     };
     let longest_wait = Duration::from_nanos(
         u64::try_from(beat_period_ns / PART_OF_A_TICK_WAITED_AT_MOST).unwrap_or(0),
-    );
+    )
+    .min(LONGEST_WAIT);
     let waiting_since = Instant::now();
     while mailboxes
         .beat_ticks_the_live_links_brought_among(&link_ids, the_oldest_live_beat_tick(tick.index))

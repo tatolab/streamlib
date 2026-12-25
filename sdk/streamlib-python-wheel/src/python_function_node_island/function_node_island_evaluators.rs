@@ -40,9 +40,13 @@ impl FunctionNodeIslandEvaluatedAtEachRead for FunctionNodeIslandEvaluatedInThis
         let mut evaluation = self.evaluation.lock();
         let now_ns = (self.project_clock_now_ns)();
         let evaluated_at_ns = helper_project_time_ns_of_the_tick_in_progress().unwrap_or(now_ns);
-        if evaluation.last_evaluated_at_ns != Some(now_ns) {
+        let this_moment = MomentOfAnIslandEvaluation {
+            read_at_ns: now_ns,
+            evaluated_at_ns,
+        };
+        if evaluation.last_evaluated != Some(this_moment) {
             evaluation.evaluate_every_node_at(evaluated_at_ns)?;
-            evaluation.last_evaluated_at_ns = Some(now_ns);
+            evaluation.last_evaluated = Some(this_moment);
         }
         let island_output_node =
             &evaluation.function_nodes_each_after_what_it_reads[self.island_output_node_index];
@@ -323,7 +327,7 @@ impl FunctionNodeIslandEvaluatedInThisHelper {
             reader_input_ports_its_links_from_outside_it_arrive_at,
             evaluation: Mutex::new(FunctionNodeIslandEvaluation {
                 function_nodes_each_after_what_it_reads,
-                last_evaluated_at_ns: None,
+                last_evaluated: None,
                 message_handed_on_since_the_last_evaluation: false,
                 read_the_newest_message_at,
                 values_last_read_off_links_from_outside_islands,
