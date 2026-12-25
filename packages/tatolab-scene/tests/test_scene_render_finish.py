@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy
+import pytest
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import (
     PassListStandIn,
@@ -24,7 +25,7 @@ from scene_render_stand_ins import (
     the_room,
 )
 from test_scene_render_occlusion import a_perspective_view
-from tatolab.scene import SceneState, scene_render_finish
+from tatolab.scene import SceneState, scene_render_finish, scene_render_motion
 from tatolab.scene.scene_render_finish import (
     ANTI_ALIASING_PUSH_CONSTANT_FORMAT,
     BLOOM_HERE_BINDING,
@@ -340,3 +341,16 @@ def test_a_frame_whose_bloom_cannot_be_planned_leaves_the_next_reading_the_last_
         monkeypatch.setattr(scene_render_finish.PictureFinish, "bloom_passes", refused_once)
 
     assert_the_last_drawn_is_read(a_frame_refused_once(tmp_path, monkeypatch, refuse))
+
+
+def test_a_cut_never_drawn_leaves_the_next_reading_the_last_one_drawn(tmp_path: Path, monkeypatch: Any):
+    each_frame, ctx = finished_render(tmp_path)
+    each_frame(ctx)
+    each_frame(ctx)
+    ctx.gpu_limited_access.refusing = "past the budget"
+    with monkeypatch.context() as patched, pytest.raises(FrameDroppedStandIn):
+        patched.setattr(scene_render_motion, "is_a_cut", lambda *measured: True)
+        each_frame(ctx)
+    ctx.gpu_limited_access.refusing = None
+    each_frame(ctx)
+    assert_the_last_drawn_is_read(kernel_labeled(ctx, "scene-render-anti-aliasing").draws)

@@ -408,11 +408,9 @@ class Shadows:
         """Lay out the shadows of `textures`' lights and of its dome's suns, to be drawn by the
         next frame's `pass_if_stale`, and hand back what the color pass binds for them. A GPU
         refusing the atlas lights the scene without shadows, warning once. While `casting` is off
-        none casts one, and the atlas is let go of."""
+        none casts one, and `taken_up` lets go of the atlas."""
         suns = self._suns.in_the_stage(textures)
         views = shadow_views_of(textures, suns, casting=self.casting)
-        if not self.casting:
-            self._let_go_of_the_atlas()
         if views.tiles and self._atlas is None:
             try:
                 self._depth_attachment = gpu.acquire_texture(
@@ -433,7 +431,8 @@ class Shadows:
                     self._warned = True
                     log.warning(f"Scene Render lights its scene without shadows: {refusal}")
                 views = shadow_views_of(textures, suns, casting=False)
-        if self._atlas is None and self._nothing_cast is None:
+        read_from_the_atlas = self.casting and self._atlas is not None
+        if not read_from_the_atlas and self._nothing_cast is None:
             # Never read: every light's entry says it casts no shadow.
             self._nothing_cast = gpu.acquire_texture(
                 1, 1, SHADOW_ATLAS_FORMAT, DRAWN_AND_READ_USAGE, stays_in_the_node=True
@@ -456,11 +455,22 @@ class Shadows:
         else:
             self._views_filled_through.fill(gpu, self._views, views.texels.tobytes(), numpy.float32)
         self.tiles, self.stale = views.tiles, views.tiles > 0
-        self._casting_as_taken_up = self.casting
         return {
             SHADOW_VIEWS_BINDING: self._views,
-            SHADOW_ATLAS_BINDING: self._atlas if self._atlas is not None else self._nothing_cast,
+            SHADOW_ATLAS_BINDING: self._atlas if read_from_the_atlas else self._nothing_cast,
         }
+
+    def taken_up(self) -> None:
+        """The color pass binds what `take_up` handed back from now on, so an atlas no longer read
+        is let go of."""
+        self._casting_as_taken_up = self.casting
+        if not self.casting:
+            self._let_go_of_the_atlas()
+
+    def left_as_taken_up(self) -> None:
+        """What `casting` was turned to was refused for the drawing drawn: it is not tried again
+        until it is turned once more, or another drawing is taken up."""
+        self._casting_as_taken_up = self.casting
 
     def pass_while_stale(self, draw_arguments: "dict[str, Any]", constants: Any) -> "list[FramePass]":
         """The shadow pass drawing every tile of the drawing taken up last, run while the flag

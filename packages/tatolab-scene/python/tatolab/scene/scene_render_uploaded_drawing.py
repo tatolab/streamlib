@@ -10,6 +10,8 @@ from typing import Any, Callable
 
 import numpy
 
+from tatolab.sdk import log
+
 from . import _native
 from .scene_render_images import CLAMPED_IMAGES_BINDING, IMAGES_BINDING, ImageKernels, UploadedImages
 from .scene_render_see_through import corners_in_order, see_through_farthest_first
@@ -35,6 +37,7 @@ class UploadedDrawing:
     def __init__(self, image_kernels: ImageKernels) -> None:
         self._images = UploadedImages(image_kernels)
         self._held: "dict[str, Any]" = {}
+        self._warned_of_the_records_before = False
         # What each held texture or buffer was last written with: its bytes, or a generation.
         self._written: "dict[str, Any]" = {}
         # The pixel buffers each float texture is filled through, by its name.
@@ -145,17 +148,24 @@ class UploadedDrawing:
     def records_before(self, gpu: Any) -> "tuple[Any, bool]":
         """A texture as large as the records' for a draw to bind beside them, and whether it holds
         the records the last frame drawn read: it does where they are of the same meshes and hold
-        other values, which the motion is measured from, and is not to be read otherwise."""
+        other values, which the motion is measured from, and is not to be read otherwise. Where the
+        GPU refuses it, warned about once, what moves is taken as still."""
         assert self._records_now is not None, "a drawing is uploaded before a frame of it is laid out"
         (laid_out_as, texels), before = self._records_now, self._records_drawn
         changed = before is not None and before[0] == laid_out_as and before[1] != texels
         records, held = self._held["records"], self._held.get(RECORDS_BEFORE)
-        if changed:
-            assert before is not None
-            return self._float_texture(gpu, RECORDS_BEFORE, before[1], records.height), True
-        if held is not None and (held.width, held.height) == (records.width, records.height):
+        if not changed and held is not None and (held.width, held.height) == (records.width, records.height):
             return held, False
-        return self._float_texture(gpu, RECORDS_BEFORE, texels, records.height), False
+        holding = before[1] if changed and before is not None else texels
+        try:
+            filled = self._float_texture(gpu, RECORDS_BEFORE, holding, records.height)
+        except RuntimeError as refusal:
+            if not self._warned_of_the_records_before:
+                self._warned_of_the_records_before = True
+                log.warning(f"Scene Render cannot measure how what it draws moves: {refusal}")
+            return records, False
+        self._warned_of_the_records_before = False
+        return filled, changed
 
     def drawn(self) -> None:
         """A frame of the drawing uploaded last was drawn: the next one's motion is measured from
