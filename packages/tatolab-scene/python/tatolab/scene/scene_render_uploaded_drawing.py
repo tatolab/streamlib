@@ -18,6 +18,9 @@ from .scene_render_texels_copied_in_on_the_gpu import COPIED_INTO_AND_SAMPLED_US
 #: The records texture: four floats a texel.
 DATA_TEXTURE_FORMAT = "rgba32_float"
 
+#: The name the records the last frame drawn read are held under.
+RECORDS_BEFORE = "records before"
+
 #: The index buffers a drawing is drawn through: the render's, and the editor view's, which
 #: its pick pass draws through too.
 INDEX_BUFFERS = ("indices", "editor indices")
@@ -36,6 +39,10 @@ class UploadedDrawing:
         self._written: "dict[str, Any]" = {}
         # The pixel buffers each float texture is filled through, by its name.
         self._filled_through: "dict[str, TexelsCopiedInOnTheGpu]" = {}
+        # What the records are of, and their bytes, as uploaded last and as the last frame drawn
+        # read them.
+        self._records_now: "tuple[Any, bytes] | None" = None
+        self._records_drawn: "tuple[Any, bytes] | None" = None
         # Whether what the draws were handed by the last upload that returned may since have
         # been written over or let go, so the drawing must be uploaded again before it is drawn.
         self.must_be_uploaded_again = False
@@ -135,6 +142,26 @@ class UploadedDrawing:
             self._write(name, order, lambda: held.write(corners_in_order(corners, order)))
         return held
 
+    def records_before(self, gpu: Any) -> "tuple[Any, bool]":
+        """A texture as large as the records' for a draw to bind beside them, and whether it holds
+        the records the last frame drawn read: it does where they are of the same meshes and hold
+        other values, which the motion is measured from, and is not to be read otherwise."""
+        assert self._records_now is not None, "a drawing is uploaded before a frame of it is laid out"
+        (laid_out_as, texels), before = self._records_now, self._records_drawn
+        changed = before is not None and before[0] == laid_out_as and before[1] != texels
+        records, held = self._held["records"], self._held.get(RECORDS_BEFORE)
+        if changed:
+            assert before is not None
+            return self._float_texture(gpu, RECORDS_BEFORE, before[1], records.height), True
+        if held is not None and (held.width, held.height) == (records.width, records.height):
+            return held, False
+        return self._float_texture(gpu, RECORDS_BEFORE, texels, records.height), False
+
+    def drawn(self) -> None:
+        """A frame of the drawing uploaded last was drawn: the next one's motion is measured from
+        its records."""
+        self._records_drawn = self._records_now
+
     def upload(self, gpu: Any, textures: Any) -> "dict[str, Any]":
         """`textures` uploaded, as the arguments every draw of it takes but the index buffer,
         which each view takes from `index_buffer_for`."""
@@ -158,9 +185,15 @@ class UploadedDrawing:
             if name in self._written and self._held[name].byte_size == corners * 4:
                 continue
             self._buffer(gpu, name, corners * 4, [], lambda: corners_in_order(corners, []), "index")
-        records = self._float_texture(gpu, "records", textures.records, textures.record_rows)
+        record_texels = textures.records
+        records = self._float_texture(gpu, "records", record_texels, textures.record_rows)
         images = self._images.array(gpu, textures)
         deformations = self._deformations(gpu, textures)
+        # A record is of the same mesh as before while the corners and what deforms them are.
+        self._records_now = (
+            (textures.vertices_generation, textures.deformations_generation, textures.record_rows, corners),
+            record_texels,
+        )
         self.must_be_uploaded_again = False
         return {
             "bindings": {

@@ -23,7 +23,7 @@ from tatolab.sdk import (
     TexturePixelFormats,
 )
 
-from .scene_render_card_slots import CARD_IMAGE_SLOTS, card_binding_names, pack_card_slots
+from .scene_render_card_slots import CARD_IMAGE_SLOTS, MOST_CARDS_MAPPED, card_binding_names, pack_card_slots
 from .scene_render_frame_passes import CARD_LANDING_COPY
 from .scene_render_frame_program import Choice, FrameCopy, ProgramImport
 
@@ -463,6 +463,29 @@ class CardImages:
                 )
                 bound[name] = Choice(candidates, chosen)
         return bound
+
+
+def cards_not_drawn(card_paths: "list[str]", elements: "list[Any]") -> "list[str]":
+    """Why each element of `cards` that names a prim, `elements`, is drawn nowhere, where it is:
+    `card_paths` are the camera cards and backgrounds of the scene."""
+    warnings = []
+    for index, element in enumerate(elements):
+        if not element.prim:
+            # Just added, its card not named yet.
+            continue
+        if index >= CARD_IMAGE_SLOTS:
+            warnings.append(f"Scene Render draws the first {CARD_IMAGE_SLOTS} elements of `cards`, not {element.prim!r}")
+        elif element.prim not in card_paths:
+            warnings.append(
+                f"Scene Render's `cards` names {element.prim!r}, which is no camera card or "
+                "camera background of its scene"
+            )
+        elif card_paths.index(element.prim) >= MOST_CARDS_MAPPED:
+            warnings.append(
+                f"Scene Render draws the first {MOST_CARDS_MAPPED} camera cards and "
+                f"backgrounds of its scene, not {element.prim!r}"
+            )
+    return warnings
 
 
 def card_slots_of(card_paths: "list[str]", elements: "list[Any]", has_video: "Callable[[int], bool]") -> "tuple[int, int]":
