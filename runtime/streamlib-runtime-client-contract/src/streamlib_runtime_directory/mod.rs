@@ -21,6 +21,8 @@ use crate::owner_only_directory::create_an_owner_only_directory_and_its_missing_
 
 #[cfg(unix)]
 mod unix_placement;
+#[cfg(windows)]
+mod windows_short_spelling_of_a_long_domain_root;
 
 /// The shared temporary directory the per-user fallback folder is created in.
 #[cfg(unix)]
@@ -181,9 +183,17 @@ impl StreamlibRuntimeDirectory {
     fn inside_this_users_tatolab_folder() -> Result<Self, StreamlibRuntimeDirectoryRefusal> {
         let tatolab_folder =
             crate::windows_local_application_data_folder::this_users_local_tatolab_folder()?;
-        Ok(Self::with_its_iceoryx2_domain_inside(
+        let directory = Self::with_its_iceoryx2_domain_inside(
             tatolab_folder.join(RUNTIME_FOLDER_INSIDE_THE_WINDOWS_TATOLAB_FOLDER),
-        ))
+        );
+        Ok(StreamlibRuntimeDirectory {
+            iceoryx2_domain_root:
+                windows_short_spelling_of_a_long_domain_root::spelled_within_the_budget(
+                    directory.iceoryx2_domain_root,
+                    engine_owned_iceoryx2_prefix_for_this_user().len(),
+                ),
+            path: directory.path,
+        })
     }
 
     fn create_owner_only(&self) -> Result<(), StreamlibRuntimeDirectoryRefusal> {
