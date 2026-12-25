@@ -3,7 +3,7 @@
 
 """Core Nodes' `Motion Blur` on `tatolabd`: two bright squares moving right are blurred on the GPU
 and read back. Each smears by half its motion at 180 degrees, evenly both ways and with its light
-kept, what a mask covers stays sharp, and with no motion or a shut shutter the picture comes back bit
+kept, what a mask covers stays sharp, a slow post before a fast bar keeps its own smear, and with no motion or a shut shutter the picture comes back bit
 for bit."""
 
 import json
@@ -27,8 +27,8 @@ MOTION_BLUR = "imports/core-nodes/core_nodes.motion_blur:MotionBlur"
 PROJECT_LOAD_TIMEOUT_SECONDS = 900.0
 PICTURES_READ_TIMEOUT_SECONDS = 180.0
 
-#: Each blur's shutter angle, the source output it blurs and what goes with it, by the marker its
-#: picture is reported under.
+#: Each blur's shutter angle, the output of its source it blurs and what goes with it, by the marker
+#: its picture is reported under.
 BLURS = {
     "BLURRED_LIGHT": (180.0, "light", ("motion", "depth")),
     "BLURRED_WITHOUT_DEPTH": (180.0, "light", ("motion",)),
@@ -37,12 +37,14 @@ BLURS = {
     "SHUT_LIGHT": (0.0, "light", ("motion", "depth")),
     "SHUT_SRGB": (0.0, "srgb", ("motion", "depth")),
     "NO_MOTION_LIGHT": (180.0, "light", ()),
+    "POSTS_BEFORE_A_BAR": (180.0, "light", ("motion", "depth")),
 }
 
 
 def the_comp() -> "dict[str, Any]":
     source = a_node("squares", "nodes.motion_blur_probe_nodes:TwoMovingSquares")
-    nodes, links = [source], []
+    posts = a_node("posts", "nodes.motion_blur_probe_nodes:SlowPostsBeforeAFastBar")
+    nodes, links = [source, posts], []
 
     def link(from_node: "dict[str, Any]", from_port: str, to_node: "dict[str, Any]", to_port: str) -> None:
         links.append(
@@ -56,9 +58,10 @@ def the_comp() -> "dict[str, Any]":
         blur = a_node(marker.lower(), MOTION_BLUR, {"shutter_angle": shutter_angle})
         report = a_node(f"{marker.lower()}_report", "nodes.motion_blur_probe_nodes:ReportsPixels", {"marker": marker})
         nodes += [blur, report]
-        link(source, blurred_output, blur, "picture")
+        blurred = posts if marker == "POSTS_BEFORE_A_BAR" else source
+        link(blurred, blurred_output, blur, "picture")
         for companion in companions:
-            link(source, companion, blur, companion)
+            link(blurred, companion, blur, companion)
         link(blur, "blurred", report, "picture")
     return {"asset": str(uuid.uuid4()), "display_name": "Main", "nodes": nodes, "links": links}
 
@@ -85,8 +88,9 @@ def test_moving_squares_smear_by_the_shutter_but_for_what_a_mask_covers_and_a_sh
     start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]", tmp_path: Path
 ):
     """Fail-without-fix: a gather off by a tile or with a sign turned over smears to one side or not
-    at all, a mask that is not read smears both squares, and a picture taken through light and back
-    with the shutter shut may round off its levels."""
+    at all, a mask that is not read smears both squares, a gather that takes the nearer of two
+    samples for the farther smears a post as far as the bar behind it, and a picture taken through
+    light and back with the shutter shut may round off its levels."""
     tatolabd = start_tatolabd_running_project(write_the_project(tmp_path / "two-squares-blurred"))
     ended_load = tatolabd.project_runs[-1].action_once_ended(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
     assert ended_load["state"] == "done", ended_load
@@ -126,3 +130,13 @@ def test_moving_squares_smear_by_the_shutter_but_for_what_a_mask_covers_and_a_sh
     in_light = across_the_square_at("BLURRED_LIGHT", probes.LEFT_SQUARE_LEFT) / probes.SQUARE_LIGHT
     assert smeared_srgb[12 - 2] > in_light[12 - 2], "blurred in light, an edge is brighter once encoded"
     assert reported["BLURRED_SRGB"]["format"] == "rgba8_unorm" and reported["BLURRED_LIGHT"]["format"] == "rgba16_float"
+
+    posts = picture["POSTS_BEFORE_A_BAR"]
+    posts_reach = int(probes.POSTS_MOVED / 4)
+    around_the_posts = numpy.ones(posts.shape[:2], dtype=bool)
+    for rows, columns in probes.POSTS:
+        around_the_posts[rows, columns.start - posts_reach - 1 : columns.stop + posts_reach + 1] = False
+    assert posts[around_the_posts, 0].max() == 0.0, "a post smears no farther than its own motion"
+    drawn = probes.the_posts_light().astype(numpy.float64)
+    for color in (0, 2):
+        assert posts[..., color].sum() == pytest.approx(drawn[..., color].sum(), rel=0.01), "each keeps its light"
