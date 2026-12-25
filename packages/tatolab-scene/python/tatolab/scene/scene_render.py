@@ -197,6 +197,16 @@ def SceneRender(
             Label("Reflections"),
         ]
     ] = Input(True),
+    shadows: Input[
+        Annotated[
+            bool, FinishOff(False),
+            Description(
+                "Let the lights cast shadows, those of camera cards included; off, every light "
+                "lights through what stands in its way."
+            ),
+            Label("Shadows"),
+        ]
+    ] = Input(True),
     anti_aliasing: Input[
         Annotated[
             bool, FinishOff(False),
@@ -448,7 +458,7 @@ def SceneRender(
         }
     )
     tone_map_kernel = create_tone_map_kernel(ctx.gpu_full_access, RENDER_TEXTURE_FORMAT)
-    shadows = Shadows(
+    scene_shadows = Shadows(
         ctx.gpu_full_access.create_graphics_kernel(
             color_attachment_formats=[SHADOW_ATLAS_FORMAT],
             fragment_source=SCENE_RENDER_SHADOW_FRAGMENT_SLANG,
@@ -493,7 +503,7 @@ def SceneRender(
     frame_program = SceneFrameProgram("scene render")
     frame_kernels = FrameKernels(color_kernel, depth_kernel, tone_map_kernel, scene_linear_kernel)
     frame_parts = FrameParts(
-        shadows, card_shadows, occlusion, scene_reflections, finish, wrap, materialx, instanced_copies, cards_through_the_view,
+        scene_shadows, card_shadows, occlusion, scene_reflections, finish, wrap, materialx, instanced_copies, cards_through_the_view,
         environment_light, frame_targets, ProgramExport(render_ring), ProgramExport(scene_linear_ring),
         ProgramExport(video_mask_ring), ProgramExport(depth_ring),
     )
@@ -549,7 +559,7 @@ def SceneRender(
                 uploaded_drawing = uploaded.upload(ctx.gpu_limited_access, textures)
                 # Its views are written only once their texture is in hand, so a refusal leaves
                 # the last drawing's in place.
-                shadowed_by = card_shadows.take_up(ctx.gpu_limited_access, textures, shadows)
+                shadowed_by = card_shadows.take_up(ctx.gpu_limited_access, textures, scene_shadows)
                 area_lit_by = area_light_table.binding(ctx.gpu_limited_access)
             except Exception:
                 # The upload may have written part of the new drawing over what the last one
@@ -832,7 +842,10 @@ def SceneRender(
                 "`scene`"
             )
             return False
-        if newest != refused and (opened is None or newest != opened.state or uploaded.must_be_uploaded_again):
+        scene_shadows.casting = shadows.get()
+        if newest != refused and (
+            opened is None or newest != opened.state or uploaded.must_be_uploaded_again or scene_shadows.must_be_taken_up_again
+        ):
             try:
                 with timed(ctx, "take_up"):
                     take_up(ctx, newest)
@@ -868,10 +881,10 @@ def SceneRender(
         with timed(ctx, "cards"):
             take_up_the_cards(ctx)
         with timed(ctx, "view and index buffer"):
-            placed = instanced_copies.take_up(gpu, drawing_textures, opened.state.added, newest.copies, shadows.tiles)
-            if placed and shadows.tiles:
+            placed = instanced_copies.take_up(gpu, drawing_textures, opened.state.added, newest.copies, scene_shadows.tiles)
+            if placed and scene_shadows.tiles:
                 # The copies cast their shadows where they are now.
-                shadows.stale = True
+                scene_shadows.stale = True
             # Every draw of the scene reads its instance's row after its corners.
             drawn_this_frame["vertex_buffers"] = [*drawn_from["vertex_buffers"], instanced_copies.instances_buffer]
             camera_world = played_camera.camera_world_for_this_frame(
@@ -934,7 +947,7 @@ def SceneRender(
                 ctx.report_ready()
         passes_drawn = passes_drawn_of_a_frame(ran, opened_at, frame_program.epoch, frame_program.value_bytes)
         card_images.landed(frame_program.surface_id_read_by)
-        shadows.drawn()
+        scene_shadows.drawn()
         finish.drawn(drawn_with, extent)
         if SceneReflections.PART in drawn_with:
             scene_reflections.drawn()
