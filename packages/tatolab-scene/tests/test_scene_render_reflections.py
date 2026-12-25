@@ -101,7 +101,7 @@ def test_each_frame_traces_from_its_depth_and_normals_and_the_light_kept_from_th
     each_frame(ctx)
     color_kernel, depth_kernel = ctx.gpu_full_access.kernels[:2]
 
-    nearness, normals = depth_kernel.draws[-1]["color_targets"]
+    nearness, normals, _ = depth_kernel.draws[-1]["color_targets"]
     (trace,) = kernel_labeled(ctx, TRACE).draws
     kept = trace["bindings"][REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING]
     assert trace["bindings"][REFLECTIONS_NEARNESS_BINDING] is nearness

@@ -535,7 +535,7 @@ fn test_ring_texture_lifecycle() {
 #[test]
 fn every_dma_buf_render_target_of_a_held_pool_reads_back_on_a_consumer_as_the_exporter_wrote_it() {
     use crate::vulkan::rhi::device::drm_modifier_probe::fourcc;
-    use crate::vulkan::rhi::opaque_fd_consumer_readback_test_fixture::{
+    use crate::vulkan::rhi::opaque_handle_consumer_readback_test_fixture::{
         ReadbackSharedWithConsumer, submit_one_shot_commands_and_wait, whole_color_image_barrier,
     };
     use streamlib_consumer_rhi::{ConsumerVulkanDevice, ConsumerVulkanTexture};

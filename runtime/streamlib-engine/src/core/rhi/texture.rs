@@ -39,10 +39,6 @@ pub enum NativeTextureHandle {
     /// and never `dup(2)` first expecting someone else to close the
     /// original.
     DmaBuf { fd: i32 },
-
-    /// Windows: DXGI shared handle for cross-process GPU memory sharing.
-    /// Import via `ID3D11Device1::OpenSharedResource1` or similar.
-    DxgiSharedHandle { handle: u64 },
 }
 
 /// Descriptor for creating a texture.
@@ -289,11 +285,7 @@ impl<'a> TextureDescriptor<'a> {
 /// Holds the platform-specific Arc the engine RHI and surface adapters
 /// need (the raw `VkImage` and its allocation).
 pub(crate) struct TextureInner {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) inner: Arc<crate::vulkan::rhi::HostVulkanTexture>,
-
-    #[cfg(target_os = "windows")]
-    pub(crate) inner: Arc<crate::windows::rhi::DX12Texture>,
 }
 
 impl TextureInner {
@@ -314,47 +306,35 @@ impl TextureInner {
 
     /// How many mip levels the texture has.
     pub(crate) fn mip_level_count(&self) -> u32 {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        return self.inner.mip_level_count();
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        1
+        self.inner.mip_level_count()
     }
 
     /// Whether the texture is flat or a cube of six faces.
     pub(crate) fn shape(&self) -> TextureShape {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        return self.inner.shape();
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        TextureShape::Flat
+        self.inner.shape()
     }
 
     /// Whether a recorded copy may read this texture (Vulkan:
     /// TRANSFER_SRC usage; the non-Vulkan backends do not usage-gate
     /// copies).
     pub(crate) fn supports_transfer_read(&self) -> bool {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        return self.inner.supports_transfer_read();
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        true
+        self.inner.supports_transfer_read()
     }
 
     /// Whether the texture was created for at least `usage`, every usage
     /// it names.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn was_created_for(&self, usage: TextureUsages) -> bool {
         self.inner.was_created_for(usage)
     }
 
     /// Whether a kernel may bind this texture as a sampled image (Vulkan:
     /// SAMPLED usage).
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn supports_sampled_read(&self) -> bool {
         self.inner.supports_sampled_read()
     }
 
     /// Whether a compute kernel may write this texture as a storage image
     /// (Vulkan: STORAGE usage).
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn supports_storage_write(&self) -> bool {
         self.inner.supports_storage_write()
     }
@@ -363,10 +343,7 @@ impl TextureInner {
     /// TRANSFER_DST usage; the non-Vulkan backends do not usage-gate
     /// copies).
     pub(crate) fn supports_transfer_write(&self) -> bool {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        return self.inner.supports_transfer_write();
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        true
+        self.inner.supports_transfer_write()
     }
 }
 
@@ -394,8 +371,7 @@ pub struct Texture {
 }
 
 // SAFETY: `handle` points at an `Arc<TextureInner>` whose interior is
-// Send+Sync (platform-specific texture types — `HostVulkanTexture`,
-// `DX12Texture` — are themselves Send+Sync).
+// Send+Sync, as `HostVulkanTexture` is.
 unsafe impl Send for Texture {}
 unsafe impl Sync for Texture {}
 
@@ -486,7 +462,6 @@ impl Texture {
     /// Whether the texture was created for at least `usage`, every usage
     /// it names. Engine-internal: reads the host's `TextureInner` directly,
     /// which panics for a cdylib caller.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn was_created_for(&self, usage: TextureUsages) -> bool {
         self.host_inner().was_created_for(usage)
     }
@@ -494,7 +469,6 @@ impl Texture {
     /// Whether a kernel may bind this texture as a sampled image (Vulkan:
     /// SAMPLED usage). Engine-internal: reads the host's `TextureInner`
     /// directly, which panics for a cdylib caller.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn supports_sampled_read(&self) -> bool {
         self.host_inner().supports_sampled_read()
     }
@@ -502,7 +476,6 @@ impl Texture {
     /// Whether a compute kernel may write this texture as a storage image
     /// (Vulkan: STORAGE usage). Engine-internal: reads the host's
     /// `TextureInner` directly, which panics for a cdylib caller.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn supports_storage_write(&self) -> bool {
         self.host_inner().supports_storage_write()
     }
@@ -524,7 +497,6 @@ impl Texture {
     ///   minted and its ownership transfers to the caller, who must close
     ///   it or hand it to an import that dups on receipt; the texture
     ///   keeps no copy and will not close it (#1880).
-    /// - Windows: `DxgiSharedHandle { handle }` (when implemented).
     ///
     /// Returns `None` if no sharing handle is available (no Vulkan
     /// backing, export failed, or the platform doesn't expose one).
@@ -540,13 +512,7 @@ impl Texture {
                 Err(_) => None,
             }
         }
-        #[cfg(target_os = "windows")]
-        {
-            // Windows DXGI shared handle: deferred until Windows
-            // cdylib adapter work begins.
-            None
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        #[cfg(not(target_os = "linux"))]
         {
             None
         }

@@ -92,7 +92,7 @@ fn a_stalled_teardown_gives_its_producers_their_slots_back_once_the_gpu_is_done(
 
     let produce_done = HostVulkanTimelineSemaphore::new_exportable(host_device.device(), 0)
         .expect("an exportable produce_done timeline");
-    let texture = HostVulkanTexture::new_opaque_fd_export(
+    let texture = HostVulkanTexture::new_exported_as_an_opaque_handle(
         &host_device,
         &TextureDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm)
             .with_usage(TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC),
@@ -115,7 +115,7 @@ fn a_stalled_teardown_gives_its_producers_their_slots_back_once_the_gpu_is_done(
         .expect("the texture is published");
     let pixel_buffer = PixelBuffer::from_host_vulkan_buffer(
         Arc::new(
-            HostVulkanBuffer::new_opaque_fd_export(
+            HostVulkanBuffer::new_exported_as_an_opaque_handle(
                 &host_device,
                 u64::from(SIDE) * u64::from(SIDE) * 4,
             )

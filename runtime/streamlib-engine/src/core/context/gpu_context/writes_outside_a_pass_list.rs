@@ -62,7 +62,6 @@ impl GpuContext {
     /// records no value. A write reserved on one of `touched`, the completion
     /// timelines of the surfaces it reads or writes, is submitted ahead of it,
     /// or the submission is refused by name.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn submit_a_write_outside_a_pass_list<Submitter, Noted, Submitted>(
         &self,
         submitter: &mut Submitter,
@@ -142,7 +141,6 @@ impl GpuContext {
     /// completion timeline is signaled nothing; the caller waits for the
     /// submission before anything reads after it. `read` names the completion
     /// timeline of each surface it only reads.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn submit_a_write_of_registered_textures<Submitted>(
         &self,
         written: &[&TextureRegistration],

@@ -179,6 +179,7 @@ class ModuleProjectArchives(unittest.TestCase):
             self.assertEqual(
                 sorted(archive.namelist()),
                 [
+                    ".python-version",
                     "README.md",
                     "comps/loop.comp.json",
                     "pyproject.toml",
@@ -188,6 +189,7 @@ class ModuleProjectArchives(unittest.TestCase):
                 ],
             )
             self.assertEqual(json.loads(archive.read("tatolab-project.json"))["created_with_runtime"], RELEASE_VERSION)
+            self.assertEqual(archive.read(".python-version"), b"3.12\n")
         sidecar_sha256 = Path(str(archive_path) + ".sha256").read_text().split()[0]
         self.assertEqual(sidecar_sha256, tatolab_module_projects.sha256_of_file(archive_path))
 

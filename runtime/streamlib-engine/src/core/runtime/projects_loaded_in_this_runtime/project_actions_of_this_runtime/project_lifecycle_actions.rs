@@ -3,6 +3,7 @@
 
 use super::*;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 impl Runner {
     /// Whether the last action under way on the project in `project_directory` that opens or
@@ -358,7 +359,7 @@ impl Runner {
             None => draw_new_project_directory_under_the_projects_root()?,
         };
         let project_directory =
-            std::fs::canonicalize(&project_directory).unwrap_or(project_directory);
+            resolve_every_link_in(&project_directory).unwrap_or(project_directory);
         let scaffold = match sample {
             Some(sample) => {
                 NewProjectScaffold::of_a_new_project_from_a_sample_in(&project_directory, sample)

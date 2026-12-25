@@ -479,7 +479,7 @@ def test_a_texture_handle_round_trips_across_the_process_boundary(
         "the whole-VkDeviceMemory size can pad past the tight size but never under it"
     )
     # The recipe constants a conforming foreign re-import must reproduce —
-    # `new_opaque_fd_export`'s hardcoded shape, read back off the wire.
+    # `new_exported_as_an_opaque_handle`'s hardcoded shape, read back off the wire.
     assert export_metadata["vk_image_tiling"] == 0  # VK_IMAGE_TILING_OPTIMAL
     assert export_metadata["vk_image_usage_flags"] == 0x0F, (
         "TRANSFER_SRC | TRANSFER_DST | SAMPLED | STORAGE"

@@ -350,7 +350,6 @@ fn a_node_output_pool_never_rewrites_a_frame_a_consumer_holds() {
 /// thread — a hand-off that entered the gate would panic on the re-entry — while
 /// growing the pool still enters it, and the pool is usable once the scope
 /// closes.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -494,7 +493,6 @@ fn growing_a_node_output_pool_waits_for_no_unrelated_gpu_work() {
 /// A node output pool whose frame size changes frees the old size's slots in
 /// the shared texture pool once nothing holds them, rather than leaving them
 /// allocated beside the new size's until the project stops.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -556,7 +554,6 @@ fn a_size_change_frees_the_old_sizes_slots_once_nothing_holds_them() {
 /// A consumer in the parent holding a frame's resolved texture registration —
 /// what an encoder or a kernel binding resolves — holds its slot: the producer
 /// is handed another slot while it is held and the frame's id stays live.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -616,7 +613,6 @@ fn a_resolved_texture_registration_holds_its_node_output_slot_until_dropped() {
 /// last frame a node downstream binds into each draw until the rebuilt
 /// producer sends another — stays registered, so it still resolves; the first
 /// hand-off in the project after the reader lets go releases it.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -678,7 +674,6 @@ fn a_frame_held_across_its_producers_teardown_resolves_until_its_reader_lets_go(
 
 /// A frame still held as its project stops is released with the stream, held
 /// or not: every reader is gone with its node.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -729,7 +724,6 @@ fn a_frame_held_across_its_producers_teardown_is_released_as_its_project_stops()
 /// A native consumer's claim on a node output frame holds its slot until the
 /// claim drops, and a claim on a frame its pool already retired is refused as
 /// recycled.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -786,7 +780,6 @@ fn a_claim_holds_its_node_output_frame_until_dropped_and_a_retired_frame_is_refu
 
 /// A slot allocated while the helper's teardown drained its pools is handed
 /// back for release rather than added to a pool nothing drains again.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"

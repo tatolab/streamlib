@@ -28,14 +28,16 @@ fn an_opaque_fd_pixel_buffer_imports_at_its_stated_memory_type_index_and_reads_t
             return;
         }
     };
-    let exported =
-        match HostVulkanBuffer::new_opaque_fd_export(&host_device, PIXEL_BUFFER_BYTE_SIZE) {
-            Ok(exported) => exported,
-            Err(unavailable) => {
-                println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
-                return;
-            }
-        };
+    let exported = match HostVulkanBuffer::new_exported_as_an_opaque_handle(
+        &host_device,
+        PIXEL_BUFFER_BYTE_SIZE,
+    ) {
+        Ok(exported) => exported,
+        Err(unavailable) => {
+            println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
+            return;
+        }
+    };
     // SAFETY: the export is a live mapping of PIXEL_BUFFER_BYTE_SIZE bytes.
     unsafe {
         std::ptr::write_bytes(
@@ -141,7 +143,7 @@ fn an_opaque_fd_pixel_buffer_imports_at_its_stated_memory_type_index_and_reads_t
         )
         .expect("a foreign device on the exporting GPU"),
     );
-    let foreign_import = ConsumerVulkanBuffer::from_opaque_fd_at_stated_memory_type_index(
+    let foreign_import = ConsumerVulkanBuffer::from_opaque_handle_at_stated_memory_type_index(
         &foreign_device,
         export.exported_memory_fd,
         export.allocation_byte_size,

@@ -111,9 +111,7 @@ impl HostVulkanTexture {
             vulkan_device: Some(Arc::clone(vulkan_device)),
             image: Some(image),
             allocation: Some(allocation),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory: None,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory_size: 0,
             cached_image_view: OnceLock::new(),
             cached_level_views: Box::new([]),
@@ -121,8 +119,8 @@ impl HostVulkanTexture {
             shape: crate::core::rhi::TextureShape::Flat,
             #[cfg(target_os = "macos")]
             backing_iosurface: None,
-            #[cfg(target_os = "linux")]
-            is_opaque_fd_export: false,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            opaque_handle_kept_between_exports: None,
             #[cfg(target_os = "linux")]
             chosen_drm_format_modifier: 0,
             width: desc.width,
@@ -212,9 +210,7 @@ impl HostVulkanTexture {
             vulkan_device: Some(Arc::clone(vulkan_device)),
             image: Some(image),
             allocation: Some(allocation),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory: None,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory_size: 0,
             cached_image_view: OnceLock::new(),
             cached_level_views: level_view_slots_for(desc.mip_level_count, desc.shape),
@@ -222,8 +218,8 @@ impl HostVulkanTexture {
             shape: desc.shape,
             #[cfg(target_os = "macos")]
             backing_iosurface: None,
-            #[cfg(target_os = "linux")]
-            is_opaque_fd_export: false,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            opaque_handle_kept_between_exports: None,
             #[cfg(target_os = "linux")]
             chosen_drm_format_modifier: 0,
             width: desc.width,

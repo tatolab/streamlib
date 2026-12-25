@@ -88,7 +88,7 @@ fn remove_channel_link_reclaims_per_link_then_drops_port_and_listener() {
         open_subscriber("reclaim/b"),
         crate::iceoryx2::BundleMembersAtTheRead::default(),
     );
-    inner.set_listener(listener);
+    inner.set_listener(listener).unwrap();
     assert!(inner.has_port("in"));
     assert!(inner.has_listener());
 
@@ -324,12 +324,14 @@ fn a_link_wired_and_unwired_in_a_loop_never_races_a_read_that_holds_no_node_mute
                     crate::iceoryx2::BundleMembersAtTheRead::default(),
                 );
                 if !mailboxes.has_listener() {
-                    mailboxes.set_listener(
-                        node.open_or_create_notify_service(&notify_service_name, MAX_NOTIFIERS)
-                            .unwrap()
-                            .create_listener()
-                            .unwrap(),
-                    );
+                    mailboxes
+                        .set_listener(
+                            node.open_or_create_notify_service(&notify_service_name, MAX_NOTIFIERS)
+                                .unwrap()
+                                .create_listener()
+                                .unwrap(),
+                        )
+                        .unwrap();
                 }
                 mailboxes.remove_channel_link("L-rewired");
                 wire_and_unwire_cycles += 1;

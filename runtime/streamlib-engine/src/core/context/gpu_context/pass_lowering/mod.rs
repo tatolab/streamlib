@@ -407,7 +407,6 @@ impl PassListBoundForOneSubmission {
 
     /// Every texture the list names, one only copied from included, with the
     /// surface id it was resolved under; one view of each temporal history.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn textures_bound_with_their_surface_ids(
         &self,
     ) -> impl Iterator<Item = (&str, &TextureRegistration)> {

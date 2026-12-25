@@ -3,10 +3,14 @@
 
 use std::sync::Arc;
 
-#[cfg(unix)]
-use std::os::fd::OwnedFd;
-
 use parking_lot::RwLock;
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+use crate::apple::thread_priority::apply_thread_priority;
+#[cfg(target_os = "linux")]
+use crate::linux::thread_priority::apply_thread_priority;
+#[cfg(target_os = "windows")]
+use crate::windows::thread_priority::apply_thread_priority;
 
 use crate::core::compiler::NodeThreadKind;
 use crate::core::compiler::compiler_ops::open_iceoryx2_service_op::{
@@ -17,6 +21,7 @@ use crate::core::compiler::scheduling::{SchedulingStrategy, scheduling_strategy_
 use crate::core::context::{GpuContext, IsolationTier, RuntimeContext, RuntimeContextFullAccess};
 use crate::core::descriptors::{NodeClassImportPath, NodeRuntime};
 use crate::core::error::{Error, Result};
+use crate::core::execution::readable_wake_descriptor::OwnedWaitedDescriptor;
 use crate::core::execution::thread_runner::full_access_grant_or_fail_the_node_as_untrusted;
 use crate::core::execution::{ProcessExecution, run_node_loop};
 use crate::core::graph::{
@@ -185,54 +190,24 @@ fn spawn_dedicated_thread(
 
             tracing::info!("[{}] Thread started: id={:?}", proc_id_clone, thread_id);
 
-            // Apply thread priority (platform-specific)
-            // Skip for Manual mode - real work runs on OS-managed callback threads
-            #[cfg(any(target_os = "macos", target_os = "ios"))]
-            {
-                let is_manual = node_arc_clone
-                    .lock()
-                    .execution_config()
-                    .execution
-                    .is_manual();
-                if is_manual {
-                    tracing::info!(
-                        "[{}] Manual mode: skipping thread priority (callbacks use OS threads)",
-                        proc_id_clone
-                    );
-                } else if let Err(e) =
-                    crate::apple::thread_priority::apply_thread_priority(priority)
-                {
-                    tracing::warn!(
-                        "[{}] Failed to apply {:?} thread priority: {}",
-                        proc_id_clone,
-                        priority,
-                        e
-                    );
-                }
-            }
-
-            #[cfg(target_os = "linux")]
-            {
-                let is_manual = node_arc_clone
-                    .lock()
-                    .execution_config()
-                    .execution
-                    .is_manual();
-                if is_manual {
-                    tracing::info!(
-                        "[{}] Manual mode: skipping thread priority (callbacks use OS threads)",
-                        proc_id_clone
-                    );
-                } else if let Err(e) =
-                    crate::linux::thread_priority::apply_thread_priority(priority)
-                {
-                    tracing::warn!(
-                        "[{}] Failed to apply {:?} thread priority: {}",
-                        proc_id_clone,
-                        priority,
-                        e
-                    );
-                }
+            // Skip the thread priority for Manual mode - real work runs on OS-managed callback threads
+            let is_manual = node_arc_clone
+                .lock()
+                .execution_config()
+                .execution
+                .is_manual();
+            if is_manual {
+                tracing::info!(
+                    "[{}] Manual mode: skipping thread priority (callbacks use OS threads)",
+                    proc_id_clone
+                );
+            } else if let Err(e) = apply_thread_priority(priority) {
+                tracing::warn!(
+                    "[{}] Failed to apply {:?} thread priority: {}",
+                    proc_id_clone,
+                    priority,
+                    e
+                );
             }
 
             // === PHASE 1: Attach instance to graph ===
@@ -601,11 +576,10 @@ where
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn clone_shutdown_wake_fd(
     channel: &ShutdownChannelComponent,
     proc_id: &NodeRunId,
-) -> Option<OwnedFd> {
+) -> Option<OwnedWaitedDescriptor> {
     match channel.try_clone_shutdown_wake_fd() {
         Ok(fd) => Some(fd),
         Err(e) => {
@@ -618,14 +592,6 @@ fn clone_shutdown_wake_fd(
             None
         }
     }
-}
-
-#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
-fn clone_shutdown_wake_fd(
-    _channel: &ShutdownChannelComponent,
-    _proc_id: &NodeRunId,
-) -> Option<OwnedFd> {
-    None
 }
 
 #[cfg(test)]

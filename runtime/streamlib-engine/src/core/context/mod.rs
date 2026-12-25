@@ -44,13 +44,11 @@ pub use clocks::audio_clock::{
     SoftwareAudioClock, platform_audio_clock_for_one_stream,
 };
 pub use device_frames_on_the_projects_beat::DeviceFramesOnTheProjectsBeat;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_context::GpuCapabilitiesSnapshot;
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use gpu_context::NextBatchCompletionReadUnderTest;
 #[cfg(target_os = "linux")]
 pub(crate) use gpu_context::StagingCopyAnswered;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use gpu_context::StorageBufferAllocationFlavor;
 pub(crate) use gpu_context::pass_declaration;
 pub(crate) use gpu_context::{
@@ -58,17 +56,14 @@ pub(crate) use gpu_context::{
     GraphicsFramesInFlightOfOneNode, MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT,
     TellTheNodeItFailed,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use gpu_context::{
     AnswersOnceItsValuesAreReserved, PassListCompletionRead, PassListGpuTimes, PassListHandedOff,
     PassListInFlight, PassListSubmittedWithOthers, PassListToBeSubmitted,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_context::{
     BatchedComputeKernelDispatch, BatchedComputeKernelDispatchBinding, PassListTimes,
     RayTracingKernelHeldForOneTrace, SurfaceBoundKernelBindingResource,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use gpu_context::{
     BoundKernel, BoundResource, CompletionsOfAWrite, LoweredPassNamed,
     PassListBoundForOneSubmission, SurfaceHeldByTheEngine,
@@ -149,13 +144,11 @@ pub(crate) use clocks::project_clock::{
 pub(crate) use clocks::video_capture_instant_resolver::{
     DeviceReportedCaptureStamp, VideoCaptureInstantResolver,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use streamlib_ipc_types::GpuPoolClaimTableSharedRows;
 pub use streamlib_ipc_types::{
     GpuPoolClaimTableRow, GpuPoolClaimantColumn, GpuPoolFrameRecycled,
     GpuPoolSlotFrameDescriptorBody, GpuPoolSlotRehandTest,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use surfaces_and_their_stores::rgba_or_bgra_image_frame_to_pooled_rgba_conversion_stage::RgbaOrBgraImageFrameToPooledRgbaConversionStage;
 pub use surfaces_and_their_stores::surface_check_out_lease_registry::{
     SurfaceCheckOutLeaseHandOff, SurfaceCheckOutLeaseHolderId, SurfaceCheckOutLeaseRegistry,
@@ -171,7 +164,6 @@ pub use texture_pools_and_rings::gpu_pool_claim_table::{
     GpuPoolClaimTable, GpuPoolClaimTableRowLease, GpuPoolClaimTables, GpuPoolClaimTablesOfOnePool,
     GpuPoolClaimantProcessId,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use texture_pools_and_rings::texture_access_left::TextureAccessLeft;
 pub use texture_pools_and_rings::texture_pool::{
     PoolSlotId, PooledTextureHandle, TextureCrossProcessImportability, TexturePool,

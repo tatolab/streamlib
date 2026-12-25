@@ -10,7 +10,7 @@ use super::super::surface_bound_kernel_binding::{
     DeclaredKernelBindingUnderPlanning, SuppliedKernelBindingUnderPlanning,
     plan_supplied_surface_bound_kernel_bindings,
 };
-use super::linux_and_macos::{graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind};
+use super::graphics_kernel_ops::{graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind};
 use super::pipeline_state_from_wire::graphics_pipeline_state_from_wire;
 use pass_list_under_test::{
     BatchUnderTest, CopyUnderTest, DrawBindingUnderTest, DrawUnderTest, IndexBufferUnderTest,
@@ -133,9 +133,11 @@ mod a_retained_program_s_storage_buffer_selector_tests;
 mod a_retained_program_s_texture_not_held_tests;
 #[cfg(target_os = "linux")]
 mod a_retained_program_s_unnamed_import_tests;
+#[cfg(unix)]
 mod a_retained_program_ticked_over_its_channel_tests;
 #[cfg(target_os = "linux")]
 mod a_retired_frame_read_across_rates_tests;
+#[cfg(unix)]
 mod a_tensor_let_go_of_while_written_tests;
 mod a_tensor_rewritten_while_a_batch_reads_it_tests;
 mod a_texture_that_stays_in_the_node_tests;

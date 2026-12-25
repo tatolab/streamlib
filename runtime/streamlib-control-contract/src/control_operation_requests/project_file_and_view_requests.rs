@@ -78,6 +78,17 @@ pub struct WriteProjectFileRequest {
     pub idempotency_key: Option<String>,
 }
 
+/// What a new node file starts from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NewNodeFileStartingPoint {
+    /// A node written as one Python function.
+    #[default]
+    PythonNode,
+    /// A picture effect: a shader the GPU runs for every pixel, with one setting.
+    PictureEffect,
+}
+
 /// `create_node_file`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -91,6 +102,12 @@ pub struct CreateNodeFileRequest {
         description = "The new Python file, `/`-separated and relative to the project directory, such as `nodes/edge_glow.py`: each folder and the file's name a Python identifier, the node function named after the file (`EdgeGlow`). Refused where a file already is, outside the project, inside `.tatolab/` or `imports/`, or through a symbolic link."
     )]
     pub path: String,
+    /// What the file starts from: `python_node`, the default, or `picture_effect`.
+    #[schemars(
+        description = "What the file starts from: `picture_effect`, a short shader the GPU runs for every pixel of a picture, with one setting, or `python_node`, a node written as one Python function, which it is when omitted."
+    )]
+    #[serde(default)]
+    pub starting_point: Option<NewNodeFileStartingPoint>,
     /// Who the change is by, as history records it and undo follows it.
     #[schemars(description = AUTHOR_ARGUMENT_DESCRIPTION)]
     pub author: Option<ProjectTransactionAuthorArgument>,

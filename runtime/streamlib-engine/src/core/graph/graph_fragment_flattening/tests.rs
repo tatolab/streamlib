@@ -369,6 +369,7 @@ fn a_render_of(graph: &GraphSnapshot) -> GraphResponse {
         groups: Vec::new(),
         studio: None,
         function_node_pool: None,
+        function_node_pool_handing_messages_on: None,
     }
 }
 

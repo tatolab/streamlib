@@ -26,6 +26,7 @@ from .scene_render_frame_passes import (
     HDR_COLOR,
     NEARNESS,
     NORMALS,
+    SURFACE_MOTION,
     SHOWN_AS_IT_ARRIVES,
     VIDEO_LIGHT,
     FinishedLight,
@@ -45,6 +46,7 @@ from .scene_render_frame_program import (
     ProgramExport,
 )
 from .scene_render_light_wrap import LightWrap
+from .scene_render_motion import SceneMotion
 from .scene_render_occlusion import AmbientOcclusion
 from .scene_render_push_constants import push_constants
 from .scene_render_reflections import SceneReflections
@@ -99,6 +101,7 @@ class FrameParts:
 
     shadows: Shadows
     card_shadows: Any
+    motion: SceneMotion
     occlusion: AmbientOcclusion
     reflections: SceneReflections
     finish: PictureFinish
@@ -110,6 +113,7 @@ class FrameParts:
     targets: ProgramTargets
     render: ProgramExport
     scene_linear: ProgramExport
+    video_mask: ProgramExport
     depth: ProgramExport
 
     def owners(self) -> "dict[str, str]":
@@ -123,6 +127,33 @@ class FrameParts:
         owned.update({texture.name: LightWrap.PART for texture in self.wrap.steps})
         return owned
 
+    def refused(self, part: str, extent: "tuple[int, int]", reason: str) -> None:
+        """Warn, through the part's own log, that the frame is drawn without `part` at `extent`
+        for `reason`, once for the size."""
+        if part == AmbientOcclusion.PART:
+            self.occlusion.refused(extent, reason)
+        elif part == SceneReflections.PART:
+            self.reflections.refused(extent, reason)
+        elif part == LightWrap.PART:
+            self.wrap.refused(extent, reason)
+        else:
+            self.finish.refused(part, extent, reason)
+
+    def drawn(self, drawn_with: "set[str]", extent: "tuple[int, int]") -> None:
+        """A frame laid out from these was drawn at `extent` with the parts `drawn_with`, and is
+        the one before the next."""
+        self.shadows.drawn()
+        self.finish.drawn(drawn_with, extent)
+        self.motion.drawn()
+        self.copies.drawn()
+        for part, drawn_as in (
+            (SceneReflections.PART, self.reflections),
+            (AmbientOcclusion.PART, self.occlusion),
+            (LightWrap.PART, self.wrap),
+        ):
+            if part in drawn_with:
+                drawn_as.drawn()
+
 
 @dataclass
 class FrameInputs:
@@ -132,6 +163,8 @@ class FrameInputs:
     view: Any
     textures: Any
     draw_arguments: "dict[str, Any]"
+    # What the depth and normals pass binds beside them to measure the motion by.
+    frame_before: "dict[str, Any]"
     constants: PerFrame
     card_slots: "tuple[int, int]"
     face_point_count: int
@@ -187,7 +220,9 @@ def lay_out_the_frame(
     # The finish after the color pass: its light anti-aliased, the color pass drawing with the
     # anti-aliasing's jitter, then bloom's chain from that.
     if PictureFinish.ANTI_ALIASING in drawn_with:
-        anti_aliasing_passes, finished_light = finish.anti_aliasing_passes(targets, extent, view, frame.exposure)
+        anti_aliasing_passes, finished_light = finish.anti_aliasing_passes(
+            targets, extent, view, frame.exposure, parts.motion.whole_picture, parts.motion.view_before is not None
+        )
     else:
         finish.not_anti_aliased_this_frame()
         anti_aliasing_passes, finished_light = [], FinishedLight.drawn_into(targets)
@@ -271,13 +306,15 @@ def lay_out_the_frame(
                 kernels.depth,
                 {
                     **scene_draw_arguments,
-                    "color_targets": [targets[NEARNESS], targets[NORMALS]],
+                    "bindings": {**scene_draw_arguments["bindings"], **frame.frame_before},
+                    "color_targets": [targets[NEARNESS], targets[NORMALS], targets[SURFACE_MOTION]],
                     "extent": whole,
                     "push_constants": constants,
                     "depth_target": targets[DEPTH_ATTACHMENT],
                 },
             )
         ),
+        parts.motion.whole_picture_pass(targets),
         *occlusion_passes,
         *reflection_passes,
         *copies.with_the_copies(
@@ -304,7 +341,11 @@ def lay_out_the_frame(
         # picture drawn beside it.
         *([card_pass] if card_pass is not None else []),
         scene_linear_tone_map_pass(
-            kernels.scene_linear, tone_mapped, parts.scene_linear, targets[CARD_LIGHT] if card_pass is not None else None
+            kernels.scene_linear,
+            tone_mapped,
+            parts.scene_linear,
+            parts.video_mask,
+            targets[CARD_LIGHT] if card_pass is not None else None,
         ),
     ]
     drawn = {THE_FRAME}

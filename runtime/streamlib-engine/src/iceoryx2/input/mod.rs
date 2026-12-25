@@ -17,6 +17,7 @@ use super::audio_window::{
 use super::channel_name::InboundLinkName;
 use super::function_node_island_input_port::InputPortFedByAFunctionNodeIsland;
 use super::input_port_message_payload::{InputPortMessagePayload, SamplesOneInboundLinkHolds};
+use super::listener_waited_descriptor::ListenerAThreadCanWaitOn;
 use super::loss_counters::{
     DiscardedSampleCountsByInboundLink, DroppedBagCountsByInboundLink,
     InboundLinkDiscardedSampleCounter, InboundLinkDroppedBagCounter,
@@ -32,8 +33,9 @@ use crate::core::execution::continuous_schedule::beat_tick_a_run_reads_up_to;
 use crate::core::execution::reactive_runs_on_the_beat::{
     BeatTicksALinkBrought, TimesOfTheTicksALinkBrought,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use crate::core::execution::readable_wake_descriptor::ReadableWakeDescriptor;
+use crate::core::execution::readable_wake_descriptor::{
+    RawWaitedDescriptor, ReadableWakeDescriptor, raw_waited_descriptor_of,
+};
 use crate::core::graph::cast_exposed_name_to_url_safe;
 use crate::core::output_port_stream_facts::UpstreamStreamFactsByInboundLink;
 use crate::iceoryx2::read_mode::ReadMode;
@@ -187,7 +189,7 @@ struct PortBoundSubscriber {
 #[derive(Default)]
 struct InboundLinkSubscribersAndListener {
     subscribers: Vec<PortBoundSubscriber>,
-    listener: Option<Listener<ipc_threadsafe::Service>>,
+    listener: Option<ListenerAThreadCanWaitOn>,
 }
 
 impl InboundLinkSubscribersAndListener {
@@ -360,7 +362,6 @@ pub struct InputMailboxesInner {
     /// waiting on it reads the fire, or registers the listener, with or without a link.
     /// `None` when it could not be created, which leaves the loop to find a fire on its next
     /// pass.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     reactive_loop_wake: Option<ReadableWakeDescriptor>,
 }
 
@@ -383,7 +384,6 @@ impl InputMailboxesInner {
             project_clock: Arc::default(),
             claim_of_the_pooled_gpu_frames_its_bundles_hold: std::sync::OnceLock::new(),
             queued_trigger_fires: parking_lot::Mutex::default(),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             reactive_loop_wake: ReadableWakeDescriptor::create()
                 .inspect_err(|failure| {
                     tracing::warn!(
@@ -468,13 +468,19 @@ impl InputMailboxesInner {
     }
 
     /// Set the iceoryx2 Listener for fd-multiplexed wakeups.
-    pub fn set_listener(&self, listener: Listener<ipc_threadsafe::Service>) {
+    pub fn set_listener(&self, listener: Listener<ipc_threadsafe::Service>) -> Result<()> {
+        let listener = ListenerAThreadCanWaitOn::new(listener).map_err(|failure| {
+            Error::Runtime(format!(
+                "a node cannot wait on its input listener: {failure}"
+            ))
+        })?;
         let mut subscribers_and_listener = self.inbound_link_subscribers_and_listener.lock();
         subscribers_and_listener.listener = Some(listener);
         self.listener_generation
             .fetch_add(1, std::sync::atomic::Ordering::Release);
         drop(subscribers_and_listener);
         self.wake_the_reactive_loop();
+        Ok(())
     }
 
     /// How many listeners have been installed so far. A runner that built its
@@ -485,32 +491,27 @@ impl InputMailboxesInner {
             .load(std::sync::atomic::Ordering::Acquire)
     }
 
-    pub fn listener_fd(&self) -> Option<i32> {
-        // SAFETY: native_handle() is unsafe per iceoryx2-bb-posix because storing
-        // the value across the Listener's lifetime would dangle. We return the
-        // raw int and document that callers must drop usage before the Listener
-        // is dropped, mirroring the FileDescriptor lifetime contract.
+    /// What a thread waits on for the listener's next notification. The caller must stop using
+    /// it before the listener is dropped.
+    pub fn listener_fd(&self) -> Option<RawWaitedDescriptor> {
         self.inbound_link_subscribers_and_listener
             .lock()
             .listener
             .as_ref()
-            .map(|l| unsafe { l.file_descriptor().native_handle() })
+            .map(ListenerAThreadCanWaitOn::waited_descriptor)
     }
 
     /// The descriptor the reactive loop waits on beside the listener, readable once a fire
     /// is queued or a listener installed; `None` where it could not be created. Valid for as
     /// long as these mailboxes live.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn reactive_loop_wake_fd(&self) -> Option<i32> {
-        use std::os::fd::AsRawFd;
+    pub fn reactive_loop_wake_fd(&self) -> Option<RawWaitedDescriptor> {
         self.reactive_loop_wake
             .as_ref()
-            .map(|wake| wake.readable_end().as_raw_fd())
+            .map(|wake| raw_waited_descriptor_of(&wake.readable_end()))
     }
 
     /// Make the reactive loop's wake readable, ending its wait.
     fn wake_the_reactive_loop(&self) {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(wake) = &self.reactive_loop_wake
             && let Err(failure) = wake.make_readable()
         {
@@ -527,12 +528,11 @@ impl InputMailboxesInner {
     /// Call this after `epoll_wait` reports an fd readable, before the next
     /// `epoll_wait`, otherwise the wait returns immediately on the same event.
     pub fn drain_listener(&self) {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(wake) = &self.reactive_loop_wake {
             wake.drain();
         }
         if let Some(listener) = &self.inbound_link_subscribers_and_listener.lock().listener
-            && let Err(e) = listener.try_wait(|_event_activation| {})
+            && let Err(e) = listener.take_every_notification()
         {
             tracing::trace!("InputMailboxes: drain_listener try_wait failed: {:?}", e);
         }

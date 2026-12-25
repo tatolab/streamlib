@@ -13,6 +13,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use serde_json::json;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use common::isolated_machine_directories::IsolatedMachineDirectories;
 use common::stub_local_api_server::{
@@ -104,9 +105,7 @@ fn help_lists_exactly_the_served_verbs() {
 fn new_in_a_directory_creates_the_project_there_through_the_runtime_and_says_how_to_follow_it() {
     let working_directory = tempfile::tempdir().unwrap();
     // `new` sends the directory resolved, and macOS's temporary directory is under a symlink.
-    let project_directory = working_directory
-        .path()
-        .canonicalize()
+    let project_directory = resolve_every_link_in(working_directory.path())
         .unwrap()
         .join("My Probe App");
     let (isolated_machine_directories, stub_local_api_server) =

@@ -5,7 +5,7 @@
 //! read-only lock, then a host DLPack request, reads the numbers the engine
 //! copied into the tensor's readback staging, laid out as the tensor.
 
-use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+use std::os::fd::{AsRawFd as _, OwnedFd};
 use std::os::unix::net::UnixStream;
 
 use pyo3::types::{PyDict, PyModule};
@@ -62,14 +62,9 @@ fn register(
 }
 
 fn exported_memory_fd(buffer: &HostVulkanBuffer) -> OwnedFd {
-    // SAFETY: each export mints a fresh fd this test owns.
-    unsafe {
-        OwnedFd::from_raw_fd(
-            buffer
-                .export_opaque_fd_memory()
-                .expect("the memory exports"),
-        )
-    }
+    buffer
+        .export_opaque_handle_to_memory()
+        .expect("the memory exports")
 }
 
 /// The device-local tensor the producer writes, as the engine registers it.
@@ -90,18 +85,14 @@ pub(super) fn register_the_tensor_with_its_completion_timeline(
     tensor_surface_id: &str,
     produce_done: Option<&HostVulkanTimelineSemaphore>,
 ) -> (HostVulkanBuffer, UnixStream) {
-    let tensor_memory = HostVulkanBuffer::new_opaque_fd_export(host_device, TENSOR_BYTE_SIZE)
-        .expect("an OPAQUE_FD tensor allocation");
+    let tensor_memory =
+        HostVulkanBuffer::new_exported_as_an_opaque_handle(host_device, TENSOR_BYTE_SIZE)
+            .expect("an OPAQUE_FD tensor allocation");
     let mut fds = vec![exported_memory_fd(&tensor_memory)];
     fds.extend(produce_done.map(|produce_done| {
-        // SAFETY: each export mints a fresh fd this test owns.
-        unsafe {
-            OwnedFd::from_raw_fd(
-                produce_done
-                    .export_opaque_fd()
-                    .expect("the produce_done timeline exports"),
-            )
-        }
+        produce_done
+            .export_opaque_handle()
+            .expect("the produce_done timeline exports")
     }));
     let held = register(
         share,
@@ -137,8 +128,11 @@ fn register_the_copied_staging(
     host_device: &std::sync::Arc<HostVulkanDevice>,
     staging_share_id: &str,
 ) -> (HostVulkanBuffer, UnixStream) {
-    let staging = HostVulkanBuffer::new_opaque_fd_export_host_cached(host_device, TENSOR_BYTE_SIZE)
-        .expect("a host-visible OPAQUE_FD staging");
+    let staging = HostVulkanBuffer::new_exported_as_an_opaque_handle_host_cached(
+        host_device,
+        TENSOR_BYTE_SIZE,
+    )
+    .expect("a host-visible OPAQUE_FD staging");
     let numbers = the_numbers_the_engine_copied();
     // SAFETY: the staging is a live mapping of TENSOR_BYTE_SIZE bytes, which
     // is exactly the numbers' size.

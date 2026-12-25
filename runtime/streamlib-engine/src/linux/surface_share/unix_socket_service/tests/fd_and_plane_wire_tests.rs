@@ -9,12 +9,12 @@ use super::*;
 /// Subprocess consumers read
 /// it to dispatch on the import API: `"dma_buf"` →
 /// `ConsumerVulkanBuffer::from_dma_buf_fds`, `"opaque_fd"` →
-/// `ConsumerVulkanBuffer::from_opaque_fd`. The default-when-absent
+/// `ConsumerVulkanBuffer::from_opaque_handle`. The default-when-absent
 /// behavior (`"dma_buf"`) preserves backward compatibility with every
 /// adapter that predates this field. Locking the round-trip contract
 /// for both halves: explicit-OPAQUE_FD and default-DMA-BUF.
 #[test]
-fn handle_type_round_trips_explicit_opaque_fd_and_default_dma_buf() {
+fn handle_type_round_trips_explicit_opaque_handle_and_default_dma_buf() {
     let state = SurfaceShareState::new();
     let (_socket_dir, socket_path) = tmp_socket_path();
     let mut service = UnixSocketSurfaceService::new(state, socket_path.clone());
@@ -25,7 +25,7 @@ fn handle_type_round_trips_explicit_opaque_fd_and_default_dma_buf() {
 
     // Half 1: explicit OPAQUE_FD round-trip. The wire treats the FD
     // opaquely — a memfd stands in for what the host RHI would emit
-    // from `HostVulkanBuffer::export_opaque_fd_memory`.
+    // from `HostVulkanBuffer::export_opaque_handle_to_memory`.
     let send_fd = make_memfd_with(b"opaque-fd-fixture");
     let opaque_req = serde_json::json!({
         "op": "check_in",
@@ -40,7 +40,7 @@ fn handle_type_round_trips_explicit_opaque_fd_and_default_dma_buf() {
         "plane_strides": [0u64],
     });
     let (opaque_resp, _) =
-        send_request_with_fds(&stream, &opaque_req, &[send_fd], 0).expect("check_in opaque_fd");
+        send_request_with_fds(&stream, &opaque_req, &[send_fd], 0).expect("check_in opaque_handle");
     unsafe { libc::close(send_fd) };
     let opaque_surface_id = opaque_resp
         .get("surface_id")
@@ -54,7 +54,7 @@ fn handle_type_round_trips_explicit_opaque_fd_and_default_dma_buf() {
             "surface_id": opaque_surface_id,
         });
         let (resp, fds) = send_request_with_fds(&stream, &req, &[], MAX_DMA_BUF_PLANES)
-            .expect("check_out opaque_fd");
+            .expect("check_out opaque_handle");
         for fd in &fds {
             unsafe { libc::close(*fd) };
         }

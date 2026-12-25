@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+use std::os::fd::AsRawFd as _;
 use std::os::unix::net::UnixStream;
 
 use pyo3::types::PyModule;
@@ -67,9 +67,11 @@ fn register_a_copied_staging(
     staging_share_id: &str,
     copy_done: Option<&HostVulkanTimelineSemaphore>,
 ) -> (HostVulkanBuffer, UnixStream) {
-    let staging =
-        HostVulkanBuffer::new_opaque_fd_export_host_cached(host_device, STAGING_BYTE_SIZE)
-            .expect("a host-visible OPAQUE_FD staging");
+    let staging = HostVulkanBuffer::new_exported_as_an_opaque_handle_host_cached(
+        host_device,
+        STAGING_BYTE_SIZE,
+    )
+    .expect("a host-visible OPAQUE_FD staging");
     // SAFETY: the staging is a live mapping of STAGING_BYTE_SIZE bytes.
     unsafe {
         std::ptr::write_bytes(
@@ -81,19 +83,17 @@ fn register_a_copied_staging(
     let memory_type_index = staging
         .vma_allocation_memory_type_index()
         .expect("a VMA allocation states its memory type");
-    // SAFETY: each export mints a fresh fd this test owns.
-    let mut registered_fds = vec![unsafe {
-        OwnedFd::from_raw_fd(
-            staging
-                .export_opaque_fd_memory()
-                .expect("the staging exports"),
-        )
-    }];
+    let mut registered_fds = vec![
+        staging
+            .export_opaque_handle_to_memory()
+            .expect("the staging exports"),
+    ];
     if let Some(copy_done) = copy_done {
-        // SAFETY: as above.
-        registered_fds.push(unsafe {
-            OwnedFd::from_raw_fd(copy_done.export_opaque_fd().expect("the timeline exports"))
-        });
+        registered_fds.push(
+            copy_done
+                .export_opaque_handle()
+                .expect("the timeline exports"),
+        );
     }
     let raw_registered_fds: Vec<i32> = registered_fds.iter().map(|fd| fd.as_raw_fd()).collect();
 
@@ -420,19 +420,15 @@ fn a_tensor_storage_buffers_cuda_import_refuses_on_a_software_device_naming_it()
         return;
     };
     let tensor_byte_size = TENSOR_ELEMENT_COUNT * 4;
-    let tensor_memory = HostVulkanBuffer::new_opaque_fd_export(&host_device, tensor_byte_size)
-        .expect("an OPAQUE_FD tensor allocation");
+    let tensor_memory =
+        HostVulkanBuffer::new_exported_as_an_opaque_handle(&host_device, tensor_byte_size)
+            .expect("an OPAQUE_FD tensor allocation");
     let memory_type_index = tensor_memory
         .vma_allocation_memory_type_index()
         .expect("a VMA allocation states its memory type");
-    // SAFETY: the export mints a fresh fd this test owns.
-    let tensor_memory_fd = unsafe {
-        OwnedFd::from_raw_fd(
-            tensor_memory
-                .export_opaque_fd_memory()
-                .expect("the tensor memory exports"),
-        )
-    };
+    let tensor_memory_fd = tensor_memory
+        .export_opaque_handle_to_memory()
+        .expect("the tensor memory exports");
     let share = SurfaceShareUnderTest::start("tensor-software");
     let tensor_surface_id = "tensor-storage-buffer-under-test";
     let publisher = streamlib_surface_client::connect_to_surface_share_socket(&share.socket_path)
