@@ -454,6 +454,55 @@ fn a_from_scratch_reload_makes_the_venv_again_and_records_the_project_updated_wi
     );
 }
 
+#[test]
+#[serial]
+fn a_reload_from_scratch_brings_back_a_comp_unloaded_so_its_venv_can_be_removed() {
+    let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let runner = a_runner_recording_its_projects_in(Some(state_directory.path()));
+    let project = ProjectWithGraphDocuments::holding(the_graph_of_a_comp_named("camera"));
+    let another_project = ProjectWithGraphDocuments::holding(the_graph_of_a_comp_named("sound"));
+    let stub_uv = StubRuntimeUnitUv::making_the_venv_moved_aside_from(&project);
+    stub_uv.handed_to(&runner);
+    for opened in [&project, &another_project] {
+        runner
+            .load_the_project_off_its_queue(opened.run_request())
+            .unwrap();
+    }
+    let camera = project.project_id_of("camera");
+    let running = runner.loaded_project_of_the_id(&camera).unwrap();
+
+    runner.unload_every_comp_running_from_the_venv_of(project.path());
+
+    assert!(running.has_ended());
+    assert!(
+        runner
+            .loaded_project_of_the_id_when_loaded(&camera)
+            .is_none()
+    );
+    assert!(
+        runner
+            .loaded_project_of_the_id_when_loaded(&another_project.project_id_of("sound"))
+            .is_some()
+    );
+
+    let queued = runner
+        .reload_project(a_from_scratch_request_of(project.path(), false))
+        .expect("the project is still open, so its reload is queued");
+    let reloaded = the_project_action_once_finished(&runner, &queued.action_id);
+
+    assert_eq!(
+        reloaded.state,
+        ProjectLifecycleActionState::Done,
+        "{reloaded:?}"
+    );
+    assert!(
+        !runner
+            .loaded_project_of_the_id(&camera)
+            .unwrap()
+            .has_ended()
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 #[serial]

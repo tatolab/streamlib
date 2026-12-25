@@ -148,7 +148,7 @@ async fn an_added_import_has_the_venv_synced_and_its_subscriber_is_sent_venv_mad
     write_an_executable_script_from_a_child_process(
         &uv_making_the_venv,
         &format!(
-            "#!/bin/sh\necho \"$*\" >> '{runs}'\nmkdir -p .venv/bin && printf '#!/bin/sh\\nexit 0\\n' > .venv/bin/python && chmod 755 .venv/bin/python\n",
+            "#!/bin/sh\necho \"$*\" >> '{runs}'\nmkdir -p .venv/bin && : > .venv/pyvenv.cfg && printf '#!/bin/sh\\nexit 0\\n' > .venv/bin/python && chmod 755 .venv/bin/python\n",
             runs = uv_runs.display()
         ),
     );

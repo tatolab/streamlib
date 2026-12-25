@@ -1,7 +1,11 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use super::project_removal_actions::unload_every_project_an_action_took_back;
 use super::*;
+
+/// Windows removes no file a program runs from or has loaded.
+const A_RUNNING_NODE_KEEPS_ITS_VENV_FROM_BEING_REMOVED: bool = cfg!(windows);
 
 impl Runner {
     /// Lock the Python requirements the `pyproject.toml` in `project_directory` declares with
@@ -52,7 +56,8 @@ impl Runner {
     /// one's. Given `from_scratch`, the project is brought to this runtime from nothing: its
     /// unrecorded import folders are moved to the Trash when `from_scratch` says so, its first-party
     /// packages are moved whatever its history holds, a move that fails failing the making, its
-    /// `.venv` is removed and made again, and the project is recorded updated with this
+    /// `.venv` is removed and made again, on Windows once its loaded comps have ended, and the
+    /// project is recorded updated with this
     /// runtime's version.
     pub(super) fn make_the_projects_venv(
         &self,
@@ -104,6 +109,9 @@ impl Runner {
                 report_of_the_venv_sync,
             ),
             Some(_) => {
+                if A_RUNNING_NODE_KEEPS_ITS_VENV_FROM_BEING_REMOVED {
+                    self.unload_every_comp_running_from_the_venv_of(project_directory);
+                }
                 make_the_declared_projects_venv_from_scratch_with_the_runtime_unit_uv(
                     project_directory,
                     runtime_unit_uv,
@@ -124,6 +132,24 @@ impl Runner {
                 Ok(())
             }
         }
+    }
+
+    /// Unload each loaded comp of the project in `project_directory`, whose nodes run from its
+    /// `.venv`, keeping its record for the load that follows. A comp that lives with the host
+    /// process is left for that load to refuse.
+    pub(super) fn unload_every_comp_running_from_the_venv_of(&self, project_directory: &Path) {
+        let _one_project_action_at_a_time =
+            self.project_actions.one_project_action_at_a_time.lock();
+        let running_from_the_venv: Vec<_> = self
+            .every_loaded_project()
+            .into_iter()
+            .filter(|loaded| the_same_directory(loaded.project_directory(), project_directory))
+            .filter(|loaded| loaded.holding() != LoadedProjectHolding::LivesWithTheHostProcess)
+            .collect();
+        unload_every_project_an_action_took_back(
+            &running_from_the_venv,
+            "its .venv is made again from nothing",
+        );
     }
 
     /// Queue the making current of the `.venv` of the project in `project_directory` on its
