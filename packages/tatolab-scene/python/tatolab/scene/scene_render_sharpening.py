@@ -36,6 +36,10 @@ SHARPNESS = 0.8
 #: The most a pixel is brightened to, in how many times the brightest light at and beside it.
 MOST_BRIGHTENED = 1.25
 
+#: The exposed light from which a pixel is white whatever is beside it, and rolls off too near 1 to
+#: be taken back.
+TOO_BRIGHT_TO_SHARPEN = 1000.0
+
 #: `float exposure; float sharpness;`.
 SHARPENING_PUSH_CONSTANT_FORMAT = "<2f"
 
@@ -84,7 +88,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     uint width, height;
     {SHARPENED_LIGHT_BINDING}.GetDimensions(width, height);
     float4 here = {SHARPENED_LIGHT_BINDING}.Load(int3(pixel, 0));
-    if (sharpening.exposure <= 0.0) return here;
+    if (sharpening.exposure <= 0.0 || brightest_of(here.rgb) * sharpening.exposure >= {TOO_BRIGHT_TO_SHARPEN}) return here;
     static const int2 BESIDE[4] = {{ int2(0, -1), int2(-1, 0), int2(1, 0), int2(0, 1) }};
     float3 around[4];
     float video = {SHARPENED_VIDEO_BINDING}.Load(int3(pixel, 0)).a;
