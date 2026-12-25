@@ -49,7 +49,11 @@ MOST_COPIES_BEHIND_THE_GLASS = 4
 #: The steps a ray leaving the glass is followed through the picture in, each longer than the one
 #: before, and the halvings that close in on where it meets the scene.
 MOST_STEPS_BEHIND_THE_GLASS = 20
-HALVINGS_BEHIND_THE_GLASS = 4
+HALVINGS_BEHIND_THE_GLASS = 6
+
+#: How far behind what the picture holds a ray may be where it goes behind it and still meet it, as
+#: a share of the glass's own depth: a pixel of a floor seen edge on spans much depth.
+DEPTH_TAKEN_AS_MET = 0.03
 
 #: What `glass_shows` is declared by, ahead of MaterialX's own source.
 GLASS_SLANG = f"""
@@ -136,6 +140,7 @@ float3 light_met_behind_the_glass(float3 from, float3 way, float depth) {{
     if (started.z <= 0.0) return dome_through_the_glass(way);
     float farthest = 4.0 * depth;
     float before = 0.0;
+    bool was_behind = false;
     float2 last_seen = saturate(started.xy);
     for (uint taken = 1u; taken <= {MOST_STEPS_BEHIND_THE_GLASS}u; ++taken) {{
         float share = float(taken) / {MOST_STEPS_BEHIND_THE_GLASS}.0;
@@ -144,23 +149,29 @@ float3 light_met_behind_the_glass(float3 from, float3 way, float depth) {{
         if (at.z <= 0.0 || any(at.xy < 0.0) || any(at.xy > 1.0)) break;
         last_seen = at.xy;
         float held = depth_behind_the_glass(at.xy);
-        // Met only within the depth the step crossed: farther behind, the ray passes behind it.
-        if (held > 0.0 && at.z >= held && at.z - held <= (along - before) + 0.01 * depth) {{
+        bool is_behind = held > 0.0 && at.z >= held;
+        if (is_behind && !was_behind) {{
             float near_end = before;
             float far_end = along;
+            float2 met = at.xy;
+            float passed = at.z - held;
             for (uint halving = 0u; halving < {HALVINGS_BEHIND_THE_GLASS}u; ++halving) {{
                 float middle = 0.5 * (near_end + far_end);
                 float3 halfway = on_the_picture(from + way * middle);
                 float held_halfway = depth_behind_the_glass(halfway.xy);
                 if (held_halfway > 0.0 && halfway.z >= held_halfway) {{
                     far_end = middle;
-                    last_seen = halfway.xy;
+                    met = halfway.xy;
+                    passed = halfway.z - held_halfway;
                 }} else {{
                     near_end = middle;
                 }}
             }}
-            return light_behind_the_glass(last_seen, way);
+            // Still well behind where it first is behind, the ray passed behind an edge of what
+            // the picture holds, and goes on.
+            if (passed <= (far_end - near_end) + {DEPTH_TAKEN_AS_MET} * depth) return light_behind_the_glass(met, way);
         }}
+        was_behind = is_behind;
         before = along;
     }}
     // Farther glass lights the picture there and is nowhere in its depth, as a video behind the
