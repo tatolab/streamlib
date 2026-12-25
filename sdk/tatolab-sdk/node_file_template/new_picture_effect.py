@@ -6,11 +6,11 @@ from typing import Annotated
 from tatolab.sdk import Description, NumberRange, Texture, node
 
 
+# The shader runs on the GPU for every pixel. `image.pixel` is the pixel at this place, and
+# `image.sample(image.uv + offset)` reads another, with `uv` going from 0 to 1 across the picture.
 @node.meta(category="Filters", description="Fade a picture toward black and white by `amount`.")
 @node.shader(
     """
-// Runs on the GPU for every pixel. `image.pixel` is the pixel at this place, and
-// `image.sample(image.uv + offset)` reads another, with `uv` going from 0 to 1 across the picture.
 float4 NewPictureEffect(ImageInput image, float amount)
 {
     float brightness = dot(image.pixel.rgb, float3(0.2126, 0.7152, 0.0722));

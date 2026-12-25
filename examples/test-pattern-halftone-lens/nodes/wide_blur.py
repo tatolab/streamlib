@@ -57,7 +57,9 @@ SHRINK_SLANG = f"""{STEP_SLANG}
 float4 main(float4 position : SV_Position) : SV_Target0
 {{
     float2 size = size_of_before();
-    float2 uv = position.xy * {1 << STEP_SHIFT}.0 / size;
+    // The size drawn at, rounded down, so the last pixel ends at the picture's own edge.
+    float2 shrunk_size = max(floor(size / {1 << STEP_SHIFT}.0), 1.0);
+    float2 uv = position.xy / shrunk_size;
     // Each read averages the four pixels it falls between, so four cover sixteen.
     float4 sum = before.SampleLevel(uv + float2(-1.0, -1.0) / size, 0) + before.SampleLevel(uv + float2(1.0, -1.0) / size, 0)
         + before.SampleLevel(uv + float2(-1.0, 1.0) / size, 0) + before.SampleLevel(uv + float2(1.0, 1.0) / size, 0);
