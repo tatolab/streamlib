@@ -13,13 +13,11 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 import pytest
 
 from helper_process_stand_in_parent import StandInParent
+from helper_process_test_support import SHARED_TEMPORARY_DIRECTORY
 from tatolab.sdk import log
 
 ICEORYX2_DOMAIN_ROOT_ENVIRONMENT_VARIABLE = "STREAMLIB_ICEORYX2_DOMAIN_ROOT"
 DOMAIN_ROOT_NAME_PREFIX = "sl-iox2-"
-# Not `tempfile.gettempdir()`: on macOS that is a `/var/folders/...` path long
-# enough to overrun the budget iceoryx2's socket paths leave a domain root.
-SHARED_TEMPORARY_DIRECTORY = Path(tempfile.gettempdir() if sys.platform == "win32" else "/tmp")
 
 
 #: Set to 1 to run the tests an `awaiting_macos_parity` mark would not run on

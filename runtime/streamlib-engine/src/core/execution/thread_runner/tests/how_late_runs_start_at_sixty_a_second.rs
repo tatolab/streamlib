@@ -28,13 +28,13 @@ fn lateness_at_percent(run_starts: &[Instant], percent: usize) -> Duration {
     Duration::from_secs_f64(lateness_ms[(lateness_ms.len() - 1) * percent / 100] / 1_000.0)
 }
 
-/// The process asks for no finer tick here, so on Windows the loop's own wait keeps the beat.
-///
-/// Fail-without-fix: have the loop wait on its shutdown channel on Windows, and its runs start
-/// on the system tick.
+/// Fail-without-fix: have the loop wait on its shutdown channel on Windows, in a process that
+/// asked for no finer tick, and its runs start on the system tick.
 #[test]
 #[ignore = "a measurement a busy machine fails: run it alone, by name"]
 fn a_node_on_every_beat_starts_its_runs_near_the_beat() {
+    crate::core::execution::keep_this_process_at_its_full_rate_in_the_background()
+        .expect("the process keeps its rate, as every process that runs nodes does");
     let (node, _mailboxes) = input_only_node_with_plain_port(None);
     let (mut shutdown_channel, shutdown_wake_fd) = shutdown_channel_and_its_wake_fd();
     let shutdown_rx = shutdown_channel

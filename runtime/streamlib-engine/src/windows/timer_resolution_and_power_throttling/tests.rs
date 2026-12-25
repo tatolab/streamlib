@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use windows_sys::Win32::Foundation::ERROR_INVALID_PARAMETER;
 use windows_sys::Win32::System::Threading::GetProcessInformation;
 
 use super::*;
@@ -24,7 +25,16 @@ fn windows_is_told_never_to_slow_this_process_down() {
             std::mem::size_of_val(&state) as u32,
         )
     };
-    assert_ne!(read, 0, "{}", std::io::Error::last_os_error());
+    if read == 0 {
+        // Windows 10 takes the refusal but does not answer what was decided.
+        let refusal = std::io::Error::last_os_error();
+        assert_eq!(
+            refusal.raw_os_error(),
+            Some(ERROR_INVALID_PARAMETER as i32),
+            "{refusal}"
+        );
+        return;
+    }
     let decided_and_throttled = [state.ControlMask, state.StateMask]
         .map(|mask| mask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
     assert_eq!(

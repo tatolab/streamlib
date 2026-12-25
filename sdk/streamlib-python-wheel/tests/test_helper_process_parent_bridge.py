@@ -13,6 +13,7 @@ graph.
 import gc
 import os
 import socket
+import sys
 import threading
 import time
 from typing import cast
@@ -635,6 +636,10 @@ def test_a_release_a_finalizer_owes_on_the_bridge_reader_never_holds_the_reader(
         gc.enable()
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="a Windows helper opens its channel by name, and inherits no descriptor",
+)
 def test_the_escalate_socket_is_not_inherited_by_anything_the_helper_starts(
     monkeypatch,
 ):

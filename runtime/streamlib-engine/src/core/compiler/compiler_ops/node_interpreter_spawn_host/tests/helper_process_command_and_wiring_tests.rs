@@ -241,10 +241,10 @@ fn the_child_is_the_projects_interpreter_running_the_lent_bootstrap_by_path() {
         command.get_program(),
         OsStr::new("/home/someone/my_app/.venv/bin/python")
     );
-    let arguments: Vec<_> = command.get_args().collect();
+    let arguments: Vec<_> = command.get_args().map(Path::new).collect();
     assert_eq!(
         arguments,
-        [OsStr::new(
+        [Path::new(
             "/opt/tatolab/lib/tatolab/lend/tatolab/runtime/_node_interpreter_bootstrap.py"
         )]
     );
@@ -472,6 +472,12 @@ fn the_child_is_handed_the_vulkan_device_the_runtime_built_on() {
     );
 }
 
+/// The lend directory then `project_directory`, joined as this system joins a path list.
+fn python_path_of_the_lend_and(project_directory: &Path) -> OsString {
+    std::env::join_paths([Path::new(LEND_DIRECTORY_FOR_TEST), project_directory])
+        .expect("the test directories hold no path-list separator")
+}
+
 #[test]
 fn the_childs_python_path_is_the_lend_directory_then_the_project_exactly() {
     let command = spawn_host_for_test()
@@ -485,8 +491,8 @@ fn the_childs_python_path_is_the_lend_directory_then_the_project_exactly() {
         )
         .expect("the test directories hold no path-list separator");
     assert_eq!(
-        value_of(&environment_of(&command), "PYTHONPATH"),
-        Some("/opt/tatolab/lib/tatolab/lend:/home/someone/my_app")
+        value_of(&environment_of(&command), "PYTHONPATH").map(OsStr::new),
+        Some(python_path_of_the_lend_and(Path::new("/home/someone/my_app")).as_os_str())
     );
 }
 
@@ -608,9 +614,9 @@ fn assert_every_inherited_python_variable_is_kept_from_a_project_interpreter() {
                 .find(|(entry_name, _)| *entry_name == OsStr::new(name))
                 .map(|(_, value)| value.map(OsStr::to_os_string));
             let expected = if name == "PYTHONPATH" {
-                Some(Some(OsString::from(
-                    "/opt/tatolab/lib/tatolab/lend:/home/someone/my_app",
-                )))
+                Some(Some(python_path_of_the_lend_and(Path::new(
+                    "/home/someone/my_app",
+                ))))
             } else {
                 Some(None)
             };
@@ -618,6 +624,13 @@ fn assert_every_inherited_python_variable_is_kept_from_a_project_interpreter() {
         }
     }
 
+    #[cfg(unix)]
+    assert_a_started_child_sees_no_python_variable_but_its_python_path();
+}
+
+/// `env` stands in for the interpreter, printing what it was started with.
+#[cfg(unix)]
+fn assert_a_started_child_sees_no_python_variable_but_its_python_path() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let started = project_interpreter_command_in_its_project_directory(
@@ -656,16 +669,24 @@ fn assert_every_inherited_python_variable_is_kept_from_a_project_interpreter() {
 /// into entries naming other directories, so it is refused by name.
 #[test]
 fn a_project_directory_holding_the_path_list_separator_is_refused_by_name() {
+    let project_directory = if cfg!(windows) {
+        "/home/someone/my;app"
+    } else {
+        "/home/someone/my:app"
+    };
     let refusal = node_interpreter_bootstrap_command(
         &ProjectEnvironment {
-            project_directory: PathBuf::from("/home/someone/my:app"),
-            interpreter: PathBuf::from("/home/someone/my:app/.venv/bin/python"),
+            project_directory: PathBuf::from(project_directory),
+            interpreter: Path::new(project_directory).join(".venv/bin/python"),
         },
         Path::new(LEND_DIRECTORY_FOR_TEST),
     )
-    .expect_err("a directory holding `:` cannot be on PYTHONPATH")
+    .expect_err("a directory holding the path-list separator cannot be on PYTHONPATH")
     .to_string();
-    assert!(refusal.contains("`/home/someone/my:app`"), "{refusal}");
+    assert!(
+        refusal.contains(&format!("`{project_directory}`")),
+        "{refusal}"
+    );
     assert!(refusal.contains("path-list separator"), "{refusal}");
 }
 

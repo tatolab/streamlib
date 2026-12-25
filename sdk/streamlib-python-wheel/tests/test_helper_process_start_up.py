@@ -20,6 +20,7 @@ import pytest
 from helper_process_stand_in_parent import StandInParent
 from helper_process_test_support import (
     PROBE_MODULE,
+    SHARED_TEMPORARY_DIRECTORY,
     engine_shaped_link_wiring,
 )
 from tatolab.runtime import _engine
@@ -107,10 +108,10 @@ SECONDS_A_QUIET_HELPER_SENDS_NOTHING_IN = 2.0
 @pytest.fixture
 def empty_iceoryx2_domain_root():
     """A domain root of the helper's own, empty until an iceoryx2 node opens in
-    it — which is how a test sees whether one did. Short, under `/tmp`, so a
+    it — which is how a test sees whether one did. Short, so a
     helper that did get as far as a node is not refused on the socket budget
     instead."""
-    domain_root = Path(tempfile.mkdtemp(prefix="sl-build-id-", dir="/tmp"))
+    domain_root = Path(tempfile.mkdtemp(prefix="sl-build-id-", dir=SHARED_TEMPORARY_DIRECTORY))
     try:
         yield domain_root
     finally:

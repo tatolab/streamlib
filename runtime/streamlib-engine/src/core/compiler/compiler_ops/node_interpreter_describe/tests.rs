@@ -560,9 +560,11 @@ fn the_describe_command_carries_the_project_environment_and_no_nodes_variables()
     };
     assert_eq!(
         value_of("PYTHONPATH"),
-        Some(Some(OsStr::new(
-            "/opt/tatolab/lib/tatolab/lend:/home/someone/my_app"
-        )))
+        Some(Some(
+            std::env::join_paths(["/opt/tatolab/lib/tatolab/lend", "/home/someone/my_app"])
+                .expect("the test directories hold no path-list separator")
+                .as_os_str()
+        ))
     );
     assert_eq!(
         value_of(super::super::subprocess_bridge::ENGINE_BUILD_ID_ENVIRONMENT_VARIABLE),

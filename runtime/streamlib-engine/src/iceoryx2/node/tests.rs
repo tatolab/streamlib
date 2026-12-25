@@ -100,7 +100,11 @@ fn a_channel_admits_every_destination_and_the_tap_from_their_own_nodes_and_no_mo
 ///
 /// Fail-without-fix: leave `max_nodes` at iceoryx2's event default of 36 and
 /// the thirty-sixth notifier's node cannot open the service.
+///
+/// Not on Windows, where iceoryx2 holds at most 1,024 files, sockets and shared memory segments
+/// open in one process, fewer than this many nodes take.
 #[test]
+#[cfg(unix)]
 fn a_notify_service_admits_every_inbound_link_from_their_own_nodes_and_no_more() {
     use streamlib_ipc_types::MAX_INBOUND_LINKS_PER_DESTINATION;
 
