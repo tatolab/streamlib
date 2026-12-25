@@ -186,7 +186,8 @@ class OwnShadowsOfMaterials:
     def __init__(self, warn_once: "Callable[[str], None]") -> None:
         self._warn_once = warn_once
         self._shadow_read: "str | None" = None
-        # By surface: the kernel asked for with the shadows followed, and the last one ready.
+        # By surface: the kernel asked for with the shadows followed, none where its shader could
+        # not be written with them, and the last one ready.
         self._asked: "dict[Any, Any]" = {}
         self._drawn: "dict[Any, Any]" = {}
 
@@ -213,17 +214,24 @@ class OwnShadowsOfMaterials:
         `kernel_arguments` is what else its kernel is built with, its label among them."""
         if self._shadow_read is None:
             return built_in
-        asked = self._asked.get(surface)
-        if asked is None:
-            asked = self._asked[surface] = gpu.request_graphics_kernel(
-                fragment_source=fragment_reading(self._shadow_read), **kernel_arguments
-            )
-        if asked.state == "ready":
+        if surface not in self._asked:
+            self._asked[surface] = None
+            try:
+                fragment = fragment_reading(self._shadow_read)
+            except Exception as failure:
+                self._draw_the_built_in(surface, kernel_arguments, failure)
+            else:
+                self._asked[surface] = gpu.request_graphics_kernel(fragment_source=fragment, **kernel_arguments)
+        asked = self._asked[surface]
+        if asked is not None and asked.state == "ready":
             self._drawn[surface] = asked.kernel()
-        elif asked.state == "refused":
-            self._drawn.pop(surface, None)
-            self._warn_once(
-                f"Scene Render draws the built-in shadows on {kernel_arguments['label']}: "
-                f"the project's own do not compile into its shader: {asked.refusal}"
-            )
+        elif asked is not None and asked.state == "refused":
+            self._draw_the_built_in(surface, kernel_arguments, asked.refusal)
         return self._drawn.get(surface, built_in)
+
+    def _draw_the_built_in(self, surface: Any, kernel_arguments: "dict[str, Any]", why: object) -> None:
+        self._drawn.pop(surface, None)
+        self._warn_once(
+            f"Scene Render draws the built-in shadows on {kernel_arguments['label']}: "
+            f"the project's own do not compile into its shader: {why}"
+        )
