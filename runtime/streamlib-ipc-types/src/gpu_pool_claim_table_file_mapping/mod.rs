@@ -80,7 +80,7 @@ impl GpuPoolClaimTableFileMapping {
     }
 
     /// The mapping's handle, for handing the table to another process.
-    pub fn file_mapping(&self) -> BorrowedHandle<'_> {
+    pub fn handle_to_share(&self) -> BorrowedHandle<'_> {
         self.file_mapping.as_handle()
     }
 }

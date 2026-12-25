@@ -501,7 +501,7 @@ impl GpuContext {
     ///
     /// Path 2 (cross-process DMA-BUF VkImage import) reads the
     /// producer's last-published `VkImageLayout` from the surface-share
-    /// IPC (#633). The consumer feeds this into the source layout of
+    /// IPC. The consumer feeds this into the source layout of
     /// its first QFOT acquire barrier. Surfaces registered without a
     /// declared layout default to `UNDEFINED` (back-compat —
     /// content-discard permitted on the consumer's first transition).
@@ -537,7 +537,7 @@ impl GpuContext {
         // Synthesized registration is not cached — Path 2 reimports per-call by
         // design, and caching would defeat that.
         //
-        // QFOT acquire step (#633): the consumer-side VkImage was just
+        // QFOT acquire step: the consumer-side VkImage was just
         // created with `initialLayout = UNDEFINED`. The producer's
         // post-release `VkImageLayout` is sourced from (priority order):
         //   1. `VideoFrame.texture_layout` — per-frame override for

@@ -42,11 +42,7 @@ pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_
             );
         }
     };
-    #[cfg(target_os = "linux")]
-    let handle_of_the_rows = table.shared_rows().memfd();
-    #[cfg(target_os = "windows")]
-    let handle_of_the_rows = table.shared_rows().file_mapping();
-    let handle_of_the_rows = match handle_of_the_rows.try_clone_to_owned() {
+    let handle_of_the_rows = match table.shared_rows().handle_to_share().try_clone_to_owned() {
         Ok(handle_of_the_rows) => Arc::new(handle_of_the_rows),
         Err(not_duplicated) => {
             return (

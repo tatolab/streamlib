@@ -134,11 +134,8 @@ impl HelperProcessGpuExchangeClient {
         claim_table: &streamlib::sdk::context::GpuPoolClaimTableSharedRows,
         hand_over: streamlib_surface_client::GpuPoolClaimTableHandOver,
     ) -> Result<(), String> {
-        #[cfg(target_os = "linux")]
-        let handle = claim_table.memfd();
-        #[cfg(target_os = "windows")]
-        let handle = claim_table.file_mapping();
-        let handle = handle
+        let handle = claim_table
+            .handle_to_share()
             .try_clone_to_owned()
             .map_err(|failure| failure.to_string())?;
         self.gpu_pool_claim_tables

@@ -19,10 +19,11 @@ use std::time::Duration;
 
 use streamlib_runtime_client_contract::windows_named_pipe::NamedPipeInstance;
 use streamlib_runtime_client_contract::windows_named_pipe_stream::NamedPipeStream;
+use streamlib_runtime_client_contract::windows_process::open_the_process;
 use windows_sys::Win32::Foundation::{
     DUPLICATE_CLOSE_SOURCE, DUPLICATE_SAME_ACCESS, DuplicateHandle,
 };
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcess, PROCESS_DUP_HANDLE};
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, PROCESS_DUP_HANDLE};
 
 use super::{
     MAX_SURFACE_SHARE_HANDLES, ReceivedSurfaceShareRequest, refuse_a_message_too_long_to_read,
@@ -248,7 +249,7 @@ impl AcceptedSurfaceShareConnection {
             .as_ref()
             .map_err(|failure| format!("the client's process is not known: {failure}"))
             .and_then(|&process_id| {
-                open_for_duplicating_handles(process_id).map_err(|failure| {
+                open_the_process(process_id, PROCESS_DUP_HANDLE).map_err(|failure| {
                     format!("the client's process {process_id} did not open: {failure}")
                 })
             });
@@ -368,14 +369,15 @@ impl AcceptedSurfaceShareConnection {
         .map_err(|failure| failure.to_string())
     }
 
-    /// Close handles opened in the client for a reply it never got.
+    /// Close handles opened in the client for a reply it did not get whole.
     fn close_each_in_the_client(&self, opened_in_the_client: Vec<HandleValueOnTheWire>) {
         let Ok(client_process) = &self.client_process else {
             return;
         };
         for value in opened_in_the_client {
-            // SAFETY: this service opened the handle in the client, which was never told its
-            // value. It is refused only where the client is gone, its handles with it.
+            // SAFETY: this service opened the handle in the client, which owns a reply's handles only
+            // once it has read the whole reply, and it cannot have. It is refused only where the
+            // client is gone, its handles with it.
             unsafe {
                 DuplicateHandle(
                     client_process.as_raw_handle(),
@@ -389,16 +391,6 @@ impl AcceptedSurfaceShareConnection {
             }
         }
     }
-}
-
-fn open_for_duplicating_handles(process_id: u32) -> std::io::Result<OwnedHandle> {
-    // SAFETY: the call takes a process id and answers a fresh handle or null.
-    let process = unsafe { OpenProcess(PROCESS_DUP_HANDLE, 0, process_id) };
-    if process.is_null() {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: the call above just opened this handle and nothing else holds it.
-    Ok(unsafe { OwnedHandle::from_raw_handle(process) })
 }
 
 /// A new handle in `target_process`, its to close, to what `handle` names in `source_process`.

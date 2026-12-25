@@ -190,6 +190,7 @@ impl StreamlibRuntimeDirectory {
             iceoryx2_domain_root:
                 windows_short_spelling_of_a_long_domain_root::spelled_within_the_budget(
                     directory.iceoryx2_domain_root,
+                    &tatolab_folder,
                     engine_owned_iceoryx2_prefix_for_this_user().len(),
                 ),
             path: directory.path,

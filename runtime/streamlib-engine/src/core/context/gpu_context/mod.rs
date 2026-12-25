@@ -836,7 +836,7 @@ fn render_target_texture_usages() -> TextureUsages {
             | TextureUsages::COPY_DST
             // STORAGE_BINDING is on by default so subprocess Vulkan
             // adapters can bind the imported VkImage as a storage
-            // image for compute writes (#531). Render-target +
+            // image for compute writes. Render-target +
             // sample-only adapters (OpenGL fragment shader, Skia)
             // still work — STORAGE is additive and tiled modifiers
             // for these formats reliably support it on every driver

@@ -11,14 +11,9 @@
 //! one of these traits is an explicit acknowledgment that the caller
 //! is engine-side.
 //!
-//! Mirrors `streamlib-consumer-rhi`'s carve-out for cdylibs (#560):
+//! Mirrors `streamlib-consumer-rhi`'s carve-out for cdylibs:
 //! the FullAccess capability boundary is enforced by the Cargo dep
-//! graph, not by convention. Per CLAUDE.md "type-system enforcement
-//! beats convention".
-//!
-//! Post-#731 (SDK extraction), this module moves to `streamlib-engine`
-//! and consumer call sites flip `use streamlib::sdk::engine::Host*Ext;` to
-//! `use streamlib_engine::Host*Ext;` — same shape, new path.
+//! graph, not by convention.
 //!
 //! # Boundary lock
 //!

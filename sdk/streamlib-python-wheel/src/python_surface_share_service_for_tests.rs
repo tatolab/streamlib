@@ -62,7 +62,6 @@ impl SurfaceShareUnderTest {
         let check_out_leases = Arc::clone(state.check_out_leases());
         let mut service = SurfaceShareService::new(state, service_path.clone());
         service.start().expect("the surface-share service starts");
-        std::thread::sleep(std::time::Duration::from_millis(50));
 
         Self {
             service: parking_lot::Mutex::new(Some(service)),

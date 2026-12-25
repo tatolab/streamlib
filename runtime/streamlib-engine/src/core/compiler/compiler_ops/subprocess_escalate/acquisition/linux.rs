@@ -124,7 +124,7 @@ pub(super) fn assign_image_handle_id(
         // registration time — declare UNDEFINED and let the first
         // producer publish their post-release layout via
         // `update_image_layout` once they've issued their QFOT
-        // release barrier (#633).
+        // release barrier.
         store.register_texture(
             &handle_id,
             texture,

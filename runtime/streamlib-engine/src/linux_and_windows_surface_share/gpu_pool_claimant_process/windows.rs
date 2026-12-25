@@ -12,8 +12,10 @@ use windows_sys::Win32::System::Threading::{
     WaitForSingleObject,
 };
 
+use streamlib_runtime_client_contract::windows_process::open_the_process;
+
 use crate::core::child_process_lifetime::{
-    end_the_opened_process, open_the_process, the_start_time_of_the_opened_process,
+    end_the_opened_process, the_start_time_of_the_opened_process,
 };
 
 pub(super) struct AnotherProcessHeld {

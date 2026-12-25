@@ -71,7 +71,8 @@ fn first_pixel_plane_stride_a_registration_states(response: &serde_json::Value) 
 
 impl SurfaceShareCheckOutHandles {
     /// Split `received_handles` into plane handles and the trailing timeline handles the
-    /// answer's `has_produce_done_fd` / `has_consume_done_fd` state.
+    /// `has_produce_done_fd` / `has_consume_done_fd` of the message they came with state, a
+    /// check-out's answer or a registration.
     pub fn split_off_the_timeline_handles(
         response: &serde_json::Value,
         received_handles: Vec<OwnedSurfaceShareHandle>,
@@ -82,7 +83,7 @@ impl SurfaceShareCheckOutHandles {
             usize::from(has_produce_done_fd) + usize::from(has_consume_done_fd);
         if received_handles.len() < trailing_timeline_handle_count + 1 {
             return Err(format!(
-                "the reply carried {} handles, fewer than the {} its metadata promises",
+                "the message carried {} handles, fewer than the {} its metadata promises",
                 received_handles.len(),
                 trailing_timeline_handle_count + 1,
             ));

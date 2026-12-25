@@ -3,6 +3,8 @@
 
 //! Registering, checking in, updating the layout of, and unregistering a surface.
 
+use streamlib_surface_client::SurfaceShareCheckOutHandles;
+
 use super::*;
 #[cfg(target_os = "windows")]
 use crate::linux_and_windows_surface_share::surface_share_service::a_produce_done_handle_that_only_waits::a_produce_done_handle_that_only_waits;
@@ -10,7 +12,7 @@ use crate::linux_and_windows_surface_share::surface_share_service::a_produce_don
 pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_register(
     state: &SurfaceShareState,
     request: &serde_json::Value,
-    mut received_handles: Vec<OwnedSurfaceShareHandle>,
+    received_handles: Vec<OwnedSurfaceShareHandle>,
 ) -> (serde_json::Value, Vec<SurfaceHandleInTheTable>) {
     let surface_id = match request.get("surface_id").and_then(|v| v.as_str()) {
         Some(id) => id,
@@ -38,13 +40,15 @@ pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_
 
     let runtime_id = requested_runtime_id(request);
 
-    // The timelines trail the planes, `produce_done` before `consume_done`, each stated by a flag.
-    // An edge's one writer is the process that signals it.
-    let states = |edge: &str| request.get(edge).and_then(|v| v.as_bool()).unwrap_or(false);
-    let has_produce_done = states("has_produce_done_fd");
-    let has_consume_done = states("has_consume_done_fd");
-    let consume_done_handle = has_consume_done.then(|| received_handles.pop()).flatten();
-    let produce_done_handle = has_produce_done.then(|| received_handles.pop()).flatten();
+    let SurfaceShareCheckOutHandles {
+        plane_handles,
+        produce_done_handle,
+        consume_done_handle,
+    } = match SurfaceShareCheckOutHandles::split_off_the_timeline_handles(request, received_handles)
+    {
+        Ok(handles) => handles,
+        Err(refusal) => return (serde_json::json!({"error": refusal}), Vec::new()),
+    };
     #[cfg(target_os = "windows")]
     let produce_done_handle = match produce_done_handle
         .as_ref()
@@ -62,7 +66,6 @@ pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_
             );
         }
     };
-    let plane_handles = received_handles;
     if let Some(refusal) = refusal_of_a_count_of_planes(plane_handles.len()) {
         return (refusal, Vec::new());
     }
@@ -127,6 +130,8 @@ pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_
         };
 
     let plane_count = plane_handles.len();
+    let has_produce_done = produce_done_handle.is_some();
+    let has_consume_done = consume_done_handle.is_some();
     match state.register_surface(SurfaceRegistration {
         surface_id,
         runtime_id,

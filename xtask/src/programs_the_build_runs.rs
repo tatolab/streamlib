@@ -53,6 +53,19 @@ pub(crate) fn standard_output_of(command: &mut Command) -> Result<String> {
     String::from_utf8(output.stdout).with_context(|| format!("{program} answered no UTF-8"))
 }
 
+pub(crate) fn a_target_triple_is_windows(target_triple: &str) -> bool {
+    target_triple.contains("-windows-")
+}
+
+/// The extension of the archive a program's release publishes for `target_triple`.
+pub(crate) fn release_archive_extension_for(target_triple: &str) -> &'static str {
+    if a_target_triple_is_windows(target_triple) {
+        "zip"
+    } else {
+        "tar.gz"
+    }
+}
+
 /// `tar`, which finds an archive's compression on its own.
 #[cfg(not(windows))]
 pub(crate) fn tar_reading_any_archive() -> Command {

@@ -12,7 +12,9 @@
 //! and its `NOTICE.txt` in `bin/typescript/`.
 
 use crate::directories_the_build_writes::replace_with_an_empty_directory;
-use crate::programs_the_build_runs::tar_reading_any_archive;
+use crate::programs_the_build_runs::{
+    a_target_triple_is_windows, release_archive_extension_for, tar_reading_any_archive,
+};
 use crate::stage_runtime_unit_carried_packages::the_kept_download_pinned_by;
 use anyhow::{Context, Result, bail};
 use std::ffi::OsStr;
@@ -86,10 +88,6 @@ pub const PINNED_CODE_CHECKER_ARCHIVES_FOR_WINDOWS_X86_64: PinnedCodeCheckerArch
     };
 
 impl PinnedCodeCheckerArchives {
-    fn are_for_windows(&self) -> bool {
-        self.target_triple.contains("-windows-")
-    }
-
     /// The npm archive's file name, as the registry publishes it.
     pub fn typescript_archive_file_name(&self) -> String {
         format!(
@@ -109,12 +107,11 @@ impl PinnedCodeCheckerArchives {
 
     /// oxlint's archive file name, as its release publishes it.
     pub fn oxlint_archive_file_name(&self) -> String {
-        let archive_extension = if self.are_for_windows() {
-            "zip"
-        } else {
-            "tar.gz"
-        };
-        format!("oxlint-{}.{archive_extension}", self.target_triple)
+        format!(
+            "oxlint-{}.{}",
+            self.target_triple,
+            release_archive_extension_for(self.target_triple)
+        )
     }
 
     /// oxlint's archive download URL on oxc's GitHub release.
@@ -127,7 +124,11 @@ impl PinnedCodeCheckerArchives {
 
     /// The `oxlint` executable's path inside its archive.
     pub fn oxlint_executable_path_in_the_archive(&self) -> String {
-        let executable_suffix = if self.are_for_windows() { ".exe" } else { "" };
+        let executable_suffix = if a_target_triple_is_windows(self.target_triple) {
+            ".exe"
+        } else {
+            ""
+        };
         format!("oxlint-{}{executable_suffix}", self.target_triple)
     }
 }

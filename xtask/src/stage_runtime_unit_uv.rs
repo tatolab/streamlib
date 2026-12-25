@@ -9,7 +9,9 @@
 //! matches downloads nothing. `build-runtime` copies the `uv` executable into
 //! the runtime unit's `bin/` beside `tatolabd`.
 
-use crate::programs_the_build_runs::tar_reading_any_archive;
+use crate::programs_the_build_runs::{
+    a_target_triple_is_windows, release_archive_extension_for, tar_reading_any_archive,
+};
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -53,18 +55,13 @@ pub const PINNED_UV_RELEASE_ARCHIVE_FOR_WINDOWS_X86_64: PinnedUvReleaseArchive =
     };
 
 impl PinnedUvReleaseArchive {
-    fn is_for_windows(&self) -> bool {
-        self.target_triple.contains("-windows-")
-    }
-
     /// The archive's file name, as uv's release publishes it.
     pub fn archive_file_name(&self) -> String {
-        let archive_extension = if self.is_for_windows() {
-            "zip"
-        } else {
-            "tar.gz"
-        };
-        format!("uv-{}.{archive_extension}", self.target_triple)
+        format!(
+            "uv-{}.{}",
+            self.target_triple,
+            release_archive_extension_for(self.target_triple)
+        )
     }
 
     /// The archive's download URL on uv's GitHub release.
@@ -77,7 +74,7 @@ impl PinnedUvReleaseArchive {
 
     /// The `uv` executable's path inside the archive.
     pub fn uv_executable_path_in_the_archive(&self) -> String {
-        if self.is_for_windows() {
+        if a_target_triple_is_windows(self.target_triple) {
             "uv.exe".to_owned()
         } else {
             format!("uv-{}/uv", self.target_triple)

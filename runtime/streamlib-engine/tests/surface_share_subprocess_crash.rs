@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! End-to-end EPOLLHUP-watchdog integration test (#520).
+//! End-to-end EPOLLHUP-watchdog integration test.
 //!
 //! Wires the generic `SubprocessCrashHarness` against the real
 //! per-runtime surface-share service. Spawns the

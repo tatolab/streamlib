@@ -211,8 +211,10 @@ fn every_program_in(runtime_unit_root: &Path) -> Result<Vec<ProgramOfTheUnit>> {
     Ok(programs)
 }
 
-/// Every program in the wheel at `wheel` that something may start or load. A package adds the folders of its own wheel to the DLL search,
-/// so Windows finds every file of the wheel for each.
+/// Every program in the wheel at `wheel` that something may start or load.
+///
+/// A package adds the folders of its own wheel to the DLL search, so Windows finds every file of
+/// the wheel for each.
 fn every_program_in_the_wheel(
     wheel: &Path,
     wheel_path_in_the_unit: &str,

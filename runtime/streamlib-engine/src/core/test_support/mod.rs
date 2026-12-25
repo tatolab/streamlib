@@ -559,10 +559,6 @@ impl LiveSurfaceShareServiceForATest {
         let state = SurfaceShareState::new();
         let mut service = SurfaceShareService::new(state.clone(), socket_path.clone());
         service.start().expect("service start");
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while !socket_path.exists() && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
         let store = SurfaceStore::new_reading_check_out_leases(
             socket_path.to_string_lossy().into_owned(),
             "R-live-surface-share-service-for-a-test".to_string(),

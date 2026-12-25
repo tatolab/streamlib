@@ -30,18 +30,11 @@ fn the_frame(pool: [u8; 16], slot: u32, generation: u64) -> GpuPoolSlotFrameDesc
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn a_hand_over_handle_of(
     engine_side: &GpuPoolClaimTableSharedRows,
 ) -> SurfaceShareTransferredHandle {
-    engine_side.memfd().try_clone_to_owned().unwrap()
-}
-
-#[cfg(target_os = "windows")]
-fn a_hand_over_handle_of(
-    engine_side: &GpuPoolClaimTableSharedRows,
-) -> SurfaceShareTransferredHandle {
-    engine_side.file_mapping().try_clone_to_owned().unwrap()
+    engine_side.handle_to_share().try_clone_to_owned().unwrap()
 }
 
 #[cfg(target_os = "macos")]

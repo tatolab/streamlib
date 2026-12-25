@@ -62,14 +62,16 @@ fn the_iceoryx2_domain_of_the_longest_windows_user_name_fits_the_budget() {
 #[test]
 fn a_long_profile_folders_iceoryx2_domain_is_the_same_folder_by_its_short_names() {
     let temporary_directory = tempfile::tempdir().unwrap();
-    let domain_root = temporary_directory
+    let tatolab_folder = temporary_directory
         .path()
         .join("firstname.lastname.COMPANY.with-a-name-past-the-budget")
-        .join(r"Tatolab\run\iox2");
+        .join("Tatolab");
+    let domain_root = tatolab_folder.join(r"run\iox2");
     create_an_owner_only_directory_and_its_missing_parents(&domain_root).unwrap();
 
     let spelled = windows_short_spelling_of_a_long_domain_root::spelled_within_the_budget(
         domain_root.clone(),
+        &tatolab_folder,
         9,
     );
 
@@ -92,11 +94,13 @@ fn a_long_profile_folders_iceoryx2_domain_is_the_same_folder_by_its_short_names(
 #[cfg(windows)]
 #[test]
 fn an_iceoryx2_domain_within_the_budget_keeps_its_spelling() {
-    let domain_root = PathBuf::from(r"C:\Users\jonathan\AppData\Local\Tatolab\run\iox2");
+    let tatolab_folder = PathBuf::from(r"C:\Users\jonathan\AppData\Local\Tatolab");
+    let domain_root = tatolab_folder.join(r"run\iox2");
 
     assert_eq!(
         windows_short_spelling_of_a_long_domain_root::spelled_within_the_budget(
             domain_root.clone(),
+            &tatolab_folder,
             9,
         ),
         domain_root

@@ -12,18 +12,21 @@ use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
 
 use super::ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES;
 
-/// `domain_root`, by its folders' short names when it and a prefix of `prefix_bytes` take more than
+/// `domain_root`, a folder inside `tatolab_folder`, by its folders' short names when it and a prefix of `prefix_bytes` take more than
 /// the budget, and as it is when Windows keeps no short names for them.
 ///
 /// Only the folders above Tatolab's own are shortened. They exist before any runtime does, so every
 /// process of this user spells the root alike.
-pub(super) fn spelled_within_the_budget(domain_root: PathBuf, prefix_bytes: usize) -> PathBuf {
+pub(super) fn spelled_within_the_budget(
+    domain_root: PathBuf,
+    tatolab_folder: &Path,
+    prefix_bytes: usize,
+) -> PathBuf {
     if domain_root.as_os_str().len() + prefix_bytes <= ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES
     {
         return domain_root;
     }
-    // `<folder Windows keeps>\Tatolab\run\iox2`.
-    let Some(folder_windows_keeps) = domain_root.ancestors().nth(3) else {
+    let Some(folder_windows_keeps) = tatolab_folder.parent() else {
         return domain_root;
     };
     let Ok(folders_of_tatolab) = domain_root.strip_prefix(folder_windows_keeps) else {
