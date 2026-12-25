@@ -116,7 +116,7 @@ def test_each_frame_finds_the_occlusion_from_its_depth_and_normals_and_the_color
     scan_kernel = kernel_labeled(ctx, "scene-render-occlusion-scan")
     smoothing_kernel = kernel_labeled(ctx, "scene-render-occlusion-smoothing")
 
-    nearness, normals = depth_kernel.draws[-1]["color_targets"]
+    nearness, normals, _ = depth_kernel.draws[-1]["color_targets"]
     scan = scan_kernel.draws[-1]
     assert scan["bindings"] == {NEARNESS_BINDING: nearness, NORMALS_BINDING: normals}
     assert scan["vertex_count"] == 3 and scan["extent"] == (64, 32)
