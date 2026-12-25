@@ -38,6 +38,46 @@ pub fn vulkan_device_uuid_of_the_first_device_the_loader_enumerates() -> Result<
         .ok_or_else(|| ConsumerRhiError::Gpu("No Vulkan physical devices found".into()))
 }
 
+/// A graphics card, as Vulkan and Windows each name it.
+#[cfg(windows)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowsGraphicsCard {
+    /// The card's name, as its driver reports it.
+    pub device_name: String,
+    /// The UUID the runtime states for the memory of a frame on this card.
+    pub device_uuid: [u8; 16],
+    /// The LUID of the card's adapter in Direct3D, its low half first; Windows gives another each
+    /// time it starts.
+    pub adapter_luid: [u8; 8],
+}
+
+/// The machine's graphics cards in the order a runtime tries them, so the first is the one it
+/// renders on unless it refuses that one. A software device is left out.
+#[cfg(windows)]
+pub fn windows_graphics_cards_in_the_order_a_runtime_tries_them() -> Result<Vec<WindowsGraphicsCard>>
+{
+    Ok(graphics_cards_with_a_windows_adapter_among(
+        vulkan_devices_the_loader_enumerates()?,
+    ))
+}
+
+#[cfg(windows)]
+pub(super) fn graphics_cards_with_a_windows_adapter_among(
+    devices_in_the_loaders_order: Vec<VulkanDeviceTheLoaderEnumerates>,
+) -> Vec<WindowsGraphicsCard> {
+    devices_in_the_loaders_order
+        .into_iter()
+        .filter(|device| device.device_type != vk::PhysicalDeviceType::CPU)
+        .filter_map(|device| {
+            Some(WindowsGraphicsCard {
+                adapter_luid: device.windows_adapter_luid?,
+                device_name: device.device_name,
+                device_uuid: device.device_uuid,
+            })
+        })
+        .collect()
+}
+
 /// The loader's library, entry and the minimal instance a consumer device
 /// enumerates on: no surface extensions, since the consumer never renders to
 /// a window.
@@ -122,6 +162,9 @@ pub(super) fn physical_devices_the_loader_enumerates_on(
                         .into_owned(),
                     device_uuid: id_properties.device_uuid.into(),
                     device_type: device_properties.device_type,
+                    #[cfg(windows)]
+                    windows_adapter_luid: (id_properties.device_luid_valid == vk::TRUE)
+                        .then(|| id_properties.device_luid.into()),
                 },
             )
         })
