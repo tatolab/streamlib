@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The timings Scene Render reports for each frame: its whole time and each part's."""
+"""The time each of Scene Render's frames is for, and the timings it reports for the frame."""
 
 from __future__ import annotations
 
@@ -50,6 +50,12 @@ them again, and each pass's draws of the instanced objects' copies with it) and 
 landing the cards' pictures ahead of them and carrying the frame's pictures out after them, and
 drawing the editor view, the MaterialX pass's GPU time, and how long the frame's submission waited on the
 GPU. A node reports at most 24 named timings, `whole frame` among them."""
+
+
+def time_the_frame_is_for(ctx: RuntimeContextLimitedAccess) -> int:
+    """The project time a frame's pictures are stamped with: its tick's, however late the run
+    started, as the scene is drawn as it is at that tick."""
+    return ctx.time if ctx.tick is None else ctx.tick.time_ns
 
 
 @contextmanager

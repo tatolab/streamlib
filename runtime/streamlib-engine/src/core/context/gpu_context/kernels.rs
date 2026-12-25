@@ -9,7 +9,6 @@ use super::*;
 /// bytes plus the declared push-constant size are the whole key. A Slang source
 /// contract keys on the compiler's version too, because then the engine is what
 /// turns source into bytes.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn compute_kernel_cache_key(
     spv: &[u8],
     push_constant_size: u32,
@@ -35,7 +34,6 @@ pub(super) fn compute_kernel_cache_key(
 /// A compute kernel the context's cache holds, with how many registrations
 /// hold it: each `create_or_reuse_compute_kernel` is one, and each
 /// `release_compute_kernel` lets one go.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) struct ComputeKernelHeldByItsRegistrations {
     kernel: Arc<crate::vulkan::rhi::VulkanComputeKernel>,
     registrations: usize,
@@ -45,7 +43,6 @@ pub(super) struct ComputeKernelHeldByItsRegistrations {
 ///
 /// The length prefix is what keeps two different splits of the same
 /// concatenated bytes from hashing the same.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn digest_length_prefixed(hasher: &mut sha2::Sha256, bytes: &[u8]) {
     use sha2::Digest as _;
     hasher.update((bytes.len() as u64).to_le_bytes());
@@ -60,7 +57,6 @@ pub(super) fn digest_length_prefixed(hasher: &mut sha2::Sha256, bytes: &[u8]) {
 /// anyone remembering to add it, which a hand-enumerated digest cannot promise.
 /// The key never leaves this process, so its stability across builds buys
 /// nothing that would justify the alternative.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn graphics_kernel_cache_key(
     stages: &[crate::core::rhi::GraphicsStage<'_>],
     push_constants: crate::core::rhi::GraphicsPushConstants,
@@ -89,7 +85,6 @@ pub(super) fn graphics_kernel_cache_key(
 /// Same shape as the graphics key; the shader-group layout and the recursion
 /// depth take the place of the fixed-function state, since those are what the
 /// driver builds the pipeline and its binding table from.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn ray_tracing_kernel_cache_key(
     stages: &[crate::core::rhi::RayTracingStage<'_>],
     groups: &[crate::core::rhi::RayTracingShaderGroup],
@@ -123,7 +118,6 @@ pub(super) fn ray_tracing_kernel_cache_key(
 /// reason the shared binding reconciliation is: graphics and ray tracing differ
 /// only in which unrelated `u32` newtype they name, and
 /// [`KernelShaderStageMask`] is the seam that already spans both.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn reconciled_push_constant_stages<Stages: KernelShaderStageMask>(
     kernel_kind_label: &str,
     declared_size: u32,
@@ -155,14 +149,12 @@ pub(super) fn reconciled_push_constant_stages<Stages: KernelShaderStageMask>(
 
 /// A cached ray-tracing kernel with the context's trace recorder locked: its
 /// staged bindings are this holder's until it drops.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub struct RayTracingKernelHeldForOneTrace<'context> {
     kernel: Arc<crate::vulkan::rhi::VulkanRayTracingKernel>,
     input_transition_recorder_slot:
         parking_lot::MutexGuard<'context, Option<crate::vulkan::rhi::RhiCommandRecorder>>,
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl RayTracingKernelHeldForOneTrace<'_> {
     /// The kernel whose bindings this trace stages, borrowed no longer than
     /// the lock is held.
@@ -183,7 +175,6 @@ impl RayTracingKernelHeldForOneTrace<'_> {
 }
 
 impl GpuContext {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn color_converter(&self, src: PixelFormat, dst: PixelFormat) -> Result<RhiColorConverter> {
         // Fast path: read lock; cache stores Arc<Inner> so we can build
         // a fresh handle via from_arc_into_raw per request.
@@ -211,7 +202,6 @@ impl GpuContext {
         Ok(RhiColorConverter::from_arc_into_raw(inner_arc))
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_color_converter(
         &self,
         src: PixelFormat,
@@ -230,7 +220,6 @@ impl GpuContext {
         )))
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_compute_kernel(
         &self,
         descriptor: &crate::core::rhi::ComputeKernelDescriptor<'_>,
@@ -257,7 +246,6 @@ impl GpuContext {
     /// here and keeps it. A caller that just wants one draw uses
     /// [`Self::compose_texture_onto_offscreen_texture`] instead, which shares
     /// a cached compositor rather than compiling a pipeline per call.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_offscreen_compositor(
         &self,
         attachment_format: crate::core::rhi::TextureFormat,
@@ -277,7 +265,6 @@ impl GpuContext {
     /// `COLOR_ATTACHMENT_OPTIMAL` and `source` in `SHADER_READ_ONLY_OPTIMAL`.
     /// Concurrent callers serialize on the cached compositor's lock, which is
     /// also what makes one descriptor-ring slot enough.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn compose_texture_onto_offscreen_texture(
         &self,
         destination: &Texture,
@@ -315,7 +302,6 @@ impl GpuContext {
     /// the declared bindings + push constants + stage visibility match the
     /// shaders; mismatches surface as a clear error rather than at first
     /// draw.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_graphics_kernel(
         &self,
         descriptor: &crate::core::rhi::GraphicsKernelDescriptor<'_>,
@@ -347,7 +333,6 @@ impl GpuContext {
     /// shader-group handles, lays out the shader-binding table, and
     /// returns a kernel ready for `set_*` + `trace_rays` dispatch.
     /// Returns a clean error when the device lacks RT support.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_ray_tracing_kernel(
         &self,
         descriptor: &crate::core::rhi::RayTracingKernelDescriptor<'_>,
@@ -375,7 +360,6 @@ impl GpuContext {
     ///
     /// `label` is what the compiler's diagnostics name the source as, so it is
     /// the prefix an author sees on a syntax error.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn compile_slang_shader_source_to_spirv(
         &self,
         source: &str,
@@ -401,7 +385,6 @@ impl GpuContext {
     /// is one registration of the kernel, held until
     /// [`Self::release_compute_kernel`] lets it go; a caller that never lets it
     /// go holds the kernel for the context's life.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_or_reuse_compute_kernel(
         &self,
         spv: &[u8],
@@ -477,7 +460,6 @@ impl GpuContext {
     /// A registration that built a kernel while another built the same one
     /// takes whichever reached the cache first, so every holder of an id holds
     /// one kernel.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn hold_one_more_registration_of(
         &self,
         kernel_id: &str,
@@ -503,7 +485,6 @@ impl GpuContext {
     /// destroyed when a dispatch already holding it returns too. The
     /// SPIR-V the engine compiled for it stays cached, so registering it again
     /// builds a pipeline but compiles nothing.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn release_compute_kernel(&self, kernel_id: &str) -> bool {
         let mut cache = self.compute_kernel_cache.lock();
         let Some(held) = cache.get_mut(kernel_id) else {
@@ -529,7 +510,6 @@ impl GpuContext {
 
     /// Look up a compute kernel a prior `create_or_reuse_compute_kernel`
     /// returned, while a registration still holds it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn compute_kernel_by_id(
         &self,
         kernel_id: &str,
@@ -553,7 +533,6 @@ impl GpuContext {
     /// and is deliberately outside the cache key — two registrations differing
     /// only in label are one pipeline, and the first one's label is the one the
     /// driver keeps.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_or_reuse_graphics_kernel(
         &self,
         label: &str,
@@ -652,7 +631,6 @@ impl GpuContext {
     /// [`Self::lower_the_pass_list`], which stages each draw's bindings on a
     /// value of its own; the cache shares one kernel across helpers, so the
     /// lookup stays inside the crate.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn graphics_kernel_by_id(
         &self,
         kernel_id: &str,
@@ -676,7 +654,6 @@ impl GpuContext {
     /// and is deliberately outside the cache key — two registrations differing
     /// only in label are one pipeline, and the first one's label is the one the
     /// driver keeps.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_or_reuse_ray_tracing_kernel(
         &self,
         label: &str,
@@ -756,7 +733,6 @@ impl GpuContext {
     /// Look up a ray-tracing kernel a prior
     /// `create_or_reuse_ray_tracing_kernel` returned, holding the trace recorder
     /// for as long as the caller keeps it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn ray_tracing_kernel_by_id_held_for_one_trace(
         &self,
         kernel_id: &str,

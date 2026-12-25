@@ -8,7 +8,6 @@ mod a_texture_acquired_back_signals_its_completion_tests;
 mod acquisition;
 #[cfg(all(test, target_os = "linux"))]
 mod an_upload_or_an_input_transition_signals_the_completion_of_what_it_writes_tests;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod clear_value_of_the_wire;
 mod compute;
 mod computed_value_builds_reports;
@@ -22,16 +21,14 @@ mod frame_program_epochs_of_one_node;
 mod function_node_raising_reports;
 #[cfg(all(test, target_os = "linux"))]
 mod gpu_held_back_by_a_test_fixture;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 mod gpu_sandbox_test_fixture;
+pub(crate) mod gpu_work_of_one_native_node;
 mod graphics;
 pub(super) mod handle_lifecycle;
 mod helper_log_record;
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
 mod hex_encoded_wire_bytes;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod kernel_sampler_choice;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod kernel_shader_stage_source;
 pub(crate) mod node_background_work_reports;
 pub(crate) mod node_contents_reports;
@@ -42,20 +39,18 @@ mod port_stream_facts;
 pub(crate) mod process_raising_the_node_reports;
 mod raw_handle_export;
 mod ray_tracing;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-mod registered_texture_readback_test_fixture;
+#[cfg(test)]
+pub(crate) mod registered_texture_readback_test_fixture;
 pub(crate) mod shared_native_service_lease;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod surface_bound_kernel_binding;
 mod surface_color_conversion;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use self::frame_program_epochs_of_one_node::FrameProgramEpochsOfOneNode;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 pub(crate) use self::gpu_sandbox_test_fixture::a_gpu_sandbox;
 use self::handle_lifecycle::EscalateHandleRegistry;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use self::pass_lists::{
     nanoseconds_of, refused_naming_no_program, run_a_frame_program_tick,
 };
@@ -212,7 +207,6 @@ fn asks_for_the_gpu(op: &EscalateRequest) -> bool {
 
 /// Whether `op` may read, write or let go of a one-off surface the helper
 /// holds, with no value reserved on it to wait for.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn may_touch_a_one_off(op: &EscalateRequest) -> bool {
     matches!(
         op,
@@ -255,7 +249,6 @@ pub(crate) fn handle_escalate_op(
     if asks_for_the_gpu(&op) {
         what_the_node_reaches.works_on_the_gpu.note_it_does();
     }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if may_touch_a_one_off(&op) {
         registry
             .frame_programs_of_the_helper()
@@ -452,12 +445,12 @@ pub(crate) fn handle_escalate_op(
     }
 }
 
-/// The refusal an op answers with on a platform that has no Vulkan floor.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+/// The refusal an op answers with where it is not supported yet.
+#[cfg(target_os = "windows")]
 fn escalate_op_unavailable_on_this_platform(request_id: String, op_name: &str) -> EscalateResponse {
     EscalateResponse::Err(EscalateResponseErr {
         request_id,
-        message: format!("{op_name} is not available on this platform"),
+        message: format!("{op_name} is not supported on Windows yet"),
     })
 }
 

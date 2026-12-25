@@ -5,6 +5,10 @@
 
 from tatolab.sdk import CompBuilder, graph_generator
 
+from float_picture_cpu_read_probes import (
+    FloatPictureCpuReadingSink,
+    FloatPictureDrawingSource,
+)
 from shader_node_probes import (
     FrameDiscardingSink,
     HalfRedQuarterGreen,
@@ -62,6 +66,17 @@ def r32_float_source_into_tint_into_sink(comp_builder: CompBuilder) -> None:
 @graph_generator
 def rg16_float_source_into_tint_into_sink(comp_builder: CompBuilder) -> None:
     _source_into_tint_into_sink(comp_builder, "rg16_float")
+
+
+@graph_generator
+def float_picture_into_tint_into_blur_into_sink(comp_builder: CompBuilder) -> None:
+    source = comp_builder.add(FloatPictureDrawingSource)
+    tinted = comp_builder.add(tint)
+    blurred = comp_builder.add(horizontal_blur)
+    sink = comp_builder.add(FloatPictureCpuReadingSink)
+    comp_builder.connect(source.output("picture"), tinted.input("image"))
+    comp_builder.connect(tinted.output("result"), blurred.input("image"))
+    comp_builder.connect(blurred.output("result"), sink.input("picture"))
 
 
 def _source_into_shader_chain_into_sink(

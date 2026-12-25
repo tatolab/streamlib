@@ -162,13 +162,14 @@ fn an_image_frame_reads_back_claimed_and_writes_on_as_the_same_frame() {
             return;
         }
     };
-    let exported = match HostVulkanBuffer::new_opaque_fd_export(&host_device, 64 * 4 * 16) {
-        Ok(exported) => exported,
-        Err(unavailable) => {
-            println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
-            return;
-        }
-    };
+    let exported =
+        match HostVulkanBuffer::new_exported_as_an_opaque_handle(&host_device, 64 * 4 * 16) {
+            Ok(exported) => exported,
+            Err(unavailable) => {
+                println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
+                return;
+            }
+        };
     let pool_slot =
         PixelBuffer::from_host_vulkan_buffer(Arc::new(exported), 64, 16, 4, PixelFormat::Bgra32);
     let share = SurfaceShareUnderTest::start("image-frame-round-trip");
@@ -468,13 +469,14 @@ fn texture_to_tensor_borrows_the_frames_own_slot_with_no_copy() {
             return;
         }
     };
-    let exported = match HostVulkanBuffer::new_opaque_fd_export(&host_device, 64 * 4 * 16) {
-        Ok(exported) => exported,
-        Err(unavailable) => {
-            println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
-            return;
-        }
-    };
+    let exported =
+        match HostVulkanBuffer::new_exported_as_an_opaque_handle(&host_device, 64 * 4 * 16) {
+            Ok(exported) => exported,
+            Err(unavailable) => {
+                println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
+                return;
+            }
+        };
     let pool_slot =
         PixelBuffer::from_host_vulkan_buffer(Arc::new(exported), 64, 16, 4, PixelFormat::Bgra32);
     let share = SurfaceShareUnderTest::start("image-to-array");
@@ -658,14 +660,16 @@ fn tensor_to_texture_copies_a_cpu_attribute_into_a_pixel_buffer_read_back_as_the
             return;
         }
     };
-    let exported =
-        match HostVulkanBuffer::new_opaque_fd_export(&host_device, u64::from(WIDTH * 4 * HEIGHT)) {
-            Ok(exported) => exported,
-            Err(unavailable) => {
-                println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
-                return;
-            }
-        };
+    let exported = match HostVulkanBuffer::new_exported_as_an_opaque_handle(
+        &host_device,
+        u64::from(WIDTH * 4 * HEIGHT),
+    ) {
+        Ok(exported) => exported,
+        Err(unavailable) => {
+            println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
+            return;
+        }
+    };
     let pool_slot = PixelBuffer::from_host_vulkan_buffer(
         Arc::new(exported),
         WIDTH,

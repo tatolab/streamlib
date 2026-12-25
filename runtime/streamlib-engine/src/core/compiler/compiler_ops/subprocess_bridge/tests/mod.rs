@@ -3,7 +3,6 @@
 
 use super::*;
 use std::io::{BufReader, BufWriter, Write};
-use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
@@ -176,13 +175,11 @@ mod incoming_frame_routing {
 }
 
 mod a_helper_that_stopped_reading_its_socket;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod frame_program_worker_tests;
 mod lifecycle_commands_to_one_subprocess;
 mod link_delivery_to_a_subprocess_past_its_setup_command;
 mod reader_and_escalate_workers;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use frame_program_worker_tests::{
     BridgeWithAFrameProgramChannel, FrameProgramWorkerUnderTest,
     LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER, a_stale_delta_of, the_helpers_side_of,
@@ -243,7 +240,7 @@ fn log_frame_does_not_leak_to_lifecycle_channel() {
         return;
     };
 
-    let (parent_end, child_end) = UnixStream::pair().expect("socketpair");
+    let (parent_end, child_end) = HelperProcessStream::pair().expect("socketpair");
     let bridge = SubprocessBridge::new(
         parent_end,
         None,
@@ -298,7 +295,7 @@ fn lifecycle_frame_still_routes_to_lifecycle_channel() {
         return;
     };
 
-    let (parent_end, child_end) = UnixStream::pair().expect("socketpair");
+    let (parent_end, child_end) = HelperProcessStream::pair().expect("socketpair");
     let bridge = SubprocessBridge::new(
         parent_end,
         None,
@@ -337,8 +334,8 @@ fn the_native_escalate_socket_answers_escalates_and_refuses_everything_else() {
         return;
     };
 
-    let (parent_end, _child_end) = UnixStream::pair().expect("socketpair");
-    let (native_parent_end, native_child_end) = UnixStream::pair().expect("socketpair");
+    let (parent_end, _child_end) = HelperProcessStream::pair().expect("socketpair");
+    let (native_parent_end, native_child_end) = HelperProcessStream::pair().expect("socketpair");
     let bridge = SubprocessBridge::new(
         parent_end,
         Some(native_parent_end),
@@ -425,8 +422,8 @@ fn a_native_escalate_counts_among_the_requests_read_from_its_helper() {
         return;
     };
 
-    let (parent_end, _child_end) = UnixStream::pair().expect("socketpair");
-    let (native_parent_end, native_child_end) = UnixStream::pair().expect("socketpair");
+    let (parent_end, _child_end) = HelperProcessStream::pair().expect("socketpair");
+    let (native_parent_end, native_child_end) = HelperProcessStream::pair().expect("socketpair");
     let bytes_read_from_the_helper = Arc::new(BytesReadFromAHelperProcess::default());
     let bridge = SubprocessBridge::new(
         parent_end,
@@ -468,6 +465,9 @@ fn a_native_escalate_counts_among_the_requests_read_from_its_helper() {
 /// A helper whose callback waits on a service that never accepts, as a
 /// `BrowserSource`'s does when the browser host cannot start, is waited on no
 /// longer once it is asked to stop, or is gone without having been.
+///
+/// Not on Windows, whose engine runs no shared native service.
+#[cfg(unix)]
 fn a_helper_waiting_on_a_service_lease_ends_in_time(test: &str, asked_to_stop: bool) {
     let Some(sandbox) = gpu_sandbox_or_skip(test) else {
         return;
@@ -484,7 +484,7 @@ fn a_helper_waiting_on_a_service_lease_ends_in_time(test: &str, asked_to_stop: b
         })
         .expect("offer");
 
-    let (parent_end, child_end) = UnixStream::pair().expect("socketpair");
+    let (parent_end, child_end) = HelperProcessStream::pair().expect("socketpair");
     let bridge = SubprocessBridge::new(
         parent_end,
         None,
@@ -555,6 +555,7 @@ fn a_helper_waiting_on_a_service_lease_ends_in_time(test: &str, asked_to_stop: b
 }
 
 #[test]
+#[cfg(unix)]
 fn a_helper_asked_to_stop_is_refused_the_service_lease_its_callback_waits_on() {
     a_helper_waiting_on_a_service_lease_ends_in_time(
         "a_helper_asked_to_stop_is_refused_the_service_lease_its_callback_waits_on",
@@ -563,6 +564,7 @@ fn a_helper_asked_to_stop_is_refused_the_service_lease_its_callback_waits_on() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_bridge_torn_down_gives_up_the_service_lease_its_helper_waits_on() {
     a_helper_waiting_on_a_service_lease_ends_in_time(
         "a_bridge_torn_down_gives_up_the_service_lease_its_helper_waits_on",
@@ -634,7 +636,7 @@ fn bridge_drop_releases_a_crashed_helpers_surface_share_registrations() {
     };
 
     for cycle in 0..2 {
-        let (parent_end, child_end) = UnixStream::pair().expect("socketpair");
+        let (parent_end, child_end) = HelperProcessStream::pair().expect("socketpair");
         let bridge = SubprocessBridge::new(
             parent_end,
             None,

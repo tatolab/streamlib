@@ -1,0 +1,457 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Engine-only round-trip for the OPAQUE_FD `VkImage` carve-out —
+//! host → consumer-rhi import → consumer-side
+//! `vkCmdCopyImageToBuffer` → byte-equal vs the known host-uploaded
+//! pattern.
+//!
+//! Sibling of [`opaque_handle_consumer_rhi_round_trip.rs`] (which covers
+//! OPAQUE_FD `VkBuffer`s); this one covers the image-flavored path
+//! the CUDA adapter's tiled-image registration builds on top of.
+//!
+//! The CUDA-kernel byte-equal assertion through the mapped mipmapped
+//! array is **out of scope** here — that requires the CUDA adapter's
+//! `cudarc` plumbing, exercised by the adapter-cuda VkImage carve-out
+//! test (which depends on these primitives). This test asserts the
+//! OPAQUE_FD `VkImage` primitive plumbing only, end-to-end through
+//! two separate `VkDevice`s.
+//!
+//! Test shape:
+//!
+//! 1. Host allocates an OPAQUE_FD-exportable `VkImage`
+//!    ([`HostVulkanTexture::new_exported_as_an_opaque_handle`]) plus two HOST_VISIBLE
+//!    OPAQUE_FD-exportable `VkBuffer`s (source + consumer-staging) via
+//!    [`HostVulkanBuffer::new_exported_as_an_opaque_handle`].
+//! 2. Host writes a deterministic pattern through the source buffer's
+//!    mapped pointer.
+//! 3. Host records and submits `cmd_copy_buffer_to_image` (UNDEFINED →
+//!    TRANSFER_DST_OPTIMAL → SHADER_READ_ONLY_OPTIMAL) and waits on a
+//!    fence so the upload is complete before the FD export.
+//! 4. Host exports OPAQUE_FD FDs for the image and the consumer-staging
+//!    buffer.
+//! 5. Consumer ([`ConsumerVulkanDevice`]) imports the image via
+//!    [`ConsumerVulkanTexture::from_opaque_handle`] and the staging buffer
+//!    via [`ConsumerVulkanBuffer::from_opaque_handle`].
+//! 6. Consumer records and submits its own `cmd_copy_image_to_buffer`
+//!    (UNDEFINED → TRANSFER_SRC_OPTIMAL → copy → done) — `UNDEFINED →
+//!    TRANSFER_SRC_OPTIMAL` is the bridging fallback documented in
+//!    per-device `VkImageLayout`; content
+//!    preservation across the bridge is empirical on NVIDIA Linux.
+//! 7. Byte-equal assertion: the consumer-side staging buffer's mapped
+//!    pointer matches the host's original pattern.
+//!
+//! Test gating:
+//! - `target_os = "linux"` — OPAQUE_FD `VkImage` is Linux-only by
+//!   construction.
+//! - Skips when Vulkan is unavailable, when the OPAQUE_FD image or
+//!   HOST_VISIBLE buffer pool isn't present on the driver, or when the
+//!   consumer device can't be created (e.g. UUID mismatch on a
+//!   multi-GPU rig).
+//! - `#[serial]` — same `VkInstance` / `VkDevice` discipline as the
+//!   buffer round-trip carve-out (NVIDIA dual-device crash
+//!   the NVIDIA dual-device crash).
+
+#![cfg(target_os = "linux")]
+
+#[path = "common.rs"]
+mod common;
+
+use std::sync::Arc;
+
+use serial_test::serial;
+use streamlib::sdk::engine::host_rhi::{HostVulkanBuffer, HostVulkanDevice, HostVulkanTexture};
+use streamlib::sdk::rhi::TextureDescriptor;
+use streamlib_consumer_rhi::{
+    ConsumerVulkanBuffer, ConsumerVulkanDevice, TextureFormat as ConsumerTextureFormat,
+    VulkanTextureLike,
+};
+use vulkanalia::vk;
+
+const W: u32 = 32;
+const H: u32 = 32;
+const BYTES_PER_PIXEL: u32 = 4;
+const IMAGE_BYTES: u64 = (W as u64) * (H as u64) * (BYTES_PER_PIXEL as u64);
+
+#[test]
+#[serial]
+fn opaque_handle_image_carve_out_round_trip() {
+    let _ = tracing_subscriber::fmt()
+        .with_test_writer()
+        .with_env_filter("streamlib=warn,streamlib_consumer_rhi=debug")
+        .try_init();
+
+    // Phase 0: skip if Vulkan or the relevant OPAQUE_FD pools aren't
+    // available on this driver.
+    let host_device = match HostVulkanDevice::new() {
+        Ok(d) => d,
+        Err(e) => {
+            println!("opaque_fd image carve-out: no Vulkan host device — skipping ({e})");
+            return;
+        }
+    };
+    if host_device.opaque_handle_image_pool().is_none() {
+        println!(
+            "opaque_fd image carve-out: OPAQUE_FD image pool unavailable — driver doesn't \
+             support external memory; skipping"
+        );
+        return;
+    }
+    if host_device.opaque_handle_buffer_pool().is_none() {
+        println!(
+            "opaque_fd image carve-out: OPAQUE_FD HOST_VISIBLE buffer pool unavailable — \
+             needed for the staging buffers; skipping"
+        );
+        return;
+    }
+
+    // Phase 1: host allocates source staging buffer + image + dest
+    // staging buffer (all OPAQUE_FD exportable so the consumer can
+    // ride the same import primitive).
+    let source_buf = Arc::new(
+        HostVulkanBuffer::new_exported_as_an_opaque_handle(&host_device, IMAGE_BYTES)
+            .expect("host source buf new_exported_as_an_opaque_handle"),
+    );
+    let dest_buf = Arc::new(
+        HostVulkanBuffer::new_exported_as_an_opaque_handle(&host_device, IMAGE_BYTES)
+            .expect("host dest buf new_exported_as_an_opaque_handle"),
+    );
+    let desc = TextureDescriptor::new(W, H, streamlib::sdk::rhi::TextureFormat::Rgba8Unorm);
+    let host_image = Arc::new(
+        HostVulkanTexture::new_exported_as_an_opaque_handle(&host_device, &desc)
+            .expect("host image new_exported_as_an_opaque_handle"),
+    );
+
+    // Phase 2: write a deterministic pattern through the source
+    // buffer's mapped pointer.
+    let pattern: Vec<u8> = (0..IMAGE_BYTES as usize)
+        .map(|i| ((i * 37) & 0xFF) as u8)
+        .collect();
+    // SAFETY: HOST_VISIBLE | HOST_COHERENT — the mapped pointer is
+    // valid for the buffer's lifetime; we hold the Arc.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            pattern.as_ptr(),
+            source_buf.mapped_ptr(),
+            IMAGE_BYTES as usize,
+        );
+    }
+
+    // Phase 3: host records + submits the upload.
+    let host_vk_image = host_image.image().expect("host image vk handle");
+    let host_dev = host_device.device();
+    let host_queue = host_device.queue();
+    let host_qfi = host_device.queue_family_index();
+
+    unsafe {
+        common::submit_one_shot(host_dev, host_queue, host_qfi, |cmd| {
+            common::record_pattern_upload_to_image(
+                host_dev,
+                cmd,
+                source_buf.buffer(),
+                host_vk_image,
+                W,
+                H,
+            );
+        });
+    }
+
+    // Phase 4: host exports OPAQUE_FDs for the image and the
+    // consumer-side staging buffer.
+    let image_fd = host_image
+        .export_opaque_handle_to_memory()
+        .expect("export image OPAQUE_FD");
+    let dest_fd = dest_buf
+        .export_opaque_handle_to_memory()
+        .expect("export dest buf OPAQUE_FD");
+    let host_image_alloc_size = host_image.vma_allocation_size();
+    let host_dest_size = dest_buf.size() as vk::DeviceSize;
+    assert!(
+        host_image_alloc_size > 0,
+        "host image VMA allocation size must be > 0 for cross-process bind"
+    );
+
+    // Phase 5: consumer imports both via consumer-rhi.
+    let consumer_device = match ConsumerVulkanDevice::new_on_the_device_the_runtime_named(
+        host_device.physical_device_uuid(),
+    ) {
+        Ok(d) => Arc::new(d),
+        Err(e) => {
+            println!(
+                "opaque_fd image carve-out: ConsumerVulkanDevice::new_on_the_device_the_runtime_named failed: {e:?} — skipping \
+                 (likely a UUID mismatch on a multi-GPU rig)"
+            );
+            return;
+        }
+    };
+
+    let consumer_image = match streamlib_consumer_rhi::ConsumerVulkanTexture::from_opaque_handle(
+        &consumer_device,
+        image_fd,
+        W,
+        H,
+        ConsumerTextureFormat::Rgba8Unorm,
+        host_image.vk_image_usage_flags().bits(),
+        host_image_alloc_size,
+        host_image
+            .vma_allocation_memory_type_index()
+            .expect("an OPAQUE_FD export image has a VMA allocation"),
+    ) {
+        Ok(t) => Arc::new(t),
+        Err(e) => {
+            panic!("ConsumerVulkanTexture::from_opaque_handle failed: {e}");
+        }
+    };
+
+    let consumer_dest_buf =
+        match ConsumerVulkanBuffer::from_opaque_handle(&consumer_device, dest_fd, host_dest_size) {
+            Ok(b) => Arc::new(b),
+            Err(e) => panic!("ConsumerVulkanBuffer::from_opaque_handle failed: {e}"),
+        };
+
+    // Phase 5b: assert imported metadata matches.
+    assert_eq!(consumer_image.width(), W);
+    assert_eq!(consumer_image.height(), H);
+    assert_eq!(consumer_image.format(), ConsumerTextureFormat::Rgba8Unorm);
+    assert_eq!(consumer_image.vk_image_tiling(), vk::ImageTiling::OPTIMAL);
+    // DRM modifier must be zero for OPAQUE_FD imports (no modifier
+    // chain on either side).
+    assert_eq!(consumer_image.chosen_drm_format_modifier(), 0);
+
+    // Phase 6: consumer-side cmd buffer — bridge UNDEFINED →
+    // TRANSFER_SRC_OPTIMAL, copy image to staging buffer (the bridge's
+    // spec status lives on `common::record_image_readback_to_buffer`).
+    let consumer_vk_image = consumer_image.image();
+    let consumer_vk_buffer = consumer_dest_buf.buffer();
+    let consumer_dev = consumer_device.device();
+    let consumer_queue = consumer_device.queue();
+    let consumer_qfi = consumer_device.queue_family_index();
+
+    unsafe {
+        common::submit_one_shot(consumer_dev, consumer_queue, consumer_qfi, |cmd| {
+            common::record_image_readback_to_buffer(
+                consumer_dev,
+                cmd,
+                consumer_vk_image,
+                consumer_vk_buffer,
+                W,
+                H,
+            );
+        });
+    }
+
+    // Phase 7: byte-equal vs the pattern the host originally wrote.
+    // SAFETY: HOST_VISIBLE | HOST_COHERENT — the consumer's mapped
+    // pointer is valid for the buffer's lifetime; we hold the Arc.
+    let consumer_view =
+        unsafe { std::slice::from_raw_parts(consumer_dest_buf.mapped_ptr(), IMAGE_BYTES as usize) };
+    assert_eq!(
+        consumer_view,
+        &pattern[..],
+        "consumer-side `vkCmdCopyImageToBuffer` on the OPAQUE_FD-imported \
+         `VkImage` must produce bytes byte-equal to the host's original \
+         upload pattern. Mismatches here indicate either:\n\
+         - the cross-process content-preservation invariant broke (driver \
+           regression: `VkImageLayout` is per device), \
+         - the host's TRANSFER_DST barrier dropped the upload, or\n\
+         - the consumer's bind / FD-import wired memory at the wrong offset \
+           or size."
+    );
+}
+
+/// The raw-handle export contract's fd-pins-the-payload probe (#1900): an
+/// exported OPAQUE_FD imported by an independent `VkDevice` still reads
+/// the exporter's pixels after the exporting side destroys its source
+/// texture. Each exported fd holds a spec-mandated reference to the
+/// payload (`VK_KHR_external_memory_fd`), so the engine freeing the
+/// allocation must not free the memory under a foreign holder — the
+/// nearest prior test proved only descriptor survival, never content.
+///
+/// Also pins the allocation-stable metadata `export_opaque_fd` carries at
+/// its RHI source: the memory type index reads off the live allocation
+/// and the exporting device UUID matches the device's own.
+#[test]
+#[serial]
+fn an_exported_opaque_handle_pins_the_payload_past_source_texture_teardown() {
+    let _ = tracing_subscriber::fmt()
+        .with_test_writer()
+        .with_env_filter("streamlib=warn,streamlib_consumer_rhi=debug")
+        .try_init();
+
+    let host_device = match HostVulkanDevice::new() {
+        Ok(d) => d,
+        Err(e) => {
+            println!("opaque_handle teardown probe: no Vulkan host device — skipping ({e})");
+            return;
+        }
+    };
+    if host_device.opaque_handle_image_pool().is_none()
+        || host_device.opaque_handle_buffer_pool().is_none()
+    {
+        println!(
+            "opaque_handle teardown probe: OPAQUE_FD image or HOST_VISIBLE buffer pool \
+             unavailable — skipping"
+        );
+        return;
+    }
+
+    let source_buf = Arc::new(
+        HostVulkanBuffer::new_exported_as_an_opaque_handle(&host_device, IMAGE_BYTES)
+            .expect("host source buf new_exported_as_an_opaque_handle"),
+    );
+    let dest_buf = Arc::new(
+        HostVulkanBuffer::new_exported_as_an_opaque_handle(&host_device, IMAGE_BYTES)
+            .expect("host dest buf new_exported_as_an_opaque_handle"),
+    );
+    let desc = TextureDescriptor::new(W, H, streamlib::sdk::rhi::TextureFormat::Rgba8Unorm);
+    let host_image = Arc::new(
+        HostVulkanTexture::new_exported_as_an_opaque_handle(&host_device, &desc)
+            .expect("host image new_exported_as_an_opaque_handle"),
+    );
+
+    let pattern: Vec<u8> = (0..IMAGE_BYTES as usize)
+        .map(|i| ((i * 53) & 0xFF) as u8)
+        .collect();
+    // SAFETY: HOST_VISIBLE | HOST_COHERENT — the mapped pointer is valid
+    // for the buffer's lifetime; we hold the Arc.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            pattern.as_ptr(),
+            source_buf.mapped_ptr(),
+            IMAGE_BYTES as usize,
+        );
+    }
+
+    let host_vk_image = host_image.image().expect("host image vk handle");
+    let host_dev = host_device.device();
+    unsafe {
+        common::submit_one_shot(
+            host_dev,
+            host_device.queue(),
+            host_device.queue_family_index(),
+            |cmd| {
+                common::record_pattern_upload_to_image(
+                    host_dev,
+                    cmd,
+                    source_buf.buffer(),
+                    host_vk_image,
+                    W,
+                    H,
+                );
+            },
+        );
+    }
+
+    // The metadata half of the export contract, read at its RHI source
+    // while the allocation is live.
+    const VK_MAX_MEMORY_TYPES: u32 = 32;
+    let memory_type_index = host_image
+        .vma_allocation_memory_type_index()
+        .expect("a live OPAQUE_FD allocation must state its memory type index");
+    assert!(
+        memory_type_index < VK_MAX_MEMORY_TYPES,
+        "memory type index {memory_type_index} is outside VK_MAX_MEMORY_TYPES"
+    );
+    let exporting_uuid = host_image
+        .exporting_physical_device_uuid()
+        .expect("a texture with a stored device must state its exporting UUID");
+    assert_eq!(
+        exporting_uuid,
+        host_device.physical_device_uuid(),
+        "the exporting UUID must be the texture's own device's"
+    );
+    assert_ne!(
+        exporting_uuid, [0u8; 16],
+        "an all-zero UUID binds no device"
+    );
+
+    let image_fd = host_image
+        .export_opaque_handle_to_memory()
+        .expect("export image OPAQUE_FD");
+    let dest_fd = dest_buf
+        .export_opaque_handle_to_memory()
+        .expect("export dest buf OPAQUE_FD");
+    let host_image_alloc_size = host_image.vma_allocation_size();
+    let host_dest_size = dest_buf.size() as vk::DeviceSize;
+
+    let consumer_device = match ConsumerVulkanDevice::new_on_the_device_the_runtime_named(
+        host_device.physical_device_uuid(),
+    ) {
+        Ok(d) => Arc::new(d),
+        Err(e) => {
+            println!(
+                "opaque_handle teardown probe: ConsumerVulkanDevice::new_on_the_device_the_runtime_named failed: {e:?} — skipping \
+                 (likely a UUID mismatch on a multi-GPU rig)"
+            );
+            return;
+        }
+    };
+    let consumer_image = match streamlib_consumer_rhi::ConsumerVulkanTexture::from_opaque_handle(
+        &consumer_device,
+        image_fd,
+        W,
+        H,
+        ConsumerTextureFormat::Rgba8Unorm,
+        host_image.vk_image_usage_flags().bits(),
+        host_image_alloc_size,
+        host_image
+            .vma_allocation_memory_type_index()
+            .expect("an OPAQUE_FD export image has a VMA allocation"),
+    ) {
+        Ok(t) => Arc::new(t),
+        Err(e) => {
+            panic!("ConsumerVulkanTexture::from_opaque_handle failed: {e}");
+        }
+    };
+    let consumer_dest_buf =
+        match ConsumerVulkanBuffer::from_opaque_handle(&consumer_device, dest_fd, host_dest_size) {
+            Ok(b) => Arc::new(b),
+            Err(e) => panic!("ConsumerVulkanBuffer::from_opaque_handle failed: {e}"),
+        };
+
+    // The teardown under probe: the exporting side destroys its source
+    // texture — vmaDestroyImage plus the allocation free — while the
+    // foreign import holds the payload. The upload's fence already waited,
+    // so no host GPU work is in flight on the image.
+    assert_eq!(
+        Arc::strong_count(&host_image),
+        1,
+        "a second holder would make this drop a no-op and the probe vacuous"
+    );
+    drop(host_image);
+    drop(source_buf);
+
+    let consumer_dev = consumer_device.device();
+    let consumer_vk_image = consumer_image.image();
+    let consumer_vk_buffer = consumer_dest_buf.buffer();
+    unsafe {
+        common::submit_one_shot(
+            consumer_dev,
+            consumer_device.queue(),
+            consumer_device.queue_family_index(),
+            |cmd| {
+                common::record_image_readback_to_buffer(
+                    consumer_dev,
+                    cmd,
+                    consumer_vk_image,
+                    consumer_vk_buffer,
+                    W,
+                    H,
+                );
+            },
+        );
+    }
+
+    // SAFETY: HOST_VISIBLE | HOST_COHERENT — the consumer's mapped
+    // pointer is valid for the buffer's lifetime; we hold the Arc.
+    let consumer_view =
+        unsafe { std::slice::from_raw_parts(consumer_dest_buf.mapped_ptr(), IMAGE_BYTES as usize) };
+    assert_eq!(
+        consumer_view,
+        &pattern[..],
+        "an exported OPAQUE_FD must pin its payload: after the exporter \
+         destroyed the source texture, the foreign import read different \
+         bytes than the exporter uploaded — the payload reference the fd \
+         holds by spec did not hold in practice"
+    );
+}

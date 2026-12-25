@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import struct
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -280,8 +281,6 @@ def test_a_batch_the_engine_waited_on_reports_its_own_times_and_awaits_none_afte
 def test_a_submission_handed_off_then_one_waited_on_are_each_timed_whichever_reply_carries_them():
     """Submission 0 is handed off and still running when submission 1 is waited on: whether 0's
     times come with 1's reply or with a later one, each is timed by its own passes' names."""
-    from types import SimpleNamespace
-
     def a_frame(batch_number: int, completed: "list[tuple[int, list[tuple[str, float]]]]") -> SimpleNamespace:
         return SimpleNamespace(
             batch_number=batch_number,
@@ -312,7 +311,7 @@ def test_each_frame_also_hands_on_its_picture_scene_linear_named_as_linear_rec_7
 
     scene_linear = kernel_labeled(ctx, "scene-render-scene-linear")
     tone_map = kernel_labeled(ctx, "scene-render-tone-map")
-    assert scene_linear.arguments["color_attachment_formats"] == ["rgba16_float"]
+    assert scene_linear.arguments["color_attachment_formats"] == ["rgba16_float", "r8_unorm"]
     assert "static const bool SCENE_LINEAR = true;" in scene_linear.arguments["fragment_source"]
     assert "static const bool SCENE_LINEAR = false;" in tone_map.arguments["fragment_source"]
     (linear_draw,) = scene_linear.draws
@@ -322,10 +321,24 @@ def test_each_frame_also_hands_on_its_picture_scene_linear_named_as_linear_rec_7
     assert card_light is mapped_draw["bindings"]["hdr_color"], "bound, and unread, while no card light is drawn"
     assert linear_draw["push_constants"] == mapped_draw["push_constants"], "at the same exposure"
     (written,) = ctx.scene_linear.writes
-    (picture,) = linear_draw["color_targets"]
+    picture, video_mask = linear_draw["color_targets"]
     assert written.surface_id == picture.surface_id and picture.format == "rgba16_float"
     assert written.color.space == "Linear Rec.709 (sRGB)" and written.color.transfer == "linear"
     assert len(render.writes) == 1, "the display picture is handed on as before"
+    (mask_written,) = ctx.video_mask.writes
+    assert mask_written.surface_id == video_mask.surface_id and video_mask.format == "r8_unorm"
+
+
+def test_a_frame_is_stamped_with_the_time_of_its_tick_however_late_its_run_started(tmp_path: Path):
+    each_frame, ctx, states, render, _ = a_scene_render()
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    ctx.time, ctx.tick = 104, SimpleNamespace(time_ns=100)
+    each_frame(ctx)
+    ctx.time, ctx.tick = 121, None
+    each_frame(ctx)
+
+    assert render.stamps == [100, 121], "outside a tick, the time it is read at"
+    assert ctx.scene_linear.stamps == ctx.video_mask.stamps == render.stamps
 
 
 @pytest.mark.parametrize("scene_linear", [False, True], ids=["tone mapped", "scene linear"])

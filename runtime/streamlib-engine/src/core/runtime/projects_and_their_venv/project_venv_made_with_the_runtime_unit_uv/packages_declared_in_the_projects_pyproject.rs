@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use streamlib_project_repository::{
     FirstPartyModuleDeclaredByAProject, PROJECT_CARRIED_WHEELS_LINK,
     PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY, ProjectRepositoryRefusal, TatolabProjectFile,
-    every_import_a_project_resolves, link_the_core_project_into,
+    every_import_a_project_resolves, link_a_directory, link_the_core_project_into,
     link_the_core_project_into_each_import_of,
     pyproject_with_each_first_party_module_as_a_uv_path_source,
     pyproject_with_each_import_as_a_uv_path_source,
@@ -18,6 +18,39 @@ use streamlib_project_repository::{
 use super::project_venv_sync_stamp::the_distribution_name_of_the_module_wheel;
 use super::{ProjectVenvNotMade, remove_what_stands_at};
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
+
+/// Make `link` stand for the wheel at `wheel`.
+#[cfg(unix)]
+fn link_a_wheel(wheel: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(wheel, link)
+}
+
+/// Copy the wheel at `wheel` to `link`: a link to a file takes a privilege an ordinary Windows
+/// account lacks.
+#[cfg(windows)]
+fn link_a_wheel(wheel: &Path, link: &Path) -> std::io::Result<()> {
+    std::fs::copy(wheel, link).map(|_byte_count| ())
+}
+
+/// Whether `link` already stands for the wheel at `wheel`.
+#[cfg(unix)]
+fn a_link_stands_for_the_wheel(link: &Path, wheel: &Path) -> bool {
+    std::fs::read_link(link).is_ok_and(|target| target == *wheel)
+}
+
+/// Whether `link` already stands for the wheel at `wheel`: a copy keeps the length and the time of
+/// what it copies.
+#[cfg(windows)]
+fn a_link_stands_for_the_wheel(link: &Path, wheel: &Path) -> bool {
+    let length_and_time_of = |file: &Path| {
+        let metadata = std::fs::symlink_metadata(file)?;
+        Ok::<_, std::io::Error>((metadata.is_file(), metadata.len(), metadata.modified()?))
+    };
+    matches!(
+        (length_and_time_of(link), length_and_time_of(wheel)),
+        (Ok(of_the_link), Ok(of_the_wheel)) if of_the_link == of_the_wheel
+    )
+}
 
 /// Link each wheel of `first_party_module_wheels` into the project's
 /// [`PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY`], take out each link to a module
@@ -62,11 +95,11 @@ pub(super) fn declare_each_first_party_module_in_the_project(
             continue;
         };
         let link = links_directory.join(link_file_name);
-        if std::fs::read_link(&link).is_ok_and(|target| target == *module_wheel) {
+        if a_link_stands_for_the_wheel(&link, module_wheel) {
             continue;
         }
         remove_what_stands_at(&link)?;
-        std::os::unix::fs::symlink(module_wheel, &link).map_err(|not_linked| {
+        link_a_wheel(module_wheel, &link).map_err(|not_linked| {
             not_declared_because(format!(
                 "{} was not linked to {}: {not_linked}",
                 link.display(),
@@ -233,7 +266,7 @@ fn link_each_first_party_module_the_import_names(
         };
         link_file_names_kept.push(named_link.link_file_name.as_str());
         let link = links_directory.join(&named_link.link_file_name);
-        if std::fs::read_link(&link).is_ok_and(|target| target == *carried_wheel) {
+        if a_link_stands_for_the_wheel(&link, carried_wheel) {
             continue;
         }
         create_directory_and_its_missing_parents_at_the_process_umask(&links_directory).map_err(
@@ -245,7 +278,7 @@ fn link_each_first_party_module_the_import_names(
             },
         )?;
         remove_what_stands_at(&link)?;
-        std::os::unix::fs::symlink(carried_wheel, &link).map_err(|not_linked| {
+        link_a_wheel(carried_wheel, &link).map_err(|not_linked| {
             not_linked_because(format!(
                 "{} was not linked to {}: {not_linked}",
                 link.display(),
@@ -302,15 +335,13 @@ pub(super) fn declare_the_carried_wheels_in_the_project(
                             ))
                         })?;
                 }
-                std::os::unix::fs::symlink(carried_wheels_directory, &link).map_err(
-                    |not_linked| {
-                        not_declared_because(format!(
-                            "{} was not linked to {}: {not_linked}",
-                            link.display(),
-                            carried_wheels_directory.display()
-                        ))
-                    },
-                )?;
+                link_a_directory(carried_wheels_directory, &link).map_err(|not_linked| {
+                    not_declared_because(format!(
+                        "{} was not linked to {}: {not_linked}",
+                        link.display(),
+                        carried_wheels_directory.display()
+                    ))
+                })?;
             }
         }
         None => remove_what_stands_at(&link)?,

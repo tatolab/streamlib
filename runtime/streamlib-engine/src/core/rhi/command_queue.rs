@@ -11,11 +11,7 @@ use super::CommandBuffer;
 /// Rich data backing a [`RhiCommandQueue`], reached through the
 /// queue's opaque handle.
 pub(crate) struct RhiCommandQueueInner {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) inner: std::sync::Arc<crate::vulkan::rhi::VulkanCommandQueue>,
-
-    #[cfg(target_os = "windows")]
-    pub(crate) inner: std::sync::Arc<crate::windows::rhi::DX12CommandQueue>,
 }
 
 #[repr(C)]

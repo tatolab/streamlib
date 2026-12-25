@@ -671,3 +671,63 @@ fn a_read_or_a_listing_passes_through_no_link_that_points_anywhere_but_the_runti
         Err(ProjectRepositoryRefusal::ProjectFilePathRefused { .. })
     ));
 }
+
+#[test]
+fn a_new_file_is_refused_a_name_windows_cannot_hold() {
+    let mut project = AProjectWithNodeCode::new();
+    let refusal = project.write("nodes/aux.py", b"new").unwrap_err();
+    assert!(
+        matches!(
+            refusal,
+            ProjectRepositoryRefusal::ProjectFilePathRefused { .. }
+        ),
+        "{refusal}"
+    );
+    assert_eq!(project.on_disk("nodes/aux.py"), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_already_at_a_name_windows_cannot_hold_is_written_and_undone() {
+    let mut project = AProjectWithNodeCode::new();
+    project.write("nodes/arm.py", b"earlier").unwrap();
+    std::fs::write(project.project_directory.join("nodes/aux.py"), b"earlier").unwrap();
+
+    project.write("nodes/aux.py", b"later").unwrap();
+    assert_eq!(project.on_disk("nodes/aux.py").unwrap(), b"later");
+
+    project.undo();
+    assert_eq!(project.on_disk("nodes/aux.py").unwrap(), b"earlier");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_name_windows_reads_as_another_file_is_neither_read_nor_written() {
+    let mut project = AProjectWithNodeCode::new();
+    project.write("nodes/arm.py", b"held").unwrap();
+    let project_file = project.on_disk("tatolab-project.json").unwrap();
+    for named_otherwise in [
+        "tatolab-project.json.",
+        "nodes/arm.py ",
+        "nodes./arm.py",
+        "nodes/arm.py::$DATA",
+        "TATOLA~1.JSO",
+    ] {
+        assert!(
+            project.write(named_otherwise, b"changed").is_err(),
+            "{named_otherwise}"
+        );
+        assert!(
+            project
+                .repository
+                .read_project_file(named_otherwise)
+                .is_err(),
+            "{named_otherwise}"
+        );
+    }
+    assert_eq!(project.on_disk("nodes/arm.py").unwrap(), b"held");
+    assert_eq!(
+        project.on_disk("tatolab-project.json").unwrap(),
+        project_file
+    );
+}

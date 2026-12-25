@@ -96,10 +96,12 @@ class StorageBufferStandIn:
 class RecordingOutputPin:
     def __init__(self) -> None:
         self.writes: "list[Any]" = []
+        self.stamps: "list[int | None]" = []
 
     def write(self, value: Any, timestamp_ns: "int | None" = None, **keywords: Any) -> None:
-        del timestamp_ns, keywords
+        del keywords
         self.writes.append(value)
+        self.stamps.append(timestamp_ns)
 
 
 class TextureStandIn:
@@ -505,10 +507,13 @@ class ContextStandIn:
         self.not_ready: "list[str]" = []
         self.ready_reports = 0
         self.time = 0
+        self.tick: Any = None
         self.contents_reports: "list[Any]" = []
         self.timings: "list[tuple[str, float]]" = []
         # A Scene Render's `scene_linear` picture, as each frame writes it.
         self.scene_linear = RecordingOutputPin()
+        # Its `video_mask` picture, likewise.
+        self.video_mask = RecordingOutputPin()
         # A project holding no project file, so its color config is OCIO's ACES studio config.
         self.project_directory = "/a/project/holding/no/project/file"
 
@@ -584,6 +589,7 @@ def a_scene_render(
         face_points=face_points or StatesArriving(),
         render=render,
         scene_linear=ctx.scene_linear,
+        video_mask=ctx.video_mask,
         depth=depth,
         editor_view=editor.editor_view,
         ctx=ctx,

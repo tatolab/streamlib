@@ -1,15 +1,19 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
+#[cfg(unix)]
 use crate::owner_only_directory::OWNER_ONLY_DIRECTORY_MODE;
 
 /// The umask iceoryx2 0.10 holds the whole process under while it binds a
 /// listener's socket.
+#[cfg(unix)]
 pub(crate) const UMASK_WHILE_ICEORYX2_BINDS_A_LISTENER: libc::mode_t = 0o177;
 
 /// The permission bits of the file or folder at `path`.
+#[cfg(unix)]
 pub(crate) fn mode_of(path: &std::path::Path) -> u32 {
     std::fs::metadata(path)
         .expect("the path's metadata")
@@ -19,6 +23,7 @@ pub(crate) fn mode_of(path: &std::path::Path) -> u32 {
 }
 
 /// A temporary directory at exactly owner-only mode, whatever umask it was made under.
+#[cfg(unix)]
 pub(crate) fn a_temporary_directory_at_owner_only_mode() -> std::io::Result<tempfile::TempDir> {
     let temporary_directory = tempfile::tempdir()?;
     std::fs::set_permissions(
@@ -31,6 +36,7 @@ pub(crate) fn a_temporary_directory_at_owner_only_mode() -> std::io::Result<temp
 /// Re-run the test at `test_path` in a child process of this test binary with
 /// `environment_variable` set to `value`, and wait for it — for a test that
 /// changes something process-wide.
+#[cfg(unix)]
 pub(crate) fn rerun_this_test_in_a_child_process(
     test_path: &str,
     environment_variable: &str,

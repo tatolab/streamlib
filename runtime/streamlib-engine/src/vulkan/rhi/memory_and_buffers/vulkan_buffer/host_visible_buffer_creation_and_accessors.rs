@@ -172,6 +172,28 @@ impl HostVulkanBuffer {
         )
     }
 
+    /// Allocate a `STORAGE_BUFFER` the CPU reads back after the GPU writes
+    /// it — HOST_VISIBLE, persistently mapped, and on a HOST_CACHED type
+    /// wherever the device has one. Never the sequential-write allocation
+    /// [`Self::new_storage_buffer_host_visible`] hands out: reading
+    /// write-combined memory with `memcpy` runs at a few hundred MB/s.
+    ///
+    /// Not exportable — this is private staging, never a shared surface.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn new_storage_buffer_host_cached_for_cpu_reads(
+        vulkan_device: &Arc<HostVulkanDevice>,
+        byte_len: u64,
+    ) -> Result<Self> {
+        Self::new_host_visible_with_usage(
+            vulkan_device,
+            byte_len,
+            TRANSFER_AND_STORAGE_BUFFER_USAGE,
+            HostVisibleAllocationIntent::RandomReadPrivate,
+            DeviceMemoryBudgetAdmission::FrameRefusedPastTheDeviceMemoryBudget,
+            "HostVulkanBuffer::new_storage_buffer_host_cached_for_cpu_reads",
+        )
+    }
+
     /// Create a formatless HOST_VISIBLE buffer for `usages` — uniforms,
     /// vertices, indices, storage, or any mix of them — plus the copies that
     /// fill and read it back. DMA-BUF exportable via the device's

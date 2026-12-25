@@ -14,9 +14,11 @@ use crate::core::nodes::NODE_REGISTRY;
 
 mod a_gpu_device_or_a_skip_for_tests;
 mod an_input_handed_to_its_node_for_a_test;
+mod readable_within_for_tests;
 mod recording_far_side_link_delivery;
 pub(crate) use a_gpu_device_or_a_skip_for_tests::{gpu_or_skip, gpu_sandbox_or_skip};
 pub(crate) use an_input_handed_to_its_node_for_a_test::make_in1_an_input_handed_to_its_node;
+pub(crate) use readable_within_for_tests::is_readable_within;
 pub(crate) use recording_far_side_link_delivery::{
     ReclaimedLink, RecordingOutOfProcessFarSideLinkDelivery,
 };
@@ -383,6 +385,7 @@ impl<S: tracing::Subscriber> Layer<S> for CapturedTracingEvents {
 
 /// A `sleep` parked in a process group of its own, standing in for a helper
 /// process.
+#[cfg(unix)]
 pub(crate) fn a_process_parked_in_a_process_group_of_its_own() -> std::process::Child {
     use std::os::unix::process::CommandExt;
     let mut command = std::process::Command::new("sleep");
@@ -407,6 +410,7 @@ pub(crate) fn a_process_parked_in_a_process_group_of_its_own() -> std::process::
 ///
 /// Signal 0 rather than a wait: a group's members are not necessarily this
 /// process's children.
+#[cfg(unix)]
 pub(crate) fn a_process_group_is_gone_within(
     process_group_id: libc::pid_t,
     budget: std::time::Duration,

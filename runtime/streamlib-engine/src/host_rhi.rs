@@ -66,10 +66,8 @@ pub use crate::vulkan::rhi::{
 #[cfg(target_os = "linux")]
 pub use crate::vulkan::rhi::device::drm_modifier_probe;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use crate::vulkan::rhi::PixelBufferUploadFinalTextureLayout;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use crate::vulkan::rhi::{OffscreenCompositorScalingMode, VulkanOffscreenCompositor};
 
 pub use crate::vulkan::rhi::GeometryInstanceFlagsKHR;
@@ -202,13 +200,13 @@ impl HostGpuDeviceExt for GpuDevice {
 /// ```
 ///
 /// [`SurfaceStore`]: crate::core::context::SurfaceStore
-#[cfg(target_os = "linux")]
 pub trait HostSurfaceStoreExt {
     /// Register a texture for cross-process sharing with the
     /// single-writer-per-edge timeline pair (`produce_done` signaled
     /// by the producer, `consume_done` signaled by the consumer).
     /// See the single-writer-per-edge timeline rule for
     /// the contract.
+    #[cfg(target_os = "linux")]
     fn register_texture(
         &self,
         surface_id: &str,
@@ -220,6 +218,7 @@ pub trait HostSurfaceStoreExt {
 
     /// Register a pixel buffer with the single-writer-per-edge
     /// timeline pair (host-side adapter `install_setup_hook` path).
+    #[cfg(target_os = "linux")]
     fn register_pixel_buffer_with_timeline(
         &self,
         surface_id: &str,
@@ -227,25 +226,10 @@ pub trait HostSurfaceStoreExt {
         produce_done: Option<&HostVulkanTimelineSemaphore>,
         consume_done: Option<&HostVulkanTimelineSemaphore>,
     ) -> crate::core::error::Result<()>;
-    /// Register a DEVICE_LOCAL OPAQUE_FD tensor storage buffer as a
-    /// `storage_buffer` surface carrying its shape and dtype.
-    fn register_storage_buffer(
-        &self,
-        surface_id: &str,
-        buffer: &crate::core::rhi::Buffer,
-        tensor_layout: &crate::core::rhi::TensorStorageBufferLayout,
-    ) -> crate::core::error::Result<()>;
-}
 
-/// The macOS arm of the engine-only registration surface: a registration
-/// carries its [`CrossProcessTimelinePair`], whose shared events cross beside
-/// the IOSurface and which the engine orders on.
-///
-/// [`CrossProcessTimelinePair`]: crate::apple::surface_share::CrossProcessTimelinePair
-#[cfg(target_os = "macos")]
-pub trait HostSurfaceStoreExt {
     /// Register an IOSurface-backed texture whole — its surface, image
     /// recipe and layout — with its timeline pair.
+    #[cfg(target_os = "macos")]
     fn register_texture_with_timeline_pair(
         &self,
         surface_id: &str,
@@ -255,6 +239,7 @@ pub trait HostSurfaceStoreExt {
     ) -> crate::core::error::Result<()>;
 
     /// Register a pool slot's IOSurface with its timeline pair.
+    #[cfg(target_os = "macos")]
     fn register_pixel_buffer_with_timeline_pair(
         &self,
         surface_id: &str,
@@ -262,8 +247,8 @@ pub trait HostSurfaceStoreExt {
         timeline_pair: &std::sync::Arc<crate::apple::surface_share::CrossProcessTimelinePair>,
     ) -> crate::core::error::Result<()>;
 
-    /// Register an IOSurface-backed tensor storage buffer as a
-    /// `storage_buffer` surface carrying its shape and dtype.
+    /// Register a tensor storage buffer as a `storage_buffer` surface carrying its shape and
+    /// dtype: DEVICE_LOCAL OPAQUE_FD on Linux, IOSurface-backed on macOS.
     fn register_storage_buffer(
         &self,
         surface_id: &str,
@@ -272,8 +257,8 @@ pub trait HostSurfaceStoreExt {
     ) -> crate::core::error::Result<()>;
 }
 
-#[cfg(target_os = "macos")]
 impl HostSurfaceStoreExt for crate::core::context::SurfaceStore {
+    #[cfg(target_os = "macos")]
     fn register_texture_with_timeline_pair(
         &self,
         surface_id: &str,
@@ -289,6 +274,7 @@ impl HostSurfaceStoreExt for crate::core::context::SurfaceStore {
         )
     }
 
+    #[cfg(target_os = "macos")]
     fn register_pixel_buffer_with_timeline_pair(
         &self,
         surface_id: &str,
@@ -306,19 +292,8 @@ impl HostSurfaceStoreExt for crate::core::context::SurfaceStore {
     ) -> crate::core::error::Result<()> {
         self.host_register_storage_buffer(surface_id, buffer, tensor_layout)
     }
-}
 
-#[cfg(target_os = "linux")]
-impl HostSurfaceStoreExt for crate::core::context::SurfaceStore {
-    fn register_storage_buffer(
-        &self,
-        surface_id: &str,
-        buffer: &crate::core::rhi::Buffer,
-        tensor_layout: &crate::core::rhi::TensorStorageBufferLayout,
-    ) -> crate::core::error::Result<()> {
-        self.host_register_storage_buffer(surface_id, buffer, tensor_layout)
-    }
-
+    #[cfg(target_os = "linux")]
     fn register_texture(
         &self,
         surface_id: &str,
@@ -336,6 +311,7 @@ impl HostSurfaceStoreExt for crate::core::context::SurfaceStore {
         )
     }
 
+    #[cfg(target_os = "linux")]
     fn register_pixel_buffer_with_timeline(
         &self,
         surface_id: &str,

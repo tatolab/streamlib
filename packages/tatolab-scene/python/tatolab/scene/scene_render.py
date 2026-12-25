@@ -78,6 +78,7 @@ from .scene_render_frame_passes import (
     SHOWN_AS_IT_ARRIVES_FORMAT,
     VIDEO_LIGHT,
     VIDEO_LIGHT_FORMAT,
+    VIDEO_MASK_FORMAT,
     FinishedLight,
     FramePass,
     PassTargets,
@@ -98,13 +99,14 @@ from .scene_render_frame_program import (
     SceneFrameProgram,
 )
 from .scene_render_opened_stage import OpenedStage
+from .scene_render_description import SCENE_RENDER_DESCRIPTION
 from .scene_render_uploaded_drawing import UploadedDrawing
 from .scene_render_occlusion import AmbientOcclusion, occlusion_radius
 from .scene_render_reflections import SceneReflections
 from .scene_render_materialx import MaterialXMaterials
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_FORMAT, SHADOW_ATLAS_SAMPLER, Shadows
 from .scene_render_time_samples import CameraTimeSamplesPlayed
-from .scene_render_timings import RECORD_EACH_FRAME_DESCRIPTION, EachFrameRecorded, timed
+from .scene_render_timings import RECORD_EACH_FRAME_DESCRIPTION, EachFrameRecorded, time_the_frame_is_for, timed
 from .scene_render_card_slots import CARD_IMAGE_SLOTS, MOST_CARDS_MAPPED
 from .scene_render_shaders import SCENE_RENDER_COLOR_FRAGMENT_SLANG, SCENE_RENDER_DEPTH_FRAGMENT_SLANG
 from .scene_render_shaders import SCENE_RENDER_PICK_FRAGMENT_SLANG, SCENE_RENDER_PUSH_CONSTANT_SIZE, SCENE_RENDER_VERTEX_SLANG
@@ -139,56 +141,7 @@ EDITOR_VIEW_ROW_KIND = "EditorView"
 
 @node.meta(
     category="3D",
-    description=(
-        "Draw a Scene node's stage into a picture, from the stage's camera, with its lights and "
-        "its USD Preview Surface or glTF materials and their textures. Link a Scene node's "
-        "`stage` to its `scene`.\n\n"
-        "A stage without a camera is framed whole, from its front; one without lights is lit "
-        "softly all around, with a key light from above the camera, and stays framed where it "
-        "first opened, so moving a prim of the Scene node shows it moved in the next frame.\n\n"
-        "`depth` is how near each pixel is, 1 at the near side of the box around the scene "
-        "and 0 at its far side, linear in inverse distance as Estimate depth writes it; the "
-        "background is 0.\n\n"
-        "While `view_camera` holds a camera, as Studio sets it while a Scene view is open, "
-        "`editor_view` draws the stage from that camera too, and `render` and `depth` stay as "
-        "they are. The node then reports an `EditorView` row in its contents: the editor view's "
-        "`view` and `projection` matrices, the prim `pick_at` last picked, and the prim "
-        "`view_prim` names, each with its pivot and its axes in the stage, each axis as long as "
-        "the prim's transform scales it.\n\n"
-        "A `CameraCard` prim stands a live video in the scene: add an element to `cards`, name "
-        "the card prim in it, and wire its `video`, and a `mask` to cut out what shows, as "
-        "Segment body parts' `person`, and a `depth` picture, as Estimate depth's, to push it "
-        "into relief. The card stands on its origin, its `height` tall (1.7 unless set) and as "
-        "wide as its video, facing +Z (-Y in a Z-up stage); its nearest part comes `relief` "
-        "toward its front (0.15 unless set), and unless `castShadow` is false it casts a soft "
-        "shadow of its cut-out onto the set from each light that casts one, keeping "
-        "`shadowStrength` (1) of the light. Its video is matched to the set by its `exposure` in stops (0), `whiteBalance`, the color "
-        "temperature it was shot under in kelvin (6504, lower cools it), and `tint` (white). Wire those "
-        "through the Scene node's `prim_inputs`. The first four elements of `cards` are drawn, "
-        "for the first eight camera cards and backgrounds of the stage.\n\n"
-        "For a face filter, a `CameraBackground` prim named in an element of `cards` draws its "
-        "`video` behind everything, as tall as the picture. A `FaceAnchor` prim moves what is "
-        "under it with the head a Face landmarks node sees: wire its `head_transform` into "
-        "an element of the Scene node's `prim_inputs` as the `transform` of the anchor's "
-        "`headTransform`. The anchor sits at the point of the face its `attachment` names, "
-        "`noseBridge`, `noseTip`, `forehead`, `chin`, `mouth`, `leftEye`, `rightEye` or "
-        "`headCenter` (unless set), where the stage's camera sees it, so a face filter needs a "
-        "camera in its stage; give that camera the "
-        "63 degrees tall field of view Face landmarks sees through, so props land on the face "
-        "in the background. With no face in sight, the anchor holds where it last was. A "
-        "`HeadOccluder` prim under the anchor hides what is behind the head, such as the arms "
-        "of glasses, and is not drawn itself: it sits just behind the head's center, `radii` "
-        "long (7.2, 11 and 7 cm unless set), inside the temples and behind the eyes and the "
-        "nose's bridge, and is as square as a head seen from above, flat at its sides and back, "
-        "so glasses arms resting on the temples hide on the far side; its own "
-        "transform moves it from there, turning about the anchor's point. With Face landmarks' "
-        "`face_points` wired into `face_points`, it also hides what is behind the face itself, "
-        "built on the GPU where the camera sees each point, so a turned head hides the far arm "
-        "behind its cheek and nose.\n\n"
-        "`scene_linear` holds a camera card's video as `render` shows it, taken back through the "
-        "inverse of `shown_through_view` on `shown_on_display` in the project's OCIO config, so "
-        "an Output transform through that view gives the presenter back as they arrived."
-    ),
+    description=SCENE_RENDER_DESCRIPTION,
 )
 @node(execution="continuous")
 def SceneRender(
@@ -377,6 +330,19 @@ def SceneRender(
             Label("Scene linear"),
         ]
     ],
+    video_mask: OutputPin[
+        Annotated[
+            Texture,
+            TexturePixelFormats(VIDEO_MASK_FORMAT),
+            Description(
+                "How much of each pixel of `scene_linear` is a camera card's or background's "
+                "video: 1 where only video shows, 0 on the set, in between on soft edges. Link it "
+                "to a node that treats the set's light alone, as a glow that leaves the presenter "
+                "as they are"
+            ),
+            Label("Video mask"),
+        ]
+    ],
     depth: OutputPin[
         Annotated[
             Texture,
@@ -503,6 +469,7 @@ def SceneRender(
     cards_through_the_view = CardsThroughTheView(ctx.project_directory)
     render_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     scene_linear_ring = NodeOutputTextureRing(SCENE_LINEAR_FORMAT, DRAWN_AND_SAMPLED_USAGE)
+    video_mask_ring = NodeOutputTextureRing(VIDEO_MASK_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     depth_ring = NodeOutputTextureRing(DEPTH_TEXTURE_FORMAT, DEPTH_HANDED_ON_USAGE)
     editor_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
     pick_target: Any = None
@@ -528,7 +495,7 @@ def SceneRender(
     frame_parts = FrameParts(
         shadows, card_shadows, occlusion, scene_reflections, finish, wrap, materialx, instanced_copies, cards_through_the_view,
         environment_light, frame_targets, ProgramExport(render_ring), ProgramExport(scene_linear_ring),
-        ProgramExport(depth_ring),
+        ProgramExport(video_mask_ring), ProgramExport(depth_ring),
     )
     # Whether bloom was turned on. From then on the program holds bloom's chain for good, its
     # memory kept while bloom is off, and an enable flag and a selector turn it on and off with no
@@ -727,7 +694,7 @@ def SceneRender(
             ],
             pass_times=frames_recorded.pass_times, times_reported=False,  # The stage camera's picture reports these.
         )
-        editor_view.write(TextureToWrite.of_texture(target, SCENE_RENDER_COLOR), timestamp_ns=ctx.time)
+        editor_view.write(TextureToWrite.of_texture(target, SCENE_RENDER_COLOR), timestamp_ns=time_the_frame_is_for(ctx))
         pick = pick_at.get()
         if pick is not None and pick != pick_taken:
             try:
@@ -978,13 +945,16 @@ def SceneRender(
         report_the_passes(ctx, passes_drawn)
         frames_recorded.drawn(passes_drawn, passes_began)
         render.write(
-            TextureToWrite.of_texture(frame_program.exported(render_ring), SCENE_RENDER_COLOR), timestamp_ns=ctx.time
+            TextureToWrite.of_texture(frame_program.exported(render_ring), SCENE_RENDER_COLOR), timestamp_ns=time_the_frame_is_for(ctx)
         )
         scene_linear.write(
             TextureToWrite.of_texture(frame_program.exported(scene_linear_ring), SCENE_LINEAR_COLOR),
-            timestamp_ns=ctx.time,
+            timestamp_ns=time_the_frame_is_for(ctx),
         )
-        depth.write(TextureToWrite.of_texture(frame_program.exported(depth_ring), ColorInfo()), timestamp_ns=ctx.time)
+        video_mask.write(
+            TextureToWrite.of_texture(frame_program.exported(video_mask_ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx)
+        )
+        depth.write(TextureToWrite.of_texture(frame_program.exported(depth_ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
         if camera is None:
             return True
         with timed(ctx, "editor view"):

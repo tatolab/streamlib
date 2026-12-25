@@ -6,7 +6,7 @@ It needs no camera and no display.
 
 ## The comp
 
-`comps/main.comp.json` is the comp: three nodes and the two links between them.
+`comps/main.comp.json` is the comp: four nodes and the three links between them.
 
 - `TestPatternSource` comes from the **`tatolab-testpattern` module**, a dependency in
   `pyproject.toml`.
@@ -18,6 +18,9 @@ It needs no camera and no display.
 - `BrightnessMeter`, in `nodes/brightness_meter.py`, reads each frame back through an explicit
   `frame.cpu()` view and logs its mean brightness once a second. It sits on its own process, so
   it never slows the picture — it is the node you replace with your model call.
+- `WideBlur`, in `nodes/wide_blur.py`, is a picture effect of several steps, on a branch of its
+  own: it shrinks the pattern, blurs it across, then down, and draws it back at full size. The
+  steps are one frame program, which runs with the rest of the project's drawing.
 
 Each node is its own module, because every Python node runs in its own child interpreter, which
 imports the class by the `module:ClassName` the graph document names.
@@ -38,6 +41,10 @@ open `halftonelenseffect`'s `video_to_downstream` in Tato Studio's viewer, and w
 `tatolab logs -f` for the meter's `brightness` records.
 
 ## Editing it
+
+For an effect that is one shader, start shorter than any of these: ask the runtime for a node file
+with `create_node_file` and `"starting_point": "picture_effect"`. Saving such a file while
+`tatolab dev` runs swaps the shader in, and the project keeps running.
 
 The shader is `HALFTONE_LENS_SLANG` in `nodes/halftone_lens_effect.py`. Save it while
 `tatolab dev` runs and the project loads again with the new text compiled. `HalftoneLensDials`

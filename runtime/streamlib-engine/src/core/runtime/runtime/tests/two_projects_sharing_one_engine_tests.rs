@@ -4,6 +4,7 @@
 //! Two projects sharing one engine: their devices, pools, surfaces, topics and logs.
 
 use super::*;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 /// Unloading a project stops it and frees its name for the next load; the
 /// other project stays loaded.
@@ -419,7 +420,7 @@ fn two_projects_of_one_project_log_to_its_one_file_each_record_stamped_with_its_
     let first = load_named("first");
     let second = load_named("second");
     let project_log = streamlib_runtime_client_contract::runtime_log_file_paths::project_log_path(
-        &std::fs::canonicalize(project_directory.path()).unwrap(),
+        &resolve_every_link_in(project_directory.path()).unwrap(),
     );
     assert_eq!(first.jsonl_log_path(), Some(project_log.as_path()));
     assert_eq!(second.jsonl_log_path(), Some(project_log.as_path()));
@@ -514,7 +515,7 @@ fn a_second_runner_in_one_process_logs_into_the_projects_file_under_its_own_id()
 
     let records = every_record_of_the_project_log_at(
         &streamlib_runtime_client_contract::runtime_log_file_paths::project_log_path(
-            &std::fs::canonicalize(project_directory.path()).unwrap(),
+            &resolve_every_link_in(project_directory.path()).unwrap(),
         ),
     );
     for runner in [&first_runner, &second_runner] {
@@ -551,7 +552,7 @@ fn a_projects_records_land_in_its_projects_log_stamped_with_its_id() {
         project.jsonl_log_path(),
         Some(
             streamlib_runtime_client_contract::runtime_log_file_paths::project_log_path(
-                &std::fs::canonicalize(project_directory.path()).unwrap()
+                &resolve_every_link_in(project_directory.path()).unwrap()
             )
             .as_path()
         )
