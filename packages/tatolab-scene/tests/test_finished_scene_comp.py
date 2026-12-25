@@ -55,6 +55,12 @@ def test_the_document_is_written_as_the_runtime_writes_it(comp: "dict[str, Any]"
     assert COMP.read_text() == json.dumps(comp, indent=2, sort_keys=True) + "\n"
 
 
+def test_no_input_holds_a_value_since_the_runtime_takes_one_only_on_a_project_s_top_level(comp: "dict[str, Any]"):
+    for node in comp["nodes"]:
+        if node["type"] == "tatolab.sdk:GraphInput":
+            assert set(node["input_values"]) == {"port", "pin_type"}, node["name"]
+
+
 def test_each_link_joins_two_ports_that_carry_the_same(comp: "dict[str, Any]", ports: "dict[tuple[str, str, str], Any]"):
     name_of = {node["id"]: node["name"] for node in comp["nodes"]}
     fed: "set[tuple[str, str]]" = set()
