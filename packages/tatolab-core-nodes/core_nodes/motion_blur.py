@@ -533,8 +533,9 @@ def MotionBlur[Picture: Texture](
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         pictures.arrived(picture.read(), {name: pin.read() for name, pin in pins.items()})
         share_open = min(max(shutter_angle.get(), 0.0), 360.0) / 360.0
-        # With the shutter shut nothing blurs, and no picture waits.
-        next_picture = pictures.next_to_draw(tuple(pins) if share_open > 0.0 else ())
+        # With the shutter shut, or no motion arriving, nothing blurs and no picture waits.
+        blurs = share_open > 0.0 and pictures.each_brings_its_own("motion")
+        next_picture = pictures.next_to_draw(tuple(pins) if blurs else ())
         if next_picture is None:
             return
         frame, companions = next_picture
