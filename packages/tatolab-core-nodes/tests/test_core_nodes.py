@@ -17,6 +17,7 @@ PROJECT_DIRECTORY = Path(__file__).resolve().parent.parent
 
 NODE_MODULES = (
     "animation",
+    "bloom",
     "color",
     "color_grade",
     "color_transform",
@@ -70,7 +71,7 @@ DECLARED_NODES = every_declared_node()
 
 
 def test_the_project_declares_every_node_it_is_meant_to():
-    assert len(DECLARED_NODES) == 81
+    assert len(DECLARED_NODES) == 82
 
 
 def test_no_constant_is_declared_beside_the_runtimes_own():
