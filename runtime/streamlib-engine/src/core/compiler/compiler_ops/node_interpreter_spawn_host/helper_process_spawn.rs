@@ -163,6 +163,64 @@ impl NodeInterpreterSpawnHost {
         }
     }
 
+    /// Wait until the helper holds its end of the bridge, killing it if `deadline` passes or its
+    /// project shuts down first.
+    ///
+    /// No code of the node has run by then, so there is nothing to interrupt or tear down.
+    pub(super) fn await_the_helper_process_opening_its_end(
+        &mut self,
+        deadline: Instant,
+    ) -> Result<()> {
+        loop {
+            let bridge = self.bridge.as_ref().ok_or_else(|| {
+                Error::Runtime("there is no helper process to wait for".to_string())
+            })?;
+            match bridge
+                .wait_until_the_subprocess_opens_its_end(REGISTRATION_SHUTDOWN_OBSERVATION_INTERVAL)
+            {
+                Ok(()) => return Ok(()),
+                Err(not_yet) if not_yet.kind() == std::io::ErrorKind::TimedOut => {}
+                Err(it_never_will) => {
+                    tracing::debug!(
+                        "[{}] its helper process never opened its end: {it_never_will}",
+                        self.node_display_name
+                    );
+                    return Err(self.refuse_the_helper_process_that_died_while_setting_up());
+                }
+            }
+            if self
+                .the_project_this_helper_belongs_to
+                .shutdown_escalation
+                .is_requested()
+            {
+                self.take_the_helper_process_group_down();
+                return Err(self.refusal_of_a_setup_its_projects_shutdown_cut_short());
+            }
+            if Instant::now() >= deadline {
+                return Err(self.refuse_the_helper_process_that_took_too_long_to_set_up());
+            }
+        }
+    }
+
+    fn refusal_of_a_setup_its_projects_shutdown_cut_short(&self) -> Error {
+        Error::Runtime(format!(
+            "[{}] its project's shutdown began while its helper process was still setting up",
+            self.node_display_name,
+        ))
+    }
+
+    fn refuse_the_helper_process_that_took_too_long_to_set_up(&mut self) -> Error {
+        self.take_the_helper_process_group_down();
+        Error::Runtime(format!(
+            "[{}] its helper process did not finish setting up within {}s. The class is \
+             imported from `{}` in a fresh interpreter — work that blocks at import time \
+             blocks here.",
+            self.node_display_name,
+            REGISTRATION_DEADLINE.as_secs(),
+            self.node_class_import_path,
+        ))
+    }
+
     /// Wait for the reply to `setup_sent`, killing the child if the deadline
     /// passes.
     ///
@@ -171,12 +229,12 @@ impl NodeInterpreterSpawnHost {
     pub(super) fn await_child_registration(
         &mut self,
         setup_sent: LifecycleCommandSent,
+        deadline: Instant,
     ) -> Result<()> {
         let bridge = self
             .bridge
             .as_ref()
             .ok_or_else(|| Error::Runtime("there is no helper process to wait for".to_string()))?;
-        let deadline = Instant::now() + REGISTRATION_DEADLINE;
         let reply = loop {
             if self
                 .the_project_this_helper_belongs_to
@@ -190,25 +248,13 @@ impl NodeInterpreterSpawnHost {
                 // interrupted at shutdown — `setup()` included — followed by
                 // `teardown()`.
                 self.stop_the_helper_process_on_the_shutdown_ladder();
-                return Err(Error::Runtime(format!(
-                    "[{}] its project's shutdown began while its helper process was still \
-                     setting up",
-                    self.node_display_name,
-                )));
+                return Err(self.refusal_of_a_setup_its_projects_shutdown_cut_short());
             }
             let remaining = deadline
                 .saturating_duration_since(Instant::now())
                 .min(REGISTRATION_SHUTDOWN_OBSERVATION_INTERVAL);
             if Instant::now() >= deadline {
-                self.take_the_helper_process_group_down();
-                return Err(Error::Runtime(format!(
-                    "[{}] its helper process did not finish setting up within {}s. The class is \
-                     imported from `{}` in a fresh interpreter — work that blocks at import time \
-                     blocks here.",
-                    self.node_display_name,
-                    REGISTRATION_DEADLINE.as_secs(),
-                    self.node_class_import_path,
-                )));
+                return Err(self.refuse_the_helper_process_that_took_too_long_to_set_up());
             }
             match bridge.await_the_reply_to(setup_sent, remaining) {
                 Ok(reply) => break reply,
@@ -445,6 +491,14 @@ impl NodeInterpreterSpawnHost {
             Some(ctx.host_base().iceoryx2_node().clone()),
         )?;
 
+        self.bridge = Some(bridge);
+        let registration_deadline = Instant::now() + REGISTRATION_DEADLINE;
+        self.await_the_helper_process_opening_its_end(registration_deadline)?;
+        let bridge = self
+            .bridge
+            .as_ref()
+            .ok_or_else(|| Error::Runtime("there is no helper process to set up".to_string()))?;
+
         // Through the envelope, so the links it carries go out with this
         // command and every link held behind it is handed over after.
         let setup_sent = self
@@ -462,7 +516,6 @@ impl NodeInterpreterSpawnHost {
                 },
                 bridge.link_delivery_to_this_subprocess(&self.node_display_name),
             );
-        self.bridge = Some(bridge);
         let setup_sent = match setup_sent {
             Ok(setup_sent) => setup_sent,
             Err(setup_command_send_failure) => {
@@ -476,7 +529,7 @@ impl NodeInterpreterSpawnHost {
                 return Err(self.refuse_the_helper_process_that_died_while_setting_up());
             }
         };
-        self.await_child_registration(setup_sent)
+        self.await_child_registration(setup_sent, registration_deadline)
     }
 
     /// Hold `child` as this host's helper and bridge to it over

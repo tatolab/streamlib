@@ -14,9 +14,11 @@ use crate::core::nodes::NODE_REGISTRY;
 
 mod a_gpu_device_or_a_skip_for_tests;
 mod an_input_handed_to_its_node_for_a_test;
+mod readable_within_for_tests;
 mod recording_far_side_link_delivery;
 pub(crate) use a_gpu_device_or_a_skip_for_tests::{gpu_or_skip, gpu_sandbox_or_skip};
 pub(crate) use an_input_handed_to_its_node_for_a_test::make_in1_an_input_handed_to_its_node;
+pub(crate) use readable_within_for_tests::is_readable_within;
 pub(crate) use recording_far_side_link_delivery::{
     ReclaimedLink, RecordingOutOfProcessFarSideLinkDelivery,
 };

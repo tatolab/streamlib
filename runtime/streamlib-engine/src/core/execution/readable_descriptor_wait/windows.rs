@@ -79,17 +79,21 @@ pub(super) fn readable_within(
     }
     TIMER_BOUNDING_THIS_THREADS_WAITS.with(|timer| {
         let mut handles = waited.to_vec();
-        let timeout_ms = match timer.as_ref().map(|timer| timer.signal_after(longest_wait)) {
-            Ok(Ok(timer)) => {
+        let timer = timer
+            .as_ref()
+            .ok()
+            .and_then(|timer| timer.signal_after(longest_wait).ok());
+        let timeout_ms = match timer {
+            Some(timer) => {
                 handles.push(timer);
                 INFINITE
             }
             // Windows 10 before version 1803 makes no such timer.
-            Ok(Err(_)) | Err(_) if waited.is_empty() => {
+            None if waited.is_empty() => {
                 std::thread::sleep(longest_wait);
                 return Ok(ReadableDescriptorsFound::default());
             }
-            Ok(Err(_)) | Err(_) => {
+            None => {
                 u32::try_from(longest_wait.as_nanos().div_ceil(1_000_000)).unwrap_or(INFINITE - 1)
             }
         };

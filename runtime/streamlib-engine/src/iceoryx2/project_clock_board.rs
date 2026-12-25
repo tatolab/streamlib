@@ -351,7 +351,7 @@ mod tests {
         assert_project_time_never_steps_back_while, machine_monotonic_now_ns,
         project_clock_reading_of_a_published_clock, project_time_ns_on_a_published_clock,
     };
-    use crate::core::execution::readable_descriptor_wait::wait_until_any_is_readable;
+    use crate::core::test_support::is_readable_within;
     use crate::iceoryx2::Iceoryx2Node;
 
     fn a_board_service_name() -> String {
@@ -707,12 +707,10 @@ mod tests {
             .listen_for_each_project_clock_board_publish(&service_name)
             .expect("a helper listens on the board its engine named");
         let is_readable_within = |timeout_ms: u64| {
-            !wait_until_any_is_readable(
-                &[listener.waited_descriptor()],
+            is_readable_within(
+                listener.waited_descriptor(),
                 std::time::Duration::from_millis(timeout_ms),
             )
-            .unwrap()
-            .is_empty()
         };
         assert!(!is_readable_within(0));
 

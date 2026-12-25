@@ -111,6 +111,46 @@ fn what_is_written_before_the_client_connects_reaches_it() {
 }
 
 #[test]
+fn a_client_that_connects_later_than_a_write_waits_is_waited_for_first() {
+    const A_WRITE_WAITS: Duration = Duration::from_millis(30);
+    let (mut served, path) = NamedPipeStream::serve_to_one_client().unwrap();
+    served.set_write_timeout(Some(A_WRITE_WAITS)).unwrap();
+    assert_eq!(
+        served
+            .wait_until_the_client_connects(A_WRITE_WAITS)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::TimedOut
+    );
+    let connecting = std::thread::spawn(move || {
+        std::thread::sleep(A_WRITE_WAITS * 5);
+        NamedPipeStream::connect(&path).unwrap()
+    });
+
+    served.wait_until_the_client_connects(LONG_ENOUGH).unwrap();
+    served.write_all(b"setup").unwrap();
+
+    let mut read = [0; 5];
+    connecting.join().unwrap().read_exact(&mut read).unwrap();
+    assert_eq!(&read, b"setup");
+}
+
+#[test]
+fn a_shutdown_ends_the_wait_for_a_client() {
+    let (served, _path) = NamedPipeStream::serve_to_one_client().unwrap();
+    let waiting = served.try_clone().unwrap();
+    let waited = std::thread::spawn(move || waiting.wait_until_the_client_connects(LONG_ENOUGH));
+    std::thread::sleep(Duration::from_millis(50));
+
+    served.shut_down_both_ways();
+
+    assert_eq!(
+        waited.join().unwrap().unwrap_err().kind(),
+        io::ErrorKind::BrokenPipe
+    );
+}
+
+#[test]
 fn a_child_that_ends_without_connecting_reads_as_the_end() {
     let (mut served, _path) = NamedPipeStream::serve_to_one_client().unwrap();
     let mut child = Command::new("cmd.exe")

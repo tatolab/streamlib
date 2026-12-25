@@ -13,8 +13,8 @@ mod threads_of_torn_down_subprocess_bridges;
 use contents_edits_awaiting_their_answer::{
     ContentsEditsAwaitingTheirAnswer, the_contents_edit_answer_a_frame_carries,
 };
-use escalate_transport::shut_down_both_ways;
 pub(crate) use escalate_transport::{EscalateTransport, HelperProcessStream};
+use escalate_transport::{shut_down_both_ways, wait_until_the_helper_opens_its_end};
 use host_wait_on_the_gpu_logged::{log_a_host_wait_on_the_gpu, op_of};
 use lifecycle_commands_to_one_subprocess::LifecycleCommandsToOneSubprocess;
 pub(crate) use lifecycle_commands_to_one_subprocess::{
@@ -578,6 +578,20 @@ impl SubprocessBridge {
             native_escalate_worker_thread,
             frame_program_worker,
         })
+    }
+
+    /// Wait up to `longest_wait` until the subprocess holds its end of the bridge, so the first
+    /// write is timed against a subprocess that can read it. Fails with
+    /// [`std::io::ErrorKind::TimedOut`] while it does not, and with another kind once it never
+    /// will.
+    pub(crate) fn wait_until_the_subprocess_opens_its_end(
+        &self,
+        longest_wait: Duration,
+    ) -> std::io::Result<()> {
+        wait_until_the_helper_opens_its_end(
+            &self.parent_side.socket_for_shutting_down,
+            longest_wait,
+        )
     }
 
     /// Write a lifecycle command the subprocess answers nothing to, such as

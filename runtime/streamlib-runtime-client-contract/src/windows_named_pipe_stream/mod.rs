@@ -7,7 +7,7 @@
 use std::hash::{BuildHasher as _, Hasher as _};
 use std::io::{self, Read, Write};
 use std::os::windows::fs::OpenOptionsExt as _;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+use std::os::windows::io::{AsRawHandle, OwnedHandle, RawHandle};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -22,10 +22,9 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows_sys::Win32::System::Pipes::ConnectNamedPipe;
-use windows_sys::Win32::System::Threading::{
-    CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects,
-};
+use windows_sys::Win32::System::Threading::{INFINITE, WaitForMultipleObjects};
 
+use crate::windows_event::{create_an_event_signaled_until_reset, signal_the_event};
 use crate::windows_named_pipe::{
     NamedPipeInstance, create_a_named_pipe_only_this_user_opens,
     is_the_named_pipe_closed_and_drained, refuse_a_named_pipe_another_user_owns,
@@ -86,11 +85,14 @@ impl std::fmt::Debug for ClientAwaited {
 
 impl NamedPipeStream {
     /// Serve a channel to one client, and the pipe's path, which no other process can guess, for
-    /// [`Self::connect`]. A read or write waits for the client.
+    /// [`Self::connect`]. A read or write waits for the client, within its own timeout.
+    ///
+    /// The calling thread must live until the client connects, as Windows gives up on the
+    /// connection with the thread that began it.
     pub fn serve_to_one_client() -> io::Result<(Self, PathBuf)> {
         let path = a_pipe_path_no_other_process_guesses();
         let handle = create_a_named_pipe_only_this_user_opens(&path, NamedPipeInstance::TheFirst)?;
-        let connected = a_new_event()?;
+        let connected = create_an_event_signaled_until_reset()?;
         let mut connecting = Box::new(OVERLAPPED {
             hEvent: connected.as_raw_handle(),
             ..Default::default()
@@ -101,7 +103,7 @@ impl NamedPipeStream {
             match last_error_code() {
                 ERROR_IO_PENDING => {}
                 // The client connected between the two calls, which signals nothing.
-                ERROR_PIPE_CONNECTED => signal(&connected),
+                ERROR_PIPE_CONNECTED => signal_the_event(&connected)?,
                 refused => return Err(io::Error::from_raw_os_error(refused as i32)),
             }
         }
@@ -155,10 +157,19 @@ impl NamedPipeStream {
         Ok(())
     }
 
+    /// Wait up to `longest_wait` for the client this end is served to, failing with
+    /// [`io::ErrorKind::TimedOut`] while it has not connected and with
+    /// [`io::ErrorKind::BrokenPipe`] once it never will.
+    pub fn wait_until_the_client_connects(&self, longest_wait: Duration) -> io::Result<()> {
+        let pipe = self.end.open_pipe().ok_or_else(the_channel_is_shut_down)?;
+        let deadline = Deadline::after(milliseconds_rounded_up(longest_wait));
+        self.wait_for_the_client(&pipe, &deadline)
+    }
+
     fn over(pipe: OpenPipe) -> io::Result<Self> {
         Self::of_the_end(Arc::new(OneEndOfTheChannel {
             pipe: Mutex::new(Some(Arc::new(pipe))),
-            was_shut_down: a_new_event()?,
+            was_shut_down: create_an_event_signaled_until_reset()?,
             read_timeout_milliseconds: AtomicU32::new(INFINITE),
             write_timeout_milliseconds: AtomicU32::new(INFINITE),
         }))
@@ -167,7 +178,7 @@ impl NamedPipeStream {
     fn of_the_end(end: Arc<OneEndOfTheChannel>) -> io::Result<Self> {
         Ok(Self {
             end,
-            operation_completed: a_new_event()?,
+            operation_completed: create_an_event_signaled_until_reset()?,
         })
     }
 
@@ -179,7 +190,8 @@ impl NamedPipeStream {
     /// Close this end for every clone, ending a read or write under way.
     pub fn shut_down_both_ways(&self) {
         drop(self.end.pipe_slot().take());
-        signal(&self.end.was_shut_down);
+        // An event this end owns is always open to be signaled.
+        let _ = signal_the_event(&self.end.was_shut_down);
     }
 
     /// How long a read waits for a byte before it fails with [`io::ErrorKind::TimedOut`].
@@ -373,7 +385,7 @@ impl Deadline {
 }
 
 fn milliseconds_rounded_up(duration: Duration) -> u32 {
-    u32::try_from(duration.as_micros().div_ceil(1000)).unwrap_or(INFINITE - 1)
+    u32::try_from(duration.as_nanos().div_ceil(1_000_000)).unwrap_or(INFINITE - 1)
 }
 
 fn keep_the_timeout(kept: &AtomicU32, timeout: Option<Duration>) -> io::Result<()> {
@@ -410,22 +422,6 @@ fn wait_for_the_first_of(
         WAIT_FAILED => Err(io::Error::last_os_error()),
         signaled => Ok(Some((signaled - WAIT_OBJECT_0) as usize)),
     }
-}
-
-/// An event that stays signaled until an operation it is given to begins.
-fn a_new_event() -> io::Result<OwnedHandle> {
-    // SAFETY: both pointers may be null, for the default security and no name.
-    let event = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
-    if event.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: the handle was just opened, and nothing else owns it.
-    Ok(unsafe { OwnedHandle::from_raw_handle(event) })
-}
-
-fn signal(event: &OwnedHandle) {
-    // SAFETY: the handle is an open event.
-    unsafe { SetEvent(event.as_raw_handle()) };
 }
 
 fn last_error_code() -> u32 {

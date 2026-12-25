@@ -16,12 +16,13 @@ use windows_sys::Win32::Storage::FileSystem::{ReadFile, SECURITY_IDENTIFICATION}
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, DisconnectNamedPipe};
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, INFINITE, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    QueryFullProcessImageNameW, SetEvent, WaitForMultipleObjects,
+    INFINITE, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW, WaitForMultipleObjects,
 };
 use windows_sys::core::BOOL;
 
 use super::{MachineRuntimeLock, MachineRuntimeLockHolder, MachineRuntimeLockRefusal};
+use crate::windows_event::{create_an_event_signaled_until_reset, signal_the_event};
 use crate::windows_named_pipe::{
     create_the_only_instance_of_a_named_pipe_everyone_may_read,
     every_instance_of_the_named_pipe_is_busy, owner_of_the_named_pipe,
@@ -46,9 +47,9 @@ pub(super) struct NamedPipeWithEachProberAnswered {
 
 impl NamedPipeWithEachProberAnswered {
     fn start_answering(pipe: OwnedHandle) -> io::Result<Self> {
-        let stop_answering_event = create_a_manual_reset_event()?;
+        let stop_answering_event = create_an_event_signaled_until_reset()?;
         let stop_answering_event_for_the_thread = stop_answering_event.try_clone()?;
-        let step_finished_event = create_a_manual_reset_event()?;
+        let step_finished_event = create_an_event_signaled_until_reset()?;
         let answering_thread = std::thread::Builder::new()
             .name("tatolab-machine-runtime-lock-probe-answers".to_owned())
             .spawn(move || {
@@ -68,10 +69,9 @@ impl NamedPipeWithEachProberAnswered {
 
 impl Drop for NamedPipeWithEachProberAnswered {
     fn drop(&mut self) {
-        // SAFETY: the event is open for as long as `self` is.
-        if unsafe { SetEvent(self.stop_answering_event.as_raw_handle()) } == 0 {
+        if let Err(not_told) = signal_the_event(&self.stop_answering_event) {
             tracing::warn!(
-                error = %io::Error::last_os_error(),
+                error = %not_told,
                 "the thread answering the machine runtime lock's probers could not be told to \
                  stop; the lock stays held until this process exits"
             );
@@ -216,16 +216,6 @@ impl PipeStepsEndedByTheStopEvent {
         // SAFETY: the event is open, and the array is as long as said.
         unsafe { WaitForMultipleObjects(1, awaited.as_ptr(), 0, INFINITE) };
     }
-}
-
-fn create_a_manual_reset_event() -> io::Result<OwnedHandle> {
-    // SAFETY: null attributes and a null name ask for a private, unnamed event.
-    let event = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
-    if event.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: the call above just opened this handle and nothing else holds it.
-    Ok(unsafe { OwnedHandle::from_raw_handle(event) })
 }
 
 /// Where this build's machine runtime lock lives.

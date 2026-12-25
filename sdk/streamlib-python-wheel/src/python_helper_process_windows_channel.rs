@@ -5,14 +5,16 @@
 //! that wakes its main thread for a lifecycle command.
 
 use std::io::{Read as _, Write as _};
-use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
+use std::os::windows::io::{AsRawHandle as _, OwnedHandle};
 use std::path::PathBuf;
 
 use parking_lot::Mutex;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
+use streamlib_runtime_client_contract::windows_event::{
+    create_an_event_signaled_until_reset, reset_the_event, signal_the_event,
+};
 use streamlib_runtime_client_contract::windows_named_pipe_stream::NamedPipeStream;
-use windows_sys::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent};
 
 /// The pipe a helper process talks to its parent over. One thread may read
 /// while another writes.
@@ -75,31 +77,17 @@ pub(crate) struct PythonArrivalEvent {
 impl PythonArrivalEvent {
     #[new]
     fn create() -> PyResult<Self> {
-        // SAFETY: both pointers may be null, for the default security and no name.
-        let event = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
-        if event.is_null() {
-            return Err(std::io::Error::last_os_error().into());
-        }
-        // SAFETY: the handle was just opened, and nothing else owns it.
         Ok(Self {
-            event: unsafe { OwnedHandle::from_raw_handle(event) },
+            event: create_an_event_signaled_until_reset()?,
         })
     }
 
     fn signal(&self) -> PyResult<()> {
-        // SAFETY: the event is open for as long as `self`.
-        if unsafe { SetEvent(self.event.as_raw_handle()) } == 0 {
-            return Err(std::io::Error::last_os_error().into());
-        }
-        Ok(())
+        Ok(signal_the_event(&self.event)?)
     }
 
     fn clear(&self) -> PyResult<()> {
-        // SAFETY: the event is open for as long as `self`.
-        if unsafe { ResetEvent(self.event.as_raw_handle()) } == 0 {
-            return Err(std::io::Error::last_os_error().into());
-        }
-        Ok(())
+        Ok(reset_the_event(&self.event)?)
     }
 
     /// The event's handle, open for as long as this object lives.

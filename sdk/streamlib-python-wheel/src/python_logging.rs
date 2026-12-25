@@ -146,8 +146,7 @@ mod tests {
     }
 
     /// `CLOCK_MONOTONIC` on Linux, the performance counter on Windows, and on macOS
-    /// `CLOCK_UPTIME_RAW`, which is
-    /// `mach_absolute_time` in nanoseconds and stops across sleep.
+    /// `CLOCK_UPTIME_RAW`, which is `mach_absolute_time` in nanoseconds and stops across sleep.
     #[test]
     fn monotonic_clock_reads_the_kernel_clock_the_plan_names_for_this_platform() {
         let before = platform_media_clock_read_directly_ns();

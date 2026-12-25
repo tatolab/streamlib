@@ -22,6 +22,10 @@ pub(crate) fn ask_for_1_ms_waits_and_no_throttling() -> std::io::Result<()> {
             "timeBeginPeriod({FINEST_PERIOD_ASKED_FOR_MS}) answered {answer}"
         )));
     }
+    refuse_every_throttling_this_windows_knows()
+}
+
+fn refuse_every_throttling_this_windows_knows() -> std::io::Result<()> {
     match refuse_throttling_of(
         PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
     ) {
@@ -55,3 +59,6 @@ fn refuse_throttling_of(throttled: u32) -> std::io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

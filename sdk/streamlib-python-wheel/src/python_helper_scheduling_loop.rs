@@ -401,8 +401,8 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
         &mut self,
         machine_wait: Duration,
     ) -> NodeSchedulingLoopControl {
-        // A wait counts whole milliseconds, so a shorter one sleeps on the
-        // machine clock and then looks for a command. A run is most likely due
+        // On Linux and macOS a wait counts whole milliseconds, so a shorter
+        // one sleeps on the machine clock and then looks for a command. A run is most likely due
         // by then, so what runs between two frames is left for after it.
         if machine_wait < Duration::from_millis(1) {
             std::thread::sleep(machine_wait);

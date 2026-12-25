@@ -637,8 +637,12 @@ jobs:
         run: |
           cargo test --locked -p streamlib-engine --lib -- --skip gpu \
             child_process_lifetime subprocess_bridge node_interpreter_spawn_host \
-            readable_descriptor_wait readable_wake_descriptor reactive_loop_waiter \
-            project_clock_board iceoryx2::
+            core::execution:: timer_resolution_and_power_throttling iceoryx2::
+
+      - name: A node on every beat starts its runs near the beat
+        run: |
+          cargo test --locked -p streamlib-engine --lib -- --ignored --nocapture \
+            a_node_on_every_beat_starts_its_runs_near_the_beat
 
       - name: A project is read, written and linked to the core project
         run: cargo test --locked -p streamlib-project-repository

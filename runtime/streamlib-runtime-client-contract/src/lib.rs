@@ -30,6 +30,8 @@ pub mod streamlib_home;
 pub mod streamlib_runtime_directory;
 pub mod tatolab_state_directory;
 #[cfg(windows)]
+pub mod windows_event;
+#[cfg(windows)]
 pub mod windows_local_application_data_folder;
 #[cfg(windows)]
 pub mod windows_named_pipe;

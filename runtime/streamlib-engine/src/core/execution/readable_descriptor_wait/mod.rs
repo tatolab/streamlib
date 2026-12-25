@@ -33,7 +33,7 @@ impl ReadableDescriptorsFound {
     }
 
     pub fn contains(self, index: usize) -> bool {
-        self.one_bit_per_index & (1 << index) != 0
+        index < MOST_DESCRIPTORS_ONE_WAIT_COVERS && self.one_bit_per_index & (1 << index) != 0
     }
 
     fn insert(&mut self, index: usize) {

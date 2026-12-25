@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use crate::core::execution::readable_descriptor_wait::wait_until_any_is_readable;
+use crate::core::test_support::is_readable_within;
 
 /// Driving the iceoryx2 Event service end-to-end: notify must transition
 /// the Listener fd to readable within a short bounded window so an epoll
@@ -48,9 +48,7 @@ fn listener_fd_is_valid_and_readable_after_notify() {
 }
 
 fn poll_readable(waited: RawWaitedDescriptor, timeout_ms: u64) -> bool {
-    !wait_until_any_is_readable(&[waited], std::time::Duration::from_millis(timeout_ms))
-        .unwrap()
-        .is_empty()
+    is_readable_within(waited, std::time::Duration::from_millis(timeout_ms))
 }
 
 /// Regression lock for the reactive-scheduler burst-drain path:

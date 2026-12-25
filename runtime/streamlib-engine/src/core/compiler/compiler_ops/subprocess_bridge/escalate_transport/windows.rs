@@ -20,6 +20,15 @@ pub(crate) fn shut_down_both_ways(stream: &HelperProcessStream) {
     stream.shut_down_both_ways();
 }
 
+/// Wait up to `longest_wait` for the helper to connect, failing with
+/// [`std::io::ErrorKind::TimedOut`] while it has not and with another kind once it never will.
+pub(crate) fn wait_until_the_helper_opens_its_end(
+    stream: &HelperProcessStream,
+    longest_wait: std::time::Duration,
+) -> std::io::Result<()> {
+    stream.wait_until_the_client_connects(longest_wait)
+}
+
 /// The two named pipes a helper connects to, named to it in [`ESCALATE_FD_ENV`] and
 /// [`NATIVE_ESCALATE_FD_ENV`].
 pub(crate) struct EscalateTransport {

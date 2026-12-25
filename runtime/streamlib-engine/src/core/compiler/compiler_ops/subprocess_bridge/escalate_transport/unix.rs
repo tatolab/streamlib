@@ -19,6 +19,15 @@ pub(crate) fn shut_down_both_ways(stream: &HelperProcessStream) {
     let _ = stream.shutdown(std::net::Shutdown::Both);
 }
 
+/// Nothing to wait for: the helper inherits its end open, and what is written to it before it
+/// reads is held for it.
+pub(crate) fn wait_until_the_helper_opens_its_end(
+    _stream: &HelperProcessStream,
+    _longest_wait: std::time::Duration,
+) -> std::io::Result<()> {
+    Ok(())
+}
+
 /// Socketpair-backed escalate IPC transport: the bridge socket the subprocess
 /// inherits via [`ESCALATE_FD_ENV`], and the native escalate socket it
 /// inherits via [`NATIVE_ESCALATE_FD_ENV`].
