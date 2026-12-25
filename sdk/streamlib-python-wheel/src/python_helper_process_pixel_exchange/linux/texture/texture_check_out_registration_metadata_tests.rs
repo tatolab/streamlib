@@ -65,7 +65,7 @@ fn the_image_creation_recipe_parses_off_the_wire_not_the_defaults() {
 }
 
 /// The absent-defaults themselves, pinned to the service's documented
-/// values (`new_opaque_fd_export`'s hardcoded shape).
+/// values (`new_exported_as_an_opaque_handle`'s hardcoded shape).
 #[test]
 fn absent_recipe_fields_fall_back_to_the_documented_defaults() {
     let response = serde_json::json!({

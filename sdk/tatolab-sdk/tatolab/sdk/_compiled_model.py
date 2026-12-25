@@ -345,6 +345,8 @@ class CompiledModel:
             building = subprocess.Popen(
                 [
                     sys.executable,
+                    "-X",
+                    "utf8",
                     "-m",
                     f"{__package__}._compiled_model_build_process",
                     compiler_module,

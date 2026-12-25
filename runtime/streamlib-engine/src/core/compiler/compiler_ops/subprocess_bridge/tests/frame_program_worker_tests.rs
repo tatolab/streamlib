@@ -34,7 +34,7 @@ const LONGEST_THE_WORKER_TAKES_TO_LEAVE: Duration = Duration::from_secs(5);
 pub(crate) struct FrameProgramWorkerUnderTest {
     registry: Arc<EscalateHandleRegistry>,
     parent_side: Arc<ParentSideOfOneSubprocessBridgeSharedByItsThreads>,
-    helper_end: UnixStream,
+    helper_end: HelperProcessStream,
     worker: Arc<parking_lot::Mutex<FrameProgramWorkerStarted>>,
 }
 
@@ -63,7 +63,7 @@ impl FrameProgramWorkerUnderTest {
         tick_dispatch: FrameProgramTickDispatch,
         ticks_of_the_node: FrameProgramTicksOfOneNode,
     ) -> Self {
-        let (parent_end, helper_end) = UnixStream::pair().expect("socketpair");
+        let (parent_end, helper_end) = HelperProcessStream::pair().expect("socketpair");
         let parent_side = Arc::new(
             ParentSideOfOneSubprocessBridgeSharedByItsThreads::over(
                 parent_end,
@@ -148,11 +148,20 @@ impl FrameProgramWorkerUnderTest {
     #[track_caller]
     pub(crate) fn assert_the_helpers_socket_carried_nothing(&self) {
         self.helper_end
-            .set_nonblocking(true)
-            .expect("a nonblocking helper end");
+            .set_read_timeout(Some(Duration::from_millis(1)))
+            .expect("a helper end that does not wait");
         let mut byte = [0u8; 1];
-        match (&self.helper_end).read(&mut byte) {
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+        match self
+            .helper_end
+            .try_clone()
+            .expect("a second hold on the helper end")
+            .read(&mut byte)
+        {
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
             read => panic!("the helper's socket carried something: {read:?}"),
         }
     }
@@ -489,8 +498,8 @@ fn a_teardown_waits_out_the_tick_its_worker_runs() {
 /// its helper's frame program channel on.
 pub(crate) struct BridgeWithAFrameProgramChannel {
     pub(crate) bridge: SubprocessBridge,
-    pub(crate) helper_end_writer: BufWriter<UnixStream>,
-    pub(crate) helper_end_reader: BufReader<UnixStream>,
+    pub(crate) helper_end_writer: BufWriter<HelperProcessStream>,
+    pub(crate) helper_end_reader: BufReader<HelperProcessStream>,
 }
 
 /// A retained program a helper declared over its bridge's socket: its id,
@@ -503,7 +512,7 @@ pub(crate) struct DeclaredOverTheSocket {
 
 impl BridgeWithAFrameProgramChannel {
     pub(crate) fn over(sandbox: GpuContextLimitedAccess) -> Self {
-        let (parent_end, helper_end) = UnixStream::pair().expect("socketpair");
+        let (parent_end, helper_end) = HelperProcessStream::pair().expect("socketpair");
         helper_end
             .set_read_timeout(Some(LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER))
             .expect("a read timeout on the helper end");

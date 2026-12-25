@@ -870,6 +870,7 @@ fn a_closed_project_log_holds_every_record_queued_before_the_close_and_none_afte
 /// A sync of a project's records waits for the readers of its helpers' pipes
 /// to reach the end of what the helper wrote, so a line still in the pipe at
 /// the sync lands in the project's log.
+#[cfg(unix)]
 #[test]
 #[serial]
 fn a_synced_project_log_holds_every_line_its_helpers_wrote_before_their_pipes_ended() {

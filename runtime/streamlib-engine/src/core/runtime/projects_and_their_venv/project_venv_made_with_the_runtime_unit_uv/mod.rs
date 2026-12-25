@@ -25,6 +25,9 @@ pub(crate) use project_venv_sync_stamp::record_the_venv_synced_with_what_the_pro
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
+use streamlib_runtime_client_contract::once_no_program_holds_it::{
+    remove_a_file_once_no_program_holds_it, remove_a_folder_once_no_program_holds_it,
+};
 
 use crate::core::child_process_lifetime::{
     detach_child_from_the_terminal_and_bind_its_lifetime_to_ours,
@@ -90,10 +93,18 @@ impl PackagesTheRuntimeUnitCarries {
     }
 }
 
-/// The interpreter a project's comps run in: `<project>/.venv/bin/python`,
-/// taken as it is spelled, never resolved through its symlink.
+/// Where a venv holds its interpreter, from the venv's own directory.
+pub(crate) const INTERPRETER_IN_A_VENV: &str = if cfg!(windows) {
+    r"Scripts\python.exe"
+} else {
+    "bin/python"
+};
+
+/// The interpreter a project's comps run in: `<project>/.venv/bin/python`, or
+/// `<project>\.venv\Scripts\python.exe` on Windows, taken as it is spelled,
+/// never resolved through its symlink.
 pub(crate) fn the_projects_venv_interpreter(project_directory: &Path) -> PathBuf {
-    project_directory.join(".venv").join("bin").join("python")
+    project_directory.join(".venv").join(INTERPRETER_IN_A_VENV)
 }
 
 /// Refuse `project_directory` unless it is an absolute path: a project is
@@ -505,8 +516,8 @@ fn remove_what_stands_at(path: &Path) -> Result<(), ProjectVenvNotMade> {
     let removed = match path.symlink_metadata() {
         Err(not_there) if not_there.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(unreadable) => Err(unreadable),
-        Ok(metadata) if metadata.is_dir() => std::fs::remove_dir_all(path),
-        Ok(_) => std::fs::remove_file(path),
+        Ok(metadata) if metadata.is_dir() => remove_a_folder_once_no_program_holds_it(path),
+        Ok(_) => remove_a_file_once_no_program_holds_it(path),
     };
     removed.map_err(|not_removed| ProjectVenvNotMade::Failed {
         failed_because: format!("{} could not be removed: {not_removed}", path.display()),

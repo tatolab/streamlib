@@ -16,6 +16,7 @@
 use std::os::fd::{FromRawFd as _, IntoRawFd as _, OwnedFd};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+#[cfg(unix)]
 use streamlib_surface_client::CheckedOutTexture;
 #[cfg(target_os = "linux")]
 use streamlib_surface_client::CheckedOutTextureMemory;
@@ -236,6 +237,7 @@ impl ConsumerVulkanDeviceForExternalRenderer {
     /// render target, joining its timeline pair: on Linux its memory crossed
     /// as a DMA-BUF or OPAQUE_FD, on macOS as an IOSurface. Refused for a
     /// texture this process did not acquire to write.
+    #[cfg(unix)]
     pub fn import_node_output_texture_as_render_target(
         &self,
         surface_id: &str,
@@ -288,7 +290,7 @@ impl ConsumerVulkanDeviceForExternalRenderer {
                     drop(unsafe { OwnedFd::from_raw_fd(raw_memory_fd) });
                 })?
             }
-            CheckedOutTextureMemory::OpaqueFd {
+            CheckedOutTextureMemory::OpaqueHandle {
                 memory_fd,
                 vk_memory_type_index,
                 exporting_device_uuid,
@@ -302,21 +304,16 @@ impl ConsumerVulkanDeviceForExternalRenderer {
                         device.name()
                     )));
                 }
-                let raw_memory_fd = memory_fd.into_raw_fd();
-                ConsumerVulkanTexture::from_opaque_fd(
+                ConsumerVulkanTexture::from_opaque_handle(
                     device,
-                    raw_memory_fd,
+                    memory_fd,
                     checked_out.width,
                     checked_out.height,
                     format,
                     vk_image_usage_flags,
                     checked_out.allocation_byte_size,
                     vk_memory_type_index,
-                )
-                .inspect_err(|_| {
-                    // SAFETY: Vulkan takes the fd only on success.
-                    drop(unsafe { OwnedFd::from_raw_fd(raw_memory_fd) });
-                })?
+                )?
             }
         };
         Ok(ExternalRendererRenderTarget {
@@ -344,15 +341,12 @@ impl ConsumerVulkanDeviceForExternalRenderer {
         let Some(edge_fd) = edge_fd else {
             return Ok(None);
         };
-        let raw_edge_fd = edge_fd.into_raw_fd();
-        ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd(
+        ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle(
             &self.consumer_vulkan_device,
-            raw_edge_fd,
+            edge_fd,
         )
         .map(Some)
         .map_err(|import_failure| {
-            // SAFETY: Vulkan takes the fd only on success.
-            drop(unsafe { OwnedFd::from_raw_fd(raw_edge_fd) });
             ConsumerRhiError::Gpu(format!(
                 "texture {surface_id:?}'s {edge_name} timeline would not import: {import_failure}"
             ))
@@ -611,6 +605,7 @@ impl ExternalRendererFrame<'_> {
 /// have reserved the completion value this renderer's frame would signal, or
 /// signal it from a renderer of its own. One whose answer states nothing comes
 /// from a service that reserves none.
+#[cfg(unix)]
 fn refuse_a_target_this_process_did_not_acquire_to_write(
     surface_id: &str,
     the_process_asking_acquired_it_to_write: Option<bool>,
@@ -627,6 +622,7 @@ fn refuse_a_target_this_process_did_not_acquire_to_write(
 }
 
 /// Refuse a texture a renderer cannot draw to.
+#[cfg(unix)]
 fn refuse_a_target_without_render_attachment_usage(
     surface_id: &str,
     vk_image_usage_flags: u32,
@@ -728,7 +724,7 @@ mod tests {
             current_image_layout: 0,
             vk_image_usage_flags: vk::ImageUsageFlags::COLOR_ATTACHMENT.bits(),
             the_process_asking_acquired_it_to_write: Some(false),
-            memory: CheckedOutTextureMemory::OpaqueFd {
+            memory: CheckedOutTextureMemory::OpaqueHandle {
                 memory_fd: OwnedFd::from(read_end),
                 vk_memory_type_index: 0,
                 exporting_device_uuid: [0; 16],
@@ -749,6 +745,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_render_target_is_refused_only_where_the_answer_says_this_process_did_not_acquire_it() {
         let refusal = refuse_a_target_this_process_did_not_acquire_to_write("s", Some(false))

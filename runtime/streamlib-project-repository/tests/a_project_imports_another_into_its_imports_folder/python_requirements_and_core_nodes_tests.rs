@@ -133,6 +133,88 @@ fn an_import_whose_requirements_cannot_be_resolved_is_refused_in_the_resolvers_w
     );
 }
 
+/// The cell's import updated to an arm holding a second node, refused by a resolver that first
+/// runs `while_the_new_folder_stands` on the import's folder.
+fn a_refused_update_of_the_arm(
+    while_the_new_folder_stands: impl Fn(&Path) + Send + Sync + 'static,
+) -> (CellImportingArm, Value) {
+    let mut imports = cell_and_arm_with_python_requirements();
+    imports.import_the_arm();
+    let arm = imports.arm.project();
+    let import_folder = imports.cell.directory().join("imports/robot-arm");
+    let comp_before: Value =
+        serde_json::from_slice(&std::fs::read(import_folder.join("comps/main.comp.json")).unwrap())
+            .unwrap();
+    let recorded_before = imports.cell.repository.import(arm).unwrap();
+    imports.arm.add_a_node("tint", "nodes.arm:Tint", json!({}));
+    std::fs::write(
+        imports.arm.directory().join("pyproject.toml"),
+        "[project]\nname = \"renamed-arm\"\nversion = \"0.2.0\"\ndependencies = [\"numpy<1\"]\n",
+    )
+    .unwrap();
+    let new_folder = import_folder.clone();
+    imports
+        .cell
+        .repository
+        .lock_the_python_requirements_with(Arc::new(move |_: &Path| {
+            while_the_new_folder_stands(&new_folder);
+            Err("No solution found".to_owned())
+        }));
+
+    imports
+        .cell
+        .repository
+        .update_dependency(&a_person(), None, arm, None, true)
+        .unwrap_err();
+    assert_eq!(
+        imports.cell.repository.import(arm).unwrap(),
+        recorded_before
+    );
+    (imports, comp_before)
+}
+
+#[test]
+fn a_refused_update_puts_the_import_it_replaced_back() {
+    let (imports, comp_before) = a_refused_update_of_the_arm(|new_folder| {
+        let new_comp = std::fs::read_to_string(new_folder.join("comps/main.comp.json")).unwrap();
+        assert!(new_comp.contains("tint"), "{new_comp}");
+    });
+    let cell = imports.cell.directory();
+    let comp_after: Value = serde_json::from_slice(
+        &std::fs::read(cell.join("imports/robot-arm/comps/main.comp.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(comp_after, comp_before);
+    assert!(cell.join("imports/robot-arm/grade.cube").is_file());
+    let left_in_staging: Vec<_> = std::fs::read_dir(cell.join(".tatolab/staged-imports"))
+        .unwrap()
+        .collect();
+    assert!(left_in_staging.is_empty(), "{left_in_staging:?}");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_refused_update_whose_new_folder_a_program_holds_leaves_one_folder_whole() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    const SHARED_FOR_READING_ALONE: u32 = 1;
+    let held = Arc::new(std::sync::Mutex::new(None));
+    let holder = Arc::clone(&held);
+    let (imports, _) = a_refused_update_of_the_arm(move |new_folder| {
+        *holder.lock().unwrap() = Some(
+            std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(SHARED_FOR_READING_ALONE)
+                .open(new_folder.join("grade.cube"))
+                .unwrap(),
+        );
+    });
+    let import_folder = imports.cell.directory().join("imports/robot-arm");
+    for file in ["tatolab-project.json", "comps/main.comp.json", "grade.cube"] {
+        assert!(import_folder.join(file).is_file(), "{file}");
+    }
+}
+
 #[test]
 fn the_lock_an_import_writes_is_committed_with_the_import() {
     let mut imports = cell_and_arm_with_python_requirements();

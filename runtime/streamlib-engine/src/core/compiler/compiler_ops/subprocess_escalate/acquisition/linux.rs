@@ -47,9 +47,9 @@ pub(super) fn allocate_registered_texture_for_helper(
                 exports_dma_buf: device.supports_dma_buf_export(),
                 has_a_render_target_modifier_for_the_format: device
                     .has_render_target_modifier_for_texture_format(parsed_format),
-                has_the_opaque_fd_image_pool: device.opaque_fd_image_pool().is_some(),
-                exports_the_request_as_an_opaque_fd_image:
-                    HostVulkanTexture::device_exports_an_opaque_fd_image_of_format_and_usage(
+                has_the_opaque_handle_image_pool: device.opaque_handle_image_pool().is_some(),
+                exports_the_request_as_an_opaque_handle_image:
+                    HostVulkanTexture::device_exports_an_opaque_handle_image_of_format_and_usage(
                         &device,
                         parsed_format,
                         parsed_usage,
@@ -408,10 +408,10 @@ pub(super) struct TextureExportCapabilitiesOfTheDevice {
     /// requested format.
     pub(super) has_a_render_target_modifier_for_the_format: bool,
     /// The device built its OPAQUE_FD image pool.
-    pub(super) has_the_opaque_fd_image_pool: bool,
+    pub(super) has_the_opaque_handle_image_pool: bool,
     /// The device reports it can export an optimal image of the requested
     /// format and usage as OPAQUE_FD.
-    pub(super) exports_the_request_as_an_opaque_fd_image: bool,
+    pub(super) exports_the_request_as_an_opaque_handle_image: bool,
 }
 
 impl TextureExportCapabilitiesOfTheDevice {
@@ -421,13 +421,13 @@ impl TextureExportCapabilitiesOfTheDevice {
         Self {
             exports_dma_buf: false,
             has_a_render_target_modifier_for_the_format: false,
-            has_the_opaque_fd_image_pool: false,
-            exports_the_request_as_an_opaque_fd_image: false,
+            has_the_opaque_handle_image_pool: false,
+            exports_the_request_as_an_opaque_handle_image: false,
         }
     }
 
-    fn allocates_the_request_as_an_opaque_fd_image(self) -> bool {
-        self.has_the_opaque_fd_image_pool && self.exports_the_request_as_an_opaque_fd_image
+    fn allocates_the_request_as_an_opaque_handle_image(self) -> bool {
+        self.has_the_opaque_handle_image_pool && self.exports_the_request_as_an_opaque_handle_image
     }
 }
 
@@ -462,8 +462,9 @@ pub(super) fn derive_texture_cross_process_importability(
     }
     let format_is_single_plane = format.plane_count() == 1;
     if !device.exports_dma_buf {
-        return if device.allocates_the_request_as_an_opaque_fd_image() && format_is_single_plane {
-            TextureCrossProcessImportability::OpaqueFd
+        return if device.allocates_the_request_as_an_opaque_handle_image() && format_is_single_plane
+        {
+            TextureCrossProcessImportability::OpaqueHandle
         } else {
             TextureCrossProcessImportability::NotImportable
         };
@@ -475,20 +476,20 @@ pub(super) fn derive_texture_cross_process_importability(
             && format.is_8_bit_per_channel()
         {
             TextureCrossProcessImportability::RenderTargetDmaBuf
-        } else if device.allocates_the_request_as_an_opaque_fd_image() {
+        } else if device.allocates_the_request_as_an_opaque_handle_image() {
             // CUDA and a Python node map OPAQUE_FD, so a picture that is not
             // 8-bit color crosses that way even where EGL offers a modifier
             // for it; only a viewer's display is handed a DMA-BUF copy.
-            TextureCrossProcessImportability::OpaqueFd
+            TextureCrossProcessImportability::OpaqueHandle
         } else {
             TextureCrossProcessImportability::NotImportable
         };
     }
     if format.is_cuda_mappable()
-        && device.allocates_the_request_as_an_opaque_fd_image()
+        && device.allocates_the_request_as_an_opaque_handle_image()
         && TextureUsages::EVERY_USAGE_A_CUDA_MAPPED_IMAGE_CARRIES.contains(usage)
     {
-        return TextureCrossProcessImportability::OpaqueFd;
+        return TextureCrossProcessImportability::OpaqueHandle;
     }
     TextureCrossProcessImportability::NotImportable
 }

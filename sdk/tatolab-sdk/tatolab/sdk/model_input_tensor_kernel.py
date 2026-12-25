@@ -358,9 +358,9 @@ def _compute_kernel_slang(
         # tensor reads first.
         tensor_word_type = "uint"
         write_word = (
-            f"    {_MODEL_INPUT_TENSOR_BINDING_NAME}[word_index] =\n"
-            "        f32tof16(model_input_element(2u * word_index))\n"
-            "        | (f32tof16(model_input_element(2u * word_index + 1u)) << 16);\n"
+            f"    {_MODEL_INPUT_TENSOR_BINDING_NAME}[word_index] = pack_two_halves(float2(\n"
+            "        model_input_element(2u * word_index),\n"
+            "        model_input_element(2u * word_index + 1u)));\n"
         )
     source_channels = ", ".join(
         str(channel) for channel in _SOURCE_CHANNEL_BY_OUTPUT_CHANNEL[channel_order]
@@ -376,6 +376,10 @@ def _compute_kernel_slang(
         "    uint word_count;\n"
         "};\n"
         "[[vk::push_constant]] ConstantBuffer<ModelInputTensorFit> fit;\n"
+        # `f32tof16` declares Float16, which not every device serves.
+        "uint pack_two_halves(float2 values) {\n"
+        "    return spirv_asm { result:$$uint = OpExtInst glsl450 PackHalf2x16 $values; };\n"
+        "}\n"
         f"static const float SCALE = {_slang_float(scale)};\n"
         f"static const float3 MEAN = float3({', '.join(_slang_float(value) for value in mean)});\n"
         f"static const float3 STD = float3({', '.join(_slang_float(value) for value in std)});\n"

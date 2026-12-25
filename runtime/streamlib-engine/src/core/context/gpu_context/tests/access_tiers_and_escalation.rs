@@ -245,7 +245,6 @@ fn test_limited_and_full_interleave_without_deadlock() {
 
 /// A node's limited tier and the full tier its escalate hands out count
 /// one-offs against the one node, while the shared tier counts none.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -313,7 +312,6 @@ fn a_nodes_tiers_count_one_offs_against_the_node_while_the_shared_tier_counts_no
 /// A node's output texture stays registered and counted while its handle
 /// lives, and dropping the handle unregisters its id and hands the count
 /// back, so a node acquiring one every frame cannot grow the cache.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"

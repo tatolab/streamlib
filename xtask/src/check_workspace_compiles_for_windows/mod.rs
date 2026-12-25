@@ -38,6 +38,8 @@ const VENDORED_CRATES_NEVER_LINTED: &[&str] = &[
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum WindowsShortfall {
     CompilesWithPartsLeftOut,
+    /// Its library and binaries compile, with parts left out, and its tests do not.
+    TestsDoNotCompile,
     DoesNotCompile,
 }
 
@@ -45,6 +47,7 @@ impl WindowsShortfall {
     fn parse(word: &str) -> Option<Self> {
         match word {
             "compiles-with-parts-left-out" => Some(Self::CompilesWithPartsLeftOut),
+            "tests-do-not-compile" => Some(Self::TestsDoNotCompile),
             "does-not-compile" => Some(Self::DoesNotCompile),
             _ => None,
         }
@@ -120,7 +123,8 @@ fn parse_the_list(list_text: &str) -> Result<WindowsShortfallByCrateName> {
         let (Some(crate_name), Some(shortfall), Some(_what_is_missing)) = entry else {
             anyhow::bail!(
                 "{NOT_WORKING_ON_WINDOWS_YET_FILE_WORKSPACE_PATH}: `{line}` is not `<crate> \
-                 <does-not-compile | compiles-with-parts-left-out> <what Windows is missing>`"
+                 <does-not-compile | tests-do-not-compile | compiles-with-parts-left-out> \
+                 <what Windows is missing>`"
             );
         };
         anyhow::ensure!(
@@ -236,9 +240,10 @@ fn crates_whose_tests_must_compile<'a>(
         .iter()
         .copied()
         .filter(|member| {
-            !member.dev_dependency_names.iter().any(|dependency_name| {
-                shortfalls.get(dependency_name) == Some(&WindowsShortfall::DoesNotCompile)
-            })
+            shortfalls.get(&member.name) != Some(&WindowsShortfall::TestsDoNotCompile)
+                && !member.dev_dependency_names.iter().any(|dependency_name| {
+                    shortfalls.get(dependency_name) == Some(&WindowsShortfall::DoesNotCompile)
+                })
         })
         .collect()
 }

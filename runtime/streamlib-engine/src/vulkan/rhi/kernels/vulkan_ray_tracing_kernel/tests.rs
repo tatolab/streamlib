@@ -17,7 +17,7 @@ use crate::core::rhi::{
 };
 #[cfg(target_os = "linux")]
 use crate::host_rhi::HostTextureExt;
-use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanSubgroupOperationSupport;
+use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanShaderCapabilitySupport;
 use crate::vulkan::rhi::{HostVulkanDevice, VulkanAccelerationStructure};
 #[cfg(target_os = "linux")]
 use crate::vulkan::rhi::{HostVulkanTexture, TlasInstanceDesc, VulkanTextureReadback};
@@ -113,7 +113,7 @@ fn rejects_one_slot_the_two_stages_spell_differently() {
     ];
     let err = validate_bindings_against_spirv(
         &binding_validation_descriptor(&stages, &groups, &bindings),
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect_err("one slot cannot carry two names");
     let msg = format!("{err}");
@@ -137,7 +137,7 @@ fn a_stage_whose_only_set_is_not_set_0_is_refused_at_validation() {
     ];
     let refusal = validate_bindings_against_spirv(
         &binding_validation_descriptor(&stages, &groups, &bindings),
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect_err("a binding outside set 0 cannot be bound, so it cannot be dropped in silence");
     let message = format!("{refusal}");
@@ -158,7 +158,7 @@ fn rejects_a_name_stripped_stage() {
     ];
     let err = validate_bindings_against_spirv(
         &binding_validation_descriptor(&stages, &groups, &bindings),
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect_err("a name-stripped blob cannot be bound by name");
     let msg = format!("{err}");
@@ -179,7 +179,7 @@ fn rejects_one_name_the_shader_puts_on_two_slots() {
     ];
     let err = validate_bindings_against_spirv(
         &binding_validation_descriptor(&stages, &groups, &bindings),
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect_err("one name cannot identify two slots");
     let msg = format!("{err}");
@@ -201,7 +201,7 @@ fn rejects_a_declared_name_the_shader_spells_differently() {
     ];
     let err = validate_bindings_against_spirv(
         &binding_validation_descriptor(&stages, &groups, &bindings),
-        &VulkanSubgroupOperationSupport::serving_every_operation_in_every_stage(),
+        &VulkanShaderCapabilitySupport::serving_every_capability_in_every_stage(),
     )
     .expect_err("a declared name the shader does not use must be refused");
     let msg = format!("{err}");

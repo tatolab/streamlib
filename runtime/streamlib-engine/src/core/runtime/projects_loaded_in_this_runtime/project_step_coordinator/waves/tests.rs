@@ -207,6 +207,7 @@ fn links_with_their_ids(pairs: &[(&str, &str)]) -> Vec<OneLinkOfTheGraph> {
             link_id: format!("{source}->{destination}"),
             source_node_run_id: source.to_string(),
             destination_node_run_id: destination.to_string(),
+            carries_what_a_function_node_answers: false,
         })
         .collect()
 }

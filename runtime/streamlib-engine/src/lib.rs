@@ -5,6 +5,14 @@
     clippy::too_many_arguments,
     reason = "some engine APIs take many independent parameters, such as a video encoding config"
 )]
+#![cfg_attr(
+    windows,
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "what frame sharing, helper processes and capture devices use, which have no Windows arm yet"
+    )
+)]
 #![allow(
     clippy::type_complexity,
     reason = "the engine's nested generic types read clearly where they are used"
@@ -107,12 +115,15 @@ pub use core::{
 
 // The one RHI, on every supported platform. MoltenVK is the macOS driver;
 // there is no second backend and no per-platform RHI.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod vulkan;
 
 // Linux platform services
 #[cfg(target_os = "linux")]
 pub(crate) mod linux;
+
+// Windows platform services
+#[cfg(target_os = "windows")]
+pub(crate) mod windows;
 
 // Platform services (Apple)
 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -213,13 +224,10 @@ pub mod apple_main_run_loop {
     };
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod host_rhi;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use host_rhi::{HostGpuDeviceExt, HostPixelBufferRefExt, HostTextureExt};
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use host_rhi::HostSurfaceStoreExt;
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -309,7 +317,6 @@ pub mod sdk {
 
     /// Engine-bridge surface mirror — same shape the SDK exposes via
     /// [`streamlib::sdk::engine`](../../streamlib-sdk/src/lib.rs).
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub mod engine {
         pub use crate::HostSurfaceStoreExt;
         pub use crate::host_rhi;

@@ -1,25 +1,30 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The helper's end of the escalate socket to its parent process."""
+"""The helper's end of its channel to its parent process."""
 
 from __future__ import annotations
 
 import json
 import os
 import queue
+import signal
 import socket
 import struct
+import sys
 import threading
 import time
 import uuid
-from typing import Any, Optional
+from typing import Any, Optional, Protocol
 
 from tatolab.sdk import (
     log,
 )
 from tatolab.runtime._engine import wait_until_readable
 from tatolab.runtime._helper_process_environment_variables import ESCALATE_FD_ENV
+
+if sys.platform == "win32":
+    from tatolab.runtime._engine import ArrivalEvent, ParentProcessPipe
 
 
 
@@ -49,6 +54,62 @@ RELEASE_OWED_BY_AN_ANSWER_TO_ESCALATE_OP = {
 
 
 
+class _ChannelToTheParent(Protocol):
+    def read(self, most_bytes: int, /) -> "Optional[bytes]": ...
+
+    def write(self, frame_bytes: bytes, /) -> object: ...
+
+    def close(self) -> None: ...
+
+
+class _ParentSocket:
+    """The channel to the parent as the socket this helper inherited."""
+
+    def __init__(self, parent_socket: socket.socket) -> None:
+        self._socket = parent_socket
+        self._read_project = parent_socket.makefile("rb", buffering=0)
+        self._write_project = parent_socket.makefile("wb", buffering=0)
+
+    def read(self, most_bytes: int) -> "Optional[bytes]":
+        return self._read_project.read(most_bytes)
+
+    def write(self, frame_bytes: bytes) -> None:
+        self._write_project.write(frame_bytes)
+
+    def fileno(self) -> int:
+        return self._socket.fileno()
+
+    def close(self) -> None:
+        self._socket.close()
+
+
+class _ArrivalPipe:
+    """A pipe that is readable from a signal until it is cleared."""
+
+    def __init__(self) -> None:
+        self._read_fd, self._write_fd = os.pipe()
+        os.set_blocking(self._read_fd, False)
+        os.set_blocking(self._write_fd, False)
+
+    def signal(self) -> None:
+        try:
+            os.write(self._write_fd, b"\x01")
+        except BlockingIOError:
+            # A full pipe is already readable, which is all the byte says.
+            pass
+
+    def clear(self) -> None:
+        while True:
+            try:
+                if not os.read(self._read_fd, 4096):
+                    return
+            except BlockingIOError:
+                return
+
+    def handle(self) -> int:
+        return self._read_fd
+
+
 class HelperProcessProtocolError(Exception):
     """The parent sent something this helper cannot act on."""
 
@@ -68,12 +129,12 @@ class _PendingEscalateResponse:
 
 
 # =============================================================================
-# The framed socket to the parent
+# The framed channel to the parent
 # =============================================================================
 
 
 class ParentProcessBridge:
-    """The one socket a helper process talks to its parent over.
+    """The one channel a helper process talks to its parent over.
 
     Lifecycle commands and escalate traffic share it in both directions, so a
     frame is classified on its `rpc` tag and never on whether a reply came
@@ -87,8 +148,8 @@ class ParentProcessBridge:
     from any thread, concurrently — each waits on its own slot, so callers
     cannot steal each other's responses.
 
-    Every command queued also makes a pipe readable, so a loop parked on a
-    file descriptor wakes for a command the moment it arrives.
+    Every command queued also makes a pipe readable, or on Windows signals an
+    event, so a loop parked on it wakes for a command the moment it arrives.
 
     A release worker sends every release that must not wait on its answer where
     it was asked for — what a freed object owes, and what an answer nobody was
@@ -97,10 +158,12 @@ class ParentProcessBridge:
 
     _FRAME_LENGTH_PREFIX = struct.Struct(">I")
 
-    def __init__(self, parent_socket: socket.socket) -> None:
-        self._socket = parent_socket
-        self._read_project = parent_socket.makefile("rb", buffering=0)
-        self._write_project = parent_socket.makefile("wb", buffering=0)
+    def __init__(self, parent_channel: "socket.socket | _ChannelToTheParent") -> None:
+        self._parent_channel: _ChannelToTheParent = (
+            _ParentSocket(parent_channel)
+            if isinstance(parent_channel, socket.socket)
+            else parent_channel
+        )
         self._write_lock = threading.Lock()
         self._lifecycle_commands: "queue.Queue[Optional[dict[str, Any]]]" = queue.Queue()
         self._pending_escalate_responses: "dict[str, _PendingEscalateResponse]" = {}
@@ -121,12 +184,9 @@ class ParentProcessBridge:
         ) = queue.SimpleQueue()
         self._channel_closed = False
         self._the_parent_is_gone = threading.Event()
-        (
-            self._lifecycle_command_arrival_read_fd,
-            self._lifecycle_command_arrival_write_fd,
-        ) = os.pipe()
-        os.set_blocking(self._lifecycle_command_arrival_read_fd, False)
-        os.set_blocking(self._lifecycle_command_arrival_write_fd, False)
+        self._lifecycle_command_arrival = (
+            ArrivalEvent() if sys.platform == "win32" else _ArrivalPipe()
+        )
         self._reader = threading.Thread(
             target=self._demultiplex_frames_from_parent,
             name="streamlib-parent-bridge",
@@ -139,19 +199,28 @@ class ParentProcessBridge:
         )
 
     @classmethod
-    def open_from_inherited_fd(cls) -> "ParentProcessBridge":
-        """Wrap the socketpair end the parent set [`ESCALATE_FD_ENV`] to."""
-        raw_fd = os.environ.get(ESCALATE_FD_ENV)
-        if not raw_fd:
+    def open_the_channel_the_parent_named(cls) -> "ParentProcessBridge":
+        """Open the channel the parent set [`ESCALATE_FD_ENV`] to: the socketpair
+        end this helper inherited, or on Windows the pipe at that path."""
+        named_by_the_parent = os.environ.get(ESCALATE_FD_ENV)
+        if not named_by_the_parent:
             raise HelperProcessProtocolError(
                 f"{ESCALATE_FD_ENV} is not set, so this helper has no channel to its "
                 f"parent; it is only ever started by the engine's spawn host"
             )
+        if sys.platform == "win32":
+            try:
+                return cls(ParentProcessPipe(named_by_the_parent))
+            except OSError as unconnected:
+                raise HelperProcessProtocolError(
+                    f"this helper cannot connect to its parent at {named_by_the_parent}: "
+                    f"{unconnected}"
+                ) from unconnected
         try:
-            inherited_fd = int(raw_fd)
+            inherited_fd = int(named_by_the_parent)
         except ValueError as unparseable:
             raise HelperProcessProtocolError(
-                f"{ESCALATE_FD_ENV} must be a file-descriptor number, got {raw_fd!r}"
+                f"{ESCALATE_FD_ENV} must be a file-descriptor number, got {named_by_the_parent!r}"
             ) from unparseable
         # The parent cleared `FD_CLOEXEC` on this fd to hand it over and
         # `socket.socket(fileno=)` leaves the flag as it found it, so anything
@@ -163,7 +232,8 @@ class ParentProcessBridge:
     def parent_channel_fd(self) -> int:
         """The socket to the parent, for the watch that ends it when the parent
         goes away."""
-        return self._socket.fileno()
+        assert isinstance(self._parent_channel, _ParentSocket)
+        return self._parent_channel.fileno()
 
     def start_reading(self) -> None:
         """Start the reader and the release worker."""
@@ -181,9 +251,8 @@ class ParentProcessBridge:
         payload = _encode_frame_payload(message)
         with self._write_lock:
             try:
-                self._write_project.write(self._FRAME_LENGTH_PREFIX.pack(len(payload)))
-                self._write_project.write(payload)
-                self._write_project.flush()
+                self._parent_channel.write(self._FRAME_LENGTH_PREFIX.pack(len(payload)))
+                self._parent_channel.write(payload)
             except OSError:
                 pass
 
@@ -299,23 +368,19 @@ class ParentProcessBridge:
                 )
 
     def lifecycle_command_arrival_fd(self) -> int:
-        """A descriptor that is readable once a command has been queued.
+        """A descriptor, or on Windows an event's handle, that is readable once a
+        command has been queued.
 
         Readable is a hint, not a count: it can stay readable after the command
         that made it so was already taken, so a waiter that wakes clears it with
         [`clear_lifecycle_command_arrivals`] and then drains the queue, in that
         order.
         """
-        return self._lifecycle_command_arrival_read_fd
+        return self._lifecycle_command_arrival.handle()
 
     def clear_lifecycle_command_arrivals(self) -> None:
-        """Empty the arrival pipe, ahead of draining the queue it signals."""
-        while True:
-            try:
-                if not os.read(self._lifecycle_command_arrival_read_fd, 4096):
-                    return
-            except BlockingIOError:
-                return
+        """Clear the arrival pipe or event, ahead of draining the queue it signals."""
+        self._lifecycle_command_arrival.clear()
 
     def next_lifecycle_command(self) -> "Optional[dict[str, Any]]":
         """Block until the parent sends one, or `None` once it is gone.
@@ -329,7 +394,7 @@ class ParentProcessBridge:
                 command = self._lifecycle_commands.get_nowait()
             except queue.Empty:
                 wait_until_readable(
-                    self._lifecycle_command_arrival_read_fd,
+                    self.lifecycle_command_arrival_fd(),
                     LONGEST_LIFECYCLE_COMMAND_WAIT_SECONDS,
                 )
                 self.clear_lifecycle_command_arrivals()
@@ -395,6 +460,16 @@ class ParentProcessBridge:
                         request_id=frame.get("request_id"),
                     )
                 continue
+            if frame.get("cmd") == "interrupt":
+                # Acted on here, as the main thread is in the callback the
+                # parent wants out of. A real signal, not
+                # `_thread.interrupt_main()`: only a signal wakes a main thread
+                # asleep inside a blocking call.
+                signal.raise_signal(signal.SIGINT)
+                # The signal ends no wait in the engine's scheduling loop on
+                # Windows, so the main thread is woken to raise it.
+                self._announce_a_lifecycle_command()
+                continue
             self._queue_lifecycle_command(frame)
 
     def _queue_lifecycle_command(self, command: "Optional[dict[str, Any]]") -> None:
@@ -405,11 +480,7 @@ class ParentProcessBridge:
         self._announce_a_lifecycle_command()
 
     def _announce_a_lifecycle_command(self) -> None:
-        try:
-            os.write(self._lifecycle_command_arrival_write_fd, b"\x01")
-        except BlockingIOError:
-            # A full pipe is already readable, which is all the byte says.
-            pass
+        self._lifecycle_command_arrival.signal()
 
     def _deliver_escalate_response(self, response: "dict[str, Any]") -> bool:
         request_id = response.get("request_id")
@@ -474,7 +545,7 @@ class ParentProcessBridge:
         collected = bytearray()
         while len(collected) < byte_count:
             try:
-                chunk = self._read_project.read(byte_count - len(collected))
+                chunk = self._parent_channel.read(byte_count - len(collected))
             except OSError:
                 return None
             if not chunk:

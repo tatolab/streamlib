@@ -1,29 +1,22 @@
-# <crate> <does-not-compile | compiles-with-parts-left-out> <what Windows is missing>
+# <crate> <does-not-compile | tests-do-not-compile | compiles-with-parts-left-out> <what Windows is missing>
 # Every other workspace crate must compile and lint for Windows. A crate that compiles only
 # because its platform code is left out there says so here. `cargo xtask
-# check-workspace-compiles-for-windows` reads this list; an entry only goes away, or turns from
-# does-not-compile into compiles-with-parts-left-out.
-streamlib does-not-compile it builds on streamlib-engine
+# check-workspace-compiles-for-windows` reads this list; an entry only goes away, or moves
+# along that order, from does-not-compile towards compiles-with-parts-left-out.
 streamlib-adapter-cpu-readback compiles-with-parts-left-out the whole adapter
 streamlib-adapter-cuda compiles-with-parts-left-out everything but its DLPack module
 streamlib-adapter-opengl compiles-with-parts-left-out the whole adapter
-streamlib-adapter-skia does-not-compile its Skia build has not been tried on Windows
+streamlib-adapter-skia compiles-with-parts-left-out the whole adapter
 streamlib-adapter-vulkan compiles-with-parts-left-out the whole adapter
-streamlib-api-server does-not-compile it builds on streamlib-engine
-streamlib-consumer-rhi compiles-with-parts-left-out the Vulkan device, buffers, textures and semaphores of a consumer process
-streamlib-engine does-not-compile Unix calls in shared code, and no Windows arm in the RHI
+streamlib-engine compiles-with-parts-left-out it refuses sound and camera devices, shared native services and sharing GPU memory between processes
 streamlib-gpu-frame-import-client compiles-with-parts-left-out importing another process's GPU frames
-streamlib-ipc-types compiles-with-parts-left-out the shared memory of the GPU pool claim table
-streamlib-media-builtins does-not-compile it builds on streamlib-engine
 streamlib-owned-device-video-codec-nodes compiles-with-parts-left-out video encode and decode
-streamlib-python-wheel does-not-compile it builds on streamlib-engine
-streamlib-runtime-client-contract compiles-with-parts-left-out the lock that keeps one runtime on a machine
+streamlib-python-wheel compiles-with-parts-left-out it refuses GPU frames and kernels
 streamlib-surface-adapter compiles-with-parts-left-out the check that a crashed helper gives its surfaces back
 streamlib-surface-client compiles-with-parts-left-out passing GPU surfaces between processes
-streamlib-test-fixtures does-not-compile it builds on streamlib-engine
 streamlib-vulkan-video compiles-with-parts-left-out video encode and decode
-tatolab-cli does-not-compile Unix sockets, signals and terminal calls
+tatolab-cli tests-do-not-compile its tests stand in for a runtime with a Unix socket
 tatolab-video-codec-host compiles-with-parts-left-out it refuses to start
 tatolab-video-poster-frame compiles-with-parts-left-out it refuses every video
-tatolabd does-not-compile it builds on streamlib-engine
+tatolabd compiles-with-parts-left-out it lists projects and cannot run one
 xtask compiles-with-parts-left-out building the runtime unit

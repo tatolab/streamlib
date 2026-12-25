@@ -14,7 +14,7 @@
 pub(crate) mod render_target_texture;
 
 #[cfg(target_os = "linux")]
-use std::os::fd::{AsRawFd, IntoRawFd, RawFd};
+use std::os::fd::{AsRawFd, IntoRawFd, OwnedFd, RawFd};
 #[cfg(target_os = "linux")]
 use std::os::unix::net::UnixStream;
 #[cfg(target_os = "linux")]
@@ -181,13 +181,13 @@ pub(crate) fn send_helper_request(
     parent: &UnixStream,
     descriptor: &serde_json::Value,
     dma_buf_fds: &[RawFd],
-    produce_done_fd: RawFd,
-    consume_done_fd: RawFd,
+    produce_done_fd: OwnedFd,
+    consume_done_fd: OwnedFd,
 ) -> std::io::Result<()> {
     let body = serde_json::to_vec(descriptor).expect("serialize");
     let mut all_fds: Vec<RawFd> = dma_buf_fds.to_vec();
-    all_fds.push(produce_done_fd);
-    all_fds.push(consume_done_fd);
+    all_fds.push(produce_done_fd.as_raw_fd());
+    all_fds.push(consume_done_fd.as_raw_fd());
     // `send_message_with_fds` already prefixes with a 4-byte BE length;
     // the helper reads the prefix, then `recv_message_with_fds` for the
     // payload.
