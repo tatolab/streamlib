@@ -49,7 +49,8 @@ fn another_program_opens_a_viewed_frames_texture_and_reads_what_the_engine_drew_
         return;
     };
     let surface_share = LiveSurfaceShareServiceForATest::wired_into(&gpu);
-    let window = AProgramThatOpensSharedTextures::start();
+    let window =
+        AProgramThatOpensSharedTextures::start_on_the_graphics_card_of(&gpu.device().inner);
     for (pixel_format, bytes_per_pixel, format_opened) in [
         (PixelFormat::Rgba32, 4, DXGI_FORMAT_R8G8B8A8_UNORM),
         (PixelFormat::Bgra32, 4, DXGI_FORMAT_B8G8R8A8_UNORM),
@@ -152,7 +153,8 @@ fn a_viewed_srgb_texture_crosses_with_its_stored_texels() {
         .expect("the service holds the texture's registration");
     let texture_handle = &registered.plane_handles[0];
     let (format, rows) =
-        AProgramThatOpensSharedTextures::start().read(HANDLE(texture_handle.as_raw_handle()), 4);
+        AProgramThatOpensSharedTextures::start_on_the_graphics_card_of(&gpu.device().inner)
+            .read(HANDLE(texture_handle.as_raw_handle()), 4);
     assert_eq!(format, DXGI_FORMAT_B8G8R8A8_UNORM);
     assert!(
         rows == frame_bytes,

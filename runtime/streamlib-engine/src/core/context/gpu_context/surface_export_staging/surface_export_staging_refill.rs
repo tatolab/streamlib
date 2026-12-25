@@ -208,13 +208,24 @@ impl GpuContext {
                     texture,
                     SurfaceExportStagingTextureCopyDirection::RefillIntoStaging,
                 )?;
-                recorder.record_copy_image_to_image(
+                let texture_layout = layout_the_producer_left_the_frame_in
+                    .unwrap_or_else(|| registration.current_layout());
+                #[cfg(not(target_os = "windows"))]
+                let staging_image_layout = recorder.record_copy_image_to_image(
                     texture,
-                    layout_the_producer_left_the_frame_in
-                        .unwrap_or_else(|| registration.current_layout()),
+                    texture_layout,
                     staging_image,
                     VulkanLayout::UNDEFINED,
-                )?
+                )?;
+                // A window's texture carries no sRGB encoding, whatever the frame's does.
+                #[cfg(target_os = "windows")]
+                let staging_image_layout = recorder.record_copy_of_an_images_stored_texels(
+                    texture,
+                    texture_layout,
+                    staging_image,
+                    VulkanLayout::UNDEFINED,
+                )?;
+                staging_image_layout
             }
             ResolvedSurfaceBacking::PixelBuffer(pixel_buffer) => {
                 let Some(staged_extent) = staging.pixel_extent else {

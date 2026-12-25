@@ -35,6 +35,50 @@ fn vk_usage_of_an_opaque_handle_export_image(
     texture_usages_to_vk(usage)
 }
 
+/// What `vulkan_device` does with memory of `handle_type` behind a 2D OPTIMAL
+/// image of `format` and `usage`; nothing where it has no such image.
+pub(super) fn external_memory_features_of_an_optimal_image(
+    vulkan_device: &HostVulkanDevice,
+    format: TextureFormat,
+    usage: vk::ImageUsageFlags,
+    handle_type: vk::ExternalMemoryHandleTypeFlags,
+) -> vk::ExternalMemoryFeatureFlags {
+    let mut external_image_format_info = vk::PhysicalDeviceExternalImageFormatInfo::builder()
+        .handle_type(handle_type)
+        .build();
+    let image_format_info = vk::PhysicalDeviceImageFormatInfo2::builder()
+        .format(texture_format_to_vk(format))
+        .type_(vk::ImageType::_2D)
+        .tiling(vk::ImageTiling::OPTIMAL)
+        .usage(usage)
+        .push_next(&mut external_image_format_info)
+        .build();
+    let mut external_image_format_properties = vk::ExternalImageFormatProperties::default();
+    let mut image_format_properties = vk::ImageFormatProperties2::builder()
+        .push_next(&mut external_image_format_properties)
+        .build();
+    // SAFETY: every chained struct outlives the call.
+    let queried = unsafe {
+        vulkan_device
+            .instance()
+            .get_physical_device_image_format_properties2(
+                vulkan_device.physical_device(),
+                &image_format_info,
+                &mut image_format_properties,
+            )
+    };
+    // VK_ERROR_FORMAT_NOT_SUPPORTED is the device's "no" for the combination
+    // as a whole.
+    match queried {
+        Ok(()) => {
+            external_image_format_properties
+                .external_memory_properties
+                .external_memory_features
+        }
+        Err(_) => vk::ExternalMemoryFeatureFlags::empty(),
+    }
+}
+
 impl HostVulkanTexture {
     /// Whether `vulkan_device` reports it can export the image
     /// [`Self::new_exported_as_an_opaque_handle`] creates for `format` and `usage` as an
@@ -47,36 +91,13 @@ impl HostVulkanTexture {
         if format.plane_count() != 1 {
             return false;
         }
-        let mut external_image_format_info = vk::PhysicalDeviceExternalImageFormatInfo::builder()
-            .handle_type(OPAQUE_MEMORY_HANDLE_TYPE)
-            .build();
-        let image_format_info = vk::PhysicalDeviceImageFormatInfo2::builder()
-            .format(texture_format_to_vk(format))
-            .type_(vk::ImageType::_2D)
-            .tiling(vk::ImageTiling::OPTIMAL)
-            .usage(vk_usage_of_an_opaque_handle_export_image(format, usage))
-            .push_next(&mut external_image_format_info)
-            .build();
-        let mut external_image_format_properties = vk::ExternalImageFormatProperties::default();
-        let mut image_format_properties = vk::ImageFormatProperties2::builder()
-            .push_next(&mut external_image_format_properties)
-            .build();
-        // VK_ERROR_FORMAT_NOT_SUPPORTED is the device's "no" for the
-        // combination as a whole.
-        let queried = unsafe {
-            vulkan_device
-                .instance()
-                .get_physical_device_image_format_properties2(
-                    vulkan_device.physical_device(),
-                    &image_format_info,
-                    &mut image_format_properties,
-                )
-        };
-        queried.is_ok()
-            && external_image_format_properties
-                .external_memory_properties
-                .external_memory_features
-                .contains(vk::ExternalMemoryFeatureFlags::EXPORTABLE)
+        external_memory_features_of_an_optimal_image(
+            vulkan_device,
+            format,
+            vk_usage_of_an_opaque_handle_export_image(format, usage),
+            OPAQUE_MEMORY_HANDLE_TYPE,
+        )
+        .contains(vk::ExternalMemoryFeatureFlags::EXPORTABLE)
     }
 
     /// Allocate an opaque-handle-exportable DEVICE_LOCAL OPTIMAL `VkImage` from

@@ -365,6 +365,12 @@ impl SurfaceStoreInner {
         }
         #[cfg(target_os = "windows")]
         if let Some(d3d11_texture_handle) = texture.d3d11_texture_handle() {
+            if has_produce_done || has_consume_done {
+                return Err(Error::GpuError(format!(
+                    "surface {surface_id:?} is a Direct3D 11 texture, whose reader is a window, \
+                     which waits on no timeline, so it cannot cross with one"
+                )));
+            }
             let request = super::registration_payloads::d3d11_texture_registration_payload(
                 texture,
                 surface_id,

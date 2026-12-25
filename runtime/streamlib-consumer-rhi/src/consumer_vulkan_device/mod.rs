@@ -323,6 +323,10 @@ pub(crate) struct VulkanDeviceTheLoaderEnumerates {
     /// for one Windows has no adapter for.
     #[cfg(windows)]
     pub(crate) windows_adapter_luid: Option<[u8; 8]>,
+    #[cfg(windows)]
+    pub(crate) pci_vendor_id: u32,
+    #[cfg(windows)]
+    pub(crate) pci_device_id: u32,
 }
 
 /// Every physical device the Vulkan loader enumerates for this process, in

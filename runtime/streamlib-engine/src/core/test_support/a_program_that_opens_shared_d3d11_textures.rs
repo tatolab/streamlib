@@ -3,15 +3,15 @@
 
 //! What a window does with a shared Direct3D 11 texture: open it on a device of its own.
 
-use windows::Win32::Foundation::{HANDLE, HMODULE};
-use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAP_READ, D3D11_SDK_VERSION,
-    D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Device, ID3D11Device1,
-    ID3D11DeviceContext, ID3D11Texture2D,
+    D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
+    ID3D11Device1, ID3D11DeviceContext, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 use windows::core::Interface as _;
+
+use crate::vulkan::rhi::HostVulkanDevice;
 
 /// A reader outside the engine: a Direct3D 11 device that shares nothing with it.
 pub(crate) struct AProgramThatOpensSharedTextures {
@@ -20,30 +20,16 @@ pub(crate) struct AProgramThatOpensSharedTextures {
 }
 
 impl AProgramThatOpensSharedTextures {
-    pub(crate) fn start() -> Self {
-        let (mut device, mut context): (Option<ID3D11Device>, Option<ID3D11DeviceContext>) =
-            (None, None);
-        // SAFETY: the out pointers live past the call.
-        unsafe {
-            D3D11CreateDevice(
-                None,
-                D3D_DRIVER_TYPE_HARDWARE,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                None,
-                D3D11_SDK_VERSION,
-                Some(&mut device),
-                None,
-                Some(&mut context),
-            )
-        }
-        .expect("a Direct3D 11 device");
+    /// Started on `engine`'s graphics card, the only one its textures open on.
+    pub(crate) fn start_on_the_graphics_card_of(engine: &HostVulkanDevice) -> Self {
+        let device = engine
+            .new_d3d11_device_on_its_graphics_card()
+            .expect("a Direct3D 11 device");
+        // SAFETY: a plain COM call.
+        let context = unsafe { device.GetImmediateContext() }.expect("the device's context");
         Self {
-            device: device
-                .expect("the device made")
-                .cast()
-                .expect("Direct3D 11.1"),
-            context: context.expect("the context made"),
+            device: device.cast().expect("Direct3D 11.1"),
+            context,
         }
     }
 

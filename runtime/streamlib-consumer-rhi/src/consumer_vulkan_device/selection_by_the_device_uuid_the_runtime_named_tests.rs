@@ -18,6 +18,10 @@ fn enumerated_device(
         device_type,
         #[cfg(windows)]
         windows_adapter_luid: Some([uuid_byte; 8]),
+        #[cfg(windows)]
+        pci_vendor_id: 0x10de,
+        #[cfg(windows)]
+        pci_device_id: u32::from(uuid_byte),
     }
 }
 

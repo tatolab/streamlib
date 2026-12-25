@@ -200,8 +200,9 @@ fn the_rows_a_display_imports_from(gpu: &GpuContext, pool_slot: &GpuPoolSlotOfAV
         gpu.device().inner.physical_device_uuid(),
         "the texture names the graphics card a window must run on"
     );
-    let (format, rows) = AProgramThatOpensSharedTextures::start()
-        .read(HANDLE(texture_handle.as_raw_handle()), BYTES_PER_PIXEL);
+    let (format, rows) =
+        AProgramThatOpensSharedTextures::start_on_the_graphics_card_of(&gpu.device().inner)
+            .read(HANDLE(texture_handle.as_raw_handle()), BYTES_PER_PIXEL);
     assert_eq!(format, DXGI_FORMAT_R16G16B16A16_FLOAT);
     rows
 }

@@ -104,11 +104,31 @@ fn shared_texture_handle(
             (DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE).0,
             PCWSTR::null(),
         )?;
+        drop(shared);
+        // Direct3D 11 lets go of a released texture only once its device's context is flushed.
+        device.GetImmediateContext()?.Flush();
         Ok(OwnedHandle::from_raw_handle(handle.0))
     }
 }
 
 impl HostVulkanDevice {
+    /// A new Direct3D 11 device on this device's graphics card, the only one whose textures it
+    /// imports.
+    pub(crate) fn new_d3d11_device_on_its_graphics_card(&self) -> Result<ID3D11Device> {
+        let luid = self.physical_device_luid.ok_or_else(|| {
+            Error::NotSupported(format!(
+                "{} is no graphics card Direct3D knows, so no window opens its pictures",
+                self.device_name
+            ))
+        })?;
+        d3d11_device_on_the_card(luid).map_err(|failure| {
+            Error::GpuError(format!(
+                "Direct3D 11 did not start on {}: {failure}",
+                self.device_name
+            ))
+        })
+    }
+
     /// An NT handle to a new Direct3D 11 texture on this device's graphics card, for
     /// [`Self::import_the_memory_of_a_d3d11_texture`] and for a window in another program to open.
     /// Refused for a format no window opens.
@@ -122,12 +142,6 @@ impl HostVulkanDevice {
             Error::NotSupported(format!(
                 "a window opens no shared Direct3D 11 texture holding {}",
                 format.wire_name()
-            ))
-        })?;
-        let luid = self.physical_device_luid.ok_or_else(|| {
-            Error::NotSupported(format!(
-                "{} is no graphics card Direct3D knows, so no window opens its pictures",
-                self.device_name
             ))
         })?;
         let device_failed = |failure: windows::core::Error| {
@@ -146,9 +160,7 @@ impl HostVulkanDevice {
         }
         let device = match &mut *d3d11_device {
             Some(device) => device,
-            not_yet_made => {
-                not_yet_made.insert(d3d11_device_on_the_card(luid).map_err(device_failed)?)
-            }
+            not_yet_made => not_yet_made.insert(self.new_d3d11_device_on_its_graphics_card()?),
         };
         shared_texture_handle(device, width, height, dxgi_format).map_err(device_failed)
     }

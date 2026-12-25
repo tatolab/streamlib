@@ -120,11 +120,12 @@ impl GpuPoolSlotOfAViewer {
                 CheckedOutTextureMemory::DmaBuf { plane_strides, .. } => {
                     plane_strides.first().copied().unwrap_or(0)
                 }
-                _ => {
-                    TextureFormat::from_wire_name(&texture.format_wire_name)
-                        .map(|format| u64::from(format.bytes_per_pixel()))
-                        .unwrap_or(0)
-                        * u64::from(texture.width)
+                #[cfg(target_os = "windows")]
+                CheckedOutTextureMemory::D3d11Texture { .. } => {
+                    tightly_packed_bytes_per_row_of(texture)
+                }
+                CheckedOutTextureMemory::OpaqueHandle { .. } => {
+                    tightly_packed_bytes_per_row_of(texture)
                 }
             },
         }
@@ -372,3 +373,10 @@ fn mapped_bytes(imported: &ConsumerVulkanBuffer, plane0_size: u64) -> Result<&[u
 
 #[cfg(test)]
 mod tests;
+
+fn tightly_packed_bytes_per_row_of(texture: &CheckedOutTexture) -> u64 {
+    TextureFormat::from_wire_name(&texture.format_wire_name)
+        .map(|format| u64::from(format.bytes_per_pixel()))
+        .unwrap_or(0)
+        * u64::from(texture.width)
+}

@@ -154,6 +154,7 @@ impl GpuContext {
             pixel_extent: shape.pixel_extent,
             backing_kind_at_mint: shape.backing_kind_at_mint,
             frame_last_read_into_this_staging: Mutex::new(None),
+            one_viewer_asks_at_a_time: Mutex::new(()),
             surface_share_registration_id: Mutex::new(None),
         });
         // Double-check under the insert lock: a concurrent asker for the
@@ -171,10 +172,7 @@ impl GpuContext {
     }
 
     /// An image at the source's extent, in the color format of its byte order,
-    /// in memory a window opens: a DMA-BUF allocated through the render-target
-    /// probe on Linux — refused where the probe settles on LINEAR, which a
-    /// display on NVIDIA shows as black — and a Direct3D 11 texture on
-    /// Windows, with no sRGB encoding, whose texels a window reads as stored.
+    /// in memory a window opens.
     fn acquire_a_display_importable_staging_image(
         &self,
         surface_id: &str,
@@ -194,7 +192,20 @@ impl GpuContext {
             ))
         })?;
         #[cfg(target_os = "windows")]
-        return self.device().create_texture_over_a_d3d11_texture(
+        return self.acquire_a_d3d11_staging_image(pixel_extent, image_format);
+        #[cfg(target_os = "linux")]
+        self.acquire_a_tiled_dma_buf_staging_image(surface_id, pixel_extent, image_format)
+    }
+
+    /// A Direct3D 11 texture, in the format without the sRGB encoding: a window
+    /// opens no encoded one, and reads the texels as stored.
+    #[cfg(target_os = "windows")]
+    fn acquire_a_d3d11_staging_image(
+        &self,
+        pixel_extent: StagedPixelExtent,
+        image_format: TextureFormat,
+    ) -> Result<Texture> {
+        self.device().create_texture_over_a_d3d11_texture(
             &TextureDescriptor::new(
                 pixel_extent.width,
                 pixel_extent.height,
@@ -206,11 +217,11 @@ impl GpuContext {
                     | TextureUsages::TEXTURE_BINDING
                     | TextureUsages::RENDER_ATTACHMENT,
             ),
-        );
-        #[cfg(target_os = "linux")]
-        self.acquire_a_tiled_dma_buf_staging_image(surface_id, pixel_extent, image_format)
+        )
     }
 
+    /// A DMA-BUF allocated through the render-target probe, refused where the
+    /// probe settles on LINEAR, which a display on NVIDIA shows as black.
     #[cfg(target_os = "linux")]
     fn acquire_a_tiled_dma_buf_staging_image(
         &self,
@@ -276,9 +287,8 @@ impl GpuContext {
             }
         };
         let staging = self.surface_export_staging(frame_id, residency)?;
-        let staging_already_holds_the_frame =
-            staging.frame_last_read_into_this_staging.lock().as_deref() == Some(frame_id);
-        if !staging_already_holds_the_frame {
+        let _the_one_viewer_asking = staging.one_viewer_asks_at_a_time.lock();
+        if !staging.holds_the_frame_once_its_last_copy_completes(frame_id)? {
             self.refill_a_staging_a_viewer_reads(
                 &staging,
                 frame_id,

@@ -5,8 +5,8 @@
 //! message names, claimed in its pool's claim table and handed over as
 //! memory the viewer reads, imported once per registration — on macOS the
 //! pool slot's IOSurface, elsewhere the slot itself or the engine's GPU copy
-//! of the frame, a tiled DMA-BUF image for a display import on Linux or an
-//! opaque-handle buffer for a CPU read.
+//! of the frame: for a display import a tiled DMA-BUF image on Linux and a
+//! Direct3D 11 texture on Windows, and for a CPU read an opaque-handle buffer.
 
 use std::sync::Arc;
 

@@ -13,6 +13,7 @@ use crate::core::rhi::TextureDescriptor;
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::HostVulkanDevice;
 
+use super::opaque_handle_texture_creation_and_export::external_memory_features_of_an_optimal_image;
 use super::{HostVkImageMeta, HostVulkanTexture, texture_format_to_vk, texture_usages_to_vk};
 
 impl HostVulkanTexture {
@@ -28,6 +29,22 @@ impl HostVulkanTexture {
     ) -> Result<Self> {
         desc.refuse_a_mip_level_count_or_shape_the_texture_cannot_have()?;
         desc.refuse_a_mip_chain_or_cube_on_a_shared_texture("a Direct3D 11 texture")?;
+        let usage_flags = texture_usages_to_vk(desc.usage);
+        if !vulkan_device.supports_external_memory()
+            || !external_memory_features_of_an_optimal_image(
+                vulkan_device,
+                desc.format,
+                usage_flags,
+                vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE,
+            )
+            .contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)
+        {
+            return Err(Error::NotSupported(format!(
+                "{} imports no {} Direct3D 11 texture",
+                vulkan_device.name(),
+                desc.format.wire_name()
+            )));
+        }
         let d3d11_texture_handle = vulkan_device.new_d3d11_texture_another_program_opens(
             desc.width,
             desc.height,
@@ -35,7 +52,6 @@ impl HostVulkanTexture {
         )?;
 
         let device = vulkan_device.device();
-        let usage_flags = texture_usages_to_vk(desc.usage);
         let mut external_image_info = vk::ExternalMemoryImageCreateInfo::builder()
             .handle_types(vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE);
         let image_info = vk::ImageCreateInfo::builder()

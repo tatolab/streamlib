@@ -49,6 +49,10 @@ pub struct WindowsGraphicsCard {
     /// The LUID of the card's adapter in Direct3D, its low half first; Windows gives another each
     /// time it starts.
     pub adapter_luid: [u8; 8],
+    /// The PCI vendor id of the card, `0x10de` for NVIDIA.
+    pub pci_vendor_id: u32,
+    /// The PCI device id of the card, which every card of its model shares.
+    pub pci_device_id: u32,
 }
 
 /// The machine's graphics cards in the order a runtime tries them, so the first is the one it
@@ -71,6 +75,8 @@ pub(super) fn graphics_cards_with_a_windows_adapter_among(
         .filter_map(|device| {
             Some(WindowsGraphicsCard {
                 adapter_luid: device.windows_adapter_luid?,
+                pci_vendor_id: device.pci_vendor_id,
+                pci_device_id: device.pci_device_id,
                 device_name: device.device_name,
                 device_uuid: device.device_uuid,
             })
@@ -165,6 +171,10 @@ pub(super) fn physical_devices_the_loader_enumerates_on(
                     #[cfg(windows)]
                     windows_adapter_luid: (id_properties.device_luid_valid == vk::TRUE)
                         .then(|| id_properties.device_luid.into()),
+                    #[cfg(windows)]
+                    pci_vendor_id: device_properties.vendor_id,
+                    #[cfg(windows)]
+                    pci_device_id: device_properties.device_id,
                 },
             )
         })
