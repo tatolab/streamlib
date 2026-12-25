@@ -312,7 +312,7 @@ def test_each_frame_also_hands_on_its_picture_scene_linear_named_as_linear_rec_7
 
     scene_linear = kernel_labeled(ctx, "scene-render-scene-linear")
     tone_map = kernel_labeled(ctx, "scene-render-tone-map")
-    assert scene_linear.arguments["color_attachment_formats"] == ["rgba16_float"]
+    assert scene_linear.arguments["color_attachment_formats"] == ["rgba16_float", "r8_unorm"]
     assert "static const bool SCENE_LINEAR = true;" in scene_linear.arguments["fragment_source"]
     assert "static const bool SCENE_LINEAR = false;" in tone_map.arguments["fragment_source"]
     (linear_draw,) = scene_linear.draws
@@ -322,10 +322,12 @@ def test_each_frame_also_hands_on_its_picture_scene_linear_named_as_linear_rec_7
     assert card_light is mapped_draw["bindings"]["hdr_color"], "bound, and unread, while no card light is drawn"
     assert linear_draw["push_constants"] == mapped_draw["push_constants"], "at the same exposure"
     (written,) = ctx.scene_linear.writes
-    (picture,) = linear_draw["color_targets"]
+    picture, video_mask = linear_draw["color_targets"]
     assert written.surface_id == picture.surface_id and picture.format == "rgba16_float"
     assert written.color.space == "Linear Rec.709 (sRGB)" and written.color.transfer == "linear"
     assert len(render.writes) == 1, "the display picture is handed on as before"
+    (mask_written,) = ctx.video_mask.writes
+    assert mask_written.surface_id == video_mask.surface_id and video_mask.format == "r8_unorm"
 
 
 @pytest.mark.parametrize("scene_linear", [False, True], ids=["tone mapped", "scene linear"])
