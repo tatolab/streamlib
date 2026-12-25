@@ -9,7 +9,7 @@ use std::io::Cursor;
 use std::path::Path;
 
 use _native::drawing_textures::{DrawingTextures, EarlierLayout};
-use _native::scene_drawing::MaterialInput;
+use _native::scene_drawing::{MaterialInput, TextureChannel};
 use _native::scene_stage::SceneStage;
 
 fn a_png_of(rgba: [u8; 4]) -> Vec<u8> {
@@ -162,4 +162,121 @@ fn the_drawing_textures_hold_the_corners_of_each_mesh_bound_to_a_materialx_mater
     assert_eq!(drawn.path, "/World/Looks/Parquet");
     assert_eq!(drawn.corners.len(), 1, "one mesh, the floor");
     assert_eq!(drawn.corners[0], 0..6, "the floor's two triangles");
+}
+
+/// `PARQUET_MTLX` with a roughness of its own, read from the parquet's image by its green channel
+/// at `coordinates`.
+fn parquet_rough_by_its_image(coordinates: &str) -> String {
+    PARQUET_MTLX.replace(
+        r#"nodename="parquet_color" />"#,
+        &format!(
+            r#"nodename="parquet_color" />
+    <input name="specular_roughness" type="float" nodename="parquet_rough" />
+  </standard_surface>
+  <extract name="parquet_rough" type="float">
+    <input name="in" type="color3" nodename="parquet_packed" />
+    <input name="index" type="integer" value="1" />
+  </extract>
+  <tiledimage name="parquet_packed" type="color3">
+    <input name="file" type="filename" value="parquet_diff.png" />
+    {coordinates}
+  </tiledimage>
+  <standard_surface name="unused" type="surfaceshader">"#
+        ),
+    )
+}
+
+#[test]
+fn a_document_drawn_material_reflects_the_scene_at_the_documents_roughness() {
+    let folder = tempfile::tempdir().unwrap();
+    let universal = r#"            token outputs:surface.connect = </World/Looks/Parquet/Preview.outputs:surface>
+            def Shader "Preview"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                float inputs:roughness = 0.9
+                token outputs:surface
+            }"#;
+    let roughness = |document: &str| {
+        let stage = opened_with(folder.path(), universal);
+        drop(stage);
+        std::fs::write(folder.path().join("parquet.mtlx"), document).unwrap();
+        let drawing = SceneStage::open(
+            &folder.path().join("floor.usda"),
+            "",
+            &folder.path().join("scratch"),
+        )
+        .unwrap()
+        .drawing()
+        .unwrap();
+        drawing.materials[drawing.meshes[0].material.unwrap()]
+            .roughness
+            .clone()
+    };
+
+    assert_eq!(
+        roughness(PARQUET_MTLX),
+        MaterialInput::Value(0.2),
+        "a standard surface that names none reflects at its own default, not the preview's 0.9"
+    );
+    let MaterialInput::Texture(read) = roughness(&parquet_rough_by_its_image("")) else {
+        panic!("the image's green channel");
+    };
+    assert_eq!(read.channel, TextureChannel::G);
+    assert_eq!(
+        roughness(&parquet_rough_by_its_image(
+            r#"<input name="uvtiling" type="vector2" value="3.0, 3.0" />"#
+        )),
+        MaterialInput::Value(120.0 / 255.0),
+        "a tiled image gives its mean"
+    );
+    let MaterialInput::Value(mean) = roughness(
+        &parquet_rough_by_its_image(r#"<input name="uvtiling" type="vector2" value="3.0, 3.0" />"#)
+            .replace(
+                r#"value="parquet_diff.png" />"#,
+                r#"value="parquet_diff.png" colorspace="srgb_texture" />"#,
+            ),
+    ) else {
+        panic!("a tiled image gives its mean");
+    };
+    assert!(
+        (mean - 0.1878).abs() < 1e-3,
+        "the mean of an image of sRGB colors is of the colors made linear: {mean}"
+    );
+    assert_eq!(
+        roughness(&PARQUET_MTLX.replace("standard_surface", "surface_unlit")),
+        MaterialInput::Value(0.9),
+        "a surface the drawing knows no roughness of keeps the preview's"
+    );
+}
+
+#[test]
+fn a_roughness_the_document_gives_still_leaves_the_previews_texture_to_name_the_coordinates() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = opened_with(
+        folder.path(),
+        r#"            token outputs:surface.connect = </World/Looks/Parquet/Preview.outputs:surface>
+            def Shader "Preview"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                float inputs:roughness.connect = </World/Looks/Parquet/Rough.outputs:g>
+                token outputs:surface
+            }
+            def Shader "Rough"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @parquet_diff.png@
+                float2 inputs:st.connect = </World/Looks/Parquet/Coordinates.outputs:result>
+                float outputs:g
+            }
+            def Shader "Coordinates"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                string inputs:varname = "uv"
+                float2 outputs:result
+            }"#,
+    );
+    let drawing = stage.drawing().unwrap();
+    let material = &drawing.materials[drawing.meshes[0].material.unwrap()];
+    assert_eq!(material.roughness, MaterialInput::Value(0.2));
+    assert_eq!(material.texture_coordinates_primvar, "uv");
 }
