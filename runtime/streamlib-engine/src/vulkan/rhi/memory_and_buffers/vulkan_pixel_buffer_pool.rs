@@ -39,7 +39,7 @@ fn linux_pixel_buffer_pool_slot_memory_for_device(
 
 /// One pool slot's memory in the flavor the surface-share wire carries: on
 /// Linux the flavor [`linux_pixel_buffer_pool_slot_memory_for_device`] picks,
-/// a private IOSurface on macOS.
+/// a private IOSurface on macOS, memory of this process alone on Windows.
 fn allocate_pool_slot_buffer(
     device: &Arc<HostVulkanDevice>,
     width: u32,
@@ -57,6 +57,12 @@ fn allocate_pool_slot_buffer(
             format,
         )
     }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = format;
+        let slot_byte_size = (width as u64) * (height as u64) * (bytes_per_pixel as u64);
+        HostVulkanBuffer::new(device, slot_byte_size)
+    }
     #[cfg(target_os = "linux")]
     {
         let _ = format;
@@ -73,14 +79,6 @@ fn allocate_pool_slot_buffer(
                 HostVulkanBuffer::new_opaque_fd_export(device, slot_byte_size)
             }
         }
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    {
-        let _ = format;
-        HostVulkanBuffer::new(
-            device,
-            (width as u64) * (height as u64) * (bytes_per_pixel as u64),
-        )
     }
 }
 

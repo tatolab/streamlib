@@ -95,6 +95,7 @@ impl ConsumerVulkanTexture {
     ///
     /// Refused by name, before any Vulkan call, on a device without
     /// `VK_EXT_external_memory_dma_buf` or `VK_EXT_image_drm_format_modifier`.
+    #[cfg(unix)]
     #[expect(
         clippy::too_many_arguments,
         reason = "one argument per field of the DMA-BUF import the producer describes"
@@ -263,6 +264,7 @@ impl ConsumerVulkanTexture {
     /// fd ownership: the consumer transfers ownership to Vulkan on
     /// success (the driver dups internally and releases on
     /// `vkFreeMemory`). On error the caller still owns `fd`.
+    #[cfg(unix)]
     #[allow(
         clippy::too_many_arguments,
         reason = "each argument is one field of the external memory import Vulkan asks for"
@@ -386,6 +388,7 @@ impl ConsumerVulkanTexture {
     /// will render INTO the imported image — LINEAR is sampler-only on
     /// NVIDIA. Refused by name, before any Vulkan call, on a device without
     /// `VK_EXT_external_memory_dma_buf`.
+    #[cfg(unix)]
     pub fn from_dma_buf_fd(
         vulkan_device: &Arc<ConsumerVulkanDevice>,
         fd: std::os::unix::io::RawFd,

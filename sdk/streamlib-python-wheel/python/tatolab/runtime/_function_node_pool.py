@@ -1,7 +1,11 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The node the project's function node pool runs.
+"""The node a function node pool of the project runs.
+
+A project has at most two: one that runs once on each tick of the project's
+beat, for the values function nodes compute, and one that looks every 10 ms
+for the messages they hand on, whose source may be off the beat.
 
 Each island the pool carries feeds one of its inputs and is evaluated at that
 input's read, as in any reader; the pool writes the value to the matching

@@ -1,7 +1,6 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::TextureAccessLeft;
 use crate::core::context::{
     OneOffAcquisitionCountedForItsNode, OneOffAcquisitionShape,
@@ -9,7 +8,6 @@ use crate::core::context::{
     acquire_a_one_off_counted_against_its_node,
 };
 use crate::core::media_clock::MediaClock;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::rhi::KernelShaderStageMask;
 use crate::core::rhi::{
     CommandBuffer, GpuDevice, PixelBuffer, PixelFormat, PublishedPixelBufferFrameId, RhiBlitter,
@@ -17,12 +15,10 @@ use crate::core::rhi::{
     pool_slot_key_of_surface_id,
 };
 use crate::core::{Error, Result};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::host_rhi::HostTextureExt;
 use parking_lot::{Mutex, RwLock};
 use std::collections::HashMap;
 use std::sync::Arc;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use streamlib_consumer_rhi::VulkanLayout;
 
 /// No-op blitter for platforms without a native blitter.
@@ -45,12 +41,10 @@ use super::texture_pools_and_rings::slots_outliving_their_producers::SlotsOutliv
 use super::texture_pools_and_rings::texture_pool::{
     PooledTextureHandle, TexturePool, TexturePoolDescriptor,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::texture_pools_and_rings::transient_textures_of_one_project::TransientTexturesOfOneProject;
 
 #[cfg(all(test, target_os = "linux"))]
 mod a_pass_list_waits_for_the_list_before_it_tests;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod batch_descriptor_sets;
 #[cfg(all(test, target_os = "linux"))]
 mod batch_descriptor_sets_tests;
@@ -73,30 +67,21 @@ mod limited_access;
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) mod one_pass_over_a_surface_test_fixture;
 pub(crate) mod pass_declaration;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_list_planned;
 mod pass_list_submission;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_lists_in_flight;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_lists_on_the_compute_queue;
 #[cfg(all(test, target_os = "linux"))]
 mod pass_lists_on_the_compute_queue_tests;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_lists_submitted_together;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_lowering;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod pass_recording;
 mod pixel_buffer_pool_manager;
 mod pixel_buffer_pool_slot;
 mod pixel_buffers;
 mod ray_tracing;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod released_kernels_and_structures;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod render_graph_compile;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod render_graph_of_the_lowered_passes;
 mod resource_acquisition;
 #[cfg(not(target_os = "macos"))]
@@ -107,16 +92,11 @@ mod surface_store_check_in_and_out;
 #[cfg(all(test, target_os = "linux"))]
 mod texture_acquired_back_by_two_resolvers_tests;
 mod texture_registration;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod textures_acquired_back_in_flight;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod values_reserved_by_a_pass_list;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod whether_a_batch_completed;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod writes_outside_a_pass_list;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use compute_dispatch_batches::{
     BatchedComputeKernelDispatch, BatchedComputeKernelDispatchBinding,
     SurfaceBoundKernelBindingResource,
@@ -127,20 +107,15 @@ pub(crate) use graphics_frames_in_flight_budget::{
     GraphicsFramesInFlightBudgetOfOneProject, GraphicsFramesInFlightOfOneNode,
     MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT, TellTheNodeItFailed,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use kernels::RayTracingKernelHeldForOneTrace;
 pub use limited_access::GpuContextLimitedAccess;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use pass_list_submission::PassListTimes;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use pass_lists_in_flight::{
     PassListCompletionRead, PassListGpuTimes, PassListHandedOff, PassListInFlight,
 };
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use pass_lists_submitted_together::PassListPrepared;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use pass_lists_submitted_together::PassListSubmittedWithOthers;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use pass_lowering::{
     BoundKernel, BoundResource, LoweredPassNamed, PassListBoundForOneSubmission,
     SurfaceHeldByTheEngine,
@@ -156,13 +131,11 @@ pub(crate) use surface_export_staging::StagingCopyAnswered;
 pub use surface_export_staging::{
     StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use values_reserved_by_a_pass_list::{
     AnswersOnceItsValuesAreReserved, PassListToBeSubmitted,
 };
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use whether_a_batch_completed::NextBatchCompletionReadUnderTest;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use writes_outside_a_pass_list::CompletionsOfAWrite;
 
 /// Read-once GPU capability snapshot returned by
@@ -170,7 +143,6 @@ pub(crate) use writes_outside_a_pass_list::CompletionsOfAWrite;
 /// [`GpuContextFullAccess::gpu_capabilities`].
 ///
 /// Plain owned data, populated directly from the host-side getters.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, Clone)]
 pub struct GpuCapabilitiesSnapshot {
     /// UTF-8 device name (vendor + model).
@@ -192,7 +164,6 @@ pub struct GpuCapabilitiesSnapshot {
 }
 
 /// Which allocation a storage buffer takes, derived from where it goes.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StorageBufferAllocationFlavor {
     /// HOST_VISIBLE and mapped: the Rust caller that acquired it keeps it.
@@ -206,12 +177,18 @@ pub(crate) enum StorageBufferAllocationFlavor {
 
 /// The refusal of a surface-share call made through a GPU context no surface
 /// store is connected to.
+#[cfg(not(windows))]
 const NO_SURFACE_STORE_IS_CONNECTED_TO_THIS_GPU_CONTEXT: &str = "no surface store is connected to this GPU context: a project's view of the engine's GPU \
      context holds one from the project's start until its stop, so start the project first";
+/// The refusal of a surface-share call made through a GPU context: Windows
+/// connects a surface store to none.
+#[cfg(windows)]
+const NO_SURFACE_STORE_IS_CONNECTED_TO_THIS_GPU_CONTEXT: &str =
+    "sharing a GPU frame with another process is not supported on Windows yet";
 
 /// The timeline, and the value on it, that a batch a test holds back waits on before the GPU
 /// runs it.
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 pub(super) struct BatchHeldBackUntil {
     pub(super) timeline: Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>,
     pub(super) value: u64,
@@ -228,7 +205,6 @@ struct WriteWhoseThreadIsHeld {
 
 /// One buffer of the parent-wide map, and the tensor layout of a tensor
 /// storage buffer registered with one.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 struct BufferInTheParentWideMap {
     buffer: crate::core::rhi::Buffer,
     tensor_layout: Option<crate::core::rhi::TensorStorageBufferLayout>,
@@ -262,7 +238,6 @@ pub struct GpuContext {
     slots_outliving_their_producers: Arc<SlotsOutlivingTheirProducers>,
     /// The textures the transients of this view's nodes share. Each project's
     /// view keeps its own.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     transient_textures: Arc<TransientTexturesOfOneProject>,
     /// How many frames with graphics work on the GPU each node of the project
     /// this view serves may have. Each project's view keeps its own; the
@@ -300,14 +275,12 @@ pub struct GpuContext {
     /// Buffers a helper process acquired or created, keyed by pool slot — the
     /// parent-wide map a dispatch in any helper binds another helper's tensor
     /// surface from, and a draw pulls its vertices and indices from.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     buffer_registrations: Arc<Mutex<HashMap<String, BufferInTheParentWideMap>>>,
     /// Engine-wide cache of `(src, dst)`-keyed color converters. Per-frame
     /// `ResolvedColorInfo` lives in push constants, so a single cached
     /// converter handles every variation of source color description.
     /// Construction is rare; conversion is hot — RwLock with double-check
     /// on miss matches that read/write skew.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     color_converter_cache: Arc<
         RwLock<HashMap<(PixelFormat, PixelFormat), Arc<crate::core::rhi::RhiColorConverterInner>>>,
     >,
@@ -320,7 +293,6 @@ pub struct GpuContext {
     /// build, is the shared resource: `compose_to_offscreen_texture` stages
     /// one descriptor-ring slot and then submits, so two concurrent draws
     /// through one compositor would overwrite each other's bindings.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     offscreen_compositor_cache: Arc<
         parking_lot::Mutex<
             HashMap<
@@ -338,7 +310,6 @@ pub struct GpuContext {
     /// Each entry counts the registrations that hold it, and goes once the
     /// last of them is released: a kernel every helper let go of frees its
     /// pipeline, and one another registration still holds lives on.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     compute_kernel_cache: Arc<Mutex<HashMap<String, kernels::ComputeKernelHeldByItsRegistrations>>>,
     /// The engine's Slang compiler and the SPIR-V it has already produced.
     ///
@@ -346,18 +317,15 @@ pub struct GpuContext {
     /// kernel construction rather than in a build step the author has to own.
     /// Sits in front of `compute_kernel_cache`: this one spares the
     /// compilation, that one spares the pipeline.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     slang_shader_source_compiler: Arc<crate::core::rhi::SlangShaderSourceCompiler>,
     /// Graphics kernels built for the `register_graphics_kernel` escalate op,
     /// keyed the same way `compute_kernel_cache` is and with the same
     /// lifetime.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     graphics_kernel_cache:
         Arc<Mutex<HashMap<String, Arc<crate::vulkan::rhi::VulkanGraphicsKernel>>>>,
     /// Ray-tracing kernels built for the `register_ray_tracing_kernel`
     /// escalate op, keyed the same way `compute_kernel_cache` is and with the
     /// same lifetime.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     ray_tracing_kernel_cache:
         Arc<Mutex<HashMap<String, Arc<crate::vulkan::rhi::VulkanRayTracingKernel>>>>,
     /// Recorders built for batches of passes and not in use by one.
@@ -366,7 +334,6 @@ pub struct GpuContext {
     /// found complete, so a batch never begins its recording behind another
     /// batch's fence, and the pool grows to as many batches as are ever in
     /// flight together.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     idle_pass_list_recorders: Arc<pass_lists_on_the_compute_queue::IdlePassListRecorders>,
     /// The latest queue submission that recorded through each descriptor set
     /// of each graphics and compute kernel, keyed by the kernel and the set's
@@ -381,26 +348,22 @@ pub struct GpuContext {
     /// sets when one still runs, since a set is rewritten for the next pass
     /// through it. The pass lists of a compile reserve their sets under it,
     /// record outside it, and take it again to submit together.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     latest_submission_per_kernel_descriptor_set:
         Arc<batch_descriptor_sets::BatchDescriptorSetsInUse>,
     /// The pool slots whose registered texture a resolver is acquiring back
     /// after a checkout holder released it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     textures_acquired_back_in_flight:
         Arc<textures_acquired_back_in_flight::TexturesAcquiredBackInFlight>,
     /// What each batch of passes reads, held until its submission has
     /// completed.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pass_list_holds: Arc<pass_lists_in_flight::PassListHolds>,
     /// Each batch handed off at its submit whose reader went away before
     /// reading its completion, read at each sweep of the holds.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pass_lists_whose_readers_went_away: Arc<pass_lists_in_flight::PassListsWhoseReadersWentAway>,
     /// The timeline value the next batch of graphics draws waits on before the GPU runs it, set
     /// by a test that holds the GPU back to see who reads a batch's pictures before it has drawn
     /// them.
-    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    #[cfg(test)]
     pass_list_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
     /// Whether a test refuses noting what the next write outside a pass list writes.
     #[cfg(all(test, target_os = "linux"))]
@@ -424,7 +387,6 @@ pub struct GpuContext {
     #[cfg(all(test, target_os = "linux"))]
     batches_waiting_for_a_free_slot: Arc<std::sync::atomic::AtomicUsize>,
     /// The render graphs this context compiled, and the compiles it reused.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     render_graph_compiles_counted: Arc<pass_list_planned::RenderGraphCompilesCounted>,
     /// The pass lists of a compile recorded again at their submit, having
     /// found an image in a layout it was no longer in.
@@ -445,16 +407,16 @@ pub struct GpuContext {
     >,
     /// What a test runs on the submitting thread once the next batch of
     /// passes is submitted, before it records its completion values.
-    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    #[cfg(test)]
     pass_list_submitted_hook: Arc<parking_lot::Mutex<Option<Box<dyn FnOnce() + Send>>>>,
     /// The bound a test sets in place of the one every wait on a batch's
     /// submission takes, to see a wait it holds the GPU back from refused.
-    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    #[cfg(test)]
     longest_a_wait_on_a_batchs_submission_a_test_set:
         Arc<parking_lot::Mutex<Option<std::time::Duration>>>,
     /// The timeline value every later batch of compute dispatches waits on before the GPU runs
     /// it, set by a test that holds the GPU back to see what reaches the queue meanwhile.
-    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    #[cfg(test)]
     compute_batches_held_back_until: Arc<parking_lot::Mutex<Option<BatchHeldBackUntil>>>,
     /// Whether a tensor a helper acquires later carries no completion
     /// timeline, as on a device that exports none, set by a test of a tensor
@@ -467,7 +429,6 @@ pub struct GpuContext {
     compute_batches_submitted: Arc<std::sync::atomic::AtomicUsize>,
     /// The recorder every escalate trace's input transition reuses, built on
     /// first use; its lock keeps two traces apart.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     ray_tracing_trace_input_transition_recorder:
         Arc<parking_lot::Mutex<Option<crate::vulkan::rhi::RhiCommandRecorder>>>,
     /// Acceleration structures built for the
@@ -477,7 +438,6 @@ pub struct GpuContext {
     /// structures under two ids, because an acceleration structure holds
     /// device memory proportional to its mesh and deduplicating them by
     /// content would retain every mesh any helper ever built.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     acceleration_structure_registry:
         Arc<Mutex<HashMap<String, Arc<crate::vulkan::rhi::VulkanAccelerationStructure>>>>,
 }
@@ -495,7 +455,6 @@ impl GpuContext {
         let lease_aware_pool_minted_frame_generations =
             Arc::new(LeaseAwarePoolMintedFrameGenerations::default());
         let buffer_texture_cache = Arc::new(Mutex::new(HashMap::new()));
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let pass_list_holds = Arc::new(pass_lists_in_flight::pass_list_holds(Arc::clone(&device)));
         Self {
             pixel_buffer_pool_manager: Arc::new(PixelBufferPoolManager::new(
@@ -512,7 +471,6 @@ impl GpuContext {
             pipeline_cache_directory_of_its_project: None,
             loaded_project_this_view_serves: None,
             slots_outliving_their_producers: Arc::default(),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             transient_textures: Arc::default(),
             graphics_frames_in_flight_budget: Arc::new(
                 GraphicsFramesInFlightBudgetOfOneProject::with_the_default_budget(),
@@ -522,34 +480,22 @@ impl GpuContext {
             #[cfg(target_os = "linux")]
             surface_export_stagings: Arc::new(parking_lot::Mutex::new(HashMap::new())),
             buffer_texture_cache,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             buffer_registrations: Arc::new(Mutex::new(HashMap::new())),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             color_converter_cache: Arc::new(RwLock::new(HashMap::new())),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             offscreen_compositor_cache: Arc::new(parking_lot::Mutex::new(HashMap::new())),
             escalate_gate: Arc::new(super::escalate_gate::EscalateGate::new()),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             compute_kernel_cache: Arc::new(Mutex::new(HashMap::new())),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             slang_shader_source_compiler: Arc::new(
                 crate::core::rhi::SlangShaderSourceCompiler::new(),
             ),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             graphics_kernel_cache: Arc::new(Mutex::new(HashMap::new())),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             ray_tracing_kernel_cache: Arc::new(Mutex::new(HashMap::new())),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             idle_pass_list_recorders: Arc::default(),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             latest_submission_per_kernel_descriptor_set: Arc::default(),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             textures_acquired_back_in_flight: Arc::default(),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             pass_list_holds,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             pass_lists_whose_readers_went_away: Arc::default(),
-            #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+            #[cfg(test)]
             pass_list_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]
             the_next_write_outside_a_pass_list_is_refused_its_noting: Arc::new(
@@ -563,7 +509,6 @@ impl GpuContext {
             graphics_batches_submitted: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(all(test, target_os = "linux"))]
             batches_waiting_for_a_free_slot: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             render_graph_compiles_counted: Arc::default(),
             #[cfg(all(test, target_os = "linux"))]
             pass_lists_recorded_again: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
@@ -573,13 +518,13 @@ impl GpuContext {
             the_next_recording_of_a_list_of_a_compile_is_refused: Arc::default(),
             #[cfg(all(test, target_os = "linux"))]
             the_next_batch_completion_read: Arc::new(parking_lot::Mutex::new(None)),
-            #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+            #[cfg(test)]
             pass_list_submitted_hook: Arc::new(parking_lot::Mutex::new(None)),
-            #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+            #[cfg(test)]
             longest_a_wait_on_a_batchs_submission_a_test_set: Arc::new(parking_lot::Mutex::new(
                 None,
             )),
-            #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+            #[cfg(test)]
             compute_batches_held_back_until: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]
             tensors_acquired_carry_no_completion_timeline: Arc::new(
@@ -587,9 +532,7 @@ impl GpuContext {
             ),
             #[cfg(all(test, target_os = "linux"))]
             compute_batches_submitted: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             ray_tracing_trace_input_transition_recorder: Arc::new(parking_lot::Mutex::new(None)),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             acceleration_structure_registry: Arc::new(Mutex::new(HashMap::new())),
         }
     }
@@ -613,7 +556,6 @@ impl GpuContext {
     }
 
     /// The textures the transients of this view's nodes share.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn transient_textures(&self) -> &TransientTexturesOfOneProject {
         &self.transient_textures
     }
@@ -630,7 +572,6 @@ impl GpuContext {
     /// Wait for the GPU device to become idle. On Vulkan backends this calls
     /// `vkDeviceWaitIdle`; on other backends this is a no-op.
     pub fn wait_device_idle(&self) -> Result<()> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             // `vkDeviceWaitIdle` is externally synchronized over every
             // `VkQueue` the device has — go through
@@ -643,7 +584,6 @@ impl GpuContext {
     }
 
     /// Create platform-specific blitter.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn create_blitter(device: &Arc<GpuDevice>) -> Arc<dyn RhiBlitter> {
         let vulkan_device = &device.inner;
         match crate::vulkan::rhi::VulkanBlitter::new(
@@ -660,11 +600,6 @@ impl GpuContext {
                 Arc::new(NoOpBlitter)
             }
         }
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    fn create_blitter(_device: &Arc<GpuDevice>) -> Arc<dyn RhiBlitter> {
-        Arc::new(NoOpBlitter)
     }
 
     /// Get a reference to the RHI GPU device.
@@ -685,7 +620,6 @@ impl GpuContext {
         self.command_queue().create_command_buffer()
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn create_command_recorder(
         &self,
         label: &str,
@@ -702,7 +636,6 @@ impl GpuContext {
     /// A timeline semaphore for this process alone — signaled by a recorder
     /// submit, waited on the host — that is never exported. Backs
     /// [`GpuContextFullAccess::create_timeline_semaphore`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tracing::instrument(
         level = "debug",
         skip(self),
@@ -720,26 +653,9 @@ impl GpuContext {
 
     /// Initialize GPU context for the current platform.
     pub fn init_for_platform() -> Result<Self> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            let device = GpuDevice::new()?;
-            tracing::info!("GPU: Using Vulkan device");
-            Ok(Self::new(device))
-        }
-
-        #[cfg(target_os = "windows")]
-        {
-            let device = GpuDevice::new()?;
-            tracing::info!("GPU: Using DX12 device");
-            Ok(Self::new(device))
-        }
-
-        #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-        {
-            Err(Error::GpuError(
-                "Unsupported platform for GPU initialization".into(),
-            ))
-        }
+        let device = GpuDevice::new()?;
+        tracing::info!("GPU: Using Vulkan device");
+        Ok(Self::new(device))
     }
 
     /// Synchronous alias for init_for_platform (no async needed with native RHI).
@@ -769,7 +685,6 @@ impl GpuContext {
             )),
             loaded_project_this_view_serves: Some(loaded_project),
             slots_outliving_their_producers: Arc::default(),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             transient_textures: Arc::default(),
             graphics_frames_in_flight_budget: Arc::new(
                 GraphicsFramesInFlightBudgetOfOneProject::with_the_default_budget(),
@@ -858,7 +773,6 @@ fn acquire_pixel_buffer_counted_against_the_node(
 }
 
 /// Acquire a storage buffer from `gpu`, counted against `one_offs_of_the_node`.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn acquire_storage_buffer_counted_against_the_node(
     gpu: &GpuContext,
     one_offs_of_the_node: Option<&Arc<OneOffAcquisitionsCountedForOneNativeNode>>,
@@ -875,7 +789,6 @@ fn acquire_storage_buffer_counted_against_the_node(
 
 /// Acquire a buffer for `usages` from `gpu`, counted against
 /// `one_offs_of_the_node`.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn acquire_buffer_counted_against_the_node(
     gpu: &GpuContext,
     one_offs_of_the_node: Option<&Arc<OneOffAcquisitionsCountedForOneNativeNode>>,
@@ -909,7 +822,6 @@ fn output_texture_usages() -> TextureUsages {
 
 /// The usage set of a render-target image a consumer adapter wraps, on every
 /// platform.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn render_target_texture_usages() -> TextureUsages {
     TextureUsages::RENDER_ATTACHMENT
             | TextureUsages::TEXTURE_BINDING

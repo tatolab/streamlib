@@ -99,7 +99,8 @@ fn tell_the_nodes_their_places_in_each_step(
 }
 
 /// Tell each reactive node of `graph` which of its inbound links come from
-/// nodes on the beat, and the clock's frame program compile point the depth
+/// nodes on the beat, each continuous node on the beat which bring what the
+/// function nodes feeding it answer on each tick, and the clock's frame program compile point the depth
 /// on the beat of each node on it and the links, in `turn`, while
 /// `project_clock` runs free of the step barrier; the node its clock's beat
 /// source names, as the graph holds it now. `None`, telling nothing, while the
@@ -121,8 +122,12 @@ pub(crate) fn tell_the_reactive_nodes_their_beat_inbound_links_on_a_free_clock(
             project_clock
                 .frame_program_compile_point()
                 .tell_the_nodes_on_the_beat(the_barriers_part.with_the_depths_on_the_beat(depths));
+            let mut links_to_tell = beat_inbound_links;
+            links_to_tell.extend(
+                by_how_they_run.links_each_node_on_the_beat_waits_on(&the_barriers_part.links),
+            );
             tell_the_reactive_nodes_their_beat_inbound_links(
-                beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, beat_inbound_links),
+                beat_inbound_links_to_tell_the_reactive_nodes(&by_how_they_run, links_to_tell),
                 HowTheProjectsClockRuns::RunningFree,
             );
             the_barriers_part.beat_source.clone()

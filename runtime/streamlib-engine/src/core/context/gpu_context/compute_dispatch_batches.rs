@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 
 /// One dispatch inside a batched recording, with its bindings already resolved
@@ -16,7 +15,6 @@ use crate::core::context::texture_pools_and_rings::surface_completion_timeline::
 /// `Arc` handles whose clone is a refcount bump, and a cloned registration
 /// shares the very state `note_the_access_a_write_left` writes — so owning them costs a
 /// few increments and spares the caller a second set of vectors to borrow from.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub struct BatchedComputeKernelDispatch {
     /// The kernel to bind and dispatch. A kernel appears in one batch at
     /// most as many times as it holds batch descriptor sets — see
@@ -38,7 +36,6 @@ pub struct BatchedComputeKernelDispatch {
 }
 
 /// One resolved binding of a [`BatchedComputeKernelDispatch`].
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub struct BatchedComputeKernelDispatchBinding {
     /// Descriptor binding number the kernel declares this resource at.
     pub binding: u32,
@@ -46,7 +43,6 @@ pub struct BatchedComputeKernelDispatchBinding {
     pub surface_bound_resource: SurfaceBoundKernelBindingResource,
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl BatchedComputeKernelDispatchBinding {
     /// Stage this binding on `dispatch`, as the kind the shader declares it.
     ///
@@ -72,7 +68,6 @@ impl BatchedComputeKernelDispatchBinding {
 
 /// The resource a surface id resolved to for one kernel binding, carried as
 /// the kind the shader declares it.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Clone)]
 pub enum SurfaceBoundKernelBindingResource {
     /// A texture written through `imageStore`, and the layout it is tracked in.
@@ -83,7 +78,6 @@ pub enum SurfaceBoundKernelBindingResource {
     StorageBuffer(crate::core::rhi::Buffer),
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl SurfaceBoundKernelBindingResource {
     /// The layout a storage image's descriptor requires.
     pub const STORAGE_IMAGE_REQUIRED_LAYOUT: VulkanLayout = VulkanLayout::GENERAL;
@@ -141,7 +135,6 @@ impl SurfaceBoundKernelBindingResource {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl BatchedComputeKernelDispatchBinding {
     /// This binding's access, its resource declared in `bound`'s table by
     /// the registration or buffer it names: a texture sampled at every level
@@ -208,7 +201,6 @@ impl BatchedComputeKernelDispatchBinding {
 /// The key a pass list's table binds `registration` under: the registration
 /// itself, so each layout cell over one image is a resource of its own and
 /// learns the layout the recording leaves the image in.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn registration_key(registration: &TextureRegistration) -> String {
     format!(
         "texture registration {:p}",
@@ -234,7 +226,6 @@ impl GpuContext {
     /// runs in at most as many dispatches of one batch as it holds sets; one
     /// past that is refused, naming the dispatch. Each written texture's
     /// completion timeline is signaled as a graphics batch signals it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tracing::instrument(level = "trace", skip_all, fields(dispatches = batch.len()))]
     pub fn dispatch_compute_kernel_batch(
         &self,
@@ -311,7 +302,7 @@ impl GpuContext {
     /// Hold every later batch running a compute pass back on the GPU until
     /// `timeline` reaches `value`: each is submitted as any batch is, and runs
     /// once the test signals the timeline.
-    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    #[cfg(test)]
     pub(crate) fn hold_every_compute_batch_back_until(
         &self,
         timeline: std::sync::Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>,
@@ -324,7 +315,6 @@ impl GpuContext {
 
 /// Everything a batch of compute dispatches reads on the GPU, held until its
 /// submission completes.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[allow(
     dead_code,
     reason = "held only so its textures and buffers outlive the GPU's reads of them"

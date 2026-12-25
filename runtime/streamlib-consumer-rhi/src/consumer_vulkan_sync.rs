@@ -38,6 +38,7 @@ impl ConsumerVulkanTimelineSemaphore {
     /// must NOT close `fd` afterwards. On error the caller still owns
     /// it. Refused by name, before any Vulkan call, on a device without
     /// `VK_KHR_external_semaphore_fd`.
+    #[cfg(unix)]
     pub fn from_imported_opaque_fd(
         vulkan_device: &Arc<ConsumerVulkanDevice>,
         fd: std::os::unix::io::RawFd,
@@ -84,6 +85,7 @@ impl ConsumerVulkanTimelineSemaphore {
     /// [`Self::from_imported_opaque_fd`] over an fd the caller owns: the
     /// driver takes it on success, and on a refusal it is closed as
     /// `opaque_fd` drops, so no caller handles a raw fd.
+    #[cfg(unix)]
     pub fn from_imported_owned_fd(
         vulkan_device: &Arc<ConsumerVulkanDevice>,
         opaque_fd: std::os::fd::OwnedFd,

@@ -868,7 +868,6 @@ fn a_value_saved_on_one_island_member_feeds_one_island_and_its_cost_is_measured(
 ///
 /// Mental-revert: holding a shader node's value on the graph answers `None` here and leaves the
 /// built evaluator on 0, the value it was built with.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn a_running_shader_node_takes_a_value_set_live_and_one_saved_on_it() {
     use crate::core::compiler::compiler_ops::unlinked_input_values_delivery::tests::a_shader_node_in_this_process::{

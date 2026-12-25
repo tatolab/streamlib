@@ -818,7 +818,7 @@ impl GpuContext {
     /// Run `run_once_submitted` on the submitting thread once the next batch
     /// of graphics draws is submitted, before it records its completion
     /// values and the layouts it leaves.
-    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    #[cfg(test)]
     pub(crate) fn run_once_the_next_pass_list_is_submitted(
         &self,
         run_once_submitted: impl FnOnce() + Send + 'static,

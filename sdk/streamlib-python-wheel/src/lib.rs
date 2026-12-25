@@ -1,11 +1,19 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+#![cfg_attr(
+    windows,
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "what a helper process reads and draws with, which has no Windows arm yet"
+    )
+)]
+
 use pyo3::prelude::*;
 
 #[cfg(target_os = "macos")]
 mod darwin_close_on_exec_kqueue;
-#[cfg(unix)]
 mod device_refusal_reasons;
 #[cfg_attr(
     not(any(target_os = "linux", target_os = "macos")),

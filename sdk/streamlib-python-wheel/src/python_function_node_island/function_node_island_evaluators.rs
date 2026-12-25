@@ -12,7 +12,9 @@ use streamlib::sdk::iceoryx2::{
     FunctionNodeIslandOutputValue, HelperProcessLossCountBoardWriter,
 };
 
-use crate::python_helper_project_clock::helper_project_clock_now_ns;
+use crate::python_helper_project_clock::{
+    helper_project_clock_now_ns, helper_project_time_ns_of_the_tick_in_progress,
+};
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
 use super::*;
@@ -37,8 +39,10 @@ impl FunctionNodeIslandEvaluatedAtEachRead for FunctionNodeIslandEvaluatedInThis
     ) -> Result<FunctionNodeIslandOutputForOneRead> {
         let mut evaluation = self.evaluation.lock();
         let now_ns = (self.project_clock_now_ns)();
+        let evaluated_at_ns = helper_project_time_ns_of_the_tick_in_progress().unwrap_or(now_ns);
         if evaluation.last_evaluated_at_ns != Some(now_ns) {
-            evaluation.evaluate_every_node_at(now_ns)?;
+            evaluation.evaluate_every_node_at(evaluated_at_ns)?;
+            evaluation.last_evaluated_at_ns = Some(now_ns);
         }
         let island_output_node =
             &evaluation.function_nodes_each_after_what_it_reads[self.island_output_node_index];
@@ -62,7 +66,7 @@ impl FunctionNodeIslandEvaluatedAtEachRead for FunctionNodeIslandEvaluatedInThis
         };
         Ok(FunctionNodeIslandOutputForOneRead {
             value,
-            evaluated_at_ns: now_ns,
+            evaluated_at_ns,
         })
     }
 
@@ -83,7 +87,11 @@ impl FunctionNodeIslandEvaluatedAtEachRead for FunctionNodeIslandEvaluatedInThis
 #[derive(Debug, FromPyObject)]
 pub(crate) enum PinValueTheBootstrapHandsOver {
     Nothing(
-        #[expect(dead_code, reason = "the input reads only that it was handed `None`")] Py<PyNone>,
+        #[cfg_attr(
+            not(windows),
+            expect(dead_code, reason = "the input reads only that it was handed `None`")
+        )]
+        Py<PyNone>,
     ),
     Number(f64),
     Parts(Vec<f64>),
@@ -426,7 +434,8 @@ impl FunctionNodeEvaluatedAsAStandaloneNode {
         })
     }
 
-    /// Call the node with `input_values` at the project's time now, answering
+    /// Call the node with `input_values` at the project time of the tick its run is on, or now
+    /// outside a run on a tick, answering
     /// its outputs, a `float` for a number or bool, a `dict` as given, the
     /// `UnreadMessage` it hands on, and `None` for one that hands out nothing;
     /// refused when it refuses, keeping the state it had.
@@ -435,7 +444,8 @@ impl FunctionNodeEvaluatedAsAStandaloneNode {
         python: Python<'py>,
         input_values: Vec<Bound<'py, PyAny>>,
     ) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        let now_ns = helper_project_clock_now_ns();
+        let now_ns = helper_project_time_ns_of_the_tick_in_progress()
+            .unwrap_or_else(helper_project_clock_now_ns);
         let input_values = input_values
             .iter()
             .map(FunctionNodeValue::from_python)

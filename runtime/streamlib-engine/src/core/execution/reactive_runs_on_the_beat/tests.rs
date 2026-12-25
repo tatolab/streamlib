@@ -299,10 +299,10 @@ fn a_beat_driven_by_device_frames(
 
 /// A host that records the tick of each run.
 #[derive(Default)]
-struct ItsHost {
-    ticks_run: Vec<crate::core::execution::continuous_schedule::TickOfARun>,
-    input_mailboxes: Option<std::sync::Arc<crate::iceoryx2::InputMailboxesInner>>,
-    beat_inbound_link_ids: Option<std::sync::Arc<[String]>>,
+pub(crate) struct ItsHost {
+    pub(crate) ticks_run: Vec<crate::core::execution::continuous_schedule::TickOfARun>,
+    pub(crate) input_mailboxes: Option<std::sync::Arc<crate::iceoryx2::InputMailboxesInner>>,
+    pub(crate) beat_inbound_link_ids: Option<std::sync::Arc<[String]>>,
 }
 
 impl NodeSchedulingLoopHost for ItsHost {

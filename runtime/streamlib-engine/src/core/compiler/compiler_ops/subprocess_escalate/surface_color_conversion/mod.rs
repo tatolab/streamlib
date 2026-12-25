@@ -7,14 +7,8 @@
 mod a_conversion_signals_its_completion_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod decoded_main10_picture_tests;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-mod linux_and_macos;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-mod neither_linux_nor_macos;
+mod surface_color_conversion_op;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) use linux_and_macos::handle_convert_surface_into;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(super) use neither_linux_nor_macos::handle_convert_surface_into;
+pub(super) use surface_color_conversion_op::handle_convert_surface_into;

@@ -11,8 +11,11 @@ use crate::core::compiler::compiler_ops::running_node_restart::forget_the_build_
 use crate::core::descriptors::{
     NodeClassImportPath, NodeClassShortName, NodeDescriptor, PortDescriptor,
 };
-use crate::core::descriptors::{PinDeclaration, PinType};
-use crate::core::graph::{GraphEdgeWithComponents, NodeMetrics, PendingDeletionComponent};
+use crate::core::descriptors::{PinDeclaration, PinType, TexturePixelFormat};
+use crate::core::graph::{
+    GraphEdgeWithComponents, NodeMetrics, PendingDeletionComponent,
+    the_pin_a_link_out_of_an_output_carries,
+};
 use crate::core::nodes::NodeState;
 use crate::core::nodes::{HowANodeOfADescribedTypeRuns, NodeTypesOneProjectResolves};
 use streamlib_runtime_client_contract::local_api_wire_contract::DiagnosticKindOnTheWire;
@@ -79,6 +82,31 @@ fn a_graph_resolving_shader_and_process_types() -> Graph {
             &[],
         ),
     ] {
+        node_types
+            .register_a_type_described_in_this_projects_node_interpreter(
+                descriptor,
+                HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(
+                    a_constructor_that_builds_nothing(),
+                ),
+            )
+            .unwrap();
+    }
+    for (import_path, pixel_format) in [
+        (
+            "test_projects:light_source",
+            TexturePixelFormat::Rgba16Float,
+        ),
+        ("test_projects:depth_source", TexturePixelFormat::R32Float),
+    ] {
+        let mut descriptor = a_descriptor(import_path, NodeKind::Process, &[], &[]);
+        descriptor = descriptor.with_output(PortDescriptor::new(
+            "video",
+            "",
+            true,
+            PinDeclaration::exactly(PinType::Texture {
+                pixel_formats: vec![pixel_format],
+            }),
+        ));
         node_types
             .register_a_type_described_in_this_projects_node_interpreter(
                 descriptor,
@@ -176,6 +204,47 @@ fn a_graph_resolving_shader_and_process_types() -> Graph {
 
 fn add(graph: &mut Graph, import_path: &str) -> NodeRunId {
     add_a_node(graph, import_path, serde_json::json!({}))
+}
+
+/// The formats output `result` of shader node `node` resolves to in `graph`, as `graph` serves
+/// them.
+fn the_formats_a_shader_node_writes(graph: &Graph, node: &NodeRunId) -> Vec<TexturePixelFormat> {
+    match the_pin_a_link_out_of_an_output_carries(graph, node, "result")
+        .unwrap()
+        .pin_type
+    {
+        PinType::Texture { pixel_formats } => pixel_formats,
+        other => panic!("a shader node writes a {other}"),
+    }
+}
+
+/// A chain of shaders writes the kind of picture its first one reads, and what the second
+/// picture of a blend is changes nothing.
+#[test]
+fn a_shader_node_carries_a_float_picture_after_one_and_an_8_bit_one_after_any_other() {
+    for (source, written) in [
+        (
+            "test_projects:light_source",
+            vec![TexturePixelFormat::Rgba16Float],
+        ),
+        (
+            "test_projects:depth_source",
+            vec![TexturePixelFormat::Rgba8Unorm],
+        ),
+        ("test_projects:source", vec![]),
+    ] {
+        let mut graph = a_graph_resolving_shader_and_process_types();
+        let source = add(&mut graph, source);
+        let light = add(&mut graph, "test_projects:light_source");
+        let tint = add(&mut graph, "test_shaders:tint");
+        let blend = add(&mut graph, "test_shaders:blend");
+        assert_eq!(the_formats_a_shader_node_writes(&graph, &tint), []);
+        link(&mut graph, (&source, "video"), (&tint, "image"));
+        link(&mut graph, (&tint, "result"), (&blend, "a"));
+        link(&mut graph, (&light, "video"), (&blend, "b"));
+        assert_eq!(the_formats_a_shader_node_writes(&graph, &tint), written);
+        assert_eq!(the_formats_a_shader_node_writes(&graph, &blend), written);
+    }
 }
 
 struct SourceIntoTintIntoBlurIntoTintIntoSink {
