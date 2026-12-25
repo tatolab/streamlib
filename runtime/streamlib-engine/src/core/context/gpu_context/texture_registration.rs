@@ -38,7 +38,11 @@ impl GpuContext {
     /// writing the texture then signals as part of its submission, so a reader
     /// there waits on the GPU rather than on this process. Its layout starts
     /// `UNDEFINED`.
-    #[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "windows",
+        all(test, target_os = "macos")
+    ))]
     pub(crate) fn register_texture_with_completion_timeline(
         &self,
         id: &str,
@@ -109,7 +113,7 @@ impl GpuContext {
         self.texture_cache
             .lock()
             .remove(pool_slot_key_of_surface_id(id));
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         self.evict_surface_export_stagings(id);
     }
 
@@ -174,7 +178,7 @@ impl GpuContext {
         self.buffer_registrations
             .lock()
             .remove(pool_slot_key_of_surface_id(id));
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         self.evict_surface_export_stagings(id);
     }
 
@@ -602,7 +606,7 @@ impl GpuContext {
             // cross-process store can't serve OPAQUE_FD-backed buffers to a
             // host-side consumer at all.
             let buffer = self.pixel_buffer_pool_manager.get_from_cache(surface_id);
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             let buffer = buffer.or_else(|| {
                 let surface_store = self.surface_store.lock();
                 surface_store

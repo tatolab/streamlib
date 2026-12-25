@@ -99,10 +99,10 @@ pub struct OutputPortViewerChannelHandOff {
     /// untyped Channels port, so a viewer can play its sound, the latest for any other.
     pub viewer_reads: OutputPortViewerReads,
     /// Where the viewer imports an Image frame's surface, as a helper process
-    /// does: the surface-sharing socket's path on Linux, the surface-sharing
-    /// Mach service's name on macOS. `None` on macOS when no viewer process
-    /// was admitted, which leaves the viewer nothing it may connect to, and on
-    /// Windows, where no surface is shared between processes yet.
+    /// does: the surface-sharing socket's path on Linux and pipe's on
+    /// Windows, the surface-sharing Mach service's name on macOS. `None` on
+    /// macOS when no viewer process was admitted, which leaves the viewer
+    /// nothing it may connect to.
     pub surface_share_address: Option<String>,
     /// The display and view the viewer's frames are taken through; `None` for a viewer of the
     /// port's messages as written.
@@ -119,26 +119,19 @@ struct SurfaceShareAccessOfAViewer {
 }
 
 impl SurfaceShareAccessOfAViewer {
-    /// The access process `process_id_of_the_viewer` gets: on Linux, the
-    /// socket its file permission already opens to this user; on macOS, the
+    /// The access process `process_id_of_the_viewer` gets: on Linux and
+    /// Windows, the socket or pipe already open to this user alone; on macOS, the
     /// Mach service once the process is admitted, refused unless it is a
     /// running process of this user.
     fn granted_to(
         engine_resources: &crate::core::runtime::runtime::EngineResourcesSharedByEveryProject,
         process_id_of_the_viewer: Option<u32>,
     ) -> Result<Self> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
             let _ = process_id_of_the_viewer;
             Ok(Self {
                 surface_share_address: Some(engine_resources.surface_share_address()),
-            })
-        }
-        #[cfg(target_os = "windows")]
-        {
-            let _ = (engine_resources, process_id_of_the_viewer);
-            Ok(Self {
-                surface_share_address: None,
             })
         }
         #[cfg(target_os = "macos")]

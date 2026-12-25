@@ -443,6 +443,8 @@ mod tests {
         );
     }
 
+    /// Slang's Windows release leaves its version out of the optimizer's name.
+    #[cfg(not(windows))]
     #[test]
     fn the_bundled_optimizer_file_name_names_the_bundled_slang_version() {
         assert!(

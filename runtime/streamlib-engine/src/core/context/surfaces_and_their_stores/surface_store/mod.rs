@@ -15,36 +15,38 @@ use parking_lot::Mutex;
 use std::os::fd::OwnedFd;
 
 use crate::core::rhi::PixelBuffer;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::core::rhi::PixelFormat;
 use crate::core::{Error, Result};
 
 use crate::core::context::surfaces_and_their_stores::surface_check_out_lease_registry::SurfaceCheckOutLeaseRegistry;
 
+#[cfg(target_os = "linux")]
+mod dma_buf_textures_on_linux;
 #[cfg(target_os = "macos")]
 mod mach_surface_share_client;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod registration_payloads;
 mod surface_cache;
-#[cfg(target_os = "linux")]
-mod unix_socket_surface_share_client;
-#[cfg(target_os = "linux")]
-mod unix_socket_surface_share_replies;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod surface_share_client;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod surface_share_replies;
 #[cfg(target_os = "windows")]
-mod windows_refusals;
+mod texture_lookup_refused_on_windows;
 
 use surface_cache::SurfaceCache;
 
 /// Wire value for a DMA-BUF-flavored surface handle. The default: every
 /// surface registered before the flavor was expressible carries no
 /// `handle_type` at all.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 const SURFACE_HANDLE_TYPE_DMA_BUF: &str = "dma_buf";
 
 /// Wire value for an OPAQUE_FD-flavored surface handle — what a Vulkan-aware
 /// importer registers, including the device-export staging a helper process
 /// reaches.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 const SURFACE_HANDLE_TYPE_OPAQUE_FD: &str = "opaque_fd";
 
 /// The id a `check_in` answer names for the surface it registered.
@@ -97,7 +99,7 @@ pub(crate) struct IOSurfaceRegistrationWithItsExtent {
 }
 
 /// A looked-up pixel buffer and what its registration says its pixels are.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) struct PixelBufferWithItsPlaneLayout {
     pub(crate) pixel_buffer: PixelBuffer,
     pub(crate) pixel_format: PixelFormat,
@@ -114,19 +116,19 @@ pub(crate) struct PixelBufferWithItsPlaneLayout {
 /// `check_in`, `check_out`, `register_texture`, …) lives here; the
 /// `SurfaceStore` handle forwards each to it.
 pub(crate) struct SurfaceStoreInner {
-    /// Unix socket connection to the surface-share service (Linux only).
-    #[cfg(target_os = "linux")]
-    connection: Mutex<Option<std::os::unix::net::UnixStream>>,
+    /// The connection to the surface-share service.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    connection: Mutex<Option<streamlib_surface_client::SurfaceShareConnection>>,
 
-    /// Mach connection to the surface-share service (macOS only).
+    /// The Mach connection to the surface-share service.
     #[cfg(target_os = "macos")]
     connection: Mutex<Option<streamlib_surface_client::SurfaceShareMachServiceConnection>>,
 
     /// Local cache of checked-out surfaces (surface_id -> pixel_buffer).
     cache: Mutex<SurfaceCache>,
 
-    /// The Unix socket path (Linux) or bootstrap service name (macOS) to
-    /// connect to.
+    /// The socket's path (Linux), the pipe's (Windows) or the bootstrap service name (macOS)
+    /// to connect to.
     service_name: String,
 
     /// Runtime ID for tracking which surfaces belong to this runtime.
@@ -183,7 +185,6 @@ impl SurfaceStoreInner {
         >,
     ) -> Arc<Self> {
         Arc::new(SurfaceStoreInner {
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             connection: Mutex::new(None),
             cache: Mutex::new(SurfaceCache::new()),
             service_name,
@@ -210,18 +211,14 @@ impl SurfaceStoreInner {
         // buffer's strong count returns to 1 — without this eviction a
         // released surface pins its pool slot for the store's lifetime.
         self.cache.lock().remove(surface_id);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
-            self.release_from_surface_share_unix(surface_id)
+            self.release_from_the_surface_share_service(surface_id);
+            Ok(())
         }
         #[cfg(target_os = "macos")]
         {
             self.release_from_surface_share_mach(surface_id)
-        }
-        #[cfg(target_os = "windows")]
-        {
-            // Every check-in was refused, so no service holds the surface.
-            Ok(())
         }
     }
 
@@ -233,11 +230,8 @@ impl SurfaceStoreInner {
     /// why nothing is released one id at a time here.
     pub(crate) fn disconnect(&self) -> Result<()> {
         self.cache.lock().clear();
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            self.connection.lock().take();
-            tracing::info!("SurfaceStore: Disconnected from the surface-share service");
-        }
+        self.connection.lock().take();
+        tracing::info!("SurfaceStore: Disconnected from the surface-share service");
         Ok(())
     }
 }
@@ -365,8 +359,7 @@ impl SurfaceStore {
         unsafe { &*(self.handle as *const SurfaceStoreInner) }
     }
 
-    /// Connect to the surface-share service (Unix
-    /// socket on Linux).
+    /// Connect to the surface-share service.
     pub fn connect(&self) -> Result<()> {
         if self.is_none() {
             return Err(Error::Configuration(
@@ -428,7 +421,7 @@ impl SurfaceStore {
 
     /// Look up a pixel buffer with the format, extent and plane layout its
     /// registration states.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn lookup_pixel_buffer_with_its_plane_layout(
         &self,
         surface_id: &str,
@@ -534,7 +527,7 @@ impl SurfaceStore {
     /// trait makes that constraint explicit at the type-system
     /// layer (mirrors [`crate::host_rhi::HostTextureExt`]
     /// /[`crate::host_rhi::HostPixelBufferRefExt`]).
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn host_register_texture(
         &self,
         surface_id: &str,
@@ -624,7 +617,7 @@ impl SurfaceStore {
     /// [`crate::host_rhi::HostSurfaceStoreExt`] extension trait
     /// (`register_pixel_buffer_with_timeline`). Same engine-only
     /// rationale as [`Self::host_register_texture`].
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn host_register_pixel_buffer_with_timeline(
         &self,
         surface_id: &str,

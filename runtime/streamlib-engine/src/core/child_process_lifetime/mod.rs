@@ -18,6 +18,10 @@ use windows as this_system;
 
 #[cfg(windows)]
 pub use windows::hold_the_child_and_what_it_starts_in_a_job_of_its_own;
+#[cfg(windows)]
+pub(crate) use windows::{
+    end_the_opened_process, open_the_process, the_start_time_of_the_opened_process,
+};
 
 pub use this_system::{
     a_child_process_has_exited_without_being_reaped, a_child_process_is_writing_its_core_dump,

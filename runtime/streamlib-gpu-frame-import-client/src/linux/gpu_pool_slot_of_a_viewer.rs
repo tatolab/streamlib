@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 use streamlib_consumer_rhi::{ConsumerVulkanBuffer, ConsumerVulkanDevice, TextureFormat};
 use streamlib_surface_client::{
     CheckedOutPixelBuffer, CheckedOutPixelBufferMemory, CheckedOutTexture, CheckedOutTextureMemory,
-    SurfaceShareCheckOutFds, resource_type_of_a_check_out,
+    SurfaceShareCheckOutHandles, resource_type_of_a_check_out,
 };
 
 use super::SurfaceShareTransferredHandle;
@@ -51,19 +51,16 @@ impl GpuPoolSlotOfAViewer {
         reply: &serde_json::Value,
         received_handles: Vec<SurfaceShareTransferredHandle>,
     ) -> Result<Self, String> {
-        let SurfaceShareCheckOutFds { plane_fds, .. } =
-            SurfaceShareCheckOutFds::split_off_the_timeline_fds(
-                pool_slot_key,
-                reply,
-                received_handles,
-            )?;
+        let SurfaceShareCheckOutHandles { plane_handles, .. } =
+            SurfaceShareCheckOutHandles::split_off_the_timeline_handles(reply, received_handles)
+                .map_err(|refusal| format!("import_pool_slot of {pool_slot_key:?}: {refusal}"))?;
         let memory_of_the_slot = match resource_type_of_a_check_out(reply) {
             "pixel_buffer" => MemoryOfAGpuPoolSlotOfAViewer::PixelBuffer(
-                CheckedOutPixelBuffer::from_check_out(pool_slot_key, reply, plane_fds)?,
+                CheckedOutPixelBuffer::from_check_out(pool_slot_key, reply, plane_handles)?,
             ),
             "texture" => MemoryOfAGpuPoolSlotOfAViewer::Texture(the_texture_a_viewer_can_show(
                 pool_slot_key,
-                CheckedOutTexture::from_check_out(pool_slot_key, reply, plane_fds)?,
+                CheckedOutTexture::from_check_out(pool_slot_key, reply, plane_handles)?,
             )?),
             other => {
                 return Err(format!(
@@ -231,17 +228,17 @@ impl GpuPoolSlotOfAViewer {
         &self,
         consumer_vulkan_device: &Arc<ConsumerVulkanDevice>,
     ) -> Result<&[u8], String> {
-        let (memory_fd, vk_memory_type_index, plane_sizes) = match &self.memory_of_the_slot {
+        let (memory_handle, vk_memory_type_index, plane_sizes) = match &self.memory_of_the_slot {
             MemoryOfAGpuPoolSlotOfAViewer::PixelBuffer(CheckedOutPixelBuffer {
                 memory:
                     CheckedOutPixelBufferMemory::OpaqueHandle {
-                        memory_fd,
+                        memory_handle,
                         vk_memory_type_index,
                         ..
                     },
                 plane_sizes,
                 ..
-            }) => (memory_fd, *vk_memory_type_index, plane_sizes),
+            }) => (memory_handle, *vk_memory_type_index, plane_sizes),
             MemoryOfAGpuPoolSlotOfAViewer::Texture(CheckedOutTexture {
                 memory: CheckedOutTextureMemory::OpaqueHandle { .. },
                 width,
@@ -273,7 +270,7 @@ impl GpuPoolSlotOfAViewer {
         }
         let imported = imported_for_a_cpu_read(
             consumer_vulkan_device,
-            memory_fd,
+            memory_handle,
             plane0_size,
             vk_memory_type_index,
         )?;
@@ -309,11 +306,11 @@ fn the_texture_a_viewer_can_show(
 
 fn imported_for_a_cpu_read(
     consumer_vulkan_device: &Arc<ConsumerVulkanDevice>,
-    memory_fd: &OwnedFd,
+    memory_handle: &OwnedFd,
     plane0_size: u64,
     vk_memory_type_index: u32,
 ) -> Result<ConsumerVulkanBuffer, String> {
-    let duplicated_for_import = memory_fd.try_clone().map_err(|duplicate_failure| {
+    let duplicated_for_import = memory_handle.try_clone().map_err(|duplicate_failure| {
         format!("could not duplicate the pool slot's memory fd for import: {duplicate_failure}")
     })?;
     ConsumerVulkanBuffer::from_opaque_handle_at_stated_memory_type_index(

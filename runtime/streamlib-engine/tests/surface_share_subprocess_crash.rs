@@ -19,9 +19,9 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
-use streamlib_engine::linux_surface_share::{SurfaceShareState, UnixSocketSurfaceService};
+use streamlib_engine::linux_and_windows_surface_share::{SurfaceShareService, SurfaceShareState};
 use streamlib_surface_adapter::testing::{CrashTiming, SubprocessCrashHarness};
-use streamlib_surface_client::{connect_to_surface_share_socket, send_request_with_fds};
+use streamlib_surface_client::{connect_to_surface_share, send_request_with_fds};
 use tempfile::TempDir;
 
 /// Locate the test helper binary built by `cargo test` under `target/<profile>/`.
@@ -85,7 +85,7 @@ fn watchdog_cleans_up_surface_after_subprocess_sigkill() {
 
     let state = SurfaceShareState::new();
     let (_socket_dir, socket_path) = tmp_socket_path("crash");
-    let mut service = UnixSocketSurfaceService::new(state.clone(), socket_path.clone());
+    let mut service = SurfaceShareService::new(state.clone(), socket_path.clone());
     service.start().expect("service start");
     // Give the listener thread a tick to bind before any subprocess connects.
     std::thread::sleep(Duration::from_millis(50));
@@ -166,7 +166,7 @@ fn watchdog_cleans_up_surface_after_subprocess_sigkill() {
 
     // Backing immediately reusable: a fresh check_in under any runtime_id
     // works (no leftover wedge in the service / state).
-    let stream = connect_to_surface_share_socket(&socket_path).expect("post-cleanup connect");
+    let stream = connect_to_surface_share(&socket_path).expect("post-cleanup connect");
     let send_fd = make_memfd_with(b"post-cleanup-fixture");
     let (resp, _) = send_request_with_fds(
         &stream,

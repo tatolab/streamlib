@@ -48,7 +48,7 @@ fn register(
     request: serde_json::Value,
     fds: &[OwnedFd],
 ) -> UnixStream {
-    let publisher = streamlib_surface_client::connect_to_surface_share_socket(&share.socket_path)
+    let publisher = streamlib_surface_client::connect_to_surface_share(&share.socket_path)
         .expect("a publisher connection");
     let raw_fds: Vec<i32> = fds.iter().map(|fd| fd.as_raw_fd()).collect();
     let (response, _no_reply_fds) =

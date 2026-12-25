@@ -50,7 +50,6 @@ impl GpuContext {
     /// [`Self::refill_surface_export_staging`] for a staging a viewer reads,
     /// with the layout the frame's message states read in place of the
     /// registration's when present.
-    #[cfg(target_os = "linux")]
     pub(super) fn refill_a_staging_a_viewer_reads(
         &self,
         staging: &Arc<SurfaceExportStaging>,

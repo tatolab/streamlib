@@ -444,15 +444,6 @@ pub(crate) fn handle_escalate_op(
     }
 }
 
-/// The refusal an op answers with where it is not supported yet.
-#[cfg(target_os = "windows")]
-fn escalate_op_unavailable_on_this_platform(request_id: String, op_name: &str) -> EscalateResponse {
-    EscalateResponse::Err(EscalateResponseErr {
-        request_id,
-        message: format!("{op_name} is not supported on Windows yet"),
-    })
-}
-
 /// The response refusing one escalate request by its frame, carrying `message`
 /// — what a bridge answers a request it will not dispatch.
 pub(crate) fn refusal_of_an_escalate_request(

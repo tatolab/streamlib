@@ -10,7 +10,7 @@ use streamlib::sdk::rhi::PixelFormat;
 use streamlib_consumer_rhi::{ConsumerVulkanBuffer, VulkanLayout};
 use streamlib_surface_client::{
     CheckedOutPixelBuffer, CheckedOutPixelBufferMemory, SURFACE_SHARE_HOLDS_POOL_SLOT_IMPORT_FIELD,
-    SURFACE_SHARE_IMPORT_POOL_SLOT_OP, SurfaceShareCheckOutFds,
+    SURFACE_SHARE_IMPORT_POOL_SLOT_OP, SurfaceShareCheckOutHandles,
     refusal_the_surface_share_service_answered, resource_type_of_a_check_out,
 };
 
@@ -554,12 +554,14 @@ impl HelperProcessGpuExchangeClient {
         // pixel-buffer checkout carries none today. Peeled rather than
         // assumed absent, so a registration that gains them cannot corrupt
         // the plane list.
-        let SurfaceShareCheckOutFds {
-            plane_fds,
-            produce_done_fd,
-            consume_done_fd,
-        } = SurfaceShareCheckOutFds::split_off_the_timeline_fds(surface_id, response, received_fds)
-            .map_err(PyRuntimeError::new_err)?;
+        let SurfaceShareCheckOutHandles {
+            plane_handles: plane_fds,
+            produce_done_handle: produce_done_fd,
+            consume_done_handle: consume_done_fd,
+        } = SurfaceShareCheckOutHandles::split_off_the_timeline_handles(response, received_fds)
+            .map_err(|refusal| {
+                PyRuntimeError::new_err(format!("check_out of {surface_id:?}: {refusal}"))
+            })?;
 
         match resource_type_of_a_check_out(response) {
             "texture" => {
@@ -638,7 +640,7 @@ impl HelperProcessGpuExchangeClient {
                 )
             }
             CheckedOutPixelBufferMemory::OpaqueHandle {
-                memory_fd: opaque_memory_fd,
+                memory_handle: opaque_memory_fd,
                 vk_memory_type_index: stated_memory_type_index,
                 exporting_device_uuid,
             } => {

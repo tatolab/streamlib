@@ -97,7 +97,7 @@ fn register_a_copied_staging(
     }
     let raw_registered_fds: Vec<i32> = registered_fds.iter().map(|fd| fd.as_raw_fd()).collect();
 
-    let publisher = streamlib_surface_client::connect_to_surface_share_socket(&share.socket_path)
+    let publisher = streamlib_surface_client::connect_to_surface_share(&share.socket_path)
         .expect("a publisher connection");
     let (response, _no_reply_fds) = streamlib_surface_client::send_request_with_fds(
         &publisher,
@@ -431,7 +431,7 @@ fn a_tensor_storage_buffers_cuda_import_refuses_on_a_software_device_naming_it()
         .expect("the tensor memory exports");
     let share = SurfaceShareUnderTest::start("tensor-software");
     let tensor_surface_id = "tensor-storage-buffer-under-test";
-    let publisher = streamlib_surface_client::connect_to_surface_share_socket(&share.socket_path)
+    let publisher = streamlib_surface_client::connect_to_surface_share(&share.socket_path)
         .expect("a publisher connection");
     let (response, _no_reply_fds) = streamlib_surface_client::send_request_with_fds(
         &publisher,

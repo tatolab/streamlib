@@ -88,11 +88,12 @@ mod tests {
             runtime_unit_bin.path().join("typescript"),
         )
         .unwrap();
-        std::fs::write(runtime_unit_bin.path().join("typescript/tsc"), "tsc").unwrap();
+        let compiler = streamlib::sdk::node_interpreter::RUNTIME_UNIT_TYPESCRIPT_COMPILER_RELATIVE_TO_THE_BINARY_DIRECTORY;
+        std::fs::write(runtime_unit_bin.path().join(compiler), "tsc").unwrap();
 
         assert_eq!(
-            runtime_unit_executable_beside(&tatolabd, streamlib::sdk::node_interpreter::RUNTIME_UNIT_TYPESCRIPT_COMPILER_RELATIVE_TO_THE_BINARY_DIRECTORY),
-            Ok(runtime_unit_bin.path().join("typescript/tsc"))
+            runtime_unit_executable_beside(&tatolabd, compiler),
+            Ok(runtime_unit_bin.path().join(compiler))
         );
         let refusal = runtime_unit_executable_beside(
             &tatolabd,

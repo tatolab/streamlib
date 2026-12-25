@@ -51,12 +51,14 @@ mod batch_descriptor_sets_tests;
 mod compute_dispatch_batches;
 mod counters_and_diagnostics;
 #[cfg(target_os = "linux")]
-mod dma_buf_opaque_handle_and_host_mapping_acquisition;
+mod dma_buf_and_host_mapping_acquisition;
 mod full_access;
 #[cfg(target_os = "linux")]
-mod full_access_dma_buf_and_opaque_handle_acquisition;
+mod full_access_dma_buf_acquisition;
 #[cfg(target_os = "macos")]
 mod full_access_iosurface_acquisition;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod full_access_opaque_handle_acquisition;
 mod graphics_frames_in_flight_budget;
 #[cfg(target_os = "macos")]
 mod iosurface_acquisition;
@@ -66,6 +68,8 @@ mod kernels;
 mod limited_access;
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) mod one_pass_over_a_surface_test_fixture;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod opaque_handle_acquisition;
 pub(crate) mod pass_declaration;
 mod pass_list_planned;
 mod pass_list_submission;
@@ -86,7 +90,7 @@ mod render_graph_of_the_lowered_passes;
 mod resource_acquisition;
 #[cfg(not(target_os = "macos"))]
 mod surface_check_in_and_out_refused_off_macos;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod surface_export_staging;
 mod surface_store_check_in_and_out;
 #[cfg(all(test, target_os = "linux"))]
@@ -125,9 +129,9 @@ pub(super) use pixel_buffer_pool_slot::{
     PixelBufferPoolKey, PixelBufferPoolSlot, gpu_pool_slot_frame_of_the_pixel_buffer_slot,
     published_pixel_buffer_frame_id,
 };
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) use surface_export_staging::StagingCopyAnswered;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub use surface_export_staging::{
     StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency,
 };
@@ -176,15 +180,8 @@ pub(crate) enum StorageBufferAllocationFlavor {
 
 /// The refusal of a surface-share call made through a GPU context no surface
 /// store is connected to.
-#[cfg(not(windows))]
 const NO_SURFACE_STORE_IS_CONNECTED_TO_THIS_GPU_CONTEXT: &str = "no surface store is connected to this GPU context: a project's view of the engine's GPU \
      context holds one from the project's start until its stop, so start the project first";
-/// The refusal of a surface-share call made through a GPU context: Windows
-/// connects a surface store to none.
-#[cfg(windows)]
-const NO_SURFACE_STORE_IS_CONNECTED_TO_THIS_GPU_CONTEXT: &str =
-    "sharing a GPU frame with another process is not supported on Windows yet";
-
 /// The timeline, and the value on it, that a batch a test holds back waits on before the GPU
 /// runs it.
 #[cfg(test)]
@@ -261,7 +258,7 @@ pub struct GpuContext {
     /// consumer and a CPU consumer at once, as two allocations — and
     /// because eviction takes the surface's whole inner map at once.
     /// Dropped with the context; evicted by `unregister_texture`.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) surface_export_stagings: Arc<
         parking_lot::Mutex<
             HashMap<
@@ -476,7 +473,7 @@ impl GpuContext {
             ),
             blitter,
             texture_cache: Arc::new(Mutex::new(HashMap::new())),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             surface_export_stagings: Arc::new(parking_lot::Mutex::new(HashMap::new())),
             buffer_texture_cache,
             buffer_registrations: Arc::new(Mutex::new(HashMap::new())),

@@ -89,7 +89,7 @@ impl GpuDevice {
     /// Create an OPAQUE_FD-exportable texture a foreign process can import
     /// whole — see [`crate::vulkan::rhi::HostVulkanTexture::new_exported_as_an_opaque_handle`]
     /// for the usage it carries and the formats it takes.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn create_texture_exported_as_an_opaque_handle(
         &self,
         desc: &TextureDescriptor,

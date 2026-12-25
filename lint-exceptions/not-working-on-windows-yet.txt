@@ -8,12 +8,11 @@ streamlib-adapter-cuda compiles-with-parts-left-out everything but its DLPack mo
 streamlib-adapter-opengl compiles-with-parts-left-out the whole adapter
 streamlib-adapter-skia compiles-with-parts-left-out the whole adapter
 streamlib-adapter-vulkan compiles-with-parts-left-out the whole adapter
-streamlib-engine compiles-with-parts-left-out it refuses sound and camera devices, shared native services and sharing GPU memory between processes
+streamlib-engine compiles-with-parts-left-out it refuses sound and camera devices, and shared native services
 streamlib-gpu-frame-import-client compiles-with-parts-left-out importing another process's GPU frames
 streamlib-owned-device-video-codec-nodes compiles-with-parts-left-out video encode and decode
 streamlib-python-wheel compiles-with-parts-left-out it refuses GPU frames and kernels
 streamlib-surface-adapter compiles-with-parts-left-out the check that a crashed helper gives its surfaces back
-streamlib-surface-client compiles-with-parts-left-out passing GPU surfaces between processes
 streamlib-vulkan-video compiles-with-parts-left-out video encode and decode
 tatolab-cli tests-do-not-compile its tests stand in for a runtime with a Unix socket
 tatolab-video-codec-host compiles-with-parts-left-out it refuses to start

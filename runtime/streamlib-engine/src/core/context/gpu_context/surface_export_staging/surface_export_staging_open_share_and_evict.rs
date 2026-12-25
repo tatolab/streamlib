@@ -126,11 +126,11 @@ impl GpuContext {
                     self.acquire_a_display_importable_staging_image(surface_id, &shape)?,
                 )
             }
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(target_os = "windows")]
             SurfaceExportStagingResidency::DisplayImportable => {
                 return Err(Error::NotSupported(format!(
-                    "surface {surface_id}: a display's staging is a DMA-BUF image, which only \
-                     Linux allocates; an IOSurface frame crosses to a display as it is"
+                    "surface {surface_id}: a display imports no frame on Windows; read it into \
+                     CPU memory instead"
                 )));
             }
         };
@@ -162,7 +162,6 @@ impl GpuContext {
             pixel_extent: shape.pixel_extent,
             backing_kind_at_mint: shape.backing_kind_at_mint,
             frame_last_read_into_this_staging: Mutex::new(None),
-            #[cfg(target_os = "linux")]
             surface_share_registration_id: Mutex::new(None),
         });
         // Double-check under the insert lock: a concurrent asker for the
@@ -232,7 +231,6 @@ impl GpuContext {
     ///
     /// `layout_the_producer_left_the_frame_in` is the layout the frame's
     /// message states, read in place of the registration's when present.
-    #[cfg(target_os = "linux")]
     pub(crate) fn surface_share_id_a_viewer_reads_the_frame_through(
         &self,
         frame_id: &str,
@@ -242,6 +240,7 @@ impl GpuContext {
         self.refuse_a_retired_frame_id(frame_id)?;
         let residency = match read_by {
             streamlib_surface_client::ViewedFrameReadBy::DisplayImport => {
+                #[cfg(target_os = "linux")]
                 if let ResolvedSurfaceBacking::RegisteredTexture(registration) =
                     self.resolve_device_export_source(frame_id)?
                     && registration
@@ -287,7 +286,6 @@ impl GpuContext {
     ///
     /// Registers at most once per staging; later calls answer with the
     /// same id.
-    #[cfg(target_os = "linux")]
     pub fn share_surface_export_staging(&self, staging: &SurfaceExportStaging) -> Result<String> {
         let mut registration_id = staging.surface_share_registration_id.lock();
         if let Some(already_registered) = registration_id.as_ref() {

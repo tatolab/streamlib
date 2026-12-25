@@ -751,7 +751,7 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
 
     /// The engine's answer for a slot already in memory the viewer reads.
     struct TheFramesOwnPoolSlot;
-    impl crate::linux::surface_share::EngineGpuOfTheSurfaces for TheFramesOwnPoolSlot {
+    impl crate::linux_and_windows_surface_share::EngineGpuOfTheSurfaces for TheFramesOwnPoolSlot {
         fn wait_for_every_write_submitted_to_the_surface(
             &self,
             _surface_id: &str,
@@ -800,7 +800,7 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
         .expect("Linux hands every viewer the surface-sharing socket");
     assert_eq!(
         std::path::Path::new(&surface_share_address),
-        camera._runner.surface_socket_path()
+        camera._runner.surface_share_service_path()
     );
     let mut reader = OutputPortViewerReader::subscribe(
         &hand_off.iceoryx2_domain_root,

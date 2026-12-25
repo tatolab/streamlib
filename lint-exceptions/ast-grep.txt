@@ -212,10 +212,9 @@
 1 no-inline-test-module runtime/streamlib-engine/src/linux/pipewire_runtime_library.rs
 1 no-inline-test-module runtime/streamlib-engine/src/linux/pipewire_video_source.rs
 1 no-inline-test-module runtime/streamlib-engine/src/linux/rtkit.rs
-1 no-inline-test-module runtime/streamlib-engine/src/linux/surface_share/gpu_pool_claimant_process.rs
-1 no-inline-test-module runtime/streamlib-engine/src/linux/surface_share/surface_share_sockets_left_by_dead_runtimes.rs
 1 no-inline-test-module runtime/streamlib-engine/src/linux/system_memory_available_from_proc_meminfo.rs
 1 no-inline-test-module runtime/streamlib-engine/src/linux/v4l2_color.rs
+1 no-inline-test-module runtime/streamlib-engine/src/linux_and_windows_surface_share/surface_share_sockets_left_by_dead_runtimes.rs
 1 no-inline-test-module runtime/streamlib-engine/src/vulkan/rhi/command_recording_and_sync/vulkan_command_queue.rs
 1 no-inline-test-module runtime/streamlib-engine/src/vulkan/rhi/command_recording_and_sync/vulkan_pipeline_flags.rs
 1 no-inline-test-module runtime/streamlib-engine/src/vulkan/rhi/command_recording_and_sync/vulkan_queue_submission_completion.rs
@@ -269,7 +268,6 @@
 1 no-inline-test-module runtime/streamlib-slang-shader-compiler/src/slang_compiler_abi.rs
 1 no-inline-test-module runtime/streamlib-surface-client/src/gpu_pool_claim_table_hand_over.rs
 1 no-inline-test-module runtime/streamlib-surface-client/src/linux.rs
-1 no-inline-test-module runtime/streamlib-surface-client/src/linux_surface_check_out.rs
 1 no-inline-test-module runtime/streamlib-surface-client/src/metal_shared_event_mach_port.rs
 1 no-inline-test-module runtime/streamlib-surface-client/src/published_frame_id_grammar.rs
 1 no-inline-test-module runtime/streamlib-surface-client/src/viewed_frame.rs

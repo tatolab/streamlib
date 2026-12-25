@@ -636,6 +636,11 @@ jobs:
       - name: Each export of a GPU object hands out a handle of its own
         run: cargo test --locked -p streamlib-consumer-rhi --lib -- opaque_handle
 
+      - name: Processes hand each other handles over the surface-share pipe
+        run: |
+          cargo test --locked -p streamlib-surface-client
+          cargo test --locked -p streamlib-engine --lib -- linux_and_windows_surface_share
+
       # The runner has no Vulkan driver, which the skipped tests need.
       - name: Node processes start, answer over pipes, wake on messages and end with the runtime
         run: |

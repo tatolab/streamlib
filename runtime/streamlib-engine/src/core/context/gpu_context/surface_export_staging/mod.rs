@@ -303,7 +303,6 @@ pub struct SurfaceExportStaging {
     /// handle and the timeline handle, so repeating it per frame would leak a pair per
     /// frame; holding the id here makes the publish once-per-staging and
     /// still lets a failed attempt be retried.
-    #[cfg(target_os = "linux")]
     surface_share_registration_id: Mutex<Option<String>>,
 }
 

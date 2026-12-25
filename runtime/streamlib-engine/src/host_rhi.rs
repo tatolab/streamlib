@@ -206,7 +206,7 @@ pub trait HostSurfaceStoreExt {
     /// by the producer, `consume_done` signaled by the consumer).
     /// See the single-writer-per-edge timeline rule for
     /// the contract.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn register_texture(
         &self,
         surface_id: &str,
@@ -218,7 +218,7 @@ pub trait HostSurfaceStoreExt {
 
     /// Register a pixel buffer with the single-writer-per-edge
     /// timeline pair (host-side adapter `install_setup_hook` path).
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn register_pixel_buffer_with_timeline(
         &self,
         surface_id: &str,
@@ -293,7 +293,7 @@ impl HostSurfaceStoreExt for crate::core::context::SurfaceStore {
         self.host_register_storage_buffer(surface_id, buffer, tensor_layout)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn register_texture(
         &self,
         surface_id: &str,
@@ -311,7 +311,7 @@ impl HostSurfaceStoreExt for crate::core::context::SurfaceStore {
         )
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn register_pixel_buffer_with_timeline(
         &self,
         surface_id: &str,

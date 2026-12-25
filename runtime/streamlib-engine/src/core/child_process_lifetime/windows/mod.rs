@@ -50,7 +50,8 @@ pub fn detach_child_from_the_terminal_and_bind_its_lifetime_to_ours(command: &mu
 /// only the standard streams it gives a child inheritable.
 pub fn give_the_child_no_descriptor_beyond_stdio(_command: &mut Command) {}
 
-fn open_the_process(
+/// Open process `process_id`, whose id no other process gets while the handle is open.
+pub(crate) fn open_the_process(
     process_id: u32,
     access: PROCESS_ACCESS_RIGHTS,
 ) -> std::io::Result<OwnedHandle> {
@@ -82,10 +83,17 @@ pub fn a_child_process_is_writing_its_core_dump(_process_id: u32) -> bool {
     false
 }
 
-/// When the system started process `process_id`, in hundreds of nanoseconds
-/// since 1601: a reused process id names a process with another start time.
+/// When the system started process `process_id`: a reused process id names a
+/// process with another start time.
 pub(crate) fn the_start_time_of_the_process(process_id: u32) -> Option<String> {
     let process = open_the_process(process_id, PROCESS_QUERY_LIMITED_INFORMATION).ok()?;
+    let started = the_start_time_of_the_opened_process(&process).ok()?;
+    Some(started.to_string())
+}
+
+/// When the system started a process opened with `PROCESS_QUERY_LIMITED_INFORMATION`, in
+/// hundreds of nanoseconds since 1601.
+pub(crate) fn the_start_time_of_the_opened_process(process: &OwnedHandle) -> std::io::Result<u64> {
     let mut started = FILETIME::default();
     let (mut exited, mut in_the_kernel, mut in_user_code) = (
         FILETIME::default(),
@@ -102,9 +110,10 @@ pub(crate) fn the_start_time_of_the_process(process_id: u32) -> Option<String> {
             &mut in_user_code,
         )
     };
-    (read != 0).then(|| {
-        ((u64::from(started.dwHighDateTime) << 32) | u64::from(started.dwLowDateTime)).to_string()
-    })
+    if read == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok((u64::from(started.dwHighDateTime) << 32) | u64::from(started.dwLowDateTime))
 }
 
 /// The executable process `process_id` runs, canonical.
@@ -142,12 +151,19 @@ pub(crate) fn signal_the_process(process_id: u32, signal: SignalToAChildProcess)
     match signal {
         SignalToAChildProcess::Interrupt | SignalToAChildProcess::Terminate => {}
         SignalToAChildProcess::Kill => {
-            if let Ok(process) = open_the_process(process_id, PROCESS_TERMINATE) {
-                // SAFETY: the handle is open, with `PROCESS_TERMINATE`.
-                unsafe { TerminateProcess(process.as_raw_handle(), EXIT_CODE_OF_A_KILLED_PROCESS) };
-            }
+            let _ = open_the_process(process_id, PROCESS_TERMINATE)
+                .and_then(|process| end_the_opened_process(&process));
         }
     }
+}
+
+/// End a process opened with `PROCESS_TERMINATE`.
+pub(crate) fn end_the_opened_process(process: &OwnedHandle) -> std::io::Result<()> {
+    // SAFETY: the handle is open for the duration, with `PROCESS_TERMINATE`.
+    if unsafe { TerminateProcess(process.as_raw_handle(), EXIT_CODE_OF_A_KILLED_PROCESS) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// Kill the child that leads the group and every process it started, on

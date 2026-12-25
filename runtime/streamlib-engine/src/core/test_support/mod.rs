@@ -538,8 +538,8 @@ pub(crate) use crate::core::runtime::a_temporary_directory_for_a_test::{
 /// store, so what the engine registers reaches a real service.
 #[cfg(target_os = "linux")]
 pub(crate) struct LiveSurfaceShareServiceForATest {
-    pub(crate) state: crate::linux::surface_share::SurfaceShareState,
-    service: crate::linux::surface_share::UnixSocketSurfaceService,
+    pub(crate) state: crate::linux_and_windows_surface_share::SurfaceShareState,
+    service: crate::linux_and_windows_surface_share::SurfaceShareService,
     socket_path: std::path::PathBuf,
     _socket_dir: tempfile::TempDir,
 }
@@ -551,13 +551,13 @@ impl LiveSurfaceShareServiceForATest {
         use std::sync::Arc;
 
         use crate::core::context::SurfaceStore;
-        use crate::linux::surface_share::{SurfaceShareState, UnixSocketSurfaceService};
+        use crate::linux_and_windows_surface_share::{SurfaceShareService, SurfaceShareState};
 
         let socket_dir =
             a_temporary_directory_at_owner_only_mode().expect("temp dir for the test socket");
         let socket_path = socket_dir.path().join("surface-share.sock");
         let state = SurfaceShareState::new();
-        let mut service = UnixSocketSurfaceService::new(state.clone(), socket_path.clone());
+        let mut service = SurfaceShareService::new(state.clone(), socket_path.clone());
         service.start().expect("service start");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         while !socket_path.exists() && std::time::Instant::now() < deadline {

@@ -6,6 +6,8 @@
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod linux_and_windows;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(test)]
@@ -16,17 +18,15 @@ mod windows;
 use std::sync::Arc;
 
 #[cfg(target_os = "linux")]
-use linux::allocate_registered_texture_for_helper;
-#[cfg(target_os = "linux")]
 pub(super) use linux::handle_acquire_image;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use linux_and_windows::allocate_registered_texture_for_helper;
 #[cfg(all(test, target_os = "linux"))]
-pub(super) use linux::with_the_device_exporting_nothing;
+pub(super) use linux_and_windows::with_the_device_exporting_nothing;
 #[cfg(target_os = "macos")]
 use macos::allocate_registered_texture_for_helper;
 #[cfg(target_os = "macos")]
 pub(super) use macos::handle_acquire_image;
-#[cfg(target_os = "windows")]
-use windows::allocate_registered_texture_for_helper;
 #[cfg(target_os = "windows")]
 pub(super) use windows::handle_acquire_image;
 
@@ -376,8 +376,10 @@ fn allocate_registered_storage_buffer_for_helper(
         tensor_layout,
         crate::core::context::StorageBufferAllocationFlavor::CrossesToAHelperProcess,
     )?;
-    #[cfg(target_os = "linux")]
-    linux::give_a_tensor_its_completion_timeline_where_the_device_exports_one(full, &buffer)?;
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    linux_and_windows::give_a_tensor_its_completion_timeline_where_the_device_exports_one(
+        full, &buffer,
+    )?;
     let handle_id = uuid::Uuid::new_v4().to_string();
     if let Some(store) = full.surface_store() {
         store.register_storage_buffer(&handle_id, &buffer, tensor_layout)?;
@@ -580,7 +582,7 @@ pub(super) fn assign_buffer_handle_id(
     published_frame_id: &crate::core::rhi::PublishedPixelBufferFrameId,
     buffer: &PixelBuffer,
 ) -> crate::core::error::Result<String> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     {
         if let Some(store) = full.surface_store() {
             return store.check_in(buffer);

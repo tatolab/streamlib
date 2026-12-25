@@ -19,7 +19,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use streamlib::sdk::context::SurfaceCheckOutLeaseRegistry;
 #[cfg(target_os = "linux")]
-use streamlib::sdk::engine::linux_surface_share::{SurfaceShareState, UnixSocketSurfaceService};
+use streamlib::sdk::engine::linux_and_windows_surface_share::{
+    SurfaceShareService, SurfaceShareState,
+};
 #[cfg(target_os = "linux")]
 use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 
@@ -27,7 +29,7 @@ use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_onl
 /// slot may be rehanded.
 #[cfg(target_os = "linux")]
 pub(crate) struct SurfaceShareUnderTest {
-    _service: UnixSocketSurfaceService,
+    _service: SurfaceShareService,
     pub(crate) socket_path: PathBuf,
     check_out_leases: Arc<SurfaceCheckOutLeaseRegistry>,
     socket_directory: PathBuf,
@@ -60,7 +62,7 @@ impl SurfaceShareUnderTest {
 
         let state = SurfaceShareState::new();
         let check_out_leases = Arc::clone(state.check_out_leases());
-        let mut service = UnixSocketSurfaceService::new(state, socket_path.clone());
+        let mut service = SurfaceShareService::new(state, socket_path.clone());
         service.start().expect("the surface-share service starts");
         std::thread::sleep(std::time::Duration::from_millis(50));
 
@@ -115,9 +117,8 @@ impl SurfaceShareUnderTest {
         backing.set_len(4096).expect("size the backing memfd");
         let backing_fd = backing.into_raw_fd();
 
-        let publisher =
-            streamlib_surface_client::connect_to_surface_share_socket(&self.socket_path)
-                .expect("a publisher connection");
+        let publisher = streamlib_surface_client::connect_to_surface_share(&self.socket_path)
+            .expect("a publisher connection");
         let (response, _no_reply_fds) = streamlib_surface_client::send_request_with_fds(
             &publisher,
             &serde_json::json!({
@@ -167,9 +168,8 @@ impl SurfaceShareUnderTest {
             backing.set_len(4096).expect("size the backing memfd");
             let backing_fd = backing.into_raw_fd();
 
-            let publisher =
-                streamlib_surface_client::connect_to_surface_share_socket(&self.socket_path)
-                    .expect("a publisher connection");
+            let publisher = streamlib_surface_client::connect_to_surface_share(&self.socket_path)
+                .expect("a publisher connection");
             let (response, _no_reply_fds) = streamlib_surface_client::send_request_with_fds(
                 &publisher,
                 &serde_json::json!({

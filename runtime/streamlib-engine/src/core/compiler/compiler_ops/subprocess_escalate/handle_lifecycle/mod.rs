@@ -84,9 +84,9 @@ pub(crate) enum RegisteredHandle {
     )]
     Texture {
         texture: PooledTextureHandle,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         produce_done: Option<Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>>,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         consume_done: Option<Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>>,
         #[cfg(target_os = "macos")]
         timeline_pair: Option<Arc<crate::apple::surface_share::CrossProcessTimelinePair>>,
@@ -123,9 +123,9 @@ impl RegisteredHandle {
     pub(crate) fn texture_no_other_process_reads(texture: PooledTextureHandle) -> Self {
         Self::Texture {
             texture,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             produce_done: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             consume_done: None,
             #[cfg(target_os = "macos")]
             timeline_pair: None,
@@ -740,7 +740,7 @@ fn release_a_compute_kernel_registration_the_helper_holds(
 ///
 /// A structure the caller built and then let go of is the only escalate-minted
 /// resource whose device memory is proportional to what the caller supplied, so
-/// it is the one a long-running helper must be able to hand back. Off Linux
+/// it is the one a long-running helper must be able to hand back. On macOS
 /// nothing can have built one, so nothing can be released.
 ///
 /// Released outside an escalate, whose device-idle wait would hold every queue
@@ -750,13 +750,13 @@ pub(super) fn release_acceleration_structure(
     sandbox: &GpuContextLimitedAccess,
     handle_id: &str,
 ) -> bool {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     {
         sandbox
             .host_inner()
             .release_acceleration_structure(handle_id)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
     {
         let _ = (sandbox, handle_id);
         false

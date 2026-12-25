@@ -108,7 +108,7 @@ impl<PoolSlotImport: Clone + Send + Sync + 'static>
             &stream,
             request,
             outbound_fds,
-            streamlib_surface_client::MAX_SCM_RIGHTS_FDS,
+            streamlib_surface_client::MAX_SURFACE_SHARE_HANDLES,
         ) {
             Ok(answered) => answered,
             Err(io_failure) if io_failure.kind() == std::io::ErrorKind::UnexpectedEof => {
@@ -164,16 +164,15 @@ impl<PoolSlotImport: Clone + Send + Sync + 'static>
                  keeping the frames claimed on them held, until this importer stops"
             ));
         }
-        let opened_project = streamlib_surface_client::connect_to_surface_share_socket(
-            &self.surface_share_socket_path,
-        )
-        .map_err(|connect_failure| {
-            format!(
-                "could not reach the surface-share socket at {}: {connect_failure}. The \
+        let opened_project =
+            streamlib_surface_client::connect_to_surface_share(&self.surface_share_socket_path)
+                .map_err(|connect_failure| {
+                    format!(
+                        "could not reach the surface-share socket at {}: {connect_failure}. The \
                          runtime owns that socket; if it is gone, so is the runtime",
-                self.surface_share_socket_path.display(),
-            )
-        })?;
+                        self.surface_share_socket_path.display(),
+                    )
+                })?;
         opened_project
             .set_read_timeout(Some(SURFACE_SHARE_RESPONSE_TIMEOUT))
             .and_then(|()| opened_project.set_write_timeout(Some(SURFACE_SHARE_RESPONSE_TIMEOUT)))

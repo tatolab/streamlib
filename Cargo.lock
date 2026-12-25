@@ -5962,7 +5962,9 @@ dependencies = [
  "objc2-foundation",
  "objc2-metal",
  "serde_json",
+ "streamlib-runtime-client-contract",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

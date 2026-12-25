@@ -324,7 +324,7 @@ fn an_unloaded_projects_surface_registrations_go_and_the_others_stay() {
     let staying_projects_owner_key = staying.loaded_project_identity().to_string();
     let the_engines_owner_key = runner.runtime_id().to_string();
     let connection =
-        streamlib_surface_client::connect_to_surface_share_socket(runner.surface_socket_path())
+        streamlib_surface_client::connect_to_surface_share(runner.surface_share_service_path())
             .expect("the engine's surface-sharing service accepts a connection");
     for owner_key in [
         &unloaded_projects_owner_key,
