@@ -117,14 +117,13 @@ from .scene_render_materialx import MaterialXMaterials
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_FORMAT, SHADOW_ATLAS_SAMPLER, Shadows
 from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_timings import RECORD_EACH_FRAME_DESCRIPTION, EachFrameRecorded, time_the_frame_is_for, timed
-from .scene_render_shaders import SCENE_RENDER_COLOR_FRAGMENT_SLANG
+from .scene_render_own_shadows import ColorKernel
 from .scene_render_shaders import SCENE_RENDER_PICK_FRAGMENT_SLANG, SCENE_RENDER_PUSH_CONSTANT_SIZE, SCENE_RENDER_VERTEX_SLANG
 from .scene_render_shadow_shaders import SCENE_RENDER_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
 from .scene_render_card_images import CameraCardImages, CardImages, card_slots_of, cards_not_drawn
 from .scene_render_instances import CopiesDrawn
 from .scene_render_push_constants import push_constants
 from .scene_render_targets import (
-    COLOR_BLEND,
     DEPTH_ATTACHMENT_FORMAT,
     DEPTH_ATTACHMENT_USAGE,
     DEPTH_DRAWN_USAGE,
@@ -227,6 +226,17 @@ def SceneRender(
             Label("Shadows"),
         ]
     ] = Input(True),
+    shadow_shader: Input[
+        Annotated[
+            str,
+            Description(
+                "A Slang file of the project that reads the lights' shadows in place of the built-in "
+                "shader, by its path inside the project, as `shaders/shadow.slang`; empty for the "
+                "built-in one."
+            ),
+            Label("Shadow shader"),
+        ]
+    ] = Input(""),
     anti_aliasing: Input[
         Annotated[
             bool, FinishOff(False),
@@ -440,18 +450,12 @@ def SceneRender(
         "cull_mode": "none",
         "samplers": IMAGE_SAMPLERS,
     }
-    color_kernel = ctx.gpu_full_access.create_graphics_kernel(
-        color_attachment_formats=[HDR_COLOR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT, VIDEO_LIGHT_FORMAT],
-        fragment_source=SCENE_RENDER_COLOR_FRAGMENT_SLANG,
-        color_blend=COLOR_BLEND,
-        label="scene-render-color",
-        **{
+    color_kernel = ColorKernel(
+        ctx.gpu_full_access,
+        ctx.project_directory,
+        {
             **kernel_arguments,
-            "samplers": {
-                **kernel_arguments["samplers"],
-                SPECULAR_BINDING: TRILINEAR,
-                SHADOW_ATLAS_BINDING: SHADOW_ATLAS_SAMPLER,
-            },
+            "samplers": {**IMAGE_SAMPLERS, SPECULAR_BINDING: TRILINEAR, SHADOW_ATLAS_BINDING: SHADOW_ATLAS_SAMPLER},
         },
     )
     depth_kernel = ctx.gpu_full_access.create_graphics_kernel(
@@ -539,7 +543,7 @@ def SceneRender(
     # The stage camera's frame, declared once as a frame program and run each frame from what
     # that frame changes, which exports its pictures through the rings.
     frame_program = SceneFrameProgram("scene render")
-    frame_kernels = FrameKernels(color_kernel, depth_kernel, tone_map_kernel, scene_linear_kernel)
+    frame_kernels = FrameKernels(None, depth_kernel, tone_map_kernel, scene_linear_kernel)
     frame_parts = FrameParts(
         scene_shadows, card_shadows, scene_motion, occlusion, scene_reflections, finish, wrap, materialx, instanced_copies, cards_through_the_view,
         environment_light, frame_targets, ProgramExport(render_ring), ProgramExport(scene_linear_ring),
@@ -781,7 +785,7 @@ def SceneRender(
         shadows, the area lights' table, and the ambient occlusion and reflections
         `occluded_and_reflected_by` holds bound beside `draw_arguments`."""
         return scene_color_pass(
-            color_kernel, targets, extent, constants, draw_arguments, {**lit_by, **occluded_and_reflected_by}
+            frame_kernels.color, targets, extent, constants, draw_arguments, {**lit_by, **occluded_and_reflected_by}
         )
 
     def report(ctx: RuntimeContextLimitedAccess, contents: "list[dict[str, Any]] | None") -> None:
@@ -872,6 +876,7 @@ def SceneRender(
         gpu = ctx.gpu_limited_access
         bloom_held = bloom_held or bloom.get()
         occlusion.own_shader.take_up(gpu, ambient_occlusion_shader.get())
+        frame_kernels.color = color_kernel.take_up(gpu, shadow_shader.get(), materialx.own_shadows)
         # The parts drawn this frame: each turned on, the frame program holding what it draws
         # into while it is; one turned off is let go of with the declaration that leaves it out.
         wanted = {THE_FRAME}

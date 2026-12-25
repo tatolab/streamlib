@@ -43,8 +43,13 @@ class OwnShaderPart:
     def fragment_of(self, text: str, file_name: str) -> str:
         """The whole fragment stage around `text`, an error in which names its own line of
         `file_name`."""
-        shown_as = re.sub(r'["\\\r\n]', "_", file_name)
-        return f'{self.slang_before}\n#line 1 "{shown_as}"\n{text}\n#line 1 "Scene Render"\n{self.slang_after}'
+        return f"{self.slang_before}{numbered(text, file_name)}{self.slang_after}"
+
+
+def numbered(text: str, file_name: str) -> str:
+    """`text` as it stands in a larger shader, an error in it naming its own line of `file_name`."""
+    shown_as = re.sub(r'["\\\r\n]', "_", file_name)
+    return f'\n#line 1 "{shown_as}"\n{text}\n#line 1 "Scene Render"\n'
 
 
 def shader_file(name: str, project_directory: str) -> Path:
@@ -71,6 +76,8 @@ class OwnShader:
         self._project_directory = project_directory
         #: The kernel to draw with, or `None` while the built-in shader draws.
         self.kernel: Any = None
+        #: The project's text `kernel` was built from, as `numbered` hands it back.
+        self.drawn_text: "str | None" = None
         self._name = ""
         self._looked_at = 0.0
         # The file's change time and size when it was last read, and what it held.
@@ -87,7 +94,7 @@ class OwnShader:
         now = time.monotonic()
         if name != self._name:
             self._name, self._changed_at, self._text = name, None, None
-            self.kernel = self._building = self._said = None
+            self.kernel = self.drawn_text = self._building = self._said = None
         elif now - self._looked_at < LOOKED_AT_EVERY_SECONDS:
             self._land()
             return
@@ -136,10 +143,11 @@ class OwnShader:
                 self._drawn_built_in(f"{self._name} reads {', '.join(not_handed)}, which Scene Render does not hand it")
                 return
             self.kernel, self._building, self._said = built, None, None
+            self.drawn_text = None if self._text is None else numbered(self._text, self._name)
             log.info(f"Scene Render draws its {self._part.called} with {self._name}")
 
     def _drawn_built_in(self, why: str) -> None:
-        self.kernel = self._building = None
+        self.kernel = self.drawn_text = self._building = None
         if why != self._said:
             self._said = why
             log.warning(f"Scene Render draws its built-in {self._part.called}: {why}")
