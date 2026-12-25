@@ -497,6 +497,12 @@ class SceneRenderBindings:
     brightest: float
 
 
+def _names(source: str, name: str) -> bool:
+    """Whether `source` names `name`, as a word of its own. The pattern is tried only where the
+    text holds it at all: it takes over a millisecond of a frame to find nothing."""
+    return name in source and re.search(rf"\b{name}\b", source) is not None
+
+
 def scene_render_fragment(
     shader: GeneratedMaterialShader,
     image_of_texture: "Mapping[str, int | str]",
@@ -557,9 +563,9 @@ def scene_render_fragment(
         "            if (all(lightShader.intensity <= 0.0)) continue;",
         source,
     )
-    if re.search(r"\bu_lightData\b", source):
+    if _names(source, "u_lightData"):
         raise MaterialXShaderNotGenerated("the generated shader reads its lights otherwise than Scene Render expects")
-    left = [name for name in ENVIRONMENT_TEXTURES if re.search(rf"\b{name}\b", source)]
+    left = [name for name in ENVIRONMENT_TEXTURES if _names(source, name)]
     if left:
         raise MaterialXShaderNotGenerated(f"the generated shader still reads {left} somewhere Scene Render does not bind")
     source = source.replace(
