@@ -13,6 +13,8 @@ mod unix;
 #[cfg(windows)]
 mod windows;
 
+use vulkanalia::vk;
+
 #[cfg(unix)]
 use unix as of_this_platform;
 #[cfg(windows)]
@@ -24,3 +26,12 @@ pub use of_this_platform::{
     allocate_memory_importing_an_opaque_handle, export_an_opaque_handle_to_a_semaphore,
     export_an_opaque_handle_to_memory, import_an_opaque_handle_into_a_semaphore,
 };
+
+/// The usage of every buffer whose memory crosses behind an opaque handle: Vulkan binds the memory
+/// only to a buffer made with the usage of the one it was exported from.
+pub const OPAQUE_HANDLE_BUFFER_USAGE: vk::BufferUsageFlags =
+    vk::BufferUsageFlags::from_bits_truncate(
+        vk::BufferUsageFlags::TRANSFER_SRC.bits()
+            | vk::BufferUsageFlags::TRANSFER_DST.bits()
+            | vk::BufferUsageFlags::STORAGE_BUFFER.bits(),
+    );

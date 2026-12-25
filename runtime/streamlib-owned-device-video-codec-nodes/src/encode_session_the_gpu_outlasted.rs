@@ -5,11 +5,11 @@
 //! process's reaper of stalled teardowns until the GPU is done with them.
 
 use std::collections::HashMap;
-use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::Duration;
 
 use streamlib_consumer_rhi::{ConsumerVulkanBuffer, OwnedVulkanVideoCodecDevice};
+use streamlib_surface_client::SurfaceShareConnection;
 use streamlib_vulkan_video::{RgbaPixelBufferVideoEncoder, TeardownTheGpuOutlasted, VideoResult};
 
 use crate::texture_imported_onto_the_encode_device::TexturesImportedOntoTheEncodeDevice;
@@ -29,7 +29,7 @@ pub(crate) struct EncodeSessionTheGpuOutlasted {
     pub(crate) frames_on_the_gpu: VideoFramesOnTheGpu,
     pub(crate) _imported_pixel_buffers: HashMap<String, Arc<ConsumerVulkanBuffer>>,
     pub(crate) _imported_textures: TexturesImportedOntoTheEncodeDevice,
-    pub(crate) surface_share_connection: Arc<UnixStream>,
+    pub(crate) surface_share_connection: Arc<SurfaceShareConnection>,
     pub(crate) _device: Arc<OwnedVulkanVideoCodecDevice>,
 }
 

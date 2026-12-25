@@ -7,8 +7,8 @@
 )]
 
 //! Compiles the codec's compute shaders to SPIR-V through the Slang compiler
-//! the workspace stages into `OUT_DIR` for `include_bytes!`, on Linux, the one
-//! target Vulkan Video builds for.
+//! the workspace stages into `OUT_DIR` for `include_bytes!`, on Linux and
+//! Windows, the targets Vulkan Video builds for.
 
 use std::path::{Path, PathBuf};
 
@@ -19,7 +19,7 @@ use streamlib_slang_shader_compiler::{
 
 fn main() {
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").expect("cargo sets CARGO_CFG_TARGET_OS");
-    if target_os != "linux" {
+    if !matches!(target_os.as_str(), "linux" | "windows") {
         return;
     }
     let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

@@ -202,7 +202,7 @@ fn first_main10_picture_decoded_by_the_nodes_session(
                 group_start: (index == 0).then_some(VideoDecodeGroupStart::EnteringTheProject),
             })
             .expect("the Main10 access unit decodes");
-        let mut dma_bufs = sent.picture_buffer_dma_bufs.into_iter();
+        let mut dma_bufs = sent.picture_buffer_handles.into_iter();
         for picture in &sent.decoded.pictures {
             if picture.picture_buffer_is_sent_with_it {
                 dma_bufs_sent.insert(

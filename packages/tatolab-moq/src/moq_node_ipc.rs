@@ -246,6 +246,7 @@ impl MoqNodeIpc {
     ) -> Result<Self> {
         set_log_level(LogLevel::Error);
         let config = moq_module_iceoryx2_config(domain_root)?;
+        let _dead_node_cleanup_lock = wait_for_the_dead_node_cleanup_lock(&config)?;
         let node = NodeBuilder::new()
             .config(&config)
             .create::<ipc_threadsafe::Service>()
@@ -271,6 +272,7 @@ impl MoqNodeIpc {
         subscriber_buffer_samples: usize,
         history_samples: usize,
     ) -> Result<PublishSubscribePortFactory<ipc_threadsafe::Service, [u8], H>> {
+        let _dead_node_cleanup_lock = wait_for_the_dead_node_cleanup_lock(self.node.config())?;
         self.node
             .service_builder(&Self::service_name(name)?)
             .publish_subscribe::<[u8]>()
@@ -291,6 +293,7 @@ impl MoqNodeIpc {
         &self,
         name: &str,
     ) -> Result<EventServicePortFactory<ipc_threadsafe::Service>> {
+        let _dead_node_cleanup_lock = wait_for_the_dead_node_cleanup_lock(self.node.config())?;
         self.node
             .service_builder(&Self::service_name(name)?)
             .event()
@@ -519,6 +522,7 @@ fn moq_module_iceoryx2_config(domain_root: &Path) -> Result<Config> {
     }
     let mut config = Config::default();
     config.global.service.cleanup_dead_nodes_on_open = true;
+    config.global.node.cleanup_dead_nodes_on_destruction = !cfg!(windows);
     config.global.set_root_path(
         &iceoryx2::prelude::Path::new(root_bytes).map_err(|refusal| MoqModuleError::Ipc {
             what: format!(
@@ -532,6 +536,45 @@ fn moq_module_iceoryx2_config(domain_root: &Path) -> Result<Config> {
             what: format!("the iceoryx2 prefix {prefix} is not a file name: {refusal:?}"),
         })?;
     Ok(config)
+}
+
+/// Held while this process alone may ask about dead nodes of the module's domain.
+#[must_use = "another process may clean up in the domain once this is dropped"]
+struct DeadNodeCleanupLock {
+    #[cfg(windows)]
+    _locked_until_closed: std::fs::File,
+}
+
+/// Wait until this process alone may ask about dead nodes in the domain `config`
+/// names.
+///
+/// On Windows iceoryx2 asks whether a node is alive by taking its file lock for
+/// an instant, and ends a process that is told a dead node is alive because
+/// another process was asking.
+#[cfg(windows)]
+fn wait_for_the_dead_node_cleanup_lock(config: &Config) -> Result<DeadNodeCleanupLock> {
+    let domain_root = String::from_utf8_lossy(config.global.root_path().as_bytes()).into_owned();
+    let lock = || {
+        std::fs::create_dir_all(&domain_root)?;
+        let lock_file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(Path::new(&domain_root).join("moq-dead-node-cleanup.lock"))?;
+        lock_file.lock()?;
+        Ok(DeadNodeCleanupLock {
+            _locked_until_closed: lock_file,
+        })
+    };
+    lock().map_err(|failure: std::io::Error| MoqModuleError::Ipc {
+        what: format!("the iceoryx2 domain rooted at {domain_root} could not be locked: {failure}"),
+    })
+}
+
+/// Asking about a dead node changes nothing outside Windows.
+#[cfg(not(windows))]
+fn wait_for_the_dead_node_cleanup_lock(_config: &Config) -> Result<DeadNodeCleanupLock> {
+    Ok(DeadNodeCleanupLock {})
 }
 
 #[cfg(test)]

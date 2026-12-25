@@ -408,26 +408,7 @@ impl HelperProcessGpuExchangeClient {
         // SAFETY: the caller keeps its fd open through the adoption; one that
         // names nothing open is refused by the kernel as it is sent.
         let foreign_dma_buf = unsafe { BorrowedFd::borrow_raw(foreign_dma_buf_fd) };
-        let (check_in_response, _no_fds_back) =
-            self.surface_share_request_with_handles(check_in_request, &[foreign_dma_buf])?;
-        if let Some(check_in_error) = check_in_response
-            .get("error")
-            .and_then(|value| value.as_str())
-        {
-            return Err(PyRuntimeError::new_err(format!(
-                "the surface-share service refused to adopt the foreign DMA-BUF: \
-                 {check_in_error}"
-            )));
-        }
-        check_in_response
-            .get("surface_id")
-            .and_then(|value| value.as_str())
-            .map(str::to_string)
-            .ok_or_else(|| {
-                PyRuntimeError::new_err(
-                    "the surface-share service's check_in answered without a surface_id",
-                )
-            })
+        self.check_in_foreign_memory(check_in_request, foreign_dma_buf, "the foreign DMA-BUF")
     }
 }
 

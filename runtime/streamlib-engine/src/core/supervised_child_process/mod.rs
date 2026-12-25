@@ -174,6 +174,7 @@ impl SupervisedChildProcess {
             while self.running_child_process_id() == Some(process_id) {
                 if Instant::now() >= grace_ends {
                     if self.signal_the_child_while_unreaped(process_id, SignalToAChildProcess::Kill)
+                        && !self.grace_after_sigterm.is_zero()
                     {
                         tracing::warn!(
                             "{} {process_id} outlived its {:?} grace after SIGTERM and is killed",

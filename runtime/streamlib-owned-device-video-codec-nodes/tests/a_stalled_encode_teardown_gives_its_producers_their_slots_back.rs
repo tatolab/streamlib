@@ -5,7 +5,7 @@
 //! producers' slots stay checked out for as long as the GPU may read them, and
 //! come back once it is done, each texture's layout published first.
 
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "windows"))]
 
 #[path = "support/engine_texture_published_in_a_layout.rs"]
 mod engine_texture_published_in_a_layout;

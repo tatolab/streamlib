@@ -440,7 +440,6 @@ mod tests {
     /// `new_query_pool` rejects `query_count = 0` with a Configuration
     /// error before reaching `vkCreateQueryPool`. Hardware-gated because
     /// constructing the pool requires a device.
-    #[cfg(target_os = "linux")]
     #[cfg_attr(
         not(feature = "hardware-tests"),
         ignore = "hardware integration — set --features streamlib-vulkan-video/hardware-tests + run with --test-threads=1"
@@ -474,7 +473,6 @@ mod tests {
     /// bitmask — the Vulkan spec requires at least one stat bit,
     /// and an empty mask produces a pool whose results are
     /// silently empty.
-    #[cfg(target_os = "linux")]
     #[cfg_attr(
         not(feature = "hardware-tests"),
         ignore = "hardware integration — set --features streamlib-vulkan-video/hardware-tests + run with --test-threads=1"
@@ -506,7 +504,6 @@ mod tests {
 
     /// `VIDEO_ENCODE_FEEDBACK_KHR` rejects an empty feedback-flag
     /// mask AND missing video profile.
-    #[cfg(target_os = "linux")]
     #[cfg_attr(
         not(feature = "hardware-tests"),
         ignore = "hardware integration — set --features streamlib-vulkan-video/hardware-tests + run with --test-threads=1"
@@ -556,7 +553,6 @@ mod tests {
     /// Positive: `TIMESTAMP` query pool with a small count constructs
     /// cleanly against a real device. Locks the "non-video query types
     /// don't need the video-specific pNext" path.
-    #[cfg(target_os = "linux")]
     #[cfg_attr(
         not(feature = "hardware-tests"),
         ignore = "hardware integration — set --features streamlib-vulkan-video/hardware-tests + run with --test-threads=1"

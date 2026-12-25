@@ -9,7 +9,7 @@ use tracing::info;
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
-use super::exported_decoded_picture_dma_buf_ring;
+use super::exported_decoded_picture_memory_ring;
 use super::types::*;
 use super::{DecodedPictureSampleFormat, SimpleDecoder};
 use crate::VideoError;
@@ -80,8 +80,8 @@ impl SimpleDecoder {
         };
 
         info!(codec = ?config.codec, "SimpleDecoder created (external device)");
-        let exported_decoded_picture_dma_buf_ring =
-            exported_decoded_picture_dma_buf_ring::ExportedDecodedPictureDmaBufRing::new(
+        let exported_decoded_picture_memory_ring =
+            exported_decoded_picture_memory_ring::ExportedDecodedPictureMemoryRing::new(
                 device.clone(),
             );
 
@@ -117,7 +117,7 @@ impl SimpleDecoder {
             h265_parser: None,
             h265_dpb_to_slot: [-1i32; HEVC_DPB_SIZE],
             readback_staging: None,
-            exported_decoded_picture_dma_buf_ring,
+            exported_decoded_picture_memory_ring,
             pending_frame: None,
             nv12_converter: None,
             rgba_staging: None,

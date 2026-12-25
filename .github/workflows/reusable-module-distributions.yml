@@ -379,6 +379,11 @@ jobs:
           prune-cache: true
           version: ${{ env.PINNED_UV_VERSION }}
 
+      # The codec modules compile their shaders through the Slang compiler this
+      # stages under target/: Slang's own release.
+      - name: Stage the Slang compiler
+        run: bash scripts/stage_slang_compiler_libraries.sh
+
       - name: Build every module's x86_64-pc-windows-msvc wheel
         env:
           # libopus's build is CMake's, which would otherwise look for a Visual

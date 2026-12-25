@@ -8,8 +8,8 @@
 //! that GPU, or one the node's helper opened for itself.
 
 use std::collections::HashMap;
+#[cfg(target_os = "linux")]
 use std::os::fd::{FromRawFd as _, IntoRawFd as _, OwnedFd};
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
@@ -22,8 +22,8 @@ use streamlib_consumer_rhi::{
 };
 use streamlib_surface_client::{
     CheckedOutPixelBuffer, CheckedOutPixelBufferMemory, CheckedOutSurface, CheckedOutTexture,
-    CheckedOutTextureMemory, check_out_surface_on_surface_share, connect_to_surface_share,
-    pool_slot_key_of_surface_id,
+    CheckedOutTextureMemory, SurfaceShareConnection, check_out_surface_on_surface_share,
+    connect_to_surface_share, pool_slot_key_of_surface_id,
 };
 use streamlib_vulkan_video::{
     EncodeSubmission, FrameNotHandedToTheEncoder, Preset, RgbaPixelBufferProducedInAnotherProcess,
@@ -188,7 +188,7 @@ pub struct VideoEncodeOnADevice {
     device: Arc<OwnedVulkanVideoCodecDevice>,
     /// Shared with every source the encoder keeps: surface-share lets go of a
     /// connection's check-outs as it closes.
-    surface_share_connection: Arc<UnixStream>,
+    surface_share_connection: Arc<SurfaceShareConnection>,
     imported_pixel_buffers: HashMap<String, Arc<ConsumerVulkanBuffer>>,
     imported_textures: TexturesImportedOntoTheEncodeDevice,
     minted_session: Option<VideoEncodeSessionMintedFromAFrame>,
@@ -567,6 +567,7 @@ impl VideoEncodeOnADevice {
         let consumer_vulkan_device = self.device.consumer_vulkan_device();
         let produce_done_timeline_handle = checked_out.produce_done_timeline_handle;
         let imported = match checked_out.memory {
+            #[cfg(target_os = "linux")]
             CheckedOutTextureMemory::DmaBuf {
                 memory_fd,
                 drm_format_modifier,
@@ -604,6 +605,13 @@ impl VideoEncodeOnADevice {
                 checked_out.allocation_byte_size,
                 vk_memory_type_index,
             ),
+            #[cfg(target_os = "windows")]
+            CheckedOutTextureMemory::D3d11Texture { .. } => {
+                return Err(format!(
+                    "{node_type_name}: texture {surface_id:?} is a Direct3D 11 texture made for a \
+                     window, which the encoder does not read"
+                ));
+            }
         };
         let imported = imported.map_err(|import_failure| {
             format!(
@@ -653,6 +661,7 @@ impl VideoEncodeOnADevice {
         let consumer_vulkan_device = self.device.consumer_vulkan_device();
         let plane0_size = checked_out.plane_sizes.first().copied().unwrap_or(0);
         let imported = match checked_out.memory {
+            #[cfg(target_os = "linux")]
             CheckedOutPixelBufferMemory::DmaBuf { plane_fds } => {
                 let [plane_fd] = <[OwnedFd; 1]>::try_from(plane_fds).map_err(|delivered| {
                     format!(

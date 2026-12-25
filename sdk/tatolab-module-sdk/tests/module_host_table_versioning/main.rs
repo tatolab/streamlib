@@ -25,10 +25,11 @@ use tatolab_module_sdk::module_host_table_abi::{
     ModuleHostTableDeviceFrameWrite, ModuleHostTableDmaBufImport, ModuleHostTableErrorMessage,
     ModuleHostTableHostMemoryPixels, ModuleHostTableHostMemoryPixelsToFill,
     ModuleHostTableIOSurfaceImport, ModuleHostTableNodeOutputTextureRequest,
-    ModuleHostTableOpenedAudioPlaybackStream, ModuleHostTablePayloadDescriptor,
-    ModuleHostTablePortHandle, ModuleHostTableReadMessage, ModuleHostTableSharedNativeServiceLease,
-    ModuleHostTableSharedNativeServiceLeaseHandle, ModuleHostTableStatus,
-    ModuleHostTableSurfaceHandle, ModuleHostTableUtf8, ModuleHostTableVirtualCameraStreamHandle,
+    ModuleHostTableOpaqueWin32HandleImport, ModuleHostTableOpenedAudioPlaybackStream,
+    ModuleHostTablePayloadDescriptor, ModuleHostTablePortHandle, ModuleHostTableReadMessage,
+    ModuleHostTableSharedNativeServiceLease, ModuleHostTableSharedNativeServiceLeaseHandle,
+    ModuleHostTableStatus, ModuleHostTableSurfaceHandle, ModuleHostTableUtf8,
+    ModuleHostTableVirtualCameraStreamHandle,
 };
 use tatolab_module_sdk::{
     MODULE_HOST_TABLE_ABI_MAJOR, MODULE_HOST_TABLE_ABI_MINOR, ModuleHost,
@@ -36,10 +37,10 @@ use tatolab_module_sdk::{
     ModuleHostAudioSampleFormat, ModuleHostAudioStreamFormat, ModuleHostCallTooSlowForAFrame,
     ModuleHostColorInfo, ModuleHostDeviceStoppedServing, ModuleHostDeviceStreamEnded,
     ModuleHostError, ModuleHostForeignDmaBuf, ModuleHostForeignIOSurface,
-    ModuleHostHostMemoryPixels, ModuleHostHostMemoryPixelsToFill, ModuleHostLogLevel,
-    ModuleHostNodeOutputTextureRequest, ModuleHostSharedNativeServiceState, ModuleHostTable,
-    ModuleHostVirtualCameraFramePresentation, ModuleHostWhyTheDeviceRefused,
-    refuse_a_module_host_table_this_module_cannot_read,
+    ModuleHostForeignOpaqueWin32Handle, ModuleHostHostMemoryPixels,
+    ModuleHostHostMemoryPixelsToFill, ModuleHostLogLevel, ModuleHostNodeOutputTextureRequest,
+    ModuleHostSharedNativeServiceState, ModuleHostTable, ModuleHostVirtualCameraFramePresentation,
+    ModuleHostWhyTheDeviceRefused, refuse_a_module_host_table_this_module_cannot_read,
 };
 
 mod audio_and_virtual_camera_stream_tests;
@@ -273,6 +274,35 @@ unsafe extern "C" fn import_dma_buf_as_surface_3(
             dma_buf_import.allocation_byte_size,
         ));
     unsafe { (*imported_surface).value = 3 };
+    MODULE_HOST_TABLE_STATUS_OK
+}
+
+unsafe extern "C" fn import_opaque_win32_handle_as_surface_10(
+    node_host: *mut c_void,
+    opaque_win32_handle_import: *const ModuleHostTableOpaqueWin32HandleImport,
+    imported_surface: *mut ModuleHostTableSurfaceHandle,
+    _error_message: *mut ModuleHostTableErrorMessage,
+) -> ModuleHostTableStatus {
+    // SAFETY: the SDK passes a live request and a live out-pointer.
+    let import = unsafe { &*opaque_win32_handle_import };
+    let pixel_format = unsafe { import.pixel_format.as_str() }.unwrap_or("");
+    node_host_of(node_host)
+        .surface_calls
+        .lock()
+        .unwrap()
+        .push(format!(
+            "import handle={:#x} memory_type={} {}x{} {pixel_format} planes={} offsets={:?} \
+             strides={:?} size={}",
+            import.memory_handle.addr(),
+            import.memory_type_index,
+            import.width,
+            import.height,
+            import.plane_count,
+            import.plane_offsets_bytes,
+            import.plane_strides_bytes,
+            import.allocation_byte_size,
+        ));
+    unsafe { (*imported_surface).value = 10 };
     MODULE_HOST_TABLE_STATUS_OK
 }
 
@@ -649,15 +679,15 @@ unsafe extern "C" fn refuse_a_device_opened_in_a_frame(
     MODULE_HOST_TABLE_STATUS_OK
 }
 
-unsafe extern "C" fn a_verb_added_at_minor_19(_node_host: *mut c_void) -> u32 {
-    19
+unsafe extern "C" fn a_verb_added_at_minor_20(_node_host: *mut c_void) -> u32 {
+    20
 }
 
-/// v1.18's fields, then one verb a later minor appended.
+/// v1.19's fields, then one verb a later minor appended.
 #[repr(C)]
-struct ModuleHostTableAtMinor19 {
-    fields_of_minor_18: ModuleHostTable,
-    a_verb_added_at_minor_19: unsafe extern "C" fn(*mut c_void) -> u32,
+struct ModuleHostTableAtMinor20 {
+    fields_of_minor_19: ModuleHostTable,
+    a_verb_added_at_minor_20: unsafe extern "C" fn(*mut c_void) -> u32,
 }
 
 /// The stood-up host's write of a device frame: it calls the write, then records the frame's
@@ -754,10 +784,10 @@ fn stood_up_node_host() -> &'static StoodUpNodeHost {
     Box::leak(Box::new(StoodUpNodeHost::default()))
 }
 
-fn v1_18_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
+fn v1_19_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
     ModuleHostTable {
         abi_major: 1,
-        abi_minor: 18,
+        abi_minor: 19,
         table_size_bytes: std::mem::size_of::<ModuleHostTable>() as u64,
         node_host: std::ptr::from_ref(node_host).cast_mut().cast(),
         node_host_retain: retain,
@@ -814,5 +844,6 @@ fn v1_18_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
         computed_value_end_by_its_device: record_a_computed_value_ended_once,
         computed_value_end_release: record_a_released_computed_value_end,
         device_frame_write_on_the_projects_beat: record_a_device_frame_then_write_it,
+        surface_import_opaque_win32_handle: import_opaque_win32_handle_as_surface_10,
     }
 }

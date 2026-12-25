@@ -158,7 +158,7 @@ def H264Encoder(
     frame's dimensions and re-mints when the upstream extent changes; a write
     the channel refuses makes the next frame a keyframe.
 
-    On Linux the encoder runs on a Vulkan device this helper creates on the
+    On Linux and Windows the encoder runs on a Vulkan device this helper creates on the
     runtime's GPU, so a fault in the video engine ends this helper's stream and
     nothing else; a device without Vulkan Video encode refuses the device once.
     On macOS it runs on VideoToolbox's hardware encoder, the runtime converting
@@ -265,10 +265,10 @@ def H264Decoder(
     timestamp and the color the picture was converted with: the SPS
     VUI's, its matrix and range filled when the stream leaves them out (BT.709
     for HD, BT.601 for SD, limited range). The host converts each picture from
-    the NV12 buffer the decoder exports on Linux, or the NV12 IOSurface
+    the NV12 buffer the decoder exports on Linux and Windows, or the NV12 IOSurface
     VideoToolbox decodes into on macOS.
 
-    On Linux the decoder runs on a Vulkan device this helper creates on the
+    On Linux and Windows the decoder runs on a Vulkan device this helper creates on the
     runtime's GPU, so a fault in the video engine ends this helper's stream and
     nothing else; a device without Vulkan Video decode refuses the device once.
     On macOS it runs on VideoToolbox's hardware decoder.

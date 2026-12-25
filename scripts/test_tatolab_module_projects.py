@@ -565,6 +565,8 @@ class TheWorkspacesModuleProjects(unittest.TestCase):
         self.assertEqual(
             extensions_for["windows-x86_64"],
             [
+                "packages/streamlib-h264",
+                "packages/streamlib-h265",
                 "packages/streamlib-webrtc",
                 "packages/tatolab-camera",
                 "packages/tatolab-microphone",

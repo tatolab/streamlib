@@ -250,10 +250,10 @@ pub enum DecodedPictureDelivery {
     /// The display window converted to RGBA on the GPU, then read back; a
     /// 10-bit stream is refused by name.
     ReadBackRgba,
-    /// The coded two-plane 4:2:0 picture left in a DMA-BUF this decoder
-    /// exports, named by [`SimpleDecodedFrame::exported_dma_buf`]; nothing is
+    /// The coded two-plane 4:2:0 picture left in memory this decoder
+    /// exports, named by [`SimpleDecodedFrame::exported_memory`]; nothing is
     /// read back.
-    TwoPlane420InAnExportedDmaBuf,
+    TwoPlane420InExportedMemory,
 }
 
 impl Default for SimpleDecoderConfig {
@@ -278,7 +278,7 @@ impl Default for SimpleDecoderConfig {
 #[derive(Debug, Clone)]
 pub struct SimpleDecodedFrame {
     /// Raw pixel data (NV12 or RGBA depending on `is_rgba`); empty when the
-    /// picture is in [`Self::exported_dma_buf`].
+    /// picture is in [`Self::exported_memory`].
     pub data: Vec<u8>,
     /// Width of `data` in pixels — cropped to the conformance window on the
     /// RGBA path, the coded width on the raw NV12 path.
@@ -297,13 +297,13 @@ pub struct SimpleDecodedFrame {
     pub decoded_picture_color_vui: streamlib_consumer_rhi::h273_color_vui::H273ColorVui,
     /// The samples the picture was decoded into: NV12 for an 8-bit stream,
     /// P010 for a 10-bit one — what `data` holds on the raw readback path
-    /// and what [`Self::exported_dma_buf`]'s planes hold.
+    /// and what [`Self::exported_memory`]'s planes hold.
     pub sample_format: super::DecodedPictureSampleFormat,
-    /// The display window's two 4:2:0 planes in an exported DMA-BUF, under
-    /// [`DecodedPictureDelivery::TwoPlane420InAnExportedDmaBuf`]; `width` and
+    /// The display window's two 4:2:0 planes in exported memory, under
+    /// [`DecodedPictureDelivery::TwoPlane420InExportedMemory`]; `width` and
     /// `height` are then the display window's.
-    pub exported_dma_buf:
-        Option<super::exported_decoded_picture_dma_buf_ring::ExportedDecodedPictureDmaBuf>,
+    pub exported_memory:
+        Option<super::exported_decoded_picture_memory_ring::ExportedDecodedPictureMemory>,
 }
 
 // ---------------------------------------------------------------------------

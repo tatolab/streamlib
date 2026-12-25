@@ -461,6 +461,57 @@ fn says_the_channel_is_closed(failure: &io::Error) -> bool {
         })
 }
 
+/// The serving end of a pipe path any number of clients connect to, one after another or at once.
+#[derive(Debug)]
+pub struct NamedPipeListener {
+    path: PathBuf,
+    awaiting_the_next_client: NamedPipeStream,
+}
+
+impl NamedPipeListener {
+    /// Listen at `path`, refused while any process serves a pipe of that name.
+    ///
+    /// The calling thread must be the one that accepts, as Windows gives up on a connection with
+    /// the thread that began waiting for it.
+    pub fn bind(path: &Path) -> io::Result<Self> {
+        Self::listen_from(path, NamedPipeInstance::TheFirst)
+    }
+
+    /// Listen at `path` in the place of a server that ended, whose clients may still have their
+    /// ends open: a pipe keeps its name until the last of them closes. For a path
+    /// [`a_pipe_path_no_other_process_guesses`] made, since another server of it is not noticed.
+    ///
+    /// The calling thread must be the one that accepts, as for [`Self::bind`].
+    pub fn bind_in_the_place_of_a_server_that_ended(path: &Path) -> io::Result<Self> {
+        Self::listen_from(path, NamedPipeInstance::OneMore)
+    }
+
+    fn listen_from(path: &Path, first_served: NamedPipeInstance) -> io::Result<Self> {
+        Ok(Self {
+            path: path.to_path_buf(),
+            awaiting_the_next_client: NamedPipeStream::serve_one_client_at(path, first_served)?,
+        })
+    }
+
+    /// The next client's connection, `None` when none came within `longest_wait`.
+    pub fn accept_within(&mut self, longest_wait: Duration) -> io::Result<Option<NamedPipeStream>> {
+        match self
+            .awaiting_the_next_client
+            .wait_until_the_client_connects(longest_wait)
+        {
+            Ok(()) => {}
+            Err(failure) if failure.kind() == io::ErrorKind::TimedOut => return Ok(None),
+            Err(failure) => return Err(failure),
+        }
+        let next_instance =
+            NamedPipeStream::serve_one_client_at(&self.path, NamedPipeInstance::OneMore)?;
+        Ok(Some(std::mem::replace(
+            &mut self.awaiting_the_next_client,
+            next_instance,
+        )))
+    }
+}
+
 /// The path of a pipe this process may serve, named after `what_it_is_for` and unlike any other.
 pub fn a_pipe_path_no_other_process_guesses(what_it_is_for: &str) -> PathBuf {
     let a_random_number = || {

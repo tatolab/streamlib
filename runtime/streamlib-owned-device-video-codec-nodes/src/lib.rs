@@ -4,8 +4,8 @@
 //! The video codec node bodies `tatolab-h264` and `tatolab-h265` run in their
 //! helpers: a thread reads its node's ports through the module host table and
 //! codes, with no Python attached, with the sessions its node's builds open on
-//! it: with Vulkan Video on Linux, each session in the machine's video codec
-//! host, and on Apple's media engine through VideoToolbox on macOS.
+//! it: with Vulkan Video on Linux and Windows, each session in the machine's
+//! video codec host, and on Apple's media engine through VideoToolbox on macOS.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -18,24 +18,26 @@ use tatolab_module_sdk::{
     codec_of_a_packets_unit, packets_unit_payload_descriptor,
 };
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod encode_session_the_gpu_outlasted;
 pub mod encoded_video_group_entry_gate;
 pub mod encoded_video_publication;
 pub mod image_frame_on_the_video_port;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod texture_imported_onto_the_encode_device;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod video_codec_host;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod video_codec_host_protocol;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod video_codec_host_protocol_tests;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod video_codec_host_session_of_the_node;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod video_codec_host_session_of_the_node_tests;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub mod video_codec_host_socket;
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod video_codec_host_tests;
 pub mod video_codec_retry_gate;
 #[cfg(test)]
@@ -43,30 +45,30 @@ mod video_codec_retry_gate_tests;
 pub mod video_coding_sessions;
 #[cfg(test)]
 mod video_coding_sessions_tests;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod video_decode_on_a_device;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod video_decode_on_a_device_tests;
 pub mod video_decoder_opening;
 #[cfg(test)]
 mod video_decoder_opening_tests;
 pub mod video_decoder_settings;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod video_encode_on_a_device;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod video_encode_on_a_device_tests;
 pub mod video_encoder_settings;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod video_frames_on_the_gpu;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod video_frames_on_the_gpu_tests;
 #[cfg(target_os = "macos")]
 pub mod videotoolbox;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod vulkan_video_decoder;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod vulkan_video_encoder;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod vulkan_video_encoder_tests;
 
 use crate::encoded_video_publication::{EncodedFramesCollected, EncodedVideoOutputPort};
@@ -163,7 +165,7 @@ impl VideoCodecNodeIdentity {
     }
 
     /// The Vulkan Video codec this node's elementary stream is coded with.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn vulkan_video_codec(self) -> streamlib_vulkan_video::Codec {
         match self.elementary_stream {
             VideoCodecElementaryStream::H264 => streamlib_vulkan_video::Codec::H264,
@@ -393,10 +395,10 @@ impl EncodedVideoOutputPort for EncodedVideoLentByTheModuleHost<'_> {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 type VideoEncoderOnThisPlatform = vulkan_video_encoder::VulkanVideoEncoder;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn open_the_encoder(
     node: VideoCodecNodeIdentity,
     module_host: &ModuleHost,
@@ -416,45 +418,6 @@ fn open_the_encoder(
     settings: VideoEncoderSettings,
 ) -> Result<VideoEncoderOnThisPlatform, String> {
     VideoEncoderOnThisPlatform::open(node, module_host.clone(), settings)
-}
-
-/// No encoder opens here, so none exists to encode with.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-enum VideoEncoderOnThisPlatform {}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-impl VideoEncoderOnThisPlatform {
-    fn encode_and_publish(
-        &mut self,
-        _frame: &ImageFrameReadByTheEncoder,
-        _encoded_video: &dyn EncodedVideoOutputPort,
-    ) -> Result<(), VideoFrameNotEncoded> {
-        match *self {}
-    }
-
-    fn publish_the_frames_encoded(
-        &mut self,
-        _encoded_video: &dyn EncodedVideoOutputPort,
-        _collected: EncodedFramesCollected,
-    ) -> Result<(), VideoFrameNotEncoded> {
-        match *self {}
-    }
-
-    fn has_frames_on_the_gpu(&self) -> bool {
-        match *self {}
-    }
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn open_the_encoder(
-    node: VideoCodecNodeIdentity,
-    _module_host: &ModuleHost,
-    _settings: VideoEncoderSettings,
-) -> Result<VideoEncoderOnThisPlatform, String> {
-    Err(format!(
-        "{} encodes on Linux and macOS only",
-        node.node_type_name
-    ))
 }
 
 /// Read, encode and write until the node stops, each frame with the session
@@ -630,51 +593,19 @@ fn publish_every_frame_the_session_has_in_flight(
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 type VideoDecoderOnThisPlatform = vulkan_video_decoder::VulkanVideoDecoder;
 
 #[cfg(target_os = "macos")]
 type VideoDecoderOnThisPlatform =
     videotoolbox::videotoolbox_video_decoder::VideoToolboxVideoDecoder;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn open_the_decoder(
     node: VideoCodecNodeIdentity,
     module_host: &ModuleHost,
     settings: VideoDecoderSettings,
 ) -> Result<VideoDecoderOnThisPlatform, VideoCodecRefusal> {
     VideoDecoderOnThisPlatform::open(node, module_host.clone(), settings)
-}
-
-/// No decoder opens here, so none exists to decode with.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-enum VideoDecoderOnThisPlatform {}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-impl VideoDecoderOnThisPlatform {
-    fn decode_and_publish(
-        &mut self,
-        _media_frame: &tatolab_module_sdk::ModuleHostReadMessage,
-        _video_output: &ModuleHostOutputPort,
-    ) -> Result<(), String> {
-        match *self {}
-    }
-
-    fn report_at_teardown(&self) {
-        match *self {}
-    }
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn open_the_decoder(
-    node: VideoCodecNodeIdentity,
-    _module_host: &ModuleHost,
-    _settings: VideoDecoderSettings,
-) -> Result<VideoDecoderOnThisPlatform, VideoCodecRefusal> {
-    Err(VideoCodecRefusal::ForGood(format!(
-        "{} decodes on Linux and macOS only",
-        node.node_type_name
-    )))
 }
 
 /// One decode session on a decoder node's thread: its settings and its decoder's opening. It

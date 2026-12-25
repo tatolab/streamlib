@@ -64,6 +64,8 @@ target/
 # workspace's is.
 Cargo.lock
 !/Cargo.lock
+!/packages/streamlib-h264/Cargo.lock
+!/packages/streamlib-h265/Cargo.lock
 !/packages/streamlib-webrtc/Cargo.lock
 !/packages/tatolab-camera/Cargo.lock
 !/packages/tatolab-microphone/Cargo.lock

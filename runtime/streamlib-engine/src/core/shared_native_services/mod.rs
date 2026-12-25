@@ -14,7 +14,8 @@
 //! `<executable> --listen-socket <socket> --state-directory <directory>`, with
 //! an environment holding only the variables of this process that a native
 //! child needs, and is ready once a connect on the socket succeeds. `SIGTERM`
-//! asks it to end.
+//! asks it to end. On Windows the socket is a named pipe, and a service is
+//! ended without being asked.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -39,7 +40,12 @@ pub use streamlib_runtime_client_contract::shared_native_service_command_line::{
 pub const SHARED_NATIVE_SERVICE_GRACE_AFTER_THE_LAST_LEASE: Duration = Duration::from_secs(30);
 
 /// How long a stopped service has to end on `SIGTERM` before it is killed.
-const SHARED_NATIVE_SERVICE_GRACE_AFTER_SIGTERM: Duration = Duration::from_secs(10);
+/// None on Windows, which has no signal to ask it by.
+const SHARED_NATIVE_SERVICE_GRACE_AFTER_SIGTERM: Duration = if cfg!(windows) {
+    Duration::ZERO
+} else {
+    Duration::from_secs(10)
+};
 
 /// How long the first lease waits for a starting service to accept.
 const SHARED_NATIVE_SERVICE_FIRST_READINESS_BUDGET: Duration = Duration::from_secs(30);
@@ -47,6 +53,7 @@ const SHARED_NATIVE_SERVICE_FIRST_READINESS_BUDGET: Duration = Duration::from_se
 /// The variables of this process a native service is started with: what a
 /// display, an audio server, the system's own libraries and the Vulkan
 /// drivers this process enumerates are found by.
+#[cfg(unix)]
 const SHARED_NATIVE_SERVICE_INHERITED_ENVIRONMENT_VARIABLES: &[&str] = &[
     "HOME",
     "USER",
@@ -60,6 +67,33 @@ const SHARED_NATIVE_SERVICE_INHERITED_ENVIRONMENT_VARIABLES: &[&str] = &[
     "XAUTHORITY",
     "PULSE_SERVER",
     "DBUS_SESSION_BUS_ADDRESS",
+    "RUST_LOG",
+    "VK_ICD_FILENAMES",
+    "VK_DRIVER_FILES",
+    "VK_ADD_DRIVER_FILES",
+];
+
+/// The variables of this process a native service is started with: what
+/// Windows' own libraries, a GPU driver's shader cache and the Vulkan drivers
+/// this process enumerates are found by.
+#[cfg(windows)]
+const SHARED_NATIVE_SERVICE_INHERITED_ENVIRONMENT_VARIABLES: &[&str] = &[
+    "SystemRoot",
+    "SystemDrive",
+    "windir",
+    "ComSpec",
+    "PATH",
+    "PATHEXT",
+    "TEMP",
+    "TMP",
+    "USERNAME",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "ProgramData",
+    "ProgramFiles",
     "RUST_LOG",
     "VK_ICD_FILENAMES",
     "VK_DRIVER_FILES",
@@ -99,6 +133,10 @@ pub enum SharedNativeServiceState {
 /// The services the runtime's host offered, and the running ones.
 pub(crate) struct SharedNativeServicesOfTheEngine {
     services_directory: PathBuf,
+    /// Every endpoint pipe's path but for the service's name, which no other
+    /// process guesses.
+    #[cfg(windows)]
+    endpoint_pipe_path_prefix: PathBuf,
     services_by_name: Mutex<BTreeMap<String, OneSharedNativeService>>,
     state_changed: Condvar,
     grace_after_the_last_lease: Duration,
@@ -148,6 +186,11 @@ impl SharedNativeServicesOfTheEngine {
     ) -> Arc<Self> {
         Arc::new(Self {
             services_directory,
+            #[cfg(windows)]
+            endpoint_pipe_path_prefix:
+                streamlib_runtime_client_contract::windows_named_pipe_stream::a_pipe_path_no_other_process_guesses(
+                    "tatolab-service",
+                ),
             services_by_name: Mutex::new(BTreeMap::new()),
             state_changed: Condvar::new(),
             grace_after_the_last_lease,
@@ -249,8 +292,17 @@ impl SharedNativeServicesOfTheEngine {
     }
 
     /// The socket `service_name` listens on.
+    #[cfg(unix)]
     pub(crate) fn endpoint_socket_path_of(&self, service_name: &str) -> PathBuf {
         self.services_directory.join(format!("{service_name}.sock"))
+    }
+
+    /// The named pipe `service_name` listens on.
+    #[cfg(windows)]
+    pub(crate) fn endpoint_socket_path_of(&self, service_name: &str) -> PathBuf {
+        let mut endpoint = self.endpoint_pipe_path_prefix.clone().into_os_string();
+        endpoint.push(format!("-{service_name}"));
+        endpoint.into()
     }
 
     fn pidfile_path_of(&self, service_name: &str) -> PathBuf {
@@ -267,7 +319,6 @@ impl SharedNativeServicesOfTheEngine {
         service_name: &str,
         no_longer_wanted: &AtomicBool,
     ) -> Result<SharedNativeServiceLease> {
-        refuse_a_shared_native_service_where_none_runs(service_name)?;
         let process_name = self.the_process_a_new_lease_of_the_service_goes_to(service_name);
         self.lease_the_process(&process_name, no_longer_wanted)
     }
@@ -419,16 +470,10 @@ impl SharedNativeServicesOfTheEngine {
             return;
         };
         if service.supervisor.is_none() {
-            let endpoint_socket_path = self.endpoint_socket_path_of(service_name);
-            match std::fs::remove_file(&endpoint_socket_path) {
-                Ok(()) => {}
-                Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => {}
-                Err(failure) => tracing::warn!(
-                    "the stopped shared native service {service_name}'s socket {} was not \
-                     removed: {failure}",
-                    endpoint_socket_path.display()
-                ),
-            }
+            remove_the_socket_of_a_stopped_service(
+                service_name,
+                &self.endpoint_socket_path_of(service_name),
+            );
         }
         service.previous_supervisor_is_stopping = false;
         self.state_changed.notify_all();
@@ -649,23 +694,30 @@ fn a_connect_on_the_socket_succeeds(endpoint_socket_path: &Path) -> bool {
     UnixStream::connect(endpoint_socket_path).is_ok()
 }
 
-/// Never: no service is started, since none is leased.
 #[cfg(windows)]
-fn a_connect_on_the_socket_succeeds(_endpoint_socket_path: &Path) -> bool {
-    false
+fn a_connect_on_the_socket_succeeds(endpoint_pipe_path: &Path) -> bool {
+    streamlib_runtime_client_contract::windows_named_pipe_stream::NamedPipeStream::connect(
+        endpoint_pipe_path,
+    )
+    .is_ok()
 }
 
 #[cfg(unix)]
-fn refuse_a_shared_native_service_where_none_runs(_service_name: &str) -> Result<()> {
-    Ok(())
+fn remove_the_socket_of_a_stopped_service(service_name: &str, endpoint_socket_path: &Path) {
+    match std::fs::remove_file(endpoint_socket_path) {
+        Ok(()) => {}
+        Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => {}
+        Err(failure) => tracing::warn!(
+            "the stopped shared native service {service_name}'s socket {} was not removed: \
+             {failure}",
+            endpoint_socket_path.display()
+        ),
+    }
 }
 
+/// A named pipe is gone with the last process that had it open.
 #[cfg(windows)]
-fn refuse_a_shared_native_service_where_none_runs(service_name: &str) -> Result<()> {
-    Err(Error::NotSupported(format!(
-        "the shared native service {service_name} is not supported on Windows yet"
-    )))
-}
+fn remove_the_socket_of_a_stopped_service(_service_name: &str, _endpoint_pipe_path: &Path) {}
 
 #[cfg(all(test, unix))]
 mod tests;

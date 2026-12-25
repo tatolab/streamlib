@@ -1,23 +1,25 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The surface verbs of the module host table: a foreign DMA-BUF or IOSurface
-//! import, a node output pool texture, a lend of a surface a message names, the
-//! engine's color conversion between them, and a write of host-memory pixels
-//! into a texture or a read of a surface's pixels into host memory, each a round trip on the helper's native escalate channel or
-//! its surface-share channel, with no Python on either end.
+//! The surface verbs of the module host table: a foreign DMA-BUF, opaque
+//! Windows handle or IOSurface import, a node output pool texture, a lend of a
+//! surface a message names, the engine's color conversion between them, and a
+//! write of host-memory pixels into a texture or a read of a surface's pixels
+//! into host memory, each a round trip on the helper's native escalate channel
+//! or its surface-share channel, with no Python on either end.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use parking_lot::Mutex;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use tatolab_module_sdk::module_host_table_abi::MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES;
 use tatolab_module_sdk::module_host_table_abi::{
     ModuleHostTableColorInfo, ModuleHostTableDmaBufImport, ModuleHostTableHostMemoryPixels,
     ModuleHostTableHostMemoryPixelsToFill, ModuleHostTableIOSurfaceImport,
-    ModuleHostTableNodeOutputTextureRequest, ModuleHostTableSurfaceHandle, ModuleHostTableUtf8,
+    ModuleHostTableNodeOutputTextureRequest, ModuleHostTableOpaqueWin32HandleImport,
+    ModuleHostTableSurfaceHandle, ModuleHostTableUtf8,
 };
 
 use streamlib::sdk::iceoryx2::{
@@ -33,7 +35,7 @@ use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 /// it back owes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SurfaceLentToNativeCodeOrigin {
-    /// A foreign DMA-BUF or IOSurface this helper registered; its registration
+    /// Foreign memory or a foreign IOSurface this helper registered; its registration
     /// is removed.
     AdoptedForeignSurface,
     /// A node output pool slot; the pool keeps it.
@@ -41,6 +43,19 @@ enum SurfaceLentToNativeCodeOrigin {
     /// A surface a message named, such as an upstream node's frame; it stays
     /// its publisher's, and the parent never keeps it past a conversion.
     NamedByAMessage,
+}
+
+/// `stated_plane_count` as a length, or the refusal of a count the table's planes do not hold.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn count_of_planes_an_import_states(stated_plane_count: u32) -> Result<usize, String> {
+    let plane_count = stated_plane_count as usize;
+    if !(1..=MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES).contains(&plane_count) {
+        return Err(format!(
+            "an import states 1 to {MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES} planes, not \
+             {plane_count}"
+        ));
+    }
+    Ok(plane_count)
 }
 
 struct SurfaceLentToNativeCode {
@@ -226,13 +241,7 @@ impl SurfacesLentToNativeCode {
         };
         use streamlib::sdk::rhi::PixelFormat;
 
-        let plane_count = dma_buf_import.plane_count as usize;
-        if plane_count == 0 || plane_count > MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES {
-            return Err(format!(
-                "a DMA-BUF import states 1 to {MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES} \
-                 planes, not {plane_count}"
-            ));
-        }
+        let plane_count = count_of_planes_an_import_states(dma_buf_import.plane_count)?;
         // SAFETY: the SDK hands a view live for the call.
         let pixel_format_name = unsafe { dma_buf_import.pixel_format.as_str() }
             .map_err(|not_utf8| format!("a pixel format name is UTF-8: {not_utf8}"))?;
@@ -289,6 +298,68 @@ impl SurfacesLentToNativeCode {
         _dma_buf_import: &ModuleHostTableDmaBufImport,
     ) -> Result<ModuleHostTableSurfaceHandle, String> {
         Err("surface_import_dma_buf is Linux-only: a DMA-BUF is a Linux fd".to_string())
+    }
+
+    /// Adopt the memory of the Vulkan buffer `opaque_win32_handle_import`
+    /// describes.
+    #[cfg(target_os = "windows")]
+    pub(super) fn import_opaque_win32_handle(
+        &self,
+        opaque_win32_handle_import: &ModuleHostTableOpaqueWin32HandleImport,
+    ) -> Result<ModuleHostTableSurfaceHandle, String> {
+        use std::os::windows::io::BorrowedHandle;
+
+        use streamlib::sdk::rhi::PixelFormat;
+
+        use crate::python_helper_process_pixel_exchange::ForeignVulkanBufferBehindAnOpaqueHandle;
+
+        let plane_count = count_of_planes_an_import_states(opaque_win32_handle_import.plane_count)?;
+        if opaque_win32_handle_import.memory_handle.is_null() {
+            return Err("an opaque Windows handle import names a null handle".to_string());
+        }
+        // SAFETY: the SDK hands a view live for the call.
+        let pixel_format_name = unsafe { opaque_win32_handle_import.pixel_format.as_str() }
+            .map_err(|not_utf8| format!("a pixel format name is UTF-8: {not_utf8}"))?;
+        let buffer = ForeignVulkanBufferBehindAnOpaqueHandle {
+            width: opaque_win32_handle_import.width,
+            height: opaque_win32_handle_import.height,
+            pixel_format: PixelFormat::parse_wire_name(pixel_format_name)?,
+            allocation_byte_size: opaque_win32_handle_import.allocation_byte_size,
+            memory_type_index: opaque_win32_handle_import.memory_type_index,
+            plane_offsets_bytes: opaque_win32_handle_import.plane_offsets_bytes[..plane_count]
+                .to_vec(),
+            plane_strides_bytes: opaque_win32_handle_import.plane_strides_bytes[..plane_count]
+                .to_vec(),
+        };
+        let surface_share_client = self.surface_share_client.as_deref().ok_or_else(|| {
+            "this helper was started without its surface-share channel, so it adopts no memory \
+             behind an opaque Windows handle"
+                .to_string()
+        })?;
+        // SAFETY: the SDK's contract is a handle the caller keeps open for the
+        // call; one that names nothing open is refused as it is duplicated.
+        let foreign_memory = unsafe {
+            BorrowedHandle::borrow_raw(opaque_win32_handle_import.memory_handle.cast_mut())
+        };
+        let adopted_surface_id = surface_share_client
+            .register_a_foreign_vulkan_buffer(foreign_memory, &buffer)
+            .map_err(|refusal| refusal.to_string())?;
+        Ok(self.lend(
+            adopted_surface_id,
+            SurfaceLentToNativeCodeOrigin::AdoptedForeignSurface,
+        ))
+    }
+
+    /// Refuses by name: an opaque NT handle is a Windows handle.
+    #[cfg(not(target_os = "windows"))]
+    pub(super) fn import_opaque_win32_handle(
+        &self,
+        _opaque_win32_handle_import: &ModuleHostTableOpaqueWin32HandleImport,
+    ) -> Result<ModuleHostTableSurfaceHandle, String> {
+        Err(
+            "surface_import_opaque_win32_handle is Windows-only: an NT handle is a Windows handle"
+                .to_string(),
+        )
     }
 
     /// Adopt the IOSurface `iosurface_import` names.

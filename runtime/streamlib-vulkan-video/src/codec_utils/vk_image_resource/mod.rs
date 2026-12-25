@@ -21,8 +21,6 @@ use std::sync::Arc;
 
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
-#[cfg(unix)]
-use vulkanalia::vk::KhrExternalMemoryFdExtensionDeviceCommands;
 use vulkanalia_vma::{self as vma, Alloc};
 
 // ---------------------------------------------------------------------------
@@ -394,32 +392,6 @@ impl VkImageResource {
             return false;
         }
         true
-    }
-
-    #[cfg(unix)]
-    pub fn export_native_handle(
-        &self,
-        handle_type: vk::ExternalMemoryHandleTypeFlags,
-    ) -> Result<i32, vk::Result> {
-        let mem_info = self
-            .device_memory
-            .as_ref()
-            .ok_or(vk::Result::ERROR_INITIALIZATION_FAILED)?;
-        if mem_info.export_handle_types.is_empty() {
-            return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
-        }
-
-        let get_fd_info = vk::MemoryGetFdInfoKHR::builder()
-            .memory(mem_info.memory)
-            .handle_type(handle_type);
-
-        // Safety: the caller guarantees the device and memory are valid.
-        let fd = unsafe {
-            self.device
-                .get_memory_fd_khr(&get_fd_info)
-                .map_err(vk::Result::from)?
-        };
-        Ok(fd)
     }
 
     // -- Creation functions --

@@ -240,7 +240,7 @@ pub struct ConsumerVulkanVideoCodecQueue {
     pub supports_h265: bool,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl VulkanVideoCodecDirection {
     /// The queue capability a family needs to code this way.
     fn queue_flag(self) -> vk::QueueFlags {
@@ -289,7 +289,7 @@ enum ConsumerVulkanDeviceQueues {
     /// The one GRAPHICS queue imports and layout transitions run on.
     ImportOnly,
     /// That queue plus a Vulkan Video queue coding the given way.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     ImportAndVideoCodec(VulkanVideoCodecDirection),
     /// That queue, with the core rasterization features an embedded renderer
     /// draws with enabled wherever the device supports them.
