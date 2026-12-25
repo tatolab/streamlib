@@ -33,7 +33,7 @@ fn reg<'a>(
         resource_type,
         handle_type: "dma_buf",
         drm_format_modifier: 0,
-        produce_done_handle: None,
+        produce_done_handles: None,
         consume_done_handle: None,
         current_image_layout: 0,
         vk_image_type: VK_IMAGE_TYPE_DEFAULT,
@@ -194,7 +194,7 @@ fn vk_image_create_info_fields_round_trip_through_register_lookup() {
             resource_type: "texture",
             handle_type: "opaque_fd",
             drm_format_modifier: 0,
-            produce_done_handle: None,
+            produce_done_handles: None,
             consume_done_handle: None,
             current_image_layout: 0,
             vk_image_type: 2,       // VK_IMAGE_TYPE_3D

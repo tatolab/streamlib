@@ -100,7 +100,7 @@ pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_
     pool_slot_keys_handed_memory.remember(pool_slot_key);
     (
         surface_share_check_out_metadata(state, pool_slot_key, &checkout),
-        checkout.into_every_handle(),
+        checkout.into_every_handle(false),
     )
 }
 
@@ -197,7 +197,7 @@ pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_
     let reply_handles = if the_viewer_holds_the_import {
         Vec::new()
     } else {
-        checkout.into_every_handle()
+        checkout.into_every_handle(false)
     };
     (response, reply_handles)
 }

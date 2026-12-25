@@ -8,6 +8,7 @@
 //! plane of a multi-plane DMA-BUF and otherwise one.
 
 mod a_check_out_of_one_registration;
+mod the_produce_done_handles_of_a_surface;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -22,6 +23,7 @@ use crate::core::rhi::{
 };
 
 pub(crate) use a_check_out_of_one_registration::SurfaceCheckOutOfARegistrationRefusal;
+pub(crate) use the_produce_done_handles_of_a_surface::ProduceDoneHandlesOfASurface;
 
 /// A handle the table owns, which a reply being sent keeps open past the surface's release.
 pub(crate) type SurfaceHandleInTheTable = Arc<OwnedSurfaceShareHandle>;
@@ -90,15 +92,15 @@ pub struct SurfaceMetadata {
     /// Half of the single-writer-per-edge pair documented in
     /// the single-writer-per-edge timeline rule; the
     /// consumer-side companion lives in [`Self::consume_done_handle`].
-    pub produce_done_handle: Option<SurfaceHandleInTheTable>,
+    pub(crate) produce_done_handles: Option<ProduceDoneHandlesOfASurface>,
     /// Optional OPAQUE_FD timeline-semaphore handle for the `consume_done`
     /// edge — signaled by the consumer process when consumption completes,
     /// waited on by the producer before re-writing. Host-allocated like
-    /// [`Self::produce_done_handle`] (cdylib consumers can't allocate exportable
+    /// [`Self::produce_done_handles`] (cdylib consumers can't allocate exportable
     /// memory per the import-side carve-out); the consumer process imports
     /// the FD and signals it via host-CPU `vkSignalSemaphore`. `None` for
     /// surfaces that don't need the producer-side drain-wait — typically
-    /// the same surfaces that have `produce_done_handle = None`, but they're
+    /// the same surfaces that have `produce_done_handles = None`, but they're
     /// independent options.
     pub consume_done_handle: Option<SurfaceHandleInTheTable>,
     pub checkout_count: u64,
@@ -191,7 +193,7 @@ impl Clone for SurfaceMetadata {
             resource_type: self.resource_type.clone(),
             handle_type: self.handle_type.clone(),
             drm_format_modifier: self.drm_format_modifier,
-            produce_done_handle: self.produce_done_handle.clone(),
+            produce_done_handles: self.produce_done_handles.clone(),
             consume_done_handle: self.consume_done_handle.clone(),
             checkout_count: self.checkout_count,
             current_image_layout: AtomicI32::new(self.current_image_layout.load(Ordering::Acquire)),
@@ -320,9 +322,9 @@ pub struct SurfacePlaneCheckout {
     /// `from_opaque_handle`.
     pub handle_type: String,
     /// Optional OPAQUE_FD for the producer-side `produce_done` timeline
-    /// semaphore — see [`SurfaceMetadata::produce_done_handle`]. `None` for
+    /// semaphore — see [`SurfaceMetadata::produce_done_handles`]. `None` for
     /// surfaces registered without one.
-    pub produce_done_handle: Option<SurfaceHandleInTheTable>,
+    pub(crate) produce_done_handles: Option<ProduceDoneHandlesOfASurface>,
     /// Optional OPAQUE_FD for the consumer-side `consume_done` timeline
     /// semaphore — see [`SurfaceMetadata::consume_done_handle`].
     pub consume_done_handle: Option<SurfaceHandleInTheTable>,
@@ -382,12 +384,12 @@ pub struct SurfaceRegistration<'a> {
     /// `produce_done` edge (`HostVulkanTimelineSemaphore::export_opaque_handle`).
     /// The table takes ownership on success and closes it on
     /// `release_surface`. `None` for adapters that don't need explicit
-    /// Vulkan sync. See [`SurfaceMetadata::produce_done_handle`] for the
+    /// Vulkan sync. See [`SurfaceMetadata::produce_done_handles`] for the
     /// full single-writer-per-edge contract.
-    pub produce_done_handle: Option<OwnedSurfaceShareHandle>,
+    pub(crate) produce_done_handles: Option<ProduceDoneHandlesOfASurface>,
     /// Optional OPAQUE_FD timeline-semaphore handle for the consumer-side
     /// `consume_done` edge. Same ownership semantics as
-    /// [`Self::produce_done_handle`]. `None` for surfaces that don't carry a
+    /// [`Self::produce_done_handles`]. `None` for surfaces that don't carry a
     /// consumer-side signal channel (e.g. one-shot setup surfaces, or
     /// pre-single-writer-lift legacy registrations).
     pub consume_done_handle: Option<OwnedSurfaceShareHandle>,
@@ -476,7 +478,7 @@ impl SurfaceShareState {
                 resource_type: reg.resource_type.to_string(),
                 handle_type: reg.handle_type.to_string(),
                 drm_format_modifier: reg.drm_format_modifier,
-                produce_done_handle: reg.produce_done_handle.map(Arc::new),
+                produce_done_handles: reg.produce_done_handles,
                 consume_done_handle: reg.consume_done_handle.map(Arc::new),
                 checkout_count: 0,
                 current_image_layout: AtomicI32::new(reg.current_image_layout),

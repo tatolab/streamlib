@@ -43,6 +43,21 @@ pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_
     let has_consume_done = states("has_consume_done_fd");
     let consume_done_handle = has_consume_done.then(|| received_handles.pop()).flatten();
     let produce_done_handle = has_produce_done.then(|| received_handles.pop()).flatten();
+    let produce_done_handles = match produce_done_handle
+        .map(ProduceDoneHandlesOfASurface::keeping)
+        .transpose()
+    {
+        Ok(produce_done_handles) => produce_done_handles,
+        Err(refusal) => {
+            return (
+                serde_json::json!({"error": format!(
+                    "the produce_done handle of surface {surface_id:?} cannot be opened for the \
+                     surface's readers: {refusal}"
+                )}),
+                Vec::new(),
+            );
+        }
+    };
     let plane_handles = received_handles;
     if let Some(refusal) = refusal_of_a_count_of_planes(plane_handles.len()) {
         return (refusal, Vec::new());
@@ -121,7 +136,7 @@ pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_
         resource_type,
         handle_type,
         drm_format_modifier,
-        produce_done_handle,
+        produce_done_handles,
         consume_done_handle,
         current_image_layout,
         vk_image_type: vk_image.vk_image_type,
@@ -282,7 +297,7 @@ pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_
         // their own timelines through this op — host-registered
         // render-target paths (`handle_register`) provide the
         // single-writer-per-edge `produce_done` / `consume_done` timelines.
-        produce_done_handle: None,
+        produce_done_handles: None,
         consume_done_handle: None,
         // check_in surfaces are pixel buffers — `VkBuffer`s have no
         // image layout. Seed UNDEFINED; the field is unused for buffer

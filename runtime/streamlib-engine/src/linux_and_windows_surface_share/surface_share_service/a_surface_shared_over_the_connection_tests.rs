@@ -118,6 +118,73 @@ fn every_checkout_opens_the_registered_memory_and_timelines_again_in_the_order_t
     }
 }
 
+/// Stands in for the engine's GPU, which handed every surface to the process `writer` to write.
+#[cfg(target_os = "windows")]
+struct EngineGpuWhoseSurfacesAreWrittenBy {
+    writer: u32,
+}
+
+#[cfg(target_os = "windows")]
+impl crate::linux_and_windows_surface_share::EngineGpuOfTheSurfaces
+    for EngineGpuWhoseSurfacesAreWrittenBy
+{
+    fn wait_for_every_write_submitted_to_the_surface(
+        &self,
+        _surface_id: &str,
+    ) -> crate::core::error::Result<Option<streamlib_consumer_rhi::VulkanLayout>> {
+        Ok(None)
+    }
+
+    fn whether_the_process_acquired_the_surface_to_write(
+        &self,
+        _surface_id: &str,
+        process_id: Option<u32>,
+    ) -> Option<bool> {
+        Some(process_id == Some(self.writer))
+    }
+
+    fn surface_share_id_a_viewer_reads_the_frame_through(
+        &self,
+        frame_id: &str,
+        _read_by: ViewedFrameReadBy,
+        _layout_the_producer_left_the_frame_in: Option<streamlib_consumer_rhi::VulkanLayout>,
+    ) -> crate::core::error::Result<String> {
+        Ok(frame_id.to_string())
+    }
+}
+
+/// The right to write a file stands in for the right to signal a timeline: neither is among the
+/// rights of a handle that only waits.
+#[cfg(target_os = "windows")]
+#[test]
+fn only_the_process_that_acquired_a_surface_to_write_is_given_a_produce_done_it_can_signal() {
+    const NO_PROCESS: u32 = 0;
+    for (writer, may_signal) in [(std::process::id(), true), (NO_PROCESS, false)] {
+        let under_test = ServiceUnderTest::started();
+        under_test.state.reach_the_engine_gpu(std::sync::Arc::new(
+            EngineGpuWhoseSurfacesAreWrittenBy { writer },
+        ));
+        let connection = under_test.connect();
+        ask(
+            &connection,
+            a_registration_of("a-surface"),
+            &["memory", "produce_done", "consume_done"].map(a_handle_to_a_file_holding),
+        );
+
+        let (_, handles) = ask(
+            &connection,
+            serde_json::json!({"op": "check_out", "surface_id": "a-surface"}),
+            &[],
+        );
+
+        let can_be_written: Vec<_> = handles
+            .into_iter()
+            .map(|handle| File::from(handle).write_all(b"signaled").is_ok())
+            .collect();
+        assert_eq!(can_be_written, [true, may_signal, true]);
+    }
+}
+
 #[test]
 fn a_checkout_after_the_surface_is_released_is_refused_with_no_handle() {
     let under_test = ServiceUnderTest::started();

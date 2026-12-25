@@ -40,8 +40,8 @@ use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
 use crate::core::context::{GpuPoolClaimantProcessId, SurfaceCheckOutLeaseHolderId};
 
 use super::state::{
-    SurfaceCheckOutOfARegistrationRefusal, SurfaceHandleInTheTable, SurfacePlaneCheckout,
-    SurfaceRegistration, SurfaceShareState,
+    ProduceDoneHandlesOfASurface, SurfaceCheckOutOfARegistrationRefusal, SurfaceHandleInTheTable,
+    SurfacePlaneCheckout, SurfaceRegistration, SurfaceShareState,
 };
 #[cfg(all(test, target_os = "linux"))]
 use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{

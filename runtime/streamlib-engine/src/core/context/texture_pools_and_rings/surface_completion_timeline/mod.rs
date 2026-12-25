@@ -148,13 +148,24 @@ impl SurfaceCompletionTimeline {
     }
 
     /// One past every value of `values` and the value the timeline has
-    /// reached.
+    /// reached. Refused where there is none left.
     fn value_past_every_other(&self, values: &ValuesOfACompletionTimeline) -> Result<u64> {
         device_loss::refuse_where_the_gpu_is_lost()?;
         let value_reached = self.timeline.current_value()?;
         let latest_submitted = values.the_latest_submitted_write_signals.unwrap_or(0);
         let latest_reserved = values.reserved.back().map_or(0, |latest| latest.value);
-        Ok(value_reached.max(latest_submitted).max(latest_reserved) + 1)
+        value_reached
+            .max(latest_submitted)
+            .max(latest_reserved)
+            .checked_add(1)
+            .ok_or_else(|| {
+                Error::GpuError(
+                    "the surface's produce_done timeline can signal no later write: it stands at \
+                     its last value, where the GPU driver leaves it once a process that could \
+                     signal it ends without letting go of it"
+                        .to_string(),
+                )
+            })
     }
 
     /// The value the latest submitted write signals, `None` before any, and

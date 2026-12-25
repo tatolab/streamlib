@@ -336,7 +336,7 @@ fn a_surface_share_registration_of(
         resource_type: "texture",
         handle_type: "opaque_fd",
         drm_format_modifier: 0,
-        produce_done_handle: None,
+        produce_done_handles: None,
         consume_done_handle: None,
         current_image_layout: layout.0,
         vk_image_type: VK_IMAGE_TYPE_DEFAULT,

@@ -530,7 +530,7 @@ fn release_every_surface_registered_by_is_scoped_and_idempotent() {
                 resource_type: "pixel_buffer",
                 handle_type: "dma_buf",
                 drm_format_modifier: 0,
-                produce_done_handle: None,
+                produce_done_handles: None,
                 consume_done_handle: None,
                 current_image_layout: 0,
                 vk_image_type: VK_IMAGE_TYPE_DEFAULT,

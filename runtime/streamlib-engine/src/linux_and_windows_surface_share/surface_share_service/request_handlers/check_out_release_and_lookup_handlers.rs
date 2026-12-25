@@ -95,7 +95,7 @@ pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_
     let reply_handles = if peer_holds_the_pool_slot_import {
         Vec::new()
     } else {
-        checkout.into_every_handle()
+        checkout.into_every_handle(the_process_asking_acquired_it_to_write == Some(true))
     };
     (response, reply_handles)
 }
@@ -127,7 +127,7 @@ pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_
     match state.check_out_one_registration(surface_id, None) {
         Ok(checkout) => (
             surface_share_check_out_metadata(state, surface_id, &checkout),
-            checkout.into_every_handle(),
+            checkout.into_every_handle(false),
         ),
         Err(refusal) => (refusal_of_a_check_out(refusal), Vec::new()),
     }
