@@ -134,8 +134,8 @@ impl RegisteredHandle {
     }
 
     /// Whether releasing this handle owes the surface-share service a
-    /// release of its id: every handle on Linux, where each acquire is checked
-    /// in, and a texture or a buffer on macOS, where a pixel buffer's id names
+    /// release of its id: every handle on Linux and Windows, where each acquire is
+    /// checked in, and a texture or a buffer on macOS, where a pixel buffer's id names
     /// its pool slot's registration, which outlives the handle. A texture no
     /// other process imports was never checked in, and owes none on either.
     pub(crate) fn owes_a_surface_share_release(&self) -> bool {
@@ -145,7 +145,7 @@ impl RegisteredHandle {
                 ..
             } => !never_checked_in_with_surface_share,
             Self::TransientOfTheProject { .. } => false,
-            Self::PixelBuffer(_) => cfg!(target_os = "linux"),
+            Self::PixelBuffer(_) => cfg!(any(target_os = "linux", target_os = "windows")),
             #[cfg(target_os = "linux")]
             Self::Image { .. } => true,
             Self::Buffer { .. } => true,

@@ -19,6 +19,12 @@ use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener
 
 use crate::{DataChannelPayloadCacheLine, DataChannelSampleUserHeader};
 
+mod dead_node_cleanup_lock;
+
+pub use dead_node_cleanup_lock::{
+    DeadNodeCleanupLockOfAnIceoryx2Domain, Iceoryx2NodeOpeningServices,
+};
+
 /// Why the configuration of an iceoryx2 domain, or a node in it, was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Iceoryx2DomainRefusal {
@@ -26,12 +32,16 @@ pub enum Iceoryx2DomainRefusal {
     Configuration(String),
     /// iceoryx2 failed to create the node.
     NodeCreation(String),
+    /// The lock that keeps two processes from cleaning up one dead node failed.
+    DeadNodeCleanupLock(String),
 }
 
 impl std::fmt::Display for Iceoryx2DomainRefusal {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Configuration(reason) | Self::NodeCreation(reason) => formatter.write_str(reason),
+            Self::Configuration(reason)
+            | Self::NodeCreation(reason)
+            | Self::DeadNodeCleanupLock(reason) => formatter.write_str(reason),
         }
     }
 }
@@ -67,6 +77,9 @@ pub fn iceoryx2_config_for_domain(
     // A channel open gets past a shallow service whose only holder died by
     // leaning on this reclaim.
     config.global.service.cleanup_dead_nodes_on_open = true;
+    // A node is dropped wherever its owner lets go of it, outside the lock that
+    // keeps Windows to one cleaner at a time.
+    config.global.node.cleanup_dead_nodes_on_destruction = !cfg!(windows);
     config
         .global
         .set_root_path(&Path::new(root_bytes).map_err(|refusal| {
@@ -96,6 +109,7 @@ pub fn create_iceoryx2_node_in_domain(
             "'{node_name}' is not an iceoryx2 node name: {refusal:?}"
         ))
     })?;
+    let _dead_node_cleanup_lock = DeadNodeCleanupLockOfAnIceoryx2Domain::wait_for(&config)?;
     NodeBuilder::new()
         .config(&config)
         .name(&node_name)

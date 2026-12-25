@@ -73,7 +73,8 @@ pub use data_channel_sample::{
 pub use engine_owned_iceoryx2_domain::{
     ChannelDataServiceLoanedSample, ChannelDataServicePortFactory, ChannelDataServicePublisher,
     ChannelDataServiceSample, ChannelDataServiceSubscriber, ChannelReservedSlotSubscribeError,
-    ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES, Iceoryx2DomainRefusal,
+    DeadNodeCleanupLockOfAnIceoryx2Domain, ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES,
+    Iceoryx2DomainRefusal, Iceoryx2NodeOpeningServices,
     bind_an_iceoryx2_listener_outside_every_child_process_start, channel_data_service_builder,
     create_iceoryx2_node_in_domain, create_the_reserved_slot_subscriber_of,
     engine_owned_iceoryx2_prefix_for_this_user, iceoryx2_config_for_domain,
