@@ -240,8 +240,8 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
         float ahead_weight = weight_of(ahead_moving, here_moving, distance);
         float behind_weight = weight_of(behind_moving, here_moving, distance);
         // Behind a blurred edge there is no picture of what it uncovers: the sample on the other
-        // side, of what is behind, stands in for the one on the edge's own.
-        bool2 mirrored = bool2(ahead_moving.z > behind_moving.z,
+        // side, of what is behind, stands in for the one on the edge's own. `z` is larger nearer.
+        bool2 mirrored = bool2(ahead_moving.z < behind_moving.z,
                                length(behind_moving.xy) > length(ahead_moving.xy));
         ahead_weight = all(mirrored) ? behind_weight : ahead_weight;
         behind_weight = any(mirrored) ? behind_weight : ahead_weight;
