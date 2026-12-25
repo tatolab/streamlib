@@ -5,7 +5,7 @@
 
 The node runs in its own helper process like any Python node. Its native
 half opens the playback stream through the engine's audio device backend, which
-the module host table exports, so PipeWire, ALSA and CoreAudio are the
+the module host table exports, so PipeWire, ALSA, CoreAudio and WASAPI are the
 engine's own arms and no second audio device path exists. A native thread reads
 each block off the lent `audio` port into a ring the device callback fills
 from, with no Python attached: Python runs only when an input changes, never
@@ -112,7 +112,8 @@ def SpeakerSink(
     runtime ends while its device still serves it, and the runtime opens it
     again with doubling waits until it is back.
 
-    On macOS the backend is CoreAudio and `device_id` is a CoreAudio device UID.
+    On macOS the backend is CoreAudio and `device_id` is a CoreAudio device UID;
+    on Windows it is WASAPI and `device_id` is an endpoint's id.
     Without a `device_id` playback follows the system default output as it
     changes.
     """

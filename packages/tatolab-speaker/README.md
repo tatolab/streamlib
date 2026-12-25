@@ -16,7 +16,7 @@ period the graph had no samples for is played as silence and counted.
 
 The node runs in its own helper process. Its native half opens the playback
 stream through the engine's audio device backend — PipeWire, else ALSA, on
-Linux; CoreAudio on macOS; discarding where no backend exists — which the
+Linux; CoreAudio on macOS; WASAPI on Windows; discarding where no backend exists — which the
 module host table exports, and a native thread feeds the device with no Python
 attached.
 
