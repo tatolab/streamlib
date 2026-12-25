@@ -35,10 +35,12 @@ MOVED = 16.0
 SQUARE_LIGHT, SQUARE_LEVEL = 4.0, 255
 PICTURES_BEFORE_REPORTING = 8
 
-#: Two red posts near the eye, before a blue bar far from it that moves four times as fast.
+#: Two red posts near the eye, before a blue bar far from it that moves four times as fast, and
+#: green stripes a pixel wide right above the bar that do not move.
 POSTS_WIDTH, POSTS_HEIGHT = 320, 96
 POSTS = tuple((slice(16, 80), slice(left, left + 24)) for left in (96, 198))
 BAR = (slice(32, 64), slice(40, 210))
+STRIPES = (slice(16, 32), slice(136, 184, 2))
 POSTS_MOVED, BAR_MOVED = 12.0, 48.0
 
 
@@ -80,7 +82,9 @@ def posts_and_bar(posts: object, bar: object, around: object, channels: int, dty
 
 
 def the_posts_light() -> numpy.ndarray:
-    return posts_and_bar((1.0, 0.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0), (0.0, 0.0, 0.0, 1.0), 4, numpy.float16)
+    light = posts_and_bar((1.0, 0.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0), (0.0, 0.0, 0.0, 1.0), 4, numpy.float16)
+    light[STRIPES] = (0.0, 1.0, 0.0, 1.0)
+    return light
 
 
 #: An output, the ring its textures come from, and what each picture of it shows.
