@@ -197,6 +197,62 @@ fn a_chain_over_a_float_picture_keeps_light_brighter_than_white() {
     );
 }
 
+/// A picture stored between the kernels of an island is let go once a live edit has the node
+/// evaluate an island storing none.
+///
+/// Fail-without-fix: keep every pool until the node is torn down, and the stored picture's
+/// pool is still there.
+#[test]
+fn an_island_handed_over_lets_go_of_the_pictures_the_one_before_it_stored() {
+    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
+        println!("an island handed over letting go of stored pictures: no GPU — skipping");
+        return;
+    };
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let mut source_pool = gpu.create_node_output_pixel_buffer_pool_for_a_native_node("source");
+    let mut draw_a_picture_over = |evaluator: &mut ShaderNodeNativeEvaluator| {
+        let picture = a_picture_taken_at_an_input_port(
+            &mut source_pool,
+            TextureFormat::Rgba8Unorm,
+            &[200, 100, 0, 255],
+        );
+        draw_over(evaluator, picture, |_| {});
+        let mut pool_keys = evaluator
+            .gpu_work
+            .as_ref()
+            .expect("the node is set up")
+            .pool_keys();
+        pool_keys.sort();
+        pool_keys
+    };
+    let mut evaluator = a_shader_node_evaluating(
+        "blur",
+        chain_of(vec![("tint", tint()), ("blur", blur())]),
+        &gpu,
+        &Arc::new(ProjectClock::starting_now(ProjectClockSpec::real())),
+    );
+    assert_eq!(
+        draw_a_picture_over(&mut evaluator),
+        [POOL_OF_THE_IMAGE_THE_ISLAND_WRITES, "stored-member-0"]
+    );
+
+    let handed_over = Arc::new(ShaderNodeIslandHandedToItsEvaluator::default());
+    handed_over.hand_over(ShaderNodeIslandWithItsFusedGroup {
+        island: chain_of(vec![("tint", tint())]),
+        fused_group: Arc::new(ShaderNodeFusedGroupOfAnIsland::of_the_members(
+            "tint".to_owned(),
+            vec!["tint".to_owned()],
+        )),
+    });
+    evaluator.island_handed_over = Some(handed_over);
+    evaluator.take_the_island_handed_over();
+    assert_eq!(
+        draw_a_picture_over(&mut evaluator),
+        [POOL_OF_THE_IMAGE_THE_ISLAND_WRITES]
+    );
+    tear_down_the_gpu_work_of(evaluator);
+}
+
 /// Two shader nodes on one tick of the project's beat, the second drawing over what the first
 /// writes on that tick, go to the GPU in one submission, and both are done with the tick while
 /// the GPU has yet to run it.
@@ -238,8 +294,15 @@ fn shader_nodes_on_one_tick_of_the_beat_share_one_submission_no_node_waits_for()
     let mut ticks = TicksOfANodesRuns::on_the_projects_beat_with_a_period_of(16_666_667);
 
     // The ticks before the last compile the kernels and allocate every texture of each pool.
+    //
+    // A picture of an output pool carries a completion timeline only where one exports, and
+    // without one each evaluation waits for the GPU, so the last tick is held back only there.
+    let the_last_tick_is_held_back = !skip_unless_this_machine_has(
+        RigOnlyCapability::TimelineSemaphoreExport,
+        gpu.device().inner.supports_semaphore_export(),
+    );
     for tick in 1..=6_i64 {
-        let held_back = tick == 6;
+        let held_back = tick == 6 && the_last_tick_is_held_back;
         let picture = a_picture_taken_at_an_input_port(
             &mut source_pool,
             TextureFormat::Rgba8Unorm,
@@ -254,7 +317,7 @@ fn shader_nodes_on_one_tick_of_the_beat_share_one_submission_no_node_waits_for()
         let blurred = std::thread::scope(|scope| {
             let gpu_held_back = GpuLetGoOnDrop::holding_back(&host_device, &gate);
             if held_back {
-                gpu.hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+                gpu.hold_every_compute_batch_back_until(Arc::clone(&gate), 1);
             }
             let (tinted, take_the_tinted) = std::sync::mpsc::channel();
             let tint_node = &mut tint_node;
@@ -288,14 +351,7 @@ fn shader_nodes_on_one_tick_of_the_beat_share_one_submission_no_node_waits_for()
             tinting.join().expect("the tint's thread");
             blurring.join().expect("the blur's thread")
         });
-        // A picture of an output pool carries a completion timeline only where one exports,
-        // and only a value on one is handed on before its submission.
-        if held_back
-            && !skip_unless_this_machine_has(
-                RigOnlyCapability::TimelineSemaphoreExport,
-                gpu.device().inner.supports_semaphore_export(),
-            )
-        {
+        if held_back {
             assert_eq!(gpu.queue_submission_count() - submissions_before, 1);
         }
         assert_eq!(

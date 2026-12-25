@@ -50,6 +50,9 @@ mod image_input_of_one_evaluation;
 use image_input_of_one_evaluation::refusal_of_an_image_a_shader_node_does_not_take;
 use image_input_of_one_evaluation::{ImageInputResolvedForOneEvaluation, resolve_one_image_input};
 
+/// The key of the pool the Image the island writes is taken from.
+const POOL_OF_THE_IMAGE_THE_ISLAND_WRITES: &str = "output";
+
 /// The numbers one input port of the evaluator reads, a Float, a Color or a
 /// Vector, and the value type it reads them as.
 struct NumbersReadAtAnInputPort {
@@ -132,7 +135,8 @@ impl ShaderNodeNativeEvaluator {
     /// Take the island last handed to this evaluator, if one was, in place of the one it
     /// evaluates: each input of numbers both read goes on reading the value it reads now, a new
     /// one starts at the value the island was placed with, and the newest frame of an Image
-    /// input the new island no longer reads is let go.
+    /// input the new island no longer reads is let go, as is each picture stored between the
+    /// kernels of the old one.
     fn take_the_island_handed_over(&mut self) {
         let Some(ShaderNodeIslandWithItsFusedGroup {
             island,
@@ -161,6 +165,9 @@ impl ShaderNodeNativeEvaluator {
             .retain(|input_port, _| image_input_ports_read.contains(input_port));
         self.fused_group = Some(fused_group);
         self.refusal_last_logged = None;
+        if let Some(gpu_work) = &self.gpu_work {
+            gpu_work.let_go_of_each_pool_but(POOL_OF_THE_IMAGE_THE_ISLAND_WRITES);
+        }
     }
 
     /// The members of the island it evaluates now, by name.
@@ -347,7 +354,7 @@ impl ShaderNodeNativeEvaluator {
         for kernel in &kernels {
             let member = kernel.output_member();
             let pool_key = if member == island_output_member {
-                "output".to_string()
+                POOL_OF_THE_IMAGE_THE_ISLAND_WRITES.to_string()
             } else {
                 format!("stored-member-{member}")
             };
