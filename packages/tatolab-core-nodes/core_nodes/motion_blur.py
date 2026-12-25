@@ -197,11 +197,12 @@ float2 in_front(float there, float here) {{
 }}
 
 // The weight of a sample `distance` pixels away: it smears here where it is in front and reaches
-// this far, and shows through here where it is behind and this pixel smears as far.
+// this far, and shows through here where it is behind and this pixel smears as far. What does not
+// move reaches nothing, not even the pixel beside it.
 float weight_of(float3 sample_moving, float3 here_moving, float distance) {{
     float2 front = in_front(sample_moving.z, here_moving.z);
-    float2 reaches = saturate(float2(length(sample_moving.xy), length(here_moving.xy)) - distance + 1.0);
-    return dot(front, reaches);
+    float2 moved = float2(length(sample_moving.xy), length(here_moving.xy));
+    return dot(front, saturate(min(moved - distance + 1.0, moved)));
 }}
 
 float4 main(float4 position : SV_Position) : SV_Target0 {{

@@ -140,3 +140,4 @@ def test_moving_squares_smear_by_the_shutter_but_for_what_a_mask_covers_and_a_sh
     drawn = probes.the_posts_light().astype(numpy.float64)
     for color in (0, 2):
         assert posts[..., color].sum() == pytest.approx(drawn[..., color].sum(), rel=0.01), "each keeps its light"
+    assert numpy.array_equal(posts[..., 1], drawn[..., 1]), "what does not move beside what does stays sharp"
