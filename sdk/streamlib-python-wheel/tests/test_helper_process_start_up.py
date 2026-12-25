@@ -32,6 +32,9 @@ from tatolab.runtime._node_interpreter_bootstrap import (
     load_node_class,
 )
 
+if sys.platform == "win32":
+    from helper_process_named_pipe import a_named_pipe_carried_to_and_from
+
 pytestmark = pytest.mark.usefixtures(
     "private_iceoryx2_domain_for_this_test_process",
     "log_records_this_process_sends_its_stand_in_parent",
@@ -144,11 +147,17 @@ def start_a_real_helper_process(
         environment["RUST_LOG"] = rust_log
     if parent_engine_build_id is not None:
         environment[node_interpreter_bootstrap.ENGINE_BUILD_ID_ENV] = parent_engine_build_id
+    if sys.platform == "win32":
+        channel = a_named_pipe_carried_to_and_from(parent.child_end)
+        descriptors_handed_over = []
+    else:
+        channel = str(parent.child_end.fileno())
+        descriptors_handed_over = [parent.child_end.fileno()]
     environment.update(
         {
             node_interpreter_bootstrap.ENTRYPOINT_ENV: f"{PROBE_MODULE}:PassThroughProbe",
             node_interpreter_bootstrap.NODE_RUN_ID_ENV: "Pbuildid",
-            node_interpreter_bootstrap.ESCALATE_FD_ENV: str(parent.child_end.fileno()),
+            node_interpreter_bootstrap.ESCALATE_FD_ENV: channel,
             "STREAMLIB_ICEORYX2_DOMAIN_ROOT": str(domain_root),
             "PYTHONPATH": os.pathsep.join(
                 entry
@@ -160,7 +169,7 @@ def start_a_real_helper_process(
     return subprocess.Popen(
         [sys.executable, node_interpreter_bootstrap.__file__],
         env=environment,
-        pass_fds=[parent.child_end.fileno()],
+        pass_fds=descriptors_handed_over,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

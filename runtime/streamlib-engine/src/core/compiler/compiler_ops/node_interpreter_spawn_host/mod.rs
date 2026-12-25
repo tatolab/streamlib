@@ -116,17 +116,28 @@ pub(crate) fn node_interpreter_python_path(
     lend_directory: &Path,
     project_directory: &Path,
 ) -> Result<OsString> {
-    std::env::join_paths([lend_directory, project_directory]).map_err(|_| {
-        let directory_holding_the_separator = [lend_directory, project_directory]
+    let path_list_separator = if cfg!(windows) { ";" } else { ":" };
+    // `join_paths` puts such a directory in quotes on Windows, which Python does not take off.
+    let directory_holding_the_separator =
+        [lend_directory, project_directory]
             .into_iter()
-            .find(|directory| std::env::join_paths([directory]).is_err())
-            .unwrap_or(project_directory);
-        Error::Configuration(format!(
+            .find(|directory| {
+                directory
+                    .as_os_str()
+                    .as_encoded_bytes()
+                    .contains(&path_list_separator.as_bytes()[0])
+            });
+    if let Some(directory) = directory_holding_the_separator {
+        return Err(Error::Configuration(format!(
             "`{}` cannot be on a project interpreter's PYTHONPATH: its path holds the \
              path-list separator, which would split it into other directories",
-            directory_holding_the_separator.display()
-        ))
-    })
+            directory.display()
+        )));
+    }
+    let mut python_path = lend_directory.as_os_str().to_os_string();
+    python_path.push(path_list_separator);
+    python_path.push(project_directory);
+    Ok(python_path)
 }
 
 pub(crate) fn project_interpreter_command_in_its_project_directory(
