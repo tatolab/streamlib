@@ -173,6 +173,24 @@ def test_a_material_draws_with_the_kernel_before_until_the_one_with_the_new_shad
     assert wood.drawn_with() == "built in"
 
 
+def test_a_material_whose_shader_cannot_be_written_with_the_shadows_draws_the_built_in_ones():
+    said: "list[str]" = []
+    shadows, tried = OwnShadowsOfMaterials(said.append), []
+
+    def fragment_reading(shadow_read: str) -> str:
+        tried.append(shadow_read)
+        raise KeyError("no image grain")
+
+    shadows.follow("// the project's")
+    for _ in range(3):
+        assert shadows.kernel(None, "wood", "built in", fragment_reading, {"label": "wood"}) == "built in"
+    assert len(tried) == len(said) == 1, "asked once for each text"
+    assert "on wood" in said[0] and "no image grain" in said[0]
+    shadows.follow("// another")
+    shadows.kernel(None, "wood", "built in", fragment_reading, {"label": "wood"})
+    assert len(tried) == 2
+
+
 def test_only_the_scene_s_shadows_are_read_otherwise_and_the_cards_as_ever():
     own = SHADOW_READ_BEFORE_THE_OWN_SLANG + A_SHADER_READING_NOTHING + SHADOW_READ_AFTER_THE_OWN_SLANG
     cards = SCENE_RENDER_SHADOW_READ_SLANG[SCENE_RENDER_SHADOW_READ_SLANG.index("    uint card_atlas_width") :]
@@ -200,7 +218,8 @@ def compiled(source: str, folder: Path) -> "subprocess.CompletedProcess[str]":
 def test_a_shader_compiles_into_the_color_pass_with_the_shadow_atlas_still_bound(tmp_path: Path, text: str):
     whole = compiled(own_shadows_part({}, ()).fragment_of(text, "shaders/shadow.slang"), tmp_path)
     assert whole.returncode == 0, whole.stderr
-    assert b"shadow_atlas" in (tmp_path / "own.spv").read_bytes(), "its sampler is refused where nothing reads it"
+    named = b"\0shadow_atlas\0"  # Whole, or the camera cards' own atlas would do.
+    assert named in (tmp_path / "own.spv").read_bytes(), "its sampler is refused where nothing reads it"
 
 
 def test_an_error_names_its_own_line(tmp_path: Path):
