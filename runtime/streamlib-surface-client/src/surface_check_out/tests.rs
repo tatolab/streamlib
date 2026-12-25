@@ -161,7 +161,11 @@ fn an_opaque_handle_pixel_buffer_reads_its_export_contract() {
 
 #[test]
 fn plane_sizes_that_do_not_match_the_delivered_handles_are_refused() {
-    let response = serde_json::json!({"width": 4, "height": 2, "plane_sizes": [64, 32]});
+    let response = serde_json::json!({
+        "width": 4, "height": 2, "plane_sizes": [64, 32], "handle_type": "opaque_fd",
+        "vk_memory_type_index": 7,
+        "exporting_device_uuid": "00112233445566778899aabbccddeeff",
+    });
     let refusal = CheckedOutPixelBuffer::from_check_out("s", &response, vec![a_handle()])
         .err()
         .expect("refused");
@@ -173,7 +177,11 @@ fn plane_sizes_that_do_not_match_the_delivered_handles_are_refused() {
 
 #[test]
 fn a_plane_that_is_not_a_whole_number_of_rows_is_refused() {
-    let response = serde_json::json!({"width": 4, "height": 3, "plane_sizes": [64]});
+    let response = serde_json::json!({
+        "width": 4, "height": 3, "plane_sizes": [64], "handle_type": "opaque_fd",
+        "vk_memory_type_index": 7,
+        "exporting_device_uuid": "00112233445566778899aabbccddeeff",
+    });
     let refusal = CheckedOutPixelBuffer::from_check_out("s", &response, vec![a_handle()])
         .err()
         .expect("refused");
