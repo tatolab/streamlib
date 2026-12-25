@@ -15,6 +15,8 @@ use crate::core::context::texture_pools_and_rings::surface_completion_timeline::
 use crate::core::context::texture_pools_and_rings::texture_registration::TextureLayoutSettledByThisCopy;
 use crate::core::error::{Error, Result};
 use crate::core::rhi::Texture;
+#[cfg(target_os = "windows")]
+use crate::core::rhi::{TextureDescriptor, TextureUsages};
 use crate::host_rhi::HostGpuDeviceExt as _;
 #[cfg(target_os = "linux")]
 use crate::host_rhi::HostTextureExt as _;
@@ -30,6 +32,8 @@ mod surface_export_staging_open_share_and_evict;
 mod surface_export_staging_refill;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
+#[cfg(all(test, target_os = "windows"))]
+mod windows_d3d11_display_staging_tests;
 
 /// Bound on the host wait for a staging refill. The copy is a GPU copy
 /// of one frame (tens of microseconds); a wait that reaches this bound

@@ -363,6 +363,23 @@ impl SurfaceStoreInner {
                 request,
             ));
         }
+        #[cfg(target_os = "windows")]
+        if let Some(d3d11_texture_handle) = texture.d3d11_texture_handle() {
+            let request = super::registration_payloads::d3d11_texture_registration_payload(
+                texture,
+                surface_id,
+                &self.runtime_id,
+                current_image_layout,
+            )?;
+            let another_programs_handle =
+                d3d11_texture_handle.try_clone().map_err(|not_duplicated| {
+                    Error::GpuError(format!(
+                        "the handle of surface {surface_id:?}'s Direct3D 11 texture did not \
+                             duplicate: {not_duplicated}"
+                    ))
+                })?;
+            return Ok((another_programs_handle, request));
+        }
         let request = opaque_handle_texture_registration_payload(
             texture,
             surface_id,
@@ -375,8 +392,8 @@ impl SurfaceStoreInner {
     }
 
     /// Register a texture with the surface-share service: its memory as an
-    /// opaque handle where it was created to export one, or on Linux as a
-    /// DMA-BUF.
+    /// opaque handle where it was created to export one, on Linux as a DMA-BUF,
+    /// or on Windows as the Direct3D 11 texture it lies in.
     ///
     /// `produce_done` and `consume_done` are the producer's and the consumer's
     /// timelines, each signaled by that side alone and shared beside the

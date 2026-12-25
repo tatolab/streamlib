@@ -214,6 +214,14 @@ pub enum CheckedOutTextureMemory {
         vk_memory_type_index: u32,
         exporting_device_uuid: [u8; 16],
     },
+    /// A shared Direct3D 11 texture, which a window on the graphics card the
+    /// exporter named opens. No Vulkan timeline guards it: the exporter
+    /// answers once its writes have completed.
+    #[cfg(target_os = "windows")]
+    D3d11Texture {
+        texture_handle: OwnedSurfaceShareHandle,
+        exporting_device_uuid: [u8; 16],
+    },
 }
 
 /// A checked-out texture: the image its registration describes and its
@@ -318,6 +326,14 @@ impl CheckedOutTexture {
                     )?,
                 }
             }
+            #[cfg(target_os = "windows")]
+            "d3d11_texture" => CheckedOutTextureMemory::D3d11Texture {
+                texture_handle: memory_handle,
+                exporting_device_uuid: exporting_device_uuid_stated_by_a_registration(
+                    &format!("Direct3D 11 texture {surface_id:?}"),
+                    response,
+                )?,
+            },
             other => {
                 return Err(format!(
                     "texture {surface_id:?} is registered with handle type {other:?}, which \

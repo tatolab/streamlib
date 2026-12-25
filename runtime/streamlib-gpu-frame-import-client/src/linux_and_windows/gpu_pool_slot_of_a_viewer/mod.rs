@@ -110,7 +110,8 @@ impl GpuPoolSlotOfAViewer {
 
     /// The first plane's row pitch, padding included: a texture's stated
     /// DMA-BUF row pitch, or its tightly packed rows when it crossed as
-    /// an opaque handle, whose tiling has no row pitch of its own.
+    /// an opaque handle or a Direct3D 11 texture, whose tiling has no row
+    /// pitch of its own.
     pub fn bytes_per_row(&self) -> u64 {
         match &self.memory_of_the_slot {
             MemoryOfAGpuPoolSlotOfAViewer::PixelBuffer(pixel_buffer) => pixel_buffer.bytes_per_row,
@@ -119,7 +120,7 @@ impl GpuPoolSlotOfAViewer {
                 CheckedOutTextureMemory::DmaBuf { plane_strides, .. } => {
                     plane_strides.first().copied().unwrap_or(0)
                 }
-                CheckedOutTextureMemory::OpaqueHandle { .. } => {
+                _ => {
                     TextureFormat::from_wire_name(&texture.format_wire_name)
                         .map(|format| u64::from(format.bytes_per_pixel()))
                         .unwrap_or(0)
@@ -205,7 +206,8 @@ impl GpuPoolSlotOfAViewer {
     }
 
     /// The UUID of the device that exported memory which crossed as
-    /// an opaque handle, which a CPU read imports on; `None` for DMA-BUF planes.
+    /// an opaque handle, which a CPU read imports on; `None` for memory a
+    /// display imports.
     pub fn opaque_handle_exporting_device_uuid(&self) -> Option<[u8; 16]> {
         match &self.memory_of_the_slot {
             MemoryOfAGpuPoolSlotOfAViewer::PixelBuffer(CheckedOutPixelBuffer {
@@ -224,7 +226,27 @@ impl GpuPoolSlotOfAViewer {
                     },
                 ..
             }) => Some(*exporting_device_uuid),
-            #[cfg(target_os = "linux")]
+            _ => None,
+        }
+    }
+
+    /// The handle of the shared Direct3D 11 texture the slot is, and the UUID
+    /// of the device whose graphics card holds it, which alone can open it;
+    /// `None` when the memory crossed as an opaque handle.
+    #[cfg(target_os = "windows")]
+    pub fn d3d11_texture_and_its_device_uuid(
+        &self,
+    ) -> Option<(std::os::windows::io::BorrowedHandle<'_>, [u8; 16])> {
+        use std::os::windows::io::AsHandle as _;
+        match &self.memory_of_the_slot {
+            MemoryOfAGpuPoolSlotOfAViewer::Texture(CheckedOutTexture {
+                memory:
+                    CheckedOutTextureMemory::D3d11Texture {
+                        texture_handle,
+                        exporting_device_uuid,
+                    },
+                ..
+            }) => Some((texture_handle.as_handle(), *exporting_device_uuid)),
             _ => None,
         }
     }
@@ -262,11 +284,10 @@ impl GpuPoolSlotOfAViewer {
                      as rows"
                 ));
             }
-            #[cfg(target_os = "linux")]
             _ => {
                 return Err(
-                    "a DMA-BUF pool slot is read by importing its planes, not through a CPU \
-                     import"
+                    "a pool slot a display imports is read by importing it there, not through a \
+                     CPU import"
                         .into(),
                 );
             }

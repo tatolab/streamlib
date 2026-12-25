@@ -529,5 +529,5 @@ fn what_a_viewer_of_the_port_reads(pin_type: Option<&PinType>) -> OutputPortView
 #[cfg(test)]
 mod tests;
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod rgba16_float_frame_viewer_tests;

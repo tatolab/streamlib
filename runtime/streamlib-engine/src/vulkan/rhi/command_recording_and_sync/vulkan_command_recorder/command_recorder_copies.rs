@@ -230,7 +230,9 @@ impl RhiCommandRecorderInner {
                     .into(),
             ));
         }
-        if source.format() != destination.format() {
+        if source.format().without_its_srgb_encoding()
+            != destination.format().without_its_srgb_encoding()
+        {
             return Err(refusal(format!(
                 "source is {:?} and destination is {:?}; an image copy converts nothing",
                 source.format(),

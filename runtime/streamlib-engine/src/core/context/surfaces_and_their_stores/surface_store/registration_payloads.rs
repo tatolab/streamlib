@@ -486,6 +486,42 @@ pub(super) fn opaque_handle_texture_registration_payload(
     }))
 }
 
+/// The `register` request for an image over a Direct3D 11 texture: its shape,
+/// the texture's one memory, and the device whose graphics card holds it, as
+/// only a window on that card can open it. It carries no timeline: a window
+/// waits on none.
+#[cfg(target_os = "windows")]
+pub(super) fn d3d11_texture_registration_payload(
+    texture: &crate::vulkan::rhi::HostVulkanTexture,
+    surface_id: &str,
+    runtime_id: &str,
+    current_image_layout: streamlib_consumer_rhi::VulkanLayout,
+) -> Result<serde_json::Value> {
+    use crate::vulkan::rhi::VulkanTextureLike as _;
+    let exporting_device_uuid = texture.exporting_physical_device_uuid().ok_or_else(|| {
+        Error::GpuError(format!(
+            "surface {surface_id:?}'s Direct3D 11 texture names no graphics card it lies on"
+        ))
+    })?;
+    Ok(serde_json::json!({
+        "op": "register",
+        "surface_id": surface_id,
+        "runtime_id": runtime_id,
+        "width": texture.width(),
+        "height": texture.height(),
+        "format": texture.format().wire_name(),
+        "resource_type": SURFACE_RESOURCE_TYPE_TEXTURE,
+        "handle_type": super::SURFACE_HANDLE_TYPE_D3D11_TEXTURE,
+        "plane_sizes": [texture.d3d11_texture_memory_byte_size()],
+        "plane_offsets": [0u64],
+        "plane_strides": [0u64],
+        "current_image_layout": current_image_layout.as_vk().as_raw(),
+        "vk_image_usage": texture.vk_image_usage_flags().bits(),
+        SURFACE_WIRE_FIELD_EXPORTING_DEVICE_UUID:
+            streamlib_consumer_rhi::lowercase_hex_of_vulkan_device_uuid(exporting_device_uuid),
+    }))
+}
+
 /// The register-op payload a DMA-BUF-backed texture publishes.
 ///
 /// Carries the DRM format modifier and per-plane row pitch so the

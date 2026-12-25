@@ -49,6 +49,11 @@ const SURFACE_HANDLE_TYPE_DMA_BUF: &str = "dma_buf";
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 const SURFACE_HANDLE_TYPE_OPAQUE_FD: &str = "opaque_fd";
 
+/// Wire value for the NT handle of a shared Direct3D 11 texture, which a
+/// window opens.
+#[cfg(target_os = "windows")]
+const SURFACE_HANDLE_TYPE_D3D11_TEXTURE: &str = "d3d11_texture";
+
 /// The id a `check_in` answer names for the surface it registered.
 fn surface_id_of_check_in_answer(answer: &serde_json::Value) -> Result<String> {
     answer

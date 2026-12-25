@@ -5756,6 +5756,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "v4l",
+ "windows",
  "windows-sys 0.61.2",
  "zbus",
 ]

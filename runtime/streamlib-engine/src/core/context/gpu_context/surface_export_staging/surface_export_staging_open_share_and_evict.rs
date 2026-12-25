@@ -120,18 +120,10 @@ impl GpuContext {
                     )?,
                 ))
             }
-            #[cfg(target_os = "linux")]
             SurfaceExportStagingResidency::DisplayImportable => {
                 SurfaceExportStagingMemory::DisplayImportableImage(
                     self.acquire_a_display_importable_staging_image(surface_id, &shape)?,
                 )
-            }
-            #[cfg(target_os = "windows")]
-            SurfaceExportStagingResidency::DisplayImportable => {
-                return Err(Error::NotSupported(format!(
-                    "surface {surface_id}: a display imports no frame on Windows; read it into \
-                     CPU memory instead"
-                )));
             }
         };
         // A device that exports no timeline (the software device) refuses an
@@ -178,10 +170,11 @@ impl GpuContext {
         Ok(staging)
     }
 
-    /// A DMA-BUF image at the source's extent, in the color format of its
-    /// byte order, allocated through the render-target probe — refused where
-    /// the probe settles on LINEAR, which a display on NVIDIA shows as black.
-    #[cfg(target_os = "linux")]
+    /// An image at the source's extent, in the color format of its byte order,
+    /// in memory a window opens: a DMA-BUF allocated through the render-target
+    /// probe on Linux — refused where the probe settles on LINEAR, which a
+    /// display on NVIDIA shows as black — and a Direct3D 11 texture on
+    /// Windows, with no sRGB encoding, whose texels a window reads as stored.
     fn acquire_a_display_importable_staging_image(
         &self,
         surface_id: &str,
@@ -200,6 +193,31 @@ impl GpuContext {
                 pixel_extent.pixel_format
             ))
         })?;
+        #[cfg(target_os = "windows")]
+        return self.device().create_texture_over_a_d3d11_texture(
+            &TextureDescriptor::new(
+                pixel_extent.width,
+                pixel_extent.height,
+                image_format.without_its_srgb_encoding(),
+            )
+            .with_usage(
+                TextureUsages::COPY_SRC
+                    | TextureUsages::COPY_DST
+                    | TextureUsages::TEXTURE_BINDING
+                    | TextureUsages::RENDER_ATTACHMENT,
+            ),
+        );
+        #[cfg(target_os = "linux")]
+        self.acquire_a_tiled_dma_buf_staging_image(surface_id, pixel_extent, image_format)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn acquire_a_tiled_dma_buf_staging_image(
+        &self,
+        surface_id: &str,
+        pixel_extent: StagedPixelExtent,
+        image_format: TextureFormat,
+    ) -> Result<Texture> {
         let staging_image = self.acquire_render_target_dma_buf_image(
             pixel_extent.width,
             pixel_extent.height,

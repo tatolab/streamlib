@@ -112,6 +112,18 @@ impl GpuDevice {
         Ok(Texture::from_vulkan(vulkan_texture))
     }
 
+    /// Create a texture over a new Direct3D 11 texture a window in another
+    /// program opens — see
+    /// [`crate::vulkan::rhi::HostVulkanTexture::new_over_a_d3d11_texture`].
+    #[cfg(target_os = "windows")]
+    pub(crate) fn create_texture_over_a_d3d11_texture(
+        &self,
+        desc: &TextureDescriptor,
+    ) -> Result<Texture> {
+        crate::vulkan::rhi::HostVulkanTexture::new_over_a_d3d11_texture(&self.inner, desc)
+            .map(Texture::from_vulkan)
+    }
+
     /// Create a texture over a fresh private IOSurface a foreign process can
     /// import from the surface's Mach port — see
     /// [`crate::vulkan::rhi::HostVulkanTexture::new_iosurface_backed`].

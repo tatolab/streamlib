@@ -13,6 +13,8 @@ use crate::core::error::Result;
 use crate::core::nodes::NODE_REGISTRY;
 
 mod a_gpu_device_or_a_skip_for_tests;
+#[cfg(target_os = "windows")]
+pub(crate) mod a_program_that_opens_shared_d3d11_textures;
 mod an_input_handed_to_its_node_for_a_test;
 mod readable_within_for_tests;
 mod recording_far_side_link_delivery;
@@ -536,15 +538,17 @@ pub(crate) use crate::core::runtime::a_temporary_directory_for_a_test::{
 
 /// A live surface-share service wired into a GPU context as the engine's own
 /// store, so what the engine registers reaches a real service.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) struct LiveSurfaceShareServiceForATest {
     pub(crate) state: crate::linux_and_windows_surface_share::SurfaceShareState,
     service: crate::linux_and_windows_surface_share::SurfaceShareService,
+    #[cfg(target_os = "linux")]
     socket_path: std::path::PathBuf,
+    #[cfg(target_os = "linux")]
     _socket_dir: tempfile::TempDir,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl LiveSurfaceShareServiceForATest {
     /// A started service, its store installed as `gpu`'s engine store.
     pub(crate) fn wired_into(gpu: &crate::core::context::GpuContext) -> Self {
@@ -553,9 +557,15 @@ impl LiveSurfaceShareServiceForATest {
         use crate::core::context::SurfaceStore;
         use crate::linux_and_windows_surface_share::{SurfaceShareService, SurfaceShareState};
 
+        #[cfg(target_os = "linux")]
         let socket_dir =
             a_temporary_directory_at_owner_only_mode().expect("temp dir for the test socket");
+        #[cfg(target_os = "linux")]
         let socket_path = socket_dir.path().join("surface-share.sock");
+        #[cfg(target_os = "windows")]
+        let socket_path = streamlib_runtime_client_contract::windows_named_pipe_stream::a_pipe_path_no_other_process_guesses(
+                "streamlib-surface-share-test",
+            );
         let state = SurfaceShareState::new();
         let mut service = SurfaceShareService::new(state.clone(), socket_path.clone());
         service.start().expect("service start");
@@ -570,22 +580,27 @@ impl LiveSurfaceShareServiceForATest {
         Self {
             state,
             service,
+            #[cfg(target_os = "linux")]
             socket_path,
+            #[cfg(target_os = "linux")]
             _socket_dir: socket_dir,
         }
     }
 
     /// What a consumer process connects to the service by: its socket's path.
+    #[cfg(target_os = "linux")]
     pub(crate) fn address_a_consumer_process_connects_to(&self) -> &std::ffi::OsStr {
         self.socket_path.as_os_str()
     }
 
     /// The service's lease table.
+    #[cfg(target_os = "linux")]
     pub(crate) fn check_out_leases(&self) -> &crate::core::context::SurfaceCheckOutLeaseRegistry {
         self.state.check_out_leases()
     }
 
     /// Whether the service holds a registration under `surface_id`.
+    #[cfg(target_os = "linux")]
     pub(crate) fn is_registered(&self, surface_id: &str) -> bool {
         self.state.get_surface_planes(surface_id).is_some()
     }
