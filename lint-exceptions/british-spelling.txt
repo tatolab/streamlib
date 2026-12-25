@@ -25,3 +25,6 @@ scripts/render_slog3_clip_reference.json colour
 
 # The name the Python SDK released the mastering display's class under, kept for node code.
 sdk/tatolab-sdk/tatolab/sdk/stream_facts.py colour
+
+# The names `rml_rtmp` gives two of RTMP's messages.
+packages/tatolab-rtmp/src/rtmp_publish_connection.rs acknowledgement

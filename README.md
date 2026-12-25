@@ -25,8 +25,9 @@ Wire cameras, models and your own code into a project. Send an output to a MoQ r
   CPU copy, and a pixel effect is one Slang kernel. Reading pixels on the CPU is an explicit
   `frame.cpu()`.
 - **Media nodes are modules, built the way you would build one.** The camera, microphone,
-  speaker, H.264 / H.265 and Opus codecs, the test pattern and the Linux virtual camera are
-  packages on PyPI; the ones with deadlines move their frames and samples on native threads.
+  speaker, H.264 / H.265, Opus and AAC codecs, the RTMP publisher, the test pattern and the Linux
+  virtual camera are packages on PyPI; the ones with deadlines move their frames and samples on
+  native threads.
 - **Agents work on a running project.** The runtime serves MCP, so an agent can read the live graph,
   sample what a link carries, look at a frame, read the logs, and add, connect or remove nodes while
   the project runs — the same operations the `tatolab` CLI uses.
@@ -574,7 +575,9 @@ H264Decoder` and `from tatolab.h265 import H265Encoder, H265Decoder` — Vulkan 
 the helper owns on Linux, VideoToolbox on macOS.
 
 Opus is a package: `uv add tatolab-opus` gives `tatolab.opus.OpusEncoder` and `OpusDecoder`,
-libopus linked statically into the wheel.
+libopus linked statically into the wheel. To go live on TikTok, YouTube or Twitch,
+`uv add tatolab-aac tatolab-rtmp` gives `tatolab.aac.AacEncoder` and `tatolab.rtmp.RtmpPublisher`,
+which sends H.264 and AAC to a server URL and stream key.
 
 From Python you also get compute, graphics and ray-tracing kernels written in Slang, a
 model-input tensor kernel, and the project clock every node reads as `ctx.time`.

@@ -1,0 +1,40 @@
+[package]
+name = "tatolab-rtmp"
+version = "0.68.82"
+edition = "2024"
+rust-version = "1.88"
+authors = ["Tatolab LLC <hello@tatolab.com>"]
+description = "RTMP publish for StreamLib, as the tatolab-rtmp extension wheel."
+repository = "https://github.com/tato123/streamlib"
+license = "GPL-3.0-only"
+publish = false
+
+# `_rtmp_native` is the module `tatolab.rtmp` imports. cdylib only: nothing
+# links this crate as a Rust library, and the CPython ABI is the one binary
+# boundary an extension crosses.
+[lib]
+name = "_rtmp_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+# abi3-py312 matches the streamlib wheel's floor, so one built artifact covers
+# CPython 3.12 and every later GIL-enabled release.
+pyo3 = { version = "0.29.2", features = ["abi3-py312"] }
+bytes = "1.12.1"
+h264-reader = "0.8.0"
+# The handshake, the chunks and the messages, with no I/O of their own. Its
+# client session is not used: it drops the words a server refuses with.
+rml_amf0 = "0.3.0"
+rml_rtmp = "0.8.0"
+rustls = { version = "0.23.43", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8.1"
+thiserror = "2.0.17"
+url = "2.5.7"
+
+[dev-dependencies]
+rcgen = { version = "0.14.5", default-features = false, features = ["ring"] }
+
+# Not a member of the engine workspace: an extension wheel is built exactly as a
+# third party would build one, with its own root, its own lockfile and its own
+# release cadence.
+[workspace]

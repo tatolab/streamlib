@@ -1,0 +1,6 @@
+{
+  "dependencies": [],
+  "description": "Publishes a stream over RTMP, to TikTok, YouTube or Twitch.",
+  "name": "RTMP",
+  "project": "4841cf36-a281-4884-90e7-d387d37634fd"
+}
