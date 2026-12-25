@@ -31,7 +31,7 @@ impl SurfacePlaneCheckout {
             plane_strides: metadata.plane_strides.clone(),
             drm_format_modifier: metadata.drm_format_modifier,
             handle_type: metadata.handle_type.clone(),
-            produce_done_handles: metadata.produce_done_handles.clone(),
+            produce_done_handle: metadata.produce_done_handle.clone(),
             consume_done_handle: metadata.consume_done_handle.clone(),
             current_image_layout: metadata.current_image_layout.load(Ordering::Acquire),
             vk_image_type: metadata.vk_image_type,
@@ -49,18 +49,11 @@ impl SurfacePlaneCheckout {
     }
 
     /// Every handle of the surface: the planes, then `produce_done` and `consume_done` where the
-    /// registration carries them, the order a peer peels the trailing timelines off in. The
-    /// process given them signals `produce_done` only where `it_acquired_the_surface_to_write`.
-    pub(crate) fn into_every_handle(
-        self,
-        it_acquired_the_surface_to_write: bool,
-    ) -> Vec<SurfaceHandleInTheTable> {
+    /// registration carries them, the order a peer peels the trailing timelines off in.
+    pub(crate) fn into_every_handle(self) -> Vec<SurfaceHandleInTheTable> {
         self.plane_handles
             .into_iter()
-            .chain(
-                self.produce_done_handles
-                    .map(|handles| handles.for_a_process(it_acquired_the_surface_to_write)),
-            )
+            .chain(self.produce_done_handle)
             .chain(self.consume_done_handle)
             .collect()
     }

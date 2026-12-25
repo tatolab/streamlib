@@ -40,8 +40,8 @@ use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
 use crate::core::context::{GpuPoolClaimantProcessId, SurfaceCheckOutLeaseHolderId};
 
 use super::state::{
-    ProduceDoneHandlesOfASurface, SurfaceCheckOutOfARegistrationRefusal, SurfaceHandleInTheTable,
-    SurfacePlaneCheckout, SurfaceRegistration, SurfaceShareState,
+    SurfaceCheckOutOfARegistrationRefusal, SurfaceHandleInTheTable, SurfacePlaneCheckout,
+    SurfaceRegistration, SurfaceShareState,
 };
 #[cfg(all(test, target_os = "linux"))]
 use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
@@ -52,6 +52,8 @@ use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
 #[cfg(target_os = "linux")]
 use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 
+#[cfg(target_os = "windows")]
+mod a_produce_done_handle_that_only_waits;
 #[cfg(test)]
 mod a_surface_shared_over_the_connection_tests;
 mod request_handlers;

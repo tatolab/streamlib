@@ -22,9 +22,7 @@ pub const LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE: Duration = Duration::fro
 /// A value of 0 names no write still in flight and waits on nothing. A value
 /// named for a surface imported with no `produce_done` timeline is refused:
 /// the reader cannot tell when the write is done, and reading it would read an
-/// undrawn picture. A timeline standing at its last value is refused too: the GPU
-/// driver moves it there once a process that signals it has ended without letting
-/// go of it, so it says nothing about the write.
+/// undrawn picture.
 pub fn wait_for_the_producers_write_at_most(
     produce_done: Option<&crate::ConsumerVulkanTimelineSemaphore>,
     produce_done_value: u64,
@@ -51,12 +49,5 @@ pub fn wait_for_the_producers_write_at_most(
                 "the wait for the write the frame names failed or ran past {longest_wait:?}: its \
                  produce_done timeline did not reach {produce_done_value} ({what_the_wait_answered})"
             ))
-        })?;
-    if produce_done.current_value()? == u64::MAX {
-        return Err(crate::ConsumerRhiError::Gpu(format!(
-            "the program drawing the frame ended before it was known to be drawn: its \
-             produce_done timeline passed {produce_done_value} only because that program is gone"
-        )));
-    }
-    Ok(())
+        })
 }

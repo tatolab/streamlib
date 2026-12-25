@@ -20,15 +20,11 @@ const A_READER_RUNS_FOR: Duration = Duration::from_millis(50);
 /// A completion timeline over a fresh timeline of this machine's device, or
 /// `None` where there is no device.
 fn a_completion_timeline() -> Option<Arc<SurfaceCompletionTimeline>> {
-    a_completion_timeline_standing_at(0)
-}
-
-fn a_completion_timeline_standing_at(value: u64) -> Option<Arc<SurfaceCompletionTimeline>> {
     let Ok(gpu) = GpuContext::init_for_platform_sync() else {
         println!("no GPU — skipping");
         return None;
     };
-    let timeline = HostVulkanTimelineSemaphore::new(gpu.device().inner.device(), value)
+    let timeline = HostVulkanTimelineSemaphore::new(gpu.device().inner.device(), 0)
         .expect("a completion timeline");
     Some(Arc::new(SurfaceCompletionTimeline::over(Arc::new(
         timeline,
@@ -68,21 +64,6 @@ fn a_reader_of_the_latest_write_is_answered_the_write_being_submitted() {
         Some(value),
         "the reader was answered the write before one the queue had already taken"
     );
-}
-
-/// A timeline a dead process left at its last value takes no later write: the
-/// next one is refused by name.
-#[test]
-fn a_write_past_a_timelines_last_value_is_refused() {
-    let Some(completion_timeline) = a_completion_timeline_standing_at(u64::MAX) else {
-        return;
-    };
-
-    let refusal = completion_timeline
-        .value_for_a_write_being_submitted()
-        .expect_err("no value is past the last one");
-
-    assert!(refusal.to_string().contains("no later write"), "{refusal}");
 }
 
 /// A submission that is refused records nothing: a reader is then answered

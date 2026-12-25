@@ -167,7 +167,7 @@ fn surface_share_check_out_metadata(
         "plane_offsets": checkout.plane_offsets,
         "plane_strides": checkout.plane_strides,
         "drm_format_modifier": checkout.drm_format_modifier,
-        "has_produce_done_fd": checkout.produce_done_handles.is_some(),
+        "has_produce_done_fd": checkout.produce_done_handle.is_some(),
         "has_consume_done_fd": checkout.consume_done_handle.is_some(),
         "current_image_layout": checkout.current_image_layout,
         "vk_image_type": checkout.vk_image_type,
