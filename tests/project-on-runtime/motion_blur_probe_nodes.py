@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The nodes of the Motion Blur test: a source of two bright squares on black that both move right,
-in light and in sRGB, with their motion, their depth and a mask over the right one, and a node that
-reports the pixels it reads."""
+in light and in sRGB, with their motion, their depth and a mask over the right one; a source of two
+slow posts before a fast bar; and a node that reports the pixels it reads."""
 
 import json
 import traceback
@@ -35,6 +35,12 @@ MOVED = 16.0
 SQUARE_LIGHT, SQUARE_LEVEL = 4.0, 255
 PICTURES_BEFORE_REPORTING = 8
 
+#: Two red posts near the eye, before a blue bar far from it that moves four times as fast.
+POSTS_WIDTH, POSTS_HEIGHT = 320, 96
+POSTS = tuple((slice(16, 80), slice(left, left + 24)) for left in (96, 198))
+BAR = (slice(32, 64), slice(40, 210))
+POSTS_MOVED, BAR_MOVED = 12.0, 48.0
+
 
 def of_the_squares(value: "float | tuple[float, ...]", channels: int, dtype: type) -> numpy.ndarray:
     """`value` over both squares, and 0 around them."""
@@ -63,6 +69,44 @@ def the_mask() -> numpy.ndarray:
     return mask
 
 
+def posts_and_bar(posts: object, bar: object, around: object, channels: int, dtype: type) -> numpy.ndarray:
+    """`posts` over the posts, `bar` over what they leave of the bar, and `around` elsewhere."""
+    picture = numpy.zeros((POSTS_HEIGHT, POSTS_WIDTH, channels), dtype=dtype)
+    picture[:] = around
+    picture[BAR] = bar
+    for post in POSTS:
+        picture[post] = posts
+    return picture
+
+
+def the_posts_light() -> numpy.ndarray:
+    return posts_and_bar((1.0, 0.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0), (0.0, 0.0, 0.0, 1.0), 4, numpy.float16)
+
+
+#: An output, the ring its textures come from, and what each picture of it shows.
+Written = tuple[OutputPin[Texture], NodeOutputTextureRing, numpy.ndarray]
+
+
+def writing_each_frame(written_by_pin: "list[Written]") -> Callable[[RuntimeContextLimitedAccess], None]:
+    """Writes every output's picture each frame, all made at one time, which says they are of one
+    picture."""
+
+    def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
+        time = ctx.time
+        for pin, ring, pixels in written_by_pin:
+            height, width = pixels.shape[:2]
+            slot = ring.next_texture_for_this_frame(ctx.gpu_limited_access, width, height)
+            slot.lock(read_only=False)
+            try:
+                held = slot.as_numpy()
+                held[:height, :width] = pixels.reshape(height, width, *held.shape[2:])
+            finally:
+                slot.unlock()
+            pin.write(TextureToWrite.of_texture(slot, ColorInfo()), timestamp_ns=time)
+
+    return each_frame
+
+
 @node.meta(description="Writes two bright squares that move right, with their motion, depth and a mask over the right one.")
 @node(execution="continuous", interval_ms=30)
 def TwoMovingSquares(
@@ -84,21 +128,27 @@ def TwoMovingSquares(
             (motion, "rg16_float", of_the_squares((MOVED, 0.0), 2, numpy.float16)),
         )
     ]
+    return writing_each_frame(written_by_pin)
 
-    def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
-        # One time for all of them, which says they are of one picture.
-        time = ctx.time
-        for pin, ring, pixels in written_by_pin:
-            slot = ring.next_texture_for_this_frame(ctx.gpu_limited_access, WIDTH, HEIGHT)
-            slot.lock(read_only=False)
-            try:
-                held = slot.as_numpy()
-                held[:HEIGHT, :WIDTH] = pixels.reshape(HEIGHT, WIDTH, *held.shape[2:])
-            finally:
-                slot.unlock()
-            pin.write(TextureToWrite.of_texture(slot, ColorInfo()), timestamp_ns=time)
 
-    return each_frame
+@node.meta(description="Writes two slow posts near the eye before a fast bar far from it, with their motion and depth.")
+@node(execution="continuous", interval_ms=30)
+def SlowPostsBeforeAFastBar(
+    *,
+    light: OutputPin[Annotated[Texture, TexturePixelFormats("rgba16_float")]],
+    motion: OutputPin[Annotated[Texture, TexturePixelFormats("rg16_float")]],
+    depth: OutputPin[Annotated[Texture, TexturePixelFormats("r32_float")]],
+) -> Callable[[RuntimeContextLimitedAccess], None]:
+    return writing_each_frame(
+        [
+            (pin, NodeOutputTextureRing(texture_format, ["texture_binding"]), pixels)
+            for pin, texture_format, pixels in (
+                (light, "rgba16_float", the_posts_light()),
+                (depth, "r32_float", posts_and_bar(0.8, 0.2, 0.02, 1, numpy.float32)[..., 0]),
+                (motion, "rg16_float", posts_and_bar((POSTS_MOVED, 0.0), (BAR_MOVED, 0.0), 0.0, 2, numpy.float16)),
+            )
+        ]
+    )
 
 
 @node.meta(description="Reports the pixels of a picture once several arrived.")
