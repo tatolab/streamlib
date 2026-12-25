@@ -34,8 +34,9 @@ use crate::core::graph::{
 };
 use crate::core::json_schema::{
     GraphFragmentOutput, GraphNodeComponentsOnTheWire, GraphNodeKindOnTheWire, GraphNodeOutput,
-    GraphNodePortsOnTheWire, GraphResponse, LinkOutput, LinkPortRefOutput, LinkStateOutput,
-    PinLinkMarksOnTheWire, redraw_a_node_over_the_values_its_inputs_hold,
+    GraphNodePortsOnTheWire, GraphResponse, InputValueComesFromOnTheWire, LinkOutput,
+    LinkPortRefOutput, LinkStateOutput, PinLinkMarksOnTheWire,
+    redraw_a_node_over_the_values_its_inputs_hold,
 };
 use crate::core::nodes::{
     NodeTypesOneProjectResolves, the_setting_of_a_placed_comp_named, the_settings_of_a_placed_comp,
