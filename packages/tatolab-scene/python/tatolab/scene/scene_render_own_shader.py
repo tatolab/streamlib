@@ -29,8 +29,8 @@ LOOKED_AT_EVERY_SECONDS = 0.25
 @dataclass(frozen=True)
 class OwnShaderPart:
     """A part of the light a project's own shader may draw: what it is called, the function its
-    file holds, the Slang written before and after that file, and what its kernel is built with
-    beside its fragment stage."""
+    file holds, the Slang written before and after that file, what its kernel is built with
+    beside its fragment stage, and the names of the textures it is handed to read."""
 
     called: str
     function: str
@@ -38,6 +38,7 @@ class OwnShaderPart:
     slang_before: str
     slang_after: str
     kernel_arguments: "dict[str, Any]"
+    bindings_handed: "frozenset[str]"
 
     def fragment_of(self, text: str, file_name: str) -> str:
         """The whole fragment stage around `text`, an error in which names its own line of
@@ -50,7 +51,10 @@ def shader_file(name: str, project_directory: str) -> Path:
     """The project's shader file `name` names by its path inside the project. Raises `ValueError`
     for a path that leaves the project or holds no file."""
     project = Path(project_directory).resolve()
-    path = (project / name).resolve()
+    try:
+        path = (project / name).resolve()
+    except RuntimeError as why:  # What Python before 3.13 raises for links that lead in a circle.
+        raise ValueError(f"the shader {name} cannot be found: {why}") from why
     if not path.is_relative_to(project):
         raise ValueError(f"the shader {name} is not inside the project")
     if not path.is_file():
@@ -120,13 +124,18 @@ class OwnShader:
 
     def _land(self) -> None:
         """Draw with the kernel asked for once it is built, or with the built-in one once it was
-        refused."""
+        refused or reads what it is not handed, which no frame could be drawn with."""
         if self._building is None:
             return
         if self._building.state == "refused":
             self._drawn_built_in(f"{self._name} does not compile: {self._building.refusal}")
         elif self._building.state == "ready":
-            self.kernel, self._building, self._said = self._building.kernel(), None, None
+            built = self._building.kernel()
+            not_handed = sorted(set(built.binding_names) - self._part.bindings_handed)
+            if not_handed:
+                self._drawn_built_in(f"{self._name} reads {', '.join(not_handed)}, which Scene Render does not hand it")
+                return
+            self.kernel, self._building, self._said = built, None, None
             log.info(f"Scene Render draws its {self._part.called} with {self._name}")
 
     def _drawn_built_in(self, why: str) -> None:
