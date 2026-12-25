@@ -431,14 +431,15 @@ def test_the_project_s_own_shadows_reach_every_surface_s_shader_which_draws_as_b
     ready_passes(materials, gpu, textures)
     built_in = len(gpu.requests)
 
-    def passes() -> "list[Any]":
+    def passes(shadow_read: "str | None") -> "list[Any]":
+        materials.own_shadows.follow(shadow_read)
         assert materials.preview_surfaces_ready(gpu, textures, VIEW)
         under, over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW)
         return [drawn.kernel for drawn in under + over if drawn.kernel is not gpu.behind_the_glass.built]
 
-    before = passes()
-    materials.own_shadows.follow("// the project's shadows")
-    assert passes() == before
+    before = passes(None)
+    for _ in range(1 + built_in):
+        assert passes("// the project's shadows") == before
     own = gpu.requests[built_in:]
     assert len(own) == built_in, "one for each surface's shader"
     for request, one in zip(own, gpu.requests):
@@ -450,6 +451,5 @@ def test_the_project_s_own_shadows_reach_every_surface_s_shader_which_draws_as_b
         assert differs == {"fragment_source", "label"}
         request.state = "ready"
 
-    assert set(passes()) == {request.built for request in own}
-    materials.own_shadows.follow(None)
-    assert passes() == before
+    assert set(passes("// the project's shadows")) == {request.built for request in own}
+    assert passes(None) == before
