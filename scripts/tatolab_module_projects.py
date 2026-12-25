@@ -6,8 +6,9 @@
 A module project is a first-party module in `packages/<directory>/` that holds a
 `tatolab-project.json`. Its archive, `modules/<distribution>-<version>.zip`, is a project an
 import copies whole into `imports/<folder>/`: the project file, the module's README and
-license files, its top-level comps, and every wheel the release built for it under `wheels/`, which its
-`pyproject.toml` declares as uv path sources, one per platform, so a project importing it
+license files, the `.python-version` a new project starts with, so opening the import's folder as
+a project of its own takes the Python the runtime carries wheels for, its top-level comps, and
+every wheel the release built for it under `wheels/`, which its `pyproject.toml` declares as uv path sources, one per platform, so a project importing it
 syncs with no Rust toolchain and no index serving the module. The catalog,
 `catalog/v1.json`, lists each archive with its SHA-256, the `@node`s and `@project`s it
 brings, read by the `tatolab.sdk` listing the runtime runs, never by parsing source here,
@@ -87,6 +88,8 @@ COMP_DOCUMENT_SUFFIX = ".comp.json"
 ARCHIVE_SHA256_SIDECAR_SUFFIX = ".sha256"
 ARCHIVE_LISTING_SIDECAR_SUFFIX = ".entry.json"
 FILES_A_MODULE_PROJECT_CARRIES_BESIDE_ITS_PROJECT_FILE = ("README.md", "LICENSE", "THIRD-PARTY-NOTICES.md")
+PYTHON_VERSION_FILE_NAME = ".python-version"
+PYTHON_VERSION_A_NEW_PROJECT_STARTS_WITH = Path(__file__).resolve().parent.parent / "sdk/tatolab-sdk/scaffold_template/python-version"
 GET_TATOLAB_COM_URL = "https://get.tatolab.com"
 MODULE_SOURCE_URL_PREFIX = "https://github.com/tatolab/streamlib/tree/main/packages"
 PROJECT_NODE_TYPE_LISTING_ENTRY_MODULE = "tatolab.sdk._project_node_type_listing_entry"
@@ -349,6 +352,7 @@ def assemble_one_module_project(module_project_directory, wheels_directory, vers
     member_bytes_by_name = {
         PROJECT_FILE_NAME: (json.dumps(project_file, indent=2, sort_keys=True) + "\n").encode(),
         "pyproject.toml": module_project_pyproject(distribution_name, version, [wheel_path.name for wheel_path in wheel_paths]).encode(),
+        PYTHON_VERSION_FILE_NAME: PYTHON_VERSION_A_NEW_PROJECT_STARTS_WITH.read_bytes(),
     }
     for carried_file_name in FILES_A_MODULE_PROJECT_CARRIES_BESIDE_ITS_PROJECT_FILE:
         carried_file = module_project_directory / carried_file_name
