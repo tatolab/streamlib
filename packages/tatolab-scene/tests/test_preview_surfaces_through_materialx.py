@@ -445,7 +445,8 @@ def test_the_project_s_own_shadows_reach_every_surface_s_shader_which_draws_as_b
         assert "// the project's shadows" in request.arguments["fragment_source"]
         assert "shadow_reaching(uint light" not in request.arguments["fragment_source"]
         assert ("behind_the_glass" in request.arguments["fragment_source"]) == ("color_blend" in request.arguments)
-        differs = {name for name in request.arguments if request.arguments[name] != one.arguments.get(name)}
+        assert set(request.arguments) == set(one.arguments)
+        differs = {name for name in request.arguments if request.arguments[name] != one.arguments[name]}
         assert differs == {"fragment_source", "label"}
         request.state = "ready"
 
