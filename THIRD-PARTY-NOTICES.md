@@ -11856,6 +11856,7 @@ carries for new projects. These sections are kept by hand in
 - In the Linux and Windows wheels, compiled into the lavapipe library each carries beside the engine (SPIRV-Headers and Vulkan-Headers reach lavapipe too, under the notices above): Mesa, xxHash, Berkeley SoftFloat, Fuchsia radix sort, LLVM, OpenBSD regex, OpenBSD strlcpy, Unicode ConvertUTF, Unicode Character Database, Zstandard and zlib
 - In the runtime unit beside the engine, as the wheels and the CPython build a new project installs from it with no network, each archive carrying these licence files unmodified: CPython, pip, NumPy, numba, llvmlite, Pillow and OpenColorIO, whose wheels link expat, yaml-cpp, Imath, pystring, minizip-ng, zlib, pybind11, Little CMS, OpenEXR, OpenJPH and libdeflate statically
 - In the runtime unit beside `tatolabd`, as the programs a project's views and controls are checked with, each its project's own prebuilt release: TypeScript and oxlint
+- In the runtime unit beside `tatolabd`, as the program a project's Python packages are installed with, its project's own prebuilt release: uv
 - In the Windows wheel, unmodified, as the Visual C++ runtime the packages of a project need: Microsoft's Visual C++ runtime libraries, distributable code of Visual Studio under its license terms (<https://visualstudio.microsoft.com/license-terms/>)
 
 ### Slang (Apache-2.0 WITH LLVM-exception)
@@ -31116,6 +31117,34 @@ MIT License
 
 Copyright (c) 2024-present VoidZero Inc. & Contributors
 Copyright (c) 2023 Boshen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
+### uv (MIT, one of the two licences it offers)
+
+Upstream: <https://github.com/astral-sh/uv>
+
+````text
+MIT License
+
+Copyright (c) 2025 Astral Software Inc.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
