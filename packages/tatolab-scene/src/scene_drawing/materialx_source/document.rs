@@ -14,6 +14,10 @@ use crate::scene_drawing::{TextureChannel, TextureWrap};
 /// How many connections a roughness is followed through, to stop at a loop.
 const CONNECTION_HOPS: usize = 32;
 
+/// How deep elements sit inside one another before a document is refused: a node graph's input is
+/// four deep, and what walks the elements goes one call deeper with each.
+const DEEPEST_ELEMENT: usize = 64;
+
 /// Each surface shader of MaterialX's standard libraries with one roughness its main reflection
 /// is drawn with, that input's name, and its value where the document gives it none.
 const SURFACES_THAT_REFLECT: [(&str, &str, f32); 5] = [
@@ -37,6 +41,8 @@ pub(super) struct DocumentImageRead {
     /// The file as MaterialX reads it: the `fileprefix` in force, then the input's value.
     pub(super) file: String,
     pub(super) channel: TextureChannel,
+    /// Whether the document reads the image's colors as sRGB, to be made linear.
+    pub(super) srgb: bool,
     pub(super) wrap: [TextureWrap; 2],
     /// Whether the image is read at the surface's own texture coordinates, or at others, such as
     /// ones scaled to tile it.
@@ -51,6 +57,8 @@ struct Element {
     attributes: Vec<(String, String)>,
     /// The `fileprefix` in force inside it.
     file_prefix: String,
+    /// The `colorspace` in force inside it.
+    color_space: String,
     children: Vec<Element>,
 }
 
@@ -150,19 +158,30 @@ impl MaterialXDocument {
                     Some((name, attribute.unescape_value().ok()?.into_owned()))
                 })
                 .collect();
-            let file_prefix = attributes
-                .iter()
-                .find(|(name, _)| name == "fileprefix")
-                .map(|(_, prefix)| prefix.clone())
-                .or_else(|| open.last().map(|around| around.file_prefix.clone()))
-                .unwrap_or_default();
+            let in_force = |name: &str, around: fn(&Element) -> &String| {
+                attributes
+                    .iter()
+                    .find(|(held, _)| held == name)
+                    .map(|(_, value)| value)
+                    .or_else(|| open.last().map(around))
+                    .cloned()
+                    .unwrap_or_default()
+            };
+            let file_prefix = in_force("fileprefix", |around| &around.file_prefix);
+            let color_space = in_force("colorspace", |around| &around.color_space);
             let element = Element {
                 category: String::from_utf8_lossy(tag.name().as_ref()).into_owned(),
                 attributes,
                 file_prefix,
+                color_space,
                 children: Vec::new(),
             };
             if opens {
+                if open.len() > DEEPEST_ELEMENT {
+                    return Err(format!(
+                        "its elements sit more than {DEEPEST_ELEMENT} deep in one another"
+                    ));
+                }
                 open.push(element);
             } else if let Some(around) = open.last_mut() {
                 around.children.push(element);
@@ -241,6 +260,27 @@ impl MaterialXDocument {
         None
     }
 
+    /// The value `node`, in `within`, is given for its input `name`, through its graph's own input
+    /// where it takes that one's: `Some(None)` where it is given none, and `None` where the value
+    /// is computed or its graph has no such input.
+    fn given_value<'document>(
+        &'document self,
+        node: &'document Element,
+        within: &'document Element,
+        name: &str,
+    ) -> Option<Option<&'document str>> {
+        let Some(mut input) = node.input(name) else {
+            return Some(None);
+        };
+        if let Some(of_the_graph) = input.attribute("interfacename") {
+            input = within.input(of_the_graph)?;
+        }
+        let is_connected = ["nodename", "nodegraph", "interfacename"]
+            .iter()
+            .any(|connection| input.attribute(connection).is_some());
+        (!is_connected).then(|| input.attribute("value"))
+    }
+
     /// The number `input` of something in `within` takes, its `channel` where it is given
     /// several: its value, or the image's channel that reaches it unchanged.
     fn number_of(
@@ -271,14 +311,19 @@ impl MaterialXDocument {
                         .map(DocumentRoughness::Image);
                 }
                 "constant" => input = node.input("value")?,
-                "dot" | "convert" => input = node.input("in")?,
+                "dot" => input = node.input("in")?,
+                "convert" => {
+                    input = node.input("in")?;
+                    match channels_of(input.attribute("type")?)? {
+                        // One number goes to every channel of what it is made into.
+                        1 => channel = TextureChannel::R,
+                        held if index_of(channel) < held => {}
+                        _ => return None,
+                    }
+                }
                 "extract" => {
-                    let index = node
-                        .input("index")
-                        .and_then(|index| index.numbers())
-                        .and_then(|numbers| numbers.first().copied())
-                        .unwrap_or(0.0);
-                    channel = channel_at(index as usize)?;
+                    let index = self.given_value(node, within, "index")?.unwrap_or("0");
+                    channel = channel_at(index.trim().parse().ok()?)?;
                     input = node.input("in")?;
                 }
                 "separate2" | "separate3" | "separate4" => {
@@ -308,39 +353,63 @@ impl MaterialXDocument {
         if let Some(name) = file.attribute("interfacename") {
             file = within.input(name)?;
         }
-        let wrap = |input: &str| match node.input(input).and_then(|mode| mode.attribute("value")) {
-            Some("clamp") => TextureWrap::Clamp,
-            Some("mirror") => TextureWrap::Mirror,
-            Some("constant") => TextureWrap::Black,
-            _ => TextureWrap::Repeat,
+        let srgb = match (node.attribute("type")?, file.color_space.as_str()) {
+            // Only an image of colors has a color space, and its alpha has none.
+            ("color3" | "color4", _) if channel == TextureChannel::A => false,
+            ("color3" | "color4", "srgb_texture") => true,
+            ("color3" | "color4", "" | "none" | "lin_rec709") => false,
+            ("color3" | "color4", _) => return None,
+            _ => false,
+        };
+        let wrap = |input: &str| {
+            Some(match self.given_value(node, within, input)? {
+                Some("clamp") => TextureWrap::Clamp,
+                Some("mirror") => TextureWrap::Mirror,
+                Some("constant") => TextureWrap::Black,
+                _ => TextureWrap::Repeat,
+            })
         };
         let is_all = |input: &str, number: f32| {
-            node.input(input).is_none_or(|given| {
-                given
-                    .numbers()
-                    .is_some_and(|numbers| numbers.iter().all(|held| *held == number))
+            self.given_value(node, within, input).is_some_and(|given| {
+                given.is_none_or(|numbers| {
+                    numbers
+                        .split(',')
+                        .all(|held| held.trim().parse() == Ok(number))
+                })
             })
         };
         let own_coordinates = node.input("texcoord").is_none_or(|coordinates| {
-            self.node_feeding(coordinates, within)
-                .is_some_and(|FeedingNode { node, .. }| {
+            self.node_feeding(coordinates, within).is_some_and(
+                |FeedingNode { node, within, .. }| {
                     node.category == "texcoord"
-                        && node
-                            .input("index")
-                            .and_then(Element::numbers)
-                            .is_none_or(|index| index == [0.0])
-                })
+                        && self
+                            .given_value(node, within, "index")
+                            .is_some_and(|index| index.is_none_or(|index| index.trim() == "0"))
+                },
+            )
         });
         Some(DocumentImageRead {
             file: file.file_named()?,
             channel,
-            wrap: [wrap("uaddressmode"), wrap("vaddressmode")],
+            srgb,
+            wrap: [wrap("uaddressmode")?, wrap("vaddressmode")?],
             at_the_surfaces_own_coordinates: own_coordinates
                 && is_all("uvtiling", 1.0)
                 && is_all("uvoffset", 0.0)
                 && node.input("realworldimagesize").is_none()
                 && node.input("realworldtilesize").is_none(),
         })
+    }
+}
+
+/// How many channels a value of MaterialX's `type_name` has, for the types an image can hold.
+fn channels_of(type_name: &str) -> Option<usize> {
+    match type_name {
+        "float" => Some(1),
+        "vector2" => Some(2),
+        "color3" | "vector3" => Some(3),
+        "color4" | "vector4" => Some(4),
+        _ => None,
     }
 }
 

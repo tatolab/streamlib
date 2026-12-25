@@ -35,6 +35,7 @@ fn an_image(file: &str, channel: TextureChannel) -> Option<DocumentRoughness> {
     Some(DocumentRoughness::Image(DocumentImageRead {
         file: file.to_owned(),
         channel,
+        srgb: false,
         wrap: [TextureWrap::Repeat; 2],
         at_the_surfaces_own_coordinates: true,
     }))
@@ -167,6 +168,117 @@ fn an_image_tiled_or_read_at_other_coordinates_says_so_and_a_computed_roughness_
     );
 }
 
+/// The roughness of a surface whose graph holds `nodes`, the last of them `taken`, and takes
+/// `inputs` of its own.
+fn roughness_through_a_graph(inputs: &str, nodes: &str) -> Option<DocumentRoughness> {
+    roughness_of(&format!(
+        r#"<standard_surface name="surface" type="surfaceshader">
+             <input name="specular_roughness" type="float" nodegraph="detail" output="out" />
+           </standard_surface>
+           <nodegraph name="detail">
+             {inputs}
+             {nodes}
+             <output name="out" type="float" nodename="taken" />
+           </nodegraph>"#
+    ))
+}
+
+#[test]
+fn one_number_made_into_a_color_is_the_same_in_each_of_its_channels() {
+    let taking = |held: &str, index: usize| {
+        roughness_through_a_graph(
+            "",
+            &format!(
+                r#"<image name="held" type="{held}">
+                     <input name="file" type="filename" value="rough.png" />
+                   </image>
+                   <convert name="made" type="color4">
+                     <input name="in" type="{held}" nodename="held" />
+                   </convert>
+                   <extract name="taken" type="float">
+                     <input name="in" type="color4" nodename="made" />
+                     <input name="index" type="integer" value="{index}" />
+                   </extract>"#
+            ),
+        )
+    };
+    assert_eq!(
+        taking("float", 1),
+        an_image("textures/rough.png", TextureChannel::R)
+    );
+    assert_eq!(
+        taking("color3", 1),
+        an_image("textures/rough.png", TextureChannel::G)
+    );
+    assert_eq!(taking("color3", 3), None, "an alpha its image has none of");
+}
+
+#[test]
+fn what_a_graphs_own_input_gives_is_read_and_what_is_computed_is_not_guessed() {
+    let nodes = r#"<image name="arm" type="vector3">
+                     <input name="file" type="filename" value="arm.png" />
+                     <input name="uaddressmode" type="string" interfacename="across" />
+                   </image>
+                   <extract name="taken" type="float">
+                     <input name="in" type="vector3" nodename="arm" />
+                     <input name="index" type="integer" interfacename="component" />
+                   </extract>"#;
+    let across = r#"<input name="across" type="string" value="clamp" />"#;
+    let component = r#"<input name="component" type="integer" value="1" />"#;
+    let Some(DocumentRoughness::Image(read)) =
+        roughness_through_a_graph(&format!("{across}{component}"), nodes)
+    else {
+        panic!("an image");
+    };
+    assert_eq!(read.channel, TextureChannel::G);
+    assert_eq!(read.wrap, [TextureWrap::Clamp, TextureWrap::Repeat]);
+
+    let computed = r#"<input name="component" type="integer" nodename="elsewhere" />"#;
+    assert_eq!(
+        roughness_through_a_graph(&format!("{across}{computed}"), nodes),
+        None
+    );
+    let computed = r#"<input name="across" type="string" nodename="elsewhere" />"#;
+    assert_eq!(
+        roughness_through_a_graph(&format!("{computed}{component}"), nodes),
+        None
+    );
+}
+
+#[test]
+fn only_an_image_of_colors_is_made_linear_and_by_the_colorspace_in_force() {
+    let read = |held: &str, graph_space: &str, file_space: &str, index: usize| {
+        roughness_of(&format!(
+            r#"<standard_surface name="surface" type="surfaceshader">
+                 <input name="specular_roughness" type="float" nodegraph="detail" />
+               </standard_surface>
+               <nodegraph name="detail" {graph_space}>
+                 <image name="arm" type="{held}">
+                   <input name="file" type="filename" value="arm.png" {file_space} />
+                 </image>
+                 <extract name="taken" type="float">
+                   <input name="in" type="{held}" nodename="arm" />
+                   <input name="index" type="integer" value="{index}" />
+                 </extract>
+                 <output name="out" type="float" nodename="taken" />
+               </nodegraph>"#
+        ))
+        .map(|read| match read {
+            DocumentRoughness::Image(read) => read.srgb,
+            value => panic!("an image: {value:?}"),
+        })
+    };
+    let srgb = r#"colorspace="srgb_texture""#;
+    let linear = r#"colorspace="lin_rec709""#;
+    assert_eq!(read("color3", "", srgb, 1), Some(true));
+    assert_eq!(read("color3", srgb, "", 1), Some(true));
+    assert_eq!(read("color3", srgb, linear, 1), Some(false));
+    assert_eq!(read("color3", "", "", 1), Some(false));
+    assert_eq!(read("vector3", "", srgb, 1), Some(false));
+    assert_eq!(read("color4", "", srgb, 3), Some(false), "its alpha");
+    assert_eq!(read("color3", "", r#"colorspace="lin_ap1""#, 1), None);
+}
+
 #[test]
 fn a_connection_that_loops_is_no_roughness() {
     assert_eq!(
@@ -217,12 +329,17 @@ fn a_documents_image_files_are_named_after_the_fileprefix_in_force_each_once() {
 }
 
 #[test]
-fn a_document_that_is_not_xml_is_refused_with_why() {
+fn a_document_that_is_not_xml_or_is_nested_past_use_is_refused() {
     let folder = tempfile::tempdir().unwrap();
     let document = folder.path().join("broken.mtlx");
-    for broken in ["<materialx><image></materialx>", "<materialx><image>"] {
+    let deep = format!("{}{}", "<a>".repeat(100_000), "</a>".repeat(100_000));
+    for broken in [
+        "<materialx><image></materialx>",
+        "<materialx><image>",
+        &deep,
+    ] {
         std::fs::write(&document, broken).unwrap();
-        assert!(MaterialXDocument::read(&document).is_err(), "{broken}");
+        assert!(MaterialXDocument::read(&document).is_err(), "{broken:.40}");
     }
     assert!(MaterialXDocument::read(&folder.path().join("absent.mtlx")).is_err());
 }

@@ -446,8 +446,9 @@ impl TextureTexels {
     }
 
     /// The mean of the texels' `channel`, its first where it is several, 0 to 1 for eight-bit
-    /// texels; `None` for a texture with none.
-    pub fn mean_of(&self, channel: TextureChannel) -> Option<f32> {
+    /// texels, each made linear first where `srgb` says they are sRGB; `None` for a texture with
+    /// none. Floats are linear already.
+    pub fn mean_of(&self, channel: TextureChannel, srgb: bool) -> Option<f32> {
         let at = match channel {
             TextureChannel::Rgb | TextureChannel::R => 0,
             TextureChannel::G => 1,
@@ -455,13 +456,18 @@ impl TextureTexels {
             TextureChannel::A => 3,
         };
         let (sum, count) = match self {
-            Self::Rgba8(rgba) => rgba
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .fold((0.0, 0_u64), |(sum, count), texel| {
-                    (sum + f64::from(texel[at]) / 255.0, count + 1)
-                }),
+            Self::Rgba8(rgba) => {
+                rgba.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .fold((0.0, 0_u64), |(sum, count), texel| {
+                        let held = f64::from(texel[at]) / 255.0;
+                        (
+                            sum + if srgb { linear_of_srgb(held) } else { held },
+                            count + 1,
+                        )
+                    })
+            }
             Self::Rgba16Float(rgba) => rgba
                 .as_chunks::<4>()
                 .0
@@ -485,6 +491,15 @@ impl TextureTexels {
             Self::Rgba8(_) => "rgba8_unorm",
             Self::Rgba16Float(_) => "rgba16_float",
         }
+    }
+}
+
+/// The linear value of an sRGB `held`, both 0 to 1.
+fn linear_of_srgb(held: f64) -> f64 {
+    if held <= 0.04045 {
+        held / 12.92
+    } else {
+        ((held + 0.055) / 1.055).powf(2.4)
     }
 }
 

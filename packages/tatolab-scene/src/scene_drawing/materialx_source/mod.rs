@@ -137,13 +137,13 @@ fn roughness_read(
             channel: read.channel,
             scale: [1.0; 4],
             bias: [0.0; 4],
-            srgb: false,
+            srgb: read.srgb && !textures.get(texture)?.texels.is_float(),
             wrap: read.wrap,
         }));
     }
     textures
         .get(texture)
-        .and_then(|texture| texture.texels.mean_of(read.channel))
+        .and_then(|texture| texture.texels.mean_of(read.channel, read.srgb))
         .map(MaterialInput::Value)
 }
 

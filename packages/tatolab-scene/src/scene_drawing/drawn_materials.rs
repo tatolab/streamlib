@@ -361,9 +361,10 @@ pub fn drawn_material(
             .unwrap_or(0.0),
         opacity_mode: reader.opacity_mode(),
         metallic: reader.number(METALLIC)?,
-        roughness: match roughness_of_the_document {
-            Some(roughness) => roughness,
-            None => reader.number(ROUGHNESS)?,
+        roughness: {
+            // Read either way: its texture may be the one that names the coordinates to read at.
+            let roughness = reader.number(ROUGHNESS)?;
+            roughness_of_the_document.unwrap_or(roughness)
         },
         emissive: reader.color(EMISSIVE_COLOR)?,
         normal: reader.texture_read(&input_attribute(NORMAL.name), false)?,

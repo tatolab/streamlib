@@ -229,9 +229,54 @@ fn a_document_drawn_material_reflects_the_scene_at_the_documents_roughness() {
         MaterialInput::Value(120.0 / 255.0),
         "a tiled image gives its mean"
     );
+    let MaterialInput::Value(mean) = roughness(
+        &parquet_rough_by_its_image(r#"<input name="uvtiling" type="vector2" value="3.0, 3.0" />"#)
+            .replace(
+                r#"value="parquet_diff.png" />"#,
+                r#"value="parquet_diff.png" colorspace="srgb_texture" />"#,
+            ),
+    ) else {
+        panic!("a tiled image gives its mean");
+    };
+    assert!(
+        (mean - 0.1878).abs() < 1e-3,
+        "the mean of an image of sRGB colors is of the colors made linear: {mean}"
+    );
     assert_eq!(
         roughness(&PARQUET_MTLX.replace("standard_surface", "surface_unlit")),
         MaterialInput::Value(0.9),
         "a surface the drawing knows no roughness of keeps the preview's"
     );
+}
+
+#[test]
+fn a_roughness_the_document_gives_still_leaves_the_previews_texture_to_name_the_coordinates() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = opened_with(
+        folder.path(),
+        r#"            token outputs:surface.connect = </World/Looks/Parquet/Preview.outputs:surface>
+            def Shader "Preview"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                float inputs:roughness.connect = </World/Looks/Parquet/Rough.outputs:g>
+                token outputs:surface
+            }
+            def Shader "Rough"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @parquet_diff.png@
+                float2 inputs:st.connect = </World/Looks/Parquet/Coordinates.outputs:result>
+                float outputs:g
+            }
+            def Shader "Coordinates"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                string inputs:varname = "uv"
+                float2 outputs:result
+            }"#,
+    );
+    let drawing = stage.drawing().unwrap();
+    let material = &drawing.materials[drawing.meshes[0].material.unwrap()];
+    assert_eq!(material.roughness, MaterialInput::Value(0.2));
+    assert_eq!(material.texture_coordinates_primvar, "uv");
 }
