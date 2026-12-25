@@ -119,6 +119,12 @@ pub const BUILD_PROFILE_FILE_NAME: &str = "build-profile";
 /// The maturin project the runtime unit is built from.
 const RUNTIME_UNIT_MATURIN_PROJECT_RELATIVE_TO_WORKSPACE: &str = "sdk/streamlib-python-wheel";
 
+/// The engine module `maturin develop` leaves in the project's package tree on Windows. `maturin
+/// build` packs the tree with the module it builds, and refuses to pack one file twice.
+#[cfg(windows)]
+const ENGINE_MODULE_BUILT_IN_PLACE_ON_WINDOWS_RELATIVE_TO_ITS_PROJECT: &str =
+    "python/tatolab/runtime/_engine.pyd";
+
 /// The one maturin pin for building the runtime unit, as `uvx` resolves it.
 pub const PINNED_MATURIN_REQUIREMENT_FOR_UVX: &str = "maturin@1.9.6";
 
@@ -709,6 +715,12 @@ fn build_runtime_unit_wheel(
         std::fs::remove_dir_all(wheel_directory)
             .with_context(|| format!("clearing {}", wheel_directory.display()))?;
     }
+
+    #[cfg(windows)]
+    remove_the_unit_file_when_present(
+        &maturin_project_directory
+            .join(ENGINE_MODULE_BUILT_IN_PLACE_ON_WINDOWS_RELATIVE_TO_ITS_PROJECT),
+    )?;
 
     let mut maturin_build = std::process::Command::new("uvx");
     maturin_build
