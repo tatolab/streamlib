@@ -56,8 +56,7 @@ SCENE_RENDER_PUSH_CONSTANT_SIZE = struct.calcsize(SCENE_RENDER_PUSH_CONSTANT_FOR
 FLAG_ORTHOGRAPHIC = 1
 #: `flags`: the stage's up axis is Z.
 FLAG_Z_UP = 2
-#: The push-constant flag saying a depth and normals pass draws what is behind the glass: every
-#: surface but the see-through ones whose opacity is one number.
+#: `flags`: the depth and normals pass leaves out the see-through surfaces of one opacity.
 FLAG_WHAT_IS_BEHIND_THE_GLASS = 16
 #: `flags`: how many face points are bound in `face_points`, in the bits from this one up.
 FACE_POINT_COUNT_SHIFT = 8

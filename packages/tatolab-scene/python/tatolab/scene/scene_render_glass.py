@@ -7,7 +7,8 @@ by its base color, and with the dome reflected inside it.
 Glass is a Preview Surface whose opacity is one number, below 1, letting light through as its
 `transparent` opacity mode has it; one whose opacity a texture feeds is a coverage, laid over what
 is behind it as it is. A ray through a pixel of the glass is bent where it enters, crosses the
-glass, whose thickness is that of its mesh's box along its narrowest axis, and is bent again where
+glass, whose thickness is that of its mesh's box along its narrowest axis, or of the pane leaning in
+it, and is bent again where
 it leaves, by a far side as curved as the near one: exact for a ball and for a flat pane. It is
 then followed through the picture drawn so far, by the depth of what the picture holds, to what it
 meets, or to the dome. A flat sheet has no thickness, and bends nothing.
@@ -79,17 +80,16 @@ float curvature_of(float3 across, float3 down, float3 turned_across, float3 turn
     return moved > 0.0 ? max((dot(across, turned_across) + dot(down, turned_down)) / moved, 0.0) : 0.0;
 }}
 
-// How thick the glass of the fragment's mesh is: its box's width along its narrowest axis, and 0
-// for a sheet, whose points all lie in one plane.
+// How thick the glass of the fragment's mesh is: its box's width along its narrowest axis, or
+// the share of it a pane that leans in its box fills, 0 for a sheet.
 float glass_thickness(VertexToFragment fragment) {{
     if (fragment.mesh < 0.5) return 0.0;
     uint record = uint(fragment.mesh - 0.5) * TEXELS_PER_MESH;
     float4 extents = texel_of(records, record + 11u);
-    if (extents.w > 0.5) return 0.0;
     float3 widths = float3(extents.x * length(texel_of(records, record).xyz),
                            extents.y * length(texel_of(records, record + 1u).xyz),
                            extents.z * length(texel_of(records, record + 2u).xyz));
-    return min(widths.x, min(widths.y, widths.z));
+    return extents.w * min(widths.x, min(widths.y, widths.z));
 }}
 
 float3 dome_through_the_glass(float3 way) {{

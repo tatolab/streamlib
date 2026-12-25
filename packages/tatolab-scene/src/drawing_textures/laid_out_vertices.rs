@@ -70,8 +70,8 @@ pub(super) struct GridCorners {
     /// The box its corners fill in its own space, which its transform places to frame the
     /// scene and to order the see-through meshes.
     pub(super) local_bounds: Range3d,
-    /// Whether its corners all lie in one plane, however that is turned in its own space.
-    pub(super) flat: bool,
+    /// How thick it is, as a share of its box's narrowest width.
+    pub(super) thickness_within: f64,
 }
 
 /// A drawing's vertices, with a number no other vertices have, the same as the drawing before's
@@ -127,7 +127,7 @@ impl Vertices {
             grids.push(GridCorners {
                 corners: first_corner..floats.len() / FLOATS_PER_CORNER,
                 local_bounds,
-                flat: lies_in_a_plane(&mesh.positions),
+                thickness_within: thickness_within(&local_bounds, &mesh.positions),
             });
         }
         let generation = match earlier {
@@ -192,11 +192,13 @@ fn lay_out_corners(
     local_bounds
 }
 
-/// How far off a plane a corner may be and still lie in it, as a share of how far the corners reach.
+/// How thick a thing is at most to be a sheet, as a share of how far its corners reach.
 const FLAT_WITHIN: f64 = 1e-4;
 
-/// Whether `positions` all lie in one plane, that of the largest triangle among them.
-fn lies_in_a_plane(positions: &[[f32; 3]]) -> bool {
+/// How thick the thing whose triangles' corners are `positions` is, as a share of the narrowest
+/// width of `bounds`, its box: its width across its largest triangle where that is less, as it is
+/// for a pane that leans within its box, and 0 for a sheet, whose corners all lie in one plane.
+fn thickness_within(bounds: &Range3d, positions: &[[f32; 3]]) -> f64 {
     let at = |corner: &[f32; 3]| Vec3d::from(corner.map(f64::from));
     let largest = positions
         .as_chunks::<3>()
@@ -205,24 +207,42 @@ fn lies_in_a_plane(positions: &[[f32; 3]]) -> bool {
         .map(|[a, b, c]| (at(a), (at(b) - at(a)).cross(at(c) - at(a))))
         .max_by(|(_, one), (_, other)| one.dot(*one).total_cmp(&other.dot(*other)));
     let Some((through, normal)) = largest else {
-        return true;
+        return 0.0;
     };
-    let (mut reach, mut off) = (0.0_f64, 0.0_f64);
+    let length = normal.dot(normal).sqrt();
+    if length == 0.0 {
+        return 0.0;
+    }
+    let (mut reach, mut before, mut behind) = (0.0_f64, 0.0_f64, 0.0_f64);
     for corner in positions {
         let away = at(corner) - through;
+        let off = away.dot(normal) / length;
         reach = reach.max(away.dot(away).sqrt());
-        off = off.max(away.dot(normal).abs());
+        before = before.max(off);
+        behind = behind.min(off);
     }
-    off <= FLAT_WITHIN * reach * normal.dot(normal).sqrt()
+    let across = before - behind;
+    let (min, max) = (bounds.min(), bounds.max());
+    let narrowest = (max.x - min.x).min(max.y - min.y).min(max.z - min.z);
+    if across <= FLAT_WITHIN * reach || narrowest <= 0.0 {
+        0.0
+    } else {
+        (across / narrowest).min(1.0)
+    }
 }
 
 /// How wide `bounds` is along each axis, in the texel's first three floats, 0 where it is empty,
-/// and in the fourth 1 where what fills it is `flat`.
-pub(super) fn extents_texel(bounds: &Range3d, flat: bool) -> Texel {
+/// and in the fourth `thickness_within` it.
+pub(super) fn extents_texel(bounds: &Range3d, thickness_within: f64) -> Texel {
     if bounds.is_empty() {
         return [0.0; 4];
     }
     let (min, max) = (bounds.min(), bounds.max());
-    let flat = if flat { 1.0 } else { 0.0 };
-    [max.x - min.x, max.y - min.y, max.z - min.z, flat].map(|extent| extent as f32)
+    [
+        max.x - min.x,
+        max.y - min.y,
+        max.z - min.z,
+        thickness_within,
+    ]
+    .map(|extent| extent as f32)
 }

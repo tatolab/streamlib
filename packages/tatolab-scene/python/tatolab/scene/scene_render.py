@@ -493,9 +493,8 @@ def SceneRender(
         VIDEO_LIGHT: (VIDEO_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
     }
     editor_targets = PassTargets(light_targets)
-    # The stage camera's picture adds the depth and normals pass's targets, its nearness copied
-    # out as the `depth` picture: held by its frame program at the picture's size, made ahead of
-    # every part's, so the program holds them first.
+    # The stage camera's picture adds the depth and normals pass's targets, its nearness copied out
+    # as `depth`: held by its frame program at the picture's size, ahead of every part's.
     frame_targets = ProgramTargets(
         {
             DEPTH_ATTACHMENT: light_targets[DEPTH_ATTACHMENT],
