@@ -56,6 +56,9 @@ SCENE_RENDER_PUSH_CONSTANT_SIZE = struct.calcsize(SCENE_RENDER_PUSH_CONSTANT_FOR
 FLAG_ORTHOGRAPHIC = 1
 #: `flags`: the stage's up axis is Z.
 FLAG_Z_UP = 2
+#: The push-constant flag saying a depth and normals pass draws what is behind the glass: every
+#: surface but the see-through ones whose opacity is one number.
+FLAG_WHAT_IS_BEHIND_THE_GLASS = 16
 #: `flags`: how many face points are bound in `face_points`, in the bits from this one up.
 FACE_POINT_COUNT_SHIFT = 8
 #: The most face points the vertex stage takes: each corner of a face's grid reads every point,
@@ -114,6 +117,7 @@ THE_CARD_BINDINGS
 THE_TEXTURES_LAYOUT
 static const uint FLAG_ORTHOGRAPHIC = 1u;
 static const uint FLAG_Z_UP = 2u;
+static const uint FLAG_WHAT_IS_BEHIND_THE_GLASS = 16u;
 static const float PI = 3.14159265358979;
 
 // How the texture coordinates change from one pixel to the next across and down: `ddx` then
@@ -967,7 +971,10 @@ DepthAndNormal main(VertexToFragment fragment) {
     // is not seen: none is something drawn at a depth.
     if (!stands_in_the_scene(fragment)) discard;
     // A surface mostly see-through is the depth of what shows through it.
-    if (blended_opacity(fragment) < 0.5) discard;
+    float opacity = blended_opacity(fragment);
+    if (opacity < 0.5) discard;
+    if ((view.flags & FLAG_WHAT_IS_BEHIND_THE_GLASS) != 0u && opacity < 1.0
+        && texel_of(records, input_texel(material_record(fragment.material), 1)).w < 0.5) discard;
     float ahead = max(fragment.camera_depth, 1e-6);
     DepthAndNormal result;
     // Nearness, 1 at near and 0 at far, linear in inverse distance as a depth model's, for

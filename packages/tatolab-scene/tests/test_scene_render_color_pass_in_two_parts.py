@@ -20,6 +20,7 @@ from scene_render_stand_ins import a_scene_render
 from test_scene_render_instances import with_dots
 from tatolab.scene.preview_surface_materialx import FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX, FLAG_WHAT_IS_LAID_OVER
 from tatolab.scene.scene_render_reflections import SCENE_REFLECTIONS_BINDING, SCENE_REFLECTIONS_NEARNESS_BINDING
+from tatolab.scene.scene_render_shaders import FLAG_WHAT_IS_BEHIND_THE_GLASS
 
 DOME = Path(__file__).resolve().parents[3] / "examples/virtual-set/scenes/textures/studio_small_09_2k.hdr"
 
@@ -180,3 +181,31 @@ def test_the_materialx_passes_read_the_scene_s_reflections_the_color_pass_reads(
         bindings = kernel.draws[-1]["bindings"]
         assert bindings[SCENE_REFLECTIONS_BINDING] is color[SCENE_REFLECTIONS_BINDING]
         assert bindings[SCENE_REFLECTIONS_NEARNESS_BINDING] is color[SCENE_REFLECTIONS_NEARNESS_BINDING]
+
+
+@pytest.mark.parametrize("opacity, hides_its_depth", [(0.49, False), (0.5, True)])
+def test_glass_the_depth_pass_draws_reads_the_depth_of_what_is_behind_it_drawn_ahead_of_the_picture_s(
+    opacity: float, hides_its_depth: bool, tmp_path: Path
+):
+    scene = tmp_path / "floor_and_pane.usda"
+    scene.write_text(A_FLOOR_AND_A_PANE_USDA.replace("inputs:opacity = 0.2", f"inputs:opacity = {opacity}"))
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(with_dots(str(scene), tmp_path, [[0, 0, 0]]))
+    gpu = ctx.gpu_limited_access
+    depth_kernel = ctx.gpu_full_access.kernels[1]
+    deadline = time.monotonic() + 30.0
+    while len(asked := [each for each in gpu.requested if each.arguments["label"].startswith("materialx preview surface")]) < 2:
+        each_frame(ctx)
+        assert time.monotonic() < deadline, "the opaque and see-through shaders are asked for"
+        time.sleep(0.01)
+    _opaque, see_through = (request.build() for request in sorted(asked, key=lambda request: "color_blend" in request.arguments))
+    build_the_copy_behind_the_glass(gpu)
+    drawn_before = len(depth_kernel.draws)
+
+    each_frame(ctx)
+
+    *behind, picture = [draw for draw in depth_kernel.draws[drawn_before:] if "first_instance" not in draw]
+    assert not flags_of(picture) & FLAG_WHAT_IS_BEHIND_THE_GLASS
+    assert [bool(flags_of(draw) & FLAG_WHAT_IS_BEHIND_THE_GLASS) for draw in behind] == [True] * hides_its_depth
+    read = see_through.draws[-1]["bindings"]["behind_the_glass_nearness"]
+    assert read is (behind[0] if hides_its_depth else picture)["color_targets"][0]

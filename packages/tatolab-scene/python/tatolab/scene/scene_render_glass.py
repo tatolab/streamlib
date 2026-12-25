@@ -10,8 +10,10 @@ is behind it as it is. A ray through a pixel of the glass is bent where it enter
 glass, whose thickness is that of its mesh's box along its narrowest axis, and is bent again where
 it leaves, by a far side as curved as the near one: exact for a ball and for a flat pane. It is
 then followed through the picture drawn so far, by the depth of what the picture holds, to what it
-meets, or to the dome. A flat sheet has no thickness, and bends nothing; nor does glass of an
-opacity of 0.5 or more, since the picture's depth there is its own.
+meets, or to the dome. A flat sheet has no thickness, and bends nothing.
+
+Glass opaque enough for the picture's depth to be its own hides the depth of what is behind it there:
+that depth is drawn ahead of the picture's, without the glass, in the frames that hold such glass.
 
 What is behind the glass is a copy of the picture's light, taken ahead of the see-through draws and
 again between them, so nearer glass shows farther glass. In front of a camera card or background,
@@ -24,12 +26,14 @@ import re
 from typing import Any
 
 from .materialx_shaders import MaterialXShaderNotGenerated
+from .preview_surface_materialx import is_textured
 from .scene_render_environment import SPECULAR_BINDING
 from .scene_render_frame_passes import (
     BEHIND_THE_GLASS,
     HDR_COLOR,
     HDR_COLOR_FORMAT,
     NEARNESS,
+    NEARNESS_BEHIND_THE_GLASS,
     SHOWN_AS_IT_ARRIVES,
     FramePass,
 )
@@ -56,6 +60,9 @@ HALVINGS_BEHIND_THE_GLASS = 6
 #: a share of the glass's own depth: a pixel of a floor seen edge on spans much depth.
 DEPTH_TAKEN_AS_MET = 0.03
 
+#: The opacity from which the depth pass draws a surface rather than what shows through it.
+DRAWN_AT_ITS_DEPTH = 0.5
+
 #: What `glass_shows` is declared by, ahead of MaterialX's own source.
 GLASS_SLANG = f"""
 [[vk::binding({BEHIND_THE_GLASS_BINDING_NUMBER}, 0)]] Sampler2D {BEHIND_THE_GLASS_BINDING};
@@ -72,19 +79,18 @@ float curvature_of(float3 across, float3 down, float3 turned_across, float3 turn
     return moved > 0.0 ? max((dot(across, turned_across) + dot(down, turned_down)) / moved, 0.0) : 0.0;
 }}
 
-// How thick the glass of the fragment's mesh is: its box's width along its narrowest axis.
+// How thick the glass of the fragment's mesh is: its box's width along its narrowest axis, and 0
+// for a sheet, whose points all lie in one plane.
 float glass_thickness(VertexToFragment fragment) {{
     if (fragment.mesh < 0.5) return 0.0;
     uint record = uint(fragment.mesh - 0.5) * TEXELS_PER_MESH;
-    float3 extents = texel_of(records, record + 11u).xyz;
+    float4 extents = texel_of(records, record + 11u);
+    if (extents.w > 0.5) return 0.0;
     float3 widths = float3(extents.x * length(texel_of(records, record).xyz),
                            extents.y * length(texel_of(records, record + 1u).xyz),
                            extents.z * length(texel_of(records, record + 2u).xyz));
     return min(widths.x, min(widths.y, widths.z));
 }}
-
-// The opacity from which the depth pass draws a surface rather than what shows through it.
-static const float DRAWN_AT_ITS_DEPTH = 0.5;
 
 float3 dome_through_the_glass(float3 way) {{
     return {SPECULAR_BINDING}.SampleLevel(way, 0.0).rgb * dome_radiance();
@@ -202,13 +208,12 @@ float across_the_glass(float3 n, float3 toward, float thickness, float curvature
 }}
 
 // The light passing through the glass to the eye at the fragment, before its tint and the share
-// its near side lets in. Glass that `hides_the_depth` of what is behind it, drawn into the depth in
-// its place, bends nothing: there is no telling where a ray would meet it.
-float3 light_through_the_glass(VertexToFragment fragment, float ior, bool hides_the_depth) {{
+// its near side lets in.
+float3 light_through_the_glass(VertexToFragment fragment, float ior) {{
     float3 toward = towards_the_eye(fragment);
     float2 here = on_the_picture(fragment.world_position).xy;
     float thickness = glass_thickness(fragment);
-    if (hides_the_depth || thickness <= 0.0 || ior <= 1.0) return light_behind_the_glass(here, -toward);
+    if (thickness <= 0.0 || ior <= 1.0) return light_behind_the_glass(here, -toward);
     float3 n = normalize(fragment.world_normal);
     n = dot(n, toward) < 0.0 ? -n : n;
     float3 inside, out_of;
@@ -230,7 +235,7 @@ float3 light_through_the_glass(VertexToFragment fragment, float ior, bool hides_
 // `sheet` its coverage, in front of a camera card's or background's video.
 float4 glass_shows(VertexToFragment fragment, float3 reflected, float sheet, float3 let_through, float3 tint, float ior) {{
     float video = {BEHIND_THE_GLASS_VIDEO_BINDING}.Load(int3(int2(fragment.clip_position.xy), 0)).r;
-    float4 solid = float4(reflected + let_through * tint * light_through_the_glass(fragment, ior, sheet >= DRAWN_AT_ITS_DEPTH), 1.0);
+    float4 solid = float4(reflected + let_through * tint * light_through_the_glass(fragment, ior), 1.0);
     return lerp(solid, float4(reflected, sheet), saturate(video));
 }}
 """
@@ -248,6 +253,15 @@ _SURFACE_CALL = re.compile(r"IMP_UsdPreviewSurface_surfaceshader\(([^;]*)\);")
 _SURFACE_PARAMETERS = re.compile(r"void IMP_UsdPreviewSurface_surfaceshader\(([^)]*)\)")
 _COVERAGE_LAID_OVER = re.compile(r"    out1 = float4\((\w+)\.color, outAlpha\);\n")
 _DROPS = "    discard_what_is_not_drawn(fragment);\n"
+
+
+def hides_its_depth(row: "dict[str, Any]") -> bool:
+    """Whether the see-through meshes of `row`, a Preview Surface as
+    `DrawingTextures.preview_surface_materials` names it, are glass the depth pass draws in place
+    of what is behind it."""
+    if not row["see_through"] or is_textured(row["inputs"]["opacity"]):
+        return False
+    return row["inputs"]["opacity"][0] >= DRAWN_AT_ITS_DEPTH
 
 
 def is_glass(shape: "tuple[tuple[str, str, bool], ...]") -> bool:
@@ -309,11 +323,12 @@ class LightBehindTheGlass:
         return self._request.state == "ready"
 
     @staticmethod
-    def bindings(targets: Any) -> "dict[str, Any]":
-        """What a see-through surface reads what is behind it through, in `targets`."""
+    def bindings(targets: Any, some_hides_its_depth: bool) -> "dict[str, Any]":
+        """What a see-through surface reads what is behind it through, in `targets`: its depth
+        apart from the picture's where some of the glass in the picture hides it."""
         return {
             BEHIND_THE_GLASS_BINDING: targets[BEHIND_THE_GLASS],
-            BEHIND_THE_GLASS_NEARNESS_BINDING: targets[NEARNESS],
+            BEHIND_THE_GLASS_NEARNESS_BINDING: targets[NEARNESS_BEHIND_THE_GLASS if some_hides_its_depth else NEARNESS],
             BEHIND_THE_GLASS_VIDEO_BINDING: targets[SHOWN_AS_IT_ARRIVES],
         }
 

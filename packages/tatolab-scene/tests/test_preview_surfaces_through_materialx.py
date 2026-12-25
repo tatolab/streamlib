@@ -26,6 +26,7 @@ from tatolab.scene.preview_surface_materialx import (
 )
 from tatolab.scene.scene_render_frame_passes import (
     BEHIND_THE_GLASS,
+    NEARNESS_BEHIND_THE_GLASS,
     DEPTH_ATTACHMENT,
     HDR_COLOR,
     HDR_COLOR_FORMAT,
@@ -200,6 +201,7 @@ TARGETS = {
     HDR_COLOR: "hdr",
     DEPTH_ATTACHMENT: "depth",
     BEHIND_THE_GLASS: "behind",
+    NEARNESS_BEHIND_THE_GLASS: "nearness behind",
     NEARNESS: "nearness",
     SHOWN_AS_IT_ARRIVES: "video",
 }

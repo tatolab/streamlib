@@ -69,6 +69,27 @@ fn each_mesh_s_record_tells_how_wide_its_box_is_along_each_of_its_axes() {
 }
 
 #[test]
+fn a_mesh_s_record_tells_a_tilted_sheet_from_a_thing_with_depth() {
+    let mut drawing = glasses();
+    let tilted = [[0.0, 0.0, 0.0], [1.0, 0.7, 0.7], [0.0, 0.7, 0.7]];
+    drawing.meshes[0].positions = tilted.to_vec().into();
+    let mut folded = tilted.to_vec();
+    folded.extend([[0.0, 0.0, 0.0], [1.0, 0.7, 0.7], [1.0, 0.0, 0.5]]);
+    let mesh = &mut drawing.meshes[2];
+    mesh.positions = folded.into();
+    mesh.normals = mesh.normals.repeat(2).into();
+    mesh.texture_coordinates = mesh.texture_coordinates.repeat(2).into();
+    mesh.tangents = mesh.tangents.repeat(2).into();
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+
+    let flat = |path: &str| {
+        let record = textures.mesh_paths.iter().position(|each| each == path);
+        texel(&textures.records, record.unwrap() * TEXELS_PER_MESH + 11)[3]
+    };
+    assert_eq!((flat("/World/Lenses"), flat("/World/Veil")), (1.0, 0.0));
+}
+
+#[test]
 fn a_blended_mesh_driven_to_fully_opaque_is_drawn_in_stage_order_again() {
     let mut drawing = glasses();
     drawing.materials[0].opacity = MaterialInput::Value(1.0);

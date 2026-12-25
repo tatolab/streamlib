@@ -44,6 +44,7 @@ from .scene_render_glass import (
     MOST_COPIES_BEHIND_THE_GLASS,
     LightBehindTheGlass,
     copies_before,
+    hides_its_depth,
     is_glass,
     showing_what_is_behind_it,
 )
@@ -102,6 +103,7 @@ class PreviewSurfaces:
         # The drawing whose surfaces were last read, and them.
         self._rows_of: Any = None
         self._rows: "list[dict[str, Any]]" = []
+        self._some_hides_its_depth = False
         # The index buffer every draw reads its corners from, each from where its own start, and
         # the indices it holds.
         self._index_buffer: Any = None
@@ -124,9 +126,15 @@ class PreviewSurfaces:
             self._rows_of = textures
             self._rows = list(getattr(textures, "preview_surface_materials", []))
             self._values_of_draws = {}
+            self._some_hides_its_depth = any(map(hides_its_depth, self._rows))
             self._kinds = list(dict.fromkeys(kind for row in self._rows for kind in _kinds_of(row)))
             self._planned_draws = []
         return self._rows
+
+    @property
+    def some_glass_hides_its_depth(self) -> bool:
+        """Whether some of the glass drawn this frame is what the depth pass draws there."""
+        return bool(self._draws) and self._some_hides_its_depth
 
     def take_up(self, gpu: Any, textures: Any, view: Any) -> bool:
         """Whether this frame draws every Preview Surface of `textures` seen through `view`, as
@@ -208,7 +216,7 @@ class PreviewSurfaces:
                 for name, binding in {
                     **draw_arguments["bindings"],
                     **lit_by,
-                    **(self._behind_the_glass.bindings(targets) if _draws_glass(draw.kind) else {}),
+                    **(self._behind_the_glass.bindings(targets, self.some_glass_hides_its_depth) if _draws_glass(draw.kind) else {}),
                 }.items()
                 if name in kernel.binding_names
             }

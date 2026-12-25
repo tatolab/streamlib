@@ -70,6 +70,8 @@ pub(super) struct GridCorners {
     /// The box its corners fill in its own space, which its transform places to frame the
     /// scene and to order the see-through meshes.
     pub(super) local_bounds: Range3d,
+    /// Whether its corners all lie in one plane, however that is turned in its own space.
+    pub(super) flat: bool,
 }
 
 /// A drawing's vertices, with a number no other vertices have, the same as the drawing before's
@@ -125,6 +127,7 @@ impl Vertices {
             grids.push(GridCorners {
                 corners: first_corner..floats.len() / FLOATS_PER_CORNER,
                 local_bounds,
+                flat: lies_in_a_plane(&mesh.positions),
             });
         }
         let generation = match earlier {
@@ -189,11 +192,37 @@ fn lay_out_corners(
     local_bounds
 }
 
-/// How wide `bounds` is along each axis, in the texel's first three floats: 0 where it is empty.
-pub(super) fn extents_texel(bounds: &Range3d) -> Texel {
+/// How far off a plane a corner may be and still lie in it, as a share of how far the corners reach.
+const FLAT_WITHIN: f64 = 1e-4;
+
+/// Whether `positions` all lie in one plane, that of the largest triangle among them.
+fn lies_in_a_plane(positions: &[[f32; 3]]) -> bool {
+    let at = |corner: &[f32; 3]| Vec3d::from(corner.map(f64::from));
+    let largest = positions
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|[a, b, c]| (at(a), (at(b) - at(a)).cross(at(c) - at(a))))
+        .max_by(|(_, one), (_, other)| one.dot(*one).total_cmp(&other.dot(*other)));
+    let Some((through, normal)) = largest else {
+        return true;
+    };
+    let (mut reach, mut off) = (0.0_f64, 0.0_f64);
+    for corner in positions {
+        let away = at(corner) - through;
+        reach = reach.max(away.dot(away).sqrt());
+        off = off.max(away.dot(normal).abs());
+    }
+    off <= FLAT_WITHIN * reach * normal.dot(normal).sqrt()
+}
+
+/// How wide `bounds` is along each axis, in the texel's first three floats, 0 where it is empty,
+/// and in the fourth 1 where what fills it is `flat`.
+pub(super) fn extents_texel(bounds: &Range3d, flat: bool) -> Texel {
     if bounds.is_empty() {
         return [0.0; 4];
     }
     let (min, max) = (bounds.min(), bounds.max());
-    [max.x - min.x, max.y - min.y, max.z - min.z, 0.0].map(|extent| extent as f32)
+    let flat = if flat { 1.0 } else { 0.0 };
+    [max.x - min.x, max.y - min.y, max.z - min.z, flat].map(|extent| extent as f32)
 }

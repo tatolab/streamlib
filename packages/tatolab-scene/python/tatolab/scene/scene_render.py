@@ -74,6 +74,7 @@ from .scene_render_frame_passes import (
     HDR_COLOR,
     HDR_COLOR_FORMAT,
     NEARNESS,
+    NEARNESS_BEHIND_THE_GLASS,
     NORMALS,
     NORMALS_FORMAT,
     SHOWN_AS_IT_ARRIVES,
@@ -506,6 +507,7 @@ def SceneRender(
             VIDEO_LIGHT: light_targets[VIDEO_LIGHT],
             CARD_LIGHT: (CARD_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
             BEHIND_THE_GLASS: light_targets[HDR_COLOR],
+            NEARNESS_BEHIND_THE_GLASS: (DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE),
         }
     )
     tone_map_kernel = create_tone_map_kernel(ctx.gpu_full_access, RENDER_TEXTURE_FORMAT)
