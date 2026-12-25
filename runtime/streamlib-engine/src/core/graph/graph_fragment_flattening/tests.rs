@@ -854,3 +854,50 @@ fn a_link_into_a_placed_comps_input_feeds_what_the_value_set_on_it_does() {
     assert_eq!(into_the_blur, ["radius", "edge"]);
     assert_eq!(the_values_the_blur_runs_with(&linked)["radius"], 21);
 }
+
+#[test]
+fn a_value_a_placed_comps_input_does_not_take_reaches_nothing_inside_it() {
+    assert_eq!(
+        the_values_the_blur_runs_with(&a_look_whose_strength_reaches_the_blur_inside_it(
+            serde_json::json!({"strength": true})
+        )),
+        serde_json::json!({"radius": 8, "size": 3}),
+        "`strength` is an integer"
+    );
+}
+
+#[test]
+fn a_node_inside_a_placed_comp_keeps_its_own_value_over_one_its_input_does_not_take() {
+    let graph = GraphSnapshot::from_graph_document(serde_json::json!({
+        "nodes": [{
+            "id": LOOK_UUID, "name": "look", "type": COMP_NODE_TYPE,
+            "input_values": {"amount": 5},
+            "fragment": {
+                "nodes": [
+                    {"name": "amount", "type": GRAPH_INPUT_NODE_TYPE,
+                     "input_values": {"port": "amount", "pin_type": {"type": "integer"}}},
+                    {"id": TINT_UUID, "name": "tint", "type": TINT_NODE_TYPE,
+                     "input_values": {"reads_radius_of": "blur"}},
+                ],
+                "links": [
+                    {"source": {"node": "amount", "port": "value"},
+                     "target": {"node": "tint", "port": "reads_radius_of"}},
+                    {"source": {"node": "amount", "port": "value"},
+                     "target": {"node": "tint", "port": "label_shaped_like_a_reference"}},
+                ],
+            },
+        }],
+    }))
+    .unwrap();
+    let flattening = graph
+        .with_graph_fragments_flattened(
+            &node_types_describing_a_tint_that_reads_a_radius_by_reference(),
+        )
+        .expect("flattens");
+    let tint = &flattening.graph_the_runtime_runs.nodes[0];
+    assert_eq!(tint.name, "look/tint");
+    assert_eq!(
+        serde_json::Value::Object(tint.input_values.clone()),
+        serde_json::json!({"reads_radius_of": "blur", "label_shaped_like_a_reference": 5})
+    );
+}

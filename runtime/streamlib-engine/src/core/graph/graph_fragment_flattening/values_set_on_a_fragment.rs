@@ -20,10 +20,14 @@ use crate::core::graph::graph_interface_resolution::{
     GraphInterfaceAsDrawn, GraphInterfacePort, GraphInterfacePortDirection,
 };
 use crate::core::graph::graph_snapshot::GraphSnapshotNode;
+use crate::core::graph::input_values::{
+    NodeAnInputValueIsSetOn, refuse_an_input_value_its_input_does_not_take,
+};
 use crate::core::nodes::NodeTypesOneProjectResolves;
 
 /// The value `fragment_node` holds for `declared`, an Input of its own; `None` where it holds
-/// none, or holds it for a setting its generator promotes under the same name.
+/// none, holds one the Input's pin type does not take, or holds it for a setting its generator
+/// promotes under the same name.
 pub(super) fn the_value_held_for_an_input<'node>(
     fragment_node: &'node GraphSnapshotNode,
     declared: &GraphInterfacePort,
@@ -38,11 +42,16 @@ pub(super) fn the_value_held_for_an_input<'node>(
             .iter()
             .any(|setting| cast_or_as_written(&setting.name) == input)
     });
-    (!is_a_promoted_setting).then_some(held)
+    let is_taken = declared
+        .pin_type
+        .as_ref()
+        .is_none_or(|pin_type| pin_type.check_value(held).is_ok());
+    (!is_a_promoted_setting && is_taken).then_some(held)
 }
 
 /// Hand each value `fragment_node` holds for an Input `interface_as_drawn` declares to every
-/// input of `running_nodes_inside` that Input feeds. A node reference among them names a node
+/// input of `running_nodes_inside` that Input feeds and that takes it: one that does not keeps
+/// the value its node was stored with, and a warning names both. A node reference among them names a node
 /// of the level `fragment_node` stands on, so it is renamed as `name_on_this_level` names that
 /// level's nodes, whose running ones are `names_of_the_levels_running_nodes_cast`.
 pub(super) fn hand_each_value_held_for_an_input_to_what_it_feeds(
@@ -68,12 +77,34 @@ pub(super) fn hand_each_value_held_for_an_input_to_what_it_feeds(
             else {
                 continue;
             };
-            node.input_values = input_values_after_the_set(
+            let input_values_after_the_set = input_values_after_the_set(
                 &node.input_values,
                 &fed.port,
                 fed.member.as_deref(),
                 Some(held),
             );
+            if let Err(refusal) = refuse_an_input_value_its_input_does_not_take(
+                node_types,
+                &NodeAnInputValueIsSetOn {
+                    name: &node.name,
+                    node_type: &node.node_type,
+                    input_values_after_the_set: &input_values_after_the_set,
+                },
+                &fed.port,
+                fed.member.as_deref(),
+                Some(held),
+            ) {
+                tracing::warn!(
+                    "the value set on input `{}` of `{}` does not reach `{}` inside it, which \
+                     keeps its own: {}",
+                    declared.port,
+                    fragment_node.name,
+                    node.name,
+                    refusal.words
+                );
+                continue;
+            }
+            node.input_values = input_values_after_the_set;
             if fed.member.is_none()
                 && config_keys_holding_a_node_reference_of(node, node_types).contains(&fed.port)
             {
