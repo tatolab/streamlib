@@ -5,7 +5,7 @@ use crate::name_every_system_holds::{refuse_unless_every_system_holds, why_windo
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::{
+use streamlib_runtime_client_contract::once_no_program_holds_it::{
     move_once_no_program_holds_it, remove_a_folder_once_no_program_holds_it,
 };
 

@@ -5,7 +5,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::{
+use streamlib_runtime_client_contract::once_no_program_holds_it::{
     move_once_no_program_holds_it, remove_a_file_once_no_program_holds_it,
 };
 use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
@@ -39,6 +39,7 @@ use crate::project_file_access::{
 use crate::project_history_repository::{
     PROJECT_HISTORY_DIRECTORY, PROJECT_TRANSACTION_COMMIT_TRAILER, ProjectHistoryCommit,
     ProjectHistoryCommitWritten, ProjectHistoryRepository,
+    refuse_a_project_directory_with_no_room_for_its_history,
 };
 use crate::project_import_copy::{
     PROJECT_IMPORT_STAGING_DIRECTORY, copy_the_files_a_project_copy_carries,
@@ -606,16 +607,15 @@ fn same_file(left: &Path, right: &Path) -> bool {
     }
 }
 
-fn refuse_a_relative_project_directory(
+fn refuse_a_project_directory_no_project_can_live_in(
     project_directory: &Path,
 ) -> Result<(), ProjectRepositoryRefusal> {
-    if project_directory.is_absolute() {
-        Ok(())
-    } else {
-        Err(ProjectRepositoryRefusal::ProjectDirectoryNotAbsolute(
+    if !project_directory.is_absolute() {
+        return Err(ProjectRepositoryRefusal::ProjectDirectoryNotAbsolute(
             project_directory.to_path_buf(),
-        ))
+        ));
     }
+    refuse_a_project_directory_with_no_room_for_its_history(project_directory)
 }
 
 fn refuse_an_author_without_a_name(

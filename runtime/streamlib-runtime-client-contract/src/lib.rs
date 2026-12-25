@@ -16,7 +16,7 @@ pub mod local_api_wire_contract;
 pub mod machine_directories_test_root;
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub mod machine_runtime_lock;
-pub mod moved_or_removed_once_no_program_holds_it;
+pub mod once_no_program_holds_it;
 pub mod owner_only_directory;
 pub mod owner_only_file_written_whole;
 pub mod process_umask_kept_from_iceoryx2_listener_binds;

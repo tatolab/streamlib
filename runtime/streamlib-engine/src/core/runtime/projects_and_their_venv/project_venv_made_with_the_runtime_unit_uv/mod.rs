@@ -25,7 +25,7 @@ pub(crate) use project_venv_sync_stamp::record_the_venv_synced_with_what_the_pro
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
-use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::{
+use streamlib_runtime_client_contract::once_no_program_holds_it::{
     remove_a_file_once_no_program_holds_it, remove_a_folder_once_no_program_holds_it,
 };
 

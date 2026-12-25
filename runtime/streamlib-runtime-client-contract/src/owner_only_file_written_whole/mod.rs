@@ -4,7 +4,7 @@
 //! A file only its owner reads, replaced whole or not at all: the comp
 //! records.
 
-use crate::moved_or_removed_once_no_program_holds_it::{
+use crate::once_no_program_holds_it::{
     move_once_no_program_holds_it, remove_a_file_once_no_program_holds_it,
 };
 use std::io::Write as _;

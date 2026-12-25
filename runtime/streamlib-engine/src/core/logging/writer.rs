@@ -8,7 +8,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::{Path, PathBuf};
-use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::move_once_no_program_holds_it;
+use streamlib_runtime_client_contract::once_no_program_holds_it::move_once_no_program_holds_it;
 
 use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 use streamlib_runtime_client_contract::runtime_log_file_paths::{
@@ -142,13 +142,13 @@ impl JsonlBatchedWriter {
             rotated_runtime_log_segment_path(&self.active_segment_path, rotated_sequence);
         let replacement_path = replacement_runtime_log_segment_path(&self.active_segment_path);
         // The replacement is created before either rename, so a failed open
-        // (EMFILE, ENOSPC) leaves the active name where it was. `set_len` clears
-        // a replacement a crash left behind, since std refuses append + truncate.
-        let replacement_file = open_segment_for_append(&replacement_path)?;
-        if let Err(clear_failure) = replacement_file.set_len(0) {
+        // (EMFILE, ENOSPC) leaves the active name where it was. `create` clears a
+        // replacement a crash left behind through a handle of its own: std refuses
+        // append + truncate, and Windows refuses to truncate an append handle.
+        File::create(&replacement_path)?;
+        let replacement_file = open_segment_for_append(&replacement_path).inspect_err(|_| {
             let _ = std::fs::remove_file(&replacement_path);
-            return Err(clear_failure);
-        }
+        })?;
         // Never waited for: this is the one thread that writes every log, and its next write tries
         // the rotation again.
         if let Err(rename_failure) = std::fs::rename(&self.active_segment_path, &rotated_path) {

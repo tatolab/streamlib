@@ -6,6 +6,7 @@ use crate::name_every_system_holds::refuse_unless_every_system_holds;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
+use streamlib_runtime_client_contract::once_no_program_holds_it::read_a_file_once_no_program_holds_it;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -398,7 +399,7 @@ pub(crate) fn read_every_asset_sidecar(
                 .unwrap_or(&sidecar_path),
         )
         .map_err(|refusal| unreadable(refusal.to_string()))?;
-        let bytes = std::fs::read(&on_disk)?;
+        let bytes = read_a_file_once_no_program_holds_it(&on_disk)?;
         let sidecar: ProjectAssetSidecar =
             serde_json::from_slice(&bytes).map_err(|error| unreadable(error.to_string()))?;
         if let Some(earlier) = assets_by_uuid.get(&sidecar.asset) {

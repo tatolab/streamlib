@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
+use streamlib_runtime_client_contract::once_no_program_holds_it::{
+    read_a_file_if_there_once_no_program_holds_it, read_a_file_once_no_program_holds_it,
+    remove_a_file_once_no_program_holds_it,
+};
 
 impl ProjectRepository {
     /// Write each staged graph document, as its file is to hold it, at the path its comp
@@ -19,7 +22,13 @@ impl ProjectRepository {
                 continue;
             };
             let on_disk = comp_asset.path.on_disk_under(&self.project_directory);
-            let bytes_before = std::fs::read(&on_disk).ok();
+            let bytes_before = match read_a_file_if_there_once_no_program_holds_it(&on_disk) {
+                Ok(bytes_before) => bytes_before,
+                Err(not_read) => {
+                    self.restore_written_documents(written_documents);
+                    return Err(not_read.into());
+                }
+            };
             let written = staged_document
                 .canonical_bytes()
                 .map_err(ProjectRepositoryRefusal::from)
@@ -42,7 +51,7 @@ impl ProjectRepository {
         let mut taken_out = Vec::with_capacity(paths.len());
         for path in paths {
             let on_disk = path.on_disk_under(&self.project_directory);
-            let removed = std::fs::read(&on_disk).and_then(|bytes_before| {
+            let removed = read_a_file_once_no_program_holds_it(&on_disk).and_then(|bytes_before| {
                 remove_a_file_once_no_program_holds_it(&on_disk).map(|()| bytes_before)
             });
             match removed {

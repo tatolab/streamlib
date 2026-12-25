@@ -152,6 +152,7 @@ pub use project_file_access::{
 pub use project_history_repository::{
     PROJECT_HISTORY_BRANCH, PROJECT_HISTORY_DIRECTORY, PROJECT_TRANSACTION_COMMIT_TRAILER,
     ProjectHistoryCommit, ProjectHistoryCommitWritten, ProjectHistoryRepository,
+    refuse_a_project_directory_with_no_room_for_its_history,
 };
 #[cfg(feature = "history")]
 pub use project_import_copy::the_module_release_an_archive_url_names;

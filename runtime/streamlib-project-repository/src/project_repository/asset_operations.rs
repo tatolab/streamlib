@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
+use streamlib_runtime_client_contract::once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
 
 impl ProjectRepository {
     /// Where an import that names no path lands: `file_name`, or the source file's own name, in

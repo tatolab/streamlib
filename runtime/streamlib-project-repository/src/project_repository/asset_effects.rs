@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::{
-    move_once_no_program_holds_it, remove_a_file_once_no_program_holds_it,
+use streamlib_runtime_client_contract::once_no_program_holds_it::{
+    move_once_no_program_holds_it, read_a_file_once_no_program_holds_it,
+    remove_a_file_once_no_program_holds_it,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
@@ -133,8 +134,9 @@ impl ProjectRepository {
             }
             ProjectAssetOperation::SetAssetSettings { path, to, .. } => {
                 let sidecar_on_disk = self.sidecar_on_disk(path);
-                let mut sidecar: ProjectAssetSidecar =
-                    serde_json::from_slice(&std::fs::read(&sidecar_on_disk)?)?;
+                let mut sidecar: ProjectAssetSidecar = serde_json::from_slice(
+                    &read_a_file_once_no_program_holds_it(&sidecar_on_disk)?,
+                )?;
                 sidecar.import_settings = to.clone();
                 write_file_whole(&sidecar_on_disk, &canonical_project_json_bytes(&sidecar)?)?;
                 Ok(PerformedAssetEffect::Operation(operation.clone()))
@@ -162,7 +164,7 @@ impl ProjectRepository {
     ) -> Result<(), ProjectRepositoryRefusal> {
         let sidecar_on_disk = self.sidecar_on_disk(path);
         let mut sidecar: ProjectAssetSidecar =
-            serde_json::from_slice(&std::fs::read(&sidecar_on_disk)?)?;
+            serde_json::from_slice(&read_a_file_once_no_program_holds_it(&sidecar_on_disk)?)?;
         sidecar.content_sha256 = content.content_sha256.clone();
         sidecar.content_byte_len = content.content_byte_len;
         write_file_whole(&sidecar_on_disk, &canonical_project_json_bytes(&sidecar)?)
@@ -320,7 +322,8 @@ impl ProjectRepository {
             if asset_paths_recorded_by_their_sidecar.contains(project_file.as_str()) {
                 continue;
             }
-            let bytes = std::fs::read(self.project_directory.join(&project_file))?;
+            let bytes =
+                read_a_file_once_no_program_holds_it(self.project_directory.join(&project_file))?;
             tracked_files.insert(project_file, bytes);
         }
         tracked_files.insert(
@@ -383,7 +386,8 @@ impl ProjectRepository {
             if graph_document == asset_path.as_str() {
                 continue;
             }
-            let bytes = std::fs::read(self.project_directory.join(&graph_document))?;
+            let bytes =
+                read_a_file_once_no_program_holds_it(self.project_directory.join(&graph_document))?;
             let document = serde_json::from_slice::<Value>(&bytes).map_err(|not_parsed| {
                 ProjectRepositoryRefusal::GraphDocumentUnreadable {
                     path: graph_document.clone(),

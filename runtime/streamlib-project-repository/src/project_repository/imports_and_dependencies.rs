@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::{
-    move_once_no_program_holds_it, remove_a_file_once_no_program_holds_it,
-    remove_a_folder_once_no_program_holds_it,
+use streamlib_runtime_client_contract::once_no_program_holds_it::{
+    move_once_no_program_holds_it, read_a_file_once_no_program_holds_it,
+    remove_a_file_once_no_program_holds_it, remove_a_folder_once_no_program_holds_it,
 };
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
@@ -376,7 +376,7 @@ impl ProjectRepository {
                 Some(staged_document) => {
                     serde_json::from_slice(&staged_document.canonical_bytes()?)?
                 }
-                None => serde_json::from_slice(&std::fs::read(
+                None => serde_json::from_slice(&read_a_file_once_no_program_holds_it(
                     comp_asset.path.on_disk_under(&self.project_directory),
                 )?)
                 .map_err(|why| {
@@ -451,7 +451,7 @@ impl ProjectRepository {
             return Ok(None);
         };
         let uv_lock_path = self.project_directory.join(UV_LOCK_FILE_NAME);
-        let uv_lock_as_it_was = match std::fs::read(&uv_lock_path) {
+        let uv_lock_as_it_was = match read_a_file_once_no_program_holds_it(&uv_lock_path) {
             Ok(bytes) => Some(bytes),
             Err(not_read) if not_read.kind() == std::io::ErrorKind::NotFound => None,
             Err(not_read) => return Err(not_read.into()),

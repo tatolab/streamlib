@@ -6,7 +6,7 @@
 //! their extension chooses, and rebuilt whenever they are missing.
 
 use std::path::{Path, PathBuf};
-use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::move_once_no_program_holds_it;
+use streamlib_runtime_client_contract::once_no_program_holds_it::move_once_no_program_holds_it;
 
 use serde::{Deserialize, Serialize};
 use streamlib_runtime_client_contract::local_api_wire_contract::{

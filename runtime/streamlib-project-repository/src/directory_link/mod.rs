@@ -7,7 +7,7 @@
 use std::io;
 use std::path::Path;
 
-use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::{
+use streamlib_runtime_client_contract::once_no_program_holds_it::{
     remove_a_file_once_no_program_holds_it, remove_an_empty_folder_once_no_program_holds_it,
 };
 

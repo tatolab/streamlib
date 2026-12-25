@@ -4,7 +4,9 @@
 use super::*;
 use crate::comp_fragment_references::each_view_placed_by_its_folder_placed_by_its_type;
 use crate::project_file::OcioName;
-use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
+use streamlib_runtime_client_contract::once_no_program_holds_it::{
+    read_a_file_once_no_program_holds_it, remove_a_file_once_no_program_holds_it,
+};
 
 impl ProjectRepository {
     /// Every asset, ordered by UUID: each sidecar's, and each comp's, read from its graph
@@ -301,7 +303,9 @@ impl ProjectRepository {
             .get(&the_comp)
             .filter(|asset| asset.kind == ProjectAssetKind::Comp)
             .ok_or(ProjectRepositoryRefusal::NoSuchProject(the_comp))?;
-        let bytes = std::fs::read(comp_asset.path.on_disk_under(&self.project_directory))?;
+        let bytes = read_a_file_once_no_program_holds_it(
+            comp_asset.path.on_disk_under(&self.project_directory),
+        )?;
         let mut document = CompGraphDocument::from_bytes(&bytes).map_err(|why| {
             ProjectRepositoryRefusal::GraphDocumentUnreadable {
                 path: comp_asset.path.to_string(),
