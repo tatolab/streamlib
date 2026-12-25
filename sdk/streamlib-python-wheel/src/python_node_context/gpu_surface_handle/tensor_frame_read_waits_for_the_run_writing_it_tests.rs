@@ -66,7 +66,7 @@ struct ATensorFrameUnderTest {
     _claim_tables_of_the_pool: GpuPoolClaimTablesOfOnePool,
     _registered: (
         streamlib::sdk::engine::host_rhi::HostVulkanBuffer,
-        std::os::unix::net::UnixStream,
+        streamlib_surface_client::SurfaceShareConnection,
     ),
 }
 

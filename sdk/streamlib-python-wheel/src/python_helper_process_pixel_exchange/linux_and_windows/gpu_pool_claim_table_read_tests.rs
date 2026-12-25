@@ -85,7 +85,7 @@ fn a_pooled_frame_read_after_its_slot_set_crossed_makes_no_surface_share_request
     };
     let share = SurfaceShareUnderTest::start("claim-table-read");
     let engine_surface_store = SurfaceStore::new(
-        share.socket_path.to_string_lossy().into_owned(),
+        share.service_path.to_string_lossy().into_owned(),
         "engine:claim-table-read-under-test".to_string(),
     );
     engine_surface_store
@@ -125,13 +125,13 @@ fn a_pooled_frame_read_after_its_slot_set_crossed_makes_no_surface_share_request
     assert!(!row_lease.row().is_claimed());
 
     // Every later frame must make no request: a closed connection and a
-    // removed socket fail any request this helper tries.
+    // stopped service fail any request this helper tries.
     drop(
         exchange_client
             .surface_share_connection
             .take_the_open_connection(),
     );
-    std::fs::remove_file(&share.socket_path).expect("the socket is removed");
+    share.stop_the_service();
 
     for generation in 2..=4 {
         publish(&share, &row_lease, generation);
@@ -214,7 +214,7 @@ fn a_frame_a_read_holds_uncast_is_never_rehanded_before_it_is_cast() {
     };
     let share = SurfaceShareUnderTest::start("claim-table-uncast");
     let engine_surface_store = SurfaceStore::new(
-        share.socket_path.to_string_lossy().into_owned(),
+        share.service_path.to_string_lossy().into_owned(),
         "engine:claim-table-uncast-under-test".to_string(),
     );
     engine_surface_store
@@ -280,7 +280,7 @@ fn a_slot_the_pool_grew_crosses_the_first_time_a_frame_names_it() {
     const GROWN_POOL_SLOT_KEY: &str = "claim-table-read-grown-slot";
     let share = SurfaceShareUnderTest::start("claim-table-grown");
     let engine_surface_store = SurfaceStore::new(
-        share.socket_path.to_string_lossy().into_owned(),
+        share.service_path.to_string_lossy().into_owned(),
         "engine:claim-table-grown-under-test".to_string(),
     );
     engine_surface_store
@@ -380,7 +380,7 @@ fn a_claim_table_request_that_failed_is_asked_again_on_the_next_frame() {
         .expect("the pool leases its slot a row");
     let exchange_client =
         share.exchange_client_labeled_importing_on("claim-table-request-failed", Ok([0; 16]));
-    std::fs::remove_file(&share.socket_path).expect("the socket is removed");
+    share.stop_the_service();
 
     for generation in 1..=2 {
         row_lease.row().publish_generation(generation);

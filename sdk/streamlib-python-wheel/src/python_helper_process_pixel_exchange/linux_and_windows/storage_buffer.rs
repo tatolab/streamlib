@@ -7,7 +7,6 @@
 //! copy-back — with the completion timeline the engine's batches binding it
 //! signal, where it carries one.
 
-use std::os::fd::OwnedFd;
 use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
@@ -15,6 +14,7 @@ use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use streamlib::sdk::rhi::TensorStorageBufferLayout;
 use streamlib_consumer_rhi::ConsumerVulkanTimelineSemaphore;
+use streamlib_gpu_frame_import_client::SurfaceShareTransferredHandle;
 
 use super::super::storage_buffer::{WritableCapsuleGoneOut, tensor_layout_of_a_check_out};
 use super::super::tensor_steps_taken::{THE_TENSORS_WRITES_ORDERED, note_a_step_taken};
@@ -26,7 +26,7 @@ use super::parse_device_uuid;
 use super::texture::import_timeline_edge_of_a_check_out;
 use crate::python_attached_from_any_thread::detached_from_any_thread;
 use crate::python_cuda_pixel_exchange::{
-    CudaImportedSurface, CudaStreamsWritingOneSurface, import_opaque_fd_into_cuda,
+    CudaImportedSurface, CudaStreamsWritingOneSurface, import_exported_memory_into_cuda,
 };
 
 /// One tensor storage buffer pool slot as this helper imported it: the
@@ -43,7 +43,7 @@ pub(crate) struct HelperStorageBufferPoolSlotImport {
     cuda_import: OnceLock<Arc<CudaImportedSurface>>,
     /// The OPAQUE_FD the checkout delivered, kept until CUDA adopts a dup of
     /// it, so a failed import can be retried.
-    opaque_memory_fd_until_cuda_imports_it: Mutex<Option<OwnedFd>>,
+    opaque_memory_fd_until_cuda_imports_it: Mutex<Option<SurfaceShareTransferredHandle>>,
 }
 
 /// A checked-out tensor storage buffer. Fields drop in declaration order, so
@@ -129,15 +129,15 @@ impl HelperCheckedOutStorageBuffer {
             .as_ref()
             .ok_or_else(|| {
                 format!(
-                    "tensor surface {:?} holds no memory fd to import into CUDA",
+                    "tensor surface {:?} holds no memory handle to import into CUDA",
                     self.surface_id
                 )
             })?
             .try_clone()
             .map_err(|duplicate_failure| {
-                format!("could not duplicate tensor surface's memory fd: {duplicate_failure}")
+                format!("could not duplicate tensor surface's memory handle: {duplicate_failure}")
             })?;
-        let imported = Arc::new(import_opaque_fd_into_cuda(
+        let imported = Arc::new(import_exported_memory_into_cuda(
             fd_for_cuda,
             imported_slot.tensor_layout.byte_size(),
             imported_slot.exporting_device_uuid,
@@ -221,8 +221,8 @@ impl HelperProcessGpuExchangeClient {
         &self,
         surface_id: &str,
         response: &serde_json::Value,
-        plane_fds: Vec<OwnedFd>,
-        produce_done_fd: Option<OwnedFd>,
+        plane_fds: Vec<SurfaceShareTransferredHandle>,
+        produce_done_fd: Option<SurfaceShareTransferredHandle>,
     ) -> PyResult<HelperStorageBufferPoolSlotImport> {
         let tensor_layout = tensor_layout_of_a_check_out(surface_id, response)?;
         let handle_type = response
@@ -235,13 +235,14 @@ impl HelperProcessGpuExchangeClient {
                  tensor's memory only as an opaque_fd"
             )));
         }
-        let [opaque_memory_fd]: [OwnedFd; 1] = plane_fds.try_into().map_err(|fds: Vec<_>| {
-            PyRuntimeError::new_err(format!(
-                "tensor surface {surface_id:?} arrived with {} fds; its memory travels as \
+        let [opaque_memory_fd]: [SurfaceShareTransferredHandle; 1] =
+            plane_fds.try_into().map_err(|fds: Vec<_>| {
+                PyRuntimeError::new_err(format!(
+                    "tensor surface {surface_id:?} arrived with {} handles; its memory travels as \
                  exactly one",
-                fds.len()
-            ))
-        })?;
+                    fds.len()
+                ))
+            })?;
         let registered_byte_size = response
             .get("plane_sizes")
             .and_then(|sizes| sizes.get(0))

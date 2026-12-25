@@ -1,7 +1,6 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::os::fd::{IntoRawFd as _, OwnedFd, RawFd};
 use std::sync::Arc;
 
 use pyo3::exceptions::PyRuntimeError;
@@ -9,9 +8,10 @@ use pyo3::prelude::*;
 use streamlib::sdk::rhi::PixelFormat;
 use streamlib_consumer_rhi::{ConsumerVulkanBuffer, VulkanLayout};
 use streamlib_surface_client::{
-    CheckedOutPixelBuffer, CheckedOutPixelBufferMemory, SURFACE_SHARE_HOLDS_POOL_SLOT_IMPORT_FIELD,
-    SURFACE_SHARE_IMPORT_POOL_SLOT_OP, SurfaceShareCheckOutHandles,
-    refusal_the_surface_share_service_answered, resource_type_of_a_check_out,
+    BorrowedSurfaceShareHandle, CheckedOutPixelBuffer, CheckedOutPixelBufferMemory,
+    SURFACE_SHARE_HOLDS_POOL_SLOT_IMPORT_FIELD, SURFACE_SHARE_IMPORT_POOL_SLOT_OP,
+    SurfaceShareCheckOutHandles, refusal_the_surface_share_service_answered,
+    resource_type_of_a_check_out,
 };
 
 use super::parent_and_surface_share_round_trips::optional_decimal_string_field;
@@ -21,27 +21,36 @@ use super::{
     HelperSurfaceHeldAgainstProducerReuse, refuse_check_out_the_service_declined, response_field,
 };
 use streamlib_gpu_frame_import_client::{
-    SurfaceShareConnectionOfThisImporter, pool_slot_of_a_published_frame_id,
-    pool_slots_a_reply_lists_as_retired,
+    SurfaceShareConnectionOfThisImporter, SurfaceShareTransferredHandle,
+    pool_slot_of_a_published_frame_id, pool_slots_a_reply_lists_as_retired,
 };
-use texture::an_acquired_device_texture_carries_no_exportable_fd_error;
 
 mod export_staging;
+#[cfg(target_os = "linux")]
 mod foreign_dma_buf;
+#[cfg(target_os = "linux")]
+mod linux_raw_handle_export;
 mod storage_buffer;
 mod texture;
 
 pub(crate) use export_staging::{
     CpuReadbackCopyDirection, DeviceExportCopy, HelperCpuReadbackExport, HelperDeviceExport,
 };
+#[cfg(target_os = "linux")]
 pub(crate) use foreign_dma_buf::{
     DRM_FORMAT_MOD_LINEAR, ForeignDmaBufTextureWithATiledModifier,
     HelperForeignSurfaceUnregisterDebt, foreign_dma_buf_plane_layout,
 };
+#[cfg(target_os = "linux")]
+use foreign_dma_buf::{close_single_plane_dup_vulkan_refused, duplicate_plane_fds_for_import};
+#[cfg(target_os = "linux")]
+pub(crate) use linux_raw_handle_export::OpaqueFdAllocationExportDescription;
+#[cfg(target_os = "linux")]
+use linux_raw_handle_export::{HelperPixelBufferMemoryFlavor, duplicate_memory_fd};
 pub(crate) use storage_buffer::HelperCheckedOutStorageBuffer;
 pub(crate) use texture::{HelperAcquiredTexture, HelperCheckedOutTextureSurface};
 
-use crate::python_node_context::{ExportedVkImageCreationRecipe, OpaqueFdExportContract};
+use crate::python_node_context::OpaqueFdExportContract;
 
 /// A u64 the wire carries as a decimal string, because JSON has no 64-bit
 /// integer. Host-side counterpart: `EscalateResponseOk::staging_byte_size`.
@@ -125,107 +134,15 @@ fn opaque_fd_export_contract_stated_by_a_registration(
     })
 }
 
-/// What `export_opaque_fd` hands across: the freshly dup'd memory fd —
-/// caller-owned from this moment — plus the allocation-stable shape a
-/// foreign Vulkan or CUDA external-memory import must reproduce.
-pub(crate) struct OpaqueFdAllocationExportDescription {
-    pub(crate) exported_memory_fd: OwnedFd,
-    pub(crate) allocation_byte_size: u64,
-    pub(crate) width: u32,
-    pub(crate) height: u32,
-    pub(crate) format_wire_name: &'static str,
-    /// Present when the allocation backs a texture.
-    pub(crate) vk_image_creation_recipe: Option<ExportedVkImageCreationRecipe>,
-    pub(crate) dedicated_allocation: bool,
-    pub(crate) export_contract: OpaqueFdExportContract,
-}
-
 /// A `u64` array field of a checkout's registration metadata; absent or
 /// malformed entries collapse to an empty array the caller length-checks.
+#[cfg(target_os = "linux")]
 fn plane_u64_array_check_out_metadata_field(response: &serde_json::Value, field: &str) -> Vec<u64> {
     response
         .get(field)
         .and_then(|value| value.as_array())
         .map(|entries| entries.iter().filter_map(|entry| entry.as_u64()).collect())
         .unwrap_or_default()
-}
-
-/// Dup every plane fd for a Vulkan import, leaving the originals with the
-/// surface so later exports answer locally. vkAllocateMemory takes fd
-/// ownership only on success, so importing the originals would leave their
-/// ownership ambiguous on a partial multi-plane failure.
-///
-/// Returned raw: ownership hands to the very next Vulkan import call. The
-/// dups are collected as `OwnedFd` first so a partial duplication failure
-/// closes the successes by scope.
-fn duplicate_plane_fds_for_import(plane_fds: &[OwnedFd]) -> PyResult<Vec<RawFd>> {
-    let duplicated: Vec<OwnedFd> = plane_fds
-        .iter()
-        .map(|plane_fd| {
-            plane_fd.try_clone().map_err(|duplicate_failure| {
-                PyRuntimeError::new_err(format!(
-                    "could not duplicate a plane fd for import: {duplicate_failure}"
-                ))
-            })
-        })
-        .collect::<PyResult<_>>()?;
-    Ok(duplicated.into_iter().map(OwnedFd::into_raw_fd).collect())
-}
-
-/// Close a dup Vulkan refused ownership of — and this path can run per
-/// frame. Single-plane only: a multi-plane failure leaves the tail's
-/// ownership ambiguous (already-imported planes were freed by the callee's
-/// teardown), and those dups leak, bounded by plane count.
-fn close_single_plane_dup_vulkan_refused(dup_raw_fds: &[RawFd]) {
-    if let [only_plane_fd] = dup_raw_fds {
-        // SAFETY: an fd Vulkan refused ownership of; ours alone.
-        unsafe { libc::close(*only_plane_fd) };
-    }
-}
-
-/// Dup the first plane fd so the caller can hand it to native code without
-/// disturbing the surface's own mapping.
-fn duplicate_first_plane_fd_for_export(
-    exported_plane_fds: &[OwnedFd],
-    exported_subject: &str,
-) -> PyResult<OwnedFd> {
-    let first_plane_fd = exported_plane_fds.first().ok_or_else(|| {
-        PyRuntimeError::new_err(format!(
-            "this {exported_subject} was checked out with no plane fd to export; nothing to \
-             hand to native code"
-        ))
-    })?;
-    duplicate_memory_fd(first_plane_fd, format_args!("this {exported_subject}'s"))
-}
-
-/// Dup one memory fd, refusing by `duplicated_owner` (`this surface's`)
-/// when the kernel will not.
-fn duplicate_memory_fd(
-    memory_fd: &OwnedFd,
-    duplicated_owner: std::fmt::Arguments<'_>,
-) -> PyResult<OwnedFd> {
-    memory_fd.try_clone().map_err(|duplicate_failure| {
-        PyRuntimeError::new_err(format!(
-            "could not duplicate {duplicated_owner} memory fd: {duplicate_failure}"
-        ))
-    })
-}
-
-/// Which handle type a checked-out pixel buffer's memory crossed as.
-pub(crate) enum HelperPixelBufferMemoryFlavor {
-    /// DMA-BUF planes. The delivered fds are kept so `export_dma_buf`
-    /// answers from them: they are the same fds a host-side export would
-    /// mint — the check-out is a kernel dup of that export — so the child
-    /// answers locally instead of asking for something it already holds.
-    DmaBuf { exportable_plane_fds: Vec<OwnedFd> },
-    /// One OPAQUE_FD allocation — what a pooled frame is on a device without
-    /// DMA-BUF export. The Vulkan import took a dup; the delivered fd is kept
-    /// so `export_opaque_fd` answers from it, with the contract the
-    /// registration stated.
-    OpaqueFd {
-        exportable_memory_fd: OwnedFd,
-        export_contract: OpaqueFdExportContract,
-    },
 }
 
 /// One pool slot's memory as this helper imported it, shared by every frame
@@ -243,88 +160,12 @@ pub(crate) struct HelperPixelBufferPoolSlotImport {
     pub(crate) consumer_buffer: ConsumerVulkanBuffer,
     /// Which handle type the memory crossed as, and the fds `export_dma_buf`
     /// and `export_opaque_fd` answer from.
+    #[cfg(target_os = "linux")]
     memory_flavor: HelperPixelBufferMemoryFlavor,
     width: u32,
     height: u32,
     format: PixelFormat,
     bytes_per_row: u64,
-}
-
-impl HelperCheckedOutPixelSurface {
-    /// A DMA-BUF fd for the first plane, and the plane's byte size.
-    ///
-    /// The fd is a `dup` of the one this process was handed at check-out,
-    /// so the caller owns it and closing it does not disturb this
-    /// surface's own mapping. Refused by name for an OPAQUE_FD pixel
-    /// buffer, pointing at `export_opaque_fd`, so this name never
-    /// mislabels an fd.
-    pub(crate) fn export_dma_buf(&self) -> PyResult<(RawFd, u64)> {
-        let HelperPixelBufferMemoryFlavor::DmaBuf {
-            exportable_plane_fds,
-        } = &self.pixel_buffer_pool_slot_import.memory_flavor
-        else {
-            return Err(PyRuntimeError::new_err(format!(
-                "surface {:?} is an OPAQUE_FD pixel buffer — what a pooled frame is on a \
-                 device without DMA-BUF export — so it has no DMA-BUF fd to hand out; \
-                 `export_opaque_fd` hands its memory fd out under its own name",
-                self.surface_id
-            )));
-        };
-        let exported = duplicate_first_plane_fd_for_export(exportable_plane_fds, "surface")?;
-        Ok((
-            exported.into_raw_fd(),
-            self.pixel_buffer_pool_slot_import
-                .consumer_buffer
-                .plane_size(0),
-        ))
-    }
-
-    /// The OPAQUE_FD memory fd plus the allocation-stable shape a foreign
-    /// import must reproduce; a pixel buffer has no image recipe.
-    ///
-    /// The mirror of the refusal above: a DMA-BUF pixel buffer is refused
-    /// by name, pointing at `export_dma_buf`.
-    pub(crate) fn export_opaque_fd(&self) -> PyResult<OpaqueFdAllocationExportDescription> {
-        let HelperPixelBufferMemoryFlavor::OpaqueFd {
-            exportable_memory_fd,
-            export_contract,
-        } = &self.pixel_buffer_pool_slot_import.memory_flavor
-        else {
-            return Err(a_dma_buf_pixel_buffer_exports_no_opaque_fd_error(
-                &self.surface_id,
-            ));
-        };
-        Ok(OpaqueFdAllocationExportDescription {
-            exported_memory_fd: duplicate_memory_fd(
-                exportable_memory_fd,
-                format_args!("surface {:?}'s", self.surface_id),
-            )?,
-            // What this process's own import stated: the size an OPAQUE_FD
-            // import must match, which the pool slot's driver requirement
-            // can pad past the frame's bytes.
-            allocation_byte_size: self
-                .pixel_buffer_pool_slot_import
-                .consumer_buffer
-                .imported_allocation_byte_size(),
-            width: self.width,
-            height: self.height,
-            format_wire_name: self.format.wire_name(),
-            vk_image_creation_recipe: None,
-            // DEDICATED_MEMORY by construction for the flavor
-            // (`HostVulkanBuffer::new_exported_as_an_opaque_handle`).
-            dedicated_allocation: true,
-            export_contract: *export_contract,
-        })
-    }
-}
-
-/// The refusal `export_opaque_fd` gives a DMA-BUF pixel buffer, pointing at
-/// the door its flavor does have.
-fn a_dma_buf_pixel_buffer_exports_no_opaque_fd_error(surface_id: &str) -> PyErr {
-    PyRuntimeError::new_err(format!(
-        "surface {surface_id:?} is a DMA-BUF pixel buffer: `export_dma_buf` hands its memory \
-         fd out under that name. Only an OPAQUE_FD allocation exports under this one"
-    ))
 }
 
 impl HelperCheckedOutSurface {
@@ -334,32 +175,6 @@ impl HelperCheckedOutSurface {
             Self::Texture(texture_surface) => &texture_surface.exchange_client,
             Self::AcquiredDeviceTexture(acquired_texture) => &acquired_texture.exchange_client,
             Self::StorageBuffer(storage_buffer) => &storage_buffer.exchange_client,
-        }
-    }
-
-    /// A DMA-BUF fd for the surface's first plane plus its byte size,
-    /// whichever backing answers.
-    pub(crate) fn export_dma_buf(&self) -> PyResult<(RawFd, u64)> {
-        match self {
-            Self::PixelBuffer(pixel_surface) => pixel_surface.export_dma_buf(),
-            Self::Texture(texture_surface) => texture_surface.export_dma_buf(),
-            Self::AcquiredDeviceTexture(_) => {
-                Err(an_acquired_device_texture_carries_no_exportable_fd_error())
-            }
-            Self::StorageBuffer(_) => Err(super::a_tensor_surface_is_not_a_pixel_surface()),
-        }
-    }
-
-    /// The OPAQUE_FD memory fd plus its allocation-stable shape, or the
-    /// refusal naming the right door.
-    pub(crate) fn export_opaque_fd(&self) -> PyResult<OpaqueFdAllocationExportDescription> {
-        match self {
-            Self::PixelBuffer(pixel_surface) => pixel_surface.export_opaque_fd(),
-            Self::Texture(texture_surface) => texture_surface.export_opaque_fd(),
-            Self::AcquiredDeviceTexture(_) => {
-                Err(an_acquired_device_texture_carries_no_exportable_fd_error())
-            }
-            Self::StorageBuffer(_) => Err(super::a_tensor_surface_is_not_a_pixel_surface()),
         }
     }
 }
@@ -372,21 +187,20 @@ impl HelperProcessGpuExchangeClient {
     pub(super) fn surface_share_request(
         &self,
         request: &serde_json::Value,
-    ) -> PyResult<(serde_json::Value, Vec<OwnedFd>)> {
-        self.surface_share_request_with_fds(request, &[])
+    ) -> PyResult<(serde_json::Value, Vec<SurfaceShareTransferredHandle>)> {
+        self.surface_share_request_with_handles(request, &[])
     }
 
-    /// The same exchange with outbound fds riding the request via
-    /// SCM_RIGHTS — the adoption path's crossing. The kernel dups each fd
-    /// into the service's table; the caller keeps its own.
-    fn surface_share_request_with_fds(
+    /// The same exchange with handles the caller keeps, each duplicated into
+    /// the service: how a foreign surface is adopted.
+    fn surface_share_request_with_handles(
         &self,
         request: &serde_json::Value,
-        outbound_fds: &[RawFd],
-    ) -> PyResult<(serde_json::Value, Vec<OwnedFd>)> {
-        let (response, received_fds, ()) =
-            self.surface_share_exchange(request, outbound_fds, |_| ())?;
-        Ok((response, received_fds))
+        outbound_handles: &[BorrowedSurfaceShareHandle<'_>],
+    ) -> PyResult<(serde_json::Value, Vec<SurfaceShareTransferredHandle>)> {
+        let (response, received_handles, ()) =
+            self.surface_share_exchange(request, outbound_handles, |_| ())?;
+        Ok((response, received_handles))
     }
 
     /// The one exchange every surface-share request makes, over this
@@ -395,19 +209,19 @@ impl HelperProcessGpuExchangeClient {
     fn surface_share_exchange<DecidedWhileTheConnectionIsHeld>(
         &self,
         request: &serde_json::Value,
-        outbound_fds: &[RawFd],
+        outbound_handles: &[BorrowedSurfaceShareHandle<'_>],
         while_the_connection_is_held: impl FnOnce(&serde_json::Value) -> DecidedWhileTheConnectionIsHeld,
     ) -> PyResult<(
         serde_json::Value,
-        Vec<OwnedFd>,
+        Vec<SurfaceShareTransferredHandle>,
         DecidedWhileTheConnectionIsHeld,
     )> {
         self.surface_share_connection
-            .exchange(request, outbound_fds, while_the_connection_is_held)
+            .exchange(request, outbound_handles, while_the_connection_is_held)
             .map_err(PyRuntimeError::new_err)
     }
 
-    /// `check_out` over the surface-share socket, then the import of
+    /// `check_out` over the surface-share channel, then the import of
     /// whichever backing the registration names — or, for a published frame
     /// over a pool slot this helper already imported, that import.
     pub(crate) fn check_out_and_import(
@@ -424,7 +238,7 @@ impl HelperProcessGpuExchangeClient {
                 .import_held_for(published_pool_slot)
         });
         let holds_pool_slot_import = held_pool_slot_import.is_some();
-        let (response, received_fds, fresh_import_reservation) = self.surface_share_exchange(
+        let (response, received_handles, fresh_import_reservation) = self.surface_share_exchange(
             &serde_json::json!({
                 "op": "check_out",
                 "surface_id": surface_id,
@@ -457,7 +271,7 @@ impl HelperProcessGpuExchangeClient {
             Some(held_pool_slot_import) => held_pool_slot_import,
             None => {
                 let imported =
-                    self.import_checked_out_pool_slot(surface_id, &response, received_fds)?;
+                    self.import_checked_out_pool_slot(surface_id, &response, received_handles)?;
                 if let Some(fresh_import_reservation) = fresh_import_reservation {
                     let _ = fresh_import_reservation.set(imported.clone());
                 }
@@ -492,23 +306,24 @@ impl HelperProcessGpuExchangeClient {
         {
             Some(held_pool_slot_import) => held_pool_slot_import,
             None => {
-                let (reply, received_fds, fresh_import_reservation) = self.surface_share_exchange(
-                    &serde_json::json!({
-                        "op": SURFACE_SHARE_IMPORT_POOL_SLOT_OP,
-                        "surface_id": pool_slot_key,
-                    }),
-                    &[],
-                    |reply| {
-                        (refusal_the_surface_share_service_answered(reply).is_none()
-                            && !pool_slots_a_reply_lists_as_retired(reply)
-                                .any(|retired_pool_slot| retired_pool_slot == pool_slot_key))
-                        .then(|| {
-                            self.surface_share_connection
-                                .pool_slot_imports_by_pool_slot()
-                                .reserve_for_a_fresh_import(pool_slot_key)
-                        })
-                    },
-                )?;
+                let (reply, received_handles, fresh_import_reservation) = self
+                    .surface_share_exchange(
+                        &serde_json::json!({
+                            "op": SURFACE_SHARE_IMPORT_POOL_SLOT_OP,
+                            "surface_id": pool_slot_key,
+                        }),
+                        &[],
+                        |reply| {
+                            (refusal_the_surface_share_service_answered(reply).is_none()
+                                && !pool_slots_a_reply_lists_as_retired(reply)
+                                    .any(|retired_pool_slot| retired_pool_slot == pool_slot_key))
+                            .then(|| {
+                                self.surface_share_connection
+                                    .pool_slot_imports_by_pool_slot()
+                                    .reserve_for_a_fresh_import(pool_slot_key)
+                            })
+                        },
+                    )?;
                 if let Some(refusal) = refusal_the_surface_share_service_answered(&reply) {
                     return Err(PyRuntimeError::new_err(format!(
                         "the surface-share service refused to import pool slot \
@@ -516,7 +331,7 @@ impl HelperProcessGpuExchangeClient {
                     )));
                 }
                 let imported =
-                    self.import_checked_out_pool_slot(pool_slot_key, &reply, received_fds)?;
+                    self.import_checked_out_pool_slot(pool_slot_key, &reply, received_handles)?;
                 if let Some(fresh_import_reservation) = fresh_import_reservation {
                     let _ = fresh_import_reservation.set(imported.clone());
                 }
@@ -538,16 +353,15 @@ impl HelperProcessGpuExchangeClient {
         )
     }
 
-    /// Validate the checkout metadata and turn the plane fds into this
+    /// Validate the checkout metadata and turn the plane handles into this
     /// process's import of the surface — mapped memory for a pixel buffer, an
-    /// imported `VkImage` for a texture, the memory fd CUDA imports for a
-    /// tensor. The fds are `OwnedFd`s, so every early return closes them by
-    /// scope rather than by remembering to.
+    /// imported `VkImage` for a texture, the memory handle CUDA imports for a
+    /// tensor.
     fn import_checked_out_pool_slot(
         self: &Arc<Self>,
         surface_id: &str,
         response: &serde_json::Value,
-        received_fds: Vec<OwnedFd>,
+        received_handles: Vec<SurfaceShareTransferredHandle>,
     ) -> PyResult<HelperPoolSlotImport> {
         // Trailing timeline-semaphore fds arrive after the plane fds when
         // the registration carried them — texture registrations do; a
@@ -558,7 +372,7 @@ impl HelperProcessGpuExchangeClient {
             plane_handles: plane_fds,
             produce_done_handle: produce_done_fd,
             consume_done_handle: consume_done_fd,
-        } = SurfaceShareCheckOutHandles::split_off_the_timeline_handles(response, received_fds)
+        } = SurfaceShareCheckOutHandles::split_off_the_timeline_handles(response, received_handles)
             .map_err(|refusal| {
                 PyRuntimeError::new_err(format!("check_out of {surface_id:?}: {refusal}"))
             })?;
@@ -607,7 +421,10 @@ impl HelperProcessGpuExchangeClient {
         let plane0_size = plane_sizes.first().copied().unwrap_or(0);
 
         let vulkan_device = self.consumer_vulkan_device()?;
-        let (consumer_buffer, memory_flavor) = match checked_out_memory {
+        #[cfg(target_os = "linux")]
+        let memory_flavor;
+        let consumer_buffer = match checked_out_memory {
+            #[cfg(target_os = "linux")]
             CheckedOutPixelBufferMemory::DmaBuf { plane_fds } => {
                 // Refused before the dups exist: a multi-plane refusal from the
                 // RHI leaves its dups unclosed (see `close_single_plane_dup_vulkan_refused`).
@@ -632,30 +449,36 @@ impl HelperProcessGpuExchangeClient {
                          {import_failure}"
                     ))
                 })?;
-                (
-                    consumer_buffer,
-                    HelperPixelBufferMemoryFlavor::DmaBuf {
-                        exportable_plane_fds: plane_fds,
-                    },
-                )
+                memory_flavor = HelperPixelBufferMemoryFlavor::DmaBuf {
+                    exportable_plane_fds: plane_fds,
+                };
+                consumer_buffer
             }
             CheckedOutPixelBufferMemory::OpaqueHandle {
-                memory_handle: opaque_memory_fd,
+                memory_handle,
                 vk_memory_type_index: stated_memory_type_index,
+                #[cfg(target_os = "linux")]
                 exporting_device_uuid,
+                #[cfg(target_os = "windows")]
+                    exporting_device_uuid: _,
             } => {
-                let export_contract = OpaqueFdExportContract {
-                    vk_memory_type_index: stated_memory_type_index,
-                    exporting_device_uuid,
-                };
-                let duplicated_for_import = duplicate_memory_fd(
-                    &opaque_memory_fd,
-                    format_args!("opaque_fd pixel buffer {surface_id:?}'s"),
-                )?;
+                #[cfg(target_os = "linux")]
+                {
+                    memory_flavor = HelperPixelBufferMemoryFlavor::OpaqueFd {
+                        exportable_memory_fd: duplicate_memory_fd(
+                            &memory_handle,
+                            format_args!("opaque_fd pixel buffer {surface_id:?}'s"),
+                        )?,
+                        export_contract: OpaqueFdExportContract {
+                            vk_memory_type_index: stated_memory_type_index,
+                            exporting_device_uuid,
+                        },
+                    };
+                }
                 let consumer_buffer =
                     ConsumerVulkanBuffer::from_opaque_handle_at_stated_memory_type_index(
                         &vulkan_device,
-                        duplicated_for_import,
+                        memory_handle,
                         plane0_size,
                         stated_memory_type_index,
                     )
@@ -671,19 +494,14 @@ impl HelperProcessGpuExchangeClient {
                          the CPU doors read the mapping, so there is nothing to hand out"
                     )));
                 }
-                (
-                    consumer_buffer,
-                    HelperPixelBufferMemoryFlavor::OpaqueFd {
-                        exportable_memory_fd: opaque_memory_fd,
-                        export_contract,
-                    },
-                )
+                consumer_buffer
             }
         };
 
         Ok(HelperPoolSlotImport::PixelBuffer(Arc::new(
             HelperPixelBufferPoolSlotImport {
                 consumer_buffer,
+                #[cfg(target_os = "linux")]
                 memory_flavor,
                 width,
                 height,
@@ -711,6 +529,7 @@ impl HelperProcessGpuExchangeClient {
                     pixel_buffer_pool_slot_import,
                     release_to_parent: None,
                     writes_wait_for_the_gpu_reads: None,
+                    #[cfg(target_os = "linux")]
                     unregister_foreign_from_surface_share: None,
                     held_against_producer_reuse,
                     exchange_client: Arc::clone(self),
@@ -773,7 +592,7 @@ impl ProducerImageLayoutOfAFrame<'_> {
     }
 }
 
-/// The connection to the surface-share service over the socket path the
+/// The connection to the surface-share service over the channel the
 /// parent named.
 pub(super) fn surface_share_connection_over_the_channel_named(
     surface_share_channel_name: std::ffi::OsString,

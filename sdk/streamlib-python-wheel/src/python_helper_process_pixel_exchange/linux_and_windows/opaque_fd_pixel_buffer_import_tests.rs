@@ -4,8 +4,11 @@
 use streamlib::sdk::context::SurfaceStore;
 use streamlib::sdk::engine::host_rhi::{HostVulkanBuffer, HostVulkanDevice};
 use streamlib::sdk::rhi::{PixelBuffer, PixelFormat};
+#[cfg(target_os = "linux")]
 use streamlib_consumer_rhi::ConsumerVulkanDevice;
 
+#[cfg(target_os = "linux")]
+use super::linux_raw_handle_export::a_dma_buf_pixel_buffer_exports_no_opaque_fd_error;
 use super::*;
 use crate::python_surface_share_service_for_tests::SurfaceShareUnderTest;
 
@@ -56,7 +59,7 @@ fn an_opaque_fd_pixel_buffer_imports_at_its_stated_memory_type_index_and_reads_t
 
     let share = SurfaceShareUnderTest::start("opaque-pixel-import");
     let engine_surface_store = SurfaceStore::new(
-        share.socket_path.to_string_lossy().into_owned(),
+        share.service_path.to_string_lossy().into_owned(),
         "engine:opaque-fd-pixel-buffer-under-test".to_string(),
     );
     engine_surface_store
@@ -102,13 +105,25 @@ fn an_opaque_fd_pixel_buffer_imports_at_its_stated_memory_type_index_and_reads_t
         "the helper must map the engine's own allocation, not a fresh one"
     );
 
+    #[cfg(target_os = "linux")]
+    assert_its_opaque_fd_imports_on_a_foreign_device(pixel_surface, &surface_id, &host_device);
+}
+
+/// The helper hands the memory out as an OPAQUE_FD alone, and a foreign
+/// consumer with nothing but that export reads the engine's bytes through it.
+#[cfg(target_os = "linux")]
+fn assert_its_opaque_fd_imports_on_a_foreign_device(
+    pixel_surface: HelperCheckedOutPixelSurface,
+    surface_id: &str,
+    host_device: &HostVulkanDevice,
+) {
     let dma_buf_refusal = pixel_surface
         .export_dma_buf()
         .expect_err("an OPAQUE_FD pixel buffer has no DMA-BUF fd to export")
         .to_string();
     assert!(
         dma_buf_refusal.contains("OPAQUE_FD")
-            && dma_buf_refusal.contains(&surface_id)
+            && dma_buf_refusal.contains(surface_id)
             && dma_buf_refusal.contains("`export_opaque_fd`"),
         "the refusal must name the flavor, the surface and the door that answers: \
          {dma_buf_refusal:?}"
@@ -135,8 +150,6 @@ fn an_opaque_fd_pixel_buffer_imports_at_its_stated_memory_type_index_and_reads_t
         host_device.physical_device_uuid()
     );
 
-    // A foreign consumer with nothing but the export: its own device, the
-    // fd, the allocation size and the stated memory type index.
     let foreign_device = Arc::new(
         ConsumerVulkanDevice::new_on_the_device_the_runtime_named(
             export.export_contract.exporting_device_uuid,
@@ -169,6 +182,7 @@ fn an_opaque_fd_pixel_buffer_imports_at_its_stated_memory_type_index_and_reads_t
 
 /// A DMA-BUF pixel buffer's `export_opaque_fd` refusal points at the door
 /// its flavor has. Needs no device: the refusal is decided by flavor.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_dma_buf_pixel_buffer_refuses_export_opaque_fd_pointing_at_export_dma_buf() {
     Python::initialize();

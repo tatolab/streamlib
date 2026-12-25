@@ -1,7 +1,6 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
 use pyo3::exceptions::PyRuntimeError;
@@ -10,6 +9,7 @@ use pyo3::types::PyDict;
 use streamlib::sdk::rhi::PixelFormat;
 use streamlib_consumer_rhi::ConsumerVulkanBuffer;
 use streamlib_consumer_rhi::ConsumerVulkanTimelineSemaphore;
+use streamlib_gpu_frame_import_client::SurfaceShareTransferredHandle;
 
 use crate::helper_process_native_escalate_channel::HelperProcessNativeEscalateChannel;
 use crate::python_cuda_pixel_exchange::CudaImportedSurface;
@@ -61,7 +61,7 @@ struct CheckedOutExportStaging {
     /// so one wire contract is checked in one place.
     stated_memory_type_index: u32,
     /// Handed to the memory import, which adopts it; never closed here.
-    staging_fd: OwnedFd,
+    staging_fd: SurfaceShareTransferredHandle,
     /// `None` on a device that exports no timeline semaphore: there every
     /// copy is retired on the host before the parent replies.
     copy_done: Option<ConsumerVulkanTimelineSemaphore>,
@@ -571,7 +571,7 @@ impl HelperProcessGpuExchangeClient {
                 described.staging_share_id
             ))
         })?;
-        let cuda_import = crate::python_cuda_pixel_exchange::import_opaque_fd_into_cuda(
+        let cuda_import = crate::python_cuda_pixel_exchange::import_exported_memory_into_cuda(
             checked_out.staging_fd,
             described.staging_byte_size,
             described.exporting_device_uuid,
@@ -769,7 +769,7 @@ impl HelperProcessGpuExchangeClient {
     /// device.
     fn import_the_staging_copy_timeline(
         &self,
-        copy_done_fd: OwnedFd,
+        copy_done_fd: SurfaceShareTransferredHandle,
         staging_share_id: &str,
     ) -> PyResult<ConsumerVulkanTimelineSemaphore> {
         let vulkan_device = self.consumer_vulkan_device()?;

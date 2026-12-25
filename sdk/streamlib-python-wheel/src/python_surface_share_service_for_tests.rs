@@ -6,19 +6,20 @@
 //! The lease is the whole lifetime contract, and the wheel's device tests are
 //! `requires_gpu` while CI declares no GPU runner — so anything about leases
 //! that is not provable here is not protected anywhere. The service is the real
-//! one on each platform — the Unix socket on Linux, raw Mach on macOS. On Linux
-//! the surface behind it is a stand-in, a sized memfd, because a claim is
-//! bookkeeping over an id and never touches the memory; on macOS it is a small
-//! private IOSurface, the only thing the service registers.
+//! one on each platform — the Unix socket on Linux, a named pipe on Windows, raw
+//! Mach on macOS. On Linux and Windows the surface behind it is a stand-in, an
+//! unnamed file, because a claim is bookkeeping over an id and never touches the
+//! memory; on macOS it is a small private IOSurface, the only thing the service
+//! registers.
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::path::PathBuf;
 use std::sync::Arc;
 #[cfg(target_os = "linux")]
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use streamlib::sdk::context::SurfaceCheckOutLeaseRegistry;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use streamlib::sdk::engine::linux_and_windows_surface_share::{
     SurfaceShareService, SurfaceShareState,
 };
@@ -27,52 +28,102 @@ use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_onl
 
 /// A running service, and the lease table the pool reads to decide whether a
 /// slot may be rehanded.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) struct SurfaceShareUnderTest {
-    _service: SurfaceShareService,
-    pub(crate) socket_path: PathBuf,
+    service: parking_lot::Mutex<Option<SurfaceShareService>>,
+    pub(crate) service_path: PathBuf,
     check_out_leases: Arc<SurfaceCheckOutLeaseRegistry>,
-    socket_directory: PathBuf,
     /// Publisher connections held open for the test's lifetime: the service
     /// releases a publisher's surfaces when its connection drops.
-    held_publisher_connections: parking_lot::Mutex<Vec<std::os::unix::net::UnixStream>>,
+    held_publisher_connections:
+        parking_lot::Mutex<Vec<streamlib_surface_client::SurfaceShareConnection>>,
 }
 
 #[cfg(target_os = "linux")]
 impl Drop for SurfaceShareUnderTest {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.socket_directory);
+        if let Some(socket_directory) = self.service_path.parent() {
+            let _ = std::fs::remove_dir_all(socket_directory);
+        }
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl SurfaceShareUnderTest {
     /// What the parent names the channel by in a helper's environment.
     pub(crate) fn channel_name_for_the_helper(&self) -> std::ffi::OsString {
-        self.socket_path.clone().into_os_string()
+        self.service_path.clone().into_os_string()
     }
 
-    /// Start a service on a socket of this test's own.
+    /// Start a service at a path of this test's own.
     pub(crate) fn start(label: &str) -> Self {
-        let socket_directory = Self::a_directory_short_enough_for_a_unix_socket(label);
-        let _ = std::fs::remove_dir_all(&socket_directory);
-        create_an_owner_only_directory_and_its_missing_parents(&socket_directory)
-            .expect("a directory for the test socket");
-        let socket_path = socket_directory.join("s.sock");
-
+        let service_path = Self::a_service_path_of_this_tests_own(label);
         let state = SurfaceShareState::new();
         let check_out_leases = Arc::clone(state.check_out_leases());
-        let mut service = SurfaceShareService::new(state, socket_path.clone());
+        let mut service = SurfaceShareService::new(state, service_path.clone());
         service.start().expect("the surface-share service starts");
         std::thread::sleep(std::time::Duration::from_millis(50));
 
         Self {
-            _service: service,
-            socket_path,
+            service: parking_lot::Mutex::new(Some(service)),
+            service_path,
             check_out_leases,
-            socket_directory,
             held_publisher_connections: parking_lot::Mutex::new(Vec::new()),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn a_service_path_of_this_tests_own(label: &str) -> PathBuf {
+        let socket_directory = Self::a_directory_short_enough_for_a_unix_socket(label);
+        let _ = std::fs::remove_dir_all(&socket_directory);
+        create_an_owner_only_directory_and_its_missing_parents(&socket_directory)
+            .expect("a directory for the test socket");
+        socket_directory.join("s.sock")
+    }
+
+    #[cfg(target_os = "windows")]
+    fn a_service_path_of_this_tests_own(label: &str) -> PathBuf {
+        streamlib_runtime_client_contract::windows_named_pipe_stream::a_pipe_path_no_other_process_guesses(
+            &format!("tatolab-wheel-surface-share-test-{label}"),
+        )
+    }
+
+    /// Stop the service, so every later request over a new connection fails.
+    pub(crate) fn stop_the_service(&self) {
+        drop(self.service.lock().take());
+    }
+
+    /// The service's answer to `request` and the `handles` it sends, asked over
+    /// a connection of its own, which holds what the request registered alive.
+    pub(crate) fn ask_over_a_connection_of_its_own(
+        &self,
+        request: &serde_json::Value,
+        handles: &[streamlib_surface_client::OwnedSurfaceShareHandle],
+    ) -> (
+        serde_json::Value,
+        streamlib_surface_client::SurfaceShareConnection,
+    ) {
+        let publisher = streamlib_surface_client::connect_to_surface_share(&self.service_path)
+            .expect("a publisher connection");
+        let lent: Vec<_> = handles
+            .iter()
+            .map(streamlib_surface_client::lend_a_surface_share_handle)
+            .collect();
+        let (response, _no_reply_handles) =
+            streamlib_surface_client::send_request_with_handles(&publisher, request, &lent, 0)
+                .expect("the service answers");
+        assert!(
+            response.get("error").is_none(),
+            "the service refused it: {response}"
+        );
+        (response, publisher)
+    }
+
+    /// The handle a registration sends where the test never reads its memory.
+    fn a_stand_in_for_exported_memory() -> streamlib_surface_client::OwnedSurfaceShareHandle {
+        let backing = tempfile::tempfile().expect("an unnamed file");
+        backing.set_len(4096).expect("size the backing file");
+        backing.into()
     }
 
     /// A directory whose socket path fits in `sun_path`.
@@ -80,10 +131,10 @@ impl SurfaceShareUnderTest {
     /// A unix socket address is 108 bytes including the terminator, and it is
     /// the *path* that has to fit, not the filename — so a build box with a
     /// long `TMPDIR` (a CI workspace, a sandbox) makes `bind` fail for a reason
-    /// that looks nothing like the cause. `/tmp` is the fallback because this
-    /// module is Linux-only and every Linux box has one. Each service of the
-    /// process gets a directory of its own, so two tests under one label never
-    /// remove each other's socket.
+    /// that looks nothing like the cause. `/tmp` is the fallback because every
+    /// Linux box has one. Each service of the process gets a directory of its
+    /// own, so two tests under one label never remove each other's socket.
+    #[cfg(target_os = "linux")]
     fn a_directory_short_enough_for_a_unix_socket(label: &str) -> PathBuf {
         const SUN_PATH_CAPACITY: usize = 108;
         static SERVICES_STARTED_IN_THIS_PROCESS: AtomicU64 = AtomicU64::new(0);
@@ -104,23 +155,7 @@ impl SurfaceShareUnderTest {
 
     /// Publish one surface and return the id it lives under.
     pub(crate) fn publish_one_surface(&self) -> String {
-        use std::os::unix::io::{FromRawFd as _, IntoRawFd as _};
-
-        let name = std::ffi::CString::new("streamlib-lease-debt-test").unwrap();
-        // SAFETY: an ordinary libc call taking a NUL-terminated name; the fd it
-        // answers with is adopted immediately below.
-        let raw_fd = unsafe { libc::memfd_create(name.as_ptr(), 0) };
-        assert!(raw_fd >= 0, "memfd_create failed");
-        // SAFETY: adopting the fd `memfd_create` just returned; nothing else
-        // holds it.
-        let backing = unsafe { std::fs::File::from_raw_fd(raw_fd) };
-        backing.set_len(4096).expect("size the backing memfd");
-        let backing_fd = backing.into_raw_fd();
-
-        let publisher = streamlib_surface_client::connect_to_surface_share(&self.socket_path)
-            .expect("a publisher connection");
-        let (response, _no_reply_fds) = streamlib_surface_client::send_request_with_fds(
-            &publisher,
+        let (response, publisher) = self.ask_over_a_connection_of_its_own(
             &serde_json::json!({
                 "op": "check_in",
                 "runtime_id": "lease-debt-test-runtime",
@@ -129,14 +164,8 @@ impl SurfaceShareUnderTest {
                 "format": "bgra32",
                 "resource_type": "pixel_buffer",
             }),
-            &[backing_fd],
-            0,
-        )
-        .expect("check_in");
-        // SAFETY: the service dup'd this fd over SCM_RIGHTS; this side's copy
-        // is ours to close.
-        unsafe { libc::close(backing_fd) };
-        // Held open deliberately: closing it would take the surface with it.
+            &[Self::a_stand_in_for_exported_memory()],
+        );
         self.held_publisher_connections.lock().push(publisher);
         response
             .get("surface_id")
@@ -149,29 +178,13 @@ impl SurfaceShareUnderTest {
     /// as its current frame — the state a pool producer's acquire leaves
     /// behind, without needing a pool or a GPU.
     pub(crate) fn publish_pool_slot_frame(&self, slot_id: &str, frame_generation: u64) {
-        use std::os::unix::io::{FromRawFd as _, IntoRawFd as _};
-
         if self
             .check_out_leases
             .current_frame_generation(slot_id)
             .expect("the lease table stays readable")
             .is_none()
         {
-            let name = std::ffi::CString::new("streamlib-frame-generation-test").unwrap();
-            // SAFETY: an ordinary libc call taking a NUL-terminated name; the
-            // fd it answers with is adopted immediately below.
-            let raw_fd = unsafe { libc::memfd_create(name.as_ptr(), 0) };
-            assert!(raw_fd >= 0, "memfd_create failed");
-            // SAFETY: adopting the fd `memfd_create` just returned; nothing
-            // else holds it.
-            let backing = unsafe { std::fs::File::from_raw_fd(raw_fd) };
-            backing.set_len(4096).expect("size the backing memfd");
-            let backing_fd = backing.into_raw_fd();
-
-            let publisher = streamlib_surface_client::connect_to_surface_share(&self.socket_path)
-                .expect("a publisher connection");
-            let (response, _no_reply_fds) = streamlib_surface_client::send_request_with_fds(
-                &publisher,
+            let (response, publisher) = self.ask_over_a_connection_of_its_own(
                 &serde_json::json!({
                     "op": "register",
                     "surface_id": slot_id,
@@ -181,14 +194,8 @@ impl SurfaceShareUnderTest {
                     "format": "bgra32",
                     "resource_type": "pixel_buffer",
                 }),
-                &[backing_fd],
-                0,
-            )
-            .expect("register");
-            // SAFETY: the service dup'd this fd over SCM_RIGHTS; this side's
-            // copy is ours to close.
-            unsafe { libc::close(backing_fd) };
-            // Held open deliberately: closing it would take the surface with it.
+                &[Self::a_stand_in_for_exported_memory()],
+            );
             self.held_publisher_connections.lock().push(publisher);
             assert_eq!(
                 response.get("success").and_then(serde_json::Value::as_bool),
@@ -468,7 +475,6 @@ impl SurfaceShareUnderTest {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl SurfaceShareUnderTest {
     /// The lease table the service keeps, and the claim tables it hands over.
     pub(crate) fn check_out_leases(&self) -> &Arc<SurfaceCheckOutLeaseRegistry> {

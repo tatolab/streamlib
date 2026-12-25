@@ -3,15 +3,12 @@
 # because its platform code is left out there says so here. `cargo xtask
 # check-workspace-compiles-for-windows` reads this list; an entry only goes away, or moves
 # along that order, from does-not-compile towards compiles-with-parts-left-out.
-streamlib-adapter-cpu-readback compiles-with-parts-left-out the whole adapter
 streamlib-adapter-cuda compiles-with-parts-left-out everything but its DLPack module
 streamlib-adapter-opengl compiles-with-parts-left-out the whole adapter
 streamlib-adapter-skia compiles-with-parts-left-out the whole adapter
-streamlib-adapter-vulkan compiles-with-parts-left-out the whole adapter
 streamlib-engine compiles-with-parts-left-out it refuses sound and camera devices, and shared native services
-streamlib-gpu-frame-import-client compiles-with-parts-left-out importing another process's GPU frames
 streamlib-owned-device-video-codec-nodes compiles-with-parts-left-out video encode and decode
-streamlib-python-wheel compiles-with-parts-left-out it refuses GPU frames and kernels
+streamlib-python-wheel compiles-with-parts-left-out it refuses DMA-BUF and IOSurface handles and virtual cameras
 streamlib-surface-adapter compiles-with-parts-left-out the check that a crashed helper gives its surfaces back
 streamlib-vulkan-video compiles-with-parts-left-out video encode and decode
 tatolab-cli tests-do-not-compile its tests stand in for a runtime with a Unix socket

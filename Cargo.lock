@@ -5894,6 +5894,7 @@ dependencies = [
  "streamlib-scope",
  "streamlib-surface-client",
  "tatolab-module-sdk",
+ "tempfile",
  "tracing",
  "uuid",
  "windows-sys 0.61.2",

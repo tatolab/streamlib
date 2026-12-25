@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The Linux arms of the pixel exchange: the device export CUDA imports, the
+//! The Linux and Windows arms of the pixel exchange: the device export CUDA imports, the
 //! CPU readback staging, and their write-backs to the surface.
 
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use streamlib_adapter_cuda::dlpack::{self, Device};
 
 use crate::python_helper_process_pixel_exchange::{
     CpuReadbackCopyDirection, DeviceExportCopy, HelperCheckedOutSurface, HelperCpuReadbackExport,
-    HelperDeviceExport, HelperProcessGpuExchangeClient, SurfaceHandedOutAsARawHandle,
+    HelperDeviceExport, HelperProcessGpuExchangeClient,
 };
 
 use super::gpu_surface_owned_memory::GpuSurfaceOwnedMemory;
@@ -32,43 +32,6 @@ pub(crate) struct HostVisibleTensorBytes {
 }
 
 impl GpuSurfaceOwnedMemory {
-    /// The texture or pixel buffer this surface checked out, whose raw-handle
-    /// export the engine orders as
-    /// [`HelperProcessGpuExchangeClient::order_a_raw_handle_export`] states.
-    /// `None` for any other surface, whose export the engine does not order.
-    pub(crate) fn surface_whose_raw_handle_export_the_engine_orders(
-        &self,
-    ) -> Option<SurfaceHandedOutAsARawHandle<'_>> {
-        match &self.checked_out_surface {
-            HelperCheckedOutSurface::Texture(texture_surface) => Some(
-                SurfaceHandedOutAsARawHandle::Texture(&texture_surface.surface_id),
-            ),
-            HelperCheckedOutSurface::PixelBuffer(pixel_surface) => Some(
-                SurfaceHandedOutAsARawHandle::PixelBuffer(&pixel_surface.surface_id),
-            ),
-            _ => None,
-        }
-    }
-
-    /// A DMA-BUF fd for this surface's first plane, plus its byte size.
-    ///
-    /// A checked-out surface answers from the fds it was handed at
-    /// check-out — they are the engine's own export, dup'd by the kernel
-    /// on the way over, so there is nothing to ask the parent for.
-    pub(crate) fn export_dma_buf(&self) -> PyResult<(i32, u64)> {
-        self.checked_out_surface.export_dma_buf()
-    }
-
-    /// The OPAQUE_FD memory handle plus its allocation-stable shape —
-    /// the raw-handle twin of [`Self::export_dma_buf`], answered from the
-    /// same checked-out fds.
-    pub(crate) fn export_opaque_fd(
-        &self,
-    ) -> PyResult<crate::python_helper_process_pixel_exchange::OpaqueFdAllocationExportDescription>
-    {
-        self.checked_out_surface.export_opaque_fd()
-    }
-
     /// Whether the CPU reaches this surface's pixels through the engine's
     /// host-visible export staging rather than the surface's own
     /// allocation.

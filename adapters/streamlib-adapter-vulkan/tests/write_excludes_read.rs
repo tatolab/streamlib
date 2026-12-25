@@ -10,7 +10,7 @@
 //! regression that surfaces clearly in CI logs when contention semantics
 //! drift.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 
 #[path = "support/render_target_texture.rs"]
 mod render_target_texture;

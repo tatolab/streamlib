@@ -1,9 +1,6 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::os::fd::AsRawFd as _;
-use std::os::unix::net::UnixStream;
-
 use pyo3::types::PyModule;
 use streamlib::sdk::engine::host_rhi::{
     HostVulkanBuffer, HostVulkanDevice, HostVulkanTimelineSemaphore,
@@ -66,7 +63,10 @@ fn register_a_copied_staging(
     host_device: &std::sync::Arc<HostVulkanDevice>,
     staging_share_id: &str,
     copy_done: Option<&HostVulkanTimelineSemaphore>,
-) -> (HostVulkanBuffer, UnixStream) {
+) -> (
+    HostVulkanBuffer,
+    streamlib_surface_client::SurfaceShareConnection,
+) {
     let staging = HostVulkanBuffer::new_exported_as_an_opaque_handle_host_cached(
         host_device,
         STAGING_BYTE_SIZE,
@@ -95,12 +95,8 @@ fn register_a_copied_staging(
                 .expect("the timeline exports"),
         );
     }
-    let raw_registered_fds: Vec<i32> = registered_fds.iter().map(|fd| fd.as_raw_fd()).collect();
 
-    let publisher = streamlib_surface_client::connect_to_surface_share(&share.socket_path)
-        .expect("a publisher connection");
-    let (response, _no_reply_fds) = streamlib_surface_client::send_request_with_fds(
-        &publisher,
+    let (_response, publisher) = share.ask_over_a_connection_of_its_own(
         &serde_json::json!({
             "op": "register",
             "surface_id": staging_share_id,
@@ -116,13 +112,7 @@ fn register_a_copied_staging(
             "has_consume_done_fd": false,
             "vk_memory_type_index": memory_type_index,
         }),
-        &raw_registered_fds,
-        0,
-    )
-    .expect("the staging registers");
-    assert!(
-        response.get("error").is_none(),
-        "the service refused the staging: {response}"
+        &registered_fds,
     );
     (staging, publisher)
 }
@@ -431,10 +421,7 @@ fn a_tensor_storage_buffers_cuda_import_refuses_on_a_software_device_naming_it()
         .expect("the tensor memory exports");
     let share = SurfaceShareUnderTest::start("tensor-software");
     let tensor_surface_id = "tensor-storage-buffer-under-test";
-    let publisher = streamlib_surface_client::connect_to_surface_share(&share.socket_path)
-        .expect("a publisher connection");
-    let (response, _no_reply_fds) = streamlib_surface_client::send_request_with_fds(
-        &publisher,
+    let (_response, _publisher) = share.ask_over_a_connection_of_its_own(
         &serde_json::json!({
             "op": "register",
             "surface_id": tensor_surface_id,
@@ -451,13 +438,7 @@ fn a_tensor_storage_buffers_cuda_import_refuses_on_a_software_device_naming_it()
             "shape": [TENSOR_ELEMENT_COUNT],
             "dtype": "float32",
         }),
-        &[tensor_memory_fd.as_raw_fd()],
-        0,
-    )
-    .expect("the tensor registers");
-    assert!(
-        response.get("error").is_none(),
-        "the service refused the tensor: {response}"
+        &[tensor_memory_fd],
     );
     let exchange_client = share.exchange_client_labeled_importing_on(
         "tensor-software",

@@ -638,7 +638,7 @@ jobs:
 
       - name: Processes hand each other handles over the surface-share pipe
         run: |
-          cargo test --locked -p streamlib-surface-client
+          cargo test --locked -p streamlib-surface-client -p streamlib-gpu-frame-import-client
           cargo test --locked -p streamlib-engine --lib -- linux_and_windows_surface_share
 
       # The runner has no Vulkan driver, which the skipped tests need.
@@ -1219,7 +1219,7 @@ jobs:
             --features machine-directories-under-a-test-root
           # The surface-share service's raw-Mach arm. IOSurface and Mach need
           # no GPU.
-          cargo test --locked -p streamlib-surface-client
+          cargo test --locked -p streamlib-surface-client -p streamlib-gpu-frame-import-client
           cargo test --locked -p streamlib-engine --test surface_share_over_raw_mach
           # Compiled but not run: the AVFoundation, VideoToolbox and CoreAudio
           # arms need a camera, a microphone, their access grants, a media

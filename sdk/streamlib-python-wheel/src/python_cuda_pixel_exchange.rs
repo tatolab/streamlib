@@ -4,7 +4,8 @@
 //! The device half of the pixel-exchange surface: handing CUDA a pointer
 //! into memory the engine allocated, without a trip through host memory.
 //!
-//! The engine exports an OPAQUE_FD for a `StorageBuffer` it owns; CUDA
+//! The engine exports an opaque handle — an fd on Linux, an NT handle on
+//! Windows — for a `StorageBuffer` it owns; CUDA
 //! imports it with `cudaImportExternalMemory` and maps a device pointer
 //! that aliases the same kernel allocation the `VkBuffer` is bound to.
 //! Nothing is copied and CUDA never allocates — which is the whole point:
@@ -20,9 +21,8 @@
 //! device 0 works on every single-GPU rig and corrupts silently on a
 //! multi-GPU one.
 //!
-//! **Fd ownership.** `cudaImportExternalMemory` takes the fd on success
-//! and leaves it with the caller on failure — so the failure paths close
-//! it and the success path must not.
+//! **Handle ownership.** `cudaImportExternalMemory` takes an fd on success
+//! and leaves it with the caller on failure, and never takes an NT handle.
 //!
 //! **Pointer classification.** A driver that downgraded the import to
 //! pinned-host memory would still return a usable pointer, but a DLPack
@@ -31,13 +31,13 @@
 //! the two apart, so the capsule reports what the driver actually did.
 
 use std::ffi::c_void;
-use std::os::fd::{AsRawFd as _, IntoRawFd as _, OwnedFd};
 
 use cudarc::runtime::result as cuda_result;
 use cudarc::runtime::result::external_memory;
 use cudarc::runtime::sys;
 use parking_lot::Mutex;
 use streamlib_adapter_cuda::dlpack::{Device, DeviceType};
+use streamlib_gpu_frame_import_client::SurfaceShareTransferredHandle;
 
 /// A CUDA import of engine-owned memory, alive for as long as the
 /// surface it came from.
@@ -240,16 +240,44 @@ fn bind_cuda_device_by_uuid(vulkan_device_uuid: [u8; 16]) -> Result<i32, String>
     ))
 }
 
-/// Import an engine-exported OPAQUE_FD into CUDA and map a device
-/// pointer over it.
-///
-/// Takes `opaque_fd` by value: every early return drops it closed, and
-/// only the successful `cudaImportExternalMemory` — which adopts the fd —
-/// releases it with `into_raw_fd`. Hand-closing on each failure path
-/// would put the fd's lifetime back in the reader's head, and a later
-/// early return would silently leak it.
-pub(crate) fn import_opaque_fd_into_cuda(
-    opaque_fd: OwnedFd,
+/// Give the memory behind `opaque_fd` to CUDA, which takes the fd only when the
+/// import succeeds; a refused one is closed here.
+#[cfg(target_os = "linux")]
+fn adopt_exported_memory(
+    opaque_fd: SurfaceShareTransferredHandle,
+    byte_size: u64,
+) -> Result<sys::cudaExternalMemory_t, cuda_result::RuntimeError> {
+    use std::os::fd::{AsRawFd as _, IntoRawFd as _};
+    // SAFETY: the fd is live, and names engine memory of at least `byte_size`
+    // bytes. `opaque_fd` owns it until the import took it.
+    let external_memory = unsafe {
+        external_memory::import_external_memory_opaque_fd(opaque_fd.as_raw_fd(), byte_size)
+    }?;
+    let _taken_by_cuda = opaque_fd.into_raw_fd();
+    Ok(external_memory)
+}
+
+/// Give the memory behind `opaque_win32_handle` to CUDA, which keeps the memory
+/// and never the handle, so the handle is closed here either way.
+#[cfg(target_os = "windows")]
+fn adopt_exported_memory(
+    opaque_win32_handle: SurfaceShareTransferredHandle,
+    byte_size: u64,
+) -> Result<sys::cudaExternalMemory_t, cuda_result::RuntimeError> {
+    use std::os::windows::io::AsRawHandle as _;
+    // SAFETY: the handle is live through the call, and names engine memory of at
+    // least `byte_size` bytes.
+    unsafe {
+        external_memory::import_external_memory_opaque_win32(
+            opaque_win32_handle.as_raw_handle(),
+            byte_size,
+        )
+    }
+}
+
+/// Import engine-exported memory into CUDA and map a device pointer over it.
+pub(crate) fn import_exported_memory_into_cuda(
+    exported_memory: SurfaceShareTransferredHandle,
     byte_size: u64,
     vulkan_device_uuid: [u8; 16],
 ) -> Result<CudaImportedSurface, String> {
@@ -258,24 +286,11 @@ pub(crate) fn import_opaque_fd_into_cuda(
     }
     let device_ordinal = bind_cuda_device_by_uuid(vulkan_device_uuid)?;
 
-    // SAFETY: the CUDA driver adopts the fd on success, so ownership is
-    // released with `into_raw_fd` only for the call that may take it. On
-    // failure the raw fd is re-adopted below so it is still closed once.
-    let raw_fd = opaque_fd.as_raw_fd();
-    let external_memory =
-        match unsafe { external_memory::import_external_memory_opaque_fd(raw_fd, byte_size) } {
-            Ok(external_memory) => {
-                let _adopted_by_cuda = opaque_fd.into_raw_fd();
-                external_memory
-            }
-            Err(import_failure) => {
-                // `opaque_fd` still owns it; dropping here closes it.
-                return Err(format!("cudaImportExternalMemory: {import_failure:?}"));
-            }
-        };
+    let external_memory = adopt_exported_memory(exported_memory, byte_size)
+        .map_err(|import_failure| format!("cudaImportExternalMemory: {import_failure:?}"))?;
 
     // SAFETY: the flat-pointer mapping helper; the returned pointer
-    // aliases the memory the OPAQUE_FD `VkBuffer` is bound to and stays
+    // aliases the memory the exported `VkBuffer` is bound to and stays
     // valid until `cudaDestroyExternalMemory`.
     let device_pointer =
         match unsafe { external_memory::get_mapped_buffer(external_memory, 0, byte_size) } {

@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 
 use super::*;
 use crate::helper_process_native_escalate_channel::NativeEscalateStream;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use tatolab_module_sdk::module_host_table_abi::ModuleHostTableBytes;
 
 /// A parent stand-in that answers each request with `answer_for` and hands
@@ -71,7 +71,7 @@ fn color(range: &'static str) -> ModuleHostTableColorInfo {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 fn a_host_memory_write_over_an_imported_dma_buf_is_refused_before_any_staging_opens() {
     let surfaces = SurfacesLentToNativeCode::new(None, None);
@@ -95,7 +95,7 @@ fn a_host_memory_write_over_an_imported_dma_buf_is_refused_before_any_staging_op
     assert!(refusal.contains("imported foreign surface"), "{refusal}");
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 fn a_host_memory_read_is_refused_by_name_before_it_reaches_the_parent() {
     let surfaces = SurfacesLentToNativeCode::new(None, None);

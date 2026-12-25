@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::os::fd::RawFd;
+use std::os::fd::{BorrowedFd, IntoRawFd as _, OwnedFd, RawFd};
 use std::sync::Arc;
 
 use pyo3::exceptions::PyRuntimeError;
@@ -62,6 +62,39 @@ impl Drop for HelperForeignSurfaceUnregisterDebt {
 /// `DRM_FORMAT_MOD_LINEAR`: rows laid out one after another at the stated
 /// pitch, the only modifier a buffer read through a plane layout can carry.
 pub(crate) const DRM_FORMAT_MOD_LINEAR: u64 = 0;
+
+/// Dup every plane fd for a Vulkan import, leaving the originals with the
+/// surface so later exports answer locally. vkAllocateMemory takes fd
+/// ownership only on success, so importing the originals would leave their
+/// ownership ambiguous on a partial multi-plane failure.
+///
+/// Returned raw: ownership hands to the very next Vulkan import call. The
+/// dups are collected as `OwnedFd` first so a partial duplication failure
+/// closes the successes by scope.
+pub(super) fn duplicate_plane_fds_for_import(plane_fds: &[OwnedFd]) -> PyResult<Vec<RawFd>> {
+    let duplicated: Vec<OwnedFd> = plane_fds
+        .iter()
+        .map(|plane_fd| {
+            plane_fd.try_clone().map_err(|duplicate_failure| {
+                PyRuntimeError::new_err(format!(
+                    "could not duplicate a plane fd for import: {duplicate_failure}"
+                ))
+            })
+        })
+        .collect::<PyResult<_>>()?;
+    Ok(duplicated.into_iter().map(OwnedFd::into_raw_fd).collect())
+}
+
+/// Close a dup Vulkan refused ownership of — and this path can run per
+/// frame. Single-plane only: a multi-plane failure leaves the tail's
+/// ownership ambiguous (already-imported planes were freed by the callee's
+/// teardown), and those dups leak, bounded by plane count.
+pub(super) fn close_single_plane_dup_vulkan_refused(dup_raw_fds: &[RawFd]) {
+    if let [only_plane_fd] = dup_raw_fds {
+        // SAFETY: an fd Vulkan refused ownership of; ours alone.
+        unsafe { libc::close(*only_plane_fd) };
+    }
+}
 
 /// The allocation size and plane layout an `import_dma_buf` call describes.
 ///
@@ -367,8 +400,16 @@ impl HelperProcessGpuExchangeClient {
         check_in_request: &serde_json::Value,
         foreign_dma_buf_fd: RawFd,
     ) -> PyResult<String> {
+        if foreign_dma_buf_fd < 0 {
+            return Err(PyRuntimeError::new_err(format!(
+                "a foreign DMA-BUF's fd is not {foreign_dma_buf_fd}"
+            )));
+        }
+        // SAFETY: the caller keeps its fd open through the adoption; one that
+        // names nothing open is refused by the kernel as it is sent.
+        let foreign_dma_buf = unsafe { BorrowedFd::borrow_raw(foreign_dma_buf_fd) };
         let (check_in_response, _no_fds_back) =
-            self.surface_share_request_with_fds(check_in_request, &[foreign_dma_buf_fd])?;
+            self.surface_share_request_with_handles(check_in_request, &[foreign_dma_buf])?;
         if let Some(check_in_error) = check_in_response
             .get("error")
             .and_then(|value| value.as_str())

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+use std::os::fd::{AsFd as _, AsRawFd as _, FromRawFd as _, OwnedFd};
 
 use super::*;
 use crate::python_helper_process_pixel_exchange::release_once_the_interpreter_is_gone_tests::end_the_interpreter_of_this_tests_process;
@@ -47,7 +47,7 @@ fn an_adopted_foreign_fd_is_resolvable_with_its_declared_geometry() {
     let foreign_fd = a_foreign_memory_fd();
 
     let (check_in_response, _no_fds) = exchange_client
-        .surface_share_request_with_fds(&check_in_request(), &[foreign_fd.as_raw_fd()])
+        .surface_share_request_with_handles(&check_in_request(), &[foreign_fd.as_fd()])
         .expect("the check_in round trip completes");
     let adopted_surface_id = check_in_response
         .get("surface_id")
@@ -102,7 +102,7 @@ fn releasing_an_adoption_removes_the_registration() {
     let foreign_fd = a_foreign_memory_fd();
 
     let (check_in_response, _no_fds) = exchange_client
-        .surface_share_request_with_fds(&check_in_request(), &[foreign_fd.as_raw_fd()])
+        .surface_share_request_with_handles(&check_in_request(), &[foreign_fd.as_fd()])
         .expect("the check_in round trip completes");
     let adopted_surface_id = check_in_response
         .get("surface_id")
@@ -179,9 +179,9 @@ fn a_pixel_registration_of(
     for (field, value) in extra_fields.as_object().into_iter().flatten() {
         check_in[field] = value.clone();
     }
-    let raw_backing_fds: Vec<_> = backing_fds.iter().map(|fd| fd.as_raw_fd()).collect();
+    let lent_backing_fds: Vec<_> = backing_fds.iter().map(|fd| fd.as_fd()).collect();
     let (check_in_response, _no_fds) = exchange_client
-        .surface_share_request_with_fds(&check_in, &raw_backing_fds)
+        .surface_share_request_with_handles(&check_in, &lent_backing_fds)
         .expect("the check_in round trip completes");
     check_in_response
         .get("surface_id")
@@ -299,7 +299,7 @@ fn an_adopted_padded_nv12_frame_checks_out_with_its_plane_layout() {
     check_in["plane_strides"] = vec![128u64].into();
     planes.write_surface_share_fields(&mut check_in);
     let (check_in_response, _no_fds) = exchange_client
-        .surface_share_request_with_fds(&check_in, &[foreign_fd.as_raw_fd()])
+        .surface_share_request_with_handles(&check_in, &[foreign_fd.as_fd()])
         .expect("the check_in round trip completes");
     let adopted_surface_id = check_in_response
         .get("surface_id")
@@ -436,7 +436,7 @@ fn a_tiled_bgra_dma_buf_registers_as_a_texture_with_its_modifier() {
     drop(foreign_fd);
 
     let (lookup_response, received_fds) = exchange_client
-        .surface_share_request_with_fds(
+        .surface_share_request_with_handles(
             &serde_json::json!({"op": "lookup", "surface_id": adopted_surface_id}),
             &[],
         )

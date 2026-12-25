@@ -127,15 +127,18 @@ impl HelperProcessGpuExchangeClient {
 
     /// Adopt the hand-over of `claim_table`, the claim table of `pool`,
     /// as the surface-share service hands one over.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
     pub(crate) fn adopt_a_claim_table_hand_over_of_a_test(
         &self,
         pool: [u8; 16],
         claim_table: &streamlib::sdk::context::GpuPoolClaimTableSharedRows,
         hand_over: streamlib_surface_client::GpuPoolClaimTableHandOver,
     ) -> Result<(), String> {
-        let handle = claim_table
-            .memfd()
+        #[cfg(target_os = "linux")]
+        let handle = claim_table.memfd();
+        #[cfg(target_os = "windows")]
+        let handle = claim_table.file_mapping();
+        let handle = handle
             .try_clone_to_owned()
             .map_err(|failure| failure.to_string())?;
         self.gpu_pool_claim_tables

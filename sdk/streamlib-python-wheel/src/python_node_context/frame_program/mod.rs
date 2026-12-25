@@ -24,7 +24,7 @@ mod declaration_sent;
 mod declaration_shared_values_tests;
 #[cfg(test)]
 mod declaration_tests;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod exported_tests;
 mod frame;
 #[cfg(test)]

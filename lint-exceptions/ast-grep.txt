@@ -231,8 +231,6 @@
 1 no-inline-test-module runtime/streamlib-engine/src/vulkan/rhi/memory_and_buffers/vulkan_pixel_buffer_pool.rs
 1 no-inline-test-module runtime/streamlib-engine/src/vulkan/rhi/textures_and_readback/vulkan_blitter.rs
 1 no-inline-test-module runtime/streamlib-gpu-frame-import-client/src/apple/gpu_pool_slot_of_a_viewer.rs
-1 no-inline-test-module runtime/streamlib-gpu-frame-import-client/src/gpu_pool_claim_tables_of_this_importer.rs
-1 no-inline-test-module runtime/streamlib-gpu-frame-import-client/src/linux/gpu_pool_slot_of_a_viewer.rs
 1 no-inline-test-module runtime/streamlib-ipc-types/src/bags_a_gap_in_the_numbering_says_were_lost.rs
 1 no-inline-test-module runtime/streamlib-ipc-types/src/gpu_pool_claim_table_mach_memory_entry.rs
 1 no-inline-test-module runtime/streamlib-ipc-types/src/gpu_pool_claim_table_memfd.rs

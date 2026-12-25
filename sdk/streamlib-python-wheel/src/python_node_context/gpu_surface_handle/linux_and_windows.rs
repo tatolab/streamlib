@@ -89,7 +89,7 @@ impl PythonGpuSurfaceHandle {
 
     /// Settle what this lock scope left pending, before its gate opens.
     ///
-    /// On Linux that publishes a staged edit through whichever staging holds
+    /// On Linux and Windows that publishes a staged edit through whichever staging holds
     /// it.
     ///
     /// A tensor surface has no lock scope; its settle orders the CUDA writes

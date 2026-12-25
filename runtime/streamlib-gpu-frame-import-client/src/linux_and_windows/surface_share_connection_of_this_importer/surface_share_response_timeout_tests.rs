@@ -68,56 +68,6 @@ fn a_surface_share_connection_is_opened_with_the_response_timeout_both_ways() {
     drop(server.join().expect("server thread"));
 }
 
-/// A reply listing a retired pool slot drops its import, so no later frame
-/// reads the retired slot's memory.
-#[test]
-fn a_reply_listing_a_retired_pool_slot_drops_its_import() {
-    let socket_directory = tempfile::tempdir().expect("a socket directory");
-    let socket_path = socket_directory.path().join("retires.sock");
-    let listener = UnixListener::bind(&socket_path).expect("bind");
-    let server = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().expect("accept");
-        read_one_request(&mut stream);
-        answer(&mut stream, &serde_json::json!({ "ok": true }));
-        read_one_request(&mut stream);
-        answer(
-            &mut stream,
-            &serde_json::json!({
-                streamlib_surface_client::SURFACE_SHARE_RETIRED_POOL_SLOTS_FIELD: ["slot-a"]
-            }),
-        );
-        stream
-    });
-    let connection =
-        SurfaceShareConnectionOfThisImporter::<PoolSlotImportUnderTest>::new(socket_path);
-    let (_, _, reservation) = connection
-        .exchange(&serde_json::json!({ "op": "check_out" }), &[], |_| {
-            connection
-                .pool_slot_imports_by_pool_slot()
-                .reserve_for_a_fresh_import("slot-a")
-        })
-        .expect("the first round trip");
-    reservation.set(Arc::new(1)).expect("a fresh reservation");
-    assert!(
-        connection
-            .pool_slot_imports_by_pool_slot()
-            .import_held_for("slot-a")
-            .is_some()
-    );
-
-    connection
-        .request(&serde_json::json!({ "op": "check_out" }))
-        .expect("the second round trip");
-
-    assert!(
-        connection
-            .pool_slot_imports_by_pool_slot()
-            .import_held_for("slot-a")
-            .is_none()
-    );
-    drop(server.join().expect("server thread"));
-}
-
 /// Waits out the whole response timeout against a server that never
 /// answers.
 ///
@@ -239,32 +189,4 @@ fn a_connection_whose_answer_cannot_be_taken_in_is_set_aside_rather_than_closed(
     );
     assert!(connection.open_connection.lock().is_none());
     drop(server.join().expect("server thread"));
-}
-
-/// A connection the service closed holds nothing on the service's side, so
-/// it is dropped rather than set aside.
-#[test]
-fn a_connection_the_service_closed_is_dropped_rather_than_set_aside() {
-    let socket_directory = tempfile::tempdir().expect("a socket directory");
-    let socket_path = socket_directory.path().join("closes.sock");
-    let listener = UnixListener::bind(&socket_path).expect("bind");
-    let server = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().expect("accept");
-        read_one_request(&mut stream);
-    });
-    let connection =
-        SurfaceShareConnectionOfThisImporter::<PoolSlotImportUnderTest>::new(socket_path);
-
-    let refusal = connection
-        .request(&serde_json::json!({ "op": "check_out" }))
-        .expect_err("a closed connection fails the request");
-
-    assert!(refusal.contains("closed the connection"), "{refusal}");
-    assert!(
-        connection
-            .connections_set_aside_after_a_failure
-            .lock()
-            .is_empty()
-    );
-    server.join().expect("server thread");
 }

@@ -5,7 +5,6 @@ use crate::python_attached_from_any_thread::{
     detached_from_any_thread, words_of_an_error_from_any_thread,
 };
 use crate::python_helper_process_pixel_exchange::AcquiredTextureShape;
-use std::os::fd::{IntoRawFd as _, OwnedFd, RawFd};
 use std::sync::Arc;
 
 use pyo3::exceptions::PyRuntimeError;
@@ -16,6 +15,8 @@ use streamlib_consumer_rhi::{
     ConsumerVulkanTexture, ConsumerVulkanTimelineSemaphore, TextureFormat, VulkanLayout,
 };
 
+use streamlib_gpu_frame_import_client::SurfaceShareTransferredHandle;
+
 use crate::python_helper_process_pixel_exchange::{
     AcquireAnswered, HelperProcessGpuExchangeClient, HelperSurfaceHeldAgainstProducerReuse,
     HelperSurfaceReleaseDebt, NodeOutputPoolRequest, escalate_round_trip_to_parent,
@@ -25,23 +26,15 @@ use crate::python_helper_process_pixel_exchange::{
 };
 use crate::python_node_context::{ExportedVkImageCreationRecipe, OpaqueFdExportContract};
 
-use super::{
-    OpaqueFdAllocationExportDescription, close_single_plane_dup_vulkan_refused,
-    duplicate_first_plane_fd_for_export, duplicate_memory_fd, duplicate_plane_fds_for_import,
-    opaque_fd_export_contract_stated_by_a_registration, plane_u64_array_check_out_metadata_field,
-    response_field,
+#[cfg(target_os = "linux")]
+use super::foreign_dma_buf::{
+    close_single_plane_dup_vulkan_refused, duplicate_plane_fds_for_import,
 };
-
-/// The refusal both export spellings share for a device texture acquired
-/// by name: no memory was checked out into this process, so there is no
-/// fd to hand out.
-pub(super) fn an_acquired_device_texture_carries_no_exportable_fd_error() -> PyErr {
-    PyRuntimeError::new_err(
-        "this surface is a device texture acquired by name: no memory was checked out \
-         into this process, so there is no fd to export. Resolve its surface id to \
-         check the texture handle out",
-    )
-}
+#[cfg(target_os = "linux")]
+use super::linux_raw_handle_export::{TextureRawHandleExportSource, duplicate_memory_fd};
+#[cfg(target_os = "linux")]
+use super::plane_u64_array_check_out_metadata_field;
+use super::{opaque_fd_export_contract_stated_by_a_registration, response_field};
 
 /// Import one timeline edge of a texture's or a tensor's checkout, or refuse
 /// the checkout naming the edge — a consumer outside the pair is an
@@ -50,7 +43,7 @@ pub(super) fn import_timeline_edge_of_a_check_out(
     vulkan_device: &Arc<ConsumerVulkanDevice>,
     surface_id: &str,
     edge_name: &str,
-    edge_fd: Option<OwnedFd>,
+    edge_fd: Option<SurfaceShareTransferredHandle>,
 ) -> PyResult<Option<ConsumerVulkanTimelineSemaphore>> {
     let Some(edge_fd) = edge_fd else {
         return Ok(None);
@@ -92,10 +85,12 @@ struct TextureCheckOutRegistrationMetadata {
     width: u32,
     height: u32,
     format: TextureFormat,
-    handle_is_opaque_fd: bool,
     allocation_byte_size: u64,
+    #[cfg(target_os = "linux")]
     drm_format_modifier: u64,
+    #[cfg(target_os = "linux")]
     plane_offsets: Vec<u64>,
+    #[cfg(target_os = "linux")]
     plane_strides: Vec<u64>,
     vk_image_creation_recipe: ExportedVkImageCreationRecipe,
     /// `Some` on every OPAQUE_FD registration (refused otherwise),
@@ -168,15 +163,52 @@ impl TextureCheckOutRegistrationMetadata {
             width,
             height,
             format,
-            handle_is_opaque_fd,
             allocation_byte_size,
+            #[cfg(target_os = "linux")]
             drm_format_modifier,
+            #[cfg(target_os = "linux")]
             plane_offsets: plane_u64_array_check_out_metadata_field(response, "plane_offsets"),
+            #[cfg(target_os = "linux")]
             plane_strides: plane_u64_array_check_out_metadata_field(response, "plane_strides"),
             vk_image_creation_recipe: vk_image_creation_recipe_of_check_out(response),
             opaque_fd_export_contract,
         })
     }
+}
+
+/// The texture in `memory_fd` imported as the DMA-BUF its registration describes.
+#[cfg(target_os = "linux")]
+fn dma_buf_texture_imported(
+    vulkan_device: &Arc<ConsumerVulkanDevice>,
+    surface_id: &str,
+    memory_fd: &SurfaceShareTransferredHandle,
+    metadata: &TextureCheckOutRegistrationMetadata,
+) -> PyResult<ConsumerVulkanTexture> {
+    let dup_raw_fds = duplicate_plane_fds_for_import(std::slice::from_ref(memory_fd))?;
+    ConsumerVulkanTexture::import_render_target_dma_buf(
+        vulkan_device,
+        &dup_raw_fds,
+        &metadata.plane_offsets,
+        &metadata.plane_strides,
+        metadata.drm_format_modifier,
+        metadata.width,
+        metadata.height,
+        metadata.format,
+        metadata.allocation_byte_size,
+    )
+    .map_err(|import_failure| {
+        close_single_plane_dup_vulkan_refused(&dup_raw_fds);
+        vulkan_could_not_import_the_texture_error(surface_id, &import_failure)
+    })
+}
+
+fn vulkan_could_not_import_the_texture_error(
+    surface_id: &str,
+    import_failure: &streamlib_consumer_rhi::ConsumerRhiError,
+) -> PyErr {
+    PyRuntimeError::new_err(format!(
+        "Vulkan could not import texture {surface_id:?}: {import_failure}"
+    ))
 }
 
 pub(crate) struct HelperAcquiredTexture {
@@ -206,12 +238,6 @@ pub(crate) struct HelperTexturePoolSlotImport {
     width: u32,
     height: u32,
     format: TextureFormat,
-    /// True when the registration's handle type is OPAQUE_FD — the fds then
-    /// import through Vulkan/CUDA external memory, never as DMA-BUFs.
-    handle_is_opaque_fd: bool,
-    /// The host allocation's byte size, from the registration — what a
-    /// native import must pass to its own allocator.
-    allocation_byte_size: u64,
     /// The producer's edge of the single-writer-per-edge pair, when the
     /// registration carried one: a batch of graphics draws writing the
     /// texture signals it, and the frame's descriptor names the value, which
@@ -219,16 +245,8 @@ pub(crate) struct HelperTexturePoolSlotImport {
     produce_done_timeline: Option<ConsumerVulkanTimelineSemaphore>,
     /// This side's edge, signaled once at each frame's release.
     consume_done_timeline: Option<ConsumerVulkanTimelineSemaphore>,
-    /// The plane fds the slot was delivered, kept so `export_dma_buf` and
-    /// `export_opaque_fd` can hand the texture itself to native code.
-    exported_plane_fds: Vec<OwnedFd>,
-    /// The VkImageCreateInfo recipe off the registration — what
-    /// `export_opaque_fd` states so a foreign re-import reproduces the
-    /// exporter's image byte-for-byte.
-    vk_image_creation_recipe: ExportedVkImageCreationRecipe,
-    /// `Some` on every OPAQUE_FD checkout (the parse refused otherwise),
-    /// `None` for DMA-BUF flavors, which never carry it.
-    opaque_fd_export_contract: Option<OpaqueFdExportContract>,
+    #[cfg(target_os = "linux")]
+    pub(super) raw_handle_export_source: TextureRawHandleExportSource,
 }
 
 /// One frame checked out over a texture pool slot's import.
@@ -237,7 +255,7 @@ pub(crate) struct HelperCheckedOutTextureSurface {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) format: TextureFormat,
-    texture_pool_slot_import: Arc<HelperTexturePoolSlotImport>,
+    pub(super) texture_pool_slot_import: Arc<HelperTexturePoolSlotImport>,
     /// The layout this side's image sits in — seeded from the checkout's
     /// published cell or the frame's descriptor; a checked-out frame
     /// republishes it at release so the next consumer's acquire barrier names
@@ -257,68 +275,6 @@ impl HelperCheckedOutTextureSurface {
     }
 }
 
-impl HelperCheckedOutTextureSurface {
-    /// A DMA-BUF fd for the texture's first plane and the allocation's
-    /// byte size — the handle itself, not a linear view of it.
-    ///
-    /// Refused by name for an OPAQUE_FD-flavored texture, pointing at
-    /// `export_opaque_fd`: that fd is not a DMA-BUF, and handing it out
-    /// under this name would fail at the receiver's EGL or V4L2 import
-    /// with a driver error instead of here.
-    pub(crate) fn export_dma_buf(&self) -> PyResult<(RawFd, u64)> {
-        let imported = &self.texture_pool_slot_import;
-        if imported.handle_is_opaque_fd {
-            return Err(PyRuntimeError::new_err(
-                "this texture's memory is OPAQUE_FD-flavored: it imports through Vulkan or \
-                 CUDA external memory, not as a DMA-BUF, and `export_opaque_fd` hands its \
-                 handle out under its own name. Only an explicit-DRM-modifier DMA-BUF \
-                 texture exports under this one",
-            ));
-        }
-        let exported =
-            duplicate_first_plane_fd_for_export(&imported.exported_plane_fds, "texture")?;
-        Ok((exported.into_raw_fd(), imported.allocation_byte_size))
-    }
-
-    /// The OPAQUE_FD memory fd plus the allocation-stable shape a foreign
-    /// Vulkan or CUDA external-memory import must reproduce.
-    ///
-    /// The mirror of the refusal above: a DMA-BUF-flavored texture is
-    /// refused by name, pointing at `export_dma_buf`.
-    pub(crate) fn export_opaque_fd(&self) -> PyResult<OpaqueFdAllocationExportDescription> {
-        let imported = &self.texture_pool_slot_import;
-        if !imported.handle_is_opaque_fd {
-            return Err(PyRuntimeError::new_err(
-                "this texture's memory is DMA-BUF-flavored: `export_dma_buf` hands its fd \
-                 out under that name. Only an OPAQUE_FD texture — the flavor storage-usage \
-                 kernel outputs take — exports under this one",
-            ));
-        }
-        let export_contract = imported.opaque_fd_export_contract.ok_or_else(|| {
-            PyRuntimeError::new_err(
-                "this OPAQUE_FD checkout carries no export contract fields; its \
-                 registration predates the raw-handle export contract",
-            )
-        })?;
-        let exported_memory_fd =
-            duplicate_first_plane_fd_for_export(&imported.exported_plane_fds, "texture")?;
-        Ok(OpaqueFdAllocationExportDescription {
-            exported_memory_fd,
-            allocation_byte_size: imported.allocation_byte_size,
-            width: self.width,
-            height: self.height,
-            format_wire_name: self.format.wire_name(),
-            vk_image_creation_recipe: Some(imported.vk_image_creation_recipe),
-            // DEDICATED_MEMORY by construction for the flavor
-            // (`HostVulkanTexture::new_exported_as_an_opaque_handle`); a Vulkan importer
-            // chains `VkMemoryDedicatedAllocateInfo`, a CUDA importer sets
-            // `cudaExternalMemoryDedicated`.
-            dedicated_allocation: true,
-            export_contract,
-        })
-    }
-}
-
 impl Drop for HelperCheckedOutTextureSurface {
     /// The release half of the crossing: signal this side's consume edge,
     /// hand queue-family ownership back, republish the layout. Best-effort
@@ -334,9 +290,13 @@ impl Drop for HelperCheckedOutTextureSurface {
             let mut release_failures: Vec<String> = Vec::new();
             let imported = &self.texture_pool_slot_import;
             if let Some(consume_done) = &imported.consume_done_timeline {
-                let signaled = consume_done
-                    .current_value()
-                    .and_then(|value| consume_done.signal_host(value + 1));
+                // Windows' driver leaves the timeline of a reader that was killed at its last
+                // value, past which nothing is left to signal.
+                let signaled = consume_done.current_value().and_then(|value| {
+                    value
+                        .checked_add(1)
+                        .map_or(Ok(()), |next| consume_done.signal_host(next))
+                });
                 if let Err(signal_failure) = signaled {
                     release_failures.push(format!("consume_done signal failed: {signal_failure}"));
                 }
@@ -474,60 +434,60 @@ impl HelperProcessGpuExchangeClient {
         self: &Arc<Self>,
         surface_id: &str,
         response: &serde_json::Value,
-        plane_fds: Vec<OwnedFd>,
-        produce_done_fd: Option<OwnedFd>,
-        consume_done_fd: Option<OwnedFd>,
+        plane_handles: Vec<SurfaceShareTransferredHandle>,
+        produce_done_fd: Option<SurfaceShareTransferredHandle>,
+        consume_done_fd: Option<SurfaceShareTransferredHandle>,
     ) -> PyResult<HelperTexturePoolSlotImport> {
         let metadata =
             TextureCheckOutRegistrationMetadata::from_check_out_response(surface_id, response)?;
-        // Both flavors travel as exactly one memory fd — OPAQUE_FD is the
-        // whole allocation, and the engine's DMA-BUF texture export is one
-        // fd with per-plane offsets. Refused before any dup exists to leak:
-        // the import consumes only the first fd, so a foreign registration
-        // shipping more would leak one dup per extra plane per checkout.
-        let [memory_fd] = plane_fds.as_slice() else {
-            return Err(PyRuntimeError::new_err(format!(
-                "texture {surface_id:?} arrived with {} fds; a texture checkout carries \
-                 its memory as exactly one",
-                plane_fds.len()
-            )));
+        // Both flavors travel as exactly one memory handle — an opaque handle is
+        // the whole allocation, and the engine's DMA-BUF texture export is one
+        // fd with per-plane offsets.
+        let [memory_handle] = <[SurfaceShareTransferredHandle; 1]>::try_from(plane_handles)
+            .map_err(|delivered| {
+                PyRuntimeError::new_err(format!(
+                    "texture {surface_id:?} arrived with {} handles; a texture checkout carries \
+                     its memory as exactly one",
+                    delivered.len()
+                ))
+            })?;
+        #[cfg(target_os = "linux")]
+        let raw_handle_export_source = TextureRawHandleExportSource {
+            exportable_memory_fd: duplicate_memory_fd(
+                &memory_handle,
+                format_args!("texture {surface_id:?}'s"),
+            )?,
+            allocation_byte_size: metadata.allocation_byte_size,
+            vk_image_creation_recipe: metadata.vk_image_creation_recipe,
+            opaque_fd_export_contract: metadata.opaque_fd_export_contract,
         };
 
         let vulkan_device = self.consumer_vulkan_device()?;
-        // The export contract is present exactly on an OPAQUE_FD
-        // registration — the metadata parse refuses one without it.
-        let imported = match metadata.opaque_fd_export_contract.as_ref() {
+        let consumer_texture = match metadata.opaque_fd_export_contract.as_ref() {
             Some(opaque_fd_export_contract) => ConsumerVulkanTexture::from_opaque_handle(
                 &vulkan_device,
-                duplicate_memory_fd(memory_fd, format_args!("texture {surface_id:?}'s"))?,
+                memory_handle,
                 metadata.width,
                 metadata.height,
                 metadata.format,
                 metadata.vk_image_creation_recipe.vk_image_usage_flags,
                 metadata.allocation_byte_size,
                 opaque_fd_export_contract.vk_memory_type_index,
-            ),
+            )
+            .map_err(|import_failure| {
+                vulkan_could_not_import_the_texture_error(surface_id, &import_failure)
+            })?,
+            #[cfg(target_os = "linux")]
             None => {
-                let dup_raw_fds = duplicate_plane_fds_for_import(&plane_fds)?;
-                ConsumerVulkanTexture::import_render_target_dma_buf(
-                    &vulkan_device,
-                    &dup_raw_fds,
-                    &metadata.plane_offsets,
-                    &metadata.plane_strides,
-                    metadata.drm_format_modifier,
-                    metadata.width,
-                    metadata.height,
-                    metadata.format,
-                    metadata.allocation_byte_size,
-                )
-                .inspect_err(|_| close_single_plane_dup_vulkan_refused(&dup_raw_fds))
+                dma_buf_texture_imported(&vulkan_device, surface_id, &memory_handle, &metadata)?
+            }
+            #[cfg(target_os = "windows")]
+            None => {
+                return Err(PyRuntimeError::new_err(format!(
+                    "texture {surface_id:?} is registered as a DMA-BUF, which is a Linux handle"
+                )));
             }
         };
-        let consumer_texture = imported.map_err(|import_failure| {
-            PyRuntimeError::new_err(format!(
-                "Vulkan could not import texture {surface_id:?}: {import_failure}"
-            ))
-        })?;
 
         let produce_done_timeline = import_timeline_edge_of_a_check_out(
             &vulkan_device,
@@ -547,13 +507,10 @@ impl HelperProcessGpuExchangeClient {
             width: metadata.width,
             height: metadata.height,
             format: metadata.format,
-            handle_is_opaque_fd: metadata.handle_is_opaque_fd,
-            allocation_byte_size: metadata.allocation_byte_size,
             produce_done_timeline,
             consume_done_timeline,
-            exported_plane_fds: plane_fds,
-            vk_image_creation_recipe: metadata.vk_image_creation_recipe,
-            opaque_fd_export_contract: metadata.opaque_fd_export_contract,
+            #[cfg(target_os = "linux")]
+            raw_handle_export_source,
         })
     }
 

@@ -106,7 +106,7 @@ pub mod sdk {
     /// primitives via the SDK's official extension surface" — distinct
     /// from `sdk::*` (regular SDK API) and `streamlib::engine_internal::*`
     /// (direct passthrough).
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     pub mod engine {
         /// Host-side Vulkan RHI types (HostVulkanDevice,
         /// HostVulkanTexture, HostVulkanBuffer,
@@ -124,7 +124,7 @@ pub mod sdk {
         /// `register_pixel_buffer_with_timeline`).
         pub use streamlib_engine::{HostGpuDeviceExt, HostPixelBufferRefExt, HostTextureExt};
 
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         pub use streamlib_engine::HostSurfaceStoreExt;
 
         /// Per-runtime surface-share service primitives. For adapter
@@ -213,7 +213,7 @@ pub mod engine_internal {
         TexturePoolDescriptor, TextureUsages, core, crossbeam_channel, iceoryx2, input, logging,
         node, output, platform, schemars, sdk, serde_json,
     };
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     pub use streamlib_engine::{
         HostGpuDeviceExt, HostPixelBufferRefExt, HostSurfaceStoreExt, HostTextureExt, host_rhi,
     };

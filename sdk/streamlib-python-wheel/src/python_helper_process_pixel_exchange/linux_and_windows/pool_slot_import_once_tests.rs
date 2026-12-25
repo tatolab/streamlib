@@ -87,7 +87,7 @@ fn five_frames_over_a_two_slot_pool_import_each_slot_once() {
     };
     let share = SurfaceShareUnderTest::start("pool-slot-import-once");
     let engine_surface_store = SurfaceStore::new(
-        share.socket_path.to_string_lossy().into_owned(),
+        share.service_path.to_string_lossy().into_owned(),
         "engine:pool-slot-import-once-under-test".to_string(),
     );
     engine_surface_store
@@ -255,7 +255,7 @@ fn five_texture_frames_over_a_two_slot_pool_import_each_slot_once() {
     }
     let share = SurfaceShareUnderTest::start("texture-import-once");
     let engine_surface_store = SurfaceStore::new(
-        share.socket_path.to_string_lossy().into_owned(),
+        share.service_path.to_string_lossy().into_owned(),
         "engine:texture-import-once-under-test".to_string(),
     );
     engine_surface_store
@@ -326,7 +326,7 @@ fn five_storage_buffer_frames_over_a_two_slot_pool_import_each_slot_once() {
     }
     let share = SurfaceShareUnderTest::start("storage-buffer-import-once");
     let engine_surface_store = SurfaceStore::new(
-        share.socket_path.to_string_lossy().into_owned(),
+        share.service_path.to_string_lossy().into_owned(),
         "engine:storage-buffer-import-once-under-test".to_string(),
     );
     engine_surface_store

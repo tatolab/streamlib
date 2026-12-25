@@ -513,20 +513,8 @@ impl GpuContext {
     pub fn resolve_texture_registration_by_surface_id(
         &self,
         surface_id: &str,
-        #[cfg_attr(
-            not(any(target_os = "linux", target_os = "macos")),
-            allow(unused_variables, reason = "only the Linux and macOS builds read it")
-        )]
         texture_layout: Option<i32>,
-        #[cfg_attr(
-            not(any(target_os = "linux", target_os = "macos")),
-            allow(unused_variables, reason = "only the Linux and macOS builds read it")
-        )]
         width: u32,
-        #[cfg_attr(
-            not(any(target_os = "linux", target_os = "macos")),
-            allow(unused_variables, reason = "only the Linux and macOS builds read it")
-        )]
         height: u32,
     ) -> Result<TextureRegistration> {
         // A retired published frame id resolves to an error, not to the

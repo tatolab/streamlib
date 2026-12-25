@@ -67,7 +67,7 @@ fn a_texture_frame_a_read_claimed(
         .expect("an exportable consume_done timeline");
     let share = SurfaceShareUnderTest::start(label);
     let engine_surface_store = SurfaceStore::new(
-        share.socket_path.to_string_lossy().into_owned(),
+        share.service_path.to_string_lossy().into_owned(),
         format!("engine:{label}-under-test"),
     );
     engine_surface_store

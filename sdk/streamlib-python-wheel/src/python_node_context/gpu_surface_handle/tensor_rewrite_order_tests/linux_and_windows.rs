@@ -6,8 +6,6 @@
 //! the last one before the tensor's release, and a share found alone orders
 //! them once.
 
-use std::os::unix::net::UnixStream;
-
 use streamlib::sdk::engine::host_rhi::{HostVulkanBuffer, HostVulkanDevice};
 
 use super::super::tensor_cpu_door_tests::register_the_tensor;
@@ -22,7 +20,10 @@ pub(super) const STEPS_AS_A_CAPSULE_THAT_OUTLIVED_THE_CLOSE_GOES: &[&str] =
 /// A tensor as the engine registers it, and the device that exported it.
 pub(super) struct TensorTheEngineRegistered {
     host_device: std::sync::Arc<HostVulkanDevice>,
-    _registered: (HostVulkanBuffer, UnixStream),
+    _registered: (
+        HostVulkanBuffer,
+        streamlib_surface_client::SurfaceShareConnection,
+    ),
 }
 
 impl TensorTheEngineRegistered {

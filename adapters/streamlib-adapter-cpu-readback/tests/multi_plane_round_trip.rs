@@ -23,7 +23,7 @@
 //! fallible registration path, as does macOS, whose IOSurface-backed
 //! image carries one plane.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 
 #[path = "common.rs"]
 mod common;

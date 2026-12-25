@@ -1,34 +1,18 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-#![cfg_attr(
-    windows,
-    allow(
-        dead_code,
-        unused_imports,
-        reason = "what a helper process reads and draws with, which has no Windows arm yet"
-    )
-)]
-
 use pyo3::prelude::*;
 
 #[cfg(target_os = "macos")]
 mod darwin_close_on_exec_kqueue;
 mod device_refusal_reasons;
-#[cfg_attr(
-    not(any(target_os = "linux", target_os = "macos")),
-    expect(
-        dead_code,
-        reason = "only the Linux and macOS builds run frame programs"
-    )
-)]
 mod helper_process_frame_program_channel;
 mod helper_process_native_escalate_channel;
 mod python_attached_from_any_thread;
 mod python_bag_conversion;
 #[cfg(test)]
 mod python_class_from_source_for_tests;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod python_cuda_pixel_exchange;
 mod python_function_node_island;
 mod python_gpu_surface_pixel_exchange;
@@ -51,7 +35,7 @@ mod python_node_declaration;
 mod python_node_link_data_access;
 mod python_node_scope;
 mod python_port_payload;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 mod python_surface_share_service_for_tests;
 
 #[pymodule]
@@ -145,7 +129,6 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<python_node_context::PythonGeometryBuffer>()?;
     module.add_class::<python_node_context::PythonPassList>()?;
     module.add_class::<python_node_context::PythonPassListTexture>()?;
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     add_the_frame_program_classes(module)?;
     module.add_class::<python_node_context::PythonLinkInputDataReader>()?;
     module.add_class::<python_node_context::PythonLinkOutputDataWriter>()?;
@@ -282,7 +265,6 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
 
 /// The classes and the refusal a frame program surfaces to Python, on the
 /// platforms that run one.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn add_the_frame_program_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<python_node_context::PythonFrameProgram>()?;
     module.add_class::<python_node_context::PythonFrameProgramDeclaration>()?;
