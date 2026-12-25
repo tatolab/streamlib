@@ -328,9 +328,9 @@ impl Compiler {
             &mut graph_arc.write(),
             &plan.nodes_to_add,
         );
-        let carries_handed_to_the_running_pool = {
+        let carries_handed_to_running_pools = {
             let mut graph = graph_arc.write();
-            let carries_handed_to_the_running_pool =
+            let carries_handed_to_running_pools =
                 carry_each_island_its_reader_cannot_evaluate_through_the_function_node_pool(
                     &mut graph,
                     &mut plan.nodes_to_add,
@@ -340,7 +340,7 @@ impl Compiler {
                 .iter()
                 .flat_map(|link_id| the_links_a_link_is_wired_as(&graph, link_id))
                 .collect();
-            carries_handed_to_the_running_pool
+            carries_handed_to_running_pools
         };
 
         // Early return if nothing to do
@@ -516,7 +516,7 @@ impl Compiler {
         // =====================================================================
         // A running pool takes the islands it newly carries before the links into and out of
         // their ports are wired, so its helper has declared those ports by then.
-        if let Some(carries) = &carries_handed_to_the_running_pool {
+        for carries in &carries_handed_to_running_pools {
             hand_the_running_function_node_pool_its_carries(&graph_arc, carries)?;
         }
         // A link an end refused is closed only once the plan's links to add are final, so none

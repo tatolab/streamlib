@@ -96,6 +96,11 @@ pub struct GraphOnTheWire {
     /// `carried_through_the_function_node_pool`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub function_node_pool: Option<GraphNodeOnTheWire>,
+    /// The project's second function node pool, which carries each island that hands a picture,
+    /// audio or another heavy message on as it read it, rendered as `function_node_pool` is: a
+    /// live key, absent when the project has no such island.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub function_node_pool_handing_messages_on: Option<GraphNodeOnTheWire>,
     /// Whether the project's graph is loaded and whether it is healthy, apart,
     /// with each diagnostic behind its health: a live key, absent where the graph is no
     /// open project's the runtime holds.

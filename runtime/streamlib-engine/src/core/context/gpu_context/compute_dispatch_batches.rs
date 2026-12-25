@@ -138,11 +138,13 @@ impl SurfaceBoundKernelBindingResource {
 impl BatchedComputeKernelDispatchBinding {
     /// This binding's access, its resource declared in `bound`'s table by
     /// the registration or buffer it names: a texture sampled at every level
-    /// of every layer, level 0 of a storage image, or a storage buffer, each
-    /// read and written by the compute shader.
+    /// of every layer, or level 0 of a storage image, read and written by the
+    /// compute shader, or a storage buffer, written too unless one of
+    /// `bindings_of_the_kernel` says the shader only reads it.
     fn declared_in(
         &self,
         bound: &mut super::pass_lowering::PassListBoundForOneSubmission,
+        bindings_of_the_kernel: &[crate::core::rhi::ComputeBindingSpec],
     ) -> super::pass_declaration::ResourceAccess {
         use super::pass_declaration::{
             AccessUsage, PassStages, ResourceAccess, StorageAccess, SubresourceRange,
@@ -188,7 +190,12 @@ impl BatchedComputeKernelDispatchBinding {
                 ),
                 AccessUsage::StorageBuffer {
                     binding: self.binding,
-                    access: StorageAccess::ReadWrite,
+                    access: StorageAccess::read_unless_written(
+                        bindings_of_the_kernel
+                            .iter()
+                            .find(|declared| declared.binding == self.binding)
+                            .is_none_or(|declared| declared.written_by_the_shader()),
+                    ),
                 },
                 SubresourceRange::FIRST_LEVEL_OF_THE_FIRST_LAYER,
             ),
@@ -206,6 +213,58 @@ fn registration_key(registration: &TextureRegistration) -> String {
         "texture registration {:p}",
         std::ptr::from_ref(registration.host_inner())
     )
+}
+
+impl super::pass_lowering::PassListBoundForOneSubmission {
+    /// The pass list `batch` runs as: a compute pass for each dispatch, in order, every resource it
+    /// binds declared by the registration or buffer it names.
+    pub(crate) fn of_a_compute_batch(batch: &[BatchedComputeKernelDispatch]) -> Result<Self> {
+        use super::pass_declaration::{
+            ComputePass, DeclaredKernel, KernelInterface, PassDeclaration, PassKind,
+        };
+        use super::pass_lowering::BoundKernel;
+
+        let mut bound = Self::default();
+        for (index, dispatch) in batch.iter().enumerate() {
+            // A batch's only dispatch is named by nothing, so its refusals
+            // name no dispatch of a batch its caller never wrote.
+            let name = if batch.len() == 1 {
+                String::new()
+            } else {
+                format!("dispatch {index} of this batch")
+            };
+            let bindings_of_the_kernel = dispatch.kernel.host_inner().bindings();
+            let kernel_id = bound.bind_the_kernel(
+                "a batched compute kernel",
+                BoundKernel::Compute(Arc::clone(&dispatch.kernel)),
+            );
+            let accesses = dispatch
+                .bindings
+                .iter()
+                .map(|binding| binding.declared_in(&mut bound, bindings_of_the_kernel))
+                .collect();
+            bound.push(PassDeclaration {
+                name,
+                kind: PassKind::Compute(ComputePass {
+                    kernel: DeclaredKernel {
+                        kernel_id,
+                        interface: Arc::new(KernelInterface::of_compute_kernel_bindings(
+                            bindings_of_the_kernel,
+                        )),
+                    },
+                    group_count: [
+                        dispatch.group_count_x,
+                        dispatch.group_count_y,
+                        dispatch.group_count_z,
+                    ],
+                    push_constants: dispatch.push_constants.clone(),
+                    uniform_buffers: Vec::new(),
+                }),
+                accesses,
+            })?;
+        }
+        Ok(bound)
+    }
 }
 
 impl GpuContext {
@@ -231,52 +290,10 @@ impl GpuContext {
         &self,
         batch: &[BatchedComputeKernelDispatch],
     ) -> Result<()> {
-        use super::pass_declaration::{
-            ComputePass, DeclaredKernel, KernelInterface, PassDeclaration, PassKind,
-        };
-        use super::pass_lowering::{BoundKernel, PassListBoundForOneSubmission};
-
         if batch.is_empty() {
             return Ok(());
         }
-        let mut bound = PassListBoundForOneSubmission::default();
-        for (index, dispatch) in batch.iter().enumerate() {
-            // A batch's only dispatch is named by nothing, so its refusals
-            // name no dispatch of a batch its caller never wrote.
-            let name = if batch.len() == 1 {
-                String::new()
-            } else {
-                format!("dispatch {index} of this batch")
-            };
-            let kernel_id = bound.bind_the_kernel(
-                "a batched compute kernel",
-                BoundKernel::Compute(Arc::clone(&dispatch.kernel)),
-            );
-            let accesses = dispatch
-                .bindings
-                .iter()
-                .map(|binding| binding.declared_in(&mut bound))
-                .collect();
-            bound.push(PassDeclaration {
-                name,
-                kind: PassKind::Compute(ComputePass {
-                    kernel: DeclaredKernel {
-                        kernel_id,
-                        interface: Arc::new(KernelInterface::of_compute_kernel_bindings(
-                            dispatch.kernel.host_inner().bindings(),
-                        )),
-                    },
-                    group_count: [
-                        dispatch.group_count_x,
-                        dispatch.group_count_y,
-                        dispatch.group_count_z,
-                    ],
-                    push_constants: dispatch.push_constants.clone(),
-                    uniform_buffers: Vec::new(),
-                }),
-                accesses,
-            })?;
-        }
+        let bound = super::pass_lowering::PassListBoundForOneSubmission::of_a_compute_batch(batch)?;
         let passes = self.lower_the_pass_list(&bound)?;
         let in_flight = self.submit_the_lowered_passes(&passes, None)?;
         in_flight.hold_until_its_submission_completes(Box::new(WhatAComputeBatchReads {

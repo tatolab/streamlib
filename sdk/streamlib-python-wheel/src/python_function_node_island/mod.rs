@@ -622,7 +622,6 @@ impl FunctionNodeIslandEvaluation {
             self.where_it_notes_the_raises_of_its_function_nodes
                 .note_that_it_ran_cleanly(&function_node.node_id);
         }
-        self.last_evaluated_at_ns = Some(now_ns);
         Ok(())
     }
 }

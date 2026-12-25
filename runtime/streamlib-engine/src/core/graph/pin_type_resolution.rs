@@ -7,6 +7,7 @@
 
 use std::collections::HashSet;
 
+use super::bundle_member_link_ends::what_a_link_end_at_a_port_carries;
 use super::input_values::the_pin_values_with_the_live_ones_over_them;
 use super::{
     Graph, GraphEdgeWithComponents, GraphNode, NodeRunId, PendingDeletionComponent, PortInfo,
@@ -233,13 +234,15 @@ fn the_pin_type_linked_into<'graph>(
     let Some(upstream_output) = upstream_node.output_port(link_into_it.source().port_name()) else {
         return PinTypeInItsGraph::Untyped;
     };
-    the_pin_type_followed_upstream(
+    let upstream_pin_type = the_pin_type_followed_upstream(
         graph,
         upstream_node,
         upstream_output,
         PortDirection::Output,
         inputs_followed,
-    )
+    );
+    what_a_link_end_at_a_port_carries(link_into_it.source().member(), upstream_pin_type)
+        .map_or(PinTypeInItsGraph::Untyped, |(_, carried)| carried)
 }
 
 /// What an output of `node` following one of its inputs carries while `carried` is linked into
@@ -252,10 +255,21 @@ pub(crate) fn what_an_output_following_an_input_carries(
     if node.node_kind() != Some(NodeKind::Shader) {
         return carried;
     }
-    let formats_read = match carried.the_types_it_may_carry() {
-        [PinType::Texture { pixel_formats }] => pixel_formats.as_slice(),
-        _ => &[],
-    };
+    let formats_of_each_picture_read: Vec<&[TexturePixelFormat]> = carried
+        .the_types_it_may_carry()
+        .iter()
+        .filter_map(|pin_type| match pin_type {
+            PinType::Texture { pixel_formats } => Some(pixel_formats.as_slice()),
+            _ => None,
+        })
+        .collect();
+    let one_may_be_of_any_format = formats_of_each_picture_read
+        .iter()
+        .any(|formats| formats.is_empty());
+    let formats_read = formats_of_each_picture_read
+        .into_iter()
+        .flatten()
+        .filter(|_| !one_may_be_of_any_format);
     let mut pixel_formats: Vec<TexturePixelFormat> = Vec::new();
     for format_read in formats_read {
         let written = TextureFormat::from_wire_name(format_read.wire_name())

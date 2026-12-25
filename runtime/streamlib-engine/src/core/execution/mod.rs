@@ -6,6 +6,7 @@
 #[cfg(test)]
 mod continuous_runs_across_what_drives_the_beat_tests;
 pub(crate) mod continuous_runs_on_device_frame_ticks;
+pub(crate) mod continuous_runs_on_what_function_nodes_answer;
 pub mod continuous_schedule;
 mod full_rate_in_the_background;
 pub mod node_scheduling_loop;

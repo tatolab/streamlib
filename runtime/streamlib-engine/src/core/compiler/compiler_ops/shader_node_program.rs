@@ -43,7 +43,7 @@ pub(crate) fn output_format_of_a_shader_node_reading(
     }
 }
 
-/// The binding the kernel writes the output Image's pixel buffer through.
+/// The binding the kernel writes the output Image's texture through.
 pub(crate) const SHADER_NODE_OUTPUT_BINDING_NAME: &str = "streamlib_shader_node_output";
 
 const SHADER_NODE_SIGNATURE_FUNCTION_NAME_KEY: &str = "function_name";

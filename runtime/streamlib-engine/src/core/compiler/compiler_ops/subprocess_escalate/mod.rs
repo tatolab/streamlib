@@ -23,6 +23,7 @@ mod function_node_raising_reports;
 mod gpu_held_back_by_a_test_fixture;
 #[cfg(test)]
 mod gpu_sandbox_test_fixture;
+pub(crate) mod gpu_work_of_one_native_node;
 mod graphics;
 pub(super) mod handle_lifecycle;
 mod helper_log_record;
@@ -39,7 +40,7 @@ pub(crate) mod process_raising_the_node_reports;
 mod raw_handle_export;
 mod ray_tracing;
 #[cfg(test)]
-mod registered_texture_readback_test_fixture;
+pub(crate) mod registered_texture_readback_test_fixture;
 pub(crate) mod shared_native_service_lease;
 mod surface_bound_kernel_binding;
 mod surface_color_conversion;

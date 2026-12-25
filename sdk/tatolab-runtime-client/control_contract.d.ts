@@ -842,6 +842,12 @@ export interface GraphOnTheWire {
    */
   function_node_pool?: GraphNodeOnTheWire | null;
   /**
+   * The project's second function node pool, which carries each island that hands a picture,
+   * audio or another heavy message on as it read it, rendered as `function_node_pool` is: a
+   * live key, absent when the project has no such island.
+   */
+  function_node_pool_handing_messages_on?: GraphNodeOnTheWire | null;
+  /**
    * Whether the project's graph is loaded and whether it is healthy, apart,
    * with each diagnostic behind its health: a live key, absent where the graph is no
    * open project's the runtime holds.
@@ -8351,7 +8357,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 6;
+export declare const CONTROL_CONTRACT_REVISION: 7;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

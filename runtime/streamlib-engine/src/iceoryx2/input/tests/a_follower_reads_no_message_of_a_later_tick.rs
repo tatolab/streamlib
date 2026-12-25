@@ -149,7 +149,7 @@ fn a_run_on_the_timer_of_a_beat_naming_a_source_leaves_a_later_ticks_frame() {
     assert_eq!(
         read_newest_in_a_run_counting(
             &mailboxes,
-            WhatTheTickCounts::TheProjectsBeatOnItsTimerWhileItNamesASource,
+            WhatTheTickCounts::TheProjectsBeatOnItsTimerReadUpToTheTick,
             5
         )
         .as_deref(),
@@ -175,7 +175,7 @@ fn an_in_order_port_read_in_a_capped_run_takes_each_message_in_order() {
     for tick in [6, 7] {
         written_on_the_beat_tick(&output_writer, tick);
     }
-    let capped = WhatTheTickCounts::TheProjectsBeatOnItsTimerWhileItNamesASource;
+    let capped = WhatTheTickCounts::TheProjectsBeatOnItsTimerReadUpToTheTick;
 
     assert!(has_data_in_a_run_counting(&mailboxes, capped, 5));
     assert_eq!(
