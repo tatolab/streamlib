@@ -283,6 +283,30 @@ async fn a_node_file_created_from_the_template_names_its_node_type_and_undoes() 
 }
 
 #[tokio::test]
+async fn a_node_file_created_as_a_picture_effect_declares_a_shader_node() {
+    let served = AssetToolsServedOverAProject::over_a_new_project().await;
+
+    let created = served
+        .answered(
+            "create_node_file",
+            json!({ "path": "nodes/edge_glow.py", "starting_point": "picture_effect" }),
+        )
+        .await;
+
+    assert_eq!(
+        created["node_type"], "nodes.edge_glow:EdgeGlow",
+        "{created}"
+    );
+    let content =
+        std::fs::read_to_string(served.project_directory().join("nodes/edge_glow.py")).unwrap();
+    assert!(
+        content.contains("@node.shader(")
+            && content.contains("float4 EdgeGlow(ImageInput image, float amount)"),
+        "{content}"
+    );
+}
+
+#[tokio::test]
 async fn list_assets_names_each_unrecorded_import_folder_and_the_runtime_the_project_was_updated_with()
  {
     let served = AssetToolsServedOverAProject::over_a_new_project().await;

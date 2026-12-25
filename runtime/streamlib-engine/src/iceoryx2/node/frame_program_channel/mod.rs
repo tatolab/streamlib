@@ -357,19 +357,27 @@ impl FrameProgramChannelOfTheEngine {
         self.delta_subscriber.has_samples().unwrap_or(false)
     }
 
-    /// Wait until the helper notified a delta, or `timeout` passed.
+    /// Wait until the helper notified a delta that waits to be answered, or
+    /// `timeout` passed. A wake with no delta is waited past: a notification
+    /// sent as an earlier wait ended can arrive after it, as on Windows.
     #[cfg(test)]
     pub(crate) fn wait_for_a_delta_within(&self, timeout: Duration) -> Result<()> {
-        self.each_delta_listener
-            .timed_wait(|_delta_published| {}, timeout)
-            .map(|_| ())
-            .map_err(|refusal| {
-                refused_on(
-                    &self.service_names.delta,
-                    "refused the engine its wait",
-                    refusal,
-                )
-            })
+        let deadline = Instant::now() + timeout;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            self.each_delta_listener
+                .timed_wait(|_delta_published| {}, remaining)
+                .map_err(|refusal| {
+                    refused_on(
+                        &self.service_names.delta,
+                        "refused the engine its wait",
+                        refusal,
+                    )
+                })?;
+            if self.a_delta_waits() || Instant::now() >= deadline {
+                return Ok(());
+            }
+        }
     }
 
     /// Answer each delta received with what `answer_one` makes of it,

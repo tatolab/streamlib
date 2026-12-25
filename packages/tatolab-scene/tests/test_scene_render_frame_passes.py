@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import struct
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -62,8 +63,8 @@ def test_the_color_pass_draws_light_the_tone_map_turns_into_the_picture(tmp_path
     (prepass,) = depth_kernel.draws
     (color,) = color_kernel.draws
     (tone_map,) = tone_map_kernel.draws
-    nearness, normals = prepass["color_targets"]
-    assert (nearness.format, normals.format) == ("r32_float", "rgba16_float")
+    nearness, normals, motion = prepass["color_targets"]
+    assert (nearness.format, normals.format, motion.format) == ("r32_float", "rgba16_float", "rg16_float")
     light, shown_as_it_arrives, video = color["color_targets"]
     assert (light.format, shown_as_it_arrives.format, video.format) == ("rgba16_float", "rgba8_unorm", "rgba16_float")
     assert prepass["depth_target"] is color["depth_target"], "one depth attachment, cleared by each"
@@ -120,8 +121,8 @@ def test_each_pass_reports_the_gpus_time_under_its_name_once_a_later_frame_carri
     each_frame(ctx)
 
     timed = dict(ctx.timings)
-    for name in ("depth and normals", "color"):
-        assert timed[name] == PassListStandIn.DRAW_MS, name
+    assert timed["color"] == PassListStandIn.DRAW_MS
+    assert timed["depth and normals"] == 2 * PassListStandIn.DRAW_MS, "the surfaces', then the whole picture's motion"
     assert timed["tone map"] == 2 * PassListStandIn.DRAW_MS, "the tone map and its scene-linear twin"
 
 
@@ -146,6 +147,7 @@ def test_the_editor_view_is_tone_mapped_into_its_own_picture_and_reports_no_pass
     assert ctx.gpu_limited_access.batches == [
         [
             depth_kernel,
+            kernel_labeled(ctx, "scene-render-motion"),
             scan_kernel,
             smoothing_kernel,
             color_kernel,
@@ -280,8 +282,6 @@ def test_a_batch_the_engine_waited_on_reports_its_own_times_and_awaits_none_afte
 def test_a_submission_handed_off_then_one_waited_on_are_each_timed_whichever_reply_carries_them():
     """Submission 0 is handed off and still running when submission 1 is waited on: whether 0's
     times come with 1's reply or with a later one, each is timed by its own passes' names."""
-    from types import SimpleNamespace
-
     def a_frame(batch_number: int, completed: "list[tuple[int, list[tuple[str, float]]]]") -> SimpleNamespace:
         return SimpleNamespace(
             batch_number=batch_number,
@@ -328,6 +328,18 @@ def test_each_frame_also_hands_on_its_picture_scene_linear_named_as_linear_rec_7
     assert len(render.writes) == 1, "the display picture is handed on as before"
     (mask_written,) = ctx.video_mask.writes
     assert mask_written.surface_id == video_mask.surface_id and video_mask.format == "r8_unorm"
+
+
+def test_a_frame_is_stamped_with_the_time_of_its_tick_however_late_its_run_started(tmp_path: Path):
+    each_frame, ctx, states, render, _ = a_scene_render()
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    ctx.time, ctx.tick = 104, SimpleNamespace(time_ns=100)
+    each_frame(ctx)
+    ctx.time, ctx.tick = 121, None
+    each_frame(ctx)
+
+    assert render.stamps == [100, 121], "outside a tick, the time it is read at"
+    assert ctx.scene_linear.stamps == ctx.video_mask.stamps == render.stamps
 
 
 @pytest.mark.parametrize("scene_linear", [False, True], ids=["tone mapped", "scene linear"])

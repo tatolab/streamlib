@@ -104,18 +104,6 @@ fn answer_on_another_thread(
     (deltas_received, engine_side)
 }
 
-/// Wait, within [`LONGEST_A_SIDE_WAITS`], until a delta waits on `engine`'s
-/// side. A wake may come with none: Windows can deliver the datagram of a
-/// notification after the wait that already took what it announced.
-fn wait_until_a_delta_waits_on(engine: &FrameProgramChannelOfTheEngine) {
-    let deadline = Instant::now() + LONGEST_A_SIDE_WAITS;
-    while !engine.a_delta_waits() && Instant::now() < deadline {
-        engine
-            .wait_for_a_delta_within(Duration::from_millis(50))
-            .expect("the engine waits on its listener");
-    }
-}
-
 #[test]
 fn a_delta_reaches_the_engine_whole_and_its_answer_comes_back_whole() {
     let (engine, helper) = a_channel_of_the_engine_and_its_helper();
@@ -176,14 +164,14 @@ fn the_engine_takes_as_many_deltas_as_its_node_has_frames_in_flight_and_one_more
 }
 
 /// A tick answered before the engine is done with its delta has its helper
-/// send the next while the engine still holds the first, which a wake that
-/// brings no delta leaves holding it.
+/// send the next while the engine still holds the first, here with a wake
+/// that brings no delta between the two.
 #[test]
 fn a_delta_sent_while_the_engine_holds_one_it_answered_is_taken_after_it() {
     let (engine, helper) = a_channel_of_the_engine_and_its_helper();
-    let wake_without_a_delta = engine
+    let a_wake_with_no_delta = engine
         .a_wake_of_its_worker()
-        .expect("the engine makes a wake of its own side");
+        .expect("the engine makes a wake of its worker");
     let engine_side = std::thread::spawn(move || {
         engine
             .wait_for_a_delta_within(LONGEST_A_SIDE_WAITS)
@@ -192,9 +180,11 @@ fn a_delta_sent_while_the_engine_holds_one_it_answered_is_taken_after_it() {
         engine
             .answer_each_delta_received(|delta, answer_at_once| {
                 if delta.tick == 1 {
-                    wake_without_a_delta.wake();
+                    a_wake_with_no_delta.wake();
                     answer_at_once(an_answer_to(delta));
-                    wait_until_a_delta_waits_on(&engine);
+                    engine
+                        .wait_for_a_delta_within(LONGEST_A_SIDE_WAITS)
+                        .expect("the second delta wakes the engine holding the first");
                 }
                 ticks_taken.push(delta.tick);
                 Some(an_answer_to(delta))

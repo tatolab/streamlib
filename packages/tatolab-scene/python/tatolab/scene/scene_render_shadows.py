@@ -9,7 +9,7 @@ Every light casts a shadow, the most powerful first, while the atlas has tiles f
 distant light takes one tile, looking along it over the whole scene; a spot light one, as wide as
 its cone; a rect or disk light one, `FACING_LIGHT_FIELD_OF_VIEW_DEGREES` wide about the way it
 faces; and a sphere light without a cone six, one for each face of a cube around it. The rest
-light without a shadow.
+light without a shadow, as does a light whose `inputs:shadow:enable` is false.
 
 The views are laid out from the drawing alone, never from the camera, so a moving camera sees
 the same shadows, and the atlas is drawn again only when a new drawing is taken up: when a light
@@ -110,6 +110,9 @@ class ShadowedLight:
     size: float
     position: "numpy.ndarray"
     facing: "numpy.ndarray"
+    #: How soft its shadow's edges are, as a multiple of how soft its size makes them.
+    shadow_softness: float = 1.0
+    casts_shadow: bool = True
 
     @property
     def power(self) -> float:
@@ -132,11 +135,11 @@ class ShadowedLight:
 
     @property
     def softness(self) -> float:
-        """How wide it shines from: its radius, or for a distant light the tangent of half the
-        angle it is seen across."""
+        """How wide its shadow is drawn as if it shone from: its radius, or for a distant light
+        the tangent of half the angle it is seen across, times its `shadow_softness`."""
         if self.kind == DISTANT:
-            return math.tan(math.radians(DISTANT_LIGHT_ANGLE_DEGREES) / 2.0)
-        return self.size
+            return math.tan(math.radians(DISTANT_LIGHT_ANGLE_DEGREES) / 2.0) * self.shadow_softness
+        return self.size * self.shadow_softness
 
 
 def lights_of(textures: Any) -> "list[ShadowedLight]":
@@ -148,6 +151,8 @@ def lights_of(textures: Any) -> "list[ShadowedLight]":
         kind, intensity, cone_cosine, size = (float(value) for value in texels[at])
         if round(kind) == DOME:
             continue
+        # Below 0 for a light that casts no shadow.
+        shadow_softness = float(texels[at + 3, 3])
         lights.append(
             ShadowedLight(
                 index,
@@ -157,6 +162,8 @@ def lights_of(textures: Any) -> "list[ShadowedLight]":
                 size,
                 texels[at + 2, :3].astype(numpy.float64),
                 texels[at + 3, :3].astype(numpy.float64),
+                max(shadow_softness, 0.0),
+                shadow_softness >= 0.0,
             )
         )
     return lights
@@ -176,7 +183,8 @@ def light_reaching_the_scene(light: ShadowedLight, sphere: "tuple[numpy.ndarray,
 def shadowed(lights: "Sequence[ShadowedLight]", sphere: "tuple[numpy.ndarray, float]") -> "list[ShadowedLight]":
     """The lights that cast a shadow over the scene `sphere` bounds: those sending it the most
     light first, while their tiles fit in the atlas, and none sending it less than
-    `FAINTEST_SHADOWED_SHARE` of what the brightest sends, whose shadow cannot show beside it."""
+    `FAINTEST_SHADOWED_SHARE` of what the brightest sends, whose shadow cannot show beside it. A
+    light whose shadow is turned off casts none and takes no tiles."""
     reaching = {light.index: light_reaching_the_scene(light, sphere) for light in lights}
     # A distant light is lit beside the rest, never measured against them.
     brightest = max((value for value in reaching.values() if value < math.inf), default=0.0)
@@ -185,7 +193,7 @@ def shadowed(lights: "Sequence[ShadowedLight]", sphere: "tuple[numpy.ndarray, fl
     for light in sorted(lights, key=lambda light: (-reaching[light.index], light.index)):
         if reaching[light.index] < FAINTEST_SHADOWED_SHARE * brightest:
             break
-        if tiles + light.tiles > MOST_SHADOW_TILES:
+        if not light.casts_shadow or tiles + light.tiles > MOST_SHADOW_TILES:
             continue
         chosen.append(light)
         tiles += light.tiles
@@ -329,13 +337,25 @@ class Shadows:
         self.tiles = 0
         # Whether the atlas must be drawn again for the drawing taken up last.
         self.stale = False
+        # Whether the lights cast shadows, which the node's setting says, and whether they did in
+        # the drawing taken up last.
+        self.casting = True
+        self._casting_as_taken_up = True
         self._warned = False
+
+    @property
+    def must_be_taken_up_again(self) -> bool:
+        """Whether `casting` was turned since a drawing was taken up last."""
+        return self.casting != self._casting_as_taken_up
 
     def take_up(self, gpu: Any, textures: Any) -> "dict[str, Any]":
         """Lay out `textures`' shadows, to be drawn by the next frame's `pass_if_stale`, and hand
         back what the color pass binds for them. A GPU refusing the atlas lights the scene
-        without shadows, warning once."""
-        views = shadow_views_of(textures)
+        without shadows, warning once. While `casting` is off no light casts one, and the atlas is
+        let go of."""
+        views = shadow_views_of(textures, casting=self.casting)
+        if not self.casting:
+            self._let_go_of_the_atlas()
         if views.tiles and self._atlas is None:
             try:
                 self._depth_attachment = gpu.acquire_texture(
@@ -379,6 +399,7 @@ class Shadows:
         else:
             self._views_filled_through.fill(gpu, self._views, views.texels.tobytes(), numpy.float32)
         self.tiles, self.stale = views.tiles, views.tiles > 0
+        self._casting_as_taken_up = self.casting
         return {
             SHADOW_VIEWS_BINDING: self._views,
             SHADOW_ATLAS_BINDING: self._atlas if self._atlas is not None else self._nothing_cast,
@@ -417,6 +438,12 @@ class Shadows:
 
     def drawn(self) -> None:
         self.stale = False
+
+    def _let_go_of_the_atlas(self) -> None:
+        for texture in (self._atlas, self._depth_attachment):
+            if texture is not None:
+                texture.close()
+        self._atlas = self._depth_attachment = None
 
 
 #: The color pass's reading of the shadows, inserted after the slang every stage shares, with

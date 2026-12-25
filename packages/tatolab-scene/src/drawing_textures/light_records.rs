@@ -8,7 +8,7 @@ use crate::scene_drawing::{DrawnLightKind, SceneDrawing};
 
 /// How many texels a light takes in the records texture: its kind and size, its color and
 /// whether it is lit from the environment's image, where it is and its cone's softness, which way
-/// it faces, the two half sides of a rect or disk light's face with whether its image is sRGB,
+/// it faces and how soft its shadow's edges are, the two half sides of a rect or disk light's face with whether its image is sRGB,
 /// and that image's index in `images`.
 pub const TEXELS_PER_LIGHT: usize = 7;
 
@@ -48,7 +48,19 @@ pub(super) fn push_light_records(
             .world
             .transform_dir([0.0, 0.0, -1.0].into())
             .normalize();
-        records.push([facing.x as f32, facing.y as f32, facing.z as f32, 0.0]);
+        // Beside which way it faces, how soft its shadow's edges are, or -1 for a light that
+        // casts none.
+        let shadow_softness = if light.casts_shadow {
+            light.shadow_softness
+        } else {
+            -1.0
+        };
+        records.push([
+            facing.x as f32,
+            facing.y as f32,
+            facing.z as f32,
+            shadow_softness,
+        ]);
         // The face a rect or disk light shines from, by the halves of its sides along the
         // light's +X and +Y: a disk's are its radius.
         let half_sides = match light.kind {
