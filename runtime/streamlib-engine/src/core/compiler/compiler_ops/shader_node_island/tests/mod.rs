@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod formats_a_shader_node_carries;
 mod shader_node_viewers;
 
 use super::super::function_node_island::tests::{a_function_node_type, add_a_node, link};
@@ -79,6 +80,16 @@ fn a_graph_resolving_shader_and_process_types() -> Graph {
             &[],
         ),
     ] {
+        node_types
+            .register_a_type_described_in_this_projects_node_interpreter(
+                descriptor,
+                HowANodeOfADescribedTypeRuns::AsANodeItsConstructorBuilds(
+                    a_constructor_that_builds_nothing(),
+                ),
+            )
+            .unwrap();
+    }
+    for descriptor in formats_a_shader_node_carries::sources_naming_the_formats_they_write() {
         node_types
             .register_a_type_described_in_this_projects_node_interpreter(
                 descriptor,

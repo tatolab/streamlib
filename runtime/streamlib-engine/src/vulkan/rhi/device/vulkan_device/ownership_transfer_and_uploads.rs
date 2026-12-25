@@ -5,12 +5,10 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use crate::core::Result;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::vulkan::rhi::VulkanTextureLike;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 use crate::vulkan::rhi::{HostVulkanTexture, HostVulkanTimelineSemaphore};
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::PixelBufferUploadFinalTextureLayout;
 use super::{HostVulkanDevice, host_default_color_subresource_range};
 
@@ -32,7 +30,6 @@ impl HostVulkanDevice {
     /// for the per-frame hot path. Hot-path callers should use
     /// [`HostVulkanUploadResources`] + [`Self::upload_buffer_to_image_amortized`]
     /// instead.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub unsafe fn upload_buffer_to_image(
         &self,
         src_buffer: vk::Buffer,
@@ -61,7 +58,6 @@ impl HostVulkanDevice {
     /// leaves the texture in beside the submission in flight. Each signal
     /// value MUST be strictly greater than its timeline's current counter and
     /// every value already submitted to it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) unsafe fn submit_an_upload_of_buffer_to_image(
         &self,
         src_buffer: vk::Buffer,
@@ -101,7 +97,6 @@ impl HostVulkanDevice {
     ///
     /// Used by [`crate::core::context::TextureRing`]'s per-slot upload
     /// path.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub unsafe fn upload_buffer_to_image_amortized(
         &self,
         cb: vk::CommandBuffer,
@@ -146,7 +141,6 @@ impl HostVulkanDevice {
     /// sequence into `cb` and submits it to the shared queue
     /// (mutex-protected), GPU-waiting `wait` and signaling `signals` and
     /// `fence`, without waiting for it. Caller owns cb + fence lifecycle.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     unsafe fn record_and_submit_buffer_to_image(
         &self,
         cb: vk::CommandBuffer,

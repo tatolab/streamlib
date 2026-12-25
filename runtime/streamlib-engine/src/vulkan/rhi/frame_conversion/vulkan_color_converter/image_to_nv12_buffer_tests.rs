@@ -82,7 +82,6 @@ fn nv12_reference(
 /// Synthetic RGBA against the CPU conversion, at an extent that is odd on
 /// both axes and a multiple of neither the block nor the workgroup: every
 /// luma and chroma sample of the frame lands within one step of rounding.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — needs a Vulkan device"

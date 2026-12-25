@@ -418,3 +418,10 @@ def test_a_tensor_past_the_largest_dispatch_is_refused_naming_its_extent() -> No
 
 def test_a_float16_tensor_past_32_bit_element_indexing_is_refused() -> None:
     assert "40000x40000" in refusal_of_compile(width=40000, height=40000, dtype="float16")
+
+
+def test_the_float16_kernel_packs_through_an_instruction_every_gpu_serves() -> None:
+    _, gpu = compiled(dtype="float16")
+    source = gpu.kernel_requests[0]["source"]
+    assert "PackHalf2x16" in source
+    assert "f32tof16" not in source, "Slang declares Float16 for it, which not every GPU serves"

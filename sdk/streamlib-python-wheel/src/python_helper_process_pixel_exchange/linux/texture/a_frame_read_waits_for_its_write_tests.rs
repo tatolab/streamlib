@@ -58,7 +58,7 @@ fn a_texture_frame_a_read_claimed(
     let descriptor = TextureDescriptor::new(64, 16, TextureFormat::Rgba8Unorm)
         .with_usage(TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC);
     let texture = Texture::from_vulkan(
-        HostVulkanTexture::new_opaque_fd_export(&host_device, &descriptor)
+        HostVulkanTexture::new_exported_as_an_opaque_handle(&host_device, &descriptor)
             .expect("an OPAQUE_FD texture"),
     );
     let produce_done = HostVulkanTimelineSemaphore::new_exportable(host_device.device(), 0)

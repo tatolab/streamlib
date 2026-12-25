@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::os::fd::{FromRawFd as _, OwnedFd};
+use std::os::fd::OwnedFd;
 
 use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
     SURFACE_RESOURCE_TYPE_PIXEL_BUFFER, SURFACE_RESOURCE_TYPE_STORAGE_BUFFER,
@@ -42,7 +42,7 @@ pub(super) struct ExportedPlaneWireHandles {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum ExportedPlaneFlavorOnTheWire {
     DmaBuf,
-    OpaqueFd(OpaqueFdExportContract),
+    OpaqueHandle(OpaqueHandleExportContract),
 }
 
 impl ExportedPlaneFlavorOnTheWire {
@@ -50,7 +50,7 @@ impl ExportedPlaneFlavorOnTheWire {
     fn wire_handle_type(&self) -> &'static str {
         match self {
             Self::DmaBuf => SURFACE_HANDLE_TYPE_DMA_BUF,
-            Self::OpaqueFd(_) => SURFACE_HANDLE_TYPE_OPAQUE_FD,
+            Self::OpaqueHandle(_) => SURFACE_HANDLE_TYPE_OPAQUE_FD,
         }
     }
 }
@@ -59,7 +59,7 @@ impl ExportedPlaneFlavorOnTheWire {
 /// conforming importer cannot derive either from the fd: the handle type has
 /// no fd-properties query, and it is bound to the device that exported it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct OpaqueFdExportContract {
+pub(super) struct OpaqueHandleExportContract {
     pub(super) vk_memory_type_index: u32,
     pub(super) exporting_device_uuid: String,
 }
@@ -88,16 +88,16 @@ pub(super) fn exported_plane_wire_handles(
 
 /// Write the OPAQUE_FD export contract into a pixel-buffer registration or
 /// check-in `payload`; a DMA-BUF payload is left as it was.
-fn state_the_opaque_fd_export_contract_of_the_planes(
+fn state_the_opaque_handle_export_contract_of_the_planes(
     payload: &mut serde_json::Value,
     exported_planes: &ExportedPlaneWireHandles,
 ) {
-    if let ExportedPlaneFlavorOnTheWire::OpaqueFd(opaque_fd_export_contract) =
+    if let ExportedPlaneFlavorOnTheWire::OpaqueHandle(opaque_handle_export_contract) =
         &exported_planes.plane_flavor
     {
         payload[SURFACE_WIRE_FIELD_VK_MEMORY_TYPE_INDEX] =
-            opaque_fd_export_contract.vk_memory_type_index.into();
-        payload[SURFACE_WIRE_FIELD_EXPORTING_DEVICE_UUID] = opaque_fd_export_contract
+            opaque_handle_export_contract.vk_memory_type_index.into();
+        payload[SURFACE_WIRE_FIELD_EXPORTING_DEVICE_UUID] = opaque_handle_export_contract
             .exporting_device_uuid
             .clone()
             .into();
@@ -121,7 +121,7 @@ pub(super) fn pixel_buffer_check_in_payload(
         "plane_sizes": exported_planes.plane_sizes,
         "plane_offsets": exported_planes.plane_offsets,
     });
-    state_the_opaque_fd_export_contract_of_the_planes(&mut payload, exported_planes);
+    state_the_opaque_handle_export_contract_of_the_planes(&mut payload, exported_planes);
     payload
 }
 
@@ -178,7 +178,7 @@ pub(super) fn pixel_buffer_registration_payload(
         payload[SURFACE_REPLY_HAS_CONSUME_DONE_FD] =
             announced_timeline_edges.has_consume_done_fd.into();
     }
-    state_the_opaque_fd_export_contract_of_the_planes(&mut payload, exported_planes);
+    state_the_opaque_handle_export_contract_of_the_planes(&mut payload, exported_planes);
     payload
 }
 
@@ -190,10 +190,6 @@ pub(super) fn pixel_buffer_registration_payload(
 /// external-handle type. For the same reason OPAQUE_FD planes stating
 /// different memory type indices are refused: the registration states one.
 ///
-/// Every `exported_planes` fd must come from an export that minted it for
-/// this process: they are adopted, not borrowed. `RhiExternalHandle` also
-/// carries kernel-delivered fds on the import side (see
-/// [`external_plane_handles_for_flavor`]), and those must never reach here.
 /// `exporting_device_uuid` is the device the planes' memory lives on, stated
 /// on an OPAQUE_FD registration.
 pub(super) fn adopt_exported_planes_into_wire_handles(
@@ -210,26 +206,24 @@ pub(super) fn adopt_exported_planes_into_wire_handles(
     let mut plane_flavors: Vec<ExportedPlaneFlavorOnTheWire> =
         Vec::with_capacity(exported_planes.len());
     for exported_plane in exported_planes {
-        let (exported_plane_fd, size, this_plane_flavor) = match exported_plane {
+        let (exported_plane_handle, size, this_plane_flavor) = match exported_plane {
             RhiExternalHandle::DmaBuf { fd, size } => {
                 (fd, size, ExportedPlaneFlavorOnTheWire::DmaBuf)
             }
-            RhiExternalHandle::OpaqueFd {
-                fd,
+            RhiExternalHandle::OpaqueHandle {
+                opaque_handle,
                 size,
                 exporting_allocation_memory_type_index,
             } => (
-                fd,
+                opaque_handle,
                 size,
-                ExportedPlaneFlavorOnTheWire::OpaqueFd(OpaqueFdExportContract {
+                ExportedPlaneFlavorOnTheWire::OpaqueHandle(OpaqueHandleExportContract {
                     vk_memory_type_index: exporting_allocation_memory_type_index,
                     exporting_device_uuid: exporting_device_uuid.clone(),
                 }),
             ),
         };
-        // SAFETY: the export minted this fd for us and handed it to no one
-        // else.
-        plane_fds.push(unsafe { OwnedFd::from_raw_fd(exported_plane_fd) });
+        plane_fds.push(exported_plane_handle);
         plane_sizes.push(size as u64);
         plane_offsets.push(0);
         plane_flavors.push(this_plane_flavor);
@@ -258,7 +252,7 @@ pub(super) fn adopt_exported_planes_into_wire_handles(
         let plane_memory_type_indices: Vec<u32> = plane_flavors
             .iter()
             .filter_map(|this_plane_flavor| match this_plane_flavor {
-                ExportedPlaneFlavorOnTheWire::OpaqueFd(contract) => {
+                ExportedPlaneFlavorOnTheWire::OpaqueHandle(contract) => {
                     Some(contract.vk_memory_type_index)
                 }
                 ExportedPlaneFlavorOnTheWire::DmaBuf => None,
@@ -282,19 +276,16 @@ pub(super) fn adopt_exported_planes_into_wire_handles(
 /// The host keeps the semaphore object; the kernel duplicates the fd during
 /// SCM_RIGHTS, so this copy is ours alone and closes with the scope that
 /// adopted it.
-pub(super) fn exported_timeline_edge_opaque_fd(
+pub(super) fn exported_timeline_edge_opaque_handle(
     operation: &str,
     edge_name: &str,
     timeline: &crate::vulkan::rhi::HostVulkanTimelineSemaphore,
 ) -> Result<OwnedFd> {
-    let exported_fd = timeline.export_opaque_fd().map_err(|export_failure| {
+    timeline.export_opaque_handle().map_err(|export_failure| {
         Error::Configuration(format!(
-            "{operation}: failed to export the {edge_name} timeline opaque fd: {export_failure}"
+            "{operation}: failed to export the {edge_name} timeline opaque handle: {export_failure}"
         ))
-    })?;
-    // SAFETY: each export mints a fresh fd this process owns and has handed
-    // to no one else.
-    Ok(unsafe { OwnedFd::from_raw_fd(exported_fd) })
+    })
 }
 
 /// Wrap each received fd as the external-handle flavor the surface-share
@@ -309,7 +300,7 @@ pub(super) fn exported_timeline_edge_opaque_fd(
 pub(super) fn external_plane_handles_for_flavor(
     operation: &str,
     handle_type: &str,
-    received_fds: &[std::os::fd::RawFd],
+    received_fds: Vec<OwnedFd>,
     plane_sizes: &[u64],
     stated_vk_memory_type_index: Option<u32>,
 ) -> Result<Vec<crate::core::rhi::RhiExternalHandle>> {
@@ -317,10 +308,10 @@ pub(super) fn external_plane_handles_for_flavor(
 
     match handle_type {
         SURFACE_HANDLE_TYPE_DMA_BUF => Ok(received_fds
-            .iter()
+            .into_iter()
             .zip(plane_sizes.iter())
             .map(|(fd, size)| RhiExternalHandle::DmaBuf {
-                fd: *fd,
+                fd,
                 size: *size as usize,
             })
             .collect()),
@@ -333,10 +324,10 @@ pub(super) fn external_plane_handles_for_flavor(
                     ))
                 })?;
             Ok(received_fds
-                .iter()
+                .into_iter()
                 .zip(plane_sizes.iter())
-                .map(|(fd, size)| RhiExternalHandle::OpaqueFd {
-                    fd: *fd,
+                .map(|(fd, size)| RhiExternalHandle::OpaqueHandle {
+                    opaque_handle: fd,
                     size: *size as usize,
                     exporting_allocation_memory_type_index,
                 })
@@ -356,7 +347,7 @@ pub(super) fn external_plane_handles_for_flavor(
 /// `vkGetMemoryFdPropertiesKHR` query, so an importer that is not told
 /// the index guesses, and a guess that happens to bind is the two sides
 /// coincidentally landing on the same memory type.
-pub(super) fn memory_type_index_stated_by_an_opaque_fd_export(
+pub(super) fn memory_type_index_stated_by_an_opaque_handle_export(
     vma_allocation_memory_type_index: Option<u32>,
     surface_id: &str,
     exported_resource_description: &'static str,
@@ -374,7 +365,7 @@ pub(super) fn memory_type_index_stated_by_an_opaque_fd_export(
 /// staging.
 ///
 /// `memory_type_index` comes from
-/// [`memory_type_index_stated_by_an_opaque_fd_export`], which is where
+/// [`memory_type_index_stated_by_an_opaque_handle_export`], which is where
 /// the reason it is mandatory is written down.
 pub(super) fn surface_export_staging_registration_payload(
     surface_id: &str,
@@ -435,10 +426,10 @@ pub(super) fn storage_buffer_registration_payload(
 
 /// The `register` request for an OPAQUE_FD texture: the memory as one
 /// plane, the `vk_image_*` shape
-/// [`crate::vulkan::rhi::HostVulkanTexture::new_opaque_fd_export`] fixes with
+/// [`crate::vulkan::rhi::HostVulkanTexture::new_exported_as_an_opaque_handle`] fixes with
 /// the usage the image was created with, and the exporter's memory type index
 /// and device UUID.
-pub(super) fn opaque_fd_texture_registration_payload(
+pub(super) fn opaque_handle_texture_registration_payload(
     texture: &crate::vulkan::rhi::HostVulkanTexture,
     surface_id: &str,
     runtime_id: &str,
@@ -452,7 +443,7 @@ pub(super) fn opaque_fd_texture_registration_payload(
     const VK_SAMPLE_COUNT_1: i32 = 1;
 
     let allocation_size = texture.vma_allocation_size();
-    let memory_type_index = memory_type_index_stated_by_an_opaque_fd_export(
+    let memory_type_index = memory_type_index_stated_by_an_opaque_handle_export(
         texture.vma_allocation_memory_type_index(),
         surface_id,
         "OPAQUE_FD texture registration",

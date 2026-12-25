@@ -340,14 +340,16 @@ fn a_frame_the_display_view_hands_on_unchanged_reaches_its_viewer_holding_its_po
             return;
         }
     };
-    let exported =
-        match HostVulkanBuffer::new_opaque_fd_export(&host_device, u64::from(WIDTH * 4 * HEIGHT)) {
-            Ok(exported) => exported,
-            Err(unavailable) => {
-                println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
-                return;
-            }
-        };
+    let exported = match HostVulkanBuffer::new_exported_as_an_opaque_handle(
+        &host_device,
+        u64::from(WIDTH * 4 * HEIGHT),
+    ) {
+        Ok(exported) => exported,
+        Err(unavailable) => {
+            println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
+            return;
+        }
+    };
     let pool_slot = PixelBuffer::from_host_vulkan_buffer(
         Arc::new(exported),
         WIDTH,

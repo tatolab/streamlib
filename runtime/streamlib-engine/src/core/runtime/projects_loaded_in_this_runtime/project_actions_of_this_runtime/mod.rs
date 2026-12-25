@@ -10,6 +10,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use parking_lot::Mutex;
 use streamlib_consumer_rhi::runtime_unit_layout::sample_projects_directory_beside_the_lend;
@@ -31,7 +32,7 @@ use crate::core::runtime::projects_and_their_venv::new_project_name_drawing::dra
 use crate::core::runtime::projects_and_their_venv::new_project_scaffold::{NewProjectScaffold, write_the_new_project_scaffold_into};
 use crate::core::runtime::projects_and_their_venv::project_first_party_packages_moved_to_the_runtime_version::{FirstPartyPackageMove, move_the_projects_first_party_packages_to_the_runtime_version};
 use crate::core::runtime::projects_and_their_venv::project_folder_moved_to_the_trash::{move_a_folder_to_the_trash, move_the_project_folder_to_the_trash};
-use crate::core::runtime::projects_and_their_venv::project_node_code_a_load_describes::ProjectNodeCodeContentHash;
+use crate::core::runtime::projects_and_their_venv::project_node_code_a_load_describes::ProjectNodeCodeAsRead;
 use crate::core::runtime::projects_loaded_in_this_runtime::each_projects_action_queue::{
     ProjectLifecycleAction, ProjectActionCancelOutcome, ProjectLifecycleActionKind, ProjectActionProgress,
     ProjectActionQueueOfEachProject, ProjectActionQueued, ProjectLifecycleActionState, ProjectLifecycleActionStep,
@@ -146,8 +147,8 @@ struct ProjectCompsToReadAndLoad {
     /// The comp assets the load reads and loads; `None` reads every one the project holds.
     only_the_comp_assets: Option<BTreeSet<Uuid>>,
     /// Whether a comp it finds loaded is kept and its live graph reconciled to its graph
-    /// document while the project's node code is as it was at the comp's load, rather than
-    /// replaced.
+    /// document while the project's node code is as it was at the comp's load, but for files of
+    /// shader nodes alone, whose nodes are replaced, rather than the whole comp.
     keeps_each_loaded_project_whose_node_code_is_unchanged: bool,
     /// How the load brings the project to this runtime from nothing, when it does.
     from_scratch: Option<ProjectLoadedFromScratch>,
@@ -195,7 +196,7 @@ impl ProjectAsALoadReadsIt {
     /// Read the project at `project_directory`, refused for a directory holding no project
     /// file or one that does not read.
     fn read(project_directory: &Path) -> Result<Self> {
-        let project_directory = std::fs::canonicalize(project_directory)
+        let project_directory = resolve_every_link_in(project_directory)
             .unwrap_or_else(|_| project_directory.to_path_buf());
         let refused = |refusal: streamlib_project_repository::ProjectRepositoryRefusal| {
             Error::Configuration(format!(
@@ -646,8 +647,7 @@ pub(crate) struct ProjectActionsOfTheEngine {
     pub(in crate::core::runtime) project_action_queue_of_each_project:
         ProjectActionQueueOfEachProject,
     /// The node code each comp a project's load loaded was described from, by comp id.
-    node_code_each_loaded_project_was_described_from:
-        Mutex<HashMap<String, ProjectNodeCodeContentHash>>,
+    node_code_each_loaded_project_was_described_from: Mutex<HashMap<String, ProjectNodeCodeAsRead>>,
 }
 
 /// One comp a project action loads, recorded by the runtime under its id: its display name
@@ -758,7 +758,7 @@ fn the_absolute_project_directory_resolved(project_directory: &Path) -> Result<P
         )));
     }
     Ok(
-        std::fs::canonicalize(project_directory)
+        resolve_every_link_in(project_directory)
             .unwrap_or_else(|_| project_directory.to_path_buf()),
     )
 }
@@ -766,7 +766,7 @@ fn the_absolute_project_directory_resolved(project_directory: &Path) -> Result<P
 /// Whether `first` and `second` name one directory, symlinks resolved; spelled
 /// alike when either cannot be resolved.
 fn the_same_directory(first: &Path, second: &Path) -> bool {
-    match (std::fs::canonicalize(first), std::fs::canonicalize(second)) {
+    match (resolve_every_link_in(first), resolve_every_link_in(second)) {
         (Ok(first), Ok(second)) => first == second,
         _ => first == second,
     }

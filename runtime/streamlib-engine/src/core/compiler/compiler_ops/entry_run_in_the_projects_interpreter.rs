@@ -11,10 +11,10 @@ use std::time::Duration;
 
 use super::node_interpreter_shutdown_ladder::kill_the_process_group_and_reap_its_leader;
 use super::node_interpreter_spawn_host::{
-    HELPER_PROCESS_STANDARD_STREAM_CLOSE_DEADLINE, ProjectInterpreterExitAwaited,
-    remove_every_python_variable_named_in, spawn_standard_error_reader_keeping_its_tail,
-    spawn_standard_output_reader_keeping_its_head, standard_error_tail_as_a_refusal_quotes_it,
-    wait_for_a_project_interpreter_to_exit,
+    HELPER_PROCESS_STANDARD_STREAM_CLOSE_DEADLINE, PYTHON_READS_AND_WRITES_UTF_8,
+    ProjectInterpreterExitAwaited, remove_every_python_variable_named_in,
+    spawn_standard_error_reader_keeping_its_tail, spawn_standard_output_reader_keeping_its_head,
+    standard_error_tail_as_a_refusal_quotes_it, wait_for_a_project_interpreter_to_exit,
 };
 use crate::core::child_process_lifetime::{
     detach_child_from_the_terminal_and_bind_its_lifetime_to_ours,
@@ -63,6 +63,7 @@ pub(crate) fn entry_command_in_the_projects_interpreter(
         std::env::vars_os().map(|(variable_name, _)| variable_name),
     );
     command
+        .args(PYTHON_READS_AND_WRITES_UTF_8)
         .args(["-I", "-m", entry_module])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

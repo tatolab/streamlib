@@ -96,7 +96,6 @@ impl Runner {
     /// engine alive rather than drop it: its queued records are written, and
     /// fds 1 and 2 are handed back once no other engine holds them.
     pub fn let_go_of_the_process_logging(&self) {
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         self.engine_resources_shared_by_every_project
             .process_logging_pathway_hold
             .let_go();

@@ -71,10 +71,10 @@ fn subprocess_crash_mid_write_does_not_break_host_adapter() {
         .export_dma_buf_fd()
         .expect("export DMA-BUF");
     let produce_done_fd = Arc::clone(&surface.produce_done)
-        .export_opaque_fd()
+        .export_opaque_handle()
         .expect("export produce_done_fd");
     let consume_done_fd = Arc::clone(&surface.consume_done)
-        .export_opaque_fd()
+        .export_opaque_handle()
         .expect("export consume_done_fd");
     let req = common::helper_descriptor("crash-mid-write", &surface, 1, None);
 

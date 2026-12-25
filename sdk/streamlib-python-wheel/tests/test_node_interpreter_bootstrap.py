@@ -548,10 +548,13 @@ def test_a_describe_blocked_at_import_ends_with_its_group_once_its_parent_closes
         exit_status = describe_process.wait(timeout=15.0)
 
         assert time.monotonic() - started < 10.0
-        assert exit_status == -signal.SIGKILL
+        assert exit_status == (1 if sys.platform == "win32" else -signal.SIGKILL)
     finally:
         if describe_process.poll() is None:
-            os.killpg(describe_process.pid, signal.SIGKILL)
+            if sys.platform == "win32":
+                describe_process.kill()
+            else:
+                os.killpg(describe_process.pid, signal.SIGKILL)
             describe_process.wait()
 
 

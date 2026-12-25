@@ -5634,6 +5634,7 @@ dependencies = [
  "tatolab-vulkanalia-vma",
  "thiserror 2.0.18",
  "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5669,6 +5670,7 @@ dependencies = [
  "hound",
  "iceoryx2",
  "iceoryx2-log",
+ "iceoryx2-pal-posix",
  "jsonschema",
  "libc",
  "libloading 0.8.9",
@@ -5727,6 +5729,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "v4l",
+ "windows-sys 0.61.2",
  "zbus",
 ]
 
@@ -5767,6 +5770,7 @@ dependencies = [
  "streamlib-runtime-client-contract",
  "streamlib-surface-client",
  "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5892,6 +5896,7 @@ dependencies = [
  "tatolab-module-sdk",
  "tracing",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5907,6 +5912,7 @@ dependencies = [
 name = "streamlib-runtime-client-contract"
 version = "0.68.82"
 dependencies = [
+ "dunce",
  "libc",
  "schemars 1.2.2",
  "serde",
@@ -6334,6 +6340,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6444,6 +6451,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

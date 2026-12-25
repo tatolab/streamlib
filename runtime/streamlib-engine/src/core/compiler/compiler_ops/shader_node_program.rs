@@ -22,10 +22,28 @@ pub(crate) const SHADER_NODE_PUSH_CONSTANT_BYTES_AT_MOST: usize = 128;
 /// the output's width and height, and the frame's time.
 pub(crate) const SHADER_NODE_PUSH_CONSTANT_HEADER_WORDS: usize = 3;
 
-/// The texture format every shader node's output Image states.
-pub(crate) const SHADER_NODE_OUTPUT_TEXTURE_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
+/// The texture format of the Image a shader node writes while its first Image input is of
+/// `first_image_format`: 16-bit float for a float picture, so light brighter than white is
+/// kept, and 8-bit for every other.
+pub(crate) fn output_format_of_a_shader_node_reading(
+    first_image_format: TextureFormat,
+) -> TextureFormat {
+    match first_image_format {
+        TextureFormat::Rgba16Float | TextureFormat::Rgba32Float => TextureFormat::Rgba16Float,
+        TextureFormat::Rgba8Unorm
+        | TextureFormat::Rgba8UnormSrgb
+        | TextureFormat::Bgra8Unorm
+        | TextureFormat::Bgra8UnormSrgb
+        | TextureFormat::R8Unorm
+        | TextureFormat::R16Float
+        | TextureFormat::R32Float
+        | TextureFormat::Rg16Float
+        | TextureFormat::Nv12
+        | TextureFormat::Depth32Float => TextureFormat::Rgba8Unorm,
+    }
+}
 
-/// The binding the kernel writes the output Image's pixel buffer through.
+/// The binding the kernel writes the output Image's texture through.
 pub(crate) const SHADER_NODE_OUTPUT_BINDING_NAME: &str = "streamlib_shader_node_output";
 
 const SHADER_NODE_SIGNATURE_FUNCTION_NAME_KEY: &str = "function_name";
@@ -485,6 +503,25 @@ mod tests {
             assert_eq!(
                 ShaderNodeImageInputBacking::of_a_registered_texture_of(format).is_some(),
                 taken,
+                "{format:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_four_channel_float_picture_is_written_as_a_float_picture() {
+        for format in TextureFormat::EVERY_FORMAT {
+            let is_a_float_picture = matches!(
+                format,
+                TextureFormat::Rgba16Float | TextureFormat::Rgba32Float
+            );
+            assert_eq!(
+                output_format_of_a_shader_node_reading(format),
+                if is_a_float_picture {
+                    TextureFormat::Rgba16Float
+                } else {
+                    TextureFormat::Rgba8Unorm
+                },
                 "{format:?}"
             );
         }

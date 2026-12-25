@@ -25,6 +25,7 @@ use rmcp::service::ServerInitializeError;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     MCP_STDIO_UPGRADE_PROTOCOL_TOKEN, MCP_STDIO_UPGRADE_REQUEST_TARGET,
 };
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_util::sync::CancellationToken;
 
 use crate::mcp::LocalApiMcpServerHandler;
@@ -64,9 +65,15 @@ async fn answer_the_mcp_stdio_upgrade(
     tokio::spawn(async move {
         match pending_upgrade.await {
             Ok(upgraded) => {
+                let upgraded_stream = TokioIo::new(upgraded);
+                #[cfg(windows)]
+                let upgraded_stream =
+                    crate::mcp_stdio_stream_ended_by_a_byte::McpStdioStreamEndedByAByte::over(
+                        upgraded_stream,
+                    );
                 serve_local_api_mcp_over_the_upgraded_stream(
                     handler,
-                    TokioIo::new(upgraded),
+                    upgraded_stream,
                     local_api_stopping_token,
                 )
                 .await;
@@ -119,7 +126,7 @@ pub(crate) fn header_lists_token(
 /// Serve one upgraded connection until it closes or the local API stops.
 async fn serve_local_api_mcp_over_the_upgraded_stream(
     handler: LocalApiMcpServerHandler,
-    upgraded_stream: TokioIo<hyper::upgrade::Upgraded>,
+    upgraded_stream: impl AsyncRead + AsyncWrite + Send + Unpin + 'static,
     local_api_stopping_token: CancellationToken,
 ) {
     let handler_for_this_connection = handler.for_one_mcp_stdio_connection();
@@ -177,11 +184,11 @@ pub(crate) mod tests {
     use rmcp::service::{ClientLifecycleMode, ClientServiceExt, RunningService, SubscriptionEnd};
     use serde_json::{Value, json};
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-    use tokio::net::UnixStream;
-    use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 
     use crate::control_plane_stub_support::{
-        LocalApiServedOnAFreshSocket, STUB_COMP_ASSET, response_head_over_the_socket,
+        LocalApiServedOnAFreshSocket, LocalApiTestClientReadHalf, LocalApiTestClientStream,
+        LocalApiTestClientWriteHalf, STUB_COMP_ASSET, connect_to_the_local_api_at,
+        end_the_clients_input, response_head_over_the_socket,
     };
     use crate::mcp::tests::{
         ControlPlaneMcpDispatchStubRuntime, HandshakeRevisionMcpClient,
@@ -214,8 +221,8 @@ pub(crate) mod tests {
 
     pub(crate) async fn upgraded_mcp_stdio_stream(
         served: &LocalApiServedOnAFreshSocket,
-    ) -> UnixStream {
-        let mut stream = UnixStream::connect(&served.local_api_socket_path)
+    ) -> LocalApiTestClientStream {
+        let mut stream = connect_to_the_local_api_at(&served.local_api_socket_path)
             .await
             .unwrap();
         let head = response_head_over_the_socket(
@@ -234,13 +241,13 @@ pub(crate) mod tests {
 
     /// The upgraded stream as newline-delimited JSON-RPC, written and read raw.
     struct McpStdioLines {
-        from_the_node: BufReader<OwnedReadHalf>,
-        to_the_node: OwnedWriteHalf,
+        from_the_node: BufReader<LocalApiTestClientReadHalf>,
+        to_the_node: LocalApiTestClientWriteHalf,
     }
 
     impl McpStdioLines {
         async fn upgraded_on(served: &LocalApiServedOnAFreshSocket) -> Self {
-            let (read_half, write_half) = upgraded_mcp_stdio_stream(served).await.into_split();
+            let (read_half, write_half) = tokio::io::split(upgraded_mcp_stdio_stream(served).await);
             Self {
                 from_the_node: BufReader::new(read_half),
                 to_the_node: write_half,
@@ -323,7 +330,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_request_without_the_upgrade_is_answered_upgrade_required_naming_mcp_stdio() {
         let served = served_over_a_slow_add_node();
-        let mut stream = UnixStream::connect(&served.local_api_socket_path)
+        let mut stream = connect_to_the_local_api_at(&served.local_api_socket_path)
             .await
             .unwrap();
 
@@ -527,7 +534,7 @@ pub(crate) mod tests {
         lines
             .send_tool_call(1, "add_node", slow_add_node_arguments())
             .await;
-        lines.to_the_node.shutdown().await.unwrap();
+        end_the_clients_input(&mut lines.to_the_node).await;
 
         assert_eq!(lines.next_message().await["id"], 1);
         assert!(

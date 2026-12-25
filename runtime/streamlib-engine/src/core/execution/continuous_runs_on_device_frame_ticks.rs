@@ -12,6 +12,7 @@
 //! `newest` reads take no message written on a later tick than its run's, so a run that starts
 //! late never mixes in the next frame.
 
+use super::continuous_runs_on_what_function_nodes_answer::tick_once_the_links_waited_on_brought_it;
 use super::continuous_schedule::{TicksOfANodesRuns, WhatTheTickCounts, run_on_a_tick};
 use super::node_scheduling_loop::{
     CONTINUOUS_LOOP_CLOCK_RECHECK, ClockANodeSchedulingLoopPacesOn, NodeSchedulingLoopControl,
@@ -88,7 +89,11 @@ pub(crate) fn run_continuous_scheduling_on_device_frame_ticks(
                  ({ticks_skipped_in_total} skipped so far)"
             );
         }
-        let tick_of_the_run = ticks.of_a_run_due(tick.index, tick.pace_ns, ticks_skipped);
+        let tick_of_the_run = tick_once_the_links_waited_on_brought_it(
+            host,
+            ticks.of_a_run_due(tick.index, tick.pace_ns, ticks_skipped),
+            driven_as_it_began.beat.period_ns_rounded(),
+        );
         run_on_a_tick(tick_of_the_run, || host.process(false));
         *last_beat_tick_run = Some(tick);
     }

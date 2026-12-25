@@ -16,6 +16,7 @@ use crate::core::compiler::compiler_ops::function_node_island::tests::{
 };
 use crate::core::compiler::compiler_ops::function_node_pool::tests::a_graph_resolving_the_pool_and_three_function_node_types;
 use crate::core::compiler::compiler_ops::function_node_pool::{
+    FunctionNodePoolKind,
     carry_each_island_its_reader_cannot_evaluate_through_the_function_node_pool,
     the_function_node_pool_of, the_links_carried_through_the_function_node_pool_of,
 };
@@ -56,7 +57,8 @@ fn a_function_node_into_a_setting_is_read_out_of_the_pool_and_its_reader_waits_o
         &mut links_to_add,
     )
     .unwrap();
-    let pool = the_function_node_pool_of(&graph).expect("the compile adds the pool");
+    let pool = the_function_node_pool_of(&graph, FunctionNodePoolKind::ValuesOnEachTick)
+        .expect("the compile adds the pool");
     graph
         .traversal_mut()
         .v(&pool)

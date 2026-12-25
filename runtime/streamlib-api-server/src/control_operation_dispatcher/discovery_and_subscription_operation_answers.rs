@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::sync::Arc;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use serde_json::Value;
 use streamlib_control_contract::{
@@ -250,7 +251,7 @@ pub(super) fn subscribe_to_project_log_records(
     let project_logs_as_subscribed_with_symlinks_resolved_and_their_end = project_directories
         .into_iter()
         .map(|project_directory| {
-            let project_directory_with_symlinks_resolved = std::fs::canonicalize(
+            let project_directory_with_symlinks_resolved = resolve_every_link_in(
                 &project_directory,
             )
             .map_err(|not_resolved| {
