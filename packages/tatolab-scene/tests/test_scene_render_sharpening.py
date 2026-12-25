@@ -18,12 +18,12 @@ HARNESS = """
 THE_FUNCTIONS
 RWStructuredBuffer<float> given;
 RWStructuredBuffer<float> results;
-float3 gray(float light) { return seen(float3(light, light, light), 1.0); }
+float3 lit(float light) { return seen(light * THE_COLOR, 1.0); }
 [numthreads(1, 1, 1)]
 void evaluate(uint3 id : SV_DispatchThreadID) {
     for (int at = 0; at < THE_COUNT; at++) {
-        float3 sharp = sharpened(gray(given[5 * at]), gray(given[5 * at + 1]), gray(given[5 * at + 2]),
-                                 gray(given[5 * at + 3]), gray(given[5 * at + 4]), THE_SHARPNESS);
+        float3 sharp = sharpened(lit(given[5 * at]), lit(given[5 * at + 1]), lit(given[5 * at + 2]),
+                                 lit(given[5 * at + 3]), lit(given[5 * at + 4]), THE_SHARPNESS);
         results[at] = unseen(sharp, 1.0).x;
     }
 }
@@ -46,9 +46,9 @@ int main() {
 """
 
 
-def sharpened(cases: "list[tuple[float, float, float, float, float]]", scratch: Path) -> "list[float]":
-    """The gray light the shader leaves for each pixel and the four beside it, evaluated on the
-    CPU at an exposure of 1."""
+def sharpened(cases: "list[tuple[float, float, float, float, float]]", scratch: Path, color: str = "float3(1.0, 1.0, 1.0)") -> "list[float]":
+    """The light of `color` the shader leaves for each pixel and the four beside it, evaluated on
+    the CPU at an exposure of 1."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
@@ -57,7 +57,7 @@ def sharpened(cases: "list[tuple[float, float, float, float, float]]", scratch: 
     functions = source[source.index("static const float MOST_TAKEN") : source.index("float4 main(")]
     count = str(len(cases))
     (scratch / "sharpening.slang").write_text(
-        HARNESS.replace("THE_FUNCTIONS", functions).replace("THE_COUNT", count).replace("THE_SHARPNESS", str(SHARPNESS))
+        HARNESS.replace("THE_FUNCTIONS", functions).replace("THE_COUNT", count).replace("THE_SHARPNESS", str(SHARPNESS)).replace("THE_COLOR", color)
     )
     translated = subprocess.run(
         [slangc, "sharpening.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "sharpening.cpp"],
@@ -74,11 +74,20 @@ def sharpened(cases: "list[tuple[float, float, float, float, float]]", scratch: 
 
 def test_a_faint_line_keeps_more_of_its_contrast_and_an_even_surface_stays_as_it_is(tmp_path: Path):
     # A joint a pixel wide, running down, a tenth darker than the brick beside it.
-    joint, brick, even = sharpened(
-        [(0.18, 0.18, 0.2, 0.2, 0.18), (0.2, 0.2, 0.18, 0.2, 0.2), (0.2, 0.2, 0.2, 0.2, 0.2)], tmp_path
+    joint, brick, even, hardly_lit = sharpened(
+        [(0.18, 0.18, 0.2, 0.2, 0.18), (0.2, 0.2, 0.18, 0.2, 0.2), (0.2,) * 5, (2e-7,) * 5], tmp_path
     )
 
     assert even == pytest.approx(0.2, rel=1e-4)
+    assert hardly_lit == pytest.approx(2e-7, rel=1e-3)
+    assert 1.6 < (brick - joint) / 0.02 < 4.0
+
+
+def test_a_line_of_one_pure_color_is_sharpened_as_a_gray_one_is(tmp_path: Path):
+    joint, brick = sharpened(
+        [(0.18, 0.18, 0.2, 0.2, 0.18), (0.2, 0.2, 0.18, 0.2, 0.2)], tmp_path, "float3(1.0, 0.0, 0.0)"
+    )
+
     assert 1.6 < (brick - joint) / 0.02 < 4.0
 
 
