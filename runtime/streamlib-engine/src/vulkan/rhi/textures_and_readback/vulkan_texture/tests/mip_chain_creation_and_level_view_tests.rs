@@ -117,11 +117,13 @@ fn a_chain_on_a_texture_shared_across_processes_or_apis_is_refused() {
 
     #[cfg(target_os = "linux")]
     {
-        let refusal =
-            HostVulkanTexture::new_opaque_fd_export(&device, &chained_descriptor(64, 64, 2))
-                .err()
-                .expect("an OPAQUE_FD export refuses a chain")
-                .to_string();
+        let refusal = HostVulkanTexture::new_exported_as_an_opaque_handle(
+            &device,
+            &chained_descriptor(64, 64, 2),
+        )
+        .err()
+        .expect("an OPAQUE_FD export refuses a chain")
+        .to_string();
         assert!(refusal.contains("has one level"), "{refusal}");
         let refusal = HostVulkanTexture::new_render_target_dma_buf(
             &device,

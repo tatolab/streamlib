@@ -20,8 +20,8 @@ mod frame_conversion;
 pub(crate) mod gpu_let_go_on_drop_test_fixture;
 mod kernels;
 pub(crate) mod memory_and_buffers;
-#[cfg(all(test, target_os = "linux"))]
-pub(crate) mod opaque_fd_consumer_readback_test_fixture;
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
+pub(crate) mod opaque_handle_consumer_readback_test_fixture;
 mod textures_and_readback;
 
 pub(crate) use command_recording_and_sync::vulkan_command_buffer::VulkanCommandBuffer;

@@ -11,18 +11,6 @@ use crate::vulkan::rhi::device::drm_modifier_probe;
 use super::HostVulkanDevice;
 
 impl HostVulkanDevice {
-    /// Create an OPAQUE_FD-exportable texture whose memory a foreign device
-    /// (a helper child's Vulkan import, CUDA) can adopt whole.
-    ///
-    /// Thin wrapper over [`HostVulkanTexture::new_opaque_fd_export`]; that
-    /// constructor's usage and format rules apply.
-    pub fn create_texture_opaque_fd_export(
-        self: &Arc<Self>,
-        desc: &TextureDescriptor,
-    ) -> Result<HostVulkanTexture> {
-        HostVulkanTexture::new_opaque_fd_export(self, desc)
-    }
-
     /// Create a DMA-BUF-exportable texture with an explicit DRM format
     /// modifier, importable by a foreign process as the same tiled image.
     ///

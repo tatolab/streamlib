@@ -11,7 +11,7 @@ impl GpuContext {
     ///
     /// The returned semaphore is created with
     /// `VK_KHR_external_semaphore_fd` export support so its
-    /// `export_opaque_fd` can hand a fresh OPAQUE_FD to a subprocess
+    /// `export_opaque_handle` can hand a fresh OPAQUE_FD to a subprocess
     /// consumer (surface-share / CUDA cross-process sync).
     pub fn create_exportable_timeline_semaphore(
         &self,
@@ -167,42 +167,49 @@ impl GpuContext {
 
     /// Allocate an OPAQUE_FD-exportable `VkBuffer` as a `Buffer`.
     /// `device_local = true` picks the VRAM-resident CUDA-visible pool
-    /// (`new_opaque_fd_export_device_local`); `false` picks the
-    /// HOST_VISIBLE pool (`new_opaque_fd_export`). Backs
-    /// [`GpuContextFullAccess::create_opaque_fd_export_buffer`], the
+    /// (`new_exported_as_an_opaque_handle_device_local`); `false` picks the
+    /// HOST_VISIBLE pool (`new_exported_as_an_opaque_handle`). Backs
+    /// [`GpuContextFullAccess::create_opaque_handle_export_buffer`], the
     /// OPAQUE_FD/CUDA producer allocation.
-    pub fn create_opaque_fd_export_buffer(
+    pub fn create_opaque_handle_export_buffer(
         &self,
         byte_size: u64,
         device_local: bool,
     ) -> Result<crate::core::rhi::Buffer> {
         let vulkan_device = &self.device.inner;
         let buf = if device_local {
-            crate::vulkan::rhi::HostVulkanBuffer::new_opaque_fd_export_device_local(
+            crate::vulkan::rhi::HostVulkanBuffer::new_exported_as_an_opaque_handle_device_local(
                 vulkan_device,
                 byte_size,
             )?
         } else {
-            crate::vulkan::rhi::HostVulkanBuffer::new_opaque_fd_export(vulkan_device, byte_size)?
+            crate::vulkan::rhi::HostVulkanBuffer::new_exported_as_an_opaque_handle(
+                vulkan_device,
+                byte_size,
+            )?
         };
         Ok(crate::core::rhi::Buffer::from_host_vulkan_buffer(Arc::new(
             buf,
         )))
     }
 
-    /// Export a fresh dup'd OPAQUE_FD from `buffer` plus its byte size
+    /// Export a fresh opaque handle from `buffer` plus its byte size
     /// and the exporting device's `VkPhysicalDeviceIDProperties::deviceUUID`.
-    /// The fd ownership transfers to the caller; the 16-byte UUID is the
+    /// The caller owns the handle; the 16-byte UUID is the
     /// entire CUDA device-binding contract on multi-GPU rigs (a
     /// CUDA adapter matches the CUDA device whose `cudaDeviceProp::uuid`
     /// equals this value, never a silent fall-through to CUDA device 0).
-    /// Backs [`GpuContextFullAccess::export_storage_buffer_opaque_fd`].
-    pub fn export_storage_buffer_opaque_fd(
+    /// Backs [`GpuContextFullAccess::export_storage_buffer_opaque_handle`].
+    pub fn export_storage_buffer_opaque_handle(
         &self,
         buffer: &crate::core::rhi::Buffer,
-    ) -> Result<(std::os::unix::io::RawFd, u64, [u8; 16])> {
+    ) -> Result<(
+        streamlib_consumer_rhi::opaque_handle::OwnedOpaqueHandle,
+        u64,
+        [u8; 16],
+    )> {
         let host_inner = buffer.host_inner();
-        let fd = host_inner.export_opaque_fd_memory()?;
+        let opaque_handle = host_inner.export_opaque_handle_to_memory()?;
         let size = buffer.byte_size();
         // The UUID is the entire CUDA device-binding contract: it MUST
         // name the device that actually owns the exported memory, not the
@@ -212,7 +219,7 @@ impl GpuContext {
         // ever originates from a different device (never a silent
         // mismatch).
         let uuid = host_inner.vulkan_device().physical_device_uuid();
-        Ok((fd, size, uuid))
+        Ok((opaque_handle, size, uuid))
     }
 
     /// Wrap an existing OPAQUE_FD `Buffer` (flat `VkBuffer`) as a

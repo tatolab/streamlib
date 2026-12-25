@@ -633,6 +633,9 @@ jobs:
       - name: A GPU pool's claims are shared through a file mapping
         run: cargo test --locked -p streamlib-ipc-types
 
+      - name: Each export of a GPU object hands out a handle of its own
+        run: cargo test --locked -p streamlib-consumer-rhi --lib -- opaque_handle
+
       # The runner has no Vulkan driver, which the skipped tests need.
       - name: Node processes start, answer over pipes, wake on messages and end with the runtime
         run: |

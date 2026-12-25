@@ -5,9 +5,6 @@
 //! consumer device: one-shot submissions, whole-image barriers, and a
 //! readback buffer the host exports and the consumer imports.
 
-#![cfg(all(test, target_os = "linux"))]
-
-use std::os::fd::{FromRawFd as _, OwnedFd};
 use std::sync::Arc;
 
 use streamlib_consumer_rhi::{
@@ -111,15 +108,15 @@ impl ReadbackSharedWithConsumer {
         consumer_device: &Arc<ConsumerVulkanDevice>,
         byte_size: u64,
     ) -> Self {
-        let on_the_host = HostVulkanBuffer::new_opaque_fd_export(host_device, byte_size)
-            .expect("a host-visible readback buffer the host exports");
-        let readback_fd = on_the_host
-            .export_opaque_fd_memory()
-            .expect("the readback buffer's fd");
-        let on_the_consumer = ConsumerVulkanBuffer::from_opaque_fd_at_stated_memory_type_index(
+        let on_the_host =
+            HostVulkanBuffer::new_exported_as_an_opaque_handle(host_device, byte_size)
+                .expect("a host-visible readback buffer the host exports");
+        let readback_handle = on_the_host
+            .export_opaque_handle_to_memory()
+            .expect("the readback buffer's opaque handle");
+        let on_the_consumer = ConsumerVulkanBuffer::from_opaque_handle_at_stated_memory_type_index(
             consumer_device,
-            // SAFETY: a fresh fd the export just returned; nothing else holds it.
-            unsafe { OwnedFd::from_raw_fd(readback_fd) },
+            readback_handle,
             byte_size as vk::DeviceSize,
             on_the_host
                 .vma_allocation_memory_type_index()

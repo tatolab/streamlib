@@ -40,21 +40,29 @@ pub(crate) use compute_beside_graphics::WhatASubmissionUses;
 mod device_capabilities;
 mod device_creation;
 #[cfg(target_os = "linux")]
-mod dma_buf_and_opaque_fd_texture_creation;
+mod dma_buf_export_memory_pools;
 #[cfg(target_os = "linux")]
-mod drm_and_opaque_fd_physical_device_probes;
+mod dma_buf_fd_refusal;
 #[cfg(target_os = "linux")]
+mod dma_buf_texture_creation;
+#[cfg(target_os = "linux")]
+mod drm_render_node_probe;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod export_memory_pools;
 #[cfg(target_os = "linux")]
 mod export_pool_sentinels;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod external_handle_device_extensions;
 mod frame_allocation_within_the_device_memory_budget;
 mod memory_import;
 #[cfg(target_os = "macos")]
 mod metal_objects_interop_and_iosurface_backed_images;
 #[cfg(target_os = "macos")]
 mod metal_working_set_readings;
-#[cfg(target_os = "linux")]
-mod opaque_fd_memory_import_and_dma_buf_fd_refusal;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod opaque_handle_memory_import;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod opaque_handle_semaphore_export_probe;
 mod ownership_transfer_and_uploads;
 pub(crate) use ownership_transfer_and_uploads::OneShotSubmissionInFlight;
 #[cfg(target_os = "linux")]
@@ -68,8 +76,12 @@ mod texture_creation;
 mod vulkan_memory_budget_readings;
 
 #[cfg(target_os = "linux")]
+use dma_buf_export_memory_pools::DmaBufExportPools;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use export_memory_pools::OpaqueHandleExportPools;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) use export_memory_pools::{
-    MappedOpaqueFdBufferHostAccessPattern, VmaExportPoolPinnedToOneMemoryType,
+    MappedOpaqueHandleBufferHostAccessPattern, VmaExportPoolPinnedToOneMemoryType,
 };
 #[cfg(target_os = "linux")]
 use export_pool_sentinels::ExportPoolSentinel;
@@ -110,6 +122,7 @@ pub struct HostVulkanDevice {
     transfer_queue_family_index: u32,
     transfer_queue: vk::Queue,
     device_name: String,
+    /// Whether the device imports and exports memory as opaque handles.
     supports_external_memory: bool,
     /// Whether the device is `VK_PHYSICAL_DEVICE_TYPE_CPU` — a software
     /// rasterizer such as lavapipe.
@@ -198,86 +211,12 @@ pub struct HostVulkanDevice {
     compute_submission_waited_for_on_each_queue: [AtomicU64; HostVulkanSubmissionQueue::COUNT],
     /// VMA allocator for all GPU memory allocation. Option for controlled drop order.
     allocator: Option<Arc<vma::Allocator>>,
-    /// VMA pool for DMA-BUF exportable HOST_VISIBLE buffers (pixel buffers for IPC).
-    /// Created when external memory is supported. Carries VkExportMemoryAllocateInfo
-    /// via pMemoryAllocateNext, isolated from the default pool so non-export
-    /// allocations don't carry export flags (which NVIDIA rejects after swapchain
-    /// creation when set globally on the allocator).
+    /// Dropped by hand before `allocator`, which a pool holds.
     #[cfg(target_os = "linux")]
-    dma_buf_buffer_pool: Option<VmaExportPoolPinnedToOneMemoryType>,
-    /// VMA pool for DMA-BUF exportable DEVICE_LOCAL images (textures for IPC).
-    #[cfg(target_os = "linux")]
-    dma_buf_image_pool: Option<VmaExportPoolPinnedToOneMemoryType>,
-    /// VMA pool for DMA-BUF exportable images created with
-    /// `VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT` and a render-target-capable
-    /// DRM modifier from [`Self::drm_modifier_table`]. Separate from
-    /// [`Self::dma_buf_image_pool`] because the memory type index for tiled
-    /// DRM-modifier images may differ from the OPTIMAL pool's, and because
-    /// callers should never get a sampler-only LINEAR image when they asked
-    /// for an RT-capable one.
-    #[cfg(target_os = "linux")]
-    dma_buf_image_pool_tiled: Option<VmaExportPoolPinnedToOneMemoryType>,
-    /// VMA pool for OPAQUE_FD exportable HOST_VISIBLE buffers — the export
-    /// flavor CUDA / OpenCL interop expects. Separate from
-    /// [`Self::dma_buf_buffer_pool`] because `VkExportMemoryAllocateInfo`'s
-    /// `handleTypes` differ (OPAQUE_FD vs DMA_BUF_EXT) and a single VMA pool
-    /// can carry only one chained `pNext`.
-    #[cfg(target_os = "linux")]
-    opaque_fd_buffer_pool: Option<VmaExportPoolPinnedToOneMemoryType>,
-    /// VMA pool for OPAQUE_FD exportable HOST_VISIBLE buffers on a
-    /// HOST_CACHED memory type — the CPU-read sibling of
-    /// [`Self::opaque_fd_buffer_pool`]. `None` on a device with no cached
-    /// exportable type; see
-    /// [`Self::create_opaque_fd_buffer_pool_host_cached`].
-    #[cfg(target_os = "linux")]
-    opaque_fd_buffer_pool_host_cached: Option<VmaExportPoolPinnedToOneMemoryType>,
-    /// VMA pool for OPAQUE_FD exportable DEVICE_LOCAL buffers — the
-    /// GPU-resident sibling of [`Self::opaque_fd_buffer_pool`]. CUDA imports
-    /// the same OPAQUE_FD handle type, but the underlying memory lives in
-    /// VRAM (~600 GB/s on RTX 3090) instead of pinned host (~16-32 GB/s
-    /// PCIe), which matters for hot-path camera→inference flows. Separate
-    /// pool because VMA pools are pinned to a single memory-type-index and
-    /// DEVICE_LOCAL types differ from HOST_VISIBLE ones.
-    #[cfg(target_os = "linux")]
-    opaque_fd_buffer_pool_device_local: Option<VmaExportPoolPinnedToOneMemoryType>,
-    /// VMA pool for OPAQUE_FD exportable DEVICE_LOCAL **images** —
-    /// `VK_IMAGE_TILING_OPTIMAL`, no DRM modifier. CUDA's
-    /// `cudaExternalMemoryGetMappedMipmappedArray` consumes the
-    /// underlying memory by OPAQUE_FD and treats it as a tiled mipmapped
-    /// array; LINEAR returns `CUDA_ERROR_INVALID_VALUE` and OPAQUE_FD
-    /// is not compatible with `DRM_FORMAT_MODIFIER_EXT` on NVIDIA, so
-    /// OPTIMAL is the only valid combination. Separate from the
-    /// buffer-flavored OPAQUE_FD pools because a VMA pool can chain
-    /// only one `VkExportMemoryAllocateInfo` per pool — same reason
-    /// the DMA-BUF image pool is split from the DMA-BUF buffer pool.
-    #[cfg(target_os = "linux")]
-    opaque_fd_image_pool: Option<VmaExportPoolPinnedToOneMemoryType>,
-    /// Backing storage for the buffer pool's VkExportMemoryAllocateInfo. VMA stores
-    /// a raw pointer to this struct via pMemoryAllocateNext, so we must keep it
-    /// alive for the pool's entire lifetime.
-    #[cfg(target_os = "linux")]
-    _dma_buf_buffer_export_info: Option<Box<vk::ExportMemoryAllocateInfo>>,
-    /// Backing storage for the image pool's VkExportMemoryAllocateInfo.
-    #[cfg(target_os = "linux")]
-    _dma_buf_image_export_info: Option<Box<vk::ExportMemoryAllocateInfo>>,
-    /// Backing storage for the tiled image pool's VkExportMemoryAllocateInfo.
-    #[cfg(target_os = "linux")]
-    _dma_buf_image_tiled_export_info: Option<Box<vk::ExportMemoryAllocateInfo>>,
-    /// Backing storage for the OPAQUE_FD buffer pool's VkExportMemoryAllocateInfo.
-    #[cfg(target_os = "linux")]
-    _opaque_fd_buffer_export_info: Option<Box<vk::ExportMemoryAllocateInfo>>,
-    /// Backing storage for the host-cached OPAQUE_FD buffer pool's
-    /// VkExportMemoryAllocateInfo.
-    #[cfg(target_os = "linux")]
-    _opaque_fd_buffer_export_info_host_cached: Option<Box<vk::ExportMemoryAllocateInfo>>,
-    /// Backing storage for the DEVICE_LOCAL OPAQUE_FD buffer pool's
-    /// VkExportMemoryAllocateInfo.
-    #[cfg(target_os = "linux")]
-    _opaque_fd_buffer_export_info_device_local: Option<Box<vk::ExportMemoryAllocateInfo>>,
-    /// Backing storage for the OPAQUE_FD image pool's
-    /// VkExportMemoryAllocateInfo.
-    #[cfg(target_os = "linux")]
-    _opaque_fd_image_export_info: Option<Box<vk::ExportMemoryAllocateInfo>>,
+    dma_buf_export_pools: DmaBufExportPools,
+    /// Dropped by hand before `allocator`, which a pool holds.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    opaque_handle_export_pools: OpaqueHandleExportPools,
     /// `VkPhysicalDeviceIDProperties::deviceUUID` queried at construction.
     /// Required by CUDA-Vulkan interop on multi-GPU rigs to match the
     /// CUDA device whose `cudaDeviceProp::uuid` equals this value;
@@ -431,9 +370,10 @@ pub struct RayTracingPipelineProperties {
 /// The allocator a frame's VMA allocation comes from. It alone decides the
 /// memory type, and through it the heap, whose budget weighs the frame.
 #[derive(Clone, Copy)]
-pub(crate) enum VmaFrameAllocationSource<#[cfg(target_os = "linux")] 'a> {
+pub(crate) enum VmaFrameAllocationSource<#[cfg(any(target_os = "linux", target_os = "windows"))] 'a>
+{
     /// An export pool, which allocates from the one memory type it is pinned to.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     ExportPool(&'a VmaExportPoolPinnedToOneMemoryType),
     /// The device's default allocator, which picks a memory type per create info.
     DefaultAllocator,
@@ -490,7 +430,7 @@ impl Drop for VulkanLogicalDeviceDestroyedUnlessTaken {
 
 /// Whether the memory type at `memory_type_index` carries HOST_CACHED.
 ///
-/// [`HostVulkanDevice::create_opaque_fd_buffer_pool_host_cached`] turns
+/// [`HostVulkanDevice::create_opaque_handle_buffer_pool_host_cached`] turns
 /// on this alone. Indices at or past `memoryTypeCount` are not real
 /// memory types and answer `false`.
 pub(crate) fn memory_type_index_is_host_cached(
@@ -683,34 +623,18 @@ impl Drop for HostVulkanDevice {
         //  0. Export pool sentinels — freed before any pool is
         //     destroyed (vmaDestroyPool aborts on a live dedicated
         //     allocation) and release their Arc<Allocator> refs.
-        //  1. DMA-BUF + OPAQUE_FD pools — release Arc<Allocator> refs and call vmaDestroyPool
+        //  1. Export pools — release Arc<Allocator> refs and call vmaDestroyPool
         //  2. Allocator — call vmaDestroyAllocator (only after all Arc refs gone)
-        //  3. Export info Boxes — VMA no longer references them after pool destruction
-        //  4. Device — the instance goes with the last `HostVulkanInstance` holder
+        //  3. Device — the instance goes with the last `HostVulkanInstance` holder
         #[cfg(target_os = "linux")]
         {
             self.export_pool_sentinels.clear();
-            drop(self.dma_buf_buffer_pool.take());
-            drop(self.dma_buf_image_pool.take());
-            drop(self.dma_buf_image_pool_tiled.take());
-            drop(self.opaque_fd_buffer_pool.take());
-            drop(self.opaque_fd_buffer_pool_host_cached.take());
-            drop(self.opaque_fd_buffer_pool_device_local.take());
-            drop(self.opaque_fd_image_pool.take());
+            drop(std::mem::take(&mut self.dma_buf_export_pools));
         }
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        drop(std::mem::take(&mut self.opaque_handle_export_pools));
 
         drop(self.allocator.take());
-
-        #[cfg(target_os = "linux")]
-        {
-            drop(self._dma_buf_buffer_export_info.take());
-            drop(self._dma_buf_image_export_info.take());
-            drop(self._dma_buf_image_tiled_export_info.take());
-            drop(self._opaque_fd_buffer_export_info.take());
-            drop(self._opaque_fd_buffer_export_info_host_cached.take());
-            drop(self._opaque_fd_buffer_export_info_device_local.take());
-            drop(self._opaque_fd_image_export_info.take());
-        }
 
         unsafe { self.device.destroy_device(None) };
     }

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Consumer-side timeline semaphore — imports a host-allocated
-//! exportable timeline semaphore (an OPAQUE_FD on Linux, a Metal shared
-//! event's Mach send right on macOS) and exposes the wait /
+//! exportable timeline semaphore (an opaque handle on Linux and Windows, a Metal
+//! shared event's Mach send right on macOS) and exposes the wait /
 //! signal-from-host / counter-read operations.
 //!
 //! Mirrors [`crate::ConsumerVulkanTexture`] for sync primitives.
@@ -15,8 +15,10 @@ use std::sync::Arc;
 
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
-use vulkanalia::vk::KhrExternalSemaphoreFdExtensionDeviceCommands;
 
+use crate::opaque_handle::{
+    OPAQUE_HANDLE_SEMAPHORE_EXTENSION, OwnedOpaqueHandle, import_an_opaque_handle_into_a_semaphore,
+};
 use crate::{ConsumerRhiError, ConsumerVulkanDevice, Result, VulkanTimelineSemaphoreLike};
 
 /// Consumer-side timeline semaphore. See module docs.
@@ -26,27 +28,22 @@ pub struct ConsumerVulkanTimelineSemaphore {
 }
 
 impl ConsumerVulkanTimelineSemaphore {
-    /// Import a host-side exportable timeline semaphore via OPAQUE_FD.
+    /// Import a host-side exportable timeline semaphore from its opaque
+    /// handle.
     ///
-    /// The consumer creates a fresh `VkSemaphore` against its own
-    /// device, then `vkImportSemaphoreFdKHR` replaces the payload with
-    /// the host's timeline state. After import, `wait` /
-    /// `signal_host` / `current_value` operate against the same
-    /// timeline as the host.
-    ///
-    /// fd ownership transfers to the Vulkan driver on success — caller
-    /// must NOT close `fd` afterwards. On error the caller still owns
-    /// it. Refused by name, before any Vulkan call, on a device without
-    /// `VK_KHR_external_semaphore_fd`.
-    #[cfg(unix)]
-    pub fn from_imported_opaque_fd(
+    /// The import replaces a fresh `VkSemaphore`'s payload with the host's
+    /// timeline state, so `wait` / `signal_host` / `current_value` operate
+    /// against the same timeline as the host. Refused by name, before any
+    /// Vulkan call, on a device without
+    /// [`OPAQUE_HANDLE_SEMAPHORE_EXTENSION`].
+    pub fn from_imported_opaque_handle(
         vulkan_device: &Arc<ConsumerVulkanDevice>,
-        fd: std::os::unix::io::RawFd,
+        opaque_handle: OwnedOpaqueHandle,
     ) -> Result<Self> {
         vulkan_device.refuse_unless_device_extension_is_enabled(
-            "ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd",
-            vk::KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION,
-            "no timeline semaphore can be imported from an OPAQUE_FD",
+            "ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle",
+            OPAQUE_HANDLE_SEMAPHORE_EXTENSION,
+            "no timeline semaphore can be imported from an opaque handle",
         )?;
         let device = vulkan_device.device();
         let mut type_info = vk::SemaphoreTypeCreateInfo::builder()
@@ -62,17 +59,14 @@ impl ConsumerVulkanTimelineSemaphore {
             ))
         })?;
 
-        let import_info = vk::ImportSemaphoreFdInfoKHR::builder()
-            .semaphore(semaphore)
-            .flags(vk::SemaphoreImportFlags::empty())
-            .handle_type(vk::ExternalSemaphoreHandleTypeFlags::OPAQUE_FD)
-            .fd(fd)
-            .build();
-
-        if let Err(e) = unsafe { device.import_semaphore_fd_khr(&import_info) } {
+        // SAFETY: the semaphore is this device's own, a timeline no
+        // submission names yet, and the extension was checked above.
+        if let Err(e) =
+            unsafe { import_an_opaque_handle_into_a_semaphore(device, semaphore, opaque_handle) }
+        {
             unsafe { device.destroy_semaphore(semaphore, None) };
             return Err(ConsumerRhiError::Gpu(format!(
-                "ConsumerVulkanTimelineSemaphore: import_semaphore_fd_khr failed: {e}"
+                "ConsumerVulkanTimelineSemaphore: importing the opaque handle failed: {e}"
             )));
         }
 
@@ -80,21 +74,6 @@ impl ConsumerVulkanTimelineSemaphore {
             vulkan_device: Arc::clone(vulkan_device),
             semaphore,
         })
-    }
-
-    /// [`Self::from_imported_opaque_fd`] over an fd the caller owns: the
-    /// driver takes it on success, and on a refusal it is closed as
-    /// `opaque_fd` drops, so no caller handles a raw fd.
-    #[cfg(unix)]
-    pub fn from_imported_owned_fd(
-        vulkan_device: &Arc<ConsumerVulkanDevice>,
-        opaque_fd: std::os::fd::OwnedFd,
-    ) -> Result<Self> {
-        use std::os::fd::{AsRawFd as _, IntoRawFd as _};
-        let imported = Self::from_imported_opaque_fd(vulkan_device, opaque_fd.as_raw_fd())?;
-        // Imported: the driver owns the fd now.
-        let _ = opaque_fd.into_raw_fd();
-        Ok(imported)
     }
 
     /// Import a host-side exportable timeline semaphore from the Mach send

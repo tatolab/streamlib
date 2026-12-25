@@ -9,7 +9,7 @@ use vulkanalia::vk;
 use crate::core::{Error, Result};
 
 #[cfg(target_os = "linux")]
-use super::opaque_fd_memory_import_and_dma_buf_fd_refusal::refuse_a_file_descriptor_that_is_not_a_dma_buf;
+use super::dma_buf_fd_refusal::refuse_a_file_descriptor_that_is_not_a_dma_buf;
 use super::{HostVulkanDevice, memory_type_index_is_host_cached};
 
 impl HostVulkanDevice {
@@ -33,6 +33,8 @@ impl HostVulkanDevice {
         memory_type_bits: u32,
         preferred_flags: vk::MemoryPropertyFlags,
     ) -> Result<vk::DeviceMemory> {
+        use std::os::fd::IntoRawFd as _;
+
         self.refuse_unless_dma_buf_memory_import_is_supported(
             "HostVulkanDevice::import_dma_buf_memory",
         )?;
@@ -40,14 +42,18 @@ impl HostVulkanDevice {
         let dma_buf_fd = refuse_a_file_descriptor_that_is_not_a_dma_buf(dma_buf_fd)?;
         let memory_type_index = self.find_memory_type(memory_type_bits, preferred_flags)?;
 
-        let (memory, count) = self
-            .allocate_device_memory_importing_the_fd(
-                dma_buf_fd,
-                vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT,
-                allocation_size,
-                memory_type_index,
-            )
+        let mut import_info = vk::ImportMemoryFdInfoKHR::builder()
+            .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)
+            .fd(dma_buf_fd.into_raw_fd())
+            .build();
+        let alloc_info = vk::MemoryAllocateInfo::builder()
+            .allocation_size(allocation_size)
+            .memory_type_index(memory_type_index)
+            .push_next(&mut import_info)
+            .build();
+        let memory = unsafe { self.device.allocate_memory(&alloc_info, None) }
             .map_err(|e| Error::GpuError(format!("Failed to import DMA-BUF memory: {e}")))?;
+        let count = self.count_one_more_live_raw_allocation();
         tracing::debug!(
             "HostVulkanDevice: DMA-BUF memory imported ({} bytes, type={}, live={})",
             allocation_size,
@@ -74,33 +80,10 @@ impl HostVulkanDevice {
         )))
     }
 
-    /// The `vkAllocateMemory` import both fd import paths share, after each
-    /// has made its own refusals. The fd is the driver's from the call on,
-    /// whatever it returns; a success counts one more live allocation, and
-    /// the new count comes back with the memory.
-    #[cfg(unix)]
-    pub(super) fn allocate_device_memory_importing_the_fd(
-        &self,
-        imported_fd: std::os::fd::OwnedFd,
-        handle_type: vk::ExternalMemoryHandleTypeFlags,
-        allocation_size: vk::DeviceSize,
-        memory_type_index: u32,
-    ) -> std::result::Result<(vk::DeviceMemory, usize), vk::ErrorCode> {
-        use std::os::fd::IntoRawFd as _;
-
-        let mut import_info = vk::ImportMemoryFdInfoKHR::builder()
-            .handle_type(handle_type)
-            .fd(imported_fd.into_raw_fd())
-            .build();
-        let alloc_info = vk::MemoryAllocateInfo::builder()
-            .allocation_size(allocation_size)
-            .memory_type_index(memory_type_index)
-            .push_next(&mut import_info)
-            .build();
-
-        let memory = unsafe { self.device.allocate_memory(&alloc_info, None) }?;
-        let count = self.live_allocation_count.fetch_add(1, Ordering::Relaxed) + 1;
-        Ok((memory, count))
+    /// Count a raw `vkAllocateMemory` allocation VMA never sees, answering how
+    /// many are live.
+    pub(super) fn count_one_more_live_raw_allocation(&self) -> usize {
+        self.live_allocation_count.fetch_add(1, Ordering::Relaxed) + 1
     }
 
     /// Import a caller-owned host range as device memory through
@@ -147,7 +130,7 @@ impl HostVulkanDevice {
             ))
         })?;
 
-        let count = self.live_allocation_count.fetch_add(1, Ordering::Relaxed) + 1;
+        let count = self.count_one_more_live_raw_allocation();
         tracing::debug!(
             byte_len,
             memory_type_index,

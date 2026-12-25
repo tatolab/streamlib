@@ -4,7 +4,7 @@
 use super::*;
 
 impl GpuContextFullAccess {
-    /// Construct an OPAQUE_FD-exportable timeline semaphore — the
+    /// Construct an opaque-handle-exportable timeline semaphore — the
     /// FullAccess-callable entry point over
     /// [`GpuContext::create_exportable_timeline_semaphore`].
     pub fn create_exportable_timeline_semaphore(
@@ -66,28 +66,33 @@ impl GpuContextFullAccess {
             .export_pixel_buffer_dma_buf_fd(pixel_buffer)
     }
 
-    /// Allocate an OPAQUE_FD-exportable `VkBuffer` as a `Buffer`
+    /// Allocate an opaque-handle-exportable `VkBuffer` as a `Buffer`
     /// (`device_local` picks VRAM-resident vs HOST_VISIBLE). The
-    /// OPAQUE_FD/CUDA producer allocation.
-    pub fn create_opaque_fd_export_buffer(
+    /// CUDA producer allocation.
+    pub fn create_opaque_handle_export_buffer(
         &self,
         byte_size: u64,
         device_local: bool,
     ) -> Result<crate::core::rhi::Buffer> {
         self.host_inner()
-            .create_opaque_fd_export_buffer(byte_size, device_local)
+            .create_opaque_handle_export_buffer(byte_size, device_local)
     }
 
-    /// Export a fresh dup'd OPAQUE_FD + byte size + exporting-device UUID
-    /// from a `Buffer`. The fd transfers to the caller.
-    pub fn export_storage_buffer_opaque_fd(
+    /// Export a new opaque handle, the byte size and the exporting device's
+    /// UUID from a `Buffer`.
+    pub fn export_storage_buffer_opaque_handle(
         &self,
         buffer: &crate::core::rhi::Buffer,
-    ) -> Result<(std::os::unix::io::RawFd, u64, [u8; 16])> {
-        self.host_inner().export_storage_buffer_opaque_fd(buffer)
+    ) -> Result<(
+        streamlib_consumer_rhi::opaque_handle::OwnedOpaqueHandle,
+        u64,
+        [u8; 16],
+    )> {
+        self.host_inner()
+            .export_storage_buffer_opaque_handle(buffer)
     }
 
-    /// Wrap an OPAQUE_FD `Buffer` as a `PixelBuffer` sharing the
+    /// Wrap an opaque-handle-exportable `Buffer` as a `PixelBuffer` sharing the
     /// same allocation so it can register through the surface-store
     /// `register_pixel_buffer_with_timeline` path.
     pub fn wrap_storage_buffer_as_pixel_buffer(

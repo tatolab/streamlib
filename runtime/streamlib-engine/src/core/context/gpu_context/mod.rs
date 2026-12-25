@@ -51,10 +51,10 @@ mod batch_descriptor_sets_tests;
 mod compute_dispatch_batches;
 mod counters_and_diagnostics;
 #[cfg(target_os = "linux")]
-mod dma_buf_opaque_fd_and_host_mapping_acquisition;
+mod dma_buf_opaque_handle_and_host_mapping_acquisition;
 mod full_access;
 #[cfg(target_os = "linux")]
-mod full_access_dma_buf_and_opaque_fd_acquisition;
+mod full_access_dma_buf_and_opaque_handle_acquisition;
 #[cfg(target_os = "macos")]
 mod full_access_iosurface_acquisition;
 mod graphics_frames_in_flight_budget;
@@ -147,8 +147,7 @@ pub(crate) use writes_outside_a_pass_list::CompletionsOfAWrite;
 pub struct GpuCapabilitiesSnapshot {
     /// UTF-8 device name (vendor + model).
     pub device_name: String,
-    /// Whether the GPU exposes `VK_KHR_external_memory` +
-    /// `VK_KHR_external_memory_fd`.
+    /// Whether memory crosses to another process or API as an opaque handle.
     pub supports_external_memory: bool,
     /// Whether the device is a CPU-type software rasterizer.
     pub device_is_software: bool,

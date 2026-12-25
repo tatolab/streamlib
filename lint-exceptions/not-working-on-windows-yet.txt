@@ -8,7 +8,6 @@ streamlib-adapter-cuda compiles-with-parts-left-out everything but its DLPack mo
 streamlib-adapter-opengl compiles-with-parts-left-out the whole adapter
 streamlib-adapter-skia compiles-with-parts-left-out the whole adapter
 streamlib-adapter-vulkan compiles-with-parts-left-out the whole adapter
-streamlib-consumer-rhi compiles-with-parts-left-out importing another process's memory and semaphores
 streamlib-engine compiles-with-parts-left-out it refuses sound and camera devices, shared native services and sharing GPU memory between processes
 streamlib-gpu-frame-import-client compiles-with-parts-left-out importing another process's GPU frames
 streamlib-owned-device-video-codec-nodes compiles-with-parts-left-out video encode and decode

@@ -34,7 +34,7 @@ pub enum CheckedOutPixelBufferMemory {
     DmaBuf { plane_fds: Vec<OwnedFd> },
     /// One OPAQUE_FD allocation, imported at the memory type index the
     /// exporter allocated from, on the GPU the exporter named.
-    OpaqueFd {
+    OpaqueHandle {
         memory_fd: OwnedFd,
         vk_memory_type_index: u32,
         exporting_device_uuid: [u8; 16],
@@ -131,12 +131,13 @@ impl CheckedOutPixelBuffer {
                         )
                     })?;
                 let registered_subject = format!("opaque_fd pixel buffer {surface_id:?}");
-                CheckedOutPixelBufferMemory::OpaqueFd {
+                CheckedOutPixelBufferMemory::OpaqueHandle {
                     memory_fd,
-                    vk_memory_type_index: memory_type_index_stated_by_an_opaque_fd_registration(
-                        &registered_subject,
-                        response,
-                    )?,
+                    vk_memory_type_index:
+                        memory_type_index_stated_by_an_opaque_handle_registration(
+                            &registered_subject,
+                            response,
+                        )?,
                     exporting_device_uuid: exporting_device_uuid_stated_by_a_registration(
                         &registered_subject,
                         response,
@@ -204,7 +205,7 @@ pub enum CheckedOutTextureMemory {
     },
     /// One OPAQUE_FD allocation, imported at the memory type index the
     /// exporter allocated from, on the GPU the exporter named.
-    OpaqueFd {
+    OpaqueHandle {
         memory_fd: OwnedFd,
         vk_memory_type_index: u32,
         exporting_device_uuid: [u8; 16],
@@ -299,12 +300,13 @@ impl CheckedOutTexture {
             }
             "opaque_fd" => {
                 let registered_subject = format!("opaque_fd texture {surface_id:?}");
-                CheckedOutTextureMemory::OpaqueFd {
+                CheckedOutTextureMemory::OpaqueHandle {
                     memory_fd,
-                    vk_memory_type_index: memory_type_index_stated_by_an_opaque_fd_registration(
-                        &registered_subject,
-                        response,
-                    )?,
+                    vk_memory_type_index:
+                        memory_type_index_stated_by_an_opaque_handle_registration(
+                            &registered_subject,
+                            response,
+                        )?,
                     exporting_device_uuid: exporting_device_uuid_stated_by_a_registration(
                         &registered_subject,
                         response,
@@ -445,7 +447,7 @@ fn plane_u64_array_check_out_metadata_field(response: &serde_json::Value, field:
 
 /// An OPAQUE_FD import must bind the memory type index the exporter
 /// allocated from; a guess binds the wrong memory instead of failing.
-fn memory_type_index_stated_by_an_opaque_fd_registration(
+fn memory_type_index_stated_by_an_opaque_handle_registration(
     registered_subject: &str,
     registration: &serde_json::Value,
 ) -> Result<u32, String> {
@@ -552,7 +554,7 @@ mod tests {
     }
 
     #[test]
-    fn an_opaque_fd_texture_reads_its_export_contract() {
+    fn an_opaque_handle_texture_reads_its_export_contract() {
         let texture = CheckedOutTexture::from_check_out(
             "s",
             &texture_check_out_response("opaque_fd"),
@@ -561,7 +563,7 @@ mod tests {
         .unwrap();
         assert!(matches!(
             texture.memory,
-            CheckedOutTextureMemory::OpaqueFd {
+            CheckedOutTextureMemory::OpaqueHandle {
                 vk_memory_type_index: 2,
                 ..
             }
@@ -620,7 +622,7 @@ mod tests {
     }
 
     #[test]
-    fn an_opaque_fd_pixel_buffer_without_its_memory_type_index_is_refused_by_name() {
+    fn an_opaque_handle_pixel_buffer_without_its_memory_type_index_is_refused_by_name() {
         let response = serde_json::json!({
             "width": 4, "height": 2, "plane_sizes": [64], "handle_type": "opaque_fd",
             "exporting_device_uuid": "00112233445566778899aabbccddeeff",
@@ -632,7 +634,7 @@ mod tests {
     }
 
     #[test]
-    fn an_opaque_fd_pixel_buffer_reads_its_export_contract() {
+    fn an_opaque_handle_pixel_buffer_reads_its_export_contract() {
         let response = serde_json::json!({
             "width": 4, "height": 2, "plane_sizes": [64], "handle_type": "opaque_fd",
             "vk_memory_type_index": 7,
@@ -640,7 +642,7 @@ mod tests {
         });
         let pixel_buffer =
             CheckedOutPixelBuffer::from_check_out("s", &response, vec![pipe_fd()]).unwrap();
-        let CheckedOutPixelBufferMemory::OpaqueFd {
+        let CheckedOutPixelBufferMemory::OpaqueHandle {
             vk_memory_type_index,
             exporting_device_uuid,
             ..

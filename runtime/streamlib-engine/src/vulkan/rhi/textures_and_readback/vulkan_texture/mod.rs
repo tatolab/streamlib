@@ -4,11 +4,13 @@
 //! Vulkan texture implementation for RHI.
 
 #[cfg(target_os = "linux")]
-mod linux_dma_buf_and_opaque_fd_texture_creation;
-#[cfg(target_os = "linux")]
 mod linux_dma_buf_export_and_import;
+#[cfg(target_os = "linux")]
+mod linux_dma_buf_texture_creation;
 #[cfg(target_os = "macos")]
 mod macos_iosurface_backing;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod opaque_handle_texture_creation_and_export;
 mod texture_accessors_layout_and_views;
 mod texture_creation;
 
@@ -121,7 +123,7 @@ impl Default for HostVkImageMeta {
 ///
 /// Adding a `host_inner()` guard inside any of
 /// the `new*` constructor bodies (`new`, `new_render_target_dma_buf`,
-/// `new_opaque_fd_export`, etc.) would break path 2 silently — reviewers
+/// `new_exported_as_an_opaque_handle`, etc.) would break path 2 silently — reviewers
 /// touching constructor bodies must keep them guard-free. The cdylib
 /// surface-adapter dlopen smoke tests exercise the full end-to-end
 /// path.
@@ -156,14 +158,11 @@ pub struct HostVulkanTexture {
     /// to cross to a helper process.
     #[cfg(target_os = "macos")]
     backing_iosurface: Option<crate::apple::iosurface::RetainedIOSurfaceSharedAcrossThreads>,
-    /// Whether this texture was allocated from the OPAQUE_FD image
-    /// pool. Gates `export_opaque_fd_memory`: callers that
-    /// allocated via [`Self::new`] / `_render_target_dma_buf` / `_device_local`
-    /// must NOT call the OPAQUE_FD export accessor because the underlying
-    /// memory carries `DMA_BUF_EXT` (or no) export handle types, and
-    /// `vkGetMemoryFdKHR` with `OPAQUE_FD` would fail at the driver.
-    #[cfg(target_os = "linux")]
-    is_opaque_fd_export: bool,
+    /// Present on a texture from the opaque-handle image pool, whose memory
+    /// alone exports an opaque handle.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    opaque_handle_kept_between_exports:
+        Option<streamlib_consumer_rhi::opaque_handle::OpaqueHandleKeptBetweenExports>,
     /// DRM format modifier the driver picked for this image. Meaningful
     /// only when [`HostVkImageMeta::vk_image_tiling`] is
     /// [`vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT`] — zero is
@@ -202,8 +201,8 @@ impl Clone for HostVulkanTexture {
             shape: self.shape,
             #[cfg(target_os = "macos")]
             backing_iosurface: None,
-            #[cfg(target_os = "linux")]
-            is_opaque_fd_export: false,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            opaque_handle_kept_between_exports: None,
             #[cfg(target_os = "linux")]
             chosen_drm_format_modifier: 0,
             width: self.width,

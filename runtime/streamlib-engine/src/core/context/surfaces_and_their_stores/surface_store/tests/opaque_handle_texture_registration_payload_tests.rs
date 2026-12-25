@@ -25,7 +25,7 @@ fn a_render_target_registers_its_usage_and_imports_from_the_registration() {
             return;
         }
     };
-    if device.opaque_fd_image_pool().is_none() {
+    if device.opaque_handle_image_pool().is_none() {
         println!(
             "Skipping — OPAQUE_FD image pool not created on {}",
             device.name()
@@ -47,10 +47,10 @@ fn a_render_target_registers_its_usage_and_imports_from_the_registration() {
             | TextureUsages::COPY_SRC
             | TextureUsages::COPY_DST,
     );
-    let texture = HostVulkanTexture::new_opaque_fd_export(&device, &desc)
+    let texture = HostVulkanTexture::new_exported_as_an_opaque_handle(&device, &desc)
         .expect("a bgra8 render target allocates as OPAQUE_FD");
 
-    let payload = opaque_fd_texture_registration_payload(
+    let payload = opaque_handle_texture_registration_payload(
         &texture,
         "surface-under-test",
         "runtime-under-test",
@@ -71,12 +71,12 @@ fn a_render_target_registers_its_usage_and_imports_from_the_registration() {
         "a render target must register COLOR_ATTACHMENT, got {registered_usage:#x}"
     );
 
-    let fd = texture
-        .export_opaque_fd_memory()
+    let opaque_handle = texture
+        .export_opaque_handle_to_memory()
         .expect("the render target exports its memory");
-    let imported = ConsumerVulkanTexture::from_opaque_fd(
+    let imported = ConsumerVulkanTexture::from_opaque_handle(
         &consumer_device,
-        fd,
+        opaque_handle,
         64,
         64,
         TextureFormat::Bgra8Unorm,
@@ -90,8 +90,7 @@ fn a_render_target_registers_its_usage_and_imports_from_the_registration() {
     let imported = match imported {
         Ok(imported) => imported,
         Err(failure) => {
-            unsafe { libc::close(fd) };
-            panic!("the registration must rebuild the image on the consumer: {failure}");
+            panic!("the registration must rebuild the image on the consumer: {failure}")
         }
     };
     assert_eq!(
@@ -104,13 +103,13 @@ fn a_render_target_registers_its_usage_and_imports_from_the_registration() {
 
 /// The import binds the memory type the registration states and no
 /// other: a stated index the rebuilt image cannot bind is refused by
-/// name, before any memory is imported, leaving the fd the caller's.
+/// name, before any memory is imported.
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
 )]
 #[test]
-fn an_opaque_fd_texture_import_refuses_a_stated_memory_type_the_image_cannot_bind() {
+fn an_opaque_handle_texture_import_refuses_a_stated_memory_type_the_image_cannot_bind() {
     use crate::vulkan::rhi::VulkanTextureLike as _;
     let device = match HostVulkanDevice::new() {
         Ok(d) => d,
@@ -119,7 +118,7 @@ fn an_opaque_fd_texture_import_refuses_a_stated_memory_type_the_image_cannot_bin
             return;
         }
     };
-    if device.opaque_fd_image_pool().is_none() {
+    if device.opaque_handle_image_pool().is_none() {
         println!(
             "Skipping — OPAQUE_FD image pool not created on {}",
             device.name()
@@ -137,17 +136,17 @@ fn an_opaque_fd_texture_import_refuses_a_stated_memory_type_the_image_cannot_bin
     };
     let desc = TextureDescriptor::new(64, 64, TextureFormat::Rgba8Unorm)
         .with_usage(TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING);
-    let texture = HostVulkanTexture::new_opaque_fd_export(&device, &desc)
+    let texture = HostVulkanTexture::new_exported_as_an_opaque_handle(&device, &desc)
         .expect("an rgba8 render target allocates as OPAQUE_FD");
-    let fd = texture
-        .export_opaque_fd_memory()
+    let opaque_handle = texture
+        .export_opaque_handle_to_memory()
         .expect("the render target exports its memory");
 
     // VK_MAX_MEMORY_TYPES is 32, so index 32 names no memory type on any
     // device.
-    let refusal = ConsumerVulkanTexture::from_opaque_fd(
+    let refusal = ConsumerVulkanTexture::from_opaque_handle(
         &consumer_device,
-        fd,
+        opaque_handle,
         64,
         64,
         TextureFormat::Rgba8Unorm,
@@ -157,17 +156,11 @@ fn an_opaque_fd_texture_import_refuses_a_stated_memory_type_the_image_cannot_bin
     )
     .err()
     .map(|refusal| refusal.to_string());
-    let the_caller_still_owns_the_fd = unsafe { libc::fcntl(fd, libc::F_GETFD) } != -1;
-    unsafe { libc::close(fd) };
 
     let refusal = refusal.expect("a memory type the image cannot bind must be refused");
     assert!(
-        refusal.contains("ConsumerVulkanTexture::from_opaque_fd")
+        refusal.contains("ConsumerVulkanTexture::from_opaque_handle")
             && refusal.contains("memory type index 32"),
         "the refusal names the import and the stated index: {refusal}"
-    );
-    assert!(
-        the_caller_still_owns_the_fd,
-        "a refused import leaves the fd open and the caller's"
     );
 }
