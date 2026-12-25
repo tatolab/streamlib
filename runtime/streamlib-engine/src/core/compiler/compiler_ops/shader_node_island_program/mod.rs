@@ -426,7 +426,7 @@ impl ShaderNodeIslandKernel {
     ) -> Vec<ComputeBindingDeclaration> {
         std::iter::once(ComputeBindingDeclaration {
             name: SHADER_NODE_OUTPUT_BINDING_NAME.to_string(),
-            kind: ComputeBindingKind::StorageBuffer,
+            kind: ComputeBindingKind::StorageImage,
         })
         .chain(
             image_argument_backings
@@ -464,7 +464,7 @@ impl ShaderNodeIslandKernel {
     /// The Slang compute kernel that evaluates each fused member once per
     /// output pixel, a fused member's Image handed to its reader as that
     /// pixel, the Image arguments bound as `image_argument_backings` states,
-    /// and the last member's pixel packed as `output_format`.
+    /// and the last member's pixel stored in a texture of `output_format`.
     /// The members' sources come first, so a diagnostic names their own lines.
     pub(crate) fn compute_kernel_slang_source(
         &self,
@@ -473,17 +473,11 @@ impl ShaderNodeIslandKernel {
         image_argument_backings: &[ShaderNodeImageInputBacking],
         output_format: TextureFormat,
     ) -> String {
-        let (output_binding_type, output_packing_function) =
+        let (output_image_format, least_and_most_stored) =
             if output_format == TextureFormat::Rgba16Float {
-                (
-                    "RWStructuredBuffer<uint2>",
-                    "streamlib_shader_node_pack_rgba16_float",
-                )
+                ("rgba16f", "-65504.0, 65504.0")
             } else {
-                (
-                    "RWStructuredBuffer<uint>",
-                    "streamlib_shader_node_pack_rgba8",
-                )
+                ("rgba8", "0.0, 1.0")
             };
         let mut kernel = String::new();
         let mut functions_already_declared = HashSet::new();
@@ -518,7 +512,8 @@ impl ShaderNodeIslandKernel {
 
         let _ = writeln!(
             kernel,
-            "[[vk::binding(0, 0)]] {output_binding_type} {SHADER_NODE_OUTPUT_BINDING_NAME};"
+            "[[vk::binding(0, 0)]] [format(\"{output_image_format}\")] RWTexture2D<float4> \
+             {SHADER_NODE_OUTPUT_BINDING_NAME};"
         );
         for (image_argument_index, backing) in image_argument_backings.iter().enumerate() {
             let binding_type = backing.slang_binding_type();
@@ -628,8 +623,8 @@ impl ShaderNodeIslandKernel {
         }
         let _ = write!(
             kernel,
-            "    {SHADER_NODE_OUTPUT_BINDING_NAME}[invocation.y * output_extent.x + invocation.x] \
-             = {output_packing_function}(member_{}_pixel);\n}}\n",
+            "    {SHADER_NODE_OUTPUT_BINDING_NAME}[invocation.xy] = clamp(member_{}_pixel, \
+             {least_and_most_stored});\n}}\n",
             self.output_member()
         );
         kernel
@@ -648,7 +643,7 @@ fn write_image_input(kernel: &mut String, name: &str, input_index: &str, pixel: 
 }
 
 /// What every shader node kernel declares beside the members' own sources:
-/// `ImageInput`, and the packing of pixel-buffer channels.
+/// `ImageInput`, and the unpacking of pixel-buffer channels.
 const SHADER_NODE_IMAGE_INPUT_PRELUDE: &str = r#"
 static const uint STREAMLIB_SHADER_NODE_FUSED_INPUT_INDEX = 0xFFFFFFFFu;
 
@@ -671,16 +666,11 @@ float4 streamlib_shader_node_unpack_rgba8(uint packed)
     return float4(packed & 0xFFu, (packed >> 8) & 0xFFu, (packed >> 16) & 0xFFu, packed >> 24) / 255.0;
 }
 
-// `f16tof32` and `f32tof16` declare Float16, which not every device serves;
-// SPIR-V's own packing needs no capability.
+// `f16tof32` declares Float16, which not every device serves; SPIR-V's own
+// unpacking needs no capability.
 float2 streamlib_shader_node_unpack_two_halves(uint packed)
 {
     return spirv_asm { result:$$float2 = OpExtInst glsl450 UnpackHalf2x16 $packed; };
-}
-
-uint streamlib_shader_node_pack_two_halves(float2 values)
-{
-    return spirv_asm { result:$$uint = OpExtInst glsl450 PackHalf2x16 $values; };
 }
 
 float4 streamlib_shader_node_unpack_rgba16_float(uint2 packed)
@@ -716,18 +706,6 @@ float4 streamlib_shader_node_unpack_r32_float(float pixel)
 float4 streamlib_shader_node_unpack_rg16_float(uint packed)
 {
     return float4(streamlib_shader_node_unpack_two_halves(packed), 0.0, 0.0);
-}
-
-uint streamlib_shader_node_pack_rgba8(float4 pixel)
-{
-    uint4 channel_bytes = uint4(round(saturate(pixel) * 255.0));
-    return channel_bytes.x | (channel_bytes.y << 8) | (channel_bytes.z << 16) | (channel_bytes.w << 24);
-}
-
-uint2 streamlib_shader_node_pack_rgba16_float(float4 pixel)
-{
-    float4 in_range = clamp(pixel, -65504.0, 65504.0);
-    return uint2(streamlib_shader_node_pack_two_halves(in_range.xy), streamlib_shader_node_pack_two_halves(in_range.zw));
 }
 "#;
 

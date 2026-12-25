@@ -6,19 +6,30 @@ use crate::core::compiler::compiler_ops::shader_node_island_program::tests::{
     blur, chain_of, tint,
 };
 use crate::core::descriptors::{NodeClassImportPath, NodeClassShortName};
+use crate::core::compiler::compiler_ops::subprocess_escalate::registered_texture_readback_test_fixture::bytes_of_a_registered_texture;
+use crate::core::context::{
+    GpuContext, GpuContextLimitedAccess, NodeOutputPixelBufferPoolOfOneNativeNode, ProjectClock,
+    ProjectClockSpec,
+};
+#[cfg(target_os = "linux")]
+use crate::core::context::NodesOnTheBeatAndTheirLinks;
+#[cfg(target_os = "linux")]
+use crate::core::execution::continuous_schedule::{TicksOfANodesRuns, run_on_a_tick};
 use crate::core::test_support::LiveSurfaceShareServiceForATest;
+#[cfg(target_os = "linux")]
+use crate::core::test_support::rig_only_capability_skip::{RigOnlyCapability, skip_unless_this_machine_has};
+#[cfg(target_os = "linux")]
+use crate::vulkan::rhi::{HostVulkanTimelineSemaphore, gpu_let_go_on_drop_test_fixture::GpuLetGoOnDrop};
 use streamlib_ipc_types::ImageFrameH273Color;
 
 const SIDE: u32 = 16;
 
-/// What a tint by half into a blur, stored between the two, draws of a picture whose every
-/// pixel is `pixel`: the drawn picture's format and its bytes.
-fn a_tint_by_half_into_a_blur_drawn_over(
-    gpu: &GpuContext,
+/// A picture in a pool of its own whose every pixel is `pixel`, as an input port takes it.
+fn a_picture_taken_at_an_input_port(
+    source_pool: &mut NodeOutputPixelBufferPoolOfOneNativeNode,
     format: TextureFormat,
     pixel: &[u8],
-) -> (TextureFormat, Vec<u8>) {
-    let mut source_pool = gpu.create_node_output_pixel_buffer_pool_for_a_native_node("source");
+) -> ImageFrameTakenAtAnInputPort {
     let source = source_pool
         .acquire_the_next_output_pixel_buffer(
             SIDE,
@@ -30,59 +41,126 @@ fn a_tint_by_half_into_a_blur_drawn_over(
         .pixel_buffer
         .write_this_plane_from(0, &pixel.repeat((SIDE * SIDE) as usize))
         .expect("the source is written");
+    taken_at_an_input_port(ImageFrameDescriptorBody {
+        slot: source.gpu_pool_slot_frame.expect("a leased slot"),
+        width: SIDE,
+        height: SIDE,
+        format: format as u32,
+        color: ImageFrameH273Color::UNSPECIFIED,
+        color_space: 0,
+    })
+}
 
-    let island = chain_of(vec![("tint", tint()), ("blur", blur())]);
-    let mut evaluator = ShaderNodeNativeEvaluator {
-        node_name: "blur".into(),
+fn taken_at_an_input_port(image: ImageFrameDescriptorBody) -> ImageFrameTakenAtAnInputPort {
+    ImageFrameTakenAtAnInputPort {
+        image,
+        timestamp_ns: 0,
+        group_boundary: MessageGroupBoundary::StartsGroup,
+    }
+}
+
+/// The shader node `node_name` evaluating `island` on `project_clock`, set up.
+fn a_shader_node_evaluating(
+    node_name: &str,
+    island: ShaderNodeIslandProgram,
+    gpu: &GpuContext,
+    project_clock: &Arc<ProjectClock>,
+) -> ShaderNodeNativeEvaluator {
+    ShaderNodeNativeEvaluator {
+        node_name: node_name.into(),
         descriptor: NodeDescriptor::new(
-            NodeClassShortName::new("blur").unwrap(),
-            NodeClassImportPath::new("test_shaders:blur").unwrap(),
+            NodeClassShortName::new(node_name).unwrap(),
+            NodeClassImportPath::new(format!("test_shaders:{node_name}")).unwrap(),
             "a shader node type for a test",
         ),
         fused_group: None,
         island_handed_over: None,
         output_writer: None,
         input_mailboxes: None,
-        output_pixel_buffer_pool: Some(
-            gpu.create_node_output_pixel_buffer_pool_for_a_native_node("blur"),
-        ),
-        stored_pixel_buffer_pool_by_member: HashMap::new(),
+        gpu_work: Some(Arc::new(GpuWorkOfOneNativeNode::of_the_node(
+            node_name.to_owned(),
+            GpuContextLimitedAccess::new(gpu.clone()),
+            Arc::clone(project_clock),
+            Arc::default(),
+        ))),
         kernels_by_slang_source: HashMap::new(),
-        newest_image_frame_by_input_port: HashMap::from([(
-            island.the_input_port_each_evaluation_waits_on().to_string(),
-            ImageFrameTakenAtAnInputPort {
-                image: ImageFrameDescriptorBody {
-                    slot: source.gpu_pool_slot_frame.expect("a leased slot"),
-                    width: SIDE,
-                    height: SIDE,
-                    format: format as u32,
-                    color: ImageFrameH273Color::UNSPECIFIED,
-                    color_space: 0,
-                },
-                timestamp_ns: 0,
-                group_boundary: MessageGroupBoundary::StartsGroup,
-            },
-        )]),
+        newest_image_frame_by_input_port: HashMap::new(),
         numbers_by_input_port: the_numbers_each_input_port_of_an_island_reads(&island, |_| None),
         island,
         first_frame_timestamp_ns: None,
         refusal_last_logged: None,
-    };
-    let drawn = evaluator
-        .draw_the_newest_frames(gpu)
-        .expect("the chain draws")
-        .expect("a frame has arrived");
-    assert_eq!(evaluator.stored_pixel_buffer_pool_by_member.len(), 1);
-    let pixel_buffer = &drawn.output_frame.pixel_buffer;
-    // SAFETY: the plane is mapped for as long as `drawn` holds the pixel buffer, and the
-    // evaluation has finished writing it.
-    let bytes = unsafe {
-        std::slice::from_raw_parts(
-            pixel_buffer.plane_base_address(0),
-            pixel_buffer.plane_size(0) as usize,
+    }
+}
+
+/// Have `evaluator` draw over `picture`, handing each picture it draws to `written`.
+fn draw_over(
+    evaluator: &mut ShaderNodeNativeEvaluator,
+    picture: ImageFrameTakenAtAnInputPort,
+    mut written: impl FnMut(ImageFrameDescriptorBody),
+) {
+    let waited_on = evaluator
+        .island
+        .the_input_port_each_evaluation_waits_on()
+        .to_string();
+    evaluator
+        .newest_image_frame_by_input_port
+        .insert(waited_on, picture);
+    let gpu_work = evaluator.gpu_work.clone().expect("the node is set up");
+    gpu_work
+        .run_a_frame(
+            || false,
+            |frame| {
+                evaluator.draw_the_newest_frames(frame, |_, drawn| {
+                    written(drawn);
+                    Ok(())
+                })
+            },
         )
+        .expect("the shader node draws");
+}
+
+fn tear_down_the_gpu_work_of(mut evaluator: ShaderNodeNativeEvaluator) {
+    if let Some(gpu_work) = evaluator.gpu_work.take() {
+        gpu_work.tear_down();
+    }
+}
+
+/// The bytes of `drawn`, a picture a shader node wrote, once the GPU has drawn it.
+fn bytes_of_a_picture_drawn(gpu: &GpuContext, drawn: &ImageFrameDescriptorBody) -> Vec<u8> {
+    let bytes_per_texel = match TextureFormat::from_repr_value(drawn.format) {
+        Some(TextureFormat::Rgba16Float) => 8,
+        _ => 4,
     };
-    (drawn.format, bytes.to_vec())
+    bytes_of_a_registered_texture(
+        gpu,
+        &gpu.published_frame_id_of_the_gpu_pool_slot_frame(&drawn.slot)
+            .expect("a leased slot"),
+        bytes_per_texel,
+    )
+}
+
+/// What a tint by half into a blur, stored between the two, draws of a picture whose every
+/// pixel is `pixel`: the drawn picture's format and its bytes.
+fn a_tint_by_half_into_a_blur_drawn_over(
+    gpu: &GpuContext,
+    format: TextureFormat,
+    pixel: &[u8],
+) -> (Option<TextureFormat>, Vec<u8>) {
+    let mut source_pool = gpu.create_node_output_pixel_buffer_pool_for_a_native_node("source");
+    let picture = a_picture_taken_at_an_input_port(&mut source_pool, format, pixel);
+    let project_clock = Arc::new(ProjectClock::starting_now(ProjectClockSpec::real()));
+    let mut evaluator = a_shader_node_evaluating(
+        "blur",
+        chain_of(vec![("tint", tint()), ("blur", blur())]),
+        gpu,
+        &project_clock,
+    );
+    let mut drawn = None;
+    draw_over(&mut evaluator, picture, |picture| drawn = Some(picture));
+    let drawn = drawn.expect("a frame has arrived");
+    let bytes = bytes_of_a_picture_drawn(gpu, &drawn);
+    tear_down_the_gpu_work_of(evaluator);
+    (TextureFormat::from_repr_value(drawn.format), bytes)
 }
 
 /// Light brighter than white, and darker than black, comes out of a chain of shaders as it
@@ -106,17 +184,127 @@ fn a_chain_over_a_float_picture_keeps_light_brighter_than_white() {
             light.as_flattened()
         ),
         (
-            TextureFormat::Rgba16Float,
+            Some(TextureFormat::Rgba16Float),
             half_the_light.as_flattened().repeat((SIDE * SIDE) as usize)
         )
     );
     assert_eq!(
         a_tint_by_half_into_a_blur_drawn_over(&gpu, TextureFormat::Rgba8Unorm, &[200, 100, 0, 255]),
         (
-            TextureFormat::Rgba8Unorm,
+            Some(TextureFormat::Rgba8Unorm),
             [100, 50, 0, 255].repeat((SIDE * SIDE) as usize)
         )
     );
+}
+
+/// Two shader nodes on one tick of the project's beat, the second drawing over what the first
+/// writes on that tick, go to the GPU in one submission, and both are done with the tick while
+/// the GPU has yet to run it.
+///
+/// Fail-without-fix: have each evaluation dispatch its own batch and wait for it, and the tick
+/// makes two submissions, or never ends while the GPU is held back.
+#[cfg(target_os = "linux")]
+#[test]
+fn shader_nodes_on_one_tick_of_the_beat_share_one_submission_no_node_waits_for() {
+    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
+        println!("shader nodes sharing one submission: no GPU — skipping");
+        return;
+    };
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let project_clock = Arc::new(ProjectClock::starting_now(ProjectClockSpec::Stepped {
+        step_ns: 16_666_667,
+        pace: None,
+        stop_after_steps: None,
+    }));
+    project_clock
+        .frame_program_compile_point()
+        .tell_the_nodes_on_the_beat(NodesOnTheBeatAndTheirLinks {
+            depth_of_each_node: [("tint".to_owned(), 0), ("blur".to_owned(), 1)].into(),
+            links: [("tint".to_owned(), "blur".to_owned())].into(),
+        });
+    let mut source_pool = gpu.create_node_output_pixel_buffer_pool_for_a_native_node("source");
+    let mut tint_node = a_shader_node_evaluating(
+        "tint",
+        chain_of(vec![("tint", tint())]),
+        &gpu,
+        &project_clock,
+    );
+    let mut blur_node = a_shader_node_evaluating(
+        "blur",
+        chain_of(vec![("blur", blur())]),
+        &gpu,
+        &project_clock,
+    );
+    let mut ticks = TicksOfANodesRuns::on_the_projects_beat_with_a_period_of(16_666_667);
+
+    // The ticks before the last compile the kernels and allocate every texture of each pool.
+    for tick in 1..=6_i64 {
+        let held_back = tick == 6;
+        let picture = a_picture_taken_at_an_input_port(
+            &mut source_pool,
+            TextureFormat::Rgba8Unorm,
+            &[200, 100, 0, 255],
+        );
+        let tick = ticks.of_a_run_due(tick, tick * 16_666_667, 0);
+        let host_device = Arc::clone(&gpu.device().inner);
+        let gate = Arc::new(
+            HostVulkanTimelineSemaphore::new(host_device.device(), 0).expect("a host timeline"),
+        );
+        let submissions_before = gpu.queue_submission_count();
+        let blurred = std::thread::scope(|scope| {
+            let gpu_held_back = GpuLetGoOnDrop::holding_back(&host_device, &gate);
+            if held_back {
+                gpu.hold_the_next_pass_list_back_until(Arc::clone(&gate), 1);
+            }
+            let (tinted, take_the_tinted) = std::sync::mpsc::channel();
+            let tint_node = &mut tint_node;
+            let tinting = scope.spawn(move || {
+                run_on_a_tick(tick, || {
+                    draw_over(tint_node, picture, |drawn| {
+                        tinted.send(drawn).expect("the blur waits for it");
+                    });
+                });
+            });
+            let blur_node = &mut blur_node;
+            let blurring = scope.spawn(move || {
+                let tinted = take_the_tinted.recv().expect("the tint writes its picture");
+                let mut blurred = None;
+                run_on_a_tick(tick, || {
+                    draw_over(blur_node, taken_at_an_input_port(tinted), |drawn| {
+                        blurred = Some(drawn);
+                    });
+                });
+                blurred.expect("the blur writes its picture")
+            });
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while !(tinting.is_finished() && blurring.is_finished()) {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "a shader node waits for the GPU to run its tick"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            gpu_held_back.let_go();
+            tinting.join().expect("the tint's thread");
+            blurring.join().expect("the blur's thread")
+        });
+        // A picture of an output pool carries a completion timeline only where one exports,
+        // and only a value on one is handed on before its submission.
+        if held_back
+            && !skip_unless_this_machine_has(
+                RigOnlyCapability::TimelineSemaphoreExport,
+                gpu.device().inner.supports_semaphore_export(),
+            )
+        {
+            assert_eq!(gpu.queue_submission_count() - submissions_before, 1);
+        }
+        assert_eq!(
+            bytes_of_a_picture_drawn(&gpu, &blurred),
+            [100, 50, 0, 255].repeat((SIDE * SIDE) as usize)
+        );
+    }
+    tear_down_the_gpu_work_of(tint_node);
+    tear_down_the_gpu_work_of(blur_node);
 }
 
 #[test]
