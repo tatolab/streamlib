@@ -97,6 +97,10 @@ class PicturesOfOneFrame:
             for companion in self._companions.values():
                 companion.let_go_of_those_before(self._waiting[0].timestamp_ns)
 
+    def each_brings_its_own(self, name: str) -> bool:
+        """Whether what arrives at `name` is made for one picture each, and still arrives."""
+        return self._companions[name].is_of_one_picture
+
     def next_to_draw(self, waited_for: "tuple[str, ...]") -> "tuple[Any, dict[str, Any]] | None":
         """The oldest picture everything of `waited_for` that is of one picture has arrived for,
         and what arrived for it, `None` for an input that brought nothing for it. `None` while
