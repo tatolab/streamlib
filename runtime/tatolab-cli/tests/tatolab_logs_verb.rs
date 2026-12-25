@@ -81,6 +81,7 @@ fn a_file_name_or_list_is_a_usage_error() {
 #[cfg(any(target_os = "linux", feature = "machine-directories-under-a-test-root"))]
 mod against_an_isolated_machine {
     use serde_json::json;
+    use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
     use super::common::isolated_machine_directories::IsolatedMachineDirectories;
     use super::common::runtime_log_line_fixtures::a_log_record;
@@ -206,7 +207,7 @@ mod against_an_isolated_machine {
     #[test]
     fn logs_reads_the_working_directorys_project_page_by_page_to_the_newest() {
         let project_directory = tempfile::tempdir().unwrap();
-        let canonical_project_directory = project_directory.path().canonicalize().unwrap();
+        let canonical_project_directory = resolve_every_link_in(project_directory.path()).unwrap();
         let isolated_machine_directories = IsolatedMachineDirectories::new();
         let stub_local_api_server = isolated_machine_directories.serve_stub_local_api(
             a_runtime_holding_the_desk_camera_paging(
@@ -250,7 +251,7 @@ mod against_an_isolated_machine {
     #[test]
     fn logs_of_a_project_by_display_name_asks_the_project_for_its_id_and_the_action() {
         let project_directory = tempfile::tempdir().unwrap();
-        let canonical_project_directory = project_directory.path().canonicalize().unwrap();
+        let canonical_project_directory = resolve_every_link_in(project_directory.path()).unwrap();
         let isolated_machine_directories = IsolatedMachineDirectories::new();
         let stub_local_api_server = isolated_machine_directories.serve_stub_local_api(
             a_runtime_holding_the_desk_camera_paging(

@@ -23,7 +23,6 @@ pub const LONGEST_A_READ_WAITS_FOR_ITS_PRODUCERS_WRITE: Duration = Duration::fro
 /// named for a surface imported with no `produce_done` timeline is refused:
 /// the reader cannot tell when the write is done, and reading it would read an
 /// undrawn picture.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn wait_for_the_producers_write_at_most(
     produce_done: Option<&crate::ConsumerVulkanTimelineSemaphore>,
     produce_done_value: u64,

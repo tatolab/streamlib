@@ -7,6 +7,7 @@
 //! names, so a script or an agent can name one by its id. The tools only ever see ids.
 
 use std::path::{Path, PathBuf};
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ListOpenProjectsToolResult, ListOpenProjectsToolResultProject,
@@ -24,7 +25,7 @@ pub(crate) fn project_id_the_project_argument_names_on_the_running_runtime(
         call_one_project_action_tool(ProjectActionTool::ListOpenProjects, serde_json::Map::new())?;
     project_id_the_project_argument_names(&list_projects_result.projects, project_argument, || {
         let working_directory = crate::caller_working_directory()?;
-        working_directory.canonicalize().map_err(|io_failure| {
+        resolve_every_link_in(&working_directory).map_err(|io_failure| {
             TatolabCommandFailure::refused(format!(
                 "cannot resolve the working directory {}: {io_failure}",
                 working_directory.display()

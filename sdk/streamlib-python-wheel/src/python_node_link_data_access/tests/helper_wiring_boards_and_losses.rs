@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use streamlib::sdk::execution::node_scheduling_loop::RawWaitedDescriptor;
+use streamlib::sdk::execution::readable_descriptor_wait::wait_until_any_is_readable;
 
 /// Groups an engine-internal writer declared given up upstream reach a
 /// helper's reader as `lost_since_last_read` on the next message, through
@@ -120,14 +122,11 @@ fn a_helper_listening_on_its_project_clock_wakes_when_a_step_opens() {
         let publish_listener_fd = helper
             .project_clock_board_publish_listener_fd()
             .expect("a listening helper has the descriptor to wait on");
-        let is_readable_within = |timeout_ms: i32| {
-            let mut poll_descriptor = libc::pollfd {
-                fd: publish_listener_fd,
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            // SAFETY: one live descriptor, counted as one.
-            unsafe { libc::poll(&mut poll_descriptor, 1, timeout_ms) == 1 }
+        let is_readable_within = |timeout_ms: u64| {
+            let waited = [publish_listener_fd as RawWaitedDescriptor];
+            !wait_until_any_is_readable(&waited, std::time::Duration::from_millis(timeout_ms))
+                .unwrap()
+                .is_empty()
         };
         helper.take_every_project_clock_board_publish_noted();
         assert!(!is_readable_within(0));

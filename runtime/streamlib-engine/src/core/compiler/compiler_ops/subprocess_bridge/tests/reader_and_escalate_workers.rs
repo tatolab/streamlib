@@ -14,8 +14,8 @@ const LONGEST_THE_READER_MAY_TAKE_TO_ROUTE_A_FRAME: Duration = Duration::from_se
 /// One bridge's three threads, with the helper's end of the socket in the
 /// test's hands.
 struct BridgeThreadsDrivenFromTheHelperEnd {
-    helper_end_writer: BufWriter<UnixStream>,
-    helper_end_reader: BufReader<UnixStream>,
+    helper_end_writer: BufWriter<HelperProcessStream>,
+    helper_end_reader: BufReader<HelperProcessStream>,
     lifecycle_rx: Receiver<serde_json::Value>,
     parent_side: Arc<ParentSideOfOneSubprocessBridgeSharedByItsThreads>,
     threads: SubprocessBridgeThreads,
@@ -23,7 +23,7 @@ struct BridgeThreadsDrivenFromTheHelperEnd {
 
 impl BridgeThreadsDrivenFromTheHelperEnd {
     fn dispatching_through(escalate_request_dispatch: EscalateRequestDispatch) -> Self {
-        let (parent_end, helper_end) = UnixStream::pair().expect("socketpair");
+        let (parent_end, helper_end) = HelperProcessStream::pair().expect("socketpair");
         // A missing answer fails the read rather than hanging the test.
         helper_end
             .set_read_timeout(Some(LONGEST_THE_READER_MAY_TAKE_TO_ROUTE_A_FRAME))

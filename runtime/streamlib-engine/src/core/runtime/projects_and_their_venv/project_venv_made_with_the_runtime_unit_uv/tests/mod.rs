@@ -10,6 +10,7 @@ use super::*;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use crate::core::test_support::{
     a_temporary_directory_at_owner_only_mode, write_an_executable_script_from_a_child_process,
@@ -122,7 +123,7 @@ impl ProjectAndAStubUv {
     }
 
     fn the_project_directory_resolved(&self) -> String {
-        std::fs::canonicalize(&self.project_directory)
+        resolve_every_link_in(&self.project_directory)
             .expect("the project directory resolves")
             .display()
             .to_string()
@@ -140,7 +141,7 @@ impl ProjectAndAStubUv {
     fn one_sync_in_the_project(&self) -> Vec<String> {
         vec![format!(
             "sync in {}",
-            std::fs::canonicalize(&self.project_directory)
+            resolve_every_link_in(&self.project_directory)
                 .expect("the project directory resolves")
                 .display()
         )]

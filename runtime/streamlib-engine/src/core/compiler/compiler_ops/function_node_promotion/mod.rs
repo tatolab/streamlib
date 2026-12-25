@@ -26,12 +26,11 @@ use crate::core::graph::{
     LinkUniqueId, NodeMetrics, OutOfProcessLinkWiringComponent,
 };
 
-/// How often a promoted function node's helper runs it when the reader it
-/// crashed has no frame interval of its own.
-pub(crate) const PROMOTED_FUNCTION_NODE_INTERVAL_MS_FOR_A_READER_WITH_NONE: u32 = 10;
-
-/// How often the helper of a stateful function node evaluates it.
-pub(crate) const STATEFUL_FUNCTION_NODE_INTERVAL_MS: u32 = 10;
+/// How the helper of a stateful function node, or of one promoted out of a reader with no
+/// interval of its own, runs it: with no interval, so once on each tick of the project's beat,
+/// evaluated at that tick's own time, however many nodes read it.
+pub(crate) const A_FUNCTION_NODE_ONCE_ON_EACH_TICK_OF_THE_BEAT: ProcessExecution =
+    ProcessExecution::Continuous { interval_ms: 0 };
 
 /// Place each stateful function node in `nodes_to_add` in a helper process of
 /// its own, so its state has one copy whatever reads it, and a reader wired to
@@ -57,9 +56,7 @@ pub(crate) fn place_each_stateful_function_node_in_a_process_of_its_own(
         mark_a_function_node_promoted_to_its_own_process(
             graph,
             &stateful_function_node,
-            ProcessExecution::Continuous {
-                interval_ms: STATEFUL_FUNCTION_NODE_INTERVAL_MS,
-            },
+            A_FUNCTION_NODE_ONCE_ON_EACH_TICK_OF_THE_BEAT,
             WhyAFunctionNodeIsPromoted::ItCarriesState,
         );
     }
@@ -212,9 +209,7 @@ pub(crate) fn plan_the_promotion_of_a_function_node_out_of_its_readers_islands(
         })?;
     let process_execution = match reader_link_wiring.far_side_process_execution() {
         continuous @ ProcessExecution::Continuous { .. } => continuous,
-        _ => ProcessExecution::Continuous {
-            interval_ms: PROMOTED_FUNCTION_NODE_INTERVAL_MS_FOR_A_READER_WITH_NONE,
-        },
+        _ => A_FUNCTION_NODE_ONCE_ON_EACH_TICK_OF_THE_BEAT,
     };
 
     let links_touching_a_promoted_node: Vec<(LinkUniqueId, bool)> = graph

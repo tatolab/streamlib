@@ -74,7 +74,7 @@ fn assert_every_pixel_holds_the_half_floats(bytes: &[u8], read_by: &str) {
 fn an_rgba16_float_output_frame(gpu: &GpuContext) -> Texture {
     let texture = gpu
         .device()
-        .create_texture_opaque_fd_export(
+        .create_texture_exported_as_an_opaque_handle(
             &TextureDescriptor::new(WIDTH, HEIGHT, TextureFormat::Rgba16Float).with_usage(
                 TextureUsages::RENDER_ATTACHMENT
                     | TextureUsages::TEXTURE_BINDING
@@ -271,7 +271,7 @@ fn a_viewer_of_an_rgba16_float_output_reads_its_frames_by_cpu_and_by_display_imp
     let viewer_device = Arc::new(
         ConsumerVulkanDevice::new_on_the_device_the_runtime_named(
             cpu_pool_slot
-                .opaque_fd_exporting_device_uuid()
+                .opaque_handle_exporting_device_uuid()
                 .expect("a CPU read's memory names its exporting device"),
         )
         .expect("the viewer opens the exporting device"),

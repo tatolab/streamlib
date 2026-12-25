@@ -41,7 +41,6 @@ fn test_texture_cache_register_and_resolve() {
 /// Path 3 makes this test fail with "No texture or pixel buffer found".
 /// GPU-gated: skips when no device is present.
 #[test]
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn same_process_pixel_buffer_resolves_without_the_surface_store() {
     let gpu = match GpuContext::init_for_platform() {
         Ok(g) => g,

@@ -6,7 +6,6 @@ use pyo3::prelude::*;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::sync::Arc;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use parking_lot::Mutex;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use streamlib_consumer_rhi::ConsumerVulkanDevice;
@@ -47,6 +46,8 @@ mod surface_copy;
 pub(crate) mod tensor_steps_taken;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod vk_image_creation_recipe_wire_parse;
+#[cfg(windows)]
+mod windows_refusals;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use checked_out_surface::{

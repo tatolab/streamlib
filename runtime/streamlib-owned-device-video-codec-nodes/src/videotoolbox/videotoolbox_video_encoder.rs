@@ -198,6 +198,11 @@ impl VideoToolboxVideoEncoder {
         Ok(())
     }
 
+    /// Never: a frame is published before [`Self::encode_and_publish`] returns.
+    pub fn has_frames_on_the_gpu(&self) -> bool {
+        false
+    }
+
     fn mint_unless_a_session_matches(
         &mut self,
         frame: &ImageFrameReadByTheEncoder,

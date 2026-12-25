@@ -525,7 +525,7 @@ pub(super) fn graph_operation_for_the_request(
                     &mut Uuid::new_v4,
                 )
                 .map_err(|why| GraphRequestRefusal::kept_in_or(&kept, why))?;
-            let path = ProjectRelativeAssetPath::parse(&format!(
+            let path = ProjectRelativeAssetPath::parse_for_an_asset_put_there(&format!(
                 "{}/{name}{GRAPH_DOCUMENT_FILE_SUFFIX}",
                 ProjectAssetKind::Comp.standard_folder_in_a_project()
             ))?;

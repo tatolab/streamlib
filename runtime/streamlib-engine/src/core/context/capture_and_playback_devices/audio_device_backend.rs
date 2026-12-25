@@ -406,11 +406,15 @@ fn platform_audio_device_backend_arms() -> Vec<AudioDeviceBackendArm> {
     })]
 }
 
-/// A target with no arm of its own falls through to the null backend, which
-/// needs no audio library and captures silence.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+/// The chain's one arm on Windows, which opens and refuses every stream by
+/// name, so a graph with sound in it never runs on silence unawares.
+#[cfg(target_os = "windows")]
 fn platform_audio_device_backend_arms() -> Vec<AudioDeviceBackendArm> {
-    Vec::new()
+    use crate::windows::refusing_audio_device_backend::RefusingAudioDeviceBackend;
+
+    vec![AudioDeviceBackendArm::named("windows-refusing", || {
+        Ok(Arc::new(RefusingAudioDeviceBackend) as SharedAudioDeviceBackend)
+    })]
 }
 
 #[cfg(test)]
@@ -477,7 +481,14 @@ mod tests {
     fn the_chain_always_lands_on_an_arm_however_little_audio_the_machine_has() {
         let backend = probe_audio_device_backend();
         assert!(
-            ["pipewire", "alsa", "coreaudio", "silent-null"].contains(&backend.backend_name()),
+            [
+                "pipewire",
+                "alsa",
+                "coreaudio",
+                "windows-refusing",
+                "silent-null"
+            ]
+            .contains(&backend.backend_name()),
             "the chain resolved to an arm nothing declares: {}",
             backend.backend_name()
         );

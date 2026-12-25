@@ -20,7 +20,9 @@ use streamlib::sdk::context::{
     project_time_ns_at_a_pace_time_on_a_published_clock, project_time_ns_on_a_published_clock,
     step_open_to_depth_on_a_published_clock,
 };
-use streamlib::sdk::execution::continuous_schedule::{TickOfARun, tick_of_the_run_in_progress};
+use streamlib::sdk::execution::continuous_schedule::{
+    TickOfARun, WhatTheTickCounts, tick_of_the_run_in_progress,
+};
 use streamlib::sdk::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
 use streamlib::sdk::iceoryx2::{
     ProjectClockBoardEntry, ProjectClockBoardReader, ProjectRenderSubmissionsBoardEntry,
@@ -51,6 +53,16 @@ pub(crate) fn helper_project_clock_now_ns() -> i64 {
         project_time_ns_on_a_published_clock,
         |machine_now_ns| machine_now_ns,
     )
+}
+
+/// The project time of the tick of the beat, or of the step, the run in progress on this thread
+/// is on: what a function node evaluated for that run takes as now, so its answer is the one of
+/// the frame being made and not of the moment it was asked. `None` outside such a run, and in
+/// one on an interval of the node's own.
+pub(crate) fn helper_project_time_ns_of_the_tick_in_progress() -> Option<i64> {
+    tick_of_the_run_in_progress()
+        .filter(|tick| tick.counts != WhatTheTickCounts::AnIntervalOfItsOwn)
+        .map(|tick| time_ns_of_the_tick(tick, PROJECT_CLOCK_BOARD_THIS_HELPER_READS.get()))
 }
 
 /// Project time at `machine_instant_ns`, a reading of the machine's monotonic

@@ -835,7 +835,6 @@ mod one_off_acquisition_counting_tests {
 
     /// A node's one-offs count against one count across every lifecycle
     /// call's capability view, and another node counts its own.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[cfg_attr(
         not(feature = "hardware-tests"),
         ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -891,7 +890,6 @@ mod one_off_acquisition_counting_tests {
 
     /// The project's shared context belongs to no node, so it counts no
     /// one-offs and refuses none by count.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[cfg_attr(
         not(feature = "hardware-tests"),
         ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
