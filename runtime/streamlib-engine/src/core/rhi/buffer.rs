@@ -12,12 +12,9 @@
 //! vertices and indices. Exposes byte size, usages and a mapped pointer
 //! only; no pixel-shaped getters.
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::core::{Error, Result};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::ffi::c_void;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::sync::{Arc, Weak};
 
 /// What a [`Buffer`] may be used as, fixed when it is allocated. A binding
@@ -86,7 +83,6 @@ impl std::fmt::Display for BufferUsages {
 /// Layout-stable: every field is either a primitive or an opaque
 /// pointer. Engine-internal callers reach the underlying
 /// `Arc<HostVulkanBuffer>` via [`Self::host_inner`].
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[repr(C)]
 pub struct Buffer {
     /// Opaque handle to the host's `Arc<HostVulkanBuffer>` (produced
@@ -107,12 +103,9 @@ pub struct Buffer {
 // runs in host-compiled code regardless. `mapped_ptr_cached` is either
 // null or a persistently-mapped pointer the host's VMA allocator
 // guarantees stable for the buffer's lifetime.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 unsafe impl Send for Buffer {}
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 unsafe impl Sync for Buffer {}
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Buffer {
     /// Allocate a HOST_VISIBLE, persistently mapped buffer of `byte_size`
     /// bytes for `usages`, which also always carry the copies that fill and
@@ -314,7 +307,6 @@ impl Buffer {
     /// Number of handles sharing this buffer's host `Arc`. Engine-internal — a
     /// lease-aware pool reads it to tell whether a holder in this process still
     /// has the slot.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn strong_count(&self) -> usize {
         // SAFETY: `handle` is `Arc::into_raw(Arc<HostVulkanBuffer>)` (see
         // `from_arc_into_raw`), its count held until Drop.
@@ -335,7 +327,6 @@ impl Buffer {
     /// **Panics if called from cdylib code** for the same reason
     /// [`Self::host_inner`] does — the handle is only dereferenceable in
     /// host-compiled code.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn host_inner_arc(&self) -> Arc<crate::vulkan::rhi::HostVulkanBuffer> {
         // SAFETY: `self.handle` is `Arc::into_raw(Arc<HostVulkanBuffer>)`
         // (see `from_arc_into_raw`). Incrementing the strong count and
@@ -349,7 +340,6 @@ impl Buffer {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Clone for Buffer {
     fn clone(&self) -> Self {
         if !self.handle.is_null() {
@@ -369,7 +359,6 @@ impl Clone for Buffer {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Drop for Buffer {
     fn drop(&mut self) {
         if !self.handle.is_null() {
@@ -384,7 +373,6 @@ impl Drop for Buffer {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl std::fmt::Debug for Buffer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Buffer")

@@ -116,7 +116,7 @@ from .scene_render_reflections import SceneReflections
 from .scene_render_materialx import MaterialXMaterials
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_FORMAT, SHADOW_ATLAS_SAMPLER, Shadows
 from .scene_render_time_samples import CameraTimeSamplesPlayed
-from .scene_render_timings import RECORD_EACH_FRAME_DESCRIPTION, EachFrameRecorded, timed
+from .scene_render_timings import RECORD_EACH_FRAME_DESCRIPTION, EachFrameRecorded, time_the_frame_is_for, timed
 from .scene_render_shaders import SCENE_RENDER_COLOR_FRAGMENT_SLANG
 from .scene_render_shaders import SCENE_RENDER_PICK_FRAGMENT_SLANG, SCENE_RENDER_PUSH_CONSTANT_SIZE, SCENE_RENDER_VERTEX_SLANG
 from .scene_render_shadow_shaders import SCENE_RENDER_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
@@ -742,7 +742,7 @@ def SceneRender(
             ],
             pass_times=frames_recorded.pass_times, times_reported=False,  # The stage camera's picture reports these.
         )
-        editor_view.write(TextureToWrite.of_texture(target, SCENE_RENDER_COLOR), timestamp_ns=ctx.time)
+        editor_view.write(TextureToWrite.of_texture(target, SCENE_RENDER_COLOR), timestamp_ns=time_the_frame_is_for(ctx))
         pick = pick_at.get()
         if pick is not None and pick != pick_taken:
             try:
@@ -963,17 +963,17 @@ def SceneRender(
         report_the_passes(ctx, passes_drawn)
         frames_recorded.drawn(passes_drawn, passes_began)
         render.write(
-            TextureToWrite.of_texture(frame_program.exported(render_ring), SCENE_RENDER_COLOR), timestamp_ns=ctx.time
+            TextureToWrite.of_texture(frame_program.exported(render_ring), SCENE_RENDER_COLOR), timestamp_ns=time_the_frame_is_for(ctx)
         )
         scene_linear.write(
             TextureToWrite.of_texture(frame_program.exported(scene_linear_ring), SCENE_LINEAR_COLOR),
-            timestamp_ns=ctx.time,
+            timestamp_ns=time_the_frame_is_for(ctx),
         )
         video_mask.write(
-            TextureToWrite.of_texture(frame_program.exported(video_mask_ring), ColorInfo()), timestamp_ns=ctx.time
+            TextureToWrite.of_texture(frame_program.exported(video_mask_ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx)
         )
-        depth.write(TextureToWrite.of_texture(frame_program.exported(depth_ring), ColorInfo()), timestamp_ns=ctx.time)
-        motion.write(TextureToWrite.of_texture(frame_program.exported(scene_motion.ring), ColorInfo()), timestamp_ns=ctx.time)
+        depth.write(TextureToWrite.of_texture(frame_program.exported(depth_ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
+        motion.write(TextureToWrite.of_texture(frame_program.exported(scene_motion.ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
         if camera is None:
             return True
         with timed(ctx, "editor view"):

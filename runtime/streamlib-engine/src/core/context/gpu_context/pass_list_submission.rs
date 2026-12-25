@@ -3,21 +3,14 @@
 
 use super::*;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::batch_descriptor_sets::writes_reserved_besides_on_one_of;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::pass_lists_on_the_compute_queue::submissions_that_used_what_these_use;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::pass_lowering::LoweredPassNamed;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::render_graph_compile::RenderGraphCompilesKept;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::values_reserved_by_a_pass_list::ReservedAheadOfALoneSubmission;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
     SurfaceCompletionSignaled, SurfaceCompletionTimeline, hold_readers_back_while_submitting,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::vulkan::rhi::{
     RewritesHeldBackWhileSubmitting, RewritesUnderWayAtASubmission,
     hold_rewrites_back_while_submitting,
@@ -25,7 +18,6 @@ use crate::vulkan::rhi::{
 
 /// The completion timeline of each surface `passes` read or write, once for
 /// each access.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn completion_timelines_touched_by(
     passes: &[LoweredPassNamed],
 ) -> impl Iterator<Item = &Arc<SurfaceCompletionTimeline>> {
@@ -41,7 +33,6 @@ pub(super) fn completion_timelines_touched_by(
 /// reply then waited on the GPU. The GPU's own times on its passes are
 /// [`PassListGpuTimes`](super::PassListGpuTimes), read once its submission
 /// completes.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct PassListTimes {
     /// The CPU's time from the start of the list's recording until it hands
@@ -62,7 +53,6 @@ pub struct PassListTimes {
 impl GpuContext {
     /// Refuse a pass of `passes` whose kernel the passes before it already
     /// run through every slot of its descriptor ring, naming the pass.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn refuse_a_kernel_run_past_its_ring(passes: &[LoweredPassNamed]) -> Result<()> {
         let mut passes_of_each_kernel: HashMap<usize, u32> = HashMap::new();
         for named in passes {
@@ -89,7 +79,6 @@ impl GpuContext {
     /// except those `reserved` its compile's; the list signals the values it
     /// reserved itself. The lock is let go before the caller waits on the
     /// submission.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn record_and_submit_the_passes(
         &self,
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
@@ -205,7 +194,6 @@ impl GpuContext {
 
     /// Note `submission`, just handed to the queue, on each tensor held back
     /// for it, and answer the rewrites it found under way.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn note_the_tensors_bound_were_submitted<'tensors>(
         &self,
         rewrites_held_back: RewritesHeldBackWhileSubmitting<'tensors>,
@@ -224,7 +212,6 @@ impl GpuContext {
     /// pass of `passes`, in its order, `None` for a copy: one no running
     /// submission records through, no batch reserved and no earlier pass
     /// took. When a pass finds none, what to wait for before looking again.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn free_slot_for_each_pass(
         &self,
         latest_submissions: &super::batch_descriptor_sets::LatestSubmissionPerBatchDescriptorSet,
@@ -271,7 +258,6 @@ impl GpuContext {
     /// Submit a recorded batch of passes, signaling each of
     /// `completions_signaled` once it has completed, and held back behind the
     /// timeline a test set where it set one.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn submit_the_recorded_pass_list(
         &self,
         recorder: &mut crate::vulkan::rhi::RhiCommandRecorder,
@@ -299,12 +285,11 @@ impl GpuContext {
     /// list running a compute pass only while a test holds every compute
     /// batch back, any other only behind the next graphics hold. Nothing
     /// outside the engine's own tests.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn the_hold_a_pass_list_is_submitted_behind(
         &self,
         passes: &[LoweredPassNamed],
     ) -> PassListHeldBack {
-        #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+        #[cfg(test)]
         {
             let held_back = match self.compute_batches_held_back_until.lock().as_ref() {
                 Some(held_back) if runs_a_compute_pass(passes) => Some(super::BatchHeldBackUntil {
@@ -316,7 +301,7 @@ impl GpuContext {
             };
             PassListHeldBack(held_back)
         }
-        #[cfg(not(all(test, any(target_os = "linux", target_os = "macos"))))]
+        #[cfg(not(test))]
         {
             let _ = passes;
             PassListHeldBack(())
@@ -325,7 +310,6 @@ impl GpuContext {
 
     /// Count the pass list of `passes` submitted, by whether it runs a
     /// compute pass, in the engine's own tests.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn count_a_pass_list_submitted(&self, passes: &[LoweredPassNamed]) {
         #[cfg(all(test, target_os = "linux"))]
         {
@@ -367,7 +351,7 @@ impl GpuContext {
     /// Hold the next batch of graphics draws back on the GPU until `timeline`
     /// reaches `value`: it is submitted as any batch is, and runs once the
     /// test signals the timeline.
-    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    #[cfg(test)]
     pub(crate) fn hold_the_next_pass_list_back_until(
         &self,
         timeline: Arc<crate::vulkan::rhi::HostVulkanTimelineSemaphore>,
@@ -380,7 +364,7 @@ impl GpuContext {
     /// The lock every batch of passes, raster and compute alike, picks its
     /// descriptor-set slots, records and submits under, held: no batch
     /// records while the caller keeps it.
-    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    #[cfg(test)]
     pub(crate) fn hold_the_lock_every_pass_list_submits_under(
         &self,
     ) -> super::batch_descriptor_sets::LockedLatestSubmissions<'_> {
@@ -390,7 +374,6 @@ impl GpuContext {
 
 /// Each storage buffer a pass of `passes` binds that another process may
 /// import.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn tensors_another_process_may_import_bound_by(
     passes: &[LoweredPassNamed],
 ) -> impl Iterator<Item = &crate::core::rhi::Buffer> {
@@ -402,7 +385,6 @@ pub(super) fn tensors_another_process_may_import_bound_by(
 
 /// Hold every helper's rewrite of each of `tensors` back until the submission
 /// binding them is noted or refused.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn hold_rewrites_of_tensors_back<'tensors>(
     tensors: impl IntoIterator<Item = &'tensors crate::core::rhi::Buffer>,
 ) -> RewritesHeldBackWhileSubmitting<'tensors> {
@@ -414,7 +396,6 @@ pub(super) fn hold_rewrites_of_tensors_back<'tensors>(
 }
 
 /// The surface ids, from `rewrites_under_way`, of the tensors `passes` bind.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn surface_ids_naming_a_tensor_being_rewritten_among_those_bound_by(
     passes: &[LoweredPassNamed],
     rewrites_under_way: &RewritesUnderWayAtASubmission<'_>,
@@ -428,7 +409,7 @@ pub(super) fn surface_ids_naming_a_tensor_being_rewritten_among_those_bound_by(
 }
 
 /// Whether a pass of `passes` is a compute pass.
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 pub(super) fn runs_a_compute_pass(passes: &[LoweredPassNamed]) -> bool {
     passes
         .iter()
@@ -437,7 +418,6 @@ pub(super) fn runs_a_compute_pass(passes: &[LoweredPassNamed]) -> bool {
 
 /// The timeline of each of `completions_signaled`, with the value a
 /// submission signals on it.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn the_timelines_signaled(
     completions_signaled: &[SurfaceCompletionSignaled],
 ) -> Vec<(&crate::vulkan::rhi::HostVulkanTimelineSemaphore, u64)> {
@@ -454,23 +434,22 @@ pub(super) fn the_timelines_signaled(
 
 /// What a test holds a pass list back behind on the GPU, from
 /// [`GpuContext::the_hold_a_pass_list_is_submitted_behind`].
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 pub(super) struct PassListHeldBack(Option<super::BatchHeldBackUntil>);
 /// Nothing holds a pass list back outside the engine's own tests.
-#[cfg(all(not(test), any(target_os = "linux", target_os = "macos")))]
+#[cfg(not(test))]
 pub(super) struct PassListHeldBack(());
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl PassListHeldBack {
     /// The timeline the list waits on, with the value it waits for.
     pub(super) fn wait(&self) -> Option<(&crate::vulkan::rhi::HostVulkanTimelineSemaphore, u64)> {
-        #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+        #[cfg(test)]
         {
             self.0
                 .as_ref()
                 .map(|held_back| (held_back.timeline.as_ref(), held_back.value))
         }
-        #[cfg(not(all(test, any(target_os = "linux", target_os = "macos"))))]
+        #[cfg(not(test))]
         {
             None
         }
@@ -479,7 +458,6 @@ impl PassListHeldBack {
 
 /// What looking for a slot of its kernel's ring for each pass of a batch
 /// found.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) enum SlotsOfTheRingsLookedOver {
     /// A free slot for each raster or compute pass, in its order, `None` for
     /// any other.
@@ -490,7 +468,6 @@ pub(super) enum SlotsOfTheRingsLookedOver {
 }
 
 /// When a pass list was handed to the queue, and what it writes.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) struct PassListSubmitted {
     pub(super) submitting: std::time::Instant,
     /// The surfaces the batch writes, and the completion each signals.

@@ -115,6 +115,7 @@ fn rendered(resolution: &GraphSnapshotWithGraphOnlyNodesResolved) -> GraphRespon
         groups: Vec::new(),
         studio: None,
         function_node_pool: None,
+        function_node_pool_handing_messages_on: None,
     };
     resolution
         .graph_only_nodes_as_drawn

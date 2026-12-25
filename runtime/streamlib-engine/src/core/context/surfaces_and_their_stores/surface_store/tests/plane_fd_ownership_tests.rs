@@ -3,77 +3,24 @@
 
 use super::*;
 use crate::core::rhi::RhiExternalHandle;
-use std::os::fd::{AsRawFd as _, FromRawFd as _};
-
-/// A real fd standing in for one an exporter minted, paired with the
-/// identity that outlives its number being recycled — so "was this
-/// closed?" can be answered without racing a parallel test thread for
-/// the descriptor. A pipe rather than a device file because each pipe
-/// gets its own inode, and holding the write end keeps that inode
-/// alive even after the read end closes.
-struct ExportedPlaneFdUnderTest {
-    plane_fd: std::os::unix::io::RawFd,
-    write_end_fd: std::os::unix::io::RawFd,
-    inode: u64,
-}
-
-fn inode_of(fd: std::os::unix::io::RawFd) -> Option<u64> {
-    let mut file_status = std::mem::MaybeUninit::<libc::stat>::uninit();
-    if unsafe { libc::fstat(fd, file_status.as_mut_ptr()) } != 0 {
-        return None;
-    }
-    Some(unsafe { file_status.assume_init() }.st_ino)
-}
-
-impl ExportedPlaneFdUnderTest {
-    fn mint() -> Self {
-        let mut pipe_ends = [0 as std::os::unix::io::RawFd; 2];
-        assert_eq!(
-            unsafe { libc::pipe2(pipe_ends.as_mut_ptr(), libc::O_CLOEXEC) },
-            0,
-            "could not mint a stand-in plane fd"
-        );
-        let inode = inode_of(pipe_ends[0]).expect("a fresh pipe must stat");
-        Self {
-            plane_fd: pipe_ends[0],
-            write_end_fd: pipe_ends[1],
-            inode,
-        }
-    }
-
-    /// Closed outright, or its number recycled onto something else —
-    /// either way the descriptor is no longer the one we handed over.
-    fn was_closed(&self) -> bool {
-        inode_of(self.plane_fd) != Some(self.inode)
-    }
-}
-
-impl Drop for ExportedPlaneFdUnderTest {
-    fn drop(&mut self) {
-        unsafe {
-            if !self.was_closed() {
-                libc::close(self.plane_fd);
-            }
-            libc::close(self.write_end_fd);
-        }
-    }
-}
+use crate::core::rhi::plane_fd_under_test::PlaneFdUnderTest;
+use std::os::fd::AsRawFd as _;
 
 /// A single-flavor export holds every plane fd open for the send, and
 /// dropping the wire handles is the one close each fd gets.
 #[test]
 fn a_single_flavor_export_owns_every_plane_fd_until_the_send_is_done() {
-    let first_plane = ExportedPlaneFdUnderTest::mint();
-    let second_plane = ExportedPlaneFdUnderTest::mint();
+    let first_plane = PlaneFdUnderTest::mint();
+    let second_plane = PlaneFdUnderTest::mint();
 
     let wire_handles = adopt_exported_planes_into_wire_handles(
         vec![
             RhiExternalHandle::DmaBuf {
-                fd: first_plane.plane_fd,
+                fd: first_plane.handed_over(),
                 size: 4096,
             },
             RhiExternalHandle::DmaBuf {
-                fd: second_plane.plane_fd,
+                fd: second_plane.handed_over(),
                 size: 2048,
             },
         ],
@@ -104,15 +51,15 @@ fn a_single_flavor_export_owns_every_plane_fd_until_the_send_is_done() {
 /// type index the handle stated and the exporting device's UUID in hex. A
 /// DMA-BUF export carries none.
 #[test]
-fn an_opaque_fd_export_states_the_handles_memory_type_index_and_the_exporting_device() {
-    let opaque_fd_plane = ExportedPlaneFdUnderTest::mint();
+fn an_opaque_handle_export_states_the_handles_memory_type_index_and_the_exporting_device() {
+    let opaque_handle_plane = PlaneFdUnderTest::mint();
     let exporting_device_uuid: [u8; 16] = [
         0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee,
         0xff,
     ];
     let wire_handles = adopt_exported_planes_into_wire_handles(
-        vec![RhiExternalHandle::OpaqueFd {
-            fd: opaque_fd_plane.plane_fd,
+        vec![RhiExternalHandle::OpaqueHandle {
+            opaque_handle: opaque_handle_plane.handed_over(),
             size: 4096,
             exporting_allocation_memory_type_index: 0,
         }],
@@ -121,18 +68,18 @@ fn an_opaque_fd_export_states_the_handles_memory_type_index_and_the_exporting_de
     .expect("a single OPAQUE_FD plane is accepted");
     assert_eq!(
         wire_handles.plane_flavor,
-        ExportedPlaneFlavorOnTheWire::OpaqueFd(OpaqueFdExportContract {
+        ExportedPlaneFlavorOnTheWire::OpaqueHandle(OpaqueHandleExportContract {
             vk_memory_type_index: 0,
             exporting_device_uuid: "00112233445566778899aabbccddeeff".to_string(),
         })
     );
     drop(wire_handles);
-    assert!(opaque_fd_plane.was_closed());
+    assert!(opaque_handle_plane.was_closed());
 
-    let dma_buf_plane = ExportedPlaneFdUnderTest::mint();
+    let dma_buf_plane = PlaneFdUnderTest::mint();
     let wire_handles = adopt_exported_planes_into_wire_handles(
         vec![RhiExternalHandle::DmaBuf {
-            fd: dma_buf_plane.plane_fd,
+            fd: dma_buf_plane.handed_over(),
             size: 4096,
         }],
         exporting_device_uuid,
@@ -150,17 +97,17 @@ fn an_opaque_fd_export_states_the_handles_memory_type_index_and_the_exporting_de
 /// which is the teardown crash in #1880.
 #[test]
 fn a_mixed_flavor_export_is_refused_and_closes_every_plane_it_adopted() {
-    let first_plane = ExportedPlaneFdUnderTest::mint();
-    let second_plane = ExportedPlaneFdUnderTest::mint();
+    let first_plane = PlaneFdUnderTest::mint();
+    let second_plane = PlaneFdUnderTest::mint();
 
     let refusal = match adopt_exported_planes_into_wire_handles(
         vec![
             RhiExternalHandle::DmaBuf {
-                fd: first_plane.plane_fd,
+                fd: first_plane.handed_over(),
                 size: 4096,
             },
-            RhiExternalHandle::OpaqueFd {
-                fd: second_plane.plane_fd,
+            RhiExternalHandle::OpaqueHandle {
+                opaque_handle: second_plane.handed_over(),
                 size: 4096,
                 exporting_allocation_memory_type_index: 0,
             },
@@ -190,19 +137,19 @@ fn a_mixed_flavor_export_is_refused_and_closes_every_plane_it_adopted() {
 /// One registration states one memory type index, so OPAQUE_FD planes
 /// exported at two are refused by name, and every plane adopted closes.
 #[test]
-fn opaque_fd_planes_at_different_memory_type_indices_are_refused_and_close_every_plane() {
-    let first_plane = ExportedPlaneFdUnderTest::mint();
-    let second_plane = ExportedPlaneFdUnderTest::mint();
+fn opaque_handle_planes_at_different_memory_type_indices_are_refused_and_close_every_plane() {
+    let first_plane = PlaneFdUnderTest::mint();
+    let second_plane = PlaneFdUnderTest::mint();
 
     let refusal = match adopt_exported_planes_into_wire_handles(
         vec![
-            RhiExternalHandle::OpaqueFd {
-                fd: first_plane.plane_fd,
+            RhiExternalHandle::OpaqueHandle {
+                opaque_handle: first_plane.handed_over(),
                 size: 4096,
                 exporting_allocation_memory_type_index: 0,
             },
-            RhiExternalHandle::OpaqueFd {
-                fd: second_plane.plane_fd,
+            RhiExternalHandle::OpaqueHandle {
+                opaque_handle: second_plane.handed_over(),
                 size: 4096,
                 exporting_allocation_memory_type_index: 3,
             },
@@ -234,10 +181,10 @@ fn a_reply_announcing(produce_done: bool, consume_done: bool) -> serde_json::Val
 
 /// Stand-in fds handed over as the reply's owned fds, in order. The
 /// stand-ins outlive the owned fds so they can say which ones closed.
-fn reply_fds_standing_in_for(stand_ins: &[ExportedPlaneFdUnderTest]) -> Vec<OwnedFd> {
+fn reply_fds_standing_in_for(stand_ins: &[PlaneFdUnderTest]) -> Vec<OwnedFd> {
     stand_ins
         .iter()
-        .map(|stand_in| unsafe { OwnedFd::from_raw_fd(stand_in.plane_fd) })
+        .map(PlaneFdUnderTest::handed_over)
         .collect()
 }
 
@@ -247,7 +194,7 @@ fn raw_fds_of(owned: &[OwnedFd]) -> Vec<std::os::unix::io::RawFd> {
 
 #[test]
 fn a_reply_announcing_no_edges_keeps_every_fd_as_a_plane() {
-    let stand_ins: Vec<_> = (0..3).map(|_| ExportedPlaneFdUnderTest::mint()).collect();
+    let stand_ins: Vec<_> = (0..3).map(|_| PlaneFdUnderTest::mint()).collect();
     let planes = plane_fds_of_reply(
         "lookup",
         &a_reply_announcing(false, false),
@@ -271,7 +218,7 @@ fn each_announced_edge_is_peeled_off_the_end_and_closed() {
     for (produce_done, consume_done) in [(true, false), (false, true), (true, true)] {
         let edge_count = usize::from(produce_done) + usize::from(consume_done);
         let stand_ins: Vec<_> = (0..2 + edge_count)
-            .map(|_| ExportedPlaneFdUnderTest::mint())
+            .map(|_| PlaneFdUnderTest::mint())
             .collect();
         let planes = plane_fds_of_reply(
             "lookup",
@@ -298,7 +245,7 @@ fn each_announced_edge_is_peeled_off_the_end_and_closed() {
 
 #[test]
 fn a_reply_shorter_than_its_flags_promise_is_refused_and_closes_what_it_carried() {
-    let stand_ins: Vec<_> = (0..2).map(|_| ExportedPlaneFdUnderTest::mint()).collect();
+    let stand_ins: Vec<_> = (0..2).map(|_| PlaneFdUnderTest::mint()).collect();
     let refusal = plane_fds_of_reply(
         "lookup",
         &a_reply_announcing(true, true),

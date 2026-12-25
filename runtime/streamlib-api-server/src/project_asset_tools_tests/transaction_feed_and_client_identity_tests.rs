@@ -138,7 +138,7 @@ async fn an_authorless_edit_over_mcp_and_mcp_stdio_is_recorded_under_the_request
             claude_code_client_config
                 .clone()
                 .serve_with_lifecycle(
-                    mcp_transport_to(&served.served),
+                    mcp_transport_to(&served.served).await,
                     discover_the_latest_revision(),
                 )
                 .await

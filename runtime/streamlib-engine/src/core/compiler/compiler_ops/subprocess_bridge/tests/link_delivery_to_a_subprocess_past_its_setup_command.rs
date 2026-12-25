@@ -11,11 +11,11 @@ use crate::core::test_support::CapturedTracingEvents;
 
 struct LinkDeliveryWithTheSubprocessEndInHand {
     delivery: SubprocessBridgeLinkDelivery,
-    subprocess_end_reader: BufReader<UnixStream>,
+    subprocess_end_reader: BufReader<HelperProcessStream>,
 }
 
 fn link_delivery_with_the_subprocess_end_in_hand() -> LinkDeliveryWithTheSubprocessEndInHand {
-    let (parent_end, subprocess_end) = UnixStream::pair().expect("socketpair");
+    let (parent_end, subprocess_end) = HelperProcessStream::pair().expect("socketpair");
     subprocess_end
         .set_read_timeout(Some(Duration::from_millis(200)))
         .expect("a read timeout on the subprocess end");

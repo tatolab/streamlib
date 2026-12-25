@@ -102,7 +102,7 @@ impl GpuContext {
         recorder: &mut RhiCommandRecorder,
     ) -> Result<Option<TextureLayoutSettledByThisCopy>> {
         let staging_buffer = match &staging.staging_memory {
-            SurfaceExportStagingMemory::OpaqueFdBuffer(staging_buffer) => staging_buffer,
+            SurfaceExportStagingMemory::OpaqueHandleBuffer(staging_buffer) => staging_buffer,
             SurfaceExportStagingMemory::DisplayImportableImage(staging_image) => {
                 Self::record_display_importable_refill(
                     staging,

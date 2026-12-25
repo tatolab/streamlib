@@ -36,7 +36,9 @@ impl ProjectRepository {
                 applied_before,
             ));
         }
-        let script_path = ProjectRelativeFilePath::parse(&format!("{NODE_UI_DIRECTORY}/{script}"))?;
+        let script_path = ProjectRelativeFilePath::parse_for_a_new_file(&format!(
+            "{NODE_UI_DIRECTORY}/{script}"
+        ))?;
         let manifest_path = ProjectRelativeFilePath::parse(&format!(
             "{NODE_UI_DIRECTORY}/{NODE_UI_MANIFEST_FILE_NAME}"
         ))?;

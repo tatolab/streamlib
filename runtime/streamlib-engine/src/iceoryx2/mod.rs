@@ -18,6 +18,9 @@ pub(crate) mod iceoryx2_domain_for_this_test_process;
 mod input;
 mod input_port_borrow_quota;
 mod input_port_message_payload;
+mod listener_waited_descriptor;
+#[cfg(test)]
+pub(crate) use listener_waited_descriptor::ListenerAThreadCanWaitOn;
 mod loss_counters;
 mod mailbox;
 mod message_group_loss_recovery_gate;

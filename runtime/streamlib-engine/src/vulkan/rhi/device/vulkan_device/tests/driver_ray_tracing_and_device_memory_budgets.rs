@@ -197,13 +197,13 @@ fn every_vma_frame_constructors_refusal_names_the_heap_its_allocation_lands_on()
     let render_target_modifiers = device
         .drm_modifier_table()
         .rt_modifiers(fourcc::DRM_FORMAT_ARGB8888);
-    let host_cached_opaque_fd_buffer_site = if device
-        .opaque_fd_buffer_pool_host_cached_pinned_to_one_memory_type()
+    let host_cached_opaque_handle_buffer_site = if device
+        .opaque_handle_buffer_pool_host_cached_pinned_to_one_memory_type()
         .is_some()
     {
-        "HostVulkanBuffer::new_opaque_fd_export_host_cached"
+        "HostVulkanBuffer::new_exported_as_an_opaque_handle_host_cached"
     } else {
-        "HostVulkanBuffer::new_opaque_fd_export"
+        "HostVulkanBuffer::new_exported_as_an_opaque_handle"
     };
     const DMA_BUF_RENDER_TARGET_FRAME_SITE: &str = "HostVulkanTexture::new_render_target_dma_buf";
     let frame_constructors_by_site: Vec<(&str, MemoryTypeOfOneFreshFrameAllocation<'_>)> = vec![
@@ -233,10 +233,13 @@ fn every_vma_frame_constructors_refusal_names_the_heap_its_allocation_lands_on()
             }),
         ),
         (
-            "HostVulkanTexture::new_opaque_fd_export",
+            "HostVulkanTexture::new_exported_as_an_opaque_handle",
             Box::new(|| {
-                HostVulkanTexture::new_opaque_fd_export(&device, &cuda_mappable_frame_descriptor)
-                    .map(memory_type_of_the_texture)
+                HostVulkanTexture::new_exported_as_an_opaque_handle(
+                    &device,
+                    &cuda_mappable_frame_descriptor,
+                )
+                .map(memory_type_of_the_texture)
             }),
         ),
         (
@@ -256,24 +259,30 @@ fn every_vma_frame_constructors_refusal_names_the_heap_its_allocation_lands_on()
             }),
         ),
         (
-            "HostVulkanBuffer::new_opaque_fd_export",
+            "HostVulkanBuffer::new_exported_as_an_opaque_handle",
             Box::new(|| {
-                HostVulkanBuffer::new_opaque_fd_export(&device, frame_byte_len)
+                HostVulkanBuffer::new_exported_as_an_opaque_handle(&device, frame_byte_len)
                     .map(memory_type_of_the_buffer)
             }),
         ),
         (
-            host_cached_opaque_fd_buffer_site,
+            host_cached_opaque_handle_buffer_site,
             Box::new(|| {
-                HostVulkanBuffer::new_opaque_fd_export_host_cached(&device, frame_byte_len)
-                    .map(memory_type_of_the_buffer)
+                HostVulkanBuffer::new_exported_as_an_opaque_handle_host_cached(
+                    &device,
+                    frame_byte_len,
+                )
+                .map(memory_type_of_the_buffer)
             }),
         ),
         (
-            "HostVulkanBuffer::new_opaque_fd_export_device_local",
+            "HostVulkanBuffer::new_exported_as_an_opaque_handle_device_local",
             Box::new(|| {
-                HostVulkanBuffer::new_opaque_fd_export_device_local(&device, frame_byte_len)
-                    .map(memory_type_of_the_buffer)
+                HostVulkanBuffer::new_exported_as_an_opaque_handle_device_local(
+                    &device,
+                    frame_byte_len,
+                )
+                .map(memory_type_of_the_buffer)
             }),
         ),
     ];

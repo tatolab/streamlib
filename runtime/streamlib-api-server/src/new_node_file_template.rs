@@ -1,38 +1,68 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A new node file's starting content, rendered from the template the SDK carries beside the
-//! new project scaffold.
+//! A new node file's starting content, rendered from one of the templates the SDK carries beside
+//! the new project scaffold.
 
-/// The node file template, a node written as one function in the current `tatolab.sdk` idiom.
-const NEW_NODE_FILE_TEMPLATE: &str =
-    include_str!("../../../sdk/tatolab-sdk/node_file_template/new_node.py");
+use streamlib_control_contract::NewNodeFileStartingPoint;
 
-/// The template's function statement, its node renamed on render after the file's name.
-const NEW_NODE_FILE_TEMPLATE_FUNCTION_STATEMENT: &str = "def NewNode[Frame: Texture](";
+/// One of the SDK's node file templates.
+struct NewNodeFileTemplate {
+    /// The template file's content.
+    source: &'static str,
+    /// The node it declares, each place of the name renamed on render after the file.
+    node_name: &'static str,
+    /// The other names the file holds at its top level or binds for the node, in the order it
+    /// first names them, which the node cannot take.
+    names_the_node_cannot_take: &'static [&'static str],
+}
 
-/// The template's type parameter, which the node cannot be named either.
-const NEW_NODE_FILE_TEMPLATE_TYPE_PARAMETER: &str = "Frame";
+/// A node written as one Python function in the current `tatolab.sdk` idiom.
+const PYTHON_NODE_TEMPLATE: NewNodeFileTemplate = NewNodeFileTemplate {
+    source: include_str!("../../../sdk/tatolab-sdk/node_file_template/new_node.py"),
+    node_name: "NewNode",
+    names_the_node_cannot_take: &[
+        "Annotated",
+        "Callable",
+        "Description",
+        "Input",
+        "InputPin",
+        "NumberRange",
+        "OutputPin",
+        "RuntimeContextLimitedAccess",
+        "StreamDelivery",
+        "Texture",
+        "node",
+        "Frame",
+    ],
+};
 
-/// The repository's license header the template carries, which a person's file never does.
+/// A picture effect: a shader node of one picture and one setting.
+const PICTURE_EFFECT_TEMPLATE: NewNodeFileTemplate = NewNodeFileTemplate {
+    source: include_str!("../../../sdk/tatolab-sdk/node_file_template/new_picture_effect.py"),
+    node_name: "NewPictureEffect",
+    names_the_node_cannot_take: &[
+        "Annotated",
+        "Description",
+        "NumberRange",
+        "Texture",
+        "node",
+        "ImageInput",
+    ],
+};
+
+impl NewNodeFileTemplate {
+    fn of(starting_point: NewNodeFileStartingPoint) -> &'static Self {
+        match starting_point {
+            NewNodeFileStartingPoint::PythonNode => &PYTHON_NODE_TEMPLATE,
+            NewNodeFileStartingPoint::PictureEffect => &PICTURE_EFFECT_TEMPLATE,
+        }
+    }
+}
+
+/// The repository's license header the templates carry, which a person's file never does.
 const NEW_NODE_FILE_TEMPLATE_LICENSE_HEADER: &str =
     "# Copyright (c) 2025 Tatolab LLC\n# SPDX-License-Identifier: GPL-3.0-only\n\n";
-
-/// The names the template imports, in the order it imports them, which the node
-/// cannot take.
-const NAMES_THE_NEW_NODE_FILE_TEMPLATE_IMPORTS: &[&str] = &[
-    "Annotated",
-    "Callable",
-    "Description",
-    "Input",
-    "InputPin",
-    "NumberRange",
-    "OutputPin",
-    "RuntimeContextLimitedAccess",
-    "StreamDelivery",
-    "Texture",
-    "node",
-];
 
 const PYTHON_SOURCE_FILE_SUFFIX: &str = ".py";
 
@@ -77,11 +107,12 @@ fn node_name_for_a_module_named(module_file_stem: &str) -> String {
         .collect()
 }
 
-/// The template rendered for a new Python file at `path_in_project`, its node function named
-/// after the file: `nodes/edge_glow.py` declares `nodes.edge_glow:EdgeGlow`. Refused, with why,
+/// The template of `starting_point` rendered for a new Python file at `path_in_project`, its node
+/// named after the file: `nodes/edge_glow.py` declares `nodes.edge_glow:EdgeGlow`. Refused, with why,
 /// for a path that is not an importable Python module whose name gives a node name.
 pub(crate) fn render_the_new_node_file_template_for(
     path_in_project: &str,
+    starting_point: NewNodeFileStartingPoint,
 ) -> Result<NewNodeFileRenderedFromTheTemplate, String> {
     let module_path = path_in_project
         .strip_suffix(PYTHON_SOURCE_FILE_SUFFIX)
@@ -103,22 +134,22 @@ pub(crate) fn render_the_new_node_file_template_for(
         ));
     }
     let node_name = node_name_for_a_module_named(module_file_stem);
+    let template = NewNodeFileTemplate::of(starting_point);
     if !is_a_python_identifier(&node_name)
-        || NAMES_THE_NEW_NODE_FILE_TEMPLATE_IMPORTS.contains(&node_name.as_str())
-        || node_name == NEW_NODE_FILE_TEMPLATE_TYPE_PARAMETER
+        || template
+            .names_the_node_cannot_take
+            .contains(&node_name.as_str())
     {
         return Err(format!(
             "`{path_in_project}` would name its node `{node_name}`, which the file cannot \
              declare; choose another file name"
         ));
     }
-    let content = NEW_NODE_FILE_TEMPLATE
+    let content = template
+        .source
         .strip_prefix(NEW_NODE_FILE_TEMPLATE_LICENSE_HEADER)
-        .unwrap_or(NEW_NODE_FILE_TEMPLATE)
-        .replace(
-            NEW_NODE_FILE_TEMPLATE_FUNCTION_STATEMENT,
-            &format!("def {node_name}[{NEW_NODE_FILE_TEMPLATE_TYPE_PARAMETER}: Texture]("),
-        );
+        .unwrap_or(template.source)
+        .replace(template.node_name, &node_name);
     Ok(NewNodeFileRenderedFromTheTemplate {
         node_type: format!("{}:{node_name}", module_path_segments.join(".")),
         content,
@@ -129,39 +160,84 @@ pub(crate) fn render_the_new_node_file_template_for(
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_template_carries_the_header_and_the_function_statement_its_render_replaces() {
-        assert!(NEW_NODE_FILE_TEMPLATE.starts_with(NEW_NODE_FILE_TEMPLATE_LICENSE_HEADER));
-        assert_eq!(
-            NEW_NODE_FILE_TEMPLATE
-                .matches(NEW_NODE_FILE_TEMPLATE_FUNCTION_STATEMENT)
-                .count(),
-            1
-        );
+    const EVERY_TEMPLATE: [&NewNodeFileTemplate; 2] =
+        [&PYTHON_NODE_TEMPLATE, &PICTURE_EFFECT_TEMPLATE];
+
+    fn rendered(path_in_project: &str) -> NewNodeFileRenderedFromTheTemplate {
+        render_the_new_node_file_template_for(path_in_project, NewNodeFileStartingPoint::PythonNode)
+            .unwrap()
     }
 
     #[test]
-    fn the_template_imports_exactly_the_names_its_node_cannot_take() {
-        let (imports, _) = NEW_NODE_FILE_TEMPLATE
-            .strip_prefix(NEW_NODE_FILE_TEMPLATE_LICENSE_HEADER)
-            .and_then(|template| template.split_once("\n\n\n"))
-            .expect("the template's imports are one block after its license header");
-        let imported: Vec<&str> = imports
-            .lines()
-            .flat_map(|line| {
-                line.split_once(" import ")
-                    .map_or(line, |(_, names)| names)
-                    .split(',')
-            })
-            .map(|name| name.trim().trim_matches(['(', ')']))
-            .filter(|name| !name.is_empty())
-            .collect();
-        assert_eq!(imported, NAMES_THE_NEW_NODE_FILE_TEMPLATE_IMPORTS);
+    fn each_template_carries_the_header_and_declares_the_node_its_render_renames() {
+        for template in EVERY_TEMPLATE {
+            assert!(
+                template
+                    .source
+                    .starts_with(NEW_NODE_FILE_TEMPLATE_LICENSE_HEADER)
+            );
+            assert_eq!(
+                template
+                    .source
+                    .matches(&format!("\ndef {}", template.node_name))
+                    .count(),
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn each_template_imports_only_names_its_node_cannot_take() {
+        for template in EVERY_TEMPLATE {
+            let (imports, _) = template
+                .source
+                .strip_prefix(NEW_NODE_FILE_TEMPLATE_LICENSE_HEADER)
+                .and_then(|source| source.split_once("\n\n\n"))
+                .expect("the template's imports are one block after its license header");
+            let imported: Vec<&str> = imports
+                .lines()
+                .flat_map(|line| {
+                    line.split_once(" import ")
+                        .map_or(line, |(_, names)| names)
+                        .split(',')
+                })
+                .map(|name| name.trim().trim_matches(['(', ')']))
+                .filter(|name| !name.is_empty())
+                .collect();
+            assert!(!imported.is_empty());
+            for name in imported {
+                assert!(
+                    template.names_the_node_cannot_take.contains(&name),
+                    "{} imports {name}",
+                    template.node_name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_effect_is_a_shader_whose_function_is_named_after_the_file_too() {
+        let effect = render_the_new_node_file_template_for(
+            "nodes/edge_glow.py",
+            NewNodeFileStartingPoint::PictureEffect,
+        )
+        .unwrap();
+
+        assert_eq!(effect.node_type, "nodes.edge_glow:EdgeGlow");
+        assert!(effect.content.contains("\n@node.shader(\n"));
+        assert!(
+            effect
+                .content
+                .contains("\nfloat4 EdgeGlow(ImageInput image, float amount)\n")
+        );
+        assert!(effect.content.contains("\ndef EdgeGlow(\n"));
+        assert!(!effect.content.contains("NewPictureEffect"));
+        assert!(!effect.content.contains("SPDX-License-Identifier"));
     }
 
     #[test]
     fn a_node_file_is_rendered_with_its_node_named_after_the_file_and_no_license_header() {
-        let rendered = render_the_new_node_file_template_for("nodes/edge_glow.py").unwrap();
+        let rendered = rendered("nodes/edge_glow.py");
 
         assert_eq!(rendered.node_type, "nodes.edge_glow:EdgeGlow");
         assert!(rendered.content.contains("def EdgeGlow[Frame: Texture](\n"));
@@ -176,12 +252,7 @@ mod tests {
 
     #[test]
     fn a_file_at_the_project_root_is_its_own_module() {
-        assert_eq!(
-            render_the_new_node_file_template_for("invert.py")
-                .unwrap()
-                .node_type,
-            "invert:Invert"
-        );
+        assert_eq!(rendered("invert.py").node_type, "invert:Invert");
     }
 
     #[test]
@@ -200,7 +271,11 @@ mod tests {
             "nodes/___.py",
         ] {
             assert!(
-                render_the_new_node_file_template_for(refused_path).is_err(),
+                render_the_new_node_file_template_for(
+                    refused_path,
+                    NewNodeFileStartingPoint::PythonNode
+                )
+                .is_err(),
                 "{refused_path} was rendered"
             );
         }

@@ -3,11 +3,13 @@
 
 #[cfg(target_os = "macos")]
 pub use crate::apple::media_clock::MediaClock;
+#[cfg(windows)]
+pub use crate::windows::media_clock::MediaClock;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub struct MediaClock;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 impl MediaClock {
     /// Current machine monotonic time, in the kernel's `CLOCK_MONOTONIC` domain.
     #[inline]
@@ -26,7 +28,7 @@ impl MediaClock {
 
 /// The kernel's own `CLOCK_MONOTONIC`, read without going through [`MediaClock`]
 /// so a domain assertion cannot pass by agreeing with the clock it is checking.
-#[cfg(all(test, not(target_os = "macos")))]
+#[cfg(all(test, unix, not(target_os = "macos")))]
 pub(crate) fn clock_gettime_monotonic_ns() -> i64 {
     let mut timespec = libc::timespec {
         tv_sec: 0,
@@ -37,7 +39,7 @@ pub(crate) fn clock_gettime_monotonic_ns() -> i64 {
     std::time::Duration::new(timespec.tv_sec as u64, timespec.tv_nsec as u32).as_nanos() as i64
 }
 
-#[cfg(all(test, not(target_os = "macos")))]
+#[cfg(all(test, unix, not(target_os = "macos")))]
 mod tests {
     use super::{MediaClock, clock_gettime_monotonic_ns};
 

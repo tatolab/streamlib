@@ -311,7 +311,7 @@ impl HelperCheckedOutPixelSurface {
             format_wire_name: self.format.wire_name(),
             vk_image_creation_recipe: None,
             // DEDICATED_MEMORY by construction for the flavor
-            // (`HostVulkanBuffer::new_opaque_fd_export`).
+            // (`HostVulkanBuffer::new_exported_as_an_opaque_handle`).
             dedicated_allocation: true,
             export_contract: *export_contract,
         })
@@ -637,7 +637,7 @@ impl HelperProcessGpuExchangeClient {
                     },
                 )
             }
-            CheckedOutPixelBufferMemory::OpaqueFd {
+            CheckedOutPixelBufferMemory::OpaqueHandle {
                 memory_fd: opaque_memory_fd,
                 vk_memory_type_index: stated_memory_type_index,
                 exporting_device_uuid,
@@ -651,7 +651,7 @@ impl HelperProcessGpuExchangeClient {
                     format_args!("opaque_fd pixel buffer {surface_id:?}'s"),
                 )?;
                 let consumer_buffer =
-                    ConsumerVulkanBuffer::from_opaque_fd_at_stated_memory_type_index(
+                    ConsumerVulkanBuffer::from_opaque_handle_at_stated_memory_type_index(
                         &vulkan_device,
                         duplicated_for_import,
                         plane0_size,

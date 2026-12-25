@@ -139,15 +139,22 @@ impl VulkanVideoEncoder {
         encoded_video: &dyn EncodedVideoOutputPort,
         collected: EncodedFramesCollected,
     ) -> Result<(), VideoFrameNotEncoded> {
-        if self.answers.frames_in_flight == 0 {
+        if !self.has_frames_on_the_gpu() {
             return Ok(());
         }
         let request = VideoCodecHostRequest::CollectEncodedFrames { collected };
+        // None are left to collect once the host fails to answer; an answer states how many are.
+        self.answers.frames_in_flight = 0;
         let (reply, _) = self.session.ask(&request, 0)?;
         let answer = reply.into_the_encode()?;
         self.answers
             .publish_what_the_host_answered(answer, encoded_video);
         Ok(())
+    }
+
+    /// Whether the video codec host last said it has frames on its GPU.
+    pub fn has_frames_on_the_gpu(&self) -> bool {
+        self.answers.frames_in_flight > 0
     }
 }
 

@@ -13,7 +13,7 @@ use crate::vulkan::rhi::device::drm_modifier_probe;
 
 use super::HostVulkanDevice;
 use super::export_memory_pools::{
-    MappedOpaqueFdBufferHostAccessPattern, VmaExportPoolPinnedToOneMemoryType,
+    MappedOpaqueHandleBufferHostAccessPattern, VmaExportPoolPinnedToOneMemoryType,
 };
 
 /// Internal anti-decay sentinel for an export-capable VMA pool.
@@ -266,14 +266,14 @@ impl HostVulkanDevice {
             }
         }
 
-        if let Some(pinned_pool) = device.opaque_fd_buffer_pool_pinned_to_one_memory_type() {
+        if let Some(pinned_pool) = device.opaque_handle_buffer_pool_pinned_to_one_memory_type() {
             sentinels.push(make_export_pool_buffer_sentinel(
                 device,
                 pinned_pool,
-                "opaque_fd_host_visible",
+                "opaque_handle_host_visible",
                 vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD,
                 vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT,
-                MappedOpaqueFdBufferHostAccessPattern::SequentialWrite
+                MappedOpaqueHandleBufferHostAccessPattern::SequentialWrite
                     .vma_allocation_create_flags(),
             )?);
         }
@@ -281,25 +281,25 @@ impl HostVulkanDevice {
         // Its memory type differs from the write-combined pool's wherever the
         // device has a cached exportable type, so it is anchored separately.
         if let Some(pinned_pool) =
-            device.opaque_fd_buffer_pool_host_cached_pinned_to_one_memory_type()
+            device.opaque_handle_buffer_pool_host_cached_pinned_to_one_memory_type()
         {
             sentinels.push(make_export_pool_buffer_sentinel(
                 device,
                 pinned_pool,
-                "opaque_fd_host_cached",
+                "opaque_handle_host_cached",
                 vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD,
                 vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT,
-                MappedOpaqueFdBufferHostAccessPattern::Random.vma_allocation_create_flags(),
+                MappedOpaqueHandleBufferHostAccessPattern::Random.vma_allocation_create_flags(),
             )?);
         }
 
         if let Some(pinned_pool) =
-            device.opaque_fd_buffer_pool_device_local_pinned_to_one_memory_type()
+            device.opaque_handle_buffer_pool_device_local_pinned_to_one_memory_type()
         {
             sentinels.push(make_export_pool_buffer_sentinel(
                 device,
                 pinned_pool,
-                "opaque_fd_device_local",
+                "opaque_handle_device_local",
                 vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD,
                 vk::MemoryPropertyFlags::DEVICE_LOCAL,
                 vma::AllocationCreateFlags::empty(),
@@ -310,11 +310,11 @@ impl HostVulkanDevice {
         // the sentinel's memory-type bits match theirs. No in-tree consumer
         // allocates OPAQUE_FD images after a swapchain yet, so this anchor is
         // extrapolated from the buffer evidence rather than reproduced.
-        if let Some(pinned_pool) = device.opaque_fd_image_pool_pinned_to_one_memory_type() {
+        if let Some(pinned_pool) = device.opaque_handle_image_pool_pinned_to_one_memory_type() {
             sentinels.push(make_export_pool_image_sentinel(
                 device,
                 pinned_pool,
-                "opaque_fd_image",
+                "opaque_handle_image",
                 vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD,
                 vk::Format::R8G8B8A8_UNORM,
                 ExportPoolSentinelImageTiling::Optimal,

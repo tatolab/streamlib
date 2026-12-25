@@ -18,17 +18,25 @@ pub const BINARY_DIRECTORY_RELATIVE_TO_THE_RUNTIME_UNIT_ROOT: &str = "bin";
 
 /// The uv the runtime makes every project's `.venv` with, in the runtime
 /// unit's `bin/` and the app bundle's `Contents/MacOS` beside `tatolabd`.
-pub const RUNTIME_UNIT_UV_EXECUTABLE_FILE_NAME: &str = "uv";
+pub const RUNTIME_UNIT_UV_EXECUTABLE_FILE_NAME: &str = if cfg!(windows) { "uv.exe" } else { "uv" };
 
 /// The TypeScript compiler a project's views and controls are checked with,
 /// relative to the directory `tatolabd` sits in. It reads its library files
 /// from the directory its own real path sits in, so they travel with it there.
-pub const RUNTIME_UNIT_TYPESCRIPT_COMPILER_RELATIVE_TO_THE_BINARY_DIRECTORY: &str =
-    "typescript/tsc";
+pub const RUNTIME_UNIT_TYPESCRIPT_COMPILER_RELATIVE_TO_THE_BINARY_DIRECTORY: &str = if cfg!(windows)
+{
+    "typescript/tsc.exe"
+} else {
+    "typescript/tsc"
+};
 
 /// The linter a project's views and controls are checked with, beside
 /// `tatolabd`.
-pub const RUNTIME_UNIT_LINTER_EXECUTABLE_FILE_NAME: &str = "oxlint";
+pub const RUNTIME_UNIT_LINTER_EXECUTABLE_FILE_NAME: &str = if cfg!(windows) {
+    "oxlint.exe"
+} else {
+    "oxlint"
+};
 
 /// The lend directory, relative to the runtime unit's root.
 pub const LEND_DIRECTORY_RELATIVE_TO_THE_RUNTIME_UNIT_ROOT: &str = "lib/tatolab/lend";
@@ -38,14 +46,22 @@ pub const LEND_DIRECTORY_RELATIVE_TO_THE_RUNTIME_UNIT_ROOT: &str = "lib/tatolab/
 pub const BROWSER_HOST_DIRECTORY_NAME: &str = "browser-host";
 
 /// The browser host's executable, in its directory.
-pub const BROWSER_HOST_EXECUTABLE_FILE_NAME: &str = "tatolab-browser-host";
+pub const BROWSER_HOST_EXECUTABLE_FILE_NAME: &str = if cfg!(windows) {
+    "tatolab-browser-host.exe"
+} else {
+    "tatolab-browser-host"
+};
 
 /// The name a node leases the browser host by, as `tatolab-browser` spells it.
 pub const BROWSER_HOST_SHARED_NATIVE_SERVICE_NAME: &str = "browser-host";
 
 /// The video codec host's executable, in the runtime unit's `bin/` beside
 /// `tatolabd`.
-pub const VIDEO_CODEC_HOST_EXECUTABLE_FILE_NAME: &str = "tatolab-video-codec-host";
+pub const VIDEO_CODEC_HOST_EXECUTABLE_FILE_NAME: &str = if cfg!(windows) {
+    "tatolab-video-codec-host.exe"
+} else {
+    "tatolab-video-codec-host"
+};
 
 /// The name a video encoder or decoder node leases the video codec host by.
 pub const VIDEO_CODEC_HOST_SHARED_NATIVE_SERVICE_NAME: &str = "video-codec-host";
@@ -84,7 +100,20 @@ mod bundled_vulkan_driver_file_names_on_this_platform {
     pub const BUNDLED_ICD_MANIFEST_FILE_NAME: &str = "lvp_icd.x86_64.json";
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(windows)]
+mod bundled_vulkan_driver_file_names_on_this_platform {
+    /// The Vulkan loader's file name: the bare name Windows searches for, and
+    /// the loader the bundled Vulkan driver directory carries.
+    pub const VERSIONED_VULKAN_LOADER_LIBRARY_FILE_NAME: &str = "vulkan-1.dll";
+
+    /// Mesa's lavapipe, the driver the bundled Vulkan driver directory carries.
+    pub const BUNDLED_VULKAN_DRIVER_LIBRARY_FILE_NAME: &str = "vulkan_lvp.dll";
+
+    /// The ICD manifest naming lavapipe to the Vulkan loader, as Mesa names it
+    /// on x86_64.
+    pub const BUNDLED_ICD_MANIFEST_FILE_NAME: &str = "lvp_icd.x86_64.json";
+}
+
 pub use bundled_vulkan_driver_file_names_on_this_platform::{
     BUNDLED_ICD_MANIFEST_FILE_NAME, BUNDLED_VULKAN_DRIVER_LIBRARY_FILE_NAME,
     VERSIONED_VULKAN_LOADER_LIBRARY_FILE_NAME,
@@ -93,7 +122,6 @@ pub use bundled_vulkan_driver_file_names_on_this_platform::{
 /// Every file `scripts/stage_macos_bundled_vulkan_driver.sh` or
 /// `scripts/stage_linux_bundled_vulkan_driver.sh` writes into the bundled
 /// Vulkan driver directory.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub const BUNDLED_VULKAN_DRIVER_FILE_NAMES: [&str; 3] = [
     VERSIONED_VULKAN_LOADER_LIBRARY_FILE_NAME,
     BUNDLED_VULKAN_DRIVER_LIBRARY_FILE_NAME,
@@ -108,14 +136,12 @@ pub const BUNDLED_SLANG_COMPILER_DIRECTORY_NAME: &str = "_slang_compiler";
 pub const BUNDLED_SLANG_COMPILER_VERSION: &str =
     streamlib_slang_shader_compiler::SLANG_COMPILER_RELEASE;
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub use streamlib_slang_shader_compiler::{
     SLANG_COMPILER_LIBRARY_FILE_NAME, SLANG_SPIRV_OPTIMIZER_LIBRARY_FILE_NAME,
 };
 
 /// Every file `scripts/stage_slang_compiler_libraries.sh` writes into the
 /// bundled Slang compiler directory.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub const BUNDLED_SLANG_COMPILER_FILE_NAMES: [&str; 2] = [
     SLANG_COMPILER_LIBRARY_FILE_NAME,
     SLANG_SPIRV_OPTIMIZER_LIBRARY_FILE_NAME,
@@ -417,7 +443,6 @@ mod tests {
         );
     }
 
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn the_bundled_optimizer_file_name_names_the_bundled_slang_version() {
         assert!(

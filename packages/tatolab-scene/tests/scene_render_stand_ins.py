@@ -96,10 +96,12 @@ class StorageBufferStandIn:
 class RecordingOutputPin:
     def __init__(self) -> None:
         self.writes: "list[Any]" = []
+        self.stamps: "list[int | None]" = []
 
     def write(self, value: Any, timestamp_ns: "int | None" = None, **keywords: Any) -> None:
-        del timestamp_ns, keywords
+        del keywords
         self.writes.append(value)
+        self.stamps.append(timestamp_ns)
 
 
 class TextureStandIn:
@@ -505,6 +507,7 @@ class ContextStandIn:
         self.not_ready: "list[str]" = []
         self.ready_reports = 0
         self.time = 0
+        self.tick: Any = None
         self.contents_reports: "list[Any]" = []
         self.timings: "list[tuple[str, float]]" = []
         # A Scene Render's `scene_linear` picture, as each frame writes it.

@@ -20,7 +20,7 @@ pub(super) const A_TEST_READBACK_WAITS_AT_MOST_NS: u64 = 30_000_000_000;
 /// texel, tightly packed. The texture goes back to the layout its registration
 /// names, which must be a layout an image can be moved into (not `UNDEFINED`),
 /// so whatever uses it next finds it where the registration says.
-pub(super) fn bytes_of_a_registered_texture(
+pub(crate) fn bytes_of_a_registered_texture(
     gpu: &GpuContext,
     surface_id: &str,
     bytes_per_texel: u32,

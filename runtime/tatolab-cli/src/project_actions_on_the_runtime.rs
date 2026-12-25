@@ -10,6 +10,7 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use serde::de::DeserializeOwned;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
@@ -300,7 +301,7 @@ fn rendered_project_action_queued_lines(
     project_action_kind: &str,
     caller_working_directory: &Path,
 ) -> String {
-    let resolved_caller_working_directory = std::fs::canonicalize(caller_working_directory)
+    let resolved_caller_working_directory = resolve_every_link_in(caller_working_directory)
         .unwrap_or_else(|_| caller_working_directory.to_path_buf());
     let project_directory = &project_action_queued.project_directory;
     let mut follow_it = "  follow it: tatolab logs -f".to_owned();
@@ -404,8 +405,7 @@ pub(crate) fn the_project_directory_a_verb_names(
 ) -> Result<PathBuf, TatolabCommandFailure> {
     let project_directory =
         caller_working_directory.join(requested_project_directory.unwrap_or(Path::new("")));
-    project_directory
-        .canonicalize()
+    resolve_every_link_in(&project_directory)
         .ok()
         .filter(|canonical_project_directory| canonical_project_directory.is_dir())
         .ok_or_else(|| {
@@ -656,7 +656,7 @@ mod tests {
         assert_eq!(
             serde_json::Value::Object(project_load_request.project_tool_arguments()),
             json!({
-                "project_directory": project_directory.canonicalize().unwrap().to_str().unwrap()
+                "project_directory": resolve_every_link_in(project_directory).unwrap().to_str().unwrap()
             })
         );
         assert_eq!(

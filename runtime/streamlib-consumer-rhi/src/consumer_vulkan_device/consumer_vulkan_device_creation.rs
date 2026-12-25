@@ -300,7 +300,7 @@ impl ConsumerVulkanDevice {
             unsafe { instance.get_physical_device_memory_properties(physical_device) };
 
         tracing::info!(
-            "ConsumerVulkanDevice initialized on the device the runtime named: {} (uuid={}, software={}, queue family {}, {} memory types, acquire_unmodified={}, dma_buf_import={}, drm_format_modifier_import={}, semaphore_fd_import={})",
+            "ConsumerVulkanDevice initialized on the device the runtime named: {} (uuid={}, software={}, queue family {}, {} memory types, acquire_unmodified={}, dma_buf_import={}, drm_format_modifier_import={}, opaque_semaphore_import={})",
             device_name,
             crate::lowercase_hex_of_vulkan_device_uuid(physical_device_uuid),
             device_is_software,
@@ -309,7 +309,10 @@ impl ConsumerVulkanDevice {
             has_acquire_unmodified,
             device_extension_is_enabled(&device, vk::EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION),
             device_extension_is_enabled(&device, vk::EXT_IMAGE_DRM_FORMAT_MODIFIER_EXTENSION),
-            device_extension_is_enabled(&device, vk::KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION),
+            device_extension_is_enabled(
+                &device,
+                crate::opaque_handle::OPAQUE_HANDLE_SEMAPHORE_EXTENSION
+            ),
         );
 
         Ok(Self {

@@ -123,6 +123,7 @@ from tatolab.sdk._function_node_declaration import (
 
 from tatolab.runtime._engine import (
     engine_build_id_compiled_into_this_extension,
+    keep_this_helper_process_at_its_full_rate,
     open_node_link_data_access_for_helper_process,
 )
 from tatolab.runtime._function_node_run_as_a_standalone_node import (
@@ -199,7 +200,8 @@ def _end_the_run_out_of_project_without_finalizing_the_interpreter(exit_status: 
 def _end_the_run_out_of_stream_once_its_parent_closes_stdin() -> None:
     """End the describe or cast and its process group when the stdin pipe its
     parent holds open reaches end-of-file: the parent is gone, and on macOS
-    nothing else ends a run whose module blocks at import.
+    nothing else ends a run whose module blocks at import. On Windows the
+    parent's job ends what this run started.
 
     Armed only on a pipe, so a run by hand with stdin on a terminal or
     `/dev/null` is not ended at once. Only a run leading its own process group,
@@ -217,7 +219,7 @@ def _end_the_run_out_of_stream_once_its_parent_closes_stdin() -> None:
                 pass
         except OSError:
             return
-        if os.getpgrp() == os.getpid():
+        if sys.platform != "win32" and os.getpgrp() == os.getpid():
             os.killpg(os.getpgrp(), signal.SIGKILL)
             # Darwin delivers a SIGKILL sent to the sender's own group after
             # killpg returns, where Linux delivers it before; an exit here would
@@ -519,9 +521,10 @@ def main(arguments: "list[str]") -> int:
 
 
 def _keep_the_native_escalate_socket_from_what_the_node_starts() -> None:
-    """Mark the inherited native escalate socket close-on-exec, as the bridge's own is."""
+    """Mark the inherited native escalate socket close-on-exec, as the bridge's own is.
+    On Windows this helper inherits none: its native code connects to a pipe."""
     raw_fd = os.environ.get(NATIVE_ESCALATE_FD_ENV)
-    if not raw_fd:
+    if not raw_fd or sys.platform == "win32":
         return
     try:
         os.set_inheritable(int(raw_fd), False)
@@ -536,7 +539,7 @@ def run_one_node_until_its_parent_tears_it_down() -> None:
         import_path = _required_environment(ENTRYPOINT_ENV)
         node_run_id = _required_environment(NODE_RUN_ID_ENV)
         runtime_id = os.environ.get(RUNTIME_ID_ENV, "")
-        bridge = ParentProcessBridge.open_from_inherited_fd()
+        bridge = ParentProcessBridge.open_the_channel_the_parent_named()
         _keep_the_native_escalate_socket_from_what_the_node_starts()
     except HelperProcessProtocolError as bootstrap_failure:
         _write_a_bootstrap_fatal_to_raw_stderr(bootstrap_failure)
@@ -552,6 +555,7 @@ def run_one_node_until_its_parent_tears_it_down() -> None:
     # helper that never gets further.
     engine_log_forwarder = CapturedEngineLogRecordForwarder(log_sink)
     engine_log_forwarder.capture_and_start()
+    keep_this_helper_process_at_its_full_rate()
 
     if sys.platform == "darwin":
         try:

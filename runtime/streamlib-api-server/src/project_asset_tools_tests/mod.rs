@@ -27,9 +27,11 @@ use crate::mcp_stdio_upgrade::tests::upgraded_mcp_stdio_stream;
 
 mod asset_import_and_edit_tests;
 mod asset_media_facts_tests;
+#[cfg(unix)]
 mod project_code_check_tests;
 mod project_file_and_whole_project_operation_tests;
 mod project_node_ui_elements_tests;
+#[cfg(unix)]
 mod project_ocio_tests;
 mod transaction_feed_and_client_identity_tests;
 
@@ -52,7 +54,7 @@ impl AssetToolsServedOverAProject {
             LocalApiServedOnAFreshSocket::over(Arc::new(ControlPlaneMcpDispatchStubRuntime::new()));
         let client = ()
             .serve_with_lifecycle(
-                mcp_transport_to(&served),
+                mcp_transport_to(&served).await,
                 ClientLifecycleMode::Discover {
                     preferred_versions: vec![ProtocolVersion::LATEST],
                 },
