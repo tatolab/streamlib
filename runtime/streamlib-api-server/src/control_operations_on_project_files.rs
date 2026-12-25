@@ -88,13 +88,14 @@ impl ControlOperationDispatcher {
         CreateNodeFileRequest {
             project_directory,
             path,
+            starting_point,
             author,
             idempotency_key,
         }: CreateNodeFileRequest,
         request_origin: &ControlRequestOrigin,
     ) -> Result<CreateNodeFileToolResult, ControlOperationRefusal> {
         let NewNodeFileRenderedFromTheTemplate { node_type, content } =
-            render_the_new_node_file_template_for(&path)
+            render_the_new_node_file_template_for(&path, starting_point.unwrap_or_default())
                 .map_err(|why| format!("create_node_file failed: {why}"))?;
         let author = the_author_of_a_change(author, request_origin);
         let path_created = path.clone();
