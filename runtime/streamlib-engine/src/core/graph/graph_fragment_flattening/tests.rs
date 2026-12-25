@@ -866,38 +866,49 @@ fn a_value_a_placed_comps_input_does_not_take_reaches_nothing_inside_it() {
     );
 }
 
-#[test]
-fn a_node_inside_a_placed_comp_keeps_its_own_value_over_one_its_input_does_not_take() {
+/// The `reads_radius_of` the tint inside `look` runs with, stored as `blur` and fed by the Input
+/// `reads`, which holds `value` and declares no pin type of its own.
+fn what_a_tint_reads_the_radius_of_while_its_comp_holds(value: serde_json::Value) -> String {
     let graph = GraphSnapshot::from_graph_document(serde_json::json!({
         "nodes": [{
             "id": LOOK_UUID, "name": "look", "type": COMP_NODE_TYPE,
-            "input_values": {"amount": 5},
+            "input_values": {"reads": value},
             "fragment": {
                 "nodes": [
-                    {"name": "amount", "type": GRAPH_INPUT_NODE_TYPE,
-                     "input_values": {"port": "amount", "pin_type": {"type": "integer"}}},
+                    {"name": "reads", "type": GRAPH_INPUT_NODE_TYPE,
+                     "input_values": {"port": "reads"}},
                     {"id": TINT_UUID, "name": "tint", "type": TINT_NODE_TYPE,
-                     "input_values": {"reads_radius_of": "blur"}},
+                     "input_values": {"reads_radius_of": {"node": "blur"}}},
                 ],
                 "links": [
-                    {"source": {"node": "amount", "port": "value"},
+                    {"source": {"node": "reads", "port": "value"},
                      "target": {"node": "tint", "port": "reads_radius_of"}},
-                    {"source": {"node": "amount", "port": "value"},
-                     "target": {"node": "tint", "port": "label_shaped_like_a_reference"}},
                 ],
             },
         }],
     }))
     .unwrap();
-    let flattening = graph
+    graph
         .with_graph_fragments_flattened(
             &node_types_describing_a_tint_that_reads_a_radius_by_reference(),
         )
-        .expect("flattens");
-    let tint = &flattening.graph_the_runtime_runs.nodes[0];
-    assert_eq!(tint.name, "look/tint");
+        .expect("flattens")
+        .graph_the_runtime_runs
+        .nodes[0]
+        .input_values["reads_radius_of"]["node"]
+        .as_str()
+        .expect("it names a node")
+        .to_owned()
+}
+
+#[test]
+fn a_node_inside_a_placed_comp_keeps_its_own_value_over_one_its_input_does_not_take() {
     assert_eq!(
-        serde_json::Value::Object(tint.input_values.clone()),
-        serde_json::json!({"reads_radius_of": "blur", "label_shaped_like_a_reference": 5})
+        what_a_tint_reads_the_radius_of_while_its_comp_holds(serde_json::json!({"node": "glow"})),
+        "glow"
+    );
+    assert_eq!(
+        what_a_tint_reads_the_radius_of_while_its_comp_holds(true.into()),
+        "blur"
     );
 }

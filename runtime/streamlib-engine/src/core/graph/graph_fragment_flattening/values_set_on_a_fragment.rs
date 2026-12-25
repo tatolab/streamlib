@@ -25,10 +25,29 @@ use crate::core::graph::input_values::{
 };
 use crate::core::nodes::NodeTypesOneProjectResolves;
 
-/// The value `fragment_node` holds for `declared`, an Input of its own; `None` where it holds
-/// none, holds one the Input's pin type does not take, or holds it for a setting its generator
-/// promotes under the same name.
+/// The value `fragment_node` holds for `declared`, an Input of its own, as
+/// [`the_value_set_on_an_input`] reads it; `None` where the Input's pin type does not take it.
 pub(super) fn the_value_held_for_an_input<'node>(
+    fragment_node: &'node GraphSnapshotNode,
+    declared: &GraphInterfacePort,
+) -> Option<&'node Value> {
+    the_value_set_on_an_input(fragment_node, declared)
+        .filter(|set| why_an_input_does_not_take(declared, set).is_none())
+}
+
+/// Why the pin type `declared` carries does not take `value`; `None` where it does, or where
+/// `declared` carries no pin type yet.
+fn why_an_input_does_not_take(declared: &GraphInterfacePort, value: &Value) -> Option<String> {
+    declared
+        .pin_type
+        .as_ref()
+        .and_then(|pin_type| pin_type.check_value(value).err())
+        .map(|not_taken| format!("it is {value}, and the input takes {}", not_taken.takes))
+}
+
+/// The value stored on `fragment_node` for `declared`, whatever its type; `None` where it stores
+/// none, or stores it for a setting its generator promotes under the same name.
+fn the_value_set_on_an_input<'node>(
     fragment_node: &'node GraphSnapshotNode,
     declared: &GraphInterfacePort,
 ) -> Option<&'node Value> {
@@ -42,18 +61,14 @@ pub(super) fn the_value_held_for_an_input<'node>(
             .iter()
             .any(|setting| cast_or_as_written(&setting.name) == input)
     });
-    let is_taken = declared
-        .pin_type
-        .as_ref()
-        .is_none_or(|pin_type| pin_type.check_value(held).is_ok());
-    (!is_a_promoted_setting && is_taken).then_some(held)
+    (!is_a_promoted_setting).then_some(held)
 }
 
 /// Hand each value `fragment_node` holds for an Input `interface_as_drawn` declares to every
 /// input of `running_nodes_inside` that Input feeds and that takes it: one that does not keeps
-/// the value its node was stored with, and a warning names both. A node reference among them names a node
-/// of the level `fragment_node` stands on, so it is renamed as `name_on_this_level` names that
-/// level's nodes, whose running ones are `names_of_the_levels_running_nodes_cast`.
+/// the value its node was stored with, and a warning says why. A node reference among them names
+/// a node of the level `fragment_node` stands on, so it is renamed as `name_on_this_level` names
+/// that level's nodes, whose running ones are `names_of_the_levels_running_nodes_cast`.
 pub(super) fn hand_each_value_held_for_an_input_to_what_it_feeds(
     fragment_node: &GraphSnapshotNode,
     interface_as_drawn: &GraphInterfaceAsDrawn,
@@ -66,9 +81,18 @@ pub(super) fn hand_each_value_held_for_an_input_to_what_it_feeds(
         if declared.direction != GraphInterfacePortDirection::Input {
             continue;
         }
-        let Some(held) = the_value_held_for_an_input(fragment_node, declared) else {
+        let Some(held) = the_value_set_on_an_input(fragment_node, declared) else {
             continue;
         };
+        if let Some(why) = why_an_input_does_not_take(declared, held) {
+            tracing::warn!(
+                "the value set on input `{}` of `{}` is not read, and the nodes inside keep \
+                 their own: {why}",
+                declared.port,
+                fragment_node.name,
+            );
+            continue;
+        }
         for fed in &declared.linked_ports {
             let node_fed = cast_or_as_written(&fed.node);
             let Some(node) = running_nodes_inside
