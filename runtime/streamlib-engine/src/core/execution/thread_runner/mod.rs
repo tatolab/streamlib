@@ -19,6 +19,8 @@ use crate::core::execution::node_scheduling_loop::{
     run_continuous_scheduling_loop_on_its_project_clock,
     run_continuous_scheduling_loop_on_real_time, run_reactive_scheduling_loop,
 };
+#[cfg(windows)]
+use crate::core::execution::readable_descriptor_wait::wait_until_any_is_readable;
 use crate::core::execution::readable_wake_descriptor::{
     OwnedWaitedDescriptor, raw_waited_descriptor_of,
 };
@@ -57,7 +59,7 @@ pub fn run_node_loop(
                 &id,
                 &node,
                 &shutdown_rx,
-                None,
+                shutdown_wake_fd,
                 &runtime_ctx,
                 &state,
                 &step_progress,
@@ -186,6 +188,17 @@ where
         &mut self,
         machine_wait: Duration,
     ) -> NodeSchedulingLoopControl {
+        // Windows ends a channel's wait on its system tick, late by up to that.
+        #[cfg(windows)]
+        if let Some(shutdown_wake) = self.control_arrival_fd()
+            && let Ok(found) = wait_until_any_is_readable(&[shutdown_wake], machine_wait)
+        {
+            return if found.is_empty() {
+                NodeSchedulingLoopControl::KeepRunning
+            } else {
+                self.take_the_control_its_fd_announced()
+            };
+        }
         match self.shutdown_rx.recv_timeout(machine_wait) {
             Ok(()) => NodeSchedulingLoopControl::Stop,
             Err(crossbeam_channel::RecvTimeoutError::Timeout) => {

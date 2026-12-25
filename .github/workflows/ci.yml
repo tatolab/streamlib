@@ -633,6 +633,18 @@ jobs:
       - name: A GPU pool's claims are shared through a file mapping
         run: cargo test --locked -p streamlib-ipc-types
 
+      # The runner has no Vulkan driver, which the skipped tests need.
+      - name: Node processes start, answer over pipes, wake on messages and end with the runtime
+        run: |
+          cargo test --locked -p streamlib-engine --lib -- --skip gpu --skip frame_program_worker_tests \
+            child_process_lifetime subprocess_bridge node_interpreter_spawn_host \
+            core::execution:: timer_resolution_and_power_throttling iceoryx2::
+
+      - name: A node on every beat starts its runs near the beat
+        run: |
+          cargo test --locked -p streamlib-engine --lib -- --ignored --nocapture \
+            a_node_on_every_beat_starts_its_runs_near_the_beat
+
       - name: A project is read, written and linked to the core project
         run: cargo test --locked -p streamlib-project-repository
 

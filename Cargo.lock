@@ -5670,6 +5670,7 @@ dependencies = [
  "hound",
  "iceoryx2",
  "iceoryx2-log",
+ "iceoryx2-pal-posix",
  "jsonschema",
  "libc",
  "libloading 0.8.9",
@@ -5895,6 +5896,7 @@ dependencies = [
  "tatolab-module-sdk",
  "tracing",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

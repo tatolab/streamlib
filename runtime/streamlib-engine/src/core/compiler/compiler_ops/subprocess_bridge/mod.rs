@@ -14,6 +14,7 @@ use contents_edits_awaiting_their_answer::{
     ContentsEditsAwaitingTheirAnswer, the_contents_edit_answer_a_frame_carries,
 };
 pub(crate) use escalate_transport::{EscalateTransport, HelperProcessStream};
+use escalate_transport::{shut_down_both_ways, wait_until_the_helper_opens_its_end};
 use host_wait_on_the_gpu_logged::{log_a_host_wait_on_the_gpu, op_of};
 use lifecycle_commands_to_one_subprocess::LifecycleCommandsToOneSubprocess;
 pub(crate) use lifecycle_commands_to_one_subprocess::{
@@ -66,7 +67,8 @@ use subprocess_bridge_reader_and_escalate_workers::{
 
 /// Env var advertising the inherited child-end fd number of the escalate
 /// socketpair. The subprocess opens this fd as a duplex UNIX socket and
-/// uses it as the framed-IPC transport.
+/// uses it as the framed-IPC transport. On Windows it holds the path of the
+/// named pipe the subprocess connects to instead.
 pub(crate) const ESCALATE_FD_ENV: &str = "STREAMLIB_ESCALATE_FD";
 
 /// This engine's build id: its crate version, the git sha it was built from
@@ -85,7 +87,8 @@ pub(crate) const ENGINE_BUILD_ID_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_ENGINE_
 
 /// Env var advertising the inherited child-end fd number of the native
 /// escalate socketpair: the channel a helper's native code sends escalate
-/// requests over without Python, answered in order, one at a time.
+/// requests over without Python, answered in order, one at a time. On Windows
+/// it holds the path of that channel's named pipe instead.
 pub(crate) const NATIVE_ESCALATE_FD_ENV: &str = "STREAMLIB_NATIVE_ESCALATE_FD";
 
 /// The lifecycle command that runs a helper's `setup()`.
@@ -392,9 +395,7 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
     }
 
     fn shut_the_socket_down(&self) {
-        let _ = self
-            .socket_for_shutting_down
-            .shutdown(std::net::Shutdown::Both);
+        shut_down_both_ways(&self.socket_for_shutting_down);
     }
 }
 
@@ -428,7 +429,6 @@ pub struct SubprocessBridge {
 impl SubprocessBridge {
     /// [`Self::new`] for a helper whose node carries no catalog entries, for a
     /// caller outside the engine that wires a bridge over its own socketpair.
-    #[cfg(unix)]
     pub fn for_a_helper_whose_node_carries_no_catalog_entries(
         stream: HelperProcessStream,
         sandbox: GpuContextLimitedAccess,
@@ -580,6 +580,20 @@ impl SubprocessBridge {
         })
     }
 
+    /// Wait up to `longest_wait` until the subprocess holds its end of the bridge, so the first
+    /// write is timed against a subprocess that can read it. Fails with
+    /// [`std::io::ErrorKind::TimedOut`] while it does not, and with another kind once it never
+    /// will.
+    pub(crate) fn wait_until_the_subprocess_opens_its_end(
+        &self,
+        longest_wait: Duration,
+    ) -> std::io::Result<()> {
+        wait_until_the_helper_opens_its_end(
+            &self.parent_side.socket_for_shutting_down,
+            longest_wait,
+        )
+    }
+
     /// Write a lifecycle command the subprocess answers nothing to, such as
     /// `run`. Link wiring goes through [`SubprocessBridgeLinkDelivery`] instead.
     pub fn send_a_command_answered_by_nothing(&self, msg: &serde_json::Value) -> Result<()> {
@@ -626,6 +640,17 @@ impl SubprocessBridge {
         self.shared_native_service_leases
             .give_up_waiting_as_the_helper_stops();
         sent
+    }
+
+    /// Ask the helper to raise `KeyboardInterrupt` in the callback it is in,
+    /// which its bridge's reader does while that callback runs.
+    pub(crate) fn ask_the_helper_to_interrupt_itself(&self) {
+        if let Err(not_asked) = self
+            .parent_side
+            .write_frame_or_give_up_on_the_subprocess(&serde_json::json!({"cmd": "interrupt"}))
+        {
+            tracing::debug!("a helper was not asked to interrupt itself: {not_asked}");
+        }
     }
 
     /// Wait up to `slice` for the reply to `command`; waiting on `teardown`
@@ -739,7 +764,7 @@ impl Drop for SubprocessBridge {
         // read.
         tear_the_frame_program_worker_down(&self.parent_side, &self.frame_program_worker);
         if let Some(native_escalate_socket) = &self.native_escalate_socket_for_shutting_down {
-            let _ = native_escalate_socket.shutdown(std::net::Shutdown::Both);
+            shut_down_both_ways(native_escalate_socket);
         }
         // Run the release path's kind-specific cleanup for everything the
         // helper never released — a crashed child must not strand cache
@@ -889,9 +914,9 @@ fn read_frame_and_its_bytes<R: Read>(reader: &mut R) -> Result<(serde_json::Valu
     Ok((frame, 4 + len as u64))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 pub(crate) use tests::{
     BridgeWithAFrameProgramChannel, FrameProgramWorkerUnderTest,
     LONGEST_A_TICK_WAITS_FOR_ITS_ANSWER, a_stale_delta_of, the_helpers_side_of,

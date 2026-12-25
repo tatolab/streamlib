@@ -13,6 +13,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use streamlib::sdk::execution::keep_this_process_at_its_full_rate_in_the_background;
 use streamlib::sdk::logging::PrettyLogMirrorStandardStream;
 use streamlib::sdk::runtime::{
     ArmedEngineTeardownWatchdog, DescriptionOfTheAbandonedNodeThreads,
@@ -149,6 +150,9 @@ pub(crate) fn host_the_machines_projects_until_a_machine_shutdown(
         }
     };
     log_the_open_descriptor_soft_limit_raise(&raise_the_open_descriptor_soft_limit_to_its_ceiling());
+    if let Err(refusal) = keep_this_process_at_its_full_rate_in_the_background() {
+        tracing::warn!(%refusal, "nodes may miss their rate while no window is in front");
+    }
     // Once logging is up, so macOS's answer is logged; a runtime outside the app's
     // helper bundle carries no extension and asks nothing.
     #[cfg(target_os = "macos")]

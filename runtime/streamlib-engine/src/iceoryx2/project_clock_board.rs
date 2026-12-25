@@ -24,8 +24,10 @@ use streamlib_ipc_types::{
     ProjectClockBoardEntry, ProjectClockBoardKey, ProjectRenderSubmissionsBoardEntry,
 };
 
+use super::listener_waited_descriptor::ListenerAThreadCanWaitOn;
 use super::project_step_progress_event::ProjectStepProgressWait;
 use crate::core::error::{Error, Result};
+use crate::core::execution::readable_wake_descriptor::RawWaitedDescriptor;
 
 /// The blackboard service a project clock board is.
 pub(crate) type ProjectClockBoardService =
@@ -311,13 +313,8 @@ fn read_a_steady_entry_at_a_machine_time<T>(
 /// A helper's listener on the event each publish of its project's clock board
 /// notifies: readable on its descriptor once the engine published.
 pub struct ProjectClockBoardPublishListener {
-    listener_and_service: Mutex<ProjectClockBoardPublishListenerAndService>,
-    file_descriptor: i32,
-}
-
-/// The listener and the service it came from, dropped together.
-struct ProjectClockBoardPublishListenerAndService {
-    listener: Listener<ipc_threadsafe::Service>,
+    listener: ListenerAThreadCanWaitOn,
+    /// Dropped after the listener that came from it.
     _publish_event_service: ProjectClockBoardPublishEventService,
 }
 
@@ -326,34 +323,22 @@ impl ProjectClockBoardPublishListener {
     pub(crate) fn listening(
         listener: Listener<ipc_threadsafe::Service>,
         publish_event_service: ProjectClockBoardPublishEventService,
-    ) -> Self {
-        // SAFETY: the descriptor is the listener's own, and lives as long as
-        // this value holds the listener; `file_descriptor` hands it out only
-        // while it does.
-        let file_descriptor = unsafe { listener.file_descriptor().native_handle() };
-        Self {
-            listener_and_service: Mutex::new(ProjectClockBoardPublishListenerAndService {
-                listener,
-                _publish_event_service: publish_event_service,
-            }),
-            file_descriptor,
-        }
+    ) -> std::io::Result<Self> {
+        Ok(Self {
+            listener: ListenerAThreadCanWaitOn::new(listener)?,
+            _publish_event_service: publish_event_service,
+        })
     }
 
     /// The descriptor that turns readable once the engine published; valid as
     /// long as this listener lives.
-    pub fn file_descriptor(&self) -> i32 {
-        self.file_descriptor
+    pub fn waited_descriptor(&self) -> RawWaitedDescriptor {
+        self.listener.waited_descriptor()
     }
 
     /// Take every publish noted so far, so the descriptor waits for the next.
     pub fn take_every_publish_noted(&self) {
-        if let Err(refusal) = self
-            .listener_and_service
-            .lock()
-            .listener
-            .try_wait(|_publish| {})
-        {
+        if let Err(refusal) = self.listener.take_every_notification() {
             tracing::trace!("taking the project clock board's publishes failed: {refusal:?}");
         }
     }
@@ -366,6 +351,7 @@ mod tests {
         assert_project_time_never_steps_back_while, machine_monotonic_now_ns,
         project_clock_reading_of_a_published_clock, project_time_ns_on_a_published_clock,
     };
+    use crate::core::test_support::is_readable_within;
     use crate::iceoryx2::Iceoryx2Node;
 
     fn a_board_service_name() -> String {
@@ -701,7 +687,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_helper_listening_for_a_publish_wakes_when_its_engine_publishes() {
         let service_name = a_board_service_name();
@@ -721,14 +706,11 @@ mod tests {
         let listener = Iceoryx2Node::for_this_test_process()
             .listen_for_each_project_clock_board_publish(&service_name)
             .expect("a helper listens on the board its engine named");
-        let is_readable_within = |timeout_ms: i32| {
-            let mut poll_descriptor = libc::pollfd {
-                fd: listener.file_descriptor(),
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            // SAFETY: one live descriptor, counted as one.
-            unsafe { libc::poll(&mut poll_descriptor, 1, timeout_ms) == 1 }
+        let is_readable_within = |timeout_ms: u64| {
+            is_readable_within(
+                listener.waited_descriptor(),
+                std::time::Duration::from_millis(timeout_ms),
+            )
         };
         assert!(!is_readable_within(0));
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::test_support::is_readable_within;
 use crate::iceoryx2::DeliveryProfile;
 
 #[test]
@@ -56,22 +57,13 @@ fn a_fire_past_the_ordered_depth_drops_the_oldest_and_the_next_read_is_told() {
     assert_eq!(remaining, DeliveryProfile::ORDERED_DEPTH - 2);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_queued_fire_makes_the_reactive_loop_wake_readable_until_it_is_drained() {
     let mailboxes = InputMailboxesInner::new();
     let wake_fd = mailboxes
         .reactive_loop_wake_fd()
         .expect("the mailboxes own a wake");
-    let is_readable = || {
-        let mut poll = libc::pollfd {
-            fd: wake_fd,
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // SAFETY: one valid pollfd, no wait.
-        unsafe { libc::poll(&mut poll, 1, 0) == 1 }
-    };
+    let is_readable = || is_readable_within(wake_fd, std::time::Duration::ZERO);
     assert!(!is_readable());
 
     mailboxes.queue_a_trigger_fire("go", 1).unwrap();

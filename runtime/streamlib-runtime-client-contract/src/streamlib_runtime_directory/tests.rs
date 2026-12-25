@@ -39,6 +39,23 @@ fn the_local_apis_named_pipe_is_named_for_the_runtime_directory() {
     );
 }
 
+/// Windows ends a user name at 20 characters.
+#[cfg(windows)]
+#[test]
+fn the_iceoryx2_domain_of_the_longest_windows_user_name_fits_the_budget() {
+    let directory = StreamlibRuntimeDirectory::with_its_iceoryx2_domain_inside(PathBuf::from(
+        r"C:\Users\twenty-characters-ab\AppData\Local\Tatolab\run",
+    ));
+
+    let root_and_prefix_bytes = directory.iceoryx2_domain_root().as_os_str().len()
+        + engine_owned_iceoryx2_prefix_for_this_user().len();
+
+    assert!(
+        root_and_prefix_bytes <= ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES,
+        "{root_and_prefix_bytes}"
+    );
+}
+
 #[test]
 fn the_surface_share_sockets_of_every_runtime_are_listed_and_nothing_else() {
     let temporary_directory = tempfile::tempdir().unwrap();
