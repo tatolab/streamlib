@@ -180,6 +180,18 @@ def lights_of(textures: Any) -> "list[ShadowedLight]":
     return lights
 
 
+def shadow_softness_of_the_dome(textures: Any) -> float:
+    """How soft the shadows of the suns of `textures`' environment image are, as a multiple of how
+    soft their size makes them, as the dome light lit from it says: below 0 where it casts none."""
+    texels = numpy.frombuffer(textures.records, dtype="<f4").reshape(-1, 4)
+    for index in range(textures.light_count):
+        at = textures.first_light_texel + index * _native.DrawingTextures.TEXELS_PER_LIGHT
+        # The one dome its record says is lit from the image.
+        if round(float(texels[at, 0])) == DOME and texels[at + 1, 3] > 0.5:
+            return float(texels[at + 3, 3])
+    return 1.0
+
+
 def light_reaching_the_scene(light: ShadowedLight, sphere: "tuple[numpy.ndarray, float]") -> float:
     """About how much light `light` sends onto the scene, up to the constant every light shares:
     its power over the square of its distance from the middle of `sphere`, the scene's bounds.
@@ -348,18 +360,21 @@ def shadow_views_of(textures: Any, suns: "Sequence[DomeSun]" = (), casting: bool
     sphere = None
     chosen_lights: "list[ShadowedLight]" = []
     chosen_suns: "list[int]" = []
+    dome_softness = shadow_softness_of_the_dome(textures) if suns else 1.0
     if casting and bounds is not None:
         lowest, highest = (numpy.array(corner, float) for corner in bounds)
         sphere = ((lowest + highest) / 2.0, float(numpy.linalg.norm(highest - lowest)) / 2.0)
         dome_radiance = textures.environment_radiance or (0.0, 0.0, 0.0)
-        chosen_lights, chosen_suns = casting_shadows(lights_of(textures), sphere, suns, dome_radiance)
+        chosen_lights, chosen_suns = casting_shadows(
+            lights_of(textures), sphere, suns if dome_softness >= 0.0 else (), dome_radiance
+        )
     for light in chosen_lights:
         entries[light.index] = (len(tile_texels) // TEXELS_PER_SHADOW_TILE, light.tiles, light.softness, 0.0)
         for tile in tiles_of(light, sphere):
             tile_texels.extend(tile)
     for number, sun in enumerate(suns[:MOST_DOME_SUNS]):
         at = number * TEXELS_PER_DOME_SUN
-        softness = math.tan(sun.half_angle)
+        softness = math.tan(sun.half_angle) * max(dome_softness, 0.0)
         if number in chosen_suns:
             sun_texels[at] = (len(tile_texels) // TEXELS_PER_SHADOW_TILE, 1.0, softness, 1.0)
             tile_texels.extend(orthographic_tile(-sun.towards, sphere))
