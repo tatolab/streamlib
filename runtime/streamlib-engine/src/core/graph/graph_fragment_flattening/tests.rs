@@ -766,3 +766,91 @@ fn a_generated_fragment_may_name_its_input_comp() {
     graph["nodes"][1]["type"] = serde_json::json!("looks.generators:look");
     flattened(graph).expect("only a placed comp has a `comp` setting to collide with");
 }
+
+/// `look` around `soft`, whose blur reads its radius from the Input `strength` each declares,
+/// `look` holding `values`.
+fn a_look_whose_strength_reaches_the_blur_inside_it(values: serde_json::Value) -> GraphSnapshot {
+    let strength = serde_json::json!({
+        "name": "strength", "type": GRAPH_INPUT_NODE_TYPE,
+        "input_values": {"port": "strength", "pin_type": {"type": "integer"}},
+    });
+    GraphSnapshot::from_graph_document(serde_json::json!({
+        "nodes": [
+            {"name": "amount", "type": "looks.nodes:Amount"},
+            {"id": LOOK_UUID, "name": "look", "type": COMP_NODE_TYPE, "input_values": values,
+             "fragment": {
+                 "nodes": [
+                     strength,
+                     {"id": SOFT_UUID, "name": "soft", "type": COMP_NODE_TYPE,
+                      "fragment": {
+                          "nodes": [
+                              strength,
+                              {"id": BLUR_UUID, "name": "blur", "type": "looks.nodes:Blur",
+                               "input_values": {"radius": 8, "size": 3}},
+                          ],
+                          "links": [
+                              {"source": {"node": "strength", "port": "value"},
+                               "target": {"node": "blur", "port": "radius"}},
+                              {"source": {"node": "strength", "port": "value"},
+                               "target": {"node": "blur", "port": "edge", "member": "width"}},
+                          ],
+                      }},
+                 ],
+                 "links": [
+                     {"source": {"node": "strength", "port": "value"},
+                      "target": {"node": "soft", "port": "strength"}},
+                 ],
+             }},
+        ],
+    }))
+    .unwrap()
+}
+
+fn the_values_the_blur_runs_with(graph: &GraphSnapshot) -> serde_json::Value {
+    graph
+        .with_graph_fragments_flattened(&NodeTypesOneProjectResolves::new())
+        .expect("flattens")
+        .graph_the_runtime_runs
+        .nodes
+        .iter()
+        .find(|node| node.name == "look/soft/blur")
+        .map(|blur| serde_json::Value::Object(blur.input_values.clone()))
+        .expect("the blur runs")
+}
+
+#[test]
+fn a_value_set_on_a_placed_comps_input_reaches_what_it_feeds_through_each_comp_it_is_placed_in() {
+    let set = a_look_whose_strength_reaches_the_blur_inside_it(serde_json::json!({"strength": 21}));
+    assert_eq!(
+        the_values_the_blur_runs_with(&set),
+        serde_json::json!({"radius": 21, "size": 3, "edge": {"width": 21}})
+    );
+    for none_set in [serde_json::json!({}), serde_json::json!({"strength": null})] {
+        assert_eq!(
+            the_values_the_blur_runs_with(&a_look_whose_strength_reaches_the_blur_inside_it(
+                none_set
+            )),
+            serde_json::json!({"radius": 8, "size": 3}),
+            "the node inside keeps its own"
+        );
+    }
+}
+
+#[test]
+fn a_link_into_a_placed_comps_input_feeds_what_the_value_set_on_it_does() {
+    let mut linked =
+        a_look_whose_strength_reaches_the_blur_inside_it(serde_json::json!({"strength": 21}));
+    linked.links = vec![link_named(("amount", "value"), ("look", "strength"))];
+    let flattening = linked
+        .with_graph_fragments_flattened(&NodeTypesOneProjectResolves::new())
+        .expect("flattens");
+    let into_the_blur: Vec<&str> = flattening
+        .graph_the_runtime_runs
+        .links
+        .iter()
+        .filter(|link| link.source.node == "amount" && link.target.node == "look/soft/blur")
+        .map(|link| link.target.port.as_str())
+        .collect();
+    assert_eq!(into_the_blur, ["radius", "edge"]);
+    assert_eq!(the_values_the_blur_runs_with(&linked)["radius"], 21);
+}
