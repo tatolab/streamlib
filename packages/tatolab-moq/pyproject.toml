@@ -58,6 +58,7 @@ venv = ".venv"
 # it describes. `mypy.stubtest` is what checks the stub against the real binary.
 reportMissingModuleSource = "none"
 
-# What the Marketplace files this module under.
+# What the Marketplace files this module under, and the platforms a release publishes it for.
 [tool.tatolab.catalog]
 category = "I/O & codecs"
+platforms = ["linux-x86_64", "macos-arm64", "windows-x86_64"]

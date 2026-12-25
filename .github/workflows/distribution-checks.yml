@@ -266,11 +266,17 @@ jobs:
           - wheel_platform: manylinux
             runs-on: ubuntu-26.04
             wheel_glob: '*manylinux*.whl'
+          - wheel_platform: Windows
+            runs-on: windows-2025
+            wheel_glob: '*win_amd64.whl'
           # The macOS wheel is off while GitHub cannot allocate macos-26 runners.
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 30
     permissions:
       contents: read
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - name: Install Python
@@ -313,6 +319,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
+          if [ "$RUNNER_OS" = Windows ]; then RUNNER_TEMP="$(cygpath -u "$RUNNER_TEMP")"; fi
           module_wheels=("$RUNNER_TEMP"/module-wheels/$WHEEL_GLOB)
           if [ "${#module_wheels[@]}" -eq 0 ]; then
             echo "::error::this run built no ${{ matrix.wheel_platform }} module wheel"
@@ -324,14 +331,16 @@ jobs:
             export MODULE_DISTRIBUTION_NAME="${underscored_distribution_name//_/-}"
             export MODULE_IMPORT_PACKAGE_NAME="${underscored_distribution_name/_/.}"
             module_venv="$RUNNER_TEMP/module-wheel-check-$underscored_distribution_name"
-            python3 -m venv "$module_venv"
-            "$module_venv/bin/pip" install --quiet 'msgpack>=1.0'
-            "$module_venv/bin/pip" install --quiet \
+            python -m venv "$module_venv"
+            module_python="$module_venv/bin/python"
+            if [ "$RUNNER_OS" = Windows ]; then module_python="$module_venv/Scripts/python"; fi
+            "$module_python" -m pip install --quiet 'msgpack>=1.0'
+            "$module_python" -m pip install --quiet \
               --no-index --find-links "$RUNNER_TEMP/checked-tatolab-sdk" tatolab-sdk
-            "$module_venv/bin/pip" install --quiet "$module_wheel"
+            "$module_python" -m pip install --quiet "$module_wheel"
             # Read through importlib.metadata, so a file present in the repo and
             # absent from the wheel fails rather than passes.
-            "$module_venv/bin/python" -c "
+            "$module_python" -c "
           import importlib
           import os
           from importlib.metadata import distribution

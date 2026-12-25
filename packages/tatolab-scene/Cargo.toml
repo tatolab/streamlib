@@ -49,6 +49,10 @@ half = "2"
 [dev-dependencies]
 tempfile = "3"
 
+[target.'cfg(windows)'.dev-dependencies]
+# A link to a folder that an ordinary Windows account may create.
+junction = "2.1"
+
 # Not a member of the engine workspace: an extension wheel is built exactly as a
 # third party would build one, with its own root, its own lockfile and its own
 # release cadence.

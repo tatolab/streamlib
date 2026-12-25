@@ -589,6 +589,14 @@ enum Commands {
         compare_to: Option<String>,
     },
 
+    /// Refuse Windows module wheels whose extension module needs a DLL that its wheel, the
+    /// carried CPython and Windows do not supply. See
+    /// [`check_the_windows_unit_carries_the_dlls_its_programs_need`].
+    CheckWindowsModuleWheelsCarryTheDllsTheyNeed {
+        /// The folder holding the wheels.
+        wheels_directory: PathBuf,
+    },
+
     /// CI gate refusing two crates that build a native library of one name, and a Python
     /// module named otherwise than the library it is. See [`check_native_library_names`].
     CheckNativeLibraryNames,
@@ -805,6 +813,11 @@ fn main() -> Result<()> {
         Commands::CheckLicenseFileCopies => check_license_file_copies::run(&workspace_root()?)?,
         Commands::CheckWorkspaceCompilesForWindows { compare_to } => {
             check_workspace_compiles_for_windows::run(&workspace_root()?, compare_to.as_deref())?
+        }
+        Commands::CheckWindowsModuleWheelsCarryTheDllsTheyNeed { wheels_directory } => {
+            check_the_windows_unit_carries_the_dlls_its_programs_need::run_over_module_wheels(
+                &wheels_directory,
+            )?
         }
         Commands::CheckNativeLibraryNames => check_native_library_names::run(&workspace_root()?)?,
         Commands::CheckNoTatolabNamespacePackageInit => {

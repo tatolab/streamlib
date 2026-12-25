@@ -4,7 +4,8 @@
 //! Refuses a Windows runtime unit holding a program that needs a DLL neither the unit nor
 //! Windows supplies, such as Visual C++'s runtime, which a machine without Visual Studio may
 //! lack. Every `.exe`, `.dll` and `.pyd` in the unit is read, those inside its wheels included,
-//! for the DLLs it is linked to and those it loads on first use.
+//! for the DLLs it is linked to and those it loads on first use. The wheels a release publishes
+//! for its modules are held to the same.
 
 use anyhow::{Context, Result, ensure};
 use object::LittleEndian;
@@ -131,13 +132,25 @@ impl ProgramOfTheUnit {
 /// Windows supplies, naming each program and DLL. A program that Python loads also finds the DLLs in
 /// `visual_cpp_runtime_directory`.
 pub fn run(runtime_unit_root: &Path, visual_cpp_runtime_directory: &Path) -> Result<()> {
-    let mut programs = every_program_in(runtime_unit_root)?;
+    check_the_programs_in(
+        runtime_unit_root,
+        &file_names_in(visual_cpp_runtime_directory)?,
+    )
+}
+
+/// Refuse the module wheels in `wheels_directory` where an extension module needs a DLL that its
+/// wheel, the carried CPython and Windows do not supply, naming each module and DLL.
+pub fn run_over_module_wheels(wheels_directory: &Path) -> Result<()> {
+    check_the_programs_in(wheels_directory, &BTreeSet::new())
+}
+
+fn check_the_programs_in(root: &Path, visual_cpp_runtime: &BTreeSet<String>) -> Result<()> {
+    let mut programs = every_program_in(root)?;
     ensure!(
         !programs.is_empty(),
         "{} holds no program to check",
-        runtime_unit_root.display()
+        root.display()
     );
-    let visual_cpp_runtime = file_names_in(visual_cpp_runtime_directory)?;
     for program in programs.iter_mut().filter(|it| it.is_loaded_by_python) {
         program
             .files_windows_finds_for_it
@@ -145,9 +158,9 @@ pub fn run(runtime_unit_root: &Path, visual_cpp_runtime_directory: &Path) -> Res
     }
     refuse_a_program_needing_a_dll_nothing_supplies(&programs)?;
     tracing::info!(
-        "build-runtime: each of the {} programs in the unit needs only the unit's DLLs and \
-         Windows' own",
-        programs.len()
+        "each of the {} programs in {} needs only the DLLs beside it and Windows' own",
+        programs.len(),
+        root.display()
     );
     Ok(())
 }
@@ -163,7 +176,7 @@ fn refuse_a_program_needing_a_dll_nothing_supplies(programs: &[ProgramOfTheUnit]
         .collect();
     ensure!(
         refusals.is_empty(),
-        "the runtime unit would not run on a machine without Visual Studio: neither the unit nor \
+        "these programs would not run on a machine without Visual Studio: nothing beside them nor \
          Windows supplies these DLLs:\n{}",
         refusals.join("\n")
     );

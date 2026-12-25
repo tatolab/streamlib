@@ -43,8 +43,10 @@ FaceLandmarks = "tatolab.ai.face_landmarks:FaceLandmarks"
 OpticalFlow = "tatolab.ai.optical_flow:OpticalFlow"
 SegmentBodyParts = "tatolab.ai.segment_body_parts:SegmentBodyParts"
 
+# What the Marketplace files this module under, and the platforms a release publishes it for.
 [tool.tatolab.catalog]
 category = "Effects"
+platforms = ["linux-x86_64", "macos-arm64", "windows-x86_64"]
 
 [project.urls]
 Homepage = "https://tatolab.com"

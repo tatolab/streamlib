@@ -35,14 +35,13 @@ pub const ICEORYX2_DOMAIN_ROOT_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_ICEORYX2_
 /// The most bytes a domain root and its prefix may take together: iceoryx2
 /// names its Unix sockets `<root>/<prefix><entity file name>`, and a socket path
 /// must fit `sun_path` with room for the longest name iceoryx2 appends.
-pub const ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES: usize =
-    if cfg!(target_os = "macos") {
-        58
-    } else if cfg!(windows) {
-        62
-    } else {
-        63
-    };
+pub const ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES: usize = if cfg!(target_os = "macos") {
+    58
+} else if cfg!(windows) {
+    62
+} else {
+    63
+};
 
 /// Bytes a sample's slice starts at; a longer payload grows it.
 const SLICE_BYTES_A_CONTENT_PUBLISHER_STARTS_AT: usize = 64 * 1024;
@@ -478,26 +477,42 @@ pub fn publish_slice<H: std::fmt::Debug + ZeroCopySend + Default>(
     Ok(())
 }
 
-/// The file prefix every iceoryx2 node of this module and OS user shares,
-/// distinct from the engine's, so the two domains never share memory.
-fn moq_module_iceoryx2_prefix_for_this_user() -> String {
+/// The file prefix every iceoryx2 node of this module shares under `domain_root`, distinct from
+/// the engine's, so the two domains never share memory.
+///
+/// On Windows iceoryx2 keeps some of its files in one folder of the whole machine, whichever root
+/// it is given, so the prefix names the root, which sits in one user's own folder.
+fn moq_module_iceoryx2_prefix_under(domain_root: &Path) -> String {
     #[cfg(unix)]
-    // SAFETY: `getuid` reads the calling process's real user id and cannot fail.
-    let user_id = unsafe { libc::getuid() };
-    #[cfg(not(unix))]
-    let user_id = 0;
-    format!("tm{user_id}_")
+    {
+        let _ = domain_root;
+        // SAFETY: `getuid` reads the calling process's real user id and cannot fail.
+        format!("tm{}_", unsafe { libc::getuid() })
+    }
+    #[cfg(windows)]
+    {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+
+        let mut fingerprint = DefaultHasher::new();
+        domain_root.hash(&mut fingerprint);
+        format!("tm{:06x}_", fingerprint.finish() & 0xff_ffff)
+    }
 }
 
 fn moq_module_iceoryx2_config(domain_root: &Path) -> Result<Config> {
-    let prefix = moq_module_iceoryx2_prefix_for_this_user();
+    let prefix = moq_module_iceoryx2_prefix_under(domain_root);
     let root_bytes = domain_root.as_os_str().as_encoded_bytes();
     if root_bytes.len() + prefix.len() > ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES {
+        let where_a_shorter_one_is_set = if cfg!(windows) {
+            ""
+        } else {
+            "; set XDG_RUNTIME_DIR to a shorter directory"
+        };
         return Err(MoqModuleError::Ipc {
             what: format!(
                 "the iceoryx2 domain root {} with prefix {prefix} is past the \
                  {ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES}-byte budget a Unix socket path \
-                 leaves them; set XDG_RUNTIME_DIR to a shorter directory",
+                 leaves them{where_a_shorter_one_is_set}",
                 domain_root.display()
             ),
         });
