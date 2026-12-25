@@ -191,7 +191,8 @@ pub(crate) fn cuda_unavailable_reason() -> Option<String> {
     // SAFETY: the probe only attempts the dlopen; it touches no CUDA state.
     if !unsafe { sys::is_culib_present() } {
         return Some(
-            "the CUDA driver library is not loadable: install an NVIDIA driver, or use the host \
+            "the CUDA runtime library is not loadable: a CUDA build of PyTorch brings it, as the CUDA \
+             toolkit does, and it needs an NVIDIA driver; import PyTorch first, or use the host \
              mapping (`as_numpy`) instead"
                 .to_string(),
         );
