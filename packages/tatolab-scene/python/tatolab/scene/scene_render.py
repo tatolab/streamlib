@@ -10,16 +10,15 @@ in its own process: a change of the override layer is made on the open stage wit
 scene file again, and each attribute a wire drives is driven the same way. Each change lays the
 stage's drawing out again as the vertices and textures its shaders read, and every frame draws
 the whole scene in one draw for each pass of a picture, its passes submitted together as
-`scene_render_frame_passes` lays them out. Its most powerful lights cast soft shadows, read from
+`scene_render_frame_passes` lays them out. Its brightest lights and sky spots cast soft shadows, read from
 an atlas `scene_render_shadows` draws ahead of those passes once for each drawing taken up. The light
 a dome sends is dimmed where the scene hides the sky, by the ambient occlusion
 `scene_render_occlusion` finds after the depth and normals pass, a shiny surface reflects the
 rest of the scene in place of the dome where `scene_render_reflections` finds it in the picture,
 and surfaces bounce their light onto each other as `scene_render_bounce` gathers it.
-A rect or disk light lights
-from its whole face, through the table `scene_render_area_lights` holds. The stage camera's
-picture is anti-aliased and blooms between its color pass and its tone map, as
-`scene_render_finish` draws it.
+A rect or disk light lights from its whole face, through the table `scene_render_area_lights`
+holds. The stage camera's picture is anti-aliased and blooms between its color pass and its tone
+map, as `scene_render_finish` draws it.
 
 Each call reports the time the node spends on it as the timing `whole frame`, and on each part of
 a frame it draws under the names in `SCENE_RENDER_TIMED_PARTS`, which the graph shows in the
@@ -59,6 +58,7 @@ from tatolab.sdk.color_config import DEFAULT_DISPLAY, DEFAULT_VIEW
 from . import _native
 from .scene_render_area_lights import AreaLightTable
 from .scene_render_images import IMAGE_SAMPLERS, ImageKernels, textures_drawn_without
+from .scene_render_dome_suns import SUNS_SPECULAR_BINDING, DomeSuns
 from .scene_render_environment import SPECULAR_BINDING, TRILINEAR, EnvironmentKernels, EnvironmentLight
 from .scene_render_face_points import FacePoints
 from .scene_render_finish import PictureFinish
@@ -66,6 +66,7 @@ from .scene_render_card_shadows import CardShadows
 from .scene_render_light_wrap import LightWrap
 from .scene_render_card_view import CardsThroughTheView
 from .scene_render_frame_passes import (
+    BEHIND_THE_GLASS,
     CARD_LIGHT,
     CARD_LIGHT_FORMAT,
     DEPTH_ATTACHMENT,
@@ -118,12 +119,12 @@ from .scene_render_bounce import BOUNCED_LIGHT_DESCRIPTION, BouncedLight
 from .scene_render_materialx import MaterialXMaterials
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_FORMAT, SHADOW_ATLAS_SAMPLER, Shadows
 from .scene_render_time_samples import CameraTimeSamplesPlayed
-from .scene_render_timings import RECORD_EACH_FRAME_DESCRIPTION, EachFrameRecorded, timed
+from .scene_render_timings import RECORD_EACH_FRAME_DESCRIPTION, EachFrameRecorded, time_the_frame_is_for, timed
 from .scene_render_own_shadows import ColorKernel
 from .scene_render_shaders import SCENE_RENDER_PICK_FRAGMENT_SLANG, SCENE_RENDER_PUSH_CONSTANT_SIZE, SCENE_RENDER_VERTEX_SLANG
 from .scene_render_shadow_shaders import SCENE_RENDER_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
 from .scene_render_card_images import CameraCardImages, CardImages, card_slots_of, cards_not_drawn
-from .scene_render_instances import CopiesDrawn
+from .scene_render_instances import CopiesDrawn, mesh_and_copy_drawn_at
 from .scene_render_push_constants import push_constants
 from .scene_render_targets import (
     DEPTH_ATTACHMENT_FORMAT,
@@ -458,7 +459,12 @@ def SceneRender(
         ctx.project_directory,
         {
             **kernel_arguments,
-            "samplers": {**IMAGE_SAMPLERS, SPECULAR_BINDING: TRILINEAR, SHADOW_ATLAS_BINDING: SHADOW_ATLAS_SAMPLER},
+            "samplers": {
+                **IMAGE_SAMPLERS,
+                SPECULAR_BINDING: TRILINEAR,
+                SUNS_SPECULAR_BINDING: TRILINEAR,
+                SHADOW_ATLAS_BINDING: SHADOW_ATLAS_SAMPLER,
+            },
         },
     )
     depth_kernel = ctx.gpu_full_access.create_graphics_kernel(
@@ -499,16 +505,19 @@ def SceneRender(
             SHOWN_AS_IT_ARRIVES: light_targets[SHOWN_AS_IT_ARRIVES],
             VIDEO_LIGHT: light_targets[VIDEO_LIGHT],
             CARD_LIGHT: (CARD_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
+            BEHIND_THE_GLASS: light_targets[HDR_COLOR],
         }
     )
     tone_map_kernel = create_tone_map_kernel(ctx.gpu_full_access, RENDER_TEXTURE_FORMAT)
+    dome_suns = DomeSuns()
     scene_shadows = Shadows(
         ctx.gpu_full_access.create_graphics_kernel(
             color_attachment_formats=[SHADOW_ATLAS_FORMAT],
             fragment_source=SCENE_RENDER_SHADOW_FRAGMENT_SLANG,
             label="scene-render-shadows",
             **{**kernel_arguments, "vertex_source": SCENE_RENDER_SHADOW_VERTEX_SLANG},
-        )
+        ),
+        dome_suns,
     )
     card_shadows = CardShadows(ctx.gpu_full_access, kernel_arguments)
     materialx = MaterialXMaterials(kernel_arguments)
@@ -519,7 +528,7 @@ def SceneRender(
     scene_reflections, bounced = SceneReflections(ctx.gpu_full_access), BouncedLight(ctx.gpu_full_access)
     finish = PictureFinish(ctx.gpu_full_access)
     wrap = LightWrap(ctx.gpu_full_access)
-    environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access))
+    environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access), dome_suns)
     scene_linear_kernel = create_tone_map_kernel(ctx.gpu_full_access, SCENE_LINEAR_FORMAT, scene_linear=True)
     cards_through_the_view = CardsThroughTheView(ctx.project_directory)
     render_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
@@ -672,18 +681,10 @@ def SceneRender(
             ),
             pass_times=frames_recorded.pass_times, times_reported=False,
         )
-        column = min(max(int(pick.x), 0), view_size[0] - 1)
-        row = min(max(int(pick.y), 0), view_size[1] - 1)
-        pick_target.lock(read_only=True)
-        try:
-            # The mesh drawn there plus one, then the copy of it plus one.
-            drawn, copy = (float(number) for number in pick_target.as_numpy()[row, column][:2])
-        finally:
-            pick_target.unlock()
-        index = round(drawn) - 1
+        index, copy = mesh_and_copy_drawn_at(pick_target, pick)
         if index < 0:
             return None, None
-        return drawing_textures.path_of_mesh(index), (round(copy) - 1 if copy >= 1.0 else None)
+        return drawing_textures.path_of_mesh(index), copy
 
     def placement_of(path: "str | None") -> "dict[str, Any]":
         """The prim at `path` with its pivot and axes as the open stage places it; `None` for
@@ -749,7 +750,7 @@ def SceneRender(
             ],
             pass_times=frames_recorded.pass_times, times_reported=False,  # The stage camera's picture reports these.
         )
-        editor_view.write(TextureToWrite.of_texture(target, SCENE_RENDER_COLOR), timestamp_ns=ctx.time)
+        editor_view.write(TextureToWrite.of_texture(target, SCENE_RENDER_COLOR), timestamp_ns=time_the_frame_is_for(ctx))
         pick = pick_at.get()
         if pick is not None and pick != pick_taken:
             try:
@@ -970,17 +971,17 @@ def SceneRender(
         report_the_passes(ctx, passes_drawn)
         frames_recorded.drawn(passes_drawn, passes_began)
         render.write(
-            TextureToWrite.of_texture(frame_program.exported(render_ring), SCENE_RENDER_COLOR), timestamp_ns=ctx.time
+            TextureToWrite.of_texture(frame_program.exported(render_ring), SCENE_RENDER_COLOR), timestamp_ns=time_the_frame_is_for(ctx)
         )
         scene_linear.write(
             TextureToWrite.of_texture(frame_program.exported(scene_linear_ring), SCENE_LINEAR_COLOR),
-            timestamp_ns=ctx.time,
+            timestamp_ns=time_the_frame_is_for(ctx),
         )
         video_mask.write(
-            TextureToWrite.of_texture(frame_program.exported(video_mask_ring), ColorInfo()), timestamp_ns=ctx.time
+            TextureToWrite.of_texture(frame_program.exported(video_mask_ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx)
         )
-        depth.write(TextureToWrite.of_texture(frame_program.exported(depth_ring), ColorInfo()), timestamp_ns=ctx.time)
-        motion.write(TextureToWrite.of_texture(frame_program.exported(scene_motion.ring), ColorInfo()), timestamp_ns=ctx.time)
+        depth.write(TextureToWrite.of_texture(frame_program.exported(depth_ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
+        motion.write(TextureToWrite.of_texture(frame_program.exported(scene_motion.ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
         if camera is None:
             return True
         with timed(ctx, "editor view"):

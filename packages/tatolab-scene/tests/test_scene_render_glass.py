@@ -1,0 +1,154 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""Clear glass shows what is behind it bent through its thickness and tinted by its base color:
+its shader compiles, a ray crosses a ball and a flat pane of it exactly as it would the solid ones,
+only a surface whose opacity is one number is glass, and the light behind it is copied ahead of
+its draws, farthest first, and again between them."""
+
+from __future__ import annotations
+
+import math
+import shutil
+import subprocess
+from pathlib import Path
+
+import numpy
+import pytest
+
+from tatolab.scene.preview_surface_materialx import generated_preview_surface_shader
+from tatolab.scene.scene_render_glass import (
+    BEHIND_THE_GLASS_BINDING,
+    GLASS_SLANG,
+    MOST_COPIES_BEHIND_THE_GLASS,
+    copies_before,
+    is_glass,
+)
+from tatolab.scene.scene_render_materialx import BINDINGS
+from tatolab.scene.scene_render_preview_surfaces import preview_surface_fragment
+
+TINTED = (("diffuseColor", "rgb", True),)
+IOR = 1.5
+
+CROSSING_HARNESS = """
+THE_FUNCTION
+RWStructuredBuffer<float4> cases;
+RWStructuredBuffer<float4> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    for (int at = 0; at < THE_COUNT; at++) {
+        // The angle the ray comes in at, and the thickness and curvature of the glass, met at the
+        // origin facing along z.
+        float4 one = cases[at];
+        float3 inside, out_of;
+        float crossed = across_the_glass(float3(0.0, 0.0, 1.0), float3(sin(one.x), 0.0, cos(one.x)), one.y, one.z,
+                                         THE_IOR, inside, out_of);
+        results[2 * at] = float4(inside, crossed);
+        results[2 * at + 1] = float4(out_of, 0.0);
+    }
+}
+"""
+
+CROSSING_MAIN = """
+#include <cstdio>
+int main() {
+    float given[] = { THE_CASES };
+    Vector<float, 4> cases[THE_COUNT];
+    Vector<float, 4> results[2 * THE_COUNT];
+    for (int at = 0; at < THE_COUNT; at++) cases[at] = Vector<float, 4>(given[3 * at], given[3 * at + 1], given[3 * at + 2], 0.0f);
+    GlobalParams_0 globals;
+    globals.cases_0.data = cases;
+    globals.cases_0.count = THE_COUNT;
+    globals.results_0.data = results;
+    globals.results_0.count = 2 * THE_COUNT;
+    _evaluate(nullptr, nullptr, &globals);
+    for (auto& one : results) std::printf("%.7g %.7g %.7g %.7g\\n", one.x, one.y, one.z, one.w);
+    return 0;
+}
+"""
+
+
+def crossings(cases: "list[tuple[float, float, float]]", scratch: Path) -> "list[tuple[numpy.ndarray, float, numpy.ndarray]]":
+    """Each of `cases`' way inside the glass, how far it runs there and the way the far side faces
+    where it leaves, as the shader finds them, evaluated on the CPU."""
+    slangc = shutil.which("slangc")
+    compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
+    if slangc is None or compiler is None:
+        pytest.skip("slangc and a C++ compiler evaluate the ray through the glass on the CPU")
+    start = GLASS_SLANG.index("float across_the_glass(")
+    function = GLASS_SLANG[start : GLASS_SLANG.index("\n}\n", start) + 3]
+    count = str(len(cases))
+    (scratch / "crossing.slang").write_text(
+        CROSSING_HARNESS.replace("THE_FUNCTION", function).replace("THE_COUNT", count).replace("THE_IOR", str(IOR))
+    )
+    subprocess.run(
+        [slangc, "crossing.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "crossing.cpp"],
+        cwd=scratch,
+        capture_output=True,
+        check=True,
+    )
+    cpp = scratch / "crossing.cpp"
+    numbers = ", ".join(f"{float(number)!r}f" for case in cases for number in case)
+    cpp.write_text(cpp.read_text() + CROSSING_MAIN.replace("THE_CASES", numbers).replace("THE_COUNT", count))
+    built = subprocess.run([compiler, "-std=c++17", "-w", "-o", "crossing", "crossing.cpp"], cwd=scratch, capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr[-4000:]
+    printed = subprocess.run([str(scratch / "crossing")], capture_output=True, text=True, check=True).stdout.split()
+    rows = numpy.array([float(number) for number in printed]).reshape(-1, 2, 4)
+    return [(row[0, :3], float(row[0, 3]), row[1, :3]) for row in rows]
+
+
+@pytest.mark.parametrize("shape", [(), TINTED])
+def test_the_glass_fragment_compiles_tinted_by_the_surface_s_base_color(shape, tmp_path: Path):
+    fragment = preview_surface_fragment(generated_preview_surface_shader(shape, True), BINDINGS, True)
+
+    base_color = "diffuseColor_texture_rgb_cm_out" if shape else "usd_preview_surface_diffuseColor"
+    assert f"saturate(preview_surface_out.transparency), {base_color}, usd_preview_surface_ior);" in fragment
+    slangc = shutil.which("slangc")
+    if slangc is None:
+        pytest.skip("slangc is not on PATH to compile the fragment with")
+    (tmp_path / "glass.slang").write_text(fragment)
+    run = subprocess.run(
+        [slangc, "glass.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv", "-o", "glass.spv"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert run.returncode == 0, run.stderr
+
+
+def test_a_ray_crosses_a_ball_of_glass_to_its_far_side_and_leaves_square_to_the_ball_there(tmp_path: Path):
+    diameter = 0.8
+    angles = [0.0, 0.3, 0.8, 1.3, 1.5]
+
+    for inside, crossed, out_of in crossings([(angle, diameter, 2.0 / diameter) for angle in angles], tmp_path):
+        center = numpy.array([0.0, 0.0, -diameter / 2.0])
+        left_at = inside * crossed
+        assert numpy.linalg.norm(left_at - center) == pytest.approx(diameter / 2.0, abs=1e-5), "on the ball"
+        assert out_of == pytest.approx((left_at - center) / (diameter / 2.0), abs=1e-5)
+
+
+def test_a_ray_crosses_a_flat_pane_to_its_far_side_and_leaves_the_way_it_came(tmp_path: Path):
+    thickness = 0.1
+    angles = [0.0, 0.5, 1.2]
+
+    for angle, (inside, crossed, out_of) in zip(angles, crossings([(angle, thickness, 0.0) for angle in angles], tmp_path)):
+        assert (inside * crossed)[2] == pytest.approx(-thickness, abs=1e-6), "at the far side"
+        assert out_of == pytest.approx((0.0, 0.0, -1.0), abs=1e-6)
+        assert IOR * inside[0] == pytest.approx(-math.sin(angle), abs=1e-5), "bent by Snell's law, and back again"
+
+
+def test_a_surface_whose_opacity_a_texture_feeds_is_a_coverage_and_not_glass():
+    coverage = (("opacity", "a", False),)
+
+    assert is_glass(()) and is_glass(TINTED)
+    assert not is_glass(coverage)
+    assert BEHIND_THE_GLASS_BINDING not in preview_surface_fragment(generated_preview_surface_shader(coverage, True), BINDINGS)
+
+
+def test_the_light_behind_the_glass_is_copied_at_most_so_often_evenly_between_its_draws():
+    assert copies_before([]) == []
+    assert copies_before([False, True, False, True]) == [False, True, False, True], "before each piece of glass"
+    ten = copies_before([True] * 10)
+    assert [at for at, copied in enumerate(ten) if copied] == [0, 3, 6, 9]
+    assert sum(ten) <= MOST_COPIES_BEHIND_THE_GLASS
+    assert copies_before([True] * 3, 1) == [True, False, False]

@@ -25,7 +25,6 @@ use crate::vulkan::rhi::{
 mod adopted_nv12_iosurface_conversion_recording;
 mod rgba_texture_conversion_recording;
 mod session_resolved_surfaces;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod yuyv_pixel_buffer_conversion_recording;
 
 /// Where a conversion source's pixels reach the GPU from.
@@ -91,9 +90,7 @@ pub(crate) struct SurfaceColorConversionSession {
     rgba_or_bgra_texture_sources_by_surface_id: HashMap<String, TextureRegistration>,
     image_to_image_color_converters:
         Option<crate::vulkan::rhi::ImageToImageColorConvertersWithTheirKernelsBuilt>,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     yuyv_pixel_buffer_destinations_by_surface_id: HashMap<String, PixelBuffer>,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     rgba_to_yuyv_color_converter: Option<RhiColorConverter>,
     #[cfg(target_os = "macos")]
     nv12_iosurface_destinations_by_surface_id:
@@ -121,7 +118,6 @@ impl SurfaceColorConversionSession {
         ycbcr_side_color: &H273ColorVui,
     ) -> Result<TextureSettledByAConversion> {
         gpu.refuse_a_retired_frame_id(source_surface_id)?;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if self.converts_into_a_yuyv_pixel_buffer(gpu, source_surface_id, destination_surface_id)? {
             return self.convert_an_rgba_texture_into_a_yuyv_pixel_buffer(
                 gpu,
@@ -645,6 +641,18 @@ impl Drop for ReadsThroughADmaBufMappingThatEndOnDrop<'_> {
             tracing::warn!("ending a read through a DMA-BUF mapping failed: {sync_failure}");
         }
     }
+}
+
+/// Refused by name: no surface-share service runs here to look a surface up in.
+#[cfg(target_os = "windows")]
+fn resolve_color_conversion_source_through_the_surface_store(
+    _gpu: &GpuContext,
+    surface_id: &str,
+) -> Result<SurfaceColorConversionSource> {
+    Err(Error::NotSupported(format!(
+        "surface {surface_id} is not a pixel buffer this process holds, and reading another \
+         process's surface is not supported on Windows yet"
+    )))
 }
 
 /// The surface-share registration's IOSurface, its pages imported as a

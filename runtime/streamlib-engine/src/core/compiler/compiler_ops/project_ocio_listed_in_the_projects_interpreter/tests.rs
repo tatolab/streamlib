@@ -19,7 +19,13 @@ fn the_listing_runs_its_entry_isolated_in_the_projects_venv() {
         .collect();
     assert_eq!(
         arguments,
-        ["-I", "-m", PROJECT_COLOR_CONFIG_LISTING_ENTRY_MODULE]
+        [
+            "-X",
+            "utf8",
+            "-I",
+            "-m",
+            PROJECT_COLOR_CONFIG_LISTING_ENTRY_MODULE
+        ]
     );
     assert_eq!(command.get_current_dir(), Some(project_directory.path()));
     assert_eq!(

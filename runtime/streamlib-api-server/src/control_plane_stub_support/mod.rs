@@ -933,7 +933,7 @@ impl LocalApiServedOnAFreshSocket {
         let socket_directory =
             ::streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode()
                 .expect("a temp directory");
-        let local_api_socket_path = socket_directory.path().join("local-api.sock");
+        let local_api_socket_path = local_api_socket_path_of_the_test_in(socket_directory.path());
         Self {
             running_server: Some(serve_the_control_plane_router_at(
                 operations_on_the_loaded_projects,
@@ -950,6 +950,11 @@ impl LocalApiServedOnAFreshSocket {
     }
 }
 
+mod local_api_test_client;
+pub(crate) use local_api_test_client::{
+    LocalApiTestClientReadHalf, LocalApiTestClientStream, LocalApiTestClientWriteHalf,
+    connect_to_the_local_api_at, end_the_clients_input, local_api_socket_path_of_the_test_in,
+};
 mod requests_over_the_local_api_socket;
 #[cfg(feature = "machine-directories-under-a-test-root")]
 pub(crate) use requests_over_the_local_api_socket::http_post_over_the_local_api_socket;

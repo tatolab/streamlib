@@ -7,6 +7,7 @@
 use std::os::fd::{AsFd, BorrowedFd, FromRawFd as _, OwnedFd};
 use std::ptr::NonNull;
 
+use crate::gpu_pool_claim_table_os_failure::claim_table_os_failure;
 use crate::{GPU_POOL_CLAIM_TABLE_BYTES, GPU_POOL_CLAIM_TABLE_ROWS, GpuPoolClaimTableRow};
 
 /// A claim table's rows, in a memfd whose size is sealed so no holder can
@@ -136,14 +137,6 @@ impl Drop for GpuPoolClaimTableMemfd {
         // SAFETY: unmaps exactly the mapping `mapping` made.
         unsafe { libc::munmap(self.rows.as_ptr().cast(), GPU_POOL_CLAIM_TABLE_BYTES) };
     }
-}
-
-fn claim_table_os_failure(call: &str) -> std::io::Error {
-    let os_error = std::io::Error::last_os_error();
-    std::io::Error::new(
-        os_error.kind(),
-        format!("GPU pool claim table {call}: {os_error}"),
-    )
 }
 
 #[cfg(test)]

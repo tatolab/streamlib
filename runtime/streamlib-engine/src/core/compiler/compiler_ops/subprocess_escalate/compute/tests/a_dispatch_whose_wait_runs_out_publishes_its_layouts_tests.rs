@@ -45,7 +45,7 @@ fn a_dispatch_whose_wait_runs_out_publishes_the_layout_it_leaves_its_surface_in(
         .with_usage(TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING);
     let written = host
         .device()
-        .create_texture_opaque_fd_export(&descriptor)
+        .create_texture_exported_as_an_opaque_handle(&descriptor)
         .expect("an OPAQUE_FD storage image");
     sandbox
         .escalate(|full| {

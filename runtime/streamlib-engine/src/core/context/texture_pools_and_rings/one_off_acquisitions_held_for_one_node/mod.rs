@@ -89,7 +89,6 @@ pub(crate) enum OneOffAcquisitionShape {
         byte_size: u64,
         usages: BufferUsages,
     },
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     RenderTargetImage {
         width: u32,
         height: u32,
@@ -189,7 +188,6 @@ impl std::fmt::Display for OneOffAcquisitionShape {
             Self::Buffer { byte_size, usages } => {
                 write!(formatter, "{byte_size}-byte {usages} buffer")
             }
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::RenderTargetImage {
                 width,
                 height,

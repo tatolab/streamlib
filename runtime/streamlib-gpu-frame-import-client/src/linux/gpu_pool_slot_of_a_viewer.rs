@@ -115,7 +115,7 @@ impl GpuPoolSlotOfAViewer {
                 CheckedOutTextureMemory::DmaBuf { plane_strides, .. } => {
                     plane_strides.first().copied().unwrap_or(0)
                 }
-                CheckedOutTextureMemory::OpaqueFd { .. } => {
+                CheckedOutTextureMemory::OpaqueHandle { .. } => {
                     TextureFormat::from_wire_name(&texture.format_wire_name)
                         .map(|format| u64::from(format.bytes_per_pixel()))
                         .unwrap_or(0)
@@ -200,11 +200,11 @@ impl GpuPoolSlotOfAViewer {
 
     /// The UUID of the device that exported memory which crossed as
     /// OPAQUE_FD, which a CPU read imports on; `None` for DMA-BUF planes.
-    pub fn opaque_fd_exporting_device_uuid(&self) -> Option<[u8; 16]> {
+    pub fn opaque_handle_exporting_device_uuid(&self) -> Option<[u8; 16]> {
         match &self.memory_of_the_slot {
             MemoryOfAGpuPoolSlotOfAViewer::PixelBuffer(CheckedOutPixelBuffer {
                 memory:
-                    CheckedOutPixelBufferMemory::OpaqueFd {
+                    CheckedOutPixelBufferMemory::OpaqueHandle {
                         exporting_device_uuid,
                         ..
                     },
@@ -212,7 +212,7 @@ impl GpuPoolSlotOfAViewer {
             })
             | MemoryOfAGpuPoolSlotOfAViewer::Texture(CheckedOutTexture {
                 memory:
-                    CheckedOutTextureMemory::OpaqueFd {
+                    CheckedOutTextureMemory::OpaqueHandle {
                         exporting_device_uuid,
                         ..
                     },
@@ -224,7 +224,7 @@ impl GpuPoolSlotOfAViewer {
 
     /// The slot's first plane as the CPU reads it, through an import made at
     /// the first read on `consumer_vulkan_device` — the device
-    /// [`Self::opaque_fd_exporting_device_uuid`] names, which every later read
+    /// [`Self::opaque_handle_exporting_device_uuid`] names, which every later read
     /// reuses: the fallback for memory that crossed as OPAQUE_FD, which a
     /// display cannot import.
     pub fn bytes_for_a_cpu_read(
@@ -234,7 +234,7 @@ impl GpuPoolSlotOfAViewer {
         let (memory_fd, vk_memory_type_index, plane_sizes) = match &self.memory_of_the_slot {
             MemoryOfAGpuPoolSlotOfAViewer::PixelBuffer(CheckedOutPixelBuffer {
                 memory:
-                    CheckedOutPixelBufferMemory::OpaqueFd {
+                    CheckedOutPixelBufferMemory::OpaqueHandle {
                         memory_fd,
                         vk_memory_type_index,
                         ..
@@ -243,7 +243,7 @@ impl GpuPoolSlotOfAViewer {
                 ..
             }) => (memory_fd, *vk_memory_type_index, plane_sizes),
             MemoryOfAGpuPoolSlotOfAViewer::Texture(CheckedOutTexture {
-                memory: CheckedOutTextureMemory::OpaqueFd { .. },
+                memory: CheckedOutTextureMemory::OpaqueHandle { .. },
                 width,
                 height,
                 format_wire_name,
@@ -316,7 +316,7 @@ fn imported_for_a_cpu_read(
     let duplicated_for_import = memory_fd.try_clone().map_err(|duplicate_failure| {
         format!("could not duplicate the pool slot's memory fd for import: {duplicate_failure}")
     })?;
-    ConsumerVulkanBuffer::from_opaque_fd_at_stated_memory_type_index(
+    ConsumerVulkanBuffer::from_opaque_handle_at_stated_memory_type_index(
         consumer_vulkan_device,
         duplicated_for_import,
         plane0_size,
@@ -390,7 +390,7 @@ mod tests {
                 pool_slot.dma_buf_drm_format_modifier(),
                 Some(0x0300_0000_0000_0010)
             );
-            assert_eq!(pool_slot.opaque_fd_exporting_device_uuid(), None);
+            assert_eq!(pool_slot.opaque_handle_exporting_device_uuid(), None);
             let planes = pool_slot.dma_buf_planes().expect("DMA-BUF planes");
             let [plane] = planes.as_slice() else {
                 panic!("one plane, got {}", planes.len());
@@ -412,14 +412,14 @@ mod tests {
     }
 
     #[test]
-    fn an_opaque_fd_texture_slot_names_its_device_and_refuses_a_cpu_read_by_its_tiling() {
+    fn an_opaque_handle_texture_slot_names_its_device_and_refuses_a_cpu_read_by_its_tiling() {
         let pool_slot = import_of(&texture_import_reply("opaque_fd", false), 1)
             .expect("an OPAQUE_FD texture slot imports");
         assert!(pool_slot.dma_buf_planes().is_none());
         assert_eq!(pool_slot.dma_buf_drm_format_modifier(), None);
         assert_eq!(pool_slot.bytes_per_row(), 32);
         assert_eq!(
-            pool_slot.opaque_fd_exporting_device_uuid(),
+            pool_slot.opaque_handle_exporting_device_uuid(),
             Some([
                 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd,
                 0xee, 0xff

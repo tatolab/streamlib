@@ -6,6 +6,7 @@ use super::*;
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_within_the_socket_path_budget;
 use crate::iceoryx2::channel_sample_test_support::TestChannelSample;
 use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
+#[cfg(unix)]
 use streamlib_runtime_client_contract::streamlib_runtime_directory::current_process_uid;
 
 fn names_of_the_live_nodes_in(config: &Config) -> Vec<String> {
@@ -63,6 +64,7 @@ const DEAD_NODE_CHILD_DOMAIN_ROOT_ENVIRONMENT_VARIABLE: &str =
 /// A node is dead only once the process that opened it is gone, so the node
 /// is opened in a child test process that is then killed where it stands —
 /// the same self-re-run shape the working-directory test uses.
+#[cfg(unix)]
 #[test]
 fn a_node_whose_process_was_killed_is_reclaimed_by_the_sweep() {
     if let Some(domain_root) = std::env::var_os(DEAD_NODE_CHILD_DOMAIN_ROOT_ENVIRONMENT_VARIABLE) {
@@ -137,6 +139,7 @@ const STALE_HOLDER_MAX_SUBSCRIBERS: usize = 4;
 
 /// Re-run the stale-holder test as a holder process that creates the
 /// shallow channel under `domain_root` and is killed holding it.
+#[cfg(unix)]
 fn leave_a_dead_holder_of_the_shallow_stale_holder_channel(domain_root: &std::path::Path) {
     let holder = crate::core::test_support::rerun_this_test_in_a_child_process(
         "iceoryx2::node::domain_and_reclaim_tests::a_deeper_open_survives_a_shallow_service_a_dead_holder_left_behind",
@@ -160,6 +163,7 @@ fn leave_a_dead_holder_of_the_shallow_stale_holder_channel(domain_root: &std::pa
 /// Fail-without-fix: set `cleanup_dead_nodes_on_open` to `false` in
 /// [`iceoryx2_config_for_domain`] and the open is refused for depth on every
 /// reopen, for as long as the long-lived node lives.
+#[cfg(unix)]
 #[test]
 fn a_deeper_open_survives_a_shallow_service_a_dead_holder_left_behind() {
     if let Some(domain_root) = std::env::var_os(STALE_HOLDER_CHILD_DOMAIN_ROOT_ENVIRONMENT_VARIABLE)
@@ -234,6 +238,7 @@ const BOUNDED_RECLAIM_RECORD_CHILD_DOMAIN_ROOT_ENVIRONMENT_VARIABLE: &str =
 /// Runs in a child process: iceoryx2 takes one logger per process, for
 /// good, so the bridge is installed there before anything touches
 /// iceoryx2, rather than racing every other test in this binary for it.
+#[cfg(unix)]
 #[test]
 fn an_open_reclaiming_a_dead_holder_logs_its_builder_bounded() {
     use crate::core::logging::iceoryx2_log_bridge::{
@@ -378,6 +383,7 @@ const CWD_CONFIG_CHILD_DOMAIN_ROOT_ENVIRONMENT_VARIABLE: &str =
 /// The working directory is process-wide, so the node opens in a child test
 /// process started inside the directory holding the config file; changing
 /// this process's directory would move it under every test running beside it.
+#[cfg(unix)]
 #[test]
 fn an_iceoryx2_toml_in_the_working_directory_has_no_effect_on_a_node() {
     if let Some(domain_root) = std::env::var_os(CWD_CONFIG_CHILD_DOMAIN_ROOT_ENVIRONMENT_VARIABLE) {
@@ -429,6 +435,7 @@ fn an_iceoryx2_toml_in_the_working_directory_has_no_effect_on_a_node() {
     );
 }
 
+#[cfg(unix)]
 fn open_a_node_beside_a_working_directory_iceoryx2_toml(domain_root: &std::path::Path) {
     assert!(
         std::path::Path::new("config/iceoryx2.toml").is_file(),
@@ -473,11 +480,13 @@ fn open_a_node_beside_a_working_directory_iceoryx2_toml(domain_root: &std::path:
 /// test's run, so a prefix naming an exited pid has its shared memory
 /// deleted underneath it mid-test (`HangsInCreation`,
 /// `ServiceInCorruptedState`).
+#[cfg(unix)]
 struct TestDomainPrefixNamingALiveChildProcess {
     prefix: String,
     child_process_the_prefix_names: std::process::Child,
 }
 
+#[cfg(unix)]
 impl TestDomainPrefixNamingALiveChildProcess {
     fn new() -> Self {
         use crate::iceoryx2::iceoryx2_domain_for_this_test_process::test_domain_prefix;
@@ -498,6 +507,7 @@ impl TestDomainPrefixNamingALiveChildProcess {
     }
 }
 
+#[cfg(unix)]
 impl Drop for TestDomainPrefixNamingALiveChildProcess {
     fn drop(&mut self) {
         let _ = self.child_process_the_prefix_names.kill();
@@ -505,6 +515,7 @@ impl Drop for TestDomainPrefixNamingALiveChildProcess {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn two_test_process_domains_share_neither_files_nor_shared_memory() {
     let first_domain_root_parent =
@@ -569,6 +580,7 @@ fn two_test_process_domains_share_neither_files_nor_shared_memory() {
 /// second domain replaced the first domain's, and a subscriber the first
 /// domain opened afterwards joined the second domain's channel: it heard
 /// the second domain's publisher and never its own.
+#[cfg(unix)]
 #[test]
 fn two_domains_sharing_a_prefix_never_share_a_channel() {
     use crate::iceoryx2::DeliveryProfile;

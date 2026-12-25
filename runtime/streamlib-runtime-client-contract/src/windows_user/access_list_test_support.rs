@@ -3,16 +3,17 @@
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
+use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::path::Path;
 
 use windows_sys::Win32::Security::Authorization::{
-    ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW, SDDL_REVISION_1,
-    SE_FILE_OBJECT,
+    ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW, GetSecurityInfo,
+    SDDL_REVISION_1, SE_FILE_OBJECT, SE_KERNEL_OBJECT,
 };
 use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
 
 use super::{
-    MemoryWindowsAllocated, SecurityDescriptorNamingThisUserAlone, nul_terminated_utf16,
+    MemoryWindowsAllocated, SecurityDescriptorOwnedByThisUser, nul_terminated_utf16,
     text_from_nul_terminated_utf16,
 };
 
@@ -39,10 +40,31 @@ pub(crate) fn accounts_with_access_to(path: &Path) -> BTreeSet<String> {
     accounts_named_by(&unsafe { MemoryWindowsAllocated::taking_over(descriptor) })
 }
 
+/// Every account the access list of the open object `handle` names.
+pub(crate) fn accounts_with_access_to_the_open_object(handle: &OwnedHandle) -> BTreeSet<String> {
+    let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    // SAFETY: the handle is open, and `descriptor` receives an allocation taken over below.
+    let failure = unsafe {
+        GetSecurityInfo(
+            handle.as_raw_handle(),
+            SE_KERNEL_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut descriptor,
+        )
+    };
+    assert_eq!(failure, 0, "the access list could not be read");
+    // SAFETY: the call above allocated it for this caller to free with `LocalFree`.
+    accounts_named_by(&unsafe { MemoryWindowsAllocated::taking_over(descriptor) })
+}
+
 /// The accounts an owner-only file or folder names: this user, SYSTEM and Administrators.
 pub(crate) fn this_users_accounts() -> BTreeSet<String> {
     let accounts = accounts_named_by(
-        &SecurityDescriptorNamingThisUserAlone::of_a_file()
+        &SecurityDescriptorOwnedByThisUser::of_a_file()
             .expect("the owner-only descriptor")
             .0,
     );

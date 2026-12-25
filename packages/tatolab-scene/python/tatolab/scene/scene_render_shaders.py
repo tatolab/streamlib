@@ -18,8 +18,22 @@ from . import _native
 from .scene_render_card_slots import (
     CARD_BINDINGS_SLANG,
     CARD_EDGE_READ_SLANG,
-    CARD_IMAGE_SLOTS,
     CARD_READS_SLANG,
+)
+from .scene_render_color_pass_bindings import (
+    AMBIENT_OCCLUSION_BINDING_NUMBER,
+    AREA_LIGHT_TABLE_BINDING_NUMBER,
+    BOUNCED_LIGHT_BINDING_NUMBER,
+    CARD_SHADOW_ATLAS_BINDING_NUMBER,
+    CLAMPED_IMAGES_BINDING_NUMBER,
+    DEFORMATIONS_BINDING,
+    ENVIRONMENT_FIRST_BINDING,
+    FACE_POINTS_BINDING,
+    SCENE_REFLECTIONS_BINDING_NUMBER,
+    SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER,
+    SHADOW_ATLAS_BINDING_NUMBER,
+    SHADOW_VIEWS_BINDING_NUMBER,
+    SUNS_SPECULAR_BINDING_NUMBER,
 )
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUTS_SLANG
 from .scene_render_frame_passes import HDR_BRIGHTEST
@@ -27,7 +41,8 @@ from .scene_render_area_lights import AREA_LIGHT_SLANG
 from .scene_render_bounce import BOUNCED_LIGHT_READ_SLANG
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
 from .scene_render_reflections import SCENE_REFLECTIONS_READ_SLANG
-from .scene_render_shadows import SHADOW_READ_SLANG
+from .scene_render_dome_suns import dome_suns_read_slang
+from .scene_render_shadows import SHADOW_READ_SLANG, SHADOW_VIEWS_BINDING
 from .scene_render_environment import DFG_BINDING, IRRADIANCE_BINDING, SPECULAR_BINDING, SPECULAR_LEVELS
 from .preview_surface_materialx import LEFT_TO_MATERIALX_SLANG
 
@@ -46,31 +61,6 @@ FACE_POINT_COUNT_SHIFT = 8
 #: The most face points the vertex stage takes: each corner of a face's grid reads every point,
 #: so a cloud of points wired in by mistake would stall the GPU. Face landmarks hands on 478.
 MOST_FACE_POINTS = 1024
-
-#: The binding of the deformations texture: after the records, the images and every image slot's.
-DEFORMATIONS_BINDING = 2 + 3 * CARD_IMAGE_SLOTS
-#: The binding of the face points the vertex stage lays each live face's grid over.
-FACE_POINTS_BINDING = DEFORMATIONS_BINDING + 1
-#: The bindings of the cubes and table the color pass lights a dome light's image with.
-ENVIRONMENT_FIRST_BINDING = FACE_POINTS_BINDING + 1
-#: The bindings of the shadow views and the shadow atlas, after the environment's three.
-SHADOW_VIEWS_BINDING_NUMBER = ENVIRONMENT_FIRST_BINDING + 3
-SHADOW_ATLAS_BINDING_NUMBER = SHADOW_VIEWS_BINDING_NUMBER + 1
-#: The binding of the ambient occlusion the color pass dims the dome's light by.
-AMBIENT_OCCLUSION_BINDING_NUMBER = SHADOW_ATLAS_BINDING_NUMBER + 1
-#: The binding of the table the color pass lights a rect or disk light's face with.
-AREA_LIGHT_TABLE_BINDING_NUMBER = AMBIENT_OCCLUSION_BINDING_NUMBER + 1
-#: The binding of the atlas of the shadows camera cards cast, drawn again each frame.
-CARD_SHADOW_ATLAS_BINDING_NUMBER = AREA_LIGHT_TABLE_BINDING_NUMBER + 1
-#: The binding of the images again, read through a sampler that clamps at their edges.
-CLAMPED_IMAGES_BINDING_NUMBER = CARD_SHADOW_ATLAS_BINDING_NUMBER + 1
-#: The bindings of the scene's reflections the color pass reads in place of the dome's and the
-#: nearness they were traced for, past the one a MaterialX pass binds its own values at.
-SCENE_REFLECTIONS_BINDING_NUMBER = CLAMPED_IMAGES_BINDING_NUMBER + 2
-SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER = SCENE_REFLECTIONS_BINDING_NUMBER + 1
-#: The bindings of the light the scene's surfaces bounce onto each other and the nearness it was
-#: found for.
-BOUNCED_LIGHT_BINDING_NUMBER = SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER + 6
 
 #: The textures' layout, as the wheel's Rust writes them.
 _LAYOUT_SLANG = "\n".join(
@@ -696,6 +686,10 @@ SCENE_RENDER_SHADOW_READ_SLANG = (
     .replace("THE_CARD_SHADOW_ATLAS_BINDING_NUMBER", str(CARD_SHADOW_ATLAS_BINDING_NUMBER))
 )
 
+#: The cubes of the dome's suns at the color pass's bindings, and the dome's light read in the suns'
+#: shadows, after the shadows' own reading.
+SCENE_RENDER_DOME_SUNS_READ_SLANG = dome_suns_read_slang(SUNS_SPECULAR_BINDING_NUMBER, SHADOW_VIEWS_BINDING)
+
 #: The scene's reflections and bounced light at the color pass's bindings, and what reads them.
 SCENE_RENDER_REFLECTIONS_READ_SLANG = SCENE_REFLECTIONS_READ_SLANG.replace(
     "THE_SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER", str(SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER)
@@ -726,6 +720,7 @@ float3 fresnel_schlick(float cosine, float3 f0) {
 [[vk::binding(THE_DFG_BINDING_NUMBER, 0)]] Sampler2D THE_DFG_BINDING;
 static const float SPECULAR_LEVELS = THE_SPECULAR_LEVELS;
 THE_SHADOW_READ
+THE_DOME_SUNS_READ
 THE_AMBIENT_OCCLUSION_READ
 THE_SCENE_REFLECTIONS_READ
 THE_AREA_LIGHT_READ
@@ -737,25 +732,28 @@ THE_AREA_LIGHT_READ
 // stage's space; one without an image, or the soft light a scene without lights is lit by,
 // sends `radiance` from every direction. Its reflected light gives way by `scene_share` to the
 // scene's own, which `scene_reflected` adds once. A surface `visible` of the sky scatters that
-// share of the light and reflects what `specular_occlusion` leaves of it.
+// share of the light and reflects what `specular_occlusion` leaves of it, but for the light of
+// the image's suns, which their shadows dim.
 float3 dome_reflected(float3 n, float3 v, float3 radiance, bool from_the_image, float3 diffuse,
                       float3 f0, float roughness, float scene_share, float visible) {
     float n_dot_v = saturate(dot(n, v));
     float2 dfg = THE_DFG_BINDING.SampleLevel(float2(n_dot_v, roughness), 0.0).xy;
-    float3 reflected_light = radiance;
-    float3 scattered_light = radiance;
+    float reflected_visible = specular_occlusion(n_dot_v, visible, roughness * roughness);
+    float3 reflected_light = radiance, scattered_light = radiance;
     if (from_the_image) {
-        float3 r = reflect(-v, n);
-        float level = (SPECULAR_LEVELS - 1.0) * roughness * (2.0 - roughness);
-        reflected_light *= THE_SPECULAR_BINDING.SampleLevel(r, level).rgb;
-        scattered_light *= THE_IRRADIANCE_BINDING.SampleLevel(n, 0.0).rgb;
+        reflected_light *= dome_reflection_reaching(
+            THE_SPECULAR_BINDING, reflect(-v, n), (SPECULAR_LEVELS - 1.0) * roughness * (2.0 - roughness),
+            reflected_visible);
+        scattered_light *= dome_irradiance_reaching(THE_IRRADIANCE_BINDING, n, visible);
+    } else {
+        reflected_light *= reflected_visible;
+        scattered_light *= visible;
     }
     // The light the single-scattering lobe loses comes back as Filament's multiple-scattering
     // compensation does.
     float3 compensation = 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 1e-4) - 1.0);
-    return diffuse * scattered_light * visible
-         + reflected_light * (1.0 - scene_share) * (f0 * dfg.x + dfg.y) * compensation
-           * specular_occlusion(n_dot_v, visible, roughness * roughness);
+    return diffuse * scattered_light
+         + reflected_light * (1.0 - scene_share) * (f0 * dfg.x + dfg.y) * compensation;
 }
 
 // The scene's own light `reflection` holds, reflected towards the eye by the split sum's same
@@ -857,6 +855,7 @@ Drawn main(VertexToFragment fragment) {
     // A see-through surface that keeps its reflection scatters light only where it is opaque.
     if (!fades_all) diffuse *= opacity;
     float3 color = float3(0.0, 0.0, 0.0);
+    dome_light_reaches(fragment.world_position, surface_normal);
     float4 reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);
     if (view.light_count == 0u) {
         // A scene without lights is lit as a viewer opens a model: a soft light all around and
@@ -926,6 +925,8 @@ Drawn main(VertexToFragment fragment) {
     "THE_IRRADIANCE_BINDING", IRRADIANCE_BINDING
 ).replace("THE_DFG_BINDING", DFG_BINDING).replace("THE_SPECULAR_LEVELS", f"{SPECULAR_LEVELS}.0").replace(
     "THE_SHADOW_READ", SCENE_RENDER_SHADOW_READ_SLANG
+).replace(
+    "THE_DOME_SUNS_READ", SCENE_RENDER_DOME_SUNS_READ_SLANG
 ).replace(
     "THE_AMBIENT_OCCLUSION_READ",
     AMBIENT_OCCLUSION_READ_SLANG.replace(

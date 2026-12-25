@@ -17,6 +17,7 @@ mod content_sha256;
 mod core_project_import;
 mod directory_link;
 mod manifest_fields;
+mod name_every_system_holds;
 mod node_ui_manifest;
 #[cfg(feature = "history")]
 mod node_ui_manifest_check;
@@ -28,6 +29,7 @@ mod project_file;
 mod project_file_access;
 #[cfg(feature = "history")]
 mod project_files_changed_outside_the_runtime_watch;
+mod project_history_directory;
 #[cfg(feature = "history")]
 mod project_history_repository;
 #[cfg(feature = "history")]
@@ -113,6 +115,7 @@ pub use core_project_import::{
     link_the_core_project_into_each_import_of, the_core_project_link_in,
     the_core_project_linked_into,
 };
+pub use directory_link::link_a_directory;
 pub use manifest_fields::is_a_path_inside_its_own_folder;
 pub use node_ui_manifest::{
     NODE_UI_CONTRACT_READ_MINOR, NODE_UI_DIRECTORY, NODE_UI_MANIFEST_FILE_NAME,
@@ -146,10 +149,13 @@ pub use project_file::{
 pub use project_file_access::{
     ProjectFileListed, ProjectRelativeFilePath, project_files_a_listing_shows,
 };
+pub use project_history_directory::{
+    PROJECT_HISTORY_DIRECTORY, refuse_a_project_directory_with_no_room_for_its_history,
+};
 #[cfg(feature = "history")]
 pub use project_history_repository::{
-    PROJECT_HISTORY_BRANCH, PROJECT_HISTORY_DIRECTORY, PROJECT_TRANSACTION_COMMIT_TRAILER,
-    ProjectHistoryCommit, ProjectHistoryCommitWritten, ProjectHistoryRepository,
+    PROJECT_HISTORY_BRANCH, PROJECT_TRANSACTION_COMMIT_TRAILER, ProjectHistoryCommit,
+    ProjectHistoryCommitWritten, ProjectHistoryRepository,
 };
 #[cfg(feature = "history")]
 pub use project_import_copy::the_module_release_an_archive_url_names;

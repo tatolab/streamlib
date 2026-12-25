@@ -55,7 +55,6 @@ pub(crate) trait SurfaceShareRegistrationsByRuntime {
 }
 
 /// Why a checkout that waited for its surface's writes hands nothing out.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum RefusalOfACheckOutThatWaitedForItsWrites {
     /// The writes did not complete.
@@ -265,8 +264,8 @@ pub(crate) fn release_what_a_closed_connection_held(
 }
 
 /// Defaults for the `vk_image_*` fields a registration omits — the shape
-/// `HostVulkanTexture::new_opaque_fd_export` allocates and the consumer's
-/// `from_opaque_fd` rebuilds.
+/// `HostVulkanTexture::new_exported_as_an_opaque_handle` allocates and the consumer's
+/// `from_opaque_handle` rebuilds.
 pub(crate) const VK_IMAGE_TYPE_DEFAULT: i32 = 1; // VK_IMAGE_TYPE_2D
 pub(crate) const VK_IMAGE_MIP_LEVELS_DEFAULT: u32 = 1;
 pub(crate) const VK_IMAGE_ARRAY_LAYERS_DEFAULT: u32 = 1;

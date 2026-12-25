@@ -249,7 +249,6 @@ impl HostVulkanTexture {
 
     /// Move every mip level and layer of `image`, created by this process and holding
     /// nothing yet, from UNDEFINED into GENERAL, and wait for it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn transition_to_general(
         vulkan_device: &Arc<HostVulkanDevice>,
         image: vk::Image,

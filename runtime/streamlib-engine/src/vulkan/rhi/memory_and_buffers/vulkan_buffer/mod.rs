@@ -5,13 +5,16 @@ mod batches_and_rewrites_of_a_buffer;
 mod device_local_buffer_creation_and_gpu_side_writes;
 #[cfg(test)]
 mod gpu_write_failing_after_submission;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod host_pointer_import;
 mod host_visible_buffer_creation_and_accessors;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod imported_plane;
 #[cfg(target_os = "linux")]
-mod linux_opaque_fd_and_dma_buf_export_and_import;
+mod linux_dma_buf_export_and_import;
 #[cfg(target_os = "macos")]
 mod macos_iosurface_backing;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod opaque_handle_export_and_import;
 
 use std::sync::Arc;
 
@@ -22,13 +25,12 @@ use vulkanalia_vma as vma;
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::SurfaceCompletionTimeline;
 use crate::vulkan::rhi::HostVulkanDevice;
 use batches_and_rewrites_of_a_buffer::BatchesAndRewritesOfABuffer;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use batches_and_rewrites_of_a_buffer::{
     RewritesHeldBackWhileSubmitting, RewritesUnderWayAtASubmission,
     hold_rewrites_back_while_submitting,
 };
-#[cfg(target_os = "linux")]
-use linux_opaque_fd_and_dma_buf_export_and_import::teardown_imported_plane;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use imported_plane::{VulkanImportedPlane, teardown_imported_plane};
 
 /// The usage every storage-buffer allocation carries: written and read by
 /// transfers, and bound as a shader storage buffer.
@@ -45,23 +47,8 @@ pub(crate) const TRANSFER_AND_STORAGE_BUFFER_USAGE: vk::BufferUsageFlags =
 /// Set once, when [`GpuDevice::new()`] creates the process's one device. The import trait
 /// (`RhiPixelBufferImport::from_external_handle`) is a static method with no
 /// device parameter, so this global bridges that gap.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) static VULKAN_DEVICE_FOR_IMPORT: std::sync::OnceLock<Arc<HostVulkanDevice>> =
     std::sync::OnceLock::new();
-
-/// One extra plane of a multi-plane DMA-BUF import (planes 1..N on the
-/// Linux side). Plane 0 lives in [`HostVulkanBuffer::buffer`] /
-/// `imported_memory` / `mapped_ptr` for back-compat with the
-/// single-plane accessors; additional planes are stored here so an
-/// exported multi-plane format (e.g. NV12 with disjoint Y and UV
-/// allocations) survives the round-trip.
-#[cfg(target_os = "linux")]
-struct VulkanImportedPlane {
-    buffer: vk::Buffer,
-    memory: vk::DeviceMemory,
-    mapped_ptr: *mut u8,
-    size: vk::DeviceSize,
-}
 
 pub struct HostVulkanBuffer {
     /// HostVulkanDevice reference for tracked allocation/free through the RHI.
@@ -71,22 +58,23 @@ pub struct HostVulkanBuffer {
     allocation: Option<vma::Allocation>,
     /// Imported device memory for the DMA-BUF and host-pointer import paths
     /// (VMA cannot import external memory).
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     imported_memory: Option<vk::DeviceMemory>,
     /// Where this buffer's memory came from: what it exports as and how it
     /// is freed.
     memory_origin: HostVulkanBufferMemoryOrigin,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    opaque_handle_kept_between_exports:
+        streamlib_consumer_rhi::opaque_handle::OpaqueHandleKeptBetweenExports,
     /// Whatever owns the pages a host-pointer import aliases, released only
     /// after the importing `VkDeviceMemory` is freed. `None` when the caller
     /// keeps the range alive itself, and on every other allocation path.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     imported_host_range_owner: Option<Box<dyn Send + Sync>>,
     /// Persistently mapped CPU pointer — plane 0 for multi-plane imports.
     /// `null` for DEVICE_LOCAL allocations.
     mapped_ptr: *mut u8,
     /// Planes 1..N for multi-plane DMA-BUF imports. Empty for single-plane
     /// imports and for VMA-allocated buffers.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     extra_imported_planes: Vec<VulkanImportedPlane>,
     /// The IOSurface whose pages this buffer's memory is, released only after
     /// that memory is freed. `None` on every other allocation path.
@@ -114,19 +102,18 @@ pub struct HostVulkanBuffer {
 enum HostVulkanBufferMemoryOrigin {
     /// A VMA allocation; DMA-BUF exportable on a device that exports DMA-BUF.
     VmaAllocation,
-    /// A VMA allocation from an OPAQUE_FD export pool; exports only as OPAQUE_FD.
-    #[cfg(target_os = "linux")]
-    VmaAllocationExportableAsOpaqueFd,
+    /// A VMA allocation from an opaque-handle export pool; exports only as one.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    VmaAllocationExportableAsOpaqueHandle,
     /// Imported from DMA-BUF fds, one `VkDeviceMemory` per plane.
     #[cfg(target_os = "linux")]
     ImportedFromDmaBuf,
-    /// Imported from an OPAQUE_FD at the exporter's stated memory type index.
-    #[cfg(target_os = "linux")]
-    ImportedFromOpaqueFd,
+    /// Imported from an opaque handle at the exporter's stated memory type index.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    ImportedFromOpaqueHandle,
     /// A caller-owned host range imported through `VK_EXT_external_memory_host`.
     /// Never mapped by the driver: `mapped_ptr` is the caller's own pointer,
     /// and teardown frees the `VkDeviceMemory` without unmapping.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     ImportedFromHostPointer,
 }
 
@@ -144,7 +131,7 @@ enum HostVisibleAllocationIntent {
     /// CPU-read memory the GPU writes — private staging on a HOST_CACHED
     /// type wherever the device has one, never write-combined, never
     /// exported.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     RandomReadPrivate,
 }
 
@@ -169,7 +156,7 @@ impl HostVisibleAllocationIntent {
                 vma::AllocationCreateFlags::MAPPED
                     | vma::AllocationCreateFlags::HOST_ACCESS_SEQUENTIAL_WRITE
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             Self::RandomReadPrivate => {
                 vma::AllocationCreateFlags::MAPPED | vma::AllocationCreateFlags::HOST_ACCESS_RANDOM
             }
@@ -180,7 +167,7 @@ impl HostVisibleAllocationIntent {
         match self {
             Self::SequentialWriteExportable => vk::MemoryPropertyFlags::empty(),
             Self::SequentialWritePrivate => vk::MemoryPropertyFlags::empty(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             Self::RandomReadPrivate => vk::MemoryPropertyFlags::HOST_CACHED,
         }
     }
@@ -201,7 +188,6 @@ impl crate::vulkan::rhi::VulkanRhiBuffer for HostVulkanBuffer {
 impl Drop for HostVulkanBuffer {
     fn drop(&mut self) {
         match self.memory_origin {
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             HostVulkanBufferMemoryOrigin::ImportedFromHostPointer => {
                 unsafe {
                     self.vulkan_device
@@ -216,23 +202,13 @@ impl Drop for HostVulkanBuffer {
                 drop(self.imported_host_range_owner.take());
             }
             #[cfg(target_os = "linux")]
-            HostVulkanBufferMemoryOrigin::ImportedFromDmaBuf
-            | HostVulkanBufferMemoryOrigin::ImportedFromOpaqueFd => {
-                unsafe {
-                    self.vulkan_device
-                        .device()
-                        .destroy_buffer(self.buffer, None)
-                };
-                if let Some(memory) = self.imported_memory.take() {
-                    self.vulkan_device.unmap_imported_memory(memory);
-                    self.vulkan_device.free_imported_memory(memory);
-                }
-                for plane in self.extra_imported_planes.drain(..) {
-                    teardown_imported_plane(&self.vulkan_device, plane);
-                }
+            HostVulkanBufferMemoryOrigin::ImportedFromDmaBuf => self.destroy_imported_planes(),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            HostVulkanBufferMemoryOrigin::ImportedFromOpaqueHandle => {
+                self.destroy_imported_planes()
             }
-            #[cfg(target_os = "linux")]
-            HostVulkanBufferMemoryOrigin::VmaAllocationExportableAsOpaqueFd => {
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            HostVulkanBufferMemoryOrigin::VmaAllocationExportableAsOpaqueHandle => {
                 self.destroy_vma_allocated_buffer();
             }
             HostVulkanBufferMemoryOrigin::VmaAllocation => {
@@ -257,13 +233,13 @@ impl HostVulkanBuffer {
             vulkan_device: Arc::clone(vulkan_device),
             buffer,
             allocation: Some(allocation),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             imported_memory: None,
             memory_origin: HostVulkanBufferMemoryOrigin::VmaAllocation,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            opaque_handle_kept_between_exports: Default::default(),
             imported_host_range_owner: None,
             mapped_ptr,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             extra_imported_planes: Vec::new(),
             #[cfg(target_os = "macos")]
             backing_iosurface: None,
@@ -310,22 +286,37 @@ impl HostVulkanBuffer {
         self.is_shared_between_queue_families
     }
 
-    /// Whether another process may import this buffer's memory: an OPAQUE_FD
-    /// export on Linux, an IOSurface on macOS.
+    /// Whether another process may import this buffer's memory: an opaque-handle
+    /// export on Linux and Windows, an IOSurface on macOS.
     pub(crate) fn may_cross_a_process(&self) -> bool {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
             matches!(
                 self.memory_origin,
-                HostVulkanBufferMemoryOrigin::VmaAllocationExportableAsOpaqueFd
+                HostVulkanBufferMemoryOrigin::VmaAllocationExportableAsOpaqueHandle
             )
         }
         #[cfg(target_os = "macos")]
         {
             self.backing_iosurface.is_some()
         }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        false
+    }
+
+    /// Destroy every plane imported from another allocation's handles.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    fn destroy_imported_planes(&mut self) {
+        unsafe {
+            self.vulkan_device
+                .device()
+                .destroy_buffer(self.buffer, None)
+        };
+        if let Some(memory) = self.imported_memory.take() {
+            self.vulkan_device.unmap_imported_memory(memory);
+            self.vulkan_device.free_imported_memory(memory);
+        }
+        for plane in self.extra_imported_planes.drain(..) {
+            teardown_imported_plane(&self.vulkan_device, plane);
+        }
     }
 
     /// Free a VMA-allocated buffer: `vmaDestroyBuffer` frees the buffer and

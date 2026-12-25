@@ -354,7 +354,6 @@ impl Runner {
 /// every project it ran: one neither closed nor failed otherwise. The record in the state directory
 /// stays as it is, so the runtime's next start loads the project again.
 fn failed_for_the_lost_gpu_where_it_ended_for_it(record: ProjectRecord) -> ProjectRecord {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if !record.closed
         && !record.is_failed()
         && let Err(lost) = crate::vulkan::rhi::device::device_loss::refuse_where_the_gpu_is_lost()
