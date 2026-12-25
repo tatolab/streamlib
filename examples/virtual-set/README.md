@@ -16,6 +16,7 @@ set's lights and casting a shadow. Nothing leaves the GPU.
 | `estimate_depth` | `EstimateDepth` (`tatolab-ai`) | How far each pixel is (`depth`), from the small model at 518. |
 | `scene` | `Scene` (`tatolab-scene`) | Loads `scenes/virtual_set.usda`. |
 | `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the set at 1280×720, with you on the card at `/Set/Presenter`. |
+| `bloom` | `Bloom` (core nodes) | Lets light brighter than 3 glow, so the light strips glow and what they light does not, nor does your video. |
 | `output_transform` | `OutputTransform` (core nodes) | Takes the render's light to the screen through the project's OCIO config: `sRGB - Display` through `ACES 2.0 - SDR 100 nits (Rec.709)`, the view the Blender references are rendered through. |
 | `color_grade` | `ColorGrade` (core nodes) | Gives the picture its look: `looks/evening_news.cube`. |
 | `preview` | Preview (core nodes' audio and video preview view) | Shows `color_grade`'s `graded`. |
@@ -26,6 +27,7 @@ The links:
 - `segment_body_parts.person` goes to `scene_render.cards.0.mask`: only you show on the card.
 - `estimate_depth.depth` goes to `scene_render.cards.0.depth`: the card takes your relief.
 - `scene.stage` goes to `scene_render.scene`, `scene_render.scene_linear` to
+  `bloom.picture`, `scene_render.video_mask` to `bloom.mask`, `bloom.bloomed` to
   `output_transform.picture`, `output_transform.displayed` to `color_grade.video`, and
   `color_grade.graded` to `preview.video`.
 
@@ -113,7 +115,7 @@ tatolab logs -f                  # the project's records, Rust and Python alike
 ```
 
 The nodes are `camera`, `segment_body_parts`, `estimate_depth`, `scene`,
-`scene_render`, `output_transform`, `color_grade` and `preview`.
+`scene_render`, `bloom`, `output_transform`, `color_grade` and `preview`.
 
 ## Knobs
 
