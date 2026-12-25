@@ -7,12 +7,21 @@ no more."""
 
 from __future__ import annotations
 
+import gc
+import weakref
 from types import SimpleNamespace
 from typing import Any
 
 from core_nodes._pictures_of_one_frame import MOST_PICTURES_HELD, PICTURES_BEFORE_IT_STOPPED, PicturesOfOneFrame
 
 WAITED_FOR = ("motion", "mask")
+
+
+class Brought:
+    """What an input brings, made at `timestamp_ns`, whose letting go of can be seen."""
+
+    def __init__(self, timestamp_ns: int) -> None:
+        self.timestamp_ns = timestamp_ns
 
 
 def made_at(time: int) -> Any:
@@ -69,9 +78,45 @@ def test_a_picture_that_never_gets_its_motion_is_passed_over_and_counted():
     for time in (1, 2, 3):
         pictures.arrived(made_at(time), {})
     pictures.arrived(None, {"motion": made_at(3)})
+    assert pictures.pictures_spanned("motion", 3) == 3
     assert drawn_next(pictures) == (3, {"motion": 3, "mask": None})
-    assert pictures.pictures_since(0, 3) == 3
-    assert pictures.pictures_since(3, 3) == 1
+
+
+def test_a_motion_spans_the_pictures_since_the_one_before_it_whichever_were_drawn():
+    pictures = PicturesOfOneFrame(("motion", "depth"), ())
+    pictures.arrived(made_at(1), {"motion": made_at(1), "depth": made_at(1)})
+    pictures.drawn(pictures.next_to_draw(("motion", "depth"))[0])
+    pictures.arrived(made_at(2), {"motion": made_at(2)})
+    assert pictures.next_to_draw(("motion", "depth")) is None
+    pictures.arrived(made_at(3), {"motion": made_at(3), "depth": made_at(3)})
+    picture, _ = pictures.next_to_draw(("motion", "depth"))
+    assert picture.timestamp_ns == 3
+    assert pictures.pictures_spanned("motion", 3) == 1, "its motion is measured from the second picture"
+
+
+def test_what_arrives_while_no_picture_does_is_held_no_longer_than_the_most():
+    pictures = pictures_waiting_for_their_motion()
+    arrived = [Brought(time) for time in range(1, 50)]
+    held = [weakref.ref(each) for each in arrived]
+    while arrived:
+        pictures.arrived(None, {"motion": arrived.pop(0)})
+    gc.collect()
+    assert [each() is not None for each in held] == [False] * (49 - MOST_PICTURES_HELD) + [True] * MOST_PICTURES_HELD
+    pictures.arrived(made_at(49), {})
+    assert drawn_next(pictures) == (49, {"motion": 49, "mask": None})
+
+
+def test_a_mask_of_each_picture_that_stops_goes_with_no_other_and_a_still_one_after_it_does():
+    pictures = PicturesOfOneFrame(("motion",), ("mask",))
+    pictures.arrived(made_at(0), {"mask": made_at(0)})
+    assert drawn_next(pictures) == (0, {"motion": None, "mask": 0})
+    for time in range(1, PICTURES_BEFORE_IT_STOPPED + 3):
+        pictures.arrived(made_at(time), {})
+    drawn = drawn_next(pictures)
+    assert drawn is not None and drawn[1]["mask"] is None
+    pictures.arrived(None, {"mask": made_at(10**9)})
+    drawn = drawn_next(pictures)
+    assert drawn is not None and drawn[1]["mask"] == 10**9
 
 
 def test_no_more_pictures_are_held_than_the_most():
