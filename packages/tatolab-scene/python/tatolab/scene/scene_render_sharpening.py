@@ -76,12 +76,16 @@ float3 sharpened(float3 here, float3 above, float3 left, float3 right, float3 be
     float3 highest = max(max(above, left), max(right, below));
     float3 until_black = min(lowest, here) / max(4.0 * highest, 1e-5);
     float3 until_white = (1.0 - max(highest, here)) / max(4.0 - 4.0 * lowest, 1e-5);
+    // A channel dark at all five stays so however much is taken.
+    until_black = select(highest + here > 0.0, until_black, 1.0);
     float3 room = min(until_black, until_white);
     float taken = clamp(min(room.r, min(room.g, room.b)), 0.0, MOST_TAKEN) * sharpness;
     float3 sharp = saturate((here - taken * (above + left + right + below)) / (1.0 - 4.0 * taken));
     // The brightest it may be, rolled off as the light is.
     float around = {MOST_BRIGHTENED} * brightest_of(unseen(max(highest, here), 1.0));
-    return sharp * min(1.0, around / (1.0 + around) / max(brightest_of(sharp), 1e-5));
+    float most = around / (1.0 + around);
+    float shown = brightest_of(sharp);
+    return shown > most ? sharp * (most / shown) : sharp;
 }}
 
 float4 main(float4 position : SV_Position) : SV_Target0 {{
