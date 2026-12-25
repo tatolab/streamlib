@@ -35,5 +35,6 @@ it, Bloom, Output Transform, Color Grade and Film Finish. Import this module int
 place the comp as one node, link a Scene node to its `scene`, and `picture` is the finished
 picture. `card_prim`, `card_video`, `card_mask` and `card_depth` stand a person on a camera card of
 the scene. To change, reorder, remove or replace a step, open the import's folder, `imports/scene/`,
-as a project of its own. Its picture is Scene Render's `scene_linear` through the ACES view Output
-Transform starts at, not the `render` output's own tone map.
+as a project of its own. `picture` takes one link, so removing Film Finish, the last step, means
+linking Color Grade to it in the same change. Its picture is Scene Render's `scene_linear` through
+the ACES view Output Transform starts at, not the `render` output's own tone map.
