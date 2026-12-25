@@ -15,8 +15,8 @@ pub struct ShutdownChannelComponent {
     pub sender: Sender<()>,
     pub receiver: Option<Receiver<()>>,
     /// Descriptor that turns readable on shutdown and, never drained, stays so. The reactive
-    /// thread runner waits on it beside its listener; continuous and manual
-    /// modes use the crossbeam channel via [`Self::sender`] / [`Self::receiver`].
+    /// thread runner waits on it beside its listener, and a continuous one on Windows between two
+    /// runs; the others use the crossbeam channel via [`Self::sender`] / [`Self::receiver`].
     /// `None` when it could not be created, which leaves a reactive runner on
     /// channel-only shutdown.
     shutdown_wake: Option<ReadableWakeDescriptor>,

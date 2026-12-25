@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use streamlib::sdk::context::BeatTickPublishedAfter;
+use streamlib::sdk::execution::keep_this_process_at_its_full_rate_in_the_background;
 use streamlib::sdk::execution::node_scheduling_loop::{
     NodeSchedulingLoopControl, NodeSchedulingLoopHost, RawWaitedDescriptor,
     run_continuous_scheduling_loop_on_its_project_clock,
@@ -133,6 +134,9 @@ pub(crate) fn run_the_scheduling_loop_of_this_helper(
     paced_by_real_time: bool,
     project_clock_may_step: bool,
 ) -> PyResult<()> {
+    if let Err(refusal) = keep_this_process_at_its_full_rate_in_the_background() {
+        tracing::warn!(%refusal, "this node may miss its rate while no window is in front");
+    }
     let mut host = NodeSchedulingLoopHostInThisHelper {
         node_interpreter,
         link_data_access,
