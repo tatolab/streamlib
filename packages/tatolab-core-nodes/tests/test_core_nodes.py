@@ -142,7 +142,7 @@ def audio_video_preview_view_ports(side: str) -> set[str]:
 
 @pytest.mark.parametrize(
     "comp_document",
-    sorted((PROJECT_DIRECTORY / "projects").glob("*.comp.json")),
+    sorted((PROJECT_DIRECTORY / "comps").glob("*.comp.json")),
     ids=lambda path: path.name,
 )
 def test_each_comp_names_only_nodes_and_ports_the_project_brings(comp_document: Path):
@@ -158,7 +158,7 @@ def test_each_comp_names_only_nodes_and_ports_the_project_brings(comp_document: 
 
     for node in graph["nodes"]:
         assert node["type"] == AUDIO_VIDEO_PREVIEW_VIEW_TYPE or node["type"] in DECLARED_NODES
-        assert set(node.get("pins", {})) <= ports(node["type"], "input")
+        assert set(node.get("input_values", {})) <= ports(node["type"], "input")
     inputs_linked: set[tuple[str, str]] = set()
     for link in graph["links"]:
         source, target = link["source"], link["target"]
