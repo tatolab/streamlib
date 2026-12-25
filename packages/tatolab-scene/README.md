@@ -34,6 +34,6 @@ does not parse leaves the node not ready, saying why.
 it, Bloom, Output Transform, Color Grade and Film Finish. Import this module into a project and
 place the comp as one node, link a Scene node to its `scene`, and `picture` is the finished
 picture. `card_prim`, `card_video`, `card_mask` and `card_depth` stand a person on a camera card of
-the scene. Open it to change, reorder, remove or replace a step. Its picture is Scene Render's
-`scene_linear` through the ACES view Output Transform starts at, not the `render` output's own
-tone map.
+the scene. To change, reorder, remove or replace a step, open the import's folder, `imports/scene/`,
+as a project of its own. Its picture is Scene Render's `scene_linear` through the ACES view Output
+Transform starts at, not the `render` output's own tone map.
