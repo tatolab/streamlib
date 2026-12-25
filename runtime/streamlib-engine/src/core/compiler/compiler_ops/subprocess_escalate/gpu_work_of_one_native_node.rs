@@ -277,6 +277,21 @@ impl GpuWorkOfOneNativeNode {
         }))
     }
 
+    /// Let go of the pool of each picture the node stores between its passes,
+    /// each texture once nothing holds it: the node now runs other passes, so
+    /// it may never ask for that picture again.
+    pub(crate) fn let_go_of_each_pool_but(&self, pool_key: &str) {
+        self.registry
+            .node_output_pools()
+            .retire_each_pool_but(pool_key);
+    }
+
+    /// The key of each pool the node takes textures from.
+    #[cfg(test)]
+    pub(crate) fn pool_keys(&self) -> Vec<String> {
+        self.registry.node_output_pools().pool_keys()
+    }
+
     /// The compute kernel over `spirv`, with a descriptor ring of the node's
     /// own, so no other node's passes take its slots.
     pub(crate) fn compute_kernel(
@@ -294,7 +309,10 @@ impl GpuWorkOfOneNativeNode {
             &[],
         )?;
         self.registry
-            .hold_a_compute_kernel_registration_over_the_helpers_own_kernel(&kernel_id, &cached)?;
+            .hold_a_compute_kernel_registration_over_the_helpers_own_kernel(&kernel_id, &cached)
+            .inspect_err(|_| {
+                self.gpu().release_compute_kernel(&kernel_id);
+            })?;
         Ok(self
             .registry
             .the_helpers_own_compute_kernel(&kernel_id)

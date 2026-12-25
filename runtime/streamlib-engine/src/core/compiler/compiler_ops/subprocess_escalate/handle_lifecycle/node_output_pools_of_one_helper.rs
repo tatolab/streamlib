@@ -113,8 +113,8 @@ pub(crate) struct NodeOutputPoolsOfOneHelper {
     /// The claim tables each pool key's slots lease their rows from, kept
     /// across a descriptor change so a replaced pool's rows stay retired.
     claim_tables_by_pool_key: HashMap<String, GpuPoolClaimTablesOfOnePool>,
-    /// Slots of pools a descriptor change replaced, kept until nothing holds
-    /// them.
+    /// Slots of pools a descriptor change replaced or the node let go of, kept
+    /// until nothing holds them.
     retiring_slots: NodeOutputPoolSlotsKeptUntilUnheld,
     /// Set by the helper's teardown drain: nothing drains the pools again, so
     /// a slot handed in after it would never be released.
@@ -336,6 +336,22 @@ impl NodeOutputPoolsOfOneHelper {
         };
         slot.publish_its_next_frame(&mut reuse, &mut minted_frame_generations_held);
         true
+    }
+
+    /// Retire the slots of each pool but the one under `pool_key`, each
+    /// released at the first hand-off after nothing holds it.
+    pub(crate) fn retire_each_pool_but(&mut self, pool_key: &str) {
+        let retired = self
+            .pools_by_key
+            .extract_if(|key, _| key != pool_key)
+            .flat_map(|(_, (_, pool))| pool.into_slots());
+        self.retiring_slots.keep(retired);
+    }
+
+    /// The key of each pool.
+    #[cfg(test)]
+    pub(crate) fn pool_keys(&self) -> Vec<String> {
+        self.pools_by_key.keys().cloned().collect()
     }
 
     /// Whether a descriptor change retired slots something still holds.
