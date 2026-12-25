@@ -528,11 +528,8 @@ def MotionBlur[Picture: Texture](
     program = _MotionBlurProgram(_MotionBlurKernels(ctx.gpu_full_access))
     pictures = PicturesOfOneFrame(of_one_picture=("motion",), of_one_or_every_picture=("depth", "mask"))
     pins = {"motion": motion, "depth": depth, "mask": mask}
-    # When the last picture whose motion arrived was made, which the next motion is measured from.
-    moved_since: "int | None" = None
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
-        nonlocal moved_since
         pictures.arrived(picture.read(), {name: pin.read() for name, pin in pins.items()})
         share_open = min(max(shutter_angle.get(), 0.0), 360.0) / 360.0
         # With the shutter shut nothing blurs, and no picture waits.
@@ -550,9 +547,8 @@ def MotionBlur[Picture: Texture](
         share_smeared = share_open
         if companions["motion"] is not None and share_open > 0.0:
             brought |= {name: texture for name, texture in companions.items() if texture is not None}
-            if moved_since is not None:
-                # A node that finds the motion of only some pictures measures it over several.
-                share_smeared /= pictures.pictures_since(moved_since, frame.timestamp_ns)
+            # A node that finds the motion of only some pictures measures it over several.
+            share_smeared /= pictures.pictures_spanned("motion", frame.timestamp_ns)
         try:
             texture = program.blur(frame_ctx, brought, share_smeared)
         except Exception:
@@ -562,8 +558,6 @@ def MotionBlur[Picture: Texture](
             # The GPU had yet to finish one of them: they are named again in the next run.
             return
         pictures.drawn(frame)
-        if "motion" in brought:
-            moved_since = frame.timestamp_ns
         blurred.write(TextureToWrite.of_texture(texture, frame.color), timestamp_ns=frame.timestamp_ns)
 
     return each_frame
