@@ -97,7 +97,7 @@ pub fn stage_the_windows_bundled_vulkan_driver(workspace_root: &Path) -> Result<
 fn the_vulkan_loader_built_from_source(workspace_root: &Path) -> Result<PathBuf> {
     let build_directory = workspace_root
         .join(VULKAN_LOADER_BUILD_DIRECTORY_RELATIVE_TO_WORKSPACE)
-        .join(format!("{VULKAN_LOADER_COMMIT}-{VULKAN_HEADERS_COMMIT}"));
+        .join(the_kept_loaders_directory_name());
     let kept_loader = build_directory.join(VERSIONED_VULKAN_LOADER_LIBRARY_FILE_NAME);
     if kept_loader.is_file() {
         return Ok(kept_loader);
@@ -158,6 +158,17 @@ fn the_vulkan_loader_built_from_source(workspace_root: &Path) -> Result<PathBuf>
     Ok(kept_loader)
 }
 
+/// The folder of the loader built from the pinned commits, named by the start of each: the Visual
+/// Studio build writes far below it, and takes no path past 260 characters.
+fn the_kept_loaders_directory_name() -> String {
+    const CHARACTERS_OF_EACH_COMMIT: usize = 8;
+    format!(
+        "{}-{}",
+        &VULKAN_LOADER_COMMIT[..CHARACTERS_OF_EACH_COMMIT],
+        &VULKAN_HEADERS_COMMIT[..CHARACTERS_OF_EACH_COMMIT]
+    )
+}
+
 fn cmake() -> Command {
     let mut cmake = Command::new("uvx");
     cmake.arg(PINNED_CMAKE_REQUIREMENT_FOR_UVX);
@@ -165,11 +176,14 @@ fn cmake() -> Command {
 }
 
 /// Clone `repository` at [`VULKAN_LOADER_TAG`] into `sources`, refused where the tag no longer
-/// names `commit`.
+/// names `commit`. The loader's own test data has file names Git for Windows writes only when told
+/// to pass 260 characters.
 fn clone_a_khronos_repository(repository: &str, commit: &str, sources: &Path) -> Result<()> {
     run_the_build_step(
         Command::new("git")
-            .args(["-c", "advice.detachedHead=false", "clone", "--quiet"])
+            .args(["-c", "advice.detachedHead=false"])
+            .args(["-c", "core.longpaths=true"])
+            .args(["clone", "--quiet"])
             .args(["--depth", "1", "--branch", VULKAN_LOADER_TAG])
             .arg(format!("https://github.com/KhronosGroup/{repository}"))
             .arg(sources),
