@@ -42,12 +42,12 @@ const ICEORYX2_DOMAIN_FOLDER_INSIDE_THE_RUNTIME_DIRECTORY: &str = "iox2";
 /// iceoryx2 names its Unix sockets `<root>/<prefix><entity file name>`, and a
 /// socket path must fit `sun_path` (108 bytes on Linux, 104 on macOS) with room
 /// for the longest name iceoryx2 appends. Past this the first listener fails late
-/// as an opaque `ResourceCreationFailed`. On Windows its events are not files, and the
-/// limit is the 255 bytes it holds a path in, less room for its longest file name.
+/// as an opaque `ResourceCreationFailed`. Windows holds the path of the file iceoryx2 names
+/// a listener by to the same 108 bytes, and leaves them 70 at most.
 pub const ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES: usize = if cfg!(target_os = "macos") {
     58
 } else if cfg!(windows) {
-    160
+    70
 } else {
     63
 };
@@ -282,7 +282,8 @@ pub fn engine_owned_iceoryx2_prefix_for_this_user() -> String {
                 .expect("a process can read the user in its own token")
                 .as_bytes(),
         );
-        format!("sl{user_fingerprint:016x}_")
+        // Short, for the budget: the domain root already sits in this user's own folder.
+        format!("sl{:06x}_", user_fingerprint & 0xff_ffff)
     }
 }
 

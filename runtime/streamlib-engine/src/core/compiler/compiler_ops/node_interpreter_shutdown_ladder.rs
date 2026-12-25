@@ -401,7 +401,8 @@ fn reap_a_child_within(child: &mut Child, budget: Duration) -> ChildReapedWithin
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Lines};

@@ -19,7 +19,7 @@ ICEORYX2_DOMAIN_ROOT_ENVIRONMENT_VARIABLE = "STREAMLIB_ICEORYX2_DOMAIN_ROOT"
 DOMAIN_ROOT_NAME_PREFIX = "sl-iox2-"
 # Not `tempfile.gettempdir()`: on macOS that is a `/var/folders/...` path long
 # enough to overrun the budget iceoryx2's socket paths leave a domain root.
-SHARED_TEMPORARY_DIRECTORY = Path("/tmp")
+SHARED_TEMPORARY_DIRECTORY = Path(tempfile.gettempdir() if sys.platform == "win32" else "/tmp")
 
 
 #: Set to 1 to run the tests an `awaiting_macos_parity` mark would not run on
@@ -75,6 +75,32 @@ def pytest_collection_modifyitems(config: pytest.Config, items: "list[pytest.Ite
                 )
 
 
+def _refuse_a_process_that_is_gone(process_id: int) -> None:
+    """Raises `ProcessLookupError` once `process_id` names no running process."""
+    if sys.platform != "win32":
+        os.kill(process_id, 0)
+        return
+    # Windows' `os.kill(pid, 0)` sends that process Ctrl-C.
+    import ctypes
+    import ctypes.wintypes
+
+    synchronize_access, wait_timed_out, error_invalid_parameter = 0x0010_0000, 0x102, 87
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = ctypes.wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = [ctypes.wintypes.HANDLE, ctypes.wintypes.DWORD]
+    kernel32.CloseHandle.argtypes = [ctypes.wintypes.HANDLE]
+    process = kernel32.OpenProcess(synchronize_access, False, process_id)
+    if not process:
+        if ctypes.get_last_error() == error_invalid_parameter:
+            raise ProcessLookupError(process_id)
+        return
+    try:
+        if kernel32.WaitForSingleObject(process, 0) != wait_timed_out:
+            raise ProcessLookupError(process_id)
+    finally:
+        kernel32.CloseHandle(process)
+
+
 def _remove_iceoryx2_domain_roots_whose_test_process_is_gone() -> None:
     """A root outlives its session: a node can still be dropping as the process
     exits, and iceoryx2 warns when its files vanish first. So a root is swept by
@@ -82,7 +108,7 @@ def _remove_iceoryx2_domain_roots_whose_test_process_is_gone() -> None:
     for domain_root in SHARED_TEMPORARY_DIRECTORY.glob(f"{DOMAIN_ROOT_NAME_PREFIX}*"):
         try:
             owning_process_id = int(domain_root.name[len(DOMAIN_ROOT_NAME_PREFIX) :].split("-")[0])
-            os.kill(owning_process_id, 0)
+            _refuse_a_process_that_is_gone(owning_process_id)
         except ProcessLookupError:
             shutil.rmtree(domain_root, ignore_errors=True)
         except (ValueError, PermissionError, OSError):

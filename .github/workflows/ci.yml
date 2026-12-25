@@ -633,6 +633,13 @@ jobs:
       - name: A GPU pool's claims are shared through a file mapping
         run: cargo test --locked -p streamlib-ipc-types
 
+      - name: Node processes start, answer over pipes, wake on messages and end with the runtime
+        run: |
+          cargo test --locked -p streamlib-engine --lib -- --skip gpu \
+            child_process_lifetime subprocess_bridge node_interpreter_spawn_host \
+            readable_descriptor_wait readable_wake_descriptor reactive_loop_waiter \
+            project_clock_board iceoryx2::
+
       - name: A project is read, written and linked to the core project
         run: cargo test --locked -p streamlib-project-repository
 
