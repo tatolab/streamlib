@@ -134,14 +134,19 @@ impl<Resource: LeaseAwarePoolSlotResource> NodeOutputSurfacePool<Resource> {
             )));
         }
         let kept = self.kept_by_its_output_links;
-        let unheld_slot_reserve =
-            rotation_depth + kept.queued_in_their_mailboxes + kept.borrowed_past_their_mailboxes;
-        // Past the reserve, room for what the readers hold: each frame lent
+        let frames_their_readers_may_claim =
+            kept.queued_in_their_mailboxes + kept.borrowed_past_their_mailboxes;
+        // A frame no reader has claimed yet is protected only by how many unheld slots are
+        // reused before its own. One slot for each such frame, with the one this hand-off
+        // writes, keeps every one of them, and the rotation depth is met by the same slots.
+        let unheld_slot_reserve = rotation_depth.max(frames_their_readers_may_claim + 1);
+        // Past what rotates, room for what the readers hold: each frame lent
         // past a mailbox, and each version a reader's frames in flight still
         // read once its CPU let it go; and for the frames the producer's own
         // ticks still write on the GPU. The default capacity is the floor.
         self.slot_capacity = NODE_OUTPUT_SURFACE_POOL_CAPACITY.max(
-            unheld_slot_reserve
+            rotation_depth
+                + frames_their_readers_may_claim
                 + kept.borrowed_past_their_mailboxes
                 + kept.read_by_their_readers_frames_in_flight
                 + MOST_GRAPHICS_FRAMES_A_NODE_MAY_HAVE_IN_FLIGHT,
