@@ -33,6 +33,7 @@ SCENE_RENDER_TIMED_PARTS = (
     "bounced light",
     "color",
     "anti-aliasing",
+    "sharpening",
     "bloom",
     "light wrap",
     "tone map",

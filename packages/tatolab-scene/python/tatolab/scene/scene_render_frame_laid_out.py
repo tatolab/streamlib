@@ -125,7 +125,7 @@ class FrameParts:
         owned.update({name: SceneReflections.PART for name in self.reflections.targets.names()})
         owned.update({name: BouncedLight.PART for name in self.bounced.names()})
         finish = self.finish
-        owned.update({texture.name: PictureFinish.ANTI_ALIASING for texture in (finish.history, finish.video_history)})
+        owned.update({texture.name: PictureFinish.ANTI_ALIASING for texture in finish.anti_aliasing_textures})
         owned.update({texture.name: PictureFinish.BLOOM for texture in finish.bloom_down + finish.bloom_up})
         owned.update({texture.name: LightWrap.PART for texture in self.wrap.steps})
         return owned
