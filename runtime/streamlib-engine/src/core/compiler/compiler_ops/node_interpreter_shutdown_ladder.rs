@@ -384,6 +384,7 @@ fn reap_a_child_within(child: &mut Child, budget: Duration) -> ChildReapedWithin
     }
 }
 
+#[cfg(unix)]
 #[cfg(test)]
 mod tests {
     use super::*;

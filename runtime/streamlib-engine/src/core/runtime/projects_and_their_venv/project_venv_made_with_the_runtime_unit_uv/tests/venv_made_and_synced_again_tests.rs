@@ -34,6 +34,7 @@ fn a_missing_venv_is_made_by_one_uv_sync_in_the_project() {
     assert!(project.interpreter().is_file());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_venv_whose_interpreter_is_a_dangling_link_is_removed_and_made_again() {
     let project = ProjectAndAStubUv::whose_uv_runs(MAKES_A_VENV_WHOSE_INTERPRETER_RUNS);
@@ -52,6 +53,7 @@ fn a_venv_whose_interpreter_is_a_dangling_link_is_removed_and_made_again() {
     assert!(project.interpreter().is_file());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_venv_that_links_elsewhere_has_its_link_removed_and_never_what_it_links_to() {
     let project = ProjectAndAStubUv::whose_uv_runs(MAKES_A_VENV_WHOSE_INTERPRETER_RUNS);

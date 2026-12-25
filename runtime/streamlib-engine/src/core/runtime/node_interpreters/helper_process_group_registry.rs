@@ -143,6 +143,7 @@ fn kill_every_registered_helper_process_group_whose_slot(is_killed: impl Fn(u64)
     signaled
 }
 
+#[cfg(unix)]
 #[cfg(test)]
 mod tests {
     use super::*;

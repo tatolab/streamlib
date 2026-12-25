@@ -148,10 +148,8 @@ impl VulkanRayTracingKernelInner {
         }
 
         validate_shader_groups(descriptor.label, descriptor.stages, descriptor.groups)?;
-        let reconciled_bindings = validate_bindings_against_spirv(
-            descriptor,
-            vulkan_device.subgroup_operation_support(),
-        )?;
+        let reconciled_bindings =
+            validate_bindings_against_spirv(descriptor, vulkan_device.shader_capability_support())?;
         validate_push_constants_against_spirv(descriptor)?;
 
         let device = vulkan_device.device();

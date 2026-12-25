@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The refusals a kernel constructor raises for a capability the device's
-//! driver does not serve — the ray-tracing tier, subgroup operations, and
-//! arrays of textures.
+//! driver does not serve — the ray-tracing tier, subgroup operations, 8-bit,
+//! 16-bit and 64-bit numbers, and arrays of textures.
 
 use rspirv_reflect::rspirv;
 use rspirv_reflect::rspirv::dr::Operand;
@@ -13,37 +13,102 @@ use vulkanalia::vk::HasBuilder;
 
 use crate::core::{Error, Result};
 
-/// What one device's driver serves of subgroup operations, read once at
-/// device construction from `VkPhysicalDeviceSubgroupProperties`.
-#[derive(Debug, Clone)]
-pub(crate) struct VulkanSubgroupOperationSupport {
-    pub(crate) driver_name: String,
-    pub(crate) supported_stages: vk::ShaderStageFlags,
-    pub(crate) supported_operations: vk::SubgroupFeatureFlags,
+/// The 8-bit, 16-bit and 64-bit numbers a device's shaders may use, each enabled
+/// where the driver serves it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ShaderNumberWidthSupport {
+    pub(crate) float16: bool,
+    pub(crate) int16: bool,
+    pub(crate) float64: bool,
+    pub(crate) int64: bool,
+    pub(crate) int8: bool,
 }
 
-impl VulkanSubgroupOperationSupport {
-    /// Refuse a shader stage whose declared subgroup operations — or whose
-    /// stage, if it declares any — this driver does not serve, naming the
-    /// driver and what is missing.
+impl ShaderNumberWidthSupport {
+    pub(crate) fn of_the_physical_device(
+        instance: &vulkanalia::Instance,
+        physical_device: vk::PhysicalDevice,
+    ) -> Self {
+        use vulkanalia::prelude::v1_4::InstanceV1_1;
+        let mut float16_int8 = vk::PhysicalDeviceShaderFloat16Int8Features::builder().build();
+        let mut features2 = vk::PhysicalDeviceFeatures2::builder()
+            .push_next(&mut float16_int8)
+            .build();
+        unsafe { instance.get_physical_device_features2(physical_device, &mut features2) };
+        Self {
+            float16: float16_int8.shader_float16 == vk::TRUE,
+            int16: features2.features.shader_int16 == vk::TRUE,
+            float64: features2.features.shader_float64 == vk::TRUE,
+            int64: features2.features.shader_int64 == vk::TRUE,
+            int8: float16_int8.shader_int8 == vk::TRUE,
+        }
+    }
+
+    /// The numbers `shader_module` declares and this device does not serve,
+    /// each as its SPIR-V capability and what it stands for.
+    fn unserved_numbers_a_spirv_module_declares(
+        self,
+        shader_module: &rspirv::dr::Module,
+    ) -> Vec<&'static str> {
+        [
+            (self.float16, Capability::Float16, "16-bit floats (Float16)"),
+            (self.int16, Capability::Int16, "16-bit integers (Int16)"),
+            (self.float64, Capability::Float64, "64-bit floats (Float64)"),
+            (self.int64, Capability::Int64, "64-bit integers (Int64)"),
+            (self.int8, Capability::Int8, "8-bit integers (Int8)"),
+        ]
+        .into_iter()
+        .filter(|&(served, capability, _)| {
+            !served && a_spirv_module_declares(shader_module, capability)
+        })
+        .map(|(_, _, described)| described)
+        .collect()
+    }
+}
+
+/// What one device's driver serves of the capabilities a shader of any kernel
+/// may declare, read once at device construction.
+#[derive(Debug, Clone)]
+pub(crate) struct VulkanShaderCapabilitySupport {
+    pub(crate) driver_name: String,
+    pub(crate) subgroup_operation_stages: vk::ShaderStageFlags,
+    pub(crate) subgroup_operations: vk::SubgroupFeatureFlags,
+    pub(crate) number_widths: ShaderNumberWidthSupport,
+}
+
+impl VulkanShaderCapabilitySupport {
+    /// Refuse a shader stage that declares numbers or subgroup operations this
+    /// driver does not serve, or subgroup operations in a stage it serves none
+    /// in, naming the driver and what is missing.
     pub(crate) fn refuse_a_shader_the_driver_cannot_serve(
         &self,
         kernel_kind_label: &str,
         stage: vk::ShaderStageFlags,
         shader_module: &rspirv::dr::Module,
     ) -> Result<()> {
+        let unserved_numbers = self
+            .number_widths
+            .unserved_numbers_a_spirv_module_declares(shader_module);
+        if !unserved_numbers.is_empty() {
+            return Err(Error::GpuError(format!(
+                "{kernel_kind_label}: its {stage:?} stage uses {}, which the {} driver does not \
+                 serve on this device",
+                unserved_numbers.join(" and "),
+                self.driver_name
+            )));
+        }
         let required = subgroup_operations_a_spirv_module_declares(shader_module);
         if required.is_empty() {
             return Ok(());
         }
-        if !self.supported_stages.contains(stage) {
+        if !self.subgroup_operation_stages.contains(stage) {
             return Err(Error::GpuError(format!(
                 "{kernel_kind_label}: its {stage:?} stage uses subgroup operations ({required:?}), \
                  and the {} driver serves subgroup operations only in {:?} stages",
-                self.driver_name, self.supported_stages
+                self.driver_name, self.subgroup_operation_stages
             )));
         }
-        let unserved = required.difference(self.supported_operations);
+        let unserved = required.difference(self.subgroup_operations);
         if !unserved.is_empty() {
             return Err(Error::GpuError(format!(
                 "{kernel_kind_label}: its {stage:?} stage uses subgroup operations ({unserved:?}) \
@@ -54,14 +119,21 @@ impl VulkanSubgroupOperationSupport {
         Ok(())
     }
 
-    /// A driver serving every subgroup operation in every stage, for tests
-    /// that validate a kernel without a device.
+    /// A driver serving every number and subgroup operation in every stage, for
+    /// tests that validate a kernel without a device.
     #[cfg(test)]
-    pub(crate) fn serving_every_operation_in_every_stage() -> Self {
+    pub(crate) fn serving_every_capability_in_every_stage() -> Self {
         Self {
-            driver_name: "every-operation test driver".to_string(),
-            supported_stages: vk::ShaderStageFlags::ALL,
-            supported_operations: vk::SubgroupFeatureFlags::all(),
+            driver_name: "every-capability test driver".to_string(),
+            subgroup_operation_stages: vk::ShaderStageFlags::ALL,
+            subgroup_operations: vk::SubgroupFeatureFlags::all(),
+            number_widths: ShaderNumberWidthSupport {
+                float16: true,
+                int16: true,
+                float64: true,
+                int64: true,
+                int8: true,
+            },
         }
     }
 }
@@ -315,14 +387,51 @@ mod tests {
     }
 
     fn a_driver_serving(
-        supported_stages: vk::ShaderStageFlags,
-        supported_operations: vk::SubgroupFeatureFlags,
-    ) -> VulkanSubgroupOperationSupport {
-        VulkanSubgroupOperationSupport {
+        subgroup_operation_stages: vk::ShaderStageFlags,
+        subgroup_operations: vk::SubgroupFeatureFlags,
+    ) -> VulkanShaderCapabilitySupport {
+        VulkanShaderCapabilitySupport {
             driver_name: "MoltenVK".to_string(),
-            supported_stages,
-            supported_operations,
+            subgroup_operation_stages,
+            subgroup_operations,
+            number_widths: SERVING_ONLY_16_BIT_INTEGERS,
         }
+    }
+
+    const SERVING_ONLY_16_BIT_INTEGERS: ShaderNumberWidthSupport = ShaderNumberWidthSupport {
+        float16: false,
+        int16: true,
+        float64: false,
+        int64: false,
+        int8: false,
+    };
+
+    #[test]
+    fn numbers_the_driver_does_not_serve_are_refused_by_name() {
+        let driver = a_driver_serving(
+            vk::ShaderStageFlags::empty(),
+            vk::SubgroupFeatureFlags::empty(),
+        );
+        let refusal = driver
+            .refuse_a_shader_the_driver_cannot_serve(
+                "Compute kernel 'half-floats'",
+                vk::ShaderStageFlags::COMPUTE,
+                &a_module_declaring(&[
+                    Capability::Shader,
+                    Capability::Float16,
+                    Capability::Int16,
+                    Capability::Int64,
+                ]),
+            )
+            .expect_err("a 16-bit float the driver does not serve must be refused")
+            .to_string();
+        assert!(
+            refusal.contains("Compute kernel 'half-floats'")
+                && refusal.contains("16-bit floats (Float16) and 64-bit integers (Int64)")
+                && refusal.contains("MoltenVK"),
+            "{refusal}"
+        );
+        assert!(!refusal.contains("Int16"), "{refusal}");
     }
 
     #[test]

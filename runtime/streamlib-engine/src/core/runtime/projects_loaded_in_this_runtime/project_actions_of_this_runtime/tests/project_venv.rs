@@ -152,6 +152,7 @@ fn a_run_whose_venv_interpreter_runs_never_runs_uv() {
     assert!(stub_uv.runs().is_empty(), "{:?}", stub_uv.runs());
 }
 
+#[cfg(unix)]
 #[test]
 #[serial]
 fn a_run_whose_venv_interpreter_does_not_run_has_its_venv_made_again() {

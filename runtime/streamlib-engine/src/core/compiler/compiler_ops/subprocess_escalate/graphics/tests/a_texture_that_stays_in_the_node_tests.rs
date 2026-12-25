@@ -184,6 +184,7 @@ fn a_texture_that_stays_in_the_node_is_refused_from_a_node_output_pool() {
 /// the surface-share service a release of an id it never checked in;
 /// registering it as any flat color texture is registered has a list writing
 /// it wait for the GPU as for a texture another process reads.
+#[cfg(unix)]
 #[test]
 fn a_texture_the_engine_holds_for_a_list_takes_no_export() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {

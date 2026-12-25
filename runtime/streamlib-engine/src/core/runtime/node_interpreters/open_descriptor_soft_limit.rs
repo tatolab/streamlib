@@ -190,6 +190,7 @@ fn the_highest_soft_limit_this_process_may_take(
     Ok(hard_limit.min(descriptors_per_process))
 }
 
+#[cfg(unix)]
 #[cfg(test)]
 mod tests {
     use super::*;

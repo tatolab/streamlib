@@ -701,6 +701,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_helper_listening_for_a_publish_wakes_when_its_engine_publishes() {
         let service_name = a_board_service_name();

@@ -171,6 +171,7 @@ pub(crate) mod tests {
         process_id
     }
 
+    #[cfg(unix)]
     #[test]
     fn this_test_process_names_its_root_and_prefix_after_its_own_pid() {
         let domain = iceoryx2_domain_for_this_test_process();
@@ -242,6 +243,7 @@ pub(crate) mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn only_the_domains_of_gone_processes_are_swept() {
         let runtime_directory =

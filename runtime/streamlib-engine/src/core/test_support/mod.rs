@@ -383,6 +383,7 @@ impl<S: tracing::Subscriber> Layer<S> for CapturedTracingEvents {
 
 /// A `sleep` parked in a process group of its own, standing in for a helper
 /// process.
+#[cfg(unix)]
 pub(crate) fn a_process_parked_in_a_process_group_of_its_own() -> std::process::Child {
     use std::os::unix::process::CommandExt;
     let mut command = std::process::Command::new("sleep");
@@ -407,6 +408,7 @@ pub(crate) fn a_process_parked_in_a_process_group_of_its_own() -> std::process::
 ///
 /// Signal 0 rather than a wait: a group's members are not necessarily this
 /// process's children.
+#[cfg(unix)]
 pub(crate) fn a_process_group_is_gone_within(
     process_group_id: libc::pid_t,
     budget: std::time::Duration,

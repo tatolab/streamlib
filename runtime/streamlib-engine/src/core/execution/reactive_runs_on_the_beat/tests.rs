@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::execution::readable_wake_descriptor::RawWaitedDescriptor;
 
 const SILENT_AFTER: i64 = TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR;
 
@@ -327,8 +328,7 @@ impl NodeSchedulingLoopHost for ItsHost {
         None
     }
 
-    #[cfg(unix)]
-    fn control_arrival_fd(&self) -> Option<std::os::fd::RawFd> {
+    fn control_arrival_fd(&self) -> Option<RawWaitedDescriptor> {
         None
     }
 
