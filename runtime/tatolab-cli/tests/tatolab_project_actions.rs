@@ -14,6 +14,7 @@ mod common;
 
 use std::collections::HashMap;
 use std::path::Path;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use serde_json::json;
 
@@ -105,7 +106,7 @@ fn printed_by_a_successful(
 #[test]
 fn a_reload_from_scratch_asks_the_runtime_for_one_and_for_the_unrecorded_imports_removed() {
     let project_directory = tempfile::tempdir().unwrap();
-    let canonical_project_directory = project_directory.path().canonicalize().unwrap();
+    let canonical_project_directory = resolve_every_link_in(project_directory.path()).unwrap();
     let (isolated_machine_directories, stub_local_api_server) = a_runtime_answering(
         "reload_project",
         StubToolAnswer::tool_result(&open_or_reload_project_tool_result_text(
@@ -173,7 +174,7 @@ fn open_reload_and_close_queue_their_action_print_it_and_how_to_follow_it_and_re
         ("close", "close_project", "close"),
     ] {
         let project_directory = tempfile::tempdir().unwrap();
-        let canonical_project_directory = project_directory.path().canonicalize().unwrap();
+        let canonical_project_directory = resolve_every_link_in(project_directory.path()).unwrap();
         let (isolated_machine_directories, stub_local_api_server) = a_runtime_answering(
             start_or_reload_tool_name,
             StubToolAnswer::tool_result(&open_or_reload_project_tool_result_text(
@@ -325,7 +326,7 @@ fn a_refused_cancel_prints_the_runtimes_refusal_and_exits_one() {
 #[test]
 fn rm_queues_the_removal_of_the_working_directorys_project_or_the_one_dir_names() {
     let project_directory = tempfile::tempdir().unwrap();
-    let canonical_project_directory = project_directory.path().canonicalize().unwrap();
+    let canonical_project_directory = resolve_every_link_in(project_directory.path()).unwrap();
     let removal_answer =
         json!({"action": "R-3", "project_directory": canonical_project_directory}).to_string();
     let (isolated_machine_directories, stub_local_api_server) = a_runtime_answering(
@@ -528,7 +529,7 @@ fn a_project_the_runtime_does_not_hold_is_refused_listing_the_projects_before_an
 #[test]
 fn an_empty_project_argument_is_refused_and_never_falls_back_to_the_working_directory() {
     let project_directory = tempfile::tempdir().unwrap();
-    let canonical_project_directory = project_directory.path().canonicalize().unwrap();
+    let canonical_project_directory = resolve_every_link_in(project_directory.path()).unwrap();
     let (isolated_machine_directories, stub_local_api_server) = a_runtime_listing_and_answering(
         vec![listed_project(
             "hello-main-3f2a9c",
@@ -588,7 +589,7 @@ fn a_display_name_one_project_holds_reaches_the_tool_as_that_projects_id() {
 #[test]
 fn a_project_verb_acts_on_the_project_loaded_from_the_working_directory_when_none_is_named() {
     let project_directory = tempfile::tempdir().unwrap();
-    let canonical_project_directory = project_directory.path().canonicalize().unwrap();
+    let canonical_project_directory = resolve_every_link_in(project_directory.path()).unwrap();
     let (isolated_machine_directories, stub_local_api_server) = a_runtime_listing_and_answering(
         vec![
             listed_project("hello-main-3f2a9c", "main", &canonical_project_directory),
@@ -621,7 +622,7 @@ fn a_project_verb_acts_on_the_project_loaded_from_the_working_directory_when_non
 #[test]
 fn a_directory_several_projects_were_loaded_from_is_refused_listing_them_and_nothing_is_called() {
     let project_directory = tempfile::tempdir().unwrap();
-    let canonical_project_directory = project_directory.path().canonicalize().unwrap();
+    let canonical_project_directory = resolve_every_link_in(project_directory.path()).unwrap();
     let (isolated_machine_directories, stub_local_api_server) = a_runtime_listing_and_answering(
         vec![
             listed_project("rig-front-0a1b2c", "front", &canonical_project_directory),

@@ -15,6 +15,7 @@ use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::os::windows::process::CommandExt as _;
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus};
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use windows_sys::Win32::Foundation::{
     ERROR_INVALID_PARAMETER, FILETIME, STATUS_CONTROL_C_EXIT, WAIT_OBJECT_0,
@@ -127,7 +128,7 @@ pub(crate) fn the_executable_of_the_process(process_id: u32) -> Option<PathBuf> 
         return None;
     }
     path.truncate(path_length as usize);
-    std::fs::canonicalize(std::ffi::OsString::from_wide(&path)).ok()
+    resolve_every_link_in(std::ffi::OsString::from_wide(&path)).ok()
 }
 
 /// Whether a running process has the id `process_id`.

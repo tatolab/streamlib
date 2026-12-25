@@ -152,10 +152,17 @@ pub(crate) fn project_interpreter_command_in_its_project_directory(
         &mut command,
         std::env::vars_os().map(|(variable_name, _)| variable_name),
     );
-    command.env("PYTHONPATH", python_path);
+    command
+        .args(PYTHON_READS_AND_WRITES_UTF_8)
+        .env("PYTHONPATH", python_path);
     start_the_interpreter_at_the_open_descriptor_soft_limit_the_runtime_started_with(&mut command);
     Ok(command)
 }
+
+/// The arguments that have Python read and write every file and stream as UTF-8 unless told
+/// otherwise. Without them Windows reads in the computer's own code page, so a node that reads a
+/// file on Linux would misread it there.
+pub(crate) const PYTHON_READS_AND_WRITES_UTF_8: [&str; 2] = ["-X", "utf8"];
 
 /// Remove from `command` each of `inherited_variable_names` that begins with
 /// `PYTHON`.

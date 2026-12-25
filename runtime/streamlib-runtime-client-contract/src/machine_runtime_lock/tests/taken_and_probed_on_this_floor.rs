@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::resolved_path::resolve_every_link_in;
 use crate::test_support::{
     assert_the_child_process_ran_the_test, rerun_this_test_in_a_child_process_with_its_environment,
     spawn_this_test_from_a_test_binary,
@@ -181,13 +182,13 @@ fn with_its_executable_canonicalized(holder: MachineRuntimeLockHolder) -> Machin
     MachineRuntimeLockHolder {
         executable: holder
             .executable
-            .map(|executable| std::fs::canonicalize(executable).unwrap()),
+            .map(|executable| resolve_every_link_in(executable).unwrap()),
         ..holder
     }
 }
 
 fn a_holder_running_as_this_user(pid: i32, executable: &Path) -> MachineRuntimeLockHolder {
-    let executable = Some(std::fs::canonicalize(executable).unwrap());
+    let executable = Some(resolve_every_link_in(executable).unwrap());
     #[cfg(unix)]
     {
         let uid = crate::streamlib_runtime_directory::current_process_uid();

@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::task::{Context, Poll};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use parking_lot::{Condvar, Mutex};
 use streamlib_runtime_client_contract::runtime_log_file_paths::{
@@ -134,7 +135,7 @@ impl ProjectLogRoute {
     /// opened (said as a warning on each try), the route stamps records and
     /// writes no file.
     pub fn of_the_project_in(project_directory: &Path) -> Arc<Self> {
-        let resolved_project_directory = std::fs::canonicalize(project_directory)
+        let resolved_project_directory = resolve_every_link_in(project_directory)
             .unwrap_or_else(|_| project_directory.to_path_buf());
         let project_directory = resolved_project_directory.as_path();
         let mut open_routes = project_log_routes_open_in_this_process().lock();
@@ -747,7 +748,7 @@ mod tests {
         );
 
         // A project is keyed by its resolved directory; macOS's temporary directory is under a symlink.
-        let first_project_directory = std::fs::canonicalize(first_project.path()).unwrap();
+        let first_project_directory = resolve_every_link_in(first_project.path()).unwrap();
         assert_eq!(camera.project_id(), Some("camera"));
         assert_eq!(camera.action_id(), Some("R-test-1"));
         assert_eq!(the_load.project_id(), None);
@@ -764,7 +765,7 @@ mod tests {
         assert_eq!(
             elsewhere.route().project_directory(),
             Some(
-                std::fs::canonicalize(second_project.path())
+                resolve_every_link_in(second_project.path())
                     .unwrap()
                     .as_path()
             )

@@ -244,9 +244,12 @@ fn the_child_is_the_projects_interpreter_running_the_lent_bootstrap_by_path() {
     let arguments: Vec<_> = command.get_args().map(Path::new).collect();
     assert_eq!(
         arguments,
-        [Path::new(
+        [
+            "-X",
+            "utf8",
             "/opt/tatolab/lib/tatolab/lend/tatolab/runtime/_node_interpreter_bootstrap.py"
-        )]
+        ]
+        .map(Path::new)
     );
 }
 
@@ -633,8 +636,13 @@ fn assert_every_inherited_python_variable_is_kept_from_a_project_interpreter() {
 fn assert_a_started_child_sees_no_python_variable_but_its_python_path() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
+    let interpreter = project_directory.path().join("python");
+    crate::core::test_support::write_an_executable_script_from_a_child_process(
+        &interpreter,
+        "#!/bin/sh\nexec /usr/bin/env\n",
+    );
     let started = project_interpreter_command_in_its_project_directory(
-        Path::new("/usr/bin/env"),
+        &interpreter,
         project_directory.path(),
         Path::new(LEND_DIRECTORY_FOR_TEST),
     )

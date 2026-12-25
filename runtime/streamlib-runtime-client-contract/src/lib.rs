@@ -16,10 +16,12 @@ pub mod local_api_wire_contract;
 pub mod machine_directories_test_root;
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub mod machine_runtime_lock;
+pub mod once_no_program_holds_it;
 pub mod owner_only_directory;
 pub mod owner_only_file_written_whole;
 pub mod process_umask_kept_from_iceoryx2_listener_binds;
 pub mod project_log_records;
+pub mod resolved_path;
 pub mod runtime_log_event;
 pub mod runtime_log_event_pretty_rendering;
 pub mod runtime_log_file_paths;

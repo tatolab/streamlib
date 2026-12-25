@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
@@ -266,7 +267,7 @@ impl LoadedProjectInThisRuntime {
         } = naming;
         let project_tag = LoadedProjectTag::next_in_this_process()?;
         let resolved_project_directory =
-            std::fs::canonicalize(&project_directory).unwrap_or_else(|_| project_directory.clone());
+            resolve_every_link_in(&project_directory).unwrap_or_else(|_| project_directory.clone());
         let action_that_loads_it = the_project_log_route_entry_of_this_thread().filter(|entry| {
             entry.route().project_directory() == Some(resolved_project_directory.as_path())
                 && entry.runtime_id()

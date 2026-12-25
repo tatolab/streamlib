@@ -4,6 +4,7 @@
 use super::*;
 use crate::core::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 /// A project directory holding only a venv, so a create writes every scaffold file.
 fn a_directory_holding_only_a_venv() -> ProjectWithGraphDocuments {
@@ -29,7 +30,7 @@ fn a_create_project_writes_the_scaffold_commits_it_and_loads_its_comp_under_the_
         }))
         .unwrap();
     let project = a_directory_holding_only_a_venv();
-    let project_directory = std::fs::canonicalize(project.path()).unwrap();
+    let project_directory = resolve_every_link_in(project.path()).unwrap();
     let folder_name = project_directory
         .file_name()
         .unwrap()
@@ -254,7 +255,7 @@ fn a_create_from_a_sample_copies_it_under_a_new_project_and_loads_its_main_comp(
         }))
         .unwrap();
     let project = a_directory_holding_only_a_venv();
-    let project_directory = std::fs::canonicalize(project.path()).unwrap();
+    let project_directory = resolve_every_link_in(project.path()).unwrap();
     let folder_name = project_directory
         .file_name()
         .unwrap()
@@ -348,7 +349,7 @@ fn an_open_project_answers_its_action_at_once_and_the_action_walks_to_done_with_
     project.hold_the_projects(&["camera", "preview"], &[]);
     let (stub_uv, gate) = a_uv_making_the_venv_once_released(&project);
     stub_uv.handed_to(&runner);
-    let project_directory = std::fs::canonicalize(project.path()).unwrap();
+    let project_directory = resolve_every_link_in(project.path()).unwrap();
 
     let queued = runner
         .open_project(project_open_or_reload_request_of(project.path()))
