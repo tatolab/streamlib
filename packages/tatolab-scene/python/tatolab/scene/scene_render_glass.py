@@ -230,7 +230,9 @@ float3 light_through_the_glass(VertexToFragment fragment, float ior, bool hides_
 // `sheet` its coverage, in front of a camera card's or background's video.
 float4 glass_shows(VertexToFragment fragment, float3 reflected, float sheet, float3 let_through, float3 tint, float ior) {{
     float video = {BEHIND_THE_GLASS_VIDEO_BINDING}.Load(int3(int2(fragment.clip_position.xy), 0)).r;
-    float4 solid = float4(reflected + let_through * tint * light_through_the_glass(fragment, ior, sheet >= DRAWN_AT_ITS_DEPTH), 1.0);
+    // `sheet` holds the reflection too, which the depth pass leaves out of what it tests.
+    bool hides_the_depth = blended_opacity(fragment) >= DRAWN_AT_ITS_DEPTH;
+    float4 solid = float4(reflected + let_through * tint * light_through_the_glass(fragment, ior, hides_the_depth), 1.0);
     return lerp(solid, float4(reflected, sheet), saturate(video));
 }}
 """
