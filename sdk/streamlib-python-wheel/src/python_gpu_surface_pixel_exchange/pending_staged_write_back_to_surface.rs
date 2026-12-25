@@ -11,7 +11,7 @@ use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 
 use super::gpu_surface_owned_memory::GpuSurfaceOwnedMemory;
-use super::linux::{
+use super::linux_and_windows::{
     publish_cpu_staged_write_back_to_surface, publish_device_write_back_to_surface,
 };
 use super::pool_slots_holding_a_staged_edit::PoolSlotHeldForAStagedEdit;

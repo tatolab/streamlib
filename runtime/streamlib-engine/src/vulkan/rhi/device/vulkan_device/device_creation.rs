@@ -158,6 +158,9 @@ impl HostVulkanDevice {
         // around `[u8; 16]`); use the upstream `From<ByteArray<N>> for [u8; N]`
         // impl to land in plain-array shape.
         let physical_device_uuid: [u8; 16] = id_props.device_uuid.into();
+        #[cfg(target_os = "windows")]
+        let physical_device_luid =
+            (id_props.device_luid_valid == vk::TRUE).then(|| <[u8; 8]>::from(id_props.device_luid));
 
         // 6. The queue families the engine device is created with.
         let queue_families =
@@ -757,6 +760,10 @@ impl HostVulkanDevice {
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             opaque_handle_export_pools,
             physical_device_uuid,
+            #[cfg(target_os = "windows")]
+            physical_device_luid,
+            #[cfg(target_os = "windows")]
+            d3d11_device_allocating_shared_textures: parking_lot::Mutex::new(None),
             min_storage_buffer_offset_alignment,
             #[cfg(target_os = "linux")]
             drm_modifier_table,

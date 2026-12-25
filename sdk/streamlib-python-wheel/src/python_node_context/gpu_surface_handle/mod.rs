@@ -1,23 +1,21 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-#[cfg(target_os = "linux")]
-mod linux;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod linux_and_windows;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-mod neither_linux_nor_macos;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod pixel_buffer_write_lock_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod raw_handle_export_ordering_tests;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod tensor_cpu_door_tests;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod tensor_frame_read_waits_for_the_run_writing_it_tests;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 mod tensor_rewrite_order_tests;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod tensor_rewrite_waits_for_the_engines_batches_tests;
 
 use std::sync::Arc;
@@ -34,27 +32,24 @@ use crate::python_gpu_surface_pixel_exchange::{
     exchange_shape_for_max_version, host_visible_dlpack_capsule,
     map_the_cpu_staging_without_reading_a_frame_in,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_gpu_surface_pixel_exchange::{
     publish_tensor_storage_buffer_device_writes, tensor_storage_buffer_dlpack_capsule,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::HelperCheckedOutSurface;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::a_tensor_surface_is_not_a_pixel_surface;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::tensor_steps_taken::{
     THE_REWRITES_END_ORDERED, note_a_step_taken,
 };
 use crate::python_helper_process_pixel_exchange::{GpuSurfaceGeometry, PixelSurfaceGeometry};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::{HelperCheckedOutStorageBuffer, TensorRewrite};
 use streamlib::sdk::rhi::TensorStorageBufferLayout;
 
 use super::gpu_surface_device_tensor_scope::PythonGpuSurfaceDeviceTensorScope;
 use super::left_by_a_propagating_exception;
-#[cfg(target_os = "linux")]
-use linux::{order_the_writes_a_dropped_handle_leaves, tensor_storage_buffer_dlpack_device};
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use linux_and_windows::{
+    order_the_writes_a_dropped_handle_leaves, tensor_storage_buffer_dlpack_device,
+};
 #[cfg(target_os = "macos")]
 use macos::{order_the_writes_a_dropped_handle_leaves, tensor_storage_buffer_dlpack_device};
 
@@ -80,7 +75,7 @@ pub(crate) struct PythonGpuSurfaceHandle {
     ///
     /// Only ever set for a surface the CPU cannot address directly; a
     /// coherent mapping has nothing to read in.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     cpu_staging_holds_this_locks_frame: std::sync::atomic::AtomicBool,
     /// Whether this lock scope handed out a writable Metal capsule, whose
     /// stores the framework's queue must retire before the unlock returns.
@@ -89,7 +84,6 @@ pub(crate) struct PythonGpuSurfaceHandle {
     /// Which DLPack side this handle serves when the consumer expresses
     /// no preference — decided once, so `__dlpack_device__` and
     /// `__dlpack__` cannot disagree across calls.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     natural_dlpack_side_is_device: std::sync::OnceLock<bool>,
 }
 
@@ -104,20 +98,18 @@ impl PythonGpuSurfaceHandle {
             surface_geometry,
             owned_memory: Mutex::new(Some(owned_memory)),
             cpu_access: CpuAccessGate::new_unlocked(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             cpu_staging_holds_this_locks_frame: std::sync::atomic::AtomicBool::new(false),
             #[cfg(target_os = "macos")]
             a_writable_metal_capsule_went_out_this_lock_scope: std::sync::atomic::AtomicBool::new(
                 false,
             ),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             natural_dlpack_side_is_device: std::sync::OnceLock::new(),
         }
     }
 
     /// Whether a writable capsule over the tensor this handle holds went out;
     /// `false` once it is closed, and for pixels.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn a_writable_tensor_capsule_went_out(&self) -> bool {
         self.owned_memory
             .lock()
@@ -127,7 +119,6 @@ impl PythonGpuSurfaceHandle {
 
     /// Order the CUDA or Metal writes a writable tensor capsule took ahead of
     /// a kernel or a CPU copy that reads this surface.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn order_tensor_device_writes_ahead_of_a_read(
         &self,
         python: Python<'_>,
@@ -146,7 +137,6 @@ impl PythonGpuSurfaceHandle {
     fn pixel_geometry(&self) -> PyResult<PixelSurfaceGeometry> {
         match &self.surface_geometry {
             GpuSurfaceGeometry::Pixels(pixel_geometry) => Ok(*pixel_geometry),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             GpuSurfaceGeometry::TensorStorageBuffer(_) => {
                 Err(a_tensor_surface_is_not_a_pixel_surface())
             }
@@ -157,7 +147,6 @@ impl PythonGpuSurfaceHandle {
     fn tensor_layout(&self) -> Option<&TensorStorageBufferLayout> {
         match &self.surface_geometry {
             GpuSurfaceGeometry::Pixels(_) => None,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             GpuSurfaceGeometry::TensorStorageBuffer(tensor_layout) => Some(tensor_layout),
         }
     }
@@ -168,11 +157,11 @@ impl PythonGpuSurfaceHandle {
     }
 
     /// Refuse a CPU lock this surface cannot take. A pixel surface takes
-    /// either; on Linux a tensor surface takes a read, which reaches its
-    /// numbers through the engine's readback staging, and never a write,
+    /// either; on Linux and Windows a tensor surface takes a read, which reaches
+    /// its numbers through the engine's readback staging, and never a write,
     /// which no staging carries back.
     fn refuse_a_cpu_door_this_surface_cannot_take(&self, read_only: bool) -> PyResult<()> {
-        if cfg!(target_os = "linux") && self.tensor_layout().is_some() {
+        if cfg!(any(target_os = "linux", target_os = "windows")) && self.tensor_layout().is_some() {
             if read_only {
                 return Ok(());
             }
@@ -188,14 +177,13 @@ impl PythonGpuSurfaceHandle {
 
     /// A tensor surface's device DLPack capsule, `None` for a pixel surface
     /// or a host request. It needs no lock. A host request goes on to the CPU
-    /// door, which on Linux reads the numbers into the readback staging under
-    /// a read-only lock. The acquirer's capsule is writable; it is handed out
+    /// door, which on Linux and Windows reads the numbers into the readback
+    /// staging under a read-only lock. The acquirer's capsule is writable; it is handed out
     /// once every batch still reading the tensor, of this helper or another,
     /// has completed, and until the close a batch of any helper binding the
     /// tensor is answered once it is done. The close orders its writes; a resolver's capsule is
     /// read-only. A write through the acquirer's tensor after the close is out
     /// of contract, not revoked.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn tensor_storage_buffer_dlpack_capsule<'py>(
         &self,
         python: Python<'py>,
@@ -211,7 +199,7 @@ impl PythonGpuSurfaceHandle {
         };
         if let Some(requested_device) = dl_device {
             if requested_device.0 == DeviceType::Cpu as i32 {
-                if cfg!(target_os = "linux") {
+                if cfg!(any(target_os = "linux", target_os = "windows")) {
                     return Ok(None);
                 }
                 return Err(PyBufferError::new_err(
@@ -236,7 +224,7 @@ impl PythonGpuSurfaceHandle {
         } else {
             // A list of this helper may write a tensor it only resolved; its
             // reads go through CUDA, so they wait for that write first.
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             storage_buffer.wait_for_this_helpers_runs_binding_it(python)?;
         }
         tensor_storage_buffer_dlpack_capsule(
@@ -251,7 +239,6 @@ impl PythonGpuSurfaceHandle {
     /// A surface a helper process checked out of its parent — pixel buffer,
     /// texture or tensor storage buffer, whichever the registration named —
     /// behind the same handle surface the engine path mints.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn from_helper_checked_out_surface(checked_out: HelperCheckedOutSurface) -> Self {
         let surface_id = checked_out.surface_id().to_string();
         let surface_geometry = checked_out.geometry();
@@ -270,7 +257,6 @@ impl PythonGpuSurfaceHandle {
     /// the rewrite and refuse the capsule. A close takes the handle's share
     /// under the same lock, so it sees the capsule noted and ends its rewrite,
     /// or is seen here.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn note_a_writable_capsule_goes_out_unless_closed(
         &self,
         python: Python<'_>,
@@ -296,7 +282,6 @@ impl PythonGpuSurfaceHandle {
     /// Close a tensor's handle: order the CUDA or Metal writes its writable
     /// capsules took, end the rewrite they began, and let go of the tensor,
     /// whether or not the first two succeeded. Idempotent.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn close_the_tensor(&self, python: Python<'_>) -> PyResult<()> {
         // The handle's share is taken first: no capsule is handed out past
         // this, so a share found alone stays alone.
@@ -347,7 +332,6 @@ fn this_surface_is_closed() -> PyErr {
 /// began, so a batch binding the tensor is answered at its submit again: the
 /// capsules' writes ordered on the device, then the parent asked. A tensor no
 /// writable capsule went out over ends nothing.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn end_the_rewrite_a_writable_capsule_began(
     python: Python<'_>,
     share: &mut Arc<GpuSurfaceOwnedMemory>,
@@ -370,7 +354,6 @@ fn end_the_rewrite_a_writable_capsule_began(
 }
 
 /// Whether `owned_memory` is a tensor a writable capsule went out over.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn a_writable_tensor_capsule_went_out_over(owned_memory: &GpuSurfaceOwnedMemory) -> bool {
     owned_memory
         .tensor_storage_buffer()
@@ -382,17 +365,12 @@ impl Drop for PythonGpuSurfaceHandle {
     /// the bridge, as it can be a garbage collector's finalizer on the
     /// bridge's reader; letting go of a check-out still waits on the
     /// surface-share service. The writes a writable tensor capsule took before
-    /// this are ordered by the time it returns. On Linux a capsule that
+    /// this are ordered by the time it returns. On Linux and Windows a capsule that
     /// outlives the handle has its later writes ordered as the tensor's last
     /// share goes; on macOS nothing orders those. The engine ends the rewrite
     /// once the tensor is let go of.
     fn drop(&mut self) {
-        #[cfg_attr(
-            not(any(target_os = "linux", target_os = "macos")),
-            expect(unused_mut, reason = "only a tensor's drop looks at its other shares")
-        )]
         let mut released_share = self.owned_memory.lock().take();
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(share) = released_share.as_mut() {
             order_the_writes_a_dropped_handle_leaves(share);
         }
@@ -472,7 +450,6 @@ impl PythonGpuSurfaceHandle {
 
     /// Release the underlying GPU resource. Idempotent.
     fn close(&self, python: Python<'_>) -> PyResult<()> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if self.tensor_layout().is_some() {
             return self.close_the_tensor(python);
         }
@@ -549,7 +526,6 @@ impl PythonGpuSurfaceHandle {
         self.refuse_a_cpu_door_this_surface_cannot_take(read_only)?;
         let owned_memory = self.owned_memory()?;
         self.close_the_previous_lock_scope_before_a_new_one(python)?;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if !read_only {
             owned_memory
                 .wait_for_this_helpers_gpu_reads_before_a_write_outside_the_engine(python)?;
@@ -569,8 +545,8 @@ impl PythonGpuSurfaceHandle {
     }
 
     /// Close CPU access, publishing any pending write first — through
-    /// whichever staging holds the edit on Linux, by retiring the Metal
-    /// frameworks' queues on macOS. Idempotent.
+    /// whichever staging holds the edit on Linux and Windows, by retiring the
+    /// Metal frameworks' queues on macOS. Idempotent.
     fn unlock(&self, python: Python<'_>) -> PyResult<()> {
         // The gate opens whether or not the publish succeeded — a
         // surface left locked after a failed publish would refuse
@@ -584,7 +560,7 @@ impl PythonGpuSurfaceHandle {
 
     /// The DLPack device this surface's tensors live on.
     ///
-    /// On Linux a device-exchange surface answers with the CUDA device its
+    /// On Linux and Windows a device-exchange surface answers with the CUDA device its
     /// memory is imported onto, performing the import if it has not happened
     /// yet — the driver's classification of the pointer is what distinguishes
     /// true device memory from a downgrade to pinned host memory, and
@@ -593,7 +569,6 @@ impl PythonGpuSurfaceHandle {
     /// IOSurface exports a no-copy `MTLBuffer`.
     fn __dlpack_device__(&self, python: Python<'_>) -> PyResult<(i32, i32)> {
         let owned_memory = self.owned_memory()?;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(storage_buffer) = owned_memory.tensor_storage_buffer() {
             return tensor_storage_buffer_dlpack_device(python, storage_buffer);
         }
@@ -634,7 +609,6 @@ impl PythonGpuSurfaceHandle {
                 "this surface exports in place; ask the consumer to copy the tensor instead",
             ));
         }
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(capsule) =
             self.tensor_storage_buffer_dlpack_capsule(python, max_version, dl_device)?
         {
@@ -688,13 +662,13 @@ impl PythonGpuSurfaceHandle {
                  call this, and every stream of the device is waited for",
             ));
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
             self.owned_memory()?
                 .name_the_cuda_streams_writing_it(streams);
             Ok(())
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "macos")]
         Err(PyNotImplementedError::new_err(
             "no CUDA stream writes a surface on this platform",
         ))

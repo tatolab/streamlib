@@ -30,3 +30,9 @@ gates = "run --locked --release --package xtask -- check-all-source-gates"
 # `rm -rf target/debug/incremental` reclaims in seconds — a periodic prune, not a
 # 2.7x slower edit loop. CI sets CARGO_INCREMENTAL=0 in the workflows instead,
 # where it is unambiguously right: a runner never rebuilds after an edit.
+
+# The C runtime is linked into every Windows program, so a machine without
+# Visual Studio runs one: neither Windows nor the runtime unit supplies
+# vcruntime140.dll and msvcp140.dll.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -14,8 +14,8 @@ use crate::core::Result;
 use crate::core::runtime::RuntimeShutdownEscalation;
 use crate::core::runtime::projects_loaded_in_this_runtime::loaded_project::LoadedProjectInThisRuntime;
 
-#[cfg(target_os = "linux")]
-use super::runner_linux_surface_share::stop_the_surface_share_service;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use super::runner_linux_and_windows_surface_share::stop_the_surface_share_service;
 #[cfg(target_os = "macos")]
 use super::runner_macos_surface_share::stop_the_surface_share_service;
 use super::{
@@ -218,7 +218,6 @@ impl Runner {
         engine
             .project_stores_open_in_this_runtime
             .commit_every_waiting_write_of_every_store_now();
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         stop_the_surface_share_service(engine);
         tracing::info!("[shut_down] The engine is shut down");
         first_failed_end

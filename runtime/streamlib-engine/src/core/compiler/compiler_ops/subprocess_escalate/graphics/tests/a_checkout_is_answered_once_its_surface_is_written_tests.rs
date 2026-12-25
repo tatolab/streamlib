@@ -20,7 +20,7 @@ use crate::core::test_support::rig_only_capability_skip::{
     RigOnlyCapability, skip_unless_this_machine_has,
 };
 use crate::host_rhi::HostSurfaceStoreExt as _;
-use crate::linux::surface_share::{SurfaceShareState, UnixSocketSurfaceService};
+use crate::linux_and_windows_surface_share::{SurfaceShareService, SurfaceShareState};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const SIDE: u32 = 64;
@@ -71,7 +71,7 @@ fn a_checkout_of_a_picture_whose_write_is_held_back_is_answered_once_it_is_drawn
     let socket_path = socket_directory.path().join("surface-share.sock");
     let state = SurfaceShareState::new();
     state.reach_the_engine_gpu(Arc::new(sandbox.host_inner().clone()));
-    let mut service = UnixSocketSurfaceService::new(state, socket_path.clone());
+    let mut service = SurfaceShareService::new(state, socket_path.clone());
     service.start().expect("the surface-share service starts");
     let engine_surface_store = SurfaceStore::new(
         socket_path.to_string_lossy().into_owned(),
@@ -89,7 +89,7 @@ fn a_checkout_of_a_picture_whose_write_is_held_back_is_answered_once_it_is_drawn
             streamlib_consumer_rhi::VulkanLayout::UNDEFINED,
         )
         .expect("the picture registers with the service");
-    let reader = streamlib_surface_client::connect_to_surface_share_socket(&socket_path)
+    let reader = streamlib_surface_client::connect_to_surface_share(&socket_path)
         .expect("the reader connects");
 
     let registry = EscalateHandleRegistry::new();
@@ -142,7 +142,7 @@ fn a_checkout_of_a_picture_whose_write_is_held_back_is_answered_once_it_is_drawn
         &reader,
         &serde_json::json!({"op": "check_out", "surface_id": SURFACE_ID}),
         &[],
-        streamlib_surface_client::MAX_SCM_RIGHTS_FDS,
+        streamlib_surface_client::MAX_SURFACE_SHARE_HANDLES,
     )
     .expect("the checkout's round trip");
     for fd in answered_fds {
@@ -211,7 +211,7 @@ fn only_the_helper_that_acquired_a_texture_is_told_it_may_draw_into_it() {
     let service = LiveSurfaceShareServiceForATest::wired_into(gpu);
     service.state.reach_the_engine_gpu(Arc::new(gpu.clone()));
     let registry = EscalateHandleRegistry::new();
-    let reader = streamlib_surface_client::connect_to_surface_share_socket(std::path::Path::new(
+    let reader = streamlib_surface_client::connect_to_surface_share(std::path::Path::new(
         service.address_a_consumer_process_connects_to(),
     ))
     .expect("this process connects to the service");

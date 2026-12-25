@@ -77,27 +77,23 @@ libc = { workspace = true }
 parking_lot = "0.12"
 
 # The CUDA import half of the pixel exchange. Depended on unconditionally on
-# Linux rather than behind a feature: `fallback-dynamic-loading` means
-# `libcuda.so` is dlopen'd at first use, never linked, so a machine without an
+# Linux and Windows rather than behind a feature: `fallback-dynamic-loading` means
+# the CUDA library is loaded at first use, never linked, so a machine without an
 # NVIDIA driver gets a clean "no CUDA driver" refusal instead of a wheel that
 # fails to load. That is the plan's portability model, and the shape
 # the wheel already ships.
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 cudarc = { workspace = true }
 
-# How a helper names a frame's pool and the device its parent runs on, whatever carries the
-# frame's memory.
 [target.'cfg(windows)'.dependencies]
-streamlib-surface-client = { path = "../../runtime/streamlib-surface-client", version = "0.68.82" }
-streamlib-consumer-rhi = { path = "../../runtime/streamlib-consumer-rhi", version = "0.68.82" }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Performance", "Win32_System_Threading"] }
 
 # The helper child's half of the pixel exchange: the client that checks a
-# surface out of the parent's surface-share service — SCM_RIGHTS on Linux, raw
-# Mach on macOS — and the consumer-side Vulkan import that turns what it
+# surface out of the parent's surface-share service — SCM_RIGHTS on Linux, a
+# named pipe on Windows, raw Mach on macOS — and the consumer-side Vulkan import that turns what it
 # carries into mapped memory. Both already ride in the binary via the engine;
 # named here so the wheel can call them.
-[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
 streamlib-surface-client = { path = "../../runtime/streamlib-surface-client", version = "0.68.82" }
 streamlib-consumer-rhi = { path = "../../runtime/streamlib-consumer-rhi", version = "0.68.82" }
 # The surface-sharing connection, pool claim tables and per-slot import cache
@@ -112,7 +108,7 @@ objc2-core-foundation.workspace = true
 objc2-metal.workspace = true
 objc2.workspace = true
 
-[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dev-dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 # Tests replace the surface-sharing connection to prove imports leave with it.
 streamlib-gpu-frame-import-client = { path = "../../runtime/streamlib-gpu-frame-import-client", version = "0.68.82", features = ["test-support"] }
 
@@ -120,6 +116,8 @@ streamlib-gpu-frame-import-client = { path = "../../runtime/streamlib-gpu-frame-
 # Unit tests open helper data planes over a node in the test process's own
 # iceoryx2 domain.
 streamlib = { path = "../streamlib-sdk", version = "0.68.82", features = ["test-support"] }
+# The unnamed file a registration sends in place of GPU memory.
+tempfile = { workspace = true }
 # The bag wire format a cast test pins its bytes against.
 rmp-serde = { workspace = true }
 # The table read back through the capsule, as a module's binding reads it.

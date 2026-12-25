@@ -216,7 +216,7 @@ impl Drop for ConsumerProcess {
 fn connect_to_the_surface_share_service(
     socket_path: &std::ffi::OsStr,
 ) -> std::os::unix::net::UnixStream {
-    streamlib_surface_client::connect_to_surface_share_socket(std::path::Path::new(socket_path))
+    streamlib_surface_client::connect_to_surface_share(std::path::Path::new(socket_path))
         .expect("the consumer connects to the surface-share socket")
 }
 

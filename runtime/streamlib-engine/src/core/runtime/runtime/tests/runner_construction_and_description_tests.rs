@@ -417,9 +417,7 @@ fn the_setup_hooks_run_once_each_even_after_one_fails_and_a_later_one_is_refused
         runner
             .install_setup_hook(move |engine_gpu_context| {
                 hook_runs.fetch_add(1, Ordering::SeqCst);
-                if cfg!(any(target_os = "linux", target_os = "macos"))
-                    && engine_gpu_context.surface_store().is_none()
-                {
+                if engine_gpu_context.surface_store().is_none() {
                     hooks_saw_the_engines_surface_store.store(false, Ordering::SeqCst);
                 }
                 if hook_fails {

@@ -62,7 +62,6 @@ impl PythonNodeLinkDataAccess {
         &self,
         gpu_exchange_client: Arc<HelperProcessGpuExchangeClient>,
     ) {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(node) = self.iceoryx2_node.get() {
             gpu_exchange_client.note_the_iceoryx2_node_of_this_helper(node.clone());
         }

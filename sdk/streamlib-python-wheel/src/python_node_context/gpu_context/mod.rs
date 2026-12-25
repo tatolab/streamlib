@@ -6,7 +6,6 @@ use std::sync::Arc;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::{AcquireAnswered, HelperCheckedOutSurface};
 use crate::python_helper_process_pixel_exchange::{
     AcquiredTextureShape, HelperProcessGpuExchangeClient, NodeOutputPoolRequest,
@@ -15,7 +14,6 @@ use crate::python_helper_process_pixel_exchange::{
 use super::format_vocabulary::parse_texture_format_name;
 use super::gpu_surface_handle::PythonGpuSurfaceHandle;
 use super::gpu_unreachable_from_a_helper_process_error;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::pass_list_textures::{DeclaredTextureOfAList, ExportedThroughAPool};
 
 mod gpu_context_full_access;
@@ -41,10 +39,6 @@ pub(crate) fn gpu_operation_error(failure: impl std::fmt::Display) -> PyErr {
     PyRuntimeError::new_err(failure.to_string())
 }
 
-#[cfg_attr(
-    not(any(target_os = "linux", target_os = "macos")),
-    allow(unused_variables, reason = "only the Linux and macOS builds read it")
-)]
 #[expect(
     clippy::too_many_arguments,
     reason = "each is one field of the acquire the wire carries"
@@ -63,7 +57,7 @@ fn acquire_texture_through_the_helper_process_exchange(
     stays_in_the_node: bool,
 ) -> PyResult<PythonGpuSurfaceHandle> {
     let texture_format = parse_texture_format_name(format)?;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     if let Some(exchange_client) = helper_process_exchange_client {
         let acquired = exchange_client.acquire_texture(
             python,
@@ -109,7 +103,6 @@ fn acquire_texture_through_the_helper_process_exchange(
 /// answered. The run that exported the
 /// frame noted its descriptor, with the layout and completion value the run
 /// left, so the handle notes nothing of its own.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn handle_of_a_frame_a_list_exported(
     exchange_client: &Arc<HelperProcessGpuExchangeClient>,
     python: Python<'_>,
@@ -134,7 +127,7 @@ pub(crate) fn handle_of_a_frame_a_list_exported(
             rotation_depth: exported_through.rotation_depth,
         }),
     )?;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     return Ok(PythonGpuSurfaceHandle::from_helper_acquired_texture(
         answered,
     ));
@@ -144,13 +137,6 @@ pub(crate) fn handle_of_a_frame_a_list_exported(
     ));
 }
 
-#[cfg_attr(
-    not(any(target_os = "linux", target_os = "macos")),
-    expect(
-        unused_variables,
-        reason = "off Linux and macOS the request is refused before it reaches the parent"
-    )
-)]
 fn acquire_storage_buffer_through_the_helper_process_exchange(
     helper_process_exchange_client: Option<&Arc<HelperProcessGpuExchangeClient>>,
     python: Python<'_>,
@@ -160,7 +146,6 @@ fn acquire_storage_buffer_through_the_helper_process_exchange(
 ) -> PyResult<PythonGpuSurfaceHandle> {
     let tensor_layout = streamlib::sdk::rhi::TensorStorageBufferLayout::from_wire(shape, dtype)
         .map_err(|refusal| pyo3::exceptions::PyValueError::new_err(refusal.to_string()))?;
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if let Some(exchange_client) = helper_process_exchange_client {
         let acquired =
             exchange_client.acquire_storage_buffer(python, &tensor_layout, node_output_pool)?;

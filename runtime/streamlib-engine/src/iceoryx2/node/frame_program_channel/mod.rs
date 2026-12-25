@@ -573,7 +573,7 @@ impl Iceoryx2Node {
         service_names: FrameProgramChannelServiceNames,
     ) -> Result<FrameProgramChannelOfTheEngine> {
         let services = frame_program_channel_services(
-            &self.inner.lock(),
+            &*self.opening_services()?,
             &service_names,
             CreateOrOpen::Create,
         )?;
@@ -648,8 +648,11 @@ impl Iceoryx2Node {
         &self,
         service_names: FrameProgramChannelServiceNames,
     ) -> Result<FrameProgramChannelOfTheHelper> {
-        let services =
-            frame_program_channel_services(&self.inner.lock(), &service_names, CreateOrOpen::Open)?;
+        let services = frame_program_channel_services(
+            &*self.opening_services()?,
+            &service_names,
+            CreateOrOpen::Open,
+        )?;
         let delta_publisher = services
             .delta
             .publisher_builder()

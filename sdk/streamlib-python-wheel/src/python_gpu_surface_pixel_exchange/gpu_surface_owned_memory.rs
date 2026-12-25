@@ -6,18 +6,13 @@
 
 use std::sync::Arc;
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-use pyo3::exceptions::PyNotImplementedError;
 use pyo3::prelude::*;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::python_cuda_pixel_exchange::CudaStreamsWritingOneSurface;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::HelperCheckedOutSurface;
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-use super::HostVisiblePixelPlaneView;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use super::pending_staged_write_back_to_surface::PendingStagedWriteBackToSurface;
 
 /// The engine value plus the surface-store release it owes, held behind
@@ -29,9 +24,8 @@ use super::pending_staged_write_back_to_surface::PendingStagedWriteBackToSurface
 /// settles the debt, whether that is the handle or a capsule Python is
 /// still holding.
 pub(crate) struct GpuSurfaceOwnedMemory {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) checked_out_surface: HelperCheckedOutSurface,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(super) minted_surface_id: Option<String>,
     /// The one staged edit outstanding against this surface, whichever
     /// door staged it.
@@ -42,49 +36,47 @@ pub(crate) struct GpuSurfaceOwnedMemory {
     /// pixels out of different stagings, and each staging was filled
     /// before the others' edits existed. One cell they all reach is what
     /// makes the second door's refusal reach the first door's edit.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(super) pending_staged_write_back: PendingStagedWriteBackToSurface,
     /// Whether a device-tensor scope over this surface is entered. A second
     /// one would share the first's staging and its pending edit, and its
     /// exit would publish the first's edit early and leave the first's
     /// later writes unarmed.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(super) a_device_tensor_scope_is_entered: std::sync::atomic::AtomicBool,
     /// The streams whose writes to a device staging of this surface a
     /// write-back waits for. A tensor surface has no staging, and keeps its
     /// own.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(super) cuda_streams_writing_its_stagings: CudaStreamsWritingOneSurface,
 }
 
 impl GpuSurfaceOwnedMemory {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn new(
         checked_out_surface: HelperCheckedOutSurface,
         #[cfg_attr(
-            not(target_os = "linux"),
+            target_os = "macos",
             expect(
                 unused_variables,
-                reason = "only the Linux device and CPU-readback exports name the surface by its id"
+                reason = "only the Linux and Windows device and CPU-readback exports name the surface by its id"
             )
         )]
         minted_surface_id: Option<String>,
     ) -> Arc<Self> {
         Arc::new(Self {
             checked_out_surface,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             minted_surface_id,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             pending_staged_write_back: PendingStagedWriteBackToSurface::new_unarmed(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             a_device_tensor_scope_is_entered: std::sync::atomic::AtomicBool::new(false),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             cuda_streams_writing_its_stagings: CudaStreamsWritingOneSurface::default(),
         })
     }
 
     /// The tensor storage buffer this surface is, if it is one.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn tensor_storage_buffer(
         &self,
     ) -> Option<&crate::python_helper_process_pixel_exchange::HelperCheckedOutStorageBuffer> {
@@ -94,7 +86,7 @@ impl GpuSurfaceOwnedMemory {
     /// Take `streams`, each a `cudaStream_t` as an integer, as every CUDA
     /// stream that writes this surface's device tensors, so ordering their
     /// writes waits for those alone.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn name_the_cuda_streams_writing_it(&self, streams: Vec<usize>) {
         match self.tensor_storage_buffer() {
             Some(storage_buffer) => storage_buffer.cuda_streams_writing_it.name(streams),
@@ -106,7 +98,6 @@ impl GpuSurfaceOwnedMemory {
     /// the GPU, where it is a pixel buffer this helper acquired, before it is
     /// written outside the engine's queue, as the CPU writes it through its own
     /// mapping; any other surface returns at once.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn wait_for_this_helpers_gpu_reads_before_a_write_outside_the_engine(
         &self,
         python: Python<'_>,
@@ -118,20 +109,10 @@ impl GpuSurfaceOwnedMemory {
         }
     }
 
-    /// Off Linux no export staging exists: a macOS surface is its IOSurface's
-    /// own mapping, and elsewhere `host_visible_pixel_plane` refuses, naming
-    /// the platform.
-    #[cfg(not(target_os = "linux"))]
+    /// No export staging exists on macOS: a surface is its IOSurface's own
+    /// mapping.
+    #[cfg(target_os = "macos")]
     pub(crate) fn cpu_reach_goes_through_the_export_staging(&self) -> bool {
         false
-    }
-
-    /// No surface exchange exists here, so no handle reaches this.
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub(crate) fn host_visible_pixel_plane(&self) -> PyResult<HostVisiblePixelPlaneView> {
-        Err(PyNotImplementedError::new_err(
-            "the GPU surface exchange is a Linux path: it needs the surface-share service and \
-             the consumer-side import, and this platform has neither",
-        ))
     }
 }
