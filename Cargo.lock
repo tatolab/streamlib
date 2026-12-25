@@ -3089,6 +3089,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
+name = "lzma-rust2"
+version = "0.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20067898f0c218545f6e00c366a15d9e266ef4214de13dd68923f4d57a62ce9f"
+
+[[package]]
 name = "mach2"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3886,6 +3892,15 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-media",
  "objc2-core-video",
+]
+
+[[package]]
+name = "object"
+version = "0.41.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "61d294bc254b94d6535104c15fed6c315463ff2fd097f2c8ee4786c70431001b"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]
@@ -5236,6 +5251,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.117",
+]
+
+[[package]]
+name = "sevenz-rust2"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "efc3f083f72b3e6eb599b32659a3fad0297d5b0eb36ba219c56c7143c3fc768d"
+dependencies = [
+ "crc32fast",
+ "js-sys",
+ "lzma-rust2",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -7938,10 +7965,12 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "nv-flip",
+ "object",
  "png 0.17.16",
  "quote",
  "serde",
  "serde_json",
+ "sevenz-rust2",
  "sha2",
  "streamlib-control-contract",
  "streamlib-project-repository",

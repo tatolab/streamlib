@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Where a runtime unit lays out what it carries: `bin/` beside the lend, the
-//! browser host and the sample projects beside the lend, and on macOS and Linux the bundled Vulkan
+//! browser host and the sample projects beside the lend, and the bundled Vulkan
 //! driver and the Slang shader compiler beside `_engine` in the lent
 //! `tatolab/runtime/`. Also where the macOS app bundle lays the same unit out:
 //! binaries in `Contents/MacOS`, the lend in `Contents/Resources/lend`, and the
@@ -119,14 +119,16 @@ pub use bundled_vulkan_driver_file_names_on_this_platform::{
     VERSIONED_VULKAN_LOADER_LIBRARY_FILE_NAME,
 };
 
-/// Every file `scripts/stage_macos_bundled_vulkan_driver.sh` or
-/// `scripts/stage_linux_bundled_vulkan_driver.sh` writes into the bundled
-/// Vulkan driver directory.
+/// Every file the bundled Vulkan driver directory holds.
 pub const BUNDLED_VULKAN_DRIVER_FILE_NAMES: [&str; 3] = [
     VERSIONED_VULKAN_LOADER_LIBRARY_FILE_NAME,
     BUNDLED_VULKAN_DRIVER_LIBRARY_FILE_NAME,
     BUNDLED_ICD_MANIFEST_FILE_NAME,
 ];
+
+/// The Visual C++ runtime's directory on Windows, beside `_engine` in the
+/// runtime package, from where an extension module that needs it loads it.
+pub const BUNDLED_VISUAL_CPP_RUNTIME_DIRECTORY_NAME: &str = "_visual_cpp_runtime";
 
 /// The Slang shader compiler's directory, beside `_engine` in the runtime
 /// package — in the wheel and in the lend alike.
@@ -375,6 +377,14 @@ pub fn bundled_slang_compiler_directory_in_the_lend(lend_directory: &Path) -> Pa
     lend_directory
         .join(LENT_RUNTIME_PACKAGE_RELATIVE_TO_THE_LEND)
         .join(BUNDLED_SLANG_COMPILER_DIRECTORY_NAME)
+}
+
+/// The bundled Visual C++ runtime's directory in the lend at `lend_directory`,
+/// which only a Windows lend holds.
+pub fn bundled_visual_cpp_runtime_directory_in_the_lend(lend_directory: &Path) -> PathBuf {
+    lend_directory
+        .join(LENT_RUNTIME_PACKAGE_RELATIVE_TO_THE_LEND)
+        .join(BUNDLED_VISUAL_CPP_RUNTIME_DIRECTORY_NAME)
 }
 
 /// The app bundle's `Contents/` when `executable_directory` is its

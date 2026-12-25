@@ -351,11 +351,11 @@ pub struct CarriedPythonDownloadForUv<'download> {
     pub version: &'download str,
     /// python-build-standalone's release, `20261013`.
     pub build: &'download str,
-    /// What uv names the operating system: `darwin` or `linux`.
+    /// What uv names the operating system: `darwin`, `linux` or `windows`.
     pub uv_operating_system: &'download str,
     /// What uv names the architecture family: `aarch64` or `x86_64`.
     pub uv_architecture_family: &'download str,
-    /// What uv names the C library: `none` on macOS, `gnu` on Linux.
+    /// What uv names the C library: `gnu` on Linux, `none` elsewhere.
     pub uv_libc: &'download str,
     /// The release URL, which uv reads below `UV_PYTHON_INSTALL_MIRROR` instead.
     pub url: &'download str,

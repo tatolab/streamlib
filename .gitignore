@@ -19,8 +19,10 @@ build/
 htmlcov/
 # The wheel's Vulkan loader and driver, staged at build time by
 # scripts/stage_macos_bundled_vulkan_driver.sh or
-# scripts/stage_linux_bundled_vulkan_driver.sh.
+# scripts/stage_linux_bundled_vulkan_driver.sh, or by xtask on Windows.
 sdk/streamlib-python-wheel/python/tatolab/runtime/_vulkan_driver/
+# The Windows wheel's Visual C++ runtime, staged at build time by xtask.
+sdk/streamlib-python-wheel/python/tatolab/runtime/_visual_cpp_runtime/
 # The Slang shader compiler, staged at build time by
 # scripts/stage_slang_compiler_libraries.sh.
 sdk/streamlib-python-wheel/python/tatolab/runtime/_slang_compiler/
