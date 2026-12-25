@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """Clear glass shows what is behind it bent through its thickness and tinted by its base color:
-its shader compiles, a ray crosses a ball and a flat pane of it exactly as it would the solid ones,
+its shader compiles, a ray crosses a ball and a flat pane of it exactly as it would the solid ones
+and is followed to what it meets,
 only a surface whose opacity is one number is glass, and the light behind it is copied ahead of
 its draws, farthest first, and again between them."""
 
@@ -68,19 +69,40 @@ int main() {
 """
 
 
-def crossings(cases: "list[tuple[float, float, float]]", scratch: Path) -> "list[tuple[numpy.ndarray, float, numpy.ndarray]]":
-    """Each of `cases`' way inside the glass, how far it runs there and the way the far side faces
-    where it leaves, as the shader finds them, evaluated on the CPU."""
+MEETING_HARNESS = """
+// An eye at the origin looking along z over a floor 1 below it, in a picture 1080 pixels high, with
+// a post standing nearer than all else in front of it.
+float3 on_the_picture(float3 at) { return at.z <= 0.0 ? float3(0.0, 0.0, 0.0) : float3(at.x / at.z * 0.5 + 0.5, -at.y / at.z * 0.5 + 0.5, at.z); }
+float depth_behind_the_glass(float2 uv) {
+    if (abs(uv.x - THE_POST) < 0.02) return 1.0;
+    float below = (floor(uv.y * 1080.0) + 0.5) / 540.0 - 1.0;
+    return below > 0.02 ? 1.0 / below : 0.0;
+}
+float video_behind_the_glass(float2 uv) { return 0.0; }
+float3 light_behind_the_glass(float2 uv, float3 way) { return float3(uv, 1.0); }
+float3 dome_through_the_glass(float3 way) { return float3(0.0, 0.0, 0.0); }
+THE_FUNCTION
+RWStructuredBuffer<float4> cases;
+RWStructuredBuffer<float4> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    for (int at = 0; at < THE_COUNT; at++) {
+        // The way of a ray leaving the glass 2 in front of the eye.
+        results[2 * at] = float4(light_met_behind_the_glass(float3(0.0, 0.0, 2.0), normalize(cases[at].xyz), 2.0), 0.0);
+        results[2 * at + 1] = float4(0.0, 0.0, 0.0, 0.0);
+    }
+}
+"""
+
+
+def evaluated(harness: str, cases: "list[tuple[float, float, float]]", scratch: Path) -> numpy.ndarray:
+    """The two results of `harness` for each of `cases`, evaluated on the CPU."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
         pytest.skip("slangc and a C++ compiler evaluate the ray through the glass on the CPU")
-    start = GLASS_SLANG.index("float across_the_glass(")
-    function = GLASS_SLANG[start : GLASS_SLANG.index("\n}\n", start) + 3]
     count = str(len(cases))
-    (scratch / "crossing.slang").write_text(
-        CROSSING_HARNESS.replace("THE_FUNCTION", function).replace("THE_COUNT", count).replace("THE_IOR", str(IOR))
-    )
+    (scratch / "crossing.slang").write_text(harness.replace("THE_COUNT", count))
     subprocess.run(
         [slangc, "crossing.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "crossing.cpp"],
         cwd=scratch,
@@ -93,7 +115,20 @@ def crossings(cases: "list[tuple[float, float, float]]", scratch: Path) -> "list
     built = subprocess.run([compiler, "-std=c++17", "-w", "-o", "crossing", "crossing.cpp"], cwd=scratch, capture_output=True, text=True)
     assert built.returncode == 0, built.stderr[-4000:]
     printed = subprocess.run([str(scratch / "crossing")], capture_output=True, text=True, check=True).stdout.split()
-    rows = numpy.array([float(number) for number in printed]).reshape(-1, 2, 4)
+    return numpy.array([float(number) for number in printed]).reshape(-1, 2, 4)
+
+
+def the_function(declared: str) -> str:
+    """The function of `GLASS_SLANG` its source declares by `declared`."""
+    start = GLASS_SLANG.index(declared)
+    return GLASS_SLANG[start : GLASS_SLANG.index("\n}\n", start) + 3]
+
+
+def crossings(cases: "list[tuple[float, float, float]]", scratch: Path) -> "list[tuple[numpy.ndarray, float, numpy.ndarray]]":
+    """Each of `cases`' way inside the glass, how far it runs there and the way the far side faces
+    where it leaves, as the shader finds them, evaluated on the CPU."""
+    harness = CROSSING_HARNESS.replace("THE_FUNCTION", the_function("float across_the_glass(")).replace("THE_IOR", str(IOR))
+    rows = evaluated(harness, cases, scratch)
     return [(row[0, :3], float(row[0, 3]), row[1, :3]) for row in rows]
 
 
@@ -135,6 +170,23 @@ def test_a_ray_crosses_a_flat_pane_to_its_far_side_and_leaves_the_way_it_came(tm
         assert (inside * crossed)[2] == pytest.approx(-thickness, abs=1e-6), "at the far side"
         assert out_of == pytest.approx((0.0, 0.0, -1.0), abs=1e-6)
         assert IOR * inside[0] == pytest.approx(-math.sin(angle), abs=1e-5), "bent by Snell's law, and back again"
+
+
+@pytest.mark.parametrize("post", [-1.0, 0.4])
+def test_a_ray_leaving_the_glass_shows_the_floor_where_it_meets_it_past_what_it_goes_behind(post: float, tmp_path: Path):
+    ways = [(across, -down, 1.0) for across in (-0.5, -0.3, 0.2) for down in numpy.linspace(0.2, 0.9, 40)]
+    harness = MEETING_HARNESS.replace("THE_FUNCTION", the_function("float3 light_met_behind_the_glass(")).replace("THE_POST", str(post))
+
+    results = evaluated(harness, ways, tmp_path)[:, 0]
+
+    for (across, up, _along), (u, v, lit, _rest) in zip(ways, results):
+        depth = 2.0 - 1.0 / up
+        expected = across * (depth - 2.0) / depth * 0.5 + 0.5
+        if abs(expected - post) < 0.03:
+            continue
+        assert lit == 1.0, "met the picture, not the dome"
+        assert u == pytest.approx(expected, abs=4e-3)
+        assert v == pytest.approx(1.0 / depth * 0.5 + 0.5, abs=4e-3)
 
 
 def test_a_surface_whose_opacity_a_texture_feeds_is_a_coverage_and_not_glass():
