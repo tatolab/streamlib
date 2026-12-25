@@ -34,7 +34,6 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
-use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use crate::build_runtime::RuntimeUnitBuildProfile;
 use anyhow::{Context, Result, bail};
@@ -153,7 +152,7 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
     let sources = match &arguments.checkout {
         Some(checkout) => StressSources {
             stress_projects_checkout: repository_root.clone(),
-            measured_checkout: resolve_every_link_in(checkout)
+            measured_checkout: std::fs::canonicalize(checkout)
                 .with_context(|| format!("the checkout {}", checkout.display()))?,
         },
         None => StressSources::of_one_checkout(&repository_root),
