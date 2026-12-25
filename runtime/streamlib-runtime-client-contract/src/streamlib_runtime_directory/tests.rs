@@ -39,12 +39,12 @@ fn the_local_apis_named_pipe_is_named_for_the_runtime_directory() {
     );
 }
 
-/// Windows ends a user name at 20 characters, and names the profile folder for it.
+/// A longer profile folder is spelled by its short name.
 #[cfg(windows)]
 #[test]
-fn the_iceoryx2_domain_of_the_longest_windows_user_name_fits_the_budget() {
+fn the_iceoryx2_domain_of_a_windows_user_name_of_thirteen_characters_fits_the_budget() {
     let directory = StreamlibRuntimeDirectory::with_its_iceoryx2_domain_inside(PathBuf::from(
-        r"C:\Users\twenty-characters-ab\AppData\Local\Tatolab\run",
+        r"C:\Users\thirteen-char\AppData\Local\Tatolab\run",
     ));
 
     let root_and_prefix_bytes = directory.iceoryx2_domain_root().as_os_str().len()

@@ -44,12 +44,13 @@ const ICEORYX2_DOMAIN_FOLDER_INSIDE_THE_RUNTIME_DIRECTORY: &str = "iox2";
 /// iceoryx2 names its Unix sockets `<root>/<prefix><entity file name>`, and a
 /// socket path must fit `sun_path` (108 bytes on Linux, 104 on macOS) with room
 /// for the longest name iceoryx2 appends. Past this the first listener fails late
-/// as an opaque `ResourceCreationFailed`. Windows holds the path of the file iceoryx2 names
-/// a listener by to the same 108 bytes, and leaves them 70 at most.
+/// as an opaque `ResourceCreationFailed`. Windows holds the path iceoryx2 names a listener by to
+/// the same 108 bytes. That name is a number that grows with every port a domain opens, and
+/// this budget leaves it 38 digits, enough for a hundred million of them.
 pub const ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES: usize = if cfg!(target_os = "macos") {
     58
 } else if cfg!(windows) {
-    70
+    62
 } else {
     63
 };

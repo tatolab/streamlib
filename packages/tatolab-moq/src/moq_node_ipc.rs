@@ -39,7 +39,7 @@ pub const ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES: usize =
     if cfg!(target_os = "macos") {
         58
     } else if cfg!(windows) {
-        70
+        62
     } else {
         63
     };
