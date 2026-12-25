@@ -168,7 +168,6 @@ impl GpuContext {
         &self,
         surface_id: &str,
     ) -> Result<ResolvedSurfaceBacking> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         self.acquire_the_registered_texture_a_check_out_holder_released(surface_id)?;
         if let Some(same_process_backing) = self.same_process_backing_of_surface(surface_id) {
             return Ok(same_process_backing);
@@ -176,7 +175,6 @@ impl GpuContext {
         // Asked before the surface-share lookup below, which imports a pixel
         // buffer and maps it: a tensor storage buffer a helper's node output
         // pool lives in is device-local memory no mapping reaches.
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         match self.resolve_buffer_from_the_parent_wide_map_by_surface_id(surface_id) {
             Ok(storage_buffer) => return Ok(ResolvedSurfaceBacking::StorageBuffer(storage_buffer)),
             Err(Error::NotFound(_)) => {}

@@ -23,7 +23,9 @@ use rmcp::service::{
     ClientInitializeError, ClientLifecycleMode, ClientServiceExt, RunningService, ServiceError,
     SubscriptionEnd,
 };
+#[cfg(unix)]
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+#[cfg(unix)]
 use rmcp::transport::{StreamableHttpClientTransport, UnixSocketHttpClient};
 use streamlib::sdk::error::Result;
 use streamlib::sdk::runtime::{
@@ -167,14 +169,29 @@ pub(crate) fn assert_names_exactly_the_tools_the_contract_lists(advertised_tool_
 
 /// The authority the MCP client names in `Host`; the socket path is the
 /// address.
+#[cfg(unix)]
 const LOCAL_API_MCP_URI: &str = "http://localhost/mcp";
 
-pub(crate) fn mcp_transport_to(
+#[cfg(unix)]
+#[allow(
+    clippy::unused_async,
+    reason = "opening the transport waits for the runtime's answer on Windows"
+)]
+pub(crate) async fn mcp_transport_to(
     served: &LocalApiServedOnAFreshSocket,
 ) -> StreamableHttpClientTransport<UnixSocketHttpClient> {
     mcp_transport_naming(served, LOCAL_API_MCP_URI)
 }
 
+/// The upgraded stream `tatolab mcp` speaks over: `rmcp` has no HTTP client for a named pipe.
+#[cfg(windows)]
+pub(crate) async fn mcp_transport_to(
+    served: &LocalApiServedOnAFreshSocket,
+) -> crate::control_plane_stub_support::LocalApiTestClientStream {
+    crate::mcp_stdio_upgrade::tests::upgraded_mcp_stdio_stream(served).await
+}
+
+#[cfg(unix)]
 fn mcp_transport_naming(
     served: &LocalApiServedOnAFreshSocket,
     local_api_mcp_uri: &str,
@@ -196,7 +213,7 @@ async fn connected_mcp_client(
     let served = LocalApiServedOnAFreshSocket::over(runtime);
     let client = ()
         .serve_with_lifecycle(
-            mcp_transport_to(&served),
+            mcp_transport_to(&served).await,
             ClientLifecycleMode::Discover {
                 preferred_versions: vec![ProtocolVersion::LATEST],
             },

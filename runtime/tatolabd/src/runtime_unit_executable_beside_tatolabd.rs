@@ -7,6 +7,7 @@
 //! macOS app bundle in `Contents/MacOS`.
 
 use std::path::{Path, PathBuf};
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use streamlib::sdk::runtime::{EXTENSION_SDK_KIT_ENVIRONMENT_VARIABLE, ExtensionCodeCheckers};
 
@@ -16,7 +17,7 @@ pub(crate) fn runtime_unit_executable_beside_this_one(
     executable_file_name: &str,
 ) -> Result<PathBuf, String> {
     let this_executable = std::env::current_exe()
-        .and_then(std::fs::canonicalize)
+        .and_then(resolve_every_link_in)
         .map_err(|failure| format!("this executable's own path cannot be named: {failure}"))?;
     runtime_unit_executable_beside(&this_executable, executable_file_name)
 }

@@ -54,11 +54,12 @@ pub enum WhatTheTickCounts {
     /// carries the tick, and its `newest` reads take no message written on a
     /// later tick, so a run that starts late never takes the next frame.
     TheProjectsBeatDrivenByDeviceFrames,
-    /// The project's beat on its timer while its clock names a source whose frames may drive
-    /// it, which the node runs on itself: what the run writes carries the tick, and its
-    /// `newest` reads take no message written on a later tick, so a run on the timer still in
-    /// progress as the source's first frame is written never takes that frame.
-    TheProjectsBeatOnItsTimerWhileItNamesASource,
+    /// The project's beat on its timer, which the node runs on itself, while its clock names a
+    /// source whose frames may drive it, or function nodes feed the node on each tick: what the
+    /// run writes carries the tick, and its `newest` reads take no message written on a later
+    /// tick, so a run on the timer still in progress as the source's first frame is written
+    /// never takes that frame, nor one that starts late a value of the next tick.
+    TheProjectsBeatOnItsTimerReadUpToTheTick,
 }
 
 /// How a run's `dt` is counted.
@@ -206,8 +207,8 @@ pub(crate) fn beat_tick_a_message_written_now_carries() -> Option<BeatTickAMessa
 /// The tick of the project's beat the run in progress on this thread is on,
 /// past which its `newest` reads take nothing: a run of a reactive node that
 /// follows the beat, of a continuous node on the ticks of device frames, or of
-/// one on the timer of a beat its clock names a source of; `None` outside such
-/// a run.
+/// one on the timer of a beat its clock names a source of or function nodes
+/// feed it on; `None` outside such a run.
 pub fn beat_tick_a_run_reads_up_to() -> Option<i64> {
     tick_of_the_run_in_progress()
         .filter(|tick| {
@@ -215,7 +216,7 @@ pub fn beat_tick_a_run_reads_up_to() -> Option<i64> {
                 tick.counts,
                 WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs
                     | WhatTheTickCounts::TheProjectsBeatDrivenByDeviceFrames
-                    | WhatTheTickCounts::TheProjectsBeatOnItsTimerWhileItNamesASource
+                    | WhatTheTickCounts::TheProjectsBeatOnItsTimerReadUpToTheTick
             )
         })
         .map(|tick| tick.index)

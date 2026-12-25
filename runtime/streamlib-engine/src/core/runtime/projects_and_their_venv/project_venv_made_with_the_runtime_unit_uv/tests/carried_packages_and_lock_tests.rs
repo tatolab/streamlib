@@ -73,6 +73,7 @@ fn each_first_party_module_is_linked_and_declared_so_one_uv_sync_installs_it() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_to_another_runtimes_module_is_relinked_and_a_module_the_runtime_dropped_is_taken_out() {
     let project = ProjectAndAStubUv::whose_uv_runs(MAKES_A_VENV_WHOSE_INTERPRETER_RUNS);
@@ -137,6 +138,7 @@ fn an_import_naming_first_party_modules(
     (import_folder, import_pyproject)
 }
 
+#[cfg(unix)]
 #[test]
 fn each_first_party_module_an_import_names_is_linked_in_the_import_and_its_files_are_untouched() {
     let project = ProjectAndAStubUv::whose_uv_runs(MAKES_A_VENV_WHOSE_INTERPRETER_RUNS);
@@ -196,6 +198,7 @@ fn each_first_party_module_an_import_names_is_linked_in_the_import_and_its_files
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_lock_links_each_first_party_module_an_import_names_before_uv_locks() {
     let project = ProjectAndAStubUv::whose_uv_runs("exit 0");

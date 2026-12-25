@@ -28,9 +28,10 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::core::child_process_lifetime::{
-    a_child_process_has_exited_without_being_reaped,
+    SignalToAChildProcess, a_child_process_has_exited_without_being_reaped,
     detach_child_from_the_terminal_and_bind_its_lifetime_to_ours,
-    give_the_child_no_descriptor_beyond_stdio,
+    give_the_child_no_descriptor_beyond_stdio, signal_the_process, the_executable_of_the_process,
+    the_process_exists, the_start_time_of_the_process,
 };
 use crate::core::child_process_restart_backoff::ChildProcessRestartBackoff;
 
@@ -46,11 +47,6 @@ const CHILD_PROCESS_POLL_INTERVAL: Duration = Duration::from_millis(20);
 
 /// How often the supervisor looks for its running child's exit.
 const CHILD_EXIT_POLL_INTERVAL: Duration = Duration::from_millis(100);
-
-/// The suffix Linux puts on `/proc/<pid>/exe` once the executable it names has
-/// been replaced on disk.
-#[cfg(target_os = "linux")]
-const REPLACED_EXECUTABLE_SUFFIX: &str = " (deleted)";
 
 /// What one supervised child is started from.
 #[derive(Debug, Clone)]
@@ -172,12 +168,13 @@ impl SupervisedChildProcess {
         self.stopping.store(true, Ordering::SeqCst);
         drop(self.wake_the_supervisor.take());
         if let Some(process_id) = self.running_child_process_id()
-            && self.signal_the_child_while_unreaped(process_id, libc::SIGTERM)
+            && self.signal_the_child_while_unreaped(process_id, SignalToAChildProcess::Terminate)
         {
             let grace_ends = Instant::now() + self.grace_after_sigterm;
             while self.running_child_process_id() == Some(process_id) {
                 if Instant::now() >= grace_ends {
-                    if self.signal_the_child_while_unreaped(process_id, libc::SIGKILL) {
+                    if self.signal_the_child_while_unreaped(process_id, SignalToAChildProcess::Kill)
+                    {
                         tracing::warn!(
                             "{} {process_id} outlived its {:?} grace after SIGTERM and is killed",
                             self.child_name_for_the_log,
@@ -202,7 +199,11 @@ impl SupervisedChildProcess {
 
     /// Send `signal` to child `process_id` while it is still the running,
     /// unreaped child, so a pid the system has freed is never signaled.
-    fn signal_the_child_while_unreaped(&self, process_id: u32, signal: libc::c_int) -> bool {
+    fn signal_the_child_while_unreaped(
+        &self,
+        process_id: u32,
+        signal: SignalToAChildProcess,
+    ) -> bool {
         let running = lock_ignoring_poison(&self.running_child_process_id);
         if *running != Some(process_id) {
             return false;
@@ -500,40 +501,32 @@ fn write_the_pidfile(launch: &SupervisedChildProcessLaunch, process_id: u32) {
 fn take_the_supervisor_lock_of(
     launch: &SupervisedChildProcessLaunch,
 ) -> std::io::Result<std::fs::File> {
-    use std::os::fd::AsRawFd;
     let lock_path = launch.pidfile_path.with_extension("lock");
     let lock_file = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .open(&lock_path)?;
-    // SAFETY: flock on a descriptor this function owns.
-    if unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        let failure = std::io::Error::last_os_error();
-        if failure.kind() == std::io::ErrorKind::WouldBlock {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
-                format!(
-                    "another live supervisor holds {}, so {} is already kept running",
-                    lock_path.display(),
-                    launch.child_name_for_the_log
-                ),
-            ));
-        }
-        return Err(failure);
-    }
+    lock_file.try_lock().map_err(|refused| match refused {
+        std::fs::TryLockError::WouldBlock => std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            format!(
+                "another live supervisor holds {}, so {} is already kept running",
+                lock_path.display(),
+                launch.child_name_for_the_log
+            ),
+        ),
+        std::fs::TryLockError::Error(failure) => failure,
+    })?;
     Ok(lock_file)
 }
 
 /// Unlock rather than only close: a child another thread is forking holds a
 /// copy of the descriptor until it execs, and the lock with it.
 fn release_the_supervisor_lock(supervisor_lock: &std::fs::File, child_name_for_the_log: &str) {
-    use std::os::fd::AsRawFd;
-    // SAFETY: flock on a descriptor the caller owns.
-    if unsafe { libc::flock(supervisor_lock.as_raw_fd(), libc::LOCK_UN) } != 0 {
+    if let Err(failure) = supervisor_lock.unlock() {
         tracing::warn!(
-            "the supervisor lock of {child_name_for_the_log} was not released: {}",
-            std::io::Error::last_os_error()
+            "the supervisor lock of {child_name_for_the_log} was not released: {failure}"
         );
     }
 }
@@ -571,7 +564,7 @@ fn end_the_child_a_previous_run_left_behind(pidfile_path: &Path, executable: &Pa
         "a child {process_id} of {} a previous run of this runtime left behind is ended",
         executable.display()
     );
-    signal_the_process(process_id, libc::SIGKILL);
+    signal_the_process(process_id, SignalToAChildProcess::Kill);
     let disappearance_deadline = Instant::now() + LEFT_BEHIND_CHILD_DISAPPEARANCE_BUDGET;
     while the_process_exists(process_id) && Instant::now() < disappearance_deadline {
         std::thread::sleep(CHILD_PROCESS_POLL_INTERVAL);
@@ -584,111 +577,11 @@ fn the_process_runs_the_executable(process_id: u32, executable: &Path) -> bool {
     the_executable_of_the_process(process_id).is_some_and(|running| running == executable)
 }
 
-/// When the system started process `process_id`, in its own clock's units: a
-/// reused process id names a process with another start time.
-#[cfg(target_os = "linux")]
-fn the_start_time_of_the_process(process_id: u32) -> Option<String> {
-    let stat = std::fs::read_to_string(format!("/proc/{process_id}/stat")).ok()?;
-    // `/proc/<pid>/stat`'s 22nd field; the fields after the parenthesised
-    // command name start at the 3rd.
-    let after_the_command_name = &stat[stat.rfind(')')? + 1..];
-    after_the_command_name
-        .split_whitespace()
-        .nth(19)
-        .map(str::to_string)
-}
-
-#[cfg(target_os = "macos")]
-fn the_start_time_of_the_process(process_id: u32) -> Option<String> {
-    let process_id = libc::c_int::try_from(process_id).ok()?;
-    let mut process_information = std::mem::MaybeUninit::<libc::proc_bsdinfo>::zeroed();
-    let information_size = std::mem::size_of::<libc::proc_bsdinfo>();
-    // SAFETY: the buffer is one `proc_bsdinfo` and that is the size passed;
-    // `proc_pidinfo` writes at most that many bytes and returns how many.
-    let written = unsafe {
-        libc::proc_pidinfo(
-            process_id,
-            libc::PROC_PIDTBSDINFO,
-            0,
-            process_information.as_mut_ptr().cast(),
-            libc::c_int::try_from(information_size).ok()?,
-        )
-    };
-    if usize::try_from(written).ok()? != information_size {
-        return None;
-    }
-    // SAFETY: `proc_pidinfo` filled the whole struct, which was zeroed first.
-    let process_information = unsafe { process_information.assume_init() };
-    Some(format!(
-        "{}.{:06}",
-        process_information.pbi_start_tvsec, process_information.pbi_start_tvusec
-    ))
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn the_start_time_of_the_process(_process_id: u32) -> Option<String> {
-    None
-}
-
-#[cfg(target_os = "linux")]
-fn the_executable_of_the_process(process_id: u32) -> Option<PathBuf> {
-    let link = std::fs::read_link(format!("/proc/{process_id}/exe")).ok()?;
-    let link = link.to_string_lossy();
-    Some(PathBuf::from(
-        link.strip_suffix(REPLACED_EXECUTABLE_SUFFIX)
-            .unwrap_or(&link),
-    ))
-}
-
-#[cfg(target_os = "macos")]
-fn the_executable_of_the_process(process_id: u32) -> Option<PathBuf> {
-    let mut path_buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-    let process_id = libc::c_int::try_from(process_id).ok()?;
-    // SAFETY: the buffer is `PROC_PIDPATHINFO_MAXSIZE` long and that is the
-    // size passed; `proc_pidpath` writes at most that many bytes and returns
-    // how many it wrote.
-    let written = unsafe {
-        libc::proc_pidpath(
-            process_id,
-            path_buffer.as_mut_ptr().cast(),
-            path_buffer.len() as u32,
-        )
-    };
-    let written = usize::try_from(written)
-        .ok()
-        .filter(|written| *written > 0)?;
-    path_buffer.truncate(written);
-    Some(PathBuf::from(
-        String::from_utf8_lossy(&path_buffer).into_owned(),
-    ))
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn the_executable_of_the_process(_process_id: u32) -> Option<PathBuf> {
-    None
-}
-
-fn the_process_exists(process_id: u32) -> bool {
-    let Ok(process_id) = libc::pid_t::try_from(process_id) else {
-        return false;
-    };
-    // SAFETY: signal 0 delivers nothing; it only asks whether the process
-    // exists.
-    unsafe { libc::kill(process_id, 0) == 0 }
-}
-
-fn signal_the_process(process_id: u32, signal: libc::c_int) {
-    if let Ok(process_id) = libc::pid_t::try_from(process_id) {
-        // SAFETY: `kill` takes scalars and touches no memory of this process.
-        unsafe { libc::kill(process_id, signal) };
-    }
-}
-
 fn lock_ignoring_poison<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

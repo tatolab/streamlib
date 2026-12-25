@@ -7,7 +7,10 @@
 use std::collections::HashSet;
 
 use super::super::bundle_member_link_ends::what_a_link_end_at_a_port_carries;
-use super::super::pin_type_resolution::{PinTypeInItsGraph, the_pin_type_of_a_port_in_its_graph};
+use super::super::pin_type_resolution::{
+    PinTypeInItsGraph, the_pin_type_of_a_port_in_its_graph,
+    what_an_output_following_an_input_carries,
+};
 use super::super::{Graph, GraphEdgeWithComponents, GraphNode, Link, PendingDeletionComponent};
 use super::bundle_frames_into_an_untyped_input::{
     the_bundle_frame_type_among, the_refusal_of_bundle_frames_into_an_untyped_input,
@@ -30,6 +33,7 @@ pub(super) fn the_first_wired_link_past_an_input_refused(
     let mut inputs_passed = HashSet::from([(node.id.clone(), input_name.to_owned())]);
     let mut inputs_to_pass = vec![(node, input_name.to_owned(), carried.clone())];
     while let Some((node, input_name, carried)) = inputs_to_pass.pop() {
+        let carried = what_an_output_following_an_input_carries(node, carried);
         for following_output in node.the_outputs_following_the_input(&input_name) {
             for link_out in the_links_drawn_out_of(graph, node, &following_output.name) {
                 let Some(downstream_node) = graph

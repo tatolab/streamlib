@@ -24,11 +24,13 @@ fn import_path(path: &str) -> NodeClassImportPath {
 
 /// A stand-in for a venv interpreter: a shell script that ignores its
 /// arguments, runs `body`, and exits however `body` does.
+#[cfg(unix)]
 struct StubNodeInterpreter {
     project_directory: tempfile::TempDir,
     project_environment: ProjectEnvironment,
 }
 
+#[cfg(unix)]
 impl StubNodeInterpreter {
     fn running(body: &str) -> Self {
         let project_directory =
@@ -91,10 +93,12 @@ impl StubNodeInterpreter {
 }
 
 /// A shell line printing `document` on standard output.
+#[cfg(unix)]
 fn print_on_standard_output(document: &serde_json::Value) -> String {
     format!("cat <<'DESCRIBED'\n{document}\nDESCRIBED")
 }
 
+#[cfg(unix)]
 fn a_described_good_type() -> serde_json::Value {
     serde_json::json!({
         "import_path": GOOD_TYPE,
@@ -109,6 +113,7 @@ fn a_described_good_type() -> serde_json::Value {
     })
 }
 
+#[cfg(unix)]
 #[test]
 #[serial]
 fn a_type_the_interpreter_describes_is_read_into_its_declaration() {
@@ -135,10 +140,12 @@ fn a_type_the_interpreter_describes_is_read_into_its_declaration() {
 
 /// A process a stub started in a session of its own, which the describe's
 /// group kill cannot reach; killed when the test ends, however it ends.
+#[cfg(unix)]
 struct ProcessThatLeftTheDescribesProcessGroup {
     process_id_file: PathBuf,
 }
 
+#[cfg(unix)]
 impl Drop for ProcessThatLeftTheDescribesProcessGroup {
     fn drop(&mut self) {
         let gives_up_at = Instant::now() + Duration::from_secs(5);
@@ -162,6 +169,7 @@ impl Drop for ProcessThatLeftTheDescribesProcessGroup {
 /// A module that daemonizes at import leaves a process outside the
 /// describe's group holding its standard output open, so the pipe never
 /// closes; the document the interpreter printed before exiting is still read.
+#[cfg(unix)]
 #[test]
 #[serial]
 fn a_document_printed_before_exiting_is_read_while_an_escaped_descendant_holds_standard_output() {
@@ -195,6 +203,7 @@ fn a_document_printed_before_exiting_is_read_while_an_escaped_descendant_holds_s
     );
 }
 
+#[cfg(unix)]
 #[test]
 #[serial]
 fn the_describe_holds_a_pipe_on_the_interpreters_standard_input() {
@@ -210,6 +219,7 @@ fn the_describe_holds_a_pipe_on_the_interpreters_standard_input() {
         .unwrap_or_else(|refusal| panic!("the describe's standard input is a pipe: {refusal}"));
 }
 
+#[cfg(unix)]
 #[test]
 #[serial]
 fn a_type_whose_module_will_not_import_is_refused_by_name_quoting_the_reason_it_was_given() {
@@ -234,6 +244,7 @@ fn a_type_whose_module_will_not_import_is_refused_by_name_quoting_the_reason_it_
     );
 }
 
+#[cfg(unix)]
 #[test]
 #[serial]
 fn a_class_carrying_no_node_stamp_is_refused_by_name() {
@@ -259,6 +270,7 @@ fn a_class_carrying_no_node_stamp_is_refused_by_name() {
 
 /// The reasons travel in the document, so a module imported after a
 /// refused one cannot push them out of the standard-error tail.
+#[cfg(unix)]
 #[test]
 #[serial]
 fn each_refused_type_is_quoted_with_its_own_reason_however_much_a_later_import_writes_to_standard_error()
@@ -296,6 +308,7 @@ fn each_refused_type_is_quoted_with_its_own_reason_however_much_a_later_import_w
 /// An interpreter that cannot load the lent runtime, refuses the build id,
 /// or crashes prints no document, so every type asked for is refused,
 /// naming the interpreter and quoting what it wrote.
+#[cfg(unix)]
 #[test]
 #[serial]
 fn an_interpreter_that_printed_no_document_refuses_every_type_naming_the_interpreter() {
@@ -320,6 +333,7 @@ fn an_interpreter_that_printed_no_document_refuses_every_type_naming_the_interpr
     );
 }
 
+#[cfg(unix)]
 #[test]
 #[serial]
 fn an_interpreter_that_does_not_exist_refuses_every_type_saying_the_projects_venv_was_not_made() {
@@ -344,6 +358,7 @@ fn an_interpreter_that_does_not_exist_refuses_every_type_saying_the_projects_ven
 
 /// A site hook that prints before the bootstrap reserves standard output
 /// leaves the document unparseable; the refusal quotes what was printed.
+#[cfg(unix)]
 #[test]
 #[serial]
 fn a_standard_output_that_is_not_a_document_is_refused_quoting_its_head_and_the_parse_error() {
@@ -369,6 +384,7 @@ fn a_standard_output_that_is_not_a_document_is_refused_quoting_its_head_and_the_
     );
 }
 
+#[cfg(unix)]
 #[test]
 #[serial]
 fn a_describe_past_its_bound_is_killed_with_its_group_and_refuses_every_type_naming_the_bound() {
@@ -410,6 +426,7 @@ fn a_describe_past_its_bound_is_killed_with_its_group_and_refuses_every_type_nam
     }
 }
 
+#[cfg(unix)]
 #[test]
 #[serial]
 fn a_shutdown_requested_during_a_describe_kills_it_and_refuses_every_type_saying_so() {
@@ -450,6 +467,7 @@ fn a_shutdown_requested_during_a_describe_kills_it_and_refuses_every_type_saying
     assert!(refusal.contains("shutdown began"), "{refusal}");
 }
 
+#[cfg(unix)]
 #[test]
 #[serial]
 fn a_describe_its_host_interrupts_is_killed_and_refuses_every_type_saying_so() {
@@ -488,11 +506,16 @@ fn a_describe_its_host_interrupts_is_killed_and_refuses_every_type_saying_so() {
 
 #[test]
 fn a_project_directory_holding_the_path_list_separator_refuses_every_type_naming_it() {
+    let project_directory = if cfg!(windows) {
+        "/home/someone/my;app"
+    } else {
+        "/home/someone/my:app"
+    };
     let refusal = describe_node_types_in_a_node_interpreter_within(
         &[import_path(GOOD_TYPE), import_path("my_app.nodes:Sharpen")],
         &ProjectEnvironment {
-            project_directory: PathBuf::from("/home/someone/my:app"),
-            interpreter: PathBuf::from("/home/someone/my:app/.venv/bin/python"),
+            project_directory: PathBuf::from(project_directory),
+            interpreter: Path::new(project_directory).join(".venv/bin/python"),
         },
         Path::new("/opt/tatolab/lib/tatolab/lend"),
         NODE_INTERPRETER_DESCRIBE_BOUND,
@@ -509,7 +532,10 @@ fn a_project_directory_holding_the_path_list_separator_refuses_every_type_naming
                 node_types,
                 [import_path(GOOD_TYPE), import_path("my_app.nodes:Sharpen")]
             );
-            assert!(refusal.contains("`/home/someone/my:app`"), "{refusal}");
+            assert!(
+                refusal.contains(&format!("`{project_directory}`")),
+                "{refusal}"
+            );
         }
         Err(other) => panic!("expected NodeTypesNotDescribed, got {other:?}"),
         Ok(_) => panic!("a project directory holding `:` was described from"),
@@ -533,15 +559,18 @@ fn the_describe_command_carries_the_project_environment_and_no_nodes_variables()
         command.get_program(),
         OsStr::new("/home/someone/my_app/.venv/bin/python")
     );
-    let arguments: Vec<_> = command.get_args().collect();
+    let arguments: Vec<_> = command.get_args().map(Path::new).collect();
     assert_eq!(
         arguments,
         [
+            "-X",
+            "utf8",
             "/opt/tatolab/lib/tatolab/lend/tatolab/runtime/_node_interpreter_bootstrap.py",
             "--describe",
             GOOD_TYPE,
             "my_app.nodes:Sharpen",
         ]
+        .map(Path::new)
     );
     assert_eq!(
         command.get_current_dir(),
@@ -556,9 +585,11 @@ fn the_describe_command_carries_the_project_environment_and_no_nodes_variables()
     };
     assert_eq!(
         value_of("PYTHONPATH"),
-        Some(Some(OsStr::new(
-            "/opt/tatolab/lib/tatolab/lend:/home/someone/my_app"
-        )))
+        Some(Some(
+            std::env::join_paths(["/opt/tatolab/lib/tatolab/lend", "/home/someone/my_app"])
+                .expect("the test directories hold no path-list separator")
+                .as_os_str()
+        ))
     );
     assert_eq!(
         value_of(super::super::subprocess_bridge::ENGINE_BUILD_ID_ENVIRONMENT_VARIABLE),
@@ -576,6 +607,7 @@ fn the_describe_command_carries_the_project_environment_and_no_nodes_variables()
 }
 
 /// What the command carries is what the interpreter it starts receives.
+#[cfg(unix)]
 #[test]
 #[serial]
 fn a_started_describe_receives_its_arguments_working_directory_and_python_path() {
@@ -595,7 +627,8 @@ fn a_started_describe_receives_its_arguments_working_directory_and_python_path()
     assert_eq!(
         std::fs::read_to_string(project_directory.join("arguments")).unwrap(),
         format!(
-            "/opt/tatolab/lib/tatolab/lend/tatolab/runtime/_node_interpreter_bootstrap.py\n\
+            "-X\nutf8\n\
+                 /opt/tatolab/lib/tatolab/lend/tatolab/runtime/_node_interpreter_bootstrap.py\n\
                  --describe\n{GOOD_TYPE}\n"
         )
     );

@@ -12,6 +12,6 @@ mod dma_buf_plane_layout_export_and_render_target_tests;
 #[cfg(target_os = "macos")]
 mod macos_iosurface_backed_texture_tests;
 mod mip_chain_creation_and_level_view_tests;
-#[cfg(target_os = "linux")]
-mod opaque_fd_export_and_import_tests;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod opaque_handle_export_and_import_tests;
 mod texture_creation_lifetime_and_image_view_tests;

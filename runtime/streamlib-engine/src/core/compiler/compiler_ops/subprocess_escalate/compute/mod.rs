@@ -3,17 +3,11 @@
 
 //! Compute kernels a helper process registers and dispatches.
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-mod linux_and_macos;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-mod neither_linux_nor_macos;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod compute_kernel_ops;
+#[cfg(test)]
 mod tests;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) use linux_and_macos::{
+pub(super) use compute_kernel_ops::{
     DispatchResolvedOnce, declare_one_dispatch_for_a_tick, handle_register_compute_kernel,
     resolve_one_dispatch,
 };
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(super) use neither_linux_nor_macos::handle_register_compute_kernel;

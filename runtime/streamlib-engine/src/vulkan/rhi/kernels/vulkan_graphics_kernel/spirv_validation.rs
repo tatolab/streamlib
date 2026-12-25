@@ -14,7 +14,7 @@ use crate::core::rhi::{
 };
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::{
-    ResourcesOneStageReads, VulkanSubgroupOperationSupport, VulkanTextureArraySupport,
+    ResourcesOneStageReads, VulkanShaderCapabilitySupport, VulkanTextureArraySupport,
 };
 
 use super::pipeline_state_conversions::graphics_stage_to_vk;
@@ -37,7 +37,7 @@ struct BindingTheStagesDeclare {
 /// never written is not written by the shaders.
 pub(super) fn validate_against_spirv(
     descriptor: &GraphicsKernelDescriptor<'_>,
-    subgroup_operation_support: &VulkanSubgroupOperationSupport,
+    shader_capability_support: &VulkanShaderCapabilitySupport,
 ) -> Result<Vec<GraphicsBindingSpec>> {
     use std::collections::BTreeMap;
 
@@ -54,7 +54,7 @@ pub(super) fn validate_against_spirv(
                 descriptor.label, stage.stage
             ))
         })?;
-        subgroup_operation_support.refuse_a_shader_the_driver_cannot_serve(
+        shader_capability_support.refuse_a_shader_the_driver_cannot_serve(
             &kernel_kind_label,
             graphics_stage_to_vk(stage.stage),
             &reflection.0,

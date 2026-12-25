@@ -16,6 +16,7 @@ import pytest
 
 import shader_node_projects
 from conftest import TatolabdUnderTest
+from float_picture_cpu_read_probes import DRAWN_COLOR
 from helper_process_observation import helper_process_ids_started_in
 from shader_node_probes import (
     FRAME_HEIGHT,
@@ -105,6 +106,28 @@ def test_a_shader_node_reads_one_channel_as_gray_and_two_as_red_and_green(
             f"{texture_format} column {column}: the shader wrote {shaded}, and the tint of the "
             f"source as a shader node reads it is {expected}"
         )
+
+
+def test_a_shader_chain_over_a_float_picture_hands_on_light_brighter_than_white(
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
+):
+    tatolabd = start_tatolabd_running_project(
+        shader_node_projects.float_picture_into_tint_into_blur_into_sink
+    )
+    report = tatolabd.await_marker("PROBE_RESULT")
+    stderr_text = tatolabd.stderr_text
+    tatolabd.interrupt()
+    tatolabd.await_clean_exit()
+
+    assert isinstance(report, dict), f"no parseable probe result:\n{stderr_text}"
+    assert "failure" not in report, report.get("failure")
+    red, green, blue, alpha = DRAWN_COLOR
+    tinted = [red * TINT_AMOUNT, green * TINT_AMOUNT, blue * TINT_AMOUNT, alpha]
+    assert max(tinted) > 1.0
+    for frame in report["frames"]:
+        assert frame["dtype"] == "float16"
+        assert frame["top_left"] == tinted
+        assert frame["bottom_right"] == tinted
 
 
 def test_a_shader_node_refuses_a_bgra_image_naming_its_format_and_the_conversion(

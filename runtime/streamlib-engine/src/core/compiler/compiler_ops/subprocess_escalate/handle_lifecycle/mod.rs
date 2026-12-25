@@ -10,7 +10,6 @@ mod failures_a_test_injects;
 mod helper_buffers_read_or_written;
 mod host_waits_on_gpu_work_of_one_helper;
 mod index_bytes_kept_on_the_host;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod kernels_over_the_helpers_own_descriptor_rings;
 mod node_output_pool_slots_kept_until_unheld;
 mod node_output_pools_of_one_helper;
@@ -27,7 +26,6 @@ pub(crate) use helper_buffers_read_or_written::{
 };
 use host_waits_on_gpu_work_of_one_helper::HostWaitsOnGpuWorkOfOneHelper;
 pub(crate) use index_bytes_kept_on_the_host::{IndexBytesKeptOnTheHost, IndexRangeChecked};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use kernels_over_the_helpers_own_descriptor_rings::KernelTheHelperRuns;
 pub(crate) use node_output_pools_of_one_helper::{
     NodeOutputFrameHandOff, NodeOutputFramePublished, NodeOutputFreshSlotHandOff,
@@ -94,12 +92,10 @@ pub(crate) enum RegisteredHandle {
         timeline_pair: Option<Arc<crate::apple::surface_share::CrossProcessTimelinePair>>,
         /// Whether the texture was never checked in with the surface-share
         /// service, as one no other process imports is not.
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         never_checked_in_with_surface_share: bool,
     },
     /// A transient's texture, which the nodes of the project share, by the
     /// handle id it is registered under.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     TransientOfTheProject { handle_id: String },
     /// Render-target image handed out via `AcquireImage`. The texture
     /// itself returns to its pool when the variant drops; the
@@ -118,14 +114,12 @@ pub(crate) enum RegisteredHandle {
     /// A buffer in the parent-wide buffer map: a tensor storage buffer from
     /// `AcquireStorageBuffer`, also registered with surface-share, or a
     /// geometry buffer from `CreateGeometryBuffer`, which only a draw reads.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     Buffer { buffer: crate::core::rhi::Buffer },
 }
 
 impl RegisteredHandle {
     /// A pooled texture held with no timeline pair and never checked in with
     /// the surface-share service, as one no other process imports is.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn texture_no_other_process_reads(texture: PooledTextureHandle) -> Self {
         Self::Texture {
             texture,
@@ -144,7 +138,6 @@ impl RegisteredHandle {
     /// in, and a texture or a buffer on macOS, where a pixel buffer's id names
     /// its pool slot's registration, which outlives the handle. A texture no
     /// other process imports was never checked in, and owes none on either.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn owes_a_surface_share_release(&self) -> bool {
         match self {
             Self::Texture {
@@ -165,12 +158,10 @@ impl RegisteredHandle {
     pub(crate) fn is_texture_backed(&self) -> bool {
         match self {
             Self::PixelBuffer(_) => false,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::TransientOfTheProject { .. } => false,
             Self::Texture { .. } => true,
             #[cfg(target_os = "linux")]
             Self::Image { .. } => true,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::Buffer { .. } => false,
         }
     }
@@ -185,11 +176,9 @@ impl RegisteredHandle {
     pub(crate) fn is_drawn_from_a_shared_pool(&self) -> bool {
         match self {
             Self::Texture { .. } | Self::PixelBuffer(_) => true,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::TransientOfTheProject { .. } => true,
             #[cfg(target_os = "linux")]
             Self::Image { .. } => false,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::Buffer { .. } => false,
         }
     }
@@ -202,7 +191,6 @@ impl RegisteredHandle {
     ) {
         match self {
             Self::Texture { texture, .. } => texture.flag_its_pool_slot_freed_as_soon_as_unheld(),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::TransientOfTheProject { handle_id } => sandbox
                 .host_inner()
                 .transient_textures()
@@ -214,40 +202,24 @@ impl RegisteredHandle {
             // last holder drops it.
             #[cfg(target_os = "linux")]
             Self::Image { .. } => {}
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::Buffer { .. } => {}
         }
     }
 
     /// Whether this is a geometry buffer made to be bound as indices, which
     /// a host copy of is kept.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn is_index_buffer(&self) -> bool {
         matches!(self, Self::Buffer { buffer } if buffer.usages().contains(crate::core::rhi::BufferUsages::INDEX))
     }
 
-    /// No geometry buffer is made off Linux and macOS.
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub(crate) fn is_index_buffer(&self) -> bool {
-        false
-    }
-
     /// Whether this is a geometry buffer, made to be bound as vertices,
     /// indices or both.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn is_geometry_buffer(&self) -> bool {
         matches!(self, Self::Buffer { buffer } if buffer.is_bound_as_geometry())
     }
 
-    /// No geometry buffer is made off Linux and macOS.
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub(crate) fn is_geometry_buffer(&self) -> bool {
-        false
-    }
-
     /// The tensor storage buffer this is, where it is one another process
     /// may import: a buffer made to be bound as neither vertices nor indices.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn storage_buffer_another_process_may_import(
         &self,
     ) -> Option<&crate::core::rhi::Buffer> {
@@ -259,17 +231,8 @@ impl RegisteredHandle {
         }
     }
 
-    /// No tensor is acquired off Linux and macOS.
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub(crate) fn storage_buffer_another_process_may_import(
-        &self,
-    ) -> Option<&crate::core::rhi::Buffer> {
-        None
-    }
-
     /// Whether releasing this handle also owes the parent-wide buffer map an
     /// eviction.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn is_buffer_backed(&self) -> bool {
         match self {
             Self::PixelBuffer(_) | Self::Texture { .. } | Self::TransientOfTheProject { .. } => {
@@ -300,7 +263,6 @@ pub(crate) struct EscalateHandleRegistry {
     node_output_pools: Arc<Mutex<NodeOutputPoolsOfOneHelper>>,
     /// The color conversions this helper asked for, and the sources they
     /// resolved, which go away with the helper.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     surface_color_conversion_session:
         Mutex<crate::core::context::surfaces_and_their_stores::surface_color_conversion::SurfaceColorConversionSession>,
     /// The ids of the acceleration structures this helper built and has not
@@ -316,7 +278,6 @@ pub(crate) struct EscalateHandleRegistry {
     /// each compute kernel it holds a registration of: the pipeline the cache
     /// shares, with a descriptor ring of the helper's own. Taken before
     /// `compute_kernel_registrations_held_for_the_helper`, never after it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     kernels_over_the_helpers_own_descriptor_rings: Mutex<
         kernels_over_the_helpers_own_descriptor_rings::KernelsOverTheHelpersOwnDescriptorRings,
     >,
@@ -326,16 +287,13 @@ pub(crate) struct EscalateHandleRegistry {
     /// The helper's batches of graphics draws answered at their submit and not
     /// yet found complete, their GPU times no reply carried yet, and its
     /// node's frames counted against its project's budget.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pass_lists_of_the_helper: Mutex<super::graphics::PassListsOfOneHelper>,
     /// The frame programs the helper declared under a name, each resolved
     /// once and run from a delta each frame; they go away with the helper.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     frame_programs_of_the_helper: super::pass_lists::FrameProgramsOfOneHelper,
     /// The shared-memory channel the helper's retained frame programs hand
     /// each tick's delta to the engine through, created at its first
     /// declaration of one where its bridge says how.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     frame_program_channel_of_the_helper: super::pass_lists::FrameProgramChannelOfOneHelper,
     /// How long the engine blocked on the GPU's work for this helper since
     /// the last tick that ran carried it.
@@ -412,7 +370,6 @@ impl EscalateHandleRegistry {
 
     /// The helper's batches of graphics draws; recovered rather than
     /// panicking when poisoned.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn pass_lists_of_the_helper(
         &self,
     ) -> MutexGuard<'_, super::graphics::PassListsOfOneHelper> {
@@ -422,7 +379,6 @@ impl EscalateHandleRegistry {
     }
 
     /// The frame programs the helper declared under a name.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn frame_programs_of_the_helper(
         &self,
     ) -> &super::pass_lists::FrameProgramsOfOneHelper {
@@ -431,7 +387,6 @@ impl EscalateHandleRegistry {
 
     /// The channel the helper's retained frame programs hand their deltas
     /// to the engine through.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn frame_program_channel_of_the_helper(
         &self,
     ) -> &super::pass_lists::FrameProgramChannelOfOneHelper {
@@ -460,7 +415,6 @@ impl EscalateHandleRegistry {
     /// [`super::graphics::PassListsOfOneHelper::read_the_completion_of_each_batch_handed_off`]
     /// does; one that failed on the GPU, or is taken for a hung GPU, fails the
     /// node, and is refused naming it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn read_the_completion_of_each_pass_list_handed_off(
         &self,
         gpu: &crate::core::context::GpuContext,
@@ -475,7 +429,6 @@ impl EscalateHandleRegistry {
     /// sweep of its holds, failing the node should one fail on the GPU or be
     /// taken for a hung GPU, as
     /// [`Self::read_the_completion_of_each_pass_list_handed_off`] does.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn keep_reading_the_completion_of_each_pass_list_still_running(
         &self,
         gpu: &crate::core::context::GpuContext,
@@ -494,7 +447,6 @@ impl EscalateHandleRegistry {
 
     /// What fails the helper's node as [`Self::fail_the_node`] does, for the
     /// GPU context's own reads of the node's work.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn what_tells_the_node_it_failed(
         &self,
     ) -> crate::core::context::TellTheNodeItFailed {
@@ -508,7 +460,6 @@ impl EscalateHandleRegistry {
     /// Fail the helper's node for `reason`, as its own report of a failure
     /// does. The first reason is kept, but for a lost GPU, which replaces any
     /// other; the node's lifecycle loop logs it as it fails the node.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn fail_the_node(&self, reason: String) {
         self.failure_the_node_reported_of_itself
             .record_its_failed_gpu_work(reason);
@@ -524,7 +475,6 @@ impl EscalateHandleRegistry {
 
     /// This helper's color-conversion session, taken for one conversion or
     /// one eviction; recovered rather than panicking when poisoned.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn surface_color_conversion_session(
         &self,
     ) -> std::sync::MutexGuard<
@@ -610,7 +560,6 @@ impl EscalateHandleRegistry {
     /// Hold one more registration of the compute kernel `kernel_id` for the
     /// helper, so its teardown releases the registration when the helper never
     /// did.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn hold_compute_kernel_registration_for_the_helper(&self, kernel_id: &str) {
         self.locked_compute_kernel_registrations_held_for_the_helper()
             .hold_one_more(kernel_id);
@@ -721,12 +670,9 @@ pub(super) fn handle_release_handle(
         handle_id,
     } = request;
     let removed_handle = registry.remove_handle(&handle_id);
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let forgot_a_color_conversion_surface = registry
         .surface_color_conversion_session()
         .forget_resolved_surface(&handle_id);
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    let forgot_a_color_conversion_surface = false;
     let removed = removed_handle.is_some() || forgot_a_color_conversion_surface;
     if let Some(removed_handle) = removed_handle {
         release_surface_share_and_parent_caches_for_handle(sandbox, &handle_id, &removed_handle);
@@ -775,7 +721,6 @@ fn release_a_compute_kernel_registration_the_helper_holds(
 ) -> bool {
     let released = registry.forget_compute_kernel_registration_the_helper_released(kernel_id)
         && release_compute_kernel_registration(sandbox, kernel_id);
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if released {
         registry.let_go_of_the_helpers_own_compute_kernel_once_unregistered(
             sandbox.host_inner(),
@@ -836,23 +781,15 @@ fn release_compute_kernel_registrations<'a>(
     sandbox: &GpuContextLimitedAccess,
     registrations_by_kernel_id: impl IntoIterator<Item = (&'a str, usize)>,
 ) -> usize {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        let host = sandbox.host_inner();
-        registrations_by_kernel_id
-            .into_iter()
-            .map(|(kernel_id, registrations)| {
-                (0..registrations)
-                    .filter(|_| host.release_compute_kernel(kernel_id))
-                    .count()
-            })
-            .sum()
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    {
-        let _ = (sandbox, registrations_by_kernel_id.into_iter());
-        0
-    }
+    let host = sandbox.host_inner();
+    registrations_by_kernel_id
+        .into_iter()
+        .map(|(kernel_id, registrations)| {
+            (0..registrations)
+                .filter(|_| host.release_compute_kernel(kernel_id))
+                .count()
+        })
+        .sum()
 }
 
 pub(crate) fn release_everything_a_torn_down_helper_held(
@@ -885,7 +822,6 @@ pub(crate) fn release_everything_a_torn_down_helper_held(
     // request of the helper to fail, fails the node here. One still running is
     // read at each sweep of the holds until it completes, and fails the node
     // should it fail then.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         let _ = registry.read_the_completion_of_each_pass_list_handed_off(sandbox.host_inner());
         registry.keep_reading_the_completion_of_each_pass_list_still_running(sandbox.host_inner());
@@ -896,7 +832,6 @@ pub(crate) fn release_everything_a_torn_down_helper_held(
     }
     // What the helper's batches of graphics draws read is let go of as soon as
     // their submissions complete, so its slots are not kept for some later batch.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     sandbox
         .host_inner()
         .let_go_of_pass_list_holds_whose_submission_completed();
@@ -913,7 +848,6 @@ fn release_the_kernels_and_structures_a_torn_down_helper_held(
     for acceleration_structure_id in registry.take_acceleration_structures_built_for_the_helper() {
         release_acceleration_structure(sandbox, &acceleration_structure_id);
     }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     registry.let_go_of_every_kernel_over_the_helpers_own_descriptor_rings(sandbox.host_inner());
     let kernel_registrations = registry.take_compute_kernel_registrations_held_for_the_helper();
     release_compute_kernel_registrations(

@@ -95,7 +95,7 @@ impl VulkanGraphicsKernelInner {
         }
 
         let reconciled_bindings =
-            validate_against_spirv(descriptor, vulkan_device.subgroup_operation_support())?;
+            validate_against_spirv(descriptor, vulkan_device.shader_capability_support())?;
         refuse_texture_arrays_the_device_cannot_serve(
             descriptor,
             &reconciled_bindings,

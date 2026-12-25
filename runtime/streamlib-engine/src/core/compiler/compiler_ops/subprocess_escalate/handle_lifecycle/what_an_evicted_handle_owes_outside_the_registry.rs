@@ -15,7 +15,6 @@ pub(crate) fn release_surface_share_and_parent_caches_for_handle(
     handle_id: &str,
     removed_handle: &RegisteredHandle,
 ) {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if let RegisteredHandle::TransientOfTheProject { handle_id } = removed_handle {
         if let Some(unheld) = sandbox
             .host_inner()
@@ -41,7 +40,6 @@ pub(crate) fn release_surface_share_and_parent_caches_for_handle(
             .host_inner()
             .forget_pixel_buffer_looked_up_through_the_surface_store(handle_id);
     }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if removed_handle.is_buffer_backed() {
         sandbox
             .host_inner()
@@ -65,7 +63,6 @@ fn release_surface_share_surface(
     handle_id: &str,
     removed_handle: &RegisteredHandle,
 ) {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if removed_handle.owes_a_surface_share_release()
         && let Some(store) = sandbox.surface_store()
         && let Err(e) = store.release(handle_id)

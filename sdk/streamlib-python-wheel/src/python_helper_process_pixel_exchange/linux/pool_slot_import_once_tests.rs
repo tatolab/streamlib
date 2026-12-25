@@ -17,14 +17,16 @@ const PIXEL_BUFFER_BYTE_SIZE: u64 = 64 * 4 * 16;
 /// up.
 fn two_stamped_pool_slots(host_device: &Arc<HostVulkanDevice>) -> Option<[(PixelBuffer, u8); 2]> {
     let stamped_slot = |stamp: u8| -> Option<(PixelBuffer, u8)> {
-        let exported =
-            match HostVulkanBuffer::new_opaque_fd_export(host_device, PIXEL_BUFFER_BYTE_SIZE) {
-                Ok(exported) => exported,
-                Err(unavailable) => {
-                    println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
-                    return None;
-                }
-            };
+        let exported = match HostVulkanBuffer::new_exported_as_an_opaque_handle(
+            host_device,
+            PIXEL_BUFFER_BYTE_SIZE,
+        ) {
+            Ok(exported) => exported,
+            Err(unavailable) => {
+                println!("skipping: no OPAQUE_FD buffer export on this device ({unavailable})");
+                return None;
+            }
+        };
         // SAFETY: the export is a live mapping of PIXEL_BUFFER_BYTE_SIZE bytes.
         unsafe {
             std::ptr::write_bytes(
@@ -243,7 +245,7 @@ fn five_texture_frames_over_a_two_slot_pool_import_each_slot_once() {
         .with_usage(TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC);
     let mut textures = Vec::new();
     for _ in 0..2 {
-        match HostVulkanTexture::new_opaque_fd_export(&host_device, &descriptor) {
+        match HostVulkanTexture::new_exported_as_an_opaque_handle(&host_device, &descriptor) {
             Ok(exported) => textures.push(Texture::from_vulkan(exported)),
             Err(unavailable) => {
                 println!("skipping: no OPAQUE_FD image export on this device ({unavailable})");
@@ -307,7 +309,7 @@ fn five_storage_buffer_frames_over_a_two_slot_pool_import_each_slot_once() {
         .expect("a valid tensor layout");
     let mut storage_buffers = Vec::new();
     for _ in 0..2 {
-        match HostVulkanBuffer::new_opaque_fd_export_device_local(
+        match HostVulkanBuffer::new_exported_as_an_opaque_handle_device_local(
             &host_device,
             tensor_layout.byte_size(),
         ) {

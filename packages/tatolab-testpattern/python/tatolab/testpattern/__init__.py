@@ -168,7 +168,9 @@ def pack_push_constants_for_frame(frame_index: int, frame_width: int, frame_heig
 
 def compute_kernel_slang_rendering_a_test_pattern_frame() -> str:
     """The compute kernel that renders one frame."""
-    return resources.files(_THIS_PACKAGE).joinpath("test_pattern_frame.slang").read_text()
+    return resources.files(_THIS_PACKAGE).joinpath("test_pattern_frame.slang").read_text(
+        encoding="utf-8"
+    )
 
 
 def _workgroups_covering(pixels: int) -> int:

@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use uuid::Uuid;
 
@@ -31,7 +32,7 @@ fn each_folder_of_an_import_nearest_first(project_directory: &Path, project: Uui
     let mut projects_to_read = VecDeque::from([project_directory.to_path_buf()]);
     let mut directories_read = BTreeSet::new();
     while let Some(importing_directory) = projects_to_read.pop_front() {
-        let Ok(directory_on_disk) = importing_directory.canonicalize() else {
+        let Ok(directory_on_disk) = resolve_every_link_in(&importing_directory) else {
             continue;
         };
         if !directories_read.insert(directory_on_disk) {

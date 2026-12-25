@@ -2,13 +2,49 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use std::io::{Read, Write};
+use std::io::Read;
+#[cfg(unix)]
+use std::io::Write;
+#[cfg(unix)]
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
 use std::path::Path;
+#[cfg(unix)]
 use std::sync::Arc;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
+#[test]
+fn the_holder_reads_as_user_security_identifier_pid_and_executable() {
+    let holder = MachineRuntimeLockHolder {
+        user_name: Some("jonathan".to_string()),
+        user_security_identifier: "S-1-5-21-1-2-3-1001".to_string(),
+        pid: 4242,
+        executable: Some(PathBuf::from(r"C:\Programs\tatolabd.exe")),
+    };
+    assert_eq!(
+        holder.to_string(),
+        r"user jonathan (S-1-5-21-1-2-3-1001), pid 4242, C:\Programs\tatolabd.exe"
+    );
+    assert!(!holder.runs_as_this_user());
+}
+
+#[cfg(unix)]
+#[test]
+fn only_a_holder_with_this_processes_uid_runs_as_this_user() {
+    let this_users_uid = crate::streamlib_runtime_directory::current_process_uid();
+    let holder_with_the_uid = |uid| MachineRuntimeLockHolder {
+        user_name: None,
+        uid,
+        pid: 4242,
+        executable: None,
+    };
+    assert!(holder_with_the_uid(this_users_uid).runs_as_this_user());
+    assert!(!holder_with_the_uid(this_users_uid.wrapping_add(1)).runs_as_this_user());
+}
+
+#[cfg(unix)]
 #[test]
 fn the_holder_reads_as_user_uid_pid_and_executable() {
     let holder = MachineRuntimeLockHolder {
@@ -33,7 +69,7 @@ fn the_holder_reads_as_user_uid_pid_and_executable() {
 }
 
 /// A loopback port free when chosen.
-#[cfg(feature = "machine-directories-under-a-test-root")]
+#[cfg(all(unix, feature = "machine-directories-under-a-test-root"))]
 fn a_free_loopback_port() -> u16 {
     TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .unwrap()
@@ -43,6 +79,7 @@ fn a_free_loopback_port() -> u16 {
 }
 
 /// An HTTP/1.1 answer of `status_line` carrying `body`, closing its connection.
+#[cfg(unix)]
 fn an_http_answer(status_line: &str, body: &str) -> Vec<u8> {
     format!(
         "{status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
@@ -54,11 +91,13 @@ fn an_http_answer(status_line: &str, body: &str) -> Vec<u8> {
 
 /// A test thread answering every connection to its listener with the same
 /// bytes, once it has read the request's head, until it drops.
+#[cfg(unix)]
 struct TestThreadAnsweringEveryConnection {
     stop_answering: Arc<AtomicBool>,
     answering_thread: Option<std::thread::JoinHandle<()>>,
 }
 
+#[cfg(unix)]
 impl TestThreadAnsweringEveryConnection {
     fn start(listener: TcpListener, answer: Vec<u8>) -> Self {
         listener.set_nonblocking(true).unwrap();
@@ -96,6 +135,7 @@ impl TestThreadAnsweringEveryConnection {
     }
 }
 
+#[cfg(unix)]
 impl Drop for TestThreadAnsweringEveryConnection {
     fn drop(&mut self) {
         self.stop_answering.store(true, Ordering::SeqCst);
@@ -105,6 +145,7 @@ impl Drop for TestThreadAnsweringEveryConnection {
     }
 }
 
+#[cfg(unix)]
 fn read_the_request_head(connection: &mut TcpStream) {
     let mut request_head = Vec::new();
     let mut read_byte = [0u8; 1];
@@ -117,6 +158,7 @@ fn read_the_request_head(connection: &mut TcpStream) {
 }
 
 /// Each answer the pid probe can read off a listener, against a stub on a free port.
+#[cfg(unix)]
 mod loopback_http_listener_pid_probe_outcomes {
     use super::super::loopback_http_listener_pid_probe::{
         LOOPBACK_HTTP_LISTENER_PID_PROBE_BOUND, LoopbackHttpListenerPidAnswer,
@@ -229,7 +271,7 @@ mod taken_and_probed_on_this_floor;
 
 /// The test build's root, read from the environment, so each arm runs in a
 /// child process whose environment it owns.
-#[cfg(feature = "machine-directories-under-a-test-root")]
+#[cfg(all(unix, feature = "machine-directories-under-a-test-root"))]
 mod under_a_test_machine_root {
     use super::*;
     use crate::machine_directories_test_root::{

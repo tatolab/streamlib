@@ -14,10 +14,11 @@ use crate::host_rhi::HostTextureExt;
 
 use super::registration_payloads::{
     AnnouncedTimelineEdges, PixelBufferShapeOnTheWire, dma_buf_texture_registration_payload,
-    exported_plane_wire_handles, exported_timeline_edge_opaque_fd,
-    memory_type_index_stated_by_an_opaque_fd_export, opaque_fd_texture_registration_payload,
-    pixel_buffer_check_in_payload, pixel_buffer_registration_payload,
-    storage_buffer_registration_payload, surface_export_staging_registration_payload,
+    exported_plane_wire_handles, exported_timeline_edge_opaque_handle,
+    memory_type_index_stated_by_an_opaque_handle_export,
+    opaque_handle_texture_registration_payload, pixel_buffer_check_in_payload,
+    pixel_buffer_registration_payload, storage_buffer_registration_payload,
+    surface_export_staging_registration_payload,
 };
 use super::unix_socket_surface_share_replies::{
     TiledDmaBufTextureOfALookupReply, adopt_reply_fds,
@@ -261,7 +262,7 @@ impl SurfaceStoreInner {
         tensor_layout: &crate::core::rhi::TensorStorageBufferLayout,
     ) -> Result<()> {
         let host_buffer = buffer.host_inner();
-        let memory_type_index = memory_type_index_stated_by_an_opaque_fd_export(
+        let memory_type_index = memory_type_index_stated_by_an_opaque_handle_export(
             host_buffer.vma_allocation_memory_type_index(),
             surface_id,
             "OPAQUE_FD tensor storage buffer registration",
@@ -269,15 +270,12 @@ impl SurfaceStoreInner {
         let exporting_device_uuid = streamlib_consumer_rhi::lowercase_hex_of_vulkan_device_uuid(
             host_buffer.vulkan_device().physical_device_uuid(),
         );
-        // SAFETY: the export mints a fresh fd this process owns and has handed
-        // to no one else; adopting it closes it exactly once on every path.
-        let owned_memory_fd =
-            unsafe { OwnedFd::from_raw_fd(host_buffer.export_opaque_fd_memory()?) };
+        let owned_memory_fd = host_buffer.export_opaque_handle_to_memory()?;
         let produce_done_fd = buffer
             .completion_timeline()
             .filter(|completion_timeline| completion_timeline.timeline().is_exportable())
             .map(|completion_timeline| {
-                exported_timeline_edge_opaque_fd(
+                exported_timeline_edge_opaque_handle(
                     "register_storage_buffer",
                     "produce_done",
                     completion_timeline.timeline(),
@@ -358,19 +356,14 @@ impl SurfaceStoreInner {
         // (VUID-VkMemoryAllocateInfo-allocationSize-01742) and OPAQUE_FD
         // has no fd-properties query to derive it from, so the consumer
         // has nowhere else to get it.
-        let memory_type_index = memory_type_index_stated_by_an_opaque_fd_export(
+        let memory_type_index = memory_type_index_stated_by_an_opaque_handle_export(
             staging_buffer.vma_allocation_memory_type_index(),
             surface_id,
             "surface-export staging",
         )?;
-        let exported_staging_fd = staging_buffer.export_opaque_fd_memory()?;
-        // SAFETY: each export mints a fresh fd this process owns and has
-        // handed to no one; adopting it here is what closes it exactly once
-        // — including on the early return the timeline export can take.
-        let staging_fd = unsafe { OwnedFd::from_raw_fd(exported_staging_fd) };
-        let mut registered_fds = vec![staging_fd];
+        let mut registered_fds = vec![staging_buffer.export_opaque_handle_to_memory()?];
         if let Some(refill_done) = refill_done {
-            registered_fds.push(exported_timeline_edge_opaque_fd(
+            registered_fds.push(exported_timeline_edge_opaque_handle(
                 "register_surface_export_staging",
                 "refill_done",
                 refill_done,
@@ -406,7 +399,7 @@ impl SurfaceStoreInner {
     /// exported as an OPAQUE_FD and shipped alongside the DMA-BUF FD. The
     /// surface-share service stores the FD; subprocess Vulkan adapters
     /// `check_out` it via [`streamlib_adapter_vulkan::VulkanSurfaceAdapter`]
-    /// and import it through `HostVulkanTimelineSemaphore::from_imported_opaque_fd`,
+    /// and import it through `HostVulkanTimelineSemaphore::from_imported_opaque_handle`,
     /// reusing the host adapter's timeline-wait + signal path (#531). `None`
     /// for adapters that don't need explicit Vulkan sync (OpenGL — its
     /// `glFinish` + DMA-BUF kernel-fence semantics carry visibility).
@@ -416,7 +409,7 @@ impl SurfaceStoreInner {
     /// - **DMA-BUF** (the default; tiled `VkImage` with a DRM format
     ///   modifier OR linear `VkBuffer`-backed surface) — exports a
     ///   DMA-BUF FD and publishes with `handle_type: "dma_buf"`.
-    /// - **OPAQUE_FD** (`HostVulkanTexture::new_opaque_fd_export` —
+    /// - **OPAQUE_FD** (`HostVulkanTexture::new_exported_as_an_opaque_handle` —
     ///   DEVICE_LOCAL `VkImage`, `VK_IMAGE_TILING_OPTIMAL`, no DRM
     ///   modifier, any single-plane format) — exports the OPAQUE_FD
     ///   memory handle and publishes with `handle_type: "opaque_fd"` plus
@@ -430,41 +423,42 @@ impl SurfaceStoreInner {
         consume_done: Option<&crate::vulkan::rhi::HostVulkanTimelineSemaphore>,
         current_image_layout: streamlib_consumer_rhi::VulkanLayout,
     ) -> Result<()> {
-        let is_opaque_fd = texture.vulkan_inner().is_opaque_fd_export();
+        let is_opaque_handle = texture.vulkan_inner().is_exported_as_an_opaque_handle();
 
         // Export the memory FD per the texture's underlying memory
         // flavor. OPAQUE_FD textures have no DMA-BUF export path on
         // NVIDIA (and the call would fail at the driver); DMA-BUF
         // textures have no OPAQUE_FD export path with VMA's
         // per-pool memory configuration.
-        let exported_memory_fd = if is_opaque_fd {
-            texture.vulkan_inner().export_opaque_fd_memory()?
+        let owned_memory_fd = if is_opaque_handle {
+            texture.vulkan_inner().export_opaque_handle_to_memory()?
         } else {
-            texture.vulkan_inner().export_dma_buf_fd()?
+            // SAFETY: the export mints a fresh fd this process owns and has
+            // handed to no one else.
+            unsafe { OwnedFd::from_raw_fd(texture.vulkan_inner().export_dma_buf_fd()?) }
         };
-        // SAFETY: each export mints a fresh fd this process owns and has
-        // handed to no one else; adopting it here is what closes it exactly
-        // once, on every path out — including the early returns the timeline
-        // exports below can take.
-        let owned_memory_fd = unsafe { OwnedFd::from_raw_fd(exported_memory_fd) };
 
         // Optionally export the producer-side `produce_done` and
         // consumer-side `consume_done` timeline-semaphores as
         // OPAQUE_FDs (single-writer-per-edge model — see
         // the single-writer-per-edge timeline rule).
         let produce_done_fd = produce_done
-            .map(|edge| exported_timeline_edge_opaque_fd("register_texture", "produce_done", edge))
+            .map(|edge| {
+                exported_timeline_edge_opaque_handle("register_texture", "produce_done", edge)
+            })
             .transpose()?;
         let consume_done_fd = consume_done
-            .map(|edge| exported_timeline_edge_opaque_fd("register_texture", "consume_done", edge))
+            .map(|edge| {
+                exported_timeline_edge_opaque_handle("register_texture", "consume_done", edge)
+            })
             .transpose()?;
 
         // Per-flavor wire fields. The DMA-BUF path carries the DRM
         // modifier + per-plane layout the EGL / Vulkan import paths
         // need; the OPAQUE_FD path the `vk_image_*` shape an importer
         // rebuilds the image with.
-        let request = if is_opaque_fd {
-            opaque_fd_texture_registration_payload(
+        let request = if is_opaque_handle {
+            opaque_handle_texture_registration_payload(
                 texture.vulkan_inner(),
                 surface_id,
                 &self.runtime_id,
@@ -514,8 +508,8 @@ impl SurfaceStoreInner {
     /// subprocess `check_out`s the bundle once at registration time and
     /// imports each plane via [`streamlib_consumer_rhi::ConsumerVulkanBuffer::from_dma_buf_fds`]
     /// (or its one OPAQUE_FD plane via
-    /// [`streamlib_consumer_rhi::ConsumerVulkanBuffer::from_opaque_fd_at_stated_memory_type_index`])
-    /// + the timeline via [`streamlib_consumer_rhi::ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd`].
+    /// [`streamlib_consumer_rhi::ConsumerVulkanBuffer::from_opaque_handle_at_stated_memory_type_index`])
+    /// + the timeline via [`streamlib_consumer_rhi::ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle`].
     ///
     /// Per-acquire IPC after registration is a thin trigger that
     /// signals a new timeline value on the same shared timeline; no
@@ -536,7 +530,7 @@ impl SurfaceStoreInner {
         // in the published order.
         let produce_done_fd = produce_done
             .map(|edge| {
-                exported_timeline_edge_opaque_fd(
+                exported_timeline_edge_opaque_handle(
                     "register_pixel_buffer_with_timeline",
                     "produce_done",
                     edge,
@@ -545,7 +539,7 @@ impl SurfaceStoreInner {
             .transpose()?;
         let consume_done_fd = consume_done
             .map(|edge| {
-                exported_timeline_edge_opaque_fd(
+                exported_timeline_edge_opaque_handle(
                     "register_pixel_buffer_with_timeline",
                     "consume_done",
                     edge,
