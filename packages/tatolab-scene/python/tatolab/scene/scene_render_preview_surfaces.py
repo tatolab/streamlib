@@ -67,12 +67,14 @@ _MOST_DRAWS_OF_A_KERNEL = 8
 @dataclass
 class _Draw:
     """One draw of the surfaces of one shader: the kind of shader, the index of the first
-    surface's material, each surface by its material's index, and the corners drawn in order."""
+    surface's material, each surface by its material's index, the corners drawn in order, and
+    whether the light behind it is copied ahead of it."""
 
     kind: Any
     first_material: int
     rows: "dict[int, dict[str, Any]]" = field(default_factory=dict)
     corners: "list[tuple[int, int]]" = field(default_factory=list)
+    copied_before: bool = False
 
 
 class PreviewSurfaces:
@@ -193,8 +195,7 @@ class PreviewSurfaces:
         first_index = 0
         opaque: "list[FramePass]" = []
         see_through: "list[FramePass]" = []
-        copied_before = copies_before([_draws_glass(draw.kind) for draw in self._draws])
-        for draw, copied in zip(self._draws, copied_before):
+        for draw in self._draws:
             shader = self._generated[draw.kind].result()[0]
             kernel = self._kernel_drawn_with(gpu, draw.kind, shader)
             index_count = sum(count for _, count in draw.corners)
@@ -221,7 +222,7 @@ class PreviewSurfaces:
                 if name in kernel.binding_names
             }
             bindings[PIXEL_UNIFORM_BUFFER] = values
-            if copied:
+            if draw.copied_before:
                 see_through.append(self._behind_the_glass.copied(targets, extent))
             (see_through if draw.kind[1] else opaque).append(
                 FramePass(
@@ -286,7 +287,7 @@ class PreviewSurfaces:
 
     def _laid_over(self, see_through: "list[Any]", layers: int) -> "list[_Draw]":
         """The draws of `see_through`'s meshes in order, the glass among them parted into up to
-        `layers` layers of as many meshes, each drawn apart so it shows the ones behind it."""
+        `layers` layers of as many meshes, each drawn after a copy that shows the ones behind it."""
         draws: "list[_Draw]" = []
         glass = [_draws_glass((shape_of(row), True)) for row, *_mesh in see_through]
         for (row, first, count, _middle), new_layer in zip(see_through, copies_before(glass, layers)):
@@ -294,7 +295,7 @@ class PreviewSurfaces:
             last = draws[-1] if draws and not new_layer else None
             draw = self._joined(last, kind, row["index"])
             if draw is None:
-                draw = _Draw(kind, row["index"])
+                draw = _Draw(kind, row["index"], copied_before=new_layer)
                 draws.append(draw)
             draw.rows[row["index"]] = row
             draw.corners.append((int(first), int(count)))
