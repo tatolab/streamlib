@@ -74,7 +74,6 @@ MEETING_HARNESS = """
 // a post standing nearer than all else in front of it.
 float3 on_the_picture(float3 at) { return at.z <= 0.0 ? float3(0.0, 0.0, 0.0) : float3(at.x / at.z * 0.5 + 0.5, -at.y / at.z * 0.5 + 0.5, at.z); }
 float depth_behind_the_glass(float2 uv) {
-    if (THE_PANE && abs(uv.x - 0.5) < 0.03) return 1.99;
     if (abs(uv.x - THE_POST) < 0.02) return 1.0;
     float below = (floor(uv.y * 1080.0) + 0.5) / 540.0 - 1.0;
     return below > 0.02 ? 1.0 / below : 0.0;
@@ -89,7 +88,7 @@ RWStructuredBuffer<float4> results;
 void evaluate(uint3 id : SV_DispatchThreadID) {
     for (int at = 0; at < THE_COUNT; at++) {
         // The way of a ray leaving the glass 2 in front of the eye.
-        results[2 * at] = float4(light_met_behind_the_glass(float3(0.0, 0.0, 2.0), normalize(cases[at].xyz), 2.0, THE_PANE), 0.0);
+        results[2 * at] = float4(light_met_behind_the_glass(float3(0.0, 0.0, 2.0), normalize(cases[at].xyz), THE_NEAR_SIDE), 0.0);
         results[2 * at + 1] = float4(0.0, 0.0, 0.0, 0.0);
     }
 }
@@ -173,14 +172,11 @@ def test_a_ray_crosses_a_flat_pane_to_its_far_side_and_leaves_the_way_it_came(tm
         assert IOR * inside[0] == pytest.approx(-math.sin(angle), abs=1e-5), "bent by Snell's law, and back again"
 
 
-@pytest.mark.parametrize("post, pane", [(-1.0, False), (0.4, False), (-1.0, True)])
-def test_a_ray_leaving_the_glass_shows_the_floor_where_it_meets_it_past_what_it_goes_behind(
-    post: float, pane: bool, tmp_path: Path
-):
-    """`pane`: the glass is opaque enough to be the depth the picture holds in front of the ray."""
+@pytest.mark.parametrize("post", [-1.0, 0.4])
+def test_a_ray_leaving_the_glass_shows_the_floor_where_it_meets_it_past_what_it_goes_behind(post: float, tmp_path: Path):
     ways = [(across, -down, 1.0) for across in (-0.5, -0.3, 0.2) for down in numpy.linspace(0.2, 0.9, 40)]
     harness = MEETING_HARNESS.replace("THE_FUNCTION", the_function("float3 light_met_behind_the_glass(")).replace("THE_POST", str(post))
-    harness = harness.replace("THE_PANE", str(pane).lower())
+    harness = harness.replace("THE_NEAR_SIDE", "2.0")
 
     results = evaluated(harness, ways, tmp_path)[:, 0]
 
@@ -192,6 +188,20 @@ def test_a_ray_leaving_the_glass_shows_the_floor_where_it_meets_it_past_what_it_
         assert lit == 1.0, "met the picture, not the dome"
         assert u == pytest.approx(expected, abs=4e-3)
         assert v == pytest.approx(1.0 / depth * 0.5 + 0.5, abs=4e-3)
+
+
+@pytest.mark.parametrize("near_side, sunk_in", [(0.9, True), (1.5, False)])
+def test_glass_sunk_into_a_thing_shows_it_where_the_ray_starts_and_not_a_thing_before_the_glass(
+    near_side: float, sunk_in: bool, tmp_path: Path
+):
+    # The post, 1 from the eye, stands across the middle of the picture, where the ray starts.
+    harness = MEETING_HARNESS.replace("THE_FUNCTION", the_function("float3 light_met_behind_the_glass("))
+    harness = harness.replace("THE_POST", "0.5").replace("THE_NEAR_SIDE", str(near_side))
+
+    ((u, v, lit, _rest), _unused), = evaluated(harness, [(-0.5, -0.5, 1.0)], tmp_path)
+
+    assert lit == 1.0
+    assert ((u, v) == pytest.approx((0.5, 0.5), abs=1e-6)) == sunk_in
 
 
 def test_a_surface_whose_opacity_a_texture_feeds_is_a_coverage_and_not_glass():
