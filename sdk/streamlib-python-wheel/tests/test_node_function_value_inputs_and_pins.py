@@ -489,7 +489,7 @@ def test_a_value_stored_on_an_input_the_node_had_is_ignored_and_says_what_to_do_
     already_sent = len(log_records_this_process_sends_its_stand_in_parent)
 
     construct_hosted_node(
-        HadAGlow,
+        HadAGlow,  # type: ignore[arg-type]
         None,
         data_plane,
         "runtime-under-test",
