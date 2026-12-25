@@ -553,6 +553,7 @@ def a_scene_render(
     play_camera_time_samples: "ValueInput | None" = None,
     ambient_occlusion: "ValueInput | None" = None,
     reflections: "ValueInput | None" = None,
+    ambient_occlusion_shader: "ValueInput | None" = None,
     shadows: "ValueInput | None" = None,
     anti_aliasing: "ValueInput | None" = None,
     bloom: "ValueInput | None" = None,
@@ -571,6 +572,7 @@ def a_scene_render(
         record_each_frame=record_each_frame or ValueInput(False),
         ambient_occlusion=ambient_occlusion or ValueInput(True),
         reflections=reflections or ValueInput(True),
+        ambient_occlusion_shader=ambient_occlusion_shader or ValueInput(""),
         shadows=shadows or ValueInput(True),
         # The finish and the light wrap are off unless a test turns them on, so a test of
         # another pass sees the color pass's light reach the tone map.
