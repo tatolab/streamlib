@@ -123,6 +123,7 @@ from tatolab.sdk._function_node_declaration import (
 
 from tatolab.runtime._engine import (
     engine_build_id_compiled_into_this_extension,
+    keep_this_helper_process_at_its_full_rate,
     open_node_link_data_access_for_helper_process,
 )
 from tatolab.runtime._function_node_run_as_a_standalone_node import (
@@ -554,6 +555,7 @@ def run_one_node_until_its_parent_tears_it_down() -> None:
     # helper that never gets further.
     engine_log_forwarder = CapturedEngineLogRecordForwarder(log_sink)
     engine_log_forwarder.capture_and_start()
+    keep_this_helper_process_at_its_full_rate()
 
     if sys.platform == "darwin":
         try:

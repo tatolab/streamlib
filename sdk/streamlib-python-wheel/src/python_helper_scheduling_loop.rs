@@ -109,6 +109,15 @@ const PYTHON_SIGNALS_ARE_LOOKED_FOR_EVERY: Duration = Duration::from_millis(50);
 #[cfg(target_os = "macos")]
 const MAIN_RUN_LOOP_SERVED_EVERY: Duration = Duration::from_millis(50);
 
+/// Have this helper's timed waits end on time, whatever window is in front: the loop's own, and
+/// those a manual node makes itself.
+#[pyfunction]
+pub(crate) fn keep_this_helper_process_at_its_full_rate() {
+    if let Err(refusal) = keep_this_process_at_its_full_rate_in_the_background() {
+        tracing::warn!(%refusal, "this node may miss its rate while no window is in front");
+    }
+}
+
 #[pyfunction]
 #[pyo3(signature = (
     *,
@@ -134,9 +143,6 @@ pub(crate) fn run_the_scheduling_loop_of_this_helper(
     paced_by_real_time: bool,
     project_clock_may_step: bool,
 ) -> PyResult<()> {
-    if let Err(refusal) = keep_this_process_at_its_full_rate_in_the_background() {
-        tracing::warn!(%refusal, "this node may miss its rate while no window is in front");
-    }
     let mut host = NodeSchedulingLoopHostInThisHelper {
         node_interpreter,
         link_data_access,

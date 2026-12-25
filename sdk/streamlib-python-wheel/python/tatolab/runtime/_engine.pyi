@@ -487,6 +487,9 @@ if sys.platform == "win32":
         def handle(self) -> int: ...
 
 
+def keep_this_helper_process_at_its_full_rate() -> None:
+    """Have this helper's timed waits end on time, whatever window is in front."""
+
 def run_the_scheduling_loop_of_this_helper(
     *,
     node_interpreter: Any,

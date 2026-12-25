@@ -253,6 +253,10 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_node_context::engine_build_id_compiled_into_this_extension,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_helper_scheduling_loop::keep_this_helper_process_at_its_full_rate,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(python_logging::monotonic_now_ns, module)?)?;
     module.add_function(wrap_pyfunction!(
         python_logging::capture_this_helper_processes_engine_log_records,
