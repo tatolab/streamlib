@@ -16,6 +16,7 @@ from tatolab.sdk import (
     RuntimeContextFullAccess,
     log,
 )
+from tatolab.sdk._node_declaration import NODE_DECLARATION_REMOVED_INPUTS_STAMP
 
 from tatolab.runtime._engine import (
     FrameDroppedAtTheFramesInFlightBudget,
@@ -353,6 +354,24 @@ def construct_hosted_node(
     )
 
 
+def _warn_of_each_value_stored_on_a_removed_input(
+    node_function: Any, stored_input_values: "dict[str, Any]", *, node_run_id: str
+) -> None:
+    """Say, for each value the project holds on an input the node had and has no more, that it is
+    ignored and what its `removed_inputs` says to do instead."""
+    removed_inputs: "dict[str, str]" = getattr(
+        node_function, NODE_DECLARATION_REMOVED_INPUTS_STAMP, {}
+    )
+    for name, instead in removed_inputs.items():
+        if stored_input_values.get(name) is not None:
+            log.warn(
+                f"the value set on `{name}` is ignored: `{node_function.__name__}` has no such "
+                f"input any more. {instead}",
+                node=node_run_id,
+                input_port=name,
+            )
+
+
 def _host_a_node_function(
     node_function: Any,
     full_access_context: RuntimeContextFullAccess,
@@ -370,6 +389,9 @@ def _host_a_node_function(
     from tatolab.runtime._class_node_fields import ClassNodeFields
     from tatolab.runtime._node_function_running import NodeFunctionRunning
 
+    _warn_of_each_value_stored_on_a_removed_input(
+        node_function, stored_input_values or {}, node_run_id=node_run_id
+    )
     inputs = link_input_data_reader_of(full_access_context)
     outputs = link_output_data_writer_of(full_access_context)
 

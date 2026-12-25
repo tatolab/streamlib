@@ -101,7 +101,7 @@ from .scene_render_frame_program import (
     SceneFrameProgram,
 )
 from .scene_render_opened_stage import OpenedStage
-from .scene_render_description import SCENE_RENDER_DESCRIPTION
+from .scene_render_description import SCENE_RENDER_DESCRIPTION, SCENE_RENDER_REMOVED_INPUTS
 from .scene_render_uploaded_drawing import UploadedDrawing
 from .scene_render_motion import (
     MOTION_FORMAT,
@@ -152,6 +152,7 @@ EDITOR_VIEW_ROW_KIND = "EditorView"
 @node.meta(
     category="3D",
     description=SCENE_RENDER_DESCRIPTION,
+    removed_inputs=SCENE_RENDER_REMOVED_INPUTS,
 )
 @node(execution="continuous")
 def SceneRender(

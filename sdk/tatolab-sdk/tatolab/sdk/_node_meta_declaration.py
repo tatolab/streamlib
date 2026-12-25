@@ -11,7 +11,7 @@ decorator takes it; above, it stamps a node already declared.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, Final, Literal, NoReturn, Optional, TypedDict
 
 from ._description import refuse_a_description_that_is_not_a_string
@@ -26,6 +26,7 @@ __all__ = [
     "read_node_meta",
     "take_node_meta_held_for_the_kind_decorator",
     "the_conversion_a_node_states",
+    "the_removed_inputs_a_node_states",
 ]
 
 NODE_META_HELD_FOR_THE_KIND_DECORATOR_ATTRIBUTE = "__tatolab_node_meta_held_for_its_kind_decorator__"
@@ -55,6 +56,7 @@ class NodeMeta(TypedDict, total=False):
     category: str
     description: str
     conversion: Literal[True]
+    removed_inputs: "dict[str, str]"
 
 
 def read_node_meta(
@@ -62,6 +64,7 @@ def read_node_meta(
     category: Optional[str],
     description: Optional[str],
     conversion: Optional[Literal[True]] = None,
+    removed_inputs: "Optional[Mapping[str, str]]" = None,
 ) -> NodeMeta:
     """The keys a `@node.meta(...)` was given, each refused unless it is what its key takes."""
     declared: NodeMeta = {}
@@ -79,12 +82,63 @@ def read_node_meta(
                 f"no conversion leaves it out."
             )
         declared["conversion"] = True
+    if removed_inputs is not None:
+        declared["removed_inputs"] = _refuse_removed_inputs_not_each_said_in_words(removed_inputs)
     if not declared:
         raise TypeError(
-            "@node.meta() declares nothing; it takes `category`, `description`, `conversion` "
-            'or several, `@node.meta(category="Effects/Stylize", description="…")`.'
+            "@node.meta() declares nothing; it takes `category`, `description`, `conversion`, "
+            '`removed_inputs` or several, `@node.meta(category="Effects/Stylize", description="…")`.'
         )
     return declared
+
+
+def _refuse_removed_inputs_not_each_said_in_words(removed_inputs: object) -> "dict[str, str]":
+    if (
+        not isinstance(removed_inputs, Mapping)
+        or not removed_inputs
+        or not all(
+            isinstance(name, str) and name.isidentifier() and isinstance(instead, str) and instead.strip()
+            for name, instead in removed_inputs.items()
+        )
+    ):
+        raise TypeError(
+            f"@node.meta takes `removed_inputs` as the name of each input the node had, with what "
+            f"to do instead, got {removed_inputs!r}: "
+            f'`removed_inputs={{"glow": "Add a Glow node after this one."}}`.'
+        )
+    return dict(removed_inputs)
+
+
+def the_removed_inputs_a_node_states(
+    node: str,
+    declared_meta: NodeMeta,
+    *,
+    input_ports: "Sequence[dict[str, Any]]" = (),
+    a_node_function: bool = False,
+) -> "dict[str, str]":
+    """The inputs `declared_meta` states `node` had, each with what to do instead.
+
+    Only a node written as one function (`a_node_function`) states them, since its helper is
+    what reads the values saved under them, and none is the name of an input it still has.
+    """
+    removed_inputs = declared_meta.get("removed_inputs", {})
+    if removed_inputs and not a_node_function:
+        raise NodeDeclarationRefusal(
+            f"`{node}` states `removed_inputs`, which only a node written as one function, "
+            f"`@node(...)` on a `def`, takes. To fix: leave `removed_inputs` out.",
+            finding_code="removed_inputs_on_no_node_function",
+            node=node,
+        )
+    for port in input_ports:
+        if port["name"] in removed_inputs:
+            raise NodeDeclarationRefusal(
+                f"`{node}` states `{port['name']}` in `removed_inputs` and still has an input of "
+                f"that name. To fix: leave `{port['name']}` out of `removed_inputs`.",
+                finding_code="removed_input_still_an_input",
+                node=node,
+                pin=port["name"],
+            )
+    return removed_inputs
 
 
 def _takes_a_wire_or_a_value(port: "dict[str, Any]") -> bool:
