@@ -97,7 +97,7 @@ fn the_comp_asset_placed_by(document: &Value, placing_node: &str) -> String {
 
 /// A sink collapsed into a subgraph is saved as the project's comp `sub` and runs where `sub`
 /// is placed, fed through its port from the same source; a name a comp already holds is
-/// refused; unlocking gives back a copy of the sink linked straight to the source; undoing the
+/// refused, as is one Windows cannot hold; unlocking gives back a copy of the sink linked straight to the source; undoing the
 /// unlock and the collapse gives back the exact earlier document and takes `sub` out, and a redo
 /// saves it again.
 #[tokio::test(flavor = "multi_thread")]
@@ -181,6 +181,15 @@ async fn a_collapsed_selection_is_saved_as_a_comp_running_where_it_is_placed_and
         .await
         .expect_err("a project's name is not taken twice");
     assert!(refused.contains("comps/main.comp.json"), "{refused}");
+    let refused = engine
+        .the_answer_of_the_tool(
+            "collapse_selection_into_subgraph",
+            json!({ "comp": comp_asset, "nodes": [SOURCE_NODE_UUID], "name": "con",
+                    "author": an_agent_named("alice") }),
+        )
+        .await
+        .expect_err("a new comp is not given a name Windows keeps for a device");
+    assert!(refused.contains("comps/con.comp.json"), "{refused}");
 
     engine
         .the_answer_of_the_tool(

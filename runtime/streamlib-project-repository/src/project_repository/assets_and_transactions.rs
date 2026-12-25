@@ -4,6 +4,7 @@
 use super::*;
 use crate::comp_fragment_references::each_view_placed_by_its_folder_placed_by_its_type;
 use crate::project_file::OcioName;
+use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
 
 impl ProjectRepository {
     /// Every asset, ordered by UUID: each sidecar's, and each comp's, read from its graph
@@ -199,7 +200,7 @@ impl ProjectRepository {
         for waiting in std::mem::take(&mut self.asset_files_waiting_for_their_import).into_values()
         {
             if waiting.removed_when_the_import_is_refused && waiting.file.exists() {
-                let _ = std::fs::remove_file(&waiting.file);
+                let _ = remove_a_file_once_no_program_holds_it(&waiting.file);
             }
         }
         applied.map(ProjectActionApplyOutcome::AppliedNow)

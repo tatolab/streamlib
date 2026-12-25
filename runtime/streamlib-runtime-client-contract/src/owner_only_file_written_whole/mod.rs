@@ -4,6 +4,9 @@
 //! A file only its owner reads, replaced whole or not at all: the comp
 //! records.
 
+use crate::moved_or_removed_once_no_program_holds_it::{
+    move_once_no_program_holds_it, remove_a_file_once_no_program_holds_it,
+};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -22,9 +25,9 @@ pub fn write_an_owner_only_file_whole(path: &Path, contents: &[u8]) -> std::io::
             temporary_file.write_all(contents)?;
             temporary_file.sync_all()
         })
-        .and_then(|()| std::fs::rename(&temporary_path, path));
+        .and_then(|()| move_once_no_program_holds_it(&temporary_path, path));
     if let Err(write_failure) = written {
-        let _ = std::fs::remove_file(&temporary_path);
+        let _ = remove_a_file_once_no_program_holds_it(&temporary_path);
         return Err(write_failure);
     }
     if let Some(directory) = path.parent()

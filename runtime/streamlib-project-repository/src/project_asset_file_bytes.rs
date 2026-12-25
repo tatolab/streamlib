@@ -4,6 +4,7 @@
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
 
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -68,7 +69,7 @@ pub(crate) fn copy_the_file_into_the_uploads_hashing_it(
         Ok(recorded) => Ok((copy_path, recorded)),
         Err(refusal) => {
             drop(copy_file);
-            let _ = std::fs::remove_file(&copy_path);
+            let _ = remove_a_file_once_no_program_holds_it(&copy_path);
             Err(refusal)
         }
     }

@@ -17,6 +17,7 @@ mod content_sha256;
 mod core_project_import;
 mod directory_link;
 mod manifest_fields;
+mod name_every_system_holds;
 mod node_ui_manifest;
 #[cfg(feature = "history")]
 mod node_ui_manifest_check;

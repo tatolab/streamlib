@@ -7,6 +7,7 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
 
 use crate::core::compiler::compiler_ops::node_interpreter_spawn_host::{
     HowABoundedChildProcessRunEnded, run_a_child_process_to_its_exit_within,
@@ -260,7 +261,7 @@ pub(super) fn sync_the_venv_with_the_runtime_unit_uv(
             "a file uv syncs the venv from changed while it synced, so the venv is left \
              unstamped and its next load syncs it again"
         );
-        if let Err(not_removed) = std::fs::remove_file(&stamp)
+        if let Err(not_removed) = remove_a_file_once_no_program_holds_it(&stamp)
             && not_removed.kind() != std::io::ErrorKind::NotFound
         {
             tracing::warn!(

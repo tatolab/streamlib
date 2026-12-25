@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use rmcp::RoleClient;
 use rmcp::service::RunningService;
@@ -189,7 +190,7 @@ impl ProjectWithGraphDocuments {
     fn with_no_venv() -> Self {
         let project_directory =
             a_temporary_directory_at_owner_only_mode().expect("a project directory");
-        let resolved_project_directory = std::fs::canonicalize(project_directory.path())
+        let resolved_project_directory = resolve_every_link_in(project_directory.path())
             .expect("the project directory resolves");
         let project = Self {
             _project_directory_removed_on_drop: project_directory,

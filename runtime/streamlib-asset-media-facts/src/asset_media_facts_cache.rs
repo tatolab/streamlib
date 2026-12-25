@@ -6,6 +6,7 @@
 //! their extension chooses, and rebuilt whenever they are missing.
 
 use std::path::{Path, PathBuf};
+use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::move_once_no_program_holds_it;
 
 use serde::{Deserialize, Serialize};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
@@ -230,7 +231,7 @@ fn write_by_rename(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     being_written.push(".being-written");
     let being_written = PathBuf::from(being_written);
     std::fs::write(&being_written, bytes)?;
-    std::fs::rename(&being_written, path)
+    move_once_no_program_holds_it(&being_written, path)
 }
 
 #[cfg(test)]
@@ -360,7 +361,7 @@ mod tests {
             AssetMediaFactsCachedInTheProject::Unreadable { .. }
         ));
         let logo_as_image = project.path().join("logo.png");
-        std::fs::rename(&logo_as_data, &logo_as_image).unwrap();
+        move_once_no_program_holds_it(&logo_as_data, &logo_as_image).unwrap();
         assert_eq!(cache.cached(SHA256_OF_SOMETHING, &logo_as_image), None);
         assert!(matches!(
             cache.read_and_keep(

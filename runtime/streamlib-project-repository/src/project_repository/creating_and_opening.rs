@@ -5,7 +5,11 @@ use super::*;
 use crate::project_views::{
     give_each_own_view_naming_no_uuid_one, place_each_own_view_of_a_copy_by_its_type_in_the_copy,
 };
+use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::{
+    remove_a_file_once_no_program_holds_it, remove_a_folder_once_no_program_holds_it,
+};
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 impl ProjectRepository {
     /// Create a project named `name` in `project_directory`, made when missing, with its first commit.
@@ -26,9 +30,10 @@ impl ProjectRepository {
         let runtime_directory_existed = runtime_directory.exists();
         let created = Self::write_a_new_project(project_directory, name, author);
         if created.is_err() {
-            let _ = std::fs::remove_file(project_directory.join(PROJECT_FILE_NAME));
+            let _ =
+                remove_a_file_once_no_program_holds_it(project_directory.join(PROJECT_FILE_NAME));
             if !runtime_directory_existed {
-                let _ = std::fs::remove_dir_all(&runtime_directory);
+                let _ = remove_a_folder_once_no_program_holds_it(&runtime_directory);
             }
         }
         created
@@ -89,7 +94,7 @@ impl ProjectRepository {
             "import_project",
         );
         if committed.is_err() {
-            let _ = std::fs::remove_dir_all(project_directory);
+            let _ = remove_a_folder_once_no_program_holds_it(project_directory);
         }
         committed
     }
@@ -182,7 +187,7 @@ impl ProjectRepository {
                 into: into.to_path_buf(),
             });
         }
-        let this_project_resolved = std::fs::canonicalize(&self.project_directory)?;
+        let this_project_resolved = resolve_every_link_in(&self.project_directory)?;
         if the_nearest_existing_ancestor_resolved(into)?.starts_with(&this_project_resolved) {
             return Err(ProjectRepositoryRefusal::DuplicateIntoTheProjectItself {
                 into: into.to_path_buf(),
@@ -190,7 +195,7 @@ impl ProjectRepository {
         }
         let duplicated = self.write_the_duplicate_into(into, author);
         if duplicated.is_err() {
-            let _ = std::fs::remove_dir_all(into);
+            let _ = remove_a_folder_once_no_program_holds_it(into);
         }
         duplicated
     }

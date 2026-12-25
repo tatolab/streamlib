@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use streamlib::sdk::execution::keep_this_process_at_its_full_rate_in_the_background;
 use streamlib::sdk::logging::PrettyLogMirrorStandardStream;
@@ -54,7 +55,7 @@ fn offer_the_browser_host_when_the_runtime_unit_carries_it(
         BROWSER_HOST_SHARED_NATIVE_SERVICE_NAME, browser_host_executable_for_the_lend,
     };
     let Some(browser_host_executable) = browser_host_executable_for_the_lend(lend_directory)
-        .and_then(|executable| executable.canonicalize().ok())
+        .and_then(|executable| resolve_every_link_in(executable).ok())
     else {
         tracing::info!(
             "the runtime unit carries no browser host, so no BrowserSource can open a page"

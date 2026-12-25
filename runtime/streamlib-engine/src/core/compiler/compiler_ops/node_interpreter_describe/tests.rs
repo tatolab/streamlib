@@ -563,6 +563,8 @@ fn the_describe_command_carries_the_project_environment_and_no_nodes_variables()
     assert_eq!(
         arguments,
         [
+            "-X",
+            "utf8",
             "/opt/tatolab/lib/tatolab/lend/tatolab/runtime/_node_interpreter_bootstrap.py",
             "--describe",
             GOOD_TYPE,
@@ -625,7 +627,8 @@ fn a_started_describe_receives_its_arguments_working_directory_and_python_path()
     assert_eq!(
         std::fs::read_to_string(project_directory.join("arguments")).unwrap(),
         format!(
-            "/opt/tatolab/lib/tatolab/lend/tatolab/runtime/_node_interpreter_bootstrap.py\n\
+            "-X\nutf8\n\
+                 /opt/tatolab/lib/tatolab/lend/tatolab/runtime/_node_interpreter_bootstrap.py\n\
                  --describe\n{GOOD_TYPE}\n"
         )
     );

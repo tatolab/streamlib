@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
 
 /// A file a transaction writes whole: its bytes, and what it holds on disk now.
 pub(super) struct FileToWrite<'content> {
@@ -80,6 +81,9 @@ impl ProjectRepository {
         self.refuse_a_file_another_action_writes(&self.every_asset()?, &path)?;
         let on_disk = path.on_disk_under(&self.project_directory);
         let replaced_a_file = on_disk.is_file();
+        if !replaced_a_file {
+            path.refuse_a_name_some_system_cannot_hold()?;
+        }
         let bytes_on_disk_now = if replaced_a_file {
             Some(std::fs::read(&on_disk)?)
         } else {
@@ -148,7 +152,7 @@ impl ProjectRepository {
         });
         for staged_copy in staged_copies {
             if staged_copy.exists() {
-                let _ = std::fs::remove_file(&staged_copy);
+                let _ = remove_a_file_once_no_program_holds_it(&staged_copy);
             }
         }
         applied.map(ProjectActionApplyOutcome::AppliedNow)
@@ -368,7 +372,8 @@ impl ProjectRepository {
                     write_file_whole(&on_disk, &bytes)
                 }),
                 ProjectFileOperation::RemoveProjectFile { .. } => {
-                    std::fs::remove_file(&on_disk).map_err(ProjectRepositoryRefusal::from)
+                    remove_a_file_once_no_program_holds_it(&on_disk)
+                        .map_err(ProjectRepositoryRefusal::from)
                 }
             };
             if let Err(refusal) = performed {

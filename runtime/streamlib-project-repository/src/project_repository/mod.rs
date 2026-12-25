@@ -5,6 +5,10 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::{
+    move_once_no_program_holds_it, remove_a_file_once_no_program_holds_it,
+};
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use serde_json::Value;
 use uuid::Uuid;
@@ -38,9 +42,9 @@ use crate::project_history_repository::{
 };
 use crate::project_import_copy::{
     PROJECT_IMPORT_STAGING_DIRECTORY, copy_the_files_a_project_copy_carries,
-    files_an_import_carries, files_edited_since_the_copy, refuse_an_import_folder_name,
-    sha256_of_each_file_under, stage_a_copy_of_the_project_source, the_import_folder_in,
-    the_import_folder_named_after, unpack_a_project_archive_as_a_new_project,
+    files_an_import_carries, files_edited_since_the_copy, refuse_a_new_import_folder_name,
+    refuse_an_import_folder_name, sha256_of_each_file_under, stage_a_copy_of_the_project_source,
+    the_import_folder_in, the_import_folder_named_after, unpack_a_project_archive_as_a_new_project,
     version_of_the_copied_files,
 };
 use crate::project_pyproject_import_sources::{
@@ -170,7 +174,7 @@ fn remove_what_asset_effects_set_aside(performed_effects: Vec<PerformedAssetEffe
         let PerformedAssetEffect::DeleteThatSetItsFileAside { set_aside, .. } = performed else {
             continue;
         };
-        if let Err(not_removed) = std::fs::remove_file(&set_aside) {
+        if let Err(not_removed) = remove_a_file_once_no_program_holds_it(&set_aside) {
             tracing::warn!(
                 set_aside = %set_aside.display(),
                 %not_removed,
@@ -276,7 +280,7 @@ fn the_nearest_existing_ancestor_resolved(
     let mut not_yet_existing = Vec::new();
     let mut ancestor = path;
     loop {
-        match std::fs::canonicalize(ancestor) {
+        match resolve_every_link_in(ancestor) {
             Ok(resolved) => {
                 return Ok(not_yet_existing
                     .into_iter()
@@ -573,11 +577,11 @@ pub(crate) fn write_file_whole(path: &Path, bytes: &[u8]) -> Result<(), ProjectR
     }
     let partial = path.with_extension(format!("partial-{}", Uuid::new_v4()));
     if let Err(not_written) = std::fs::write(&partial, bytes) {
-        let _ = std::fs::remove_file(&partial);
+        let _ = remove_a_file_once_no_program_holds_it(&partial);
         return Err(not_written.into());
     }
-    if let Err(error) = std::fs::rename(&partial, path) {
-        let _ = std::fs::remove_file(&partial);
+    if let Err(error) = move_once_no_program_holds_it(&partial, path) {
+        let _ = remove_a_file_once_no_program_holds_it(&partial);
         return Err(error.into());
     }
     Ok(())
@@ -596,7 +600,7 @@ fn same_file(left: &Path, right: &Path) -> bool {
 
 #[cfg(not(unix))]
 fn same_file(left: &Path, right: &Path) -> bool {
-    match (std::fs::canonicalize(left), std::fs::canonicalize(right)) {
+    match (resolve_every_link_in(left), resolve_every_link_in(right)) {
         (Ok(left), Ok(right)) => left == right,
         _ => false,
     }

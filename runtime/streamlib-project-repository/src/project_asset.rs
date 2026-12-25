@@ -1,6 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+#[cfg(feature = "history")]
+use crate::name_every_system_holds::refuse_unless_every_system_holds;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
@@ -131,6 +133,18 @@ impl ProjectRelativeAssetPath {
             return Err(refuse("it names the project file"));
         }
         Ok(Self(path.to_owned()))
+    }
+
+    /// [`Self::parse`] for a path a project's asset is about to be given, refusing one another
+    /// system could not hold. An asset already at such a path keeps it.
+    #[cfg(feature = "history")]
+    pub fn parse_for_an_asset_put_there(path: &str) -> Result<Self, ProjectRepositoryRefusal> {
+        let parsed = Self::parse(path)?;
+        refuse_unless_every_system_holds(path, |why| ProjectRepositoryRefusal::AssetPathRefused {
+            path: path.to_owned(),
+            why,
+        })?;
+        Ok(parsed)
     }
 
     /// The path as the project spells it.

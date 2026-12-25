@@ -8,6 +8,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::{Path, PathBuf};
+use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::move_once_no_program_holds_it;
 
 use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 use streamlib_runtime_client_contract::runtime_log_file_paths::{
@@ -148,12 +149,16 @@ impl JsonlBatchedWriter {
             let _ = std::fs::remove_file(&replacement_path);
             return Err(clear_failure);
         }
+        // Never waited for: this is the one thread that writes every log, and its next write tries
+        // the rotation again.
         if let Err(rename_failure) = std::fs::rename(&self.active_segment_path, &rotated_path) {
             let _ = std::fs::remove_file(&replacement_path);
             return Err(rename_failure);
         }
-        if let Err(rename_failure) = std::fs::rename(&replacement_path, &self.active_segment_path) {
-            let _ = std::fs::rename(&rotated_path, &self.active_segment_path);
+        if let Err(rename_failure) =
+            move_once_no_program_holds_it(&replacement_path, &self.active_segment_path)
+        {
+            let _ = move_once_no_program_holds_it(&rotated_path, &self.active_segment_path);
             let _ = std::fs::remove_file(&replacement_path);
             return Err(rename_failure);
         }

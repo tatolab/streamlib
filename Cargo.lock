@@ -5912,6 +5912,7 @@ dependencies = [
 name = "streamlib-runtime-client-contract"
 version = "0.68.82"
 dependencies = [
+ "dunce",
  "libc",
  "schemars 1.2.2",
  "serde",

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
 
 impl ProjectRepository {
     /// Write each staged graph document, as its file is to hold it, at the path its comp
@@ -41,8 +42,9 @@ impl ProjectRepository {
         let mut taken_out = Vec::with_capacity(paths.len());
         for path in paths {
             let on_disk = path.on_disk_under(&self.project_directory);
-            let removed = std::fs::read(&on_disk)
-                .and_then(|bytes_before| std::fs::remove_file(&on_disk).map(|()| bytes_before));
+            let removed = std::fs::read(&on_disk).and_then(|bytes_before| {
+                remove_a_file_once_no_program_holds_it(&on_disk).map(|()| bytes_before)
+            });
             match removed {
                 Ok(bytes_before) => taken_out.push((on_disk, Some(bytes_before))),
                 Err(not_removed) => {
@@ -203,7 +205,8 @@ impl ProjectRepository {
         for (on_disk, bytes_before) in written_documents.into_iter().rev() {
             let restored = match bytes_before {
                 Some(bytes) => write_file_whole(&on_disk, &bytes),
-                None => std::fs::remove_file(&on_disk).map_err(ProjectRepositoryRefusal::from),
+                None => remove_a_file_once_no_program_holds_it(&on_disk)
+                    .map_err(ProjectRepositoryRefusal::from),
             };
             if let Err(refusal) = restored {
                 tracing::error!(

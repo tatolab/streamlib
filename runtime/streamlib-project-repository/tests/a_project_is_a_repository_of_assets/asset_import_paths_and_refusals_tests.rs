@@ -542,3 +542,36 @@ fn an_asset_a_graph_document_references_cannot_be_deleted() {
     }
     assert!(repository.asset(image_asset).is_ok());
 }
+
+#[test]
+fn an_asset_or_comp_is_never_put_at_a_name_windows_cannot_hold() {
+    let fixture = ProjectBesideItsImportSources::new();
+    let mut repository =
+        ProjectRepository::create(&fixture.project_directory, "robot-cell", &agent()).unwrap();
+    let image = fixture.import_source("logo.png", b"png");
+    let asset = imported_asset(
+        &repository
+            .apply_asset_changes(&agent(), None, vec![import_from(&image, "images/logo.png")])
+            .unwrap()
+            .into_applied_transaction(),
+    );
+    for change in [
+        import_from(&image, "images/con.png"),
+        ProjectAssetAction::RelocateAsset {
+            asset,
+            to_path: "images/what?.png".to_owned(),
+        },
+        ProjectAssetAction::CreateComp {
+            path: "comps/nul.comp.json".to_owned(),
+            display_name: "Nul".to_owned(),
+        },
+    ] {
+        let refusal = repository
+            .apply_asset_changes(&agent(), None, vec![change])
+            .unwrap_err();
+        assert!(
+            matches!(refusal, ProjectRepositoryRefusal::AssetPathRefused { .. }),
+            "{refusal}"
+        );
+    }
+}

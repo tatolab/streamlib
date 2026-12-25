@@ -1,9 +1,13 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::name_every_system_holds::{refuse_unless_every_system_holds, why_windows_cannot_hold};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::{
+    move_once_no_program_holds_it, remove_a_folder_once_no_program_holds_it,
+};
 
 use serde_json::Value;
 use uuid::Uuid;
@@ -135,7 +139,7 @@ pub(crate) fn stage_a_copy_of_the_project_source(
         })
     });
     if staged.is_err() {
-        let _ = std::fs::remove_dir_all(&staging_directory);
+        let _ = remove_a_folder_once_no_program_holds_it(&staging_directory);
     }
     staged
 }
@@ -186,18 +190,20 @@ pub(crate) fn unpack_a_project_archive_as_a_new_project(
         .and_then(|()| the_project_a_staged_copy_holds(&unpacking_directory, source))
         .and_then(|_| give_the_unpacked_project_a_uuid_of_its_own(&unpacking_directory))
         .and_then(|()| {
-            std::fs::rename(&unpacking_directory, project_directory).map_err(|not_moved| {
-                if std::fs::symlink_metadata(project_directory).is_ok() {
-                    ProjectRepositoryRefusal::ProjectDirectoryAlreadyExists {
-                        project_directory: project_directory.to_path_buf(),
+            move_once_no_program_holds_it(&unpacking_directory, project_directory).map_err(
+                |not_moved| {
+                    if std::fs::symlink_metadata(project_directory).is_ok() {
+                        ProjectRepositoryRefusal::ProjectDirectoryAlreadyExists {
+                            project_directory: project_directory.to_path_buf(),
+                        }
+                    } else {
+                        not_moved.into()
                     }
-                } else {
-                    not_moved.into()
-                }
-            })
+                },
+            )
         });
     if unpacked.is_err() {
-        let _ = std::fs::remove_dir_all(&unpacking_directory);
+        let _ = remove_a_folder_once_no_program_holds_it(&unpacking_directory);
     }
     unpacked
 }
@@ -277,7 +283,8 @@ pub(crate) fn files_edited_since_the_copy(
 }
 
 /// The folder name a copy of the project named `name` takes under `imports/`: its name in
-/// lowercase, each run of characters other than letters, digits, `-` and `_` made one `-`.
+/// lowercase, each run of characters other than letters, digits, `-` and `_` made one `-`, and
+/// `-module` after a name Windows keeps for itself.
 pub(crate) fn the_import_folder_named_after(name: &str) -> String {
     let mut folder = String::new();
     for character in name.trim().chars() {
@@ -290,6 +297,8 @@ pub(crate) fn the_import_folder_named_after(name: &str) -> String {
     let folder = folder.trim_matches('-').to_owned();
     if folder.is_empty() {
         "module".to_owned()
+    } else if why_windows_cannot_hold(&folder).is_some() {
+        format!("{folder}-module")
     } else {
         folder
     }
@@ -319,6 +328,20 @@ pub(crate) fn refuse_an_import_folder_name(folder: &str) -> Result<(), ProjectRe
         return Err(refuse("a project's scan never enters it"));
     }
     Ok(())
+}
+
+/// [`refuse_an_import_folder_name`] for the folder a new import is about to be given, refusing one
+/// another system could not hold. An import already in such a folder keeps it.
+pub(crate) fn refuse_a_new_import_folder_name(
+    folder: &str,
+) -> Result<(), ProjectRepositoryRefusal> {
+    refuse_an_import_folder_name(folder)?;
+    refuse_unless_every_system_holds(folder, |why| {
+        ProjectRepositoryRefusal::ImportFolderRefused {
+            folder: folder.to_owned(),
+            why,
+        }
+    })
 }
 
 /// Where the import in `folder` sits in the project at `project_directory`.

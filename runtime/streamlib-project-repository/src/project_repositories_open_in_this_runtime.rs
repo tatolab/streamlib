@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use parking_lot::Mutex;
 use streamlib_runtime_client_contract::local_api_wire_contract::NodeTypeOfOneProjectSource;
@@ -163,7 +164,7 @@ impl ProjectRepositoriesOpenInThisRuntime {
     ) -> Option<&Path> {
         let core_project_history_directory = self.core_project_history_directory.as_deref()?;
         let core_project_directory = (self.core_project_directory_the_runtime_carries.as_ref()?)()?;
-        let resolved_core_project_directory = std::fs::canonicalize(core_project_directory).ok()?;
+        let resolved_core_project_directory = resolve_every_link_in(core_project_directory).ok()?;
         (resolved_core_project_directory == resolved_project_directory)
             .then_some(core_project_history_directory)
     }
@@ -304,7 +305,7 @@ impl ProjectRepositoriesOpenInThisRuntime {
     /// Close the project at `project_directory` if this runtime holds it open, so the next call
     /// naming the folder opens what is there then.
     pub fn close_the_project_repository_at(&self, project_directory: &Path) {
-        let resolved_project_directory = std::fs::canonicalize(project_directory)
+        let resolved_project_directory = resolve_every_link_in(project_directory)
             .unwrap_or_else(|_| project_directory.to_path_buf());
         let closed = self
             .project_repository_by_resolved_directory
@@ -401,7 +402,7 @@ impl ProjectRepositoriesOpenInThisRuntime {
             ));
         }
         let resolved_project_directory =
-            std::fs::canonicalize(project_directory).map_err(|_| {
+            resolve_every_link_in(project_directory).map_err(|_| {
                 ProjectRepositoryRefusal::NotAProject {
                     project_directory: project_directory.to_path_buf(),
                     project_file_name: PROJECT_FILE_NAME,

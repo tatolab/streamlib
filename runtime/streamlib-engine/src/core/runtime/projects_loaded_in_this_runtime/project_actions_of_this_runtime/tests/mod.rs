@@ -3,6 +3,7 @@
 
 use super::*;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
+use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 /// What [`Runner::remove_one_project`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,7 +136,7 @@ const TEST_PROJECT_NAME: &str = "rig";
 /// A temporary directory spelled as the runtime keys a project, symlinks resolved:
 /// macOS's temporary directory sits under `/var`, a link to `/private/var`.
 fn resolved_temporary_directory(temporary_directory: &tempfile::TempDir) -> PathBuf {
-    std::fs::canonicalize(temporary_directory.path()).expect("a resolvable temporary directory")
+    resolve_every_link_in(temporary_directory.path()).expect("a resolvable temporary directory")
 }
 
 /// A project of its own UUID whose comps are the graph documents under `comps/`, and

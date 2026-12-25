@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::{
+    move_once_no_program_holds_it, remove_a_file_once_no_program_holds_it,
+};
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 impl ProjectRepository {
@@ -60,14 +63,14 @@ impl ProjectRepository {
                         if let Some(parent) = destination.parent() {
                             create_directory_and_its_missing_parents_at_the_process_umask(parent)?;
                         }
-                        std::fs::rename(&waiting.file, &destination)?;
+                        move_once_no_program_holds_it(&waiting.file, &destination)?;
                         Some(waiting.file.clone())
                     }
                     _ => None,
                 };
                 if let Err(refusal) = self.write_sidecar(asset) {
                     if let Some(moved_from) = &moved_from {
-                        let _ = std::fs::rename(&destination, moved_from);
+                        let _ = move_once_no_program_holds_it(&destination, moved_from);
                     }
                     return Err(refusal);
                 }
@@ -95,7 +98,7 @@ impl ProjectRepository {
                         Ok(()),
                         create_directory_and_its_missing_parents_at_the_process_umask,
                     )
-                    .and_then(|()| std::fs::rename(&file, &set_aside));
+                    .and_then(|()| move_once_no_program_holds_it(&file, &set_aside));
                 if let Err(not_set_aside) = set {
                     self.restore_the_sidecar_of(asset);
                     return Err(not_set_aside.into());
@@ -112,16 +115,17 @@ impl ProjectRepository {
                     create_directory_and_its_missing_parents_at_the_process_umask(parent)?;
                 }
                 if from_file.exists() {
-                    std::fs::rename(&from_file, &to_file)?;
+                    move_once_no_program_holds_it(&from_file, &to_file)?;
                 }
                 if is_a_comp_document(from) {
                     return Ok(PerformedAssetEffect::Operation(operation.clone()));
                 }
-                if let Err(error) =
-                    std::fs::rename(self.sidecar_on_disk(from), self.sidecar_on_disk(to))
-                {
+                if let Err(error) = move_once_no_program_holds_it(
+                    self.sidecar_on_disk(from),
+                    self.sidecar_on_disk(to),
+                ) {
                     if to_file.exists() {
-                        let _ = std::fs::rename(&to_file, &from_file);
+                        let _ = move_once_no_program_holds_it(&to_file, &from_file);
                     }
                     return Err(error.into());
                 }
@@ -142,15 +146,26 @@ impl ProjectRepository {
                 to,
             } => {
                 self.swap_in_the_bytes_of_a_replacement(*asset, path, from, to)?;
-                let sidecar_on_disk = self.sidecar_on_disk(path);
-                let mut sidecar: ProjectAssetSidecar =
-                    serde_json::from_slice(&std::fs::read(&sidecar_on_disk)?)?;
-                sidecar.content_sha256 = to.content_sha256.clone();
-                sidecar.content_byte_len = to.content_byte_len;
-                write_file_whole(&sidecar_on_disk, &canonical_project_json_bytes(&sidecar)?)?;
+                if let Err(refusal) = self.record_in_the_sidecar_the_bytes_of(path, to) {
+                    let _ = self.swap_in_the_bytes_of_a_replacement(*asset, path, to, from);
+                    return Err(refusal);
+                }
                 Ok(PerformedAssetEffect::Operation(operation.clone()))
             }
         }
+    }
+
+    fn record_in_the_sidecar_the_bytes_of(
+        &self,
+        path: &ProjectRelativeAssetPath,
+        content: &ProjectAssetContent,
+    ) -> Result<(), ProjectRepositoryRefusal> {
+        let sidecar_on_disk = self.sidecar_on_disk(path);
+        let mut sidecar: ProjectAssetSidecar =
+            serde_json::from_slice(&std::fs::read(&sidecar_on_disk)?)?;
+        sidecar.content_sha256 = content.content_sha256.clone();
+        sidecar.content_byte_len = content.content_byte_len;
+        write_file_whole(&sidecar_on_disk, &canonical_project_json_bytes(&sidecar)?)
     }
 
     /// Put the bytes `to` names at the asset's `path` — the file its replacement waits with, or
@@ -173,16 +188,19 @@ impl ProjectRepository {
             return Ok(());
         }
         let destination = path.on_disk_under(&self.project_directory);
-        if destination.is_file() {
-            let kept_as_the_upload_of_the_earlier_bytes =
-                the_upload_file_of(&self.project_directory, &from.content_sha256);
-            if kept_as_the_upload_of_the_earlier_bytes.exists() {
-                std::fs::remove_file(&destination)?;
-            } else {
-                std::fs::rename(&destination, &kept_as_the_upload_of_the_earlier_bytes)?;
-            }
+        let upload_of_the_earlier_bytes =
+            the_upload_file_of(&self.project_directory, &from.content_sha256);
+        let set_aside = (destination.is_file() && !upload_of_the_earlier_bytes.exists())
+            .then_some(upload_of_the_earlier_bytes);
+        if let Some(set_aside) = &set_aside {
+            move_once_no_program_holds_it(&destination, set_aside)?;
         }
-        std::fs::rename(&replacement, &destination)?;
+        if let Err(not_replaced) = move_once_no_program_holds_it(&replacement, &destination) {
+            if let Some(set_aside) = &set_aside {
+                let _ = move_once_no_program_holds_it(set_aside, &destination);
+            }
+            return Err(not_replaced.into());
+        }
         Ok(())
     }
 
@@ -191,7 +209,7 @@ impl ProjectRepository {
             let undone = match performed {
                 PerformedAssetEffect::ImportThatPlacedItsFile { asset, moved_from } => {
                     self.remove_the_sidecar_of(&asset).and_then(|()| {
-                        Ok(std::fs::rename(
+                        Ok(move_once_no_program_holds_it(
                             asset.path.on_disk_under(&self.project_directory),
                             moved_from,
                         )?)
@@ -205,8 +223,11 @@ impl ProjectRepository {
                 }
                 PerformedAssetEffect::DeleteThatSetItsFileAside { asset, set_aside } => {
                     self.restore_the_sidecar_of(&asset);
-                    std::fs::rename(set_aside, asset.path.on_disk_under(&self.project_directory))
-                        .map_err(ProjectRepositoryRefusal::from)
+                    move_once_no_program_holds_it(
+                        set_aside,
+                        asset.path.on_disk_under(&self.project_directory),
+                    )
+                    .map_err(ProjectRepositoryRefusal::from)
                 }
                 PerformedAssetEffect::Operation(operation) => {
                     self.perform_effect(&operation.inverse()).map(|_| ())
@@ -274,7 +295,9 @@ impl ProjectRepository {
         if asset.kind == ProjectAssetKind::Comp {
             return Ok(());
         }
-        Ok(std::fs::remove_file(self.sidecar_on_disk(&asset.path))?)
+        Ok(remove_a_file_once_no_program_holds_it(
+            self.sidecar_on_disk(&asset.path),
+        )?)
     }
 
     pub(super) fn sidecar_on_disk(&self, path: &ProjectRelativeAssetPath) -> PathBuf {

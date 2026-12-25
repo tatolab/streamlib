@@ -11,6 +11,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 
 use serde::{Deserialize, Serialize};
+use streamlib_runtime_client_contract::moved_or_removed_once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
 use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 use streamlib_runtime_client_contract::owner_only_file_written_whole::write_an_owner_only_file_whole;
 
@@ -655,7 +656,7 @@ impl ProjectRecordsInTheStateDirectory {
         let Some(record_path) = self.record_path_of(project_id) else {
             return Ok(false);
         };
-        match std::fs::remove_file(&record_path) {
+        match remove_a_file_once_no_program_holds_it(&record_path) {
             Ok(()) => {
                 self.sync_the_projects_directory();
                 Ok(true)
