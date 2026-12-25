@@ -6,11 +6,9 @@ use std::path::{Path, PathBuf};
 
 use git2::{FileMode, ObjectType, Oid, Repository, Signature, Sort};
 
+use crate::project_history_directory::PROJECT_HISTORY_DIRECTORY;
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
 use crate::project_transaction::ProjectTransactionAuthor;
-
-/// Where a project's history sits, relative to the project: a bare Git repository the runtime alone writes.
-pub const PROJECT_HISTORY_DIRECTORY: &str = ".tatolab/history.git";
 
 /// The branch every committed transaction lands on.
 pub const PROJECT_HISTORY_BRANCH: &str = "main";
@@ -38,36 +36,6 @@ pub struct ProjectHistoryCommitWritten {
     pub commit: String,
     /// When it was made, in whole seconds since the Unix epoch.
     pub committed_at_unix_seconds: i64,
-}
-
-/// How many characters a project directory's path may have on Windows: libgit2 refuses there a
-/// history whose longest file, a pack being written, passes `MAX_PATH`.
-const LONGEST_PROJECT_DIRECTORY_ON_WINDOWS: usize = {
-    const MAX_PATH: usize = 260;
-    const SHA1_HEX_DIGITS: usize = 40;
-    MAX_PATH
-        - "/".len()
-        - PROJECT_HISTORY_DIRECTORY.len()
-        - "/objects/pack/pack-.pack.lock".len()
-        - SHA1_HEX_DIGITS
-};
-
-/// On Windows, refuse `project_directory` when its path leaves no room for the project's history
-/// inside it.
-pub fn refuse_a_project_directory_with_no_room_for_its_history(
-    project_directory: &Path,
-) -> Result<(), ProjectRepositoryRefusal> {
-    let character_count = project_directory.to_string_lossy().chars().count();
-    if cfg!(windows) && character_count > LONGEST_PROJECT_DIRECTORY_ON_WINDOWS {
-        return Err(
-            ProjectRepositoryRefusal::ProjectDirectoryTooLongForWindows {
-                project_directory: project_directory.to_path_buf(),
-                character_count,
-                longest: LONGEST_PROJECT_DIRECTORY_ON_WINDOWS,
-            },
-        );
-    }
-    Ok(())
 }
 
 /// A project's history, a local Git repository written through libgit2 with one branch and no

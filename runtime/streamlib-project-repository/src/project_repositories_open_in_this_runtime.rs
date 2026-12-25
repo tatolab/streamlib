@@ -494,7 +494,7 @@ mod tests {
         assert!(core_project_history_directory.join("HEAD").is_file());
         assert!(
             other_project_directory
-                .join(crate::project_history_repository::PROJECT_HISTORY_DIRECTORY)
+                .join(crate::project_history_directory::PROJECT_HISTORY_DIRECTORY)
                 .join("HEAD")
                 .is_file()
         );

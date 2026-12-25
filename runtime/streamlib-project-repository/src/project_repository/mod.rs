@@ -36,10 +36,12 @@ use crate::project_file::{
 use crate::project_file_access::{
     ProjectFileListed, ProjectRelativeFilePath, project_files_listed_under_a_checked_folder,
 };
+use crate::project_history_directory::{
+    PROJECT_HISTORY_DIRECTORY, refuse_a_project_directory_with_no_room_for_its_history,
+};
 use crate::project_history_repository::{
-    PROJECT_HISTORY_DIRECTORY, PROJECT_TRANSACTION_COMMIT_TRAILER, ProjectHistoryCommit,
-    ProjectHistoryCommitWritten, ProjectHistoryRepository,
-    refuse_a_project_directory_with_no_room_for_its_history,
+    PROJECT_TRANSACTION_COMMIT_TRAILER, ProjectHistoryCommit, ProjectHistoryCommitWritten,
+    ProjectHistoryRepository,
 };
 use crate::project_import_copy::{
     PROJECT_IMPORT_STAGING_DIRECTORY, copy_the_files_a_project_copy_carries,
