@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::{
-    VulkanSubgroupOperationSupport, VulkanTextureArraySupport, ray_tracing_tier_absent_refusal,
+    VulkanShaderCapabilitySupport, VulkanTextureArraySupport, ray_tracing_tier_absent_refusal,
 };
 
 use super::{HostVulkanDevice, RayTracingPipelineProperties};
@@ -18,8 +18,7 @@ impl HostVulkanDevice {
         self.transfer_queue_family_index
     }
 
-    /// Whether `VK_KHR_external_memory` and `VK_KHR_external_memory_fd` are
-    /// enabled.
+    /// Whether memory crosses to another process or API as an opaque handle.
     pub fn supports_external_memory(&self) -> bool {
         self.supports_external_memory
     }
@@ -116,10 +115,10 @@ impl HostVulkanDevice {
         ))
     }
 
-    /// The subgroup operations and stages this device's driver serves,
+    /// The numbers, subgroup operations and stages this device's driver serves,
     /// checked against each kernel stage before anything is built.
-    pub(crate) fn subgroup_operation_support(&self) -> &VulkanSubgroupOperationSupport {
-        &self.subgroup_operation_support
+    pub(crate) fn shader_capability_support(&self) -> &VulkanShaderCapabilitySupport {
+        &self.shader_capability_support
     }
 
     /// What this device serves of arrays of sampled textures, checked against

@@ -74,10 +74,10 @@ fn two_subprocesses_concurrently_read_same_surface() {
             .export_dma_buf_fd()
             .expect("export DMA-BUF");
         let produce_done_fd = Arc::clone(&surface.produce_done)
-            .export_opaque_fd()
+            .export_opaque_handle()
             .expect("export produce_done_fd");
         let consume_done_fd = Arc::clone(&surface.consume_done)
-            .export_opaque_fd()
+            .export_opaque_handle()
             .expect("export consume_done_fd");
         let req = common::helper_descriptor("wait-only", &surface, 1, None);
         common::send_helper_request(sock, &req, &[dma_buf_fd], produce_done_fd, consume_done_fd)

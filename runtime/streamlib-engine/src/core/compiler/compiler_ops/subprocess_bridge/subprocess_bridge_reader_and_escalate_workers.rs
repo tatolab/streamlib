@@ -4,7 +4,6 @@
 //! The bridge's reader thread and the escalate workers it feeds.
 
 use std::io::{BufReader, BufWriter, Read};
-use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::thread::{self, JoinHandle};
@@ -26,7 +25,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use super::contents_edits_awaiting_their_answer::ContentsEditAnswerNoted;
 use super::{
     ESCALATE_OP_DECLARING_A_FRAME_PROGRAM, ESCALATE_REQUESTS_QUEUED_PER_HELPER,
-    EscalateRequestDispatch, IncomingSubprocessFrame,
+    EscalateRequestDispatch, HelperProcessStream, IncomingSubprocessFrame,
     ParentSideOfOneSubprocessBridgeSharedByItsThreads, classify_an_incoming_subprocess_frame,
     read_frame_and_its_bytes, write_frame,
 };
@@ -42,13 +41,13 @@ pub(super) struct SubprocessBridgeThreads {
 /// One of the subprocess's sockets as its reader reads it, adding each byte
 /// read to what the engine read from the subprocess.
 struct SocketReadCountingEachByte {
-    socket: UnixStream,
+    socket: HelperProcessStream,
     bytes_read: Arc<BytesReadFromAHelperProcess>,
 }
 
 impl SocketReadCountingEachByte {
     /// `socket`, each byte read from it added to `bytes_read`.
-    fn over(socket: UnixStream, bytes_read: Arc<BytesReadFromAHelperProcess>) -> Self {
+    fn over(socket: HelperProcessStream, bytes_read: Arc<BytesReadFromAHelperProcess>) -> Self {
         Self { socket, bytes_read }
     }
 }
@@ -75,7 +74,7 @@ struct QueueToOneWorker {
 /// The reader owns the only sender of each worker's queue, so each worker
 /// leaves once the reader has and every request queued for it is taken off.
 pub(super) fn spawn_the_reader_and_its_two_escalate_workers(
-    socket: UnixStream,
+    socket: HelperProcessStream,
     parent_side: Arc<ParentSideOfOneSubprocessBridgeSharedByItsThreads>,
     escalate_request_dispatch: EscalateRequestDispatch,
     lifecycle_tx: mpsc::Sender<serde_json::Value>,
@@ -423,7 +422,7 @@ fn release_the_kernel_an_unanswered_build_registered(
 
 /// Start the worker that answers the helper's native code over its own socket.
 pub(super) fn spawn_the_native_escalate_worker(
-    native_escalate_project: UnixStream,
+    native_escalate_project: HelperProcessStream,
     parent_side: Arc<ParentSideOfOneSubprocessBridgeSharedByItsThreads>,
     escalate_request_dispatch: EscalateRequestDispatch,
 ) -> Result<JoinHandle<()>> {
@@ -449,7 +448,7 @@ pub(super) fn spawn_the_native_escalate_worker(
 /// the node's ticks the escalate worker keeps; anything else is refused with
 /// an answer, so a native caller never waits on one that cannot come.
 fn native_escalate_worker_loop(
-    native_escalate_project: UnixStream,
+    native_escalate_project: HelperProcessStream,
     parent_side: &ParentSideOfOneSubprocessBridgeSharedByItsThreads,
     escalate_request_dispatch: &EscalateRequestDispatch,
 ) {

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
 import numpy
@@ -47,6 +47,7 @@ from .scene_render_glass import (
     showing_what_is_behind_it,
 )
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
+from .scene_render_own_shadows import OwnShadowsOfMaterials
 from .scene_render_shaders import AMBIENT_OCCLUSION_BINDING_NUMBER, SCENE_RENDER_SHARED_SLANG
 from .scene_render_targets import COLOR_BLEND
 
@@ -83,12 +84,14 @@ class PreviewSurfaces:
         generating: ThreadPoolExecutor,
         warn_once: "Callable[[str], None]",
         most_images: int,
+        own_shadows: OwnShadowsOfMaterials,
     ) -> None:
         self._kernel_arguments = kernel_arguments
         self._bindings = bindings
         self._generating = generating
         self._warn_once = warn_once
         self._most_images = most_images
+        self._own_shadows = own_shadows
         self._generated: "dict[Any, Future[tuple[GeneratedMaterialShader, float]]]" = {}
         self._requests: "dict[Any, Any]" = {}
         self._asked_at: "dict[Any, float]" = {}
@@ -182,8 +185,8 @@ class PreviewSurfaces:
         see_through: "list[FramePass]" = []
         copied_before = copies_before([_draws_glass(draw.kind) for draw in self._draws])
         for draw, copied in zip(self._draws, copied_before):
-            kernel = self._requests[draw.kind].kernel()
             shader = self._generated[draw.kind].result()[0]
+            kernel = self._kernel_drawn_with(gpu, draw.kind, shader)
             index_count = sum(count for _, count in draw.corners)
             # Each draw's values are packed once a drawing, and the eye's position written into
             # them again only when it moved.
@@ -333,10 +336,7 @@ class PreviewSurfaces:
             shape, see_through = kind
             self._asked_at[kind] = time.perf_counter()
             self._requests[kind] = gpu.request_graphics_kernel(
-                color_attachment_formats=[HDR_COLOR_FORMAT],
-                fragment_source=fragment,
-                label=f"materialx preview surface{' see-through' if see_through else ''}",
-                **({**self._kernel_arguments, "color_blend": COLOR_BLEND} if see_through else self._kernel_arguments),
+                fragment_source=fragment, **self._arguments_of_the_kernel(kind)
             )
             log.info(
                 f"Scene Render generated the MaterialX shader of a Preview Surface reading "
@@ -363,6 +363,30 @@ class PreviewSurfaces:
         except RuntimeError as failure:
             self._fail(kind, failure)
             return False
+
+    def _arguments_of_the_kernel(self, kind: Any) -> "dict[str, Any]":
+        """What the kernel of `kind` is built with beside its fragment stage."""
+        see_through = kind[1]
+        return {
+            "color_attachment_formats": [HDR_COLOR_FORMAT],
+            "label": f"materialx preview surface{' see-through' if see_through else ''}",
+            **self._kernel_arguments,
+            **({"color_blend": COLOR_BLEND} if see_through else {}),
+        }
+
+    def _kernel_drawn_with(self, gpu: Any, kind: Any, shader: GeneratedMaterialShader) -> Any:
+        """The kernel of `kind`, whose own is ready, with the project's own shadows once that
+        one is."""
+        arguments = self._arguments_of_the_kernel(kind)
+        return self._own_shadows.kernel(
+            gpu,
+            kind,
+            self._requests[kind].kernel(),
+            lambda shadow_read: preview_surface_fragment(
+                shader, replace(self._bindings, shadow_read=shadow_read), _draws_glass(kind)
+            ),
+            {**arguments, "label": f"{arguments['label']} with the project's shadows"},
+        )
 
     def _fail(self, kind: Any, failure: object) -> None:
         self._failed.add(kind)

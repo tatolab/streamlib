@@ -89,14 +89,20 @@ impl NodeInterpreterSpawnHost {
             let bridge = self.bridge.as_ref();
             let shutdown_commands_sent = &self.shutdown_commands_sent;
             let node_display_name = &self.node_display_name;
-            HelperProcessShutdownLadder::taking_over(
+            let ladder = HelperProcessShutdownLadder::taking_over(
                 self.node_display_name.clone(),
                 child,
                 self.the_project_this_helper_belongs_to
                     .shutdown_escalation
                     .clone(),
-            )
-            .walk_every_rung(|command, slice| match bridge {
+            );
+            let ladder = match bridge {
+                // No process can send another a Ctrl-C it would take on Windows.
+                Some(bridge) if cfg!(windows) => ladder
+                    .interrupting_its_callback_by(|| bridge.ask_the_helper_to_interrupt_itself()),
+                _ => ladder,
+            };
+            ladder.walk_every_rung(|command, slice| match bridge {
                 Some(bridge) => await_the_reply_to(
                     node_display_name,
                     bridge,

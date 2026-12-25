@@ -88,6 +88,9 @@ pub const ENCODED_VIDEO_PORT: &str = "encoded_video";
 
 /// How long one wait for a message lasts before the stop flag is read again.
 const INPUT_PORT_WAIT: Duration = Duration::from_millis(100);
+/// How long one wait for a frame lasts while an encoder has frames on the GPU, so each is
+/// published soon after its encode finishes.
+const INPUT_PORT_WAIT_WHILE_FRAMES_ARE_ON_THE_GPU: Duration = Duration::from_millis(2);
 /// How long a coding thread leaves its input unread for the node's first build to ask for a
 /// session; a first build that raises asks for none, and the input is drained after this.
 const FIRST_BUILD_WAIT: Duration = Duration::from_secs(5);
@@ -436,6 +439,10 @@ impl VideoEncoderOnThisPlatform {
     ) -> Result<(), VideoFrameNotEncoded> {
         match *self {}
     }
+
+    fn has_frames_on_the_gpu(&self) -> bool {
+        match *self {}
+    }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -500,7 +507,15 @@ fn encode_until_stopped(
         if !sessions.a_session_was_asked_for() && started.elapsed() < FIRST_BUILD_WAIT {
             continue;
         }
-        match module_host.wait_for_any_input_port(INPUT_PORT_WAIT) {
+        let input_port_wait = if sessions
+            .the_session_coding_mut()
+            .is_some_and(|coding| coding.has_frames_on_the_gpu())
+        {
+            INPUT_PORT_WAIT_WHILE_FRAMES_ARE_ON_THE_GPU
+        } else {
+            INPUT_PORT_WAIT
+        };
+        match module_host.wait_for_any_input_port(input_port_wait) {
             Ok(true) => {}
             // No frame came, so what the GPU has finished is published now
             // rather than with the next frame's answer.

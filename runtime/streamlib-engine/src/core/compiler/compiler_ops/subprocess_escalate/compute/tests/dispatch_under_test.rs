@@ -8,7 +8,7 @@
 use super::super::super::FrameProgramEpochsOfOneNode;
 use super::super::super::handle_lifecycle::EscalateHandleRegistry;
 use super::super::super::pass_lists::handle_declare_frame_program;
-use super::super::linux_and_macos::SuppliedComputeBinding;
+use super::super::compute_kernel_ops::SuppliedComputeBinding;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateComputeBindingKind, EscalateRequestDeclareFrameProgram, EscalateRequestDispatchPass,

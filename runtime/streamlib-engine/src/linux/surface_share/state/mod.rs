@@ -74,8 +74,8 @@ pub struct SurfaceMetadata {
     /// edge — signaled by the producer process when GPU writes complete,
     /// waited on by the consumer before reading. The host always owns the
     /// underlying `HostVulkanTimelineSemaphore`; consumers import the FD
-    /// via `ConsumerVulkanTimelineSemaphore::from_imported_opaque_fd` (in
-    /// subprocess adapters) or `HostVulkanTimelineSemaphore::from_imported_opaque_fd`
+    /// via `ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle` (in
+    /// subprocess adapters) or `HostVulkanTimelineSemaphore::from_imported_opaque_handle`
     /// (host adapters consuming a peer surface). `None` for surfaces that
     /// don't need explicit Vulkan sync (the OpenGL adapter path, legacy
     /// `VkBuffer` pixel buffers without dual-timeline coordination).
@@ -133,7 +133,7 @@ pub struct SurfaceMetadata {
     pub vk_image_tiling: i32,
     /// `VkImageUsageFlags` (raw `u32` bitfield). Defaults to
     /// `TRANSFER_SRC | TRANSFER_DST | SAMPLED | STORAGE = 0x0F` when
-    /// absent — the usage [`crate::vulkan::rhi::HostVulkanTexture::new_opaque_fd_export`]
+    /// absent — the usage [`crate::vulkan::rhi::HostVulkanTexture::new_exported_as_an_opaque_handle`]
     /// gives a CUDA-mappable texture that asks for nothing beyond it.
     pub vk_image_usage: u32,
     /// Host-side `VkMemoryRequirements::size` (i.e. `vmaGetAllocationInfo().size`)
@@ -310,7 +310,7 @@ pub struct SurfacePlaneCheckout {
     /// Wire-level discriminator for [`Self::dma_buf_fds`] — see
     /// [`SurfaceMetadata::handle_type`]. Consumer-side import dispatches
     /// on this value: `"dma_buf"` → `from_dma_buf_fds`, `"opaque_fd"` →
-    /// `from_opaque_fd`.
+    /// `from_opaque_handle`.
     pub handle_type: String,
     /// Optional OPAQUE_FD for the producer-side `produce_done` timeline
     /// semaphore — see [`SurfaceMetadata::produce_done_fd`]. `None` for
@@ -375,7 +375,7 @@ pub struct SurfaceRegistration<'a> {
     /// [`SurfaceMetadata::drm_format_modifier`].
     pub drm_format_modifier: u64,
     /// Optional OPAQUE_FD timeline-semaphore handle for the producer-side
-    /// `produce_done` edge (`HostVulkanTimelineSemaphore::export_opaque_fd`).
+    /// `produce_done` edge (`HostVulkanTimelineSemaphore::export_opaque_handle`).
     /// The table takes ownership on success and closes it on
     /// `release_surface`. `None` for adapters that don't need explicit
     /// Vulkan sync. See [`SurfaceMetadata::produce_done_fd`] for the

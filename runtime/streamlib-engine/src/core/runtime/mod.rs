@@ -114,10 +114,9 @@ pub(crate) use node_interpreters::helper_process_group_registry::{
 pub use node_interpreters::open_descriptor_soft_limit::{
     OpenDescriptorSoftLimitRaise, raise_the_open_descriptor_soft_limit_to_its_ceiling,
 };
-pub(crate) use node_interpreters::open_descriptor_soft_limit::{
-    start_the_interpreter_at_the_open_descriptor_soft_limit_the_runtime_started_with,
-    the_open_descriptor_limit,
-};
+pub(crate) use node_interpreters::open_descriptor_soft_limit::start_the_interpreter_at_the_open_descriptor_soft_limit_the_runtime_started_with;
+#[cfg(unix)]
+pub(crate) use node_interpreters::open_descriptor_soft_limit::the_open_descriptor_limit;
 pub use operations::{
     ANodeNotBuilt, ANodeTypesPort, BoxFuture, GraphEditBatch, GraphEditBatchRefused,
     HowFarARefusedBatchWasTakenBack, NodeInTheGraph, PortOfANodeOfAType, RuntimeOperations,

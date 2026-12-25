@@ -731,12 +731,7 @@ impl SimpleEncoder {
                 bitstream_buffer.size()
             )));
         }
-        tracing::debug!(
-            submission = encode.submission.number,
-            offset,
-            size,
-            "Encode feedback"
-        );
+        let read_back_started = Instant::now();
         let mut data = Vec::with_capacity(size + self.cached_header.len());
         if prepends_the_header {
             data.extend_from_slice(&self.cached_header);
@@ -755,6 +750,13 @@ impl SimpleEncoder {
                 );
             }
         }
+        tracing::debug!(
+            submission = encode.submission.number,
+            offset,
+            size,
+            read_back_ms = read_back_started.elapsed().as_secs_f64() * 1000.0,
+            "Encode feedback"
+        );
         Ok(EncodePacket {
             data,
             frame_type: encode.frame_type,

@@ -306,3 +306,43 @@ fn a_comp_asset_and_an_asset_the_project_does_not_hold_are_never_replaced() {
         }
     }
 }
+
+#[test]
+fn a_replacement_whose_sidecar_cannot_be_written_keeps_the_original_bytes() {
+    let mut project = AProjectHoldingOneClip::new();
+    let clip_file = project.project_directory.join("media/intro.mp4");
+    let sidecar = project.project_directory.join("media/intro.mp4.asset.json");
+    std::fs::remove_file(&sidecar).unwrap();
+    create_directory_and_its_missing_parents_at_the_process_umask(sidecar.join("in-the-way"))
+        .unwrap();
+    let take_two = project.a_file_on_this_machine("take-two.mp4", b"take two");
+
+    project
+        .replace_the_clip_with(ProjectAssetImportSource::FileOnThisMachine(take_two))
+        .unwrap_err();
+    assert_eq!(std::fs::read(&clip_file).unwrap(), b"take one");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_asset_already_at_a_name_windows_cannot_hold_is_replaced_and_undone() {
+    let mut project = AProjectHoldingOneClip::new();
+    let media = project.project_directory.join("media");
+    let clip_file = media.join("aux.mp4");
+    std::fs::rename(media.join("intro.mp4"), &clip_file).unwrap();
+    std::fs::rename(
+        media.join("intro.mp4.asset.json"),
+        media.join("aux.mp4.asset.json"),
+    )
+    .unwrap();
+    project.repository = ProjectRepository::open(&project.project_directory).unwrap();
+    let take_two = project.a_file_on_this_machine("take-two.mp4", b"take two");
+
+    project
+        .replace_the_clip_with(ProjectAssetImportSource::FileOnThisMachine(take_two))
+        .unwrap();
+    assert_eq!(std::fs::read(&clip_file).unwrap(), b"take two");
+
+    project.undo();
+    assert_eq!(std::fs::read(&clip_file).unwrap(), b"take one");
+}

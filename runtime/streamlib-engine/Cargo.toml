@@ -116,7 +116,10 @@ toml.workspace = true
 schemars = { version = "1.2", features = ["uuid1"] }  # JSON Schema generation from Rust types
 jsonschema = { version = "0.60", default-features = false }
 
-
+# The one RHI.
+vulkanalia = { workspace = true }
+vulkanalia-vma = { workspace = true }
+rspirv-reflect = { workspace = true }
 
 # Platform-specific: macOS/iOS
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
@@ -140,29 +143,36 @@ objc2-audio-toolbox = { workspace = true, features = ["std", "AUComponent", "Aud
 objc2-system-extensions = { workspace = true, features = ["std", "dispatch2"] }
 objc2-core-text.workspace = true
 objc2-core-graphics.workspace = true
-libc.workspace = true
 
 # Apple-specific crates
 dispatch2 = "0.3"  # GCD dispatch queues
 mach2 = "0.7"  # Mach kernel API: thread priorities, timing, and the surface-share channel
 
-# The one RHI and everything that compiles with it. Not workspace-wide: a
-# workspace-wide entry would make a Windows or wasm target build a GPU stack
-# and a C++ toolchain neither has a consumer for.
-[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-vulkanalia = { workspace = true }
-vulkanalia-vma = { workspace = true }
-rspirv-reflect = { workspace = true }
-# Consumer-side carve-out — defines the trait machinery
-# (VulkanRhiDevice, DevicePrivilege, *Like, ConsumerMarker), the
-# Consumer* RHI types, and the format/error primitives shared with the
-# host side. streamlib re-exports for in-tree consumers; subprocess
-# cdylibs depend on it directly so the FullAccess capability boundary
-# is enforced by the type system.
-streamlib-consumer-rhi = { path = "../streamlib-consumer-rhi", version = "0.68.82" }
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# Reads an iceoryx2 listener's socket, which `iceoryx2` itself names by an index.
+iceoryx2-pal-posix = "0.10.0"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Media",
+    "Win32_Networking_WinSock",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_Kernel",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Performance",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-libc.workspace = true
 # rtkit (RealtimeKit) D-Bus client for unprivileged SCHED_FIFO / nice
 # priority elevation on Linux. PipeWire / PulseAudio / JACK use the
 # same path. Without it, `pthread_setschedparam(SCHED_FIFO|RR, ...)`

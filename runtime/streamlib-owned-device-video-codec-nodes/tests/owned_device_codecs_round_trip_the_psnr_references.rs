@@ -22,7 +22,6 @@ mod codec_round_trip_scoring;
 mod rig_only_capability_skip;
 
 use std::collections::HashSet;
-use std::os::fd::{FromRawFd as _, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, OnceLock};
 
@@ -201,19 +200,17 @@ fn reference_imported_onto_the_owned_device(
 ) -> ReferenceInAPixelBuffer {
     let gpu = gpu_context();
     let exported_by_the_runtime = gpu
-        .create_opaque_fd_export_buffer(reference.rgba.len() as u64, false)
+        .create_opaque_handle_export_buffer(reference.rgba.len() as u64, false)
         .expect("an exportable host-visible buffer on the runtime's device");
     exported_by_the_runtime
         .write_from(&reference.rgba)
         .expect("the reference written into the runtime's buffer");
-    let (raw_fd, byte_size, _) = gpu
-        .export_storage_buffer_opaque_fd(&exported_by_the_runtime)
-        .expect("an opaque fd of the runtime's buffer");
-    // SAFETY: a fresh fd the export handed over, owned by nothing else.
-    let opaque_fd = unsafe { OwnedFd::from_raw_fd(raw_fd) };
-    let pixel_buffer = ConsumerVulkanBuffer::from_opaque_fd(
+    let (opaque_handle, byte_size, _) = gpu
+        .export_storage_buffer_opaque_handle(&exported_by_the_runtime)
+        .expect("an opaque handle to the runtime's buffer");
+    let pixel_buffer = ConsumerVulkanBuffer::from_opaque_handle(
         owned_device.consumer_vulkan_device(),
-        opaque_fd,
+        opaque_handle,
         byte_size,
     )
     .expect("the runtime's memory imports onto the owned device");

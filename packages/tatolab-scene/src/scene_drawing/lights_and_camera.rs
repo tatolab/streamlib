@@ -7,7 +7,7 @@ use openusd::{gf, usd};
 
 use super::{
     DecodedTextures, DrawnCamera, DrawnLight, DrawnLightKind, DrawnTexture, UnreadableTexture,
-    UpAxis, bool_of, number_of, up_axis_of, world_transform,
+    UpAxis, bool_of, number_of, switch_of, up_axis_of, world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -95,6 +95,11 @@ pub fn drawn_light(
         cone_softness: number(prim, "inputs:shaping:cone:softness")
             .unwrap_or(0.0)
             .clamp(0.0, 1.0),
+        casts_shadow: switch_of(&prim.attribute("inputs:shadow:enable")).unwrap_or(true),
+        shadow_softness: number(prim, "inputs:shadow:softness")
+            .filter(|softness| softness.is_finite())
+            .unwrap_or(1.0)
+            .max(0.0),
         texture: None,
     }))
 }

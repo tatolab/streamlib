@@ -5,7 +5,7 @@
 //! image-flavored registration path (`register_host_image_surface` +
 //! `CudaTextureView` / `CudaSurfaceView` + `acquire_texture` /
 //! `acquire_surface`) end-to-end through the host RHI's
-//! `HostVulkanTexture::new_opaque_fd_export` primitive.
+//! `HostVulkanTexture::new_exported_as_an_opaque_handle` primitive.
 //!
 //! The cdylib's CUDA-side mapping (`cudaImportExternalMemory` →
 //! `cudaExternalMemoryGetMappedMipmappedArray` →
@@ -20,7 +20,7 @@
 //! - `target_os = "linux"` — OPAQUE_FD `VkImage` is Linux-only by
 //!   construction.
 //! - Skips when Vulkan is unavailable OR when
-//!   `HostVulkanDevice::opaque_fd_image_pool()` returns `None` (NVIDIA
+//!   `HostVulkanDevice::opaque_handle_image_pool()` returns `None` (NVIDIA
 //!   driver without external-memory; CI Mesa hosts).
 
 #![cfg(target_os = "linux")]
@@ -58,7 +58,7 @@ fn try_init_gpu() -> Option<Arc<GpuContext>> {
 fn host_device_or_skip(test_name: &str) -> Option<Arc<HostVulkanDevice>> {
     let gpu = try_init_gpu()?;
     let host_device = Arc::clone(gpu.device().vulkan_device());
-    if host_device.opaque_fd_image_pool().is_none() {
+    if host_device.opaque_handle_image_pool().is_none() {
         println!("{test_name}: skipping — OPAQUE_FD image pool unavailable on this driver");
         return None;
     }
@@ -70,9 +70,11 @@ fn make_image(
     format: RhiTextureFormat,
 ) -> Result<Arc<HostVulkanTexture>, String> {
     let desc = TextureDescriptor::new(W, H, format);
-    HostVulkanTexture::new_opaque_fd_export(host_device, &desc)
+    HostVulkanTexture::new_exported_as_an_opaque_handle(host_device, &desc)
         .map(Arc::new)
-        .map_err(|e| format!("HostVulkanTexture::new_opaque_fd_export({format:?}): {e}"))
+        .map_err(|e| {
+            format!("HostVulkanTexture::new_exported_as_an_opaque_handle({format:?}): {e}")
+        })
 }
 
 fn make_timeline(
@@ -84,9 +86,9 @@ fn make_timeline(
 }
 
 fn make_buffer(host_device: &Arc<HostVulkanDevice>) -> Result<Arc<HostVulkanBuffer>, String> {
-    HostVulkanBuffer::new_opaque_fd_export(host_device, (W as u64) * (H as u64) * 4)
+    HostVulkanBuffer::new_exported_as_an_opaque_handle(host_device, (W as u64) * (H as u64) * 4)
         .map(Arc::new)
-        .map_err(|e| format!("HostVulkanBuffer::new_opaque_fd_export: {e}"))
+        .map_err(|e| format!("HostVulkanBuffer::new_exported_as_an_opaque_handle: {e}"))
 }
 
 fn make_surface(id: SurfaceId) -> StreamlibSurface {

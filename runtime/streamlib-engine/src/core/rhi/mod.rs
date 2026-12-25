@@ -32,14 +32,12 @@ mod sampler_descriptor;
 mod shader_specialization_constants;
 #[cfg(test)]
 mod shader_specialization_constants_tests;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod slang_shader_source_compiler;
 #[cfg(test)]
 pub(crate) mod spirv_module_rewriting_for_tests;
 mod spirv_set_0_variables;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod storage_buffers_no_shader_writes;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 mod storage_buffers_no_shader_writes_tests;
 mod tensor_storage_buffer_layout;
 pub(crate) mod texture;
@@ -47,7 +45,6 @@ mod texture_readback;
 mod tone_mapper;
 pub(crate) mod uniform_block_sizes;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use crate::vulkan::rhi::{
     TEXTURE_FORMATS_THE_IMAGE_TO_IMAGE_KERNEL_SAMPLES_AS_STORED,
     texture_format_the_image_to_image_kernel_samples, the_image_to_image_kernel_samples_as_stored,
@@ -60,7 +57,6 @@ pub use color_converter::{
 };
 pub use command_buffer::CommandBuffer;
 pub use command_queue::RhiCommandQueue;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use compute_kernel::reconcile_compute_binding_declarations;
 pub use compute_kernel::{
     ComputeBindingDeclaration, ComputeBindingKind, ComputeBindingSpec, ComputeKernelDescriptor,
@@ -69,7 +65,6 @@ pub use compute_kernel::{
 pub use device::GpuDevice;
 pub(crate) use device::GpuQueueSubmissionsSnapshot;
 pub use external_handle::{RhiExternalHandle, RhiPixelBufferExport, RhiPixelBufferImport};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use graphics_kernel::reconcile_graphics_binding_declarations;
 pub use graphics_kernel::{
     AttachmentFormats, BlendFactor, BlendOp, ColorBlendAttachment, ColorBlendState, ColorWriteMask,
@@ -81,14 +76,11 @@ pub use graphics_kernel::{
     VertexInputAttribute, VertexInputBinding, VertexInputRate, VertexInputState, Viewport,
     derive_bindings_from_spirv_multistage,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use host_timeline_semaphore::HostTimelineSemaphore;
 pub(crate) use kernel_binding_names::reflect_spirv_without_what_rspirv_refuses;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use kernel_binding_names::{
     KernelShaderStageMask, quote_declared_shader_binding_names, quote_shader_stage_names,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use kernel_binding_names::{
     refuse_a_binding_the_shader_left_unnamed, refuse_a_descriptor_set_other_than_set_0,
     refuse_one_binding_name_that_identifies_two_slots,
@@ -102,9 +94,7 @@ pub use pixel_buffer_pool::{
     split_pool_slot_and_frame_generation,
 };
 pub use pixel_planes_within_one_allocation::PixelPlanesWithinOneAllocation;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use ray_tracing_kernel::ray_tracing_spirv_type_to_kind;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use ray_tracing_kernel::reconcile_ray_tracing_binding_declarations;
 pub use ray_tracing_kernel::{
     RayTracingBindingDeclaration, RayTracingBindingKind, RayTracingBindingSpec,
@@ -125,16 +115,12 @@ pub(crate) use shader_specialization_constants::{
     ShaderSpecializationData, refuse_an_array_sized_by_a_specialization_constant,
     refuse_specialization_constants_the_shader_does_not_take,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use slang_shader_source_compiler::{
     DEFAULT_SHADER_ENTRY_POINT, ShaderCompilationBackend, ShaderCompilationTargetStage,
     SlangShaderSourceCompiler,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use storage_buffers_no_shader_writes::storage_buffers_declared_never_written_in_set_0;
 pub use tensor_storage_buffer_layout::{TensorElementType, TensorStorageBufferLayout};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use tone_mapper::ToneMapperFinalTextureLayouts;
 pub use tone_mapper::{
     RhiToneMapper, TONE_MAPPER_PUSH_CONSTANT_SIZE, ToneCurveId, ToneMapperPushConstants,

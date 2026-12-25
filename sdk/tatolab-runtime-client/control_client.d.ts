@@ -268,7 +268,7 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   read_project_file(params: ControlOperations["read_project_file"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_project_file"]["result"]>;
   /**
-   * Create a node file in a project from the template, as one transaction.
+   * Create a node file in a project from a template, as one transaction.
    */
   create_node_file(params: ControlOperations["create_node_file"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["create_node_file"]["result"]>;
   /**

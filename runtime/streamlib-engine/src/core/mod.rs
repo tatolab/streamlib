@@ -44,6 +44,7 @@ pub mod shared_native_services;
 pub mod stable_short_id;
 pub mod supervised_child_process;
 pub mod texture;
+#[cfg(unix)]
 pub mod unix_socket_path_cleared_for_bind;
 pub mod utils;
 
@@ -83,7 +84,6 @@ pub use context::{
     project_time_ns_at_a_pace_time_on_a_published_clock, project_time_ns_on_a_published_clock,
     step_open_to_depth_on_a_published_clock, texture_pool,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use context::{
     BatchedComputeKernelDispatch, BatchedComputeKernelDispatchBinding, GpuCapabilitiesSnapshot,
     GpuPoolClaimTableSharedRows, RayTracingKernelHeldForOneTrace,

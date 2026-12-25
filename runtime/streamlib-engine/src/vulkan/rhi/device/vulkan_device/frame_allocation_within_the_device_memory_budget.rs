@@ -11,7 +11,7 @@ use crate::vulkan::rhi::memory_and_buffers::vulkan_frame_allocation_device_memor
     DeviceMemoryBudgetAdmission, FrameDeviceMemoryRequest,
 };
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use super::export_memory_pools::refuse_an_image_the_export_pools_memory_type_cannot_bind;
 use super::{
     HostVulkanDevice, VmaFrameAllocationSource, frame_device_memory_request_on_a_vulkan_memory_type,
@@ -58,7 +58,7 @@ impl HostVulkanDevice {
         // the allocator's types, and the create info and options are the
         // caller's, valid on this device.
         match allocation_source {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             VmaFrameAllocationSource::ExportPool(export_pool) => {
                 let memory_requirements =
                     self.memory_requirements_of_an_image_create_info(image_create_info)?;
@@ -148,7 +148,7 @@ impl HostVulkanDevice {
         // the allocator's types, and the create info and options are the
         // caller's, valid on this device.
         match allocation_source {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             VmaFrameAllocationSource::ExportPool(export_pool) => self
                 .allocate_as_the_device_memory_budget_admits(
                     admission,

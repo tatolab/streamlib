@@ -84,7 +84,6 @@ impl PixelBuffer {
     /// `HostVulkanBuffer` is the generic Vulkan buffer allocation
     /// primitive and carries no pixel semantics; pixel `width` /
     /// `height` / `bytes_per_pixel` / `format` live on this wrapper.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn from_host_vulkan_buffer(
         buffer: Arc<crate::vulkan::rhi::HostVulkanBuffer>,
         width: u32,

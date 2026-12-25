@@ -75,7 +75,6 @@ impl Runner {
         let runtime_id = Arc::new(RuntimeUniqueId::from_env_or_generate()?);
 
         // The JSONL schema is `RuntimeLogEvent`.
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         let process_logging_pathway_hold = crate::core::logging::hold_the_process_logging_pathway(
             crate::core::logging::StreamlibLoggingConfig {
                 pretty_log_mirror_stream: Some(pretty_log_mirror_stream),
@@ -126,6 +125,10 @@ impl Runner {
             surface_share_registrations_by_owner,
         ) = bring_up_mach_surface_share_service(&runtime_id)?;
 
+        #[cfg(target_os = "windows")]
+        let surface_check_out_leases =
+            Arc::new(crate::core::context::SurfaceCheckOutLeaseRegistry::new());
+
         crate::iceoryx2::warn_when_posix_shared_memory_is_short_for_a_runtime();
 
         tracing::info!("[new] Creating iceoryx2 Node...");
@@ -173,7 +176,6 @@ impl Runner {
                 mach_surface_share_service: Mutex::new(Some(mach_surface_share_service)),
                 #[cfg(target_os = "macos")]
                 surface_share_mach_service_rendezvous,
-                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 surface_check_out_leases,
                 #[cfg(any(target_os = "linux", target_os = "macos"))]
                 surface_share_registrations_by_owner,
@@ -183,7 +185,6 @@ impl Runner {
                 iceoryx2_node,
                 tokio_runtime_variant,
                 runtime_own_log,
-                #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
                 process_logging_pathway_hold,
             }),
             project_actions: ProjectActionsOfTheEngine::default(),

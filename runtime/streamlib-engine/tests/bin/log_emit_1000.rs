@@ -22,6 +22,14 @@ use streamlib_engine::logging::{
     LoggingTunables, ProjectLogRouteEntry, StreamlibLoggingConfig, init_for_tests,
 };
 
+#[cfg(windows)]
+fn raw_write_stdout(bytes: &[u8]) {
+    use std::io::Write as _;
+    let mut stdout = std::io::stdout();
+    let _ = stdout.write_all(bytes).and_then(|()| stdout.flush());
+}
+
+#[cfg(unix)]
 fn raw_write_stdout(bytes: &[u8]) {
     unsafe {
         libc::write(
