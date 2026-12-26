@@ -212,13 +212,20 @@ impl ProjectRepository {
     /// transaction left, or what stood before the redone one; `None` for a new edit.
     pub(super) fn files_a_reversal_finds_on_disk(
         &self,
-        lineage: ProjectTransactionLineage,
+        lineage: &ProjectTransactionLineage,
         operations: &[ProjectOperation],
     ) -> Result<Option<BTreeMap<String, Vec<u8>>>, ProjectRepositoryRefusal> {
         let reversed = match lineage {
-            ProjectTransactionLineage::NewEdit => return Ok(None),
+            ProjectTransactionLineage::NewEdit | ProjectTransactionLineage::AcceptanceOf(_) => {
+                return Ok(None);
+            }
+            ProjectTransactionLineage::TakingBack(taken_back) => {
+                return self
+                    .each_file_as_the_transactions_left_it(taken_back)
+                    .map(Some);
+            }
             ProjectTransactionLineage::UndoOf(reversed)
-            | ProjectTransactionLineage::RedoOf(reversed) => reversed,
+            | ProjectTransactionLineage::RedoOf(reversed) => *reversed,
         };
         if !operations
             .iter()
@@ -244,6 +251,37 @@ impl ProjectRepository {
         commit
             .map(|commit| self.history.files_at_commit(&commit))
             .transpose()
+    }
+
+    /// Each file `transactions` wrote, as the latest of them to change it left it; one that
+    /// transaction took out is left out.
+    fn each_file_as_the_transactions_left_it(
+        &self,
+        transactions: &[Uuid],
+    ) -> Result<BTreeMap<String, Vec<u8>>, ProjectRepositoryRefusal> {
+        let mut left_on_disk: BTreeMap<String, Option<Vec<u8>>> = BTreeMap::new();
+        for applied in self.each_applied_transaction_newest_first()? {
+            let applied = applied?;
+            if !transactions.contains(&applied.transaction.transaction) {
+                continue;
+            }
+            for operation in &applied.transaction.operations {
+                let ProjectOperation::File(file_operation) = operation else {
+                    continue;
+                };
+                let path = file_operation.path().as_str();
+                if !left_on_disk.contains_key(path) {
+                    left_on_disk.insert(
+                        path.to_owned(),
+                        self.history.file_at_commit(&applied.commit, path)?,
+                    );
+                }
+            }
+        }
+        Ok(left_on_disk
+            .into_iter()
+            .filter_map(|(path, bytes)| Some((path, bytes?)))
+            .collect())
     }
 
     /// Refuse a path the file verbs never write: what another action changes, or a file the

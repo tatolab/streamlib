@@ -336,7 +336,11 @@ pub struct ProjectTransactionOnTheWire {
     pub author_kind: String,
     /// The author's name as history shows it.
     pub author_name: String,
-    /// What it changed, in order, each tagged by its `operation`.
+    /// The request its author made it for, when it named one: every transaction naming one `id`
+    /// is held as one pending change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<ProjectTransactionRequestOnTheWire>,
+    /// What it changed, in order, each tagged by its `operation`; empty for an acceptance.
     pub operations: Vec<serde_json::Value>,
     /// What undoes it, in order.
     pub inverse_operations: Vec<serde_json::Value>,
@@ -346,6 +350,12 @@ pub struct ProjectTransactionOnTheWire {
     /// The transaction this one redoes, when it is a redo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub redoes: Option<String>,
+    /// Each transaction this one undoes at once, oldest first, when it undoes a whole change.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub takes_back: Vec<String>,
+    /// The id of the request whose change this one accepts, when it is an acceptance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepts_change: Option<String>,
     /// The key the caller sent it under, when it sent one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idempotency_key: Option<String>,
@@ -355,11 +365,21 @@ pub struct ProjectTransactionOnTheWire {
     pub actions: Vec<serde_json::Value>,
     /// Where an edit or a redo stands with its author's undo and redo now: `applied`,
     /// `undone_redoable` or `undone_not_redoable`, the same for an edit and every redo of it;
-    /// absent for an undo.
+    /// absent for an undo and an acceptance.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undo_state: Option<String>,
     /// When the runtime applied it, RFC 3339 in UTC to the second, for display only.
     pub applied_at: String,
+}
+
+/// What a person asked an author for, as each transaction made for it names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ProjectTransactionRequestOnTheWire {
+    /// The id the author minted for the request, which names the change its edits make.
+    pub id: String,
+    /// The request, in the person's own words.
+    pub text: String,
 }
 
 /// An action on a project the runtime refused, as its change feed holds it.

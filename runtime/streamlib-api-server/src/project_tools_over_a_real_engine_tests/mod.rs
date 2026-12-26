@@ -49,6 +49,7 @@ use crate::mcp_stdio_upgrade::tests::rmcp_client_over_the_upgraded_stream;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 mod a_project_outliving_its_connection_tests;
+mod an_agents_edits_held_as_one_change_tests;
 mod an_edit_a_placement_refuses_tests;
 mod an_edit_applied_or_refused_whole_tests;
 mod an_edit_recorded_before_the_update_tests;
