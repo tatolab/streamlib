@@ -59,7 +59,7 @@ impl<'test> GpuLetGoOnDrop<'test> {
 
     /// When the held-back work began to be let go, read before the GPU could
     /// run it; `None` until it is.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn let_go_at(&self) -> Option<Instant> {
         *self.let_go_at.lock()
     }
