@@ -219,11 +219,11 @@ impl MaterialXDocument {
             .iter_mut()
             .find(|child| child.category == "input" && child.attribute("name") == Some(input));
         // The shader leaves out a value of as many numbers as its input does not take, bar one,
-        // which goes to every component.
-        let taken = held
-            .as_ref()
-            .and_then(|held| held.attribute("type"))
-            .and_then(components_of);
+        // which goes to every component. Of the inputs a document does not write, only those of
+        // one number are read from it.
+        let taken = held.as_ref().map_or(Some(1), |held| {
+            held.attribute("type").and_then(components_of)
+        });
         if given.numbers.len() != 1 && taken.is_some_and(|count| count != given.numbers.len()) {
             return;
         }

@@ -230,8 +230,13 @@ def test_a_gltf_material_is_fed_by_the_name_its_contents_show_and_a_mesh_layout_
 
 def test_the_opacity_of_a_gltf_material_that_lets_light_through_feeds_what_it_transmits():
     held = {"image": 1, "channel": "r", "scale": [-1.0] * 4, "bias": [1.0] * 4}
-    surface = {**a_surface(alpha=[1.0], transmission=held), "model": "gltf_pbr"}
+    surface = {**a_surface(alpha=[1.0], transmission=held), "model": "gltf_pbr", "glass": True}
 
     fed = fed_by_pictures(surface, {(SCREEN, "opacity"): 4}, pytest.fail)
 
     assert fed["inputs"]["transmission"] == {**held, "image": 4} and fed["inputs"]["alpha"] == [1.0]
+    even = {**surface, "inputs": {"alpha": held, "transmission": [0.5]}}
+    refused: "list[str]" = []
+    assert fed_by_pictures(even, {(SCREEN, "opacity"): 4}, refused.append) is even and len(refused) == 1, (
+        "its coverage is not what it transmits"
+    )
