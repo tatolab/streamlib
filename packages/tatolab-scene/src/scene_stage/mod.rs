@@ -37,8 +37,8 @@ use played_animation::PlayedAnimations;
 use kept_geometry::{LayerOpinions, leaves_the_geometry_as_it_is};
 
 pub use crate::scene_drawing::prim_pose::PrimPose;
-pub use played_animation::AnimationSpan;
 pub use driven_value::DrivenValue;
+pub use played_animation::AnimationSpan;
 
 /// The file kinds a Scene node opens, by extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
