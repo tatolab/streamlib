@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 10
+    "x-contract-revision": 11
   },
   "methods": [
     {
@@ -9695,7 +9695,7 @@
               "string",
               "null"
             ],
-            "description": "The comp whose own level to export, by the asset UUID `list_comps` answers, or an open project's whole graph, by the project id `list_open_projects` reports, each comp it places with its nodes. Omit it for every open project's graph under the machine's name."
+            "description": "The comp whose own level to export, by the asset UUID `list_comps` answers, or as `<project id>/<comp UUID>` when two open copies of a project hold it, or an open project's whole graph, by the project id `list_open_projects` reports, each comp it places with its nodes. Omit it for every open project's graph under the machine's name."
           }
         },
         "description": "`graph`'s params."
@@ -13086,7 +13086,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13140,7 +13140,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13172,7 +13172,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13209,7 +13209,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13246,7 +13246,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13283,7 +13283,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13321,7 +13321,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13367,7 +13367,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13421,7 +13421,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13474,7 +13474,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13525,7 +13525,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13572,7 +13572,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13604,7 +13604,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13658,7 +13658,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13723,7 +13723,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13755,7 +13755,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13787,7 +13787,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13834,7 +13834,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -13872,7 +13872,7 @@
             "properties": {
               "comp": {
                 "type": "string",
-                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+                "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
               },
               "level": {
                 "type": "array",
@@ -14420,7 +14420,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -14494,7 +14494,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -14558,7 +14558,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -14699,7 +14699,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -14927,7 +14927,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "generator": {
             "type": "string",
@@ -14982,7 +14982,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -15041,7 +15041,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -15117,7 +15117,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -15181,7 +15181,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -15246,7 +15246,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -15327,7 +15327,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -15407,7 +15407,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -15474,7 +15474,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -15533,7 +15533,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "text": {
             "type": "string",
@@ -15603,7 +15603,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "note": {
             "type": "string",
@@ -15684,7 +15684,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "note": {
             "type": "string",
@@ -15732,7 +15732,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "level": {
             "type": [
@@ -18290,7 +18290,7 @@
         "properties": {
           "comp": {
             "type": "string",
-            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
+            "description": "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds."
           },
           "project": {
             "type": "string",

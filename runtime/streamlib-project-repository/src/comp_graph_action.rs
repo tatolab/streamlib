@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::StudioCanvasPair;
 
 /// How a graph action's `comp` is described to its caller.
-pub const GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION: &str = "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.";
+pub const GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION: &str = "The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.";
 /// How a graph action's `level` is described to its caller.
 pub const GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION: &str = "The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.";
 /// How a graph action's `node` is described to its caller.
@@ -83,15 +83,22 @@ pub struct CompGraphActionLinkEnd {
 }
 
 /// The comp a graph edit is to, as its caller named it: by its asset's UUID, or by the id
-/// `list_open_projects` answers for the open project, whose `level` then reaches the comp. One
-/// string on the wire: a string in UUID form names a comp's asset, and any other a project id,
-/// since a project id the runtime makes ends in six hex digits where a UUID ends in twelve.
+/// `list_open_projects` answers for the open project, whose `level` then reaches the comp, or by
+/// both, since a project and a copy of it hold comps of the same UUIDs. One string on the wire:
+/// a string in UUID form names a comp's asset, one ending in a slash and a UUID a comp of the
+/// project before it, and any other a project id, since a project id the runtime makes holds no
+/// slash and ends in six hex digits where a UUID ends in twelve.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GraphEditComp {
     /// The comp, by the UUID its graph document holds as `asset`.
     CompAsset(Uuid),
     /// The open project, by the id `list_open_projects` answers.
     ProjectId(String),
+    /// The comp `comp_asset` of the open project `project_id`, and of no other.
+    CompOfTheProject {
+        project_id: String,
+        comp_asset: Uuid,
+    },
 }
 
 impl From<Uuid> for GraphEditComp {
@@ -101,13 +108,21 @@ impl From<Uuid> for GraphEditComp {
 }
 
 impl GraphEditComp {
-    /// The comp or project `named` names: a comp's asset when it is in UUID form, and a
-    /// project id otherwise.
+    /// The comp or project `named` names: a comp's asset when it is in UUID form, a comp of one
+    /// project when it is a project id, a slash and a UUID, and a project id otherwise.
     pub fn parse(named: String) -> Self {
-        match Uuid::parse_str(&named) {
-            Ok(comp_asset) => Self::CompAsset(comp_asset),
-            Err(_) => Self::ProjectId(named),
+        if let Ok(comp_asset) = Uuid::parse_str(&named) {
+            return Self::CompAsset(comp_asset);
         }
+        if let Some((project_id, comp)) = named.rsplit_once('/')
+            && let Ok(comp_asset) = Uuid::parse_str(comp)
+        {
+            return Self::CompOfTheProject {
+                project_id: project_id.to_owned(),
+                comp_asset,
+            };
+        }
+        Self::ProjectId(named)
     }
 }
 
@@ -116,6 +131,10 @@ impl std::fmt::Display for GraphEditComp {
         match self {
             Self::CompAsset(comp_asset) => comp_asset.fmt(formatter),
             Self::ProjectId(project_id) => project_id.fmt(formatter),
+            Self::CompOfTheProject {
+                project_id,
+                comp_asset,
+            } => write!(formatter, "{project_id}/{comp_asset}"),
         }
     }
 }
