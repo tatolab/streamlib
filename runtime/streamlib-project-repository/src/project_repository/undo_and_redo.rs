@@ -69,7 +69,8 @@ impl ProjectRepository {
     }
 
     /// `author`'s transactions an undo reverses, newest last, and the ones a redo reapplies,
-    /// newest last, replayed from history: an edit clears what could be redone.
+    /// newest last, replayed from history: an edit clears what could be redone, and what the
+    /// undo of a whole change took back is not undone again.
     pub(super) fn what_the_author_can_undo_and_redo(
         &self,
         author: &ProjectTransactionAuthor,
@@ -80,26 +81,27 @@ impl ProjectRepository {
         ),
         ProjectRepositoryRefusal,
     > {
-        let mut stacks = UndoAndRedoStacksOfOneAuthor::default();
+        let mut stacks_of_each_author = UndoAndRedoStacksOfEachAuthor::default();
         let mut transactions = self.applied_transactions_newest_first(usize::MAX)?;
         transactions.reverse();
         for applied in transactions {
-            if applied.transaction.author == *author {
-                stacks.replay(applied);
-            }
+            stacks_of_each_author.replay(applied);
         }
+        let taken_back = stacks_of_each_author.each_transaction_taken_back();
+        let mut stacks = stacks_of_each_author.into_the_stacks_of(author);
+        stacks
+            .undoable
+            .retain(|held| !taken_back.contains(&held.transaction.transaction));
         Ok((stacks.undoable, stacks.redoable))
     }
 
     /// Where each edit and each redo in history stands with its author's undo and redo now, by
-    /// transaction; an edit and every redo of it stand together. An undo has no entry.
+    /// transaction; an edit and every redo of it stand together. An undo and an acceptance have
+    /// no entry.
     pub fn the_undo_state_of_each_transaction(
         &self,
     ) -> Result<HashMap<Uuid, ProjectTransactionUndoState>, ProjectRepositoryRefusal> {
-        let mut stacks_of_each_author: Vec<(
-            ProjectTransactionAuthor,
-            UndoAndRedoStacksOfOneAuthor,
-        )> = Vec::new();
+        let mut stacks_of_each_author = UndoAndRedoStacksOfEachAuthor::default();
         let mut edit_each_redo_reapplies: HashMap<Uuid, Uuid> = HashMap::new();
         let mut transactions = self.applied_transactions_newest_first(usize::MAX)?;
         transactions.reverse();
@@ -107,7 +109,7 @@ impl ProjectRepository {
         for applied in transactions {
             let transaction = applied.transaction.transaction;
             match applied.transaction.lineage() {
-                ProjectTransactionLineage::NewEdit => {
+                ProjectTransactionLineage::NewEdit | ProjectTransactionLineage::TakingBack(_) => {
                     edits_and_redos_oldest_first.push(transaction)
                 }
                 ProjectTransactionLineage::RedoOf(redone) => {
@@ -118,30 +120,19 @@ impl ProjectRepository {
                     edit_each_redo_reapplies.insert(transaction, edit);
                     edits_and_redos_oldest_first.push(transaction);
                 }
-                ProjectTransactionLineage::UndoOf(_) => {}
+                ProjectTransactionLineage::UndoOf(_)
+                | ProjectTransactionLineage::AcceptanceOf(_) => {}
             }
-            let position_of_the_author = match stacks_of_each_author
-                .iter()
-                .position(|(author, _)| *author == applied.transaction.author)
-            {
-                Some(position) => position,
-                None => {
-                    stacks_of_each_author.push((
-                        applied.transaction.author.clone(),
-                        UndoAndRedoStacksOfOneAuthor::default(),
-                    ));
-                    stacks_of_each_author.len() - 1
-                }
-            };
-            let stacks = &mut stacks_of_each_author[position_of_the_author].1;
-            stacks.replay(applied);
+            stacks_of_each_author.replay(applied);
         }
+        let taken_back = stacks_of_each_author.each_transaction_taken_back();
         let mut undo_state_of_each_edit: HashMap<Uuid, ProjectTransactionUndoState> =
             HashMap::new();
-        for (_, stacks) in &stacks_of_each_author {
+        for (_, stacks) in &stacks_of_each_author.stacks {
             for (held, undo_state) in stacks
                 .undoable
                 .iter()
+                .filter(|held| !taken_back.contains(&held.transaction.transaction))
                 .map(|held| (held, ProjectTransactionUndoState::Applied))
                 .chain(
                     stacks

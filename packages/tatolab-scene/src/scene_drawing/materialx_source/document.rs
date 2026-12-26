@@ -377,7 +377,13 @@ impl MaterialXDocument {
                 }
                 "extract" => {
                     let index = self.given_value(node, within, "index")?.unwrap_or("0");
-                    channel = channel_at(index.trim().parse().ok()?)?;
+                    // An index given over the document's own is written as a decimal number.
+                    let index: f64 = index.trim().parse().ok()?;
+                    let index = index.round_ties_even();
+                    if !(0.0..=3.0).contains(&index) {
+                        return None;
+                    }
+                    channel = channel_at(index as usize)?;
                     input = node.input("in")?;
                 }
                 "separate2" | "separate3" | "separate4" => {

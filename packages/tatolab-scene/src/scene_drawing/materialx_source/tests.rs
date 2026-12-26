@@ -215,6 +215,30 @@ fn one_number_made_into_a_color_is_the_same_in_each_of_its_channels() {
 }
 
 #[test]
+fn an_index_written_as_a_decimal_number_takes_the_nearest_channel() {
+    let taking = |index: &str| {
+        roughness_of(&format!(
+            r#"<standard_surface name="surface" type="surfaceshader">
+                 <input name="specular_roughness" type="float" nodename="taken" />
+               </standard_surface>
+               <extract name="taken" type="float">
+                 <input name="in" type="color3" nodename="arm" />
+                 <input name="index" type="integer" value="{index}" />
+               </extract>
+               <image name="arm" type="color3">
+                 <input name="file" type="filename" value="arm.png" />
+               </image>"#
+        ))
+    };
+    assert_eq!(
+        taking("1.0"),
+        an_image("textures/arm.png", TextureChannel::G)
+    );
+    assert_eq!(taking("-1"), None);
+    assert_eq!(taking("nan"), None);
+}
+
+#[test]
 fn what_a_graphs_own_input_gives_is_read_and_what_is_computed_is_not_guessed() {
     let nodes = r#"<image name="arm" type="vector3">
                      <input name="file" type="filename" value="arm.png" />

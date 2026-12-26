@@ -13,10 +13,12 @@
 //! wheels into `.tatolab/carried-wheels` and names that link as a uv find-links
 //! source, and each sync installs the carried Python unless the machine has one
 //! and syncs offline first, reaching an index only when the offline sync fails.
+//! On Windows a project that locks PyTorch gets the build of it the machine's GPU runs.
 
 mod packages_declared_in_the_projects_pyproject;
 mod project_venv_sync_stamp;
 mod project_venv_sync_with_the_runtime_unit_uv;
+mod pytorch_build_for_the_machines_gpu;
 
 pub(crate) use project_venv_sync_stamp::every_first_party_module_wheel_in;
 #[cfg(test)]
@@ -52,12 +54,17 @@ use project_venv_sync_stamp::{
 use project_venv_sync_with_the_runtime_unit_uv::{
     WhatAFailedSyncLeaves, sync_the_venv_with_the_runtime_unit_uv, the_uv_runs_tried_in_turn,
 };
+use pytorch_build_for_the_machines_gpu::{
+    PyTorchBuildForTheMachinesGpu, PyTorchInTheProjectsLock, a_pytorch_distribution_is_pypis_build,
+    pytorch_in_the_lock_of,
+};
 use streamlib_consumer_rhi::runtime_unit_layout::{
     carried_python_downloads_directory_beside_the_lend, carried_wheels_directory_beside_the_lend,
     core_nodes_project_directory_beside_the_lend, first_party_modules_directory_beside_the_lend,
 };
 
-/// What the runtime unit carries for every project's `.venv`, found beside its lend.
+/// What the runtime unit carries for every project's `.venv`, found beside its lend, and the
+/// PyTorch build it gives each one for the machine's GPU.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct PackagesTheRuntimeUnitCarries {
     /// Each first-party module wheel, in name order.
@@ -68,6 +75,9 @@ pub(crate) struct PackagesTheRuntimeUnitCarries {
     pub(crate) carried_python_downloads_directory: Option<PathBuf>,
     /// The Core Nodes project every project resolves as an import, when the unit carries it.
     pub(crate) core_nodes_project_directory: Option<PathBuf>,
+    /// The PyTorch build a project that locks PyTorch takes in place of PyPI's; `None` where
+    /// PyPI's is the one to run.
+    pub(crate) pytorch_build_for_the_machines_gpu: Option<PyTorchBuildForTheMachinesGpu>,
 }
 
 impl PackagesTheRuntimeUnitCarries {
@@ -90,6 +100,7 @@ impl PackagesTheRuntimeUnitCarries {
             core_nodes_project_directory: a_directory_that_is_there(
                 core_nodes_project_directory_beside_the_lend(lend_directory),
             ),
+            pytorch_build_for_the_machines_gpu: PyTorchBuildForTheMachinesGpu::of_this_machine(),
         }
     }
 }
@@ -258,14 +269,18 @@ pub(crate) fn make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
             return Ok(());
         };
         let current = synced_with_what_it_holds_now
-            && every_first_party_module_is_installed_in(&venv, first_party_module_wheels);
+            && every_first_party_module_is_installed_in(&venv, first_party_module_wheels)
+            && the_venv_holds_the_pytorch_build_the_machines_gpu_runs(
+                project_directory,
+                packages_the_runtime_unit_carries,
+            );
         if current || sync_stamp_now.is_none() {
             return Ok(());
         }
         tracing::info!(
             "{} was synced with another pyproject.toml, uv.lock, runtime or first-party \
-             module, or a sync outside the runtime took a first-party module out, so it is \
-             synced again with {}",
+             module, or a sync outside the runtime took a first-party module or its PyTorch \
+             build out, so it is synced again with {}",
             venv.display(),
             runtime_unit_uv.display()
         );
@@ -274,7 +289,7 @@ pub(crate) fn make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
             runtime_unit_uv,
             packages_the_runtime_unit_carries,
             is_interrupted_by_the_host,
-            WhatAFailedSyncLeaves::TheVenvAsItWas,
+            WhatAFailedSyncLeaves::TheVenvForTheNextSync,
             report_of_the_venv_sync,
         );
     };
@@ -311,6 +326,21 @@ pub(crate) fn make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
         WhatAFailedSyncLeaves::NoVenv,
         report_of_the_venv_sync,
     )
+}
+
+/// Whether no PyTorch of the project's `.venv` is PyPI's build where this machine takes another.
+fn the_venv_holds_the_pytorch_build_the_machines_gpu_runs(
+    project_directory: &Path,
+    packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
+) -> bool {
+    if packages_the_runtime_unit_carries
+        .pytorch_build_for_the_machines_gpu
+        .is_none()
+    {
+        return true;
+    }
+    pytorch_in_the_lock_of(project_directory) != PyTorchInTheProjectsLock::FromPyPi
+        || !a_pytorch_distribution_is_pypis_build(&project_directory.join(".venv"))
 }
 
 /// Declare each package of `packages_the_runtime_unit_carries` in the project at

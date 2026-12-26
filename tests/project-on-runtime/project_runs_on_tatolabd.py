@@ -430,6 +430,8 @@ def write_a_hand_written_graph_project(
     venv_interpreter = project_directory / ".venv" / "bin" / "python"
     if not venv_interpreter.exists():
         venv_interpreter.parent.mkdir(parents=True)
+        # The runtime takes a `.venv` holding none for one half removed.
+        (project_directory / ".venv" / "pyvenv.cfg").touch()
         venv_interpreter.write_text(
             f'#!/bin/sh\nexec {shlex.quote(str(node_interpreter))} "$@"\n', encoding="utf-8"
         )

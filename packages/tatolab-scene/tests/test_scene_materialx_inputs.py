@@ -252,6 +252,7 @@ def test_every_node_taking_a_graphs_input_is_given_its_value(tmp_path: Path):
     given = members_given(shader, [("pattern:amount", [1.5]), ("surface:metalness", [1.0, 2.0]), ("gone:x", [1.0])])
 
     assert given == {"noise_amplitude": 1.5, "scaled_in2": 1.5}, "and none of another shape or node"
+    assert members_given(shader, [("pattern:amount", [1e39])]) == {}, "nor one 32 bits cannot hold"
 
 
 def test_a_given_value_is_drawn_with_in_the_shader_already_built(
