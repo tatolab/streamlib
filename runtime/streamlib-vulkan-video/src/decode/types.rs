@@ -200,6 +200,8 @@ pub struct DecodeSubmitInfo<'a> {
     pub bitstream: &'a [u8],
     /// Offset into the bitstream buffer where data starts.
     pub bitstream_offset: vk::DeviceSize,
+    /// The coded extent the active SPS states, at most the session's.
+    pub coded_extent: vk::Extent2D,
     /// The DPB slot to set up (write the decoded picture into).
     pub setup_slot_index: i32,
     /// Image view for the setup (destination) slot.
@@ -229,9 +231,11 @@ pub struct DecodeSubmitInfo<'a> {
 pub struct SimpleDecoderConfig {
     /// Codec to decode.
     pub codec: crate::encode::Codec,
-    /// Maximum width for DPB allocation.  0 = auto-detect from first SPS.
+    /// The width the DPB is allocated for; a wider picture allocates it
+    /// again. 0 = each SPS's own.
     pub max_width: u32,
-    /// Maximum height for DPB allocation.  0 = auto-detect from first SPS.
+    /// The height the DPB is allocated for; a taller picture allocates it
+    /// again. 0 = each SPS's own.
     pub max_height: u32,
     /// DPB/output mode.
     pub output_mode: DpbOutputMode,

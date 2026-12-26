@@ -488,6 +488,10 @@ impl SimpleDecoder {
         let submit = DecodeSubmitInfo {
             bitstream: &bitstream_buf,
             bitstream_offset: 0,
+            coded_extent: vk::Extent2D {
+                width: self.coded_picture_width,
+                height: self.coded_picture_height,
+            },
             setup_slot_index: setup_slot as i32,
             setup_image_view: setup_view,
             reference_slots: &ref_slots,

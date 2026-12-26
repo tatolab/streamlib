@@ -34,6 +34,10 @@ impl SimpleDecoder {
         coded_height: u32,
         parsed_window: Option<DecodedPictureDisplayWindow>,
     ) {
+        if (self.coded_picture_width, self.coded_picture_height) != (coded_width, coded_height) {
+            // The session's parameter sets still hold the last SPS.
+            self.session_configured = false;
+        }
         self.coded_picture_width = coded_width;
         self.coded_picture_height = coded_height;
         let window = parsed_window.unwrap_or_else(|| {

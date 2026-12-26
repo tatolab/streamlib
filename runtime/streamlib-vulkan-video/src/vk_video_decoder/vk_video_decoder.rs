@@ -514,6 +514,12 @@ impl VkVideoDecoder {
         self.sharing_queue_families = families;
     }
 
+    /// The extent this decoder's session and DPB images were created for,
+    /// which every picture it decodes fits in.
+    pub fn session_extent(&self) -> vk::Extent2D {
+        self.coded_extent
+    }
+
     /// The samples this decoder's session and DPB hold.
     pub fn decoded_picture_sample_format(&self) -> DecodedPictureSampleFormat {
         self.decoded_picture_sample_format
@@ -583,12 +589,6 @@ impl VkVideoDecoder {
     /// Returns the number of decode surfaces allocated, or -1 on error.
     ///
     /// Mirrors `StartVideoSequence`.
-    ///
-    /// # Placeholder
-    /// The full implementation requires Vulkan capability queries, image pool
-    /// creation, and session creation — all of which depend on the device
-    /// context and frame-buffer subsystems. This port preserves the complete
-    /// logic flow with TODO markers for each Vulkan call.
     pub fn start_video_sequence(&mut self, video_format: &VkParserDetectedVideoFormat) -> i32 {
         self.coded_extent.width = video_format.coded_width;
         self.coded_extent.height = video_format.coded_height;
@@ -926,7 +926,7 @@ impl VkVideoDecoder {
             // --- Build setup resource ---
             let setup_resource = vk::VideoPictureResourceInfoKHR::builder()
                 .coded_offset(vk::Offset2D { x: 0, y: 0 })
-                .coded_extent(self.coded_extent)
+                .coded_extent(submit.coded_extent)
                 .base_array_layer(0)
                 .image_view_binding(submit.setup_image_view)
                 .build();
@@ -940,7 +940,7 @@ impl VkVideoDecoder {
                 ref_resources.push(
                     vk::VideoPictureResourceInfoKHR::builder()
                         .coded_offset(vk::Offset2D { x: 0, y: 0 })
-                        .coded_extent(self.coded_extent)
+                        .coded_extent(submit.coded_extent)
                         .base_array_layer(0)
                         .image_view_binding(slot.image_view)
                         .build(),
@@ -1193,7 +1193,7 @@ impl VkVideoDecoder {
                     begin_active_resources.push(
                         vk::VideoPictureResourceInfoKHR::builder()
                             .coded_offset(vk::Offset2D { x: 0, y: 0 })
-                            .coded_extent(self.coded_extent)
+                            .coded_extent(submit.coded_extent)
                             .base_array_layer(0)
                             .image_view_binding(active.image_view)
                             .build(),
@@ -1342,8 +1342,8 @@ impl VkVideoDecoder {
                     .image_memory_barriers(std::slice::from_ref(&rb_barrier));
                 device.cmd_pipeline_barrier2(self.command_buffer, &rb_dep);
 
-                let w = self.coded_extent.width;
-                let h = self.coded_extent.height;
+                let w = submit.coded_extent.width;
+                let h = submit.coded_extent.height;
                 let y_region = vk::BufferImageCopy {
                     buffer_offset: 0,
                     buffer_row_length: 0,
@@ -1429,7 +1429,7 @@ impl VkVideoDecoder {
                 output.image_view = self.dpb_image_views[setup_idx];
             }
             output.format = self.decoded_picture_sample_format.vk_format();
-            output.extent = self.coded_extent;
+            output.extent = submit.coded_extent;
             output.dpb_slot = submit.setup_slot_index;
             output.decode_order = self.decode_pic_count;
 

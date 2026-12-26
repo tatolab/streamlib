@@ -81,6 +81,7 @@ impl SimpleDecoder {
                     33 => {
                         // SPS
                         debug!("H265 NAL: SPS ({} bytes)", nal.len());
+                        frames.extend(self.drain_pending_frame()?);
                         self.handle_h265_sps(nal)?;
                     }
                     34 => {
@@ -124,6 +125,7 @@ impl SimpleDecoder {
                     7 => {
                         // SPS
                         debug!("NAL: SPS ({} bytes)", nal.len());
+                        frames.extend(self.drain_pending_frame()?);
                         self.handle_sps(nal)?;
                     }
                     8 => {

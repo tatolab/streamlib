@@ -16,6 +16,7 @@ pub mod exported_decoded_picture_memory_ring;
 mod h264;
 mod h265;
 mod session;
+mod session_the_active_sps_needs;
 mod simple_decoder_construction;
 mod types;
 
@@ -27,6 +28,10 @@ mod exported_decoded_picture_memory_as_an_importer_reads_it;
 mod owned_device_decode_tests;
 #[cfg(test)]
 mod owned_device_ten_bit_decode_tests;
+#[cfg(test)]
+mod picture_size_change_decode_tests;
+#[cfg(test)]
+mod session_the_active_sps_needs_tests;
 #[cfg(test)]
 mod tests;
 

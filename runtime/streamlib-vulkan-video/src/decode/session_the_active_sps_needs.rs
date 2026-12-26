@@ -1,0 +1,64 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Which video session decodes the active SPS's pictures, and letting go of one that cannot.
+
+use tracing::info;
+use vulkanalia::vk;
+
+use super::SimpleDecoder;
+
+impl SimpleDecoder {
+    /// The extent a session and its DPB images are created for: the
+    /// configured one, or the active SPS's coded extent on each axis where
+    /// that is larger.
+    pub(super) fn extent_the_active_sps_needs_a_session_for(&self) -> vk::Extent2D {
+        extent_a_session_is_created_for(
+            (self.config.max_width, self.config.max_height),
+            (self.coded_picture_width, self.coded_picture_height),
+        )
+    }
+
+    /// Tear down a session created for another extent or bit depth than the
+    /// active SPS's pictures need. The picture decoded last is drained first.
+    pub(super) fn let_go_of_a_session_the_active_sps_does_not_fit(&mut self) {
+        let needed_extent = self.extent_the_active_sps_needs_a_session_for();
+        let needed_sample_format = self.decoded_picture_sample_format;
+        let Some(held) = self.vk_decoder.as_ref() else {
+            return;
+        };
+        let held_extent = held.session_extent();
+        let held_sample_format = held.decoded_picture_sample_format();
+        if held_extent == needed_extent && held_sample_format == needed_sample_format {
+            return;
+        }
+        info!(
+            held_width = held_extent.width,
+            held_height = held_extent.height,
+            held_bit_depth = held_sample_format.bit_depth(),
+            needed_width = needed_extent.width,
+            needed_height = needed_extent.height,
+            needed_bit_depth = needed_sample_format.bit_depth(),
+            "the stream's SPS states pictures the video session was not created for; \
+             recreating the session"
+        );
+        // Dropping the decoder waits for the device to idle, so nothing still
+        // reads or writes the DPB when the converter that samples it goes.
+        self.vk_decoder = None;
+        self.nv12_converter = None;
+        self.session_configured = false;
+        self.dpb_slot_in_use.fill(false);
+        self.h265_dpb_to_slot.fill(-1);
+        self.h264_dpb_to_slot.fill(-1);
+    }
+}
+
+pub(super) fn extent_a_session_is_created_for(
+    (configured_width, configured_height): (u32, u32),
+    (coded_width, coded_height): (u32, u32),
+) -> vk::Extent2D {
+    vk::Extent2D {
+        width: configured_width.max(coded_width),
+        height: configured_height.max(coded_height),
+    }
+}

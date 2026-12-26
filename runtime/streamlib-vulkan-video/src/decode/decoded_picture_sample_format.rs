@@ -7,7 +7,6 @@
 //! bit depth than the session decodes gets a session of its own before its
 //! first picture.
 
-use tracing::info;
 use vulkanalia::vk;
 
 use super::{DecodedPictureDelivery, SimpleDecoder};
@@ -156,10 +155,10 @@ impl DecodedPictureSampleFormat {
 }
 
 impl SimpleDecoder {
-    /// Take on the sample format the SPS just parsed states. A session that
-    /// decodes another bit depth — one pre-created at setup before any SPS,
-    /// or the last stream's — is torn down, so the session configured next
-    /// decodes this one.
+    /// Take on the sample format the SPS just parsed states, after its
+    /// geometry. A session that cannot decode the SPS's pictures — one
+    /// pre-created at setup before any SPS, or the last stream's — is torn
+    /// down, so the session configured next decodes them.
     pub(super) fn adopt_the_sps_sample_format(
         &mut self,
         sample_format: DecodedPictureSampleFormat,
@@ -177,26 +176,7 @@ impl SimpleDecoder {
             });
         }
         self.decoded_picture_sample_format = sample_format;
-        let held_sample_format = self
-            .vk_decoder
-            .as_ref()
-            .map(VkVideoDecoder::decoded_picture_sample_format);
-        if held_sample_format.is_none_or(|held| held == sample_format) {
-            return Ok(());
-        }
-        info!(
-            held_bit_depth = held_sample_format.map(DecodedPictureSampleFormat::bit_depth),
-            project_bit_depth = sample_format.bit_depth(),
-            "the stream's SPS states another bit depth than the video session decodes; \
-             recreating the session for it"
-        );
-        // Dropping the decoder waits for the device to idle, so no decode
-        // still writes the DPB or a buffer a pending picture was copied into.
-        self.vk_decoder = None;
-        self.session_configured = false;
-        self.dpb_slot_in_use.fill(false);
-        self.h265_dpb_to_slot.fill(-1);
-        self.h264_dpb_to_slot.fill(-1);
+        self.let_go_of_a_session_the_active_sps_does_not_fit();
         Ok(())
     }
 

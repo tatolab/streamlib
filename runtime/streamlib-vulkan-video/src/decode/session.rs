@@ -142,16 +142,7 @@ impl SimpleDecoder {
         // The video session and its DPB images hold the *coded* picture,
         // padding rows and all. Sizing them from the conformance-windowed
         // extent would under-allocate by up to a block on each axis.
-        let width = if self.config.max_width > 0 {
-            self.config.max_width
-        } else {
-            self.coded_picture_width
-        };
-        let height = if self.config.max_height > 0 {
-            self.config.max_height
-        } else {
-            self.coded_picture_height
-        };
+        let vk::Extent2D { width, height } = self.extent_the_active_sps_needs_a_session_for();
 
         if width == 0 || height == 0 {
             return Err(VideoError::BitstreamError(

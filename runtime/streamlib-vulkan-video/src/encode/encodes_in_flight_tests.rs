@@ -189,8 +189,9 @@ impl ProducersWriteTimeline {
 }
 
 /// A value past every write a test holds back, which the timeline reaches
-/// as it is dropped.
-const PAST_EVERY_WRITE_HELD_BACK: u64 = 1 << 32;
+/// as it is dropped: the farthest every Vulkan driver lets one signal move a
+/// timeline.
+const PAST_EVERY_WRITE_HELD_BACK: u64 = (1 << 31) - 1;
 
 impl Drop for ProducersWriteTimeline {
     /// Every write still held back lands first, so a test that fails while
