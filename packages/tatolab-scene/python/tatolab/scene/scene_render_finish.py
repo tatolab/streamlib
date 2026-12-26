@@ -73,7 +73,8 @@ BLOOM_HERE_BINDING = "bloom_here"
 
 #: How many times bloom halves the picture.
 BLOOM_LEVELS = 4
-#: How many frames the jitter runs through before it repeats.
+#: How many frames the jitter runs through before it repeats, which the three bits from
+#: `JITTER_PHASE_SHIFT` of the scene's flags count.
 JITTER_PHASES = 8
 #: The share of this frame's light in each anti-aliased pixel, where the frames before are kept.
 CURRENT_SHARE = 0.1
@@ -590,6 +591,11 @@ class PictureFinish:
     def anti_aliases_this_frame(self) -> bool:
         """Whether this frame's `anti_aliasing_passes` blend it into the frames before."""
         return self._jitter is not None
+
+    @property
+    def jitter_phase(self) -> int:
+        """Which frame of the jitter's `JITTER_PHASES` this one is, 0 where it is not anti-aliased."""
+        return self._frame % JITTER_PHASES if self.anti_aliases_this_frame else 0
 
     def light_the_frame_before(self, extent: "tuple[int, int]") -> "tuple[Any, Any]":
         """The frame before's finished light at `extent`, for a pass of this frame to read, and
