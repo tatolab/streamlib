@@ -600,7 +600,7 @@ def scene_render_fragment(
         + ("" if material is None else f"    if (material_of(fragment) != {material}) discard;\n")
         + "    discard_what_is_not_drawn(fragment);\n"
         + "    scene_reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);\n"
-        + "    dome_light_reaches(fragment.world_position, normalize(fragment.world_normal));\n"
+        + "    dome_light_reaches(fragment.world_position, normalize(fragment.world_normal), fragment.clip_position.xy);\n"
         + entry_lines
         + f"    VertexData _vd;\n{filled}",
         1,

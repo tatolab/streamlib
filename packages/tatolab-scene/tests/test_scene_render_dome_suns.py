@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import math
 import shutil
+import struct
 import subprocess
 from pathlib import Path
 
 import numpy
 import pytest
-from scene_render_stand_ins import THE_FLOOR_RAISED, a_scene_render
+from scene_render_stand_ins import THE_FLOOR_RAISED, ValueInput, a_scene_render
 from test_scene_render_environment import THE_SKY_TURNED, a_room_lit_by_a_sky, kernel_labeled
 from tatolab.scene import SceneState, scene_render_environment
 from tatolab.scene.scene_render_dome_suns import (
@@ -31,8 +32,15 @@ from tatolab.scene.scene_render_dome_suns import (
     turned_into_the_stage,
 )
 from tatolab.scene.scene_render_environment import EnvironmentLight, CUBE_FACES, PLACEHOLDER_SIDE, SPECULAR_LEVELS
+from tatolab.scene.scene_render_finish import JITTER_PHASES
 from tatolab.scene.scene_render_frame_passes import BACKDROP_BINDING
+from tatolab.scene.scene_render_shaders import (
+    FACE_POINT_COUNT_SHIFT,
+    SCENE_RENDER_PUSH_CONSTANT_FORMAT,
+    SCENE_RENDER_SHADOW_READ_SLANG,
+)
 from tatolab.scene.scene_render_shadows import (
+    JITTER_PHASE_SHIFT,
     MOST_SHADOW_TILES,
     SHADOW_VIEWS_BINDING,
     SPHERE,
@@ -327,6 +335,8 @@ static const uint MOST_DOME_SUNS = 2u;
 static float first_tile, second_tile, first_lit;
 static int shadows_read;
 static int views;
+static float spiral_turn;
+float spiral_turn_at(float2 pixel) { return 1.0; }
 uint dome_sun_entry(uint sun) { return sun * 3u; }
 float4 texel_of(int texture, uint texel) {
     if (texel == 0u) return float4(first_tile, 1.0, 0.1, 1.0);
@@ -336,6 +346,8 @@ float4 texel_of(int texture, uint texel) {
 }
 float shadow_reaching(uint entry_texel, float3 world, float3 n, float3 towards, float3 position) {
     shadows_read += 1;
+    // Unturned, the spiral is a light's, not a dome sun's.
+    if (spiral_turn != 1.0) return -100.0;
     return entry_texel == 0u ? first_lit : 0.0;
 }
 THE_DOME_SUNS
@@ -354,7 +366,7 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
         dome.light = float4(4.0, 4.0, 4.0, 1.0);
         dome_suns_specular.light = cases[2 * at + 1];
         dome_suns_irradiance.light = cases[2 * at + 1];
-        dome_light_reaches(float3(0.0, 0.0, 0.0), float3(0.0, 1.0, 0.0));
+        dome_light_reaches(float3(0.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float2(0.5, 0.5));
         float3 up = float3(0.0, 1.0, 0.0);
         float3 reflected = dome_reflection_reaching(dome, up, 0.0, tiles_lit_occlusion.w);
         float3 scattered = dome_irradiance_reaching(dome, up, tiles_lit_occlusion.w);
@@ -363,14 +375,14 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
 }
 """
 
-DOME_LIGHT_MAIN = """
+THE_CPU_MAIN = """
 #include <cstdio>
 int main() {
-    Vector<float, 4> cases[2 * THE_COUNT] = { THE_CASES };
+    Vector<float, 4> cases[THE_CASE_COUNT] = { THE_CASES };
     Vector<float, 4> results[THE_COUNT];
     GlobalParams_0 globals;
     globals.cases_0.data = cases;
-    globals.cases_0.count = 2 * THE_COUNT;
+    globals.cases_0.count = THE_CASE_COUNT;
     globals.results_0.data = results;
     globals.results_0.count = THE_COUNT;
     _evaluate(nullptr, nullptr, &globals);
@@ -381,11 +393,28 @@ int main() {
 """
 
 
-def test_each_sun_s_share_of_the_dome_s_light_is_dimmed_by_its_shadow_and_the_rest_by_the_occlusion(tmp_path: Path):
+def evaluated_on_the_cpu(tmp_path: Path, slang: str, cases: "list[tuple[float, ...]]", count: int) -> "list[list[float]]":
+    """What `slang`, whose compute stage `evaluate` reads `cases` and writes `count` results, writes."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
-        pytest.skip("slangc and a C++ compiler evaluate the dome's light on the CPU")
+        pytest.skip("slangc and a C++ compiler evaluate the shader on the CPU")
+    (tmp_path / "read.slang").write_text(slang.replace("THE_COUNT", str(count)))
+    subprocess.run(
+        [slangc, "read.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "read.cpp"],
+        cwd=tmp_path,
+        capture_output=True,
+        check=True,
+    )
+    numbers = ", ".join(f"Vector<float, 4>({', '.join(f'{number}f' for number in vector)})" for vector in cases)
+    cpp = tmp_path / "read.cpp"
+    cpp.write_text(cpp.read_text() + THE_CPU_MAIN.replace("THE_CASES", numbers).replace("THE_CASE_COUNT", str(len(cases))).replace("THE_COUNT", str(count)))
+    subprocess.run([compiler, "-std=c++17", "-w", "-o", "read", "read.cpp"], cwd=tmp_path, capture_output=True, check=True)
+    printed = subprocess.run([str(tmp_path / "read")], capture_output=True, text=True, check=True).stdout
+    return [[float(number) for number in line.split()] for line in printed.splitlines()]
+
+
+def test_each_sun_s_share_of_the_dome_s_light_is_dimmed_by_its_shadow_and_the_rest_by_the_occlusion(tmp_path: Path):
     reading = "\n".join(
         line for line in dome_suns_read_slang(1, "views").splitlines() if not line.startswith("[[vk::binding")
     ).replace("SamplerCube", "Cube")
@@ -398,29 +427,82 @@ def test_each_sun_s_share_of_the_dome_s_light_is_dimmed_by_its_shadow_and_the_re
         ((0.0, -1.0, 0.0, 1.0), (0.05, 0.0, 0.0, 0.0)),
         ((-1.0, 0.0, 0.0, 1.0), (0.0, 0.2126, 0.0, 0.0)),
     ]
-    count = str(len(cases))
-    (tmp_path / "dome.slang").write_text(
-        DOME_LIGHT_HARNESS.replace("THE_DOME_SUNS", reading).replace("THE_COUNT", count)
-    )
-    subprocess.run(
-        [slangc, "dome.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "dome.cpp"],
-        cwd=tmp_path,
-        capture_output=True,
-        check=True,
-    )
-    numbers = ", ".join(
-        f"Vector<float, 4>({', '.join(f'{number}f' for number in vector)})" for case in cases for vector in case
-    )
-    cpp = tmp_path / "dome.cpp"
-    cpp.write_text(cpp.read_text() + DOME_LIGHT_MAIN.replace("THE_CASES", numbers).replace("THE_COUNT", count))
-    subprocess.run([compiler, "-std=c++17", "-w", "-o", "dome", "dome.cpp"], cwd=tmp_path, capture_output=True, check=True)
-    printed = subprocess.run([str(tmp_path / "dome")], capture_output=True, text=True, check=True).stdout
-    shadowed, open_to_it, without_a_tile, too_faint, red = (
-        [float(number) for number in line.split()] for line in printed.splitlines()
-    )
+    slang = DOME_LIGHT_HARNESS.replace("THE_DOME_SUNS", reading)
+    vectors = [vector for case in cases for vector in case]
+    shadowed, open_to_it, without_a_tile, too_faint, red = evaluated_on_the_cpu(tmp_path, slang, vectors, len(cases))
 
     assert shadowed == pytest.approx([3.0, 3.0, 3.0, 1.0]), "the sun's share is gone, its shadow read once for both"
     assert open_to_it == pytest.approx([2.5, 2.5, 2.5, 1.0]), "the sun's share whole, half of the rest"
     assert without_a_tile == pytest.approx([2.0, 2.0, 2.0, 0.0]), "a sun without a tile keeps the occlusion"
     assert too_faint == pytest.approx([4.0, 4.0, 4.0, 0.0]), "a share too small to show spares its shadow's reading"
     assert red == pytest.approx([3.0, 4.0, 3.0, 1.0]), "a red sun's shadow takes its red light alone"
+
+
+#: A dome sun's shadow of a thin shaft, `SHAFT_WIDTH` texels of the atlas wide, evaluated on the CPU
+#: at points across it, each at 256 pixels: with the fixed spiral a light reads by, and with the
+#: spiral turned for each pixel.
+SHAFT_WIDTH = 14
+SHAFT_HARNESS = """
+struct View { uint flags; uint light_count; };
+static View view;
+static const float PI = 3.14159265358979;
+struct Shaft {
+    // A caster 200 deep along a strip, nothing past it.
+    float stored(int across) { return abs(across - 512) <= THE_SHAFT_WIDTH / 2 ? 1.0 / 201.0 : 0.0; }
+    float4 Load(int3 at) { return float4(stored(at.x), 0.0, 0.0, 0.0); }
+    float4 Gather(float2 uv) {
+        int across = int(floor(uv.x * SHADOW_ATLAS_SIZE + 0.5));
+        return float4(stored(across - 1), stored(across), stored(across), stored(across - 1));
+    }
+    void GetDimensions(out uint width, out uint height) { width = 1u; height = 1u; }
+};
+static Shaft shadow_views;
+static Shaft shadow_atlas;
+static Shaft card_shadow_atlas;
+float4 texel_of(Shaft data, uint index) { return 0.0; }
+THE_SHADOW_READ
+RWStructuredBuffer<float4> cases;
+RWStructuredBuffer<float4> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    for (int at = 0; at < THE_COUNT; at++) {
+        float2 st = float2((512.0 + float(at - THE_COUNT / 2)) / 1024.0, 0.5);
+        float lit[2] = { 0.0, 0.0 };
+        for (uint pixel = 0u; pixel < 256u; pixel++) {
+            view.flags = (pixel % 8u) << JITTER_PHASE_SHIFT;
+            for (int turned = 0; turned < 2; turned++) {
+                spiral_turn = turned == 1 ? spiral_turn_at(float2(float(pixel % 16u), float(pixel / 16u))) : 0.0;
+                lit[turned] += soft_shadow_over(false, 0u, st, 400.0, WIDEST_DOME_SUN_REACH, 1.0, 1.0, 0.0,
+                                                1.0 / 1024.0, 0.2, false, WIDEST_DOME_SUN_REACH) / 256.0;
+            }
+        }
+        results[at] = float4(lit[0], lit[1], 0.0, 0.0);
+    }
+}
+"""
+
+
+def test_a_thin_caster_shadows_every_point_under_it_from_a_dome_s_sun(tmp_path: Path):
+    reading = "\n".join(
+        line for line in SCENE_RENDER_SHADOW_READ_SLANG.splitlines() if not line.startswith("[[vk::binding")
+    )
+    slang = SHAFT_HARNESS.replace("THE_SHADOW_READ", reading).replace("THE_SHAFT_WIDTH", str(SHAFT_WIDTH))
+    results = evaluated_on_the_cpu(tmp_path, slang, [(0.0, 0.0, 0.0, 0.0)], 41)
+
+    fixed, turned = numpy.array(results)[:, :2].T
+    assert fixed.max() == 1.0, "a fixed spiral misses the shaft in places, and leaves them lit"
+    assert turned.max() < 0.97 and turned.min() > 0.5, turned
+    assert numpy.abs(numpy.diff(turned)).max() < 0.02, "the shadow has no edge under its middle"
+
+
+def test_the_scene_s_flags_count_the_frames_of_the_jitter(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render(anti_aliasing=ValueInput(True))
+    states.waiting.append(SceneState(a_floor_under_a_studio_dome(tmp_path)))
+    for _ in range(JITTER_PHASES + 1):
+        each_frame(ctx)
+
+    draws = ctx.gpu_full_access.kernels[0].draws
+    flags = [struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])[-4] for draw in draws]
+    phases = [(flag >> JITTER_PHASE_SHIFT) & 7 for flag in flags]
+    assert phases == [*range(JITTER_PHASES), 0]
+    assert not any(flag >> FACE_POINT_COUNT_SHIFT for flag in flags), "the phase stays below the face points"

@@ -45,6 +45,9 @@ from .scene_render_dome_suns import LUMINANCE, MOST_DOME_SUNS, DomeSun, DomeSuns
 from .scene_render_texels_copied_in_on_the_gpu import COPIED_INTO_AND_SAMPLED_USAGE, TexelsCopiedInOnTheGpu
 from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, FramePass
 
+#: The scene's `flags`: which frame of the anti-aliasing's jitter this one is, in the three
+#: bits from this one up; 0 where the picture is not anti-aliased.
+JITTER_PHASE_SHIFT = 5
 #: How many texels wide and high each tile of the shadow atlas is.
 SHADOW_TILE_SIZE = 1024
 #: How many tiles the shadow atlas holds along each side.
@@ -534,8 +537,8 @@ static const float SHADOW_ATLAS_SIZE = {SHADOW_ATLAS_SIZE}.0;
 static const uint TEXELS_PER_SHADOW_TILE = {TEXELS_PER_SHADOW_TILE}u;
 static const uint MOST_DOME_SUNS = {MOST_DOME_SUNS}u;
 static const uint TEXELS_PER_DOME_SUN = {TEXELS_PER_DOME_SUN}u;
-// Samples of the blocker search and of the filter, laid on a fixed spiral in the atlas, so the
-// edge a surface shows stays put as the camera moves.
+// Samples of the blocker search and of the filter, laid on a spiral in the atlas: a fixed one for
+// a light, so the edge a surface shows stays put as the camera moves.
 static const uint BLOCKER_SAMPLES = 12u;
 static const uint FILTER_SAMPLES = 16u;
 // The widest the search or the filter reaches, as a share of a tile.
@@ -544,11 +547,25 @@ static const float WIDEST_SHADOW_REACH = 0.03;
 // shadow's soft edge reaches farther.
 static const float WIDEST_DOME_SUN_REACH = 0.12;
 static const float GOLDEN_ANGLE = 2.39996323;
+static const uint JITTER_PHASE_SHIFT = {JITTER_PHASE_SHIFT}u;
+
+// How far the spiral is turned, in radians: 0 but while a dome sun's shadow is read. Its samples
+// lie so far apart that a thin caster, a chess piece's shaft, falls between them, and a fixed
+// spiral leaves whole patches of its shadow lit.
+static float spiral_turn = 0.0;
+
+// The turn of the pixel at `pixel`, by interleaved gradient noise that moves with the
+// anti-aliasing's jitter: neighbors and frames read between each other's samples, and the
+// anti-aliasing averages them.
+float spiral_turn_at(float2 pixel) {{
+    float2 moved = pixel + 5.588238 * float((view.flags >> JITTER_PHASE_SHIFT) & 7u);
+    return 2.0 * PI * frac(52.9829189 * frac(dot(moved, float2(0.06711056, 0.00583715))));
+}}
 
 // Sample `index` of `count` on a spiral filling the unit disk.
 float2 spiral_sample(uint index, uint count) {{
     float r = sqrt((float(index) + 0.5) / float(count));
-    float theta = float(index) * GOLDEN_ANGLE;
+    float theta = float(index) * GOLDEN_ANGLE + spiral_turn;
     return r * float2(cos(theta), sin(theta));
 }}
 
