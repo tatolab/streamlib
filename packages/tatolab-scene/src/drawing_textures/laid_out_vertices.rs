@@ -27,11 +27,13 @@ pub(super) struct VertexLayout {
     grids: Vec<LaidOutGrid>,
 }
 
-/// One drawn grid as its corners are laid out: its prim's path, its kind, and whether it is
-/// drawn see-through, which lays out a double-sided mesh's corners twice and a card's once.
+/// One drawn grid as its corners are laid out: its prim's path, which part of it, its kind, and
+/// whether it is drawn see-through, which lays out a double-sided mesh's corners twice and a
+/// card's once.
 #[derive(Debug, Clone, PartialEq)]
 struct LaidOutGrid {
     path: String,
+    part: usize,
     kind: Discriminant<DrawnGridKind>,
     see_through: bool,
 }
@@ -54,6 +56,7 @@ impl VertexLayout {
                 .enumerate()
                 .map(|(index, (mesh, kind))| LaidOutGrid {
                     path: mesh.path.clone(),
+                    part: mesh.part,
                     kind: std::mem::discriminant(kind),
                     see_through: index >= first_see_through,
                 })
