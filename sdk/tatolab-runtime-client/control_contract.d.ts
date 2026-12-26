@@ -758,7 +758,7 @@ export type ProjectActionStepOnTheWire = "making_the_venv" | "reading_the_graph_
  */
 export interface GraphRequest {
   /**
-   * The comp whose own level to export, by the asset UUID `list_comps` answers, or an open project's whole graph, by the project id `list_open_projects` reports, each comp it places with its nodes. Omit it for every open project's graph under the machine's name.
+   * The comp whose own level to export, by the asset UUID `list_comps` answers, or as `<project id>/<comp UUID>` when two open copies of a project hold it, or an open project's whole graph, by the project id `list_open_projects` reports, each comp it places with its nodes. Omit it for every open project's graph under the machine's name.
    */
   comp?: string | null;
 }
@@ -1861,7 +1861,7 @@ export interface TransactRequest {
  */
 export type CompGraphAction = ({
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1887,7 +1887,7 @@ export type CompGraphAction = ({
   operation: "add_node";
 }) | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1901,7 +1901,7 @@ export type CompGraphAction = ({
   operation: "remove_node";
 } | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1919,7 +1919,7 @@ export type CompGraphAction = ({
   operation: "connect";
 } | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1937,7 +1937,7 @@ export type CompGraphAction = ({
   operation: "disconnect";
 } | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1955,7 +1955,7 @@ export type CompGraphAction = ({
   operation: "rename_node";
 } | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1973,7 +1973,7 @@ export type CompGraphAction = ({
   operation: "set_studio_fields";
 } | ({
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1995,7 +1995,7 @@ export type CompGraphAction = ({
   operation: "import_graph_generator";
 }) | ({
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2021,7 +2021,7 @@ export type CompGraphAction = ({
   operation: "add_group";
 }) | ({
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2047,7 +2047,7 @@ export type CompGraphAction = ({
   operation: "set_group_fields";
 }) | ({
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2073,7 +2073,7 @@ export type CompGraphAction = ({
   operation: "use_dependency_comp";
 }) | ({
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2095,7 +2095,7 @@ export type CompGraphAction = ({
   operation: "collapse_selection_into_subgraph";
 }) | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2109,7 +2109,7 @@ export type CompGraphAction = ({
   operation: "unlock_subgraph";
 } | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2131,7 +2131,7 @@ export type CompGraphAction = ({
   operation: "add_note";
 } | ({
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2157,7 +2157,7 @@ export type CompGraphAction = ({
   operation: "set_note_fields";
 }) | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2171,7 +2171,7 @@ export type CompGraphAction = ({
   operation: "remove_note";
 } | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2185,7 +2185,7 @@ export type CompGraphAction = ({
   operation: "remove_group";
 } | ({
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2211,7 +2211,7 @@ export type CompGraphAction = ({
   operation: "set_node_input_value";
 }) | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2229,7 +2229,7 @@ export type CompGraphAction = ({
   operation: "edit_node_contents";
 } | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2558,7 +2558,7 @@ export interface GraphTransactionSavedValueRetyped {
  */
 export interface AddNodeRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2596,7 +2596,7 @@ export interface AddNodeRequest {
  */
 export interface OneLinkGraphEditRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2630,7 +2630,7 @@ export interface OneLinkGraphEditRequest {
  */
 export interface CheckLinkRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2715,7 +2715,7 @@ export interface ConvertNodeToInsertOnTheWire {
  */
 export interface CheckLinkCandidatesRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2838,7 +2838,7 @@ export interface LinkCandidateNotChecked {
  */
 export interface ImportGraphGeneratorRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2868,7 +2868,7 @@ export interface ImportGraphGeneratorRequest {
  */
 export interface OneNodeGraphEditRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2898,7 +2898,7 @@ export interface OneNodeGraphEditRequest {
  */
 export interface SetNodeInputValueRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2940,7 +2940,7 @@ export interface SetNodeInputValueRequest {
  */
 export interface RenameNodeRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2974,7 +2974,7 @@ export interface RenameNodeRequest {
  */
 export interface SetStudioFieldsRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3008,7 +3008,7 @@ export interface SetStudioFieldsRequest {
  */
 export interface AddGroupRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3050,7 +3050,7 @@ export interface AddGroupRequest {
  */
 export interface SetGroupFieldsRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3092,7 +3092,7 @@ export interface SetGroupFieldsRequest {
  */
 export interface CollapseSelectionIntoSubgraphRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3126,7 +3126,7 @@ export interface CollapseSelectionIntoSubgraphRequest {
  */
 export interface UnlockSubgraphRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3156,7 +3156,7 @@ export interface UnlockSubgraphRequest {
  */
 export interface AddNoteRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3190,7 +3190,7 @@ export interface AddNoteRequest {
  */
 export interface SetNoteFieldsRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3228,7 +3228,7 @@ export interface SetNoteFieldsRequest {
  */
 export interface RemoveNoteRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3254,7 +3254,7 @@ export interface RemoveNoteRequest {
  */
 export interface RemoveGroupRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -4794,7 +4794,7 @@ export interface RemoveDependencyRequest {
  */
 export interface UseDependencyCompRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -8724,7 +8724,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 10;
+export declare const CONTROL_CONTRACT_REVISION: 11;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];
