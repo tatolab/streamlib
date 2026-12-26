@@ -13,6 +13,8 @@ mod python_bag_conversion;
 #[cfg(test)]
 mod python_class_from_source_for_tests;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+mod python_cuda_driver_library;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod python_cuda_pixel_exchange;
 mod python_function_node_island;
 mod python_gpu_surface_pixel_exchange;

@@ -88,7 +88,7 @@ fn offscreen_blit_descriptor<'a>(
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod a_kernel_released_while_another_streams_work_runs;
 mod attachment_load_and_store_ops;
 mod binding_validation_against_the_shaders;

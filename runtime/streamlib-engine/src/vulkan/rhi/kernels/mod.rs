@@ -3,7 +3,7 @@
 
 //! Compute, graphics and ray tracing kernels, their pipeline cache and acceleration structures.
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 pub(crate) mod a_release_while_gpu_work_is_held_back_test_fixture;
 
 pub(super) mod kernel_pipeline_shared_by_its_descriptor_rings;

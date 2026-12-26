@@ -23,6 +23,7 @@ use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener
 };
 
 mod carried_packages_and_lock_tests;
+mod pytorch_build_tests;
 mod venv_made_and_synced_again_tests;
 
 /// A project directory, and a stub uv beside it that writes each run's
