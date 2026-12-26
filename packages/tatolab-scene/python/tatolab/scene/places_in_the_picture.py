@@ -29,6 +29,15 @@ class PictureView(NamedTuple):
         height = 2.0 * distance * math.tan(math.radians(self.vertical_field_of_view_degrees) / 2.0)
         return height * self.aspect, height
 
+    def seen_at(self, places: "numpy.ndarray", ahead: "float | numpy.ndarray") -> "numpy.ndarray":
+        """The points `ahead` of the camera that it sees at `places`, rows of how far across and
+        how far down the picture each is, as shares of its width and height from its top left:
+        rows of x, y and z in the camera's own space."""
+        width, height = self.size_at(1.0)
+        ahead = numpy.broadcast_to(ahead, places.shape[:1])
+        across, down = places[:, 0], places[:, 1]
+        return numpy.stack([(across - 0.5) * width * ahead, (0.5 - down) * height * ahead, -ahead], axis=1)
+
     def in_the_scene(self, in_front: "numpy.ndarray") -> "numpy.ndarray":
         """The scene's places of `in_front`, rows of x, y and z in the camera's own space."""
         if self.camera is None:

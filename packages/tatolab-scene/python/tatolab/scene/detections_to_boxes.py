@@ -95,19 +95,13 @@ def boxes_in_the_scene(
     if not boxed:
         nothing = numpy.zeros((1, 3), dtype=numpy.float32)
         return BoxesInTheScene(nothing, nothing, nothing, [])
-    width, height = view.size_at(distance)
-    units_per_pixel = height / picture_height
     sides = numpy.array([(each.left, each.top, each.right, each.bottom) for each in boxed], dtype=numpy.float64)
-    left, top, right, bottom = (sides * units_per_pixel).T
-    in_front = numpy.stack(
-        [
-            (left + right) / 2.0 - width / 2.0,
-            height / 2.0 - (top + bottom) / 2.0,
-            numpy.full(len(boxed), -(distance + depth / 2.0)),
-        ],
-        axis=1,
-    )
-    sizes = numpy.stack([right - left, bottom - top, numpy.full(len(boxed), depth)], axis=1)
+    top_left, bottom_right = sides[:, :2], sides[:, 2:]
+    picture = numpy.array([picture_height * view.aspect, picture_height])
+    in_front = view.seen_at((top_left + bottom_right) / 2.0 / picture, distance)
+    in_front[:, 2] -= depth / 2.0
+    faces = (bottom_right - top_left) / picture * view.size_at(distance)
+    sizes = numpy.concatenate([faces, numpy.full((len(boxed), 1), depth)], axis=1)
     return BoxesInTheScene(
         numpy.ascontiguousarray(view.in_the_scene(in_front), dtype=numpy.float32),
         numpy.ascontiguousarray(sizes, dtype=numpy.float32),
