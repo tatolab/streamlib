@@ -10,12 +10,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::batches_held_back_under_test::{
-    A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, SIDE,
+    A_BATCH_REACHES_THE_QUEUE_WITHIN, A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER, SIDE,
     assert_the_batch_waited_on_the_gpu_while_held_back, drawing_into, kernels_drawing_frames,
 };
-use super::concurrent_helper_draw_batch_tests::{
-    A_BATCH_REACHES_THE_QUEUE_WITHIN, wait_for_the_batch_count_to_reach,
-};
+use super::concurrent_helper_draw_batch_tests::wait_for_the_batch_count_to_reach;
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
 use crate::core::test_support::rig_only_capability_skip::{

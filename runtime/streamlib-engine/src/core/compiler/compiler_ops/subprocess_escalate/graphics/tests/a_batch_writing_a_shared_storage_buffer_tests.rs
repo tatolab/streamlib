@@ -82,7 +82,7 @@ impl AHelperDrawingAndFillingATensor {
     ) -> Self {
         let registry = EscalateHandleRegistry::new();
         if !carries_a_completion_timeline {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             sandbox
                 .host_inner()
                 .have_tensors_acquired_carry_no_completion_timeline();

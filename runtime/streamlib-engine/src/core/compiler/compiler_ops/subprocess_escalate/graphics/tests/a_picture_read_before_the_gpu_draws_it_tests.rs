@@ -14,12 +14,12 @@ use streamlib_consumer_rhi::{
     ConsumerVulkanDevice, ConsumerVulkanTexture, ConsumerVulkanTimelineSemaphore,
 };
 
-use super::concurrent_helper_draw_batch_tests::A_BATCH_REACHES_THE_QUEUE_WITHIN;
+use super::batches_held_back_under_test::A_BATCH_REACHES_THE_QUEUE_WITHIN;
 use super::*;
-use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
 use crate::core::context::TextureRegistration;
 use crate::core::rhi::TextureDescriptor;
 use crate::host_rhi::HostTextureExt as _;
+use crate::vulkan::rhi::gpu_let_go_on_drop_test_fixture::GpuLetGoOnDrop;
 use crate::vulkan::rhi::opaque_handle_consumer_readback_test_fixture::ReadbackSharedWithConsumer;
 use crate::vulkan::rhi::{HostVulkanTimelineSemaphore, VulkanTextureLike as _};
 

@@ -14,9 +14,8 @@
 
 use std::sync::Arc;
 
-use super::concurrent_helper_draw_batch_tests::{
-    A_BATCH_REACHES_THE_QUEUE_WITHIN, wait_for_the_batch_count_to_reach, wait_until,
-};
+use super::batches_held_back_under_test::A_BATCH_REACHES_THE_QUEUE_WITHIN;
+use super::concurrent_helper_draw_batch_tests::{wait_for_the_batch_count_to_reach, wait_until};
 use super::geometry_buffer_draw_tests::{
     LEFT_HALF_QUAD_INDICES, POSITION_ATTRIBUTE_VERTEX_SLANG, bytes_of_the_corners, corner_bytes,
     expect_ok, index_bytes, register_position_attribute_kernel,

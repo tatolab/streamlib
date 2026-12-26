@@ -179,7 +179,7 @@ pub(super) fn give_a_tensor_its_completion_timeline_where_the_device_exports_one
     full: &GpuContextFullAccess,
     tensor: &crate::core::rhi::Buffer,
 ) -> crate::core::error::Result<()> {
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     if full
         .host_inner()
         .tensors_acquired_carry_no_completion_timeline_under_test()
