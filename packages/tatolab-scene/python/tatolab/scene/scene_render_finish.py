@@ -1,8 +1,8 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Scene Render's finish of the stage camera's picture: temporal anti-aliasing and bloom, drawn
-between the color pass and the tone map.
+"""Scene Render's finish of the stage camera's picture: temporal anti-aliasing, drawn between
+the color pass and the tone map.
 
 Anti-aliasing moves the color pass's picture by a different fraction of a pixel each frame,
 along the Halton (2, 3) sequence, and blends each frame into the picture kept from the frames
@@ -17,14 +17,6 @@ its card's motion says nothing of how what it shows moves. The set's light and t
 apart, each clipped against its own frames before and blended with the same weights, so the video
 taken out of the finished light leaves the set's light alone. What the frame hands on is then
 sharpened, as `scene_render_sharpening` lays out, and the history the next frame reads is not.
-
-Bloom halves the light the camera sees down four times and adds each level back up the chain,
-blurring each with a tent as it goes up, as Jimenez lays out ("Next Generation Post Processing in
-Call of Duty: Advanced Warfare", 2014) and Filament draws it. Only the light brighter than the
-threshold, after exposure, goes down the chain, its first level averaged by brightness so a
-single bright pixel does not shimmer, so a camera card's video, shown as it arrives at no more
-than white, glows only where it is brighter than that. The tone map adds the chain's top level,
-by the strength, to the light it maps.
 """
 
 from __future__ import annotations
@@ -52,7 +44,8 @@ from .scene_render_frame_passes import (
     PassTargets,
     ProgramTargets,
 )
-from .scene_render_frame_program import Choice, ExtentOf, FrameCopy, PerFrame, ProgramTexture
+from .scene_render_frame_program import ExtentOf, FrameCopy, PerFrame, ProgramTexture
+from .scene_render_motion import NOWHERE_IN_THE_FRAME_BEFORE
 from .scene_render_sharpening import Sharpening
 
 #: The bindings the anti-aliasing reads this frame's light, the frames before, this frame's
@@ -65,14 +58,7 @@ FINISH_SHOWN_BINDING = "finish_shown"
 FINISH_VIDEO_BINDING = "finish_video"
 FINISH_VIDEO_HISTORY_BINDING = "finish_video_history"
 FINISH_MOTION_BINDING = "finish_motion"
-#: The bindings the bloom chain reads through: a level going down, and going up the level below
-#: and the one it adds to.
-BLOOM_SOURCE_BINDING = "bloom_source"
-BLOOM_LOWER_BINDING = "bloom_lower"
-BLOOM_HERE_BINDING = "bloom_here"
 
-#: How many times bloom halves the picture.
-BLOOM_LEVELS = 4
 #: How many frames the jitter runs through before it repeats, which the three bits from
 #: `JITTER_PHASE_SHIFT` of the scene's flags count.
 JITTER_PHASES = 8
@@ -97,8 +83,6 @@ LIGHT_KEPT_TARGETS = {LIGHT_KEPT: (HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE)}
 #: `float kept_share; float exposure; float2 jitter;`: the share kept from the frames before, 0 to
 #: take none, and how far this frame's picture is moved, in pixels.
 ANTI_ALIASING_PUSH_CONSTANT_FORMAT = "<4f"
-#: `float exposure; float threshold;`.
-BLOOM_PUSH_CONSTANT_FORMAT = "<2f"
 
 
 def within_float32(number: float) -> float:
@@ -340,6 +324,7 @@ Finished main(float4 position : SV_Position) {{
         }}
     }}
     float2 motion = {FINISH_MOTION_BINDING}.Load(int3(nearest_at, 0)).xy;
+    if (all(motion == {NOWHERE_IN_THE_FRAME_BEFORE})) return finished(current);
     if (length(motion) < STANDS_STILL_WITHIN) motion = 0.0;
     float2 uv = (float2(pixel) + 0.5 - motion) / size;
     if (any(uv < 0.0) || any(uv > 1.0)) return finished(current);
@@ -383,108 +368,14 @@ Finished main(float4 position : SV_Position) {{
 """
 
 
-def bloom_down_slang(level: int) -> str:
-    """A level of the bloom chain going down: thirteen bilinear reads of the level above,
-    weighted as Jimenez weighs them. The first level takes the light brighter than the threshold
-    after exposure, each of its five blocks of reads averaged by brightness. Each level reads
-    through a binding number of its own, so its kernel compiles apart from the others': the
-    engine shares one kernel between identical shaders, and a batch draws a kernel once."""
-    return f"""
-static const uint LEVEL = {level}u;
-
-struct BloomSettings {{
-    float exposure;
-    float threshold;
-}};
-[[vk::push_constant]] ConstantBuffer<BloomSettings> bloom;
-
-[[vk::binding({level}, 0)]] Sampler2D {BLOOM_SOURCE_BINDING};
-
-float3 read(float2 uv) {{
-    float3 light = {BLOOM_SOURCE_BINDING}.SampleLevel(uv, 0).rgb;
-    if (LEVEL > 0u) return light;
-    light = max(light * bloom.exposure, 0.0);
-    float peak = max(light.r, max(light.g, light.b));
-    return light * (max(peak - bloom.threshold, 0.0) / max(peak, 1e-4));
-}}
-
-float3 block(float3 a, float3 b, float3 c, float3 d) {{
-    if (LEVEL > 0u) return (a + b + c + d) * 0.25;
-    float wa = 1.0 / (1.0 + max(a.r, max(a.g, a.b)));
-    float wb = 1.0 / (1.0 + max(b.r, max(b.g, b.b)));
-    float wc = 1.0 / (1.0 + max(c.r, max(c.g, c.b)));
-    float wd = 1.0 / (1.0 + max(d.r, max(d.g, d.b)));
-    return (a * wa + b * wb + c * wc + d * wd) / (wa + wb + wc + wd);
-}}
-
-float4 main(float4 position : SV_Position) : SV_Target0 {{
-    uint width, height;
-    {BLOOM_SOURCE_BINDING}.GetDimensions(width, height);
-    float2 texel = 1.0 / float2(float(width), float(height));
-    uint target_width = max(width / 2u, 1u);
-    uint target_height = max(height / 2u, 1u);
-    float2 uv = position.xy / float2(float(target_width), float(target_height));
-    float3 a = read(uv + texel * float2(-2.0, -2.0));
-    float3 b = read(uv + texel * float2(0.0, -2.0));
-    float3 c = read(uv + texel * float2(2.0, -2.0));
-    float3 d = read(uv + texel * float2(-1.0, -1.0));
-    float3 e = read(uv + texel * float2(1.0, -1.0));
-    float3 f = read(uv + texel * float2(-2.0, 0.0));
-    float3 g = read(uv);
-    float3 h = read(uv + texel * float2(2.0, 0.0));
-    float3 i = read(uv + texel * float2(-1.0, 1.0));
-    float3 j = read(uv + texel * float2(1.0, 1.0));
-    float3 k = read(uv + texel * float2(-2.0, 2.0));
-    float3 l = read(uv + texel * float2(0.0, 2.0));
-    float3 m = read(uv + texel * float2(2.0, 2.0));
-    float3 sum = block(d, e, i, j) * 0.5 + block(a, b, f, g) * 0.125 + block(b, c, g, h) * 0.125
-        + block(f, g, k, l) * 0.125 + block(g, h, l, m) * 0.125;
-    return float4(sum, 1.0);
-}}
-"""
-
-
-def bloom_up_slang(level: int) -> str:
-    """A level of the bloom chain going up: the level below, read through a 3x3 tent, added to
-    this level as it went down, each level through binding numbers of its own as going down."""
-    return f"""
-[[vk::binding({2 * level}, 0)]] Sampler2D {BLOOM_LOWER_BINDING};
-[[vk::binding({2 * level + 1}, 0)]] Sampler2D {BLOOM_HERE_BINDING};
-
-float4 main(float4 position : SV_Position) : SV_Target0 {{
-    uint width, height;
-    {BLOOM_HERE_BINDING}.GetDimensions(width, height);
-    uint lower_width, lower_height;
-    {BLOOM_LOWER_BINDING}.GetDimensions(lower_width, lower_height);
-    float2 uv = position.xy / float2(float(width), float(height));
-    float2 texel = 1.0 / float2(float(lower_width), float(lower_height));
-    float3 sum = {BLOOM_LOWER_BINDING}.SampleLevel(uv, 0).rgb * 4.0;
-    sum += ({BLOOM_LOWER_BINDING}.SampleLevel(uv + texel * float2(-1.0, 0.0), 0).rgb
-        + {BLOOM_LOWER_BINDING}.SampleLevel(uv + texel * float2(1.0, 0.0), 0).rgb
-        + {BLOOM_LOWER_BINDING}.SampleLevel(uv + texel * float2(0.0, -1.0), 0).rgb
-        + {BLOOM_LOWER_BINDING}.SampleLevel(uv + texel * float2(0.0, 1.0), 0).rgb) * 2.0;
-    sum += {BLOOM_LOWER_BINDING}.SampleLevel(uv + texel * float2(-1.0, -1.0), 0).rgb
-        + {BLOOM_LOWER_BINDING}.SampleLevel(uv + texel * float2(1.0, -1.0), 0).rgb
-        + {BLOOM_LOWER_BINDING}.SampleLevel(uv + texel * float2(-1.0, 1.0), 0).rgb
-        + {BLOOM_LOWER_BINDING}.SampleLevel(uv + texel * float2(1.0, 1.0), 0).rgb;
-    float3 here = {BLOOM_HERE_BINDING}.Load(int3(int2(position.xy), 0)).rgb;
-    return float4(here + sum / 16.0, 1.0);
-}}
-"""
-
-
 class PictureFinish:
-    """The anti-aliasing's and bloom's kernels, and the pictures the frame program holds for
-    each: the temporal histories the anti-aliasing draws into, each level of the bloom chain going
-    down and up, and the frame before's finished light while the picture is not anti-aliased and a
-    pass reads it."""
+    """The anti-aliasing's kernel, and the pictures the frame program holds for it: the temporal
+    histories it draws into, and the frame before's finished light while the picture is not
+    anti-aliased and a pass reads it."""
 
     #: The parts of the frame its pictures belong to, which a refusal of them names.
     ANTI_ALIASING = "anti-aliasing"
-    BLOOM = "bloom"
-    LIGHT_KEPT_PART = "reflections, which read the frame before's light,"
-    #: The enable flag that runs the bloom chain.
-    BLOOM_FLAG = "bloom"
+    LIGHT_KEPT_PART = "reflections and bounced light, which read the frame before's light,"
 
     def __init__(self, gpu: Any) -> None:
         def kernel(
@@ -505,33 +396,12 @@ class PictureFinish:
             (HDR_COLOR_FORMAT, VIDEO_LIGHT_FORMAT),
         )
         self.sharpening = Sharpening(gpu)
-        self.down_kernels = [
-            # Only the first level reads the settings, and a kernel whose shaders read no push
-            # constants is refused one.
-            kernel(
-                f"scene-render-bloom-down-{level}",
-                bloom_down_slang(level),
-                BLOOM_PUSH_CONSTANT_FORMAT if level == 0 else None,
-            )
-            for level in range(BLOOM_LEVELS)
-        ]
-        self.up_kernels = [
-            kernel(f"scene-render-bloom-up-{level}", bloom_up_slang(level), None)
-            for level in range(BLOOM_LEVELS - 1)
-        ]
         usage = tuple(DRAWN_AND_READ_USAGE)
         self.history = ProgramTexture(HISTORY, HDR_COLOR_FORMAT, usage, history=True)
         self.video_history = ProgramTexture(VIDEO_HISTORY, VIDEO_LIGHT_FORMAT, usage, history=True)
         # Held by the node, not the program: one texture, read before this frame's light is
         # copied into it.
         self.light_kept = PassTargets(LIGHT_KEPT_TARGETS)
-        self.bloom_down = [
-            ProgramTexture(f"bloom down {level}", HDR_COLOR_FORMAT, usage, shift=level + 1) for level in range(BLOOM_LEVELS)
-        ]
-        self.bloom_up = [
-            ProgramTexture(f"bloom up {level}", HDR_COLOR_FORMAT, usage, shift=level + 1)
-            for level in range(BLOOM_LEVELS - 1)
-        ]
         # The view the frame before was drawn through, `None` while there is no frame before to
         # blend with, and the extent the history it drew is held at.
         self._viewed_before: Any = None
@@ -543,6 +413,9 @@ class PictureFinish:
         # The view this frame's anti-aliasing leaves as the frame before once it is drawn;
         # nothing changes for a frame never drawn.
         self._planned: Any = None
+        # Whether this frame's anti-aliasing goes on from the frame before: one of another shot does
+        # not, and once it is drawn the next goes on from it.
+        self._goes_on = False
         # The view the light kept was drawn through, `None` while it holds no frame before, and
         # this frame's view, which it is from the frame this frame's light is copied in.
         self._light_kept_viewed_before: Any = None
@@ -578,12 +451,13 @@ class PictureFinish:
         `color_view(view, …)`, sharpened, and the light and video it leaves for the passes after. The frames
         before are found by `motion`, how each pixel moved since the last one, and forgotten where
         this frame does not go on from it, as `goes_on` says."""
-        if self._history_extent != extent or not goes_on:
-            # Pictures held afresh, or of another shot, hold nothing of the frames before.
+        if self._history_extent != extent:
+            # Pictures held afresh hold nothing of the frames before.
             self._viewed_before = None
             self._history_extent = extent
+        self._goes_on = goes_on
         self._jitter = jitter_of(self._frame)
-        kept_share = 0.0 if self._viewed_before is None else 1.0 - CURRENT_SHARE
+        kept_share = 1.0 - CURRENT_SHARE if goes_on and self._viewed_before is not None else 0.0
         constants = anti_aliasing_push_constants(kept_share, exposure, self._jitter)
         self._planned = view
         light, video = self.history.current, self.video_history.current
@@ -631,7 +505,7 @@ class PictureFinish:
         history where this frame is anti-aliased, the light `keep_this_frames_light` keeps
         otherwise; the light kept is `None` where it holds none."""
         if self.anti_aliases_this_frame:
-            return self.history.previous, self._viewed_before
+            return self.history.previous, self._viewed_before if self._goes_on else None
         if self.light_kept.size != extent:
             return None, None
         return self.light_kept[LIGHT_KEPT], self._light_kept_viewed_before
@@ -688,48 +562,3 @@ class PictureFinish:
         if self._light_kept_planned_view is not None:
             self._light_kept_viewed_before = self._light_kept_planned_view
             self._light_kept_planned_view = None
-
-    def bloom_passes(
-        self, light: Any, exposure: float, threshold: float, glowing: bool
-    ) -> "tuple[list[FramePass], Any]":
-        """The bloom chain under `light`, run while the flag `BLOOM_FLAG` is on, and what the
-        tone map adds: the top of the chain where it is `glowing` this frame, `light` itself
-        otherwise, which it adds nothing from. The chain's levels are held by the program from the
-        first frame bloom is turned on, and stay held while it is off: the flag skips the chain
-        and the selector reads `light`, so turning bloom back on declares nothing again."""
-        settings = PerFrame(struct.pack(BLOOM_PUSH_CONSTANT_FORMAT, within_float32(exposure), within_float32(threshold)))
-        passes = []
-        source = light
-        for level, (kernel, target) in enumerate(zip(self.down_kernels, self.bloom_down)):
-            passes.append(
-                FramePass(
-                    "bloom",
-                    kernel,
-                    {
-                        "bindings": {BLOOM_SOURCE_BINDING: source},
-                        "color_targets": [target],
-                        "extent": ExtentOf(level + 1),
-                        "vertex_count": 3,
-                        **({"push_constants": settings} if level == 0 else {}),
-                    },
-                    self.BLOOM_FLAG,
-                )
-            )
-            source = target
-        lower = self.bloom_down[-1]
-        for level in reversed(range(BLOOM_LEVELS - 1)):
-            passes.append(
-                FramePass(
-                    "bloom",
-                    self.up_kernels[level],
-                    {
-                        "bindings": {BLOOM_LOWER_BINDING: lower, BLOOM_HERE_BINDING: self.bloom_down[level]},
-                        "color_targets": [self.bloom_up[level]],
-                        "extent": ExtentOf(level + 1),
-                        "vertex_count": 3,
-                    },
-                    self.BLOOM_FLAG,
-                )
-            )
-            lower = self.bloom_up[level]
-        return passes, Choice((lower, light), 0 if glowing else 1)

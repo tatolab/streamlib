@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 import tatolab.scene.scene_render_materialx as materialx_module
-from tatolab.scene import _native
+from tatolab.scene import _native, scene_render_preview_surfaces
 from tatolab.scene.preview_surface_materialx import (
     FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX,
     generated_preview_surface_shader,
@@ -26,6 +26,7 @@ from tatolab.scene.preview_surface_materialx import (
 )
 from tatolab.scene.scene_render_frame_passes import (
     BEHIND_THE_GLASS,
+    NEARNESS_BEHIND_THE_GLASS,
     DEPTH_ATTACHMENT,
     HDR_COLOR,
     HDR_COLOR_FORMAT,
@@ -200,6 +201,7 @@ TARGETS = {
     HDR_COLOR: "hdr",
     DEPTH_ATTACHMENT: "depth",
     BEHIND_THE_GLASS: "behind",
+    NEARNESS_BEHIND_THE_GLASS: "nearness behind",
     NEARNESS: "nearness",
     SHOWN_AS_IT_ARRIVES: "video",
 }
@@ -339,6 +341,34 @@ def test_an_edited_input_reaches_the_shader_s_values_without_another_shader(tmp_
     assert len(gpu.index_buffers) == 1, "the index buffer is kept"
 
 
+def test_the_index_buffer_is_made_again_only_for_other_corners(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    made: "list[list[tuple[int, int]]]" = []
+    indices_of = scene_render_preview_surfaces.indices_of
+    monkeypatch.setattr(
+        scene_render_preview_surfaces, "indices_of", lambda corners: made.append(corners) or indices_of(corners)
+    )
+    stage = the_surfaces(tmp_path)
+    gpu, materials = StandInGpu(), a_scene_render_s_materials()
+    ready_passes(materials, gpu, stage.drawing_textures())
+    ready_passes(materials, gpu, stage.drawing_textures())
+    assert len(made) == 1, "the frames after the first make no indices, though the drawing was made again"
+
+    surfaces, (held,) = materials.preview_surfaces, gpu.index_buffers
+    write, drawn = held.write, bytes(held.data)
+
+    def fails(data: bytes, offset: int = 0) -> None:
+        raise RuntimeError("the write failed")
+
+    held.write = fails
+    with pytest.raises(RuntimeError, match="the write failed"):
+        surfaces._index_buffer_holding(gpu, [(3, 3), (0, 3)])
+    held.write = write
+    assert surfaces._index_buffer_holding(gpu, [(3, 3), (0, 3)]) is held
+    assert held.indices(0, 6) == (3, 4, 5, 0, 1, 2)
+    surfaces._index_buffer_holding(gpu, made[0])
+    assert bytes(held.data) == drawn, "a write that failed leaves no corners taken as held"
+
+
 def test_the_color_pass_leaves_the_surfaces_to_materialx_once_every_kernel_is_ready(tmp_path: Path):
     textures = the_surfaces(tmp_path).drawing_textures()
     gpu, materials = StandInGpu(), a_scene_render_s_materials()
@@ -409,6 +439,22 @@ def test_the_opaque_surfaces_are_drawn_before_and_the_see_through_ones_after_the
     copied, _drawn = over
     assert copied.arguments["bindings"] == {"light_so_far": "hdr"}
     assert copied.arguments["color_targets"] == ["behind"]
+
+
+def test_each_layer_of_glass_shows_the_one_behind_it_however_many_draws_a_layer_takes(tmp_path: Path):
+    textures = the_surfaces(tmp_path).drawing_textures()
+    materials = a_scene_render_s_materials()
+    ready_passes(materials, StandInGpu(), textures)
+    row = next(row for row in textures.preview_surface_materials if row["path"] == "/Looks/Glass")
+    first, count, _middle = row["see_through"][0]
+    # Eight panes, the farthest first, whose second material is past the slots of the first's draw.
+    see_through = [({**row, "index": index}, first, count, None) for index in (0, 16, 1, 2, 3, 4, 5, 6)]
+
+    draws = materials.preview_surfaces._laid_over(see_through, 4)
+
+    assert [(list(draw.rows), draw.copied_before) for draw in draws] == [
+        ([0], True), ([16], False), ([1, 2], True), ([3, 4], True), ([5, 6], True)
+    ]
 
 
 def test_the_eye_s_position_is_written_into_the_values_each_frame_it_moves_and_nothing_piles_up(tmp_path: Path):

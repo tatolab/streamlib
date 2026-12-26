@@ -77,7 +77,7 @@ def test_a_stage_is_drawn_into_color_and_depth_from_its_corners_vertex_and_index
         assert draw["extent"] == (64, 32)
         assert draw["depth_target"].format == "depth32_float"
         lit_by = (
-            {"environment_specular", "environment_irradiance", "environment_dfg", "shadow_views", "shadow_atlas", "card_shadow_atlas", "ambient_occlusion", "scene_reflections", "scene_reflections_nearness", "area_light_table", "dome_suns_specular", "dome_suns_irradiance"}
+            {"environment_specular", "environment_irradiance", "environment_dfg", "shadow_views", "shadow_atlas", "card_shadow_atlas", "ambient_occlusion", "scene_reflections", "scene_reflections_nearness", "bounced_light", "bounced_light_nearness", "area_light_table", "dome_suns_specular", "dome_suns_irradiance"}
             if kernel is color_kernel
             else {"records_before", "frame_before"}
         )
@@ -873,8 +873,8 @@ def test_the_finish_inputs_mark_the_value_that_turns_each_off():
     assert {name: value for name, value in off.items() if value is not None} == {
         "ambient_occlusion": False,
         "reflections": False,
+        "bounced_light": False,
         "shadows": False,
         "anti_aliasing": False,
-        "bloom": False,
         "light_wrap": 0.0,
     }

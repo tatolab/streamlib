@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scene_render_stand_ins import a_scene_render, kernel_labeled
+from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled
 from tatolab.scene import SceneState, scene_render_card_shadows
 from tatolab.scene.scene_render_shadows import (
     CARD_SHADOW_ATLAS_BINDING,
@@ -132,3 +132,26 @@ def test_a_gpu_refusing_the_card_shadow_atlas_draws_the_cards_without_shadows_wa
     assert warned == ["Scene Render draws its camera cards without shadows: the GPU refused a rg16_float texture"]
     held = [texture for texture in ctx.gpu_limited_access.acquired if texture.width == CARD_SHADOW_ATLAS_SIZE]
     assert all(texture.closed for texture in held), "the depth attachment acquired first is let go"
+
+
+def test_shadows_whose_turning_off_is_refused_keep_the_card_shadow_atlas_the_color_pass_still_reads(tmp_path: Path):
+    shadows = ValueInput(True)
+    each_frame, ctx, states, _, _ = a_scene_render(shadows=shadows)
+    states.waiting.append(SceneState(the_lit_room_with_a_presenter(tmp_path)))
+    each_frame(ctx)
+    color_kernel = ctx.gpu_full_access.kernels[0]
+    atlas = color_kernel.draws[-1]["bindings"][CARD_SHADOW_ATLAS_BINDING]
+    assert atlas.width == CARD_SHADOW_ATLAS_SIZE
+
+    shadows.value = False
+    ctx.gpu_limited_access.refusing = CARD_SHADOW_ATLAS_FORMAT  # The one-texel picture bound in its place.
+    each_frame(ctx)
+    assert color_kernel.draws[-1]["bindings"][CARD_SHADOW_ATLAS_BINDING] is atlas
+    assert not atlas.closed
+
+    shadows.value = True
+    each_frame(ctx)
+    shadows.value = False
+    each_frame(ctx)
+    assert color_kernel.draws[-1]["bindings"][CARD_SHADOW_ATLAS_BINDING].width == 1
+    assert atlas.closed, "let go of once what replaces it is in hand"

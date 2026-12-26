@@ -18,12 +18,27 @@ from . import _native
 from .scene_render_card_slots import (
     CARD_BINDINGS_SLANG,
     CARD_EDGE_READ_SLANG,
-    CARD_IMAGE_SLOTS,
     CARD_READS_SLANG,
+)
+from .scene_render_color_pass_bindings import (
+    AMBIENT_OCCLUSION_BINDING_NUMBER,
+    AREA_LIGHT_TABLE_BINDING_NUMBER,
+    BOUNCED_LIGHT_BINDING_NUMBER,
+    CARD_SHADOW_ATLAS_BINDING_NUMBER,
+    CLAMPED_IMAGES_BINDING_NUMBER,
+    DEFORMATIONS_BINDING,
+    ENVIRONMENT_FIRST_BINDING,
+    FACE_POINTS_BINDING,
+    SCENE_REFLECTIONS_BINDING_NUMBER,
+    SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER,
+    SHADOW_ATLAS_BINDING_NUMBER,
+    SHADOW_VIEWS_BINDING_NUMBER,
+    SUNS_SPECULAR_BINDING_NUMBER,
 )
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUTS_SLANG
 from .scene_render_frame_passes import HDR_BRIGHTEST
 from .scene_render_area_lights import AREA_LIGHT_SLANG
+from .scene_render_bounce import BOUNCED_LIGHT_READ_SLANG
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
 from .scene_render_reflections import SCENE_REFLECTIONS_READ_SLANG
 from .scene_render_dome_suns import dome_suns_read_slang
@@ -41,35 +56,13 @@ SCENE_RENDER_PUSH_CONSTANT_SIZE = struct.calcsize(SCENE_RENDER_PUSH_CONSTANT_FOR
 FLAG_ORTHOGRAPHIC = 1
 #: `flags`: the stage's up axis is Z.
 FLAG_Z_UP = 2
+#: `flags`: the depth and normals pass leaves out the see-through surfaces of one opacity.
+FLAG_WHAT_IS_BEHIND_THE_GLASS = 16
 #: `flags`: how many face points are bound in `face_points`, in the bits from this one up.
 FACE_POINT_COUNT_SHIFT = 8
 #: The most face points the vertex stage takes: each corner of a face's grid reads every point,
 #: so a cloud of points wired in by mistake would stall the GPU. Face landmarks hands on 478.
 MOST_FACE_POINTS = 1024
-
-#: The binding of the deformations texture: after the records, the images and every image slot's.
-DEFORMATIONS_BINDING = 2 + 3 * CARD_IMAGE_SLOTS
-#: The binding of the face points the vertex stage lays each live face's grid over.
-FACE_POINTS_BINDING = DEFORMATIONS_BINDING + 1
-#: The bindings of the cubes and table the color pass lights a dome light's image with.
-ENVIRONMENT_FIRST_BINDING = FACE_POINTS_BINDING + 1
-#: The bindings of the shadow views and the shadow atlas, after the environment's three.
-SHADOW_VIEWS_BINDING_NUMBER = ENVIRONMENT_FIRST_BINDING + 3
-SHADOW_ATLAS_BINDING_NUMBER = SHADOW_VIEWS_BINDING_NUMBER + 1
-#: The binding of the ambient occlusion the color pass dims the dome's light by.
-AMBIENT_OCCLUSION_BINDING_NUMBER = SHADOW_ATLAS_BINDING_NUMBER + 1
-#: The binding of the table the color pass lights a rect or disk light's face with.
-AREA_LIGHT_TABLE_BINDING_NUMBER = AMBIENT_OCCLUSION_BINDING_NUMBER + 1
-#: The binding of the atlas of the shadows camera cards cast, drawn again each frame.
-CARD_SHADOW_ATLAS_BINDING_NUMBER = AREA_LIGHT_TABLE_BINDING_NUMBER + 1
-#: The binding of the images again, read through a sampler that clamps at their edges.
-CLAMPED_IMAGES_BINDING_NUMBER = CARD_SHADOW_ATLAS_BINDING_NUMBER + 1
-#: The bindings of the scene's reflections the color pass reads in place of the dome's and the
-#: nearness they were traced for, past the one a MaterialX pass binds its own values at.
-SCENE_REFLECTIONS_BINDING_NUMBER = CLAMPED_IMAGES_BINDING_NUMBER + 2
-SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER = SCENE_REFLECTIONS_BINDING_NUMBER + 1
-#: The first of the two bindings of the dome's suns' light, past the three of clear glass.
-SUNS_SPECULAR_BINDING_NUMBER = SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER + 4
 
 #: The textures' layout, as the wheel's Rust writes them.
 _LAYOUT_SLANG = "\n".join(
@@ -123,6 +116,7 @@ THE_CARD_BINDINGS
 THE_TEXTURES_LAYOUT
 static const uint FLAG_ORTHOGRAPHIC = 1u;
 static const uint FLAG_Z_UP = 2u;
+static const uint FLAG_WHAT_IS_BEHIND_THE_GLASS = 16u;
 static const float PI = 3.14159265358979;
 
 // How the texture coordinates change from one pixel to the next across and down: `ddx` then
@@ -699,11 +693,12 @@ SCENE_RENDER_SHADOW_READ_SLANG = (
 #: shadows, after the shadows' own reading.
 SCENE_RENDER_DOME_SUNS_READ_SLANG = dome_suns_read_slang(SUNS_SPECULAR_BINDING_NUMBER, SHADOW_VIEWS_BINDING)
 
-#: The scene's reflections at the color pass's bindings, and `scene_reflection_reaching` reading
-#: them.
+#: The scene's reflections and bounced light at the color pass's bindings, and what reads them.
 SCENE_RENDER_REFLECTIONS_READ_SLANG = SCENE_REFLECTIONS_READ_SLANG.replace(
     "THE_SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER", str(SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER)
-).replace("THE_SCENE_REFLECTIONS_BINDING_NUMBER", str(SCENE_REFLECTIONS_BINDING_NUMBER))
+).replace("THE_SCENE_REFLECTIONS_BINDING_NUMBER", str(SCENE_REFLECTIONS_BINDING_NUMBER)) + BOUNCED_LIGHT_READ_SLANG.replace(
+    "THE_BOUNCED_LIGHT_BINDING_NUMBER", str(BOUNCED_LIGHT_BINDING_NUMBER)
+).replace("THE_BOUNCED_LIGHT_NEARNESS_BINDING_NUMBER", str(BOUNCED_LIGHT_BINDING_NUMBER + 1))
 
 SCENE_RENDER_COLOR_FRAGMENT_SLANG = _SHARED_SLANG + """
 float distribution_ggx(float n_dot_h, float alpha) {
@@ -917,6 +912,8 @@ Drawn main(VertexToFragment fragment) {
         }
     }
     color += scene_reflected(n, v, f0, roughness, reflection);
+    // The light the room's surfaces bounce onto it, scattered as the dome's is.
+    color += diffuse * bounced_light_reaching(fragment.clip_position, fragment.camera_depth).rgb;
     // A blended material is laid over what is drawn behind it, which the drawing orders before it.
     if (fades_all) return drawn(color + emissive, opacity);
     return drawn_over(color + emissive, opacity);
@@ -973,7 +970,10 @@ DepthAndNormal main(VertexToFragment fragment) {
     // is not seen: none is something drawn at a depth.
     if (!stands_in_the_scene(fragment)) discard;
     // A surface mostly see-through is the depth of what shows through it.
-    if (blended_opacity(fragment) < 0.5) discard;
+    float opacity = blended_opacity(fragment);
+    if (opacity < 0.5) discard;
+    if ((view.flags & FLAG_WHAT_IS_BEHIND_THE_GLASS) != 0u && opacity < 1.0 && !fades_all_of_its_light(fragment)
+        && texel_of(records, input_texel(material_record(fragment.material), 1)).w < 0.5) discard;
     float ahead = max(fragment.camera_depth, 1e-6);
     DepthAndNormal result;
     // Nearness, 1 at near and 0 at far, linear in inverse distance as a depth model's, for

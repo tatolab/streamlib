@@ -7,11 +7,8 @@ stages writing what casts a shadow there."""
 
 from __future__ import annotations
 
-from .scene_render_shaders import (
-    SCENE_RENDER_SHARED_SLANG,
-    SCENE_RENDER_VERTEX_SLANG,
-    SHADOW_VIEWS_BINDING_NUMBER,
-)
+from .scene_render_color_pass_bindings import SHADOW_VIEWS_BINDING_NUMBER
+from .scene_render_shaders import SCENE_RENDER_SHARED_SLANG, SCENE_RENDER_VERTEX_SLANG
 from .scene_render_shadows import (
     CARD_SHADOW_TILE_SIZE,
     FIRST_TILE_AFTER_THE_LIGHTS,

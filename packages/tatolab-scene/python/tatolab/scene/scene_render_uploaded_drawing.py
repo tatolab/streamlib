@@ -10,9 +10,17 @@ from typing import Any, Callable
 
 import numpy
 
+from tatolab.sdk import log
+
 from . import _native
 from .scene_render_images import CLAMPED_IMAGES_BINDING, IMAGES_BINDING, ImageKernels, UploadedImages
-from .scene_render_see_through import corners_in_order, see_through_farthest_first
+from .scene_render_see_through import (
+    INDEX_BYTES,
+    corners_in_order,
+    indices_of,
+    see_through_farthest_first,
+    what_changed,
+)
 from .scene_render_texels_copied_in_on_the_gpu import COPIED_INTO_AND_SAMPLED_USAGE, TexelsCopiedInOnTheGpu
 
 #: The records texture: four floats a texel.
@@ -35,6 +43,7 @@ class UploadedDrawing:
     def __init__(self, image_kernels: ImageKernels) -> None:
         self._images = UploadedImages(image_kernels)
         self._held: "dict[str, Any]" = {}
+        self._warned_of_the_records_before = False
         # What each held texture or buffer was last written with: its bytes, or a generation.
         self._written: "dict[str, Any]" = {}
         # The pixel buffers each float texture is filled through, by its name.
@@ -134,28 +143,36 @@ class UploadedDrawing:
     def index_buffer_for(self, name: str, textures: Any, view: Any) -> Any:
         """The index buffer `name` of `INDEX_BUFFERS`, as `upload` made it for `textures`,
         drawing its see-through meshes farthest from `view`'s eye first, and every corner in the
-        order it is laid out where it has none. It is written only when that order changed."""
+        order it is laid out where it has none. What that order changed is written, and no more: a
+        write takes as long as it is large, and a scene has millions of corners."""
         held = self._held[name]
-        order = see_through_farthest_first(textures.see_through, view)
-        if self._written.get(name) != order:
-            corners = max(textures.corner_count, 3)
-            self._write(name, order, lambda: held.write(corners_in_order(corners, order)))
+        runs = corners_in_order(max(textures.corner_count, 3), see_through_farthest_first(textures.see_through, view))
+        at, changed = what_changed(self._written.get(name, []), runs)
+        if changed:
+            self._write(name, runs, lambda: held.write(indices_of(changed), offset=at * INDEX_BYTES))
         return held
 
     def records_before(self, gpu: Any) -> "tuple[Any, bool]":
         """A texture as large as the records' for a draw to bind beside them, and whether it holds
         the records the last frame drawn read: it does where they are of the same meshes and hold
-        other values, which the motion is measured from, and is not to be read otherwise."""
+        other values, which the motion is measured from, and is not to be read otherwise. Where the
+        GPU refuses it, warned about once, what moves is taken as still."""
         assert self._records_now is not None, "a drawing is uploaded before a frame of it is laid out"
         (laid_out_as, texels), before = self._records_now, self._records_drawn
         changed = before is not None and before[0] == laid_out_as and before[1] != texels
         records, held = self._held["records"], self._held.get(RECORDS_BEFORE)
-        if changed:
-            assert before is not None
-            return self._float_texture(gpu, RECORDS_BEFORE, before[1], records.height), True
-        if held is not None and (held.width, held.height) == (records.width, records.height):
+        if not changed and held is not None and (held.width, held.height) == (records.width, records.height):
             return held, False
-        return self._float_texture(gpu, RECORDS_BEFORE, texels, records.height), False
+        holding = before[1] if changed and before is not None else texels
+        try:
+            filled = self._float_texture(gpu, RECORDS_BEFORE, holding, records.height)
+        except RuntimeError as refusal:
+            if not self._warned_of_the_records_before:
+                self._warned_of_the_records_before = True
+                log.warning(f"Scene Render cannot measure how what it draws moves: {refusal}")
+            return records, False
+        self._warned_of_the_records_before = False
+        return filled, changed
 
     def drawn(self) -> None:
         """A frame of the drawing uploaded last was drawn: the next one's motion is measured from
@@ -182,9 +199,10 @@ class UploadedDrawing:
         # Made here, so a refusal leaves the last drawing drawn. One that fits keeps the order it
         # was last written in, as each view writes its own only where it differs.
         for name in INDEX_BUFFERS:
-            if name in self._written and self._held[name].byte_size == corners * 4:
+            if name in self._written and self._held[name].byte_size == corners * INDEX_BYTES:
                 continue
-            self._buffer(gpu, name, corners * 4, [], lambda: corners_in_order(corners, []), "index")
+            as_laid_out = corners_in_order(corners, [])
+            self._buffer(gpu, name, corners * INDEX_BYTES, as_laid_out, lambda: indices_of(as_laid_out), "index")
         record_texels = textures.records
         records = self._float_texture(gpu, "records", record_texels, textures.record_rows)
         images = self._images.array(gpu, textures)

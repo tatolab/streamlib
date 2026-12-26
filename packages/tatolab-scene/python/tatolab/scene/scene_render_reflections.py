@@ -30,7 +30,6 @@ import numpy
 
 from tatolab.sdk import log
 
-from .scene_render_finish import PictureFinish
 from .scene_render_frame_passes import (
     DRAWN_AND_READ_USAGE,
     HDR_BRIGHTEST,
@@ -39,7 +38,7 @@ from .scene_render_frame_passes import (
     FramePass,
     ProgramTargets,
 )
-from .scene_render_frame_program import Choice, ExtentOf, FrameCopy, PerFrame
+from .scene_render_frame_program import Choice, ExtentOf, PerFrame
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_occlusion import rays_of
 from .scene_render_targets import DEPTH_TEXTURE_FORMAT
@@ -465,27 +464,24 @@ class SceneReflections:
 
     def passes(
         self,
-        gpu: Any,
         drawn: ProgramTargets,
         extent: "tuple[int, int]",
         view: Any,
-        finish: PictureFinish,
-        finished_light: Any,
-    ) -> "tuple[list[FramePass], list[FrameCopy], bool]":
+        before: "tuple[Any, Any]",
+        anti_aliased: bool,
+    ) -> "tuple[list[FramePass], bool]":
         """The trace and its smoothing for a picture `extent` pixels drawn through `view`, from
-        the depth and normals pass's targets in `drawn` and the frame before's light `finish`
-        keeps, with the copy keeping this frame's `finished_light` for the next where `finish`
-        asks for one, and whether they trace this frame: run while the flag `FLAG` is on, which
-        is off on a first frame, with no frame before; none where the finish holds no frame
-        before to read. The march's starting offsets move from
-        frame to frame while the picture is anti-aliased, which averages them, and hold still
+        the depth and normals pass's targets in `drawn` and the frame before's light and view
+        `before`, as the picture's finish keeps them, and whether they trace this frame: run
+        while the flag `FLAG` is on, which is off on a first frame, with no frame before; none
+        where no light of a frame before is held to read. The march's starting offsets move from
+        frame to frame while the picture is `anti_aliased`, which averages them, and hold still
         otherwise."""
-        keeping = finish.keep_this_frames_light(gpu, finished_light, extent, view)
-        light_before, viewed_before = finish.light_the_frame_before(extent)
+        light_before, viewed_before = before
         self._tracing = light_before is not None and viewed_before is not None
         if light_before is None:
-            return [], keeping, False
-        phase = self._frames_traced + 1 if finish.anti_aliases_this_frame else 0
+            return [], False
+        phase = self._frames_traced + 1 if anti_aliased else 0
         surface = {REFLECTIONS_NEARNESS_BINDING: drawn[NEARNESS], REFLECTIONS_NORMALS_BINDING: drawn[NORMALS]}
         return [
             FramePass(
@@ -517,7 +513,7 @@ class SceneReflections:
                 },
                 self.FLAG,
             ),
-        ], keeping, self._tracing
+        ], self._tracing
 
     def refused(self, extent: "tuple[int, int]", reason: str) -> None:
         """The engine could not hold the reflections' targets at `extent`, for `reason`: warned
@@ -533,11 +529,6 @@ class SceneReflections:
         if self._tracing:
             self._frames_traced += 1
         self._tracing = False
-
-    def turned_off(self, finish: PictureFinish) -> None:
-        """Forget the light `finish` keeps for the reflections, which the program no longer
-        holds."""
-        finish.let_go_of_the_light_kept()
 
     def binding(self, gpu: Any, traced_for: Any = None, traced: bool = False) -> "dict[str, Any]":
         """What the color pass binds: while the program holds the reflections, traced for the

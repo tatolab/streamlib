@@ -38,9 +38,8 @@ from .scene_render_environment import IRRADIANCE_BINDING, SPECULAR_BINDING, SPEC
 from .scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_BRIGHTEST, HDR_COLOR, HDR_COLOR_FORMAT, FramePass
 from .scene_render_frame_program import BytesSeenFromTheEye
 from .scene_render_images import IMAGES_BINDING
+from .scene_render_color_pass_bindings import CLAMPED_IMAGES_BINDING_NUMBER, ENVIRONMENT_FIRST_BINDING
 from .scene_render_shaders import (
-    CLAMPED_IMAGES_BINDING_NUMBER,
-    ENVIRONMENT_FIRST_BINDING,
     SCENE_RENDER_DOME_SUNS_READ_SLANG,
     SCENE_RENDER_REFLECTIONS_READ_SLANG,
     SCENE_RENDER_SHADOW_READ_SLANG,

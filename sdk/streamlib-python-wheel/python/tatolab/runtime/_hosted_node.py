@@ -40,6 +40,10 @@ if TYPE_CHECKING:
     from tatolab.runtime._class_node_fields import ClassNodeFields
 
 
+# Spelled here since a project's `tatolab-sdk` can be older than the stamp.
+_NODE_DECLARATION_REMOVED_INPUTS_STAMP = "__tatolab_node_removed_inputs__"
+
+
 def wire_link_data_access(
     link_data_access: NodeLinkDataAccess, port_wiring: "dict[str, Any]"
 ) -> None:
@@ -351,6 +355,25 @@ def construct_hosted_node(
         full_access_context,
         limited_access_context,
     )
+
+
+def warn_of_each_value_stored_on_a_removed_input(
+    node_function: Any, stored_input_values: "dict[str, Any]", *, node_run_id: str
+) -> None:
+    """Say, for each value the project holds on an input the node had and has no more, that it is
+    ignored and what its `removed_inputs` says to do instead. `stored_input_values` is every
+    value stored on the node, not only those of the inputs it still declares."""
+    removed_inputs: "dict[str, str]" = getattr(
+        node_function, _NODE_DECLARATION_REMOVED_INPUTS_STAMP, {}
+    )
+    for name, instead in removed_inputs.items():
+        if stored_input_values.get(name) is not None:
+            log.warn(
+                f"the value set on `{name}` is ignored: `{node_function.__name__}` has no such "
+                f"input any more. {instead}",
+                node=node_run_id,
+                input_port=name,
+            )
 
 
 def _host_a_node_function(
