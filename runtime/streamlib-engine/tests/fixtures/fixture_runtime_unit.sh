@@ -46,7 +46,16 @@ TATOLAB_EXECUTABLE="$RUNTIME_UNIT_DIRECTORY/bin/tatolab"
 TATOLABD_EXECUTABLE="$RUNTIME_UNIT_DIRECTORY/bin/tatolabd"
 RUNTIME_UNIT_LEND_DIRECTORY="$RUNTIME_UNIT_DIRECTORY/lib/tatolab/lend"
 FIXTURE_VENV_DIRECTORY="$FIXTURE_DIRECTORY/.venv"
-FIXTURE_PYTHON="$FIXTURE_VENV_DIRECTORY/bin/python"
+
+# The interpreter of the venv at <venv directory>.
+the_interpreter_of_the_venv() {
+    case "$(uname -s)" in
+        MINGW* | MSYS*) echo "$1/Scripts/python.exe" ;;
+        *) echo "$1/bin/python" ;;
+    esac
+}
+
+FIXTURE_PYTHON="$(the_interpreter_of_the_venv "$FIXTURE_VENV_DIRECTORY")"
 # The file `cargo xtask build-runtime --machine-directories-under-a-test-root`
 # leaves at the root of a unit whose binaries refuse to run without
 # TATOLAB_TEST_MACHINE_ROOT.
@@ -534,7 +543,7 @@ id_of_the_project_a_rig_serves_once_it_runs() {
 write_the_fixture_projects_pyproject() {
     local project_directory="$1" venv_directory="$2"
     local -a carried_wheels=("$RUNTIME_UNIT_DIRECTORY"/lib/tatolab/imports/*.whl)
-    "$venv_directory/bin/python" -I -c '
+    "$(the_interpreter_of_the_venv "$venv_directory")" -I -c '
 import importlib.metadata, json, pathlib, re, sys
 from urllib.parse import unquote, urlparse
 
@@ -603,7 +612,7 @@ write_a_one_comp_fixture_project() {
     done
     ln -sfn "$venv_directory" "$project_directory/.venv"
     write_the_fixture_projects_pyproject "$project_directory" "$venv_directory"
-    "$venv_directory/bin/python" -I -c '
+    "$(the_interpreter_of_the_venv "$venv_directory")" -I -c '
 import importlib, json, pathlib, sys, uuid
 from tatolab.sdk._comp_graph_builder import run_graph_generator
 

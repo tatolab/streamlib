@@ -121,6 +121,27 @@ fn a_gpu_older_than_cuda_13_takes_the_newest_cuda_12_6_build_up_to_the_locked_ve
 }
 
 #[test]
+fn with_no_network_the_older_build_is_taken_out_of_uvs_cache() {
+    let project = ProjectAndAStubUv::whose_uv_runs(&format!(
+        "{MAKES_A_VENV_WHOSE_INTERPRETER_RUNS}\n{EXPORTS_THE_LOCKED_PYTORCH}\n\
+         case \"$*\" in pip*--offline*\"<=\"*) ;; pip*) exit 1;; esac"
+    ));
+    given_a_lock_with_torch_from(&project, "https://pypi.org/simple");
+
+    make_the_venv_on_a_machine_with(&project, A_GTX_1080).expect("the venv is made");
+
+    assert_eq!(
+        the_arguments_of_each_uv_run(&project)[2..],
+        [
+            a_pytorch_install(&project, "cu126", " --offline", "=="),
+            a_pytorch_install(&project, "cu126", "", "=="),
+            a_pytorch_install(&project, "cu126", "", "<="),
+            a_pytorch_install(&project, "cu126", " --offline", "<="),
+        ]
+    );
+}
+
+#[test]
 fn a_gpu_cuda_13_runs_on_takes_the_locked_version_in_the_newest_build_its_driver_runs() {
     let project = ProjectAndAStubUv::whose_uv_runs(&format!(
         "{MAKES_A_VENV_WHOSE_INTERPRETER_RUNS}\n{EXPORTS_THE_LOCKED_PYTORCH}"

@@ -221,7 +221,7 @@ pub(super) fn a_pytorch_distribution_is_pypis_build(venv: &Path) -> bool {
 }
 
 /// The highest CUDA compute capability among this machine's NVIDIA GPUs; `Ok(None)` where it has
-/// none, and `Err` where the driver's management library is there and does not answer.
+/// none, and `Err` where the driver's management library is there and answers for none of them.
 #[cfg(windows)]
 fn newest_compute_capability_of_this_machines_nvidia_gpus() -> Result<Option<(i32, i32)>, String> {
     use std::ffi::{c_int, c_uint, c_void};
@@ -270,7 +270,7 @@ fn newest_compute_capability_of_this_machines_nvidia_gpus() -> Result<Option<(i3
         }
         let mut count: c_uint = 0;
         let newest = refusal_of("nvmlDeviceGetCount", device_count(&mut count)).and_then(|()| {
-            (0..count)
+            let (answered, refused): (Vec<_>, Vec<_>) = (0..count)
                 .map(|index| {
                     let mut device: NvmlDevice = std::ptr::null_mut();
                     let (mut major, mut minor): (c_int, c_int) = (0, 0);
@@ -279,11 +279,13 @@ fn newest_compute_capability_of_this_machines_nvidia_gpus() -> Result<Option<(i3
                         "nvmlDeviceGetCudaComputeCapability",
                         compute_capability_of(device, &mut major, &mut minor),
                     )?;
-                    Ok((major, minor))
+                    Ok::<_, String>((major, minor))
                 })
-                .try_fold(None, |newest, compute_capability: Result<_, String>| {
-                    Ok(newest.max(Some(compute_capability?)))
-                })
+                .partition(Result::is_ok);
+            match answered.into_iter().flatten().max() {
+                Some(newest) => Ok(Some(newest)),
+                None => refused.into_iter().next().transpose(),
+            }
         });
         shutdown();
         newest
