@@ -25,6 +25,7 @@ from .scene_render_frame_passes import (
     DEPTH_ATTACHMENT,
     HDR_COLOR,
     NEARNESS,
+    NEARNESS_BEHIND_THE_GLASS,
     NORMALS,
     SURFACE_MOTION,
     SHOWN_AS_IT_ARRIVES,
@@ -296,6 +297,14 @@ def lay_out_the_frame(
         ),
         parts.environment_light.backdrop(gpu, view),
     )
+    # The depth of what is behind the glass is drawn as the picture's is, ahead of it, over what of
+    # its targets the picture's own draws again.
+    depths = [(targets[NEARNESS], constants)]
+    if through_materialx and parts.materialx.preview_surfaces.some_glass_hides_its_depth:
+        behind = push_constants(
+            frame.textures, view, frame.card_slots, frame.face_point_count, what_is_behind_the_glass=True
+        )
+        depths.insert(0, (targets[NEARNESS_BEHIND_THE_GLASS], PerFrame(behind)))
     # Each pass drawing the scene draws each instanced object's copies after it.
     passes = [
         *(
@@ -304,18 +313,22 @@ def lay_out_the_frame(
             for drawn in copies.with_the_copies(shadow_pass, parts.shadows.tiles)
         ),
         *parts.card_shadows.passes(scene_draw_arguments, constants),
-        *copies.with_the_copies(
-            FramePass(
-                "depth and normals",
-                kernels.depth,
-                {
-                    **scene_draw_arguments,
-                    "bindings": {**scene_draw_arguments["bindings"], **frame.frame_before},
-                    "color_targets": [targets[NEARNESS], targets[NORMALS], targets[SURFACE_MOTION]],
-                    "extent": whole,
-                    "push_constants": constants,
-                    "depth_target": targets[DEPTH_ATTACHMENT],
-                },
+        *(
+            drawn
+            for nearness, drawn_with_constants in depths
+            for drawn in copies.with_the_copies(
+                FramePass(
+                    "depth and normals",
+                    kernels.depth,
+                    {
+                        **scene_draw_arguments,
+                        "bindings": {**scene_draw_arguments["bindings"], **frame.frame_before},
+                        "color_targets": [nearness, targets[NORMALS], targets[SURFACE_MOTION]],
+                        "extent": whole,
+                        "push_constants": drawn_with_constants,
+                        "depth_target": targets[DEPTH_ATTACHMENT],
+                    },
+                )
             )
         ),
         parts.motion.whole_picture_pass(targets),

@@ -73,6 +73,7 @@ from .scene_render_frame_passes import (
     HDR_COLOR,
     HDR_COLOR_FORMAT,
     NEARNESS,
+    NEARNESS_BEHIND_THE_GLASS,
     NORMALS,
     NORMALS_FORMAT,
     SHOWN_AS_IT_ARRIVES,
@@ -143,8 +144,7 @@ from .scene_state import SceneState
 
 __all__ = ["SceneRender"]
 
-#: The row a Scene Render reports while it draws an editor view, holding what an editor draws a
-#: gizmo over that view with.
+#: The row a Scene Render reports while it draws an editor view: what a gizmo is drawn over it with.
 EDITOR_VIEW_ROW_PATH = "/EditorView"
 EDITOR_VIEW_ROW_KIND = "EditorView"
 
@@ -475,9 +475,8 @@ def SceneRender(
         VIDEO_LIGHT: (VIDEO_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
     }
     editor_targets = PassTargets(light_targets)
-    # The stage camera's picture adds the depth and normals pass's targets, its nearness copied
-    # out as the `depth` picture: held by its frame program at the picture's size, made ahead of
-    # every part's, so the program holds them first.
+    # The stage camera's picture adds the depth and normals pass's targets, its nearness copied out
+    # as `depth`: held by its frame program at the picture's size, ahead of every part's.
     frame_targets = ProgramTargets(
         {
             DEPTH_ATTACHMENT: light_targets[DEPTH_ATTACHMENT],
@@ -489,6 +488,7 @@ def SceneRender(
             VIDEO_LIGHT: light_targets[VIDEO_LIGHT],
             CARD_LIGHT: (CARD_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
             BEHIND_THE_GLASS: light_targets[HDR_COLOR],
+            NEARNESS_BEHIND_THE_GLASS: (DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE),
         }
     )
     tone_map_kernel = create_tone_map_kernel(ctx.gpu_full_access, RENDER_TEXTURE_FORMAT)

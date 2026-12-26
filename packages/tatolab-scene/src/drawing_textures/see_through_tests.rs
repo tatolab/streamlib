@@ -68,6 +68,35 @@ fn each_mesh_s_record_tells_how_wide_its_box_is_along_each_of_its_axes() {
     }
 }
 
+/// `drawing`'s mesh at `index`, made of `triangles`.
+fn shaped_as(drawing: &mut SceneDrawing, index: usize, triangles: &[[[f32; 3]; 3]]) {
+    let mesh = &mut drawing.meshes[index];
+    mesh.normals = mesh.normals[..3].repeat(triangles.len()).into();
+    mesh.texture_coordinates = mesh.texture_coordinates[..3].repeat(triangles.len()).into();
+    mesh.tangents = mesh.tangents[..3].repeat(triangles.len()).into();
+    mesh.positions = triangles.concat().into();
+}
+
+#[test]
+fn a_mesh_s_record_tells_how_thick_it_is_however_it_leans_in_its_box() {
+    let mut drawing = glasses();
+    let sheet = [[0.0, 0.0, 0.0], [3.0, 2.0, 2.0], [0.0, 2.0, 2.0]];
+    // The same sheet again a tenth farther along the way it faces, as the far side of a pane.
+    let far_side = sheet.map(|[x, y, z]| [x, y - 0.0707107, z + 0.0707107]);
+    shaped_as(&mut drawing, 0, &[sheet]);
+    shaped_as(&mut drawing, 2, &[sheet, far_side]);
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+
+    let thickness = |path: &str| {
+        let record = textures.mesh_paths.iter().position(|each| each == path);
+        let extents = texel(&textures.records, record.unwrap() * TEXELS_PER_MESH + 11);
+        extents[0].min(extents[1]).min(extents[2]) * extents[3]
+    };
+    assert_eq!(thickness("/World/Lenses"), 0.0, "the sheet");
+    let pane = thickness("/World/Veil");
+    assert!((pane - 0.1).abs() < 1e-4, "the pane is {pane} thick");
+}
+
 #[test]
 fn a_blended_mesh_driven_to_fully_opaque_is_drawn_in_stage_order_again() {
     let mut drawing = glasses();
