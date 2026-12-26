@@ -142,10 +142,6 @@ pub struct HostVulkanDevice {
     /// without perturbing per-handle-type accounting for other export
     /// handle types — notably OPAQUE_FD. False on NVIDIA Linux per #638.
     supports_cross_device_dma_buf_probe: bool,
-    /// Whether `VK_EXT_external_memory_acquire_unmodified` was enabled at
-    /// device creation, so an acquire states that the memory was not modified
-    /// since its release.
-    has_acquire_unmodified: bool,
     /// Whether `VK_EXT_external_memory_host` was enabled at device
     /// creation. Gates the host-pointer import tier of
     /// [`crate::vulkan::rhi::HostMappingReadByGpu`]: a caller-owned mapping becomes a
@@ -537,10 +533,6 @@ impl VulkanRhiDevice for HostVulkanDevice {
     ) -> streamlib_consumer_rhi::Result<()> {
         unsafe { HostVulkanDevice::submit_to_queue(self, queue, submits, fence) }
             .map_err(|e| streamlib_consumer_rhi::ConsumerRhiError::Gpu(e.to_string()))
-    }
-
-    fn supports_qfot_acquire_unmodified(&self) -> bool {
-        HostVulkanDevice::supports_qfot_acquire_unmodified(self)
     }
 
     fn release_to_foreign(

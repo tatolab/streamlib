@@ -173,10 +173,6 @@ pub struct ConsumerVulkanDevice {
     device_name: String,
     /// Whether the physical device is CPU-type — a software rasterizer.
     device_is_software: bool,
-    /// Whether `VK_EXT_external_memory_acquire_unmodified` was enabled at
-    /// device creation, so an acquire states that the memory was not modified
-    /// since its release.
-    has_acquire_unmodified: bool,
     /// `VkPhysicalDeviceIDProperties::deviceUUID` — 16-byte unique
     /// identifier the driver assigns to the physical device. Mirrors
     /// the same field on the host-side device. CUDA / OpenCL interop
@@ -362,10 +358,6 @@ impl VulkanRhiDevice for ConsumerVulkanDevice {
         fence: vk::Fence,
     ) -> Result<()> {
         unsafe { ConsumerVulkanDevice::submit_to_queue(self, queue, submits, fence) }
-    }
-
-    fn supports_qfot_acquire_unmodified(&self) -> bool {
-        ConsumerVulkanDevice::supports_qfot_acquire_unmodified(self)
     }
 
     fn release_to_foreign(

@@ -323,13 +323,6 @@ pub trait VulkanRhiDevice: Send + Sync {
         fence: vk::Fence,
     ) -> Result<()>;
 
-    /// Whether an acquire also states, through
-    /// `VK_EXT_external_memory_acquire_unmodified`, that the memory was not
-    /// modified since its release. The acquire keeps the contents either way.
-    fn supports_qfot_acquire_unmodified(&self) -> bool {
-        false
-    }
-
     /// Producer-side QFOT release barrier — declares the surface's
     /// post-write `VkImageLayout` and transfers ownership to
     /// [`vk::QUEUE_FAMILY_EXTERNAL`] (core Vulkan 1.1) so a foreign

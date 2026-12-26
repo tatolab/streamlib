@@ -269,13 +269,6 @@ impl HostVulkanDevice {
         })
     }
 
-    /// Whether an acquire also states, through
-    /// `VK_EXT_external_memory_acquire_unmodified`, that the memory was not
-    /// modified since its release. The acquire keeps the contents either way.
-    pub fn supports_qfot_acquire_unmodified(&self) -> bool {
-        self.has_acquire_unmodified
-    }
-
     /// Producer-side QFOT release barrier — declares the surface's
     /// post-write `VkImageLayout` and transfers ownership to
     /// [`vk::QUEUE_FAMILY_EXTERNAL`] (core Vulkan 1.1) so a foreign
@@ -292,14 +285,7 @@ impl HostVulkanDevice {
         src_layout: vk::ImageLayout,
         dst_layout: vk::ImageLayout,
     ) -> Result<()> {
-        // `VK_QUEUE_FAMILY_EXTERNAL` is core Vulkan 1.1 (promoted from
-        // VK_KHR_external_memory) — always available. The Khronos
-        // proposal for `VK_EXT_external_memory_acquire_unmodified`
-        // permits either EXTERNAL or FOREIGN_EXT as the src/dst; for
-        // cross-process Vulkan-to-Vulkan handoff EXTERNAL is the
-        // idiomatic choice (FOREIGN_EXT is for non-Vulkan foreign
-        // owners, and the OpenGL adapter doesn't issue Vulkan
-        // barriers from GL writes anyway).
+        // EXTERNAL and not FOREIGN_EXT: the other owner is a Vulkan device of the same driver.
         let barrier = vk::ImageMemoryBarrier2::builder()
             .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
             .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
@@ -352,14 +338,7 @@ impl HostVulkanDevice {
         if target == vk::ImageLayout::UNDEFINED {
             return Ok(None);
         }
-        // The chained `VkExternalMemoryAcquireUnmodifiedEXT` lives on
-        // the stack here — must outlive the call to
-        // `submit_one_shot_image_barriers` because the built barrier
-        // holds a raw pointer to it via pNext.
-        let mut acquire_unmodified = vk::ExternalMemoryAcquireUnmodifiedEXT::builder()
-            .acquire_unmodified_memory(true)
-            .build();
-        let mut barrier_builder = vk::ImageMemoryBarrier2::builder()
+        let barrier = vk::ImageMemoryBarrier2::builder()
             .src_stage_mask(vk::PipelineStageFlags2::NONE)
             .src_access_mask(vk::AccessFlags2::empty())
             .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
@@ -369,11 +348,8 @@ impl HostVulkanDevice {
             .src_queue_family_index(vk::QUEUE_FAMILY_EXTERNAL)
             .dst_queue_family_index(self.queue_family_owning(image))
             .image(image)
-            .subresource_range(host_default_color_subresource_range());
-        if self.has_acquire_unmodified {
-            barrier_builder = barrier_builder.push_next(&mut acquire_unmodified);
-        }
-        let barrier = barrier_builder.build();
+            .subresource_range(host_default_color_subresource_range())
+            .build();
         self.submit_one_shot_image_barriers(&[barrier], wait, signals)
             .map(Some)
     }

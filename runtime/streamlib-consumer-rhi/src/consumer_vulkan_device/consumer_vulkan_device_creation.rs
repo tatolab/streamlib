@@ -110,14 +110,6 @@ impl ConsumerVulkanDevice {
         .map(CStr::as_ptr)
         .collect();
 
-        // Lets an acquire state that the memory was not modified since its
-        // release, which spares a driver the work of assuming it was.
-        let acquire_unmodified_ext = c"VK_EXT_external_memory_acquire_unmodified";
-        let has_acquire_unmodified = available_device_ext_names.contains(&acquire_unmodified_ext);
-        if has_acquire_unmodified {
-            device_extensions.push(acquire_unmodified_ext.as_ptr());
-        }
-
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         let video_codec_queue_family = match queues {
             ConsumerVulkanDeviceQueues::ImportOnly
@@ -292,13 +284,12 @@ impl ConsumerVulkanDevice {
             unsafe { instance.get_physical_device_memory_properties(physical_device) };
 
         tracing::info!(
-            "ConsumerVulkanDevice initialized on the device the runtime named: {} (uuid={}, software={}, queue family {}, {} memory types, acquire_unmodified={}, dma_buf_import={}, drm_format_modifier_import={}, opaque_semaphore_import={})",
+            "ConsumerVulkanDevice initialized on the device the runtime named: {} (uuid={}, software={}, queue family {}, {} memory types, dma_buf_import={}, drm_format_modifier_import={}, opaque_semaphore_import={})",
             device_name,
             crate::lowercase_hex_of_vulkan_device_uuid(physical_device_uuid),
             device_is_software,
             queue_family_index,
             memory_properties.memory_type_count,
-            has_acquire_unmodified,
             device_extension_is_enabled(&device, vk::EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION),
             device_extension_is_enabled(&device, vk::EXT_IMAGE_DRM_FORMAT_MODIFIER_EXTENSION),
             device_extension_is_enabled(
@@ -322,7 +313,6 @@ impl ConsumerVulkanDevice {
             images_shared_between_queue_families: Mutex::default(),
             device_name,
             device_is_software,
-            has_acquire_unmodified,
             physical_device_uuid,
             imported_host_pointer_alignment,
             live_allocation_count: AtomicUsize::new(0),

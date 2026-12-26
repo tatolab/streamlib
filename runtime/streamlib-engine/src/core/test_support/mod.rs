@@ -15,7 +15,7 @@ use crate::core::nodes::NODE_REGISTRY;
 mod a_gpu_device_or_a_skip_for_tests;
 #[cfg(target_os = "windows")]
 pub(crate) mod a_program_that_opens_shared_d3d11_textures;
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
 mod a_texture_released_by_its_helper_for_tests;
 mod an_input_handed_to_its_node_for_a_test;
 mod readable_within_for_tests;

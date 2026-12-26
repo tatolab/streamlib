@@ -24,13 +24,6 @@ impl ConsumerVulkanDevice {
             .map_err(|e| ConsumerRhiError::Gpu(format!("queue_submit2 failed: {e}")))
     }
 
-    /// Whether an acquire also states, through
-    /// `VK_EXT_external_memory_acquire_unmodified`, that the memory was not
-    /// modified since its release. The acquire keeps the contents either way.
-    pub fn supports_qfot_acquire_unmodified(&self) -> bool {
-        self.has_acquire_unmodified
-    }
-
     /// Producer-side QFOT release barrier — declares the surface's
     /// post-write `VkImageLayout` and transfers ownership to
     /// [`vk::QUEUE_FAMILY_EXTERNAL`] (core Vulkan 1.1) so a foreign
@@ -98,14 +91,7 @@ impl ConsumerVulkanDevice {
         src_layout: vk::ImageLayout,
         dst_layout: vk::ImageLayout,
     ) -> vk::ImageMemoryBarrier2 {
-        // `VK_QUEUE_FAMILY_EXTERNAL` is core Vulkan 1.1 (promoted from
-        // VK_KHR_external_memory) — always available. The Khronos
-        // proposal for `VK_EXT_external_memory_acquire_unmodified`
-        // explicitly permits either EXTERNAL or FOREIGN_EXT as the
-        // src/dst; for cross-process Vulkan-to-Vulkan handoff,
-        // EXTERNAL is the idiomatic choice (FOREIGN_EXT is for
-        // non-Vulkan foreign owners — OpenGL adapters in this codebase
-        // don't issue Vulkan barriers from GL writes anyway).
+        // EXTERNAL and not FOREIGN_EXT: the other owner is a Vulkan device of the same driver.
         vk::ImageMemoryBarrier2::builder()
             .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
             .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
@@ -136,18 +122,8 @@ impl ConsumerVulkanDevice {
         if target == vk::ImageLayout::UNDEFINED {
             return Ok(());
         }
-        // The chained `VkExternalMemoryAcquireUnmodifiedEXT` lives on the
-        // stack here — must outlive the call to `submit_one_shot_image_barriers`,
-        // since the built barrier holds a raw pointer to it via pNext.
-        let mut acquire_unmodified = vk::ExternalMemoryAcquireUnmodifiedEXT::builder()
-            .acquire_unmodified_memory(true)
-            .build();
-        let barrier = self.acquire_from_foreign_barrier(
-            image,
-            target,
-            vk::PipelineStageFlags2::NONE,
-            &mut acquire_unmodified,
-        );
+        let barrier =
+            self.acquire_from_foreign_barrier(image, target, vk::PipelineStageFlags2::NONE);
         self.submit_one_shot_image_barriers(&[barrier])
     }
 
@@ -186,26 +162,19 @@ impl ConsumerVulkanDevice {
             return Ok(());
         }
         the_stages_an_acquire_orders_after(after_stages)?;
-        let mut acquire_unmodified = vk::ExternalMemoryAcquireUnmodifiedEXT::builder()
-            .acquire_unmodified_memory(true)
-            .build();
-        let barrier =
-            self.acquire_from_foreign_barrier(image, target, after_stages, &mut acquire_unmodified);
+        let barrier = self.acquire_from_foreign_barrier(image, target, after_stages);
         unsafe { self.record_image_barriers(command_buffer, &[barrier]) };
         Ok(())
     }
 
-    /// The acquire barrier into `target`, its pNext pointing at
-    /// `acquire_unmodified` when the device enabled the extension, so the
-    /// barrier is used while `acquire_unmodified` lives.
+    /// The acquire barrier into `target`.
     fn acquire_from_foreign_barrier(
         &self,
         image: vk::Image,
         target: vk::ImageLayout,
         after_stages: vk::PipelineStageFlags2,
-        acquire_unmodified: &mut vk::ExternalMemoryAcquireUnmodifiedEXT,
     ) -> vk::ImageMemoryBarrier2 {
-        let mut barrier_builder = vk::ImageMemoryBarrier2::builder()
+        vk::ImageMemoryBarrier2::builder()
             .src_stage_mask(after_stages)
             .src_access_mask(vk::AccessFlags2::empty())
             .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
@@ -215,11 +184,8 @@ impl ConsumerVulkanDevice {
             .src_queue_family_index(vk::QUEUE_FAMILY_EXTERNAL)
             .dst_queue_family_index(self.queue_family_owning(image))
             .image(image)
-            .subresource_range(default_color_subresource_range());
-        if self.has_acquire_unmodified {
-            barrier_builder = barrier_builder.push_next(acquire_unmodified);
-        }
-        barrier_builder.build()
+            .subresource_range(default_color_subresource_range())
+            .build()
     }
 
     fn refuse_a_command_buffer_of_another_queue_family(
