@@ -27,12 +27,21 @@ fn number(prim: &usd::Prim, name: &str) -> Option<f32> {
     number_of(&prim.attribute(name)).map(|value| value as f32)
 }
 
+/// How many times longer `world` makes what lies along its X, its Y and its Z.
+pub fn scale_of(world: &gf::Mat4d) -> [f32; 3] {
+    [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+        .map(|axis: [f64; 3]| world.transform_dir(axis.into()).length() as f32)
+}
+
 /// `prim` as a light, or `None` for a prim of `type_name` that is not one of UsdLux's lights.
 pub fn drawn_light(
     stage: &usd::Stage,
     prim: &usd::Prim,
     type_name: &str,
 ) -> Result<Option<DrawnLight>, SceneRefusal> {
+    // Every size of a light is measured in the world, where what it lights is.
+    let world = world_transform(stage, prim.path())?;
+    let [scale_x, scale_y, scale_z] = scale_of(&world);
     let kind = match type_name {
         "DistantLight" => DrawnLightKind::Distant,
         "SphereLight" => {
@@ -42,6 +51,7 @@ pub fn drawn_light(
                     0.0
                 } else {
                     number(prim, "inputs:radius").unwrap_or(0.5)
+                        * (scale_x * scale_y * scale_z).cbrt()
                 },
             }
         }
@@ -72,11 +82,13 @@ pub fn drawn_light(
     // A light that normalizes its power gives the same power whatever its size.
     let normalized = bool_of(&prim.attribute("inputs:normalize")).unwrap_or(false);
     let intensity = match kind {
-        DrawnLightKind::Rect { width, height } if normalized && width * height > 0.0 => {
-            radiance / (width * height)
+        DrawnLightKind::Rect { width, height }
+            if normalized && width * height * scale_x * scale_y > 0.0 =>
+        {
+            radiance / (width * height * scale_x * scale_y)
         }
-        DrawnLightKind::Disk { radius } if normalized && radius > 0.0 => {
-            radiance / (std::f32::consts::PI * radius * radius)
+        DrawnLightKind::Disk { radius } if normalized && radius * scale_x * scale_y > 0.0 => {
+            radiance / (std::f32::consts::PI * radius * radius * scale_x * scale_y)
         }
         // A sphere shines in each direction its radiance times the disk it shows, which over its
         // surface's area is a quarter of its intensity; a point has no area, and shines as that.
@@ -87,7 +99,7 @@ pub fn drawn_light(
     Ok(Some(DrawnLight {
         path: prim.path().to_string(),
         kind,
-        world: world_transform(stage, prim.path())?,
+        world,
         color,
         intensity,
         cone_angle_degrees: number(prim, "inputs:shaping:cone:angle")
