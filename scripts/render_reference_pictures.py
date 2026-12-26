@@ -14,7 +14,8 @@ other than the virtual set is first fetched and wrapped with
 
 It imports the scene and puts back what Blender's USD import leaves out: the dome light, as a
 world showing the same HDRI at the dome's intensity, the cone of each `SphereLight` the scene
-shapes into a spot, and the power each `RectLight` and `DiskLight` sends from its face. The
+shapes into a spot, the power each `RectLight` and `DiskLight` sends from its face, the light and
+the width of each `DistantLight`, and the color space each image's color is read in. The
 virtual set's glowing surfaces show but light nothing, as in Scene Render: the rect lights in
 front of its LED strips and screen light it. It then renders every shot in Cycles and in EEVEE at
 every size in `RESOLUTIONS`, with the Khronos PBR Neutral view transform Scene Render tone maps
@@ -43,7 +44,24 @@ import numpy
 import PyOpenColorIO as OCIO
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdShade
 
-REPOSITORY = Path(__file__).resolve().parents[1]
+SCRIPTS = Path(__file__).resolve().parent
+# Blender runs this file without putting its folder on the path.
+sys.path.insert(0, str(SCRIPTS))
+from render_reference_picture_colors import read_the_colors_in_their_own_space  # noqa: E402
+from render_reference_picture_lights import (  # noqa: E402
+    light_the_suns,
+    power_the_area_lights,
+    power_the_round_lights,
+    the_lights_as_rendered,
+)
+
+#: What renders the pictures, whose SHA-256 is recorded over the three together.
+SCRIPT_FILES = (
+    Path(__file__).resolve(),
+    SCRIPTS / "render_reference_picture_colors.py",
+    SCRIPTS / "render_reference_picture_lights.py",
+)
+REPOSITORY = SCRIPTS.parent
 SUITE = REPOSITORY / "scripts" / "render_reference_suite.json"
 FETCHED_SCENES = REPOSITORY / "target" / "reference-scenes"
 VIRTUAL_SET = "virtual-set"
@@ -159,25 +177,12 @@ def shot_overrides(pose):
     )
 
 
-def imported_objects_of(stage, prims):
-    """The object Blender's import made of each prim in `prims`, by the prim's name, leaving out
-    a prim whose name another prim of the stage shares: the import renames all but one of those,
-    so the name no longer says which is which."""
-    names = {}
-    for prim in stage.Traverse():
-        names[prim.GetName()] = names.get(prim.GetName(), 0) + 1
-    found, ambiguous = [], []
-    for prim in prims:
-        blender_object = bpy.data.objects.get(prim.GetName())
-        if names[prim.GetName()] == 1 and blender_object is not None:
-            found.append((prim, blender_object))
-        else:
-            ambiguous.append(str(prim.GetPath()))
-    return found, ambiguous
-
-
 def sha256_of(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def sha256_of_the_script():
+    return hashlib.sha256(b"".join(path.read_bytes() for path in SCRIPT_FILES)).hexdigest()
 
 
 def import_the_set(usd):
@@ -192,24 +197,50 @@ def the_set_root():
     return bpy.data.objects["Set"]
 
 
-def light_the_world_from_the_dome(stage, notes):
-    domes = [prim for prim in stage.Traverse() if prim.IsA(UsdLux.DomeLight)]
+def dome_picture(dome):
+    """The path of the latlong picture `dome` shows, or `None` for a dome Scene Render finds none
+    on: one that names no picture, whose picture is missing, or that lays it out another way."""
+    texture = dome.GetTextureFileAttr().Get()
+    if texture is None or not texture.resolvedPath:
+        return None
+    if dome.GetTextureFormatAttr().Get() not in (None, "automatic", "latlong"):
+        return None
+    return Path(texture.resolvedPath)
+
+
+def dome_scene_render_shows(stage):
+    """The dome light Scene Render shows and reflects, the first visible one with a picture, or
+    the first visible one where none has a picture; and the visible domes it is picked over."""
+    domes = [
+        UsdLux.DomeLight(prim)
+        for prim in stage.Traverse()
+        if prim.IsA(UsdLux.DomeLight)
+        and UsdGeom.Imageable(prim).ComputeVisibility() != UsdGeom.Tokens.invisible
+    ]
     if not domes:
+        return None, []
+    shown = next((dome for dome in domes if dome_picture(dome)), domes[0])
+    return shown, [dome for dome in domes if dome.GetPath() != shown.GetPath()]
+
+
+def light_the_world_from_the_dome(stage, notes):
+    dome, left_out = dome_scene_render_shows(stage)
+    if dome is None:
         world = bpy.data.worlds.new("NoEnvironment")
         world.color = (0.0, 0.0, 0.0)
         bpy.context.scene.world = world
-        notes.append("the scene has no DomeLight, so the world is black")
+        notes.append("the scene has no visible DomeLight, so the world is black")
         return None
-    if len(domes) > 1:
+    if left_out:
         notes.append(
-            f"the scene has {len(domes)} DomeLights and Blender one world: the world is "
-            f"{domes[0].GetPath()}, and {[str(dome.GetPath()) for dome in domes[1:]]} are left out"
+            f"the scene has {len(left_out) + 1} DomeLights and Blender one world: the world is "
+            f"{dome.GetPath()}, the one Scene Render shows, and "
+            f"{[str(other.GetPath()) for other in left_out]} are left out"
         )
-    dome = UsdLux.DomeLight(domes[0])
     intensity = dome.GetIntensityAttr().Get() * 2.0 ** (dome.GetExposureAttr().Get() or 0.0)
     color = tuple(dome.GetColorAttr().Get())
-    texture = dome.GetTextureFileAttr().Get()
-    if texture is None or not texture.resolvedPath:
+    texture_path = dome_picture(dome)
+    if texture_path is None:
         world = bpy.data.worlds.new("Environment")
         world.use_nodes = True
         background = world.node_tree.nodes["Background"]
@@ -217,11 +248,10 @@ def light_the_world_from_the_dome(stage, notes):
         background.inputs["Strength"].default_value = intensity
         bpy.context.scene.world = world
         notes.append(
-            f"{domes[0].GetPath()} shows no picture, so the world is its color {color} at "
+            f"{dome.GetPath()} shows no picture, so the world is its color {color} at "
             f"strength {intensity:g}"
         )
-        return {"prim": str(domes[0].GetPath()), "strength": intensity, "color": color}
-    texture_path = Path(texture.resolvedPath)
+        return {"prim": str(dome.GetPath()), "strength": intensity, "color": color}
 
     world = bpy.data.worlds.new("Environment")
     world.use_nodes = True
@@ -248,89 +278,18 @@ def light_the_world_from_the_dome(stage, notes):
     background.inputs["Strength"].default_value = intensity
     bpy.context.scene.world = world
     notes.append(
-        f"{domes[0].GetPath()} is rebuilt as the world: {texture_path.name} at strength "
+        f"{dome.GetPath()} is rebuilt as the world: {texture_path.name} at strength "
         f"{intensity:g}, tinted {color}, turned {DOME_TO_BLENDER_WORLD_ROTATION_Z_DEGREES:g} "
         "degrees about Z to UsdLux's orientation"
     )
     return {
-        "prim": str(domes[0].GetPath()),
+        "prim": str(dome.GetPath()),
         "texture": texture_path.name,
         "texture_sha256": sha256_of(texture_path),
         "strength": intensity,
         "color": color,
         "rotation_z_degrees": DOME_TO_BLENDER_WORLD_ROTATION_Z_DEGREES,
     }
-
-
-def shape_the_spots(stage, notes):
-    """Give each `SphereLight` with a cone the same cone as a spot: spot size twice the cone
-    angle, blend the cone softness. Blender's import makes a point light of one whose cone is
-    authored without `ShapingAPI` applied, and a spot of one with it; both end with the cone the
-    scene authors."""
-    rebuilt = []
-    shaped = [
-        prim
-        for prim in stage.Traverse()
-        if prim.IsA(UsdLux.SphereLight)
-        and (UsdLux.ShapingAPI(prim).GetShapingConeAngleAttr().Get() or 180.0) < 180.0
-    ]
-    found, ambiguous = imported_objects_of(stage, shaped)
-    for prim, light_object in found:
-        shaping = UsdLux.ShapingAPI(prim)
-        angle = shaping.GetShapingConeAngleAttr().Get()
-        softness = shaping.GetShapingConeSoftnessAttr().Get() or 0.0
-        imported = light_object.data
-        if imported.type == "POINT":
-            spot = bpy.data.lights.new(f"{prim.GetName()}Spot", "SPOT")
-            spot.energy = imported.energy
-            spot.color = imported.color
-            spot.shadow_soft_size = imported.shadow_soft_size
-            light_object.data = spot
-            rebuilt.append(str(prim.GetPath()))
-        elif imported.type != "SPOT":
-            raise SystemExit(f"{prim.GetPath()} imported as a {imported.type} light")
-        light_object.data.spot_size = math.radians(2.0 * angle)
-        light_object.data.spot_blend = softness
-    notes.append(
-        "each SphereLight with shaping:cone:angle is a spot of size twice the cone angle and "
-        "blend the cone softness, with the import's power and radius"
-        + (f"; rebuilt from the point light the import made of {rebuilt}" if rebuilt else "")
-        + (f"; left as imported, their names shared: {ambiguous}" if ambiguous else "")
-    )
-
-
-def power_the_area_lights(stage, notes):
-    """Give each `RectLight` and `DiskLight` the power its radiance sends from its face. A USD
-    light's radiance is its intensity times two to the power of its exposure, over its area where
-    it normalizes its power; a Blender area light of power P sends P / (pi * A) from each point of
-    its area A, measured in the world, so a light in a scene scaled into meters keeps its
-    radiance."""
-    powered = []
-    area_lights = [
-        prim for prim in stage.Traverse() if prim.IsA(UsdLux.RectLight) or prim.IsA(UsdLux.DiskLight)
-    ]
-    found, ambiguous = imported_objects_of(stage, area_lights)
-    for prim, light_object in found:
-        if prim.IsA(UsdLux.RectLight):
-            rect = UsdLux.RectLight(prim)
-            area = (rect.GetWidthAttr().Get() or 1.0) * (rect.GetHeightAttr().Get() or 1.0)
-        else:
-            area = math.pi * (UsdLux.DiskLight(prim).GetRadiusAttr().Get() or 0.5) ** 2
-        world_scale = light_object.matrix_world.to_scale()
-        area *= abs(world_scale.x * world_scale.y)
-        light = UsdLux.LightAPI(prim)
-        radiance = (light.GetIntensityAttr().Get() or 1.0) * 2.0 ** (light.GetExposureAttr().Get() or 0.0)
-        if light.GetNormalizeAttr().Get():
-            radiance /= area
-        if light_object.data.type != "AREA":
-            raise SystemExit(f"{prim.GetPath()} imported as a {light_object.data.type} light")
-        light_object.data.energy = math.pi * radiance * area
-        powered.append(str(prim.GetPath()))
-    notes.append(
-        "each RectLight and DiskLight has the power pi times its radiance times its area, its "
-        f"radiance its intensity over its area where it normalizes: {len(powered)} lights"
-        + (f"; left as imported, their names shared: {ambiguous}" if ambiguous else "")
-    )
 
 
 def keep_the_glowing_surfaces_from_lighting(stage, notes):
@@ -364,7 +323,9 @@ def note_the_materialx_materials(stage, notes):
     sourced = sorted(
         str(prim.GetPath())
         for prim in stage.Traverse()
-        if prim.IsA(UsdShade.Material) and UsdShade.Material(prim).GetSurfaceOutput("mtlx").HasConnectedSource()
+        if prim.IsA(UsdShade.Material)
+        and (surface := UsdShade.Material(prim).GetSurfaceOutput("mtlx"))
+        and surface.HasConnectedSource()
     )
     if sourced:
         notes.append(
@@ -386,32 +347,6 @@ def dither_the_blended_surfaces(notes):
     for name in dithered:
         bpy.data.materials[name].surface_render_method = "DITHERED"
     notes.append(f"{len(dithered)} blended materials drawn dithered in EEVEE")
-
-
-def the_lights_as_rendered():
-    """Every light as Blender renders it, after the import and what is put back."""
-    lights = {}
-    for light_object in sorted(bpy.data.objects, key=lambda candidate: candidate.name):
-        if light_object.type != "LIGHT":
-            continue
-        light = light_object.data
-        record = {
-            "type": light.type,
-            "energy": round(light.energy, 4),
-            "color": [round(channel, 4) for channel in light.color],
-        }
-        if light.type in ("POINT", "SPOT"):
-            record["radius"] = round(light.shadow_soft_size, 4)
-        if light.type == "SPOT":
-            record["spot_size_degrees"] = round(math.degrees(light.spot_size), 4)
-            record["spot_blend"] = round(light.spot_blend, 4)
-        if light.type == "AREA":
-            record["shape"] = light.shape
-            record["size"] = [round(light.size, 4), round(light.size_y, 4)]
-        if light.type == "SUN":
-            record["angle_degrees"] = round(math.degrees(light.angle), 4)
-        lights[light_object.name] = record
-    return lights
 
 
 def add_the_card(stage, card_prim):
@@ -695,7 +630,7 @@ def refuse_an_earlier_record_of_another_render(earlier, to_render):
         what
         for what, then, now in (
             ("scene", earlier["scene"]["sha256"], sha256_of(to_render.usd)),
-            ("script", earlier["script"]["sha256"], sha256_of(__file__)),
+            ("script", earlier["script"]["sha256"], sha256_of_the_script()),
             ("shots", sorted(earlier["shots"]), sorted(to_render.shots)),
         )
         if then != now
@@ -779,8 +714,10 @@ def main():
     scene = bpy.context.scene
     notes = []
     dome = light_the_world_from_the_dome(stage, notes)
-    shape_the_spots(stage, notes)
+    power_the_round_lights(stage, notes)
     power_the_area_lights(stage, notes)
+    light_the_suns(stage, notes)
+    read_the_colors_in_their_own_space(stage, notes)
     if to_render.glowing_surfaces_light_nothing:
         keep_the_glowing_surfaces_from_lighting(stage, notes)
     note_the_materialx_materials(stage, notes)
@@ -883,8 +820,9 @@ def main():
             "import": {"import_lights": True, "light_intensity_scale": 1.0, "scale": 1.0},
         },
         "script": {
-            "file": str(Path(__file__).resolve().relative_to(REPOSITORY)),
-            "sha256": sha256_of(__file__),
+            "file": str(SCRIPT_FILES[0].relative_to(REPOSITORY)),
+            "hashed_with_it": [str(path.relative_to(REPOSITORY)) for path in SCRIPT_FILES[1:]],
+            "sha256": sha256_of_the_script(),
         },
         "camera": {"prim": CAMERA_PRIM, **lens},
         "shots": {

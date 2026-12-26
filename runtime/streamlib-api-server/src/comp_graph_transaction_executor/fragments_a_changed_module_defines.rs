@@ -44,7 +44,7 @@ pub(crate) fn the_refresh_of_each_fragment_a_changed_module_defines(
     project_repositories: &ProjectRepositoriesOpenInThisRuntime,
     project_directory: &std::path::Path,
     changed_files: &[PathBuf],
-) -> Result<Vec<CompGraphAction>, ProjectRepositoryRefusal> {
+) -> Result<Vec<CompGraphAction<GraphEditComp>>, ProjectRepositoryRefusal> {
     let changed_modules: HashSet<String> = changed_files
         .iter()
         .filter_map(|changed_file| {
@@ -59,19 +59,20 @@ pub(crate) fn the_refresh_of_each_fragment_a_changed_module_defines(
     let project = project_repository.project_file().project;
     // Every comp of an open project runs in it, so each comp's fragments are refreshed once
     // the project runs.
-    let the_project_runs = operations_on_the_loaded_projects
+    let project_running = operations_on_the_loaded_projects
         .list_open_projects()
         .into_iter()
-        .any(|listing| {
+        .find(|listing| {
             listing.node_count.is_some()
                 && listing
                     .project_location
+                    .as_ref()
                     .is_some_and(|project_location| project_location.project == project)
         });
     let mut refreshes = Vec::new();
-    if !the_project_runs {
+    let Some(project_running) = project_running else {
         return Ok(refreshes);
-    }
+    };
     for comp in project_repository
         .assets()?
         .into_iter()
@@ -94,7 +95,10 @@ pub(crate) fn the_refresh_of_each_fragment_a_changed_module_defines(
                 continue;
             }
             refreshes.push(CompGraphAction::ImportGraphGenerator {
-                comp: comp.asset,
+                comp: GraphEditComp::CompOfTheProject {
+                    project_id: project_running.project_id.clone(),
+                    comp_asset: comp.asset,
+                },
                 level: Vec::new(),
                 generator: fragment_node.node_type,
                 name: Some(fragment_node.name),
