@@ -51,6 +51,11 @@ struct Picture {{
 """
 
 EVALUATE = f"""
+// A GPU's division may fall a step short, and a 16-bit float texture keeps ten bits after the
+// first and may drop the rest.
+float4 as_a_half_float_holds_it(float4 light) {{
+    return asfloat(asuint(light * 0.9999999) & 0xFFFFE000u);
+}}
 StructuredBuffer<float4> frames;
 RWStructuredBuffer<float> results;
 [numthreads(1, 1, 1)]
@@ -72,7 +77,7 @@ void evaluate(uint3 id : SV_DispatchThreadID) {{
         for (int at = 0; at < SIDE * SIDE; at++)
             finished_now[at] = anti_aliased(float4(float(at % SIDE) + 0.5, float(at / SIDE) + 0.5, 0.0, 1.0)).light;
         for (int at = 0; at < SIDE * SIDE; at++) {{
-            kept[at] = finished_now[at];
+            kept[at] = as_a_half_float_holds_it(finished_now[at]);
             results[frame * SIDE * SIDE + at] = finished_now[at].g;
         }}
     }}

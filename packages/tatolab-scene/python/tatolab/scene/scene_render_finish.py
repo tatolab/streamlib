@@ -267,7 +267,11 @@ float4 clipped(float4 kept, Spread spread, float widening) {{
     float4 deviation = sqrt(max(spread.squares / spread.count - mean * mean, 0.0));
     float4 seen_kept = float4(to_ycocg(kept.rgb), kept.a);
     float4 apart = seen_kept - mean;
-    float4 units = abs(apart / max(deviation * widening, 1e-5));
+    // What a GPU's division and a 16-bit float round away of the light kept is not a color that
+    // strayed: the share the set covers is 1 all around most pixels, and kept a rounding short of
+    // it, would pull the whole color to the mean.
+    float4 rounding = float4(spread.highest.xxx, spread.highest.w) / 512.0;
+    float4 units = abs(apart / max(deviation * widening, max(rounding, 1e-5)));
     float most = max(max(units.x, units.y), max(units.z, units.w));
     if (most > 1.0) seen_kept = mean + apart / most;
     seen_kept = clamp(seen_kept, spread.lowest, spread.highest);
