@@ -111,6 +111,14 @@ fn killing_a_childs_group_ends_what_a_launcher_that_lets_processes_leave_started
         spawn_outside_every_iceoryx2_listener_bind(&mut command).expect("the launcher starts");
     let started = the_process_id_written_after("started ", &mut launcher);
     assert!(the_process_exists(started));
+    assert!(the_process_is_the_child_or_runs_for_it(
+        started,
+        launcher.id()
+    ));
+    assert!(!the_process_is_the_child_or_runs_for_it(
+        std::process::id(),
+        launcher.id()
+    ));
 
     signal_the_process_group(launcher.id(), SignalToAChildProcess::Kill);
 

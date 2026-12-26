@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use parking_lot::{Condvar, Mutex, MutexGuard};
 
+use crate::core::child_process_lifetime::the_process_is_the_child_or_runs_for_it;
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 use crate::vulkan::rhi::device::device_loss;
@@ -118,11 +119,11 @@ impl SurfaceCompletionTimeline {
 
     /// Whether the surface was handed to the process `process_id` to write.
     pub(crate) fn the_process_may_signal_it(&self, process_id: u32) -> bool {
-        process_id != NO_HELPER_PROCESS
-            && self
-                .helper_process_that_may_signal_it
-                .load(Ordering::Acquire)
-                == process_id
+        let helper_process_id = self
+            .helper_process_that_may_signal_it
+            .load(Ordering::Acquire);
+        helper_process_id != NO_HELPER_PROCESS
+            && the_process_is_the_child_or_runs_for_it(process_id, helper_process_id)
     }
 
     /// Whether the surface was ever handed to a helper process to write, so

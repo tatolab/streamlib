@@ -286,6 +286,11 @@ pub(crate) fn the_executable_of_the_process(process_id: u32) -> Option<PathBuf> 
     ))
 }
 
+/// Whether process `process_id` is child `child_id`, which no launcher runs here.
+pub(crate) fn the_process_is_the_child_or_runs_for_it(process_id: u32, child_id: u32) -> bool {
+    process_id == child_id
+}
+
 /// Whether a process, a zombie included, has the id `process_id`.
 pub(crate) fn the_process_exists(process_id: u32) -> bool {
     let Ok(process_id) = libc::pid_t::try_from(process_id) else {
