@@ -564,13 +564,14 @@ static const uint JITTER_PHASE_SHIFT = {JITTER_PHASE_SHIFT}u;
 // spiral leaves whole patches of its shadow lit.
 static float spiral_turn = 0.0;
 
-// The turn of the pixel at `pixel`: interleaved gradient noise, so neighbors read between each
-// other's samples, turned three eighths further each frame of the anti-aliasing's jitter. Over its
-// eight frames every pixel reads evenly around, so once they are averaged no pixel settles on a
-// shadow of its own.
+// The turn of the pixel at `pixel`, one of eight: interleaved gradient noise picks the first, so
+// neighbors read between each other's samples, and each frame of the anti-aliasing's jitter takes
+// the next. Over its eight frames every pixel reads by the same eight turns, so once they are
+// averaged neighbors agree and the noise leaves no grain.
 float spiral_turn_at(float2 pixel) {{
     float noise = frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
-    return 2.0 * PI * frac(noise + 0.375 * float((view.flags >> JITTER_PHASE_SHIFT) & 7u));
+    uint phase = (view.flags >> JITTER_PHASE_SHIFT) & 7u;
+    return 2.0 * PI / 8.0 * float((uint(noise * 8.0) + 3u * phase) & 7u);
 }}
 
 // Sample `index` of `count` on a spiral filling the unit disk.
