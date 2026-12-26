@@ -60,17 +60,18 @@ def laid_over_in_turn(
 
 
 def in_at_most(turns: "list[LaidOverTurn]", most: int) -> "list[LaidOverTurn]":
-    """`turns` in `most` turns at most: the farthest as they are, and the nearest of them one
+    """`turns` in `most` turns at most: the nearest as they are, and the farthest of them one
     turn, whose color pass draws all of theirs ahead of their surfaces. What it draws
     spans the surfaces' own corners between them, which the color pass drops."""
     if len(turns) <= most:
         return turns
-    nearest = turns[most - 1 :]
-    drawn = [turn.color for turn in nearest if turn.color is not None]
+    kept = len(turns) - most + 1
+    farthest = turns[:kept]
+    drawn = [turn.color for turn in farthest if turn.color is not None]
     first, (last, count) = drawn[0][0], drawn[-1]
     return [
-        *turns[: most - 1],
-        LaidOverTurn((first, last + count - first), [start for turn in nearest for start in turn.surfaces]),
+        LaidOverTurn((first, last + count - first), [start for turn in farthest for start in turn.surfaces]),
+        *turns[kept:],
     ]
 
 
