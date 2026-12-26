@@ -184,6 +184,13 @@ def test_a_camera_turned_far_in_any_direction_was_cut_to(about: int, across: Any
     assert not is_a_cut(still, near, 10.0) and is_a_cut(still, far, 10.0)
 
 
+def test_a_sheared_camera_whose_way_ahead_alone_turned_far_was_cut_to():
+    view = a_perspective_view(numpy.zeros(3))
+    near, far = ((0.0, -math.sin(math.radians(turn)), -math.cos(math.radians(turn))) for turn in (29, 40))
+    still, near, far = (FrameMeasured((*view[:2], ahead, *view[3:]), (64, 32), "a") for ahead in (view[2], near, far))
+    assert not is_a_cut(still, near, 10.0) and is_a_cut(still, far, 10.0)
+
+
 def test_a_gpu_refusing_the_records_of_the_frame_before_draws_what_moves_as_still_until_it_has_them(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
