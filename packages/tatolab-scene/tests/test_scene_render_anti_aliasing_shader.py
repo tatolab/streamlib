@@ -1,0 +1,150 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""Scene Render's anti-aliasing, its own shader run frame after frame on the CPU over a still
+picture: the edge of a screen many times brighter than white stays steady as the jitter moves, and
+a light that goes out is gone from the frames kept."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import numpy
+import pytest
+from tatolab.scene.scene_render_finish import ANTI_ALIASING_FRAGMENT_SLANG, CURRENT_SHARE, JITTER_PHASES, jitter_of
+
+SIDE, FRAMES, LIGHT_GOES_OUT_AT = 12, 56, 48
+#: The row the screen's edge lies in, a third of the way down it, and how bright the screen is.
+EDGE, SCREEN = 5.3, 60.0
+
+#: The shader's textures as pictures drawn here: a screen above an edge that leans a little, drawn
+#: moved by the jitter, over a dark wall, and the light the shader itself left the frame before.
+HARNESS = f"""
+static const int SIDE = {SIDE};
+static float4 kept[{SIDE * SIDE}];
+static float screen_light;
+static float2 drawn_with_jitter;
+enum Drawn {{ Light, History, Nearness, Nothing }};
+struct Picture {{
+    Drawn drawn;
+    float4 texel(int2 at) {{
+        at = clamp(at, int2(0, 0), int2(SIDE, SIDE) - 1);
+        if (drawn == Drawn.History) return kept[at.y * SIDE + at.x];
+        if (drawn == Drawn.Nearness) return float4(0.5, 0.0, 0.0, 0.0);
+        if (drawn == Drawn.Nothing) return float4(0.0, 0.0, 0.0, 0.0);
+        float2 point = float2(at) - drawn_with_jitter;
+        float light = point.y - 0.03 * point.x < {EDGE} ? screen_light : 0.006;
+        return float4(light, light, light, 1.0);
+    }}
+    float4 Load(int3 at) {{ return texel(at.xy); }}
+    float4 SampleLevel(float2 uv, float level) {{
+        float2 position = uv * float(SIDE) - 0.5;
+        int2 first = int2(floor(position));
+        float2 across = position - floor(position);
+        return lerp(lerp(texel(first), texel(first + int2(1, 0)), across.x),
+                    lerp(texel(first + int2(0, 1)), texel(first + int2(1, 1)), across.x), across.y);
+    }}
+    void GetDimensions(out uint width, out uint height) {{ width = uint(SIDE); height = uint(SIDE); }}
+}};
+"""
+
+EVALUATE = f"""
+StructuredBuffer<float4> frames;
+RWStructuredBuffer<float> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {{
+    finish_light.drawn = Drawn.Light;
+    finish_history.drawn = Drawn.History;
+    finish_nearness.drawn = Drawn.Nearness;
+    finish_shown.drawn = Drawn.Nothing;
+    finish_video.drawn = Drawn.Nothing;
+    finish_video_history.drawn = Drawn.Nothing;
+    finish_motion.drawn = Drawn.Nothing;
+    for (int frame = 0; frame < {FRAMES}; frame++) {{
+        settings.kept_share = frames[frame].x;
+        settings.exposure = 1.0;
+        settings.jitter = frames[frame].yz;
+        drawn_with_jitter = frames[frame].yz;
+        screen_light = frames[frame].w;
+        float4 finished_now[{SIDE * SIDE}];
+        for (int at = 0; at < SIDE * SIDE; at++)
+            finished_now[at] = anti_aliased(float4(float(at % SIDE) + 0.5, float(at / SIDE) + 0.5, 0.0, 1.0)).light;
+        for (int at = 0; at < SIDE * SIDE; at++) {{
+            kept[at] = finished_now[at];
+            results[frame * SIDE * SIDE + at] = finished_now[at].g;
+        }}
+    }}
+}}
+"""
+
+MAIN = f"""
+#include <cstdio>
+int main() {{
+    Vector<float, 4> frames[{FRAMES}] = {{ THE_FRAMES }};
+    static float results[{FRAMES * SIDE * SIDE}];
+    GlobalParams_0 globals;
+    globals.frames_0.data = frames;
+    globals.frames_0.count = {FRAMES};
+    globals.results_0.data = results;
+    globals.results_0.count = {FRAMES * SIDE * SIDE};
+    _evaluate(nullptr, nullptr, &globals);
+    for (float one : results) std::printf("%.7g\\n", one);
+    return 0;
+}}
+"""
+
+
+@pytest.fixture(scope="module")
+def shown(tmp_path_factory: pytest.TempPathFactory) -> "numpy.ndarray":
+    """Each frame's finished light as a screen shows it, 0 to 255, by frame, row and column."""
+    slangc = shutil.which("slangc")
+    compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
+    if slangc is None or compiler is None:
+        pytest.skip("slangc and a C++ compiler run the anti-aliasing on the CPU")
+    scratch = tmp_path_factory.mktemp("anti_aliasing")
+    source = "\n".join(
+        "static Picture " + line.split("Sampler2D ")[1] if line.startswith("[[vk::binding") else line
+        for line in ANTI_ALIASING_FRAGMENT_SLANG.splitlines()
+    )
+    for text, stood_in in (
+        ("[[vk::push_constant]] ConstantBuffer<AntiAliasing> settings;", "static AntiAliasing settings;"),
+        ("Finished main(float4 position : SV_Position)", "Finished anti_aliased(float4 position)"),
+        ("Sampler2D history", "Picture history"),
+    ):
+        assert text in source
+        source = source.replace(text, stood_in)
+    (scratch / "anti_aliasing.slang").write_text(HARNESS + source + EVALUATE)
+    translated = subprocess.run(
+        [slangc, "anti_aliasing.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "anti_aliasing.cpp"],
+        cwd=scratch, capture_output=True, text=True,
+    )
+    assert translated.returncode == 0, translated.stderr
+    frames = ", ".join(
+        "Vector<float, 4>({!r}f, {!r}f, {!r}f, {!r}f)".format(
+            0.0 if frame == 0 else 1.0 - CURRENT_SHARE, *jitter_of(frame), SCREEN if frame < LIGHT_GOES_OUT_AT else 0.006
+        )
+        for frame in range(FRAMES)
+    )
+    cpp = scratch / "anti_aliasing.cpp"
+    cpp.write_text(cpp.read_text() + MAIN.replace("THE_FRAMES", frames))
+    built = subprocess.run(
+        [compiler, "-std=c++17", "-w", "-o", "anti_aliasing", "anti_aliasing.cpp"], cwd=scratch, capture_output=True, text=True
+    )
+    assert built.returncode == 0, built.stderr[-4000:]
+    printed = subprocess.run([str(scratch / "anti_aliasing")], capture_output=True, text=True, check=True).stdout
+    light = numpy.array(printed.split(), float).reshape(FRAMES, SIDE, SIDE)
+    return (light / (1.0 + light)) ** (1.0 / 2.2) * 255.0
+
+
+def test_the_edge_of_a_screen_brighter_than_white_stays_steady_while_nothing_moves(shown: "numpy.ndarray"):
+    settled = shown[LIGHT_GOES_OUT_AT - 2 * JITTER_PHASES : LIGHT_GOES_OUT_AT]
+    assert settled[:, 0].min() > 200.0 and settled[:, -1].max() < 30.0, "the screen, and the wall below it"
+    changed = numpy.abs(numpy.diff(settled, axis=0)).max()
+    assert changed < 15.0, f"a pixel of the edge jumps by {changed:.0f} of 255 from one frame to the next"
+
+
+def test_a_light_that_goes_out_leaves_nothing_in_the_frames_kept(shown: "numpy.ndarray"):
+    assert shown[LIGHT_GOES_OUT_AT - 1].max() > 200.0
+    assert shown[LIGHT_GOES_OUT_AT + 1].max() < 30.0

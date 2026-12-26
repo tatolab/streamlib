@@ -232,6 +232,7 @@ SetAndVideo drawn_at(int2 at, float video_share, bool any_video_around) {{
 
 // The spread of one picture's colors around a pixel, which its history is clipped to.
 struct Spread {{
+    float count;
     float4 sum;
     float4 squares;
     float4 lowest;
@@ -240,6 +241,7 @@ struct Spread {{
 
 Spread no_spread() {{
     Spread spread;
+    spread.count = 0.0;
     spread.sum = 0.0;
     spread.squares = 0.0;
     spread.lowest = float4(1e30, 1e30, 1e30, 1e30);
@@ -249,6 +251,7 @@ Spread no_spread() {{
 
 void spread_over(inout Spread spread, float4 there) {{
     float4 seen = float4(to_ycocg(there.rgb), there.a);
+    spread.count += 1.0;
     spread.sum += seen;
     spread.squares += seen * seen;
     spread.lowest = min(spread.lowest, seen);
@@ -260,8 +263,8 @@ void spread_over(inout Spread spread, float4 there) {{
 // read rings past a sharp edge, and that ring would otherwise be kept as a dark fringe along the
 // edge as it moves.
 float4 clipped(float4 kept, Spread spread, float widening) {{
-    float4 mean = spread.sum / 9.0;
-    float4 deviation = sqrt(max(spread.squares / 9.0 - mean * mean, 0.0));
+    float4 mean = spread.sum / spread.count;
+    float4 deviation = sqrt(max(spread.squares / spread.count - mean * mean, 0.0));
     float4 seen_kept = float4(to_ycocg(kept.rgb), kept.a);
     float4 apart = seen_kept - mean;
     float4 units = abs(apart / max(deviation * widening, 1e-5));
@@ -354,6 +357,22 @@ Finished main(float4 position : SV_Position) {{
     // jitter hits in some frames and misses in others, settles instead of flickering; it is at
     // its tightest from two pixels of motion.
     float moved = length(motion);
+    // Just past a bright edge, some of the jitter's frames draw the light beside the pixel and some
+    // draw none around it, which would throw away what the others gathered. Where the point stands
+    // still the box takes in the ring one pixel farther out, whose light no frame misses.
+    if (moved == 0.0) {{
+        for (int out_there = 0; out_there < 9; out_there++) {{
+            if (out_there == 4) continue;
+            int2 at = pixel + 2 * int2(out_there % 3 - 1, out_there / 3 - 1);
+            at = clamp(at, int2(0, 0), int2(width, height) - 1);
+            float video_share = saturate({FINISH_SHOWN_BINDING}.Load(int3(at, 0)).r);
+            // A card's video none of which is drawn around the pixel is not the set's light.
+            if (video_share > 0.0 && !any_video_around) continue;
+            SetAndVideo there = drawn_at(at, video_share, any_video_around);
+            spread_over(set_spread, there.set);
+            if (any_video_around) spread_over(video_spread, there.video);
+        }}
+    }}
     float widening = lerp(STILL_WIDENING, 1.0, saturate(moved / 2.0));
     kept.set = clipped(kept.set, set_spread, widening);
     if (any_video_around) kept.video = clipped(kept.video, video_spread, widening);
