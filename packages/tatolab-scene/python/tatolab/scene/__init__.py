@@ -293,7 +293,7 @@ def rows_of_the_prims(
             row["described"] = {name: held.description for name, held in inputs.items()}
         elif inputs_of_the_material:
             drawn_with = stage.bound_materialx_of(path)
-            if drawn_with is not None and inputs_of_the_material.get(drawn_with):
+            if drawn_with not in (None, path) and inputs_of_the_material.get(drawn_with):
                 row["also_shows"] = drawn_with
         surface = surface_of.get(path)
         for name, _, texture in material_inputs or ():
@@ -364,7 +364,7 @@ class PrimEdit(NamedTuple):
 
 
 def _numbers(value: Any, count: int) -> "tuple[float, ...] | None":
-    """`value` as `count` finite numbers: a list of them, or a lone number where `count` is 1."""
+    """`value` as `count` numbers a 32-bit float holds: a list, or a lone one where `count` is 1."""
     if count == 1:
         items = [value]
     elif isinstance(value, list):
@@ -377,7 +377,7 @@ def _numbers(value: Any, count: int) -> "tuple[float, ...] | None":
     ):
         return None
     numbers = tuple(float(item) for item in items)
-    return numbers if all(math.isfinite(number) for number in numbers) else None
+    return numbers if all(abs(number) <= LARGEST_32_BIT_FLOAT for number in numbers) else None
 
 
 def _numbers_for(document_input: DocumentInput, value: Any) -> "tuple[float, ...] | None":
