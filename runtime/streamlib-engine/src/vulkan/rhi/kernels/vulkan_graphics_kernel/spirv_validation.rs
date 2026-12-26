@@ -14,8 +14,8 @@ use crate::core::rhi::{
 };
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::{
-    KernelDescriptorPoolKind, ResourcesOneStageReads, VulkanShaderCapabilitySupport,
-    VulkanTextureArraySupport,
+    DescriptorsOfEachKind, KernelDescriptorPoolKind, ResourcesOneStageReads,
+    VulkanShaderCapabilitySupport, VulkanTextureArraySupport,
 };
 
 use super::pipeline_state_conversions::graphics_stage_to_vk;
@@ -226,7 +226,7 @@ pub(super) fn validate_against_spirv(
     Ok(reconciled)
 }
 
-/// Refuse a kernel any of whose stages reads more sampled textures than the
+/// Refuse a kernel any of whose stages reads more descriptors of a kind than the
 /// device lets one stage read, counting every element of an array, or indexes
 /// an array of them non-uniformly on a device that does not serve it; and the
 /// kind of pool that holds what the others read.
@@ -236,11 +236,7 @@ pub(super) fn refuse_texture_arrays_the_device_cannot_serve(
     support: &VulkanTextureArraySupport,
 ) -> Result<KernelDescriptorPoolKind> {
     let kernel_kind_label = format!("Graphics kernel '{}'", descriptor.label);
-    let sampled_textures = bindings
-        .iter()
-        .filter(|spec| spec.kind == GraphicsBindingKind::SampledTexture)
-        .map(|spec| spec.count)
-        .fold(0, u32::saturating_add);
+    let descriptors = descriptors_of_each_kind(bindings.iter());
     let what_a_stage_reads = |stage: &GraphicsStage<'_>| {
         let stage_flag = stage_to_flag(stage.stage);
         let read_by_the_stage = || {
@@ -256,10 +252,7 @@ pub(super) fn refuse_texture_arrays_the_device_cannot_serve(
         };
         // Saturating: a count past `u32::MAX` is refused as past every limit, never wrapped.
         ResourcesOneStageReads {
-            sampled_textures: read_by_the_stage()
-                .filter(|spec| spec.kind == GraphicsBindingKind::SampledTexture)
-                .map(|spec| spec.count)
-                .fold(0, u32::saturating_add),
+            descriptors: descriptors_of_each_kind(read_by_the_stage()),
             resources: read_by_the_stage()
                 .map(|spec| spec.count)
                 .fold(color_attachments, u32::saturating_add),
@@ -267,12 +260,8 @@ pub(super) fn refuse_texture_arrays_the_device_cannot_serve(
     };
     let what_each_stage_reads: Vec<ResourcesOneStageReads> =
         descriptor.stages.iter().map(what_a_stage_reads).collect();
-    let pool_kind = support.pool_kind_holding(sampled_textures, &what_each_stage_reads);
-    support.refuse_a_layout_the_device_cannot_hold(
-        &kernel_kind_label,
-        pool_kind,
-        sampled_textures,
-    )?;
+    let pool_kind = support.pool_kind_holding(&descriptors, &what_each_stage_reads);
+    support.refuse_a_layout_the_device_cannot_hold(&kernel_kind_label, pool_kind, &descriptors)?;
     for (stage, reads) in descriptor.stages.iter().zip(what_each_stage_reads) {
         let reflection = reflect_spirv_without_what_rspirv_refuses(stage.spv).map_err(|e| {
             Error::GpuError(format!(
@@ -289,6 +278,23 @@ pub(super) fn refuse_texture_arrays_the_device_cannot_serve(
         )?;
     }
     Ok(pool_kind)
+}
+
+/// How many descriptors of each kind `bindings` hold.
+fn descriptors_of_each_kind<'a>(
+    bindings: impl Iterator<Item = &'a GraphicsBindingSpec>,
+) -> DescriptorsOfEachKind {
+    let mut held = DescriptorsOfEachKind::default();
+    for spec in bindings {
+        let of_its_kind = match spec.kind {
+            GraphicsBindingKind::SampledTexture => &mut held.sampled_textures,
+            GraphicsBindingKind::StorageBuffer => &mut held.storage_buffers,
+            GraphicsBindingKind::UniformBuffer => &mut held.uniform_buffers,
+            GraphicsBindingKind::StorageImage => &mut held.storage_images,
+        };
+        *of_its_kind = of_its_kind.saturating_add(spec.count);
+    }
+    held
 }
 
 fn stage_to_flag(stage: GraphicsShaderStage) -> GraphicsShaderStageFlags {
