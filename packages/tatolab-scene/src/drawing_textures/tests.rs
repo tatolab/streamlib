@@ -56,7 +56,7 @@ fn a_drawing() -> SceneDrawing {
             displacement: None,
             texture_coordinates_primvar: "st".to_owned(),
             specular: SpecularInputs::default(),
-            shading: MaterialShading::ColorPass,
+            shading: MaterialShading::PreviewSurfaceInMaterialX,
         }],
         textures: vec![
             DrawnTexture {
@@ -129,7 +129,7 @@ pub(super) fn a_material(opacity: MaterialInput<f32>, opacity_threshold: f32) ->
         displacement: None,
         texture_coordinates_primvar: "st".to_owned(),
         specular: SpecularInputs::default(),
-        shading: MaterialShading::ColorPass,
+        shading: MaterialShading::PreviewSurfaceInMaterialX,
     }
 }
 

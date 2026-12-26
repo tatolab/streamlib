@@ -283,16 +283,14 @@ pub struct DrawnMaterial {
 /// What a material draws through.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MaterialShading {
-    /// The color pass's own Preview Surface.
-    ColorPass,
     /// MaterialX's own `UsdPreviewSurface`, the material translated to it: a Preview Surface the
-    /// stage authors with no `mtlx` render context.
+    /// stage authors with no `mtlx` render context, or what a mesh bound to no material draws as.
     PreviewSurfaceInMaterialX,
     /// MaterialX's own `gltf_pbr`, the material translated to it: one the layer a glTF file is
     /// read into writes, as a Preview Surface with what glTF's own model takes past it.
     GltfPbrInMaterialX(Box<GltfPbrInputs>),
     /// The MaterialX document the material's `mtlx` render context names; its Preview Surface's
-    /// inputs are what the color pass draws it with where that document's shader cannot be made.
+    /// inputs are what the matte stand-in draws it with where that document's shader cannot be made.
     MaterialXDocument(DrawnMaterialX),
 }
 

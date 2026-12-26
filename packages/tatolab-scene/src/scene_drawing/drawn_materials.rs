@@ -475,7 +475,16 @@ impl DrawnMaterial {
             displacement: None,
             texture_coordinates_primvar: DEFAULT_TEXTURE_COORDINATES_PRIMVAR.to_owned(),
             specular: SpecularInputs::default(),
-            shading: MaterialShading::ColorPass,
+            shading: MaterialShading::PreviewSurfaceInMaterialX,
+        }
+    }
+
+    /// What a mesh bound to no material draws as: a Preview Surface of every input's fallback,
+    /// white, which the mesh's display color colors.
+    pub fn of_a_mesh_bound_to_none() -> Self {
+        Self {
+            base_color: MaterialInput::Value([1.0; 3]),
+            ..Self::of_preview_surface_defaults("")
         }
     }
 }

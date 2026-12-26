@@ -87,15 +87,23 @@ impl DrawingTextures {
                 moved.see_through.get_mut(index)?.middle = placed.middle();
             }
         }
-        // A Preview Surface's see-through meshes are copies of the drawing's, each found by its
+        // A material's see-through meshes are copies of the drawing's, each found by its
         // first corner, so they stand where the drawing's do.
         let middles: HashMap<usize, [f64; 3]> = moved
             .see_through
             .iter()
             .map(|mesh| (mesh.first_corner, mesh.middle))
             .collect();
-        for gathered in &mut moved.preview_surface_corners {
-            for mesh in &mut gathered.see_through {
+        let of_preview_surfaces = moved
+            .preview_surface_corners
+            .iter_mut()
+            .map(|surface| &mut surface.corners);
+        let of_documents = moved
+            .materialx_corners
+            .iter_mut()
+            .map(|surface| &mut surface.corners);
+        for corners in of_preview_surfaces.chain(of_documents) {
+            for mesh in &mut corners.see_through {
                 mesh.middle = *middles.get(&mesh.first_corner)?;
             }
         }
