@@ -15,7 +15,7 @@ import hashlib
 import importlib
 import re
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from collections.abc import Mapping
 from typing import Any
@@ -28,19 +28,26 @@ PIXEL_UNIFORM_BUFFER = "pixelCB"
 #: MaterialX's light list.
 _LIGHT_LOOP_SOURCES = 1
 
+#: How an image is read at a fragment, among those helpers.
+IMAGE_READ = "float4 texture(Sampler2D tex, float2 uv) { return tex.Sample(uv); }"
+
+#: The texture a relief reads its heights from, by the name its shader binds it under, which a
+#: shader with one holds: `materialx_relief`.
+RELIEF_HEIGHTS = "relief_heights"
+
 #: The generator's own texture type and the four helpers that read it, in the prelude it writes,
 #: which the rewrite replaces with ones over a combined `Sampler2D`.
-_COMBINED_SAMPLER_PRELUDE = """typealias SamplerTexture2D = Sampler2D;
+_COMBINED_SAMPLER_PRELUDE = f"""typealias SamplerTexture2D = Sampler2D;
 
-float4 textureLod(Sampler2D tex, float2 uv, float lod) { return tex.SampleLevel(uv, lod); }
-float4 texture(Sampler2D tex, float2 uv) { return tex.Sample(uv); }
-float4 textureGrad(Sampler2D tex, float2 uv, float2 ddx_, float2 ddy_) { return tex.SampleGrad(uv, ddx_, ddy_); }
+float4 textureLod(Sampler2D tex, float2 uv, float lod) {{ return tex.SampleLevel(uv, lod); }}
+{IMAGE_READ}
+float4 textureGrad(Sampler2D tex, float2 uv, float2 ddx_, float2 ddy_) {{ return tex.SampleGrad(uv, ddx_, ddy_); }}
 int2 textureSize(Sampler2D tex, int mipLevel)
-{
+{{
     uint width, height, levels;
     tex.GetDimensions(mipLevel, width, height, levels);
     return int2(int(width), int(height));
-}"""
+}}"""
 
 
 class MaterialXShaderNotGenerated(Exception):
@@ -85,9 +92,9 @@ class GeneratedMaterialShader:
     textures: "dict[str, str]"
     uniforms: PixelUniforms
     key: str = field(default="")
-    #: The `cbuffer` member each input of the document's nodes is held in, by the input's path,
-    #: such as `surface/roughness`.
-    members_by_input: "dict[str, str]" = field(default_factory=dict)
+    #: The `cbuffer` members each input of the document's nodes is held in, by the input's path,
+    #: such as `surface/roughness`: one for each node taking the value of a node graph's input.
+    members_by_input: "dict[str, tuple[str, ...]]" = field(default_factory=dict)
     #: How many surfaces' values the `cbuffer` holds, each in a slot of its own; 0 for one set of
     #: values, as a document's own material's shader holds.
     slots: int = 0
@@ -98,6 +105,8 @@ _LAYOUT = {
     "float": (4, 4),
     "integer": (4, 4),
     "boolean": (4, 4),
+    # A name the shader never reads, such as an image's layer, which the generator writes an int.
+    "string": (4, 4),
     "vector2": (8, 8),
     "vector3": (16, 12),
     "color3": (16, 12),
@@ -133,7 +142,7 @@ def std140_members(declared: "list[tuple[str, str, object]]") -> PixelUniforms:
 def _pack_into(data: bytearray, offset: int, type_name: str, value: object) -> None:
     if type_name == "float":
         struct.pack_into("<f", data, offset, float(value))  # type: ignore[arg-type]
-    elif type_name in ("integer", "boolean"):
+    elif type_name in ("integer", "boolean", "string"):
         struct.pack_into("<i", data, offset, int(value))  # type: ignore[arg-type]
     elif type_name in ("vector2", "vector3", "color3", "vector4", "color4"):
         numbers = [float(number) for number in value]  # type: ignore[union-attr]
@@ -171,9 +180,9 @@ def vertex_data_struct(source: str) -> str:
     return match.group(0) + ";"
 
 
-def generated_material_shader(document: Path, material_name: "str | None" = None) -> GeneratedMaterialShader:
-    """The pixel shader MaterialX's Slang generator writes for `material_name` in `document`, or
-    its first material."""
+def the_document_at(document: Path) -> Any:
+    """The MaterialX document the file `document` holds, over the standard libraries. Raises
+    `MaterialXShaderNotGenerated` where it does not read."""
     mx: Any = importlib.import_module("MaterialX")
     libraries, _search_path = the_standard_libraries(mx)
     doc = mx.createDocument()
@@ -182,7 +191,7 @@ def generated_material_shader(document: Path, material_name: "str | None" = None
         mx.readFromXmlFile(doc, str(document))
     except Exception as failure:  # MaterialX raises its own kinds, each an Exception
         raise MaterialXShaderNotGenerated(f"{document} does not read: {failure}") from None
-    return generated_shader_of(doc, str(document), material_name)
+    return doc
 
 
 def generated_shader_of(
@@ -191,13 +200,15 @@ def generated_shader_of(
     material_name: "str | None" = None,
     *,
     every_input_a_value: bool = False,
+    dimmed_by_occlusion: bool = False,
     see_through: bool = False,
 ) -> GeneratedMaterialShader:
     """The pixel shader MaterialX's Slang generator writes for `material_name` in the MaterialX
     document `doc`, or its first material, `named_as` naming the document in a refusal. With
     `every_input_a_value`, every input of its nodes is a value of the `cbuffer`, so another
     value draws without another shader; otherwise only the inputs its node definitions' own
-    interfaces name are. With `see_through`, the shader writes how much of what is behind the
+    interfaces name are. With `dimmed_by_occlusion`, the shader dims the sky's light by the share of
+    it the surface sees. With `see_through`, the shader writes how much of what is behind the
     surface it covers into alpha, and drops a fragment it leaves wholly uncovered."""
     # MaterialX's Python bindings carry no type stubs.
     mx: Any = importlib.import_module("MaterialX")
@@ -232,7 +243,7 @@ def generated_shader_of(
     options.targetColorSpaceOverride = "lin_rec709"
     options.fileTextureVerticalFlip = True
     options.hwTransparency = see_through
-    options.hwAmbientOcclusion = every_input_a_value
+    options.hwAmbientOcclusion = dimmed_by_occlusion
     try:
         shader = generator.generate(material.getName(), material, context)
     except Exception as failure:  # MaterialX raises its own kinds, each an Exception
@@ -245,7 +256,7 @@ def generated_shader_of(
 
     textures: "dict[str, str]" = {}
     declared = []
-    members_by_input: "dict[str, str]" = {}
+    members_by_input: "dict[str, tuple[str, ...]]" = {}
     for block in pixel.getUniformBlocks().values():
         if block.getName() == "LightData":
             continue
@@ -254,7 +265,7 @@ def generated_shader_of(
             name, type_name = port.getVariable(), port.getType().getName()
             value = port.getValue().getData() if port.getValue() is not None else None
             if port.getPath():
-                members_by_input[port.getPath()] = name
+                members_by_input[port.getPath()] = (*members_by_input.get(port.getPath(), ()), name)
             if type_name == "filename":
                 textures[name] = str(value) if value is not None else ""
                 continue
@@ -266,6 +277,20 @@ def generated_shader_of(
     return GeneratedMaterialShader(
         rewritten, vertex_data_struct(source), textures, std140_members(declared), key, members_by_input
     )
+
+
+def with_its_images_values(shader: GeneratedMaterialShader) -> GeneratedMaterialShader:
+    """`shader` with the index of the drawing's image each of its own textures is read from held
+    in a value of its `cbuffer`, `{texture}_image`, so another image draws without another
+    shader."""
+    names = [name for name in shader.textures if name not in ENVIRONMENT_TEXTURES]
+    source = shader.pixel_source
+    opened = source.index(f"cbuffer {PIXEL_UNIFORM_BUFFER}")
+    closed = source.index("}", source.index("{", opened))
+    added = "".join(f"    uniform int {name}_image;\n" for name in names)
+    members = [(member.name, member.type_name, member.value) for member in shader.uniforms.members]
+    members += [(f"{name}_image", "integer", 0) for name in names]
+    return replace(shader, pixel_source=source[:closed] + added + source[closed:], uniforms=std140_members(members))
 
 
 #: MaterialX's standard libraries and their search path, loaded the first time a shader is generated.
@@ -479,6 +504,18 @@ _VERTEX_DATA_FROM_THE_COLOR_PASS = {
 }
 
 
+#: The surface's coordinates where a relief is what the eye sees of it.
+_TEXCOORD_UNDER_A_RELIEF = (
+    "relief_reaching(fragment.texture_coordinates, fragment.world_position, "
+    "normalize(fragment.world_normal), towards_the_eye(fragment))"
+)
+
+#: Where the light of a scene's light, and the share of a dome's sun its shadow leaves, are dimmed
+#: by the shadows a relief casts on itself, and how.
+_LIGHT_IN_ITS_SHADOW = "radiance *= shadow_reaching(light, position, surface_normal, l, center);"
+_SUN_IN_ITS_SHADOW = "towards, dome_lit_point);"
+
+
 @dataclass(frozen=True)
 class SceneRenderBindings:
     """Where a Scene Render's color pass binds what a MaterialX material's pixel shader reads
@@ -501,6 +538,13 @@ class SceneRenderBindings:
     reflections_read: str
     uniforms_binding: int
     brightest: float
+
+
+def _followed_by(source: str, statement: str, added: str) -> str:
+    """`source` with `added` after its one `statement`."""
+    if source.count(statement) != 1:
+        raise MaterialXShaderNotGenerated(f"the light a relief shadows is read otherwise than expected: no `{statement}`")
+    return source.replace(statement, statement + added)
 
 
 def _names(source: str, name: str) -> bool:
@@ -565,6 +609,10 @@ def scene_render_fragment(
     if source.count(_LIGHT_LIST) != 1 or source.count(_LIGHT_COUNT) != 1:
         raise MaterialXShaderNotGenerated("the generated shader reads its lights otherwise than Scene Render expects")
     source = source.replace(_LIGHT_LIST, "").replace(_LIGHT_COUNT, _SCENE_LIGHTS_SLANG)
+    dome_suns_read = bindings.dome_suns_read
+    if RELIEF_HEIGHTS in shader.textures:
+        source = _followed_by(source, _LIGHT_IN_ITS_SHADOW, " radiance *= relief_shadow(l);")
+        dome_suns_read = _followed_by(dome_suns_read, _SUN_IN_ITS_SHADOW, " dome_suns_lit[sun] *= relief_shadow(towards);")
     source = _LIGHT_SAMPLE.sub(
         r"scene_light(activeLightIndex, \1.positionWorld, normalize(\1.normalWorld), u_viewPosition, lightShader);\n"
         "            if (all(lightShader.intensity <= 0.0)) continue;",
@@ -587,7 +635,7 @@ def scene_render_fragment(
         f"[[vk::binding({bindings.specular_binding}, 0)]] SamplerCube {bindings.specular};\n"
         f"[[vk::binding({bindings.irradiance_binding}, 0)]] SamplerCube {bindings.irradiance};\n"
         f"{bindings.shadow_read}\n"
-        f"{bindings.dome_suns_read}\n"
+        f"{dome_suns_read}\n"
         f"{bindings.reflections_read}\n"
         f"{_SCENE_REFLECTED_SLANG}\n"
         f"{_LIGHT_TEXEL_SLANG}\n"
@@ -595,10 +643,13 @@ def scene_render_fragment(
         f"{declarations}\n"
     )
     fields = re.findall(r"\b(\w+)\s*:\s*\w+\s*;", shader.vertex_data_struct)
-    unfilled = [field for field in fields if field not in _VERTEX_DATA_FROM_THE_COLOR_PASS]
+    handed_on = _VERTEX_DATA_FROM_THE_COLOR_PASS
+    if RELIEF_HEIGHTS in shader.textures:
+        handed_on = {**handed_on, "texcoord_0": _TEXCOORD_UNDER_A_RELIEF}
+    unfilled = [field for field in fields if field not in handed_on]
     if unfilled:
         raise MaterialXShaderNotGenerated(f"the shader reads {unfilled} from its vertex, which Scene Render does not hand on")
-    filled = "".join(f"    _vd.{field} = {_VERTEX_DATA_FROM_THE_COLOR_PASS[field]};\n" for field in fields)
+    filled = "".join(f"    _vd.{field} = {handed_on[field]};\n" for field in fields)
     # The generator's entry point takes the color pass's struct in place of its own, filling its
     # own from it: slangc cannot call the generator's entry point from another.
     entry = "float4 fragmentMain(VertexData _vd) : SV_Target\n{\n"

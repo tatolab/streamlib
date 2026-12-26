@@ -6,7 +6,8 @@ by its base color, and with the dome reflected inside it.
 
 Glass is a Preview Surface whose opacity is one number, below 1, letting light through as its
 `transparent` opacity mode has it; one whose opacity a texture feeds is a coverage, laid over what
-is behind it as it is. A ray through a pixel of the glass is bent where it enters, crosses the
+is behind it as it is. A glTF file's material is glass where it transmits light, whatever its alpha,
+and bends it where it bounds a volume. A ray through a pixel of the glass is bent where it enters, crosses the
 glass, whose thickness is that of its mesh's box along its narrowest axis, or of the pane leaning in
 it, and is bent again where
 it leaves, by a far side as curved as the near one: exact for a ball and for a flat pane. It is
@@ -24,10 +25,9 @@ whose video the tone map tells apart from the set's light, glass is laid over as
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, NamedTuple
 
 from .materialx_shaders import MaterialXShaderNotGenerated
-from .preview_surface_materialx import is_textured
 from .scene_render_environment import SPECULAR_BINDING
 from .scene_render_frame_passes import (
     BEHIND_THE_GLASS,
@@ -249,8 +249,33 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 }}
 """
 
-_SURFACE_CALL = re.compile(r"IMP_UsdPreviewSurface_surfaceshader\(([^;]*)\);")
-_SURFACE_PARAMETERS = re.compile(r"void IMP_UsdPreviewSurface_surfaceshader\(([^)]*)\)")
+
+class _GlassOf(NamedTuple):
+    """How one of MaterialX's surface nodes says it is glass, in the Slang its implementation's
+    arguments, `{name}` each, make."""
+
+    #: Whether the fragment lets light through as glass, rather than being laid over what is behind.
+    lets_light_through: str
+    #: What tints the light passing through past what the surface itself lets through.
+    tint: str
+    #: The index of refraction the light is bent by, 1 where it is not bent.
+    ior: str
+
+
+#: A Preview Surface tints the light passing through it by its base color, which MaterialX's
+#: `gltf_pbr` has already done, and a glTF surface bounding no volume is a thin sheet.
+_GLASS_OF = {
+    "IMP_UsdPreviewSurface_surfaceshader": _GlassOf(
+        "{opacityMode} == 0 && {opacityThreshold} <= 0.0", "{diffuseColor}", "{ior}"
+    ),
+    "IMPL_gltf_pbr_surfaceshader": _GlassOf(
+        "{transmission} > 0.0", "float3(1.0, 1.0, 1.0)", "({thickness} > 0.0 ? {ior} : 1.0)"
+    ),
+}
+
+_SURFACE_NAMES = "|".join(_GLASS_OF)
+_SURFACE_CALL = re.compile(rf"({_SURFACE_NAMES})\(([^;]*)\);")
+_SURFACE_PARAMETERS = re.compile(rf"void (?:{_SURFACE_NAMES})\(([^)]*)\)")
 _COVERAGE_LAID_OVER = re.compile(r"    out1 = float4\((\w+)\.color, outAlpha\);\n")
 _DROPS = "    discard_what_is_not_drawn(fragment);\n"
 
@@ -259,38 +284,33 @@ def hides_its_depth(row: "dict[str, Any]") -> bool:
     """Whether the see-through meshes of `row`, a Preview Surface as
     `DrawingTextures.preview_surface_materials` names it, are glass the depth pass draws in place
     of what is behind it. One of opacity mode `presence` bends no light, so it is not."""
-    if not row["see_through"] or row["opacity_mode"] != "transparent" or is_textured(row["inputs"]["opacity"]):
+    if not row["see_through"] or row["opacity_mode"] != "transparent" or row["opacity"] is None:
         return False
-    return row["inputs"]["opacity"][0] >= DRAWN_AT_ITS_DEPTH
-
-
-def is_glass(shape: "tuple[tuple[str, str, bool], ...]") -> bool:
-    """Whether the see-through surfaces of `shape`, the textured inputs of a Preview Surface, let
-    light through as glass: those whose opacity no texture feeds."""
-    return all(name != "opacity" for name, _channel, _srgb in shape)
+    return row["opacity"] >= DRAWN_AT_ITS_DEPTH
 
 
 def showing_what_is_behind_it(source: str) -> str:
-    """`source`, the Scene Render fragment stage of a see-through Preview Surface declaring
-    `GLASS_SLANG`, drawing what `glass_shows` where the surface's opacity mode lets light through
-    it, and laid over what is behind it as before where it does not. Raises
+    """`source`, the Scene Render fragment stage of a see-through surface declaring
+    `GLASS_SLANG`, drawing what `glass_shows` where the surface lets light through it as
+    glass, and laid over what is behind it as before where it does not. Raises
     `MaterialXShaderNotGenerated` where the generator wrote its entry point otherwise than this
     expects."""
     declared, entered = _SURFACE_PARAMETERS.search(source), source.rfind("float4 main(VertexToFragment fragment)")
     called = _SURFACE_CALL.search(source, max(entered, 0))
     if entered < 0 or declared is None or called is None:
-        raise MaterialXShaderNotGenerated("the generated shader's entry point does not shade one Preview Surface")
+        raise MaterialXShaderNotGenerated("the generated shader's entry point does not shade one surface")
     names = [parameter.split()[-1] for parameter in declared.group(1).split(",")]
-    given = dict(zip(names, (argument.strip() for argument in called.group(1).split(","))))
+    given = dict(zip(names, (argument.strip() for argument in called.group(2).split(","))))
     laid_over = _COVERAGE_LAID_OVER.search(source, called.end())
     if laid_over is None or source.count(_DROPS, entered) != 1:
         raise MaterialXShaderNotGenerated("the generated shader lays its surface over what is behind it otherwise")
     surface = laid_over.group(1)
+    lets_light_through, tint, ior = (said.format_map(given) for said in _GLASS_OF[called.group(1)])
     source = (
         source[: laid_over.end()]
-        + f"    if ({given['opacityMode']} == 0 && {given['opacityThreshold']} <= 0.0)\n"
+        + f"    if ({lets_light_through})\n"
         + f"        out1 = glass_shows(fragment, {surface}.color, outAlpha, saturate({surface}.transparency), "
-        + f"{given['diffuseColor']}, {given['ior']});\n"
+        + f"{tint}, {ior});\n"
         + source[laid_over.end() :]
     )
     curvature = (

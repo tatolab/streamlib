@@ -192,9 +192,11 @@ fn each_translated_surface_s_meshes_are_gathered_and_its_record_says_so() {
 }
 
 #[test]
-fn a_gltf_file_s_material_keeps_the_color_pass_s_shading() {
+fn a_gltf_file_s_material_is_translated_to_the_gltf_surface() {
     let drawing = drawing_of("triangle.gltf", ONE_TRIANGLE_GLTF);
 
     assert_eq!(drawing.materials.len(), 1);
-    assert!(!drawing.materials[0].translated_to_materialx());
+    assert!(drawing.materials[0].translated_to_materialx());
+    let gltf = drawing.materials[0].gltf_pbr().expect("a glTF surface");
+    assert!(gltf.transmitting.is_none());
 }

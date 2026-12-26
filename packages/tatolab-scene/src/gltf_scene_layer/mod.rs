@@ -7,6 +7,7 @@
 //! Preview Surface materials reading its images, and its cameras and punctual lights.
 
 mod gltf_cameras_and_lights;
+mod gltf_material_extensions;
 mod gltf_materials;
 mod gltf_morph_targets;
 mod gltf_skins;
