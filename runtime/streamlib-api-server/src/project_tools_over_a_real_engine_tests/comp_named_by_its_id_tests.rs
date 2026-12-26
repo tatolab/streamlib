@@ -398,7 +398,10 @@ async fn a_contents_edit_is_refused_before_its_node_is_asked_when_it_would_undo_
     let placing = engine
         .a_node_of_main_collapsed_into_sub(&project, &sink)
         .await;
-    let placed = project.comp_asset_of("sub");
+    let placed = super::collapsed_selection_and_placed_comp_tests::the_comp_asset_placed_by(
+        &project.the_graph_document_of("main"),
+        &placing,
+    );
     let again = the_edit_applied(
         &engine,
         "transact",
@@ -442,7 +445,7 @@ async fn a_contents_edit_is_refused_before_its_node_is_asked_when_it_would_undo_
     );
     let at_another_level = format!("{at_another_level:?}");
     assert!(
-        at_another_level.contains("node_not_found"),
+        at_another_level.contains("NodeNotFound"),
         "{at_another_level}"
     );
 }

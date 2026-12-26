@@ -15,6 +15,7 @@ lines.
 from __future__ import annotations
 
 import math
+import os
 import shutil
 import tempfile
 import time
@@ -140,11 +141,27 @@ class _OpenedScene:
         folder = tempfile.mkdtemp(prefix="tatolab-scene-")
         self._remove_the_folder = weakref.finalize(self, shutil.rmtree, folder, True)
         self.source = source
+        self._file_when_opened = _the_file_at(source)
         try:
             self.stage = _native.SceneStage(source, overrides, folder)
         except BaseException:
             self._remove_the_folder()
             raise
+
+    def reads_its_file_as_it_is(self) -> bool:
+        """Whether the scene file is the one the stage opened: an asset replaced in the project
+        keeps its path."""
+        return self._file_when_opened == _the_file_at(self.source)
+
+
+def _the_file_at(path: str) -> "tuple[int, int, int] | None":
+    """What tells the file at `path` from another written there: its inode, length and
+    modification time; `None` where none can be read."""
+    try:
+        status = os.stat(path)
+    except OSError:
+        return None
+    return status.st_ino, status.st_size, status.st_mtime_ns
 
 
 #: The parts of a prim's pose a Scene reports and edits, each three numbers: where it is, its
@@ -490,10 +507,15 @@ def Scene(
 
     def stage_following(ctx: RuntimeContextLimitedAccess, wanted: _OpenedFrom) -> "tuple[_OpenedScene, str]":
         """The stage as `wanted` says, driven by no wire, and the scene file's path: the open one
-        under its override layer where the scene is the same, so changing one prim reads no scene
-        file again, or else one newly opened. Raises as `open_from` does, the open stage keeping
+        under its override layer where the scene and its file are the same, so changing one prim
+        reads no scene file again, or else one newly opened. Raises as `open_from` does, the open stage keeping
         the override layer it had."""
-        if opened is None or opened_from is None or wanted.scene != opened_from.scene:
+        if (
+            opened is None
+            or opened_from is None
+            or wanted.scene != opened_from.scene
+            or not opened.reads_its_file_as_it_is()
+        ):
             opening = open_from(ctx, wanted)
             driving.clear()
             return opening
