@@ -429,6 +429,8 @@ pub struct DrawnTexture {
     pub width: u32,
     pub height: u32,
     pub texels: TextureTexels,
+    /// Whether every texel's alpha is 1.
+    pub is_opaque: bool,
 }
 
 /// A texture's RGBA pixels, shared, so a drawing made again from the same decoded texture does
@@ -448,6 +450,15 @@ impl TextureTexels {
         match self {
             Self::Rgba8(rgba) => Some(rgba),
             Self::Rgba16Float(_) => None,
+        }
+    }
+
+    /// Whether every texel's alpha is 1.
+    pub(super) fn are_opaque(&self) -> bool {
+        const OPAQUE_HALF: u16 = half::f16::ONE.to_bits();
+        match self {
+            Self::Rgba8(rgba) => rgba.chunks_exact(4).all(|texel| texel[3] == u8::MAX),
+            Self::Rgba16Float(rgba) => rgba.chunks_exact(4).all(|texel| texel[3] == OPAQUE_HALF),
         }
     }
 
