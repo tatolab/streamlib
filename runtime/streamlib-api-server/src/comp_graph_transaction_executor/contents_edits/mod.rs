@@ -79,9 +79,10 @@ pub(super) fn refuse_a_contents_edit_following_another_operation_on_its_node(
 }
 
 /// `request`, the `request_index`th of its transaction, as the value set the node it names
-/// answers `edit_by_the_node` with when it is an `edit_node_contents`, and as it is otherwise.
-/// Refused for a node inside a placed comp or named by anything but its UUID, which no running
-/// node is, for the node's refusal, and for an answer naming other than one input.
+/// answers `edit_by_the_node` with when it is an `edit_node_contents`, and as it is otherwise. A
+/// node at any level runs under the UUID it is drawn under, which finds it alone. Refused for a
+/// node named by anything but its UUID, for the node's refusal, and for an answer naming other
+/// than one input.
 pub(super) fn the_value_set_a_contents_edit_comes_to(
     request_index: usize,
     request: CompGraphAction,
@@ -108,14 +109,6 @@ pub(super) fn the_value_set_a_contents_edit_comes_to(
     else {
         return Ok(request);
     };
-    if !level.is_empty() {
-        return Err(refused(
-            "an `edit_node_contents` is made by a node of the project's own level, which runs; a \
-             node inside a placed comp is edited on its graph document. To fix: leave `level` \
-             out and name the node the project runs"
-                .into(),
-        ));
-    }
     let Ok(node_uuid) = Uuid::parse_str(&node) else {
         return Err(refused(GraphRequestRefusal::of_a_node_not_found(
             &node,

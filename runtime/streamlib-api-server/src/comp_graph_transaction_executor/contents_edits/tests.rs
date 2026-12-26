@@ -104,29 +104,34 @@ fn a_node_refusing_the_edit_refuses_the_operation_in_its_own_words() {
 }
 
 #[test]
-fn a_contents_edit_of_a_node_named_by_a_label_or_inside_a_placed_comp_is_refused() {
+fn a_contents_edit_inside_a_comp_is_made_by_its_node_and_set_at_the_same_level() {
+    let level = vec![Uuid::from_u128(0xc0), Uuid::from_u128(0xf4a)];
+
+    let set = made(the_value_set_a_contents_edit_comes_to(
+        0,
+        moving_the_chair(level.clone(), the_scene().to_string()),
+        |node, _| {
+            assert_eq!(node, the_scene());
+            Ok(the_values(json!({ "overrides": "" })))
+        },
+    ));
+
+    assert_eq!(set.level(), level);
+    assert!(matches!(set, CompGraphAction::SetNodeInputValue { .. }));
+}
+
+#[test]
+fn a_contents_edit_of_a_node_named_by_a_label_is_refused() {
     let named_by_a_label = the_value_set_a_contents_edit_comes_to(
         0,
         moving_the_chair(Vec::new(), "scene".to_owned()),
         |_, _| panic!("no node is asked when none is named by its UUID"),
     )
     .unwrap_err();
-    let inside_a_placed_comp = the_value_set_a_contents_edit_comes_to(
-        0,
-        moving_the_chair(vec![Uuid::from_u128(0xf4a)], the_scene().to_string()),
-        |_, _| panic!("no node is asked inside a placed comp"),
-    )
-    .unwrap_err();
 
     assert_eq!(
         named_by_a_label.refusal.code_and_place.refusal_code,
         ControlOperationRefusalCode::NodeNotFound
-    );
-    assert!(
-        inside_a_placed_comp
-            .refusal
-            .runtime_words()
-            .contains("project's own level")
     );
 }
 
