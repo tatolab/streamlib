@@ -322,7 +322,9 @@ class DrawingTextures:
     @property
     def first_light_texel(self) -> int: ...
     @property
-    def light_count(self) -> int: ...
+    def lights(self) -> "list[tuple[str, str]]":
+        """The path and kind of each light the records texture holds, by its index: `distant`,
+        `sphere`, `spot`, `rect`, `disk` or `dome`."""
     @property
     def stage_number(self) -> int:
         """A number no other opened stage has, the same for every drawing of one stage: an

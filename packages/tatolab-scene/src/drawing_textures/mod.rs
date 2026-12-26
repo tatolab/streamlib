@@ -66,6 +66,7 @@ pub use laid_out_vertices::Vertices;
 use laid_out_vertices::{GridCorners, extents_texel, mesh_corner_count};
 pub(crate) use laid_out_vertices::{triangle_count, triangles_laid_out};
 pub use light_records::TEXELS_PER_LIGHT;
+use light_records::light_named;
 use material_records::push_material_records;
 pub use material_records::{TEXELS_PER_MATERIAL, TEXELS_PER_MATERIAL_INPUT};
 
@@ -233,8 +234,8 @@ pub struct DrawingTextures {
     pub first_material_texel: usize,
     /// The index of the first light's first texel in the records texture.
     pub first_light_texel: usize,
-    /// How many lights the records texture holds.
-    pub light_count: usize,
+    /// The prim path and the kind of each light the records texture holds, by its index.
+    pub lights: Vec<(String, &'static str)>,
     /// Every texture a material or a light reads, by the index its records name, each uploaded
     /// at its own resolution; its texels are shared with the stage's decoded textures.
     pub images: Vec<DrawnTexture>,
@@ -840,7 +841,7 @@ impl DrawingTextures {
             }),
             first_material_texel,
             first_light_texel,
-            light_count: drawing.lights.len(),
+            lights: drawing.lights.iter().map(light_named).collect(),
             images: drawing.textures.clone(),
             bounds: (!bounds.is_empty()).then_some(bounds),
             placed_records,

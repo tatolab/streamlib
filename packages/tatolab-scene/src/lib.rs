@@ -702,9 +702,10 @@ impl PyDrawingTextures {
         self.textures.first_light_texel
     }
 
+    /// The path and kind of each light the records texture holds, by its index.
     #[getter]
-    fn light_count(&self) -> usize {
-        self.textures.light_count
+    fn lights(&self) -> Vec<(String, &'static str)> {
+        self.textures.lights.clone()
     }
 
     /// A number no other opened stage has, the same for every drawing of one stage: an image

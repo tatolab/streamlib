@@ -155,7 +155,7 @@ def lights_of(textures: Any) -> "list[ShadowedLight]":
     """Every light of `textures` but its dome lights, read from its records."""
     texels = numpy.frombuffer(textures.records, dtype="<f4").reshape(-1, 4)
     lights = []
-    for index in range(textures.light_count):
+    for index in range(len(textures.lights)):
         at = textures.first_light_texel + index * _native.DrawingTextures.TEXELS_PER_LIGHT
         kind, intensity, cone_cosine, size = (float(value) for value in texels[at])
         if round(kind) == DOME:
@@ -182,7 +182,7 @@ def shadow_softness_of_the_dome(textures: Any) -> float:
     """How soft the shadows of the suns of `textures`' environment image are, as a multiple of how
     soft their size makes them, as the dome light lit from it says: below 0 where it casts none."""
     texels = numpy.frombuffer(textures.records, dtype="<f4").reshape(-1, 4)
-    for index in range(textures.light_count):
+    for index in range(len(textures.lights)):
         at = textures.first_light_texel + index * _native.DrawingTextures.TEXELS_PER_LIGHT
         # The one dome its record says is lit from the image.
         if round(float(texels[at, 0])) == DOME and texels[at + 1, 3] > 0.5:
@@ -350,7 +350,7 @@ def shadow_views_of(textures: Any, suns: "Sequence[DomeSun]" = (), casting: bool
     """The views of `textures`' shadowed lights and of the suns of its dome, `suns`, which share
     the atlas's tiles by how much light each sends the scene; with `casting` false, every light
     and sun without a shadow."""
-    entries = numpy.zeros((textures.light_count, 4), numpy.float32)
+    entries = numpy.zeros((len(textures.lights), 4), numpy.float32)
     entries[:, 0] = -1.0
     sun_texels = numpy.zeros((FIRST_TILE_AFTER_THE_LIGHTS, 4), numpy.float32)
     tile_texels: "list[list[float]]" = []

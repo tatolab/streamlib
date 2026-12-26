@@ -137,6 +137,7 @@ from .scene_render_shaders import (
 from .scene_render_shadow_shaders import SCENE_RENDER_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
 from .scene_render_card_images import CameraCardImages, CardImages, card_slots_of, cards_not_drawn
 from .scene_render_instances import CopiesDrawn, mesh_and_copy_drawn_at
+from .scene_render_lights_seen import LightsSeen
 from .scene_render_picked import PickedInTheView
 from .scene_render_push_constants import push_constants
 from .scene_render_targets import (
@@ -542,7 +543,7 @@ def SceneRender(
     pick_target: Any = None
     # The editor view's size the GPU last refused a depth target at, which the node warned about.
     editor_size_refused: "tuple[int, int] | None" = None
-    picked = PickedInTheView()
+    picked, lights_seen = PickedInTheView(), LightsSeen()
     # The contents last reported: the `EditorView` row, or `None` for none.
     reported: "list[dict[str, Any]] | None" = None
     uploaded = UploadedDrawing(image_kernels)
@@ -767,6 +768,7 @@ def SceneRender(
             "width": view_size[0],
             "height": view_size[1],
             "nodes": nodes,
+            "lights": lights_seen.reported(drawing_textures, placement_of),
         }
         picked_now = picked.reported(instanced_copies, placement_of)
         if picked_now is not None:

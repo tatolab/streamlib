@@ -16,6 +16,7 @@ from tatolab.scene.model import scene_with_the_object_added
 from tatolab.scene.scene_render_opened_stage import OpenedStage
 from tatolab.scene.scene_state import AddedLight, AddedObject, ObjectCopies, SceneState
 from tatolab.sdk import Asset, Color
+from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render
 from test_model_node import FLOOR, MOVED, ArrivingScenes, NamedProjectContext
 from test_scene_node import RecordingOutputPin, ValueInput
 
@@ -112,9 +113,30 @@ def test_the_open_stage_takes_up_added_lights_and_lets_them_go(tmp_path: Path):
     moved = SceneState(str(floor), lights=(AddedLight("Key", "sphere"),))
     assert opened.values_alone_changed_by(lit) == []
     assert opened.values_alone_changed_by(moved) is None, "a light moved is drawn again from the stage"
-    assert opened.stage.drawing_textures().light_count == 1
+    assert opened.stage.drawing_textures().lights == [("/AddedLights/Key", "sphere")]
     opened.follow(SceneState(str(floor)))
     assert opened.state.lights == ()
+
+
+def test_the_editor_view_reports_each_light_where_the_open_stage_places_it(tmp_path: Path):
+    floor = tmp_path / "floor.usda"
+    floor.write_text(FLOOR)
+    turned = (0.0, 0.0, 1.0, 4.0, 0.0, 1.0, 0.0, 5.0, -1.0, 0.0, 0.0, 6.0, 0.0, 0.0, 0.0, 1.0)
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+
+    def lights_seen(*lights: AddedLight) -> "dict[str, tuple[Any, ...]]":
+        states.waiting.append(SceneState(str(floor), lights=lights))
+        each_frame(ctx)
+        reported = ctx.contents_reports[-1][0]["properties"]["lights"]
+        return {light["path"].rsplit("/", 1)[-1]: (light["kind"], light["pivot"], light["axes"][2]) for light in reported}
+
+    lights = AddedLight("Key", "spot", turned), AddedLight("Sun", "distant")
+    seen = lights_seen(*lights)
+    assert seen["Key"][:2] == ("spot", [4.0, 5.0, 6.0]) and seen["Key"][2] == pytest.approx((1.0, 0.0, 0.0))
+    assert seen["Sun"] == ("distant", [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]), "with no place it faces -Z from the origin"
+    assert list(lights_seen(lights[1])) == ["Sun"], "one taken away is reported no longer"
 
 
 def test_a_color_is_read_as_srgb():

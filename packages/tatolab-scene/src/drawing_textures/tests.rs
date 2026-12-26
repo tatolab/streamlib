@@ -226,7 +226,7 @@ fn a_material_record_holds_each_input_as_a_value_or_a_texture_read() {
 fn a_light_record_says_where_the_light_faces() {
     let textures = DrawingTextures::of(&a_drawing(), EarlierLayout::default());
     let first = textures.first_light_texel;
-    assert_eq!(textures.light_count, 1);
+    assert_eq!(textures.lights.len(), 1);
     let half_the_sun_s_width = (0.53_f32.to_radians() / 2.0).tan();
     assert_eq!(
         texel(&textures.records, first),
