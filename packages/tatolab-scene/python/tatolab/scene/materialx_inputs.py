@@ -20,6 +20,7 @@ from typing import Any
 
 from tatolab.sdk import PropertyDescription
 
+from .materialx_relief import with_the_documents_relief
 from .materialx_shaders import (
     ENVIRONMENT_TEXTURES,
     PIXEL_UNIFORM_BUFFER,
@@ -98,7 +99,9 @@ def inputs_of_the_document(document: Path, material: "str | None") -> DocumentIn
     """Each input `material` of `document`, or its first, draws with that its shader reads, in the
     shader's order. Raises `MaterialXShaderNotGenerated` where MaterialX writes it no shader."""
     doc = the_document_at(document)
-    shader = generated_shader_of(doc, str(document), material, every_input_a_value=True)
+    shader = with_the_documents_relief(
+        generated_shader_of(doc, str(document), material, every_input_a_value=True), doc, document, material
+    )
     members = {member.name: member for member in shader.uniforms.members}
     opened = shader.pixel_source.index(f"cbuffer {PIXEL_UNIFORM_BUFFER}")
     read = set(re.findall(r"\w+", shader.pixel_source[shader.pixel_source.index("}", opened) :]))

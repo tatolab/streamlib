@@ -16,7 +16,7 @@ import pytest
 import tatolab.scene
 from tatolab.scene import PrimInput
 from tatolab.scene.materialx_inputs import members_given
-from tatolab.scene.materialx_shaders import generated_material_shader
+from tatolab.scene.materialx_relief import generated_material_shader
 from tatolab.sdk import Asset
 from test_scene_node import PrimInputs, ProjectContext, a_scene_node, logged, warned
 from test_scene_render_materialx import (

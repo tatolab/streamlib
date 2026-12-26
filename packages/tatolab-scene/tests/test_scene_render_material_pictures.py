@@ -16,7 +16,7 @@ import tatolab.scene.scene_render as scene_render_module
 from scene_render_stand_ins import ValueInput, a_scene_render
 from tatolab.scene.preview_surface_materialx import fed_by_pictures, shape_of
 from tatolab.scene.scene_render_material_pictures import MOST_MATERIAL_PICTURES, MaterialPictures
-from tatolab.scene.materialx_shaders import generated_material_shader
+from tatolab.scene.materialx_relief import generated_material_shader
 from tatolab.scene.scene_state import SceneState
 from test_materialx_shaders import PARQUET
 from test_scene_render_cards import Frame, FramesArriving, the_room_with_cards

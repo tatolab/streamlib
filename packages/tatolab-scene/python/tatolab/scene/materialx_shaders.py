@@ -28,19 +28,26 @@ PIXEL_UNIFORM_BUFFER = "pixelCB"
 #: MaterialX's light list.
 _LIGHT_LOOP_SOURCES = 1
 
+#: How an image is read at a fragment, among those helpers.
+IMAGE_READ = "float4 texture(Sampler2D tex, float2 uv) { return tex.Sample(uv); }"
+
+#: The texture a relief reads its heights from, by the name its shader binds it under, which a
+#: shader with one holds: `materialx_relief`.
+RELIEF_HEIGHTS = "relief_heights"
+
 #: The generator's own texture type and the four helpers that read it, in the prelude it writes,
 #: which the rewrite replaces with ones over a combined `Sampler2D`.
-_COMBINED_SAMPLER_PRELUDE = """typealias SamplerTexture2D = Sampler2D;
+_COMBINED_SAMPLER_PRELUDE = f"""typealias SamplerTexture2D = Sampler2D;
 
-float4 textureLod(Sampler2D tex, float2 uv, float lod) { return tex.SampleLevel(uv, lod); }
-float4 texture(Sampler2D tex, float2 uv) { return tex.Sample(uv); }
-float4 textureGrad(Sampler2D tex, float2 uv, float2 ddx_, float2 ddy_) { return tex.SampleGrad(uv, ddx_, ddy_); }
+float4 textureLod(Sampler2D tex, float2 uv, float lod) {{ return tex.SampleLevel(uv, lod); }}
+{IMAGE_READ}
+float4 textureGrad(Sampler2D tex, float2 uv, float2 ddx_, float2 ddy_) {{ return tex.SampleGrad(uv, ddx_, ddy_); }}
 int2 textureSize(Sampler2D tex, int mipLevel)
-{
+{{
     uint width, height, levels;
     tex.GetDimensions(mipLevel, width, height, levels);
     return int2(int(width), int(height));
-}"""
+}}"""
 
 
 class MaterialXShaderNotGenerated(Exception):
@@ -171,15 +178,6 @@ def vertex_data_struct(source: str) -> str:
     if match is None:
         raise MaterialXShaderNotGenerated("the generated shader declares no VertexData")
     return match.group(0) + ";"
-
-
-def generated_material_shader(document: Path, material_name: "str | None" = None) -> GeneratedMaterialShader:
-    """The pixel shader MaterialX's Slang generator writes for `material_name` in `document`, or
-    its first material, every input of its nodes and the image each of its textures is read from a
-    value, so another draws without another shader."""
-    return with_its_images_values(
-        generated_shader_of(the_document_at(document), str(document), material_name, every_input_a_value=True)
-    )
 
 
 def the_document_at(document: Path) -> Any:
@@ -506,6 +504,18 @@ _VERTEX_DATA_FROM_THE_COLOR_PASS = {
 }
 
 
+#: The surface's coordinates where a relief is what the eye sees of it.
+_TEXCOORD_UNDER_A_RELIEF = (
+    "relief_reaching(fragment.texture_coordinates, fragment.world_position, "
+    "normalize(fragment.world_normal), towards_the_eye(fragment))"
+)
+
+#: Where the light of a scene's light, and the share of a dome's sun its shadow leaves, are dimmed
+#: by the shadows a relief casts on itself, and how.
+_LIGHT_IN_ITS_SHADOW = "radiance *= shadow_reaching(light, position, surface_normal, l, center);"
+_SUN_IN_ITS_SHADOW = "towards, dome_lit_point);"
+
+
 @dataclass(frozen=True)
 class SceneRenderBindings:
     """Where a Scene Render's color pass binds what a MaterialX material's pixel shader reads
@@ -528,6 +538,13 @@ class SceneRenderBindings:
     reflections_read: str
     uniforms_binding: int
     brightest: float
+
+
+def _followed_by(source: str, statement: str, added: str) -> str:
+    """`source` with `added` after its one `statement`."""
+    if source.count(statement) != 1:
+        raise MaterialXShaderNotGenerated(f"the light a relief shadows is read otherwise than expected: no `{statement}`")
+    return source.replace(statement, statement + added)
 
 
 def _names(source: str, name: str) -> bool:
@@ -592,6 +609,10 @@ def scene_render_fragment(
     if source.count(_LIGHT_LIST) != 1 or source.count(_LIGHT_COUNT) != 1:
         raise MaterialXShaderNotGenerated("the generated shader reads its lights otherwise than Scene Render expects")
     source = source.replace(_LIGHT_LIST, "").replace(_LIGHT_COUNT, _SCENE_LIGHTS_SLANG)
+    dome_suns_read = bindings.dome_suns_read
+    if RELIEF_HEIGHTS in shader.textures:
+        source = _followed_by(source, _LIGHT_IN_ITS_SHADOW, " radiance *= relief_shadow(l);")
+        dome_suns_read = _followed_by(dome_suns_read, _SUN_IN_ITS_SHADOW, " dome_suns_lit[sun] *= relief_shadow(towards);")
     source = _LIGHT_SAMPLE.sub(
         r"scene_light(activeLightIndex, \1.positionWorld, normalize(\1.normalWorld), u_viewPosition, lightShader);\n"
         "            if (all(lightShader.intensity <= 0.0)) continue;",
@@ -614,7 +635,7 @@ def scene_render_fragment(
         f"[[vk::binding({bindings.specular_binding}, 0)]] SamplerCube {bindings.specular};\n"
         f"[[vk::binding({bindings.irradiance_binding}, 0)]] SamplerCube {bindings.irradiance};\n"
         f"{bindings.shadow_read}\n"
-        f"{bindings.dome_suns_read}\n"
+        f"{dome_suns_read}\n"
         f"{bindings.reflections_read}\n"
         f"{_SCENE_REFLECTED_SLANG}\n"
         f"{_LIGHT_TEXEL_SLANG}\n"
@@ -622,10 +643,13 @@ def scene_render_fragment(
         f"{declarations}\n"
     )
     fields = re.findall(r"\b(\w+)\s*:\s*\w+\s*;", shader.vertex_data_struct)
-    unfilled = [field for field in fields if field not in _VERTEX_DATA_FROM_THE_COLOR_PASS]
+    handed_on = _VERTEX_DATA_FROM_THE_COLOR_PASS
+    if RELIEF_HEIGHTS in shader.textures:
+        handed_on = {**handed_on, "texcoord_0": _TEXCOORD_UNDER_A_RELIEF}
+    unfilled = [field for field in fields if field not in handed_on]
     if unfilled:
         raise MaterialXShaderNotGenerated(f"the shader reads {unfilled} from its vertex, which Scene Render does not hand on")
-    filled = "".join(f"    _vd.{field} = {_VERTEX_DATA_FROM_THE_COLOR_PASS[field]};\n" for field in fields)
+    filled = "".join(f"    _vd.{field} = {handed_on[field]};\n" for field in fields)
     # The generator's entry point takes the color pass's struct in place of its own, filling its
     # own from it: slangc cannot call the generator's entry point from another.
     entry = "float4 fragmentMain(VertexData _vd) : SV_Target\n{\n"

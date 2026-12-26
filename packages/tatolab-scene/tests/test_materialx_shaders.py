@@ -16,9 +16,9 @@ from pathlib import Path
 
 import pytest
 
+from tatolab.scene.materialx_relief import generated_material_shader
 from tatolab.scene.materialx_shaders import (
     MaterialXShaderNotGenerated,
-    generated_material_shader,
     scene_render_fragment,
     std140_members,
 )
