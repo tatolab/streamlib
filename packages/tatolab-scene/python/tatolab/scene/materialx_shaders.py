@@ -310,6 +310,9 @@ ENVIRONMENT_TEXTURES = ("u_envRadiance", "u_envIrradiance")
 #: generator writes them.
 _RADIANCE_LOOKUP = "mx_latlong_map_lookup(L, u_envMatrix, mx_latlong_alpha_to_lod(avgAlpha), u_envRadiance)"
 _IRRADIANCE_LOOKUP = "mx_latlong_map_lookup(N, u_envMatrix, 0.0, u_envIrradiance)"
+#: Where that lighting hands back the light a surface scatters, dimmed or not by the share of the
+#: sky the surface sees.
+_IRRADIANCE_RETURNED = re.compile(r"(    return Li \* u_envLightIntensity(?: \* sky_visible)?);\n\}")
 
 
 #: The light the scene's dome light sends, its color times its intensity, as the color pass reads
@@ -337,6 +340,9 @@ int material_of(VertexToFragment fragment) {
 #: reads, and the reflected light of the dome giving way to it by the share found.
 _SCENE_REFLECTED_SLANG = """
 static float4 scene_reflection;
+// The light the scene's surfaces bounce onto the fragment, which its surface scatters beside the
+// dome's.
+static float4 scene_bounced_light;
 
 // `dome`, the dome's light around the reflected direction, with the scene's own light the
 // reflections found in its place by their share; the dome's alone for light bent through the
@@ -520,7 +526,8 @@ def scene_render_fragment(
     from Scene Render's prefiltered cubes in place of MaterialX's two images and lit by the dome
     light's radiance, the dome's reflected light dimmed by `dome_reflection_occlusion`, Slang in
     the terms of MaterialX's prefiltered reflection, and the light it scatters by
-    `dome_scatter_occlusion`, the light of the dome's suns by their shadows where those dim it more, and
+    `dome_scatter_occlusion` and by what the surfaces bouncing light onto it fill of the
+    hemisphere, the light of the dome's suns by their shadows where those dim it more, and
     the reflected light giving way to the scene's own, left whole,
     by the share the color pass's reflections found at the fragment, as the color pass's does, the
     light loop reading the scene's lights and their shadows as the color pass reads them in place
@@ -548,7 +555,7 @@ def scene_render_fragment(
             f"scene_reflected_over(fd.refraction, dome_radiance() * dome_reflection_reaching("
             f"{bindings.specular}, L, {level}, {dome_reflection_occlusion}))",
         ),
-        (_IRRADIANCE_LOOKUP, f"dome_radiance() * dome_irradiance_reaching({bindings.irradiance}, N, {dome_scatter_occlusion})"),
+        (_IRRADIANCE_LOOKUP, f"dome_radiance() * dome_irradiance_reaching({bindings.irradiance}, N, min({dome_scatter_occlusion}, scene_bounced_light.a))"),
     ):
         if source.count(lookup) != 1:
             raise MaterialXShaderNotGenerated(
@@ -565,6 +572,9 @@ def scene_render_fragment(
     )
     if _names(source, "u_lightData"):
         raise MaterialXShaderNotGenerated("the generated shader reads its lights otherwise than Scene Render expects")
+    source, scattered = _IRRADIANCE_RETURNED.subn(r"\1 + scene_bounced_light.rgb;\n}", source)
+    if scattered != 1:
+        raise MaterialXShaderNotGenerated("the generated shader scatters its environment otherwise than Scene Render expects")
     left = [name for name in ENVIRONMENT_TEXTURES if _names(source, name)]
     if left:
         raise MaterialXShaderNotGenerated(f"the generated shader still reads {left} somewhere Scene Render does not bind")
@@ -600,6 +610,7 @@ def scene_render_fragment(
         + ("" if material is None else f"    if (material_of(fragment) != {material}) discard;\n")
         + "    discard_what_is_not_drawn(fragment);\n"
         + "    scene_reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);\n"
+        + "    scene_bounced_light = bounced_light_reaching(fragment.clip_position, fragment.camera_depth);\n"
         + "    dome_light_reaches(fragment.world_position, normalize(fragment.world_normal), fragment.clip_position.xy);\n"
         + entry_lines
         + f"    VertexData _vd;\n{filled}",

@@ -650,8 +650,8 @@ float soft_shadow_over(bool cards, uint tile, float2 st, float depth, float sear
     }}
     if (blockers == 0.0) return 1.0;
     // Something stands before a dome sun wherever the search looked, and the filter would look no
-    // farther: a room's whole inside is spared it.
-    if (dome_sun && blockers == float(BLOCKER_SAMPLES)) return 0.0;
+    // farther: a room's whole inside is spared it. A card may let a share of the light through.
+    if (dome_sun && !cards && blockers == float(BLOCKER_SAMPLES)) return 0.0;
     float caster = blocked / blockers;
     // The penumbra's width at the receiver, from the light's size and how far the caster is
     // from each: similar triangles for a light of a size, its angle for a distant one.

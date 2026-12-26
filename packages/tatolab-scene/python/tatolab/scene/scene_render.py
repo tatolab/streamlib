@@ -13,12 +13,12 @@ the whole scene in one draw for each pass of a picture, its passes submitted tog
 `scene_render_frame_passes` lays them out. Its brightest lights and sky spots cast soft shadows, read from
 an atlas `scene_render_shadows` draws ahead of those passes once for each drawing taken up. The light
 a dome sends is dimmed where the scene hides the sky, by the ambient occlusion
-`scene_render_occlusion` finds after the depth and normals pass, and a shiny surface reflects the
-rest of the scene in place of the dome where `scene_render_reflections` finds it in the picture.
-A rect or disk light lights
-from its whole face, through the table `scene_render_area_lights` holds. The stage camera's
-picture is anti-aliased and blooms between its color pass and its tone map, as
-`scene_render_finish` draws it.
+`scene_render_occlusion` finds after the depth and normals pass, a shiny surface reflects the
+rest of the scene in place of the dome where `scene_render_reflections` finds it in the picture,
+and surfaces bounce their light onto each other as `scene_render_bounce` gathers it.
+A rect or disk light lights from its whole face, through the table `scene_render_area_lights`
+holds. The stage camera's picture is anti-aliased and blooms between its color pass and its tone
+map, as `scene_render_finish` draws it.
 
 Each call reports the time the node spends on it as the timing `whole frame`, and on each part of
 a frame it draws under the names in `SCENE_RENDER_TIMED_PARTS`, which the graph shows in the
@@ -115,6 +115,7 @@ from .scene_render_motion import (
 )
 from .scene_render_occlusion import AmbientOcclusion, occlusion_radius
 from .scene_render_reflections import SceneReflections
+from .scene_render_bounce import BOUNCED_LIGHT_DESCRIPTION, BouncedLight
 from .scene_render_materialx import MaterialXMaterials
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_FORMAT, SHADOW_ATLAS_SAMPLER, Shadows
 from .scene_render_time_samples import CameraTimeSamplesPlayed
@@ -123,7 +124,7 @@ from .scene_render_own_shadows import ColorKernel
 from .scene_render_shaders import SCENE_RENDER_PICK_FRAGMENT_SLANG, SCENE_RENDER_PUSH_CONSTANT_SIZE, SCENE_RENDER_VERTEX_SLANG
 from .scene_render_shadow_shaders import SCENE_RENDER_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
 from .scene_render_card_images import CameraCardImages, CardImages, card_slots_of, cards_not_drawn
-from .scene_render_instances import CopiesDrawn
+from .scene_render_instances import CopiesDrawn, mesh_and_copy_drawn_at
 from .scene_render_push_constants import push_constants
 from .scene_render_targets import (
     DEPTH_ATTACHMENT_FORMAT,
@@ -218,6 +219,7 @@ def SceneRender(
             Label("Reflections"),
         ]
     ] = Input(True),
+    bounced_light: Input[Annotated[bool, FinishOff(False), Description(BOUNCED_LIGHT_DESCRIPTION), Label("Bounced light")]] = Input(True),
     shadows: Input[
         Annotated[
             bool, FinishOff(False),
@@ -523,7 +525,7 @@ def SceneRender(
     area_light_table = AreaLightTable(ctx.gpu_full_access)
     scene_motion = SceneMotion(ctx.gpu_full_access)
     occlusion = AmbientOcclusion(ctx.gpu_full_access, ctx.project_directory)
-    scene_reflections = SceneReflections(ctx.gpu_full_access)
+    scene_reflections, bounced = SceneReflections(ctx.gpu_full_access), BouncedLight(ctx.gpu_full_access)
     finish = PictureFinish(ctx.gpu_full_access)
     wrap = LightWrap(ctx.gpu_full_access)
     environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access), dome_suns)
@@ -555,7 +557,7 @@ def SceneRender(
     frame_program = SceneFrameProgram("scene render")
     frame_kernels = FrameKernels(None, depth_kernel, tone_map_kernel, scene_linear_kernel)
     frame_parts = FrameParts(
-        scene_shadows, card_shadows, scene_motion, occlusion, scene_reflections, finish, wrap, materialx, instanced_copies, cards_through_the_view,
+        scene_shadows, card_shadows, scene_motion, occlusion, scene_reflections, bounced, finish, wrap, materialx, instanced_copies, cards_through_the_view,
         environment_light, frame_targets, ProgramExport(render_ring), ProgramExport(scene_linear_ring),
         ProgramExport(video_mask_ring), ProgramExport(depth_ring),
     )
@@ -679,18 +681,10 @@ def SceneRender(
             ),
             pass_times=frames_recorded.pass_times, times_reported=False,
         )
-        column = min(max(int(pick.x), 0), view_size[0] - 1)
-        row = min(max(int(pick.y), 0), view_size[1] - 1)
-        pick_target.lock(read_only=True)
-        try:
-            # The mesh drawn there plus one, then the copy of it plus one.
-            drawn, copy = (float(number) for number in pick_target.as_numpy()[row, column][:2])
-        finally:
-            pick_target.unlock()
-        index = round(drawn) - 1
+        index, copy = mesh_and_copy_drawn_at(pick_target, pick)
         if index < 0:
             return None, None
-        return drawing_textures.path_of_mesh(index), (round(copy) - 1 if copy >= 1.0 else None)
+        return drawing_textures.path_of_mesh(index), copy
 
     def placement_of(path: "str | None") -> "dict[str, Any]":
         """The prim at `path` with its pivot and axes as the open stage places it; `None` for
@@ -743,7 +737,7 @@ def SceneRender(
             [
                 *instanced_copies.with_the_copies(
                     color_pass(editor_targets, view_size, constants, draw_arguments,
-                               {**occlusion.binding(gpu, False), **scene_reflections.binding(gpu)})
+                               {**occlusion.binding(gpu, False), **scene_reflections.binding(gpu), **bounced.binding(gpu)})
                 ),
                 tone_map_pass(
                     tone_map_kernel,
@@ -892,11 +886,10 @@ def SceneRender(
         wanted = {THE_FRAME}
         wanted |= {AmbientOcclusion.PART} if ambient_occlusion.get() else set()
         wanted |= {SceneReflections.PART} if reflections.get() else set()
+        wanted |= {BouncedLight.PART} if bounced_light.get() else set()
         wanted |= {PictureFinish.ANTI_ALIASING} if anti_aliasing.get() else set()
         wanted |= {PictureFinish.BLOOM} if bloom_held else set()
         wanted |= {LightWrap.PART} if light_wrap.get() > 0 else set()
-        if not reflections.get():
-            scene_reflections.turned_off(finish)
         if not anti_aliasing.get():
             finish.turned_off_anti_aliasing()
         with timed(ctx, "cards"):
@@ -926,7 +919,7 @@ def SceneRender(
             extent, view, drawing_textures, draw_arguments, frame_before, constants, card_slots, held_face_points.count, lit_by,
             card_images.landing(), exposure.get(), bloom.get(), bloom_strength.get(), bloom_threshold.get(),
             light_wrap.get(), shown_on_display.get(), shown_through_view.get(), occlusion_radius(opened.framed),
-            reflections.get(), held_face_points.frames_imported(),
+            reflections.get() or bounced_light.get(), held_face_points.frames_imported(),
         )
         passes_began = time.perf_counter()
         # The passes in the order they draw, one frame of the program, submitted once:

@@ -129,7 +129,7 @@ def test_the_shader_as_a_scene_render_fragment_reads_the_drawings_images_and_the
     assert "    discard_what_is_not_drawn(fragment);" in fragment, "it drops what the color pass drops"
     assert "if (material_of(fragment) != 4) discard;" in fragment, "and every mesh bound elsewhere"
     assert f"min(out1.rgb, {BINDINGS.brightest!r})" in fragment
-    assert "dome_radiance() * dome_irradiance_reaching(environment_irradiance, N, 1.0)" in fragment
+    assert "dome_radiance() * dome_irradiance_reaching(environment_irradiance, N, min(1.0, scene_bounced_light.a))" in fragment
     assert f"[[vk::binding({BINDINGS.uniforms_binding}, 0)]] cbuffer pixelCB" in fragment
     assert "float4 main(VertexToFragment fragment) : SV_Target" in fragment
     assert "_vd.texcoord_0 = fragment.texture_coordinates;" in fragment
@@ -149,11 +149,11 @@ def test_the_shader_as_a_scene_render_fragment_reads_the_drawings_images_and_the
 def test_the_fragment_s_reflected_dome_light_gives_way_to_the_scene_s_reflections_as_the_color_pass_s_does(tmp_path: Path):
     from tatolab.scene.scene_render_materialx import BINDINGS, image_of_each_texture
     from tatolab.scene.scene_render_reflections import SCENE_REFLECTIONS_BINDING, SCENE_REFLECTIONS_NEARNESS_BINDING
-    from tatolab.scene.scene_render_shaders import (
+    from tatolab.scene.scene_render_color_pass_bindings import (
         SCENE_REFLECTIONS_BINDING_NUMBER,
         SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER,
-        SCENE_RENDER_SHARED_SLANG,
     )
+    from tatolab.scene.scene_render_shaders import SCENE_RENDER_SHARED_SLANG
 
     shader = generated_material_shader(the_parquet(tmp_path), "parquet")
     images = image_of_each_texture(shader, [("./parquet_nor_gl.jpg", 7), ("./parquet_diff.jpg", 3)])

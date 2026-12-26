@@ -482,7 +482,7 @@ class PictureFinish:
     #: The parts of the frame its pictures belong to, which a refusal of them names.
     ANTI_ALIASING = "anti-aliasing"
     BLOOM = "bloom"
-    LIGHT_KEPT_PART = "reflections, which read the frame before's light,"
+    LIGHT_KEPT_PART = "reflections and bounced light, which read the frame before's light,"
     #: The enable flag that runs the bloom chain.
     BLOOM_FLAG = "bloom"
 

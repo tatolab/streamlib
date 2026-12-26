@@ -36,11 +36,8 @@ from .scene_render_frame_passes import (
 from .scene_render_frame_program import ExtentOf, PerFrame, ProgramExport
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_occlusion import rays_of
-from .scene_render_shaders import (
-    CLAMPED_IMAGES_BINDING_NUMBER,
-    SCENE_RENDER_DEPTH_FRAGMENT_SLANG,
-    SCENE_RENDER_VERTEX_SLANG,
-)
+from .scene_render_color_pass_bindings import CLAMPED_IMAGES_BINDING_NUMBER
+from .scene_render_shaders import SCENE_RENDER_DEPTH_FRAGMENT_SLANG, SCENE_RENDER_VERTEX_SLANG
 from .scene_render_targets import DRAWN_AND_SAMPLED_USAGE
 from .scene_render_instances import WHERE_THE_FRAME_BEFORE_HAD_EACH_COPY
 

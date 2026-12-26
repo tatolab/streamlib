@@ -30,6 +30,7 @@ SCENE_RENDER_TIMED_PARTS = (
     "depth and normals",
     "occlusion",
     "reflections",
+    "bounced light",
     "color",
     "anti-aliasing",
     "sharpening",

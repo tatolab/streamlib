@@ -269,3 +269,17 @@ class CopiesDrawn:
     def counts(self) -> "list[int]":
         """How many copies each drawn object has, in the drawing's order."""
         return [count for _, _, count, _, _ in self._drawn]
+
+
+def mesh_and_copy_drawn_at(picked: Any, at: Any) -> "tuple[int, int | None]":
+    """The index of the mesh the pick pass drew into `picked` at the pixel `at`, below 0 where it
+    drew none, and which copy of an instanced object it is, from 0; `None` where it is none."""
+    column = min(max(int(at.x), 0), picked.width - 1)
+    row = min(max(int(at.y), 0), picked.height - 1)
+    picked.lock(read_only=True)
+    try:
+        # The mesh drawn there plus one, then the copy of it plus one.
+        drawn, copy = (float(number) for number in picked.as_numpy()[row, column][:2])
+    finally:
+        picked.unlock()
+    return round(drawn) - 1, (round(copy) - 1 if copy >= 1.0 else None)

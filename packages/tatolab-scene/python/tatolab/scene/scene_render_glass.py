@@ -34,7 +34,7 @@ from .scene_render_frame_passes import (
     FramePass,
 )
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
-from .scene_render_shaders import SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER
+from .scene_render_color_pass_bindings import SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER
 
 #: The bindings a see-through surface reads the light behind it, the nearness of what the picture
 #: holds and the share of it shown as it arrives through.

@@ -49,7 +49,8 @@ from .scene_render_glass import (
 )
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
 from .scene_render_own_shadows import OwnShadowsOfMaterials
-from .scene_render_shaders import AMBIENT_OCCLUSION_BINDING_NUMBER, SCENE_RENDER_SHARED_SLANG
+from .scene_render_color_pass_bindings import AMBIENT_OCCLUSION_BINDING_NUMBER
+from .scene_render_shaders import SCENE_RENDER_SHARED_SLANG
 from .scene_render_targets import COLOR_BLEND
 
 #: The Slang a Preview Surface's fragment reads the ambient occlusion with.
