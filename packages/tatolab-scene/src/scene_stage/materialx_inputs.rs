@@ -23,9 +23,9 @@ impl SceneStage {
         materialx_source_of(&self.stage, &self.defined_prim(material_path)?)
     }
 
-    /// The path of the material the prim at `prim_path` is drawn with, where that material draws
-    /// through a MaterialX document.
-    pub fn bound_materialx_of(&self, prim_path: &str) -> Result<Option<String>, SceneRefusal> {
+    /// The path of the material the prim at `prim_path` is drawn with, or `None` for a prim bound
+    /// to none the stage holds.
+    pub fn bound_material_of(&self, prim_path: &str) -> Result<Option<String>, SceneRefusal> {
         let prim = self.defined_prim(prim_path)?;
         let Some(bound) = bound_material_path(&self.stage, prim.path())? else {
             return Ok(None);
@@ -35,7 +35,8 @@ impl SceneStage {
             return Ok(None);
         };
         let material = self.stage.prim(path).map_err(SceneRefusal::stage)?;
-        Ok(materialx_source_of(&self.stage, &material)?.map(|_| bound))
+        let is_held = material.is_defined().map_err(SceneRefusal::stage)?;
+        Ok(is_held.then_some(bound))
     }
 
     /// Each value the material prim at `material_path` gives an input of its document.

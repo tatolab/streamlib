@@ -124,9 +124,9 @@ class SceneStage:
         """The MaterialX document the material prim at `material_path` draws through, as
         `(document, material name or None)`, or `None` for a prim that names none."""
 
-    def bound_materialx_of(self, prim_path: str) -> str | None:
-        """The path of the material the prim at `prim_path` is drawn with, where that material
-        draws through a MaterialX document."""
+    def bound_material_of(self, prim_path: str) -> str | None:
+        """The path of the material the prim at `prim_path` is drawn with, or `None` for a prim
+        bound to none the stage holds."""
 
     def given_materialx_values_of(self, material_path: str) -> "list[tuple[str, list[float]]]":
         """Each value the material prim at `material_path` gives an input of its document, as
