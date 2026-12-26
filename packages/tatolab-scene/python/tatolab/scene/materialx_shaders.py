@@ -520,7 +520,7 @@ def scene_render_fragment(
     from Scene Render's prefiltered cubes in place of MaterialX's two images and lit by the dome
     light's radiance, the dome's reflected light dimmed by `dome_reflection_occlusion`, Slang in
     the terms of MaterialX's prefiltered reflection, and the light it scatters by
-    `dome_scatter_occlusion`, the light of the dome's suns dimmed by their shadows instead, and
+    `dome_scatter_occlusion`, the light of the dome's suns by their shadows where those dim it more, and
     the reflected light giving way to the scene's own, left whole,
     by the share the color pass's reflections found at the fragment, as the color pass's does, the
     light loop reading the scene's lights and their shadows as the color pass reads them in place
