@@ -651,8 +651,10 @@ const OZONE_PLATFORM_WITHOUT_A_DISPLAY: &str = "headless";
 pub fn this_host_shares_painted_textures() -> bool {
     #[cfg(target_os = "linux")]
     let shares = ozone_platform_of_this_host() != OZONE_PLATFORM_WITHOUT_A_DISPLAY;
-    #[cfg(not(target_os = "linux"))]
-    let shares = !cfg!(windows);
+    #[cfg(target_os = "macos")]
+    let shares = true;
+    #[cfg(target_os = "windows")]
+    let shares = false;
     shares
 }
 

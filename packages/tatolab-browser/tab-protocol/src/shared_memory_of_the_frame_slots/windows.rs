@@ -1,9 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::hash::{BuildHasher as _, Hasher as _};
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 
+use streamlib_runtime_client_contract::windows_named_pipe_stream::a_name_no_other_process_guesses;
 use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Memory::{
     CreateFileMappingW, FILE_MAP, FILE_MAP_READ, FILE_MAP_WRITE, MEMORY_BASIC_INFORMATION,
@@ -26,7 +26,10 @@ pub(crate) struct MappedSharedMemory {
 impl MappedSharedMemory {
     /// Make `byte_size` zeroed bytes under a name no other process guesses, mapped for writing.
     pub(crate) fn create(byte_size: usize) -> std::io::Result<Self> {
-        let name = a_name_no_other_process_guesses();
+        let name = format!(
+            r"Local\{}",
+            a_name_no_other_process_guesses("tatolab-browser-frame-slots")
+        );
         let wide_name = nul_terminated_utf16_of(&name);
         let byte_size_of_the_section = byte_size as u64;
         // SAFETY: the name is NUL-terminated and outlives the call; the system's paging file
@@ -115,20 +118,6 @@ fn owned_section(section: windows_sys::Win32::Foundation::HANDLE) -> std::io::Re
     }
     // SAFETY: the handle was just opened, and nothing else owns it.
     Ok(unsafe { OwnedHandle::from_raw_handle(section) })
-}
-
-fn a_name_no_other_process_guesses() -> String {
-    let a_random_number = || {
-        std::collections::hash_map::RandomState::new()
-            .build_hasher()
-            .finish()
-    };
-    format!(
-        r"Local\tatolab-browser-frame-slots-{}-{:016x}{:016x}",
-        std::process::id(),
-        a_random_number(),
-        a_random_number()
-    )
 }
 
 fn nul_terminated_utf16_of(text: &str) -> Vec<u16> {

@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use streamlib_runtime_client_contract::windows_event::wait_for_the_first_of;
-use streamlib_runtime_client_contract::windows_process::open_the_process;
-use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, INFINITE, PROCESS_SYNCHRONIZE, TerminateProcess,
+use streamlib_runtime_client_contract::windows_process::{
+    end_this_process_running_no_exit_handler, open_the_process,
 };
+use windows_sys::Win32::System::Threading::{INFINITE, PROCESS_SYNCHRONIZE};
 
-/// A browser process that ended before this ran no longer opens.
+/// A browser process that ended before this ran either no longer opens, or opens
+/// while another process holds it and then ends the wait at once.
 pub(super) fn arm_the_browser_process_exit_watch(browser_process_id: u32) {
     let Ok(browser_process) = open_the_process(browser_process_id, PROCESS_SYNCHRONIZE) else {
         end_this_process_with_its_browser_process();
@@ -21,9 +22,7 @@ pub(super) fn arm_the_browser_process_exit_watch(browser_process_id: u32) {
         .unwrap_or_else(|_| end_this_process_with_its_browser_process());
 }
 
-/// Ends at once, running no exit handlers, since CEF's threads may be live.
+/// Runs no exit handlers, since CEF's threads may be live.
 fn end_this_process_with_its_browser_process() -> ! {
-    // SAFETY: ends this process and touches nothing else.
-    unsafe { TerminateProcess(GetCurrentProcess(), 0) };
-    std::process::abort()
+    end_this_process_running_no_exit_handler(0)
 }

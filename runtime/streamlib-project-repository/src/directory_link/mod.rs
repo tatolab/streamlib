@@ -21,8 +21,9 @@ pub fn link_a_directory(linked_directory: &Path, link: &Path) -> io::Result<()> 
 /// junctions, as exFAT has none, is refused in words a person can act on.
 #[cfg(windows)]
 pub fn link_a_directory(linked_directory: &Path, link: &Path) -> io::Result<()> {
+    let nothing_was_there = link.symlink_metadata().is_err();
     junction::create(linked_directory, link).map_err(|refused| {
-        if refused.kind() != io::ErrorKind::AlreadyExists {
+        if nothing_was_there {
             // The folder a junction is made of, which stays behind empty.
             let _ = remove_an_empty_folder_once_no_program_holds_it(link);
         }

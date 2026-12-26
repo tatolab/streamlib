@@ -30,7 +30,12 @@ impl TabConnectionListener {
     /// Listen at `endpoint`, replacing a socket file an earlier host left.
     pub fn bind(endpoint: &Path) -> std::io::Result<Self> {
         if let Some(directory) = endpoint.parent() {
-            std::fs::create_dir_all(directory)?;
+            std::fs::create_dir_all(directory).map_err(|failure| {
+                std::io::Error::new(
+                    failure.kind(),
+                    format!("{} could not be created: {failure}", directory.display()),
+                )
+            })?;
         }
         let _ = std::fs::remove_file(endpoint);
         UnixListener::bind(endpoint).map(Self)

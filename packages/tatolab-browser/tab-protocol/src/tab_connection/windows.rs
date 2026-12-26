@@ -5,17 +5,10 @@ use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::io::{self, Read as _, Write as _};
 use std::path::Path;
-use std::time::Duration;
 
 use streamlib_runtime_client_contract::windows_named_pipe_stream::{
     NamedPipeListener, NamedPipeStream,
 };
-
-/// How long a node waits for the host to take its connection.
-const LONGEST_WAIT_FOR_THE_HOST_TO_TAKE_A_CONNECTION: Duration = Duration::from_secs(5);
-
-/// How long one wait for a node lasts before the host waits again.
-const ONE_WAIT_FOR_A_NODE: Duration = Duration::from_secs(60 * 60);
 
 /// One end of a tab's connection.
 pub type TabConnection = NamedPipeStream;
@@ -28,10 +21,7 @@ pub type DescriptorAMessageBrought = Infallible;
 
 /// Connect to the browser host listening at `endpoint`.
 pub fn connect_to_the_browser_host(endpoint: &Path) -> io::Result<TabConnection> {
-    NamedPipeStream::connect_once_an_instance_is_free(
-        endpoint,
-        LONGEST_WAIT_FOR_THE_HOST_TO_TAKE_A_CONNECTION,
-    )
+    NamedPipeStream::connect_to_a_host_projects_share(endpoint)
 }
 
 /// The host's end, taking tab connections at one pipe path on the thread that
@@ -46,11 +36,7 @@ impl TabConnectionListener {
 
     /// The next node's connection.
     pub fn accept(&mut self) -> io::Result<TabConnection> {
-        loop {
-            if let Some(connection) = self.0.accept_within(ONE_WAIT_FOR_A_NODE)? {
-                return Ok(connection);
-            }
-        }
+        self.0.accept()
     }
 }
 

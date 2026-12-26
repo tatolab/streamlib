@@ -343,7 +343,7 @@ jobs:
             -e '^xtask/(Cargo\.toml|runtime_unit_carried_packages\.toml)$' \
             -e '^xtask/src/(build_runtime|stage_|programs_the_build_runs|directories_the_build_writes|check_the_windows_unit)' \
             -e '^runtime/streamlib-consumer-rhi/src/runtime_unit_layout\.rs$' \
-            -e '^packages/tatolab-browser/(host|page-bridge|tab-protocol|Cargo\.|stage_browser_host\.py|windows_10)' \
+            -e '^packages/tatolab-browser/(host|page-bridge|tab-protocol|Cargo\.|build_an_executable_that_loads_cef\.rs|stage_browser_host\.py|windows_10)' \
             -e '^scripts/fetch_cef_binary_distribution\.py$' \
             -e '^sdk/streamlib-python-wheel/(Cargo|pyproject)\.toml$' \
             -e '^sdk/streamlib-python-wheel/python/tatolab/runtime/_bundled_' \

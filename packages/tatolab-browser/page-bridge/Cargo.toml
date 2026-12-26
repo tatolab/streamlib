@@ -8,6 +8,7 @@ description = "The renderer half of tatolab-browser: the `window.tatolab` bridge
 repository = "https://github.com/tatolab/streamlib"
 license = "GPL-3.0-only"
 publish = false
+build = "../build_an_executable_that_loads_cef.rs"
 
 [lib]
 name = "tatolab_browser_page_bridge"

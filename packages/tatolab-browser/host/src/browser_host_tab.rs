@@ -777,6 +777,8 @@ mod tests {
                 transparent_background: true,
                 audio_sample_rate: 48_000,
                 frame_slot_count: 1,
+                page_input_element_counts: std::collections::BTreeMap::new(),
+                page_input_tracks: Vec::new(),
                 paint_into_shared_textures: true,
                 painted_iosurface_mach_service_name: Some(format!(
                     "com.tatolab.browser.paint.nobody.{}",

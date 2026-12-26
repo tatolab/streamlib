@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #![allow(clippy::disallowed_macros)] // build.rs uses println! for `cargo:` directives
-//! On Linux and Windows the subprocess binary sits inside the CEF runtime,
-//! beside CEF's library; on macOS it loads CEF's framework from its app bundle.
+//! The build script of both executables that load CEF. On Linux and Windows each
+//! finds CEF's library beside itself, in the CEF runtime it is staged into; on
+//! macOS it loads CEF's framework from its app bundle.
 
 fn main() {
     match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {

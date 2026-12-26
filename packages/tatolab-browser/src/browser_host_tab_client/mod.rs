@@ -325,8 +325,8 @@ impl BrowserHostTabOfOneNode {
                 #[cfg(unix)]
                 let shared_memory = reader.take_attached_descriptor();
                 #[cfg(windows)]
-                let shared_memory = frame_slots_shared_memory_name
-                    .ok_or(TabProtocolSocketFailure::MissingDescriptor);
+                let shared_memory =
+                    frame_slots_shared_memory_name.ok_or("the browser host named no shared memory");
                 let shared_memory = shared_memory.map_err(|failure| {
                     BrowserPageRefused::TabProtocolBroken(format!(
                         "the tab's frame slots did not arrive: {failure}"

@@ -8,6 +8,7 @@ description = "The machine's browser host: one CEF offscreen browser the runtime
 repository = "https://github.com/tatolab/streamlib"
 license = "GPL-3.0-only"
 publish = false
+build = "../build_an_executable_that_loads_cef.rs"
 
 [[bin]]
 name = "tatolab-browser-host"
