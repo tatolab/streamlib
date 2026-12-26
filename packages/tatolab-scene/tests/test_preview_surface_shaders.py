@@ -96,7 +96,7 @@ def test_the_dome_s_scattered_light_is_dimmed_by_the_sky_the_surface_sees_and_no
         "the environment's light as a whole is not dimmed by the occlusion"
     )
     irradiance = function_named(preview_surface_fragment(generated_preview_surface_shader(TEXTURED, False), BINDINGS), "float3 mx_environment_irradiance(")
-    assert "dome_irradiance_reaching(environment_irradiance, N, sky_visible)" in irradiance
+    assert "dome_irradiance_reaching(environment_irradiance, N, min(sky_visible, scene_bounced_light.a))" in irradiance
 
 
 #: The reflected light of a Preview Surface's fragment, its own `mx_environment_radiance` lines
