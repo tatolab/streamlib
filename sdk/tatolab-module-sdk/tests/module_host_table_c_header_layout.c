@@ -119,7 +119,8 @@ _Static_assert(offsetof(ModuleHostTable, computed_value_end_of_the_value_being_b
 _Static_assert(offsetof(ModuleHostTable, computed_value_end_by_its_device) == POINTER_SLOT(50), "ModuleHostTable.computed_value_end_by_its_device");
 _Static_assert(offsetof(ModuleHostTable, computed_value_end_release) == POINTER_SLOT(51), "ModuleHostTable.computed_value_end_release");
 _Static_assert(offsetof(ModuleHostTable, device_frame_write_on_the_projects_beat) == POINTER_SLOT(52), "ModuleHostTable.device_frame_write_on_the_projects_beat");
-_Static_assert(sizeof(ModuleHostTable) == POINTER_SLOT(53), "ModuleHostTable size");
+_Static_assert(offsetof(ModuleHostTable, surface_import_opaque_win32_handle) == POINTER_SLOT(53), "ModuleHostTable.surface_import_opaque_win32_handle");
+_Static_assert(sizeof(ModuleHostTable) == POINTER_SLOT(54), "ModuleHostTable size");
 _Static_assert(sizeof(ModuleHostTableComputedValueEndHandle) == 8, "ModuleHostTableComputedValueEndHandle size");
 _Static_assert(alignof(ModuleHostTable) == 8, "ModuleHostTable align");
 
@@ -133,6 +134,9 @@ _Static_assert(sizeof(ModuleHostTableVirtualCameraStreamHandle) == 8, "ModuleHos
 _Static_assert(offsetof(ModuleHostTableDmaBufImport, allocation_byte_size) == 16 + 2 * POINTER, "ModuleHostTableDmaBufImport.allocation_byte_size");
 _Static_assert(offsetof(ModuleHostTableDmaBufImport, plane_strides_bytes) == 64 + 2 * POINTER, "ModuleHostTableDmaBufImport.plane_strides_bytes");
 _Static_assert(sizeof(ModuleHostTableDmaBufImport) == 96 + 2 * POINTER, "ModuleHostTableDmaBufImport size");
+_Static_assert(offsetof(ModuleHostTableOpaqueWin32HandleImport, allocation_byte_size) == 3 * POINTER, "ModuleHostTableOpaqueWin32HandleImport.allocation_byte_size");
+_Static_assert(offsetof(ModuleHostTableOpaqueWin32HandleImport, plane_strides_bytes) == 3 * POINTER + 56, "ModuleHostTableOpaqueWin32HandleImport.plane_strides_bytes");
+_Static_assert(sizeof(ModuleHostTableOpaqueWin32HandleImport) == 3 * POINTER + 88, "ModuleHostTableOpaqueWin32HandleImport size");
 _Static_assert(offsetof(ModuleHostTableNodeOutputTextureRequest, width) == 6 * POINTER, "ModuleHostTableNodeOutputTextureRequest.width");
 _Static_assert(sizeof(ModuleHostTableNodeOutputTextureRequest) == 6 * POINTER + 16, "ModuleHostTableNodeOutputTextureRequest size");
 _Static_assert(offsetof(ModuleHostTableColorInfo, matrix) == 4 * POINTER, "ModuleHostTableColorInfo.matrix");
@@ -154,7 +158,7 @@ _Static_assert(offsetof(ModuleHostTablePayloadDescriptor, body) == 4, "ModuleHos
 _Static_assert(sizeof(ModuleHostTablePayloadDescriptor) == 64, "ModuleHostTablePayloadDescriptor size");
 
 _Static_assert(MODULE_HOST_TABLE_ABI_MAJOR == 1, "MODULE_HOST_TABLE_ABI_MAJOR");
-_Static_assert(MODULE_HOST_TABLE_ABI_MINOR == 18, "MODULE_HOST_TABLE_ABI_MINOR");
+_Static_assert(MODULE_HOST_TABLE_ABI_MINOR == 19, "MODULE_HOST_TABLE_ABI_MINOR");
 _Static_assert(MODULE_HOST_TABLE_STATUS_REFUSED < 0, "MODULE_HOST_TABLE_STATUS_REFUSED");
 _Static_assert(MODULE_HOST_TABLE_STATUS_DEVICE_MISSING < 0, "MODULE_HOST_TABLE_STATUS_DEVICE_MISSING");
 _Static_assert(MODULE_HOST_TABLE_STATUS_DEVICE_BUSY < 0, "MODULE_HOST_TABLE_STATUS_DEVICE_BUSY");

@@ -32,6 +32,8 @@ mod foreign_dma_buf;
 mod linux_raw_handle_export;
 mod storage_buffer;
 mod texture;
+#[cfg(target_os = "windows")]
+mod windows_foreign_opaque_handle;
 
 pub(crate) use export_staging::{
     CpuReadbackCopyDirection, DeviceExportCopy, HelperCpuReadbackExport, HelperDeviceExport,
@@ -49,6 +51,8 @@ pub(crate) use linux_raw_handle_export::OpaqueFdAllocationExportDescription;
 use linux_raw_handle_export::{HelperPixelBufferMemoryFlavor, duplicate_memory_fd};
 pub(crate) use storage_buffer::HelperCheckedOutStorageBuffer;
 pub(crate) use texture::{HelperAcquiredTexture, HelperCheckedOutTextureSurface};
+#[cfg(target_os = "windows")]
+pub(crate) use windows_foreign_opaque_handle::ForeignVulkanBufferBehindAnOpaqueHandle;
 
 use crate::python_node_context::OpaqueFdExportContract;
 
@@ -201,6 +205,36 @@ impl HelperProcessGpuExchangeClient {
         let (response, received_handles, ()) =
             self.surface_share_exchange(request, outbound_handles, |_| ())?;
         Ok((response, received_handles))
+    }
+
+    /// Register the memory behind `foreign_memory` as `check_in_request`
+    /// describes it, and return the surface id the service minted for it.
+    fn check_in_foreign_memory(
+        &self,
+        check_in_request: &serde_json::Value,
+        foreign_memory: BorrowedSurfaceShareHandle<'_>,
+        foreign_memory_named_in_a_refusal: &str,
+    ) -> PyResult<String> {
+        let (check_in_response, _no_handles_back) =
+            self.surface_share_request_with_handles(check_in_request, &[foreign_memory])?;
+        if let Some(check_in_error) = check_in_response
+            .get("error")
+            .and_then(|value| value.as_str())
+        {
+            return Err(PyRuntimeError::new_err(format!(
+                "the surface-share service refused to adopt {foreign_memory_named_in_a_refusal}: \
+                 {check_in_error}"
+            )));
+        }
+        check_in_response
+            .get("surface_id")
+            .and_then(|value| value.as_str())
+            .map(str::to_string)
+            .ok_or_else(|| {
+                PyRuntimeError::new_err(
+                    "the surface-share service's check_in answered without a surface_id",
+                )
+            })
     }
 
     /// The one exchange every surface-share request makes, over this
@@ -627,3 +661,6 @@ mod pool_slot_import_once_tests;
 /// it on NVIDIA and on lavapipe.
 #[cfg(test)]
 mod gpu_pool_claim_table_read_tests;
+
+#[cfg(all(test, target_os = "windows"))]
+mod windows_foreign_opaque_handle_tests;

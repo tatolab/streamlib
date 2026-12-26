@@ -33,7 +33,7 @@ impl ConsumerVulkanDevice {
     /// `vulkan_device_uuid_the_runtime_named` so frames move between it and
     /// the runtime. Refused by name when that device has no such queue family
     /// or lacks one of the direction's required extensions.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn new_with_a_video_codec_queue_on_the_device_the_runtime_named(
         vulkan_device_uuid_the_runtime_named: [u8; 16],
         direction: VulkanVideoCodecDirection,
@@ -110,24 +110,7 @@ impl ConsumerVulkanDevice {
         .map(CStr::as_ptr)
         .collect();
 
-        // Optional extension for spec-correct cross-process layout
-        // coordination. `VK_EXT_external_memory_acquire_unmodified`
-        // lets the consumer-side acquire barrier declare the import is
-        // unmodified so contents survive the transfer
-        // (spec-permits-discard otherwise). When absent, the helpers
-        // fall back to bridging UNDEFINED → target (content
-        // preservation then relies on driver-empirical DMA-BUF kernel
-        // semantics, which hold on NVIDIA Linux). The queue family
-        // index `VK_QUEUE_FAMILY_EXTERNAL` used in the QFOT
-        // release/acquire is core Vulkan 1.1 and doesn't need an
-        // optional probe.
-        let acquire_unmodified_ext = c"VK_EXT_external_memory_acquire_unmodified";
-        let has_acquire_unmodified = available_device_ext_names.contains(&acquire_unmodified_ext);
-        if has_acquire_unmodified {
-            device_extensions.push(acquire_unmodified_ext.as_ptr());
-        }
-
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         let video_codec_queue_family = match queues {
             ConsumerVulkanDeviceQueues::ImportOnly
             | ConsumerVulkanDeviceQueues::ExternalRenderer => None,
@@ -209,8 +192,8 @@ impl ConsumerVulkanDevice {
         // still need their feature flags enabled.
         let queue_priorities = [1.0f32];
         #[cfg_attr(
-            not(target_os = "linux"),
-            allow(unused_mut, reason = "only the Linux build mutates it")
+            target_os = "macos",
+            allow(unused_mut, reason = "only the Linux and Windows builds mutate it")
         )]
         let mut queue_create_infos = vec![
             vk::DeviceQueueCreateInfo::builder()
@@ -218,7 +201,7 @@ impl ConsumerVulkanDevice {
                 .queue_priorities(&queue_priorities)
                 .build(),
         ];
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         if let Some((_, video_codec_queue_family_index, _, _)) = video_codec_queue_family
             && video_codec_queue_family_index != queue_family_index
         {
@@ -246,7 +229,7 @@ impl ConsumerVulkanDevice {
             .sampler_ycbcr_conversion(true)
             .build();
 
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         let mut video_maintenance1_features =
             vk::PhysicalDeviceVideoMaintenance1FeaturesKHR::builder()
                 .video_maintenance1(true)
@@ -262,8 +245,8 @@ impl ConsumerVulkanDevice {
         };
 
         #[cfg_attr(
-            not(target_os = "linux"),
-            allow(unused_mut, reason = "only the Linux build mutates it")
+            target_os = "macos",
+            allow(unused_mut, reason = "only the Linux and Windows builds mutate it")
         )]
         let mut device_create_info_builder = vk::DeviceCreateInfo::builder()
             .queue_create_infos(&queue_create_infos)
@@ -273,7 +256,7 @@ impl ConsumerVulkanDevice {
             .push_next(&mut timeline_features)
             .push_next(&mut dynamic_rendering_features)
             .push_next(&mut vulkan_1_1_features);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         if let Some((_, _, _, true)) = video_codec_queue_family {
             device_create_info_builder =
                 device_create_info_builder.push_next(&mut video_maintenance1_features);
@@ -284,7 +267,7 @@ impl ConsumerVulkanDevice {
             .map_err(logical_device_creation_refusal)?;
 
         let queue = unsafe { device.get_device_queue(queue_family_index, 0) };
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         let video_codec_queue = video_codec_queue_family.map(
             |(direction, video_codec_queue_family_index, supports_h265, _)| {
                 ConsumerVulkanVideoCodecQueue {
@@ -295,19 +278,18 @@ impl ConsumerVulkanDevice {
                 }
             },
         );
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "macos")]
         let video_codec_queue = None;
         let memory_properties =
             unsafe { instance.get_physical_device_memory_properties(physical_device) };
 
         tracing::info!(
-            "ConsumerVulkanDevice initialized on the device the runtime named: {} (uuid={}, software={}, queue family {}, {} memory types, acquire_unmodified={}, dma_buf_import={}, drm_format_modifier_import={}, opaque_semaphore_import={})",
+            "ConsumerVulkanDevice initialized on the device the runtime named: {} (uuid={}, software={}, queue family {}, {} memory types, dma_buf_import={}, drm_format_modifier_import={}, opaque_semaphore_import={})",
             device_name,
             crate::lowercase_hex_of_vulkan_device_uuid(physical_device_uuid),
             device_is_software,
             queue_family_index,
             memory_properties.memory_type_count,
-            has_acquire_unmodified,
             device_extension_is_enabled(&device, vk::EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION),
             device_extension_is_enabled(&device, vk::EXT_IMAGE_DRM_FORMAT_MODIFIER_EXTENSION),
             device_extension_is_enabled(
@@ -331,7 +313,6 @@ impl ConsumerVulkanDevice {
             images_shared_between_queue_families: Mutex::default(),
             device_name,
             device_is_software,
-            has_acquire_unmodified,
             physical_device_uuid,
             imported_host_pointer_alignment,
             live_allocation_count: AtomicUsize::new(0),

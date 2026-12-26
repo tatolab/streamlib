@@ -16,6 +16,7 @@ mod audio_arm_timestamp_contract;
 #[path = "support/rig_only_capability_skip.rs"]
 mod rig_only_capability_skip;
 use audio_arm_timestamp_contract::{
+    WhatADevicesStampNames,
     assert_a_live_capture_stream_reports_no_failure_and_neither_does_a_stopped_one,
     assert_a_stopped_project_is_silent_and_a_restart_replaces_the_hand_off,
     assert_the_timestamp_contract_holds_on,
@@ -52,7 +53,11 @@ fn a_real_session_stamps_its_blocks_with_the_devices_own_timing() {
     let Some(backend) = pipewire_arm_or_skip() else {
         return;
     };
-    assert_the_timestamp_contract_holds_on(backend.as_ref(), None);
+    assert_the_timestamp_contract_holds_on(
+        backend.as_ref(),
+        None,
+        WhatADevicesStampNames::WhenItWasRecorded,
+    );
 }
 
 /// The two delivery clauses `AudioCaptureStream` states, on the arm a desktop

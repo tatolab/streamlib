@@ -14,7 +14,7 @@
 //! Rig tier — it needs Vulkan Video encode and decode queues, so it runs only
 //! under `hardware-tests`.
 
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "windows"))]
 
 #[path = "support/codec_round_trip_scoring.rs"]
 mod codec_round_trip_scoring;
@@ -22,7 +22,6 @@ mod codec_round_trip_scoring;
 mod rig_only_capability_skip;
 
 use std::collections::HashSet;
-use std::os::unix::net::UnixStream;
 use std::sync::{Arc, OnceLock};
 
 use codec_round_trip_scoring::{
@@ -43,6 +42,7 @@ use streamlib_owned_device_video_codec_nodes::video_codec_host_protocol::{
     VideoAccessUnitToDecode, VideoCodecHostConnection, VideoCodecHostElementaryStream,
     VideoCodecHostReply, VideoCodecHostRequest, VideoDecodeGroupStart, VideoDecodeSessionRequest,
 };
+use streamlib_owned_device_video_codec_nodes::video_codec_host_socket::VideoCodecHostSocket;
 use streamlib_owned_device_video_codec_nodes::video_decoder_settings::VideoDecoderSettings;
 use streamlib_vulkan_video::{
     Codec, DecodedPictureDelivery, EncodePacket, Preset, RgbaPixelBufferProducedInAnotherProcess,
@@ -465,7 +465,8 @@ fn decode_sessions_share_the_video_codec_hosts_decode_device(codec: Codec) {
     std::thread::scope(|scope| {
         let sessions: Vec<_> = (0..DECODE_SESSIONS_SHARING_ONE_DEVICE)
             .map(|_| {
-                let (node_end, host_end) = UnixStream::pair().expect("a socket pair");
+                let (node_end, host_end) =
+                    VideoCodecHostSocket::pair().expect("both ends of a connection");
                 let devices = &devices;
                 scope.spawn(move || serve_one_video_codec_session(host_end, devices));
                 let mut node = VideoCodecHostConnection::over(node_end);
@@ -510,14 +511,14 @@ fn decode_sessions_share_the_video_codec_hosts_decode_device(codec: Codec) {
                             },
                         ))
                         .expect("the access unit is sent");
-                        let (reply, fds) = node
-                            .receive_with_fds::<VideoCodecHostReply>(
+                        let (reply, handles) = node
+                            .receive_with_handles::<VideoCodecHostReply>(
                                 MOST_PICTURE_BUFFERS_A_DECODE_SENDS,
                             )
                             .expect("the decode is answered")
                             .expect("the host keeps the session open");
                         let decoded = reply.into_the_decode().expect("the access unit decodes");
-                        assert_eq!(fds.len(), decoded.picture_buffers_sent());
+                        assert_eq!(handles.len(), decoded.picture_buffers_sent());
                         for picture in &decoded.pictures {
                             assert_eq!(
                                 (picture.width, picture.height),

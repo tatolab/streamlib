@@ -4,7 +4,8 @@ name: Installer test
 # an install that starts nothing, an upgrade under a running runtime keeping
 # its build, a download refused on its sha256 or a missing member, pruning,
 # an uninstall refused under a running runtime, macOS pointed at Tato Studio,
-# and an uninstall that leaves the state directory.
+# and an uninstall that leaves the state directory. install.ps1 is held to the same on
+# Windows, in both the PowerShell Windows carries and PowerShell 7.
 on:
   pull_request:
     branches: [main]
@@ -39,3 +40,31 @@ jobs:
 
       - name: install.sh against a fake release
         run: bash installer/tests/install_sh_against_a_fake_release.sh
+
+  install-ps1-against-a-fake-release:
+    name: Test installer (Windows, ${{ matrix.powershell }})
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        powershell: [powershell, pwsh]
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # PSReviewUnusedParameter does not see a parameter read inside a nested function.
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          $findings = Invoke-ScriptAnalyzer -Path installer -Recurse -Severity Warning, Error -ExcludeRule PSAvoidUsingWriteHost, PSUseShouldProcessForStateChangingFunctions, PSUseSingularNouns, PSReviewUnusedParameter
+          $findings | Format-Table -AutoSize | Out-String -Width 200
+          if ($findings) { exit 1 }
+
+      - name: install.ps1 against a fake release
+        shell: pwsh
+        run: ./installer/tests/install_ps1_against_a_fake_release.ps1 -PowerShellToInstallWith ${{ matrix.powershell }}

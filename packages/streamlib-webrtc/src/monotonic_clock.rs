@@ -7,8 +7,8 @@
 //! reads it, because a stamp this wheel writes onto a message is compared against
 //! stamps the engine wrote. This wheel links no engine crate, so it reads the
 //! platform clock itself: `mach_absolute_time` on macOS, which stops while the
-//! machine sleeps, and `CLOCK_MONOTONIC` everywhere else. macOS's own
-//! `CLOCK_MONOTONIC` keeps counting through sleep, so it is off from the
+//! machine sleeps, `QueryPerformanceCounter` on Windows, and `CLOCK_MONOTONIC` on
+//! Linux. macOS's own `CLOCK_MONOTONIC` keeps counting through sleep, so it is off from the
 //! engine's stamps by every second the machine has slept.
 
 #[cfg(target_os = "macos")]
@@ -59,14 +59,31 @@ mod mach_absolute_time_clock {
 }
 
 /// Nanoseconds on the engine's `MediaClock`.
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+pub(crate) fn monotonic_now_ns() -> i64 {
+    use windows_sys::Win32::System::Performance::{
+        QueryPerformanceCounter, QueryPerformanceFrequency,
+    };
+
+    let (mut counts, mut counts_per_second) = (0, 0);
+    // SAFETY: both slots outlive their calls, neither of which can fail since Windows XP.
+    unsafe {
+        QueryPerformanceFrequency(&mut counts_per_second);
+        QueryPerformanceCounter(&mut counts);
+    }
+    let counts_per_second = counts_per_second.max(1);
+    counts / counts_per_second * 1_000_000_000
+        + counts % counts_per_second * 1_000_000_000 / counts_per_second
+}
+
+/// Nanoseconds on the engine's `MediaClock`.
+#[cfg(target_os = "linux")]
 pub(crate) fn monotonic_now_ns() -> i64 {
     let mut timespec = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
     };
-    // SAFETY: `timespec` is a valid stack slot, and CLOCK_MONOTONIC exists on
-    // every platform this wheel targets, so the call cannot fail here.
+    // SAFETY: `timespec` is a valid stack slot and `CLOCK_MONOTONIC` always exists on Linux.
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut timespec) };
     // Both fields are already `i64` on the 64-bit Linux targets this wheel
     // builds for. A 32-bit port would fail to compile right here, which is

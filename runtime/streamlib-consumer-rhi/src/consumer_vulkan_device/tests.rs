@@ -115,27 +115,6 @@ fn consumer_device_exposes_queue() {
     let _q_via_trait = <ConsumerVulkanDevice as VulkanRhiDevice>::queue(&device);
 }
 
-/// `supports_qfot_acquire_unmodified` should equal the
-/// `has_acquire_unmodified` extension flag collected at
-/// construction. The trait-method route must agree with
-/// the inherent method.
-#[test]
-fn supports_qfot_acquire_unmodified_consistent_across_inherent_and_trait() {
-    let device = match try_create() {
-        Some(d) => d,
-        None => return,
-    };
-    let inherent = ConsumerVulkanDevice::supports_qfot_acquire_unmodified(&device);
-    let via_trait =
-        <ConsumerVulkanDevice as VulkanRhiDevice>::supports_qfot_acquire_unmodified(&device);
-    assert_eq!(inherent, via_trait, "trait and inherent reports must agree");
-    assert_eq!(
-        inherent, device.has_acquire_unmodified,
-        "supports_qfot_acquire_unmodified must equal has_acquire_unmodified \
-         (VK_QUEUE_FAMILY_EXTERNAL is core 1.1 and always available)"
-    );
-}
-
 /// The rule holds on the live device, not just in the partition: a
 /// software device imports no DMA-BUF whatever its driver advertises,
 /// while still coming up with the OPAQUE_FD import every pooled frame

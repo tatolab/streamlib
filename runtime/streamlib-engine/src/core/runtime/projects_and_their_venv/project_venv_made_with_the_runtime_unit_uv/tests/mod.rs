@@ -35,7 +35,7 @@ struct ProjectAndAStubUv {
 }
 
 /// A stub uv body that makes `.venv/bin/python` an interpreter that runs.
-const MAKES_A_VENV_WHOSE_INTERPRETER_RUNS: &str = "mkdir -p .venv/bin && printf '#!/bin/sh\\nexit 0\\n' > .venv/bin/python && chmod 755 .venv/bin/python";
+const MAKES_A_VENV_WHOSE_INTERPRETER_RUNS: &str = "mkdir -p .venv/bin && : > .venv/pyvenv.cfg && printf '#!/bin/sh\\nexit 0\\n' > .venv/bin/python && chmod 755 .venv/bin/python";
 
 impl ProjectAndAStubUv {
     fn whose_uv_runs(body: &str) -> Self {
@@ -73,10 +73,11 @@ impl ProjectAndAStubUv {
         the_projects_venv_interpreter(&self.project_directory)
     }
 
-    /// Give the project a `.venv/bin/python` that is the script `body`.
+    /// Give the project a venv whose `.venv/bin/python` is the script `body`.
     fn given_a_venv_interpreter_running(&self, body: &str) {
         create_directory_and_its_missing_parents_at_the_process_umask(self.venv().join("bin"))
             .expect("the venv's bin directory");
+        std::fs::write(self.venv().join(PYVENV_CONFIG_FILE_NAME), "").expect("the venv's config");
         write_an_executable_script_from_a_child_process(
             &self.interpreter(),
             &format!("#!/bin/sh\n{body}\n"),

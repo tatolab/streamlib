@@ -6,12 +6,7 @@
 streamlib-adapter-cuda compiles-with-parts-left-out everything but its DLPack module
 streamlib-adapter-opengl compiles-with-parts-left-out the whole adapter
 streamlib-adapter-skia compiles-with-parts-left-out the whole adapter
-streamlib-engine compiles-with-parts-left-out it refuses sound and camera devices, and shared native services
-streamlib-owned-device-video-codec-nodes compiles-with-parts-left-out video encode and decode
+streamlib-engine compiles-with-parts-left-out it lends no DMA-BUF image and reads no texture another process made
 streamlib-python-wheel compiles-with-parts-left-out it refuses DMA-BUF and IOSurface handles and virtual cameras
 streamlib-surface-adapter compiles-with-parts-left-out the check that a crashed helper gives its surfaces back
-streamlib-vulkan-video compiles-with-parts-left-out video encode and decode
 tatolab-cli tests-do-not-compile its tests stand in for a runtime with a Unix socket
-tatolab-video-codec-host compiles-with-parts-left-out it refuses to start
-tatolab-video-poster-frame compiles-with-parts-left-out it refuses every video
-tatolabd compiles-with-parts-left-out it lists projects and cannot run one

@@ -19,9 +19,9 @@ use crate::module_host_table_abi::{
     ModuleHostTableColorInfo, ModuleHostTableDmaBufImport, ModuleHostTableErrorMessage,
     ModuleHostTableHostMemoryPixels, ModuleHostTableHostMemoryPixelsToFill,
     ModuleHostTableIOSurfaceImport, ModuleHostTableMutableBytes,
-    ModuleHostTableNodeOutputTextureRequest, ModuleHostTablePayloadDescriptor,
-    ModuleHostTablePortHandle, ModuleHostTableStatus, ModuleHostTableSurfaceHandle,
-    ModuleHostTableUtf8,
+    ModuleHostTableNodeOutputTextureRequest, ModuleHostTableOpaqueWin32HandleImport,
+    ModuleHostTablePayloadDescriptor, ModuleHostTablePortHandle, ModuleHostTableStatus,
+    ModuleHostTableSurfaceHandle, ModuleHostTableUtf8,
 };
 
 mod input_port;
@@ -376,6 +376,37 @@ impl ModuleHost {
         }
     }
 
+    /// The surface `verb_of_the_table`, named `verb`, answers `request` with.
+    fn surface_from<Request>(
+        &self,
+        verb: &'static str,
+        verb_of_the_table: unsafe extern "C" fn(
+            *mut std::ffi::c_void,
+            *const Request,
+            *mut ModuleHostTableSurfaceHandle,
+            *mut ModuleHostTableErrorMessage,
+        ) -> ModuleHostTableStatus,
+        request: &Request,
+    ) -> Result<ModuleHostSurface, ModuleHostError> {
+        let mut handle = ModuleHostTableSurfaceHandle { value: 0 };
+        let mut error_message = ModuleHostTableErrorMessage::empty();
+        // SAFETY: the node host is retained by `self`, and every pointer is
+        // to a value live for the length of the call.
+        let status = unsafe {
+            verb_of_the_table(
+                self.module_host_table.node_host,
+                request,
+                &mut handle,
+                &mut error_message,
+            )
+        };
+        refuse_unless_ok(verb, status, &error_message)?;
+        Ok(ModuleHostSurface {
+            module_host: self.clone(),
+            handle,
+        })
+    }
+
     /// Adopt a foreign DMA-BUF as a surface the graph can resolve: `fd` stays
     /// the caller's, and the pixels of `pixel_format` sit at each plane's
     /// offset and row stride inside its `allocation_byte_size` bytes.
@@ -383,54 +414,75 @@ impl ModuleHost {
         &self,
         dma_buf: &ModuleHostForeignDmaBuf<'_>,
     ) -> Result<ModuleHostSurface, ModuleHostError> {
-        let plane_count = dma_buf.plane_offsets_bytes.len();
-        if plane_count != dma_buf.plane_strides_bytes.len()
-            || plane_count == 0
-            || plane_count > MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES
-        {
-            return Err(ModuleHostError::VerbRefused {
-                verb: "surface_import_dma_buf",
-                refusal: format!(
-                    "a DMA-BUF import states 1 to {MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES} \
-                     planes, one offset and one stride each; this one states {} offset(s) and \
-                     {} stride(s)",
-                    dma_buf.plane_offsets_bytes.len(),
-                    dma_buf.plane_strides_bytes.len()
-                ),
-            });
-        }
-        let mut plane_offsets_bytes = [0u64; MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES];
-        let mut plane_strides_bytes = [0u64; MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES];
-        plane_offsets_bytes[..plane_count].copy_from_slice(dma_buf.plane_offsets_bytes);
-        plane_strides_bytes[..plane_count].copy_from_slice(dma_buf.plane_strides_bytes);
+        let PlanesOfAnImport {
+            plane_count,
+            plane_offsets_bytes,
+            plane_strides_bytes,
+        } = PlanesOfAnImport::stated_by(dma_buf.plane_offsets_bytes, dma_buf.plane_strides_bytes)
+            .map_err(|planes_stated| ModuleHostError::VerbRefused {
+            verb: "surface_import_dma_buf",
+            refusal: format!("a DMA-BUF import {planes_stated}"),
+        })?;
         let dma_buf_import = ModuleHostTableDmaBufImport {
             fd: dma_buf.fd,
             width: dma_buf.width,
             height: dma_buf.height,
-            plane_count: plane_count as u32,
+            plane_count,
             pixel_format: ModuleHostTableUtf8::of(dma_buf.pixel_format),
             allocation_byte_size: dma_buf.allocation_byte_size,
             drm_format_modifier: dma_buf.drm_format_modifier,
             plane_offsets_bytes,
             plane_strides_bytes,
         };
-        let mut imported_surface = ModuleHostTableSurfaceHandle { value: 0 };
-        let mut error_message = ModuleHostTableErrorMessage::empty();
-        // SAFETY: the node host is retained by `self`, and every pointer is
-        // to a live local for the length of the call.
-        let status = unsafe {
-            (self.module_host_table.surface_import_dma_buf)(
-                self.module_host_table.node_host,
-                &dma_buf_import,
-                &mut imported_surface,
-                &mut error_message,
-            )
+        self.surface_from(
+            "surface_import_dma_buf",
+            self.module_host_table.surface_import_dma_buf,
+            &dma_buf_import,
+        )
+    }
+
+    /// Adopt the memory of a foreign Vulkan buffer behind an opaque Windows
+    /// handle as a surface the graph can resolve: the handle stays the
+    /// caller's. Windows only.
+    pub fn import_opaque_win32_handle(
+        &self,
+        opaque_win32_handle: &ModuleHostForeignOpaqueWin32Handle<'_>,
+    ) -> Result<ModuleHostSurface, ModuleHostError> {
+        const VERB: &str = "surface_import_opaque_win32_handle";
+        if opaque_win32_handle.memory_handle.is_null() {
+            return Err(ModuleHostError::VerbRefused {
+                verb: VERB,
+                refusal: "an opaque Windows handle import names a null handle".to_string(),
+            });
+        }
+        let PlanesOfAnImport {
+            plane_count,
+            plane_offsets_bytes,
+            plane_strides_bytes,
+        } = PlanesOfAnImport::stated_by(
+            opaque_win32_handle.plane_offsets_bytes,
+            opaque_win32_handle.plane_strides_bytes,
+        )
+        .map_err(|planes_stated| ModuleHostError::VerbRefused {
+            verb: VERB,
+            refusal: format!("an opaque Windows handle import {planes_stated}"),
+        })?;
+        let opaque_win32_handle_import = ModuleHostTableOpaqueWin32HandleImport {
+            memory_handle: opaque_win32_handle.memory_handle,
+            pixel_format: ModuleHostTableUtf8::of(opaque_win32_handle.pixel_format),
+            allocation_byte_size: opaque_win32_handle.allocation_byte_size,
+            memory_type_index: opaque_win32_handle.memory_type_index,
+            width: opaque_win32_handle.width,
+            height: opaque_win32_handle.height,
+            plane_count,
+            plane_offsets_bytes,
+            plane_strides_bytes,
         };
-        refuse_unless_ok("surface_import_dma_buf", status, &error_message)?;
-        Ok(ModuleHostSurface {
-            module_host: self.clone(),
-            handle: imported_surface,
-        })
+        self.surface_from(
+            VERB,
+            self.module_host_table.surface_import_opaque_win32_handle,
+            &opaque_win32_handle_import,
+        )
     }
 
     /// Adopt a foreign IOSurface as a surface the graph can resolve: the
@@ -452,22 +504,11 @@ impl ModuleHost {
             width: iosurface.width,
             height: iosurface.height,
         };
-        let mut imported_surface = ModuleHostTableSurfaceHandle { value: 0 };
-        let mut error_message = ModuleHostTableErrorMessage::empty();
-        // SAFETY: as in `import_dma_buf`.
-        let status = unsafe {
-            (self.module_host_table.surface_import_iosurface)(
-                self.module_host_table.node_host,
-                &iosurface_import,
-                &mut imported_surface,
-                &mut error_message,
-            )
-        };
-        refuse_unless_ok("surface_import_iosurface", status, &error_message)?;
-        Ok(ModuleHostSurface {
-            module_host: self.clone(),
-            handle: imported_surface,
-        })
+        self.surface_from(
+            "surface_import_iosurface",
+            self.module_host_table.surface_import_iosurface,
+            &iosurface_import,
+        )
     }
 
     /// Take the next texture out of the node output pool `pool_key`.
@@ -485,28 +526,12 @@ impl ModuleHost {
             rotation_depth: request.rotation_depth,
             reserved: 0,
         };
-        let mut acquired_surface = ModuleHostTableSurfaceHandle { value: 0 };
-        let mut error_message = ModuleHostTableErrorMessage::empty();
-        // SAFETY: as in `import_dma_buf`.
-        let status = unsafe {
-            (self
-                .module_host_table
-                .output_texture_acquire_from_node_output_pool)(
-                self.module_host_table.node_host,
-                &table_request,
-                &mut acquired_surface,
-                &mut error_message,
-            )
-        };
-        refuse_unless_ok(
+        self.surface_from(
             "output_texture_acquire_from_node_output_pool",
-            status,
-            &error_message,
-        )?;
-        Ok(ModuleHostSurface {
-            module_host: self.clone(),
-            handle: acquired_surface,
-        })
+            self.module_host_table
+                .output_texture_acquire_from_node_output_pool,
+            &table_request,
+        )
     }
 
     /// Lend native code the surface a message names by `surface_id`, such
@@ -704,6 +729,40 @@ impl Drop for ModuleHost {
     }
 }
 
+/// The planes an import states, as the table carries them.
+struct PlanesOfAnImport {
+    plane_count: u32,
+    plane_offsets_bytes: [u64; MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES],
+    plane_strides_bytes: [u64; MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES],
+}
+
+impl PlanesOfAnImport {
+    /// The planes at `offsets` with `strides`, or what an import states instead when the table
+    /// carries no such planes.
+    fn stated_by(offsets: &[u64], strides: &[u64]) -> Result<Self, String> {
+        let plane_count = offsets.len();
+        if plane_count != strides.len()
+            || !(1..=MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES).contains(&plane_count)
+        {
+            return Err(format!(
+                "states 1 to {MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES} planes, one offset and \
+                 one stride each; this one states {} offset(s) and {} stride(s)",
+                offsets.len(),
+                strides.len()
+            ));
+        }
+        let mut plane_offsets_bytes = [0u64; MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES];
+        let mut plane_strides_bytes = [0u64; MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES];
+        plane_offsets_bytes[..plane_count].copy_from_slice(offsets);
+        plane_strides_bytes[..plane_count].copy_from_slice(strides);
+        Ok(Self {
+            plane_count: plane_count as u32,
+            plane_offsets_bytes,
+            plane_strides_bytes,
+        })
+    }
+}
+
 /// A foreign DMA-BUF as [`ModuleHost::import_dma_buf`] adopts it.
 #[derive(Debug, Clone, Copy)]
 pub struct ModuleHostForeignDmaBuf<'description> {
@@ -718,6 +777,24 @@ pub struct ModuleHostForeignDmaBuf<'description> {
     /// `0`, `DRM_FORMAT_MOD_LINEAR`, for rows at the plane strides; a tiled
     /// modifier for one plane of `rgba32` or `bgra32`, imported as a texture.
     pub drm_format_modifier: u64,
+}
+
+/// The memory of a foreign Vulkan buffer as
+/// [`ModuleHost::import_opaque_win32_handle`] adopts it: made for transfers and
+/// storage, on the runtime's GPU, out of memory a CPU maps coherently.
+#[derive(Debug, Clone, Copy)]
+pub struct ModuleHostForeignOpaqueWin32Handle<'description> {
+    /// An opaque NT handle, open for the length of the call.
+    pub memory_handle: *const std::ffi::c_void,
+    /// The memory type the exporter allocated from.
+    pub memory_type_index: u32,
+    pub width: u32,
+    pub height: u32,
+    /// A pixel format wire name, such as `nv12_video_range`.
+    pub pixel_format: &'description str,
+    pub allocation_byte_size: u64,
+    pub plane_offsets_bytes: &'description [u64],
+    pub plane_strides_bytes: &'description [u64],
 }
 
 /// A foreign IOSurface as [`ModuleHost::import_iosurface`] adopts it.

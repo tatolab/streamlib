@@ -24,7 +24,8 @@ pub(crate) fn publish_the_layouts_a_dispatch_left_its_bound_textures_in(
 /// entry's registration.
 ///
 /// Best-effort: an id the service does not hold is an in-process-only surface, not an error, and
-/// a publish failure costs the reader its content-preserving acquire, never the dispatch.
+/// a publish failure leaves the reader acquiring in the layout published before, never fails the
+/// dispatch.
 pub(crate) fn publish_the_layouts_these_textures_rest_in(
     surface_store: Option<SurfaceStore>,
     bound_textures: &[(String, TextureRegistration)],
