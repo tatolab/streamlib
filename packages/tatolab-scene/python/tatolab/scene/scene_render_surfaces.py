@@ -28,6 +28,7 @@ from tatolab.sdk import log
 
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER, GeneratedMaterialShader, SceneRenderBindings
 from .preview_surface_materialx import fed_by_pictures, seen_from_the_eye, values_of_a_draw
+from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
 from .scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_COLOR, HDR_COLOR_FORMAT, FramePass
 from .scene_render_frame_program import Counts
 from .scene_render_glass import MOST_COPIES_BEHIND_THE_GLASS, LightBehindTheGlass, copies_before, hides_its_depth
@@ -44,6 +45,7 @@ from .scene_render_see_through import (
     see_through_farthest_first,
     what_changed,
 )
+from .scene_render_shadows import SHADOW_ATLAS_BINDING
 from .scene_render_surface_shaders import (
     MaterialXDocument,
     Matte,
@@ -293,10 +295,18 @@ class Surfaces:
     def _arguments_of_the_kernel(self, kind: SurfaceKind, number: int) -> "dict[str, Any]":
         """What kernel `number` of `kind` is built with beside its fragment stage: its label tells it
         from the others of its kind, which the engine would hand back as one."""
+        shader = self.shader(kind)
+        # The engine refuses a sampler for a binding the shader does not read.
+        unread = {
+            *(() if shader.reflects else (self._bindings.specular, SUNS_SPECULAR_BINDING)),
+            *(() if shader.lit_by_lights else (SHADOW_ATLAS_BINDING,)),
+        }
+        samplers = {name: sampler for name, sampler in self._kernel_arguments["samplers"].items() if name not in unread}
         return {
             "color_attachment_formats": [HDR_COLOR_FORMAT],
             "label": f"materialx {kind.named}{' see-through' if kind.see_through else ''}{f' {number + 1}' if number else ''}",
             **self._kernel_arguments,
+            "samplers": samplers,
             **({"color_blend": COLOR_BLEND} if kind.see_through else {}),
         }
 
