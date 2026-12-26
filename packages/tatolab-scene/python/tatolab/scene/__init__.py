@@ -43,7 +43,7 @@ from tatolab.sdk import (
 
 from . import _native
 from .instances import Instances
-from .materialx_inputs import DocumentInput, DocumentsInputs
+from .materialx_inputs import GREATEST_WHOLE_NUMBER, LARGEST_32_BIT_FLOAT, DocumentInput, DocumentsInputs
 from .model import Model
 from .scene_render import SceneRender
 from .scene_state import SceneState
@@ -387,7 +387,9 @@ def _numbers_for(document_input: DocumentInput, value: Any) -> "tuple[float, ...
     if kind == "toggle":
         return (float(value),) if isinstance(value, bool) else None
     numbers = _numbers(value, document_input.count) if document_input.count else None
-    if numbers is not None and kind == "integer" and not numbers[0].is_integer():
+    if numbers is not None and kind == "integer" and not (
+        numbers[0].is_integer() and abs(numbers[0]) <= GREATEST_WHOLE_NUMBER
+    ):
         return None
     return numbers
 
@@ -617,6 +619,7 @@ def Scene(
             # It follows the inputs, so an edit refused below leaves the stage what they say.
             opened, opened_from = editing, wanted
             overrides_on_their_way.clear()
+            edited_since_the_prims_were_handed_on = True
         apply_the_edit(editing.stage, the_edit_of_a_prim(edit, partial(document_inputs_on, editing.stage)))
         overrides_after_the_edit = editing.stage.overrides_usda()
         # The stage already holds the edit, so the value set it comes back as opens nothing
@@ -691,6 +694,8 @@ def Scene(
                 if not all(math.isfinite(number) for number in numbers):
                     # No stage value, nor the state a Scene Render reads, holds one.
                     raise ValueError(f"a wired number must be finite, and this one is {value}")
+                if any(abs(number) > LARGEST_32_BIT_FLOAT for number in numbers):
+                    raise ValueError(f"a wired number must fit a 32-bit float, and this one is {value}")
                 stage.drive(*attribute, value)
             except ValueError as refusal:
                 if not_driven.get(attribute) != str(refusal):

@@ -355,6 +355,7 @@ mod tests {
         ProjectTransactionAuthor {
             kind: ProjectTransactionAuthorKind::Agent,
             name: "builder".to_owned(),
+            request: None,
         }
     }
 
