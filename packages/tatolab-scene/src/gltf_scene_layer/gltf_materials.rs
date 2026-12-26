@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 
+use super::gltf_material_extensions::{read_material_extensions, transmits_light};
 use super::{GLTF_SCENE_ROOT_PRIM, UsdaLayer, quoted};
 use crate::scene_drawing::{TRANSLATED_FROM, TRANSLATED_FROM_GLTF};
 
@@ -135,16 +136,59 @@ fn urlencoded_path_decoded(uri: &str) -> String {
 /// One texture a material reads: the shader's name, its file, each Preview Surface input it
 /// feeds with the output that feeds it, and the scale and bias its values go through,
 /// `value * scale + bias`.
-struct TextureRead<'image> {
-    shader: &'static str,
+pub(super) struct TextureRead<'image> {
+    pub(super) shader: &'static str,
     file: &'image Path,
     /// Each input it feeds, as `<type> inputs:<name>`, and the output that feeds it.
-    feeds: Vec<(&'static str, &'static str)>,
-    scale: [f32; 4],
-    bias: Option<[f32; 4]>,
+    pub(super) feeds: Vec<(&'static str, &'static str)>,
+    pub(super) scale: [f32; 4],
+    pub(super) bias: Option<[f32; 4]>,
     source_color_space: &'static str,
     /// How it repeats past its edges across and down, as `UsdUVTexture`'s `wrapS` and `wrapT`.
     wrap: [&'static str; 2],
+}
+
+impl<'image> TextureRead<'image> {
+    /// The read `shader` of glTF `texture`, whose image is a file of `images`, feeding nothing yet
+    /// and scaling nothing.
+    pub(super) fn of(
+        shader: &'static str,
+        texture: &gltf::Texture,
+        images: &'image [PathBuf],
+        source_color_space: &'static str,
+    ) -> Result<Self, String> {
+        let image = texture.source().index();
+        let file = images
+            .get(image)
+            .ok_or_else(|| format!("a texture names image {image}, which it lacks"))?;
+        let sampler = texture.sampler();
+        Ok(Self {
+            shader,
+            file,
+            feeds: Vec::new(),
+            scale: [1.0; 4],
+            bias: None,
+            source_color_space,
+            wrap: [wrap_mode(sampler.wrap_s()), wrap_mode(sampler.wrap_t())],
+        })
+    }
+
+    /// The read of a normal map scaled by `scale`, feeding `input`. glTF's normal is
+    /// `(texel * 2 - 1) * (scale, scale, 1)`, and Preview Surface reads it in -1..1 after the
+    /// texture's scale and bias.
+    pub(super) fn of_a_normal_map(
+        shader: &'static str,
+        texture: &gltf::Texture,
+        images: &'image [PathBuf],
+        scale: f32,
+        input: &'static str,
+    ) -> Result<Self, String> {
+        let mut read = Self::of(shader, texture, images, "raw")?;
+        read.feeds.push((input, "rgb"));
+        read.scale = [2.0 * scale, 2.0 * scale, 2.0, 1.0];
+        read.bias = Some([-scale, -scale, -1.0, 0.0]);
+        Ok(read)
+    }
 }
 
 /// A glTF sampler's wrapping mode as `UsdUVTexture`'s.
@@ -172,7 +216,7 @@ impl UsdaLayer {
     ) -> Result<(), String> {
         self.prim("Scope", GLTF_MATERIALS_SCOPE, depth, |layer| {
             for material in document.materials() {
-                layer.write_material(&material, images, depth + 1)?;
+                layer.write_material(document, &material, images, depth + 1)?;
             }
             if layer.binds_the_default_material {
                 layer.write_the_default_material(depth + 1)?;
@@ -194,45 +238,38 @@ impl UsdaLayer {
 
     fn write_material(
         &mut self,
+        document: &gltf::Document,
         material: &gltf::Material,
         images: &[PathBuf],
         depth: usize,
     ) -> Result<(), String> {
         use gltf::material::AlphaMode;
-        let texture_read = |shader: &'static str,
-                            texture: gltf::texture::Texture,
-                            source_color_space: &'static str|
-         -> Result<TextureRead, String> {
-            let image = texture.source().index();
-            let file = images
-                .get(image)
-                .ok_or_else(|| format!("a texture names image {image}, which it lacks"))?;
-            let sampler = texture.sampler();
-            Ok(TextureRead {
-                shader,
-                file,
-                feeds: Vec::new(),
-                scale: [1.0; 4],
-                bias: None,
-                source_color_space,
-                wrap: [wrap_mode(sampler.wrap_s()), wrap_mode(sampler.wrap_t())],
-            })
-        };
         let pbr = material.pbr_metallic_roughness();
         let [red, green, blue, alpha] = pbr.base_color_factor();
         let metallic = pbr.metallic_factor();
         let roughness = pbr.roughness_factor();
-        let [emissive_red, emissive_green, emissive_blue] = material.emissive_factor();
+        let strength = material.emissive_strength().unwrap_or(1.0);
+        let [emissive_red, emissive_green, emissive_blue] =
+            material.emissive_factor().map(|factor| factor * strength);
         // glTF ignores an opaque material's alpha.
         let blends_or_cuts = material.alpha_mode() != AlphaMode::Opaque;
+        // Where light passes through the surface, its opacity is the share that does not, and its
+        // alpha an input of its own.
+        let transmits = transmits_light(material);
+        let [alpha_input, cutoff_input] = if transmits {
+            ["float inputs:alpha", "float inputs:alphaCutoff"]
+        } else {
+            ["float inputs:opacity", "float inputs:opacityThreshold"]
+        };
         let mut inputs: Vec<String> = Vec::new();
         let mut textures: Vec<TextureRead> = Vec::new();
         match pbr.base_color_texture() {
             Some(info) => {
-                let mut read = texture_read("BaseColorTexture", info.texture(), "sRGB")?;
+                let mut read =
+                    TextureRead::of("BaseColorTexture", &info.texture(), images, "sRGB")?;
                 read.feeds.push(("color3f inputs:diffuseColor", "rgb"));
                 if blends_or_cuts {
-                    read.feeds.push(("float inputs:opacity", "a"));
+                    read.feeds.push((alpha_input, "a"));
                 }
                 read.scale = [red, green, blue, alpha];
                 textures.push(read);
@@ -242,27 +279,30 @@ impl UsdaLayer {
                     "color3f inputs:diffuseColor = ({red}, {green}, {blue})"
                 ));
                 if blends_or_cuts {
-                    inputs.push(format!("float inputs:opacity = {alpha}"));
+                    inputs.push(format!("{alpha_input} = {alpha}"));
                 }
             }
         }
         match material.alpha_mode() {
             AlphaMode::Mask => {
                 let cutoff = material.alpha_cutoff().unwrap_or(0.5);
-                inputs.push(format!("float inputs:opacityThreshold = {cutoff}"));
+                inputs.push(format!("{cutoff_input} = {cutoff}"));
             }
             // glTF's blend lays the whole surface, its reflection too, over what is behind it
             // by its alpha.
+            AlphaMode::Blend if transmits => {}
             AlphaMode::Blend => inputs.push("token inputs:opacityMode = \"presence\"".to_owned()),
             AlphaMode::Opaque => {}
         }
         match pbr.metallic_roughness_texture() {
             Some(info) => {
                 // glTF keeps roughness in the green channel and metalness in the blue.
-                let mut metallic_read = texture_read("MetallicTexture", info.texture(), "raw")?;
+                let mut metallic_read =
+                    TextureRead::of("MetallicTexture", &info.texture(), images, "raw")?;
                 metallic_read.feeds.push(("float inputs:metallic", "b"));
                 metallic_read.scale = [metallic; 4];
-                let mut roughness_read = texture_read("RoughnessTexture", info.texture(), "raw")?;
+                let mut roughness_read =
+                    TextureRead::of("RoughnessTexture", &info.texture(), images, "raw")?;
                 roughness_read.feeds.push(("float inputs:roughness", "g"));
                 roughness_read.scale = [roughness; 4];
                 textures.extend([metallic_read, roughness_read]);
@@ -273,18 +313,18 @@ impl UsdaLayer {
             }
         }
         if let Some(normal) = material.normal_texture() {
-            // glTF's normal is `(texel * 2 - 1) * (scale, scale, 1)`, and Preview Surface reads
-            // it in -1..1 after the texture's scale and bias.
-            let scale = normal.scale();
-            let mut read = texture_read("NormalTexture", normal.texture(), "raw")?;
-            read.feeds.push(("normal3f inputs:normal", "rgb"));
-            read.scale = [2.0 * scale, 2.0 * scale, 2.0, 1.0];
-            read.bias = Some([-scale, -scale, -1.0, 0.0]);
+            let read = TextureRead::of_a_normal_map(
+                "NormalTexture",
+                &normal.texture(),
+                images,
+                normal.scale(),
+                "normal3f inputs:normal",
+            )?;
             textures.push(read);
         }
         match material.emissive_texture() {
             Some(info) => {
-                let mut read = texture_read("EmissiveTexture", info.texture(), "sRGB")?;
+                let mut read = TextureRead::of("EmissiveTexture", &info.texture(), images, "sRGB")?;
                 read.feeds.push(("color3f inputs:emissiveColor", "rgb"));
                 read.scale = [emissive_red, emissive_green, emissive_blue, 1.0];
                 textures.push(read);
@@ -296,12 +336,14 @@ impl UsdaLayer {
         if let Some(occlusion) = material.occlusion_texture() {
             // glTF's occlusion is `1 + strength * (texel - 1)`.
             let strength = occlusion.strength();
-            let mut read = texture_read("OcclusionTexture", occlusion.texture(), "raw")?;
+            let mut read =
+                TextureRead::of("OcclusionTexture", &occlusion.texture(), images, "raw")?;
             read.feeds.push(("float inputs:occlusion", "r"));
             read.scale = [strength; 4];
             read.bias = Some([1.0 - strength, 1.0 - strength, 1.0 - strength, 0.0]);
             textures.push(read);
         }
+        read_material_extensions(document, material, images, &mut inputs, &mut textures)?;
         self.write_preview_surface_material(material.index(), &inputs, &textures, depth)
     }
 

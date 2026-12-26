@@ -1,7 +1,8 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The Preview Surfaces a Scene Render draws through MaterialX's own `UsdPreviewSurface`.
+"""The Preview Surfaces a Scene Render draws through MaterialX's own `UsdPreviewSurface`, and the
+materials of glTF files through its `gltf_pbr`, each called a Preview Surface here.
 
 Every Preview Surface whose textures feed the same inputs the same way shares one shader, which
 holds the values of many surfaces, each read by the material of the fragment drawn. A pass after
@@ -29,6 +30,7 @@ from .preview_surface_materialx import (
     DOME_SCATTER_OCCLUSION,
     OCCLUSION_DECLARATIONS,
     OCCLUSION_ENTRY_LINES,
+    SurfaceShape,
     generated_preview_surface_shader,
     image_of_each_texture,
     images_of,
@@ -45,7 +47,6 @@ from .scene_render_glass import (
     LightBehindTheGlass,
     copies_before,
     hides_its_depth,
-    is_glass,
     showing_what_is_behind_it,
 )
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
@@ -468,7 +469,7 @@ def preview_surface_fragment(
 def _draws_glass(kind: Any) -> bool:
     """Whether the surfaces of `kind` show what is behind them as glass."""
     shape, see_through = kind
-    return see_through and is_glass(shape)
+    return see_through and shape.glass
 
 
 def _kinds_of(row: "dict[str, Any]") -> "list[Any]":
@@ -494,10 +495,11 @@ def _crowded(draws: "list[_Draw]") -> "list[Any]":
 def _generate(kind: Any) -> "tuple[GeneratedMaterialShader, float]":
     started = time.perf_counter()
     shape, see_through = kind
-    shader = generated_preview_surface_shader(shape, see_through)
+    shader = generated_preview_surface_shader(shape.textures, see_through, shape.model)
     return shader, (time.perf_counter() - started) * 1000.0
 
 
-def _named(shape: "tuple[tuple[str, str, bool], ...]") -> str:
-    """The textured inputs of `shape` in words."""
-    return ", ".join(name for name, _channel, _srgb in shape) + " from textures" if shape else "no texture"
+def _named(shape: SurfaceShape) -> str:
+    """The textured inputs of `shape` in words, and the surface node they feed."""
+    read = ", ".join(name for name, _channel, _srgb in shape.textures)
+    return f"{f'{read} from textures' if read else 'no texture'} ({shape.model})"

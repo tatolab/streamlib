@@ -41,8 +41,8 @@ from tatolab.scene.scene_render_targets import COLOR_BLEND
 
 DOME = Path(__file__).resolve().parents[3] / "examples/virtual-set/scenes/textures/studio_small_09_2k.hdr"
 
-#: A coated surface in the specular workflow that glows a little, a pane of clear glass, a glTF
-#: file's material, and a surface whose MaterialX document draws it, each on its own mesh.
+#: A coated surface in the specular workflow that glows a little, and a pane of clear glass, each
+#: on its own mesh.
 SURFACES_USDA = f"""#usda 1.0
 (
     upAxis = "Y"
@@ -70,14 +70,6 @@ def Xform "World"
         int[] faceVertexCounts = [3]
         int[] faceVertexIndices = [0, 1, 2]
         point3f[] points = [(0, 0, 1), (1, 0, 1), (0, 1, 1)]
-    }}
-
-    def Mesh "FromGltf"
-    {{
-        rel material:binding = </Looks/FromGltf>
-        int[] faceVertexCounts = [3]
-        int[] faceVertexIndices = [0, 1, 2]
-        point3f[] points = [(0, 0, 2), (1, 0, 2), (0, 1, 2)]
     }}
 }}
 
@@ -112,18 +104,6 @@ def Scope "Looks"
             float inputs:opacity = 0.25
             token inputs:opacityMode = "transparent"
             float inputs:roughness = 0.02
-            token outputs:surface
-        }}
-    }}
-
-    def Material "FromGltf"
-    {{
-        token outputs:surface.connect = </Looks/FromGltf/Surface.outputs:surface>
-        custom token tatolab:translatedFrom = "gltf"
-
-        def Shader "Surface"
-        {{
-            uniform token info:id = "UsdPreviewSurface"
             token outputs:surface
         }}
     }}
@@ -273,16 +253,17 @@ def value_of(materials: MaterialXMaterials, row: "dict[str, Any]", see_through: 
 def test_each_preview_surface_of_the_stage_is_handed_on_with_every_input_it_draws_with(tmp_path: Path):
     rows = {row["path"]: row for row in the_surfaces(tmp_path).drawing_textures().preview_surface_materials}
 
-    assert set(rows) == {"/Looks/Coated", "/Looks/Glass"}, "a glTF file's material keeps the color pass's shading"
+    assert set(rows) == {"/Looks/Coated", "/Looks/Glass"}
     coated, glass = rows["/Looks/Coated"], rows["/Looks/Glass"]
-    assert coated["use_specular_workflow"] is True
+    assert coated["inputs"]["useSpecularWorkflow"] == [1]
     assert coated["inputs"]["specularColor"] == pytest.approx([0.9, 0.6, 0.2])
     assert coated["inputs"]["clearcoat"] == pytest.approx([0.8])
     assert coated["inputs"]["clearcoatRoughness"] == pytest.approx([0.1])
     assert coated["inputs"]["ior"] == pytest.approx([1.33])
     assert coated["inputs"]["emissiveColor"] == pytest.approx([0.2, 0.0, 0.0])
     assert coated["opaque"] and not coated["see_through"]
-    assert glass["inputs"]["opacity"] == pytest.approx([0.25]) and glass["opacity_mode"] == "transparent"
+    assert glass["inputs"]["opacity"] == pytest.approx([0.25]) and glass["inputs"]["opacityMode"] == [0]
+    assert (glass["opacity"], glass["opacity_mode"], glass["glass"]) == (pytest.approx(0.25), "transparent", True)
     assert glass["see_through"] and not glass["opaque"]
 
 
@@ -387,8 +368,8 @@ def test_the_color_pass_leaves_the_surfaces_to_materialx_once_every_kernel_is_re
     assert flags & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX
     assert "if (left_to_materialx(fragment)) return" in SCENE_RENDER_COLOR_FRAGMENT_SLANG
     records = struct.unpack(f"<{len(textures.records) // 4}f", textures.records)
-    translated = [records[4 * (textures.first_material_texel + index * _native.DrawingTextures.TEXELS_PER_MATERIAL) + 2] for index in range(3)]
-    assert sorted(translated) == [0.0, 1.0, 1.0], "the glTF file's material alone is not flagged translated"
+    translated = [records[4 * (textures.first_material_texel + index * _native.DrawingTextures.TEXELS_PER_MATERIAL) + 2] for index in range(2)]
+    assert translated == [1.0, 1.0]
 
 
 def test_a_shader_that_cannot_be_built_leaves_every_surface_to_the_color_pass(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -412,7 +393,7 @@ def test_a_shader_that_cannot_be_built_leaves_every_surface_to_the_color_pass(tm
 
 def test_a_texture_read_is_the_drawing_s_image_through_its_scale_bias_and_wrap():
     rough = {"image": 7, "channel": "g", "scale": [0.5] * 4, "bias": [0.25] * 4, "srgb": False, "wrap": ("clamp", "mirror")}
-    row = {"inputs": {"roughness": rough, "opacity": [1.0]}, "use_specular_workflow": False, "opacity_mode": "presence", "opacity_threshold": 0.0}
+    row = {"model": "UsdPreviewSurface", "inputs": {"roughness": rough, "opacity": [1.0], "opacityMode": [1]}}
     shader = generated_preview_surface_shader((("roughness", "g", False),), False)
 
     values = shader.uniforms.packed(values_of(shader, row))
