@@ -40,6 +40,7 @@ from tatolab.scene.scene_render_bounce import (
     BOUNCE_VIEW_FORMAT,
     BOUNCED_LIGHT_BINDING,
     BOUNCED_LIGHT_NEARNESS_BINDING,
+    BRIGHTEST_BOUNCED,
     WIDEST_BOUNCE_SHARE,
     bounce_view,
 )
@@ -70,8 +71,9 @@ def test_the_passes_read_the_view_the_frame_befores_clip_matrix_and_the_reach_in
     view = a_perspective_view(numpy.zeros(3))
     before = a_perspective_view(numpy.array([0.5, 0.0, 0.0]))
 
-    block = struct.unpack(BOUNCE_VIEW_FORMAT, bounce_view(view, before, (1920, 1080)))
+    block = struct.unpack(BOUNCE_VIEW_FORMAT, bounce_view(view, before, (1920, 1080), 4.0))
 
+    assert block[3] == BRIGHTEST_BOUNCED / 4.0, "measured before exposure, as the light kept is"
     assert block[4 + 3] == NEAR and block[8 + 3] == FAR and block[12 + 3] == 1.0
     assert block[24:40] == pytest.approx(tuple(before[0]))
     assert block[40:] == pytest.approx((1920.0, 1080.0, BOUNCE_RADIUS, WIDEST_BOUNCE_SHARE * 1080))

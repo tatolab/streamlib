@@ -16,7 +16,9 @@ frame. A glowing surface, which lights nothing in Scene Render, sends none and h
 does one whose light the picture does not hold. The slices turn by a fixed 8x8 pattern of the
 pixel's place on the picture, never by the frame, so a still scene bounces the same light every
 frame, and the next two passes average each 8x8 block of pixels that lie on one surface, so the
-pattern does not show. The last takes the light to the picture's size, each pixel from the four
+pattern does not show. No point sends light past `BRIGHTEST_BOUNCED`: what is brighter in a picture
+is the highlight of a shiny surface, which it sends the eye and not all around, and one pixel of it
+met by the scan would show as a bright square. The last takes the light to the picture's size, each pixel from the four
 around it that lie on its surface, so none crosses an edge. The color pass adds the result,
 scattered by each surface's color.
 """
@@ -74,6 +76,8 @@ BOUNCED_LIGHT_DESCRIPTION = (
 BOUNCE_RADIUS = 4.0
 #: The most pixels the scan reaches, as a share of the picture's height.
 WIDEST_BOUNCE_SHARE = 0.5
+#: The most light a point sends in its brightest color, after exposure, 1 being white.
+BRIGHTEST_BOUNCED = 2.0
 #: How many slices of the hemisphere one pixel scans, and how many steps along each side.
 BOUNCE_SLICES = 2
 BOUNCE_STEPS = 12
@@ -84,19 +88,20 @@ JOINED_STEPS = 4
 #: `float4 origin, origin_x, origin_y, direction, direction_x, direction_y; float4 before_row[4];
 #: float2 picture_size; float radius; float widest_reach;`, std140: where each pixel's ray starts
 #: and which way it runs, each affine in the pixel's place on the picture from -1 to 1, as the
-#: occlusion reads them, with the near and far depths in the fourth numbers of `origin_x` and
+#: occlusion reads them, with the most light a point sends in the fourth number of `origin`, the near and far depths in the fourth numbers of `origin_x` and
 #: `origin_y` and whether the view is a perspective one in `direction`'s; the frame before's clip
 #: matrix, row by row, its light is read through; the picture's width and height; how far light is
 #: gathered from, in the scene's units; and the most pixels the scan reaches.
 BOUNCE_VIEW_FORMAT = "<44f"
 
 
-def bounce_view(view: Any, before: Any, extent: "tuple[int, int]") -> bytes:
-    """The block the bounce's passes read for a picture `extent` pixels drawn through `view`,
-    after one drawn through `before`."""
+def bounce_view(view: Any, before: Any, extent: "tuple[int, int]", exposure: float) -> bytes:
+    """The block the bounce's passes read for a picture `extent` pixels drawn through `view` and
+    shown by `exposure`, after one drawn through `before`."""
     origins, directions = rays_of(view)
     _, _, _, near, far, orthographic = view
-    fourths = ((0.0, near, far), (0.0 if orthographic else 1.0, 0.0, 0.0))
+    brightest = min(BRIGHTEST_BOUNCED / max(exposure, 1e-6), HDR_BRIGHTEST)
+    fourths = ((brightest, near, far), (0.0 if orthographic else 1.0, 0.0, 0.0))
     numbers: "list[float]" = []
     for row, fourth in zip(origins, fourths[0]):
         numbers += [*row, fourth]
@@ -281,7 +286,8 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
                 hidden |= covered;
                 // The back of a surface lights nothing.
                 if (newly == 0u || dot(normal_and_roughness.xyz, -to_it) <= 0.0) continue;
-                float3 sent = min(max(shown.rgb / shown.a, 0.0), BRIGHTEST);
+                float3 sent = max(shown.rgb / shown.a, 0.0);
+                sent *= min(1.0, origin.w / max(max(sent.r, max(sent.g, sent.b)), 1e-6));
                 // The share of the light a surface scatters that comes through the sectors, taken
                 // at their middle: a slice's directions spread with the sine of their angle from
                 // the view and land by their cosine with the surface, so a hemisphere sending L
@@ -447,11 +453,11 @@ class BouncedLight:
         return self.half_size.names() + self.targets.names()
 
     def passes(
-        self, drawn: ProgramTargets, extent: "tuple[int, int]", view: Any, before: "tuple[Any, Any]"
+        self, drawn: ProgramTargets, extent: "tuple[int, int]", view: Any, before: "tuple[Any, Any]", exposure: float
     ) -> "tuple[list[FramePass], bool]":
         """The gathering, its average and its spread for a picture `extent` pixels drawn through
         `view`, from the depth and normals pass's targets in `drawn` and the frame before's light
-        and view `before`, and whether they run this frame: while the flag `FLAG` is on, which is
+        and view `before`, a picture shown by `exposure`, and whether they run this frame: while the flag `FLAG` is on, which is
         off on a first frame, with no frame before; none where no light of a frame before is held
         to read."""
         light_before, viewed_before = before
@@ -459,7 +465,7 @@ class BouncedLight:
             return [], False
         seen = {
             BOUNCE_VIEW_BINDING: PerFrame(
-                bounce_view(view, viewed_before if viewed_before is not None else view, extent)
+                bounce_view(view, viewed_before if viewed_before is not None else view, extent, exposure)
             ),
             BOUNCE_NEARNESS_BINDING: drawn[NEARNESS],
             BOUNCE_NORMALS_BINDING: drawn[NORMALS],
