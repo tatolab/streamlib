@@ -10,7 +10,7 @@ pixel along two slices of the hemisphere, as ground-truth ambient occlusion does
 from the surface the depth and normals pass drew. Its slices turn by a fixed 4x4 pattern of the
 pixel's place on the picture, never by the frame, so a still scene draws the same occlusion every
 frame. The second averages each 4x4 block of pixels that lie at about the same depth, so every
-pixel has all thirty-two slices and the pattern does not show. The color pass reads the result
+pixel has all thirty-two slices and the pattern does not show. The surfaces read the result
 at its pixel, with the multiple bounce of light Jimenez fits by the surface's color.
 
 A project's own shader may stand in for the first pass; the second averages what it finds too.
@@ -48,7 +48,7 @@ OCCLUSION_TARGETS = {
     OCCLUSION: (OCCLUSION_FORMAT, DRAWN_AND_READ_USAGE),
 }
 
-#: The binding the color pass reads the occlusion through.
+#: The binding the surfaces read the occlusion through.
 AMBIENT_OCCLUSION_BINDING = "ambient_occlusion"
 #: The bindings the passes read the depth and normals pass's targets and the scanned occlusion
 #: through.
@@ -346,7 +346,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 }}
 """
 
-#: The color pass's reading of the occlusion at its pixel, inserted with its binding's number in
+#: The surfaces' reading of the occlusion at its pixel, inserted with its binding's number in
 #: place of `THE_AMBIENT_OCCLUSION_BINDING_NUMBER`.
 AMBIENT_OCCLUSION_READ_SLANG = f"""
 [[vk::binding(THE_AMBIENT_OCCLUSION_BINDING_NUMBER, 0)]] Sampler2D {AMBIENT_OCCLUSION_BINDING};
@@ -475,7 +475,7 @@ class AmbientOcclusion:
         self._refused_at = None
 
     def binding(self, gpu: Any, drawn: bool) -> "dict[str, Any]":
-        """What the color pass binds: the occlusion when its passes are `drawn` this frame;
+        """What the surfaces bind: the occlusion when its passes are `drawn` this frame;
         otherwise the stand-in that leaves the dome's light whole."""
         if drawn:
             return {AMBIENT_OCCLUSION_BINDING: self.targets[OCCLUSION]}

@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 import tatolab.scene.scene_render as scene_render_module
+from materialx_stand_ins import StandInGpu, StandInTextures, a_scene_render_s_materials, drawn_by, ready_passes
 from scene_render_stand_ins import ValueInput, a_scene_render
 from tatolab.scene.preview_surface_materialx import fed_by_pictures, shape_of
 from tatolab.scene.scene_render_material_pictures import MOST_MATERIAL_PICTURES, MaterialPictures
@@ -20,18 +21,7 @@ from tatolab.scene.materialx_relief import generated_material_shader
 from tatolab.scene.scene_state import SceneState
 from test_materialx_shaders import PARQUET
 from test_scene_render_cards import Frame, FramesArriving, the_room_with_cards
-from test_scene_render_materialx import (
-    DRAW_ARGUMENTS,
-    LIT_BY,
-    TARGETS,
-    VIEW,
-    StandInGpu,
-    StandInTextures,
-    a_scene_render_s_materials,
-    drawn_by,
-    passes_until,
-    warnings,
-)
+from test_scene_render_materialx import warnings
 
 __all__ = ["warnings"]
 
@@ -123,14 +113,13 @@ def test_a_frame_of_a_tick_the_budget_drops_is_named_again_and_one_past_the_most
 def test_a_documents_image_input_reads_the_picture_in_the_shader_already_built(tmp_path: Path, warnings: "list[str]"):
     document = tmp_path / "parquet.mtlx"
     document.write_text(PARQUET)
-    gpu, textures, materials = StandInGpu(), StandInTextures(document), a_scene_render_s_materials()
-    passes_until(materials, gpu, textures, lambda drawn: bool(gpu.requests))
-    gpu.requests[0].state = "ready"
-    passes_until(materials, gpu, textures, bool)
+    gpu, textures = StandInGpu(), StandInTextures(document)
+    materials = a_scene_render_s_materials(gpu)
+    ready_passes(materials, gpu, textures)
     members = {member.name: member for member in generated_material_shader(document).uniforms.members}
 
     def images_read() -> "list[int]":
-        (drawn,) = drawn_by(materials, gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW)
+        (drawn,) = drawn_by(materials, gpu, textures)
         values = drawn.arguments["bindings"]["pixelCB"]
         return [
             struct.unpack_from("<i", values, members[f"parquet_{name}_file_image"].offset)[0] for name in ("color", "normal")

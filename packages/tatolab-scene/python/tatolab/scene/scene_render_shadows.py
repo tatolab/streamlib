@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The shadows Scene Render's lights cast: each shadowed light's view of the scene drawn into
-tiles of one shadow atlas, read by the color pass with soft edges that widen with distance from
+tiles of one shadow atlas, read by the surfaces with soft edges that widen with distance from
 the caster.
 
 Every light casts a shadow, the most powerful first, while the atlas has tiles for them: a
@@ -68,7 +68,7 @@ SHADOW_DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
 #: light lights through what stands in its way, too faint beside the brightest to show it.
 FAINTEST_SHADOWED_SHARE = 0.05
 
-#: The bindings the shadow pass and the color pass read the views and the atlas through.
+#: The bindings the shadow pass and the surfaces read the views and the atlas through.
 SHADOW_VIEWS_BINDING = "shadow_views"
 SHADOW_ATLAS_BINDING = "shadow_atlas"
 
@@ -317,7 +317,7 @@ def orthographic_tile(forward: "numpy.ndarray", bounds: "tuple[numpy.ndarray, fl
     ]
 
 
-#: The ways a sphere light's six views look, in the order the color pass picks them by: +X,
+#: The ways a sphere light's six views look, in the order the surfaces pick them by: +X,
 #: -X, +Y, -Y, +Z, -Z.
 CUBE_FACES = [numpy.array(axis, float) for axis in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))]
 
@@ -424,7 +424,7 @@ class Shadows:
 
     def take_up(self, gpu: Any, textures: Any) -> "dict[str, Any]":
         """Lay out the shadows of `textures`' lights and of its dome's suns, to be drawn by the
-        next frame's `pass_if_stale`, and hand back what the color pass binds for them. A GPU
+        next frame's `pass_if_stale`, and hand back what the surfaces bind for them. A GPU
         refusing the atlas lights the scene without shadows, warning once. While `casting` is off
         none casts one, and `taken_up` lets go of the atlas."""
         suns = self._suns.in_the_stage(textures)
@@ -458,7 +458,7 @@ class Shadows:
         width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
         if self._views is None or self._views.height != views.rows:
             # Filled before the views held are let go, so a fill refused or dropped leaves the
-            # color pass reading the views it was handed last.
+            # surfaces reading the views it was handed last.
             replacement = gpu.acquire_texture(
                 width, views.rows, SHADOW_VIEWS_FORMAT, COPIED_INTO_AND_SAMPLED_USAGE, stays_in_the_node=True
             )
@@ -479,7 +479,7 @@ class Shadows:
         }
 
     def taken_up(self) -> None:
-        """The color pass binds what `take_up` handed back from now on, so an atlas no longer read
+        """The surfaces bind what `take_up` handed back from now on, so an atlas no longer read
         is let go of."""
         self._casting_as_taken_up = self.casting
         if not self.casting:
@@ -531,7 +531,7 @@ class Shadows:
         self._atlas = self._depth_attachment = None
 
 
-#: The color pass's reading of the shadows, inserted after the slang every stage shares, with
+#: The surfaces' reading of the shadows, inserted after the slang every stage shares, with
 #: its bindings' numbers in place of `THE_SHADOW_VIEWS_BINDING_NUMBER` and
 #: `THE_SHADOW_ATLAS_BINDING_NUMBER`.
 SHADOW_READ_SLANG = f"""

@@ -17,7 +17,7 @@ grain over the pixels around each one that lie on its surface, more widely the r
 and the anti-aliasing averages the rest as the offsets move from frame to frame. Its share fades
 out where the ray leaves the picture, runs back towards the camera, reaches past the scene drawn
 or meets a glowing surface, which lights nothing in Scene Render and so is not reflected either;
-the color pass takes the dome's light for the rest. A first frame, with no frame before, takes
+the surfaces take the dome's light for the rest. A first frame, with no frame before, takes
 the dome's light alone.
 """
 
@@ -55,7 +55,7 @@ REFLECTIONS_TARGETS = {
     REFLECTIONS: (REFLECTIONS_FORMAT, DRAWN_AND_READ_USAGE),
 }
 
-#: The bindings the color pass reads the reflections through, and the nearness of the surface
+#: The bindings the surfaces read the reflections through, and the nearness of the surface
 #: each pixel's reflections were traced for.
 SCENE_REFLECTIONS_BINDING = "scene_reflections"
 SCENE_REFLECTIONS_NEARNESS_BINDING = "scene_reflections_nearness"
@@ -344,7 +344,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     // Taps on a golden-angle spiral filling the blur's disc, turned by the pixel's march offset so
     // neighbors' taps fall between each other's. The light kept is premultiplied by how much of
     // each pixel the scene covers: where a tap falls on the dome behind the scene, which the
-    // light holds none of, the share thins and the color pass takes the dome there instead, as
+    // light holds none of, the share thins and the surfaces take the dome there instead, as
     // it does over clear glass that covers nothing.
     float turn = offset * 2.0 * PI;
     float4 light = float4(0.0, 0.0, 0.0, 0.0);
@@ -407,7 +407,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 }}
 """
 
-#: The color pass's reading of the reflections at its pixel, inserted with its bindings' first
+#: The surfaces' reading of the reflections at its pixel, inserted with its bindings' first
 #: number in place of `THE_SCENE_REFLECTIONS_BINDING_NUMBER`.
 SCENE_REFLECTIONS_READ_SLANG = f"""
 [[vk::binding(THE_SCENE_REFLECTIONS_BINDING_NUMBER, 0)]] Sampler2D {SCENE_REFLECTIONS_BINDING};
@@ -531,7 +531,7 @@ class SceneReflections:
         self._tracing = False
 
     def binding(self, gpu: Any, traced_for: Any = None, traced: bool = False) -> "dict[str, Any]":
-        """What the color pass binds: while the program holds the reflections, traced for the
+        """What the surfaces bind: while the program holds the reflections, traced for the
         nearness `traced_for`, a choice each frame of the reflections and that nearness, where
         they are `traced`,
         or of the stand-ins that leave the dome's reflected light whole; the stand-ins alone

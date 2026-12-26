@@ -21,7 +21,7 @@ from tatolab.scene import _native
 from tatolab.scene.preview_surface_materialx import SURFACE, generated_preview_surface_shader, shape_of, values_of
 from tatolab.scene.scene_render_glass import BEHIND_THE_GLASS_BINDING, hides_its_depth
 from tatolab.scene.scene_render_materialx import BINDINGS
-from tatolab.scene.scene_render_preview_surfaces import preview_surface_fragment
+from tatolab.scene.scene_render_surface_shaders import preview_surface_fragment
 
 #: A white pixel.
 PNG = base64.b64decode(

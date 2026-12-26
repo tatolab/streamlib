@@ -13,18 +13,24 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scene_render_stand_ins import RequestedKernelStandIn, ValueInput, a_scene_render, kernel_labeled, the_room
+from scene_render_stand_ins import (
+    RequestedKernelStandIn,
+    ValueInput,
+    a_scene_render,
+    kernel_labeled,
+    matte_kernel,
+    the_room,
+)
 from tatolab.scene import SceneState, scene_render_own_shader
-from tatolab.scene.scene_render_frame_passes import HDR_COLOR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT, VIDEO_LIGHT_FORMAT
+from tatolab.scene.scene_render_frame_passes import HDR_COLOR_FORMAT
 from tatolab.scene.scene_render_own_shadows import (
     OWN_SHADOW_SIGNATURE,
     SHADOW_READ_AFTER_THE_OWN_SLANG,
     SHADOW_READ_BEFORE_THE_OWN_SLANG,
     OwnShadowsOfMaterials,
-    own_shadows_part,
 )
 from tatolab.scene.scene_render_own_shader import numbered
-from tatolab.scene.scene_render_shaders import SCENE_RENDER_COLOR_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_READ_SLANG
+from tatolab.scene.scene_render_shaders import SCENE_RENDER_SHADOW_READ_SLANG
 
 #: Calls everything Scene Render gives an own shadow shader, with a helper and a constant whose
 #: names Scene Render uses for its own.
@@ -70,10 +76,10 @@ class AProjectsShader:
 
     @property
     def built_in(self) -> Any:
-        return kernel_labeled(self.ctx, "scene-render-color")
+        return matte_kernel(self.ctx)
 
 
-def test_the_color_pass_reads_the_shadows_with_the_project_s_shader_once_its_kernel_is_built(
+def test_the_surfaces_read_the_shadows_with_the_project_s_shader_once_its_kernel_is_built(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     project = AProjectsShader(tmp_path, monkeypatch)
@@ -88,7 +94,7 @@ def test_the_color_pass_reads_the_shadows_with_the_project_s_shader_once_its_ker
     assert len(project.built_in.draws) == drawn_before
     assert len(own.draws) == drawn_before
     assert set(own.draws[0]["bindings"]) == set(project.built_in.draws[0]["bindings"])
-    formats = [HDR_COLOR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT, VIDEO_LIGHT_FORMAT]
+    formats = [HDR_COLOR_FORMAT]
     assert request.arguments["color_attachment_formats"] == formats
     assert request.arguments["samplers"] == project.built_in.arguments["samplers"]
     assert project.said == []
@@ -153,7 +159,7 @@ def test_a_material_draws_with_the_kernel_before_until_the_one_with_the_new_shad
     assert materials.requested == [], "with none followed nothing is built"
 
     assert materials.drawn_with("stripes", "wood") == ["built in"]
-    assert materials.requested == [], "the frame the color pass changes in writes no other shader"
+    assert materials.requested == [], "the frame the matte kernel changes in writes no other shader"
     assert materials.drawn_with("stripes", "wood") == ["built in"]
     assert materials.requested[0].arguments["fragment_source"] == "wood lit by stripes"
     stripes = materials.requested[0].build()
@@ -217,13 +223,16 @@ def test_a_material_whose_shader_cannot_be_written_with_the_shadows_draws_the_bu
     assert len(tried) == 2
 
 
-def test_only_the_scene_s_shadows_are_read_otherwise_and_the_cards_as_ever():
+def test_only_the_scene_s_shadows_are_read_otherwise_and_the_cards_as_ever(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     own = SHADOW_READ_BEFORE_THE_OWN_SLANG + A_SHADER_READING_NOTHING + SHADOW_READ_AFTER_THE_OWN_SLANG
     cards = SCENE_RENDER_SHADOW_READ_SLANG[SCENE_RENDER_SHADOW_READ_SLANG.index("    uint card_atlas_width") :]
 
     assert own.endswith(cards)
     assert "lit *= soft_shadow_over(true, " in cards
-    assert SCENE_RENDER_SHADOW_READ_SLANG in SCENE_RENDER_COLOR_FRAGMENT_SLANG, "with none given the shader is as it was"
+    built_in = AProjectsShader(tmp_path, monkeypatch).built_in.arguments["fragment_source"]
+    assert SCENE_RENDER_SHADOW_READ_SLANG in built_in, "with none given the shader is as it was"
 
 
 def compiled(source: str, folder: Path) -> "subprocess.CompletedProcess[str]":
@@ -240,21 +249,29 @@ def compiled(source: str, folder: Path) -> "subprocess.CompletedProcess[str]":
     )
 
 
+def the_matte_fragment_reading(text: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """The matte surfaces' fragment stage a Scene Render asks for with the project's shader `text`."""
+    project = AProjectsShader(tmp_path, monkeypatch, text)
+    project.each_frame(project.ctx)
+    (request,) = project.asked_for
+    return request.arguments["fragment_source"]
+
+
 @pytest.mark.parametrize("text", [A_SHADER, A_SHADER_READING_NOTHING])
-def test_a_shader_compiles_into_the_color_pass_with_the_shadow_atlas_still_bound(tmp_path: Path, text: str):
-    whole = compiled(own_shadows_part({}, ()).fragment_of(text, "shaders/shadow.slang"), tmp_path)
+def test_a_shader_compiles_into_the_matte_surfaces_with_the_shadow_atlas_still_bound(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+):
+    whole = compiled(the_matte_fragment_reading(text, tmp_path, monkeypatch), tmp_path)
     assert whole.returncode == 0, whole.stderr
     named = b"\0shadow_atlas\0"  # Whole, or the camera cards' own atlas would do.
     assert named in (tmp_path / "own.spv").read_bytes(), "its sampler is refused where nothing reads it"
 
 
-def test_an_error_names_its_own_line(tmp_path: Path):
-    broken = compiled(
-        own_shadows_part({}, ()).fragment_of(A_SHADER.replace("point.position.xz", "point.place.xz"), "shaders/shadow.slang"),
-        tmp_path,
-    )
+def test_an_error_names_its_own_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    text = A_SHADER.replace("point.position.xz", "point.place.xz")
+    broken = compiled(the_matte_fragment_reading(text, tmp_path, monkeypatch), tmp_path)
     assert broken.returncode != 0
-    assert "8" in broken.stderr.split("shaders/shadow.slang", 1)[1][:8]
+    assert "8" in broken.stderr.split("shadow.slang", 1)[1][:8]
 
 
 def test_a_shader_compiles_into_a_preview_surface_s_materialx_shader(tmp_path: Path):
@@ -263,7 +280,7 @@ def test_a_shader_compiles_into_a_preview_surface_s_materialx_shader(tmp_path: P
 
     from tatolab.scene.preview_surface_materialx import generated_preview_surface_shader
     from tatolab.scene.scene_render_materialx import BINDINGS
-    from tatolab.scene.scene_render_preview_surfaces import preview_surface_fragment
+    from tatolab.scene.scene_render_surface_shaders import preview_surface_fragment
 
     read = SHADOW_READ_BEFORE_THE_OWN_SLANG + numbered(A_SHADER, "shadow.slang") + SHADOW_READ_AFTER_THE_OWN_SLANG
     fragment = preview_surface_fragment(

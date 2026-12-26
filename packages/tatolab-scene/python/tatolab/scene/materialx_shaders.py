@@ -399,7 +399,7 @@ int material_of(VertexToFragment fragment) {
 }
 """
 
-#: The scene's light the color pass's reflections found at the fragment, which its entry point
+#: The scene's light the reflections found at the fragment, which its entry point
 #: reads, and the reflected light of the dome giving way to it by the share found.
 _SCENE_REFLECTED_SLANG = """
 static float4 scene_reflection;
@@ -428,7 +428,7 @@ _LIGHT_SAMPLE = re.compile(r"sampleLightSource\(u_lightData\[activeLightIndex\],
 SCENE_LIGHT_SLANG = """// The light the scene's light `index` sends to `position`, whose surface's own normal is
 // `surface_normal`, seen from `eye`, each in its shadow: a distant light along its facing; a
 // sphere light falling off with its distance squared from its center; a spot faded over its
-// cone's softness as the color pass fades it. A dome, and a rect or disk light, which shines from
+// cone's softness. A dome, and a rect or disk light, which shines from
 // no one direction, send nothing here: they light through the environment. Nor does a light
 // wholly behind the side of the surface the eye sees, a sphere's whole ball included, which is
 // never read in its shadow; a sphere whose center is under the horizon and whose ball rises above
@@ -572,7 +572,7 @@ LIGHT_TEXEL_SLANG = """float4 light_texel(uint light, uint texel) {
 }
 """
 
-#: What each field of MaterialX's `VertexData` is, in the color pass's own `VertexToFragment`.
+#: What each field of MaterialX's `VertexData` is, in the surfaces' own `VertexToFragment`.
 _VERTEX_DATA_FROM_THE_COLOR_PASS = {
     "SV_Position": "fragment.clip_position",
     "positionWorld": "fragment.world_position",
@@ -655,8 +655,8 @@ def scene_render_fragment(
     `dome_scatter_occlusion` and by what the surfaces bouncing light onto it fill of the
     hemisphere, the light of the dome's suns by their shadows where those dim it more, and
     the reflected light giving way to the scene's own, left whole,
-    by the share the color pass's reflections found at the fragment, as the color pass's does, the
-    light loop reading the scene's lights and their shadows as the color pass reads them in place
+    by the share the scene's reflections found at the fragment, the
+    light loop reading the scene's lights and their shadows in place
     of MaterialX's light list, and an entry point taking the prelude's `VertexToFragment` that
     drops what the color pass drops, runs `entry_lines` and keeps
     light below the brightest the pass keeps, colored by `tint`, Slang of the fragment, where it is given. Raises `MaterialXShaderNotGenerated` where the

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy
 import pytest
-from scene_render_stand_ins import THE_FLOOR_RAISED, ValueInput, a_scene_render
+from scene_render_stand_ins import THE_FLOOR_RAISED, ValueInput, a_scene_render, matte_kernel
 from test_scene_render_environment import THE_SKY_TURNED, a_room_lit_by_a_sky, kernel_labeled
 from tatolab.scene import SceneState, scene_render_environment
 from tatolab.scene.scene_render_dome_suns import (
@@ -188,11 +188,11 @@ def test_an_8_bit_image_keeps_its_light_in_the_dome():
 
 def a_sun_entry(ctx, light_count: int) -> "numpy.ndarray":
     """The first dome sun's texels in the shadow views the color pass read last."""
-    texels = ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][SHADOW_VIEWS_BINDING].pixels.reshape(-1, 4)
+    texels = matte_kernel(ctx).draws[-1]["bindings"][SHADOW_VIEWS_BINDING].pixels.reshape(-1, 4)
     return texels[light_count : light_count + TEXELS_PER_DOME_SUN]
 
 
-def test_a_sun_casts_its_shadow_from_a_tile_and_lights_the_color_pass(tmp_path: Path):
+def test_a_sun_casts_its_shadow_from_a_tile_and_lights_the_surfaces(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render()
     room = a_floor_under_a_studio_dome(tmp_path)
     states.waiting.append(SceneState(room))
@@ -249,7 +249,7 @@ def test_a_dome_keeps_its_light_when_the_gpu_refuses_its_suns_cubes(tmp_path: Pa
     states.waiting.append(SceneState(a_floor_under_a_studio_dome(tmp_path)))
     each_frame(ctx)
 
-    bound = ctx.gpu_full_access.kernels[0].draws[-1]["bindings"]
+    bound = matte_kernel(ctx).draws[-1]["bindings"]
     assert len(asked) == 2 and len(warned) == 1, warned
     assert bound["environment_specular"] is kernel_labeled(ctx, "specular").draws[0]["color_targets"][0]
     assert not bound["environment_specular"].closed
@@ -269,7 +269,7 @@ def test_the_dome_is_prefiltered_whole_and_its_suns_light_again_a_sun_to_a_chann
     specular_draws = kernel_labeled(ctx, "specular").draws
     assert len(specular_draws) == 2 * SPECULAR_LEVELS * CUBE_FACES
     sources = [specular_draws[0]["bindings"]["source"], specular_draws[-1]["bindings"]["source"]]
-    bound = ctx.gpu_full_access.kernels[0].draws[-1]["bindings"]
+    bound = matte_kernel(ctx).draws[-1]["bindings"]
     assert bound[SUNS_SPECULAR_BINDING] is specular_draws[-1]["color_targets"][0]
     assert bound[SUNS_IRRADIANCE_BINDING] is kernel_labeled(ctx, "irradiance").draws[-1]["color_targets"][0]
     assert bound["environment_specular"] is specular_draws[0]["color_targets"][0]
@@ -288,7 +288,7 @@ def test_a_dome_without_suns_binds_placeholders_for_their_cubes(tmp_path: Path):
     states.waiting.append(SceneState(str(a_room_lit_by_a_sky(tmp_path))))
     each_frame(ctx)
 
-    bound = ctx.gpu_full_access.kernels[0].draws[-1]["bindings"]
+    bound = matte_kernel(ctx).draws[-1]["bindings"]
     assert bound[SUNS_SPECULAR_BINDING].width == PLACEHOLDER_SIDE
     assert bound[SUNS_IRRADIANCE_BINDING] is bound[SUNS_SPECULAR_BINDING]
     assert len(kernel_labeled(ctx, "image-to-cube").draws) == CUBE_FACES
@@ -515,7 +515,7 @@ def test_the_scene_s_flags_count_the_frames_of_the_jitter(tmp_path: Path):
     for _ in range(JITTER_PHASES + 1):
         each_frame(ctx)
 
-    draws = ctx.gpu_full_access.kernels[0].draws
+    draws = matte_kernel(ctx).draws
     flags = [struct.unpack(SCENE_RENDER_PUSH_CONSTANT_FORMAT, draw["push_constants"])[-4] for draw in draws]
     phases = [(flag >> JITTER_PHASE_SHIFT) & 7 for flag in flags]
     assert phases == [*range(JITTER_PHASES), 0]

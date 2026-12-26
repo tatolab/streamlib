@@ -636,25 +636,25 @@ SCENE_RENDER_VERTEX_SLANG = (
 #: What every stage of the passes shares: the push constants, the bindings and the drops.
 SCENE_RENDER_SHARED_SLANG = _SHARED_SLANG
 
-#: The shadow views and atlases at the color pass's bindings, and `shadow_reaching` reading them.
+#: The shadow views and atlases at the surfaces' bindings, and `shadow_reaching` reading them.
 SCENE_RENDER_SHADOW_READ_SLANG = (
     SHADOW_READ_SLANG.replace("THE_SHADOW_VIEWS_BINDING_NUMBER", str(SHADOW_VIEWS_BINDING_NUMBER))
     .replace("THE_SHADOW_ATLAS_BINDING_NUMBER", str(SHADOW_ATLAS_BINDING_NUMBER))
     .replace("THE_CARD_SHADOW_ATLAS_BINDING_NUMBER", str(CARD_SHADOW_ATLAS_BINDING_NUMBER))
 )
 
-#: The cubes of the dome's suns at the color pass's bindings, and the dome's light read in the suns'
+#: The cubes of the dome's suns at the surfaces' bindings, and the dome's light read in the suns'
 #: shadows, after the shadows' own reading.
 SCENE_RENDER_DOME_SUNS_READ_SLANG = dome_suns_read_slang(SUNS_SPECULAR_BINDING_NUMBER, SHADOW_VIEWS_BINDING)
 
-#: The scene's reflections and bounced light at the color pass's bindings, and what reads them.
+#: The scene's reflections and bounced light at the surfaces' bindings, and what reads them.
 SCENE_RENDER_REFLECTIONS_READ_SLANG = SCENE_REFLECTIONS_READ_SLANG.replace(
     "THE_SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER", str(SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER)
 ).replace("THE_SCENE_REFLECTIONS_BINDING_NUMBER", str(SCENE_REFLECTIONS_BINDING_NUMBER)) + BOUNCED_LIGHT_READ_SLANG.replace(
     "THE_BOUNCED_LIGHT_BINDING_NUMBER", str(BOUNCED_LIGHT_BINDING_NUMBER)
 ).replace("THE_BOUNCED_LIGHT_NEARNESS_BINDING_NUMBER", str(BOUNCED_LIGHT_BINDING_NUMBER + 1))
 
-#: The ambient occlusion at the color pass's binding, and what reads it.
+#: The ambient occlusion at the surfaces' binding, and what reads it.
 SCENE_RENDER_OCCLUSION_READ_SLANG = AMBIENT_OCCLUSION_READ_SLANG.replace(
     "THE_AMBIENT_OCCLUSION_BINDING_NUMBER", str(AMBIENT_OCCLUSION_BINDING_NUMBER)
 )
@@ -751,7 +751,7 @@ DepthAndNormal main(VertexToFragment fragment) {
     // Nearness, 1 at near and 0 at far, linear in inverse distance as a depth model's, for
     // either projection.
     result.nearness = saturate((1.0 / ahead - 1.0 / view.far) / (1.0 / view.near - 1.0 / view.far));
-    // In world space, turned to the side the eye sees, as the color pass lights it.
+    // In world space, turned to the side the eye sees, as the surfaces light it.
     float3 n = normalize(fragment.world_normal);
     if (dot(n, towards_the_eye(fragment)) < 0.0) n = -n;
     result.normal = float4(n, reflected_roughness(fragment));

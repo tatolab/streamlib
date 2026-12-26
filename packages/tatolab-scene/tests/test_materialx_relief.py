@@ -20,11 +20,13 @@ import pytest
 from tatolab.scene import _native
 from tatolab.scene.materialx_inputs import inputs_of_the_document, members_given
 from tatolab.scene.materialx_relief import RELIEF_WALK_SLANG, generated_material_shader
-from tatolab.scene.materialx_shaders import RELIEF_HEIGHTS, scene_render_fragment
+from tatolab.scene.materialx_shaders import RELIEF_HEIGHTS
 from tatolab.scene.preview_surface_materialx import generated_preview_surface_shader, shape_of, values_of
-from tatolab.scene.scene_render_materialx import BINDINGS, image_values
-from tatolab.scene.scene_render_preview_surfaces import preview_surface_fragment
-from tatolab.scene.scene_render_shaders import SCENE_RENDER_SHARED_SLANG
+from tatolab.scene.scene_render_materialx import BINDINGS
+from tatolab.scene.scene_render_surface_shaders import MaterialXDocument, SurfaceKind, preview_surface_fragment, surface_fragment
+
+#: The opaque surfaces of a document, by whichever name.
+A_DOCUMENT = SurfaceKind(MaterialXDocument("brick.mtlx", None), False)
 
 #: How far apart two pixels are on the floor.
 PIXEL = 0.002
@@ -224,7 +226,7 @@ def it_compiles(fragment: str, folder: Path) -> None:
 def test_the_fragment_reads_every_image_and_dims_every_light_through_the_relief(tmp_path: Path):
     shader = generated_material_shader(a_document(tmp_path))
 
-    fragment = scene_render_fragment(shader, image_values(shader), SCENE_RENDER_SHARED_SLANG, BINDINGS, 0)
+    fragment = surface_fragment(A_DOCUMENT, shader, BINDINGS)
 
     assert "_vd.texcoord_0 = relief_reaching(" in fragment
     assert "radiance *= relief_shadow(l);" in fragment and "dome_suns_lit[sun] *= relief_shadow(towards);" in fragment
@@ -234,7 +236,7 @@ def test_the_fragment_reads_every_image_and_dims_every_light_through_the_relief(
 def test_a_material_without_a_displacement_draws_through_the_shader_it_did(tmp_path: Path):
     shader = generated_material_shader(a_document(tmp_path, displaced=False))
 
-    fragment = scene_render_fragment(shader, image_values(shader), SCENE_RENDER_SHARED_SLANG, BINDINGS, 0)
+    fragment = surface_fragment(A_DOCUMENT, shader, BINDINGS)
 
     assert RELIEF_HEIGHTS not in shader.textures and not re.search("relief", fragment)
 

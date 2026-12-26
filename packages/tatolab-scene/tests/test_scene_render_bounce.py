@@ -23,6 +23,7 @@ from scene_render_stand_ins import (
     a_camera_at,
     a_scene_render,
     kernel_labeled,
+    matte_kernel,
     the_room,
 )
 from tatolab.scene import SceneState, scene_render_bounce
@@ -132,17 +133,17 @@ def test_a_first_frame_has_no_frame_before_and_bounces_nothing(tmp_path: Path):
     each_frame(ctx)
 
     assert kernel_labeled(ctx, GATHER).draws == []
-    assert ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][BOUNCED_LIGHT_BINDING].width == 1
+    assert matte_kernel(ctx).draws[-1]["bindings"][BOUNCED_LIGHT_BINDING].width == 1
 
 
-def test_each_frame_gathers_from_its_depth_and_normals_and_the_frame_befores_light_and_the_color_pass_reads_it(
+def test_each_frame_gathers_from_its_depth_and_normals_and_the_frame_befores_light_and_the_surfaces_read_it(
     tmp_path: Path,
 ):
     each_frame, ctx, states, _, _ = a_scene_render(bounced_light=ValueInput(True))
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     for _ in range(3):
         each_frame(ctx)
-    color_kernel, depth_kernel = ctx.gpu_full_access.kernels[:2]
+    depth_kernel = ctx.gpu_full_access.kernels[1]
 
     nearness, normals, _ = depth_kernel.draws[-1]["color_targets"]
     gather = kernel_labeled(ctx, GATHER).draws[-1]
@@ -164,9 +165,9 @@ def test_each_frame_gathers_from_its_depth_and_normals_and_the_frame_befores_lig
     spread = kernel_labeled(ctx, SPREAD).draws[-1]
     assert spread["bindings"] == {**seen, BOUNCE_FOUND_BINDING: found} and spread["extent"] == (64, 32)
     (bounced,) = spread["color_targets"]
-    color_bindings = color_kernel.draws[-1]["bindings"]
-    assert color_bindings[BOUNCED_LIGHT_BINDING] is bounced
-    assert color_bindings[BOUNCED_LIGHT_NEARNESS_BINDING] is nearness, "the surface it was found for"
+    surface_bindings = matte_kernel(ctx).draws[-1]["bindings"]
+    assert surface_bindings[BOUNCED_LIGHT_BINDING] is bounced
+    assert surface_bindings[BOUNCED_LIGHT_NEARNESS_BINDING] is nearness, "the surface it was found for"
     trace = kernel_labeled(ctx, "scene-render-reflections").draws[-1]
     assert gather["bindings"][BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING] is trace["bindings"][
         REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING
@@ -218,7 +219,7 @@ def test_turned_off_the_bounce_is_not_drawn_its_targets_are_let_go_and_nothing_i
     assert len(kernel_labeled(ctx, GATHER).draws) == 1
     assert gathered.closed and bounced.closed
     assert kept.closed, "with the reflections off too, nothing reads the light kept"
-    assert ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][BOUNCED_LIGHT_BINDING].width == 1
+    assert matte_kernel(ctx).draws[-1]["bindings"][BOUNCED_LIGHT_BINDING].width == 1
 
 
 def test_a_gpu_refusing_the_bounce_draws_the_picture_without_it_warning_once(
@@ -248,7 +249,7 @@ def test_a_gpu_refusing_the_bounce_draws_the_picture_without_it_warning_once(
 
     assert len(render.writes) == 3, "the picture is still drawn"
     assert kernel_labeled(ctx, GATHER).draws == []
-    assert ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][BOUNCED_LIGHT_BINDING].width == 1
+    assert matte_kernel(ctx).draws[-1]["bindings"][BOUNCED_LIGHT_BINDING].width == 1
     assert warned == ["Scene Render draws without bounced light at 64x32: the GPU refused a rgba16_float texture"]
 
 
@@ -260,7 +261,7 @@ def test_the_editor_view_bounces_nothing(tmp_path: Path):
     each_frame(ctx)
     each_frame(ctx)
 
-    *_, frame_draw, editor_draw = ctx.gpu_full_access.kernels[0].draws
+    *_, frame_draw, editor_draw = matte_kernel(ctx).draws
     assert frame_draw["bindings"][BOUNCED_LIGHT_BINDING].width == 64
     assert editor_draw["bindings"][BOUNCED_LIGHT_BINDING].width == 1
 

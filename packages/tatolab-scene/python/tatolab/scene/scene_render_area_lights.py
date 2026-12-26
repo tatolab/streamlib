@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""How the color pass lights a scene from a rect or disk light: across the light's whole face.
+"""How a rect or disk light lights a surface: across the light's whole face.
 
 The light a polygon sends towards the eye off a GGX surface is integrated with linearly
 transformed cosines (Heitz, Dupuy, Hill and Neubelt, "Real-Time Polygonal-Light Shading with
@@ -36,7 +36,7 @@ AREA_LIGHT_TABLE_SIDE = 64
 AREA_LIGHT_TABLE_FILE = Path(__file__).with_name("area_light_table.f16")
 #: The format the table is drawn into and read through.
 AREA_LIGHT_TABLE_FORMAT = "rgba16_float"
-#: The binding the color pass reads the table through.
+#: The binding the surfaces read the table through.
 AREA_LIGHT_TABLE_BINDING = "area_light_table"
 #: The table, drawn into once and then only read.
 _HELD_USAGE = ["render_attachment", "texture_binding"]
@@ -74,7 +74,7 @@ class AreaLightTable:
         self._held: Any = None
 
     def binding(self, gpu: Any) -> "dict[str, Any]":
-        """The color pass's binding of the table, drawn first if it is not yet. Raises
+        """The surfaces' binding of the table, drawn first if it is not yet. Raises
         `RuntimeError` when the GPU refuses a texture, leaving nothing held."""
         if self._held is None:
             side = AREA_LIGHT_TABLE_SIDE

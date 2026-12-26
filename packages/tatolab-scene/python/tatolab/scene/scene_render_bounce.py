@@ -19,7 +19,7 @@ frame, and the next two passes average each 8x8 block of pixels that lie on one 
 pattern does not show. No point sends light past `BRIGHTEST_BOUNCED`: what is brighter in a picture
 is the highlight of a shiny surface, which it sends the eye and not all around, and one pixel of it
 met by the scan would show as a bright square. The last takes the light to the picture's size, each pixel from the four
-around it that lie on its surface, so none crosses an edge. The color pass adds the result,
+around it that lie on its surface, so none crosses an edge. The surfaces add the result,
 scattered by each surface's color.
 
 A picture of more than `MOST_PIXELS_SCANNED` is first taken to half its size each way, as often as
@@ -66,7 +66,7 @@ SMALLER_LIGHT = "bounce light the frame before"
 #: The most pixels of a picture the scan reads as it is: 2560x1440's.
 MOST_PIXELS_SCANNED = 2560 * 1440
 
-#: The bindings the color pass reads the bounced light through, and the nearness of the surface
+#: The bindings the surfaces read the bounced light through, and the nearness of the surface
 #: each pixel's was found for.
 BOUNCED_LIGHT_BINDING = "bounced_light"
 BOUNCED_LIGHT_NEARNESS_BINDING = "bounced_light_nearness"
@@ -476,7 +476,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 """
 )
 
-#: The color pass's reading of the bounced light at its pixel, inserted with its bindings' numbers
+#: The surfaces' reading of the bounced light at its pixel, inserted with its bindings' numbers
 #: in place of `THE_BOUNCED_LIGHT_BINDING_NUMBER` and `THE_BOUNCED_LIGHT_NEARNESS_BINDING_NUMBER`.
 BOUNCED_LIGHT_READ_SLANG = f"""
 [[vk::binding(THE_BOUNCED_LIGHT_BINDING_NUMBER, 0)]] Sampler2D {BOUNCED_LIGHT_BINDING};
@@ -624,7 +624,7 @@ class BouncedLight:
         self._refused_at = None
 
     def binding(self, gpu: Any, found_for: Any = None, found: bool = False) -> "dict[str, Any]":
-        """What the color pass binds: while the program holds the bounce, found for the nearness
+        """What the surfaces bind: while the program holds the bounce, found for the nearness
         `found_for`, a choice each frame of the bounce and that nearness, where it is `found`, or
         of the stand-ins that add no light; the stand-ins alone otherwise."""
         if self._nothing_bounced is None:

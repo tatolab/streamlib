@@ -196,7 +196,7 @@ def test_an_index_buffer_is_written_again_only_when_the_order_it_draws_in_change
     states.waiting.append(SceneState(str(scene)))
     editor.camera.value = a_camera_at((0.0, 0.5, -8.0), (0.0, 0.5, 0.0))
     each_frame(ctx)
-    rendered, in_the_editor = geometry(ctx, "index")
+    rendered, in_the_editor, *_ = geometry(ctx, "index")
     written = (rendered.writes, in_the_editor.writes)
     editor.camera.value = a_camera_at((0.3, 0.5, -8.0), (0.0, 0.5, 0.0))
     each_frame(ctx)
@@ -218,7 +218,7 @@ def test_an_index_buffer_whose_write_failed_after_landing_is_written_again(tmp_p
     states.waiting.append(SceneState(str(scene)))
     editor.camera.value = a_camera_at((0.0, 0.5, -8.0), (0.0, 0.5, 0.0))
     each_frame(ctx)
-    _, in_the_editor = geometry(ctx, "index")
+    _, in_the_editor, *_ = geometry(ctx, "index")
     as_first_drawn = drawn_in(bytes(in_the_editor.data))
     lands = in_the_editor.write
 

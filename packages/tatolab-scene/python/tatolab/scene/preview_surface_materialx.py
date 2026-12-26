@@ -423,7 +423,7 @@ def _transmission_as_coverage(source: str) -> str:
 
 def _occlusion_dims_the_dome(source: str, model: SurfaceModel) -> str:
     """`source`, a shader of `model`, with the share of the sky the surface sees, its own occlusion times the ambient
-    occlusion at its fragment by the color pass's `ambient_occlusion_reaching`, in place of
+    occlusion at its fragment by the surfaces' `ambient_occlusion_reaching`, in place of
     MaterialX's ambient occlusion map: `DOME_SCATTER_OCCLUSION` dims the dome's light the surface
     scatters by it, and `DOME_REFLECTION_OCCLUSION` the dome's light it reflects."""
     if source.count(_OCCLUSION_LINE) != 1 or source.count(model.occlusion_parameter) != 1:

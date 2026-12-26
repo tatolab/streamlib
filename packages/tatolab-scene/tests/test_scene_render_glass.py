@@ -25,7 +25,7 @@ from tatolab.scene.scene_render_glass import (
     copies_before,
 )
 from tatolab.scene.scene_render_materialx import BINDINGS
-from tatolab.scene.scene_render_preview_surfaces import preview_surface_fragment
+from tatolab.scene.scene_render_surface_shaders import preview_surface_fragment
 
 TINTED = (("diffuseColor", "rgb", True),)
 IOR = 1.5
@@ -136,7 +136,7 @@ def test_the_glass_fragment_compiles_tinted_by_the_surface_s_base_color(shape, t
     fragment = preview_surface_fragment(generated_preview_surface_shader(shape, True), BINDINGS, True)
 
     base_color = "diffuseColor_texture_rgb_cm_out" if shape else "usd_preview_surface_diffuseColor"
-    assert f"saturate(preview_surface_out.transparency), {base_color}, usd_preview_surface_ior);" in fragment
+    assert f"saturate(preview_surface_out.transparency), {base_color} * surface_tint, usd_preview_surface_ior);" in fragment
     slangc = shutil.which("slangc")
     if slangc is None:
         pytest.skip("slangc is not on PATH to compile the fragment with")

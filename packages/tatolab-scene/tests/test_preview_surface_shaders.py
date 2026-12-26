@@ -4,8 +4,8 @@
 """A Preview Surface's shader, as MaterialX writes it and Scene Render changes it: it compiles,
 reads each texture as varying from one fragment to the next, lays the light passing through clear
 glass into its coverage, dims the dome's light by the surface's occlusion and the ambient
-occlusion, and skips a light that sends nothing; and the color pass leaves to it, in the part of
-the color pass it belongs to, what the MaterialX passes draw."""
+occlusion, and skips a light that sends nothing; and the color pass draws every opaque surface
+black for it to be drawn over, and no see-through one."""
 
 from __future__ import annotations
 
@@ -16,14 +16,10 @@ from pathlib import Path
 
 import pytest
 
-from tatolab.scene.preview_surface_materialx import (
-    FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX,
-    FLAG_WHAT_IS_LAID_OVER,
-    LEFT_TO_MATERIALX_SLANG,
-    generated_preview_surface_shader,
-)
+from tatolab.scene.preview_surface_materialx import generated_preview_surface_shader
 from tatolab.scene.scene_render_materialx import BINDINGS
-from tatolab.scene.scene_render_preview_surfaces import preview_surface_fragment
+from tatolab.scene.scene_render_shaders import FLAG_WHAT_IS_LAID_OVER, SCENE_RENDER_COLOR_FRAGMENT_SLANG
+from tatolab.scene.scene_render_surface_shaders import preview_surface_fragment
 
 #: A surface reading four textures, its opacity one of them, laid over what is behind it.
 TEXTURED = (("diffuseColor", "rgb", True), ("normal", "rgb", False), ("opacity", "a", True), ("roughness", "g", False))
@@ -50,10 +46,7 @@ def test_the_fragment_compiles(shape, see_through, tmp_path: Path):
     compiled(preview_surface_fragment(generated_preview_surface_shader(shape, see_through), BINDINGS), tmp_path)
 
 
-def test_the_color_pass_fragment_with_its_hand_off_compiles(tmp_path: Path):
-    from tatolab.scene.scene_render_shaders import SCENE_RENDER_COLOR_FRAGMENT_SLANG
-
-    assert "bool left_to_materialx(VertexToFragment fragment)" in SCENE_RENDER_COLOR_FRAGMENT_SLANG
+def test_the_color_pass_fragment_compiles(tmp_path: Path):
     compiled(SCENE_RENDER_COLOR_FRAGMENT_SLANG, tmp_path)
 
 
@@ -96,7 +89,7 @@ def test_the_dome_s_scattered_light_is_dimmed_by_the_sky_the_surface_sees_and_no
         "the environment's light as a whole is not dimmed by the occlusion"
     )
     irradiance = function_named(preview_surface_fragment(generated_preview_surface_shader(TEXTURED, False), BINDINGS), "float3 mx_environment_irradiance(")
-    assert "dome_irradiance_reaching(environment_irradiance, N, min(sky_visible, scene_bounced_light.a))" in irradiance
+    assert "domes_scattered(environment_irradiance, N, min(sky_visible, scene_bounced_light.a))" in irradiance
 
 
 #: The reflected light of a Preview Surface's fragment, its own `mx_environment_radiance` lines
@@ -109,7 +102,9 @@ static WhiteCube environment_specular;
 float3 dome_reflection_reaching(WhiteCube dome, float3 direction, float level, float occlusion) {
     return dome.SampleLevel(direction, level).rgb * occlusion;
 }
-float3 dome_radiance() { return float3(1.0, 1.0, 1.0); }
+float3 domes_reflected(WhiteCube dome, float3 way, float level, float occlusion) {
+    return dome_reflection_reaching(dome, way, level, occlusion);
+}
 static float sky_visible;
 static float4 scene_reflection;
 THE_FUNCTIONS
@@ -200,117 +195,103 @@ def test_the_dome_s_reflected_light_is_dimmed_by_the_specular_occlusion_and_the_
 def test_a_light_that_sends_nothing_is_skipped_before_the_surface_is_lit_by_it():
     fragment = preview_surface_fragment(generated_preview_surface_shader((), False), BINDINGS)
 
-    called = fragment.index("scene_light(activeLightIndex,")
+    called = fragment.index("light_reaching(activeLightIndex,")
     skipped = fragment.index("if (all(lightShader.intensity <= 0.0)) continue;", called)
     lit = fragment.index("makeClosureData(CLOSURE_TYPE_REFLECTION", called)
     assert skipped < lit, "the skip comes before the light's BSDFs are evaluated"
 
 
-#: `left_to_materialx` evaluated on the CPU over records of five materials: 0 a translated opaque
-#: surface, 1 a translated see-through one, 2 an opaque one the color pass shades, 3 a see-through
-#: one the color pass shades, as a glTF file's glass, 4 one whose texture is opaque at the fragment;
-#: and of a camera card's mask, a card numbered 1 at its soft edge and one numbered 2 within it.
-HAND_OFF_HARNESS = """
-struct VertexToFragment { int card; int material; float copy; uint kind; float2 texture_coordinates; };
+#: `of_an_opaque_surface` evaluated on the CPU over records of three materials: 0 an opaque surface,
+#: 1 a see-through one, 2 one cut out by its opacity; and of a camera card's mask, a card numbered 1
+#: at its soft edge and one numbered 2 within it.
+PARTS_HARNESS = """
+struct VertexToFragment { int card; int material; uint kind; float2 texture_coordinates; };
 struct View { uint flags; };
 static View view;
 static bool dropped;
 static const uint TEXELS_PER_MATERIAL = 2u;
-static const int FRAGMENTS = 11;
+static const int FRAGMENTS = 8;
 static const uint GRID_KIND_BACKGROUND = 1u;
-static const float4 RECORDS[10] = {
-    float4(0.0, 0.0, 1.0, 0.0), float4(1.0, 1.0, 1.0, 0.0),
-    float4(0.0, 0.0, 1.0, 0.0), float4(0.3, 0.3, 0.3, 0.0),
+static const float4 RECORDS[6] = {
     float4(0.0, 0.0, 0.0, 0.0), float4(1.0, 1.0, 1.0, 0.0),
-    float4(0.0, 1.0, 0.0, 0.0), float4(0.4, 0.4, 0.4, 0.0),
-    float4(0.0, 1.0, 0.0, 0.0), float4(1.0, 1.0, 1.0, 1.0),
+    float4(0.0, 0.0, 0.0, 0.0), float4(0.3, 0.3, 0.3, 0.0),
+    float4(0.5, 0.0, 0.0, 0.0), float4(1.0, 1.0, 1.0, 1.0),
 };
 static const int records = 0;
 float4 texel_of(int data, uint index) { return RECORDS[index]; }
 uint material_record(int material) { return uint(material) * TEXELS_PER_MATERIAL; }
 uint input_texel(uint record, uint input) { return record + input; }
-float blended_opacity(VertexToFragment fragment) { return RECORDS[material_record(fragment.material) + 1u].x; }
 float2 card_st(float2 st) { return st; }
 float card_mask(uint slot, float2 st) { return slot == 1u ? 0.5 : 1.0; }
 float card_coverage(float mask) { return mask; }
-THE_HAND_OFF
+THE_PARTS
 RWStructuredBuffer<float4> results;
 [numthreads(1, 1, 1)]
 void evaluate(uint3 id : SV_DispatchThreadID) {
-    // card, material, copy, kind, for each flag setting.
-    int4 fragments[FRAGMENTS] = {
-        int4(0, 0, 0, 0), int4(0, 1, 0, 0), int4(0, 2, 0, 0), int4(1, -1, 0, 0), int4(0, 0, 1, 0),
-        int4(0, 3, 0, 0), int4(0, 3, 1, 0), int4(0, 1, 1, 0), int4(1, -1, 0, 1),
-        int4(2, -1, 0, 0), int4(0, 4, 0, 0),
+    // card, material and kind, for each part of the color pass.
+    int3 fragments[FRAGMENTS] = {
+        int3(0, 0, 0), int3(0, 1, 0), int3(0, 2, 0), int3(0, -1, 0),
+        int3(1, -1, 0), int3(2, -1, 0), int3(1, -1, 1), int3(0, -1, 2),
     };
-    uint settings[3] = { 0u, THE_THROUGH, THE_THROUGH | THE_LAID_OVER };
-    for (int setting = 0; setting < 3; setting++) {
+    uint settings[2] = { 0u, THE_LAID_OVER };
+    for (int setting = 0; setting < 2; setting++) {
         view.flags = settings[setting];
         for (int at = 0; at < FRAGMENTS; at++) {
             VertexToFragment fragment;
             fragment.card = fragments[at].x;
             fragment.material = fragments[at].y;
-            fragment.copy = float(fragments[at].z);
-            fragment.kind = uint(fragments[at].w);
+            fragment.kind = uint(fragments[at].z);
             fragment.texture_coordinates = float2(0.5, 0.5);
             dropped = false;
-            bool left = left_to_materialx(fragment);
-            results[setting * FRAGMENTS + at] = float4(dropped ? 1.0 : 0.0, left ? 1.0 : 0.0, 0.0, 0.0);
+            bool black = of_an_opaque_surface(fragment);
+            results[setting * FRAGMENTS + at] = float4(dropped ? 1.0 : 0.0, black ? 1.0 : 0.0, 0.0, 0.0);
         }
     }
 }
 """
 
-HAND_OFF_MAIN = """
+PARTS_MAIN = """
 #include <cstdio>
 int main() {
-    Vector<float, 4> written[33];
+    Vector<float, 4> written[16];
     GlobalParams_0 globals;
     globals.results_0.data = written;
-    globals.results_0.count = 33;
+    globals.results_0.count = 16;
     _evaluate(nullptr, nullptr, &globals);
-    for (int index = 0; index < 33; index++) std::printf("%g %g\\n", written[index].x, written[index].y);
+    for (int index = 0; index < 16; index++) std::printf("%g %g\\n", written[index].x, written[index].y);
     return 0;
 }
 """
 
 
-def test_the_color_pass_leaves_to_materialx_what_it_draws_in_the_part_it_belongs_to(tmp_path: Path):
+def test_the_color_pass_draws_opaque_surfaces_black_and_each_card_in_the_part_it_belongs_to(tmp_path: Path):
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
-        pytest.skip("slangc and a C++ compiler evaluate the hand-off on the CPU")
-    hand_off = LEFT_TO_MATERIALX_SLANG.replace("discard;", "{ dropped = true; return false; }")
-    source = (
-        HAND_OFF_HARNESS.replace("THE_HAND_OFF", hand_off)
-        .replace("THE_THROUGH", f"{FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX}u")
-        .replace("THE_LAID_OVER", f"{FLAG_WHAT_IS_LAID_OVER}u")
+        pytest.skip("slangc and a C++ compiler evaluate the parts on the CPU")
+    parts = f"static const uint FLAG_WHAT_IS_LAID_OVER = {FLAG_WHAT_IS_LAID_OVER}u;\n" + "".join(
+        function_named(SCENE_RENDER_COLOR_FRAGMENT_SLANG, f"bool {name}(")
+        for name in ("blends_over_what_is_behind", "of_an_opaque_surface")
     )
-    (tmp_path / "hand_off.slang").write_text(source)
+    source = PARTS_HARNESS.replace("THE_PARTS", parts.replace("discard;", "{ dropped = true; return false; }"))
+    (tmp_path / "parts.slang").write_text(source.replace("THE_LAID_OVER", f"{FLAG_WHAT_IS_LAID_OVER}u"))
     translated = subprocess.run(
-        [slangc, "hand_off.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "hand_off.cpp"],
+        [slangc, "parts.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "parts.cpp"],
         cwd=tmp_path,
         capture_output=True,
         text=True,
     )
     assert translated.returncode == 0, translated.stderr
-    cpp = tmp_path / "hand_off.cpp"
-    cpp.write_text(cpp.read_text() + HAND_OFF_MAIN)
-    built = subprocess.run([compiler, "-std=c++17", "-w", "-o", "hand_off", "hand_off.cpp"], cwd=tmp_path, capture_output=True, text=True)
+    cpp = tmp_path / "parts.cpp"
+    cpp.write_text(cpp.read_text() + PARTS_MAIN)
+    built = subprocess.run([compiler, "-std=c++17", "-w", "-o", "parts", "parts.cpp"], cwd=tmp_path, capture_output=True, text=True)
     assert built.returncode == 0, built.stderr[-4000:]
-    rows = subprocess.run([str(tmp_path / "hand_off")], capture_output=True, text=True, check=True).stdout.split("\n")
-    # (dropped, left to MaterialX) for: translated opaque, translated see-through, opaque shaded
-    # here, a camera card's soft edge, a copy bound to the translated opaque material, glass shaded
-    # here, a copy bound to that glass, a copy bound to the translated see-through material, a
-    # camera background, a camera card within its edge, a see-through material where it is opaque.
+    rows = subprocess.run([str(tmp_path / "parts")], capture_output=True, text=True, check=True).stdout.split("\n")
+    # (dropped, drawn black) for: an opaque surface, a see-through one, one cut out by its opacity, a
+    # mesh bound to no material, a camera card's soft edge, one within its edge, a camera background
+    # and a head occluder.
     got = [tuple(int(float(value)) for value in row.split()) for row in rows if row]
-    assert got[0:11] == [(0, 0)] * 11, "with the flag off the color pass draws everything"
-    assert got[11:22] == [(0, 1), (1, 0), (0, 0), (1, 0), (0, 0), (1, 0), (1, 0), (1, 0), (0, 0), (0, 0), (0, 0)], (
-        "its first part: the opaque translated surface black at its depth, the opaque surface, the "
-        "copy shaded here, the background, the card within its edge and the material where it is "
-        "opaque drawn, everything something shows through dropped"
+    assert got[:8] == [(0, 1), (1, 0), (0, 1), (0, 1), (1, 0), (0, 0), (0, 0), (0, 0)], (
+        "its first part: every opaque surface black at its depth, and all that hides what is behind it"
     )
-    assert got[22:33] == [(1, 0), (1, 0), (1, 0), (0, 0), (1, 0), (0, 0), (0, 0), (0, 0), (1, 0), (1, 0), (1, 0)], (
-        "its second part: the card's edge, the glass and the see-through copies, which the MaterialX "
-        "passes draw none of"
-    )
+    assert got[8:] == [(1, 0)] * 4 + [(0, 0)] + [(1, 0)] * 3, "its second part: the card's edge alone"
