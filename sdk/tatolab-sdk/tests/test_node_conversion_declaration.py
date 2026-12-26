@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass
 from typing import Annotated, Any, TypeVar
 
 import pytest
@@ -16,6 +18,8 @@ from tatolab.sdk import (
     InputPin,
     NodeDeclarationRefusal,
     OutputPin,
+    PinGroup,
+    Tensor,
     node,
 )
 from tatolab.sdk._node_declaration import (
@@ -142,8 +146,8 @@ def test_a_conversion_keeps_its_category_and_description_beside_it():
 
 
 @pytest.mark.parametrize("not_true", [False, 1, "yes"])
-def test_conversion_takes_only_true(not_true: object):
-    with pytest.raises(TypeError, match="takes `conversion` only as `True`"):
+def test_conversion_takes_only_true_or_pins(not_true: object):
+    with pytest.raises(TypeError, match="takes `conversion` as `True` or as"):
         node.meta(conversion=not_true)  # type: ignore[arg-type]
 
 
@@ -182,9 +186,9 @@ def test_a_conversion_whose_wired_input_states_no_one_pin_type_is_refused(
         node.meta(conversion=True)(node(function))
 
     assert str(refused.value) == (
-        f"`{function.__name__}` states `conversion=True`, and its input `{pin}` takes {typed}, "
+        f"`{function.__name__}` states a `conversion`, and its input `{pin}` takes {typed}, "
         f"and a conversion is judged by the one pin type each end states. To fix: type "
-        f"`{pin}` by exactly one pin type, or leave `conversion=True` out."
+        f"`{pin}` by exactly one pin type, or leave `conversion` out."
     )
     assert refused.value.finding_code == "conversion_end_states_no_one_pin_type"
     assert refused.value.pin == pin
@@ -266,3 +270,52 @@ def test_a_node_with_two_outputs_is_refused_naming_them():
         "only the output it converts to, or leave `conversion=True` out."
     )
     assert refused.value.pin == "right"
+
+
+@dataclass(frozen=True)
+class Driven:
+    picture: InputPin[Texture]
+    name: str = ""
+
+
+@node.meta(conversion={"detections": ["positions", "sizes"], "driven.picture": "positions"})
+@node(execution="reactive")
+def BoxesOfDetections(
+    *,
+    detections: InputPin[list[float]],
+    driven: PinGroup[Driven],
+    distance: Input[float] = Input(1.0),
+    positions: OutputPin[Tensor],
+    sizes: OutputPin[Tensor],
+) -> None:
+    return None
+
+
+def test_a_node_of_more_pins_states_each_pair_it_converts_between():
+    assert getattr(BoxesOfDetections, NODE_DECLARATION_CONVERSION_STAMP) == [
+        {"input": "detections", "output": "positions"},
+        {"input": "detections", "output": "sizes"},
+        {"input": "driven.picture", "output": "positions"},
+    ]
+
+
+@pytest.mark.parametrize(
+    "conversion, direction, pin",
+    [
+        ({"detection": "positions"}, "input", "detection"),
+        ({"detections": "position"}, "output", "position"),
+        ({"driven.pictures": "positions"}, "input", "driven.pictures"),
+        ({"positions": "positions"}, "input", "positions"),
+    ],
+)
+def test_a_pair_naming_a_pin_the_node_has_not_is_refused(
+    conversion: "dict[str, str]", direction: str, pin: str
+):
+    with pytest.raises(NodeDeclarationRefusal, match=f"it converts the {direction} `{re.escape(pin)}`"):
+        node.meta(conversion=conversion)(BoxesOfDetections)
+
+
+@pytest.mark.parametrize("not_pins", [{}, {"detections": []}, {"detections": 1}, {"": "positions"}, {"a": [""]}])
+def test_pins_no_names_are_refused(not_pins: object):
+    with pytest.raises(TypeError, match="or outputs it converts into"):
+        node.meta(conversion=not_pins)  # type: ignore[arg-type]

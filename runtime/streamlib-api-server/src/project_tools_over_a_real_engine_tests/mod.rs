@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 use streamlib::sdk::context::RuntimeContextFullAccess;
 use streamlib::sdk::descriptors::{
     FunctionNodeLanguage, NodeClassImportPath, NodeClassShortName, NodeDescriptor, NodeKind,
-    PinDeclaration, PinType, PortDescriptor,
+    PinDeclaration, PinGroupDescriptor, PinType, PortDescriptor,
 };
 use streamlib::sdk::error::Result;
 use streamlib::sdk::graph_snapshot::GraphSnapshot;

@@ -30,6 +30,7 @@ from tatolab.sdk import (
     NumberRange,
     NumberUnit,
     OutputPin,
+    PinMeaning,
     RuntimeContextLimitedAccess,
     StreamDelivery,
     Tensor,
@@ -175,6 +176,7 @@ def Instances(
         Annotated[
             Tensor,
             StreamDelivery("newest"),
+            PinMeaning("places in the scene"),
             Description("Where each copy is: a row of x, y and z for each, or one row for all"),
         ]
     ],
@@ -182,6 +184,7 @@ def Instances(
         Annotated[
             Tensor,
             StreamDelivery("newest"),
+            PinMeaning("sizes in the scene"),
             Description(
                 "Each copy's size: one number, or one along each axis, for each copy or for all"
             ),
@@ -191,6 +194,7 @@ def Instances(
         Annotated[
             Tensor,
             StreamDelivery("newest"),
+            PinMeaning("colors"),
             Description("What each copy's color is multiplied by: red, green and blue, for each copy or for all"),
             FormerlyNamed("colours"),
         ]
@@ -238,6 +242,7 @@ def Instances(
     material: Input[
         Annotated[
             MaterialState | None,
+            PinMeaning("a material"),
             Description("A Material node's `material` the copies are drawn with; with none, the shape's own"),
         ]
     ] = Input(None),

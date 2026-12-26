@@ -21,6 +21,7 @@ from tatolab.sdk import (
     InputPin,
     NumberRange,
     OutputPin,
+    PinMeaning,
     RuntimeContextLimitedAccess,
     StreamDelivery,
     Tensor,
@@ -119,13 +120,14 @@ def boxes_in_the_scene(
         "`class_name`, `confidence` and its box in pixels as `left`, `top`, `right` and "
         "`bottom`, and set `picture_width` and `picture_height` to the size of the picture they "
         "were found in, or wire them from a Texture info node. Link `positions`, `sizes`, "
-        "`colors` and `count` to the inputs of the same names on an Instances node whose shape is "
+        "`colors`, `labels` and `count` to the inputs of the same names on an Instances node whose shape is "
         "a cube one unit wide, centered on its origin.\n\n"
         "Each box stands `distance` in front of the camera and covers its detection as the camera "
         "sees it. Set `field_of_view` to the vertical field of view of the scene's camera, and "
         "wire where that camera stands into `camera` if it moved from the origin. The boxes stay "
         "square to the scene's axes, so they face a camera that looks along -Z."
     ),
+    conversion={"detections": ["positions", "sizes", "colors"]},
 )
 @node(execution="reactive")
 def DetectionsToBoxes(
@@ -171,13 +173,25 @@ def DetectionsToBoxes(
         ]
     ] = Input(0.1),
     positions: OutputPin[
-        Annotated[Tensor, Description("The middle of each box in the scene: a row of x, y and z for each")]
+        Annotated[
+            Tensor,
+            PinMeaning("places in the scene"),
+            Description("The middle of each box in the scene: a row of x, y and z for each"),
+        ]
     ],
     sizes: OutputPin[
-        Annotated[Tensor, Description("How wide, high and deep each box is: a row of three for each")]
+        Annotated[
+            Tensor,
+            PinMeaning("sizes in the scene"),
+            Description("How wide, high and deep each box is: a row of three for each"),
+        ]
     ],
     colors: OutputPin[
-        Annotated[Tensor, Description("Each box's red, green and blue, one color for each class")]
+        Annotated[
+            Tensor,
+            PinMeaning("colors"),
+            Description("Each box's red, green and blue, one color for each class"),
+        ]
     ],
     labels: OutputPin[
         Annotated[list[str], Description("Each box's class and how sure the detector is, such as car 0.97")]

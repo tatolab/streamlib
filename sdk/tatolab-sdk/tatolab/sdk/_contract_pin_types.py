@@ -393,7 +393,9 @@ type PinFlow = Literal["value", "stream", "trigger"]
 
 
 class PinAnnotations(TypedDict):
-    """What a pin states besides its type. None of it decides a link."""
+    """What a pin states besides its type. Of it, only its meaning decides a link, where
+    a node type states that it converts one meaning into another.
+    """
 
     range: NotRequired[PinNumberRange | None]
     """The lowest and highest number it holds."""
@@ -608,7 +610,9 @@ class PinDeclarationOnTheWire(TypedDict):
     """How its messages are read."""
 
     annotations: NotRequired[PinAnnotations]
-    """What it states besides its type, none of which decides a link."""
+    """What it states besides its type. Of it, only its meaning decides a link, where a
+    node type states that it converts one meaning into another.
+    """
 
     former_names: NotRequired[list[str]]
     """Names the port had before, each of which still finds it."""

@@ -17,7 +17,8 @@ pub struct PinDeclaration {
     pub pin_type: DeclaredPinType,
     /// How its messages are read.
     pub flow: PinFlow,
-    /// What it states besides its type, none of which decides a link.
+    /// What it states besides its type. Of it, only its meaning decides a link, where a node
+    /// type states that it converts one meaning into another.
     #[serde(default, skip_serializing_if = "PinAnnotations::is_empty")]
     pub annotations: PinAnnotations,
     /// Names the port had before, each of which still finds it.
@@ -118,7 +119,8 @@ pub enum PinFlow {
     Trigger,
 }
 
-/// What a pin states besides its type. None of it decides a link.
+/// What a pin states besides its type. Of it, only its meaning decides a link, where a node type
+/// states that it converts one meaning into another.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PinAnnotations {

@@ -374,7 +374,8 @@ pub struct NodeTypePortDescribed {
     /// Its pin type and flow; absent on a port whose type the code does not state exactly.
     #[serde(flatten)]
     pub pin: Option<NodeTypePortPin>,
-    /// What it states besides its type, none of which decides a link.
+    /// What it states besides its type. Of it, only its meaning decides a link, where a node type
+    /// states that it converts one meaning into another.
     #[serde(default, skip_serializing_if = "PinAnnotations::is_empty")]
     pub annotations: PinAnnotations,
 }
