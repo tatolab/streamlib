@@ -4,6 +4,8 @@
 //! An agent's edits for one request, on a project that runs: listed as one change, one value
 //! put back, the whole undone in one step, accepted, and left out of a duplicate.
 
+use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+
 use super::input_value_set_tests::{
     MIXER_NODE_UUID, a_project_whose_main_comp_holds_a_mixer, the_input_values_of,
 };
@@ -125,7 +127,7 @@ async fn the_project_is_duplicated_as_it_was_before_a_change_and_the_change_acce
     engine.a_comp_loaded_from_its_graph_document(&project, "main");
     let comp_asset = project.comp_asset_of("main").to_string();
     make_it_louder(&engine, &comp_asset).await;
-    let beside = tempfile::tempdir().expect("a folder beside the project");
+    let beside = a_temporary_directory_at_owner_only_mode().expect("a folder beside the project");
     let into = beside.path().join("before");
 
     let duplicate = engine

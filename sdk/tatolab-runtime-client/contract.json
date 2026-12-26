@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 9
+    "x-contract-revision": 10
   },
   "methods": [
     {
@@ -7059,6 +7059,466 @@
           ]
         }
       ]
+    },
+    {
+      "name": "list_pending_changes",
+      "summary": "Answer each change of a project that is neither accepted nor undone, as what its edits come to together.",
+      "description": "Answer each pending change of the project: every edit whose `author` named one `request`, held as one change until `accept_change` accepts it or `undo_change` undoes it. Each says the request's words, its transactions, the nodes and links it added or removed, each input value it changed with its value before, after and now, and everything else it did as history records it. What one of its edits did and a later one took back is left out. An undone edit is not part of it, and is again once redone.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OneProjectByItsDirectoryRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "list_pending_changes_result",
+        "schema": {
+          "$ref": "#/components/schemas/ListPendingChangesToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "stable",
+      "x-group": "graph",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "list_pending_changes_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "project_directory": "/home/ada/Tatolab/night-show"
+              }
+            }
+          ],
+          "result": {
+            "name": "list_pending_changes_result",
+            "value": {
+              "changes": [
+                {
+                  "change": "a1c9f3d7-2b6e-4f80-9d5a-7e3c1b8f4a62",
+                  "request_text": "Clamp the test pattern before it is composited",
+                  "author_kind": "agent",
+                  "author_name": "Assistant",
+                  "transactions": [
+                    "e2b7d4c1-5a8f-4e3b-9c6d-0f1a2b3c4d5e"
+                  ],
+                  "nodes_added": [
+                    {
+                      "comp": "9e4d2b7a-3c1f-4a8e-b5d6-7f8091a2b3c4",
+                      "node": "c4e81b20-7d5a-4c93-a6f2-8b1e0d9c7a54",
+                      "name": "clamp",
+                      "type": "nodes.clamp:Clamp"
+                    }
+                  ],
+                  "nodes_removed": [],
+                  "links_added": [
+                    {
+                      "comp": "9e4d2b7a-3c1f-4a8e-b5d6-7f8091a2b3c4",
+                      "source_node": "2a7c9e41-6b3d-4f58-8e1a-0c9d7b5f3e21",
+                      "source_port": "video_out",
+                      "target_node": "c4e81b20-7d5a-4c93-a6f2-8b1e0d9c7a54",
+                      "target_port": "video_in"
+                    }
+                  ],
+                  "links_removed": [],
+                  "values_changed": [
+                    {
+                      "comp": "9e4d2b7a-3c1f-4a8e-b5d6-7f8091a2b3c4",
+                      "node": "71f3a0d8-2e6c-4b95-9d47-a3c8e1f0b264",
+                      "input": "opacity",
+                      "old_value": null,
+                      "new_value": 0.8,
+                      "value_now": 0.8
+                    }
+                  ],
+                  "other_operations": []
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "accept_change",
+      "summary": "Accept a pending change of a project: its edits stay, and it is pending no more.",
+      "description": "Accept the pending change `change`: nothing it did is touched, and `list_pending_changes` answers it no more. It is recorded on the project's history as a transaction with no operations, `accepts_change` naming the request. Each edit can still be undone by its own author's `undo`. An edit made for the same request afterwards is pending anew. An agent leaves this to the person who asked.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/AcceptOrUndoChangeRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "accept_change_result",
+        "schema": {
+          "$ref": "#/components/schemas/ProjectTransactionOnTheWire"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "stable",
+      "x-group": "graph",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "accept_change_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "project_directory": "/home/ada/Tatolab/night-show",
+                "change": "a1c9f3d7-2b6e-4f80-9d5a-7e3c1b8f4a62",
+                "author": {
+                  "kind": "person",
+                  "name": "Ada"
+                }
+              }
+            }
+          ],
+          "result": {
+            "name": "accept_change_result",
+            "value": {
+              "format_version": 5,
+              "transaction": "0b7e3f1c-6d2a-4c95-8f4e-1a9d5c7b2e36",
+              "commit": "7c0e2b5d8f1a4c7e0b3d6f9a2c5e8b9d3b6e1f4a",
+              "parent_commit": "4f9c2e7a1b3d5f8e0a6c9b2d4e7f1a3c5b8d0e2f",
+              "author_kind": "person",
+              "author_name": "Ada",
+              "operations": [],
+              "inverse_operations": [],
+              "accepts_change": "a1c9f3d7-2b6e-4f80-9d5a-7e3c1b8f4a62",
+              "applied_at": "2026-12-26T19:41:07Z"
+            }
+          }
+        }
+      ],
+      "x-refusal-example": {
+        "refusal_code": "refused",
+        "action": "accept_change",
+        "runtime_words": "accept_change failed: the project holds no pending change `a1c9f3d7-2b6e-4f80-9d5a-7e3c1b8f4a62`: none was made, or it was accepted or undone"
+      }
+    },
+    {
+      "name": "undo_change",
+      "summary": "Undo every edit of a pending change of a project at once, as one new transaction.",
+      "description": "Undo the whole pending change `change` at once, whoever made its edits, as one transaction by `author`: the inverse of each edit, the latest first, applied to the running comps and to the project, whole or not at all. That author's `undo` brings the whole change back. Refused when an edit of it no longer comes undone: a node it added was removed since, or a file it wrote was edited since. Answers the transaction applied, with `takes_back` naming each it undid.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/AcceptOrUndoChangeRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "undo_change_result",
+        "schema": {
+          "$ref": "#/components/schemas/ProjectTransactionOnTheWire"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "stable",
+      "x-group": "graph",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "destroys",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "undo_change_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "project_directory": "/home/ada/Tatolab/night-show",
+                "change": "a1c9f3d7-2b6e-4f80-9d5a-7e3c1b8f4a62",
+                "author": {
+                  "kind": "person",
+                  "name": "Ada"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "put_back_change_values",
+      "summary": "Put single input values of a pending change back to what they were before it, as one transaction.",
+      "description": "Set each input value `values` names back to what it held before the pending change `change`, as one transaction by `author`; the rest of the change stays, and stays pending. `list_pending_changes` then answers the value's `value_now` as its `old_value`. Refused for a value the change did not change, and when every value named is back already.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/PutBackChangeValuesRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "put_back_change_values_result",
+        "schema": {
+          "$ref": "#/components/schemas/ProjectTransactionOnTheWire"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "stable",
+      "x-group": "graph",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "put_back_change_values_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "project_directory": "/home/ada/Tatolab/night-show",
+                "change": "a1c9f3d7-2b6e-4f80-9d5a-7e3c1b8f4a62",
+                "values": [
+                  {
+                    "comp": "9e4d2b7a-3c1f-4a8e-b5d6-7f8091a2b3c4",
+                    "node": "71f3a0d8-2e6c-4b95-9d47-a3c8e1f0b264",
+                    "input": "opacity"
+                  }
+                ],
+                "author": {
+                  "kind": "person",
+                  "name": "Ada"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "duplicate_project_before_change",
+      "summary": "Duplicate a project as it was before a pending change, to run it beside the project for a before and an after.",
+      "description": "Duplicate the project into `into`, as `duplicate_project` does, with the pending change `change` undone in the duplicate and named `<name> before`. The project itself is left as it is. `open_project` runs the duplicate, and `open_viewer` on both shows the picture before and after the change side by side; `close_project` and `delete_project` take it away again. Edits made outside the change are in both. Refused, nothing left at `into`, where the change cannot be undone.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/DuplicateProjectBeforeChangeRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "duplicate_project_before_change_result",
+        "schema": {
+          "$ref": "#/components/schemas/DuplicateProjectToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "stable",
+      "x-group": "project",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "duplicate_project_before_change_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "project_directory": "/home/ada/Tatolab/night-show",
+                "change": "a1c9f3d7-2b6e-4f80-9d5a-7e3c1b8f4a62",
+                "into": "/home/ada/Tatolab/night-show-before"
+              }
+            }
+          ]
+        }
+      ]
     }
   ],
   "x-notifications": [
@@ -12603,7 +13063,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -13586,13 +14046,26 @@
             "description": "`person` or `agent`."
           },
           "name": {
-            "type": "string",
-            "description": "The author's name as history shows it."
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The author's name as history shows it. Omit it for the name the client gave itself."
+          },
+          "request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectTransactionRequestArgument"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the person asked for, when the change is one of several made for it. Every change naming the same `id` is held as one pending change, whichever operation made it: `list_pending_changes` answers what they come to, and a person accepts it, undoes it in one step, or puts single values back."
           }
         },
         "required": [
-          "kind",
-          "name"
+          "kind"
         ],
         "description": "A change's author as a caller names it."
       },
@@ -13610,6 +14083,25 @@
           }
         ],
         "description": "Who a change is by, as a caller names it."
+      },
+      "ProjectTransactionRequestArgument": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "An id the caller mints once per request, such as a UUID, and sends with every change it makes for it."
+          },
+          "text": {
+            "type": "string",
+            "description": "The request, in the person's own words."
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "description": "The request a change is made for, as a caller names it."
       },
       "GraphTransactionToolResult": {
         "type": "object",
@@ -13980,7 +14472,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -14043,7 +14535,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -14468,7 +14960,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -14527,7 +15019,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -14603,7 +15095,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -14666,7 +15158,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -14731,7 +15223,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -14812,7 +15304,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -14893,7 +15385,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -14959,7 +15451,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -15019,7 +15511,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -15087,7 +15579,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -15170,7 +15662,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -15218,7 +15710,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -15277,7 +15769,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -15769,7 +16261,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -15858,7 +16350,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -15897,7 +16389,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -15936,7 +16428,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -16097,7 +16589,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           }
         },
         "required": [
@@ -16757,6 +17249,24 @@
         ],
         "description": "One entry of a project's change feed, tagged by its `status`."
       },
+      "ProjectTransactionRequestOnTheWire": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id the author minted for the request, which names the change its edits make."
+          },
+          "text": {
+            "type": "string",
+            "description": "The request, in the person's own words."
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "description": "What a person asked an author for, as each transaction made for it names it."
+      },
       "ProjectTransactionOnTheWire": {
         "type": "object",
         "properties": {
@@ -16789,10 +17299,21 @@
             "type": "string",
             "description": "The author's name as history shows it."
           },
+          "request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectTransactionRequestOnTheWire"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The request its author made it for, when it named one: every transaction naming one `id`\nis held as one pending change."
+          },
           "operations": {
             "type": "array",
             "items": true,
-            "description": "What it changed, in order, each tagged by its `operation`."
+            "description": "What it changed, in order, each tagged by its `operation`; empty for an acceptance."
           },
           "inverse_operations": {
             "type": "array",
@@ -16813,6 +17334,20 @@
             ],
             "description": "The transaction this one redoes, when it is a redo."
           },
+          "takes_back": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Each transaction this one undoes at once, oldest first, when it undoes a whole change."
+          },
+          "accepts_change": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The id of the request whose change this one accepts, when it is an acceptance."
+          },
           "idempotency_key": {
             "type": [
               "string",
@@ -16830,7 +17365,7 @@
               "string",
               "null"
             ],
-            "description": "Where an edit or a redo stands with its author's undo and redo now: `applied`,\n`undone_redoable` or `undone_not_redoable`, the same for an edit and every redo of it;\nabsent for an undo."
+            "description": "Where an edit or a redo stands with its author's undo and redo now: `applied`,\n`undone_redoable` or `undone_not_redoable`, the same for an edit and every redo of it;\nabsent for an undo and an acceptance."
           },
           "applied_at": {
             "type": "string",
@@ -17077,7 +17612,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -17189,7 +17724,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -17227,7 +17762,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -17269,7 +17804,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -17311,7 +17846,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -17353,7 +17888,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -17391,7 +17926,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -17432,7 +17967,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -17477,7 +18012,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -17579,7 +18114,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -17733,7 +18268,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -17781,7 +18316,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -17936,7 +18471,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -18020,7 +18555,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -18290,7 +18825,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -19933,7 +20468,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -20422,7 +20957,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           }
         },
         "required": [
@@ -21028,7 +21563,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
           },
           "idempotency_key": {
             "type": [
@@ -21075,6 +21610,368 @@
           "project_directory"
         ],
         "description": "The params of `undo` and `redo`."
+      },
+      "ListPendingChangesToolResult": {
+        "type": "object",
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingChangeOnTheWire"
+            },
+            "description": "Each pending change, by its first edit, oldest first."
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "description": "The changes of a project neither accepted nor undone, as `list_pending_changes` answers them."
+      },
+      "PendingChangeOnTheWire": {
+        "type": "object",
+        "properties": {
+          "change": {
+            "type": "string",
+            "description": "The id of the request, which names the change to `accept_change`, `undo_change`,\n`put_back_change_values` and `duplicate_project_before_change`."
+          },
+          "request_text": {
+            "type": "string",
+            "description": "The request, in the words its first edit carried."
+          },
+          "author_kind": {
+            "type": "string",
+            "description": "`person`, `agent` or `runtime`: who made its first edit."
+          },
+          "author_name": {
+            "type": "string",
+            "description": "The name of who made its first edit, as history shows it."
+          },
+          "transactions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The UUID of each transaction it holds, oldest first."
+          },
+          "nodes_added": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingChangeNodeOnTheWire"
+            },
+            "description": "Each node it added."
+          },
+          "nodes_removed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingChangeNodeOnTheWire"
+            },
+            "description": "Each node it removed."
+          },
+          "links_added": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingChangeLinkOnTheWire"
+            },
+            "description": "Each link it made, the links its new nodes came with among them."
+          },
+          "links_removed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingChangeLinkOnTheWire"
+            },
+            "description": "Each link it took out, the links of the nodes it removed among them."
+          },
+          "values_changed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingChangeValueOnTheWire"
+            },
+            "description": "Each input value it changed on a node that was there before it and still is."
+          },
+          "other_operations": {
+            "type": "array",
+            "items": true,
+            "description": "Everything else it did, in order, as history records it, each tagged by its `operation`:\na renamed node, a canvas note, an imported asset, a written file."
+          }
+        },
+        "required": [
+          "change",
+          "request_text",
+          "author_kind",
+          "author_name",
+          "transactions",
+          "nodes_added",
+          "nodes_removed",
+          "links_added",
+          "links_removed",
+          "values_changed",
+          "other_operations"
+        ],
+        "description": "Every edit made for one request, as one change: what it comes to, with an edit a later one\nof the same change took back left out."
+      },
+      "PendingChangeNodeOnTheWire": {
+        "type": "object",
+        "properties": {
+          "comp": {
+            "type": "string",
+            "description": "The UUID of the comp asset whose graph the node is in."
+          },
+          "node": {
+            "type": "string",
+            "description": "The node's UUID."
+          },
+          "name": {
+            "type": "string",
+            "description": "The node's name."
+          },
+          "type": {
+            "type": "string",
+            "description": "The import path of the node's type."
+          }
+        },
+        "required": [
+          "comp",
+          "node",
+          "name",
+          "type"
+        ],
+        "description": "One node a pending change added or removed."
+      },
+      "PendingChangeLinkOnTheWire": {
+        "type": "object",
+        "properties": {
+          "comp": {
+            "type": "string",
+            "description": "The UUID of the comp asset whose graph the link is in."
+          },
+          "source_node": {
+            "type": "string",
+            "description": "The UUID of the node it carries from."
+          },
+          "source_port": {
+            "type": "string",
+            "description": "The output port it carries from."
+          },
+          "source_member": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The member of that output it carries alone, when it carries one."
+          },
+          "target_node": {
+            "type": "string",
+            "description": "The UUID of the node it carries into."
+          },
+          "target_port": {
+            "type": "string",
+            "description": "The input port it carries into."
+          },
+          "target_member": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The member of that input it carries alone, when it carries one."
+          }
+        },
+        "required": [
+          "comp",
+          "source_node",
+          "source_port",
+          "target_node",
+          "target_port"
+        ],
+        "description": "One link a pending change made or took out."
+      },
+      "PendingChangeValueOnTheWire": {
+        "type": "object",
+        "properties": {
+          "comp": {
+            "type": "string",
+            "description": "The UUID of the comp asset whose graph the node is in."
+          },
+          "node": {
+            "type": "string",
+            "description": "The node's UUID."
+          },
+          "input": {
+            "type": "string",
+            "description": "The input the value is on."
+          },
+          "member": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The member of a bundle input the value is of; absent for the whole input."
+          },
+          "old_value": {
+            "description": "The value before the change; `null` where the input held none and read its default."
+          },
+          "new_value": {
+            "description": "The value the change left; `null` where it took the value off."
+          },
+          "value_now": {
+            "description": "The value the input holds now: `old_value` once it is put back, another when a later\nedit set it."
+          }
+        },
+        "required": [
+          "comp",
+          "node",
+          "input"
+        ],
+        "description": "One input value a pending change changed."
+      },
+      "AcceptOrUndoChangeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_directory": {
+            "type": "string",
+            "description": "The project, by absolute path: a folder holding `tatolab-project.json` and its comp assets' graph documents."
+          },
+          "change": {
+            "type": "string",
+            "description": "The pending change, by the id of its request, as `list_pending_changes` answers it."
+          },
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectTransactionAuthorArgument"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
+          },
+          "idempotency_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A key the caller mints once per user gesture, such as a slider drag committed on release. Sent again under a key the project's history holds, the action applies nothing and answers the transaction the key first applied. Omit it to apply the action each time it is sent. A `live` edit is never recorded, so its key is not kept."
+          }
+        },
+        "required": [
+          "project_directory",
+          "change"
+        ],
+        "description": "The params of `accept_change` and `undo_change`."
+      },
+      "PutBackChangeValuesRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_directory": {
+            "type": "string",
+            "description": "The project, by absolute path: a folder holding `tatolab-project.json` and its comp assets' graph documents."
+          },
+          "change": {
+            "type": "string",
+            "description": "The pending change, by the id of its request, as `list_pending_changes` answers it."
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChangeValueArgument"
+            },
+            "description": "The values to put back, each as `list_pending_changes` names it under the change's `values_changed`."
+          },
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectTransactionAuthorArgument"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
+          },
+          "idempotency_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A key the caller mints once per user gesture, such as a slider drag committed on release. Sent again under a key the project's history holds, the action applies nothing and answers the transaction the key first applied. Omit it to apply the action each time it is sent. A `live` edit is never recorded, so its key is not kept."
+          }
+        },
+        "required": [
+          "project_directory",
+          "change",
+          "values"
+        ],
+        "description": "`put_back_change_values`' params."
+      },
+      "ChangeValueArgument": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "comp": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The UUID of the comp asset whose graph the node is in."
+          },
+          "node": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The node's UUID."
+          },
+          "input": {
+            "type": "string",
+            "description": "The input the value is on."
+          },
+          "member": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The member of a bundle input the value is of, where the change names one."
+          }
+        },
+        "required": [
+          "comp",
+          "node",
+          "input"
+        ],
+        "description": "One value of a pending change."
+      },
+      "DuplicateProjectBeforeChangeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_directory": {
+            "type": "string",
+            "description": "The project, by absolute path: a folder holding `tatolab-project.json` and its comp assets' graph documents."
+          },
+          "change": {
+            "type": "string",
+            "description": "The pending change, by the id of its request, as `list_pending_changes` answers it."
+          },
+          "into": {
+            "type": "string",
+            "description": "Where the duplicate goes, by absolute path: a folder that does not exist yet, outside the project."
+          },
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectTransactionAuthorArgument"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
+          }
+        },
+        "required": [
+          "project_directory",
+          "change",
+          "into"
+        ],
+        "description": "`duplicate_project_before_change`'s params."
       },
       "ProjectChangedNotificationParams": {
         "type": "object",
