@@ -660,6 +660,9 @@ pub struct BoundGeometry {
     /// The triangles of each part of each mesh, `None` for one with no faces.
     triangles: HashMap<(String, String), Vec<Option<MeshTriangles>>>,
     meshes: HashMap<String, (Option<DrawnBlendShapes>, Option<DrawnSkin>)>,
+    /// How many deformation texels each mesh inside an instance a drawing left out takes, by its
+    /// path, so one with no room for them reads no blend shapes or skin again to leave it out.
+    deformation_texels_of_each_left_out: HashMap<String, usize>,
 }
 
 /// A mesh's triangles as `DrawnMesh` holds them, with what else of the mesh's own attributes a
@@ -694,6 +697,7 @@ pub(crate) fn drawing_of_the_stage(
         bound.parts.clear();
         bound.triangles.clear();
         bound.meshes.clear();
+        bound.deformation_texels_of_each_left_out.clear();
     }
     let mut paths = Vec::new();
     stage

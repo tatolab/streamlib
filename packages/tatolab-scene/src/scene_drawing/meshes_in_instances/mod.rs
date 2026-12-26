@@ -67,7 +67,8 @@ fn triangles_of_the_faces(prim: &usd::Prim) -> usize {
 
 /// Draw each of `meshes`, the meshes inside `stage`'s instances with the prim each stands for,
 /// into `drawing`, up to `most_triangles` in all and what the deformations texture holds, and
-/// count those left out there. One left out leaves no material or texture of its own behind.
+/// count those left out there. One left out, or with no faces, leaves no material, texture, blend
+/// shape or skin of its own behind.
 pub(super) fn draw_the_meshes_in_instances(
     stage: &usd::Stage,
     meshes: Vec<(usd::Prim, String)>,
@@ -95,28 +96,28 @@ pub(super) fn draw_the_meshes_in_instances(
         MOST_DEFORMATION_TEXELS.saturating_sub(deformation_texel_count(drawing));
     let mut drawn: Vec<(usize, DrawnMesh)> = Vec::new();
     for (triangles, place, prim) in fewest_first {
-        if triangles <= room {
+        let path = prim.path().to_string();
+        let has_room_for_its_deformations = bound
+            .deformation_texels_of_each_left_out
+            .get(&path)
+            .is_none_or(|texels| *texels <= deformation_room);
+        if triangles <= room && has_room_for_its_deformations {
             let materials_before = drawing.materials.len();
             let textures_before = drawing.textures.len();
             let parts =
                 drawn_parts_with_their_materials(stage, &prim, drawing, materials, decoded, bound)?;
-            let Some(first) = parts.first() else {
-                continue;
-            };
+            // The parts of a mesh share its deformations.
+            let deformations = parts.first().map_or(0, deformation_texels_of);
             // A see-through mesh drawn from both sides is laid out twice.
             let laid_out: usize = parts
                 .iter()
                 .map(|part| triangles_laid_out(drawing, part))
                 .sum();
-            // The parts of a mesh share its deformations.
-            let deformations = deformation_texels_of(first);
-            if laid_out <= room && deformations <= deformation_room {
+            if !parts.is_empty() && laid_out <= room && deformations <= deformation_room {
                 room -= laid_out;
                 deformation_room -= deformations;
                 if let Some(instance) = instance_placing(stage, prim.path())? {
-                    drawing
-                        .instance_of_mesh
-                        .insert(first.path.clone(), instance);
+                    drawing.instance_of_mesh.insert(path, instance);
                 }
                 drawn.extend(parts.into_iter().map(|part| (place, part)));
                 continue;
@@ -124,6 +125,13 @@ pub(super) fn draw_the_meshes_in_instances(
             drawing.materials.truncate(materials_before);
             drawing.textures.truncate(textures_before);
             materials.forget_those_past(materials_before, textures_before);
+            bound.meshes.remove(&path);
+            if parts.is_empty() {
+                continue;
+            }
+            bound
+                .deformation_texels_of_each_left_out
+                .insert(path, deformations);
         }
         drawing.left_out_of_instances.meshes += 1;
         drawing.left_out_of_instances.triangles += triangles;

@@ -98,6 +98,10 @@ fn drawn_with_room_for(most_triangles: usize) -> SceneDrawing {
 
 /// What is drawn of `layer` with room for `most_triangles`.
 fn drawn_of(layer: &str, most_triangles: usize) -> SceneDrawing {
+    drawn_keeping(layer, most_triangles, &mut BoundGeometry::default())
+}
+
+fn drawn_keeping(layer: &str, most_triangles: usize, bound: &mut BoundGeometry) -> SceneDrawing {
     let folder = tempfile::tempdir().unwrap();
     let scene = folder.path().join("cups.usda");
     std::fs::write(&scene, layer).unwrap();
@@ -105,7 +109,7 @@ fn drawn_of(layer: &str, most_triangles: usize) -> SceneDrawing {
     drawing_of_the_stage(
         &stage,
         &mut DecodedTextures::default(),
-        &mut BoundGeometry::default(),
+        bound,
         1,
         most_triangles,
     )
@@ -190,9 +194,9 @@ fn with_too_little_room_the_smallest_are_drawn_and_the_rest_counted() {
 
 /// The table and both saucers leave three triangles: enough for a cup of two, and not for one of
 /// glass, whose faces turned away are drawn too. Fail-without-fix: the glaze no mesh is drawn
-/// with is kept.
+/// with is kept, or the shapes and skin of a cup left out.
 #[test]
-fn a_mesh_left_out_once_its_material_is_read_leaves_no_material_behind() {
+fn a_mesh_left_out_once_it_is_read_leaves_nothing_of_its_own_behind() {
     let of_glass = TWO_CUPS
         .replace(
             "rel material:binding",
@@ -203,9 +207,15 @@ fn a_mesh_left_out_once_its_material_is_read_leaves_no_material_behind() {
             "float inputs:opacity = 0.5\n                color3f inputs:diffuseColor",
         );
 
-    let drawing = drawn_of(&of_glass, 7);
+    let mut bound = BoundGeometry::default();
+    let drawing = drawn_keeping(&of_glass, 7, &mut bound);
 
     assert_eq!(drawing.left_out_of_instances.meshes, 2);
     assert!(drawing.materials.is_empty(), "{:?}", drawing.materials);
+    let mut kept: Vec<&str> = bound.meshes.keys().map(String::as_str).collect();
+    kept.sort_unstable();
+    let mut drawn = paths(&drawing);
+    drawn.sort_unstable();
+    assert_eq!(kept, drawn);
     assert_eq!(drawn_of(&of_glass, 100).materials.len(), 1);
 }

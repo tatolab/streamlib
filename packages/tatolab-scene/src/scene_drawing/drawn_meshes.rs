@@ -140,7 +140,7 @@ pub fn drawn_mesh(
         ),
         || mesh_triangles(prim, parts, texture_coordinates_primvar),
     )?;
-    let Some(triangles) = triangles.into_iter().nth(part).flatten() else {
+    let Some(triangles) = triangles.get(part).cloned().flatten() else {
         return Ok(None);
     };
     let mut mesh = DrawnMesh {
@@ -163,7 +163,8 @@ pub fn drawn_mesh(
             blend_shapes::bound_blend_shapes(stage, prim, triangles.point_count)?,
             skinning::bound_skin(prim, triangles.point_count)?,
         ))
-    })?;
+    })?
+    .clone();
     if let Some(mut shapes) = blend_shapes {
         blend_shapes::weigh_blend_shapes(stage, prim, &mut shapes)?;
         mesh.blend_shapes = Some(shapes);
@@ -176,14 +177,14 @@ pub fn drawn_mesh(
 }
 
 /// What `held` holds under `key`, or what `read` reads, held under it from then on.
-fn held_or_read<K: Eq + Hash, V: Clone>(
+fn held_or_read<K: Eq + Hash, V>(
     held: &mut HashMap<K, V>,
     key: K,
     read: impl FnOnce() -> Result<V, SceneRefusal>,
-) -> Result<V, SceneRefusal> {
+) -> Result<&V, SceneRefusal> {
     Ok(match held.entry(key) {
-        Entry::Occupied(entry) => entry.get().clone(),
-        Entry::Vacant(entry) => entry.insert(read()?).clone(),
+        Entry::Occupied(entry) => entry.into_mut(),
+        Entry::Vacant(entry) => entry.insert(read()?),
     })
 }
 

@@ -27,33 +27,44 @@ pub struct Deformations {
 static DEFORMATIONS_LAID_OUT: AtomicU64 = AtomicU64::new(0);
 
 impl Deformations {
-    /// `texels`, laid out from `drawing`'s geometry, as a deformations texture: `earlier` when it
-    /// holds them.
+    /// `texels`, laid out from `drawing`'s geometry, as a deformations texture: `earlier`, or its
+    /// number where `drawing`'s meshes or their geometry generation are others, when it holds
+    /// them, so the next drawing of the same is not laid out to compare again.
     pub(super) fn of_or_kept(
         texels: &[Texel],
         drawing: &SceneDrawing,
         earlier: Option<Arc<Self>>,
     ) -> Arc<Self> {
         let texture = FloatTexture::of(texels);
-        match earlier {
-            Some(earlier) if earlier.texture == texture => earlier,
-            _ => Arc::new(Self {
-                texture,
-                generation: DEFORMATIONS_LAID_OUT.fetch_add(1, Ordering::Relaxed),
-                geometry_generation: drawing.geometry_generation,
-                meshes: deformed_meshes(drawing)
-                    .map(|mesh| mesh.path.clone())
-                    .collect(),
-            }),
+        let held_earlier = earlier.filter(|earlier| earlier.texture == texture);
+        if let Some(earlier) = &held_earlier
+            && earlier.names_the_geometry_of(drawing)
+        {
+            return Arc::clone(earlier);
         }
+        Arc::new(Self {
+            texture,
+            generation: held_earlier.map_or_else(
+                || DEFORMATIONS_LAID_OUT.fetch_add(1, Ordering::Relaxed),
+                |earlier| earlier.generation,
+            ),
+            geometry_generation: drawing.geometry_generation,
+            meshes: deformed_meshes(drawing)
+                .map(|mesh| mesh.path.clone())
+                .collect(),
+        })
     }
 
     /// Whether this holds what `drawing` would lay out: the same meshes of the same geometry
     /// generation. Which meshes inside instances a drawing has room for can change without the
     /// geometry changing.
     pub(super) fn is_laid_out_from(&self, drawing: &SceneDrawing) -> bool {
-        drawing.geometry_generation.is_some()
-            && self.geometry_generation == drawing.geometry_generation
+        drawing.geometry_generation.is_some() && self.names_the_geometry_of(drawing)
+    }
+
+    /// Whether this names `drawing`'s geometry generation and deformed meshes.
+    fn names_the_geometry_of(&self, drawing: &SceneDrawing) -> bool {
+        self.geometry_generation == drawing.geometry_generation
             && self
                 .meshes
                 .iter()
