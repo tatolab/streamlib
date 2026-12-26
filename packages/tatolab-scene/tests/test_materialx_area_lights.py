@@ -1,0 +1,171 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""A rect or disk light reaches a MaterialX material as it reaches the color pass: what
+`area_lights_reaching` adds to its environment is, for a surface that scatters and reflects alike,
+what the color pass's own loop over `area_light_reflected` lights it with. Both are compiled by
+slangc for the CPU and evaluated over records written here, with a constant for the fitted
+table's matrix, for a rect light's image and for the shadow."""
+
+from __future__ import annotations
+
+import math
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tatolab.scene.materialx_shaders import AREA_LIGHTS_REACHING_SLANG
+from tatolab.scene.scene_render_area_lights import AREA_LIGHT_SLANG
+
+NO_CONE = -2.0
+
+
+def a_light(kind: float, center, facing, across, up, cone: float = NO_CONE, image: bool = False) -> "list[tuple[float, ...]]":
+    """A rect (2) or disk (3) light's record as the drawing's textures lay it out."""
+    return [
+        (kind, 10.0, cone, 0.5),
+        (1.0, 0.5, 0.25, 0.0),
+        (*center, 0.3),
+        (*facing, 1.0),
+        (*across, 0.0),
+        (*up, 0.0),
+        (0.0, 0.0, 1.0 if image else 0.0, 0.0),
+    ]
+
+
+# Each face's half sides cross to its +Z, which it shines away from.
+DOWN = (0.0, -1.0, 0.0)
+OVERHEAD = a_light(2.0, (0.2, 2.0, 0.1), DOWN, (0.5, 0.0, 0.0), (0.0, 0.0, -0.25))
+WITH_AN_IMAGE = a_light(2.0, (0.2, 1.0, 0.1), DOWN, (0.5, 0.0, 0.0), (0.0, 0.0, -0.25), image=True)
+DISK = a_light(3.0, (-0.5, 1.0, 0.0), DOWN, (0.4, 0.0, 0.0), (0.0, 0.0, -0.4))
+# A wall light half under the floor's horizon.
+RISING = a_light(2.0, (0.0, 0.1, -2.0), (0.0, 0.0, 1.0), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+IN_A_CONE = a_light(2.0, (0.6, 1.0, 0.0), DOWN, (0.1, 0.0, 0.0), (0.0, 0.0, -0.1), cone=math.cos(math.radians(40.0)))
+UNDER_THE_FLOOR = a_light(2.0, (0.0, -1.0, 0.0), (0.0, 1.0, 0.0), (0.5, 0.0, 0.0), (0.0, 0.0, 0.5))
+FACING_AWAY = a_light(2.0, (0.0, 1.0, 0.0), (0.0, 1.0, 0.0), (0.5, 0.0, 0.0), (0.0, 0.0, 0.5))
+# Wholly under the flat floor's horizon, and over that of the normal a normal map bends towards it.
+UNDER_THE_FLAT_HORIZON = a_light(2.0, (2.0, -0.1, 0.0), (-1.0, 0.0, 0.0), (0.0, 0.0, 0.5), (0.0, 0.05, 0.0))
+A_SPHERE = [(1.0, 10.0, NO_CONE, 0.1), (1.0, 1.0, 1.0, 0.0), (0.0, 1.0, 0.0, 0.0), (*DOWN, 1.0), *[(0.0,) * 4] * 3]
+
+SCENES = {
+    "overhead": [OVERHEAD],
+    "with an image": [WITH_AN_IMAGE],
+    "disk": [DISK],
+    "rising over the horizon": [RISING],
+    "under the flat surface's horizon alone": [UNDER_THE_FLAT_HORIZON],
+    "in a cone's soft edge": [IN_A_CONE],
+    "under the floor or facing away, beside a sphere": [UNDER_THE_FLOOR, A_SPHERE, FACING_AWAY],
+    "more than are kept between closures": [A_SPHERE, *[OVERHEAD, DISK, RISING] * 4],
+}
+DARK = ("under the floor or facing away, beside a sphere",)
+
+HARNESS = """
+static const float PI = 3.14159265358979;
+static const uint TEXELS_PER_LIGHT = 7u;
+struct View { uint light_count; uint first_light_texel; };
+static View view;
+static int records;
+static const float4 RECORDS[] = { THE_RECORDS };
+float4 texel_of(int data, uint index) { return RECORDS[index]; }
+struct Constant {
+    float4 texel;
+    float4 SampleLevel(float2 at, float level) { return texel; }
+};
+static Constant area_light_table;
+static Constant environment_dfg;
+float3 light_image_color(float3 c, float3 a, float3 u, uint image, bool srgb) { return float3(0.5, 0.25, 0.125); }
+float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_light, float3 light_position) { return 0.5; }
+THE_AREA_LIGHTS
+THE_REACHING
+RWStructuredBuffer<float4> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    view.light_count = THE_LIGHT_COUNTu;
+    view.first_light_texel = 0u;
+    records = 0;
+    area_light_table.texel = float4(1.3, 0.2, -0.15, 0.9);
+    environment_dfg.texel = float4(0.7, 0.1, 0.0, 0.0);
+    float3 p = float3(0.0, 0.0, 0.0);
+    float3 surface_normal = float3(0.0, 1.0, 0.0);
+    float3 n = normalize(float3(0.1, 1.0, 0.05));
+    float3 eye = float3(0.0, 1.0, 3.0);
+    float3 v = normalize(eye - p);
+    float3 diffuse = float3(0.4, 0.5, 0.6);
+    float3 f0 = float3(0.04, 0.04, 0.04);
+    area_lights_reach(p, surface_normal);
+    float3 compensation = 1.0 + f0 * (1.0 / 0.8 - 1.0);
+    results[0] = float4(diffuse * area_lights_reaching(n, n, -1.0)
+                        + area_lights_reaching(n, v, 0.4) * (f0 * 0.7 + 0.1) * compensation, 0.0);
+    float3 color = float3(0.0, 0.0, 0.0);
+    for (uint light = 0u; light < view.light_count; light++) {
+        uint at = light * TEXELS_PER_LIGHT;
+        float4 kind = texel_of(records, at);
+        if (kind.x < 1.5) continue;
+        if (face_cannot_land(at, kind.x > 2.5, p, n)) continue;
+        float4 position_and_softness = texel_of(records, at + 2);
+        float3 l = normalize(position_and_softness.xyz - p);
+        float3 radiance = texel_of(records, at + 1).rgb * kind.y * 0.5;
+        if (kind.z > -1.5) {
+            float fade = max((1.0 - kind.z) * position_and_softness.w, 1e-4);
+            radiance *= smoothstep(kind.z, kind.z + fade, dot(-l, texel_of(records, at + 3).xyz));
+        }
+        color += area_light_reflected(at, kind.x > 2.5, p, n, v, radiance, diffuse, f0, 0.4);
+    }
+    results[1] = float4(color, 0.0);
+}
+"""
+
+CPP_MAIN = """
+#include <cstdio>
+int main() {
+    Vector<float, 4> written[2];
+    GlobalParams_0 globals;
+    globals.results_0.data = written;
+    globals.results_0.count = 2;
+    _evaluate(nullptr, nullptr, &globals);
+    for (int at = 0; at < 2; at++) std::printf("%.9g %.9g %.9g\\n", written[at].x, written[at].y, written[at].z);
+    return 0;
+}
+"""
+
+
+def without_its_textures(area_lights: str) -> str:
+    """`area_lights` without its table's declaration or its read of a rect light's image."""
+    without_the_table, tables = re.subn(r"\[\[vk::binding\([^\n]*\)\]\] Sampler2D area_light_table;\n", "", area_lights)
+    without_the_image, images = re.subn(r"float3 light_image_color\(.*?\n\}\n", "", without_the_table, flags=re.S)
+    assert (tables, images) == (1, 1)
+    return without_the_image
+
+
+@pytest.mark.parametrize("scene", SCENES)
+def test_the_faces_light_a_materialx_material_as_they_light_the_color_pass(scene: str, tmp_path: Path) -> None:
+    slangc = shutil.which("slangc")
+    compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
+    if slangc is None or compiler is None:
+        pytest.skip("slangc and a C++ compiler evaluate the lights on the CPU")
+    lights = SCENES[scene]
+    records = ", ".join(f"float4({', '.join(repr(float(number)) for number in texel)})" for light in lights for texel in light)
+    (tmp_path / "faces.slang").write_text(
+        HARNESS.replace("THE_RECORDS", records)
+        .replace("THE_LIGHT_COUNT", str(len(lights)))
+        .replace("THE_AREA_LIGHTS", without_its_textures(AREA_LIGHT_SLANG))
+        .replace("THE_REACHING", AREA_LIGHTS_REACHING_SLANG)
+    )
+    translated = subprocess.run(
+        [slangc, "faces.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "faces.cpp"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert translated.returncode == 0, translated.stderr
+    cpp = tmp_path / "faces.cpp"
+    cpp.write_text(cpp.read_text() + CPP_MAIN)
+    built = subprocess.run([compiler, "-std=c++17", "-w", "-o", "faces", "faces.cpp"], cwd=tmp_path, capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr[-4000:]
+    run = subprocess.run([str(tmp_path / "faces")], capture_output=True, text=True, check=True)
+    through_materialx, in_the_color_pass = [[float(number) for number in line.split()] for line in run.stdout.splitlines()]
+    assert through_materialx == pytest.approx(in_the_color_pass, rel=1e-5, abs=1e-7)
+    assert all(number > 0.0 for number in in_the_color_pass) == (scene not in DARK)

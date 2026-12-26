@@ -121,7 +121,7 @@ def test_a_material_is_drawn_through_its_materialx_kernel_once_ready_over_the_co
     passes_until(materials, gpu, textures, lambda drawn: bool(gpu.requests))
     request = gpu.requests[0]
     assert request.arguments["depth_test"] == "less_or_equal" and request.arguments["depth_write"] is False
-    assert set(request.arguments["samplers"]) == {"images", "environment_specular", "dome_suns_specular", "shadow_atlas"}, "only what its stages read"
+    assert set(request.arguments["samplers"]) == {"images", "clamped_images", "environment_specular", "dome_suns_specular", "shadow_atlas"}, "only what its stages read"
     assert "#define parquet_color_file images[2]" in request.arguments["fragment_source"]
     assert drawn_by(materials, gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW) == [], (
         "nothing is drawn through it while its kernel builds"

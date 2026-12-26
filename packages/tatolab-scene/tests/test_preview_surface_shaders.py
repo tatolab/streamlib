@@ -119,6 +119,7 @@ float3 reflected(float NdotV, float avgAlpha) {
     float3 L = float3(0.0, 0.0, 1.0);
     float3 FG = float3(1.0, 1.0, 1.0);
     float u_envLightIntensity = 1.0;
+    float3 from_the_faces = float3(0.0, 0.0, 0.0);
 THE_LINES
 }
 RWStructuredBuffer<float4> cases;
