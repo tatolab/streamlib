@@ -494,12 +494,17 @@ fn moq_module_iceoryx2_prefix_under(domain_root: &Path) -> String {
     }
     #[cfg(windows)]
     {
-        use std::hash::{DefaultHasher, Hash, Hasher};
-
-        let mut fingerprint = DefaultHasher::new();
-        domain_root.hash(&mut fingerprint);
-        format!("tm{:06x}_", fingerprint.finish() & 0xff_ffff)
+        let fingerprint = fnv1a_64_hash_of(domain_root.as_os_str().as_encoded_bytes());
+        format!("tm{:06x}_", fingerprint & 0xff_ffff)
     }
+}
+
+/// FNV-1a: unlike the standard library's hasher, the same in every process, whichever Rust built it.
+#[cfg(windows)]
+fn fnv1a_64_hash_of(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 fn moq_module_iceoryx2_config(domain_root: &Path) -> Result<Config> {
@@ -507,7 +512,7 @@ fn moq_module_iceoryx2_config(domain_root: &Path) -> Result<Config> {
     let root_bytes = domain_root.as_os_str().as_encoded_bytes();
     if root_bytes.len() + prefix.len() > ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES {
         let where_a_shorter_one_is_set = if cfg!(windows) {
-            ""
+            "; this user's %LOCALAPPDATA% folder needs a shorter path"
         } else {
             "; set XDG_RUNTIME_DIR to a shorter directory"
         };
@@ -581,6 +586,16 @@ fn wait_for_the_dead_node_cleanup_lock(_config: &Config) -> Result<DeadNodeClean
 mod layout_regression_tests {
     use super::*;
     use std::mem::{align_of, offset_of, size_of};
+
+    /// Every process under one root must name the same domain, whichever build of the wheel it runs.
+    #[cfg(windows)]
+    #[test]
+    fn the_prefix_of_a_root_is_the_same_in_every_build() {
+        assert_eq!(
+            moq_module_iceoryx2_prefix_under(Path::new(r"C:\Users\a\AppData\Local\Tatolab\moq")),
+            "tmb9ffad_"
+        );
+    }
 
     #[test]
     fn the_header_a_send_node_writes_lays_out_as_its_readers_read_it() {
