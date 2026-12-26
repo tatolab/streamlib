@@ -100,7 +100,7 @@ impl ControlOperationDispatcher {
         }: UndoOrRedoRequest,
         request_origin: &ControlRequestOrigin,
     ) -> Result<ProjectTransactionOnTheWire, ControlOperationRefusal> {
-        self.an_undo_or_redo(
+        self.a_reversal_applied(
             "undo",
             project_directory,
             the_author_of_a_change(author, request_origin),
@@ -119,7 +119,7 @@ impl ControlOperationDispatcher {
         }: UndoOrRedoRequest,
         request_origin: &ControlRequestOrigin,
     ) -> Result<ProjectTransactionOnTheWire, ControlOperationRefusal> {
-        self.an_undo_or_redo(
+        self.a_reversal_applied(
             "redo",
             project_directory,
             the_author_of_a_change(author, request_origin),
@@ -129,16 +129,21 @@ impl ControlOperationDispatcher {
         .await
     }
 
-    async fn an_undo_or_redo(
+    /// Apply the reversal `reversal_of` answers for `author`, as `method_name`, to the running
+    /// comps and the project; a refusal is kept on the project's change feed.
+    pub(crate) async fn a_reversal_applied(
         &self,
         method_name: &'static str,
         project_directory: PathBuf,
         author: ProjectTransactionAuthor,
         idempotency_key: Option<String>,
-        reversal_of: fn(
+        reversal_of: impl FnOnce(
             &ProjectRepository,
             &ProjectTransactionAuthor,
-        ) -> Result<ProjectTransactionReversal, ProjectRepositoryRefusal>,
+        )
+            -> Result<ProjectTransactionReversal, ProjectRepositoryRefusal>
+        + Send
+        + 'static,
     ) -> Result<ProjectTransactionOnTheWire, ControlOperationRefusal> {
         if !project_directory.is_absolute() {
             return Err(format!(

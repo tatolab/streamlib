@@ -139,9 +139,10 @@ pub use project_wire_types::{
     ProjectDependencyOnTheWire, ProjectFileOnTheWire, ProjectFilePlaceOnTheWire,
     ProjectFileTransactionToolResult, ProjectNodeTypesReadFromSource,
     ProjectSettingsTransactionToolResult, ProjectTransactionOnTheWire,
-    ProjectTransactionsResourceContents, ProjectViewDeclaredPort, ProjectViewListed,
-    ReadAssetPreviewToolResult, ReadProjectFileToolResult, RefusedProjectActionOnTheWire,
-    RemoveProjectToolResult, SuggestedOperationCall, UpdateDependencyToolResult,
+    ProjectTransactionRequestOnTheWire, ProjectTransactionsResourceContents,
+    ProjectViewDeclaredPort, ProjectViewListed, ReadAssetPreviewToolResult,
+    ReadProjectFileToolResult, RefusedProjectActionOnTheWire, RemoveProjectToolResult,
+    SuggestedOperationCall, UpdateDependencyToolResult,
 };
 pub use runtime_health_wire_types::{
     DescribeRuntimeToolResult, LOOPBACK_HTTP_LISTENER_DEFAULT_PORT,

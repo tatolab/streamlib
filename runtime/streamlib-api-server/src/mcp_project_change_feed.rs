@@ -359,6 +359,13 @@ pub(crate) fn project_transaction_on_the_wire(
         parent_commit: transaction.parent_commit,
         author_kind: author_kind_on_the_wire(&transaction.author.kind).to_owned(),
         author_name: transaction.author.name,
+        request: transaction
+            .author
+            .request
+            .map(|request| ProjectTransactionRequestOnTheWire {
+                id: request.id,
+                text: request.text,
+            }),
         operations: transaction
             .operations
             .iter()
@@ -371,6 +378,12 @@ pub(crate) fn project_transaction_on_the_wire(
             .collect(),
         undoes: transaction.undoes.map(|undone| undone.to_string()),
         redoes: transaction.redoes.map(|redone| redone.to_string()),
+        takes_back: transaction
+            .takes_back
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
+        accepts_change: transaction.accepts_change,
         idempotency_key: transaction
             .idempotency_key
             .map(|idempotency_key| idempotency_key.as_str().to_owned()),
