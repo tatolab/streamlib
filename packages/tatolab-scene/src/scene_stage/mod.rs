@@ -741,7 +741,9 @@ impl SceneStage {
             WiredType::Float => attribute.set(as_float),
             WiredType::Double => attribute.set(value),
             WiredType::Int => attribute.set(value.round() as i32),
+            WiredType::Float2 => attribute.set(gf::Vec2f::from([as_float; 2])),
             WiredType::Float3 => attribute.set(gf::Vec3f::from([as_float; 3])),
+            WiredType::Float4 => attribute.set(gf::Vec4f::from([as_float; 4])),
             WiredType::Double3 => attribute.set(gf::Vec3d::from([value; 3])),
             WiredType::Float3Array => {
                 attribute.set(vec![gf::Vec3f::from([as_float; 3]); array_length])
@@ -804,6 +806,7 @@ impl SceneStage {
                 value_of::<i32>(&attribute)?.map(|value| DrivenValue::Number(value.into()))
             }
             WiredType::Float3 => value_of::<gf::Vec3f>(&attribute)?.map(triple),
+            WiredType::Float2 | WiredType::Float4 => None,
             WiredType::Double3 => value_of::<gf::Vec3d>(&attribute)?
                 .map(|vector| DrivenValue::Triple([vector.x, vector.y, vector.z])),
             WiredType::Float3Array => value_of::<Vec<gf::Vec3f>>(&attribute)?
@@ -947,7 +950,9 @@ enum WiredType {
     Float,
     Double,
     Int,
+    Float2,
     Float3,
+    Float4,
     Double3,
     Float3Array,
     Double3Array,
@@ -960,6 +965,8 @@ impl WiredType {
             "float" => Self::Float,
             "double" => Self::Double,
             "int" => Self::Int,
+            "float2" => Self::Float2,
+            "float4" => Self::Float4,
             "float3" | "color3f" | "vector3f" | "point3f" | "normal3f" => Self::Float3,
             "double3" | "color3d" | "vector3d" | "point3d" | "normal3d" => Self::Double3,
             "float3[]" | "color3f[]" | "vector3f[]" | "point3f[]" | "normal3f[]" => {

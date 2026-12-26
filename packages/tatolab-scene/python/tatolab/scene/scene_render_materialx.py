@@ -32,6 +32,7 @@ from .materialx_shaders import (
     generated_material_shader,
     scene_render_fragment,
 )
+from .materialx_inputs import members_given
 from .preview_surface_materialx import where_the_eye_lies
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
 from .scene_render_environment import IRRADIANCE_BINDING, SPECULAR_BINDING, SPECULAR_LEVELS, TRILINEAR
@@ -159,14 +160,19 @@ class MaterialXMaterials:
             )
             return opaque, see_through
         drawn: "list[FramePass]" = []
-        for index, path, document, material, images, corners in materials:
+        for index, path, document, material, images, corners, given in materials:
             kernel = self._ready_kernel(gpu, index, path, document, material, images)
             if kernel is None:
                 continue
             shader = self._generated[(document, material)].result()[0]
             # The dome's color and intensity reach the environment reads themselves.
             values = shader.uniforms.packed(
-                {"u_viewPosition": eye, "u_envLightIntensity": 1.0, "u_envRadianceMips": SPECULAR_LEVELS}
+                {
+                    **members_given(shader, given),
+                    "u_viewPosition": eye,
+                    "u_envLightIntensity": 1.0,
+                    "u_envRadianceMips": SPECULAR_LEVELS,
+                }
             )
             bindings = {
                 name: binding

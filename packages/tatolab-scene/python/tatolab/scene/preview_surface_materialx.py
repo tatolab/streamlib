@@ -309,6 +309,7 @@ def generated_preview_surface_shader(
         f"a surface of `{model}`",
         MATERIAL,
         every_input_a_value=True,
+        dimmed_by_occlusion=True,
         see_through=see_through,
     )
     source = _transmission_as_coverage(shader.pixel_source)
@@ -359,8 +360,8 @@ def values_of(shader: GeneratedMaterialShader, material: "dict[str, Any]") -> "d
     values: "dict[str, object]" = {}
 
     def put(path: str, value: object) -> None:
-        if path in by_input:
-            values[by_input[path]] = value
+        for member in by_input.get(path, ()):
+            values[member] = value
 
     for name, value in material["inputs"].items():
         if not is_textured(value):
@@ -371,8 +372,8 @@ def values_of(shader: GeneratedMaterialShader, material: "dict[str, Any]") -> "d
         put(f"{node}/bias", tuple(value["bias"]))
         put(f"{node}/wrapS", _WRAP_NUMBERS[value["wrap"][0]])
         put(f"{node}/wrapT", _WRAP_NUMBERS[value["wrap"][1]])
-        if f"{node}/file" in by_input:
-            values[f"{by_input[f'{node}/file']}_image"] = int(value["image"])
+        for texture in by_input.get(f"{node}/file", ()):
+            values[f"{texture}_image"] = int(value["image"])
     return values
 
 

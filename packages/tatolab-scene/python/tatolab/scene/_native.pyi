@@ -120,6 +120,24 @@ class SceneStage:
         value and the file of the texture that feeds it. `None` for a prim bound to no Preview
         Surface."""
 
+    def materialx_source_of(self, material_path: str) -> "tuple[str, str | None] | None":
+        """The MaterialX document the material prim at `material_path` draws through, as
+        `(document, material name or None)`, or `None` for a prim that names none."""
+
+    def bound_materialx_of(self, prim_path: str) -> str | None:
+        """The path of the material the prim at `prim_path` is drawn with, where that material
+        draws through a MaterialX document."""
+
+    def given_materialx_values_of(self, material_path: str) -> "list[tuple[str, list[float]]]":
+        """Each value the material prim at `material_path` gives an input of its document, as
+        `(input, numbers)`, the input named by its node and its own name with `:` between them;
+        one number alone goes to every component of the input."""
+
+    def give_a_materialx_value(self, material_path: str, input: str, numbers: "Sequence[float]") -> None:
+        """Give `input` of the document the material prim at `material_path` draws through the
+        value `numbers`, one to four of them, in the override layer. Raises `ValueError` for a
+        prim that draws through no document."""
+
     def set_material_input(
         self, prim_path: str, input: str, value: float | tuple[float, float, float]
     ) -> None:
@@ -228,10 +246,12 @@ class DrawingTextures:
     @property
     def materialx_materials(
         self,
-    ) -> "list[tuple[str, str, str | None, list[tuple[str, int]], list[tuple[int, int]]]]":
-        """Each material drawn through MaterialX, as `(material path, document, material name or
-        None, [(image file as the document names it, image index)], [(first corner, corner
-        count)])`, the corners those of every mesh bound to it."""
+    ) -> "list[tuple[int, str, str, str | None, list[tuple[str, int]], list[tuple[int, int]], list[tuple[str, list[float]]]]]":
+        """Each material drawn through MaterialX, as `(material index, material path, document,
+        material name or None, [(image file as the document names it, image index)], [(first
+        corner, corner count)], [(document input, numbers)])`, the corners those of every mesh
+        bound to it, and the values the stage gives its document's inputs as
+        `SceneStage.given_materialx_values_of` lists them."""
     @property
     def preview_surface_materials(self) -> "list[dict[str, Any]]":
         """Each Preview Surface and glTF file's material drawn through MaterialX, as `{"index",
