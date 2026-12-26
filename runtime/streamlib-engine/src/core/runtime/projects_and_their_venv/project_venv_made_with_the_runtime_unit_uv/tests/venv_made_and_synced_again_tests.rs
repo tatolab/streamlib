@@ -400,18 +400,23 @@ fn a_venv_whose_removal_is_cut_short_no_longer_holds_its_pyvenv_config() {
 #[test]
 fn a_venv_whose_removal_is_cut_short_no_longer_holds_its_pyvenv_config() {
     use std::os::windows::fs::OpenOptionsExt;
-    let project = ProjectAndAStubUv::whose_uv_runs("true");
-    project.given_a_venv_interpreter_running("exit 0");
+    let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let venv = project_directory.path().join(".venv");
+    let interpreter = the_projects_venv_interpreter(project_directory.path());
+    create_directory_and_its_missing_parents_at_the_process_umask(interpreter.parent().unwrap())
+        .unwrap();
+    std::fs::write(&interpreter, "").unwrap();
+    std::fs::write(venv.join(PYVENV_CONFIG_FILE_NAME), "").unwrap();
     let interpreter_nobody_may_remove = std::fs::OpenOptions::new()
         .read(true)
         .share_mode(0)
-        .open(project.interpreter())
+        .open(&interpreter)
         .unwrap();
 
-    let removed = remove_the_venv_that_stands_at(&project.venv());
+    let removed = remove_the_venv_that_stands_at(&venv);
 
     drop(interpreter_nobody_may_remove);
     assert!(removed.is_err());
-    assert!(project.interpreter().is_file());
-    assert!(!project.venv().join(PYVENV_CONFIG_FILE_NAME).exists());
+    assert!(interpreter.is_file());
+    assert!(!venv.join(PYVENV_CONFIG_FILE_NAME).exists());
 }
