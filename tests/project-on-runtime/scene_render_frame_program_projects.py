@@ -70,8 +70,11 @@ def the_stand_in_scene_drawn(comp_builder: CompBuilder, width: int, **input_valu
 
 
 def the_stand_in_scene_held_steady(comp_builder: CompBuilder, width: int) -> None:
-    """The stand-in scene drawn at `width` into the node that reports each steady picture."""
-    scene_render = the_stand_in_scene_drawn(comp_builder, width)
+    """The stand-in scene drawn at `width` into the node that reports each steady picture.
+
+    Its light does not bounce: with no anti-aliasing, whose history the frame program holds, the
+    bounce reads a picture the node keeps, which a new size replaces with a request."""
+    scene_render = the_stand_in_scene_drawn(comp_builder, width, bounced_light=False)
     steady = comp_builder.add(ReportsEachSteadyPicture, name="steady")
     comp_builder.connect(scene_render.output("render"), steady.input("picture"))
 
