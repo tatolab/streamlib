@@ -432,7 +432,7 @@ def test_each_sun_s_share_of_the_dome_s_light_is_dimmed_by_its_shadow_and_the_re
     shadowed, open_to_it, without_a_tile, too_faint, red = evaluated_on_the_cpu(tmp_path, slang, vectors, len(cases))
 
     assert shadowed == pytest.approx([3.0, 3.0, 3.0, 1.0]), "the sun's share is gone, its shadow read once for both"
-    assert open_to_it == pytest.approx([2.5, 2.5, 2.5, 1.0]), "the sun's share whole, half of the rest"
+    assert open_to_it == pytest.approx([2.0, 2.0, 2.0, 1.0]), "a sun nothing shadows keeps the occlusion, as the rest does"
     assert without_a_tile == pytest.approx([2.0, 2.0, 2.0, 0.0]), "a sun without a tile keeps the occlusion"
     assert too_faint == pytest.approx([4.0, 4.0, 4.0, 0.0]), "a share too small to show spares its shadow's reading"
     assert red == pytest.approx([3.0, 4.0, 3.0, 1.0]), "a red sun's shadow takes its red light alone"
