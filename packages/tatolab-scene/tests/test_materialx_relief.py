@@ -10,15 +10,20 @@ from __future__ import annotations
 
 import re
 import shutil
+import struct
 import subprocess
+import zlib
 from pathlib import Path
 
 import pytest
 
+from tatolab.scene import _native
 from tatolab.scene.materialx_inputs import inputs_of_the_document, members_given
 from tatolab.scene.materialx_relief import RELIEF_WALK_SLANG, generated_material_shader
 from tatolab.scene.materialx_shaders import RELIEF_HEIGHTS, scene_render_fragment
+from tatolab.scene.preview_surface_materialx import generated_preview_surface_shader, shape_of, values_of
 from tatolab.scene.scene_render_materialx import BINDINGS, image_values
+from tatolab.scene.scene_render_preview_surfaces import preview_surface_fragment
 from tatolab.scene.scene_render_shaders import SCENE_RENDER_SHARED_SLANG
 
 #: How far apart two pixels are on the floor.
@@ -194,6 +199,16 @@ def test_a_materials_height_map_and_how_it_is_placed_reach_its_shader_as_values(
     assert inputs["NG_brick:heights:file"].value == {"texture": "textures/brick_height.png"}
 
 
+def it_compiles(fragment: str, folder: Path) -> None:
+    slangc = shutil.which("slangc")
+    if slangc is None:
+        pytest.skip("slangc is not on PATH to compile the fragment with")
+    (folder / "fragment.slang").write_text(fragment)
+    command = [slangc, "fragment.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv", "-o", "fragment.spv"]
+    compiled = subprocess.run(command, cwd=folder, capture_output=True, text=True)
+    assert compiled.returncode == 0, compiled.stderr
+
+
 def test_the_fragment_reads_every_image_and_dims_every_light_through_the_relief(tmp_path: Path):
     shader = generated_material_shader(a_document(tmp_path))
 
@@ -201,13 +216,7 @@ def test_the_fragment_reads_every_image_and_dims_every_light_through_the_relief(
 
     assert "_vd.texcoord_0 = relief_reaching(" in fragment
     assert "radiance *= relief_shadow(l);" in fragment and "dome_suns_lit[sun] *= relief_shadow(towards);" in fragment
-    slangc = shutil.which("slangc")
-    if slangc is None:
-        pytest.skip("slangc is not on PATH to compile the fragment with")
-    (tmp_path / "fragment.slang").write_text(fragment)
-    command = [slangc, "fragment.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv", "-o", "fragment.spv"]
-    compiled = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
-    assert compiled.returncode == 0, compiled.stderr
+    it_compiles(fragment, tmp_path)
 
 
 def test_a_material_without_a_displacement_draws_through_the_shader_it_did(tmp_path: Path):
@@ -228,3 +237,68 @@ def test_a_displacement_of_no_image_is_drawn_flat_and_says_why(tmp_path: Path, m
     assert said == [
         "Scene Render draws the MaterialX material brick of brick.mtlx flat: its displacement is no `image` or `tiledimage` of one float"
     ]
+
+
+def a_gray_pixel(shade: int) -> bytes:
+    """A PNG of one pixel of `shade`."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    header = struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(bytes([0, shade]))) + chunk(b"IEND", b"")
+
+
+BRICK_USDA = """#usda 1.0
+def Mesh "Wall" (prepend apiSchemas = ["MaterialBindingAPI"])
+{
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    texCoord2f[] primvars:st = [(0, 0), (1, 0), (0, 1)] (interpolation = "vertex")
+    rel material:binding = </Brick>
+}
+def Material "Brick"
+{
+    token outputs:surface.connect = </Brick/Surface.outputs:surface>
+    def Shader "Surface"
+    {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:diffuseColor.connect = </Brick/Color.outputs:rgb>
+        float inputs:displacement.connect = </Brick/Heights.outputs:g>
+        token outputs:surface
+    }
+    def Shader "Color"
+    {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @color.png@
+        float3 outputs:rgb
+    }
+    def Shader "Heights"
+    {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @heights.png@
+        float4 inputs:scale = (1, 0.04, 1, 1)
+        float4 inputs:bias = (0, -0.02, 0, 0)
+        float outputs:g
+    }
+}
+"""
+
+
+def test_a_preview_surfaces_height_map_is_a_relief_of_its_scale_and_bias(tmp_path: Path):
+    (tmp_path / "color.png").write_bytes(a_gray_pixel(200))
+    (tmp_path / "heights.png").write_bytes(a_gray_pixel(90))
+    (tmp_path / "brick.usda").write_text(BRICK_USDA)
+    drawing = _native.SceneStage(str(tmp_path / "brick.usda"), "", str(tmp_path / "scratch")).drawing_textures()
+    [brick] = drawing.preview_surface_materials
+
+    shader = generated_preview_surface_shader(shape_of(brick).textures, False, brick["model"])
+    values = values_of(shader, brick)
+
+    assert values["relief_scale"] == pytest.approx(0.04) and values["relief_bias"] == pytest.approx(-0.02)
+    assert values["relief_channel"] == (0.0, 1.0, 0.0, 0.0)
+    assert values["relief_heights_image"] == brick["inputs"]["displacement"]["image"]
+    fragment = preview_surface_fragment(shader, BINDINGS)
+    assert "_vd.texcoord_0 = relief_reaching(" in fragment
+    it_compiles(fragment, tmp_path)

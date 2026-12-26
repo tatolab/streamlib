@@ -28,9 +28,11 @@ import re
 import struct
 from typing import Any, Callable, Iterable, Mapping, NamedTuple
 
+from .materialx_relief import HeightMap, with_a_relief
 from .materialx_shaders import (
     ENVIRONMENT_TEXTURES,
     PIXEL_UNIFORM_BUFFER,
+    RELIEF_HEIGHTS,
     GeneratedMaterialShader,
     MaterialXShaderNotGenerated,
     generated_shader_of,
@@ -107,6 +109,9 @@ SURFACE_MODELS = {
         "base_color * (1.0 - metallic) * (1.0 - transmission)",
     ),
 }
+
+#: The input of a material that gives its heights, which a relief draws and no surface node takes.
+DISPLACEMENT = "displacement"
 
 #: What MaterialX's `UsdUVTexture` numbers each way a texture repeats past its edges as.
 _WRAP_NUMBERS = {"black": 0, "clamp": 1, "repeat": 2, "mirror": 3}
@@ -281,7 +286,7 @@ def texture_node(input_name: str) -> str:
 def preview_surface_document(textures: "tuple[tuple[str, str, bool], ...]", model: str = "UsdPreviewSurface") -> Any:
     """The MaterialX document of a surface node of `model` whose inputs `textures` names are each fed
     by a `UsdUVTexture`, as `SurfaceShape` names them; a texture taking one channel into a color or a
-    normal is spread over its components."""
+    normal is spread over its components. `DISPLACEMENT`'s feeds no input of it."""
     mx: Any = importlib.import_module("MaterialX")
     libraries, _search_path = the_standard_libraries(mx)
     doc = mx.createDocument()
@@ -291,6 +296,8 @@ def preview_surface_document(textures: "tuple[tuple[str, str, bool], ...]", mode
     surface = doc.addNode(model, SURFACE, "surfaceshader")
     input_types = SURFACE_MODELS[model].input_types
     for name, channel, srgb in textures:
+        if name == DISPLACEMENT:
+            continue
         if name not in input_types:
             raise MaterialXShaderNotGenerated(f"a surface of `{model}` takes no input `{name}`")
         texture = doc.addNode("UsdUVTexture", texture_node(name), "multioutput")
@@ -351,6 +358,8 @@ def generated_preview_surface_shader(
         dimmed_by_occlusion=True,
         see_through=see_through,
     )
+    if any(name == DISPLACEMENT for name, _channel, _srgb in textures):
+        shader = with_a_relief(shader, HeightMap(DISPLACEMENT))
     source = _transmission_as_coverage(shader.pixel_source)
     source = _occlusion_dims_the_dome(source, SURFACE_MODELS[model])
     read = {name: file for name, file in shader.textures.items() if name != _OCCLUSION_MAP}
@@ -384,7 +393,8 @@ def image_of_each_texture(shader: GeneratedMaterialShader) -> "dict[str, str]":
 def values_of(shader: GeneratedMaterialShader, material: "dict[str, Any]") -> "dict[str, object]":
     """The values of `shader`'s `cbuffer` `material`, as `DrawingTextures.preview_surface_materials`
     names it, draws with, by the member each is held in: each input's value, and each texture's
-    image, scale, bias and wrap."""
+    image, scale, bias and wrap; its heights' are the relief's, read past the image's edges as if
+    it repeated."""
     by_input, input_types = shader.members_by_input, SURFACE_MODELS[material["model"]].input_types
     values: "dict[str, object]" = {}
 
@@ -393,6 +403,10 @@ def values_of(shader: GeneratedMaterialShader, material: "dict[str, Any]") -> "d
             values[member] = value
 
     for name, value in material["inputs"].items():
+        if name == DISPLACEMENT:
+            if RELIEF_HEIGHTS in shader.textures:
+                values.update(_values_of_the_relief(value))
+            continue
         if not is_textured(value):
             put(f"{SURFACE}/{name}", value[0] if input_types[name] in ("float", "integer") else tuple(value))
             continue
@@ -404,6 +418,17 @@ def values_of(shader: GeneratedMaterialShader, material: "dict[str, Any]") -> "d
         for texture in by_input.get(f"{node}/file", ()):
             values[f"{texture}_image"] = int(value["image"])
     return values
+
+
+def _values_of_the_relief(heights: "dict[str, Any]") -> "dict[str, object]":
+    """The values of a relief read from `heights`, a texture as a material's input holds it."""
+    channel = "rgba".index("r" if heights["channel"] == "rgb" else heights["channel"])
+    return {
+        "relief_scale": float(heights["scale"][channel]),
+        "relief_bias": float(heights["bias"][channel]),
+        "relief_channel": tuple(float(each == channel) for each in range(4)),
+        f"{RELIEF_HEIGHTS}_image": int(heights["image"]),
+    }
 
 
 def images_of(material: "dict[str, Any]") -> "list[int]":

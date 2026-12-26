@@ -265,6 +265,9 @@ pub struct DrawnMaterial {
     pub normal: Option<TextureRead>,
     /// The ambient occlusion map, if it has one.
     pub occlusion: Option<TextureRead>,
+    /// The height map read in the scene's units after its scale and bias, if it has one, which
+    /// only a surface drawn through MaterialX shows. A height with no texture moves nothing.
+    pub displacement: Option<TextureRead>,
     /// The primvar of a mesh its textures take their coordinates from, `st` unless it names
     /// another.
     pub texture_coordinates_primvar: String,

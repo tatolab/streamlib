@@ -328,6 +328,9 @@ fn preview_surface_of(
     Ok(Some(stage.prim(surface).map_err(SceneRefusal::stage)?))
 }
 
+/// The input of a Preview Surface that gives its heights.
+const DISPLACEMENT: &str = "inputs:displacement";
+
 /// The Preview Surface shader of the material the prim at `path` is bound to, or `None` for a
 /// prim bound to none, or to a material without one.
 pub fn bound_preview_surface(
@@ -436,6 +439,7 @@ pub fn drawn_material(
         emissive: reader.color(EMISSIVE_COLOR)?,
         normal: reader.texture_read(&input_attribute(NORMAL.name), false)?,
         occlusion: reader.texture_read(&input_attribute(OCCLUSION.name), false)?,
+        displacement: reader.texture_read(DISPLACEMENT, false)?,
         texture_coordinates_primvar: reader
             .texture_coordinates_primvar
             .unwrap_or_else(|| DEFAULT_TEXTURE_COORDINATES_PRIMVAR.to_owned()),
@@ -468,6 +472,7 @@ impl DrawnMaterial {
             emissive: MaterialInput::Value(EMISSIVE_COLOR.default),
             normal: None,
             occlusion: None,
+            displacement: None,
             texture_coordinates_primvar: DEFAULT_TEXTURE_COORDINATES_PRIMVAR.to_owned(),
             specular: SpecularInputs::default(),
             shading: MaterialShading::ColorPass,
