@@ -490,12 +490,12 @@ jobs:
       # left out whole: the catalog refuses a module the listing's Linux x86-64
       # venv cannot install, so a wheel another platform built would fail every
       # module's publish. A pure-Python module's one `none-any` wheel installs on
-      # every platform.
-      - name: Leave out each module that lacks a platform it names
+      # every platform. A module whose Windows wheel did not build is published for
+      # the others: the build's own error names it.
+      - name: Leave out each module that lacks its Linux or macOS wheel
         env:
           MODULE_BUILD_RESULTS: ${{ toJSON(needs) }}
           BUILD_FOR_MACOS: ${{ inputs.build_for_macos }}
-          BUILD_FOR_WINDOWS: ${{ inputs.build_for_windows }}
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -507,7 +507,6 @@ jobs:
           "
           platforms_built_for=(linux-x86_64)
           if [ "$BUILD_FOR_MACOS" = true ]; then platforms_built_for+=(macos-arm64); fi
-          if [ "$BUILD_FOR_WINDOWS" = true ]; then platforms_built_for+=(windows-x86_64); fi
           python3 scripts/tatolab_module_projects.py leave-out-incomplete . dist "${platforms_built_for[@]}"
           ls -l dist
 
