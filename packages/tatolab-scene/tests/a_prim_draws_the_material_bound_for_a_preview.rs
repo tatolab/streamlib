@@ -91,3 +91,22 @@ fn a_binding_for_a_preview_above_a_mesh_is_read_before_the_meshs_own() {
 fn a_mesh_with_no_binding_for_a_preview_draws_the_one_for_every_purpose() {
     assert_eq!(red_drawn_with(FULL, ANY), Some(0.25));
 }
+
+/// Fail-without-fix: the mesh draws its own material, 0.25, or 0.5 where both are for a preview.
+#[test]
+fn a_binding_stronger_than_descendants_is_drawn_over_the_meshs_own() {
+    let stronger =
+        |binding: &str| format!("{binding} (\n bindMaterialAs = \"strongerThanDescendants\"\n)");
+    let full_for_every_purpose = "rel material:binding = </World/Looks/Full>";
+    let full_for_a_preview = "rel material:binding:preview = </World/Looks/Full>";
+
+    assert_eq!(
+        red_drawn_with(&stronger(full_for_every_purpose), ANY),
+        Some(0.75)
+    );
+    assert_eq!(
+        red_drawn_with(&stronger(full_for_a_preview), PREVIEW),
+        Some(0.75)
+    );
+    assert_eq!(red_drawn_with(full_for_a_preview, PREVIEW), Some(0.5));
+}
