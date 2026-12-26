@@ -15,16 +15,18 @@ use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
     ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_PIPE_CONNECTED,
-    ERROR_PIPE_NOT_CONNECTED, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    ERROR_PIPE_NOT_CONNECTED,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_OVERLAPPED, ReadFile, SECURITY_IDENTIFICATION, WriteFile,
 };
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, GetNamedPipeClientProcessId};
-use windows_sys::Win32::System::Threading::{INFINITE, WaitForMultipleObjects};
+use windows_sys::Win32::System::Threading::INFINITE;
 
-use crate::windows_event::{create_an_event_signaled_until_reset, signal_the_event};
+use crate::windows_event::{
+    create_an_event_signaled_until_reset, signal_the_event, wait_for_the_first_of,
+};
 use crate::windows_named_pipe::{
     NamedPipeInstance, create_a_named_pipe_only_this_user_opens,
     every_instance_of_the_named_pipe_is_busy, is_the_named_pipe_closed_and_drained,
@@ -272,7 +274,7 @@ impl NamedPipeStream {
         }
         let waited = wait_for_the_first_of(
             &[&self.operation_completed, &self.end.was_shut_down],
-            &deadline,
+            deadline.milliseconds_left(),
         );
         if !matches!(waited, Ok(Some(0))) {
             // SAFETY: the handle is open and `operation` is the one just begun on it.
@@ -300,7 +302,7 @@ impl NamedPipeStream {
         };
         let mut waited_on = vec![&client_awaited.connected, &self.end.was_shut_down];
         waited_on.extend(client_awaited.process_that_connects.get());
-        match wait_for_the_first_of(&waited_on, deadline)? {
+        match wait_for_the_first_of(&waited_on, deadline.milliseconds_left())? {
             Some(0) => Ok(()),
             Some(1) => Err(the_channel_is_shut_down()),
             Some(_) => Err(io::ErrorKind::BrokenPipe.into()),
@@ -444,31 +446,6 @@ fn keep_the_timeout(kept: &AtomicU32, timeout: Option<Duration>) -> io::Result<(
     Ok(())
 }
 
-/// The index of the first of `waited_on` that is signaled, `None` once `deadline` passes.
-fn wait_for_the_first_of(
-    waited_on: &[&OwnedHandle],
-    deadline: &Deadline,
-) -> io::Result<Option<usize>> {
-    let handles: Vec<RawHandle> = waited_on
-        .iter()
-        .map(|handle| handle.as_raw_handle())
-        .collect();
-    // SAFETY: the pointer and count are the vector's, and every handle is open for the call.
-    let waited = unsafe {
-        WaitForMultipleObjects(
-            handles.len() as u32,
-            handles.as_ptr(),
-            0,
-            deadline.milliseconds_left(),
-        )
-    };
-    match waited {
-        WAIT_TIMEOUT => Ok(None),
-        WAIT_FAILED => Err(io::Error::last_os_error()),
-        signaled => Ok(Some((signaled - WAIT_OBJECT_0) as usize)),
-    }
-}
-
 fn last_error_code() -> u32 {
     io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32
 }
@@ -482,6 +459,57 @@ fn says_the_channel_is_closed(failure: &io::Error) -> bool {
         || failure.raw_os_error().is_some_and(|code| {
             [ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_NOT_CONNECTED].contains(&(code as u32))
         })
+}
+
+/// The serving end of a pipe path any number of clients connect to, one after another or at once.
+#[derive(Debug)]
+pub struct NamedPipeListener {
+    path: PathBuf,
+    awaiting_the_next_client: NamedPipeStream,
+}
+
+impl NamedPipeListener {
+    /// Listen at `path`, refused while any process serves a pipe of that name.
+    ///
+    /// The calling thread must be the one that accepts, as Windows gives up on a connection with
+    /// the thread that began waiting for it.
+    pub fn bind(path: &Path) -> io::Result<Self> {
+        Self::listen_from(path, NamedPipeInstance::TheFirst)
+    }
+
+    /// Listen at `path` in the place of a server that ended, whose clients may still have their
+    /// ends open: a pipe keeps its name until the last of them closes. For a path
+    /// [`a_pipe_path_no_other_process_guesses`] made, since another server of it is not noticed.
+    ///
+    /// The calling thread must be the one that accepts, as for [`Self::bind`].
+    pub fn bind_in_the_place_of_a_server_that_ended(path: &Path) -> io::Result<Self> {
+        Self::listen_from(path, NamedPipeInstance::OneMore)
+    }
+
+    fn listen_from(path: &Path, first_served: NamedPipeInstance) -> io::Result<Self> {
+        Ok(Self {
+            path: path.to_path_buf(),
+            awaiting_the_next_client: NamedPipeStream::serve_one_client_at(path, first_served)?,
+        })
+    }
+
+    /// The next client's connection, `None` when none came within `longest_wait`.
+    pub fn accept_within(&mut self, longest_wait: Duration) -> io::Result<Option<NamedPipeStream>> {
+        match self
+            .awaiting_the_next_client
+            .wait_until_the_client_connects(longest_wait)
+        {
+            Ok(()) => {}
+            Err(failure) if failure.kind() == io::ErrorKind::TimedOut => return Ok(None),
+            Err(failure) => return Err(failure),
+        }
+        let next_instance =
+            NamedPipeStream::serve_one_client_at(&self.path, NamedPipeInstance::OneMore)?;
+        Ok(Some(std::mem::replace(
+            &mut self.awaiting_the_next_client,
+            next_instance,
+        )))
+    }
 }
 
 /// The path of a pipe this process may serve, named after `what_it_is_for` and unlike any other.

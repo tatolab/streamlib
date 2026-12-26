@@ -261,6 +261,8 @@ impl ProjectWithGraphDocuments {
             &self.path().join(".venv").join("bin"),
         )
         .expect("the venv's bin directory");
+        std::fs::write(self.path().join(".venv").join("pyvenv.cfg"), "")
+            .expect("the venv's config");
         write_an_executable_script_from_a_child_process(
             &self.interpreter(),
             STUB_VENV_INTERPRETER_ANSWERING_THE_PROBE,

@@ -78,7 +78,7 @@ mod device_capability;
 #[cfg(target_os = "macos")]
 mod iosurface_backed_image;
 pub mod opaque_handle;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod owned_vulkan_video_codec_device;
 mod slang_compiler_library;
 mod vulkan_extension_names;
@@ -137,7 +137,7 @@ pub use iosurface_backed_image::{
     create_image_over_iosurface, device_local_memory_type_that_is_not_host_visible,
     refusal_of_an_iosurface_for_an_image_of_format,
 };
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub use owned_vulkan_video_codec_device::OwnedVulkanVideoCodecDevice;
 pub use slang_compiler_library::slang_compiler_library_candidate_paths;
 pub use vulkan_extension_names::vulkan_extension_names_borrowed_from_properties;

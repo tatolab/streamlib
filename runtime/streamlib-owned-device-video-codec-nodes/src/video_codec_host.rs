@@ -8,11 +8,9 @@
 //! node's session on its own thread.
 
 use std::collections::HashMap;
-use std::os::fd::AsFd as _;
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use streamlib_consumer_rhi::{
     ConsumerRhiError, OwnedVulkanVideoCodecDevice, VulkanVideoCodecDirection,
@@ -23,6 +21,9 @@ use crate::video_codec_host_protocol::{
     VideoCodecHostReply, VideoCodecHostRequest, VideoDecodeSessionRequest,
     VideoEncodeSessionRequest,
 };
+use crate::video_codec_host_socket::{
+    VideoCodecHostListener, VideoCodecHostSocket, lend_a_memory_handle,
+};
 use crate::video_codec_retry_gate::VideoCodecRefusal;
 use crate::video_decode_on_a_device::{VideoDecodeOnADevice, why_the_decode_device_was_refused};
 use crate::video_encode_on_a_device::{VideoEncodeAnswer, VideoEncodeOnADevice};
@@ -30,6 +31,10 @@ use crate::video_encode_on_a_device::{VideoEncodeAnswer, VideoEncodeOnADevice};
 /// Which device a session codes on: its GPU's `deviceUUID` and the
 /// direction it codes in.
 type VideoCodecDeviceKey = ([u8; 16], VulkanVideoCodecDirection);
+
+/// How long the host waits before it accepts again after a failure, which
+/// may last, as one for want of handles does.
+const PAUSE_AFTER_A_CONNECTION_NOT_ACCEPTED: Duration = Duration::from_millis(100);
 
 /// The devices the host opened, one per GPU and direction, each kept while a
 /// session codes on it.
@@ -73,14 +78,15 @@ impl VideoCodecDevicesOfTheHost {
 }
 
 /// Serve every connection `listener` accepts as one node's session.
-pub fn serve_video_codec_sessions(listener: UnixListener) {
+pub fn serve_video_codec_sessions(mut listener: VideoCodecHostListener) -> ! {
     let devices = Arc::new(VideoCodecDevicesOfTheHost::default());
     let mut session_number: u64 = 0;
-    for connection in listener.incoming() {
-        let connection = match connection {
+    loop {
+        let connection = match listener.accept() {
             Ok(connection) => connection,
             Err(failure) => {
                 tracing::warn!("a codec session's connection was not accepted: {failure}");
+                std::thread::sleep(PAUSE_AFTER_A_CONNECTION_NOT_ACCEPTED);
                 continue;
             }
         };
@@ -105,7 +111,10 @@ enum VideoCodecSessionInTheHost {
 /// each frame or access unit it sends until it closes. A session that finds
 /// its device lost ends the host, so the runtime starts it again on fresh
 /// devices and every node opens its session again.
-pub fn serve_one_video_codec_session(connection: UnixStream, devices: &VideoCodecDevicesOfTheHost) {
+pub fn serve_one_video_codec_session(
+    connection: VideoCodecHostSocket,
+    devices: &VideoCodecDevicesOfTheHost,
+) {
     let mut connection = VideoCodecHostConnection::over(connection);
     let opening = match connection.receive::<VideoCodecHostRequest>() {
         Ok(Some(request)) => request,
@@ -230,7 +239,7 @@ pub fn serve_one_video_codec_session(connection: UnixStream, devices: &VideoCode
 /// Answer one encode request with what `answered` comes to, logging how
 /// long it held the session's thread and ending the host on a lost device.
 fn answer_an_encode_request(
-    connection: &mut VideoCodecHostConnection<UnixStream>,
+    connection: &mut VideoCodecHostConnection<VideoCodecHostSocket>,
     node_type_name: &str,
     request: &str,
     answered: impl FnOnce() -> VideoEncodeAnswer,
@@ -249,21 +258,21 @@ fn answer_an_encode_request(
     connection.send(&VideoCodecHostReply::Encode(answer))
 }
 
-/// Decode `access_unit` and send what it came to, with the DMA-BUF of each
+/// Decode `access_unit` and send what it came to, with the handle of each
 /// picture buffer the session has not been sent yet.
 fn answer_a_decode(
-    connection: &mut VideoCodecHostConnection<UnixStream>,
+    connection: &mut VideoCodecHostConnection<VideoCodecHostSocket>,
     decode: &mut VideoDecodeOnADevice,
     access_unit: &VideoAccessUnitToDecode,
 ) -> std::io::Result<()> {
     match decode.decode(access_unit) {
         Ok(to_send) => {
-            let fds: Vec<_> = to_send
-                .picture_buffer_dma_bufs
+            let handles: Vec<_> = to_send
+                .picture_buffer_handles
                 .iter()
-                .map(|dma_buf| dma_buf.as_fd())
+                .map(|handle| lend_a_memory_handle(handle))
                 .collect();
-            connection.send_with_fds(&VideoCodecHostReply::Decode(to_send.decoded), &fds)
+            connection.send_with_handles(&VideoCodecHostReply::Decode(to_send.decoded), &handles)
         }
         Err(refusal) => {
             end_the_host_if_the_device_was_lost(&refusal);
@@ -278,7 +287,7 @@ fn answer_a_decode(
 fn log_how_long_an_encode_request_held_the_thread(
     node_type_name: &str,
     request: &str,
-    held: std::time::Duration,
+    held: Duration,
     answer: &VideoEncodeAnswer,
 ) {
     tracing::debug!(
@@ -302,10 +311,28 @@ pub(crate) fn end_the_host_if_the_device_was_lost(refusal: &str) {
             "a video codec device was lost, so the video codec host ends and every session on \
              it opens again on the next host: {refusal}"
         );
-        // `_exit`, never `exit`: an exit handler would unload the driver beneath
-        // the sessions still calling into it.
-        // SAFETY: `_exit` takes a scalar status and does not return.
-        unsafe { libc::_exit(EXIT_STATUS_OF_A_LOST_DEVICE) }
+        end_this_process_running_no_exit_handler(EXIT_STATUS_OF_A_LOST_DEVICE);
+    }
+}
+
+/// End the process with `status` at once: an exit handler would unload the
+/// driver beneath the sessions still calling into it.
+#[cfg(target_os = "linux")]
+pub(crate) fn end_this_process_running_no_exit_handler(status: i32) -> ! {
+    // SAFETY: `_exit` takes a scalar status and does not return.
+    unsafe { libc::_exit(status) }
+}
+
+/// End the process with `status` at once: `ExitProcess` would unload the
+/// driver beneath the sessions still calling into it.
+#[cfg(target_os = "windows")]
+pub(crate) fn end_this_process_running_no_exit_handler(status: i32) -> ! {
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+    // SAFETY: the pseudo-handle names this process, which may always end itself.
+    unsafe { TerminateProcess(GetCurrentProcess(), status.cast_unsigned()) };
+    // `TerminateProcess` returns while the threads are still being stopped.
+    loop {
+        std::thread::park();
     }
 }
 
@@ -362,7 +389,7 @@ fn open_a_decode_session(
 }
 
 fn refuse_the_session(
-    connection: &mut VideoCodecHostConnection<UnixStream>,
+    connection: &mut VideoCodecHostConnection<VideoCodecHostSocket>,
     refusal: VideoCodecRefusal,
 ) {
     let reply = match refusal {

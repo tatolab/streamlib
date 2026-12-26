@@ -10,7 +10,7 @@ use super::*;
 #[test]
 fn the_surface_verbs_carry_their_requests_and_a_surface_is_released_once_when_it_drops() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
 
     let imported = module_host
@@ -80,9 +80,59 @@ fn the_surface_verbs_carry_their_requests_and_a_surface_is_released_once_when_it
 }
 
 #[test]
+fn an_opaque_windows_handle_import_carries_its_memory_type_and_planes_to_the_host() {
+    let node_host = stood_up_node_host();
+    let table = v1_19_table_over(node_host);
+    let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
+    let handle = ModuleHostForeignOpaqueWin32Handle {
+        memory_handle: std::ptr::without_provenance(0x2a4),
+        memory_type_index: 7,
+        width: 64,
+        height: 16,
+        pixel_format: "nv12_video_range",
+        allocation_byte_size: 3_456,
+        plane_offsets_bytes: &[0, 2_304],
+        plane_strides_bytes: &[128, 128],
+    };
+
+    drop(
+        module_host
+            .import_opaque_win32_handle(&handle)
+            .expect("the import is taken"),
+    );
+    let refused_with = |handle: ModuleHostForeignOpaqueWin32Handle<'_>| {
+        module_host
+            .import_opaque_win32_handle(&handle)
+            .unwrap_err()
+            .to_string()
+    };
+    let null_handle = refused_with(ModuleHostForeignOpaqueWin32Handle {
+        memory_handle: std::ptr::null(),
+        ..handle
+    });
+    assert!(null_handle.contains("a null handle"), "{null_handle}");
+    let no_planes = refused_with(ModuleHostForeignOpaqueWin32Handle {
+        plane_offsets_bytes: &[],
+        plane_strides_bytes: &[],
+        ..handle
+    });
+    assert!(no_planes.contains("1 to 4 planes"), "{no_planes}");
+
+    assert_eq!(
+        *node_host.surface_calls.lock().unwrap(),
+        vec![
+            "import handle=0x2a4 memory_type=7 64x16 nv12_video_range planes=2 \
+             offsets=[0, 2304, 0, 0] strides=[128, 128, 0, 0] size=3456"
+                .to_string(),
+            "release 10".to_string(),
+        ]
+    );
+}
+
+#[test]
 fn an_import_of_more_planes_than_the_table_carries_is_refused_before_the_host() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
 
     let refusal = module_host
@@ -104,7 +154,7 @@ fn an_import_of_more_planes_than_the_table_carries_is_refused_before_the_host() 
 #[test]
 fn a_host_memory_write_carries_its_geometry_and_refuses_a_buffer_short_of_it() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
     let output_texture = module_host
         .acquire_texture_from_node_output_pool(&ModuleHostNodeOutputTextureRequest {
@@ -158,7 +208,7 @@ fn a_host_memory_write_carries_its_geometry_and_refuses_a_buffer_short_of_it() {
 #[test]
 fn a_host_memory_read_fills_the_modules_memory_and_refuses_memory_short_of_it() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
     let upstream_frame = module_host
         .lend_surface_a_message_names("camera#3")
@@ -206,7 +256,7 @@ fn a_host_memory_read_fills_the_modules_memory_and_refuses_memory_short_of_it() 
 #[test]
 fn a_refused_verb_carries_the_hosts_message_and_the_verb_it_refused() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
 
     let refusal = module_host.open_output_port("never lent").unwrap_err();
@@ -229,7 +279,7 @@ fn a_refused_verb_carries_the_hosts_message_and_the_verb_it_refused() {
 #[test]
 fn a_message_reads_its_descriptor_and_lends_its_pooled_frame_and_a_described_write_carries_one() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
     let input_port = module_host.open_input_port("lent").unwrap();
     let message = input_port.read().unwrap().expect("one message waits");
@@ -268,7 +318,7 @@ fn a_message_reads_its_descriptor_and_lends_its_pooled_frame_and_a_described_wri
 #[test]
 fn a_given_up_groups_declaration_reaches_the_host_and_a_refusal_carries_its_message() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
     let output_port = module_host.open_output_port("lent").unwrap();
 
@@ -292,7 +342,7 @@ fn a_given_up_groups_declaration_reaches_the_host_and_a_refusal_carries_its_mess
 #[test]
 fn a_pool_textures_slot_is_read_and_any_other_surfaces_is_refused() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
     let output_texture = module_host
         .acquire_texture_from_node_output_pool(&ModuleHostNodeOutputTextureRequest {
@@ -323,7 +373,7 @@ fn a_pool_textures_slot_is_read_and_any_other_surfaces_is_refused() {
 #[test]
 fn a_read_message_is_handed_back_to_the_host_when_it_drops() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
     let input_port = module_host.open_input_port("lent").unwrap();
 
@@ -342,7 +392,7 @@ fn a_read_message_is_handed_back_to_the_host_when_it_drops() {
 #[test]
 fn the_clock_stop_flag_wait_log_and_capabilities_reach_the_host() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
 
     assert_eq!(module_host.monotonic_now_ns(), 1_000);
@@ -371,7 +421,7 @@ fn the_clock_stop_flag_wait_log_and_capabilities_reach_the_host() {
 #[test]
 fn the_modules_own_tracing_records_reach_the_hosts_log_with_their_fields() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
 
     tatolab_module_sdk::module_host_tracing::forward_this_modules_tracing_records_to(&module_host);
@@ -395,7 +445,7 @@ fn the_modules_own_tracing_records_reach_the_hosts_log_with_their_fields() {
 #[test]
 fn an_iosurface_import_carries_its_surface_and_is_released_once_when_it_drops() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
     let stand_in_iosurface = std::ptr::without_provenance::<c_void>(0x1000);
 
@@ -422,7 +472,7 @@ fn an_iosurface_import_carries_its_surface_and_is_released_once_when_it_drops() 
 #[test]
 fn an_iosurface_import_of_a_null_surface_is_refused_before_the_host() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
 
     let refusal = module_host
@@ -443,7 +493,7 @@ fn an_iosurface_import_of_a_null_surface_is_refused_before_the_host() {
 #[test]
 fn a_surface_a_message_names_is_lent_by_its_id_and_released_once_when_it_drops() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
 
     let lent = module_host
@@ -469,7 +519,7 @@ fn a_surface_a_message_names_is_lent_by_its_id_and_released_once_when_it_drops()
 #[test]
 fn a_lease_names_its_endpoint_and_tenant_reports_its_state_and_is_released_once_when_it_drops() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
 
     let lease = module_host
@@ -511,7 +561,7 @@ fn a_lease_names_its_endpoint_and_tenant_reports_its_state_and_is_released_once_
 #[test]
 fn a_lease_the_host_refuses_carries_its_message_and_releases_nothing() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
 
     let refusal = module_host
@@ -533,7 +583,7 @@ fn a_lease_the_host_refuses_carries_its_message_and_releases_nothing() {
 #[test]
 fn a_node_fails_itself_with_the_reason_it_gives() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
 
     module_host
@@ -549,7 +599,7 @@ fn a_node_fails_itself_with_the_reason_it_gives() {
 #[test]
 fn a_call_too_slow_for_a_frame_is_asked_about_by_what_it_does_and_its_name() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
 
     module_host
@@ -594,7 +644,7 @@ fn a_call_too_slow_for_a_frame_is_asked_about_by_what_it_does_and_its_name() {
 #[test]
 fn a_refusal_not_led_by_the_calls_code_stays_the_verbs_own() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
 
     let refusal = module_host
@@ -619,7 +669,7 @@ fn a_refusal_not_led_by_the_calls_code_stays_the_verbs_own() {
 #[test]
 fn the_end_of_a_computed_value_is_taken_in_a_build_and_ends_the_value_once() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
 
     let refusal = module_host.the_end_of_the_value_being_built().unwrap_err();
@@ -660,7 +710,7 @@ fn the_end_of_a_computed_value_is_taken_in_a_build_and_ends_the_value_once() {
 #[test]
 fn the_end_of_a_value_whose_stream_the_host_ended_sends_the_ended_status() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
 
     let end = as_a_build(|| module_host.the_end_of_the_value_being_built()).unwrap();
@@ -692,7 +742,7 @@ fn the_end_of_a_value_whose_stream_the_host_ended_sends_the_ended_status() {
 #[test]
 fn a_device_frame_write_tells_the_host_whether_it_wrote_the_frame_and_hands_back_what_it_wrote() {
     let node_host = stood_up_node_host();
-    let table = v1_18_table_over(node_host);
+    let table = v1_19_table_over(node_host);
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
     let calling_thread = std::thread::current().id();
 
@@ -743,7 +793,7 @@ fn a_device_frame_the_host_never_writes_is_written_off_the_beat_and_logged() {
     let node_host = stood_up_node_host();
     let table = ModuleHostTable {
         device_frame_write_on_the_projects_beat: answer_without_writing,
-        ..v1_18_table_over(node_host)
+        ..v1_19_table_over(node_host)
     };
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
 

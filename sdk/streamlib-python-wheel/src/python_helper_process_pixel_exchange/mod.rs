@@ -68,6 +68,8 @@ pub(crate) use gpu_kernels::{
     mip_chain_fill_pass_wire_entry, passes_with_their_resources_numbered,
 };
 
+#[cfg(target_os = "windows")]
+pub(crate) use linux_and_windows::ForeignVulkanBufferBehindAnOpaqueHandle;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) use linux_and_windows::{
     CpuReadbackCopyDirection, DeviceExportCopy, HelperAcquiredTexture,
@@ -254,7 +256,7 @@ pub(crate) struct HelperProcessGpuExchangeClient {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pool_slots_holding_a_staged_edit:
         Arc<crate::python_gpu_surface_pixel_exchange::PoolSlotsHoldingAStagedEdit>,
-    /// Each foreign DMA-BUF this helper adopted, with whether a
+    /// Each foreign surface this helper adopted, with whether a
     /// `convert_surface_into` named it as its source — the parent then holds
     /// what it resolved until the adoption's release says to drop it. Every
     /// other source is a surface whose own release already tells the parent.

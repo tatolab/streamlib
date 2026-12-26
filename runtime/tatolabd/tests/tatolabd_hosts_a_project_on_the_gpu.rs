@@ -208,6 +208,7 @@ fn a_project_crashing_the_runtime_twice_is_failed_every_other_comes_back_and_a_r
     std::fs::remove_file(&crash_trigger).unwrap();
     let venv_bin = machine_root.project_directory().join(".venv/bin");
     create_directory_and_its_missing_parents_at_the_process_umask(&venv_bin).unwrap();
+    std::fs::write(venv_bin.with_file_name("pyvenv.cfg"), "").unwrap();
     std::os::unix::fs::symlink(
         an_executable_standing_in_for_the_interpreter(),
         venv_bin.join("python"),

@@ -85,6 +85,7 @@ markers = [
     "requires_gpu: needs a real GPU; deselected in CI with -m 'not requires_gpu'",
 ]
 
-# What the Marketplace files this module under.
+# What the Marketplace files this module under, and the platforms a release publishes it for.
 [tool.tatolab.catalog]
 category = "I/O & codecs"
+platforms = ["linux-x86_64", "macos-arm64", "windows-x86_64"]

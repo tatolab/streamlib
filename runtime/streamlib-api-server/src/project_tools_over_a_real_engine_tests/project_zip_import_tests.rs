@@ -68,6 +68,7 @@ async fn a_project_imported_from_a_zip_into(
         interpreter.parent().expect("the venv's bin"),
     )
     .expect("the venv's bin directory");
+    std::fs::write(project_directory.join(".venv/pyvenv.cfg"), "").expect("the venv's config");
     write_an_executable_script_from_a_child_process(
         &interpreter,
         STUB_VENV_INTERPRETER_ANSWERING_THE_PROBE,

@@ -99,6 +99,86 @@ fn a_file_named_as_a_program_that_is_none_is_refused_by_name() {
     assert!(refusal.contains("tatolabd.exe"), "{refusal}");
 }
 
+/// The smallest 64-bit Windows DLL whose import table names `dll`, laid out as the PE format has it.
+fn an_extension_module_linked_to(dll: &str) -> Vec<u8> {
+    const PE_HEADER: usize = 0x40;
+    const OPTIONAL_HEADER: usize = PE_HEADER + 24;
+    const OPTIONAL_HEADER_BYTES: usize = 240;
+    const SECTION_HEADER: usize = OPTIONAL_HEADER + OPTIONAL_HEADER_BYTES;
+    const SECTION: usize = 0x200;
+    const SECTION_ADDRESS: u32 = 0x1000;
+    const IMPORT_DESCRIPTORS_BYTES: u32 = 40;
+
+    let mut program = vec![0; 0x400];
+    let mut write = |at: usize, bytes: &[u8]| program[at..at + bytes.len()].copy_from_slice(bytes);
+    write(0, b"MZ");
+    write(0x3c, &(PE_HEADER as u32).to_le_bytes());
+    write(PE_HEADER, b"PE\0\0");
+    write(PE_HEADER + 4, &0x8664_u16.to_le_bytes());
+    write(PE_HEADER + 6, &1_u16.to_le_bytes());
+    write(
+        PE_HEADER + 20,
+        &(OPTIONAL_HEADER_BYTES as u16).to_le_bytes(),
+    );
+    write(OPTIONAL_HEADER, &0x20b_u16.to_le_bytes());
+    write(OPTIONAL_HEADER + 108, &16_u32.to_le_bytes());
+    let import_directory = OPTIONAL_HEADER + 112 + 8;
+    write(import_directory, &SECTION_ADDRESS.to_le_bytes());
+    write(
+        import_directory + 4,
+        &IMPORT_DESCRIPTORS_BYTES.to_le_bytes(),
+    );
+    for (offset, value) in [
+        (8, 0x200),
+        (12, SECTION_ADDRESS),
+        (16, 0x200),
+        (20, SECTION as u32),
+    ] {
+        write(SECTION_HEADER + offset, &value.to_le_bytes());
+    }
+    let dll_name_address = SECTION_ADDRESS + IMPORT_DESCRIPTORS_BYTES;
+    write(SECTION, &dll_name_address.to_le_bytes());
+    write(SECTION + 12, &dll_name_address.to_le_bytes());
+    write(SECTION + 16, &dll_name_address.to_le_bytes());
+    write(SECTION + IMPORT_DESCRIPTORS_BYTES as usize, dll.as_bytes());
+    program
+}
+
+fn a_folder_holding_a_module_wheel_linked_to(dll: &str) -> tempfile::TempDir {
+    let wheels = tempfile::tempdir().unwrap();
+    let wheel = std::fs::File::create(wheels.path().join("tatolab_opus.whl")).unwrap();
+    let mut wheel = zip::ZipWriter::new(wheel);
+    wheel
+        .start_file(
+            "tatolab/opus/_opus_native.pyd",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+    std::io::Write::write_all(&mut wheel, &an_extension_module_linked_to(dll)).unwrap();
+    wheel.finish().unwrap();
+    wheels
+}
+
+#[test]
+fn a_module_wheel_needing_a_dll_nothing_supplies_is_refused_naming_both() {
+    let wheels = a_folder_holding_a_module_wheel_linked_to("MSVCP140.dll");
+    let refusal = run_over_module_wheels(wheels.path())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refusal.contains("tatolab_opus.whl/tatolab/opus/_opus_native.pyd needs msvcp140.dll"),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn a_module_wheel_needing_only_what_python_and_windows_supply_is_taken() {
+    for dll in ["python3.dll", "KERNEL32.dll"] {
+        let wheels = a_folder_holding_a_module_wheel_linked_to(dll);
+        run_over_module_wheels(wheels.path()).unwrap();
+    }
+}
+
 /// This test program is linked to Windows' own DLLs, as every Windows program is.
 #[cfg(windows)]
 #[test]

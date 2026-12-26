@@ -18,7 +18,6 @@ pub(super) struct ExternalHandleDeviceExtensionsEnabled {
     #[cfg(target_os = "linux")]
     pub(super) has_image_drm_format_modifier: bool,
     #[cfg(target_os = "linux")]
-    pub(super) has_acquire_unmodified: bool,
     #[cfg(target_os = "linux")]
     pub(super) has_external_memory_host: bool,
 }
@@ -63,10 +62,6 @@ pub(super) fn enable_the_external_handle_extensions_the_device_advertises(
         has_external_memory_dma_buf: enable(c"VK_EXT_external_memory_dma_buf"),
         has_image_drm_format_modifier: enable(c"VK_EXT_image_drm_format_modifier"),
         has_external_semaphore_handles: enable(OPAQUE_HANDLE_SEMAPHORE_EXTENSION.name.as_cstr()),
-        // Lets an acquire barrier keep what the producer wrote. Without it,
-        // `acquire_from_foreign` bridges UNDEFINED → target, which the spec
-        // lets discard the content and NVIDIA's Linux driver keeps.
-        has_acquire_unmodified: enable(c"VK_EXT_external_memory_acquire_unmodified"),
         // Imports a host mapping as device memory, so a compute pass writes
         // another driver's buffer in place.
         has_external_memory_host: enable(c"VK_EXT_external_memory_host"),
