@@ -23,6 +23,7 @@ fn a_mesh(triangles: &[[([f32; 3], [f32; 2]); 3]]) -> DrawnMesh {
     });
     DrawnMesh {
         path: "/Wall".to_owned(),
+        part: 0,
         world: Mat4d::IDENTITY,
         positions: corners.iter().map(|(position, _)| *position).collect(),
         normals: normals.collect(),

@@ -16,7 +16,7 @@ use openusd::gf::{Range3d, Vec3d};
 use super::displaced_surfaces::{
     Displacement, DividedCorners, displacements, divided_corners, front_of,
 };
-use super::{DrawnGridKind, FLOATS_PER_CORNER, Texel, corner_count, faces_drawn};
+use super::{DrawnGridKind, FLOATS_PER_CORNER, Texel, corner_count, faces_drawn, is_see_through};
 use crate::scene_drawing::{DrawnMesh, SceneDrawing, UpAxis};
 
 /// What a drawing's vertices are laid out from beyond the corners of its stage's geometry: the
@@ -30,11 +30,13 @@ pub(super) struct VertexLayout {
     grids: Vec<LaidOutGrid>,
 }
 
-/// One drawn grid as its corners are laid out: its prim's path, its kind, and whether it is
-/// drawn see-through, which lays out a double-sided mesh's corners twice and a card's once.
+/// One drawn grid as its corners are laid out: its prim's path, which part of it, its kind, and
+/// whether it is drawn see-through, which lays out a double-sided mesh's corners twice and a
+/// card's once.
 #[derive(Debug, Clone, PartialEq)]
 struct LaidOutGrid {
     path: String,
+    part: usize,
     kind: Discriminant<DrawnGridKind>,
     see_through: bool,
     /// How it is divided for its material's height map.
@@ -61,6 +63,7 @@ impl VertexLayout {
                 .enumerate()
                 .map(|(index, ((mesh, kind), displacement))| LaidOutGrid {
                     path: mesh.path.clone(),
+                    part: mesh.part,
                     kind: std::mem::discriminant(kind),
                     see_through: index >= first_see_through,
                     displacement: *displacement,
@@ -156,6 +159,22 @@ impl Vertices {
             laid_out_from: layout,
         })
     }
+}
+
+/// How many corners `mesh`, one of `drawing`'s, is laid out as.
+pub(super) fn mesh_corner_count(drawing: &SceneDrawing, mesh: &DrawnMesh) -> usize {
+    mesh.positions.len()
+        * faces_drawn(mesh, DrawnGridKind::Mesh, is_see_through(drawing, mesh)).len()
+}
+
+/// How many triangles `mesh`, one of `drawing`'s, is laid out as.
+pub(crate) fn triangles_laid_out(drawing: &SceneDrawing, mesh: &DrawnMesh) -> usize {
+    mesh_corner_count(drawing, mesh) / 3
+}
+
+/// How many triangles `drawing` is laid out as.
+pub(crate) fn triangle_count(drawing: &SceneDrawing) -> usize {
+    corner_count(drawing) / 3
 }
 
 /// Lay out `mesh`'s corners, a grid of `kind`, onto `floats` as the mesh at `mesh_index`, as
