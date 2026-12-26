@@ -79,7 +79,7 @@ def test_a_new_size_follows_the_program_s_extent_without_declaring_again(tmp_pat
     # Anti-aliased, as Scene Render draws unless told otherwise: the reflections read the
     # anti-aliasing's history, which the program holds, rather than a light the node keeps.
     each_frame, ctx, states, render, _ = a_scene_render(
-        width=width, anti_aliasing=ValueInput(True), bloom=ValueInput(True), light_wrap=ValueInput(0.5)
+        width=width, anti_aliasing=ValueInput(True), light_wrap=ValueInput(0.5)
     )
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
@@ -87,7 +87,6 @@ def test_a_new_size_follows_the_program_s_extent_without_declaring_again(tmp_pat
     each_frame(ctx)
 
     assert declarations(ctx) == 1
-    assert kernel_labeled(ctx, "scene-render-bloom-down-0").draws[-1]["extent"] == (48, 16)
     assert kernel_labeled(ctx, "scene-render-light-wrap-0").draws[-1]["extent"] == (48, 16)
     color = ctx.gpu_full_access.kernels[0].draws[-1]
     assert color["extent"] == (96, 32)
@@ -209,60 +208,6 @@ def test_a_part_refused_again_once_left_out_raises_rather_than_laying_the_frame_
         each_frame(ctx)
     assert len(tries) == 2, "laid out once with the occlusion, once without"
     assert render.writes == []
-
-
-def test_bloom_once_turned_on_keeps_its_chain_held_and_turns_on_and_off_with_no_declaration(tmp_path: Path):
-    bloom = ValueInput(True)
-    each_frame, ctx, states, _, _ = a_scene_render(bloom=bloom)
-    states.waiting.append(SceneState(str(the_room(tmp_path))))
-    each_frame(ctx)
-    first_level = kernel_labeled(ctx, "scene-render-bloom-down-0")
-    (chain,) = first_level.draws[-1]["color_targets"]
-    bloom.value = False
-    each_frame(ctx)
-    bloom.value = True
-    each_frame(ctx)
-
-    assert declarations(ctx) == 1, "the chain is turned on and off by its flag"
-    assert len(first_level.draws) == 2, "the chain is skipped while bloom is off"
-    assert not chain.closed, "its memory is kept while bloom is off"
-    tone_maps = kernel_labeled(ctx, "scene-render-tone-map").draws
-    color = ctx.gpu_full_access.kernels[0].draws[1]
-    light, _, _ = color["color_targets"]
-    assert tone_maps[1]["bindings"]["bloom"] is light, "off, the glow is read from the light, adding nothing"
-    assert tone_maps[2]["bindings"]["bloom"] is not light
-
-
-def test_a_bloom_chain_refused_while_bloom_is_off_is_not_tried_again_each_frame(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    import tatolab.scene.scene_render_finish as finish_module
-
-    monkeypatch.setattr(finish_module.log, "warning", lambda message, **attrs: None)
-    ran = SceneFrameProgram.run
-    refusing: "list[bool]" = [False]
-    runs: "list[bool]" = []
-
-    def refusing_the_bloom_chain_once_asked_to(self: Any, gpu: Any, plan: Any) -> Any:
-        holds_the_chain = any(each.enabled_by == "bloom" for each in plan.passes)
-        runs.append(holds_the_chain)
-        if refusing[0] and holds_the_chain:
-            raise ProgramTextureRefused("bloom", "bloom: down 0", "the GPU refused it")
-        return ran(self, gpu, plan)
-
-    monkeypatch.setattr(SceneFrameProgram, "run", refusing_the_bloom_chain_once_asked_to)
-    bloom = ValueInput(True)
-    each_frame, ctx, states, _, _ = a_scene_render(bloom=bloom)
-    states.waiting.append(SceneState(str(the_room(tmp_path))))
-    each_frame(ctx)
-    bloom.value = False
-    refusing[0] = True
-    each_frame(ctx)
-    runs.clear()
-    each_frame(ctx)
-    each_frame(ctx)
-
-    assert runs == [False, False], "each later frame is laid out once, without the chain"
 
 
 def test_the_stand_in_program_answers_no_frame_exported_by_a_declaration_no_frame_of_has_run():
@@ -635,7 +580,7 @@ def test_an_error_that_only_looks_like_a_refusal_is_raised_as_it_is(
     raised_in: str, monkeypatch: pytest.MonkeyPatch
 ):
     lookalike = RuntimeError("a bug")
-    lookalike.reason, lookalike.refused_resource = "a bug", "bloom: down 0"  # type: ignore[attr-defined]
+    lookalike.reason, lookalike.refused_resource = "a bug", "anti-aliasing light"  # type: ignore[attr-defined]
 
     def raises(*_: object) -> None:
         raise lookalike

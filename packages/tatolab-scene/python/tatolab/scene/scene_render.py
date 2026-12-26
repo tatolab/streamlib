@@ -17,8 +17,7 @@ a dome sends is dimmed where the scene hides the sky, by the ambient occlusion
 rest of the scene in place of the dome where `scene_render_reflections` finds it in the picture,
 and surfaces bounce their light onto each other as `scene_render_bounce` gathers it.
 A rect or disk light lights from its whole face, through the table `scene_render_area_lights`
-holds. The stage camera's picture is anti-aliased and blooms between its color pass and its tone
-map, as `scene_render_finish` draws it.
+holds. The stage camera's picture is anti-aliased between its color pass and its tone map, as `scene_render_finish` draws it.
 
 Each call reports the time the node spends on it as the timing `whole frame`, and on each part of
 a frame it draws under the names in `SCENE_RENDER_TIMED_PARTS`, which the graph shows in the
@@ -103,7 +102,7 @@ from .scene_render_frame_program import (
     SceneFrameProgram,
 )
 from .scene_render_opened_stage import OpenedStage
-from .scene_render_description import SCENE_RENDER_DESCRIPTION
+from .scene_render_description import SCENE_RENDER_DESCRIPTION, SCENE_RENDER_REMOVED_INPUTS
 from .scene_render_uploaded_drawing import UploadedDrawing
 from .scene_render_motion import (
     MOTION_FORMAT,
@@ -153,6 +152,7 @@ EDITOR_VIEW_ROW_KIND = "EditorView"
 @node.meta(
     category="3D",
     description=SCENE_RENDER_DESCRIPTION,
+    removed_inputs=SCENE_RENDER_REMOVED_INPUTS,
 )
 @node(execution="continuous")
 def SceneRender(
@@ -251,23 +251,6 @@ def SceneRender(
             Label("Anti-aliasing"),
         ]
     ] = Input(True),
-    bloom: Input[
-        Annotated[bool, FinishOff(False), Description("Let light brighter than `bloom_threshold` glow around itself."), Label("Bloom")]
-    ] = Input(True),
-    bloom_strength: Input[
-        Annotated[float, NumberRange(minimum=0.0), Description("How strongly bright light glows."), Label("Bloom strength")]
-    ] = Input(0.1),
-    bloom_threshold: Input[
-        Annotated[
-            float,
-            NumberRange(minimum=0.0),
-            Description(
-                "How bright light must be, after `exposure`, to glow, 1 being white; 3 unless "
-                "set, so the light sources glow and what they light does not."
-            ),
-            Label("Bloom threshold"),
-        ]
-    ] = Input(3.0),
     light_wrap: Input[
         Annotated[
             float, FinishOff(0.0),
@@ -432,9 +415,9 @@ def SceneRender(
     Each picture is drawn into a 16-bit float target and tone mapped into the 8-bit sRGB one
     handed on, by `exposure` and the Khronos PBR Neutral curve, so light brighter than white rolls
     off instead of clipping; a camera card's video is shown as it arrives. The stage camera's
-    picture is anti-aliased over the frames and glows where it is brighter than
-    `bloom_threshold` before the tone map, as `scene_render_finish` draws it; a GPU that refuses
-    either's pictures draws without it, warning once for the size.
+    picture is anti-aliased over the frames before the tone map, as `scene_render_finish` draws it;
+    a GPU that refuses its pictures draws without it, warning once for the size. Light brighter
+    than white glows through a Bloom node reading `scene_linear`.
 
     While `view_camera` is set it also draws `editor_view` and reports the `EditorView` row; a
     GPU that refuses the editor view's targets skips that view alone, warning once. A new
@@ -561,10 +544,6 @@ def SceneRender(
         environment_light, frame_targets, ProgramExport(render_ring), ProgramExport(scene_linear_ring),
         ProgramExport(video_mask_ring), ProgramExport(depth_ring),
     )
-    # Whether bloom was turned on. From then on the program holds bloom's chain for good, its
-    # memory kept while bloom is off, and an enable flag and a selector turn it on and off with no
-    # declaration.
-    bloom_held = False
     # What every draw of this frame takes: the drawing's, with the camera cards' images bound,
     # and which image slot each card draws from.
     drawn_this_frame: "dict[str, Any]" = {}
@@ -746,7 +725,7 @@ def SceneRender(
                     target,
                     view_size,
                     exposure.get(),
-                    (FinishedLight.drawn_into(editor_targets), editor_targets[HDR_COLOR], 0.0, editor_targets[HDR_COLOR], 0.0),
+                    (FinishedLight.drawn_into(editor_targets), editor_targets[HDR_COLOR], 0.0),
                     environment_light.backdrop(gpu, view),
                 ),
             ],
@@ -842,7 +821,7 @@ def SceneRender(
 
     def draw_one_frame(ctx: RuntimeContextLimitedAccess) -> bool:
         """Draw this frame, reporting the time each part of it takes; whether it was published."""
-        nonlocal newest, opened, refused, drawn, frame_refused, pick_taken, picked, bloom_held
+        nonlocal newest, opened, refused, drawn, frame_refused, pick_taken, picked
         camera = view_camera.get()
         if camera is None:
             # Let go of the editor view first, whatever keeps this frame from drawing.
@@ -885,7 +864,6 @@ def SceneRender(
         frame_width, frame_height = width.get(), height.get()
         extent = (frame_width, frame_height)
         gpu = ctx.gpu_limited_access
-        bloom_held = bloom_held or bloom.get()
         occlusion.own_shader.take_up(gpu, ambient_occlusion_shader.get())
         frame_kernels.color = color_kernel.take_up(gpu, shadow_shader.get(), materialx.own_shadows)
         # The parts drawn this frame: each turned on, the frame program holding what it draws
@@ -895,7 +873,6 @@ def SceneRender(
         wanted |= {SceneReflections.PART} if reflections.get() else set()
         wanted |= {BouncedLight.PART} if bounced_light.get() else set()
         wanted |= {PictureFinish.ANTI_ALIASING} if anti_aliasing.get() else set()
-        wanted |= {PictureFinish.BLOOM} if bloom_held else set()
         wanted |= {LightWrap.PART} if light_wrap.get() > 0 else set()
         if not anti_aliasing.get():
             finish.turned_off_anti_aliasing()
@@ -924,8 +901,7 @@ def SceneRender(
             frame_before = scene_motion.bindings(*uploaded.records_before(gpu))
         frame_inputs = FrameInputs(
             extent, view, drawing_textures, draw_arguments, frame_before, constants, card_slots, held_face_points.count, lit_by,
-            card_images.landing(), exposure.get(), bloom.get(), bloom_strength.get(), bloom_threshold.get(),
-            light_wrap.get(), shown_on_display.get(), shown_through_view.get(), occlusion_radius(opened.framed),
+            card_images.landing(), exposure.get(), light_wrap.get(), shown_on_display.get(), shown_through_view.get(), occlusion_radius(opened.framed),
             reflections.get() or bounced_light.get(), held_face_points.frames_imported(),
         )
         passes_began = time.perf_counter()
@@ -961,9 +937,6 @@ def SceneRender(
                             f"{refusal.owner}, which this frame already draws without"
                         ) from refusal
                     drawn_without.add(refusal.owner)
-                    if refusal.owner == PictureFinish.BLOOM and not bloom.get():
-                        # Turned off, a chain the engine cannot hold is not held for later.
-                        bloom_held = False
                     frame_parts.refused(refusal.owner, extent, refusal.reason)
                     continue
                 break
