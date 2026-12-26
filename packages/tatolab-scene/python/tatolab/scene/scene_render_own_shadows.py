@@ -29,7 +29,7 @@ OWN_SHADOW_SIGNATURE = "float shadow(ShadowedPoint point)"
 
 #: Where the built-in shadows are read from the scene's atlas, and the function it is in.
 _BUILT_IN_READ = """    float lit = soft_shadow_over(false, tile, st, depth, search, bias, texel_span, slope, span,
-                                 softness, perspective, widest);
+                                 softness, perspective, dome_sun);
 """
 _READING_FUNCTION = "// How much of the light whose entry is texel `entry`"
 
@@ -56,8 +56,9 @@ struct ShadowedPoint {
     float texel_span;
     float slope;
     float span;
-    float widest;
     bool perspective;
+    // Whether the light is one of the dome's suns.
+    bool dome_sun;
 };
 
 // The texel `offset` texels from where `point` lies in its light's view, kept inside that view.
@@ -88,7 +89,8 @@ float shadow_texel_width(ShadowedPoint point) {
 // What the built-in shadows answer for `point`.
 float built_in_shadow(ShadowedPoint point) {
     return soft_shadow_over(false, point.tile, point.st, point.depth, point.search, point.bias,
-                            point.texel_span, point.slope, point.span, point.softness, point.perspective, point.widest);
+                            point.texel_span, point.slope, point.span, point.softness, point.perspective,
+                            point.dome_sun);
 }
 
 namespace the_project_s_own_shadows {
@@ -111,8 +113,8 @@ _OWN_READ = """    ShadowedPoint shadowed;
     shadowed.texel_span = texel_span;
     shadowed.slope = slope;
     shadowed.span = span;
-    shadowed.widest = widest;
     shadowed.perspective = perspective;
+    shadowed.dome_sun = dome_sun;
     float lit = the_project_s_own_shadows::shadow(shadowed);
     // An answer below 0, or that is no number, leaves the point to the built-in shadows.
     if (!(lit >= 0.0)) lit = built_in_shadow(shadowed);
