@@ -384,10 +384,11 @@ jobs:
       - name: Stage the Slang compiler
         run: bash scripts/stage_slang_compiler_libraries.sh
 
-      # tatolab-rive's build runs clang, glslangValidator, spirv-opt and make.
-      # Visual Studio's C++ headers refuse a clang older than the one Visual
-      # Studio carries, as the image's own LLVM is, and the image has make under
-      # MinGW's name.
+      # tatolab-rive's build runs clang, glslangValidator, spirv-opt, make and
+      # unzip. Visual Studio's C++ headers refuse a clang older than the one
+      # Visual Studio carries, as the image's own LLVM is. The image has make
+      # under MinGW's name and no unzip, whose one use, `unzip -o <archive> -d
+      # <directory>`, Windows' own tar does.
       - name: The programs tatolab-rive's build runs
         run: |
           visual_studio_clang="$(vswhere -latest -products '*' -find 'VC\Tools\Llvm\x64\bin\clang.exe' | tr -d '\r')"
@@ -402,6 +403,9 @@ jobs:
           programs="$(cygpath -u "$RUNNER_TEMP")/programs-rive-runtime-needs"
           bash packages/tatolab-rive/install_the_glslang_and_spirv_tools_rive_runtime_needs.sh "$programs"
           cp "$(command -v mingw32-make)" "$programs/bin/make.exe"
+          printf '%s\n' '#!/usr/bin/env bash' \
+            'exec "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$2" -C "$(cygpath -w "$4")"' \
+            > "$programs/bin/unzip"
           cygpath -w "$programs/bin" >> "$GITHUB_PATH"
 
       - name: Build every module's x86_64-pc-windows-msvc wheel

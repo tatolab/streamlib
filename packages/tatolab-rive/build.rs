@@ -14,8 +14,8 @@
 //! headers for rive-runtime's premake, on macOS Xcode's Metal Toolchain
 //! (`xcodebuild -downloadComponent MetalToolchain`), with which rive-runtime's
 //! build compiles its Metal shaders on a Mac, and on Windows Git for Windows'
-//! `bash`, LLVM's `llvm-ar`, `llvm-nm` and `llvm-objcopy` beside its `clang`,
-//! and a Windows SDK, whose `fxc` compiles rive-runtime's Direct3D shaders.
+//! `bash`, `unzip`, LLVM's `llvm-ar`, `llvm-nm` and `llvm-objcopy` beside its
+//! `clang`, and a Windows SDK, whose `fxc` compiles rive-runtime's Direct3D shaders.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
