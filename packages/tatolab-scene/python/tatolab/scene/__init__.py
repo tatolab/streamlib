@@ -302,7 +302,7 @@ def rows_of_the_prims(
             row["described"] = {name: held.description for name, held in inputs.items()}
         elif material_inputs is not None or inputs_of_the_material:
             drawn_with = stage.bound_material_of(path)
-            if drawn_with is not None and (material_inputs is not None or inputs_of_the_material.get(drawn_with)):
+            if drawn_with not in (None, path) and (material_inputs is not None or inputs_of_the_material.get(drawn_with)):
                 row["also_shows"] = drawn_with
         surface = surface_of.get(path)
         for name, _, texture in material_inputs or ():

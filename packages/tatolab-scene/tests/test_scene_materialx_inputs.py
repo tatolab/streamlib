@@ -271,6 +271,9 @@ def test_whole_numbers_and_vectors_an_input_cannot_hold_are_not_drawn_with():
     assert octaves.shown([float(1 << 31)]) == (1 << 31) - 1, "a file may hold a greater one"
     coat = DocumentInput({"label": "Coat Color", "kind": "color", "default": [1.0, 0.5, 0.25]}, 3)
     assert [coat.shown(value) for value in ([0.5], [0.1, 0.2])] == [[0.5] * 3, [1.0, 0.5, 0.25]]
+    metalness = DocumentInput({"label": "Metalness", "kind": "number", "default": 0.0}, 1)
+    too_large = (1e39, -1e39, float("nan"))
+    assert numbers_for(metalness, 0.8) == (0.8,) and not any(numbers_for(metalness, value) for value in too_large)
 
 
 def test_an_edit_refused_while_the_inputs_are_read_still_has_them_shown(floor: AFloor):
