@@ -392,8 +392,7 @@ class EnvironmentLight:
         """The color pass's bindings for `textures`' environment, made first where it changed.
         The GPU refusing what the cubes need is warned about once, and the scene is drawn with
         its dome light lit as if its image were its color alone."""
-        if self._dfg is None:
-            self._dfg = self._the_dfg_table(gpu)
+        self.hold_what_every_scene_reads(gpu)
         environment = textures.environment
         made_from = None if environment is None else (environment[0], tuple(environment[4]))
         if made_from != self._made_from:
@@ -418,6 +417,13 @@ class EnvironmentLight:
             SUNS_SPECULAR_BINDING: suns_specular,
             SUNS_IRRADIANCE_BINDING: suns_irradiance,
         }
+
+    def hold_what_every_scene_reads(self, gpu: Any) -> None:
+        """Hold the table and the placeholder `bindings` hands back whatever the scene, raising
+        where the GPU refuses them, while what the color pass was handed last is still whole."""
+        if self._dfg is None:
+            self._dfg = self._the_dfg_table(gpu)
+        self._placeholder_cube(gpu)
 
     def backdrop(self, gpu: Any, view: Any) -> Backdrop:
         """The dome's image the camera sees behind the scene through `view`, as
