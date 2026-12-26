@@ -16,7 +16,7 @@ use openusd::gf::{Range3d, Vec3d};
 use super::displaced_surfaces::{
     Displacement, DividedCorners, displacements, divided_corners, front_of,
 };
-use super::{DrawnGridKind, FLOATS_PER_CORNER, Texel, corner_count, faces_drawn};
+use super::{DrawnGridKind, FLOATS_PER_CORNER, Texel, corner_count, faces_drawn, is_see_through};
 use crate::scene_drawing::{DrawnMesh, SceneDrawing, UpAxis};
 
 /// What a drawing's vertices are laid out from beyond the corners of its stage's geometry: the
@@ -156,6 +156,22 @@ impl Vertices {
             laid_out_from: layout,
         })
     }
+}
+
+/// How many corners `mesh`, one of `drawing`'s, is laid out as.
+pub(super) fn mesh_corner_count(drawing: &SceneDrawing, mesh: &DrawnMesh) -> usize {
+    mesh.positions.len()
+        * faces_drawn(mesh, DrawnGridKind::Mesh, is_see_through(drawing, mesh)).len()
+}
+
+/// How many triangles `mesh`, one of `drawing`'s, is laid out as.
+pub(crate) fn triangles_laid_out(drawing: &SceneDrawing, mesh: &DrawnMesh) -> usize {
+    mesh_corner_count(drawing, mesh) / 3
+}
+
+/// How many triangles `drawing` is laid out as.
+pub(crate) fn triangle_count(drawing: &SceneDrawing) -> usize {
+    corner_count(drawing) / 3
 }
 
 /// Lay out `mesh`'s corners, a grid of `kind`, onto `floats` as the mesh at `mesh_index`, as
