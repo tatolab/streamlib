@@ -141,7 +141,7 @@ impl VulkanShaderCapabilitySupport {
 /// What one device serves of arrays of sampled textures, read once at device
 /// construction: whether a shader may index one with a value that differs
 /// between the invocations of one draw, and how many sampled textures one
-/// stage may read.
+/// stage and one pipeline layout may hold.
 #[derive(Debug, Clone)]
 pub(crate) struct VulkanTextureArraySupport {
     pub(crate) driver_name: String,
@@ -149,16 +149,52 @@ pub(crate) struct VulkanTextureArraySupport {
     pub(crate) non_uniform_indexing: bool,
     /// `shaderSampledImageArrayDynamicIndexing`, enabled where served.
     pub(crate) dynamic_indexing: bool,
-    /// The lower of `maxPerStageDescriptorSampledImages` and
-    /// `maxPerStageDescriptorSamplers`: each combined image sampler counts
-    /// against both.
+    /// What a kernel's descriptor sets hold from an ordinary pool.
+    pub(crate) in_an_ordinary_pool: VulkanDescriptorLimits,
+    /// What they hold from an update-after-bind pool: as many or more. A
+    /// driver may put such sets elsewhere, as MoltenVK's argument buffers hold
+    /// a thousand samplers where an ordinary set holds eighty.
+    pub(crate) in_an_update_after_bind_pool: VulkanDescriptorLimits,
+}
+
+/// The descriptors one kernel may hold, in sets from one kind of pool.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct VulkanDescriptorLimits {
+    /// The lower of the sampled images and the samplers one stage may read:
+    /// each combined image sampler counts against both.
     pub(crate) most_sampled_textures_per_stage: u32,
-    /// The lower of `maxDescriptorSetSampledImages` and
-    /// `maxDescriptorSetSamplers`, across a whole pipeline layout.
+    /// The lower of the sampled images and the samplers a whole pipeline
+    /// layout may hold.
     pub(crate) most_sampled_textures_per_layout: u32,
-    /// `maxPerStageResources`: every descriptor one stage reads, and the
-    /// color attachments of a fragment stage.
+    /// Every descriptor one stage reads, and the color attachments of a
+    /// fragment stage.
     pub(crate) most_resources_per_stage: u32,
+}
+
+/// The kind of pool a kernel's descriptor sets come from, which its set layout
+/// names too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KernelDescriptorPoolKind {
+    Ordinary,
+    /// `UPDATE_AFTER_BIND_POOL`, for its higher limits alone: no binding is
+    /// written while a submission reads it.
+    UpdateAfterBind,
+}
+
+impl KernelDescriptorPoolKind {
+    pub(crate) fn set_layout_flags(self) -> vk::DescriptorSetLayoutCreateFlags {
+        match self {
+            Self::Ordinary => vk::DescriptorSetLayoutCreateFlags::empty(),
+            Self::UpdateAfterBind => vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL,
+        }
+    }
+
+    pub(crate) fn pool_flags(self) -> vk::DescriptorPoolCreateFlags {
+        match self {
+            Self::Ordinary => vk::DescriptorPoolCreateFlags::empty(),
+            Self::UpdateAfterBind => vk::DescriptorPoolCreateFlags::UPDATE_AFTER_BIND,
+        }
+    }
 }
 
 /// What one kernel stage reads, counted as the device's limits count it.
@@ -184,6 +220,11 @@ impl VulkanTextureArraySupport {
         driver_name: &str,
     ) -> Self {
         use vulkanalia::prelude::v1_4::InstanceV1_1;
+        let mut after_bind = vk::PhysicalDeviceDescriptorIndexingProperties::builder().build();
+        let mut properties2 = vk::PhysicalDeviceProperties2::builder()
+            .push_next(&mut after_bind)
+            .build();
+        unsafe { instance.get_physical_device_properties2(physical_device, &mut properties2) };
         let mut served = vk::PhysicalDeviceDescriptorIndexingFeatures::builder().build();
         let mut features2 = vk::PhysicalDeviceFeatures2::builder()
             .push_next(&mut served)
@@ -197,13 +238,52 @@ impl VulkanTextureArraySupport {
                 .features
                 .shader_sampled_image_array_dynamic_indexing
                 == vk::TRUE,
-            most_sampled_textures_per_stage: limits
-                .max_per_stage_descriptor_sampled_images
-                .min(limits.max_per_stage_descriptor_samplers),
-            most_sampled_textures_per_layout: limits
-                .max_descriptor_set_sampled_images
-                .min(limits.max_descriptor_set_samplers),
-            most_resources_per_stage: limits.max_per_stage_resources,
+            in_an_ordinary_pool: VulkanDescriptorLimits {
+                most_sampled_textures_per_stage: limits
+                    .max_per_stage_descriptor_sampled_images
+                    .min(limits.max_per_stage_descriptor_samplers),
+                most_sampled_textures_per_layout: limits
+                    .max_descriptor_set_sampled_images
+                    .min(limits.max_descriptor_set_samplers),
+                most_resources_per_stage: limits.max_per_stage_resources,
+            },
+            in_an_update_after_bind_pool: VulkanDescriptorLimits {
+                most_sampled_textures_per_stage: after_bind
+                    .max_per_stage_descriptor_update_after_bind_sampled_images
+                    .min(after_bind.max_per_stage_descriptor_update_after_bind_samplers),
+                most_sampled_textures_per_layout: after_bind
+                    .max_descriptor_set_update_after_bind_sampled_images
+                    .min(after_bind.max_descriptor_set_update_after_bind_samplers),
+                most_resources_per_stage: after_bind.max_per_stage_update_after_bind_resources,
+            },
+        }
+    }
+
+    /// The pool a kernel's descriptor sets come from: an ordinary one where it
+    /// holds a layout of `sampled_textures` whose stages read `stages`, and one
+    /// for updates after binding otherwise.
+    pub(crate) fn pool_kind_holding(
+        &self,
+        sampled_textures: u32,
+        stages: &[ResourcesOneStageReads],
+    ) -> KernelDescriptorPoolKind {
+        let limits = &self.in_an_ordinary_pool;
+        let held = sampled_textures <= limits.most_sampled_textures_per_layout
+            && stages.iter().all(|reads| {
+                reads.sampled_textures <= limits.most_sampled_textures_per_stage
+                    && reads.resources <= limits.most_resources_per_stage
+            });
+        if held {
+            KernelDescriptorPoolKind::Ordinary
+        } else {
+            KernelDescriptorPoolKind::UpdateAfterBind
+        }
+    }
+
+    fn limits_of(&self, pool_kind: KernelDescriptorPoolKind) -> &VulkanDescriptorLimits {
+        match pool_kind {
+            KernelDescriptorPoolKind::Ordinary => &self.in_an_ordinary_pool,
+            KernelDescriptorPoolKind::UpdateAfterBind => &self.in_an_update_after_bind_pool,
         }
     }
 
@@ -219,31 +299,34 @@ impl VulkanTextureArraySupport {
 
     /// Refuse a kernel whose pipeline layout holds more sampled textures,
     /// counting every element of an array, than the device lets one layout
-    /// hold.
+    /// hold from a pool of `pool_kind`.
     pub(crate) fn refuse_a_layout_the_device_cannot_hold(
         &self,
         kernel_kind_label: &str,
+        pool_kind: KernelDescriptorPoolKind,
         sampled_textures: u32,
     ) -> Result<()> {
-        if sampled_textures > self.most_sampled_textures_per_layout {
+        let most = self.limits_of(pool_kind).most_sampled_textures_per_layout;
+        if sampled_textures > most {
             return Err(Error::GpuError(format!(
                 "{kernel_kind_label}: its bindings hold {sampled_textures} sampled textures, \
                  counting each element of an array, and the {} driver lets one pipeline layout \
-                 hold {}",
-                self.driver_name, self.most_sampled_textures_per_layout
+                 hold {most}",
+                self.driver_name
             )));
         }
         Ok(())
     }
 
     /// Refuse a kernel stage that reads more sampled textures, or more
-    /// resources of every kind, than the device lets one stage read, or that
-    /// indexes an array of textures dynamically or non-uniformly on a device
-    /// that does not serve it.
+    /// resources of every kind, than the device lets one stage read from sets
+    /// of a pool of `pool_kind`, or that indexes an array of textures
+    /// dynamically or non-uniformly on a device that does not serve it.
     pub(crate) fn refuse_a_stage_the_device_cannot_serve(
         &self,
         kernel_kind_label: &str,
         stage: vk::ShaderStageFlags,
+        pool_kind: KernelDescriptorPoolKind,
         reads: ResourcesOneStageReads,
         shader_module: &rspirv::dr::Module,
     ) -> Result<()> {
@@ -251,12 +334,13 @@ impl VulkanTextureArraySupport {
             sampled_textures,
             resources,
         } = reads;
-        if resources > self.most_resources_per_stage {
+        let limits = self.limits_of(pool_kind);
+        if resources > limits.most_resources_per_stage {
             return Err(Error::GpuError(format!(
                 "{kernel_kind_label}: its {stage:?} stage reads {resources} resources, counting \
                  each element of an array and each color attachment, and the {} driver lets one \
                  stage read {}",
-                self.driver_name, self.most_resources_per_stage
+                self.driver_name, limits.most_resources_per_stage
             )));
         }
         if !self.dynamic_indexing
@@ -268,12 +352,12 @@ impl VulkanTextureArraySupport {
                 self.driver_name
             )));
         }
-        if sampled_textures > self.most_sampled_textures_per_stage {
+        if sampled_textures > limits.most_sampled_textures_per_stage {
             return Err(Error::GpuError(format!(
                 "{kernel_kind_label}: its {stage:?} stage reads {sampled_textures} sampled \
                  textures, counting each element of an array, and the {} driver lets one stage \
                  read {}",
-                self.driver_name, self.most_sampled_textures_per_stage
+                self.driver_name, limits.most_sampled_textures_per_stage
             )));
         }
         if !self.non_uniform_indexing
@@ -593,6 +677,13 @@ mod tests {
             driver_name: "MoltenVK".to_string(),
             non_uniform_indexing,
             dynamic_indexing: non_uniform_indexing,
+            in_an_ordinary_pool: limits_of(most),
+            in_an_update_after_bind_pool: limits_of(most),
+        }
+    }
+
+    fn limits_of(most: u32) -> VulkanDescriptorLimits {
+        VulkanDescriptorLimits {
             most_sampled_textures_per_stage: most,
             most_sampled_textures_per_layout: most,
             most_resources_per_stage: most + 8,
@@ -612,6 +703,7 @@ mod tests {
             .refuse_a_stage_the_device_cannot_serve(
                 "Graphics kernel 'scene'",
                 vk::ShaderStageFlags::FRAGMENT,
+                KernelDescriptorPoolKind::Ordinary,
                 reading(129),
                 &a_module_declaring(&[Capability::Shader]),
             )
@@ -635,6 +727,7 @@ mod tests {
             .refuse_a_stage_the_device_cannot_serve(
                 "Graphics kernel 'scene'",
                 vk::ShaderStageFlags::FRAGMENT,
+                KernelDescriptorPoolKind::Ordinary,
                 reading(3),
                 &module,
             )
@@ -648,6 +741,7 @@ mod tests {
             .refuse_a_stage_the_device_cannot_serve(
                 "k",
                 vk::ShaderStageFlags::FRAGMENT,
+                KernelDescriptorPoolKind::Ordinary,
                 reading(3),
                 &module,
             )
@@ -660,6 +754,7 @@ mod tests {
             .refuse_a_stage_the_device_cannot_serve(
                 "k",
                 vk::ShaderStageFlags::FRAGMENT,
+                KernelDescriptorPoolKind::Ordinary,
                 reading(16),
                 &a_module_declaring(&[Capability::Shader]),
             )
@@ -676,6 +771,7 @@ mod tests {
             .refuse_a_stage_the_device_cannot_serve(
                 "k",
                 vk::ShaderStageFlags::FRAGMENT,
+                KernelDescriptorPoolKind::Ordinary,
                 reading(4),
                 &module,
             )
@@ -690,6 +786,7 @@ mod tests {
             .refuse_a_stage_the_device_cannot_serve(
                 "k",
                 vk::ShaderStageFlags::FRAGMENT,
+                KernelDescriptorPoolKind::Ordinary,
                 ResourcesOneStageReads {
                     sampled_textures: 64,
                     resources: 73,
@@ -708,15 +805,39 @@ mod tests {
     fn a_layout_holding_more_sampled_textures_than_the_device_allows_is_refused() {
         let device = a_device_serving(true, 96);
         device
-            .refuse_a_layout_the_device_cannot_hold("k", 96)
+            .refuse_a_layout_the_device_cannot_hold("k", KernelDescriptorPoolKind::Ordinary, 96)
             .expect("as many as it holds");
         let refusal = device
-            .refuse_a_layout_the_device_cannot_hold("k", 128)
+            .refuse_a_layout_the_device_cannot_hold("k", KernelDescriptorPoolKind::Ordinary, 128)
             .unwrap_err()
             .to_string();
         assert!(
             refusal.contains("hold 128 sampled textures") && refusal.contains("hold 96"),
             "{refusal}"
         );
+    }
+
+    #[test]
+    fn a_kernel_past_what_an_ordinary_pool_holds_takes_its_sets_from_an_update_after_bind_pool() {
+        let device = VulkanTextureArraySupport {
+            in_an_update_after_bind_pool: limits_of(1024),
+            ..a_device_serving(true, 80)
+        };
+        let pool_kind = |textures| device.pool_kind_holding(textures, &[reading(textures)]);
+        assert_eq!(pool_kind(80), KernelDescriptorPoolKind::Ordinary);
+        assert_eq!(pool_kind(920), KernelDescriptorPoolKind::UpdateAfterBind);
+        assert_eq!(
+            device.pool_kind_holding(80, &[reading(3), reading(89)]),
+            KernelDescriptorPoolKind::UpdateAfterBind,
+            "one stage alone reads past an ordinary set"
+        );
+        device
+            .refuse_a_layout_the_device_cannot_hold("k", pool_kind(920), 920)
+            .expect("an update-after-bind pool holds it");
+        let refusal = device
+            .refuse_a_layout_the_device_cannot_hold("k", pool_kind(1025), 1025)
+            .unwrap_err()
+            .to_string();
+        assert!(refusal.contains("hold 1024"), "{refusal}");
     }
 }

@@ -5,7 +5,7 @@ use rspirv_reflect::DescriptorType as RDescriptorType;
 
 use crate::core::rhi::{
     GraphicsBindingKind, GraphicsBindingSpec, GraphicsKernelDescriptor, GraphicsShaderStage,
-    GraphicsShaderStageFlags, reflect_spirv_without_what_rspirv_refuses,
+    GraphicsShaderStageFlags, GraphicsStage, reflect_spirv_without_what_rspirv_refuses,
     refuse_a_binding_the_shader_left_unnamed, refuse_a_descriptor_set_other_than_set_0,
     refuse_one_binding_name_that_identifies_two_slots,
     refuse_one_binding_slot_two_stages_size_differently,
@@ -14,7 +14,8 @@ use crate::core::rhi::{
 };
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::{
-    ResourcesOneStageReads, VulkanShaderCapabilitySupport, VulkanTextureArraySupport,
+    KernelDescriptorPoolKind, ResourcesOneStageReads, VulkanShaderCapabilitySupport,
+    VulkanTextureArraySupport,
 };
 
 use super::pipeline_state_conversions::graphics_stage_to_vk;
@@ -227,22 +228,20 @@ pub(super) fn validate_against_spirv(
 
 /// Refuse a kernel any of whose stages reads more sampled textures than the
 /// device lets one stage read, counting every element of an array, or indexes
-/// an array of them non-uniformly on a device that does not serve it.
+/// an array of them non-uniformly on a device that does not serve it; and the
+/// kind of pool that holds what the others read.
 pub(super) fn refuse_texture_arrays_the_device_cannot_serve(
     descriptor: &GraphicsKernelDescriptor<'_>,
     bindings: &[GraphicsBindingSpec],
     support: &VulkanTextureArraySupport,
-) -> Result<()> {
+) -> Result<KernelDescriptorPoolKind> {
     let kernel_kind_label = format!("Graphics kernel '{}'", descriptor.label);
-    support.refuse_a_layout_the_device_cannot_hold(
-        &kernel_kind_label,
-        bindings
-            .iter()
-            .filter(|spec| spec.kind == GraphicsBindingKind::SampledTexture)
-            .map(|spec| spec.count)
-            .fold(0, u32::saturating_add),
-    )?;
-    for stage in descriptor.stages {
+    let sampled_textures = bindings
+        .iter()
+        .filter(|spec| spec.kind == GraphicsBindingKind::SampledTexture)
+        .map(|spec| spec.count)
+        .fold(0, u32::saturating_add);
+    let what_a_stage_reads = |stage: &GraphicsStage<'_>| {
         let stage_flag = stage_to_flag(stage.stage);
         let read_by_the_stage = || {
             bindings
@@ -256,7 +255,7 @@ pub(super) fn refuse_texture_arrays_the_device_cannot_serve(
             GraphicsShaderStage::Vertex => 0,
         };
         // Saturating: a count past `u32::MAX` is refused as past every limit, never wrapped.
-        let reads = ResourcesOneStageReads {
+        ResourcesOneStageReads {
             sampled_textures: read_by_the_stage()
                 .filter(|spec| spec.kind == GraphicsBindingKind::SampledTexture)
                 .map(|spec| spec.count)
@@ -264,8 +263,17 @@ pub(super) fn refuse_texture_arrays_the_device_cannot_serve(
             resources: read_by_the_stage()
                 .map(|spec| spec.count)
                 .fold(color_attachments, u32::saturating_add),
-        };
-
+        }
+    };
+    let what_each_stage_reads: Vec<ResourcesOneStageReads> =
+        descriptor.stages.iter().map(what_a_stage_reads).collect();
+    let pool_kind = support.pool_kind_holding(sampled_textures, &what_each_stage_reads);
+    support.refuse_a_layout_the_device_cannot_hold(
+        &kernel_kind_label,
+        pool_kind,
+        sampled_textures,
+    )?;
+    for (stage, reads) in descriptor.stages.iter().zip(what_each_stage_reads) {
         let reflection = reflect_spirv_without_what_rspirv_refuses(stage.spv).map_err(|e| {
             Error::GpuError(format!(
                 "{kernel_kind_label}: failed to reflect SPIR-V for {:?} stage: {e:?}",
@@ -275,11 +283,12 @@ pub(super) fn refuse_texture_arrays_the_device_cannot_serve(
         support.refuse_a_stage_the_device_cannot_serve(
             &kernel_kind_label,
             graphics_stage_to_vk(stage.stage),
+            pool_kind,
             reads,
             &reflection.0,
         )?;
     }
-    Ok(())
+    Ok(pool_kind)
 }
 
 fn stage_to_flag(stage: GraphicsShaderStage) -> GraphicsShaderStageFlags {
