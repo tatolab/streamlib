@@ -26,7 +26,7 @@ import dataclasses
 import importlib
 import re
 import struct
-from typing import Any, Iterable, NamedTuple
+from typing import Any, Callable, Iterable, Mapping, NamedTuple
 
 from .materialx_shaders import (
     ENVIRONMENT_TEXTURES,
@@ -34,8 +34,8 @@ from .materialx_shaders import (
     GeneratedMaterialShader,
     MaterialXShaderNotGenerated,
     generated_shader_of,
-    std140_members,
     the_standard_libraries,
+    with_its_images_values,
 )
 from .scene_render_frame_program import BytesSeenFromTheEye
 
@@ -234,6 +234,45 @@ def shape_of(material: "dict[str, Any]") -> SurfaceShape:
     return SurfaceShape(textures, material["model"], material["glass"])
 
 
+#: What a glTF file's material calls each input a Scene's contents show by a Preview Surface's name.
+_GLTF_NAMES = {"diffuseColor": "base_color", "emissiveColor": "emissive", "opacity": "alpha"}
+
+#: The inputs that say what shows through a surface, which decides how the drawing lays its meshes
+#: out, so a picture feeds one only where a texture does already.
+_LAYS_THE_MESH_OUT = ("opacity", "alpha", "transmission")
+
+
+def fed_by_pictures(
+    material: "dict[str, Any]", pictures: "Mapping[tuple[str, str], int]", warn: "Callable[[str], None]"
+) -> "dict[str, Any]":
+    """`material`, as `DrawingTextures.preview_surface_materials` names it, each of its inputs
+    `pictures` names, by the material's path and the input's name, fed by the image it holds: read
+    as the texture feeding the input is, or for one with a value, a color as sRGB, a number from
+    its red channel and a normal as a normal map holds it. An input no picture feeds is warned of."""
+    fed: "dict[str, Any]" = {}
+    model = SURFACE_MODELS[material["model"]]
+    for (path, shown_as), image in pictures.items():
+        if path != material["path"]:
+            continue
+        name = shown_as if shown_as in model.input_types else _GLTF_NAMES.get(shown_as, shown_as)
+        held, input_type = material["inputs"].get(name), model.input_types.get(name)
+        if is_textured(held):
+            fed[name] = {**held, "image": image}
+        elif input_type not in ("color3", "float", "vector3") or name in _LAYS_THE_MESH_OUT:
+            warn(f"Scene Render feeds no picture into {shown_as!r} of {path}: it is no input a picture feeds")
+        else:
+            of_a_normal = input_type == "vector3"
+            fed[name] = {
+                "image": image,
+                "channel": "r" if input_type == "float" else "rgb",
+                "scale": [2.0] * 4 if of_a_normal else [1.0] * 4,
+                "bias": [-1.0] * 4 if of_a_normal else [0.0] * 4,
+                "srgb": input_type == "color3",
+                "wrap": ("repeat", "repeat"),
+            }
+    return {**material, "inputs": {**material["inputs"], **fed}} if fed else material
+
+
 def texture_node(input_name: str) -> str:
     """The name of the `UsdUVTexture` node that feeds `input_name`."""
     return f"{input_name}_texture"
@@ -315,20 +354,10 @@ def generated_preview_surface_shader(
     source = _transmission_as_coverage(shader.pixel_source)
     source = _occlusion_dims_the_dome(source, SURFACE_MODELS[model])
     read = {name: file for name, file in shader.textures.items() if name != _OCCLUSION_MAP}
-    image_members = [name for name in read if name not in ENVIRONMENT_TEXTURES]
     source = source.replace(f"Sampler2D {_OCCLUSION_MAP};\n", "", 1)
-    source = _with_image_members(source, image_members)
-    members = [(member.name, member.type_name, member.value) for member in shader.uniforms.members]
-    members += [(f"{name}_image", "integer", 0) for name in image_members]
-    uniforms = std140_members(members)
-    slots = max(1, min(MOST_SURFACES_A_DRAW, (_MOST_UNIFORM_BYTES - _SLOTS_OFFSET) // uniforms.size))
-    return dataclasses.replace(
-        shader,
-        pixel_source=_values_for_each_slot(source, slots),
-        textures=read,
-        uniforms=uniforms,
-        slots=slots,
-    )
+    shader = with_its_images_values(dataclasses.replace(shader, pixel_source=source, textures=read))
+    slots = max(1, min(MOST_SURFACES_A_DRAW, (_MOST_UNIFORM_BYTES - _SLOTS_OFFSET) // shader.uniforms.size))
+    return dataclasses.replace(shader, pixel_source=_values_for_each_slot(shader.pixel_source, slots), slots=slots)
 
 
 def values_of_a_draw(shader: GeneratedMaterialShader, first_material: int, values: "dict[int, bytes]") -> bytes:
@@ -466,14 +495,6 @@ def _values_for_each_slot(source: str, slots: int) -> str:
         f"{read}"
     )
     return source[:opened] + replaced + source[closed:]
-
-
-def _with_image_members(source: str, names: "list[str]") -> str:
-    """`source` with an integer `{name}_image` closing its `cbuffer` for each of `names`."""
-    opened = source.index(f"cbuffer {PIXEL_UNIFORM_BUFFER}")
-    closed = source.index("}", source.index("{", opened))
-    added = "".join(f"    uniform int {name}_image;\n" for name in names)
-    return source[:closed] + added + source[closed:]
 
 
 def _matching_brace(source: str, opened: int) -> int:

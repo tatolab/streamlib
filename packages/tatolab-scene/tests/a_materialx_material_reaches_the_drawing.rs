@@ -349,11 +349,11 @@ fn a_prim_that_draws_through_no_document_is_given_no_value() {
         "{refused}"
     );
     assert_eq!(
-        stage.bound_materialx_of("/World/Floor").unwrap().as_deref(),
+        stage.bound_material_of("/World/Floor").unwrap().as_deref(),
         Some("/World/Looks/Parquet")
     );
     assert_eq!(
-        stage.bound_materialx_of("/World").unwrap(),
+        stage.bound_material_of("/World").unwrap(),
         None,
         "a prim bound to nothing"
     );

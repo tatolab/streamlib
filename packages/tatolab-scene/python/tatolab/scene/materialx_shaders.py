@@ -15,7 +15,7 @@ import hashlib
 import importlib
 import re
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from collections.abc import Mapping
 from typing import Any
@@ -175,9 +175,11 @@ def vertex_data_struct(source: str) -> str:
 
 def generated_material_shader(document: Path, material_name: "str | None" = None) -> GeneratedMaterialShader:
     """The pixel shader MaterialX's Slang generator writes for `material_name` in `document`, or
-    its first material, every input of its nodes a value, so another draws without another
-    shader."""
-    return generated_shader_of(the_document_at(document), str(document), material_name, every_input_a_value=True)
+    its first material, every input of its nodes and the image each of its textures is read from a
+    value, so another draws without another shader."""
+    return with_its_images_values(
+        generated_shader_of(the_document_at(document), str(document), material_name, every_input_a_value=True)
+    )
 
 
 def the_document_at(document: Path) -> Any:
@@ -277,6 +279,20 @@ def generated_shader_of(
     return GeneratedMaterialShader(
         rewritten, vertex_data_struct(source), textures, std140_members(declared), key, members_by_input
     )
+
+
+def with_its_images_values(shader: GeneratedMaterialShader) -> GeneratedMaterialShader:
+    """`shader` with the index of the drawing's image each of its own textures is read from held
+    in a value of its `cbuffer`, `{texture}_image`, so another image draws without another
+    shader."""
+    names = [name for name in shader.textures if name not in ENVIRONMENT_TEXTURES]
+    source = shader.pixel_source
+    opened = source.index(f"cbuffer {PIXEL_UNIFORM_BUFFER}")
+    closed = source.index("}", source.index("{", opened))
+    added = "".join(f"    uniform int {name}_image;\n" for name in names)
+    members = [(member.name, member.type_name, member.value) for member in shader.uniforms.members]
+    members += [(f"{name}_image", "integer", 0) for name in names]
+    return replace(shader, pixel_source=source[:closed] + added + source[closed:], uniforms=std140_members(members))
 
 
 #: MaterialX's standard libraries and their search path, loaded the first time a shader is generated.

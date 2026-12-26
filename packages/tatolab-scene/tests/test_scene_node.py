@@ -887,6 +887,7 @@ def test_a_bound_prim_reports_its_materials_inputs_and_marks_the_one_a_texture_f
         "opacity": 1.0,
         "emissiveColor": [0.0, 0.0, 0.0],
     }
+    assert wall["also_shows"] == "/Looks/Painted", "the material, by the path a live picture names it by"
     assert prims.writes[-1][1] == "/World/Wall Mesh", "a prim's line leaves its material to its row"
 
 

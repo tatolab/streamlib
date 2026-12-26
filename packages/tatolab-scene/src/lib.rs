@@ -223,10 +223,10 @@ impl PySceneStage {
             .map(|source| (source.document, source.material)))
     }
 
-    /// The path of the material the prim at `prim_path` is drawn with, where that material draws
-    /// through a MaterialX document.
-    fn bound_materialx_of(&self, prim_path: &str) -> PyResult<Option<String>> {
-        Ok(self.stage.bound_materialx_of(prim_path)?)
+    /// The path of the material the prim at `prim_path` is drawn with, or `None` for a prim bound
+    /// to none the stage holds.
+    fn bound_material_of(&self, prim_path: &str) -> PyResult<Option<String>> {
+        Ok(self.stage.bound_material_of(prim_path)?)
     }
 
     /// Each value the material prim at `material_path` gives an input of its document, as

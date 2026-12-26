@@ -222,8 +222,9 @@ def rows_of_the_prims(
     attribute of it in `driven`, each driven by the element of `prim_inputs` it maps to.
 
     A material prim drawing through a MaterialX document has each of the document's inputs
-    `document_inputs` answers for it as a property, described, and the row of a prim drawn with
-    it names it under `also_shows`.
+    `document_inputs` answers for it as a property, described. The row of a prim drawn with such
+    a material, or with a Preview Surface, names the material under `also_shows`, the path a
+    Scene Render's `material_pictures` names an input of either by.
 
     A row marks each of its properties a wire drives under `wired`, with that element: a
     material input when a wire drives its Preview Surface's `inputs:` attribute. An
@@ -291,9 +292,9 @@ def rows_of_the_prims(
                 shown = held.count and name in given
                 properties[name] = held.shown(given[name]) if shown else held.value
             row["described"] = {name: held.description for name, held in inputs.items()}
-        elif inputs_of_the_material:
-            drawn_with = stage.bound_materialx_of(path)
-            if drawn_with is not None and inputs_of_the_material.get(drawn_with):
+        elif material_inputs is not None or inputs_of_the_material:
+            drawn_with = stage.bound_material_of(path)
+            if drawn_with is not None and (material_inputs is not None or inputs_of_the_material.get(drawn_with)):
                 row["also_shows"] = drawn_with
         surface = surface_of.get(path)
         for name, _, texture in material_inputs or ():
