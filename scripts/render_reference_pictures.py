@@ -14,7 +14,8 @@ other than the virtual set is first fetched and wrapped with
 
 It imports the scene and puts back what Blender's USD import leaves out: the dome light, as a
 world showing the same HDRI at the dome's intensity, the cone of each `SphereLight` the scene
-shapes into a spot, and the power each `RectLight` and `DiskLight` sends from its face. The
+shapes into a spot, the power each `RectLight` and `DiskLight` sends from its face, the light and
+the width of each `DistantLight`, and the color space each image's color is read in. The
 virtual set's glowing surfaces show but light nothing, as in Scene Render: the rect lights in
 front of its LED strips and screen light it. It then renders every shot in Cycles and in EEVEE at
 every size in `RESOLUTIONS`, with the Khronos PBR Neutral view transform Scene Render tone maps
@@ -43,7 +44,14 @@ import numpy
 import PyOpenColorIO as OCIO
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdShade
 
-REPOSITORY = Path(__file__).resolve().parents[1]
+SCRIPTS = Path(__file__).resolve().parent
+# Blender runs this file without putting its folder on the path.
+sys.path.insert(0, str(SCRIPTS))
+from render_reference_picture_colors import read_the_colors_in_their_own_space  # noqa: E402
+
+#: What renders the pictures, whose SHA-256 is recorded over the two together.
+SCRIPT_FILES = (Path(__file__).resolve(), SCRIPTS / "render_reference_picture_colors.py")
+REPOSITORY = SCRIPTS.parent
 SUITE = REPOSITORY / "scripts" / "render_reference_suite.json"
 FETCHED_SCENES = REPOSITORY / "target" / "reference-scenes"
 VIRTUAL_SET = "virtual-set"
@@ -178,6 +186,10 @@ def imported_objects_of(stage, prims):
 
 def sha256_of(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def sha256_of_the_script():
+    return hashlib.sha256(b"".join(path.read_bytes() for path in SCRIPT_FILES)).hexdigest()
 
 
 def import_the_set(usd):
@@ -356,6 +368,34 @@ def power_the_area_lights(stage, notes):
         f"radiance its intensity over its area where it normalizes: {len(powered)} lights"
         + (f"; left as imported, their names shared: {ambiguous}" if ambiguous else "")
     )
+
+
+def light_the_suns(stage, notes):
+    """Give each `DistantLight` that normalizes its power the irradiance it authors, its intensity
+    times two to the power of its exposure, which is what a Blender sun's strength is, and the
+    angle it authors, the width of its disk, which is what a Blender sun's angle is. The import
+    gives four times the one and twice the other. One that does not normalize is left as the
+    import made it."""
+    lit = []
+    suns = [
+        prim
+        for prim in stage.Traverse()
+        if prim.IsA(UsdLux.DistantLight) and UsdLux.LightAPI(prim).GetNormalizeAttr().Get()
+    ]
+    found, ambiguous = imported_objects_of(stage, suns)
+    for prim, light_object in found:
+        light = UsdLux.LightAPI(prim)
+        if light_object.data.type != "SUN":
+            raise SystemExit(f"{prim.GetPath()} imported as a {light_object.data.type} light")
+        exposure = light.GetExposureAttr().Get() or 0.0
+        light_object.data.energy = light.GetIntensityAttr().Get() * 2.0**exposure
+        light_object.data.angle = math.radians(UsdLux.DistantLight(prim).GetAngleAttr().Get())
+        lit.append(str(prim.GetPath()))
+    if suns:
+        notes.append(
+            f"each normalized DistantLight has its intensity as its strength and its own angle: {lit}"
+            + (f"; left as imported, their names shared: {ambiguous}" if ambiguous else "")
+        )
 
 
 def keep_the_glowing_surfaces_from_lighting(stage, notes):
@@ -722,7 +762,7 @@ def refuse_an_earlier_record_of_another_render(earlier, to_render):
         what
         for what, then, now in (
             ("scene", earlier["scene"]["sha256"], sha256_of(to_render.usd)),
-            ("script", earlier["script"]["sha256"], sha256_of(__file__)),
+            ("script", earlier["script"]["sha256"], sha256_of_the_script()),
             ("shots", sorted(earlier["shots"]), sorted(to_render.shots)),
         )
         if then != now
@@ -808,6 +848,8 @@ def main():
     dome = light_the_world_from_the_dome(stage, notes)
     shape_the_spots(stage, notes)
     power_the_area_lights(stage, notes)
+    light_the_suns(stage, notes)
+    read_the_colors_in_their_own_space(stage, notes)
     if to_render.glowing_surfaces_light_nothing:
         keep_the_glowing_surfaces_from_lighting(stage, notes)
     note_the_materialx_materials(stage, notes)
@@ -910,8 +952,9 @@ def main():
             "import": {"import_lights": True, "light_intensity_scale": 1.0, "scale": 1.0},
         },
         "script": {
-            "file": str(Path(__file__).resolve().relative_to(REPOSITORY)),
-            "sha256": sha256_of(__file__),
+            "file": str(SCRIPT_FILES[0].relative_to(REPOSITORY)),
+            "hashed_with_it": [str(path.relative_to(REPOSITORY)) for path in SCRIPT_FILES[1:]],
+            "sha256": sha256_of_the_script(),
         },
         "camera": {"prim": CAMERA_PRIM, **lens},
         "shots": {
