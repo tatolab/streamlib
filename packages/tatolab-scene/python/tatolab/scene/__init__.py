@@ -43,7 +43,7 @@ from tatolab.sdk import (
 
 from . import _native
 from .instances import Instances
-from .materialx_inputs import DocumentInput, DocumentsInputs
+from .materialx_inputs import GREATEST_WHOLE_NUMBER, DocumentInput, DocumentsInputs
 from .model import Model
 from .scene_render import SceneRender
 from .scene_state import SceneState
@@ -386,7 +386,9 @@ def _numbers_for(document_input: DocumentInput, value: Any) -> "tuple[float, ...
     if kind == "toggle":
         return (float(value),) if isinstance(value, bool) else None
     numbers = _numbers(value, document_input.count) if document_input.count else None
-    if numbers is not None and kind == "integer" and not numbers[0].is_integer():
+    if numbers is not None and kind == "integer" and not (
+        numbers[0].is_integer() and abs(numbers[0]) <= GREATEST_WHOLE_NUMBER
+    ):
         return None
     return numbers
 
