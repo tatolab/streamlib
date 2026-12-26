@@ -7,9 +7,11 @@ Every Preview Surface whose textures feed the same inputs the same way shares on
 holds the values of many surfaces, each read by the material of the fragment drawn. A pass after
 the color pass draws the opaque meshes of the surfaces of each shader in one draw over the color
 the color pass left at its depth, then the see-through meshes, farthest first, each run of them
-of one shader in one draw laid over what is behind it, glass showing it bent and tinted. Until every surface's kernel is ready, and
-for good where one cannot be made, the color pass shades them all, so no surface is drawn twice or
-not at all.
+of one shader in one draw laid over what is behind it, glass showing it bent and tinted. The color
+pass draws its own see-through meshes and the soft edges of its camera cards between them, each in
+its place from the farthest to the nearest. Until every surface's kernel is ready, and for good
+where one cannot be made, the color pass shades them all, so no surface is drawn twice or not at
+all.
 """
 
 from __future__ import annotations
@@ -18,8 +20,6 @@ import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable
-
-import numpy
 
 from tatolab.sdk import log
 
@@ -48,11 +48,21 @@ from .scene_render_glass import (
     is_glass,
     showing_what_is_behind_it,
 )
+from .scene_render_instances import DRAWS_OF_ONE_KERNEL_IN_A_BATCH
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
 from .scene_render_own_shadows import OwnShadowsOfMaterials
 from .scene_render_color_pass_bindings import AMBIENT_OCCLUSION_BINDING_NUMBER
 from .scene_render_shaders import SCENE_RENDER_SHARED_SLANG
-from .scene_render_see_through import INDEX_BYTES, indices_of, joined_runs, what_changed
+from .scene_render_see_through import (
+    INDEX_BYTES,
+    LaidOverTurn,
+    in_at_most,
+    indices_of,
+    joined_runs,
+    laid_over_in_turn,
+    see_through_farthest_first,
+    what_changed,
+)
 from .scene_render_targets import COLOR_BLEND
 
 #: The Slang a Preview Surface's fragment reads the ambient occlusion with.
@@ -61,21 +71,24 @@ _OCCLUSION_READ = (
     + OCCLUSION_DECLARATIONS
 )
 
-#: The most times one batch draws one kernel, as the engine allows.
-_MOST_DRAWS_OF_A_KERNEL = 8
+#: Draws what the color pass lays over the opaque surfaces in one turn: what the index buffer holds
+#: from a first index, so many, or `None` for none; and whether the turn is the first.
+ColorLaidOver = Callable[["tuple[int, int] | None", bool], "list[FramePass]"]
 
 
 @dataclass
 class _Draw:
     """One draw of the surfaces of one shader: the kind of shader, the index of the first
-    surface's material, each surface by its material's index, the corners drawn in order, and
-    whether the light behind it is copied ahead of it."""
+    surface's material, each surface by its material's index, the corners drawn in order,
+    whether the light behind it is copied ahead of it, and which turn of what is laid over the
+    opaque surfaces it is of, for a see-through one."""
 
     kind: Any
     first_material: int
     rows: "dict[int, dict[str, Any]]" = field(default_factory=dict)
     corners: "list[tuple[int, int]]" = field(default_factory=list)
     copied_before: bool = False
+    turn: int = 0
 
 
 class PreviewSurfaces:
@@ -121,6 +134,8 @@ class PreviewSurfaces:
         self._kinds: "list[Any]" = []
         self._planned_draws: "list[_Draw]" = []
         self._planned_from: Any = None
+        # What the color pass draws in each turn of what is laid over the opaque surfaces.
+        self._color_of_each_turn: "list[tuple[int, int] | None]" = [None]
 
     def rows(self, textures: Any) -> "list[dict[str, Any]]":
         """`textures`' Preview Surfaces, as `DrawingTextures.preview_surface_materials` names
@@ -139,11 +154,12 @@ class PreviewSurfaces:
         """Whether some of the glass drawn this frame is what the depth pass draws there."""
         return bool(self._draws) and self._some_hides_its_depth
 
-    def take_up(self, gpu: Any, textures: Any, view: Any) -> bool:
+    def take_up(self, gpu: Any, textures: Any, view: Any, most_turns: int) -> bool:
         """Whether this frame draws every Preview Surface of `textures` seen through `view`, as
         `DrawingTextures.view` hands it back, through MaterialX, which is so once every one's
         kernel is ready and its draws fit; asking for the generation and kernels of each shape met
-        for the first time."""
+        for the first time. The color pass lays its own see-through meshes and cards between them
+        in up to `most_turns` turns."""
         self._draws = []
         rows = self.rows(textures)
         ready = bool(rows) and textures.environment_radiance is not None
@@ -162,16 +178,16 @@ class PreviewSurfaces:
             return False
         _clip_columns, eye, forward, _near, _far, _orthographic = view
         # The draws hold while the see-through meshes are seen from where they last were.
-        seen_from = (tuple(eye), tuple(forward)) if any(row["see_through"] for row in rows) else None
+        seen_from = (most_turns, (tuple(eye), tuple(forward)) if any(row["see_through"] for row in rows) else None)
         if self._planned_from != seen_from or not self._planned_draws:
-            self._planned_draws = self._planned(rows, view)
+            self._planned_draws = self._planned(rows, textures.see_through, view, most_turns)
             self._planned_from = seen_from
         draws = self._planned_draws
         crowded = _crowded(draws)
         if crowded:
             self._warn_once(
                 "Scene Render draws its Preview Surfaces in its own shading: those reading "
-                f"{_named(crowded[0][0])} take more than {_MOST_DRAWS_OF_A_KERNEL} draws a frame"
+                f"{_named(crowded[0][0])} take more than {DRAWS_OF_ONE_KERNEL_IN_A_BATCH} draws a frame"
             )
             return False
         self._draws = draws
@@ -186,16 +202,20 @@ class PreviewSurfaces:
         lit_by: "dict[str, Any]",
         eye: Any,
         gpu: Any,
+        color_laid_over: ColorLaidOver,
     ) -> "tuple[list[FramePass], list[FramePass]]":
         """The draws `take_up` planned this frame, over `targets`' color at its depth, seen from
         `eye`: those of opaque surfaces, then those laying see-through ones over what is behind
-        them; none where it found the surfaces not all ready."""
+        them, each turn of them after what `color_laid_over` draws in it; none where it found the
+        surfaces not all ready."""
         if not self._draws:
             return [], []
         index_buffer = self._index_buffer_holding(gpu, [run for draw in self._draws for run in draw.corners])
         first_index = 0
         opaque: "list[FramePass]" = []
-        see_through: "list[FramePass]" = []
+        laid_over: "list[list[FramePass]]" = [
+            color_laid_over(color, turn == 0) for turn, color in enumerate(self._color_of_each_turn)
+        ]
         for draw in self._draws:
             shader = self._generated[draw.kind].result()[0]
             kernel = self._kernel_drawn_with(gpu, draw.kind, shader)
@@ -224,8 +244,8 @@ class PreviewSurfaces:
             }
             bindings[PIXEL_UNIFORM_BUFFER] = values
             if draw.copied_before:
-                see_through.append(self._behind_the_glass.copied(targets, extent))
-            (see_through if draw.kind[1] else opaque).append(
+                laid_over[draw.turn].append(self._behind_the_glass.copied(targets, extent))
+            (laid_over[draw.turn] if draw.kind[1] else opaque).append(
                 FramePass(
                     "materialx",
                     kernel,
@@ -245,7 +265,7 @@ class PreviewSurfaces:
                 )
             )
             first_index += index_count
-        return opaque, see_through
+        return opaque, [drawn for turn in laid_over for drawn in turn]
 
     def _index_buffer_holding(self, gpu: Any, corners: "list[tuple[int, int]]") -> Any:
         """The index buffer drawing each `(first corner, corner count)` of `corners` in order from
@@ -265,10 +285,13 @@ class PreviewSurfaces:
         self._corners_held = runs
         return held
 
-    def _planned(self, rows: "list[dict[str, Any]]", view: Any) -> "list[_Draw]":
+    def _planned(
+        self, rows: "list[dict[str, Any]]", see_through: "list[Any]", view: Any, most_turns: int
+    ) -> "list[_Draw]":
         """The draws of `rows` seen through `view`: the opaque meshes of each shader's surfaces,
         as few draws as its slots allow, then every see-through mesh farthest from the eye first,
-        each run of meshes one shader draws whose surfaces fit its slots in one draw."""
+        each run of meshes one shader draws whose surfaces fit its slots in one draw, in up to
+        `most_turns` turns with those of `see_through`, the drawing's, the color pass draws."""
         draws: "list[_Draw]" = []
         opaque: "dict[Any, list[dict[str, Any]]]" = {}
         for row in rows:
@@ -282,31 +305,39 @@ class PreviewSurfaces:
                     draws.append(draw)
                 draw.rows[row["index"]] = row
                 draw.corners.extend((int(first), int(count)) for first, count in row["opaque"])
-        _clip_columns, eye, forward, _near, _far, _orthographic = view
-        eye_at, ahead = numpy.asarray(eye, dtype=float), numpy.asarray(forward, dtype=float)
-        see_through = [(row, first, count, middle) for row in rows for first, count, middle in row["see_through"]]
-        # Sorted stably, so meshes as far as each other keep the order the drawing lays them out in.
-        see_through.sort(key=lambda mesh: float(numpy.dot(numpy.asarray(mesh[3], dtype=float) - eye_at, ahead)), reverse=True)
-        # Fewer layers where a shader's surfaces take more than one draw of a layer.
+        mesh_at = {int(first): (row, int(first), int(count)) for row in rows for first, count, _middle in row["see_through"]}
+        turns = in_at_most(laid_over_in_turn(see_through_farthest_first(see_through, view), mesh_at.__contains__), most_turns)
+        # Fewer layers, then fewer turns, where a shader's surfaces take more than one draw of one.
         layers = MOST_COPIES_BEHIND_THE_GLASS
-        while _crowded(draws + (laid_over := self._laid_over(see_through, layers))) and layers > 1:
-            layers //= 2
+        while _crowded(draws + (laid_over := self._laid_over(turns, mesh_at, layers))) and layers * len(turns) > 1:
+            if layers > 1:
+                layers //= 2
+            else:
+                turns = in_at_most(turns, len(turns) // 2)
+        self._color_of_each_turn = [turn.color for turn in turns]
         return draws + laid_over
 
-    def _laid_over(self, see_through: "list[Any]", layers: int) -> "list[_Draw]":
-        """The draws of `see_through`'s meshes in order, the glass among them parted into up to
-        `layers` layers of as many meshes, each drawn after a copy that shows the ones behind it."""
+    def _laid_over(self, turns: "list[LaidOverTurn]", mesh_at: "dict[int, Any]", layers: int) -> "list[_Draw]":
+        """The draws of the meshes of `turns` in order, each `(row, first corner, corner count)`
+        of `mesh_at` by its first corner, the glass among them parted into up to `layers` layers
+        of as many meshes, each drawn after a copy that shows the ones behind it, and a layer
+        begun with the first glass after what the color pass draws, which it shows too."""
         draws: "list[_Draw]" = []
-        glass = [_draws_glass((shape_of(row), True)) for row, *_mesh in see_through]
-        for (row, first, count, _middle), new_layer in zip(see_through, copies_before(glass, layers)):
+        meshes = [(at, *mesh_at[first]) for at, turn in enumerate(turns) for first in turn.preview_surfaces]
+        glass = [_draws_glass((shape_of(row), True)) for _at, row, *_mesh in meshes]
+        shown_in: "set[int]" = set()
+        for (at, row, first, count), lets_light_through, starts_a_layer in zip(meshes, glass, copies_before(glass, layers)):
+            new_layer = lets_light_through and (starts_a_layer or at not in shown_in)
+            if new_layer:
+                shown_in.add(at)
             kind = (shape_of(row), True)
-            last = draws[-1] if draws and not new_layer else None
+            last = draws[-1] if draws and draws[-1].turn == at and not new_layer else None
             draw = self._joined(last, kind, row["index"])
             if draw is None:
-                draw = _Draw(kind, row["index"], copied_before=new_layer)
+                draw = _Draw(kind, row["index"], copied_before=new_layer, turn=at)
                 draws.append(draw)
             draw.rows[row["index"]] = row
-            draw.corners.append((int(first), int(count)))
+            draw.corners.append((first, count))
         return draws
 
     def _joined(self, draw: "_Draw | None", kind: Any, material: int) -> "_Draw | None":
@@ -446,11 +477,16 @@ def _kinds_of(row: "dict[str, Any]") -> "list[Any]":
 
 
 def _crowded(draws: "list[_Draw]") -> "list[Any]":
-    """The kinds of shader `draws` draw through more often than one batch draws one kernel."""
+    """The kinds of shader `draws` draw through more often than one batch draws one kernel, that
+    copying the light behind the glass by the kind of the first draw it is copied for."""
     drawn_of_each: "dict[Any, int]" = {}
     for draw in draws:
         drawn_of_each[draw.kind] = drawn_of_each.get(draw.kind, 0) + 1
-    return [kind for kind, count in drawn_of_each.items() if count > _MOST_DRAWS_OF_A_KERNEL]
+    copied_for = [draw.kind for draw in draws if draw.copied_before]
+    return [
+        *(kind for kind, count in drawn_of_each.items() if count > DRAWS_OF_ONE_KERNEL_IN_A_BATCH),
+        *(copied_for[:1] if len(copied_for) > MOST_COPIES_BEHIND_THE_GLASS else []),
+    ]
 
 
 def _generate(kind: Any) -> "tuple[GeneratedMaterialShader, float]":
