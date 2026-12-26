@@ -1,6 +1,6 @@
 {
-  "base_url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/",
-  "reference_json_url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/reference.json",
+  "base_url": "https://gh-artifact.tatolab.com/streamlib/tat-1025/references/bistro-d01a91fe5142/",
+  "reference_json_url": "https://gh-artifact.tatolab.com/streamlib/tat-1025/references/bistro-d01a91fe5142/reference.json",
   "blender": {
     "version": "5.2.2 LTS",
     "build_hash": "d13f752e3b9c",
@@ -28,7 +28,10 @@
   },
   "script": {
     "file": "scripts/render_reference_pictures.py",
-    "sha256": "57b74f236153e1d7e87d42d42a9db684ad1e2a5022ad7081c6f447769997f20a"
+    "hashed_with_it": [
+      "scripts/render_reference_picture_colors.py"
+    ],
+    "sha256": "b336dc14b8debc8f7ca608696bdcf58e7eed8c8cee59981572cdfa6019bb4e61"
   },
   "camera": {
     "prim": "/Set/Shot",
@@ -92,19 +95,21 @@
       "/Set/Environment is rebuilt as the world: san_giuseppe_bridge_4k.hdr at strength 1, tinted (1.0, 1.0, 1.0), turned 90 degrees about Z to UsdLux's orientation",
       "each SphereLight with shaping:cone:angle is a spot of size twice the cone angle and blend the cone softness, with the import's power and radius",
       "each RectLight and DiskLight has the power pi times its radiance times its area, its radiance its intensity over its area where it normalizes: 0 lights",
+      "each normalized DistantLight has its intensity as its strength and its own angle: ['/Set/Scene/BistroExterior/directionalLight1/Light']",
+      "132 images the import read in another color space are read in the one their color's shader names: ['Antenna_Metal_BaseColor.png', 'Antenna_Plastic_BaseColor.png', 'Antenna_Plastic_Blue_BaseColor.png', 'Ashtray_BaseColor.png', 'Awnings_Beams_BaseColor.png', 'Awnings_Fabric_BaseColor.png', 'Awnings_Hotel_Fabric_BaseColor.png', 'Balcony_Concrete_BaseColor.png', 'Balcony_Green_Wood_BaseColor.png', 'Balcony_Ornaments_BaseColor.png', 'Balcony_Trims_BaseColor.png', 'Banner_Metal_BaseColor.png', 'Bistro_Sign_Letters_BaseColor.png', 'Bistro_Sign_Main_BaseColor.png', 'Bollards_BaseColor.png', 'Chimneys_Metal_BaseColor.png', 'Concrete2_BaseColor.png', 'Concrete3_BaseColor.png', 'Concrete_BaseColor.png', 'Concrete_Striped_BaseColor.png', 'ElectricBox_BaseColor.png', 'Emissive_StreetLight_BaseColor.png', 'Foliage_Bux_Hedges46_BaseColor.png', 'Foliage_Flowers_BaseColor.png', 'Foliage_Ivy_branches_BaseColor.png', 'Foliage_Ivy_leaf_a_BaseColor.png', 'Foliage_Leaves_BaseColor.png', 'Foliage_Linde_Tree_Large_Green_Leaves_BaseColor.png', 'Foliage_Linde_Tree_Large_Orange_Leaves_BaseColor.png', 'Foliage_Linde_Tree_Large_Trunk_BaseColor.png', 'Foliage_Paris_Flowers_BaseColor.png', 'Foliage_Trunk_BaseColor.png', 'LanternEmissive_BaseColor.png', 'MASTER_Awning_Beams_BaseColor.png', 'MASTER_Awning_Fabric_Cyan_BaseColor.png', 'MASTER_Awning_Fabric_Red_BaseColor.png', 'MASTER_Bistro_Main_Door_BaseColor.png', 'MASTER_Black_Metal_BaseColor.png', 'MASTER_Book_Covers_BaseColor.png', 'MASTER_Boulangerie_BaseColor.png', 'MASTER_Brick_Large_Beige_BLENDSHADER_BaseColor.png', 'MASTER_Brick_Large_White_BaseColor.png', 'MASTER_Brick_Small_Red_BLENDSHADER_BaseColor.png', 'MASTER_Brick_Small_Red_BaseColor.png', 'MASTER_Bronze_BLENDSHADER_BaseColor.png', 'MASTER_Building_Details_BaseColor.png', 'MASTER_Concrete1_BaseColor.png', 'MASTER_Concrete_BaseColor.png', 'MASTER_Concrete_Grooved_BaseColor.png', 'MASTER_Concrete_Plaster1_BLENDSHADER_BaseColor.png', 'MASTER_Concrete_Plaster_BaseColor.png', 'MASTER_Concrete_Smooth_BLENDSHADER_BaseColor.png', 'MASTER_Concrete_Smooth_BaseColor.png', 'MASTER_Concrete_White_BaseColor.png', 'MASTER_Concrete_Yellow_BaseColor.png', 'MASTER_Curtains_BaseColor.png', 'MASTER_Details_Dark_BaseColor.png', 'MASTER_Doors_BaseColor.png', 'MASTER_Focus_BaseColor.png', 'MASTER_Focus_Ornament_BaseColor.png', 'MASTER_Forge_Metal_BaseColor.png', 'MASTER_Frosted_Glass_BaseColor.png', 'MASTER_Glass_Dirty_BaseColor.png', 'MASTER_Glass_Dirty_MASKED_BaseColor.png', 'MASTER_Glass_Exterior_BaseColor.png', 'MASTER_Grain_Metal_BaseColor.png', 'MASTER_Light_Bulb_BaseColor.png', 'MASTER_Metal_BaseColor.png', 'MASTER_Metal_Pipe_BaseColor.png', 'MASTER_Plastic_BaseColor.png', 'MASTER_Rollup_Door_BaseColor.png', 'MASTER_Roofing_Metal_01_BaseColor.png', 'MASTER_Roofing_Shingle_Green_BaseColor.png', 'MASTER_Roofing_Shingle_Grey_BaseColor.png', 'MASTER_Room_Interior_BaseColor.png', 'MASTER_Side_Letters_BaseColor.png', 'MASTER_Trim_Cornice_BaseColor.png', 'MASTER_Wood_Brown_BaseColor.png', 'MASTER_Wood_Painted3_BaseColor.png', 'MASTER_Wood_Painted_Cyan_BaseColor.png', 'MASTER_Wood_Painted_Green_BLENDSHADER_BaseColor.png', 'MASTER_Wood_Painted_Green_BaseColor.png', 'MASTER_Wood_Polished_BaseColor.png', 'MenuSign_01_BaseColor.png', 'MenuSign_02_Glass_BaseColor.png', 'MenuSign_02_Mesh_BaseColor.png', 'NapkinHolder_BaseColor.png', 'Paris_Chair_01_BaseColor.png', 'Paris_LiquorBottle_01_Caps_BaseColor.png', 'Paris_LiquorBottle_01_Glass_Wine_BaseColor.png', 'Paris_LiquorBottle_01_Labels_BaseColor.png', 'Paris_StreetPivot_BaseColor.png', 'Paris_StreetSign_01_BaseColor.png', 'Paris_StringLights_01_Blue_Color_Emissive_BaseColor.png', 'Paris_StringLights_01_Green_Color_Emissive_BaseColor.png', 'Paris_StringLights_01_Orange_Color_Emissive_BaseColor.png', 'Paris_StringLights_01_Pink_Color_Emissive_BaseColor.png', 'Paris_StringLights_01_Red_Color_Emissive_BaseColor.png', 'Paris_StringLights_01_White_Color_BaseColor.png', 'Paris_StringLights_01_White_Color_Emissive_BaseColor.png', 'Paris_Table_Terrace_BaseColor.png', 'Paris_TrafficSign_A_BaseColor.png', 'Pavement_Brick_BLENDSHADER_BaseColor.png', 'Pavement_Cobble_Leaves_BLENDSHADER_BaseColor.png', 'Pavement_Cobblestone_01_BLENDSHADER_BaseColor.png', 'Pavement_Cobblestone_02_BaseColor.png', 'Pavement_Cobblestone_Big_BLENDSHADER_BaseColor.png', 'Pavement_Cobblestone_Small_BLENDSHADER_BaseColor.png', 'Pavement_Cobblestone_Wet_BLENDSHADER_BaseColor.png', 'Pavement_Cobblestone_Wet_Leaves_BLENDSHADER_BaseColor.png', 'Pavement_Curbstones_BaseColor.png', 'Pavement_Ground_Wet_BaseColor.png', 'Pavement_Manhole_Cover_BaseColor.png', 'Plantpots_BaseColor.png', 'Plaster_BaseColor.png', 'Shopsign_Bakery_BaseColor.png', 'Shopsign_Book_Store_Emissive_BaseColor.png', 'Shopsign_Pharmacy_Emissive_BaseColor.png', 'Shopsign_Ties_Shop_BaseColor.png', 'Sidewalkbarrier_BaseColor.png', 'Spotlight_Emissive_BaseColor.png', 'Spotlight_Glass_Emissive_BaseColor.png', 'Spotlight_Main_BaseColor.png', 'Streetlight_Chains_BaseColor.png', 'Streetlight_Metal_BaseColor.png', 'Streetlight_Support_Bulb_BaseColor.png', 'Stringlights_BaseColor.png', 'Trashcan_BaseColor.png', 'Vespa_BaseColor.png', 'Vespa_Headlight_BaseColor.png', 'Vespa_Odometer_BaseColor.png', 'Vespa_Odometer_Glass_BaseColor.png']",
       "132 blended materials drawn dithered in EEVEE"
     ]
   },
   "lights": {
     "Light": {
       "type": "SUN",
-      "energy": 12.0,
+      "energy": 3.0,
       "color": [
         0.734,
         0.5828,
         0.3765
       ],
-      "angle_degrees": 0.526
+      "angle_degrees": 0.263
     }
   },
   "color_management": {
@@ -158,9 +163,9 @@
       "shot": "street",
       "width": 1280,
       "height": 720,
-      "render_seconds": 35.25,
-      "sha256": "7730d011d67babf5c35502ce1e298be29cb453d1898687a2c3844c66e5373434",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/cycles-street-1280x720.png"
+      "render_seconds": 31.64,
+      "sha256": "ba7549c5dd5d4c06206b85513823bf0f625bdb6c983d06db61daaaa6c3261add",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1025/references/bistro-d01a91fe5142/cycles-street-1280x720.png"
     },
     {
       "file": "cycles-street-1920x1080.png",
@@ -168,9 +173,9 @@
       "shot": "street",
       "width": 1920,
       "height": 1080,
-      "render_seconds": 74.15,
-      "sha256": "82386e23aed2535911cc9a5dc35a4b3cb4da6f4ee4310787b9ee9a8a0d471c8e",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/cycles-street-1920x1080.png"
+      "render_seconds": 66.03,
+      "sha256": "3771e9caf32bd7e1dcf7b0ceee702b6463d3e2e71a8dae0cac40ce67ae631cc7",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1025/references/bistro-d01a91fe5142/cycles-street-1920x1080.png"
     },
     {
       "file": "cycles-terrace-1280x720.png",
@@ -178,9 +183,9 @@
       "shot": "terrace",
       "width": 1280,
       "height": 720,
-      "render_seconds": 33.59,
-      "sha256": "4f818a4e5f5172426b6eb234b4ee0b142cf2cce3db5fafd47f9903f93dd9eece",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/cycles-terrace-1280x720.png"
+      "render_seconds": 29.83,
+      "sha256": "500e703247c77ebba4f2ff1156080566bd87903e6d05a194e8ea2675fb36473f",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1025/references/bistro-d01a91fe5142/cycles-terrace-1280x720.png"
     },
     {
       "file": "cycles-terrace-1920x1080.png",
@@ -188,9 +193,9 @@
       "shot": "terrace",
       "width": 1920,
       "height": 1080,
-      "render_seconds": 71.35,
-      "sha256": "8a9a073e0ff5ac6672de1ca0964f8fd3b605c1c8a5feb45290323a12169115ff",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/cycles-terrace-1920x1080.png"
+      "render_seconds": 62.66,
+      "sha256": "11feda2ab3c37b5daae1297e4e1b59c1c547ddaf332f4dbfd2a3ab310b8986be",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1025/references/bistro-d01a91fe5142/cycles-terrace-1920x1080.png"
     },
     {
       "file": "eevee-street-1280x720.png",
@@ -198,9 +203,9 @@
       "shot": "street",
       "width": 1280,
       "height": 720,
-      "render_seconds": 6.9,
-      "sha256": "6cc556cc22372c75508cf279a7b4daa118c17da9c9b9dfc97a15669631df2b4e",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/eevee-street-1280x720.png"
+      "render_seconds": 7.46,
+      "sha256": "94f6b6fac14940c7f9f4909c372c79e70adbf5f6861a794c386fef576f5271b9",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1025/references/bistro-d01a91fe5142/eevee-street-1280x720.png"
     },
     {
       "file": "eevee-street-1920x1080.png",
@@ -209,8 +214,8 @@
       "width": 1920,
       "height": 1080,
       "render_seconds": 4.72,
-      "sha256": "b9726f91d899b78240374a9e7660b6f5403ead038c6d91527db932e29e60e100",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/eevee-street-1920x1080.png"
+      "sha256": "663a7024debd0b7d1e9f06f8f55f7d48a3cdd10a89ccf09bde78b0043cd85904",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1025/references/bistro-d01a91fe5142/eevee-street-1920x1080.png"
     },
     {
       "file": "eevee-terrace-1280x720.png",
@@ -218,9 +223,9 @@
       "shot": "terrace",
       "width": 1280,
       "height": 720,
-      "render_seconds": 3.94,
-      "sha256": "36fe3940a29fe84cbc1bf4dcc8194e1d6677eebcbd56a4a78570946b029791d2",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/eevee-terrace-1280x720.png"
+      "render_seconds": 4.02,
+      "sha256": "2d70de5d092aa44b54621095345d5e1be95f3b31216afbc438e34c8953c4e007",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1025/references/bistro-d01a91fe5142/eevee-terrace-1280x720.png"
     },
     {
       "file": "eevee-terrace-1920x1080.png",
@@ -228,9 +233,9 @@
       "shot": "terrace",
       "width": 1920,
       "height": 1080,
-      "render_seconds": 4.26,
-      "sha256": "b9fbecd6bd20e4f76879771fcc05e3bf9cfc2b1756c07d319263fc9c88c3ca2c",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1024/references/bistro-b71629f55a74/eevee-terrace-1920x1080.png"
+      "render_seconds": 4.28,
+      "sha256": "9b0a13aacb5ccfc29c4424d2c7f50dfa0afe335f073b64a8e4af9fd981510dd2",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1025/references/bistro-d01a91fe5142/eevee-terrace-1920x1080.png"
     }
   ]
 }
