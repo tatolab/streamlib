@@ -57,7 +57,7 @@ pub(crate) struct HelperProcessGraphicsKernelRegistration<'a, 'py> {
 
 /// The most times one graphics kernel is drawn in one pass list: a draw binds
 /// through a descriptor set of its own.
-pub(crate) const DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH: u32 = 8;
+pub(crate) const DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH: u32 = 16;
 
 /// The batches drawing one graphics kernel that can be on the GPU at once
 /// before another waits for one of them to finish.

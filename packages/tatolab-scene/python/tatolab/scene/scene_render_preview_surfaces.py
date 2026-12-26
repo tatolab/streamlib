@@ -48,6 +48,7 @@ from .scene_render_glass import (
     is_glass,
     showing_what_is_behind_it,
 )
+from .scene_render_instances import DRAWS_OF_ONE_KERNEL_IN_A_BATCH
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
 from .scene_render_own_shadows import OwnShadowsOfMaterials
 from .scene_render_color_pass_bindings import AMBIENT_OCCLUSION_BINDING_NUMBER
@@ -69,9 +70,6 @@ _OCCLUSION_READ = (
     AMBIENT_OCCLUSION_READ_SLANG.replace("THE_AMBIENT_OCCLUSION_BINDING_NUMBER", str(AMBIENT_OCCLUSION_BINDING_NUMBER))
     + OCCLUSION_DECLARATIONS
 )
-
-#: The most times one batch draws one kernel, as the engine allows.
-_MOST_DRAWS_OF_A_KERNEL = 8
 
 #: Draws what the color pass lays over the opaque surfaces in one turn: what the index buffer holds
 #: from a first index, so many, or `None` for none; and whether the turn is the first.
@@ -189,7 +187,7 @@ class PreviewSurfaces:
         if crowded:
             self._warn_once(
                 "Scene Render draws its Preview Surfaces in its own shading: those reading "
-                f"{_named(crowded[0][0])} take more than {_MOST_DRAWS_OF_A_KERNEL} draws a frame"
+                f"{_named(crowded[0][0])} take more than {DRAWS_OF_ONE_KERNEL_IN_A_BATCH} draws a frame"
             )
             return False
         self._draws = draws
@@ -486,7 +484,7 @@ def _crowded(draws: "list[_Draw]") -> "list[Any]":
         drawn_of_each[draw.kind] = drawn_of_each.get(draw.kind, 0) + 1
     copied_for = [draw.kind for draw in draws if draw.copied_before]
     return [
-        *(kind for kind, count in drawn_of_each.items() if count > _MOST_DRAWS_OF_A_KERNEL),
+        *(kind for kind, count in drawn_of_each.items() if count > DRAWS_OF_ONE_KERNEL_IN_A_BATCH),
         *(copied_for[:1] if len(copied_for) > MOST_COPIES_BEHIND_THE_GLASS else []),
     ]
 

@@ -59,10 +59,10 @@ WHERE_THE_FRAME_BEFORE_HAD_EACH_COPY = [
 ]
 
 #: The most draws of one graphics kernel one batch holds, as the engine counts them.
-DRAWS_OF_ONE_KERNEL_IN_A_BATCH = 8
-#: The most instanced objects a Scene Render draws: each pass that draws the scene draws it once,
-#: then each object's copies, through the same kernel.
-MOST_INSTANCED_OBJECTS = DRAWS_OF_ONE_KERNEL_IN_A_BATCH - 1
+DRAWS_OF_ONE_KERNEL_IN_A_BATCH = 16
+#: The most instanced objects a Scene Render draws: the color pass and the depth pass each draw the
+#: scene at most twice a frame, each time once and then each object's copies, through one kernel.
+MOST_INSTANCED_OBJECTS = DRAWS_OF_ONE_KERNEL_IN_A_BATCH // 2 - 1
 
 #: The draw arguments a draw of copies leaves out: it draws its object's corners in their own
 #: order, not through the scene's index buffer.

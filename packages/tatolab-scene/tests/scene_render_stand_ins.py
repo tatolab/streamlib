@@ -201,7 +201,7 @@ class PassListStandIn:
     SENT_NS = 5_000_000
     RETURNED_NS = 15_000_000
     #: The most draws of one kernel a batch holds, as the engine counts them.
-    DRAWS_OF_ONE_KERNEL = 8
+    DRAWS_OF_ONE_KERNEL = 16
 
     def __init__(self, gpu: "GpuStandIn") -> None:
         self.gpu = gpu
