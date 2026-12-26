@@ -429,23 +429,22 @@ int numActiveLightSources()
 #: `AREA_LIGHT_FACES_SLANG` and `shadow_reaching`. The entry point calls `area_lights_reach` first.
 AREA_LIGHTS_REACHING_SLANG = """
 // How many rect and disk lights keep what they send the fragment between the closures that read
-// it, reading a shadow being the most of it; each past them is read again by every closure.
+// it, reading a shadow being the most of it, below 0 until one does; each past them is read again
+// by every closure.
 static const uint AREA_LIGHTS_KEPT = 8u;
 static float3 area_lights_sent[AREA_LIGHTS_KEPT];
 static float3 lit_position;
 static float3 lit_surface_normal;
-static float3 lit_eye;
 
 bool shines_from_a_face(float4 kind_intensity_cone_size) {
     return kind_intensity_cone_size.x > 1.5 && kind_intensity_cone_size.x < 3.5;
 }
 
 // The radiance the rect or disk light `light` sends the fragment from every point of its face, in
-// its cone and its shadow; none where its face lies under the side of the surface the eye sees.
+// its cone and its shadow. Whether the face can land on a closure's own normal is the closure's to
+// tell, as a normal map may bend it to a face the flat surface's horizon hides.
 float3 radiance_of_a_face(uint light, float4 kind_intensity_cone_size) {
     uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
-    float3 n = dot(lit_surface_normal, lit_eye - lit_position) < 0.0 ? -lit_surface_normal : lit_surface_normal;
-    if (face_cannot_land(at, kind_intensity_cone_size.x > 2.5, lit_position, n)) return float3(0.0, 0.0, 0.0);
     float3 radiance = texel_of(records, at + 1).rgb * kind_intensity_cone_size.y;
     float4 position_and_softness = texel_of(records, at + 2);
     float3 l = normalize(position_and_softness.xyz - lit_position);
@@ -460,17 +459,10 @@ float3 radiance_of_a_face(uint light, float4 kind_intensity_cone_size) {
     return radiance;
 }
 
-void area_lights_reach(float3 position, float3 surface_normal, float3 eye) {
+void area_lights_reach(float3 position, float3 surface_normal) {
     lit_position = position;
     lit_surface_normal = surface_normal;
-    lit_eye = eye;
-    uint faces = 0u;
-    for (uint light = 0u; light < view.light_count && faces < AREA_LIGHTS_KEPT; light++) {
-        float4 kind_intensity_cone_size = texel_of(records, view.first_light_texel + light * TEXELS_PER_LIGHT);
-        if (!shines_from_a_face(kind_intensity_cone_size)) continue;
-        area_lights_sent[faces] = radiance_of_a_face(light, kind_intensity_cone_size);
-        faces++;
-    }
+    for (uint face = 0u; face < AREA_LIGHTS_KEPT; face++) area_lights_sent[face] = float3(-1.0, -1.0, -1.0);
 }
 
 // What every rect and disk light lands on the fragment facing `n`, over pi, where `roughness` is
@@ -483,12 +475,16 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
         uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
         float4 kind_intensity_cone_size = texel_of(records, at);
         if (!shines_from_a_face(kind_intensity_cone_size)) continue;
-        float3 radiance;
-        if (faces < AREA_LIGHTS_KEPT) radiance = area_lights_sent[faces];
-        else radiance = radiance_of_a_face(light, kind_intensity_cone_size);
-        faces++;
+        uint kept_at = faces++;
         bool disk = kind_intensity_cone_size.x > 2.5;
-        if (all(radiance <= 0.0) || face_cannot_land(at, disk, lit_position, n)) continue;
+        if (face_cannot_land(at, disk, lit_position, n)) continue;
+        bool kept = kept_at < AREA_LIGHTS_KEPT;
+        float3 radiance = kept ? area_lights_sent[min(kept_at, AREA_LIGHTS_KEPT - 1u)] : float3(-1.0, -1.0, -1.0);
+        if (radiance.x < 0.0) {
+            radiance = radiance_of_a_face(light, kind_intensity_cone_size);
+            if (kept) area_lights_sent[kept_at] = radiance;
+        }
+        if (all(radiance <= 0.0)) continue;
         FaceSeen face = face_seen(at, disk, lit_position, n, v);
         reaching += radiance * (roughness < 0.0 ? landed_from(face) : mirrored_from(face, roughness));
     }
@@ -658,7 +654,7 @@ def scene_render_fragment(
         + "    scene_reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);\n"
         + "    scene_bounced_light = bounced_light_reaching(fragment.clip_position, fragment.camera_depth);\n"
         + "    dome_light_reaches(fragment.world_position, normalize(fragment.world_normal), fragment.clip_position.xy);\n"
-        + "    area_lights_reach(fragment.world_position, normalize(fragment.world_normal), u_viewPosition);\n"
+        + "    area_lights_reach(fragment.world_position, normalize(fragment.world_normal));\n"
         + entry_lines
         + f"    VertexData _vd;\n{filled}",
         1,
