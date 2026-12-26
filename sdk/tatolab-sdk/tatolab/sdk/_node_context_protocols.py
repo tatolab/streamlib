@@ -795,8 +795,8 @@ class LinkOutputDataWriter(Protocol):
         tensor surface, its tensors where `residency` (`"gpu"` or `"cpu"`) says;
         a Channels write a `[channel][sample]` array of `sample_type` (`"f32"`
         or `"f64"`) from `start_sample` at `sample_rate`; a Packets write the
-        unit's bytes as `codec`; and a Records write a `dict` of at most 64 KiB
-        carrying every one of `names`.
+        unit's bytes as `codec`; and a Records write a `dict` of just
+        under 16 MiB at most, carrying every one of `names`.
 
         Naming no kind, `payload` is any contiguous buffer — `bytes`, a
         `memoryview`, a numpy array. A keyword the named kind does not take,

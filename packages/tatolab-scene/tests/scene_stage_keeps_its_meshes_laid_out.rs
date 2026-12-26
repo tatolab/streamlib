@@ -95,6 +95,103 @@ fn a_moved_mesh_keeps_the_vertices_and_its_bounds_move_with_it() {
     assert_eq!(moved.max(), first.max() + [2.0; 3].into());
 }
 
+/// An override layer standing the tile at `x`, which says `also` of it too.
+fn the_tile_at(x: f64, also: &str) -> String {
+    format!(
+        "#usda 1.0\nover \"World\"\n{{\n    over \"Tile\"\n    {{\n        \
+         double3 xformOp:translate = ({x}, 0, 0)\n        \
+         uniform token[] xformOpOrder = [\"xformOp:translate\"]\n        {also}\n    }}\n}}\n"
+    )
+}
+
+#[test]
+fn an_override_layer_that_only_moves_a_mesh_reads_no_mesh_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = a_tile_stage(folder.path());
+    let positions = |drawing: &_native::scene_drawing::SceneDrawing| {
+        (
+            Arc::clone(&drawing.meshes[0].positions),
+            drawing.meshes[0].world,
+        )
+    };
+    let (first, world) = positions(&stage.drawing().unwrap());
+
+    for overrides in [the_tile_at(2.0, ""), the_tile_at(3.0, ""), String::new()] {
+        stage.replace_overrides(&overrides).unwrap();
+        let (kept, moved) = positions(&stage.drawing().unwrap());
+        assert!(Arc::ptr_eq(&first, &kept), "read again for {overrides:?}");
+        assert_eq!(moved == world, overrides.is_empty(), "{overrides:?}");
+    }
+}
+
+#[test]
+fn an_override_layer_that_reshapes_hides_or_rebinds_a_mesh_reads_it_again() {
+    for also in [
+        "point3f[] points = [(0, 0, 0), (2, 0, 0), (2, 1, 0), (0, 1, 0)]",
+        "color3f[] primvars:displayColor = [(1, 0, 0)]",
+        "token visibility = \"inherited\"",
+        "rel material:binding = </World/Paint>",
+        "int[] faceVertexIndices.timeSamples = { 0: [0, 1, 2, 3] }",
+    ] {
+        let folder = tempfile::tempdir().unwrap();
+        let stage = a_tile_stage(folder.path());
+        stage.replace_overrides(&the_tile_at(2.0, "")).unwrap();
+        let first = Arc::clone(&stage.drawing().unwrap().meshes[0].positions);
+
+        stage.replace_overrides(&the_tile_at(2.0, also)).unwrap();
+        let with = Arc::clone(&stage.drawing().unwrap().meshes[0].positions);
+        stage.replace_overrides(&the_tile_at(2.0, "")).unwrap();
+        let without = Arc::clone(&stage.drawing().unwrap().meshes[0].positions);
+
+        assert!(!Arc::ptr_eq(&first, &with), "kept with {also}");
+        assert!(!Arc::ptr_eq(&with, &without), "kept without {also}");
+    }
+}
+
+/// An override layer whose material's reader says `varname`, and whose prims `Left` and `Right`
+/// stand in the order `prims` names them.
+fn a_reader_and_prims(varname: &str, prims: [&str; 2]) -> String {
+    format!(
+        "#usda 1.0\nover \"World\"\n{{\n    def Shader \"Reader\"\n    {{\n        {varname}\n    \
+         }}\n    over \"{}\"\n    {{\n    }}\n    over \"{}\"\n    {{\n    }}\n}}\n",
+        prims[0], prims[1]
+    )
+}
+
+#[test]
+fn an_override_layer_that_chooses_other_coordinates_or_reorders_prims_reads_the_meshes_again() {
+    let (in_order, reordered) = (["Left", "Right"], ["Right", "Left"]);
+    let as_first = a_reader_and_prims("string inputs:varname = \"st\"", in_order);
+    for (changed, read_again) in [
+        (
+            a_reader_and_prims("string inputs:varname = \"st1\"", in_order),
+            true,
+        ),
+        (
+            a_reader_and_prims(
+                "string inputs:varname.connect = </World.inputs:set>",
+                in_order,
+            ),
+            true,
+        ),
+        (
+            a_reader_and_prims("string inputs:varname = \"st\"", reordered),
+            true,
+        ),
+        (as_first.clone(), false),
+    ] {
+        let folder = tempfile::tempdir().unwrap();
+        let stage = a_tile_stage(folder.path());
+        stage.replace_overrides(&as_first).unwrap();
+        let first = Arc::clone(&stage.drawing().unwrap().meshes[0].positions);
+
+        stage.replace_overrides(&changed).unwrap();
+        let then = Arc::clone(&stage.drawing().unwrap().meshes[0].positions);
+
+        assert_eq!(!Arc::ptr_eq(&first, &then), read_again, "{changed}");
+    }
+}
+
 #[test]
 fn an_edit_that_leaves_the_corners_as_they_were_keeps_the_vertices_number() {
     let folder = tempfile::tempdir().unwrap();

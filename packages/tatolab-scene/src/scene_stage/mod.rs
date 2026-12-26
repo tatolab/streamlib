@@ -14,12 +14,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use openusd::{gf, sdf, tf, usd, vt};
 
-use crate::gltf_scene_layer::{BLEND_SHAPE_WEIGHT_NAMESPACE, usda_of_the_gltf_scene};
+use crate::gltf_scene_layer::usda_of_the_gltf_scene;
 use crate::scene_drawing::prim_pose::{self, COMMON_OPS, OpOrder, TRANSLATE_OP};
 use crate::scene_drawing::{
-    BoundGeometry, DecodedTextures, EDITABLE_INPUTS, EditableInput, HEAD_TRANSFORM,
-    JOINT_POSE_NAMESPACE, PivotAndAxes, RESET_XFORM_STACK, SceneDrawing,
-    TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER, blend_shape_weights_of, bound_preview_surface,
+    BoundGeometry, DecodedTextures, EDITABLE_INPUTS, EditableInput, PivotAndAxes,
+    RESET_XFORM_STACK, SceneDrawing, XFORM_OP_ORDER, blend_shape_weights_of, bound_preview_surface,
     drawing_of_the_stage, joint_poses_of, texture_feeding, transform_time_span, world_transform,
     world_transform_at,
 };
@@ -32,6 +31,8 @@ use crate::scene_stage_layers::{
     refuse_an_unreadable_override_layer, reloaded, transposed, usda_of_the_added_objects,
     usda_of_the_driven_parts, written_into,
 };
+
+use kept_geometry::{LayerOpinions, leaves_the_geometry_as_it_is};
 
 pub use crate::scene_drawing::prim_pose::PrimPose;
 
@@ -101,24 +102,6 @@ static GEOMETRY_GENERATIONS: AtomicU64 = AtomicU64::new(0);
 
 fn a_new_geometry_generation() -> u64 {
     GEOMETRY_GENERATIONS.fetch_add(1, Ordering::Relaxed)
-}
-
-/// Whether a wire on `attribute` leaves every mesh's points, blend shapes and skin as they are:
-/// a blend shape's weight, a joint's pose, a transform operation, a material input or a face
-/// anchor's head transform, which a wire drives every frame. Any other may change them.
-fn leaves_the_geometry_as_it_is(attribute: &str) -> bool {
-    [
-        BLEND_SHAPE_WEIGHT_NAMESPACE,
-        JOINT_POSE_NAMESPACE,
-        TRANSFORM_OPERATION_NAMESPACE,
-        "inputs",
-    ]
-    .iter()
-    .any(|namespace| {
-        attribute
-            .strip_prefix(namespace)
-            .is_some_and(|rest| rest.starts_with(':'))
-    }) || attribute == HEAD_TRANSFORM
 }
 
 /// What an edit sets of a prim's pose: each part it names, the others kept as they compose.
@@ -265,10 +248,12 @@ impl SceneStage {
         refuse_an_unreadable_override_layer(layer_path(&candidate)?)?;
         std::fs::rename(&candidate, &self.override_layer_file)
             .map_err(|failure| SceneRefusal::scratch_folder(folder, failure))?;
-        self.override_layer_handle()?
-            .reload(true)
-            .map_err(SceneRefusal::stage)?;
-        self.geometry_generation.set(a_new_geometry_generation());
+        let layer = self.override_layer_handle()?;
+        let before = LayerOpinions::of(&layer.borrow())?;
+        layer.reload(true).map_err(SceneRefusal::stage)?;
+        if !LayerOpinions::of(&layer.borrow())?.differs_in_no_geometry_from(&before) {
+            self.geometry_generation.set(a_new_geometry_generation());
+        }
         Ok(())
     }
 
@@ -314,6 +299,7 @@ impl SceneStage {
             &mut self.decoded_textures.borrow_mut(),
             &mut self.bound_geometry.borrow_mut(),
             self.geometry_generation.get(),
+            crate::drawing_textures::MOST_TRIANGLES,
         )?;
         drawing.instanced = self.instanced_prims.borrow().clone();
         Ok(drawing)
@@ -996,4 +982,5 @@ where
 {
     attribute.get::<T>().map_err(SceneRefusal::stage)
 }
+mod kept_geometry;
 mod moved_meshes;

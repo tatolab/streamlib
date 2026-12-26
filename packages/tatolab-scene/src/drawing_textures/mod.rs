@@ -21,6 +21,7 @@
 //! A texel at index `i` of a float texture sits at column `i % DATA_TEXTURE_WIDTH`, row
 //! `i / DATA_TEXTURE_WIDTH`.
 
+mod deformations;
 mod drawing_view;
 mod drawn_grid_kind;
 mod environment;
@@ -31,15 +32,17 @@ mod materialx_corners;
 mod moved_meshes;
 mod preview_surface_corners;
 
+pub use deformations::Deformations;
+pub(crate) use deformations::{deformation_texel_count, deformation_texels_of};
 pub use materialx_corners::MaterialXCorners;
 use materialx_corners::note_the_materialx_corners;
 pub use moved_meshes::PlacedRecord;
 pub use preview_surface_corners::PreviewSurfaceCorners;
 use preview_surface_corners::note_the_preview_surface_corners;
 
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use openusd::gf::{Mat4d, Range3d};
 
@@ -54,7 +57,8 @@ pub use drawn_grid_kind::{
     GRID_KIND_BACKGROUND, GRID_KIND_FACE, GRID_KIND_OCCLUDER, GRID_KIND_SURFACE,
 };
 pub use laid_out_vertices::Vertices;
-use laid_out_vertices::{GridCorners, extents_texel};
+use laid_out_vertices::{GridCorners, extents_texel, mesh_corner_count};
+pub(crate) use laid_out_vertices::{triangle_count, triangles_laid_out};
 pub use light_records::TEXELS_PER_LIGHT;
 
 use crate::scene_drawing::{
@@ -89,8 +93,8 @@ pub const FACES_TURNED_AWAY: f32 = 1.0;
 /// A corner's faces drawn: only a face turned toward the eye.
 pub const FACES_TURNED_TOWARD: f32 = 2.0;
 
-/// The most triangles a Scene Render draws, so its vertices stay under 300 MB.
-pub const MOST_TRIANGLES: usize = 2_000_000;
+/// The most triangles a Scene Render draws, so its vertices stay under 900 MB on the GPU.
+pub const MOST_TRIANGLES: usize = 4_000_000;
 
 /// How many texels a mesh takes in the records texture: four rows of its transform, three of
 /// the transform its normals take, its material, its display color, its blend shapes: their
@@ -125,8 +129,9 @@ pub const MOST_DEFORMATION_TEXELS: usize = 1 << 24;
 pub const TEXELS_PER_MATERIAL_INPUT: usize = 5;
 
 /// The most images the shaders read: the length of the array of textures they declare. An image
-/// past it is read as white, as an image that cannot be read is.
-pub const MOST_IMAGES: usize = 256;
+/// past it is read as white, as an image that cannot be read is. The shaders declare the array
+/// twice, and a fragment stage on macOS takes 1,024 samplers in all.
+pub const MOST_IMAGES: usize = 448;
 
 /// The material inputs, in the order a material record holds them.
 pub const MATERIAL_INPUTS: usize = 7;
@@ -164,41 +169,6 @@ impl FloatTexture {
     }
 }
 
-/// The deformations texture: every blend shape's offsets and every skinned point's joints and
-/// weights, with a number no other one has, the same as the drawing before's when it holds the
-/// same, so a reader that uploaded that one need not upload it again.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Deformations {
-    pub texture: FloatTexture,
-    pub generation: u64,
-    /// The geometry generation of the stage it was laid out from, which a drawing of the same
-    /// generation keeps it for without laying it out again.
-    geometry_generation: Option<u64>,
-}
-
-/// How many deformations textures have been laid out, which numbers the next.
-static DEFORMATIONS_LAID_OUT: AtomicU64 = AtomicU64::new(0);
-
-impl Deformations {
-    /// `texels`, laid out from a stage's geometry at `geometry_generation`, as a deformations
-    /// texture: `earlier` when it holds them.
-    fn of_or_kept(
-        texels: &[Texel],
-        geometry_generation: Option<u64>,
-        earlier: Option<Arc<Self>>,
-    ) -> Arc<Self> {
-        let texture = FloatTexture::of(texels);
-        match earlier {
-            Some(earlier) if earlier.texture == texture => earlier,
-            _ => Arc::new(Self {
-                texture,
-                generation: DEFORMATIONS_LAID_OUT.fetch_add(1, Ordering::Relaxed),
-                geometry_generation,
-            }),
-        }
-    }
-}
-
 /// Whether `mesh`'s material blends a partly transparent surface over what is behind it: one
 /// with no opacity threshold whose opacity is under 1 or read from a texture. A mesh drawn as
 /// copies is drawn in its own draw, in the order it is laid out, so it is never laid out as one.
@@ -214,22 +184,6 @@ fn is_see_through(drawing: &SceneDrawing, mesh: &DrawnMesh) -> bool {
                         MaterialInput::Texture(_) => true,
                     }
             })
-}
-
-/// How many texels `drawing`'s meshes' blend shapes and skins take in the deformations
-/// texture.
-fn deformation_texel_count(drawing: &SceneDrawing) -> usize {
-    drawing
-        .meshes
-        .iter()
-        .map(|mesh| {
-            mesh.blend_shapes.as_ref().map_or(0, |shapes| {
-                shapes.offsets.len() * TEXELS_PER_BLEND_SHAPE_POINT
-            }) + mesh.skin.as_ref().map_or(0, |skin| {
-                skin.joint_indices.len() * TEXELS_PER_SKINNED_POINT
-            })
-        })
-        .sum()
 }
 
 /// How many texels `drawing`'s meshes' blend shape weights and joint transforms take in the
@@ -295,6 +249,8 @@ pub struct DrawingTextures {
     /// The prim path of every mesh by the index its corners name, as an editor names the one a
     /// pick pass drew; a camera card and its shadow name the card.
     pub mesh_paths: Vec<String>,
+    /// The instance each mesh inside one is placed by, by the mesh's path.
+    pub instance_of_mesh: HashMap<String, String>,
     /// The prim path of every camera card, then every camera background, by its number less one,
     /// as its mesh record names it.
     pub card_paths: Vec<String>,
@@ -525,10 +481,7 @@ fn corner_count(drawing: &SceneDrawing) -> usize {
     drawing
         .meshes
         .iter()
-        .map(|mesh| {
-            mesh.positions.len()
-                * faces_drawn(mesh, DrawnGridKind::Mesh, is_see_through(drawing, mesh)).len()
-        })
+        .map(|mesh| mesh_corner_count(drawing, mesh))
         .chain(
             drawing
                 .occluders
@@ -635,7 +588,7 @@ impl DrawingTextures {
         most_triangles: usize,
         longest: usize,
     ) -> Result<(), SceneRefusal> {
-        let triangles = corner_count(drawing) / 3;
+        let triangles = triangle_count(drawing);
         if triangles > most_triangles {
             return Err(SceneRefusal::TooLargeToDraw {
                 triangles,
@@ -674,10 +627,9 @@ impl DrawingTextures {
             deformations: earlier_deformations,
             vertices: earlier_vertices,
         } = earlier;
-        let kept_deformations = earlier_deformations.clone().filter(|earlier| {
-            drawing.geometry_generation.is_some()
-                && earlier.geometry_generation == drawing.geometry_generation
-        });
+        let kept_deformations = earlier_deformations
+            .clone()
+            .filter(|earlier| earlier.is_laid_out_from(drawing));
         // The deformations' texels, laid out only where the earlier ones are not kept, and how
         // many there are.
         let mut deformations: Vec<Texel> = match kept_deformations {
@@ -931,11 +883,7 @@ impl DrawingTextures {
             vertices,
             records: FloatTexture::of(&records),
             deformations: kept_deformations.unwrap_or_else(|| {
-                Deformations::of_or_kept(
-                    &deformations,
-                    drawing.geometry_generation,
-                    earlier_deformations,
-                )
+                Deformations::of_or_kept(&deformations, drawing, earlier_deformations)
             }),
             first_material_texel,
             first_light_texel,
@@ -947,6 +895,7 @@ impl DrawingTextures {
             camera: drawing.camera.clone(),
             up_axis: drawing.up_axis,
             mesh_paths,
+            instance_of_mesh: drawing.instance_of_mesh.clone(),
             card_paths: drawing
                 .cards
                 .iter()
