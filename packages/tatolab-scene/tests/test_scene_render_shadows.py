@@ -14,7 +14,7 @@ from typing import Any
 import numpy
 import pytest
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
-from scene_render_stand_ins import THE_FLOOR_RAISED, GpuStandIn, ValueInput, a_scene_render
+from scene_render_stand_ins import THE_FLOOR_RAISED, GpuStandIn, ValueInput, a_scene_render, matte_kernel
 from tatolab.scene import SceneState, _native, scene_render_shadows
 from tatolab.scene.scene_render_shadow_shaders import SCENE_RENDER_SHADOW_VERTEX_SLANG
 from tatolab.scene.scene_render_shadows import (
@@ -128,6 +128,12 @@ def test_a_distant_light_outshines_every_other():
     assert [light.index for light in shadowed([bulb, sun], A_SCENE)] == [0, 1]
 
 
+def test_a_distant_light_s_shadow_is_as_soft_as_the_angle_it_is_seen_across():
+    a_quarter_turn = a_light(0, DISTANT, 1.0, size=math.tan(math.radians(45.0)))
+
+    assert a_quarter_turn.softness == pytest.approx(1.0)
+
+
 def test_a_perspective_tile_takes_its_bounds_between_its_near_and_far_depths():
     bounds = (numpy.array([0.0, 0.0, 0.0]), 1.0)
     tile = perspective_tile(numpy.array([0.0, 3.0, 0.0]), numpy.array([0.0, -1.0, 0.0]), 90.0, bounds)
@@ -173,15 +179,15 @@ def test_the_shadows_are_drawn_once_for_each_drawing_taken_up_ahead_of_its_other
     each_frame(ctx)
     each_frame(ctx)
     shadow_kernel = ctx.gpu_full_access.kernels[4]
-    color_kernel = ctx.gpu_full_access.kernels[0]
+    surfaces = matte_kernel(ctx)
 
     (draw,) = shadow_kernel.draws
     assert shadow_kernel.arguments["color_attachment_formats"] == ["r32_float"]
     assert draw["instance_count"] == 6, "the bulb's six views"
     assert draw["extent"] == (SHADOW_ATLAS_SIZE, SHADOW_ATLAS_SIZE)
     (atlas,) = draw["color_targets"]
-    assert set(draw["bindings"]) - set(color_kernel.draws[0]["bindings"]) == set()
-    assert all(drawn["bindings"][SHADOW_ATLAS_BINDING] is atlas for drawn in color_kernel.draws)
+    assert set(draw["bindings"]) - set(surfaces.draws[0]["bindings"]) == set()
+    assert all(drawn["bindings"][SHADOW_ATLAS_BINDING] is atlas for drawn in surfaces.draws)
     first_batch = ctx.gpu_limited_access.batches[0]
     assert first_batch[0] is shadow_kernel, "drawn before the passes that read it"
     assert shadow_kernel not in ctx.gpu_limited_access.batches[1], "the next frame keeps the atlas"
@@ -216,7 +222,7 @@ def test_a_scene_without_lights_casting_a_shadow_draws_none(tmp_path: Path):
     each_frame(ctx)
 
     assert ctx.gpu_full_access.kernels[4].draws == []
-    bound = ctx.gpu_full_access.kernels[0].draws[0]["bindings"]
+    bound = matte_kernel(ctx).draws[0]["bindings"]
     assert bound[SHADOW_ATLAS_BINDING].width == 1, "a stand-in no light reads"
     assert SHADOW_VIEWS_BINDING in bound
 
@@ -226,14 +232,14 @@ def test_shadows_turned_off_draw_none_let_go_of_the_atlas_and_come_back(tmp_path
     each_frame, ctx, states, render, _ = a_scene_render(shadows=shadows)
     states.waiting.append(SceneState(the_lit_room(tmp_path)))
     each_frame(ctx)
-    shadow_kernel, color_kernel = ctx.gpu_full_access.kernels[4], ctx.gpu_full_access.kernels[0]
+    shadow_kernel, surfaces = ctx.gpu_full_access.kernels[4], matte_kernel(ctx)
     (atlas,) = shadow_kernel.draws[0]["color_targets"]
 
     shadows.value = False
     each_frame(ctx)
     each_frame(ctx)
 
-    unshadowed = color_kernel.draws[-1]["bindings"]
+    unshadowed = surfaces.draws[-1]["bindings"]
     assert len(shadow_kernel.draws) == 1, "no shadow is drawn while they are off"
     assert unshadowed[SHADOW_VIEWS_BINDING].pixels.reshape(-1, 4)[0, 0] == -1.0, "the bulb casts none"
     assert unshadowed[SHADOW_ATLAS_BINDING].width == 1
@@ -243,7 +249,7 @@ def test_shadows_turned_off_draw_none_let_go_of_the_atlas_and_come_back(tmp_path
     each_frame(ctx)
 
     assert len(shadow_kernel.draws) == 2, "turned back on, they are drawn without a change of the scene"
-    assert color_kernel.draws[-1]["bindings"][SHADOW_ATLAS_BINDING].width == SHADOW_ATLAS_SIZE
+    assert surfaces.draws[-1]["bindings"][SHADOW_ATLAS_BINDING].width == SHADOW_ATLAS_SIZE
     assert len(render.writes) == 4, "every frame is drawn"
 
 
@@ -254,34 +260,34 @@ def test_shadows_turned_off_while_the_newest_scene_is_refused_leave_the_one_stil
     each_frame(ctx)
     states.waiting.append(SceneState(str(tmp_path / "no_such_room.usda")))
     each_frame(ctx)
-    color_kernel = ctx.gpu_full_access.kernels[0]
-    assert color_kernel.draws[-1]["bindings"][SHADOW_ATLAS_BINDING].width == SHADOW_ATLAS_SIZE
+    surfaces = matte_kernel(ctx)
+    assert surfaces.draws[-1]["bindings"][SHADOW_ATLAS_BINDING].width == SHADOW_ATLAS_SIZE
     not_ready = list(ctx.not_ready)
 
     shadows.value = False
     each_frame(ctx)
 
-    assert color_kernel.draws[-1]["bindings"][SHADOW_ATLAS_BINDING].width == 1
+    assert surfaces.draws[-1]["bindings"][SHADOW_ATLAS_BINDING].width == 1
     assert ctx.not_ready[-1] == not_ready[-1], "the refused scene is still what the node reports"
     shadows.value = True
     each_frame(ctx)
-    assert color_kernel.draws[-1]["bindings"][SHADOW_ATLAS_BINDING].width == SHADOW_ATLAS_SIZE
+    assert surfaces.draws[-1]["bindings"][SHADOW_ATLAS_BINDING].width == SHADOW_ATLAS_SIZE
     assert len(render.writes) == 4
 
 
-def test_shadows_whose_turning_off_is_refused_keep_the_atlas_the_color_pass_still_reads(tmp_path: Path):
+def test_shadows_whose_turning_off_is_refused_keep_the_atlas_the_surfaces_still_read(tmp_path: Path):
     shadows = ValueInput(True)
     each_frame, ctx, states, _, _ = a_scene_render(shadows=shadows)
     states.waiting.append(SceneState(the_lit_room(tmp_path)))
     each_frame(ctx)
-    color_kernel = ctx.gpu_full_access.kernels[0]
-    atlas = color_kernel.draws[-1]["bindings"][SHADOW_ATLAS_BINDING]
+    surfaces = matte_kernel(ctx)
+    atlas = surfaces.draws[-1]["bindings"][SHADOW_ATLAS_BINDING]
 
     shadows.value = False
     ctx.gpu_limited_access.refusing = SHADOW_ATLAS_FORMAT  # The one-texel picture bound in its place.
     each_frame(ctx)
 
-    assert color_kernel.draws[-1]["bindings"][SHADOW_ATLAS_BINDING] is atlas
+    assert surfaces.draws[-1]["bindings"][SHADOW_ATLAS_BINDING] is atlas
     assert not atlas.closed
 
 
@@ -339,7 +345,7 @@ def test_a_gpu_refusing_the_atlas_lights_the_scene_without_shadows_warning_once(
     assert ctx.gpu_full_access.kernels[4].draws == []
     assert len(render.writes) == 2, "the node keeps drawing"
     assert warned == ["Scene Render lights its scene without shadows: the GPU refused a r32_float texture"]
-    views = ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][SHADOW_VIEWS_BINDING]
+    views = matte_kernel(ctx).draws[-1]["bindings"][SHADOW_VIEWS_BINDING]
     assert views.pixels.reshape(-1, 4)[0, 0] == -1.0, "the bulb casts no shadow"
     assert views.locks == 0, "the views are filled through pixel buffers the GPU copies in"
 
@@ -366,7 +372,7 @@ def test_views_of_a_new_height_whose_fill_fails_leave_the_views_handed_out_last_
     with pytest.raises(failure):
         shadows.take_up(gpu, None)
 
-    assert not handed_out.closed, "the color pass still reads the views handed out last"
+    assert not handed_out.closed, "the surfaces still read the views handed out last"
     taller = [texture for texture in gpu.acquired if texture.format == "rgba32_float" and texture.height == 2]
     assert [texture.closed for texture in taller] == [True], "the views the fill failed on are let go"
     assert shadows.take_up(gpu, None)[SHADOW_VIEWS_BINDING].height == 2
@@ -390,12 +396,12 @@ def test_a_spot_whose_cone_closes_to_nothing_still_has_a_view():
     assert numpy.all(numpy.isfinite(numpy.array(tile)))
 
 
-def test_the_shadow_pass_and_the_color_pass_read_each_tiles_view_where_the_views_lay_it(tmp_path: Path):
+def test_the_shadow_pass_and_the_surfaces_read_each_tiles_view_where_the_views_lay_it(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render()
     states.waiting.append(SceneState(the_lit_room(tmp_path)))
     each_frame(ctx)
 
-    views = ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][SHADOW_VIEWS_BINDING].pixels.reshape(-1, 4)
+    views = matte_kernel(ctx).draws[-1]["bindings"][SHADOW_VIEWS_BINDING].pixels.reshape(-1, 4)
     light_count = 2
     first_tile = light_count + FIRST_TILE_AFTER_THE_LIGHTS
     assert not views[light_count:first_tile].any(), "the room's dome has no image, so no suns"

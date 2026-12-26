@@ -12,11 +12,14 @@ mod decoded_textures;
 mod drawn_materials;
 mod drawn_meshes;
 mod face_filter;
-mod lights_and_camera;
+pub(crate) mod lights_and_camera;
 mod materialx_source;
+mod mesh_parts;
 mod mesh_tangents;
+mod meshes_in_instances;
 mod prim_transform;
 mod skinning;
+mod surface_heights;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -29,12 +32,14 @@ pub(crate) use blend_shapes::blend_shape_weights_of;
 pub(crate) use drawn_materials::{
     CLEARCOAT, CLEARCOAT_ROUGHNESS, DIFFUSE_COLOR, EDITABLE_INPUTS, EMISSIVE_COLOR, EditableInput,
     IOR, METALLIC, NORMAL, OCCLUSION, OPACITY, ROUGHNESS, SPECULAR_COLOR, TRANSLATED_FROM,
-    TRANSLATED_FROM_GLTF, bound_preview_surface, texture_feeding,
+    TRANSLATED_FROM_GLTF, bound_material_path, bound_preview_surface, texture_feeding,
 };
 pub(crate) use face_filter::is_face_anchor;
 pub use face_filter::{DrawnBackground, DrawnFace, HEAD_TRANSFORM};
-pub use materialx_source::{DrawnMaterialX, MaterialXImage};
+pub use materialx_source::{DrawnMaterialX, GivenMaterialXValue, MaterialXImage, MaterialXSource};
+pub(crate) use materialx_source::{attribute_giving, given_values, materialx_source_of};
 pub(crate) use mesh_tangents::{generated_tangents, tangent_perpendicular_to};
+pub use meshes_in_instances::LeftOutOfInstances;
 pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{
     RESET_XFORM_STACK, TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER, is_a_transform_operation,
@@ -42,8 +47,10 @@ pub(crate) use prim_transform::{
 };
 pub(crate) use skinning::joint_poses_of;
 pub use skinning::{DrawnSkin, INFLUENCES_PER_POINT, JOINT_POSE_NAMESPACE};
+pub use surface_heights::SurfaceHeights;
 
 use crate::scene_refusal::SceneRefusal;
+use mesh_parts::MeshParts;
 
 /// The primvar a texture read takes its coordinates from when it names none.
 const DEFAULT_TEXTURE_COORDINATES_PRIMVAR: &str = "st";
@@ -124,7 +131,8 @@ fn triple_at(attribute: &usd::Attribute, time: Option<usd::TimeCode>) -> Option<
 /// Everything a renderer draws of a stage.
 #[derive(Debug, Clone, Default)]
 pub struct SceneDrawing {
-    /// Every mesh the stage shows, in the stage's prim order.
+    /// Every mesh the stage shows, in the stage's prim order, then every mesh inside an instance,
+    /// in the same order.
     pub meshes: Vec<DrawnMesh>,
     /// Every material a mesh is bound to; a mesh names one by its index here.
     pub materials: Vec<DrawnMaterial>,
@@ -158,6 +166,11 @@ pub struct SceneDrawing {
     /// shape: every mesh under one is drawn once for each copy, in a draw of its own, and in no
     /// other draw.
     pub instanced: Vec<String>,
+    /// The meshes inside the stage's instances the drawing has no room for.
+    pub left_out_of_instances: LeftOutOfInstances,
+    /// The instance each mesh inside one is placed by, the outermost, by the mesh's path: the
+    /// prim an edit moves, as what is inside an instance takes none.
+    pub instance_of_mesh: HashMap<String, String>,
 }
 
 impl SceneDrawing {
@@ -188,6 +201,9 @@ pub struct DrawnEnvironment {
 pub struct DrawnMesh {
     /// The mesh prim's path.
     pub path: String,
+    /// Which part of the mesh prim it is: 0 for all of it or the faces none of its material
+    /// subsets hold, and from 1 for those the first subset holds, in the order it holds them.
+    pub part: usize,
     /// The transform the mesh composes to through its parents, which takes its corners into
     /// the stage's space.
     pub world: Mat4d,
@@ -264,6 +280,9 @@ pub struct DrawnMaterial {
     pub normal: Option<TextureRead>,
     /// The ambient occlusion map, if it has one.
     pub occlusion: Option<TextureRead>,
+    /// The height map read in the scene's units after its scale and bias, if it has one, which
+    /// only a surface drawn through MaterialX shows. A height with no texture moves nothing.
+    pub displacement: Option<TextureRead>,
     /// The primvar of a mesh its textures take their coordinates from, `st` unless it names
     /// another.
     pub texture_coordinates_primvar: String,
@@ -277,14 +296,14 @@ pub struct DrawnMaterial {
 /// What a material draws through.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MaterialShading {
-    /// The color pass's own Preview Surface: a material the layer a glTF file is read into
-    /// writes.
-    ColorPass,
     /// MaterialX's own `UsdPreviewSurface`, the material translated to it: a Preview Surface the
-    /// stage authors with no `mtlx` render context.
+    /// stage authors with no `mtlx` render context, or what a mesh bound to no material draws as.
     PreviewSurfaceInMaterialX,
+    /// MaterialX's own `gltf_pbr`, the material translated to it: one the layer a glTF file is
+    /// read into writes, as a Preview Surface with what glTF's own model takes past it.
+    GltfPbrInMaterialX(Box<GltfPbrInputs>),
     /// The MaterialX document the material's `mtlx` render context names; its Preview Surface's
-    /// inputs are what the color pass draws it with where that document's shader cannot be made.
+    /// inputs are what the matte stand-in draws it with where that document's shader cannot be made.
     MaterialXDocument(DrawnMaterialX),
 }
 
@@ -297,10 +316,46 @@ impl DrawnMaterial {
         }
     }
 
-    /// Whether the material is translated to MaterialX's own `UsdPreviewSurface`.
+    /// Whether the material is translated to MaterialX's own `UsdPreviewSurface` or `gltf_pbr`.
     pub fn translated_to_materialx(&self) -> bool {
-        matches!(self.shading, MaterialShading::PreviewSurfaceInMaterialX)
+        matches!(
+            self.shading,
+            MaterialShading::PreviewSurfaceInMaterialX | MaterialShading::GltfPbrInMaterialX(_)
+        )
     }
+
+    /// What glTF's own model takes past the Preview Surface, for a glTF file's material.
+    pub fn gltf_pbr(&self) -> Option<&GltfPbrInputs> {
+        match &self.shading {
+            MaterialShading::GltfPbrInMaterialX(inputs) => Some(inputs),
+            _ => None,
+        }
+    }
+}
+
+/// What a glTF file's material holds past its Preview Surface.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GltfPbrInputs {
+    /// What the surface holds where it transmits light, and then its Preview Surface's opacity is
+    /// the share of light that does not pass; otherwise that opacity is its alpha.
+    pub transmitting: Option<GltfTransmission>,
+    /// How strongly a dielectric reflects, 0 to 1.
+    pub specular: MaterialInput<f32>,
+    /// The color a dielectric reflects seen head on.
+    pub specular_color: MaterialInput<[f32; 3]>,
+    /// The clearcoat's tangent-space normal map, read in -1..1 after its scale and bias.
+    pub clearcoat_normal: Option<TextureRead>,
+}
+
+/// What a glTF file's material that transmits light holds beside how much.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GltfTransmission {
+    /// How much of the surface there is, 0 to 1, its reflection included.
+    pub alpha: MaterialInput<f32>,
+    /// The alpha below which the surface is cut away, or 0 to blend it.
+    pub alpha_cutoff: f32,
+    /// How thick the volume the surface bounds is, or 0 for a thin sheet, which bends no light.
+    pub thickness: f32,
 }
 
 /// A Preview Surface's specular workflow, clearcoat and index of refraction, each the
@@ -417,6 +472,16 @@ impl TextureChannel {
             Self::G => "g",
             Self::B => "b",
             Self::A => "a",
+        }
+    }
+
+    /// Which of a texel's four numbers the channel is, the first of all three colors'.
+    pub(crate) fn index(self) -> usize {
+        match self {
+            Self::Rgb | Self::R => 0,
+            Self::G => 1,
+            Self::B => 2,
+            Self::A => 3,
         }
     }
 }
@@ -539,13 +604,14 @@ pub struct DecodedTextures {
 /// A light, by its schema.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DrawnLightKind {
-    /// Light from far away along the light's -Z, as the sun's.
-    Distant,
-    /// Light from a point, or a sphere of `radius`, at the light's origin.
+    /// Light from far away along the light's -Z, as the sun's, from a disk seen `angle_degrees`
+    /// wide.
+    Distant { angle_degrees: f32 },
+    /// Light from a point, or a sphere whose radius in the world is `radius`, at the light's origin.
     Sphere { radius: f32 },
-    /// Light from a rectangle facing the light's -Z.
+    /// Light from a rectangle facing the light's -Z, its sides as the light's transform finds them.
     Rect { width: f32, height: f32 },
-    /// Light from a disk facing the light's -Z.
+    /// Light from a disk facing the light's -Z, its radius as the light's transform finds it.
     Disk { radius: f32 },
     /// Light from every direction, as a sky's; its image's top pole along its own +Z where
     /// `pole_is_z`, along its +Y otherwise.
@@ -563,8 +629,10 @@ pub struct DrawnLight {
     pub world: Mat4d,
     pub color: [f32; 3],
     /// How bright it is: its intensity scaled by two to the power of its exposure, as the
-    /// radiance a rect or disk light sends from its face, divided by its area where it normalizes
-    /// its power, and as how much a sphere light shines in each direction, the radiance times
+    /// radiance a rect or disk light sends from its face, divided by its area in the world where it
+    /// normalizes its power, as what a distant light lights a surface facing it by, its radiance
+    /// over its disk where it does not normalize, and as how much a sphere light shines in each
+    /// direction, the radiance times
     /// the disk it shows, which is a quarter of its intensity where it normalizes or is a point.
     pub intensity: f32,
     /// The half angle of the cone a spot light shines in, in degrees, if it shapes one.
@@ -634,15 +702,22 @@ pub(crate) const DRAWN_TYPES: &[&str] = &[
 ];
 
 /// Each mesh's geometry, read once while the stage's geometry stays the same: its triangles, by
-/// the mesh's path and the primvar its texture coordinates are read from, and its blend shapes'
+/// the mesh's path, or its prototype's for one inside an instance, and the primvar its texture
+/// coordinates are read from, and its blend shapes'
 /// and skin's, by its path. A drawing then only places, weighs and poses them.
 #[derive(Debug, Default)]
 pub struct BoundGeometry {
     /// The stage's geometry generation the meshes' were read at.
     generation: u64,
-    /// Each mesh's triangles, `None` for one with no faces.
-    triangles: HashMap<(String, String), Option<MeshTriangles>>,
+    /// The parts each mesh is drawn in, by its path, or its prototype's for one inside an
+    /// instance.
+    parts: HashMap<String, Arc<MeshParts>>,
+    /// The triangles of each part of each mesh, `None` for one with no faces.
+    triangles: HashMap<(String, String), Vec<Option<MeshTriangles>>>,
     meshes: HashMap<String, (Option<DrawnBlendShapes>, Option<DrawnSkin>)>,
+    /// How many deformation texels each mesh inside an instance a drawing left out takes, by its
+    /// path, so one with no room for them reads no blend shapes or skin again to leave it out.
+    deformation_texels_of_each_left_out: HashMap<String, usize>,
 }
 
 /// A mesh's triangles as `DrawnMesh` holds them, with what else of the mesh's own attributes a
@@ -664,21 +739,26 @@ struct MeshTriangles {
 /// occluders, and the camera Scene Render looks through. Each texture is decoded once into
 /// `decoded` and taken from it after, and each mesh's blend shapes and skin are read once into
 /// `bound` while the stage's geometry stays at `geometry_generation`, a number no other stage's
-/// geometry has.
+/// geometry has. The meshes inside instances past `most_triangles` in all are left out.
 pub(crate) fn drawing_of_the_stage(
     stage: &usd::Stage,
     decoded: &mut DecodedTextures,
     bound: &mut BoundGeometry,
     geometry_generation: u64,
+    most_triangles: usize,
 ) -> Result<SceneDrawing, SceneRefusal> {
     if bound.generation != geometry_generation {
         bound.generation = geometry_generation;
+        bound.parts.clear();
         bound.triangles.clear();
         bound.meshes.clear();
+        bound.deformation_texels_of_each_left_out.clear();
     }
     let mut paths = Vec::new();
     stage
-        .traverse(usd::PrimPredicate::DEFAULT, |path| paths.push(path.clone()))
+        .traverse(usd::PrimPredicate::DEFAULT_PROXIES, |path| {
+            paths.push(path.clone())
+        })
         .map_err(SceneRefusal::stage)?;
     let mut drawing = SceneDrawing {
         up_axis: up_axis_of(stage),
@@ -686,8 +766,8 @@ pub(crate) fn drawing_of_the_stage(
         ..SceneDrawing::default()
     };
     let looked_through = face_filter::first_camera_path(stage)?;
-    let mut materials_by_path: HashMap<String, Option<usize>> = HashMap::new();
-    let mut textures_by_path: HashMap<String, usize> = HashMap::new();
+    let mut materials = MaterialsDrawn::default();
+    let mut in_instances = Vec::new();
     for path in paths {
         let prim = stage.prim(path.clone()).map_err(SceneRefusal::stage)?;
         let type_name = prim
@@ -702,40 +782,20 @@ pub(crate) fn drawing_of_the_stage(
         }
         match type_name.as_str() {
             "Mesh" => {
-                let material = match drawn_materials::bound_material_path(stage, &path)? {
-                    Some(material_path) => match materials_by_path.get(&material_path) {
-                        Some(index) => *index,
-                        None => {
-                            let index = drawn_materials::drawn_material(
-                                stage,
-                                &material_path,
-                                &mut drawing.textures,
-                                &mut textures_by_path,
-                                decoded,
-                                &mut drawing.unreadable_textures,
-                            )?
-                            .map(|material| {
-                                drawing.materials.push(material);
-                                drawing.materials.len() - 1
-                            });
-                            materials_by_path.insert(material_path, index);
-                            index
-                        }
-                    },
-                    None => None,
-                };
-                let texture_coordinates_primvar = material
-                    .and_then(|index| drawing.materials.get(index))
-                    .map_or(DEFAULT_TEXTURE_COORDINATES_PRIMVAR, |material| {
-                        material.texture_coordinates_primvar.as_str()
-                    });
-                let Some(mut mesh) =
-                    drawn_meshes::drawn_mesh(stage, &prim, texture_coordinates_primvar, bound)?
-                else {
-                    continue;
-                };
-                mesh.material = material;
-                drawing.meshes.push(mesh);
+                let shared = meshes_in_instances::shared_path(&prim)?;
+                if shared != path.as_str() {
+                    in_instances.push((prim, shared));
+                } else {
+                    let parts = drawn_parts_with_their_materials(
+                        stage,
+                        &prim,
+                        &mut drawing,
+                        &mut materials,
+                        decoded,
+                        bound,
+                    )?;
+                    drawing.meshes.extend(parts);
+                }
             }
             "CameraCard" => drawing.cards.push(camera_cards::drawn_card(stage, &prim)?),
             "CameraBackground" => drawing.backgrounds.push(DrawnBackground {
@@ -765,7 +825,7 @@ pub(crate) fn drawing_of_the_stage(
                         light.texture = drawn_materials::texture_index(
                             &resolved,
                             &mut drawing.textures,
-                            &mut textures_by_path,
+                            &mut materials.textures_by_path,
                             decoded,
                             &mut drawing.unreadable_textures,
                         );
@@ -788,5 +848,102 @@ pub(crate) fn drawing_of_the_stage(
             }
         }
     }
+    meshes_in_instances::draw_the_meshes_in_instances(
+        stage,
+        in_instances,
+        &mut drawing,
+        &mut materials,
+        decoded,
+        bound,
+        most_triangles,
+    )?;
     Ok(drawing)
+}
+
+/// The materials and textures a drawing has so far, by where each is read from.
+#[derive(Debug, Default)]
+struct MaterialsDrawn {
+    /// The index of each material in the drawing, `None` for one with nothing to draw: by its
+    /// path, or its prototype's for one inside an instance, which every instance shares.
+    materials_by_path: HashMap<String, Option<usize>>,
+    /// The index of each texture in the drawing.
+    textures_by_path: HashMap<String, usize>,
+}
+
+impl MaterialsDrawn {
+    /// Forget each material and texture the drawing no longer holds, keeping its first
+    /// `materials` and `textures`.
+    fn forget_those_past(&mut self, materials: usize, textures: usize) {
+        self.materials_by_path
+            .retain(|_, index| index.is_none_or(|index| index < materials));
+        self.textures_by_path.retain(|_, index| *index < textures);
+    }
+}
+
+/// The triangles of the mesh `prim`, a drawn mesh for each part of it a material subset binds a
+/// material to and one for the rest, each with its material; none for a mesh with no faces.
+fn drawn_parts_with_their_materials(
+    stage: &usd::Stage,
+    prim: &usd::Prim,
+    drawing: &mut SceneDrawing,
+    materials: &mut MaterialsDrawn,
+    decoded: &mut DecodedTextures,
+    bound: &mut BoundGeometry,
+) -> Result<Vec<DrawnMesh>, SceneRefusal> {
+    let parts = mesh_parts::parts_of(prim, &mut bound.parts)?;
+    let mut drawn = Vec::new();
+    for part in parts.drawn() {
+        let bound_at = parts.bound_at(stage, prim.path(), part)?;
+        let material = material_index(stage, &bound_at, drawing, materials, decoded)?;
+        let texture_coordinates_primvar = material
+            .and_then(|index| drawing.materials.get(index))
+            .map_or(DEFAULT_TEXTURE_COORDINATES_PRIMVAR, |material| {
+                material.texture_coordinates_primvar.as_str()
+            });
+        let mesh = drawn_meshes::drawn_mesh(
+            stage,
+            prim,
+            &parts,
+            part,
+            texture_coordinates_primvar,
+            bound,
+        )?;
+        drawn.extend(mesh.map(|mesh| DrawnMesh { material, ..mesh }));
+    }
+    Ok(drawn)
+}
+
+/// The index in `drawing` of the material bound at the prim at `path`, which `drawing` takes
+/// where it does not hold it yet, or `None` where none is bound or it has nothing to draw.
+fn material_index(
+    stage: &usd::Stage,
+    path: &sdf::Path,
+    drawing: &mut SceneDrawing,
+    materials: &mut MaterialsDrawn,
+    decoded: &mut DecodedTextures,
+) -> Result<Option<usize>, SceneRefusal> {
+    let Some(material_path) = drawn_materials::bound_material_path(stage, path)? else {
+        return Ok(None);
+    };
+    let material_prim = stage
+        .prim(material_path.as_str())
+        .map_err(SceneRefusal::stage)?;
+    let shared = meshes_in_instances::shared_path(&material_prim)?;
+    if let Some(index) = materials.materials_by_path.get(&shared) {
+        return Ok(*index);
+    }
+    let index = drawn_materials::drawn_material(
+        stage,
+        &material_path,
+        &mut drawing.textures,
+        &mut materials.textures_by_path,
+        decoded,
+        &mut drawing.unreadable_textures,
+    )?
+    .map(|material| {
+        drawing.materials.push(material);
+        drawing.materials.len() - 1
+    });
+    materials.materials_by_path.insert(shared, index);
+    Ok(index)
 }

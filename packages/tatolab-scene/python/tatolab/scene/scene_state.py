@@ -9,8 +9,8 @@ from __future__ import annotations
 import base64
 import json
 from collections.abc import Buffer
-from dataclasses import dataclass, field
-from typing import Any, Self
+from dataclasses import asdict, dataclass, field
+from typing import Any, Literal, Self
 
 from tatolab.sdk import named_pin_type
 
@@ -73,6 +73,54 @@ class ObjectCopies:
         return len(self.numbers) // (4 * NUMBERS_PER_COPY)
 
 
+#: The kinds of light a Light node adds.
+type LightKind = Literal["distant", "sphere", "spot", "rect", "disk", "dome"]
+
+
+@dataclass(frozen=True)
+class AddedLight:
+    """A light a Light node down the scene wire adds: its node's name for it, its kind, where it
+    is placed and which way it faces as a `Transform`'s 16 numbers, and whether it lights the
+    scene. Its `color` is linear light. It gives off as much light whatever its size.
+
+    `width` is a sphere's, spot's or disk's diameter and a rect's side along its X, `height` a
+    rect's side along its Y, `angle` how wide across the sky a distant light is seen,
+    `cone_angle` how far from the way it faces a spot shines, both in degrees, and `image` the
+    path of what a dome lights the scene from or a rect shines through."""
+
+    name: str
+    kind: LightKind
+    placement: "tuple[float, ...] | None" = None
+    visible: bool = True
+    color: "tuple[float, float, float]" = (1.0, 1.0, 1.0)
+    intensity: float = 1.0
+    width: float = 1.0
+    height: float = 1.0
+    angle: float = 0.53
+    cone_angle: float = 30.0
+    cone_softness: float = 0.0
+    casts_shadow: bool = True
+    shadow_softness: float = 1.0
+    image: "str | None" = None
+
+    def __post_init__(self) -> None:
+        if self.placement is not None and len(self.placement) != 16:
+            raise ValueError(f"an added light's placement is 16 numbers, not {len(self.placement)}")
+        if len(self.color) != 3:
+            raise ValueError(f"an added light's color is 3 numbers, not {len(self.color)}")
+
+    @classmethod
+    def from_packed(cls, packed: Any) -> "AddedLight":
+        placement = packed.get("placement")
+        return cls(
+            **{
+                **packed,
+                "placement": None if placement is None else tuple(placement),
+                "color": tuple(packed["color"]),
+            }
+        )
+
+
 def _wired_value_of(packed: Any) -> "float | tuple[float, ...]":
     """A wired value as JSON holds it: a number, or a transform's numbers as a list."""
     if isinstance(packed, list):
@@ -83,7 +131,7 @@ def _wired_value_of(packed: Any) -> "float | tuple[float, ...]":
 @named_pin_type(
     description=(
         "A Scene node's stage: the scene file it opens, its override layer, the attributes "
-        "its wires drive and the objects nodes down the wire add"
+        "its wires drive and the objects and lights nodes down the wire add"
     )
 )
 @dataclass(frozen=True)
@@ -102,6 +150,7 @@ class SceneState:
     driven: "tuple[tuple[str, str, float | tuple[float, ...]], ...]" = field(default_factory=tuple)
     added: "tuple[AddedObject, ...]" = field(default_factory=tuple)
     copies: "tuple[ObjectCopies, ...]" = field(default_factory=tuple, compare=False)
+    lights: "tuple[AddedLight, ...]" = field(default_factory=tuple)
 
     @classmethod
     def from_bytes(cls, payload: Buffer) -> Self:
@@ -119,6 +168,7 @@ class SceneState:
             copies=tuple(
                 ObjectCopies(str(name), base64.b64decode(numbers)) for name, numbers in packed.get("copies", [])
             ),
+            lights=tuple(AddedLight.from_packed(light) for light in packed.get("lights", [])),
         )
 
     def to_bytes(self) -> bytes:
@@ -133,6 +183,7 @@ class SceneState:
                     if self.copies
                     else {}
                 ),
+                **({"lights": [asdict(light) for light in self.lights]} if self.lights else {}),
             },
             separators=(",", ":"),
             allow_nan=False,

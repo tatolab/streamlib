@@ -23,10 +23,9 @@ from tatolab.scene.scene_render_glass import (
     GLASS_SLANG,
     MOST_COPIES_BEHIND_THE_GLASS,
     copies_before,
-    is_glass,
 )
 from tatolab.scene.scene_render_materialx import BINDINGS
-from tatolab.scene.scene_render_preview_surfaces import preview_surface_fragment
+from tatolab.scene.scene_render_surface_shaders import preview_surface_fragment
 
 TINTED = (("diffuseColor", "rgb", True),)
 IOR = 1.5
@@ -137,7 +136,7 @@ def test_the_glass_fragment_compiles_tinted_by_the_surface_s_base_color(shape, t
     fragment = preview_surface_fragment(generated_preview_surface_shader(shape, True), BINDINGS, True)
 
     base_color = "diffuseColor_texture_rgb_cm_out" if shape else "usd_preview_surface_diffuseColor"
-    assert f"saturate(preview_surface_out.transparency), {base_color}, usd_preview_surface_ior);" in fragment
+    assert f"saturate(preview_surface_out.transparency), {base_color} * surface_tint, usd_preview_surface_ior);" in fragment
     slangc = shutil.which("slangc")
     if slangc is None:
         pytest.skip("slangc is not on PATH to compile the fragment with")
@@ -202,14 +201,6 @@ def test_glass_sunk_into_a_thing_shows_it_where_the_ray_starts_and_not_a_thing_b
 
     assert lit == 1.0
     assert ((u, v) == pytest.approx((0.5, 0.5), abs=1e-6)) == sunk_in
-
-
-def test_a_surface_whose_opacity_a_texture_feeds_is_a_coverage_and_not_glass():
-    coverage = (("opacity", "a", False),)
-
-    assert is_glass(()) and is_glass(TINTED)
-    assert not is_glass(coverage)
-    assert BEHIND_THE_GLASS_BINDING not in preview_surface_fragment(generated_preview_surface_shader(coverage, True), BINDINGS)
 
 
 def test_the_light_behind_the_glass_is_copied_at_most_so_often_evenly_between_its_draws():

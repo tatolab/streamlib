@@ -201,7 +201,7 @@ class PassListStandIn:
     SENT_NS = 5_000_000
     RETURNED_NS = 15_000_000
     #: The most draws of one kernel a batch holds, as the engine counts them.
-    DRAWS_OF_ONE_KERNEL = 8
+    DRAWS_OF_ONE_KERNEL = 16
 
     def __init__(self, gpu: "GpuStandIn") -> None:
         self.gpu = gpu
@@ -551,6 +551,7 @@ def a_scene_render(
     width: "ValueInput | None" = None,
     editor: "EditorViewInputs | None" = None,
     cards: "ValueInput | None" = None,
+    material_pictures: "ValueInput | None" = None,
     face_points: "StatesArriving | None" = None,
     play_camera_time_samples: "ValueInput | None" = None,
     ambient_occlusion: "ValueInput | None" = None,
@@ -593,6 +594,7 @@ def a_scene_render(
         pick_at=editor.pick_at,
         view_prim=editor.view_prim,
         cards=cards or ValueInput([]),
+        material_pictures=material_pictures or ValueInput([]),
         face_points=face_points or StatesArriving(),
         render=render,
         scene_linear=ctx.scene_linear,
@@ -615,6 +617,12 @@ def kernel_labeled(ctx: ContextStandIn, label: str) -> RecordingKernel:
     """The kernel the node made under `label`."""
     (kernel,) = [kernel for kernel in ctx.gpu_full_access.kernels if kernel.arguments.get("label") == label]
     return kernel
+
+
+def matte_kernel(ctx: ContextStandIn) -> RecordingKernel:
+    """The kernel drawing the opaque surfaces of a scene, matte: the stand-in GPU builds no surface's
+    own shader, so every one of them waits."""
+    return kernel_labeled(ctx, "scene-render-matte")
 
 
 def uploaded(ctx: ContextStandIn, texture_format: str, width: int) -> "list[TextureStandIn]":

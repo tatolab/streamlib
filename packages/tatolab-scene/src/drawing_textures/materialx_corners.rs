@@ -4,8 +4,8 @@
 //! The corners of the meshes a drawing draws through MaterialX, gathered by their material.
 
 use std::collections::BTreeMap;
-use std::ops::Range;
 
+use super::surface_corners::{CornersDrawn, SurfaceCorners};
 use crate::scene_drawing::{DrawnMaterialX, DrawnMesh, SceneDrawing};
 
 /// The corners of every mesh bound to one material drawn through MaterialX.
@@ -17,18 +17,17 @@ pub struct MaterialXCorners {
     pub path: String,
     /// What it draws through.
     pub materialx: DrawnMaterialX,
-    /// Each mesh's corners, in the order the meshes are laid out.
-    pub corners: Vec<Range<usize>>,
+    /// The corners of its meshes.
+    pub corners: SurfaceCorners,
 }
 
-/// Note `corners`, `mesh`'s in the vertices, under its material in `gathered` where the material
-/// draws through MaterialX. A see-through mesh is left out: the color pass blends it over what is
-/// behind it, which the MaterialX pass, drawing opaque over the color pass, would undo.
+/// Note `mesh`'s corners, as `corners` says they are drawn, under its material in `gathered` where
+/// the material names a MaterialX document.
 pub(super) fn note_the_materialx_corners(
     gathered: &mut BTreeMap<usize, MaterialXCorners>,
     drawing: &SceneDrawing,
     mesh: &DrawnMesh,
-    corners: &Range<usize>,
+    corners: CornersDrawn,
 ) {
     let Some(material) = mesh.material else {
         return;
@@ -45,8 +44,8 @@ pub(super) fn note_the_materialx_corners(
             material,
             path: drawn_material.path.clone(),
             materialx: materialx.clone(),
-            corners: Vec::new(),
+            corners: SurfaceCorners::default(),
         })
         .corners
-        .push(corners.clone());
+        .note(corners);
 }

@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use openusd::gf::{Mat4d, Range3d};
+use openusd::gf::{Mat4d, Range3d, Vec3d};
 
 use super::{DrawingTextures, TEXELS_PER_MESH, TRANSFORM_TEXELS, transform_texels};
 
@@ -18,6 +18,8 @@ pub struct PlacedRecord {
     pub world: Mat4d,
     /// The box its corners fill in its own space; empty for a grid with none.
     pub local_bounds: Range3d,
+    /// How far beyond its corners its material's heights reach, in the stage's units.
+    pub heights_reach: f64,
     /// Whether the drawing's bounds take it in.
     pub framed: bool,
     /// Whether its world transform is its mesh prim's own, which a move of that prim sets alone:
@@ -39,7 +41,10 @@ impl PlacedRecord {
     pub(super) fn framed_bounds(&self) -> Range3d {
         self.placed_bounds()
             .filter(|_| self.framed)
-            .unwrap_or(Range3d::EMPTY)
+            .map_or(Range3d::EMPTY, |placed| {
+                let reach = Vec3d::from([self.heights_reach; 3]);
+                Range3d::new(placed.min() - reach, placed.max() + reach)
+            })
     }
 
     /// The middle of its placed box, which orders the see-through meshes.
@@ -82,15 +87,23 @@ impl DrawingTextures {
                 moved.see_through.get_mut(index)?.middle = placed.middle();
             }
         }
-        // A Preview Surface's see-through meshes are copies of the drawing's, each found by its
+        // A material's see-through meshes are copies of the drawing's, each found by its
         // first corner, so they stand where the drawing's do.
         let middles: HashMap<usize, [f64; 3]> = moved
             .see_through
             .iter()
             .map(|mesh| (mesh.first_corner, mesh.middle))
             .collect();
-        for gathered in &mut moved.preview_surface_corners {
-            for mesh in &mut gathered.see_through {
+        let of_preview_surfaces = moved
+            .preview_surface_corners
+            .iter_mut()
+            .map(|surface| &mut surface.corners);
+        let of_documents = moved
+            .materialx_corners
+            .iter_mut()
+            .map(|surface| &mut surface.corners);
+        for corners in of_preview_surfaces.chain(of_documents) {
+            for mesh in &mut corners.see_through {
                 mesh.middle = *middles.get(&mesh.first_corner)?;
             }
         }

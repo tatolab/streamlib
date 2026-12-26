@@ -160,8 +160,8 @@ fn the_drawing_textures_hold_the_corners_of_each_mesh_bound_to_a_materialx_mater
     assert_eq!(textures.materialx_corners.len(), 1);
     let drawn = &textures.materialx_corners[0];
     assert_eq!(drawn.path, "/World/Looks/Parquet");
-    assert_eq!(drawn.corners.len(), 1, "one mesh, the floor");
-    assert_eq!(drawn.corners[0], 0..6, "the floor's two triangles");
+    assert_eq!(drawn.corners.opaque.len(), 1, "one mesh, the floor");
+    assert_eq!(drawn.corners.opaque[0], 0..6, "the floor's two triangles");
 }
 
 /// `PARQUET_MTLX` with a roughness of its own, read from the parquet's image by its green channel
@@ -279,4 +279,82 @@ fn a_roughness_the_document_gives_still_leaves_the_previews_texture_to_name_the_
     let material = &drawing.materials[drawing.meshes[0].material.unwrap()];
     assert_eq!(material.roughness, MaterialInput::Value(0.2));
     assert_eq!(material.texture_coordinates_primvar, "uv");
+}
+
+/// The roughness `stage`'s floor reflects by, and the values its material gives its document.
+fn reflects_and_is_given(
+    stage: &SceneStage,
+) -> (Option<MaterialInput<f32>>, Vec<(String, Vec<f64>)>) {
+    let drawing = stage.drawing().unwrap();
+    let materialx = drawing.materials[drawing.meshes[0].material.unwrap()]
+        .materialx()
+        .unwrap();
+    (
+        materialx.reflected_roughness.clone(),
+        materialx
+            .given
+            .iter()
+            .map(|given| (given.input.clone(), given.numbers.clone()))
+            .collect(),
+    )
+}
+
+/// Fail-without-fix: read the document's roughness alone and a surface edited to a mirror
+/// reflects as the document's rough one.
+#[test]
+fn a_value_the_stage_gives_an_input_reaches_the_drawing_and_what_it_reflects_by() {
+    const PARQUET: &str = "/World/Looks/Parquet";
+    const ROUGHNESS: &str = "parquet_surface:specular_roughness";
+    let folder = tempfile::tempdir().unwrap();
+    let stage = opened_with(folder.path(), "");
+
+    stage
+        .give_a_materialx_value(PARQUET, ROUGHNESS, &[0.75])
+        .unwrap();
+    assert_eq!(
+        reflects_and_is_given(&stage),
+        (
+            Some(MaterialInput::Value(0.75)),
+            vec![(ROUGHNESS.to_owned(), vec![0.75])]
+        )
+    );
+
+    let attribute = format!("inputs:{ROUGHNESS}");
+    stage.drive(PARQUET, &attribute, 0.25).unwrap();
+    assert_eq!(
+        reflects_and_is_given(&stage).0,
+        Some(MaterialInput::Value(0.25)),
+        "a wire drives it over the edit"
+    );
+    stage.stop_driving(PARQUET, &attribute).unwrap();
+    stage.replace_overrides("").unwrap();
+    assert_eq!(
+        reflects_and_is_given(&stage),
+        (Some(MaterialInput::Value(0.2)), vec![]),
+        "and without either, the document's own"
+    );
+}
+
+#[test]
+fn a_prim_that_draws_through_no_document_is_given_no_value() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = opened_with(folder.path(), "");
+
+    let refused = stage
+        .give_a_materialx_value("/World/Floor", "parquet_surface:metalness", &[1.0])
+        .unwrap_err();
+
+    assert!(
+        refused.to_string().contains("no MaterialX document"),
+        "{refused}"
+    );
+    assert_eq!(
+        stage.bound_material_of("/World/Floor").unwrap().as_deref(),
+        Some("/World/Looks/Parquet")
+    );
+    assert_eq!(
+        stage.bound_material_of("/World").unwrap(),
+        None,
+        "a prim bound to nothing"
+    );
 }

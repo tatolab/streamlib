@@ -116,6 +116,9 @@ impl UsdaLayer {
             if type_name == "SphereLight" {
                 layer.line(inner, "float inputs:radius = 0");
                 layer.line(inner, "bool treatAsPoint = 1");
+            } else {
+                // Lux is what a surface facing it is lit by, whatever its angle.
+                layer.line(inner, "bool inputs:normalize = 1");
             }
             if let Some(cone_angle) = cone_angle {
                 layer.line(

@@ -4,11 +4,12 @@
 //! The layers a Scene node's stage writes into its scratch folder beside the scene file: the
 //! wired layer, the session layer whose opinions are what wires drive; the driven layer, which
 //! holds the parts of the scene nodes down the scene wire drive, such as a Model node whose Part
-//! names one; the added layer, which holds each object such a node added; and the empty root a
-//! scene that starts at such a node opens on.
+//! names one; the added layer, which holds each object such a node added; the lights layer, which
+//! holds each light a Light node added; and the empty root a scene that starts at such a node opens
+//! on.
 //!
 //! The session layer stack is, strongest first, the wired layer, the driven layer, the override
-//! layer and the added layer. A wire is stronger than an edit, as a driven part is, and an edit
+//! layer, the added layer and the lights layer. A wire is stronger than an edit, as a driven part is, and an edit
 //! made to an added object is stronger than where its node placed it. Each object is a prim under
 //! [`ADDED_PRIM_NAME`] named for its node, referencing its file's default prim, whose type it
 //! takes, placed by one `xformOp:transform`, and hidden where its node says it is not visible.
@@ -19,8 +20,11 @@ use std::path::{Path, PathBuf};
 
 use openusd::{sdf, usd};
 
+mod added_lights;
 mod driven_parts;
 
+pub(crate) use added_lights::usda_of_the_added_lights;
+pub use added_lights::{ADDED_LIGHTS_PRIM_NAME, AddedLight};
 pub use driven_parts::DrivenPart;
 pub(crate) use driven_parts::usda_of_the_driven_parts;
 
@@ -38,13 +42,14 @@ pub(crate) const WIRED_LAYER_FILE_NAME: &str = "wired.usda";
 /// The driven layer's file in the stage's scratch folder.
 pub(crate) const DRIVEN_LAYER_FILE_NAME: &str = "driven.usda";
 
-/// What the wired layer holds as it opens: the driven, override and added layers beneath it,
+/// What the wired layer holds as it opens: the driven, override, added and lights layers beneath it,
 /// strongest first, and no opinions.
 pub(crate) fn a_wired_layer_over_the_override_layer() -> String {
     let sublayers = [
         DRIVEN_LAYER_FILE_NAME,
         OVERRIDE_LAYER_FILE_NAME,
         ADDED_LAYER_FILE_NAME,
+        ADDED_LIGHTS_LAYER_FILE_NAME,
     ]
     .map(|file_name| format!("        @./{file_name}@"))
     .join(",\n");
@@ -67,6 +72,9 @@ pub(crate) const GLTF_SCENE_LAYER_FILE_NAME: &str = "gltf-scene.usda";
 
 /// The added layer's file in the stage's scratch folder.
 pub(crate) const ADDED_LAYER_FILE_NAME: &str = "added.usda";
+
+/// The lights layer's file in the stage's scratch folder.
+pub(crate) const ADDED_LIGHTS_LAYER_FILE_NAME: &str = "added-lights.usda";
 
 /// What the added layer holds before any object is added: a USDA header and no opinions.
 pub(crate) const AN_EMPTY_ADDED_LAYER: &str = "#usda 1.0\n";
@@ -193,6 +201,12 @@ pub(crate) fn default_prim_of(path: &Path) -> Result<Option<String>, SceneRefusa
 /// same numbers, transposed. Its own inverse.
 pub(crate) fn transposed(numbers: [f64; 16]) -> [f64; 16] {
     std::array::from_fn(|index| numbers[(index % 4) * 4 + index / 4])
+}
+
+/// A `Transform`'s 16 numbers as the rows of a USD `matrix4d`.
+pub(crate) fn rows_of(numbers: [f64; 16]) -> [[f64; 4]; 4] {
+    let numbers = transposed(numbers);
+    std::array::from_fn(|row| std::array::from_fn(|column| numbers[row * 4 + column]))
 }
 
 /// Why a placement holding a number that is not finite is refused.

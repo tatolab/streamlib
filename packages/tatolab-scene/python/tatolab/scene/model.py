@@ -15,6 +15,7 @@ places, shows or hides that object instead; a face anchor's Place at is its head
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, Callable
 
@@ -139,7 +140,7 @@ def scene_with_the_object_added(
     if added is None:
         return scene
     others = tuple(object_ for object_ in scene.added if object_.name != added.name)
-    return SceneState(scene.source, scene.overrides, scene.driven, (*others, added), scene.copies)
+    return replace(scene, added=(*others, added))
 
 
 @node.meta(

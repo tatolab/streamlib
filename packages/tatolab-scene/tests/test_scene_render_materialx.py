@@ -1,140 +1,61 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A Scene Render draws a MaterialX material through the shader MaterialX writes once its kernel,
-asked for off the frame, is ready, over the color pass at its depth; a material whose shader
-cannot be generated or built keeps the color pass's shading and is named once in the log."""
+"""A Scene Render draws a MaterialX document's material through the shader MaterialX writes once its
+kernel, asked for off the frame, is ready, over the color pass at its depth. Until then, and for good
+where its shader cannot be generated or built, which is named once in the log, it is drawn matte."""
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 import tatolab.scene.scene_render_materialx as materialx_module
-from tatolab.scene.scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_COLOR
-from tatolab.scene.scene_render_materialx import MaterialXMaterials
-from test_materialx_shaders import PARQUET
-
-
-class StandInKernel:
-    binding_names = [
-        "records",
-        "images",
-        "environment_specular",
-        "environment_irradiance",
-        "shadow_views",
-        "shadow_atlas",
-        "card_shadow_atlas",
-        "pixelCB",
-    ]
-
-
-class StandInRequest:
-    def __init__(self, arguments: "dict[str, Any]") -> None:
-        self.arguments = arguments
-        self.state = "building"
-        self.refusal: "str | None" = None
-        self.built = StandInKernel()
-
-    def kernel(self) -> StandInKernel:
-        assert self.state == "ready"
-        return self.built
-
-
-class StandInGpu:
-    def __init__(self) -> None:
-        self.requests: "list[StandInRequest]" = []
-
-    def request_graphics_kernel(self, **arguments: Any) -> StandInRequest:
-        self.requests.append(StandInRequest(arguments))
-        return self.requests[-1]
-
-
-class StandInTextures:
-    def __init__(self, document: Path, radiance: "tuple[float, float, float] | None" = (1.0, 1.0, 1.0)) -> None:
-        self.materialx_materials = [
-            (3, "/World/Looks/Parquet", str(document), "parquet", [("./parquet_diff.jpg", 2), ("./parquet_nor_gl.jpg", 5)], [(0, 6), (12, 6)])
-        ]
-        self.environment_radiance = radiance
-
-
-DRAW_ARGUMENTS = {
-    "bindings": {"records": "records-texture", "images": ["image"], "deformations": "deformations-texture"},
-    "vertex_buffers": ["vertices"],
-    "index_buffer": "indices",
-    "index_type": "uint32",
-    "index_count": 18,
-}
-TARGETS = {HDR_COLOR: "hdr", DEPTH_ATTACHMENT: "depth"}
-LIT_BY = {
-    "environment_specular": "specular-cube",
-    "environment_irradiance": "irradiance-cube",
-    "shadow_views": "views",
-    "shadow_atlas": "atlas",
-    "card_shadow_atlas": "card-atlas",
-    "area_light_table": "table",
-}
-
-
-#: The view a frame is drawn through, as `DrawingTextures.view` hands it back.
-VIEW = ((), (1.0, 2.0, 3.0), (0.0, 0.0, -1.0), 0.1, 100.0, False)
-
-
-def drawn_by(materials: MaterialXMaterials, *arguments: Any) -> "list[Any]":
-    """Every pass `materials` draws a frame with, before and after the color pass's second part."""
-    under, over = materials.passes(*arguments)
-    return under + over
+from materialx_stand_ins import (
+    StandInGpu,
+    StandInTextures,
+    a_scene_render_s_materials,
+    drawn_by,
+    is_matte,
+    passes_until,
+    ready_passes,
+)
+from tatolab.scene import _native
+from tatolab.scene.scene_render_instances import CopiesOfAnObject
+from tatolab.scene.scene_render_targets import COLOR_BLEND
+from test_materialx_shaders import PARQUET, the_parquet
 
 
 @pytest.fixture
 def warnings(monkeypatch: pytest.MonkeyPatch) -> "list[str]":
     lines: "list[str]" = []
     monkeypatch.setattr(materialx_module.log, "warning", lambda message, **attrs: lines.append(message))
-    monkeypatch.setattr(materialx_module.log, "info", lambda message, **attrs: None)
     return lines
 
 
-def passes_until(materials: MaterialXMaterials, gpu: StandInGpu, textures: Any, done: Any) -> "list[Any]":
-    deadline = time.monotonic() + 10.0
-    while True:
-        drawn = drawn_by(materials, gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW)
-        if done(drawn):
-            return drawn
-        assert time.monotonic() < deadline, "the material never reached what the test waits for"
-        time.sleep(0.01)
+def test_a_material_is_drawn_matte_until_its_materialx_kernel_is_ready_over_the_color_pass(
+    tmp_path: Path, warnings: "list[str]"
+):
+    gpu, textures = StandInGpu(), StandInTextures(the_parquet(tmp_path))
+    materials = a_scene_render_s_materials(gpu)
 
-
-def a_scene_render_s_materials() -> MaterialXMaterials:
-    return MaterialXMaterials(
-        {"vertex_source": "vertex", "push_constant_size": 4, "vertex_input": [], "depth_test": "less", "cull_mode": "none", "samplers": {"images": {"filter": "linear"}, "clamped_images": {}}}
-    )
-
-
-def test_a_material_is_drawn_through_its_materialx_kernel_once_ready_over_the_color_pass(tmp_path: Path, warnings: "list[str]"):
-    document = tmp_path / "parquet.mtlx"
-    document.write_text(PARQUET)
-    gpu, textures, materials = StandInGpu(), StandInTextures(document), a_scene_render_s_materials()
-
-    passes_until(materials, gpu, textures, lambda drawn: bool(gpu.requests))
-    request = gpu.requests[0]
+    (waiting,) = passes_until(materials, gpu, textures, lambda drawn: bool(gpu.requests))
+    (request,) = gpu.requests
     assert request.arguments["depth_test"] == "less_or_equal" and request.arguments["depth_write"] is False
-    assert set(request.arguments["samplers"]) == {"images", "environment_specular", "dome_suns_specular", "shadow_atlas"}, "only what its stages read"
-    assert "#define parquet_color_file images[2]" in request.arguments["fragment_source"]
-    assert drawn_by(materials, gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW) == [], (
-        "nothing is drawn through it while its kernel builds"
-    )
+    assert set(request.arguments["samplers"]) == {
+        "images", "clamped_images", "environment_specular", "dome_suns_specular", "shadow_atlas"
+    }, "only what its stages read"
+    assert "#define parquet_color_file images[parquet_color_file_image]" in request.arguments["fragment_source"]
+    assert waiting.kernel.label == "scene-render-matte", "its meshes are drawn matte while its kernel builds"
     request.state = "ready"
-    drawn = passes_until(materials, gpu, textures, bool)
+    (drawn,) = drawn_by(materials, gpu, textures)
 
-    assert [(each.arguments["first_vertex"], each.arguments["vertex_count"]) for each in drawn] == [(0, 18)], (
-        "one draw over the span of its meshes, as a kernel is drawn once a batch"
-    )
-    assert "if (material_of(fragment) != 3) discard;" in request.arguments["fragment_source"]
-    arguments = drawn[0].arguments
-    assert "index_buffer" not in arguments, "its meshes' corners are drawn in their own order"
+    assert drawn.kernel is request.built
+    arguments = drawn.arguments
+    assert (arguments["first_index"], arguments["index_count"]) == (0, 12), "one draw of its meshes alone"
+    assert arguments["index_buffer"].indices(0, 12) == (*range(6), *range(12, 18))
+    assert "discard;" not in request.arguments["fragment_source"].split("float4 main(")[1].split("discard_what")[0]
     assert arguments["keep"] == ["hdr", "depth"] and arguments["color_targets"] == ["hdr"]
     assert set(arguments["bindings"]) == {
         "records",
@@ -144,40 +65,84 @@ def test_a_material_is_drawn_through_its_materialx_kernel_once_ready_over_the_co
         "shadow_views",
         "shadow_atlas",
         "card_shadow_atlas",
+        "ambient_occlusion",
         "pixelCB",
-    }, "the color pass's shadows beside its environment, and only what the kernel reads"
+    }, "the scene's shadows beside its environment, and only what the kernel reads"
     assert isinstance(arguments["bindings"]["pixelCB"], bytes)
+    assert set(waiting.arguments["bindings"]) == set(arguments["bindings"]) - {"pixelCB"}, "matte, lit by the same"
+    assert waiting.arguments["index_count"] == 12
     assert len(gpu.requests) == 1, "its kernel is asked for once"
     assert warnings == []
 
 
-def test_a_material_whose_kernel_is_refused_keeps_the_color_pass_s_shading_and_is_named_once(tmp_path: Path, warnings: "list[str]"):
-    document = tmp_path / "parquet.mtlx"
-    document.write_text(PARQUET)
-    gpu, textures, materials = StandInGpu(), StandInTextures(document), a_scene_render_s_materials()
+def test_a_material_whose_kernel_is_refused_stays_matte_and_is_named_once(tmp_path: Path, warnings: "list[str]"):
+    gpu, textures = StandInGpu(), StandInTextures(the_parquet(tmp_path))
+    materials = a_scene_render_s_materials(gpu)
     passes_until(materials, gpu, textures, lambda drawn: bool(gpu.requests))
     gpu.requests[0].state, gpu.requests[0].refusal = "refused", "no entry point `main`"
 
     for _ in range(3):
-        assert drawn_by(materials, gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW) == []
-    assert len(warnings) == 1 and "/World/Looks/Parquet" in warnings[0] and "no entry point `main`" in warnings[0]
+        assert [is_matte(each) for each in drawn_by(materials, gpu, textures)] == [True]
+    assert warnings == ["Scene Render draws the MaterialX material parquet of parquet.mtlx matte: no entry point `main`"]
 
 
-def test_a_document_that_does_not_read_keeps_the_color_pass_s_shading_and_is_named_once(tmp_path: Path, warnings: "list[str]"):
+def test_a_document_that_does_not_read_stays_matte_and_is_named_once(tmp_path: Path, warnings: "list[str]"):
     document = tmp_path / "broken.mtlx"
     document.write_text("<materialx")
-    gpu, textures, materials = StandInGpu(), StandInTextures(document), a_scene_render_s_materials()
+    gpu, textures = StandInGpu(), StandInTextures(document)
+    materials = a_scene_render_s_materials(gpu)
 
     passes_until(materials, gpu, textures, lambda drawn: bool(warnings))
-    drawn_by(materials, gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW)
-    assert len(warnings) == 1 and "/World/Looks/Parquet" in warnings[0] and "broken.mtlx" in warnings[0]
+    assert [is_matte(each) for each in drawn_by(materials, gpu, textures)] == [True]
+    assert len(warnings) == 1 and "broken.mtlx" in warnings[0]
     assert gpu.requests == []
 
 
-def test_without_a_dome_image_the_materials_keep_the_color_pass_s_shading(tmp_path: Path, warnings: "list[str]"):
-    document = tmp_path / "parquet.mtlx"
-    document.write_text(PARQUET)
-    gpu, materials = StandInGpu(), a_scene_render_s_materials()
-    textures = StandInTextures(document, radiance=None)
-    assert drawn_by(materials, gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW) == []
-    assert gpu.requests == [] and len(warnings) == 1 and "dome light's image" in warnings[0]
+def test_a_material_reading_an_image_past_those_the_shaders_read_stays_matte_and_is_named_once(
+    tmp_path: Path, warnings: "list[str]"
+):
+    most = _native.DrawingTextures.MOST_IMAGES
+    images = [("./parquet_diff.jpg", 2), ("./parquet_nor_gl.jpg", most)]
+    gpu, textures = StandInGpu(), StandInTextures(the_parquet(tmp_path), images=images)
+    materials = a_scene_render_s_materials(gpu)
+    passes_until(materials, gpu, textures, lambda drawn: bool(gpu.requests))
+    gpu.build_all()
+
+    for _ in range(2):
+        assert [is_matte(each) for each in drawn_by(materials, gpu, textures)] == [True]
+    assert warnings == [
+        f"Scene Render draws the MaterialX material /World/Looks/Parquet matte: it reads an image past the first {most}"
+    ]
+
+
+def test_a_document_s_see_through_meshes_are_laid_over_what_is_behind_them_by_a_kernel_of_their_own(tmp_path: Path):
+    document = tmp_path / "pane.mtlx"
+    document.write_text(PARQUET.replace('type="surfaceshader">', 'type="surfaceshader">\n    <input name="opacity" type="color3" value="0.5, 0.5, 0.5" />', 1))
+    panes = [(18, 3, (0.0, 0.0, 1.0)), (21, 3, (0.0, 0.0, -1.0))]
+    gpu, textures = StandInGpu(), StandInTextures(document, see_through=panes)
+    materials = a_scene_render_s_materials(gpu)
+
+    opaque, over = ready_passes(materials, gpu, textures)
+
+    opaque_request, see_through_request = sorted(gpu.requests, key=lambda request: "color_blend" in request.arguments)
+    assert (opaque.kernel, over.kernel) == (opaque_request.built, see_through_request.built)
+    assert see_through_request.arguments["color_blend"] == COLOR_BLEND
+    assert "color_blend" not in opaque_request.arguments
+    buffer, first = over.arguments["index_buffer"], over.arguments["first_index"]
+    assert buffer.indices(first, over.arguments["index_count"]) == (21, 22, 23, 18, 19, 20), "the farthest first"
+
+
+def test_an_object_s_copies_are_drawn_as_many_times_as_there_are_of_them_without_another_plan(tmp_path: Path):
+    copied = [(0, 30, 3, False)]
+    gpu, textures = StandInGpu(), StandInTextures(the_parquet(tmp_path), opaque=[(0, 6)], copied=copied)
+    materials = a_scene_render_s_materials(gpu)
+
+    of_the_scene, of_the_copies = ready_passes(materials, gpu, textures, copies={0: CopiesOfAnObject(5, 1)})
+
+    assert "draw_counts" not in of_the_scene.arguments
+    drawn = of_the_copies.arguments
+    assert drawn["draw_counts"].counts == {"instance_count": 5, "first_instance": 1}
+    assert drawn["index_buffer"].indices(drawn["first_index"], drawn["index_count"]) == (30, 31, 32)
+    assert of_the_copies.kernel is of_the_scene.kernel and len(gpu.requests) == 1
+    _, more = drawn_by(materials, gpu, textures, copies={0: CopiesOfAnObject(9, 2)})
+    assert more.arguments["draw_counts"].counts == {"instance_count": 9, "first_instance": 2}

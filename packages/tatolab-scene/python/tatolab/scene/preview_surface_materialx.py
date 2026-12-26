@@ -1,12 +1,13 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A USD Preview Surface as a MaterialX document of MaterialX's own `UsdPreviewSurface` node.
+"""A USD Preview Surface as a MaterialX document of MaterialX's own `UsdPreviewSurface` node, and a
+glTF file's material as one of its `gltf_pbr`.
 
 Each texture read becomes MaterialX's own `UsdUVTexture` node feeding the input it reads into, and
 every value, the textures' scale, bias and wrap included, is a value of the shader's `cbuffer`, so
 two surfaces whose textures feed the same inputs the same way share one shader, and a surface's
-values change without another. Its shader is changed in three ways beyond what every MaterialX
+values change without another. Its shader is changed in four ways beyond what every MaterialX
 material's is:
 
 - each texture is the drawing's image at an index the `cbuffer` holds, so one shader draws every
@@ -14,9 +15,10 @@ material's is:
 - light passing through a transmissive surface is how much of what lies behind it shows, written
   into alpha for the blend to lay the surface over it with, as MaterialX's own opacity method for
   transmission does, rather than the dome's light bent through it;
-- the share of the sky the surface sees, its own occlusion times the ambient occlusion the color
-  pass reads, dims the dome's light it scatters, and its reflection only by the color pass's
-  `specular_occlusion`, as the color pass dims them.
+- the share of the sky the surface sees, its own occlusion times the ambient occlusion, dims the dome's light it scatters, and its reflection only by the color pass's
+  `specular_occlusion`;
+- the surface's own color is multiplied by a copy's, and by the color a mesh bound to no material is
+  shown in.
 """
 
 from __future__ import annotations
@@ -25,18 +27,36 @@ import dataclasses
 import importlib
 import re
 import struct
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable, Mapping, NamedTuple
 
+from .materialx_relief import HeightMap, with_a_relief
 from .materialx_shaders import (
     ENVIRONMENT_TEXTURES,
     PIXEL_UNIFORM_BUFFER,
+    RELIEF_HEIGHTS,
     GeneratedMaterialShader,
     MaterialXShaderNotGenerated,
     generated_shader_of,
-    std140_members,
     the_standard_libraries,
+    with_its_images_values,
 )
 from .scene_render_frame_program import BytesSeenFromTheEye
+
+class SurfaceModel(NamedTuple):
+    """One of MaterialX's surface nodes the drawing's materials are translated to."""
+
+    #: Each input a material gives the node, by the node's name for it, and its MaterialX type.
+    input_types: "dict[str, str]"
+    #: Each input that takes a normal of the scene, which the material gives along the surface.
+    normals_in_the_scene: "tuple[str, ...]"
+    #: Where the node's implementation takes the surface's own occlusion among its parameters.
+    occlusion_parameter: str
+    #: The share of each color the surface scatters, as the implementation's parameters say it.
+    scattered: str
+    #: The function that implements the node, and its parameter holding the surface's own color.
+    implementation: str
+    color_parameter: str
+
 
 #: The surface node's name in each document, which its inputs' paths and values' names start
 #: with, unlike any name the Slang around the shader declares.
@@ -45,26 +65,64 @@ SURFACE = "usd_preview_surface"
 #: The material node's name in each document.
 MATERIAL = "preview_surface"
 
-#: Each Preview Surface input MaterialX's `UsdPreviewSurface` takes, and its MaterialX type.
-INPUT_TYPES = {
-    "diffuseColor": "color3",
-    "emissiveColor": "color3",
-    "specularColor": "color3",
-    "metallic": "float",
-    "roughness": "float",
-    "clearcoat": "float",
-    "clearcoatRoughness": "float",
-    "opacity": "float",
-    "ior": "float",
-    "normal": "vector3",
-    "occlusion": "float",
+#: Each surface node the drawing's materials are translated to, by its MaterialX category.
+SURFACE_MODELS = {
+    "UsdPreviewSurface": SurfaceModel(
+        {
+            "diffuseColor": "color3",
+            "emissiveColor": "color3",
+            "useSpecularWorkflow": "integer",
+            "specularColor": "color3",
+            "metallic": "float",
+            "roughness": "float",
+            "clearcoat": "float",
+            "clearcoatRoughness": "float",
+            "opacity": "float",
+            "opacityMode": "integer",
+            "opacityThreshold": "float",
+            "ior": "float",
+            "normal": "vector3",
+            "occlusion": "float",
+        },
+        (),
+        "float displacement, float occlusion, out surfaceshader out1)",
+        "diffuseColor * (1.0 - metallic)",
+        "IMP_UsdPreviewSurface_surfaceshader",
+        "diffuseColor",
+    ),
+    "gltf_pbr": SurfaceModel(
+        {
+            "base_color": "color3",
+            "metallic": "float",
+            "roughness": "float",
+            "normal": "vector3",
+            "occlusion": "float",
+            "transmission": "float",
+            "specular": "float",
+            "specular_color": "color3",
+            "ior": "float",
+            "alpha": "float",
+            "alpha_mode": "integer",
+            "alpha_cutoff": "float",
+            "clearcoat": "float",
+            "clearcoat_roughness": "float",
+            "clearcoat_normal": "vector3",
+            "emissive": "color3",
+            "thickness": "float",
+        },
+        ("normal", "clearcoat_normal"),
+        "float3 tangent, float occlusion, float transmission,",
+        "base_color * (1.0 - metallic) * (1.0 - transmission)",
+        "IMPL_gltf_pbr_surfaceshader",
+        "base_color",
+    ),
 }
+
+#: The input of a material that gives its heights, which a relief draws and no surface node takes.
+DISPLACEMENT = "displacement"
 
 #: What MaterialX's `UsdUVTexture` numbers each way a texture repeats past its edges as.
 _WRAP_NUMBERS = {"black": 0, "clamp": 1, "repeat": 2, "mirror": 3}
-
-#: What MaterialX's `UsdPreviewSurface` numbers each opacity mode as.
-_OPACITY_MODE_NUMBERS = {"transparent": 0, "presence": 1}
 
 #: The color space MaterialX reads an sRGB-encoded image in.
 _SRGB = "srgb_texture"
@@ -75,10 +133,10 @@ _OCCLUSION_LINE = "occlusion = lerp(1.0, texture(u_ambOccMap, ambOccUv).x, u_amb
 #: The texture MaterialX reads ambient occlusion from, which `_OCCLUSION_LINE` takes the place of.
 _OCCLUSION_MAP = "u_ambOccMap"
 
-#: The surface's own occlusion, as `UsdPreviewSurface`'s implementation takes it, and as it is
-#: renamed so the dimming of the dome's light reads it past the loop's own `occlusion`.
-_OCCLUSION_PARAMETER = "float displacement, float occlusion, out surfaceshader out1)"
-_RENAMED_OCCLUSION_PARAMETER = "float displacement, float surface_occlusion_input, out surfaceshader out1)"
+#: The surface's own occlusion as each implementation takes it, and as it is renamed so the dimming
+#: of the dome's light reads it past the loop's own `occlusion`.
+_OCCLUSION_PARAMETER = "float occlusion,"
+_RENAMED_OCCLUSION_PARAMETER = "float surface_occlusion_input,"
 
 #: Where the generator lays the light the view direction passes through the surface into.
 _TRANSMISSION_SECTION = "// Calculate the BSDF transmission for viewing direction"
@@ -95,50 +153,9 @@ DOME_SCATTER_OCCLUSION = "sky_visible"
 OCCLUSION_DECLARATIONS = """static float4 fragment_clip_position;
 static float fragment_camera_depth;
 static float sky_visible = 1.0;
-"""
-
-#: The push-constant flag saying the MaterialX passes draw every Preview Surface this frame, so the
-#: color pass draws in two parts around the MaterialX pass that shades the opaque ones.
-FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX = 4
-
-#: The push-constant flag saying a color pass drawing in two parts draws its second: what is laid
-#: over the opaque surfaces.
-FLAG_WHAT_IS_LAID_OVER = 8
-
-#: The color pass's test of whether a fragment is left to the MaterialX passes, and of which of its
-#: two parts draws a fragment.
-LEFT_TO_MATERIALX_SLANG = f"""
-static const uint FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX = {FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX}u;
-static const uint FLAG_WHAT_IS_LAID_OVER = {FLAG_WHAT_IS_LAID_OVER}u;
-
-// Whether the material of `record` blends a partly transparent surface over what is behind it, as
-// the drawing lays a see-through mesh out: no opacity threshold, and an opacity under 1 or read
-// from a texture.
-bool blends_over_what_is_behind(uint record) {{
-    float4 opacity = texel_of(records, input_texel(record, 1));
-    return texel_of(records, record).x <= 0.0 && (opacity.w > 0.5 || opacity.x < 1.0);
-}}
-
-// Whether `fragment` is of a Preview Surface the MaterialX passes draw this frame. While they draw
-// every Preview Surface the color pass draws in two parts: first everything but camera cards and
-// see-through meshes, an opaque Preview Surface black at its own depth, which the MaterialX pass
-// after it shades, and a camera background, which is behind everything and which a head occluder
-// keeps where it hides what the background stands behind; then, after that pass, only the cards
-// and see-through meshes, laid over what it shaded. Every other fragment either part draws is dropped,
-// as is a see-through Preview Surface, which a MaterialX pass lays over what is behind it. A copy
-// of an instanced object is drawn here whatever its material, as the MaterialX passes draw none,
-// in the part its material's see-through-ness puts it in.
-bool left_to_materialx(VertexToFragment fragment) {{
-    if ((view.flags & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX) == 0u) return false;
-    bool of_a_material = fragment.card == 0 && fragment.material >= 0;
-    uint record = of_a_material ? material_record(fragment.material) : 0u;
-    bool see_through = of_a_material && blends_over_what_is_behind(record);
-    bool laid_over = (fragment.card != 0 && fragment.kind != GRID_KIND_BACKGROUND) || see_through;
-    if (laid_over != ((view.flags & FLAG_WHAT_IS_LAID_OVER) != 0u)) discard;
-    if (!of_a_material || fragment.copy > 0.5 || fragment.kind != 0u || texel_of(records, record).z < 0.5) return false;
-    if (see_through) discard;
-    return true;
-}}
+// What the surface's own color is multiplied by: a copy's color, and the color a mesh bound to no
+// material is shown in.
+static float3 surface_tint = float3(1.0, 1.0, 1.0);
 """
 
 #: The most surfaces one draw holds the values of.
@@ -150,11 +167,12 @@ _MOST_UNIFORM_BYTES = 16384
 #: Where the `cbuffer`'s first set of a surface's values starts, after the index of its material.
 _SLOTS_OFFSET = 16
 
-#: The lines of the entry point that keep where the fragment is for the ambient occlusion, and
-#: which slot of the `cbuffer` its surface's values are in.
+#: The lines of the entry point that keep where the fragment is for the ambient occlusion, which slot
+#: of the `cbuffer` its surface's values are in, and what its color is multiplied by.
 OCCLUSION_ENTRY_LINES = (
     "    fragment_clip_position = fragment.clip_position;\n    fragment_camera_depth = fragment.camera_depth;\n"
     "    drawn_slot = material_of(fragment) - first_material;\n"
+    "    surface_tint = material_of(fragment) < 0 ? fragment.tint * fragment.display_color : fragment.tint;\n"
 )
 
 
@@ -164,14 +182,64 @@ def is_textured(value: object) -> bool:
     return isinstance(value, dict)
 
 
-def shape_of(material: "dict[str, Any]") -> "tuple[tuple[str, str, bool], ...]":
-    """What the shader of `material`, as `DrawingTextures.preview_surface_materials` names it,
-    depends on: each input a texture feeds, the channel it takes and whether it is read as sRGB."""
-    return tuple(
+class SurfaceShape(NamedTuple):
+    """What the shader of a material depends on beside whether it is laid over what is behind it."""
+
+    #: Each input a texture feeds, the channel it takes and whether it is read as sRGB.
+    textures: "tuple[tuple[str, str, bool], ...]"
+    #: The surface node it draws through, of `SURFACE_MODELS`.
+    model: str
+    #: Whether what is behind it shows bent through it as glass.
+    glass: bool
+
+
+def shape_of(material: "dict[str, Any]") -> SurfaceShape:
+    """The shape of `material`, as `DrawingTextures.preview_surface_materials` names it."""
+    textures = tuple(
         (name, value["channel"], bool(value["srgb"]))
         for name, value in sorted(material["inputs"].items())
         if is_textured(value)
     )
+    return SurfaceShape(textures, material["model"], material["glass"])
+
+
+#: What a glTF file's material calls each input a Scene's contents show by a Preview Surface's name.
+_GLTF_NAMES = {"diffuseColor": "base_color", "emissiveColor": "emissive", "opacity": "alpha"}
+
+#: The inputs that say what shows through a surface, which decides how the drawing lays its meshes
+#: out, so a picture feeds one only where a texture does already.
+_LAYS_THE_MESH_OUT = ("opacity", "alpha", "transmission")
+
+
+def fed_by_pictures(
+    material: "dict[str, Any]", pictures: "Mapping[tuple[str, str], int]", warn: "Callable[[str], None]"
+) -> "dict[str, Any]":
+    """`material`, as `DrawingTextures.preview_surface_materials` names it, each of its inputs
+    `pictures` names, by the material's path and the input's name, fed by the image it holds: read
+    as the texture feeding the input is, or for one with a value, a color as sRGB, a number from
+    its red channel and a normal as a normal map holds it. An input no picture feeds is warned of."""
+    fed: "dict[str, Any]" = {}
+    model = SURFACE_MODELS[material["model"]]
+    for (path, shown_as), image in pictures.items():
+        if path != material["path"]:
+            continue
+        name = shown_as if shown_as in model.input_types else _GLTF_NAMES.get(shown_as, shown_as)
+        held, input_type = material["inputs"].get(name), model.input_types.get(name)
+        if is_textured(held):
+            fed[name] = {**held, "image": image}
+        elif input_type not in ("color3", "float", "vector3") or name in _LAYS_THE_MESH_OUT:
+            warn(f"Scene Render feeds no picture into {shown_as!r} of {path}: it is no input a picture feeds")
+        else:
+            of_a_normal = input_type == "vector3"
+            fed[name] = {
+                "image": image,
+                "channel": "r" if input_type == "float" else "rgb",
+                "scale": [2.0] * 4 if of_a_normal else [1.0] * 4,
+                "bias": [-1.0] * 4 if of_a_normal else [0.0] * 4,
+                "srgb": input_type == "color3",
+                "wrap": ("repeat", "repeat"),
+            }
+    return {**material, "inputs": {**material["inputs"], **fed}} if fed else material
 
 
 def texture_node(input_name: str) -> str:
@@ -179,26 +247,29 @@ def texture_node(input_name: str) -> str:
     return f"{input_name}_texture"
 
 
-def preview_surface_document(shape: "tuple[tuple[str, str, bool], ...]") -> Any:
-    """The MaterialX document of a `UsdPreviewSurface` whose inputs `shape` names are each fed by a
-    `UsdUVTexture`, as `shape_of` names them; a texture taking one channel into a color or a
-    normal is spread over its components."""
+def preview_surface_document(textures: "tuple[tuple[str, str, bool], ...]", model: str = "UsdPreviewSurface") -> Any:
+    """The MaterialX document of a surface node of `model` whose inputs `textures` names are each fed
+    by a `UsdUVTexture`, as `SurfaceShape` names them; a texture taking one channel into a color or a
+    normal is spread over its components. `DISPLACEMENT`'s feeds no input of it."""
     mx: Any = importlib.import_module("MaterialX")
     libraries, _search_path = the_standard_libraries(mx)
     doc = mx.createDocument()
     doc.importLibrary(libraries)
     # An input left out takes its node definition's value, which the shader holds as one of its
     # values like every other.
-    surface = doc.addNode("UsdPreviewSurface", SURFACE, "surfaceshader")
-    for name, channel, srgb in shape:
-        if name not in INPUT_TYPES:
-            raise MaterialXShaderNotGenerated(f"a Preview Surface takes no input `{name}`")
+    surface = doc.addNode(model, SURFACE, "surfaceshader")
+    input_types = SURFACE_MODELS[model].input_types
+    for name, channel, srgb in textures:
+        if name == DISPLACEMENT:
+            continue
+        if name not in input_types:
+            raise MaterialXShaderNotGenerated(f"a surface of `{model}` takes no input `{name}`")
         texture = doc.addNode("UsdUVTexture", texture_node(name), "multioutput")
         file = texture.addInput("file", "filename")
         file.setValueString(name)
         if srgb:
             file.setColorSpace(_SRGB)
-        input_type = INPUT_TYPES[name]
+        input_type = input_types[name]
         fed = surface.addInput(name, input_type)
         if input_type == "float":
             fed.setNodeName(texture.getName())
@@ -213,44 +284,54 @@ def preview_surface_document(shape: "tuple[tuple[str, str, bool], ...]") -> Any:
         spread_in = spread.addInput("in", taken_type)
         spread_in.setNodeName(texture.getName())
         spread_in.setOutputString(channel)
+        if name in SURFACE_MODELS[model].normals_in_the_scene:
+            spread = _turned_with_the_surface(doc, name, spread)
         fed.setNodeName(spread.getName())
     doc.addMaterialNode(MATERIAL, surface)
     return doc
 
 
+def _turned_with_the_surface(doc: Any, name: str, along_the_surface: Any) -> Any:
+    """The node giving the normal the node `along_the_surface` gives for the input `name` as a normal
+    of the scene, as `UsdPreviewSurface` turns its own: `normalmap` takes it from 0 to 1."""
+    halved = doc.addNode("multiply", f"{name}_halved", "vector3")
+    halved.addInput("in1", "vector3").setNodeName(along_the_surface.getName())
+    halved.addInput("in2", "float").setValue(0.5)
+    raised = doc.addNode("add", f"{name}_raised", "vector3")
+    raised.addInput("in1", "vector3").setNodeName(halved.getName())
+    raised.addInput("in2", "float").setValue(0.5)
+    turned = doc.addNode("normalmap", f"{name}_in_the_scene", "vector3")
+    turned.addInput("in", "vector3").setNodeName(raised.getName())
+    return turned
+
+
 def generated_preview_surface_shader(
-    shape: "tuple[tuple[str, str, bool], ...]", see_through: bool
+    textures: "tuple[tuple[str, str, bool], ...]", see_through: bool, model: str = "UsdPreviewSurface"
 ) -> GeneratedMaterialShader:
-    """The pixel shader MaterialX's Slang generator writes for a `UsdPreviewSurface` of `shape`,
-    every input a value of its `cbuffer` and each texture the drawing's image at an index a value
+    """The pixel shader MaterialX's Slang generator writes for a surface of `model` whose
+    `textures` `SurfaceShape` names, every input a value of its `cbuffer` and each texture the drawing's image at an index a value
     of its own holds, `{texture}_image`; with `see_through`, the share of what is behind it the
     surface covers in alpha. The light passing through it is that share, and the dome's light it
     scatters is dimmed by the share of the sky it sees; the dome's light it reflects is dimmed by
     `DOME_REFLECTION_OCCLUSION` where `scene_render_fragment` reads it."""
     shader = generated_shader_of(
-        preview_surface_document(shape),
-        "a Preview Surface",
+        preview_surface_document(textures, model),
+        f"a surface of `{model}`",
         MATERIAL,
         every_input_a_value=True,
+        dimmed_by_occlusion=True,
         see_through=see_through,
     )
+    if any(name == DISPLACEMENT for name, _channel, _srgb in textures):
+        shader = with_a_relief(shader, HeightMap(DISPLACEMENT))
     source = _transmission_as_coverage(shader.pixel_source)
-    source = _occlusion_dims_the_dome(source)
-    textures = {name: file for name, file in shader.textures.items() if name != _OCCLUSION_MAP}
-    image_members = [name for name in textures if name not in ENVIRONMENT_TEXTURES]
+    source = _occlusion_dims_the_dome(source, SURFACE_MODELS[model])
+    source = _colored_by_the_tint(source, SURFACE_MODELS[model])
+    read = {name: file for name, file in shader.textures.items() if name != _OCCLUSION_MAP}
     source = source.replace(f"Sampler2D {_OCCLUSION_MAP};\n", "", 1)
-    source = _with_image_members(source, image_members)
-    members = [(member.name, member.type_name, member.value) for member in shader.uniforms.members]
-    members += [(f"{name}_image", "integer", 0) for name in image_members]
-    uniforms = std140_members(members)
-    slots = max(1, min(MOST_SURFACES_A_DRAW, (_MOST_UNIFORM_BYTES - _SLOTS_OFFSET) // uniforms.size))
-    return dataclasses.replace(
-        shader,
-        pixel_source=_values_for_each_slot(source, slots),
-        textures=textures,
-        uniforms=uniforms,
-        slots=slots,
-    )
+    shader = with_its_images_values(dataclasses.replace(shader, pixel_source=source, textures=read))
+    slots = max(1, min(MOST_SURFACES_A_DRAW, (_MOST_UNIFORM_BYTES - _SLOTS_OFFSET) // shader.uniforms.size))
+    return dataclasses.replace(shader, pixel_source=_values_for_each_slot(shader.pixel_source, slots), slots=slots)
 
 
 def values_of_a_draw(shader: GeneratedMaterialShader, first_material: int, values: "dict[int, bytes]") -> bytes:
@@ -276,31 +357,43 @@ def image_of_each_texture(shader: GeneratedMaterialShader) -> "dict[str, str]":
 
 def values_of(shader: GeneratedMaterialShader, material: "dict[str, Any]") -> "dict[str, object]":
     """The values of `shader`'s `cbuffer` `material`, as `DrawingTextures.preview_surface_materials`
-    names it, draws with, by the member each is held in: each input's value, each texture's
-    image, scale, bias and wrap, and the specular workflow, opacity mode and threshold."""
-    by_input = shader.members_by_input
+    names it, draws with, by the member each is held in: each input's value, and each texture's
+    image, scale, bias and wrap; its heights' are the relief's, read past the image's edges as if
+    it repeated."""
+    by_input, input_types = shader.members_by_input, SURFACE_MODELS[material["model"]].input_types
     values: "dict[str, object]" = {}
 
     def put(path: str, value: object) -> None:
-        if path in by_input:
-            values[by_input[path]] = value
+        for member in by_input.get(path, ()):
+            values[member] = value
 
     for name, value in material["inputs"].items():
+        if name == DISPLACEMENT:
+            if RELIEF_HEIGHTS in shader.textures:
+                values.update(_values_of_the_relief(value))
+            continue
         if not is_textured(value):
-            numbers = tuple(float(number) for number in value)
-            put(f"{SURFACE}/{name}", numbers[0] if INPUT_TYPES[name] == "float" else numbers)
+            put(f"{SURFACE}/{name}", value[0] if input_types[name] in ("float", "integer") else tuple(value))
             continue
         node = texture_node(name)
         put(f"{node}/scale", tuple(value["scale"]))
         put(f"{node}/bias", tuple(value["bias"]))
         put(f"{node}/wrapS", _WRAP_NUMBERS[value["wrap"][0]])
         put(f"{node}/wrapT", _WRAP_NUMBERS[value["wrap"][1]])
-        if f"{node}/file" in by_input:
-            values[f"{by_input[f'{node}/file']}_image"] = int(value["image"])
-    put(f"{SURFACE}/useSpecularWorkflow", 1 if material["use_specular_workflow"] else 0)
-    put(f"{SURFACE}/opacityMode", _OPACITY_MODE_NUMBERS[material["opacity_mode"]])
-    put(f"{SURFACE}/opacityThreshold", float(material["opacity_threshold"]))
+        for texture in by_input.get(f"{node}/file", ()):
+            values[f"{texture}_image"] = int(value["image"])
     return values
+
+
+def _values_of_the_relief(heights: "dict[str, Any]") -> "dict[str, object]":
+    """The values of a relief read from `heights`, a texture as a material's input holds it."""
+    channel = "rgba".index("r" if heights["channel"] == "rgb" else heights["channel"])
+    return {
+        "relief_scale": float(heights["scale"][channel]),
+        "relief_bias": float(heights["bias"][channel]),
+        "relief_channel": tuple(float(each == channel) for each in range(4)),
+        f"{RELIEF_HEIGHTS}_image": int(heights["image"]),
+    }
 
 
 def images_of(material: "dict[str, Any]") -> "list[int]":
@@ -328,21 +421,34 @@ def _transmission_as_coverage(source: str) -> str:
     return source[: match.start()] + f"{match.group(1)}.transparency += {match.group(2)}.response;" + source[match.end() :]
 
 
-def _occlusion_dims_the_dome(source: str) -> str:
-    """`source` with the share of the sky the surface sees, its own occlusion times the ambient
-    occlusion at its fragment by the color pass's `ambient_occlusion_reaching`, in place of
+def _occlusion_dims_the_dome(source: str, model: SurfaceModel) -> str:
+    """`source`, a shader of `model`, with the share of the sky the surface sees, its own occlusion times the ambient
+    occlusion at its fragment by the surfaces' `ambient_occlusion_reaching`, in place of
     MaterialX's ambient occlusion map: `DOME_SCATTER_OCCLUSION` dims the dome's light the surface
     scatters by it, and `DOME_REFLECTION_OCCLUSION` the dome's light it reflects."""
-    if source.count(_OCCLUSION_LINE) != 1 or source.count(_OCCLUSION_PARAMETER) != 1:
+    if source.count(_OCCLUSION_LINE) != 1 or source.count(model.occlusion_parameter) != 1:
         raise MaterialXShaderNotGenerated("the generated shader reads its ambient occlusion otherwise")
-    source = source.replace(_OCCLUSION_PARAMETER, _RENAMED_OCCLUSION_PARAMETER)
+    renamed = model.occlusion_parameter.replace(_OCCLUSION_PARAMETER, _RENAMED_OCCLUSION_PARAMETER)
+    source = source.replace(model.occlusion_parameter, renamed)
     return source.replace(
         _OCCLUSION_LINE,
         "sky_visible = lerp(1.0, saturate(surface_occlusion_input) * ambient_occlusion_reaching("
         "fragment_clip_position, fragment_camera_depth, "
-        "dot(diffuseColor * (1.0 - metallic), float3(0.2126, 0.7152, 0.0722))), u_ambOccGain);\n"
+        f"dot({model.scattered}, float3(0.2126, 0.7152, 0.0722))), u_ambOccGain);\n"
         "        occlusion = 1.0;",
     )
+
+
+def _colored_by_the_tint(source: str, model: SurfaceModel) -> str:
+    """`source`, a shader of `model`, with the surface's own color multiplied by `surface_tint`
+    before anything reads it."""
+    name = model.color_parameter
+    declared = f"void {model.implementation}(float3 {name}, "
+    if source.count(declared) != 1:
+        raise MaterialXShaderNotGenerated("the generated shader takes the surface's own color otherwise")
+    source = source.replace(declared, f"void {model.implementation}(float3 {name}_untinted, ")
+    opened = source.index("{", source.index(f"void {model.implementation}(")) + 1
+    return f"{source[:opened]}\n    float3 {name} = {name}_untinted * surface_tint;{source[opened:]}"
 
 
 def where_the_eye_lies(
@@ -391,14 +497,6 @@ def _values_for_each_slot(source: str, slots: int) -> str:
         f"{read}"
     )
     return source[:opened] + replaced + source[closed:]
-
-
-def _with_image_members(source: str, names: "list[str]") -> str:
-    """`source` with an integer `{name}_image` closing its `cbuffer` for each of `names`."""
-    opened = source.index(f"cbuffer {PIXEL_UNIFORM_BUFFER}")
-    closed = source.index("}", source.index("{", opened))
-    added = "".join(f"    uniform int {name}_image;\n" for name in names)
-    return source[:closed] + added + source[closed:]
 
 
 def _matching_brace(source: str, opened: int) -> int:

@@ -110,7 +110,7 @@ def test_a_card_element_with_a_video_binds_its_frames_and_maps_the_card_it_names
     each_frame(ctx)
 
     color_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
-    (draw,) = color_kernel.draws
+    draw = color_kernel.draws[0]
     copied = dict(ctx.gpu_limited_access.copies)
     assert draw["bindings"]["card_video_0"] is copied["guest-video"]
     assert draw["bindings"]["card_mask_0"] is copied["guest-mask"]
@@ -208,7 +208,7 @@ def test_an_element_naming_no_camera_card_is_warned_of_once_and_draws_nothing(
     each_frame(ctx)
     each_frame(ctx)
 
-    (draw, _) = ctx.gpu_full_access.kernels[0].draws
+    draw = ctx.gpu_full_access.kernels[0].draws[-1]
     assert card_slots_drawn(draw) == (0, 0)
     assert warnings == [
         "Scene Render's `cards` names '/World/Floor', which is no camera card or camera background of its scene"
@@ -226,7 +226,7 @@ def test_an_element_past_the_image_slots_is_warned_of_and_not_drawn(
     states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
     each_frame(ctx)
 
-    (draw,) = ctx.gpu_full_access.kernels[0].draws
+    draw = ctx.gpu_full_access.kernels[0].draws[0]
     assert card_slots_drawn(draw) == (0, 0)
     assert warnings == [f"Scene Render draws the first {CARD_IMAGE_SLOTS} elements of `cards`, not '/World/Presenter'"]
 
@@ -245,7 +245,7 @@ def test_the_color_pass_blends_a_shadow_over_what_it_falls_on_and_the_others_do_
 
 
 def test_the_scene_render_declares_cards_as_a_pin_group_of_video_mask_and_depth_and_the_prim():
-    (cards,) = SceneRender.pin_groups
+    cards, _material_pictures = SceneRender.pin_groups
 
     assert cards.name == "cards"
     declared: "dict[str, Any]" = {member.port: member for member in cards.members}
@@ -293,7 +293,7 @@ def test_an_element_naming_no_card_yet_draws_nothing_and_is_not_warned_of(
     states.waiting.append(SceneState(str(the_room_with_cards(tmp_path))))
     each_frame(ctx)
 
-    (draw,) = ctx.gpu_full_access.kernels[0].draws
+    draw = ctx.gpu_full_access.kernels[0].draws[0]
     assert card_slots_drawn(draw) == (0, 0)
     assert "video" not in dict(ctx.gpu_limited_access.copies), "its frames are not copied in"
     assert warnings == []
@@ -339,7 +339,7 @@ def test_an_element_naming_a_camera_background_maps_it_to_the_slot_it_draws_its_
     states.waiting.append(SceneState(str(room)))
     each_frame(ctx)
 
-    (draw,) = ctx.gpu_full_access.kernels[0].draws
+    draw = ctx.gpu_full_access.kernels[0].draws[0]
     assert card_slots_drawn(draw) == (1, 0), "the background, number 1 with no cards, draws from slot 0"
     assert draw["bindings"]["card_video_0"] is dict(ctx.gpu_limited_access.copies)["camera-video"]
     assert draw["index_count"] == 6 + 16 * 24 * 6 + 24 * 24 * 6 + 3, (
@@ -429,7 +429,7 @@ def test_the_editor_view_binds_the_landing_texture_the_frame_shows(tmp_path: Pat
     editor.camera.value = a_camera_at((0.0, 2.0, 4.0), (0.0, 0.0, 0.0))
     each_frame(ctx)
 
-    frame_draw, editor_draw = ctx.gpu_full_access.kernels[0].draws
+    frame_draw, _frame_cards, editor_draw, _editor_cards = ctx.gpu_full_access.kernels[0].draws
     shown = frame_draw["bindings"]["card_video_0"]
     assert shown.copied_from == "guest-video"
     assert editor_draw["bindings"]["card_video_0"] is shown, "the editor view shows the frame the stage camera does"

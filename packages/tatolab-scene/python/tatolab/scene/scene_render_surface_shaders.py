@@ -1,0 +1,176 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""What a Scene Render needs of each surface it draws, whichever MaterialX material it is: the shader
+MaterialX writes for it, its Slang as a fragment stage, and the values the shader draws it with.
+
+A surface is a row of `DrawingTextures.preview_surface_materials`, a USD Preview Surface or a glTF
+file's material, or one of `DrawingTextures.materialx_materials`, whose shader is that of the
+MaterialX document it names. Surfaces of one kind share a shader: Preview Surfaces whose textures
+feed the same inputs the same way, and the materials of one document."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any, Callable, NamedTuple
+
+from .materialx_inputs import members_given
+from .materialx_relief import generated_material_shader
+from .materialx_shaders import (
+    ENVIRONMENT_TEXTURES,
+    GeneratedMaterialShader,
+    MaterialXShaderNotGenerated,
+    SceneRenderBindings,
+    scene_render_fragment,
+)
+from .preview_surface_materialx import (
+    DOME_REFLECTION_OCCLUSION,
+    DOME_SCATTER_OCCLUSION,
+    OCCLUSION_DECLARATIONS,
+    OCCLUSION_ENTRY_LINES,
+    SurfaceShape,
+    generated_preview_surface_shader,
+    image_of_each_texture,
+    is_textured,
+    shape_of,
+    values_of,
+)
+from .scene_render_environment import SPECULAR_LEVELS
+from .scene_render_glass import GLASS_SLANG, showing_what_is_behind_it
+from .scene_render_shaders import SCENE_RENDER_OCCLUSION_READ_SLANG, SCENE_RENDER_SHARED_SLANG
+
+
+class MaterialXDocument(NamedTuple):
+    """The document a material draws through, and the material of it, or `None` for its first."""
+
+    document: str
+    material: "str | None"
+
+
+class Matte(NamedTuple):
+    """How a surface is drawn while its own shader is not ready, or cannot be: `scene_render_matte`."""
+
+
+class SurfaceKind(NamedTuple):
+    """What the kernel drawing a surface depends on: what its shader is written from, and whether it
+    is laid over what is behind it."""
+
+    shader: "SurfaceShape | MaterialXDocument | Matte"
+    see_through: bool
+
+    @property
+    def draws_glass(self) -> bool:
+        """Whether its shader shows what is behind it bent through it."""
+        return self.see_through and isinstance(self.shader, SurfaceShape) and self.shader.glass
+
+    @property
+    def named(self) -> str:
+        """The surfaces of the kind in words."""
+        if isinstance(self.shader, MaterialXDocument):
+            of = f"{self.shader.material} of " if self.shader.material else ""
+            return f"the MaterialX material {of}{Path(self.shader.document).name}"
+        if isinstance(self.shader, Matte):
+            return "the matte surfaces"
+        shape = self.shader
+        read = ", ".join(name for name, _channel, _srgb in shape.textures)
+        return f"the {shape.model} surfaces reading {f'{read} from textures' if read else 'no texture'}"
+
+
+def shader_of(row: "dict[str, Any]") -> "SurfaceShape | MaterialXDocument":
+    """What the shader of the surface `row` is written from."""
+    return MaterialXDocument(row["document"], row["material"]) if "document" in row else shape_of(row)
+
+
+def generated_shader(kind: SurfaceKind) -> GeneratedMaterialShader:
+    """The pixel shader MaterialX writes for the surfaces of `kind`."""
+    if isinstance(kind.shader, MaterialXDocument):
+        return generated_material_shader(Path(kind.shader.document), kind.shader.material, kind.see_through)
+    assert isinstance(kind.shader, SurfaceShape)
+    return generated_preview_surface_shader(kind.shader.textures, kind.see_through, kind.shader.model)
+
+
+def surface_fragment(kind: SurfaceKind, shader: GeneratedMaterialShader, bindings: SceneRenderBindings) -> str:
+    """The Scene Render fragment stage of `shader`, that of `kind`, bound as `bindings` says."""
+    if isinstance(kind.shader, MaterialXDocument):
+        images = {name: f"{name}_image" for name in shader.textures if name not in ENVIRONMENT_TEXTURES}
+        return scene_render_fragment(shader, images, SCENE_RENDER_SHARED_SLANG, bindings, tint="fragment.tint")
+    return preview_surface_fragment(shader, bindings, kind.draws_glass)
+
+
+def preview_surface_fragment(
+    shader: GeneratedMaterialShader, bindings: SceneRenderBindings, glass: bool = False
+) -> str:
+    """The Scene Render fragment stage of a Preview Surface's `shader`, bound as `bindings` says,
+    reading the ambient occlusion and each texture by the material of the fragment drawn, and
+    showing what is behind it bent and tinted where it is `glass`."""
+    fragment = scene_render_fragment(
+        shader,
+        image_of_each_texture(shader),
+        SCENE_RENDER_SHARED_SLANG,
+        bindings,
+        SCENE_RENDER_OCCLUSION_READ_SLANG + OCCLUSION_DECLARATIONS + (GLASS_SLANG if glass else ""),
+        OCCLUSION_ENTRY_LINES,
+        DOME_REFLECTION_OCCLUSION,
+        DOME_SCATTER_OCCLUSION,
+    )
+    return showing_what_is_behind_it(fragment) if glass else fragment
+
+
+def values_of_a_surface(
+    shader: GeneratedMaterialShader, row: "dict[str, Any]", images_read: "Mapping[str, int]"
+) -> bytes:
+    """One set of `shader`'s values: those of the surface `row`, a document's textures read from the
+    images `images_read` holds. The eye's position is left for `seen_from_the_eye`."""
+    own = (
+        {**members_given(shader, row["given"]), **{f"{name}_image": image for name, image in images_read.items()}}
+        if "document" in row
+        else values_of(shader, row)
+    )
+    # The dome's color and intensity reach the environment reads themselves.
+    return shader.uniforms.packed({**own, "u_envLightIntensity": 1.0, "u_envRadianceMips": SPECULAR_LEVELS})
+
+
+def document_images(
+    shader: GeneratedMaterialShader, images: "list[tuple[str, int]]", pictures: "Mapping[str, int]", most_images: int
+) -> "dict[str, int]":
+    """The index of the image each texture `shader`, a document's, reads is read from: the
+    drawing's, matched by the file the document names, as the drawing names it too, or the live
+    picture's `pictures` holds for the input naming the file. Raises `MaterialXShaderNotGenerated`
+    for one with neither, or past the `most_images` the shaders read."""
+    by_file = dict(images)
+    live = {
+        member: image
+        for name, image in pictures.items()
+        for member in shader.members_by_input.get(name.replace(":", "/"), ())
+        if member in shader.textures
+    }
+    index_of: "dict[str, int]" = {}
+    for name, file in shader.textures.items():
+        if name in ENVIRONMENT_TEXTURES:
+            continue
+        index = live.get(name, by_file.get(file))
+        if index is None:
+            raise MaterialXShaderNotGenerated(f"the drawing holds no image for the texture `{name}`")
+        if index >= most_images:
+            raise MaterialXShaderNotGenerated(f"it reads an image past the first {most_images}")
+        index_of[name] = index
+    return index_of
+
+
+def within_the_images(row: "dict[str, Any]", most_images: int, warn: "Callable[[str], None]") -> "dict[str, Any]":
+    """`row`, a Preview Surface, each input reading an image past the `most_images` the shaders read
+    drawn as if the image were white, its heights left out, which `warn` is told."""
+    past = {name for name, value in row["inputs"].items() if is_textured(value) and value["image"] >= most_images}
+    if not past:
+        return row
+    warn(f"Scene Render draws {', '.join(sorted(past))} of {row['path']} without its image, past the first {most_images}")
+    inputs = {}
+    for name, value in row["inputs"].items():
+        if name not in past:
+            inputs[name] = value
+        elif name != "displacement":
+            white = [scale + bias for scale, bias in zip(value["scale"], value["bias"])]
+            channel = value["channel"]
+            inputs[name] = white[:3] if channel == "rgb" else [white["rgba".index(channel)]] * 3
+    return {**row, "inputs": inputs}

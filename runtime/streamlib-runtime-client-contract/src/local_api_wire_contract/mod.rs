@@ -44,7 +44,8 @@ pub use graph_answer_node_component_wire_types::{
     HelperProcessRestartsOnTheWire, NodeContentsRowOnTheWire, NodeInstanceOnTheWire,
     NodeMetricsOnTheWire, NodeReadyBarrierOnTheWire, NodeShutdownChannelOnTheWire,
     NodeStateOnTheWire, NodeThreadHandleOnTheWire, NodeTimingOnTheWire,
-    ShaderNodeFusedGroupOnTheWire, WiredPropertyOnTheWire,
+    PropertyDescriptionOnTheWire, PropertyKindOnTheWire, ShaderNodeFusedGroupOnTheWire,
+    WiredPropertyOnTheWire,
 };
 pub use graph_answer_wire_types::{
     BundleMemberValueReadOnTheWire, CompThatDoesNotRead, ConfigNodeReferenceEdgeOnTheWire,

@@ -5,9 +5,9 @@
 
 What each light sees is drawn as ever, into the shadow atlas. The project's function answers how
 much of a light reaches a point from what that light saw, asked for every light at every pixel
-while the scene is shaded, so it is compiled into the color pass's kernel and into the kernel of
-every surface drawn through MaterialX. The color pass's is built first; once it draws, each
-MaterialX kernel is built with the same text, and all of them change in one frame once every one is
+while the scene is shaded, so it is compiled into the kernel of every surface. The matte kernel of
+the surfaces waiting for their own is built first; once it draws, each surface's kernel is built with
+the same text, and all of them change in one frame once every one is
 built, drawing as they did until then. The shadows camera
 cards cast are read by the built-in reading whatever the project's function answers, so a
 presenter keeps theirs.
@@ -16,12 +16,9 @@ presenter keeps theirs.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Iterable
+from typing import Any, Callable
 
-from .scene_render_frame_passes import HDR_COLOR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT, VIDEO_LIGHT_FORMAT
-from .scene_render_own_shader import OwnShader, OwnShaderPart
-from .scene_render_shaders import SCENE_RENDER_COLOR_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_READ_SLANG
-from .scene_render_targets import COLOR_BLEND
+from .scene_render_shaders import SCENE_RENDER_SHADOW_READ_SLANG
 
 #: The function a project's own shadows file holds.
 OWN_SHADOW_FUNCTION = "shadow"
@@ -123,7 +120,7 @@ _OWN_READ = """    ShadowedPoint shadowed;
 
 
 def _around_the_function() -> "tuple[str, str]":
-    """The color pass's shadow reading, split where the project's text goes."""
+    """The shadows' reading, split where the project's text goes."""
     for expected in (_BUILT_IN_READ, _READING_FUNCTION):
         if SCENE_RENDER_SHADOW_READ_SLANG.count(expected) != 1:
             raise RuntimeError(f"Scene Render's shadows are read otherwise than its own shadows expect: no `{expected}`")
@@ -135,54 +132,6 @@ def _around_the_function() -> "tuple[str, str]":
 
 
 SHADOW_READ_BEFORE_THE_OWN_SLANG, SHADOW_READ_AFTER_THE_OWN_SLANG = _around_the_function()
-_COLOR_BEFORE, _COLOR_AFTER = SCENE_RENDER_COLOR_FRAGMENT_SLANG.split(SCENE_RENDER_SHADOW_READ_SLANG)
-
-
-def own_shadows_part(kernel_arguments: "dict[str, Any]", bindings_handed: "Iterable[str]") -> OwnShaderPart:
-    """The color pass with a project's own shadows, its kernel built with `kernel_arguments` and
-    handed the textures `bindings_handed` names."""
-    return OwnShaderPart(
-        "shadows",
-        OWN_SHADOW_FUNCTION,
-        OWN_SHADOW_SIGNATURE,
-        _COLOR_BEFORE + SHADOW_READ_BEFORE_THE_OWN_SLANG,
-        SHADOW_READ_AFTER_THE_OWN_SLANG + _COLOR_AFTER,
-        kernel_arguments,
-        frozenset(bindings_handed),
-    )
-
-
-class ColorKernel:
-    """The color pass's kernel: the built-in one, or the one with the project's own shadows."""
-
-    def __init__(self, gpu: Any, project_directory: str, kernel_arguments: "dict[str, Any]") -> None:
-        kernel_arguments = {
-            "color_attachment_formats": [HDR_COLOR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT, VIDEO_LIGHT_FORMAT],
-            "color_blend": COLOR_BLEND,
-            **kernel_arguments,
-        }
-        self._built_in = gpu.create_graphics_kernel(
-            fragment_source=SCENE_RENDER_COLOR_FRAGMENT_SLANG, label="scene-render-color", **kernel_arguments
-        )
-        #: The shader the project names to read the shadows with.
-        self.own_shader = OwnShader(
-            own_shadows_part(kernel_arguments, self._built_in.binding_names), project_directory
-        )
-
-    def take_up(self, gpu: Any, shader_name: str, materials: "OwnShadowsOfMaterials") -> Any:
-        """The kernel this frame's color pass draws with, following the project's shader file
-        `shader_name` names, none where it is empty, and `materials` following the same text."""
-        self.own_shader.take_up(gpu, shader_name)
-        own = self.own_shader.kernel
-        text = self.own_shader.drawn_text
-        materials.follow(
-            None
-            if own is None or text is None
-            else SHADOW_READ_BEFORE_THE_OWN_SLANG + text + SHADOW_READ_AFTER_THE_OWN_SLANG
-        )
-        return self._built_in if own is None else own
-
-
 @dataclass(frozen=True)
 class _AskedFor:
     """A surface's kernel with the shadows followed: the request, none where its shader could not
@@ -198,7 +147,7 @@ class _AskedFor:
 
 class OwnShadowsOfMaterials:
     """The kernels of the surfaces drawn through MaterialX with the project's own shadows, asked
-    for once the color pass draws with them and each surface's built-in one is ready.
+    for once the matte kernel draws with them and each surface's built-in one is ready.
 
     One surface's shader is written a frame, and every surface changes in one frame, once all of
     them are built: writing a shader takes milliseconds, and the frame program is declared again
@@ -225,7 +174,7 @@ class OwnShadowsOfMaterials:
         if shadow_read != self._shadow_read:
             self._shadow_read = shadow_read
             self._asked, self._landed = {}, set()
-            # The color pass changes its kernel in this frame, which is work enough for one.
+            # The matte kernel changes in this frame, which is work enough for one.
             self._wrote_one, self._one_left_to_ask_for = True, False
             if shadow_read is None:
                 self._drawn = {}

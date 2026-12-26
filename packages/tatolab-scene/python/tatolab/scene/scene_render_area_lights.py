@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""How the color pass lights a scene from a rect or disk light: across the light's whole face.
+"""How a rect or disk light lights a surface: across the light's whole face.
 
 The light a polygon sends towards the eye off a GGX surface is integrated with linearly
 transformed cosines (Heitz, Dupuy, Hill and Neubelt, "Real-Time Polygonal-Light Shading with
@@ -28,7 +28,6 @@ from typing import Any
 import numpy
 
 from .scene_render_images import IMAGE_CHANNEL_TYPES, FULL_SCREEN_TRIANGLE_SLANG, STAGED_USAGE, write_texels_into
-from .scene_render_environment import DFG_BINDING
 
 #: How many texels the table has along each side: one column for each roughness from 0 to 1,
 #: one row for each angle, by `sqrt(1 - cos)` from 0 to 1.
@@ -37,7 +36,7 @@ AREA_LIGHT_TABLE_SIDE = 64
 AREA_LIGHT_TABLE_FILE = Path(__file__).with_name("area_light_table.f16")
 #: The format the table is drawn into and read through.
 AREA_LIGHT_TABLE_FORMAT = "rgba16_float"
-#: The binding the color pass reads the table through.
+#: The binding the surfaces read the table through.
 AREA_LIGHT_TABLE_BINDING = "area_light_table"
 #: The table, drawn into once and then only read.
 _HELD_USAGE = ["render_attachment", "texture_binding"]
@@ -75,7 +74,7 @@ class AreaLightTable:
         self._held: Any = None
 
     def binding(self, gpu: Any) -> "dict[str, Any]":
-        """The color pass's binding of the table, drawn first if it is not yet. Raises
+        """The surfaces' binding of the table, drawn first if it is not yet. Raises
         `RuntimeError` when the GPU refuses a texture, leaving nothing held."""
         if self._held is None:
             side = AREA_LIGHT_TABLE_SIDE
@@ -106,14 +105,14 @@ class AreaLightTable:
         return {AREA_LIGHT_TABLE_BINDING: self._held}
 
 
-#: The color pass's reading of a rect or disk light, with `THE_AREA_LIGHT_TABLE_NUMBER` for the
-#: table's binding. It reads the records, the images and the DFG table the color pass declares
-#: before it.
 #: How far past its radius a disk light's polygon reaches, at most: its corners are stretched
 #: out so the polygon's area is the disk's.
 DISK_POLYGON_REACH = 1.1
 
-AREA_LIGHT_SLANG = (
+#: What a rect or disk light's face lands on a point and sends the eye off it, with
+#: `THE_AREA_LIGHT_TABLE_NUMBER` for the table's binding. It reads the records and the images
+#: declared before it.
+AREA_LIGHT_FACES_SLANG = (
     """
 [[vk::binding(THE_AREA_LIGHT_TABLE_BINDING_NUMBER, 0)]] Sampler2D THE_AREA_LIGHT_TABLE_BINDING;
 static const uint DISK_CORNERS = THE_DISK_CORNERS;
@@ -221,49 +220,76 @@ float3 in_frame(float3 d, float3 t1, float3 t2, float3 n) {
     return float3(dot(d, t1), dot(d, t2), dot(d, n));
 }
 
-// The light reflected towards the eye from the rect or disk light whose record starts at `at`,
-// sending `radiance` from every point of its face, at `p` facing `n` seen along `v`. A disk is
-// what `disk` says. Read only where `face_cannot_land` says the face can.
-float3 area_light_reflected(uint at, bool disk, float3 p, float3 n, float3 v, float3 radiance,
-                            float3 diffuse, float3 f0, float roughness) {
-    float3 center = texel_of(records, at + 2).xyz;
-    float4 across_and_srgb = texel_of(records, at + 4);
-    float3 up = texel_of(records, at + 5).xyz;
-    // The frame the table is fitted in: z the normal, and the eye in the xz plane.
-    float n_dot_v = saturate(dot(n, v));
+// A rect or disk light's face as a point sees it, in the frame the table is fitted in, whose z is
+// the normal and whose xz plane holds the eye: its center, and its half sides or radii.
+struct FaceSeen {
+    float3 center;
+    float3 across;
+    float3 up;
+    float n_dot_v;
+    bool disk;
+    // A rect light's image: whether it has one, its index in the images, and whether it is sRGB.
+    bool has_an_image;
+    uint image;
+    bool srgb;
+};
+
+// The face of the rect or disk light whose record starts at `at`, a disk where `disk` says, from
+// `p` facing `n` seen along `v`.
+FaceSeen face_seen(uint at, bool disk, float3 p, float3 n, float3 v) {
     float3 t1 = v - n * dot(v, n);
     if (dot(t1, t1) < 1e-8) {
         t1 = abs(n.x) < 0.9 ? cross(n, float3(1.0, 0.0, 0.0)) : cross(n, float3(0.0, 1.0, 0.0));
     }
     t1 = normalize(t1);
     float3 t2 = cross(n, t1);
-    float3 c = in_frame(center - p, t1, t2, n);
-    float3 a = in_frame(across_and_srgb.xyz, t1, t2, n);
-    float3 u = in_frame(up, t1, t2, n);
-    float2 table_at = float2(roughness, sqrt(1.0 - n_dot_v));
+    float4 across_and_srgb = texel_of(records, at + 4);
+    float4 image = texel_of(records, at + 6);
+    FaceSeen face;
+    face.center = in_frame(texel_of(records, at + 2).xyz - p, t1, t2, n);
+    face.across = in_frame(across_and_srgb.xyz, t1, t2, n);
+    face.up = in_frame(texel_of(records, at + 5).xyz, t1, t2, n);
+    face.n_dot_v = saturate(dot(n, v));
+    face.disk = disk;
+    face.has_an_image = !disk && image.z > 0.0;
+    face.image = uint(image.x + 0.5);
+    face.srgb = across_and_srgb.w > 0.5;
+    return face;
+}
+
+// The light `face` lands on the point's surface, over pi: what a plain white surface scatters of
+// a radiance of 1 sent from every point of it, colored by its image.
+float3 landed_from(FaceSeen face) {
+    float4 plain = float4(1.0, 0.0, 0.0, 1.0);
+    float3 c = face.center;
+    float3 a = face.across;
+    float3 u = face.up;
+    float share = horizon_clipped(face.disk ? disk_form_factor(c, a, u, plain) : rect_form_factor(c, a, u, plain));
+    float3 light = float3(share, share, share);
+    if (face.has_an_image) light *= light_image_color(c, a, u, face.image, face.srgb);
+    return light;
+}
+
+// The light `face` sends the eye off a GGX surface of `roughness` that reflects all of it, of a
+// radiance of 1 sent from every point of it, colored by its image.
+float3 mirrored_from(FaceSeen face, float roughness) {
+    float2 table_at = float2(roughness, sqrt(1.0 - face.n_dot_v));
     table_at = table_at * ((THE_AREA_LIGHT_TABLE_SIDE - 1.0) / THE_AREA_LIGHT_TABLE_SIDE)
              + 0.5 / THE_AREA_LIGHT_TABLE_SIDE;
     float4 m = THE_AREA_LIGHT_TABLE_BINDING.SampleLevel(table_at, 0.0);
-    float4 plain = float4(1.0, 0.0, 0.0, 1.0);
-    float scattered = horizon_clipped(disk ? disk_form_factor(c, a, u, plain) : rect_form_factor(c, a, u, plain));
-    float reflected_share = horizon_clipped(disk ? disk_form_factor(c, a, u, m) : rect_form_factor(c, a, u, m));
-    float3 scattered_light = radiance;
-    float3 reflected_light = radiance;
-    float4 image = texel_of(records, at + 6);
-    if (!disk && image.z > 0.0) {
-        bool srgb = across_and_srgb.w > 0.5;
-        uint index = uint(image.x + 0.5);
-        scattered_light *= light_image_color(c, a, u, index, srgb);
+    float3 c = face.center;
+    float3 a = face.across;
+    float3 u = face.up;
+    float share = horizon_clipped(face.disk ? disk_form_factor(c, a, u, m) : rect_form_factor(c, a, u, m));
+    float3 light = float3(share, share, share);
+    if (face.has_an_image) {
         // Linear, so the face taken to the cosine's space is its center and half sides taken.
         float3 mc = float3(m.x * c.x + m.y * c.z, c.y, m.z * c.x + m.w * c.z);
         float3 ma = float3(m.x * a.x + m.y * a.z, a.y, m.z * a.x + m.w * a.z);
         float3 mu = float3(m.x * u.x + m.y * u.z, u.y, m.z * u.x + m.w * u.z);
-        reflected_light *= light_image_color(mc, ma, mu, index, srgb);
+        light *= light_image_color(mc, ma, mu, face.image, face.srgb);
     }
-    float2 dfg = THE_DFG_BINDING.SampleLevel(float2(n_dot_v, roughness), 0.0).xy;
-    float3 compensation = 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 1e-4) - 1.0);
-    return diffuse * scattered_light * scattered
-         + reflected_light * reflected_share * (f0 * dfg.x + dfg.y) * compensation;
+    return light;
 }
 
 // Whether nothing of the face of the rect or disk light whose record is at `at`, a disk where
@@ -283,6 +309,5 @@ bool face_cannot_land(uint at, bool disk, float3 p, float3 n) {
     .replace("THE_AREA_LIGHT_TABLE_SIDE", f"{AREA_LIGHT_TABLE_SIDE}.0")
     .replace("THE_AREA_LIGHT_TABLE_BINDING_NUMBER", "THE_AREA_LIGHT_TABLE_NUMBER")
     .replace("THE_AREA_LIGHT_TABLE_BINDING", AREA_LIGHT_TABLE_BINDING)
-    .replace("THE_DFG_BINDING", DFG_BINDING)
     .replace("THE_DISK_CORNERS", f"{DISK_CORNERS}u")
 )

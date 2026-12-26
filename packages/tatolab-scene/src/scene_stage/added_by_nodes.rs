@@ -1,0 +1,58 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What nodes down the scene wire add to a stage and drive of it: objects, parts and lights.
+
+use std::path::{Path, PathBuf};
+
+use super::{SceneStage, a_new_geometry_generation};
+use crate::scene_refusal::SceneRefusal;
+use crate::scene_stage_layers::{
+    ADDED_LAYER_FILE_NAME, ADDED_LIGHTS_LAYER_FILE_NAME, AddedLight, AddedObject,
+    DRIVEN_LAYER_FILE_NAME, DrivenPart, reloaded, usda_of_the_added_lights,
+    usda_of_the_added_objects, usda_of_the_driven_parts,
+};
+
+impl SceneStage {
+    /// Replace the objects nodes down the scene wire added with `objects`, each a prim under
+    /// `/Added` referencing its file, and the parts of the scene they drive with `parts`,
+    /// without reading the scene file again.
+    pub fn replace_added(
+        &self,
+        objects: &[AddedObject],
+        parts: &[DrivenPart],
+    ) -> Result<(), SceneRefusal> {
+        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
+        let added = {
+            let mut converted = self.added_gltf_layers.borrow_mut();
+            usda_of_the_added_objects(objects, folder, &mut converted)?
+        };
+        let driven = usda_of_the_driven_parts(parts, &self.stage)?;
+        reloaded(&self.stage, folder, DRIVEN_LAYER_FILE_NAME, &driven)?;
+        reloaded(&self.stage, folder, ADDED_LAYER_FILE_NAME, &added.usda)?;
+        // An object or part moved keeps the meshes drawn and their layout; one added, let go
+        // of, given another file, hidden or shown changes them.
+        let mut drawn = added.prims;
+        drawn.extend(
+            parts
+                .iter()
+                .map(|part| (part.path.clone(), PathBuf::new(), part.visible)),
+        );
+        // Drawing an object as copies, or no longer, moves its meshes in the layout.
+        if *self.added_prims.borrow() != drawn || *self.instanced_prims.borrow() != added.instanced
+        {
+            self.geometry_generation.set(a_new_geometry_generation());
+            self.added_prims.replace(drawn);
+            self.instanced_prims.replace(added.instanced);
+        }
+        Ok(())
+    }
+
+    /// Replace the lights Light nodes down the scene wire added with `lights`, each a prim under
+    /// `/AddedLights`, without reading anything else of the stage again.
+    pub fn replace_added_lights(&self, lights: &[AddedLight]) -> Result<(), SceneRefusal> {
+        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
+        let usda = usda_of_the_added_lights(lights)?;
+        reloaded(&self.stage, folder, ADDED_LIGHTS_LAYER_FILE_NAME, &usda)
+    }
+}
