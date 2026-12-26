@@ -136,7 +136,7 @@ from .scene_render_shaders import (
 )
 from .scene_render_shadow_shaders import SCENE_RENDER_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
 from .scene_render_card_images import CameraCardImages, CardImages, card_slots_of, cards_not_drawn
-from .scene_render_instances import CopiesDrawn, mesh_and_copy_drawn_at
+from .scene_render_instances import CopiesDrawn, CopyPicked, mesh_and_copy_drawn_at
 from .scene_render_push_constants import push_constants
 from .scene_render_targets import (
     COLOR_BLEND,
@@ -533,7 +533,7 @@ def SceneRender(
     # The last `pick_at` taken, and what it picked: its request number, the path drawn there and
     # the copy of an instanced object it is.
     pick_taken: "Vector3 | None" = None
-    picked: "tuple[float, str | None, int | None] | None" = None
+    picked: "tuple[float, str | None, CopyPicked | None] | None" = None
     # The contents last reported: the `EditorView` row, or `None` for none.
     reported: "list[dict[str, Any]] | None" = None
     uploaded = UploadedDrawing(image_kernels)
@@ -744,6 +744,7 @@ def SceneRender(
             pass_times=frames_recorded.pass_times, times_reported=False,  # The stage camera's picture reports these.
         )
         editor_view.write(TextureToWrite.of_texture(target, SCENE_RENDER_COLOR), timestamp_ns=time_the_frame_is_for(ctx))
+        nodes = opened.prims_of_the_nodes if opened is not None else []
         pick = pick_at.get()
         if pick is not None and pick != pick_taken:
             try:
@@ -752,20 +753,20 @@ def SceneRender(
                 # Not taken, so the next frame picks again.
                 log.warning(f"Scene Render cannot pick in its editor view: {refusal}")
             else:
-                pick_taken, picked = pick, (pick.z, path, copy)
+                pick_taken, picked = pick, (pick.z, path, instanced_copies.copy_picked(nodes, path, copy))
         properties: "dict[str, Any]" = {
             "view": view_matrix,
             "projection": projection_matrix,
             "width": view_size[0],
             "height": view_size[1],
-            "nodes": opened.prims_of_the_nodes if opened is not None else [],
+            "nodes": nodes,
         }
         if picked is not None:
             request, path, copy = picked
             properties["picked"] = {
                 "request": request,
                 **placement_of(path),
-                **({"copy": copy} if copy is not None else {}),
+                **(instanced_copies.report_of(copy) if copy is not None else {}),
             }
         shown_path = view_prim.get()
         if shown_path is not None:
