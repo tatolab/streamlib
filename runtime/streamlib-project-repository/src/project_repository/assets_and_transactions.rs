@@ -631,7 +631,7 @@ impl ProjectRepository {
         let committed = self
             .tracked_files(&staged_assets)
             .and_then(|tracked_files| {
-                self.history.commit_tracked_files(
+                self.history.commit_project_files(
                     &tracked_files,
                     author,
                     &transaction_commit_message(&transaction_as_recorded)?,

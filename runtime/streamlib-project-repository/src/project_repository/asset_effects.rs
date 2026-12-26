@@ -311,7 +311,7 @@ impl ProjectRepository {
     pub(super) fn tracked_files(
         &self,
         assets: &BTreeMap<Uuid, ProjectAsset>,
-    ) -> Result<BTreeMap<String, Vec<u8>>, ProjectRepositoryRefusal> {
+    ) -> Result<BTreeMap<String, TrackedFile>, ProjectRepositoryRefusal> {
         let asset_paths_recorded_by_their_sidecar: BTreeSet<&str> = assets
             .values()
             .filter(|asset| asset.kind != ProjectAssetKind::Comp)
@@ -322,17 +322,19 @@ impl ProjectRepository {
             if asset_paths_recorded_by_their_sidecar.contains(project_file.as_str()) {
                 continue;
             }
-            let bytes =
-                read_a_file_once_no_program_holds_it(self.project_directory.join(&project_file))?;
-            tracked_files.insert(project_file, bytes);
+            let on_disk = self.project_directory.join(&project_file);
+            tracked_files.insert(project_file, TrackedFile::OnDisk(on_disk));
         }
         tracked_files.insert(
             PROJECT_FILE_NAME.to_owned(),
-            self.project_file.canonical_bytes()?,
+            TrackedFile::Bytes(self.project_file.canonical_bytes()?),
         );
         for asset in assets.values() {
             if asset.kind != ProjectAssetKind::Comp {
-                tracked_files.insert(asset.path.sidecar_path(), asset.sidecar_bytes()?);
+                tracked_files.insert(
+                    asset.path.sidecar_path(),
+                    TrackedFile::Bytes(asset.sidecar_bytes()?),
+                );
             }
         }
         Ok(tracked_files)
