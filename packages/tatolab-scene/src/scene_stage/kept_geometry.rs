@@ -4,7 +4,7 @@
 //! Which changes of a stage leave every mesh's points, blend shapes and skin as they are, so a
 //! drawing after one reads and lays out no mesh again.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use openusd::{sdf, vt};
 
@@ -15,9 +15,18 @@ use crate::scene_drawing::{
 use crate::scene_refusal::SceneRefusal;
 
 /// The fields of a spec that list the specs under it, each compared as a spec itself.
-const CHILDREN_FIELDS: [&str; 2] = ["primChildren", "propertyChildren"];
+const CHILDREN_FIELDS: [&str; 2] = [PRIM_CHILDREN_FIELD, "propertyChildren"];
+
+const PRIM_CHILDREN_FIELD: &str = "primChildren";
 
 const SPECIFIER_FIELD: &str = "specifier";
+
+const CONNECTIONS_FIELD: &str = "connectionPaths";
+
+const VALUE_TYPE_FIELD: &str = "typeName";
+
+/// The value types of an input that can name the primvar a texture is laid over a mesh by.
+const NAME_VALUE_TYPES: [&str; 2] = ["string", "token"];
 
 /// Whether a change of `attribute` leaves every mesh's points, blend shapes and skin as they are:
 /// a blend shape's weight, a joint's pose, a transform operation, a material's or light's input
@@ -37,8 +46,14 @@ pub(super) fn leaves_the_geometry_as_it_is(attribute: &str) -> bool {
     }) || attribute == HEAD_TRANSFORM
 }
 
-/// Every opinion a layer holds, by the path of the spec holding it.
-pub(super) struct LayerOpinions(BTreeMap<String, SpecOpinions>);
+/// Every opinion a layer holds.
+pub(super) struct LayerOpinions {
+    /// Each spec's, by its path.
+    of_each_spec: BTreeMap<String, SpecOpinions>,
+    /// The names of the child prims of each spec holding any, by its path, in the order the layer
+    /// lists them, which is the order a mesh's subsets claim its faces in.
+    child_prims_of_each_spec: BTreeMap<String, Vec<String>>,
+}
 
 #[derive(PartialEq)]
 struct SpecOpinions {
@@ -46,12 +61,28 @@ struct SpecOpinions {
     fields: BTreeMap<String, vt::Value>,
 }
 
+/// Whether the names both `one` and `other` list are in one order.
+fn list_what_they_share_in_one_order(one: &[String], other: &[String]) -> bool {
+    let (in_one, in_other): (HashSet<_>, HashSet<_>) =
+        (one.iter().collect(), other.iter().collect());
+    one.iter()
+        .filter(|name| in_other.contains(name))
+        .eq(other.iter().filter(|name| in_one.contains(name)))
+}
+
 impl LayerOpinions {
     pub(super) fn of(layer: &sdf::Layer) -> Result<Self, SceneRefusal> {
         let data = layer.data();
-        let mut opinions = BTreeMap::new();
+        let mut of_each_spec = BTreeMap::new();
+        let mut child_prims_of_each_spec = BTreeMap::new();
         for path in data.spec_paths() {
             let mut fields = BTreeMap::new();
+            if let Ok(children) = data.field(&path, PRIM_CHILDREN_FIELD)
+                && let vt::Value::TokenVec(names) = children.into_owned()
+            {
+                let names = names.into_iter().map(String::from).collect();
+                child_prims_of_each_spec.insert(path.to_string(), names);
+            }
             for name in data.list_fields(&path).unwrap_or_default() {
                 if CHILDREN_FIELDS.contains(&name.as_str()) {
                     continue;
@@ -63,33 +94,56 @@ impl LayerOpinions {
                 fields.insert(name, value);
             }
             let kind = data.spec_type(&path);
-            opinions.insert(path.to_string(), SpecOpinions { kind, fields });
+            of_each_spec.insert(path.to_string(), SpecOpinions { kind, fields });
         }
-        Ok(Self(opinions))
+        Ok(Self {
+            of_each_spec,
+            child_prims_of_each_spec,
+        })
     }
 
     /// Whether every opinion that is not in both `self` and `other`, or differs between them, is
     /// of an attribute that [`leaves_the_geometry_as_it_is`], an order of transform operations,
-    /// or an `over` that says nothing itself.
+    /// or an `over` that says nothing itself, and the prims both list are in one order.
     pub(super) fn differs_in_no_geometry_from(&self, other: &Self) -> bool {
-        self.0.keys().chain(other.0.keys()).all(|path| {
-            let sides = [self.0.get(path), other.0.get(path)];
-            sides[0] == sides[1]
-                || sides
-                    .into_iter()
-                    .flatten()
-                    .all(|spec| spec.holds_no_geometry(path))
-        })
+        let one_order = self.child_prims_of_each_spec.iter().all(|(path, names)| {
+            other
+                .child_prims_of_each_spec
+                .get(path)
+                .is_none_or(|others| list_what_they_share_in_one_order(names, others))
+        });
+        let mut paths = self.of_each_spec.keys().chain(other.of_each_spec.keys());
+        one_order
+            && paths.all(|path| {
+                let sides = [self.of_each_spec.get(path), other.of_each_spec.get(path)];
+                sides[0] == sides[1]
+                    || sides
+                        .into_iter()
+                        .flatten()
+                        .all(|spec| spec.holds_no_geometry(path))
+            })
     }
 }
 
 impl SpecOpinions {
+    /// Whether this attribute can choose the primvar a texture is laid over a mesh by, which its
+    /// corners hold: one connected to another, or whose value is a name.
+    fn can_name_texture_coordinates(&self) -> bool {
+        self.fields.contains_key(CONNECTIONS_FIELD)
+            || matches!(
+                self.fields.get(VALUE_TYPE_FIELD),
+                Some(vt::Value::Token(value_type)) if NAME_VALUE_TYPES.contains(&value_type.as_str())
+            )
+    }
+
     /// Whether the spec at `path` can come, go or change without a mesh's geometry changing.
     fn holds_no_geometry(&self, path: &str) -> bool {
         match self.kind {
             Some(sdf::SpecType::Attribute) => {
                 path.rsplit_once('.').is_some_and(|(_, attribute)| {
-                    attribute == XFORM_OP_ORDER || leaves_the_geometry_as_it_is(attribute)
+                    attribute == XFORM_OP_ORDER
+                        || (leaves_the_geometry_as_it_is(attribute)
+                            && !self.can_name_texture_coordinates())
                 })
             }
             Some(sdf::SpecType::Prim) => self.fields.iter().all(|(name, value)| {

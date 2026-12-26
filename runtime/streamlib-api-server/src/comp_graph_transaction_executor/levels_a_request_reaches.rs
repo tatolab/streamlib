@@ -85,7 +85,8 @@ impl CompGraphTransactionExecutor<'_> {
                         .block_on(the_comp.project_runtime_operations.to_json_async())
                         .ok();
                     return the_document_of_a_comp_of_the_open_project(
-                        the_comp,
+                        &the_comp.project_location,
+                        &the_comp.staged_graph,
                         live_graph.as_ref(),
                         placed_comp,
                     )
@@ -105,17 +106,17 @@ impl CompGraphTransactionExecutor<'_> {
     }
 }
 
-/// The document of the comp `comp` the open project `project` runs places at its root, as it
-/// runs now: the comp the project's live graph renders inside the node placing it, each live
+/// The document of the comp `comp` the open project at `location`, whose root document is
+/// `root_document`, places at its root, as it runs now: the comp the project's live graph renders inside the node placing it, each live
 /// edit so far in it, or else as it sits in the project; `None` for a project that is not open,
 /// or a comp it does not place.
 pub(super) fn the_document_of_a_comp_of_the_open_project(
-    the_comp: &ProjectATransactionEdits,
+    location: &ProjectLocation,
+    root_document: &CompGraphDocument,
     live_graph: Option<&Value>,
     comp: Uuid,
 ) -> Option<CompGraphDocument> {
-    let location = &the_comp.project_location;
-    if location.comp_asset != location.project || the_comp.staged_graph.node(comp).is_err() {
+    if location.comp_asset != location.project || root_document.node(comp).is_err() {
         return None;
     }
     let comp_id = comp.to_string();
