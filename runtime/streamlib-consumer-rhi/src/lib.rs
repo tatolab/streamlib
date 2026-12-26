@@ -115,6 +115,10 @@ pub use consumer_vulkan_device::{
     ConsumerVulkanDevice, ConsumerVulkanVideoCodecQueue, VulkanVideoCodecDirection,
     vulkan_device_uuid_of_the_first_device_the_loader_enumerates,
 };
+#[cfg(windows)]
+pub use consumer_vulkan_device::{
+    WindowsGraphicsCard, windows_graphics_cards_in_the_order_a_runtime_tries_them,
+};
 pub use consumer_vulkan_device_for_external_renderer::{
     ConsumerVulkanDeviceForExternalRenderer, ExternalRendererEnabledVulkanFeatures,
     ExternalRendererFrame, ExternalRendererFrameRawVulkanHandles, ExternalRendererRawVulkanHandles,

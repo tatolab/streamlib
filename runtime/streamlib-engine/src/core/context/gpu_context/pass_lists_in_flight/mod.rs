@@ -238,7 +238,7 @@ impl SurfacesAPassListWrites {
     /// for the read; any other is ordered against its rewrite only by the
     /// submission's wait, as nothing tracks the copy's read of it. Called under
     /// the lock every batch submits under.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(super) fn note_a_storage_buffer_a_copy_reads(
         &mut self,
         buffer: &crate::core::rhi::Buffer,
@@ -253,7 +253,7 @@ impl SurfacesAPassListWrites {
     /// Note a pixel buffer a copy reads or writes: its write through a
     /// helper's own mapping, and its readers, are ordered against the copy
     /// only by the submission's wait.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(super) fn note_a_pixel_buffer_a_copy_touches(&mut self) {
         self.touches_a_surface_ordered_against_others_only_by_its_wait = true;
     }

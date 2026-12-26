@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #[cfg(target_os = "linux")]
-use super::linux::{
+use super::linux_and_windows::{
     TextureExportCapabilitiesOfTheDevice, derive_texture_cross_process_importability,
 };
 use super::{

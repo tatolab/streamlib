@@ -211,8 +211,8 @@ impl LoadedProjectInThisRuntime {
             engine.iceoryx2_node.clone(),
             Arc::clone(&audio_clock),
             engine.runtime_directory.clone(),
-            #[cfg(target_os = "linux")]
-            engine.surface_socket_path.clone(),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            engine.surface_share_service_path.clone(),
             #[cfg(target_os = "macos")]
             engine.surface_share_mach_service_rendezvous.clone(),
             Arc::clone(&engine.shared_native_services),
@@ -352,9 +352,6 @@ impl LoadedProjectInThisRuntime {
             .join("cache")
             .join("pipeline-cache");
 
-        #[cfg(target_os = "windows")]
-        let surface_store = None;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let surface_store = Some(
             self.engine_resources_shared_by_every_project
                 .a_connected_surface_store_owned_by(self.surface_owner_key())?,

@@ -121,6 +121,8 @@ impl HostVulkanTexture {
             backing_iosurface: None,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             opaque_handle_kept_between_exports: None,
+            #[cfg(target_os = "windows")]
+            d3d11_texture_handle: None,
             #[cfg(target_os = "linux")]
             chosen_drm_format_modifier: 0,
             width: desc.width,
@@ -220,6 +222,8 @@ impl HostVulkanTexture {
             backing_iosurface: None,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             opaque_handle_kept_between_exports: None,
+            #[cfg(target_os = "windows")]
+            d3d11_texture_handle: None,
             #[cfg(target_os = "linux")]
             chosen_drm_format_modifier: 0,
             width: desc.width,

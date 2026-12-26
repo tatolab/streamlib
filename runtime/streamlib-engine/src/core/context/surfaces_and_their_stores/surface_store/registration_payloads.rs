@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::os::fd::OwnedFd;
+use streamlib_surface_client::OwnedSurfaceShareHandle;
 
 use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
     SURFACE_RESOURCE_TYPE_PIXEL_BUFFER, SURFACE_RESOURCE_TYPE_STORAGE_BUFFER,
@@ -32,7 +32,7 @@ pub(super) const SURFACE_REPLY_HAS_CONSUME_DONE_FD: &str = "has_consume_done_fd"
 /// call and surrenders it, so adoption here is what closes each one exactly
 /// once — on the send, on a refusal, and on every early return in between.
 pub(super) struct ExportedPlaneWireHandles {
-    pub(super) plane_fds: Vec<OwnedFd>,
+    pub(super) plane_handles: Vec<OwnedSurfaceShareHandle>,
     pub(super) plane_sizes: Vec<u64>,
     pub(super) plane_offsets: Vec<u64>,
     pub(super) plane_flavor: ExportedPlaneFlavorOnTheWire,
@@ -146,8 +146,8 @@ impl PixelBufferShapeOnTheWire {
 /// Which timeline edges a pixel-buffer registration announces it carries.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct AnnouncedTimelineEdges {
-    pub(super) has_produce_done_fd: bool,
-    pub(super) has_consume_done_fd: bool,
+    pub(super) has_produce_done: bool,
+    pub(super) has_consume_done: bool,
 }
 
 /// The `register` payload for a pixel buffer whose planes were exported as
@@ -174,9 +174,9 @@ pub(super) fn pixel_buffer_registration_payload(
     });
     if let Some(announced_timeline_edges) = announced_timeline_edges {
         payload[SURFACE_REPLY_HAS_PRODUCE_DONE_FD] =
-            announced_timeline_edges.has_produce_done_fd.into();
+            announced_timeline_edges.has_produce_done.into();
         payload[SURFACE_REPLY_HAS_CONSUME_DONE_FD] =
-            announced_timeline_edges.has_consume_done_fd.into();
+            announced_timeline_edges.has_consume_done.into();
     }
     state_the_opaque_handle_export_contract_of_the_planes(&mut payload, exported_planes);
     payload
@@ -200,13 +200,14 @@ pub(super) fn adopt_exported_planes_into_wire_handles(
 
     let exporting_device_uuid =
         streamlib_consumer_rhi::lowercase_hex_of_vulkan_device_uuid(exporting_device_uuid);
-    let mut plane_fds: Vec<OwnedFd> = Vec::with_capacity(exported_planes.len());
+    let mut plane_handles: Vec<OwnedSurfaceShareHandle> = Vec::with_capacity(exported_planes.len());
     let mut plane_sizes: Vec<u64> = Vec::with_capacity(exported_planes.len());
     let mut plane_offsets: Vec<u64> = Vec::with_capacity(exported_planes.len());
     let mut plane_flavors: Vec<ExportedPlaneFlavorOnTheWire> =
         Vec::with_capacity(exported_planes.len());
     for exported_plane in exported_planes {
         let (exported_plane_handle, size, this_plane_flavor) = match exported_plane {
+            #[cfg(target_os = "linux")]
             RhiExternalHandle::DmaBuf { fd, size } => {
                 (fd, size, ExportedPlaneFlavorOnTheWire::DmaBuf)
             }
@@ -223,7 +224,7 @@ pub(super) fn adopt_exported_planes_into_wire_handles(
                 }),
             ),
         };
-        plane_fds.push(exported_plane_handle);
+        plane_handles.push(exported_plane_handle);
         plane_sizes.push(size as u64);
         plane_offsets.push(0);
         plane_flavors.push(this_plane_flavor);
@@ -264,7 +265,7 @@ pub(super) fn adopt_exported_planes_into_wire_handles(
         )));
     }
     Ok(ExportedPlaneWireHandles {
-        plane_fds,
+        plane_handles,
         plane_sizes,
         plane_offsets,
         plane_flavor,
@@ -273,14 +274,13 @@ pub(super) fn adopt_exported_planes_into_wire_handles(
 
 /// Export one timeline-semaphore edge as the OPAQUE_FD the wire carries.
 ///
-/// The host keeps the semaphore object; the kernel duplicates the fd during
-/// SCM_RIGHTS, so this copy is ours alone and closes with the scope that
-/// adopted it.
+/// The host keeps the semaphore object, and the service its own copy of the
+/// handle, so this one closes with the scope that adopted it.
 pub(super) fn exported_timeline_edge_opaque_handle(
     operation: &str,
     edge_name: &str,
     timeline: &crate::vulkan::rhi::HostVulkanTimelineSemaphore,
-) -> Result<OwnedFd> {
+) -> Result<OwnedSurfaceShareHandle> {
     timeline.export_opaque_handle().map_err(|export_failure| {
         Error::Configuration(format!(
             "{operation}: failed to export the {edge_name} timeline opaque handle: {export_failure}"
@@ -300,14 +300,15 @@ pub(super) fn exported_timeline_edge_opaque_handle(
 pub(super) fn external_plane_handles_for_flavor(
     operation: &str,
     handle_type: &str,
-    received_fds: Vec<OwnedFd>,
+    received_handles: Vec<OwnedSurfaceShareHandle>,
     plane_sizes: &[u64],
     stated_vk_memory_type_index: Option<u32>,
 ) -> Result<Vec<crate::core::rhi::RhiExternalHandle>> {
     use crate::core::rhi::RhiExternalHandle;
 
     match handle_type {
-        SURFACE_HANDLE_TYPE_DMA_BUF => Ok(received_fds
+        #[cfg(target_os = "linux")]
+        SURFACE_HANDLE_TYPE_DMA_BUF => Ok(received_handles
             .into_iter()
             .zip(plane_sizes.iter())
             .map(|(fd, size)| RhiExternalHandle::DmaBuf {
@@ -323,7 +324,7 @@ pub(super) fn external_plane_handles_for_flavor(
                          vk_memory_type_index, so no conforming import can bind it"
                     ))
                 })?;
-            Ok(received_fds
+            Ok(received_handles
                 .into_iter()
                 .zip(plane_sizes.iter())
                 .map(|(fd, size)| RhiExternalHandle::OpaqueHandle {
@@ -433,8 +434,8 @@ pub(super) fn opaque_handle_texture_registration_payload(
     texture: &crate::vulkan::rhi::HostVulkanTexture,
     surface_id: &str,
     runtime_id: &str,
-    has_produce_done_fd: bool,
-    has_consume_done_fd: bool,
+    has_produce_done: bool,
+    has_consume_done: bool,
     current_image_layout: streamlib_consumer_rhi::VulkanLayout,
 ) -> Result<serde_json::Value> {
     use crate::vulkan::rhi::VulkanTextureLike as _;
@@ -470,8 +471,8 @@ pub(super) fn opaque_handle_texture_registration_payload(
         "plane_offsets": [0u64],
         "plane_strides": [0u64],
         "drm_format_modifier": 0u64,
-        SURFACE_REPLY_HAS_PRODUCE_DONE_FD: has_produce_done_fd,
-        SURFACE_REPLY_HAS_CONSUME_DONE_FD: has_consume_done_fd,
+        SURFACE_REPLY_HAS_PRODUCE_DONE_FD: has_produce_done,
+        SURFACE_REPLY_HAS_CONSUME_DONE_FD: has_consume_done,
         "current_image_layout": current_image_layout.as_vk().as_raw(),
         "vk_image_type": VK_IMAGE_TYPE_2D,
         "vk_image_mip_levels": 1u32,
@@ -482,6 +483,44 @@ pub(super) fn opaque_handle_texture_registration_payload(
         "vk_image_allocation_size": allocation_size,
         SURFACE_WIRE_FIELD_VK_MEMORY_TYPE_INDEX: memory_type_index,
         SURFACE_WIRE_FIELD_EXPORTING_DEVICE_UUID: exporting_device_uuid,
+    }))
+}
+
+/// The `register` request for an image over a Direct3D 11 texture: its shape,
+/// the texture's one memory, and the device whose graphics card holds it, as
+/// only a window on that card can open it. It carries no timeline: a window
+/// waits on none.
+#[cfg(target_os = "windows")]
+pub(super) fn d3d11_texture_registration_payload(
+    texture: &crate::vulkan::rhi::HostVulkanTexture,
+    surface_id: &str,
+    runtime_id: &str,
+    current_image_layout: streamlib_consumer_rhi::VulkanLayout,
+) -> Result<serde_json::Value> {
+    use crate::vulkan::rhi::VulkanTextureLike as _;
+    let exporting_device_uuid = texture.exporting_physical_device_uuid().ok_or_else(|| {
+        Error::GpuError(format!(
+            "surface {surface_id:?}'s Direct3D 11 texture names no graphics card it lies on"
+        ))
+    })?;
+    let memory_byte_size = texture.d3d11_texture_memory_byte_size();
+    Ok(serde_json::json!({
+        "op": "register",
+        "surface_id": surface_id,
+        "runtime_id": runtime_id,
+        "width": texture.width(),
+        "height": texture.height(),
+        "format": texture.format().wire_name(),
+        "resource_type": SURFACE_RESOURCE_TYPE_TEXTURE,
+        "handle_type": super::SURFACE_HANDLE_TYPE_D3D11_TEXTURE,
+        "plane_sizes": [memory_byte_size],
+        "plane_offsets": [0u64],
+        "plane_strides": [0u64],
+        "current_image_layout": current_image_layout.as_vk().as_raw(),
+        "vk_image_usage": texture.vk_image_usage_flags().bits(),
+        "vk_image_allocation_size": memory_byte_size,
+        SURFACE_WIRE_FIELD_EXPORTING_DEVICE_UUID:
+            streamlib_consumer_rhi::lowercase_hex_of_vulkan_device_uuid(exporting_device_uuid),
     }))
 }
 
@@ -497,12 +536,13 @@ pub(super) fn opaque_handle_texture_registration_payload(
 /// value alone cannot say which. Render-target consumers must refuse a LINEAR
 /// surface because LINEAR DMA-BUFs are sampler-only on NVIDIA (see
 /// NVIDIA EGL's sampler-only linear DMA-BUFs).
+#[cfg(target_os = "linux")]
 pub(super) fn dma_buf_texture_registration_payload(
     texture: &crate::vulkan::rhi::HostVulkanTexture,
     surface_id: &str,
     runtime_id: &str,
-    has_produce_done_fd: bool,
-    has_consume_done_fd: bool,
+    has_produce_done: bool,
+    has_consume_done: bool,
     current_image_layout: streamlib_consumer_rhi::VulkanLayout,
 ) -> serde_json::Value {
     let plane_layout = texture
@@ -536,8 +576,8 @@ pub(super) fn dma_buf_texture_registration_payload(
         // deriving it from extent × stride under-sizes tiled allocations and
         // fails the bind.
         "vk_image_allocation_size": texture.vma_allocation_size(),
-        SURFACE_REPLY_HAS_PRODUCE_DONE_FD: has_produce_done_fd,
-        SURFACE_REPLY_HAS_CONSUME_DONE_FD: has_consume_done_fd,
+        SURFACE_REPLY_HAS_PRODUCE_DONE_FD: has_produce_done,
+        SURFACE_REPLY_HAS_CONSUME_DONE_FD: has_consume_done,
         // The producer's declared `VkImageLayout`: the layout the texture
         // lives in immediately after registration, fed to host consumers as
         // the source layout of their first QFOT acquire barrier. Encoded as

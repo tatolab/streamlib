@@ -5,10 +5,9 @@ use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 
 mod background_work_reports;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 mod computed_kernel_tests;
 mod format_vocabulary;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod frame_program;
 mod geometry_buffer;
 mod gpu_context;
@@ -17,15 +16,14 @@ mod gpu_surface_device_tensor_scope;
 mod gpu_surface_handle;
 mod graphics_draws;
 mod graphics_kernel_request;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 mod graphics_kernel_request_tests;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod kernel_wire_encoding;
 mod kernels;
 mod link_data_access;
 mod pass_list;
 mod pass_list_gpu_times;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 mod pass_list_tests;
 mod pass_list_textures;
 #[cfg(test)]
@@ -35,7 +33,6 @@ mod store_scoped_to_this_node;
 mod submission_split;
 
 pub(crate) use format_vocabulary::parse_pixel_format_name;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use frame_program::{
     PythonFrameProgram, PythonFrameProgramDeclaration, PythonFrameProgramExtentRule,
     PythonFrameProgramFrame, PythonFrameProgramGpuTimes, PythonFrameProgramPatchedBytes,
@@ -48,9 +45,8 @@ pub(crate) use gpu_context::{
     CREATE_GRAPHICS_KERNEL, PooledGpuFrameClaimHeldByARead, PythonGpuContextFullAccess,
     PythonGpuContextLimitedAccess, gpu_operation_error,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use gpu_surface_check_out_lease::ExportedVkImageCreationRecipe;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) use gpu_surface_check_out_lease::OpaqueFdExportContract;
 pub(crate) use gpu_surface_check_out_lease::{
     PythonGpuSurfaceCheckOutLease, PythonIOSurfaceMachPortExport, PythonOpaqueFdAllocationExport,
@@ -60,7 +56,6 @@ pub(crate) use gpu_surface_handle::PythonGpuSurfaceHandle;
 pub(crate) use graphics_kernel_request::{
     GraphicsKernelNotReady, GraphicsKernelRefused, PythonGraphicsKernelRequest,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use kernels::ReflectedKernelBinding;
 pub(crate) use kernels::{
     ComputeKernelReleased, PythonAccelerationStructureHandle, PythonComputeKernel,
@@ -113,13 +108,17 @@ fn left_by_a_propagating_exception(exception_type: Option<&Bound<'_, PyAny>>) ->
     exception_type.is_some()
 }
 
-/// The refusal an fd-shaped raw-handle method gives on a platform whose
-/// surfaces are IOSurfaces, not file descriptors.
+/// The refusal an fd-shaped raw-handle method gives off Linux.
 #[cfg(not(target_os = "linux"))]
 fn fd_shaped_raw_handle_is_linux_only_error(method_name: &str) -> PyErr {
+    #[cfg(target_os = "macos")]
+    let what_a_surface_is_here =
+        "and a surface on this platform is an IOSurface: its raw handle is `export_iosurface`";
+    #[cfg(target_os = "windows")]
+    let what_a_surface_is_here = "and Windows has neither";
     PyRuntimeError::new_err(format!(
         "{method_name} is Linux-only: DMA-BUF and OPAQUE_FD are Linux file-descriptor handles, \
-         and a surface on this platform is an IOSurface: its raw handle is `export_iosurface`"
+         {what_a_surface_is_here}"
     ))
 }
 
@@ -128,10 +127,14 @@ pub(crate) fn engine_build_id_compiled_into_this_extension() -> &'static str {
     streamlib::sdk::helper_process_transport::ENGINE_BUILD_ID
 }
 
-/// The refusal `export_iosurface` gives on a platform whose surfaces are
-/// file-descriptor allocations, not IOSurfaces.
-#[cfg(not(target_os = "macos"))]
+/// The refusal `export_iosurface` gives off macOS.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn iosurface_raw_handle_is_macos_only_error() -> PyErr {
+    #[cfg(target_os = "windows")]
+    return PyRuntimeError::new_err(
+        "export_iosurface is macOS-only: an IOSurface Mach port is a macOS handle",
+    );
+    #[cfg(target_os = "linux")]
     PyRuntimeError::new_err(
         "export_iosurface is macOS-only: an IOSurface Mach port is a macOS handle, and a \
          surface on this platform is a file-descriptor allocation: its raw handle is \

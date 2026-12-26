@@ -9,13 +9,11 @@ use std::sync::Arc;
 
 use pyo3::prelude::*;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::HelperCheckedOutSurface;
 use crate::python_helper_process_pixel_exchange::{
     HelperProcessGpuExchangeClient, NodeOutputPoolRequest,
 };
 use crate::python_node_context::format_vocabulary::parse_pixel_format_name;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_node_context::frame_program::PythonFrameProgram;
 use crate::python_node_context::gpu_surface_handle::PythonGpuSurfaceHandle;
 use crate::python_node_context::pass_list::PythonPassList;
@@ -59,7 +57,6 @@ impl PythonGpuContextFullAccess {
         format: &str,
     ) -> PyResult<PythonGpuSurfaceHandle> {
         let pixel_format = parse_pixel_format_name(format)?;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             let checked_out = exchange_client.acquire_pixel_buffer(
                 python,
@@ -99,7 +96,7 @@ impl PythonGpuContextFullAccess {
     /// counted apart from its other one-offs, and the 33rd is refused by name.
     ///
     /// `stays_in_the_node` marks a texture this node never publishes. The CPU
-    /// doors reach its pixels as any texture's. On Linux the engine allocates
+    /// doors reach its pixels as any texture's. On Linux and Windows the engine allocates
     /// it without sharing it, and no node in another process can open it; on
     /// macOS it stays over its IOSurface like any other texture.
     #[allow(
@@ -233,7 +230,6 @@ impl PythonGpuContextFullAccess {
         destination_surface: &PythonGpuSurfaceHandle,
         color_info: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             return exchange_client.convert_surface_into(
                 python,
@@ -258,7 +254,6 @@ impl PythonGpuContextFullAccess {
     /// budget of frames on the GPU raises
     /// `FrameDroppedAtTheFramesInFlightBudget` and nothing of it is submitted.
     fn fill_mip_chain(&self, python: Python<'_>, texture: &PythonGpuSurfaceHandle) -> PyResult<()> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             return exchange_client.fill_mip_chain(python, &texture.surface_id()?);
         }
@@ -284,7 +279,6 @@ impl PythonGpuContextFullAccess {
         source_surface_id: &str,
         destination_surface: &PythonGpuSurfaceHandle,
     ) -> PyResult<()> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             return exchange_client.copy_surface_to_surface(
                 python,
@@ -310,7 +304,6 @@ impl PythonGpuContextFullAccess {
     /// the frame sets, through shared memory. A node keeps one program
     /// object per name: asking again answers the same one, on either
     /// capability.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn frame_program(&self, python: Python<'_>, name: &str) -> PyResult<Py<PythonFrameProgram>> {
         PythonFrameProgram::of_this_node(
             python,
@@ -335,7 +328,6 @@ impl PythonGpuContextFullAccess {
 
     /// Block until the GPU device is idle.
     fn wait_device_idle(&self, python: Python<'_>) -> PyResult<()> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             return exchange_client.wait_device_idle(python);
         }

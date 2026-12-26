@@ -7,9 +7,10 @@ use crate::GpuPoolClaimantColumn;
 #[test]
 fn a_claim_taken_through_an_adopted_handle_holds_the_creators_row() {
     let created = GpuPoolClaimTableFileMapping::create("adopted-claims").unwrap();
-    let adopted =
-        GpuPoolClaimTableFileMapping::adopt(created.file_mapping().try_clone_to_owned().unwrap())
-            .unwrap();
+    let adopted = GpuPoolClaimTableFileMapping::adopt(
+        created.handle_to_share().try_clone_to_owned().unwrap(),
+    )
+    .unwrap();
     created.rows()[5].publish_generation(9);
 
     adopted.rows()[5]

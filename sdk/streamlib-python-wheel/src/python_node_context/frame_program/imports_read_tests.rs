@@ -198,7 +198,7 @@ for part in ("0102030405060708090a0b0c0d0e0f10", "slot 3", "generation 99", "'bl
 /// Set `a_message_brings(pool_slot_key, generation)` in `globals`: it leases the
 /// camera's row to that slot, publishes the frame through it and has the helper
 /// read it, as a message carrying the frame does.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn let_a_message_bring_a_frame(
     exchange_client: &Arc<HelperProcessGpuExchangeClient>,
     globals: &Bound<'_, PyDict>,
@@ -264,7 +264,7 @@ fn let_a_message_bring_a_frame(
 /// says `None`. Red with the id made from the slot its row is leased to now:
 /// the second frame says it read generation 4 of `slot-after`, a frame that
 /// was never published.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 fn a_frame_that_ran_says_which_frame_a_message_brought_each_import_read() {
     let engine = an_engine_reading_the_first_ticks_mask_twice();
@@ -412,7 +412,7 @@ assert len(dropped) == 1, dropped
 /// message looked up as the frame is named: a frame named and then written in one
 /// tick still names it. Red with the writes not counted: a slot reading the frame
 /// before is not known to need its copy again.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 fn a_delta_names_the_message_that_brought_each_frame() {
     let engine = StandInEngine::answering_each(FrameProgramTickOutcome::Submitted);

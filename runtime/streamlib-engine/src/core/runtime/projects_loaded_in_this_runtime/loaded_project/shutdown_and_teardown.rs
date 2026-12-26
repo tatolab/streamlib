@@ -245,7 +245,6 @@ impl LoadedProjectInThisRuntime {
     /// surface-sharing service, which keeps a registration from this process
     /// past its connection's close.
     pub(super) fn release_every_surface_this_project_registered(&self) {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         self.engine_resources_shared_by_every_project
             .release_every_surface_registered_by(&self.surface_owner_key());
     }

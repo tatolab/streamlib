@@ -3,12 +3,9 @@
 
 use std::sync::Arc;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use parking_lot::Mutex;
 use pyo3::exceptions::PyBufferError;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-use pyo3::exceptions::PyNotImplementedError;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use streamlib_adapter_cuda::dlpack::DeviceType;
@@ -16,23 +13,21 @@ use streamlib_adapter_cuda::dlpack::DeviceType;
 use crate::python_gpu_surface_pixel_exchange::GpuSurfaceOwnedMemory;
 #[cfg(target_os = "macos")]
 use crate::python_gpu_surface_pixel_exchange::{METAL_DLPACK_DEVICE, metal_dlpack_capsule};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::python_gpu_surface_pixel_exchange::{
     PreparedDeviceExport, StagedWriteBackSource, device_dlpack_capsule, prepare_device_export,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_gpu_surface_pixel_exchange::{
     dlpack_device_as_python_pair, exchange_shape_for_max_version,
 };
 #[cfg(target_os = "macos")]
 use crate::python_metal_framework_queue_synchronization::drain_torch_mps_queue_if_imported;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::left_by_a_propagating_exception;
 
 /// The scope a third-party GPU package reaches a surface's pixels through.
 ///
-/// On Linux, entering blits the surface into its linear device-export
+/// On Linux and Windows, entering blits the surface into its linear device-export
 /// staging and serves CUDA capsules over it; leaving normally blits any write
 /// back ahead of the engine's next read; leaving by a propagating exception
 /// discards the write. On macOS the capsules are `kDLMetal` over the
@@ -51,7 +46,7 @@ pub(crate) struct PythonGpuSurfaceDeviceTensorScope {
     /// The export prepared at `__enter__` — the blit has run and the
     /// layout is derived, so every capsule this scope mints serves that
     /// one blit instead of re-reading the surface mid-scope.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     prepared_device_export: Mutex<Option<PreparedDeviceExport>>,
     /// Whether the scope is entered — the structural guard on every capsule.
     #[cfg(target_os = "macos")]
@@ -62,7 +57,7 @@ impl PythonGpuSurfaceDeviceTensorScope {
     pub(super) fn over(owned_memory: Arc<GpuSurfaceOwnedMemory>) -> Self {
         Self {
             owned_memory,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             prepared_device_export: Mutex::new(None),
             #[cfg(target_os = "macos")]
             device_tensor_scope_is_entered: std::sync::atomic::AtomicBool::new(false),
@@ -84,7 +79,7 @@ impl PythonGpuSurfaceDeviceTensorScope {
 
     /// The export `__enter__` prepared, or the refusal that says this
     /// scope is not entered — the structural guard on every capsule.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn entered_device_export(&self) -> PyResult<PreparedDeviceExport> {
         self.prepared_device_export
             .lock()
@@ -94,7 +89,6 @@ impl PythonGpuSurfaceDeviceTensorScope {
 }
 
 /// The refusal every accessor of an unentered scope answers with.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn device_tensor_scope_not_entered_error() -> PyErr {
     PyRuntimeError::new_err(
         "this device-tensor scope is not entered: use it as a context manager \
@@ -104,7 +98,6 @@ fn device_tensor_scope_not_entered_error() -> PyErr {
 }
 
 /// The refusal a scope entered twice answers with.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn device_tensor_scope_already_entered_error() -> PyErr {
     PyRuntimeError::new_err(
         "this device-tensor scope is already entered; a scope serves one entry — open a new \
@@ -114,7 +107,7 @@ fn device_tensor_scope_already_entered_error() -> PyErr {
 
 /// A scope entered by hand and dropped without `__exit__` gives its entry
 /// back, so a later scope over the same surface is not refused for good.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl Drop for PythonGpuSurfaceDeviceTensorScope {
     fn drop(&mut self) {
         if self.prepared_device_export.get_mut().is_some() {
@@ -125,15 +118,8 @@ impl Drop for PythonGpuSurfaceDeviceTensorScope {
 
 #[pymethods]
 impl PythonGpuSurfaceDeviceTensorScope {
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(
-            unused_variables,
-            reason = "off Linux and macOS the scope is refused unread"
-        )
-    )]
     fn __enter__(python_self: PyRef<'_, Self>) -> PyResult<PyRef<'_, Self>> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
             if python_self.prepared_device_export.lock().is_some() {
                 return Err(device_tensor_scope_already_entered_error());
@@ -204,14 +190,10 @@ impl PythonGpuSurfaceDeviceTensorScope {
             }
             Ok(python_self)
         }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        Err(PyNotImplementedError::new_err(
-            "no GPU surface exchange exists on this platform",
-        ))
     }
 
     /// Leaving normally publishes the write; leaving by a propagating
-    /// exception publishes nothing more. On Linux that is a blit back, or
+    /// exception publishes nothing more. On Linux and Windows that is a blit back, or
     /// its discard — blitting a half-written view back would publish a torn
     /// frame. On macOS the stores already sit in the surface, so both ways
     /// out drain torch's MPS queue, and a raise leaves the stores
@@ -226,7 +208,7 @@ impl PythonGpuSurfaceDeviceTensorScope {
         traceback: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<bool> {
         let _ = (exception, traceback);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
             let Some(_prepared_released) = self.prepared_device_export.lock().take() else {
                 return Ok(false);
@@ -262,17 +244,12 @@ impl PythonGpuSurfaceDeviceTensorScope {
             metal_writes_retired?;
             Ok(false)
         }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = (python, exception_type);
-            Ok(false)
-        }
     }
 
-    /// The device the scope's tensors live on — CUDA on Linux, Metal on
-    /// macOS.
+    /// The device the scope's tensors live on — CUDA on Linux and Windows,
+    /// Metal on macOS.
     fn __dlpack_device__(&self) -> PyResult<(i32, i32)> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
             let device = self
                 .prepared_device_export
@@ -287,10 +264,6 @@ impl PythonGpuSurfaceDeviceTensorScope {
             self.require_this_device_tensor_scope_entered()?;
             Ok(dlpack_device_as_python_pair(METAL_DLPACK_DEVICE))
         }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        Err(PyNotImplementedError::new_err(
-            "no GPU surface exchange exists on this platform",
-        ))
     }
 
     /// A DLPack capsule over the scope's device view — what
@@ -305,7 +278,7 @@ impl PythonGpuSurfaceDeviceTensorScope {
         dl_device: Option<(i32, i32)>,
         copy: Option<bool>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        // No stream to order against. On Linux the blit-out retired before
+        // No stream to order against. On Linux and Windows the blit-out retired before
         // `__enter__` returned, and the blit-back at `__exit__`
         // waits for the CUDA streams that write before the engine's copy reads the
         // staging. On macOS torch and MLX pass no stream for `kDLMetal`;
@@ -324,7 +297,7 @@ impl PythonGpuSurfaceDeviceTensorScope {
                  surface handle itself — lock() plus as_numpy or __dlpack__",
             ));
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
             let prepared = self.entered_device_export()?;
             // Always writable inside a scope: `__enter__` refused a
@@ -354,13 +327,6 @@ impl PythonGpuSurfaceDeviceTensorScope {
                 exchange_shape_for_max_version(max_version),
                 no_read_only_lock_applies,
             )
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = (python, max_version);
-            Err(PyNotImplementedError::new_err(
-                "no GPU surface exchange exists on this platform",
-            ))
         }
     }
 }

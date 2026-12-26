@@ -22,7 +22,7 @@ use streamlib_consumer_rhi::{
 };
 use streamlib_surface_client::{
     CheckedOutPixelBuffer, CheckedOutPixelBufferMemory, CheckedOutSurface, CheckedOutTexture,
-    CheckedOutTextureMemory, check_out_surface_on_surface_share, connect_to_surface_share_socket,
+    CheckedOutTextureMemory, check_out_surface_on_surface_share, connect_to_surface_share,
     pool_slot_key_of_surface_id,
 };
 use streamlib_vulkan_video::{
@@ -211,7 +211,7 @@ impl VideoEncodeOnADevice {
         surface_share_socket_path: &Path,
     ) -> Result<Self, String> {
         let node_type_name = node.node_type_name;
-        let surface_share_connection = connect_to_surface_share_socket(surface_share_socket_path)
+        let surface_share_connection = connect_to_surface_share(surface_share_socket_path)
             .map_err(|connect_failure| {
             format!(
                 "{node_type_name}: the surface-share socket refused a connection: {connect_failure}"
@@ -565,7 +565,7 @@ impl VideoEncodeOnADevice {
             self.imported_textures.let_go_of_every_one();
         }
         let consumer_vulkan_device = self.device.consumer_vulkan_device();
-        let produce_done_timeline_fd = checked_out.produce_done_timeline_fd;
+        let produce_done_timeline_handle = checked_out.produce_done_timeline_handle;
         let imported = match checked_out.memory {
             CheckedOutTextureMemory::DmaBuf {
                 memory_fd,
@@ -591,12 +591,12 @@ impl VideoEncodeOnADevice {
                 })
             }
             CheckedOutTextureMemory::OpaqueHandle {
-                memory_fd,
+                memory_handle,
                 vk_memory_type_index,
                 ..
             } => ConsumerVulkanTexture::from_opaque_handle(
                 consumer_vulkan_device,
-                memory_fd,
+                memory_handle,
                 checked_out.width,
                 checked_out.height,
                 format,
@@ -611,7 +611,7 @@ impl VideoEncodeOnADevice {
                  {import_failure}"
             )
         })?;
-        let produce_done = produce_done_timeline_fd
+        let produce_done = produce_done_timeline_handle
             .map(|produce_done_fd| {
                 ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle(
                     consumer_vulkan_device,
@@ -677,12 +677,12 @@ impl VideoEncodeOnADevice {
                 })?
             }
             CheckedOutPixelBufferMemory::OpaqueHandle {
-                memory_fd,
+                memory_handle,
                 vk_memory_type_index,
                 ..
             } => ConsumerVulkanBuffer::from_opaque_handle_at_stated_memory_type_index(
                 consumer_vulkan_device,
-                memory_fd,
+                memory_handle,
                 plane0_size,
                 vk_memory_type_index,
             )

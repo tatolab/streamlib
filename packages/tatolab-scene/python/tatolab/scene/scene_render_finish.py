@@ -81,6 +81,9 @@ CURRENT_SHARE = 0.1
 #: How many times wider than the spread of the colors around a pixel the frames before may
 #: stray from them where the point drawn there has not moved.
 STILL_WIDENING = 2.0
+#: The motion, in pixels, below which a point stands still: a still one's motion is worked out to a
+#: few thousandths of a pixel, and even that much mixes a bright neighbor into a dark edge.
+STANDS_STILL_WITHIN = 1.0 / 64.0
 
 #: The temporal histories the anti-aliasing draws its light and its video into, each frame's
 #: read by the next, the video's share in its alpha.
@@ -148,6 +151,7 @@ struct AntiAliasing {{
 [[vk::push_constant]] ConstantBuffer<AntiAliasing> settings;
 
 static const float STILL_WIDENING = {STILL_WIDENING};
+static const float STANDS_STILL_WITHIN = {STANDS_STILL_WITHIN};
 
 [[vk::binding(0, 0)]] Sampler2D {FINISH_LIGHT_BINDING};
 [[vk::binding(1, 0)]] Sampler2D {FINISH_HISTORY_BINDING};
@@ -167,9 +171,21 @@ float3 from_ycocg(float3 c) {{
     return float3(t + c.y, c.x + c.z, t - c.y);
 }}
 
+float brightness(float3 c) {{
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}}
+
+// One read of the frames before, as it is, or as bright as it is seen, from 0 to 1, where `as_seen`.
+float4 history_read(Sampler2D history, float2 uv, bool as_seen) {{
+    float4 light = history.SampleLevel(uv, 0);
+    if (as_seen) light.rgb /= 1.0 + brightness(light.rgb) * settings.exposure;
+    return light;
+}}
+
 // The frames before at `uv`, read through a Catmull-Rom filter in five bilinear reads, so the
-// history stays sharp as it is read again each frame.
-float4 history_at(Sampler2D history, float2 uv, float2 size) {{
+// history stays sharp as it is read again each frame. Read `as_seen`, a surface many times
+// brighter than white weighs no more than it shows, so none of it runs over its edge.
+float4 history_at(Sampler2D history, float2 uv, float2 size, bool as_seen) {{
     float2 position = uv * size;
     float2 center = floor(position - 0.5) + 0.5;
     float2 f = position - center;
@@ -181,17 +197,15 @@ float4 history_at(Sampler2D history, float2 uv, float2 size) {{
     float2 at0 = (center - 1.0) / size;
     float2 at3 = (center + 2.0) / size;
     float2 at12 = (center + w2 / w12) / size;
-    float4 sum = history.SampleLevel(float2(at12.x, at0.y), 0) * (w12.x * w0.y)
-        + history.SampleLevel(float2(at0.x, at12.y), 0) * (w0.x * w12.y)
-        + history.SampleLevel(at12, 0) * (w12.x * w12.y)
-        + history.SampleLevel(float2(at3.x, at12.y), 0) * (w3.x * w12.y)
-        + history.SampleLevel(float2(at12.x, at3.y), 0) * (w12.x * w3.y);
+    float4 sum = history_read(history, float2(at12.x, at0.y), as_seen) * (w12.x * w0.y)
+        + history_read(history, float2(at0.x, at12.y), as_seen) * (w0.x * w12.y)
+        + history_read(history, at12, as_seen) * (w12.x * w12.y)
+        + history_read(history, float2(at3.x, at12.y), as_seen) * (w3.x * w12.y)
+        + history_read(history, float2(at12.x, at3.y), as_seen) * (w12.x * w3.y);
     float weight = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
-    return max(sum / weight, 0.0);
-}}
-
-float brightness(float3 c) {{
-    return dot(c, float3(0.2126, 0.7152, 0.0722));
+    float4 light = max(sum / weight, 0.0);
+    if (as_seen) light.rgb /= max(1.0 - brightness(light.rgb) * settings.exposure, 1e-4);
+    return light;
 }}
 
 // The light drawn at a pixel taken apart: the set's light, with the share of the pixel the set
@@ -219,6 +233,7 @@ SetAndVideo drawn_at(int2 at, float video_share, bool any_video_around) {{
 
 // The spread of one picture's colors around a pixel, which its history is clipped to.
 struct Spread {{
+    float count;
     float4 sum;
     float4 squares;
     float4 lowest;
@@ -227,6 +242,7 @@ struct Spread {{
 
 Spread no_spread() {{
     Spread spread;
+    spread.count = 0.0;
     spread.sum = 0.0;
     spread.squares = 0.0;
     spread.lowest = float4(1e30, 1e30, 1e30, 1e30);
@@ -236,6 +252,7 @@ Spread no_spread() {{
 
 void spread_over(inout Spread spread, float4 there) {{
     float4 seen = float4(to_ycocg(there.rgb), there.a);
+    spread.count += 1.0;
     spread.sum += seen;
     spread.squares += seen * seen;
     spread.lowest = min(spread.lowest, seen);
@@ -247,11 +264,15 @@ void spread_over(inout Spread spread, float4 there) {{
 // read rings past a sharp edge, and that ring would otherwise be kept as a dark fringe along the
 // edge as it moves.
 float4 clipped(float4 kept, Spread spread, float widening) {{
-    float4 mean = spread.sum / 9.0;
-    float4 deviation = sqrt(max(spread.squares / 9.0 - mean * mean, 0.0));
+    float4 mean = spread.sum / spread.count;
+    float4 deviation = sqrt(max(spread.squares / spread.count - mean * mean, 0.0));
     float4 seen_kept = float4(to_ycocg(kept.rgb), kept.a);
     float4 apart = seen_kept - mean;
-    float4 units = abs(apart / max(deviation * widening, 1e-5));
+    // What a GPU's division and a 16-bit float round away of the light kept is not a color that
+    // strayed: the share the set covers is 1 all around most pixels, and kept a rounding short of
+    // it, would pull the whole color to the mean.
+    float4 rounding = float4(spread.highest.xxx, spread.highest.w) / 512.0;
+    float4 units = abs(apart / max(deviation * widening, max(rounding, 1e-5)));
     float most = max(max(units.x, units.y), max(units.z, units.w));
     if (most > 1.0) seen_kept = mean + apart / most;
     seen_kept = clamp(seen_kept, spread.lowest, spread.highest);
@@ -329,16 +350,34 @@ Finished main(float4 position : SV_Position) {{
         }}
     }}
     float2 motion = {FINISH_MOTION_BINDING}.Load(int3(nearest_at, 0)).xy;
+    if (length(motion) < STANDS_STILL_WITHIN) motion = 0.0;
     float2 uv = (float2(pixel) + 0.5 - motion) / size;
     if (any(uv < 0.0) || any(uv > 1.0)) return finished(current);
     // Video the frames before left where no card is drawn around the pixel now is clipped to
-    // none, so it is not read.
-    float4 kept_video = any_video_around ? history_at({FINISH_VIDEO_HISTORY_BINDING}, uv, size) : 0.0;
-    SetAndVideo kept = taken_apart(history_at({FINISH_HISTORY_BINDING}, uv, size), kept_video);
+    // none, so it is not read. Beside a card both are read as they are, so the video still comes
+    // out of the light it is in.
+    float4 kept_video = any_video_around ? history_at({FINISH_VIDEO_HISTORY_BINDING}, uv, size, false) : 0.0;
+    SetAndVideo kept = taken_apart(history_at({FINISH_HISTORY_BINDING}, uv, size, !any_video_around), kept_video);
     // The box is widened where the point barely moved, so a gap thinner than a pixel, which the
     // jitter hits in some frames and misses in others, settles instead of flickering; it is at
     // its tightest from two pixels of motion.
     float moved = length(motion);
+    // Just past a bright edge, some of the jitter's frames draw the light beside the pixel and some
+    // draw none around it, which would throw away what the others gathered. Where the point stands
+    // still the box takes in the ring one pixel farther out, whose light no frame misses.
+    if (moved == 0.0) {{
+        for (int out_there = 0; out_there < 9; out_there++) {{
+            if (out_there == 4) continue;
+            int2 at = pixel + 2 * int2(out_there % 3 - 1, out_there / 3 - 1);
+            at = clamp(at, int2(0, 0), int2(width, height) - 1);
+            float video_share = saturate({FINISH_SHOWN_BINDING}.Load(int3(at, 0)).r);
+            // A card's video none of which is drawn around the pixel is not the set's light.
+            if (video_share > 0.0 && !any_video_around) continue;
+            SetAndVideo there = drawn_at(at, video_share, any_video_around);
+            spread_over(set_spread, there.set);
+            if (any_video_around) spread_over(video_spread, there.video);
+        }}
+    }}
     float widening = lerp(STILL_WIDENING, 1.0, saturate(moved / 2.0));
     kept.set = clipped(kept.set, set_spread, widening);
     if (any_video_around) kept.video = clipped(kept.video, video_spread, widening);

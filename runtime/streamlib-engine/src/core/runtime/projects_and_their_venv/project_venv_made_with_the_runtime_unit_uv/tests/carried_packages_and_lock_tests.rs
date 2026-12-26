@@ -724,3 +724,30 @@ fn a_lock_uv_cannot_resolve_is_refused_in_uvs_own_words() {
         "{refusal}"
     );
 }
+
+#[test]
+fn a_project_another_runtime_opened_is_linked_to_the_wheels_this_one_carries() {
+    let scratch = crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let project = scratch.path().join("project");
+    let wheels_of_a_runtime_since_removed = scratch.path().join("another-runtime");
+    let wheels_this_runtime_carries = scratch.path().join("this-runtime");
+    for directory in [
+        &project,
+        &wheels_of_a_runtime_since_removed,
+        &wheels_this_runtime_carries,
+    ] {
+        create_directory_and_its_missing_parents_at_the_process_umask(directory).unwrap();
+    }
+    std::fs::write(project.join("pyproject.toml"), "[project]\nname = \"p\"\n").unwrap();
+    declare_the_carried_wheels_in_the_project(&project, Some(&wheels_of_a_runtime_since_removed))
+        .expect("the other runtime links its wheels");
+    std::fs::remove_dir(&wheels_of_a_runtime_since_removed).unwrap();
+
+    declare_the_carried_wheels_in_the_project(&project, Some(&wheels_this_runtime_carries))
+        .expect("this runtime replaces the link");
+
+    assert_eq!(
+        std::fs::read_link(project.join(".tatolab/carried-wheels")).unwrap(),
+        wheels_this_runtime_carries
+    );
+}
