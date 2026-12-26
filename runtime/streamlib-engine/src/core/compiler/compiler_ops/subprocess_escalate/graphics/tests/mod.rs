@@ -94,7 +94,7 @@ mod a_never_written_previous_view_reads_its_fallback_tests;
 mod a_picture_handed_off_at_its_submit_tests;
 #[cfg(target_os = "linux")]
 mod a_picture_handed_off_while_other_writers_use_it_tests;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod a_picture_read_before_the_gpu_draws_it_tests;
 #[cfg(target_os = "linux")]
 mod a_pixel_buffer_handed_out_as_a_raw_handle_tests;

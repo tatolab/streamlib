@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "tatolab-camera"
 version = "0.68.82"
-description = "A camera node as an extension wheel: V4L2 or AVFoundation capture handed to the engine as DMA-BUFs or IOSurfaces and converted on the GPU, with no CPU copy."
+description = "A camera node as an extension wheel: V4L2 or AVFoundation capture handed to the engine as DMA-BUFs or IOSurfaces and converted on the GPU with no CPU copy, and Media Foundation capture uploaded to the GPU on Windows."
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "GPL-3.0-only" }
@@ -36,6 +36,7 @@ venvPath = "."
 venv = ".venv"
 reportMissingModuleSource = "none"
 
-# What the Marketplace files this module under.
+# What the Marketplace files this module under, and the platforms a release publishes it for.
 [tool.tatolab.catalog]
 category = "Sources"
+platforms = ["linux-x86_64", "macos-arm64", "windows-x86_64"]

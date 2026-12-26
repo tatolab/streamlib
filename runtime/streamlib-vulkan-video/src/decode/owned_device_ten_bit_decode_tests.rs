@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A Main10 clip on a device a codec module owns: its 10-bit SPS gets a
-//! Main10 session in place of the 8-bit one, and each picture lands in an
-//! exported P010 DMA-BUF holding the 10-bit codes the clip was encoded from —
+//! Main10 session in place of the 8-bit one, and each picture lands in
+//! exported P010 memory holding the 10-bit codes the clip was encoded from —
 //! the same bytes the P010 readback hands back. The RGBA readback, which
 //! converts 8-bit pictures, refuses the stream by name.
 //!
@@ -11,6 +11,7 @@
 //! `hevc_vulkan` encoded at QP 2: rows 0–63 hold ten 32-wide bands of luma
 //! codes 400..=409, one code apart, over neutral chroma.
 
+use super::exported_decoded_picture_memory_as_an_importer_reads_it::read_as_an_importer_does;
 use super::owned_device_decode_tests::{
     checked_in_clip_path, decode_the_clip_on_an_owned_device_inspecting_each_picture,
     read_access_unit_clip,
@@ -18,7 +19,7 @@ use super::owned_device_decode_tests::{
 use crate::encode::Codec;
 use crate::hardware_test_codec_device::owned_video_decode_device_on_the_first_gpu;
 use crate::{
-    DecodedPictureDelivery, DecodedPictureSampleFormat, ExportedDecodedPictureDmaBuf,
+    DecodedPictureDelivery, DecodedPictureSampleFormat, ExportedDecodedPictureMemory,
     SimpleDecoder, SimpleDecoderConfig, VideoError,
 };
 
@@ -27,41 +28,23 @@ const FIRST_BAND_CODE: u16 = 400;
 const BAND_WIDTH: u32 = 32;
 const BAND_ROW: u64 = 32;
 
-/// The 10-bit luma codes of `row` an exported P010 picture holds, read
-/// through a CPU mapping of its DMA-BUF.
-fn p010_luma_codes_mapped_from_the_exported_dma_buf(
-    exported: &ExportedDecodedPictureDmaBuf,
+/// The 10-bit luma codes of `row` an exported P010 picture holds, as an
+/// importer reads them.
+fn p010_luma_codes_read_from_the_exported_memory(
+    exported: &ExportedDecodedPictureMemory,
     width: u32,
     row: u64,
 ) -> Vec<u16> {
-    use std::os::fd::AsRawFd as _;
-    let byte_count = exported.allocation_byte_size as usize;
-    // SAFETY: a read-only shared mapping of the whole allocation, unmapped
-    // below before anything else touches the fd.
-    let mapping = unsafe {
-        libc::mmap(
-            std::ptr::null_mut(),
-            byte_count,
-            libc::PROT_READ,
-            libc::MAP_SHARED,
-            exported.dma_buf_fd.as_raw_fd(),
-            0,
-        )
-    };
-    assert_ne!(mapping, libc::MAP_FAILED, "the exported DMA-BUF maps");
-    // SAFETY: the mapping spans `byte_count` readable bytes until munmap.
-    let mapped = unsafe { std::slice::from_raw_parts(mapping.cast::<u8>(), byte_count) };
-    let row_start =
-        (exported.plane_offsets_bytes[0] + row * exported.plane_strides_bytes[0]) as usize;
-    let codes = mapped[row_start..row_start + width as usize * 2]
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|word| u16::from_le_bytes(*word) >> 6)
-        .collect();
-    // SAFETY: the mapping made above, no longer borrowed.
-    unsafe { libc::munmap(mapping, byte_count) };
-    codes
+    read_as_an_importer_does(exported, |exported_bytes| {
+        let row_start =
+            (exported.plane_offsets_bytes[0] + row * exported.plane_strides_bytes[0]) as usize;
+        exported_bytes[row_start..row_start + width as usize * 2]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|word| u16::from_le_bytes(*word) >> 6)
+            .collect()
+    })
 }
 
 fn assert_the_bands_hold_their_ten_bit_codes(codes: &[u16], what: &str) {
@@ -85,16 +68,16 @@ fn a_main10_clip_decodes_into_exported_p010_holding_its_ten_bit_codes() {
     let Some(exported_pictures) = decode_the_clip_on_an_owned_device_inspecting_each_picture(
         Codec::H265,
         MAIN10_CLIP,
-        DecodedPictureDelivery::TwoPlane420InAnExportedDmaBuf,
+        DecodedPictureDelivery::TwoPlane420InExportedMemory,
         |picture| {
             assert_eq!(
                 picture.sample_format,
                 DecodedPictureSampleFormat::TenBitP010
             );
             let exported = picture
-                .exported_dma_buf
+                .exported_memory
                 .as_ref()
-                .expect("an exported picture names its DMA-BUF");
+                .expect("an exported picture names its memory");
             assert_eq!(
                 exported.sample_format,
                 DecodedPictureSampleFormat::TenBitP010
@@ -105,7 +88,7 @@ fn a_main10_clip_decodes_into_exported_p010_holding_its_ten_bit_codes() {
                 "a P010 row is two bytes a sample"
             );
             let codes =
-                p010_luma_codes_mapped_from_the_exported_dma_buf(exported, picture.width, BAND_ROW);
+                p010_luma_codes_read_from_the_exported_memory(exported, picture.width, BAND_ROW);
             assert_the_bands_hold_their_ten_bit_codes(&codes, "exported");
             exported_rows.push(codes);
         },
@@ -205,7 +188,7 @@ fn an_eight_bit_session_gives_way_to_a_main10_one_when_the_stream_turns_ten_bit(
             codec: Codec::H265,
             max_width: 320,
             max_height: 192,
-            decoded_picture_delivery: DecodedPictureDelivery::TwoPlane420InAnExportedDmaBuf,
+            decoded_picture_delivery: DecodedPictureDelivery::TwoPlane420InExportedMemory,
             ..SimpleDecoderConfig::default()
         },
     )
@@ -235,9 +218,9 @@ fn an_eight_bit_session_gives_way_to_a_main10_one_when_the_stream_turns_ten_bit(
                 DecodedPictureSampleFormat::TenBitP010,
                 "every picture after the switch is 10-bit"
             );
-            let exported = picture.exported_dma_buf.as_ref().expect("exported");
+            let exported = picture.exported_memory.as_ref().expect("exported");
             let codes =
-                p010_luma_codes_mapped_from_the_exported_dma_buf(exported, picture.width, BAND_ROW);
+                p010_luma_codes_read_from_the_exported_memory(exported, picture.width, BAND_ROW);
             assert_the_bands_hold_their_ten_bit_codes(&codes, "after the switch");
             ten_bit_pictures += 1;
         }

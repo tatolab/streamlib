@@ -25,9 +25,7 @@ pub(crate) fn move_a_folder_to_the_trash(folder: &Path) -> Result<(), String> {
     let moved =
         crate::linux::folder_moved_to_the_freedesktop_trash::move_the_folder_to_the_trash(folder);
     #[cfg(windows)]
-    let moved = Err(format!(
-        "moving {} to the Recycle Bin is not supported on Windows yet",
-        folder.display()
-    ));
+    let moved =
+        crate::windows::folder_moved_to_the_recycle_bin::move_the_folder_to_the_recycle_bin(folder);
     moved
 }

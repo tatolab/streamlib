@@ -16,8 +16,10 @@ use super::{
 };
 use crate::scene_refusal::SceneRefusal;
 
-/// The relationship that binds a prim, and every prim under it, to a material.
-const MATERIAL_BINDING: &str = "material:binding";
+/// The relationships that bind a prim, and every prim under it, to the material it is drawn
+/// with, the one read first given first: the material meant for a preview, which is the one a
+/// real-time renderer draws, then the one meant for every purpose.
+const MATERIAL_BINDINGS: [&str; 2] = ["material:binding:preview", "material:binding"];
 
 /// The shader id of a Preview Surface.
 const PREVIEW_SURFACE_ID: &str = "UsdPreviewSurface";
@@ -166,21 +168,40 @@ pub const EDITABLE_INPUTS: [EditableInput; 5] = [
     EditableInput::Color(EMISSIVE_COLOR),
 ];
 
-/// The path of the material the prim at `path` is bound to, its own binding or its nearest
-/// ancestor's.
+/// The path of the material the prim at `path` is drawn with, its own binding or its nearest
+/// ancestor's, or the outermost ancestor's that says it is stronger than those below it. A
+/// binding meant for a preview is read before one meant for every purpose, even where it is an
+/// ancestor's, as OpenUSD resolves them.
 pub fn bound_material_path(
     stage: &usd::Stage,
     path: &sdf::Path,
 ) -> Result<Option<String>, SceneRefusal> {
-    for at in ancestors_and_self(path) {
-        let prim = stage.prim(at).map_err(SceneRefusal::stage)?;
-        if let Ok(targets) = prim.relationship(MATERIAL_BINDING).targets()
-            && let Some(target) = targets.first()
-        {
-            return Ok(Some(target.to_string()));
+    for binding in MATERIAL_BINDINGS {
+        let mut bound = None;
+        for at in ancestors_and_self(path) {
+            let prim = stage.prim(at).map_err(SceneRefusal::stage)?;
+            let relationship = prim.relationship(binding);
+            if let Ok(targets) = relationship.targets()
+                && let Some(target) = targets.first()
+                && (bound.is_none() || is_stronger_than_descendants(&relationship))
+            {
+                bound = Some(target.to_string());
+            }
+        }
+        if bound.is_some() {
+            return Ok(bound);
         }
     }
     Ok(None)
+}
+
+/// Whether the material binding `relationship` holds over the bindings of prims below its own.
+fn is_stronger_than_descendants(relationship: &usd::Relationship) -> bool {
+    relationship
+        .metadata::<tf::Token>("bindMaterialAs")
+        .ok()
+        .flatten()
+        .is_some_and(|strength| strength.as_str() == "strongerThanDescendants")
 }
 
 /// The prim the first connection of `attribute` comes from, and the output it names.
@@ -355,7 +376,7 @@ pub fn drawn_material(
     Ok(Some(DrawnMaterial {
         path: material_path.to_owned(),
         base_color,
-        opacity: reader.number(OPACITY)?,
+        opacity: reader.opacity()?,
         opacity_threshold: reader
             .value_number("inputs:opacityThreshold")
             .unwrap_or(0.0),
@@ -481,6 +502,28 @@ impl InputReader<'_> {
             return Ok(MaterialInput::Texture(read));
         }
         Ok(MaterialInput::Value(input.value_on(self.shader)))
+    }
+
+    /// The surface's opacity. One read from the alpha of an image whose every texel is opaque is
+    /// 1, so a surface whose color image merely carries an alpha channel is drawn as the solid
+    /// surface it is. One the texture's scale and bias leave partly transparent stays a texture's.
+    fn opacity(&mut self) -> Result<MaterialInput<f32>, SceneRefusal> {
+        let opacity = self.number(OPACITY)?;
+        Ok(match &opacity {
+            MaterialInput::Texture(read) if self.reads_as_opaque_everywhere(read) => {
+                MaterialInput::Value(1.0)
+            }
+            _ => opacity,
+        })
+    }
+
+    /// Whether `read` comes to an opacity of 1 wherever on the surface it falls. Past the edges of
+    /// a texture that reads as black there, its alpha is 0.
+    fn reads_as_opaque_everywhere(&self, read: &TextureRead) -> bool {
+        read.channel == TextureChannel::A
+            && !read.wrap.contains(&TextureWrap::Black)
+            && read.scale[3] + read.bias[3] >= 1.0
+            && self.textures[read.texture].is_opaque
     }
 
     /// The texture read `input` is connected to, or `None` for an input with a value or a

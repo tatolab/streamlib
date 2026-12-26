@@ -546,22 +546,8 @@ impl GpuContext {
         //      — published at registration via `register_texture` and
         //      refreshed via `update_image_layout` after each producer
         //      release.
-        // When the resolved layout is non-UNDEFINED, run a one-shot
-        // QFOT acquire on the host queue. `acquire_from_foreign` uses
-        // `VK_QUEUE_FAMILY_EXTERNAL` (core Vulkan 1.1, always
-        // available) for the src family, and chains
-        // `VkExternalMemoryAcquireUnmodifiedEXT` so producer-side
-        // content survives the transfer when the optional
-        // `VK_EXT_external_memory_acquire_unmodified` extension is
-        // enabled. When that extension is missing (NVIDIA Linux
-        // today and per the current driver roadmap), the helper falls
-        // back to a bridging UNDEFINED → resolved_layout transition
-        // (content-discard permitted by spec but preserved in
-        // practice on every modern Linux Vulkan driver). Either way
-        // the consumer-side tracker ends up at the resolved layout so
-        // subsequent consumer barriers (`oldLayout = resolved →
-        // target`) are validation-clean per
-        // VUID-VkImageMemoryBarrier-oldLayout-01197.
+        // A layout other than UNDEFINED is acquired, which keeps the pixels
+        // and leaves the image in that layout for the next barrier.
         {
             let surface_store = self.surface_store.lock();
             if let Some(store) = surface_store.as_ref()

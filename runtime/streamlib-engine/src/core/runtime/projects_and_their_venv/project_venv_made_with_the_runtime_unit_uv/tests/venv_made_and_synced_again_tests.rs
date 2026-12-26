@@ -363,3 +363,60 @@ fn a_failed_sync_of_a_running_venv_fails_in_uvs_words_and_keeps_the_venv() {
         "stale"
     );
 }
+
+#[test]
+fn a_venv_that_lost_its_pyvenv_config_is_made_again_though_its_interpreter_runs() {
+    let project = ProjectAndAStubUv::whose_uv_runs("true");
+    project.given_a_venv_interpreter_running("exit 0");
+    project.given_the_venv_synced_with_what_the_project_holds_now();
+    std::fs::remove_file(project.venv().join(PYVENV_CONFIG_FILE_NAME)).unwrap();
+    let left_from_the_venv_before = project.venv().join("left-behind");
+    std::fs::write(&left_from_the_venv_before, "").unwrap();
+
+    let _ = project.make_the_venv();
+
+    assert_eq!(project.uv_runs(), project.one_sync_in_the_project());
+    assert!(!left_from_the_venv_before.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_venv_whose_removal_is_cut_short_no_longer_holds_its_pyvenv_config() {
+    use std::os::unix::fs::PermissionsExt;
+    let project = ProjectAndAStubUv::whose_uv_runs("true");
+    project.given_a_venv_interpreter_running("exit 0");
+    let bin = project.venv().join("bin");
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+    let removed = remove_the_venv_that_stands_at(&project.venv());
+
+    // The superuser removes a file from a folder nobody may write, so the folder may be gone.
+    let _ = std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755));
+    assert!(removed.is_err() || !project.venv().exists());
+    assert!(!project.venv().join(PYVENV_CONFIG_FILE_NAME).exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_venv_whose_removal_is_cut_short_no_longer_holds_its_pyvenv_config() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let project_directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let venv = project_directory.path().join(".venv");
+    let interpreter = the_projects_venv_interpreter(project_directory.path());
+    create_directory_and_its_missing_parents_at_the_process_umask(interpreter.parent().unwrap())
+        .unwrap();
+    std::fs::write(&interpreter, "").unwrap();
+    std::fs::write(venv.join(PYVENV_CONFIG_FILE_NAME), "").unwrap();
+    let interpreter_nobody_may_remove = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&interpreter)
+        .unwrap();
+
+    let removed = remove_the_venv_that_stands_at(&venv);
+
+    drop(interpreter_nobody_may_remove);
+    assert!(removed.is_err());
+    assert!(interpreter.is_file());
+    assert!(!venv.join(PYVENV_CONFIG_FILE_NAME).exists());
+}

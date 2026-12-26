@@ -89,8 +89,8 @@ pub const FACES_TURNED_AWAY: f32 = 1.0;
 /// A corner's faces drawn: only a face turned toward the eye.
 pub const FACES_TURNED_TOWARD: f32 = 2.0;
 
-/// The most triangles a Scene Render draws, so its vertices stay under 300 MB.
-pub const MOST_TRIANGLES: usize = 2_000_000;
+/// The most triangles a Scene Render draws, so its vertices stay under 900 MB on the GPU.
+pub const MOST_TRIANGLES: usize = 4_000_000;
 
 /// How many texels a mesh takes in the records texture: four rows of its transform, three of
 /// the transform its normals take, its material, its display color, its blend shapes: their
@@ -125,8 +125,9 @@ pub const MOST_DEFORMATION_TEXELS: usize = 1 << 24;
 pub const TEXELS_PER_MATERIAL_INPUT: usize = 5;
 
 /// The most images the shaders read: the length of the array of textures they declare. An image
-/// past it is read as white, as an image that cannot be read is.
-pub const MOST_IMAGES: usize = 256;
+/// past it is read as white, as an image that cannot be read is. The shaders declare the array
+/// twice, and a fragment stage on macOS takes 1,024 samplers in all.
+pub const MOST_IMAGES: usize = 448;
 
 /// The material inputs, in the order a material record holds them.
 pub const MATERIAL_INPUTS: usize = 7;

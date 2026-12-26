@@ -56,6 +56,9 @@ pub use linux::{
     write_all_with_fds_attached,
 };
 
+#[cfg(windows)]
+pub mod windows_handles_shared_with_a_client_process;
+
 #[cfg(any(target_os = "linux", windows))]
 mod surface_share_connection;
 

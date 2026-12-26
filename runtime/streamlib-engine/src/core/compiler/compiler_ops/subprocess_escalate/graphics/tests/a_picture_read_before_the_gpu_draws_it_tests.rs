@@ -14,16 +14,16 @@ use streamlib_consumer_rhi::{
     ConsumerVulkanDevice, ConsumerVulkanTexture, ConsumerVulkanTimelineSemaphore,
 };
 
-use super::concurrent_helper_draw_batch_tests::A_BATCH_REACHES_THE_QUEUE_WITHIN;
+use super::batches_held_back_under_test::A_BATCH_REACHES_THE_QUEUE_WITHIN;
 use super::*;
-use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
+use crate::core::context::TextureRegistration;
 use crate::core::rhi::TextureDescriptor;
 use crate::host_rhi::HostTextureExt as _;
+use crate::vulkan::rhi::gpu_let_go_on_drop_test_fixture::GpuLetGoOnDrop;
 use crate::vulkan::rhi::opaque_handle_consumer_readback_test_fixture::ReadbackSharedWithConsumer;
-use crate::vulkan::rhi::{HostVulkanDevice, HostVulkanTimelineSemaphore, VulkanTextureLike as _};
+use crate::vulkan::rhi::{HostVulkanTimelineSemaphore, VulkanTextureLike as _};
 
 const SIDE: u32 = 64;
-const READBACK_BYTE_SIZE: u64 = SIDE as u64 * SIDE as u64 * 4;
 /// How long the test holds the GPU back while the batch it held back stays
 /// blocked, before letting it run.
 const HELD_BACK_FOR: Duration = Duration::from_millis(100);
@@ -34,12 +34,21 @@ struct PictureReadOnAnotherDevice {
     consumer_device: Arc<ConsumerVulkanDevice>,
     imported: ConsumerVulkanTexture,
     readback: ReadbackSharedWithConsumer,
+    /// The host's registration of the picture, which says the layout the
+    /// latest batch left it in.
+    registration: TextureRegistration,
 }
 
 impl PictureReadOnAnotherDevice {
-    /// `texture`, an OPAQUE_FD export of `host_device`, imported onto a
-    /// consumer device of the same GPU.
-    fn importing(host_device: &Arc<HostVulkanDevice>, texture: &crate::core::rhi::Texture) -> Self {
+    /// The texture registered as `surface_id`, an OPAQUE_FD export of the
+    /// sandbox's device, imported onto a consumer device of the same GPU.
+    fn importing(sandbox: &GpuContextLimitedAccess, surface_id: &str) -> Self {
+        let host_device = &sandbox.host_inner().device().inner;
+        let registration = sandbox
+            .host_inner()
+            .resolve_texture_registration_by_surface_id(surface_id, None, 0, 0)
+            .expect("the picture is registered");
+        let texture = registration.texture();
         let consumer_device = Arc::new(
             ConsumerVulkanDevice::new_on_the_device_the_runtime_named(
                 host_device.physical_device_uuid(),
@@ -52,8 +61,8 @@ impl PictureReadOnAnotherDevice {
             exported
                 .export_opaque_handle_to_memory()
                 .expect("the picture's OPAQUE_FD"),
-            SIDE,
-            SIDE,
+            texture.width(),
+            texture.height(),
             TextureFormat::Rgba8Unorm,
             exported.vk_image_usage_flags().bits(),
             exported.vma_allocation_size(),
@@ -62,12 +71,16 @@ impl PictureReadOnAnotherDevice {
                 .expect("the picture states its memory type index"),
         )
         .expect("the picture imports onto the consumer");
-        let readback =
-            ReadbackSharedWithConsumer::new(host_device, &consumer_device, READBACK_BYTE_SIZE);
+        let readback = ReadbackSharedWithConsumer::new(
+            host_device,
+            &consumer_device,
+            u64::from(texture.width()) * u64::from(texture.height()) * 4,
+        );
         Self {
             consumer_device,
             imported,
             readback,
+            registration,
         }
     }
 
@@ -78,9 +91,9 @@ impl PictureReadOnAnotherDevice {
             .read_back_on_the_consumer(
                 &self.consumer_device,
                 &self.imported,
-                streamlib_consumer_rhi::VulkanLayout::COLOR_ATTACHMENT_OPTIMAL,
-                SIDE,
-                SIDE,
+                self.registration.current_layout(),
+                self.registration.texture().width(),
+                self.registration.texture().height(),
             )
             .as_chunks::<4>()
             .0
@@ -116,7 +129,7 @@ fn another_device_reading_a_picture_as_its_batch_returns_sees_the_frame_the_batc
             Ok(())
         })
         .expect("the picture registers");
-    let reader = PictureReadOnAnotherDevice::importing(&host_device, &picture);
+    let reader = PictureReadOnAnotherDevice::importing(&sandbox, "held-back-picture");
     let registry = EscalateHandleRegistry::new();
     let kernel_drawing = |frame_number: u8| {
         register_graphics_kernel_or_panic(
@@ -199,6 +212,55 @@ fn another_device_reading_a_picture_as_its_batch_returns_sees_the_frame_the_batc
     );
 }
 
+/// Another device acquiring a drawn picture keeps every pixel of it, at a
+/// size a driver keeps a render target compressed at: an acquire that lets the
+/// driver discard the contents clears the memory both devices share.
+#[test]
+fn a_drawn_picture_keeps_its_pixels_when_another_device_acquires_it() {
+    const WIDTH: u32 = 1280;
+    const HEIGHT: u32 = 720;
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("no GPU — skipping");
+        return;
+    };
+    let descriptor = TextureDescriptor::new(WIDTH, HEIGHT, TextureFormat::Rgba8Unorm).with_usage(
+        TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC,
+    );
+    let picture = sandbox
+        .host_inner()
+        .device()
+        .create_texture_exported_as_an_opaque_handle(&descriptor)
+        .expect("an OPAQUE_FD render target");
+    sandbox
+        .escalate(|full| {
+            full.register_texture("acquired-picture", picture);
+            Ok(())
+        })
+        .expect("the picture registers");
+    let registry = EscalateHandleRegistry::new();
+    let kernel = register_graphics_kernel_or_panic(
+        &sandbox,
+        &registry,
+        register_from_slang("acquired-frame-7", &frame_number_fragment_slang(7)),
+    )
+    .handle_id;
+    let mut run = make_run_req("frame-7", &kernel, "acquired-picture");
+    run.wire_draw.extent_width = WIDTH;
+    run.wire_draw.extent_height = HEIGHT;
+    let response = draw(&sandbox, &registry, run);
+    assert!(matches!(response, EscalateResponse::Ok(_)), "{response:?}");
+
+    let red =
+        PictureReadOnAnotherDevice::importing(&sandbox, "acquired-picture").red_of_every_pixel();
+    let lost = red.iter().filter(|&&red| red != 7).count();
+    assert_eq!(
+        lost,
+        0,
+        "{lost} of {} pixels are no longer frame 7",
+        red.len()
+    );
+}
+
 /// How long a reader on another device waits for a picture's completion
 /// timeline before the test gives up on the value ever being signaled.
 const A_READER_WAITS_FOR_THE_COMPLETION_AT_MOST: Duration = Duration::from_secs(10);
@@ -248,7 +310,7 @@ fn another_device_reading_a_picture_handed_off_at_its_submit_waits_on_its_comple
             }
         })
         .expect("the picture registers");
-    let reader = PictureReadOnAnotherDevice::importing(&host_device, &picture);
+    let reader = PictureReadOnAnotherDevice::importing(&sandbox, "handed-off-picture");
     let produce_done_on_the_reader = produce_done.as_ref().map(|produce_done| {
         ConsumerVulkanTimelineSemaphore::from_imported_opaque_handle(
             &reader.consumer_device,

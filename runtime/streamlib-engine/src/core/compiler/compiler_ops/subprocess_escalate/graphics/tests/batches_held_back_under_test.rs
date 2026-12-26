@@ -27,6 +27,10 @@ pub(super) const SIDE: u32 = 64;
 /// before the test lets the GPU go.
 pub(super) const A_WAIT_RUNS_OUT_WHILE_HELD_BACK_AFTER: Duration = Duration::from_millis(200);
 
+/// Longest a batch the test expects at the queue may take to reach it.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(super) const A_BATCH_REACHES_THE_QUEUE_WITHIN: Duration = Duration::from_secs(30);
+
 /// A `SIDE`² color texture no other process imports, registered under
 /// `surface_id` and held as long as the answer is: a batch drawing it has no
 /// reader of the picture to wait for on any platform.
@@ -154,7 +158,7 @@ impl AHelperReadingATensor {
         node_output_pool: Option<EscalateRequestNodeOutputPool>,
     ) -> Self {
         let registry = EscalateHandleRegistry::new();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         sandbox
             .host_inner()
             .have_tensors_acquired_carry_no_completion_timeline();
