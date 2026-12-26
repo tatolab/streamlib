@@ -86,6 +86,10 @@ impl SimpleDecoder {
         if width == 0 || height == 0 {
             return Ok(()); // can't pre-init without dimensions
         }
+        if self.config.decoded_picture_delivery == DecodedPictureDelivery::ReadBackRgba {
+            // Its session takes the coded extent, which only the SPS states.
+            return Ok(());
+        }
 
         let vk_dec = self.start_a_vk_decoder(width, height)?;
 

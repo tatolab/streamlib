@@ -126,6 +126,7 @@ fn a_stream_that_changes_size_decodes_at_each(
     decoded_picture_delivery: DecodedPictureDelivery,
     (max_width, max_height): (u32, u32),
 ) {
+    let decoded_as = format!("{codec:?} {decoded_picture_delivery:?} in {max_width}x{max_height}");
     let Some(decode_device) = owned_video_decode_device_on_the_first_gpu() else {
         return;
     };
@@ -153,7 +154,7 @@ fn a_stream_that_changes_size_decodes_at_each(
             assert_the_picture_is_the_flat_one_encoded(
                 picture,
                 size,
-                &format!("{codec:?} size {size_index} picture {picture_index}"),
+                &format!("{decoded_as} size {size_index} picture {picture_index}"),
             );
         }
     }

@@ -7,13 +7,17 @@ use tracing::info;
 use vulkanalia::vk;
 
 use super::SimpleDecoder;
+use super::types::DecodedPictureDelivery;
 
 impl SimpleDecoder {
     /// The extent a session and its DPB images are created for: the
     /// configured one, or the active SPS's coded extent on each axis where
-    /// that is larger.
+    /// that is larger. Pictures converted to RGBA get exactly their coded
+    /// extent: the sampler interpolates the chroma of the last row and column
+    /// with their neighbors, which past the coded picture hold no picture.
     pub(super) fn extent_the_active_sps_needs_a_session_for(&self) -> vk::Extent2D {
         extent_a_session_is_created_for(
+            self.config.decoded_picture_delivery,
             (self.config.max_width, self.config.max_height),
             (self.coded_picture_width, self.coded_picture_height),
         )
@@ -54,9 +58,16 @@ impl SimpleDecoder {
 }
 
 pub(super) fn extent_a_session_is_created_for(
+    decoded_picture_delivery: DecodedPictureDelivery,
     (configured_width, configured_height): (u32, u32),
     (coded_width, coded_height): (u32, u32),
 ) -> vk::Extent2D {
+    if decoded_picture_delivery == DecodedPictureDelivery::ReadBackRgba {
+        return vk::Extent2D {
+            width: coded_width,
+            height: coded_height,
+        };
+    }
     vk::Extent2D {
         width: configured_width.max(coded_width),
         height: configured_height.max(coded_height),
