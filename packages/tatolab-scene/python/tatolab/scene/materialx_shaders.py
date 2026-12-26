@@ -15,7 +15,7 @@ import hashlib
 import importlib
 import re
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from collections.abc import Mapping
 from typing import Any
@@ -85,9 +85,9 @@ class GeneratedMaterialShader:
     textures: "dict[str, str]"
     uniforms: PixelUniforms
     key: str = field(default="")
-    #: The `cbuffer` member each input of the document's nodes is held in, by the input's path,
-    #: such as `surface/roughness`.
-    members_by_input: "dict[str, str]" = field(default_factory=dict)
+    #: The `cbuffer` members each input of the document's nodes is held in, by the input's path,
+    #: such as `surface/roughness`: one for each node taking the value of a node graph's input.
+    members_by_input: "dict[str, tuple[str, ...]]" = field(default_factory=dict)
     #: How many surfaces' values the `cbuffer` holds, each in a slot of its own; 0 for one set of
     #: values, as a document's own material's shader holds.
     slots: int = 0
@@ -98,6 +98,8 @@ _LAYOUT = {
     "float": (4, 4),
     "integer": (4, 4),
     "boolean": (4, 4),
+    # A name the shader never reads, such as an image's layer, which the generator writes an int.
+    "string": (4, 4),
     "vector2": (8, 8),
     "vector3": (16, 12),
     "color3": (16, 12),
@@ -133,7 +135,7 @@ def std140_members(declared: "list[tuple[str, str, object]]") -> PixelUniforms:
 def _pack_into(data: bytearray, offset: int, type_name: str, value: object) -> None:
     if type_name == "float":
         struct.pack_into("<f", data, offset, float(value))  # type: ignore[arg-type]
-    elif type_name in ("integer", "boolean"):
+    elif type_name in ("integer", "boolean", "string"):
         struct.pack_into("<i", data, offset, int(value))  # type: ignore[arg-type]
     elif type_name in ("vector2", "vector3", "color3", "vector4", "color4"):
         numbers = [float(number) for number in value]  # type: ignore[union-attr]
@@ -173,7 +175,16 @@ def vertex_data_struct(source: str) -> str:
 
 def generated_material_shader(document: Path, material_name: "str | None" = None) -> GeneratedMaterialShader:
     """The pixel shader MaterialX's Slang generator writes for `material_name` in `document`, or
-    its first material."""
+    its first material, every input of its nodes and the image each of its textures is read from a
+    value, so another draws without another shader."""
+    return with_its_images_values(
+        generated_shader_of(the_document_at(document), str(document), material_name, every_input_a_value=True)
+    )
+
+
+def the_document_at(document: Path) -> Any:
+    """The MaterialX document the file `document` holds, over the standard libraries. Raises
+    `MaterialXShaderNotGenerated` where it does not read."""
     mx: Any = importlib.import_module("MaterialX")
     libraries, _search_path = the_standard_libraries(mx)
     doc = mx.createDocument()
@@ -182,7 +193,7 @@ def generated_material_shader(document: Path, material_name: "str | None" = None
         mx.readFromXmlFile(doc, str(document))
     except Exception as failure:  # MaterialX raises its own kinds, each an Exception
         raise MaterialXShaderNotGenerated(f"{document} does not read: {failure}") from None
-    return generated_shader_of(doc, str(document), material_name)
+    return doc
 
 
 def generated_shader_of(
@@ -191,13 +202,15 @@ def generated_shader_of(
     material_name: "str | None" = None,
     *,
     every_input_a_value: bool = False,
+    dimmed_by_occlusion: bool = False,
     see_through: bool = False,
 ) -> GeneratedMaterialShader:
     """The pixel shader MaterialX's Slang generator writes for `material_name` in the MaterialX
     document `doc`, or its first material, `named_as` naming the document in a refusal. With
     `every_input_a_value`, every input of its nodes is a value of the `cbuffer`, so another
     value draws without another shader; otherwise only the inputs its node definitions' own
-    interfaces name are. With `see_through`, the shader writes how much of what is behind the
+    interfaces name are. With `dimmed_by_occlusion`, the shader dims the sky's light by the share of
+    it the surface sees. With `see_through`, the shader writes how much of what is behind the
     surface it covers into alpha, and drops a fragment it leaves wholly uncovered."""
     # MaterialX's Python bindings carry no type stubs.
     mx: Any = importlib.import_module("MaterialX")
@@ -232,7 +245,7 @@ def generated_shader_of(
     options.targetColorSpaceOverride = "lin_rec709"
     options.fileTextureVerticalFlip = True
     options.hwTransparency = see_through
-    options.hwAmbientOcclusion = every_input_a_value
+    options.hwAmbientOcclusion = dimmed_by_occlusion
     try:
         shader = generator.generate(material.getName(), material, context)
     except Exception as failure:  # MaterialX raises its own kinds, each an Exception
@@ -245,7 +258,7 @@ def generated_shader_of(
 
     textures: "dict[str, str]" = {}
     declared = []
-    members_by_input: "dict[str, str]" = {}
+    members_by_input: "dict[str, tuple[str, ...]]" = {}
     for block in pixel.getUniformBlocks().values():
         if block.getName() == "LightData":
             continue
@@ -254,7 +267,7 @@ def generated_shader_of(
             name, type_name = port.getVariable(), port.getType().getName()
             value = port.getValue().getData() if port.getValue() is not None else None
             if port.getPath():
-                members_by_input[port.getPath()] = name
+                members_by_input[port.getPath()] = (*members_by_input.get(port.getPath(), ()), name)
             if type_name == "filename":
                 textures[name] = str(value) if value is not None else ""
                 continue
@@ -266,6 +279,20 @@ def generated_shader_of(
     return GeneratedMaterialShader(
         rewritten, vertex_data_struct(source), textures, std140_members(declared), key, members_by_input
     )
+
+
+def with_its_images_values(shader: GeneratedMaterialShader) -> GeneratedMaterialShader:
+    """`shader` with the index of the drawing's image each of its own textures is read from held
+    in a value of its `cbuffer`, `{texture}_image`, so another image draws without another
+    shader."""
+    names = [name for name in shader.textures if name not in ENVIRONMENT_TEXTURES]
+    source = shader.pixel_source
+    opened = source.index(f"cbuffer {PIXEL_UNIFORM_BUFFER}")
+    closed = source.index("}", source.index("{", opened))
+    added = "".join(f"    uniform int {name}_image;\n" for name in names)
+    members = [(member.name, member.type_name, member.value) for member in shader.uniforms.members]
+    members += [(f"{name}_image", "integer", 0) for name in names]
+    return replace(shader, pixel_source=source[:closed] + added + source[closed:], uniforms=std140_members(members))
 
 
 #: MaterialX's standard libraries and their search path, loaded the first time a shader is generated.

@@ -13,7 +13,7 @@ textures the engine could not hold is laid out without for that frame.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER
@@ -46,6 +46,7 @@ from .scene_render_frame_program import (
     PerFrameAt,
     ProgramExport,
 )
+from .scene_render_instances import DRAWS_OF_ONE_KERNEL_IN_A_BATCH
 from .scene_render_light_wrap import LightWrap
 from .scene_render_motion import SceneMotion
 from .scene_render_bounce import BouncedLight
@@ -118,6 +119,7 @@ class FrameParts:
     scene_linear: ProgramExport
     video_mask: ProgramExport
     depth: ProgramExport
+    materialx_values: "ValuesAWireChanges" = field(default_factory=lambda: ValuesAWireChanges())
 
     def owners(self) -> "dict[str, str]":
         """The part of the frame each texture the program holds belongs to, by its name."""
@@ -186,16 +188,55 @@ class FrameInputs:
     face_points_imported: "dict[Any, Any]"
 
 
-def with_per_frame_uniforms(passes: "list[FramePass]", eyes: "dict[bytes, PerFrame]") -> "list[FramePass]":
+#: How soon after a pass's values changed they change again for a wire to be what changes them, and
+#: how long they stay taken per frame once they stop, in frames.
+_FRAMES_BETWEEN_WIRED_VALUES = 8
+_FRAMES_A_WIRE_IS_WAITED_FOR = 240
+
+
+class ValuesAWireChanges:
+    """Which MaterialX passes' values change from frame to frame, as one a wire drives does. Values
+    declared with the frame program have it declared again when they change: once for an edit, but
+    never frame after frame."""
+
+    def __init__(self) -> None:
+        self._frame = 0
+        # By the pass, the values it last took and the frame they last changed in.
+        self._last: "dict[Any, tuple[bytes, int]]" = {}
+        # By the pass, the frame its values, changing as a wire changes them, last changed in.
+        self._changing: "dict[Any, int]" = {}
+
+    def begin_a_frame(self) -> None:
+        self._frame += 1
+
+    def changes(self, drawn_by: Any, values: bytes) -> bool:
+        """Whether `values`, which the pass `drawn_by` takes this frame, are of those that change."""
+        last, changed_in = self._last.get(drawn_by, (values, -_FRAMES_A_WIRE_IS_WAITED_FOR))
+        if last != values:
+            if self._frame - changed_in <= _FRAMES_BETWEEN_WIRED_VALUES or drawn_by in self._changing:
+                self._changing[drawn_by] = self._frame
+            changed_in = self._frame
+        self._last[drawn_by] = (values, changed_in)
+        if self._frame - self._changing.get(drawn_by, self._frame) > _FRAMES_A_WIRE_IS_WAITED_FOR:
+            del self._changing[drawn_by]
+        return drawn_by in self._changing
+
+
+def with_per_frame_uniforms(
+    passes: "list[FramePass]", eyes: "dict[bytes, PerFrame]", wired: ValuesAWireChanges
+) -> "list[FramePass]":
     """`passes`, each MaterialX pass's uniform buffer taken per frame where it follows the eye:
     declared once with the eye written into it per frame where it says where the eye lies, one
-    value of `eyes` for every pass seen from one eye, and whole otherwise."""
+    value of `eyes` for every pass seen from one eye, and whole otherwise, as where `wired` finds
+    its other values change from frame to frame too."""
     laid_out = []
-    for each in passes:
+    for place, each in enumerate(passes):
         bindings = dict(each.arguments["bindings"])
         values = bindings.get(PIXEL_UNIFORM_BUFFER)
         if isinstance(values, BytesSeenFromTheEye) and (eye := the_eye_at_each_offset(values)) is not None:
-            bindings[PIXEL_UNIFORM_BUFFER] = PerFrameAt(bytes(values), eyes.setdefault(eye, PerFrame(eye)), values.eye_at)
+            from_the_eye = PerFrameAt(bytes(values), eyes.setdefault(eye, PerFrame(eye)), values.eye_at)
+            changes = wired.changes((place, id(each.kernel)), from_the_eye.declared_once())
+            bindings[PIXEL_UNIFORM_BUFFER] = PerFrame(bytes(values)) if changes else from_the_eye
         elif isinstance(values, bytes):
             bindings[PIXEL_UNIFORM_BUFFER] = PerFrame(bytes(values))
         laid_out.append(FramePass(each.name, each.kernel, {**each.arguments, "bindings": bindings}, each.enabled_by))
@@ -251,8 +292,10 @@ def lay_out_the_frame(
         if BouncedLight.PART in drawn_with
         else ([], False)
     )
-    # The color pass draws in two parts while the MaterialX passes draw every Preview Surface.
-    through_materialx = parts.materialx.preview_surfaces_ready(gpu, frame.textures, view)
+    # The color pass draws in two parts while the MaterialX passes draw every Preview Surface, each
+    # drawing the copies too, and the second in as many turns as one batch still draws its kernel.
+    turns = max(DRAWS_OF_ONE_KERNEL_IN_A_BATCH - 1 - 2 * len(parts.copies.counts), 1)
+    through_materialx = parts.materialx.preview_surfaces_ready(gpu, frame.textures, view, turns)
     color_constants, laid_over_constants = (
         PerFrame(
             push_constants(
@@ -276,15 +319,29 @@ def lay_out_the_frame(
         **reflections.binding(gpu, targets[NEARNESS] if reflection_passes else None, traced),
         **parts.bounced.binding(gpu, targets[NEARNESS] if bounce_passes else None, bounced),
     }
+    copies, scene_draw_arguments, constants = parts.copies, frame.draw_arguments, frame.constants
+
+    def color_laid_over(indices: "tuple[int, int] | None", with_the_copies: bool) -> "list[FramePass]":
+        """The color pass's second part drawing `indices` of the scene, `(first index, index
+        count)` or none of it, and the instanced objects' copies `with_the_copies`."""
+        first_index, index_count = indices or (0, 0)
+        drawn = color_pass(
+            kernels.color, targets, whole, laid_over_constants,
+            {**scene_draw_arguments, "first_index": first_index, "index_count": index_count},
+            {**frame.lit_by, **color_bindings}, True,
+        )
+        scene, *of_the_copies = copies.with_the_copies(drawn) if with_the_copies else [drawn]
+        return [*([scene] if indices else []), *of_the_copies]
+
     eyes: "dict[bytes, PerFrame]" = {}
+    parts.materialx_values.begin_a_frame()
     materialx_under, materialx_over = (
-        with_per_frame_uniforms(each, eyes)
+        with_per_frame_uniforms(each, eyes, parts.materialx_values)
         for each in parts.materialx.passes(
             gpu, frame.textures, frame.draw_arguments, targets, whole, color_constants,
-            {**frame.lit_by, **color_bindings}, view,
+            {**frame.lit_by, **color_bindings}, view, color_laid_over,
         )
     )
-    copies, scene_draw_arguments, constants = parts.copies, frame.draw_arguments, frame.constants
     tone_mapped = tone_map_pass(
         kernels.tone_map,
         parts.render,
@@ -339,16 +396,6 @@ def lay_out_the_frame(
             color_pass(kernels.color, targets, whole, color_constants, scene_draw_arguments, {**frame.lit_by, **color_bindings})
         ),
         *materialx_under,
-        *(
-            copies.with_the_copies(
-                color_pass(
-                    kernels.color, targets, whole, laid_over_constants, scene_draw_arguments,
-                    {**frame.lit_by, **color_bindings}, True,
-                )
-            )
-            if through_materialx
-            else []
-        ),
         *materialx_over,
         *anti_aliasing_passes,
         *wrap_passes,

@@ -21,6 +21,7 @@ import tempfile
 import time
 import weakref
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from numbers import Real
 from typing import Annotated, Any, Callable, Mapping, NamedTuple
@@ -42,6 +43,7 @@ from tatolab.sdk import (
 
 from . import _native
 from .instances import Instances
+from .materialx_inputs import DocumentInput, DocumentsInputs
 from .model import Model
 from .scene_render import SceneRender
 from .scene_state import SceneState
@@ -175,6 +177,9 @@ _POSE_OPERATIONS = {"translate": "xformOp:translate", "rotate": "xformOp:rotateX
 #: how many numbers its value is, as the stage lists them.
 MATERIAL_PROPERTIES = dict(_native.editable_material_inputs())
 
+#: The type of the prims a MaterialX document's inputs are shown on.
+MATERIAL = "Material"
+
 #: The namespace of the attribute each blend shape's weight is read from, and a wire drives, on
 #: the mesh or a prim above it, or on its skeleton's animation: `blendShape:jawOpen`.
 BLEND_SHAPE_WEIGHT_NAMESPACE = _native.BLEND_SHAPE_WEIGHT_NAMESPACE
@@ -206,6 +211,7 @@ def rows_of_the_prims(
     stage: _native.SceneStage,
     driven: "Mapping[_DrivenAttribute, int]" = {},
     unshown: "Callable[[str, str, int, str], None]" = lambda *_: None,
+    document_inputs: "Callable[[str, str | None], Mapping[str, DocumentInput]]" = lambda *_: {},
 ) -> "list[NodeContentsRow]":
     """Each prim of `stage` as a row of the node's contents, parents before their children,
     with its translate, rotate and scale when it has a transform of its own, the inputs of the
@@ -214,6 +220,11 @@ def rows_of_the_prims(
     joint of a skeleton is posed by as `joint:<path>`, 16 numbers row by row multiplying a
     column, and the value of each
     attribute of it in `driven`, each driven by the element of `prim_inputs` it maps to.
+
+    A material prim drawing through a MaterialX document has each of the document's inputs
+    `document_inputs` answers for it as a property, described. The row of a prim drawn with such
+    a material, or with a Preview Surface, names the material under `also_shows`, the path a
+    Scene Render's `material_pictures` names an input of either by.
 
     A row marks each of its properties a wire drives under `wired`, with that element: a
     material input when a wire drives its Preview Surface's `inputs:` attribute. An
@@ -226,6 +237,11 @@ def rows_of_the_prims(
     for (prim, attribute), element in driven.items():
         driven_by_prim.setdefault(prim, []).append((attribute, element))
     prims = stage.prims()
+    inputs_of_the_material = {
+        path: document_inputs(*source)
+        for path, type_name in prims
+        if type_name == MATERIAL and (source := stage.materialx_source_of(path)) is not None
+    }
     material_inputs_of = {path: stage.material_inputs_of(path) for path, _ in prims}
     surface_of = {
         path: stage.bound_surface_of(path)
@@ -269,6 +285,17 @@ def rows_of_the_prims(
                 properties[name] = {"texture": texture}
             else:
                 properties[name] = list(value) if isinstance(value, tuple) else value
+        inputs = inputs_of_the_material.get(path, {})
+        if inputs:
+            given = dict(stage.given_materialx_values_of(path))
+            for name, held in inputs.items():
+                shown = held.count and name in given
+                properties[name] = held.shown(given[name]) if shown else held.value
+            row["described"] = {name: held.description for name, held in inputs.items()}
+        elif material_inputs is not None or inputs_of_the_material:
+            drawn_with = stage.bound_material_of(path)
+            if drawn_with is not None and (material_inputs is not None or inputs_of_the_material.get(drawn_with)):
+                row["also_shows"] = drawn_with
         surface = surface_of.get(path)
         for name, _, texture in material_inputs or ():
             element = driven.get((surface or "", f"inputs:{name}"))
@@ -281,6 +308,13 @@ def rows_of_the_prims(
         for attribute, element in driven_by_prim.get(path, ()):
             if (path, attribute) in texture_feeding:
                 unshown_as_a_texture_feeds_it(path, attribute, element)
+                continue
+            of_the_document = inputs.get(attribute.removeprefix("inputs:")) if attribute.startswith("inputs:") else None
+            if of_the_document is not None:
+                if of_the_document.count:
+                    wired[attribute.removeprefix("inputs:")] = {"input": "prim_inputs", "element": element}
+                else:
+                    unshown(path, attribute, element, "It takes a picture, so the number changes nothing. To fix: name an input that takes a number")
                 continue
             pose_part = stage.pose_part_set_by(path, attribute)
             if pose_part is not None:
@@ -325,6 +359,9 @@ class PrimEdit(NamedTuple):
     pose: "dict[str, tuple[float, float, float]]"
     #: The material inputs it sets, by name in `MATERIAL_PROPERTIES`.
     material: "dict[str, float | tuple[float, float, float]]"
+    #: The inputs of the MaterialX document it draws through it sets, by the name its contents
+    #: show each by.
+    document: "dict[str, tuple[float, ...]]" = {}
 
 
 def _numbers(value: Any, count: int) -> "tuple[float, ...] | None":
@@ -344,17 +381,41 @@ def _numbers(value: Any, count: int) -> "tuple[float, ...] | None":
     return numbers if all(math.isfinite(number) for number in numbers) else None
 
 
-def the_edit_of_a_prim(edit: "dict[str, Any]") -> PrimEdit:
+def _numbers_for(document_input: DocumentInput, value: Any) -> "tuple[float, ...] | None":
+    """`value` as the numbers `document_input` takes, or `None` for a value it does not."""
+    kind = document_input.description["kind"]
+    if kind == "toggle":
+        return (float(value),) if isinstance(value, bool) else None
+    numbers = _numbers(value, document_input.count) if document_input.count else None
+    if numbers is not None and kind == "integer" and not numbers[0].is_integer():
+        return None
+    return numbers
+
+
+def the_edit_of_a_prim(
+    edit: "dict[str, Any]",
+    document_inputs: "Callable[[str], Mapping[str, DocumentInput]]" = lambda _: {},
+) -> PrimEdit:
     """What an edit of a Scene's contents sets, from
-    `{"path": "/World/Chair", "properties": {"translate": [x, y, z], "roughness": 0.4}}`;
-    raises `ValueError` for an edit of any other shape, naming what it takes."""
+    `{"path": "/World/Chair", "properties": {"translate": [x, y, z], "roughness": 0.4}}`, or on a
+    material prim the inputs `document_inputs` answers for its path; raises `ValueError` for an
+    edit of any other shape, naming what it takes."""
     path = edit.get("path")
     properties = edit.get("properties")
     if not isinstance(path, str) or not isinstance(properties, dict) or not properties:
         raise ValueError(_WHAT_AN_EDIT_TAKES)
     pose: "dict[str, tuple[float, float, float]]" = {}
     material: "dict[str, float | tuple[float, float, float]]" = {}
+    document: "dict[str, tuple[float, ...]]" = {}
+    # A pose or a Preview Surface input is named without the node a document's input names.
+    of_the_document = document_inputs(path) if any(":" in name for name in properties) else {}
     for name, value in properties.items():
+        if name in of_the_document:
+            given = _numbers_for(of_the_document[name], value)
+            if given is None:
+                raise ValueError(_what_the_input_takes(name, value, of_the_document[name]))
+            document[name] = given
+            continue
         count = 3 if name in POSE_PROPERTIES else MATERIAL_PROPERTIES.get(name)
         numbers = _numbers(value, count) if count is not None else None
         if numbers is None:
@@ -372,18 +433,30 @@ def the_edit_of_a_prim(edit: "dict[str, Any]") -> PrimEdit:
             material[name] = (r, g, b)
         else:
             material[name] = numbers[0]
-    return PrimEdit(path, pose, material)
+    return PrimEdit(path, pose, material, document)
+
+
+def _what_the_input_takes(name: str, value: Any, document_input: DocumentInput) -> str:
+    kind = document_input.description["kind"]
+    if kind == "image":
+        return f"Scene cannot set {name}: it takes a picture, which the MaterialX document names"
+    takes = {"number": "a number", "integer": "a whole number", "toggle": "true or false"}.get(
+        kind, f"a list of {document_input.count} numbers"
+    )
+    return f"Scene cannot set {name} to {value!r}. To fix: send {takes}"
 
 
 def line_of_the_prim(row: NodeContentsRow, bound: bool) -> str:
     """A prim's row as `<path> <type>`, with ` <name>=<value>` for each part of its pose that
     does something, such as ` translate=(x, y, z)`, and each attribute a wire drives; the
-    material inputs of a prim `bound` to a Preview Surface are left to its row, and an unbound
-    prim's property named as one is an attribute a wire drives."""
+    material inputs of a prim `bound` to a Preview Surface, and those of a material's MaterialX
+    document, are left to its row, and an unbound prim's property named as one is an attribute a
+    wire drives."""
     line = f"{row['path']} {row['kind'] or 'typeless'}"
     properties = row.get("properties", {})
+    described = row.get("described", {})
     for name, value in properties.items():
-        if (bound and name in MATERIAL_PROPERTIES) or _POSE_IDENTITY.get(name) == value:
+        if name in described or (bound and name in MATERIAL_PROPERTIES) or _POSE_IDENTITY.get(name) == value:
             continue
         shown = (
             "(" + ", ".join(f"{component:g}" for component in value) + ")"
@@ -406,7 +479,9 @@ def line_of_the_prim(row: NodeContentsRow, bound: bool) -> str:
         "it is bound to. An edit through the runtime's `edit_node_contents` moves, turns or "
         "scales a prim, or sets its material's diffuseColor, roughness, metallic, opacity or "
         "emissiveColor, and writes it into `overrides`. Setting a material input changes every "
-        "prim bound to that material, and an input a texture feeds is refused.\n\n"
+        "prim bound to that material, and an input a texture feeds is refused. A material that "
+        "draws through a MaterialX document shows every input of the document's nodes on its own "
+        "prim, such as `parquet_surface:specular_roughness`, each edited there the same way.\n\n"
         "Wire a number into an element of `prim_inputs`, naming a prim and one of its "
         "attributes, and the number drives that attribute live, without saving it in "
         "`overrides`. Take the element out and the prim keeps its own value. Wire a "
@@ -491,6 +566,8 @@ def Scene(
     unshown_wires: "set[_DrivenAttribute]" = set()
     # The element driving each attribute, as the rows last handed on mark it.
     marked: "dict[_DrivenAttribute, int]" = {}
+    # The inputs of the MaterialX documents the stage's materials draw through.
+    documents = DocumentsInputs(log.warning)
     # The context of the last look, which an edit finding the stage behind the inputs opens
     # them through.
     context_of_the_last_look: "RuntimeContextLimitedAccess | None" = None
@@ -527,7 +604,6 @@ def Scene(
 
     def edit_the_contents(edit: "dict[str, Any]") -> "dict[str, Any]":
         nonlocal opened, opened_from, edited_since_the_prims_were_handed_on, on_their_way_until
-        prim_edit = the_edit_of_a_prim(edit)
         chosen = scene.get()
         if chosen is None or context_of_the_last_look is None:
             raise ValueError("Scene has no scene open, so it edits no prim")
@@ -541,7 +617,7 @@ def Scene(
             # It follows the inputs, so an edit refused below leaves the stage what they say.
             opened, opened_from = editing, wanted
             overrides_on_their_way.clear()
-        apply_the_edit(editing.stage, prim_edit)
+        apply_the_edit(editing.stage, the_edit_of_a_prim(edit, partial(document_inputs_on, editing.stage)))
         overrides_after_the_edit = editing.stage.overrides_usda()
         # The stage already holds the edit, so the value set it comes back as opens nothing
         # again, nor does any text the input passes through on its way there.
@@ -553,6 +629,12 @@ def Scene(
         edited_since_the_prims_were_handed_on = True
         return {"overrides": overrides_after_the_edit}
 
+    def document_inputs_on(stage: _native.SceneStage, path: str) -> "Mapping[str, DocumentInput]":
+        """The inputs an edit of the prim at `path` sets of the MaterialX document it draws
+        through, read by now or waited for."""
+        source = stage.materialx_source_of(path)
+        return {} if source is None else documents.of(*source, wait=True)
+
     def apply_the_edit(stage: _native.SceneStage, prim_edit: PrimEdit) -> None:
         """Make every part of `prim_edit` on `stage`, or none: a part the stage refuses puts
         the override layer back as it was before raising."""
@@ -562,6 +644,8 @@ def Scene(
                 stage.set_pose(prim_edit.path, **prim_edit.pose)
             for name, value in prim_edit.material.items():
                 stage.set_material_input(prim_edit.path, name, value)
+            for name, numbers in prim_edit.document.items():
+                stage.give_a_materialx_value(prim_edit.path, name, numbers)
         except ValueError:
             stage.replace_overrides(before)
             raise
@@ -674,7 +758,7 @@ def Scene(
         def rows_of(stage: _native.SceneStage) -> "list[NodeContentsRow]":
             nonlocal marked
             marked = marks()
-            return rows_of_the_prims(stage, marked, warn_of_an_unshown_wire)
+            return rows_of_the_prims(stage, marked, warn_of_an_unshown_wire, documents.of)
         if chosen is None:
             if opened is not None:
                 ctx.report_contents(None)
@@ -702,6 +786,7 @@ def Scene(
                 drive_the_wired_attributes(opened.stage, wired)
                 or edited_since_the_prims_were_handed_on
                 or marks() != marked
+                or documents.some_became_ready()
             ):
                 hand_on_the_prims(ctx, opened.stage, rows_of(opened.stage))
                 edited_since_the_prims_were_handed_on = False

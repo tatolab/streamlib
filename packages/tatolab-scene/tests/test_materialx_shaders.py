@@ -81,7 +81,7 @@ def test_the_values_are_laid_out_as_std140_lays_out_the_cbuffer(tmp_path: Path):
         ("u_viewPosition", 80),
     ]
     packed = uniforms.packed({"u_viewPosition": (1.0, 2.0, 3.0), "u_envRadianceMips": 9})
-    assert len(packed) == uniforms.size == 144
+    assert len(packed) == uniforms.size == 560
     assert struct.unpack_from("<3f", packed, 80) == (1.0, 2.0, 3.0)
     assert struct.unpack_from("<i", packed, 68) == (9,)
     assert struct.unpack_from("<f", packed, 64) == (1.0,), "a value the document gives is packed as given"

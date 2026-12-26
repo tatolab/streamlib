@@ -56,7 +56,7 @@ class StandInGpu:
 class StandInTextures:
     def __init__(self, document: Path, radiance: "tuple[float, float, float] | None" = (1.0, 1.0, 1.0)) -> None:
         self.materialx_materials = [
-            (3, "/World/Looks/Parquet", str(document), "parquet", [("./parquet_diff.jpg", 2), ("./parquet_nor_gl.jpg", 5)], [(0, 6), (12, 6)])
+            (3, "/World/Looks/Parquet", str(document), "parquet", [("./parquet_diff.jpg", 2), ("./parquet_nor_gl.jpg", 5)], [(0, 6), (12, 6)], [])
         ]
         self.environment_radiance = radiance
 
@@ -85,7 +85,7 @@ VIEW = ((), (1.0, 2.0, 3.0), (0.0, 0.0, -1.0), 0.1, 100.0, False)
 
 def drawn_by(materials: MaterialXMaterials, *arguments: Any) -> "list[Any]":
     """Every pass `materials` draws a frame with, before and after the color pass's second part."""
-    under, over = materials.passes(*arguments)
+    under, over = materials.passes(*arguments, lambda indices, with_the_copies: [])
     return under + over
 
 
@@ -122,7 +122,7 @@ def test_a_material_is_drawn_through_its_materialx_kernel_once_ready_over_the_co
     request = gpu.requests[0]
     assert request.arguments["depth_test"] == "less_or_equal" and request.arguments["depth_write"] is False
     assert set(request.arguments["samplers"]) == {"images", "environment_specular", "dome_suns_specular", "shadow_atlas"}, "only what its stages read"
-    assert "#define parquet_color_file images[2]" in request.arguments["fragment_source"]
+    assert "#define parquet_color_file images[parquet_color_file_image]" in request.arguments["fragment_source"]
     assert drawn_by(materials, gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW) == [], (
         "nothing is drawn through it while its kernel builds"
     )

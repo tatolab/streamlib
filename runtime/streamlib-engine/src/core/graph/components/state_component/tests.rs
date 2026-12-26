@@ -452,6 +452,8 @@ fn the_contents_render_as_the_node_last_reported_them_and_go_once_it_takes_them_
             .cloned()
             .unwrap(),
         wired: Default::default(),
+        described: Default::default(),
+        also_shows: None,
     };
     state.note_the_contents_of_the_node(Some(vec![chair].into()));
     assert_eq!(

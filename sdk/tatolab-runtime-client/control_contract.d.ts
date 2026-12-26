@@ -1521,6 +1521,16 @@ export interface NodeContentsRowOnTheWire {
    * node's input that drives it; empty where a wire drives none.
    */
   wired?: { [key: string]: WiredPropertyOnTheWire };
+  /**
+   * What a client shows each of its properties as, by name; empty where the node describes
+   * none, and a property it leaves out is shown by its value alone.
+   */
+  described?: { [key: string]: PropertyDescriptionOnTheWire };
+  /**
+   * The path of another row whose properties a client shows with this one's, such as the
+   * material an object of a scene is drawn with.
+   */
+  also_shows?: string | null;
 }
 
 /**
@@ -1537,6 +1547,41 @@ export interface WiredPropertyOnTheWire {
    */
   element: number;
 }
+
+/**
+ * What a client shows a property of a node's contents row as.
+ */
+export interface PropertyDescriptionOnTheWire {
+  /**
+   * What a person reads it as, such as `Specular Roughness`.
+   */
+  label: string;
+  /**
+   * What kind of value it takes.
+   */
+  kind: PropertyKindOnTheWire;
+  /**
+   * What it is shown among, such as `Specular`; absent where it belongs to no group.
+   */
+  group?: string | null;
+  /**
+   * The value it has until one is set, in the shape its value takes.
+   */
+  default?: unknown;
+  /**
+   * The least a control for it goes to, for each of its numbers.
+   */
+  minimum?: number | null;
+  /**
+   * The most a control for it goes to, for each of its numbers.
+   */
+  maximum?: number | null;
+}
+
+/**
+ * What kind of value a property of a node's contents row takes.
+ */
+export type PropertyKindOnTheWire = "number" | "integer" | "toggle" | "color" | "vector" | "image";
 
 /**
  * One piece of work a node does in the background, as the node last reported it.
@@ -7130,6 +7175,8 @@ export interface ControlContractComponents {
   GraphVariableOnTheWire: GraphVariableOnTheWire;
   NodeContentsRowOnTheWire: NodeContentsRowOnTheWire;
   WiredPropertyOnTheWire: WiredPropertyOnTheWire;
+  PropertyDescriptionOnTheWire: PropertyDescriptionOnTheWire;
+  PropertyKindOnTheWire: PropertyKindOnTheWire;
   NodeBackgroundWorkOnTheWire: NodeBackgroundWorkOnTheWire;
   NodeBackgroundWorkStateOnTheWire: NodeBackgroundWorkStateOnTheWire;
   GraphFragmentOnTheWire: GraphFragmentOnTheWire;
@@ -8367,7 +8414,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 9;
+export declare const CONTROL_CONTRACT_REVISION: 10;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];
