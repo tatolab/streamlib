@@ -384,6 +384,15 @@ jobs:
       - name: Stage the Slang compiler
         run: bash scripts/stage_slang_compiler_libraries.sh
 
+      # tatolab-rive's build runs glslangValidator, spirv-opt and make. The
+      # image has the last under MinGW's own name.
+      - name: The programs tatolab-rive's build runs
+        run: |
+          programs="$(cygpath -u "$RUNNER_TEMP")/programs-rive-runtime-needs"
+          bash packages/tatolab-rive/install_the_glslang_and_spirv_tools_rive_runtime_needs.sh "$programs"
+          cp "$(command -v mingw32-make)" "$programs/bin/make.exe"
+          cygpath -w "$programs/bin" >> "$GITHUB_PATH"
+
       - name: Build every module's x86_64-pc-windows-msvc wheel
         env:
           # libopus's build is CMake's, which would otherwise look for a Visual

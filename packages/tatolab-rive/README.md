@@ -4,7 +4,7 @@ A Rive animation as a video source, built the way a third party builds one: a
 standalone maturin wheel that depends on `tatolab-sdk`, `pyo3`,
 `tatolab-module-sdk` and the consumer RHI, and on no engine crate.
 
-It runs on Linux and on macOS, where its Vulkan draws through MoltenVK.
+It runs on Linux, on Windows and on macOS, where its Vulkan draws through MoltenVK.
 
 ## Build it
 
@@ -14,7 +14,10 @@ rive-runtime's own `build/build_rive.sh`, together with the C++ bridge in
 `glslangValidator` and `spirv-opt` on `PATH`. On Linux it also needs `nm`,
 `objcopy` and libuuid's headers (`uuid-dev`) for premake. On macOS it also
 needs Xcode's Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`),
-as rive-runtime's build compiles its Metal shaders on a Mac. Set
+as rive-runtime's build compiles its Metal shaders on a Mac. On Windows it also
+needs Git for Windows, whose `bash` runs that script, `llvm-ar`, `llvm-nm` and
+`llvm-objcopy` beside LLVM's `clang`, and Visual Studio's C++ tools with a
+Windows SDK, whose `fxc` compiles rive-runtime's Direct3D shaders. Set
 `TATOLAB_RIVE_RUNTIME_DIRECTORY` to build against a checkout of your own.
 
 ## Run it

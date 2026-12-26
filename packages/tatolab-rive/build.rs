@@ -11,9 +11,11 @@
 //! otherwise the pinned revision is fetched into `OUT_DIR`. The build needs
 //! `git`, `ninja`, `clang`, `make`, `python3`, `glslangValidator`,
 //! `spirv-opt` on `PATH`; on Linux also `nm`, `objcopy` and libuuid's
-//! headers for rive-runtime's premake, and on macOS Xcode's Metal Toolchain
+//! headers for rive-runtime's premake, on macOS Xcode's Metal Toolchain
 //! (`xcodebuild -downloadComponent MetalToolchain`), with which rive-runtime's
-//! build compiles its Metal shaders on a Mac.
+//! build compiles its Metal shaders on a Mac, and on Windows Git for Windows'
+//! `bash`, LLVM's `llvm-ar`, `llvm-nm` and `llvm-objcopy` beside its `clang`,
+//! and a Windows SDK, whose `fxc` compiles rive-runtime's Direct3D shaders.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -23,20 +25,24 @@ const RIVE_RUNTIME_REVISION: &str = "788f82c2a11d16fa7a4af865ff383a87e976c4ab";
 const RIVE_RUNTIME_DIRECTORY_ENVIRONMENT_VARIABLE: &str = "TATOLAB_RIVE_RUNTIME_DIRECTORY";
 
 /// `build_rive.sh` arguments: a release build of the runtime with text and
-/// layout, the Vulkan renderer only, position-independent for a cdylib and
-/// without LTO so the system linker reads the objects.
-const RIVE_BUILD_ARGUMENTS: [&str; 8] = [
+/// layout, the Vulkan renderer only, and without LTO so the system linker
+/// reads the objects.
+const RIVE_BUILD_ARGUMENTS: [&str; 7] = [
     "ninja",
     "release",
     "--with_vulkan",
     "--no_gl",
     "--with_rive_text",
     "--with_rive_layout",
-    "--with-pic",
     "--no-lto",
 ];
 
-const RIVE_RENDERER_STATIC_LIBRARY: &str = "librive_pls_renderer.a";
+/// The argument that makes the objects position-independent for a cdylib,
+/// which every Windows object is and clang refuses to be told.
+const RIVE_POSITION_INDEPENDENT_BUILD_ARGUMENT: &str = "--with-pic";
+
+const RIVE_RENDERER_LIBRARY_NAME: &str = "rive_pls_renderer";
+const BRIDGE_LIBRARY_NAME: &str = "tatolab_rive_external_renderer_bridge";
 const RIVE_RENDERER_VMA_SYMBOL_PREFIX: &str = "tatolab_rive_";
 
 /// The system frameworks rive-runtime's libraries call into on macOS: its
@@ -55,6 +61,7 @@ fn main() {
     let target_platform = match target_os.as_str() {
         "linux" => TargetPlatform::Linux,
         "macos" => TargetPlatform::MacOs,
+        "windows" => TargetPlatform::Windows,
         _ => return,
     };
     println!("cargo:rerun-if-env-changed={RIVE_RUNTIME_DIRECTORY_ENVIRONMENT_VARIABLE}");
@@ -84,8 +91,14 @@ fn main() {
     }
 
     let relative_build_output = "out/release";
-    let status = Command::new(rive_runtime_directory.join("build/build_rive.sh"))
-        .args(RIVE_BUILD_ARGUMENTS)
+    let mut build_rive = target_platform.command_that_runs_a_script_of_rive_runtime(
+        &rive_runtime_directory.join("build/build_rive.sh"),
+    );
+    build_rive.args(RIVE_BUILD_ARGUMENTS);
+    if !matches!(target_platform, TargetPlatform::Windows) {
+        build_rive.arg(RIVE_POSITION_INDEPENDENT_BUILD_ARGUMENT);
+    }
+    let status = git_accepting_long_windows_paths(&mut build_rive)
         .current_dir(&bridge_workspace)
         .env(
             RIVE_RUNTIME_DIRECTORY_ENVIRONMENT_VARIABLE,
@@ -97,10 +110,12 @@ fn main() {
     assert!(status.success(), "rive-runtime's build failed: {status}");
 
     let build_output = bridge_workspace.join(relative_build_output);
-    // The consumer RHI links VMA only on Linux, so only there can the two meet.
-    if let TargetPlatform::Linux = target_platform {
+    // The consumer RHI links no VMA on macOS, so there the two never meet.
+    if !matches!(target_platform, TargetPlatform::MacOs) {
         give_the_rive_renderer_its_own_vma_symbols(
-            &build_output.join(RIVE_RENDERER_STATIC_LIBRARY),
+            &build_output
+                .join(target_platform.static_library_file_name(RIVE_RENDERER_LIBRARY_NAME)),
+            target_platform,
         );
     }
     link_every_static_library_in(&build_output, target_platform);
@@ -112,6 +127,96 @@ fn main() {
 enum TargetPlatform {
     Linux,
     MacOs,
+    Windows,
+}
+
+impl TargetPlatform {
+    fn static_library_file_name(self, library_name: &str) -> String {
+        match self {
+            TargetPlatform::Linux | TargetPlatform::MacOs => format!("lib{library_name}.a"),
+            TargetPlatform::Windows => format!("{library_name}.lib"),
+        }
+    }
+
+    fn is_a_static_library(self, path: &Path) -> bool {
+        let file_name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        match self {
+            TargetPlatform::Linux | TargetPlatform::MacOs => {
+                file_name.starts_with("lib") && file_name.ends_with(".a")
+            }
+            TargetPlatform::Windows => file_name.ends_with(".lib"),
+        }
+    }
+
+    fn symbol_lister_and_symbol_renamer(self) -> (&'static str, &'static str) {
+        match self {
+            TargetPlatform::Linux | TargetPlatform::MacOs => ("nm", "objcopy"),
+            TargetPlatform::Windows => ("llvm-nm", "llvm-objcopy"),
+        }
+    }
+
+    fn command_that_runs_a_script_of_rive_runtime(self, script: &Path) -> Command {
+        match self {
+            TargetPlatform::Linux | TargetPlatform::MacOs => Command::new(script),
+            TargetPlatform::Windows => {
+                let mut bash = Command::new(the_bash_git_for_windows_installs());
+                // The script takes its own directory's name with `dirname`,
+                // which reads no backslash.
+                bash.arg(script.to_string_lossy().replace('\\', "/"));
+                bash.env("PATH", path_with_the_windows_sdks_shader_compiler());
+                bash
+            }
+        }
+    }
+}
+
+/// Git for Windows' own `bash`: a plain `bash` names the Linux subsystem's.
+fn the_bash_git_for_windows_installs() -> PathBuf {
+    let exec_path = Command::new("git")
+        .arg("--exec-path")
+        .output()
+        .expect("git runs");
+    let exec_path = String::from_utf8_lossy(&exec_path.stdout).trim().to_owned();
+    Path::new(&exec_path)
+        .ancestors()
+        .map(|directory| directory.join("bin").join("bash.exe"))
+        .find(|bash| bash.is_file())
+        .unwrap_or_else(|| {
+            panic!(
+                "no bin\\bash.exe above {exec_path}: rive-runtime's build needs the bash Git for \
+                 Windows installs"
+            )
+        })
+}
+
+/// This build's `PATH` with the newest Windows SDK's `fxc.exe` on it, which
+/// only a Visual Studio prompt puts there.
+fn path_with_the_windows_sdks_shader_compiler() -> std::ffi::OsString {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let windows_sdk_programs = PathBuf::from(
+        std::env::var_os("ProgramFiles(x86)").unwrap_or_else(|| r"C:\Program Files (x86)".into()),
+    )
+    .join(r"Windows Kits\10\bin");
+    let newest_shader_compiler_directory = std::fs::read_dir(&windows_sdk_programs)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok().map(|entry| entry.path().join("x64")))
+        .filter(|directory| directory.join("fxc.exe").is_file())
+        .max();
+    let directories = std::env::split_paths(&path).chain(newest_shader_compiler_directory);
+    std::env::join_paths(directories).expect("each directory of PATH joins it again")
+}
+
+/// Let every `git` that `command` runs write paths longer than Windows' 260
+/// characters, which the projects rive-runtime fetches have under `OUT_DIR`.
+fn git_accepting_long_windows_paths(command: &mut Command) -> &mut Command {
+    command
+        .env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", "core.longpaths")
+        .env("GIT_CONFIG_VALUE_0", "true")
 }
 
 /// Rename every VMA symbol in the Rive renderer's archive, definitions and
@@ -119,20 +224,24 @@ enum TargetPlatform {
 /// which rive-runtime's allocator setup relies on) never resolves to the
 /// consumer RHI's VMA (built with it off) in this one shared library.
 /// Idempotent: a symbol already carrying the prefix is left alone.
-fn give_the_rive_renderer_its_own_vma_symbols(renderer_static_library: &Path) {
-    let symbol_listing = Command::new("nm")
+fn give_the_rive_renderer_its_own_vma_symbols(
+    renderer_static_library: &Path,
+    target_platform: TargetPlatform,
+) {
+    let (symbol_lister, symbol_renamer) = target_platform.symbol_lister_and_symbol_renamer();
+    let symbol_listing = Command::new(symbol_lister)
         .args(["--format=posix", "--no-sort"])
         .arg(renderer_static_library)
         .output()
-        .expect("nm runs");
+        .unwrap_or_else(|failure| panic!("{symbol_lister} runs: {failure}"));
     assert!(
         symbol_listing.status.success(),
-        "nm failed on {}: {}",
+        "{symbol_lister} failed on {}: {}",
         renderer_static_library.display(),
         String::from_utf8_lossy(&symbol_listing.stderr)
     );
     let mut vma_symbols: Vec<&str> = std::str::from_utf8(&symbol_listing.stdout)
-        .expect("nm lists symbols as UTF-8")
+        .expect("the symbols are listed as UTF-8")
         .lines()
         .filter(|line| !line.ends_with(':'))
         .filter_map(|line| line.split_whitespace().next())
@@ -153,14 +262,14 @@ fn give_the_rive_renderer_its_own_vma_symbols(renderer_static_library: &Path) {
     let symbol_renames_file = renderer_static_library.with_extension("vma-symbol-renames");
     std::fs::write(&symbol_renames_file, symbol_renames)
         .expect("the VMA symbol renames are written");
-    let status = Command::new("objcopy")
+    let status = Command::new(symbol_renamer)
         .arg(format!("--redefine-syms={}", symbol_renames_file.display()))
         .arg(renderer_static_library)
         .status()
-        .expect("objcopy runs");
+        .unwrap_or_else(|failure| panic!("{symbol_renamer} runs: {failure}"));
     assert!(
         status.success(),
-        "objcopy could not rename the VMA symbols of {}: {status}",
+        "{symbol_renamer} could not rename the VMA symbols of {}: {status}",
         renderer_static_library.display()
     );
 }
@@ -195,7 +304,7 @@ fn fetch_the_pinned_rive_runtime_revision(checkout: &Path) -> PathBuf {
         ],
         vec!["checkout", "--quiet", "FETCH_HEAD"],
     ] {
-        let status = Command::new("git")
+        let status = git_accepting_long_windows_paths(&mut Command::new("git"))
             .args(&git_arguments)
             .current_dir(checkout)
             .status()
@@ -212,26 +321,22 @@ fn fetch_the_pinned_rive_runtime_revision(checkout: &Path) -> PathBuf {
     checkout.to_path_buf()
 }
 
-/// Link every `lib*.a` the build wrote, in an order that does not matter (as
-/// one group on Linux; macOS's linker resolves across archives on its own),
-/// then the C++ standard library they need.
+/// Link every static library the build wrote, in an order that does not matter
+/// (as one group on Linux; the linkers of macOS and Windows resolve across
+/// archives on their own), then the C++ standard library they need, which on
+/// Windows the objects name themselves.
 fn link_every_static_library_in(build_output: &Path, target_platform: TargetPlatform) {
     let mut static_libraries: Vec<PathBuf> = std::fs::read_dir(build_output)
         .unwrap_or_else(|read_failure| panic!("reading {}: {read_failure}", build_output.display()))
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| {
-            path.extension().is_some_and(|extension| extension == "a")
-                && path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.starts_with("lib"))
-        })
+        .filter(|path| target_platform.is_a_static_library(path))
         .collect();
     static_libraries.sort();
+    let bridge_library = target_platform.static_library_file_name(BRIDGE_LIBRARY_NAME);
     assert!(
         static_libraries
             .iter()
-            .any(|path| path.ends_with("libtatolab_rive_external_renderer_bridge.a")),
+            .any(|path| path.ends_with(&bridge_library)),
         "rive-runtime's build wrote no bridge library into {}",
         build_output.display()
     );
@@ -252,5 +357,6 @@ fn link_every_static_library_in(build_output: &Path, target_platform: TargetPlat
                 println!("cargo:rustc-link-lib=framework={framework}");
             }
         }
+        TargetPlatform::Windows => {}
     }
 }

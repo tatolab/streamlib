@@ -7,9 +7,9 @@
 //! build opens draws every frame on a thread here with rive-runtime straight into
 //! the node's output texture and publishes it, with no Python attached.
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 compile_error!(
-    "tatolab-rive draws on the consumer RHI's external-renderer device, on Linux and macOS"
+    "tatolab-rive draws on the consumer RHI's external-renderer device, on Linux, macOS and Windows"
 );
 
 pub mod rive_image_frame;
