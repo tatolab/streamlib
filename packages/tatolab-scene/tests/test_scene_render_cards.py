@@ -245,7 +245,7 @@ def test_the_color_pass_blends_a_shadow_over_what_it_falls_on_and_the_others_do_
 
 
 def test_the_scene_render_declares_cards_as_a_pin_group_of_video_mask_and_depth_and_the_prim():
-    (cards,) = SceneRender.pin_groups
+    cards, _material_pictures = SceneRender.pin_groups
 
     assert cards.name == "cards"
     declared: "dict[str, Any]" = {member.port: member for member in cards.members}

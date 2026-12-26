@@ -56,7 +56,7 @@ from tatolab.sdk.color_config import DEFAULT_DISPLAY, DEFAULT_VIEW
 
 from . import _native
 from .scene_render_area_lights import AreaLightTable
-from .scene_render_images import IMAGE_SAMPLERS, ImageKernels, textures_drawn_without
+from .scene_render_images import IMAGE_SAMPLERS, IMAGES_BINDING, ImageKernels, textures_drawn_without
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING, DomeSuns
 from .scene_render_environment import SPECULAR_BINDING, TRILINEAR, EnvironmentKernels, EnvironmentLight
 from .scene_render_face_points import FacePoints
@@ -116,6 +116,7 @@ from .scene_render_motion import (
 from .scene_render_occlusion import AmbientOcclusion, occlusion_radius
 from .scene_render_reflections import SceneReflections
 from .scene_render_bounce import BOUNCED_LIGHT_DESCRIPTION, BouncedLight
+from .scene_render_material_pictures import MaterialPicture, MaterialPictures
 from .scene_render_materialx import MaterialXMaterials
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_FORMAT, SHADOW_ATLAS_SAMPLER, Shadows
 from .scene_render_time_samples import CameraTimeSamplesPlayed
@@ -325,6 +326,7 @@ def SceneRender(
         | None
     ] = Input(None),
     cards: PinGroup[CameraCardImages],
+    material_pictures: PinGroup[MaterialPicture],
     face_points: InputPin[
         Annotated[
             Tensor,
@@ -534,6 +536,7 @@ def SceneRender(
     # What every draw of the drawing takes: its bindings, and its vertex and index buffers.
     drawn_from: "dict[str, Any]" = {}
     card_images = CardImages()
+    pictures = MaterialPictures()
     instanced_copies = CopiesDrawn()
     # The stage camera's frame, declared once as a frame program and run each frame from what
     # that frame changes, which exports its pictures through the rings.
@@ -780,22 +783,25 @@ def SceneRender(
             reported = contents
 
     def take_up_the_cards(ctx: RuntimeContextLimitedAccess) -> None:
-        """Copy in the cards' newest images and take up the newest face points, and bind them
-        for this frame's draws."""
+        """Copy in the cards' newest images, the materials' newest pictures and the newest face
+        points, and bind them for this frame's draws."""
         nonlocal drawn_this_frame, card_slots
         gpu = ctx.gpu_limited_access
         elements = list(cards.get())
         card_paths = list(drawing_textures.card_paths)
-        for warning in [*card_images.land(gpu, elements), *cards_not_drawn(card_paths, elements)]:
+        landed = [*card_images.land(gpu, elements), *pictures.land(gpu, list(material_pictures.get()))]
+        for warning in [*landed, *cards_not_drawn(card_paths, elements)]:
             if warning not in warned_cards:
                 warned_cards.add(warning)
                 log.warning(warning)
         card_slots = card_slots_of(card_paths, elements, card_images.has_video)
         held_face_points.take_up(face_points.read())
+        images, materialx.pictures = pictures.bound_after(drawn_from["bindings"][IMAGES_BINDING])
         drawn_this_frame = {
             **drawn_from,
             "bindings": {
                 **drawn_from["bindings"],
+                IMAGES_BINDING: images,
                 **card_images.bindings(gpu),
                 "face_points": held_face_points.binding(gpu),
             },
@@ -809,10 +815,12 @@ def SceneRender(
             except BaseException as failure:
                 # A frame dropped for want of room is no `Exception`: its cards' frames are sound.
                 card_images.undo_this_landing(name_again=not isinstance(failure, Exception))
+                pictures.undo_this_landing(name_again=not isinstance(failure, Exception))
                 raise
             if not published:
                 # A frame that drew nothing ran none of the copies its landing planned.
                 card_images.undo_this_landing()
+                pictures.undo_this_landing()
                 return
             frames_recorded.published(
                 began, played_camera.time_code, record_each_frame.get(), held_face_points.count
@@ -901,7 +909,7 @@ def SceneRender(
             frame_before = scene_motion.bindings(*uploaded.records_before(gpu))
         frame_inputs = FrameInputs(
             extent, view, drawing_textures, draw_arguments, frame_before, constants, card_slots, held_face_points.count, lit_by,
-            card_images.landing(), exposure.get(), light_wrap.get(), shown_on_display.get(), shown_through_view.get(), occlusion_radius(opened.framed),
+            card_images.landing().beside(pictures.landing()), exposure.get(), light_wrap.get(), shown_on_display.get(), shown_through_view.get(), occlusion_radius(opened.framed),
             reflections.get() or bounced_light.get(), held_face_points.frames_imported(),
         )
         passes_began = time.perf_counter()
@@ -946,6 +954,7 @@ def SceneRender(
                 ctx.report_ready()
         passes_drawn = passes_drawn_of_a_frame(ran, opened_at, frame_program.epoch, frame_program.value_bytes)
         card_images.landed(frame_program.surface_id_read_by)
+        pictures.landed(frame_program.surface_id_read_by)
         frame_parts.drawn(drawn_with, extent)
         uploaded.drawn()
         report_the_passes(ctx, passes_drawn)

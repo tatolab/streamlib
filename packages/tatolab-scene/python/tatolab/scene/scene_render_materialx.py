@@ -16,6 +16,7 @@ records, in the same shadows.
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
@@ -28,10 +29,12 @@ from .materialx_shaders import (
     ENVIRONMENT_TEXTURES,
     PIXEL_UNIFORM_BUFFER,
     GeneratedMaterialShader,
+    MaterialXShaderNotGenerated,
     SceneRenderBindings,
     generated_material_shader,
     scene_render_fragment,
 )
+from .materialx_inputs import members_given
 from .preview_surface_materialx import where_the_eye_lies
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
 from .scene_render_environment import IRRADIANCE_BINDING, SPECULAR_BINDING, SPECULAR_LEVELS, TRILINEAR
@@ -46,7 +49,7 @@ from .scene_render_shaders import (
     SCENE_RENDER_SHARED_SLANG,
 )
 from .scene_render_own_shadows import OwnShadowsOfMaterials
-from .scene_render_preview_surfaces import PreviewSurfaces
+from .scene_render_preview_surfaces import ColorLaidOver, PreviewSurfaces
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_SAMPLER
 
 #: Where the color pass binds what a MaterialX pixel shader reads, its own values after every
@@ -70,15 +73,35 @@ BINDINGS = SceneRenderBindings(
 _INDEXED = ("index_buffer", "index_type", "index_count")
 
 
-def image_of_each_texture(shader: GeneratedMaterialShader, images: "list[tuple[str, int]]") -> "dict[str, int]":
-    """The drawing's image index of each texture `shader` reads, matched by the file the document
-    names, as the drawing names it too."""
+def image_of_each_texture(
+    shader: GeneratedMaterialShader, images: "list[tuple[str, int]]", pictures: "Mapping[str, int]" = {}
+) -> "dict[str, int]":
+    """The index of the image each texture `shader` reads is read from: the drawing's, matched by
+    the file the document names, as the drawing names it too, or the live picture's `pictures`
+    holds for the input naming the file. Raises `MaterialXShaderNotGenerated` for one with
+    neither."""
     by_file = dict(images)
-    return {
-        name: by_file[file]
-        for name, file in shader.textures.items()
-        if name not in ENVIRONMENT_TEXTURES and file in by_file
+    live = {
+        member: image
+        for name, image in pictures.items()
+        for member in shader.members_by_input.get(name.replace(":", "/"), ())
+        if member in shader.textures
     }
+    index_of: "dict[str, int]" = {}
+    for name, file in shader.textures.items():
+        if name in ENVIRONMENT_TEXTURES:
+            continue
+        index = live.get(name, by_file.get(file))
+        if index is None:
+            raise MaterialXShaderNotGenerated(f"the drawing holds no image for the texture `{name}`")
+        index_of[name] = index
+    return index_of
+
+
+def image_values(shader: GeneratedMaterialShader) -> "dict[str, str]":
+    """The value of `shader`'s own holding the index of each of its textures' images, as
+    `scene_render_fragment` takes it."""
+    return {name: f"{name}_image" for name in shader.textures if name not in ENVIRONMENT_TEXTURES}
 
 
 class MaterialXMaterials:
@@ -105,6 +128,9 @@ class MaterialXMaterials:
         self._requests: "dict[tuple[int, str], Any]" = {}
         self._asked_at: "dict[tuple[int, str], float]" = {}
         self._warned: "set[str]" = set()
+        #: The image each material input a live picture feeds reads this frame, by the material's
+        #: path and the input's name.
+        self.pictures: "dict[tuple[str, str], int]" = {}
         #: The project's own shadows in each surface's shader, while it names some.
         self.own_shadows = OwnShadowsOfMaterials(self._warn_once)
         self.preview_surfaces = PreviewSurfaces(
@@ -121,11 +147,33 @@ class MaterialXMaterials:
             self._warned.add(words)
             log.warning(words)
 
-    def preview_surfaces_ready(self, gpu: Any, textures: Any, view: Any) -> bool:
+    def preview_surfaces_ready(self, gpu: Any, textures: Any, view: Any, most_turns: int) -> bool:
         """Whether this frame's MaterialX passes draw every Preview Surface of `textures`, which
         the color pass then leaves to them, asking for the generation and kernels of each shape
-        met for the first time."""
-        return self.preview_surfaces.take_up(gpu, textures, view)
+        met for the first time. `most_turns` is how often the color pass may be drawn to lay what
+        it draws between their see-through ones."""
+        self._warn_of_pictures_no_material_reads(textures)
+        return self.preview_surfaces.take_up(gpu, textures, view, most_turns, self.pictures)
+
+    def _warn_of_pictures_no_material_reads(self, textures: Any) -> None:
+        if not self.pictures:
+            return
+        held = {path for _, path, *_ in textures.materialx_materials}
+        held.update(row["path"] for row in getattr(textures, "preview_surface_materials", []))
+        for path in {path for path, _ in self.pictures} - held:
+            self._warn_once(
+                f"Scene Render's `material_pictures` names {path!r}, which no object it draws is drawn with"
+            )
+
+    def _pictures_of(self, path: str, shader: GeneratedMaterialShader) -> "dict[str, int]":
+        """The live pictures feeding the material at `path`, by the input of its document."""
+        pictures = {name: image for (material, name), image in self.pictures.items() if material == path}
+        for name in pictures:
+            members = shader.members_by_input.get(name.replace(":", "/"), ())
+            if not any(member in shader.textures for member in members):
+                self._warn_once(f"Scene Render feeds no picture into {name!r} of {path}: its document has no such image")
+        return pictures
+
 
     def passes(
         self,
@@ -137,15 +185,17 @@ class MaterialXMaterials:
         constants: Any,
         lit_by: "dict[str, Any]",
         view: Any,
+        color_laid_over: ColorLaidOver,
     ) -> "tuple[list[FramePass], list[FramePass]]":
         """The passes drawing each MaterialX material of `textures` whose kernel is ready, over
         `targets`' color and at its depth, asking for the generation and kernel of each one met
         for the first time, and every Preview Surface when `preview_surfaces_ready` found them
         ready this frame, seen through `view`, as `DrawingTextures.view` hands it back: those
         drawing opaque surfaces, which the color pass's first part draws before, then those laying
-        see-through ones over what is behind them, which its second part draws before."""
+        see-through ones over what is behind them, with what the color pass's second part lays
+        over it, which `color_laid_over` draws, between them, farthest first."""
         eye = view[1]
-        opaque, see_through = self.preview_surfaces.passes(draw_arguments, targets, extent, constants, lit_by, eye, gpu)
+        opaque, see_through = self.preview_surfaces.passes(draw_arguments, targets, extent, constants, lit_by, eye, gpu, color_laid_over)
         materials = textures.materialx_materials
         if not materials:
             return opaque, see_through
@@ -156,14 +206,25 @@ class MaterialXMaterials:
             )
             return opaque, see_through
         drawn: "list[FramePass]" = []
-        for index, path, document, material, images, corners in materials:
-            kernel = self._ready_kernel(gpu, index, path, document, material, images)
+        for index, path, document, material, images, corners, given in materials:
+            kernel = self._ready_kernel(gpu, index, path, document, material)
             if kernel is None:
                 continue
             shader = self._generated[(document, material)].result()[0]
+            try:
+                read_from = image_of_each_texture(shader, images, self._pictures_of(path, shader))
+            except MaterialXShaderNotGenerated as failure:
+                self._warn_once(f"Scene Render draws the MaterialX material {path} in its own shading: {failure}")
+                continue
             # The dome's color and intensity reach the environment reads themselves.
             values = shader.uniforms.packed(
-                {"u_viewPosition": eye, "u_envLightIntensity": 1.0, "u_envRadianceMips": SPECULAR_LEVELS}
+                {
+                    **members_given(shader, given),
+                    **{f"{name}_image": image for name, image in read_from.items()},
+                    "u_viewPosition": eye,
+                    "u_envLightIntensity": 1.0,
+                    "u_envRadianceMips": SPECULAR_LEVELS,
+                }
             )
             bindings = {
                 name: binding
@@ -196,7 +257,7 @@ class MaterialXMaterials:
         return drawn + opaque, see_through
 
     def _ready_kernel(
-        self, gpu: Any, index: int, path: str, document: str, material: "str | None", images: "list[tuple[str, int]]"
+        self, gpu: Any, index: int, path: str, document: str, material: "str | None"
     ) -> Any:
         """The kernel `path`'s material draws through, once it is ready; `None` meanwhile, and for
         good once generating or building it failed."""
@@ -218,7 +279,7 @@ class MaterialXMaterials:
         if request is None:
             try:
                 fragment = scene_render_fragment(
-                    shader, image_of_each_texture(shader, images), SCENE_RENDER_SHARED_SLANG, BINDINGS, index
+                    shader, image_values(shader), SCENE_RENDER_SHARED_SLANG, BINDINGS, index
                 )
             except Exception as failure:
                 self._warn_once(f"Scene Render draws the MaterialX material {path} in its own shading: {failure}")
@@ -250,7 +311,7 @@ class MaterialXMaterials:
             request.kernel(),
             lambda shadow_read: scene_render_fragment(
                 shader,
-                image_of_each_texture(shader, images),
+                image_values(shader),
                 SCENE_RENDER_SHARED_SLANG,
                 replace(BINDINGS, shadow_read=shadow_read),
                 index,
