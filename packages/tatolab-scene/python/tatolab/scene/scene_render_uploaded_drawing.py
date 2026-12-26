@@ -14,7 +14,13 @@ from tatolab.sdk import log
 
 from . import _native
 from .scene_render_images import CLAMPED_IMAGES_BINDING, IMAGES_BINDING, ImageKernels, UploadedImages
-from .scene_render_see_through import corners_in_order, see_through_farthest_first
+from .scene_render_see_through import (
+    INDEX_BYTES,
+    corners_in_order,
+    indices_of,
+    see_through_farthest_first,
+    what_changed,
+)
 from .scene_render_texels_copied_in_on_the_gpu import COPIED_INTO_AND_SAMPLED_USAGE, TexelsCopiedInOnTheGpu
 
 #: The records texture: four floats a texel.
@@ -137,12 +143,13 @@ class UploadedDrawing:
     def index_buffer_for(self, name: str, textures: Any, view: Any) -> Any:
         """The index buffer `name` of `INDEX_BUFFERS`, as `upload` made it for `textures`,
         drawing its see-through meshes farthest from `view`'s eye first, and every corner in the
-        order it is laid out where it has none. It is written only when that order changed."""
+        order it is laid out where it has none. What that order changed is written, and no more: a
+        write takes as long as it is large, and a scene has millions of corners."""
         held = self._held[name]
-        order = see_through_farthest_first(textures.see_through, view)
-        if self._written.get(name) != order:
-            corners = max(textures.corner_count, 3)
-            self._write(name, order, lambda: held.write(corners_in_order(corners, order)))
+        runs = corners_in_order(max(textures.corner_count, 3), see_through_farthest_first(textures.see_through, view))
+        at, changed = what_changed(self._written.get(name, []), runs)
+        if changed:
+            self._write(name, runs, lambda: held.write(indices_of(changed), offset=at * INDEX_BYTES))
         return held
 
     def records_before(self, gpu: Any) -> "tuple[Any, bool]":
@@ -192,9 +199,10 @@ class UploadedDrawing:
         # Made here, so a refusal leaves the last drawing drawn. One that fits keeps the order it
         # was last written in, as each view writes its own only where it differs.
         for name in INDEX_BUFFERS:
-            if name in self._written and self._held[name].byte_size == corners * 4:
+            if name in self._written and self._held[name].byte_size == corners * INDEX_BYTES:
                 continue
-            self._buffer(gpu, name, corners * 4, [], lambda: corners_in_order(corners, []), "index")
+            as_laid_out = corners_in_order(corners, [])
+            self._buffer(gpu, name, corners * INDEX_BYTES, as_laid_out, lambda: indices_of(as_laid_out), "index")
         record_texels = textures.records
         records = self._float_texture(gpu, "records", record_texels, textures.record_rows)
         images = self._images.array(gpu, textures)

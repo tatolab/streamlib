@@ -343,9 +343,9 @@ def test_an_edited_input_reaches_the_shader_s_values_without_another_shader(tmp_
 
 def test_the_index_buffer_is_made_again_only_for_other_corners(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     made: "list[list[tuple[int, int]]]" = []
-    indices_of = scene_render_preview_surfaces._indices_of
+    indices_of = scene_render_preview_surfaces.indices_of
     monkeypatch.setattr(
-        scene_render_preview_surfaces, "_indices_of", lambda corners: made.append(corners) or indices_of(corners)
+        scene_render_preview_surfaces, "indices_of", lambda corners: made.append(corners) or indices_of(corners)
     )
     stage = the_surfaces(tmp_path)
     gpu, materials = StandInGpu(), a_scene_render_s_materials()
