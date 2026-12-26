@@ -11,7 +11,7 @@ import colorsys
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Annotated, Any, Callable, NamedTuple
+from typing import Annotated, Any, Callable
 
 import numpy
 
@@ -54,7 +54,8 @@ class Detection:
     bottom: float = 0.0
 
 
-class BoxesInTheScene(NamedTuple):
+@dataclass(frozen=True, eq=False)
+class BoxesInTheScene:
     """One box for each detection, as rows of float32: at least one row, since a Tensor holds no
     empty array, so with nothing detected the one row is a box of no size."""
 
