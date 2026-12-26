@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use super::GivenMaterialXValue;
 use super::document::{DocumentImageRead, DocumentRoughness, MaterialXDocument};
 use crate::scene_drawing::{TextureChannel, TextureWrap};
 
@@ -214,6 +215,30 @@ fn one_number_made_into_a_color_is_the_same_in_each_of_its_channels() {
 }
 
 #[test]
+fn an_index_written_as_a_decimal_number_takes_the_nearest_channel() {
+    let taking = |index: &str| {
+        roughness_of(&format!(
+            r#"<standard_surface name="surface" type="surfaceshader">
+                 <input name="specular_roughness" type="float" nodename="taken" />
+               </standard_surface>
+               <extract name="taken" type="float">
+                 <input name="in" type="color3" nodename="arm" />
+                 <input name="index" type="integer" value="{index}" />
+               </extract>
+               <image name="arm" type="color3">
+                 <input name="file" type="filename" value="arm.png" />
+               </image>"#
+        ))
+    };
+    assert_eq!(
+        taking("1.0"),
+        an_image("textures/arm.png", TextureChannel::G)
+    );
+    assert_eq!(taking("-1"), None);
+    assert_eq!(taking("nan"), None);
+}
+
+#[test]
 fn what_a_graphs_own_input_gives_is_read_and_what_is_computed_is_not_guessed() {
     let nodes = r#"<image name="arm" type="vector3">
                      <input name="file" type="filename" value="arm.png" />
@@ -342,4 +367,25 @@ fn a_document_that_is_not_xml_or_is_nested_past_use_is_refused() {
         assert!(MaterialXDocument::read(&document).is_err(), "{broken:.40}");
     }
     assert!(MaterialXDocument::read(&folder.path().join("absent.mtlx")).is_err());
+}
+
+#[test]
+fn a_given_value_of_as_many_numbers_as_its_input_does_not_take_is_left_out() {
+    let roughness_given = |numbers: &[f64]| {
+        let mut document = the_document(
+            r#"<standard_surface name="surface" type="surfaceshader">
+                 <input name="specular_roughness" type="float" value="0.05" />
+               </standard_surface>"#,
+        );
+        document.give(&GivenMaterialXValue {
+            input: "surface:specular_roughness".to_owned(),
+            numbers: numbers.to_vec(),
+        });
+        document.reflected_roughness(Some("made"))
+    };
+    assert_eq!(roughness_given(&[0.8]), Some(DocumentRoughness::Value(0.8)));
+    assert_eq!(
+        roughness_given(&[0.8, 0.2]),
+        Some(DocumentRoughness::Value(0.05))
+    );
 }

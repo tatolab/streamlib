@@ -74,7 +74,7 @@ struct CheckedOutExportStaging {
 /// The staging itself belongs to the parent's `GpuContext` and is cached
 /// there per surface. This is the consumer half — one import per surface
 /// per child, memoised on the exchange client, because
-/// `cudaImportExternalMemory` is not a per-frame cost.
+/// `cuImportExternalMemory` is not a per-frame cost.
 pub(crate) struct HelperDeviceExport {
     pub(crate) cuda_import: Arc<CudaImportedSurface>,
     refill_done: Option<ConsumerVulkanTimelineSemaphore>,
