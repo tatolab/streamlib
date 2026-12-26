@@ -16,6 +16,7 @@ fn a_person() -> ProjectTransactionAuthor {
     ProjectTransactionAuthor {
         kind: ProjectTransactionAuthorKind::Person,
         name: "jo".to_owned(),
+        request: None,
     }
 }
 
