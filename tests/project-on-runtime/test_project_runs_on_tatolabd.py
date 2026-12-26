@@ -206,7 +206,7 @@ def test_a_hand_written_graph_projects_interpreter_execs_the_node_interpreter(
     ran = subprocess.run(
         [str(project.venv_interpreter), "-c", "import sys; print(sys.executable)"],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         timeout=WRAPPER_INVOCATION_TIMEOUT_SECONDS,
         check=True,
     )

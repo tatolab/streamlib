@@ -33,8 +33,8 @@ dependencies = [
     "numba>=0.61",
     # The Rust function nodes the helper placement fixtures wire beside them.
     "rust-function-node-fixture",
-    # The virtual camera the camera tests present.
-    "tatolab-virtualcamera",
+    # The virtual camera the camera tests present. It has no Windows build.
+    "tatolab-virtualcamera; sys_platform != 'win32'",
     # Scene, Model and Scene Render, which the stepped-clock picture test draws a scene with.
     "tatolab-scene",
     "pytest>=7.0",
@@ -94,12 +94,17 @@ markers = [
     # `test_platform_markers.py` pins. Deselected on the Linux lane with
     # `-m "not rig_only_capability"`; a test carrying it also carries `requires_gpu`.
     "rig_only_capability(reason): needs a capability only the rig has — Vulkan Video, DMA-BUF modifiers, CUDA, a camera, an audio device, timeline semaphore export or an async compute queue",
-    # The closed list of what macOS does not have, each with its reason. The
+    # The closed list of what only Linux has, each with its reason. The
     # project suite's `test_platform_markers.py` pins it. Skipped off Linux.
     "linux_only_capability(reason): a capability the closed list names as absent off Linux",
+    # The closed list of what macOS alone does not have. Skipped there.
+    "missing_on_macos_capability(reason): a capability the closed list names as absent on macOS",
     # A capability a named open parity ticket brings to macOS. Strict xfail
     # there, so the ticket's own fix turns it red until the mark comes off.
     "awaiting_macos_parity(issue): red on macOS until the named parity ticket lands; not run there unless STREAMLIB_RUN_AWAITING_MACOS_PARITY=1",
+    # A test red on Windows until the named Linear issue lands. It runs there, and a strict
+    # xfail turns it red once it passes, until the mark comes off.
+    "awaiting_windows(issue): red on Windows until the named Linear issue lands",
     # A test that makes sound through a Mac's real speakers. The standing sweep
     # there stays silent, so it is skipped on macOS unless someone is listening.
     "audible_on_macos(reason): plays through a Mac's speakers; skipped on macOS unless STREAMLIB_RUN_ATTENDED_AUDIBLE_TESTS=1",

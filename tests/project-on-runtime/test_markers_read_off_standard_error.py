@@ -13,6 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from platform_the_suite_runs_on import options_that_start_a_process_in_a_group_of_its_own
 from runtime_process_under_test import (
     NOT_A_MARKER_LINE,
     TATOLABD_REFUSAL_LINE_PREFIX,
@@ -71,8 +72,8 @@ def test_waits_read_every_marker_and_line_from_the_start_of_standard_error(tmp_p
             [sys.executable, str(writer_script)],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
-            start_new_session=True,
+            encoding="utf-8",
+            **options_that_start_a_process_in_a_group_of_its_own(),
         ),
         command_description="write_standard_error.py",
         refusal_line_prefix=TATOLABD_REFUSAL_LINE_PREFIX,

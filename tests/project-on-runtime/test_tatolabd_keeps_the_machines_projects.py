@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import json
 import os
-import signal
 import stat
 import subprocess
 from collections.abc import Callable
@@ -36,6 +35,11 @@ from conftest import (
     TatolabRunOrDevOnTheRuntime,
 )
 from local_api_client import LocalApiClient
+from platform_the_suite_runs_on import (
+    EXIT_STATUS_OF_A_PROCESS_KILLED_AT_ONCE,
+    VENV_INTERPRETER_RELATIVE_TO_THE_VENV,
+    kill_process_at_once,
+)
 from project_runs_on_tatolabd import (
     TatolabRunOfAProject,
     project_id_of_the_project_in,
@@ -150,7 +154,7 @@ def write_the_record_run_leaves(
             **location_of_the_pattern_project(project_directory.resolve(), comp_name),
             "comp_asset": write_the_project_file_unless_there(project_directory)["project"],
         },
-        "interpreter": str(project_directory / ".venv" / "bin" / "python"),
+        "interpreter": str(project_directory / ".venv" / VENV_INTERPRETER_RELATIVE_TO_THE_VENV),
         "closed": closed,
         "failed_because": None,
         "runtime_crashes_in_a_row_implicating_it": 0,
@@ -397,8 +401,8 @@ def test_a_project_dev_loaded_runs_on_past_a_ctrl_c_and_a_killed_cli(
     }, "a Ctrl-C to `dev` ends the following, never the project"
 
     dev_ended_by_sigkill = dev_alpha()
-    os.kill(dev_ended_by_sigkill.pid, signal.SIGKILL)
-    assert dev_ended_by_sigkill.await_exit() == -signal.SIGKILL
+    kill_process_at_once(dev_ended_by_sigkill.pid)
+    assert dev_ended_by_sigkill.await_exit() == EXIT_STATUS_OF_A_PROCESS_KILLED_AT_ONCE
     local_api.await_every_node_running(project=alpha_project_id, timeout=PROJECT_RUNNING_TIMEOUT_SECONDS)
     local_api.await_every_node_running(project=bravo_project_id, timeout=PROJECT_RUNNING_TIMEOUT_SECONDS)
     assert listed_projects_by_id(local_api) == {

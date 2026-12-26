@@ -22,6 +22,11 @@ from typing import Any
 import pytest
 
 from local_api_client import LocalApiClient
+from platform_the_suite_runs_on import (
+    RUNS_ON_WINDOWS,
+    SHORT_TEMPORARY_DIRECTORY,
+    options_that_start_a_process_in_a_group_of_its_own,
+)
 from runtime_process_under_test import (
     DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS,
     NOT_YET_SEEN,
@@ -62,10 +67,6 @@ ENGINE_VARIABLES_NOT_INHERITED = (
     "STREAMLIB_ICEORYX2_DOMAIN_ROOT",
     TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE,
 )
-
-#: Under `/tmp` and short: the runtime binds Unix sockets in `<root>/run/`, and
-#: `sun_path` holds 104 bytes on macOS. pytest's own `tmp_path` overruns it.
-SHORT_TEMPORARY_DIRECTORY = Path("/tmp")
 
 #: The variable a test build reads its loopback HTTP listener's port from; on
 #: macOS its bind is the machine runtime lock, so a test build there needs one.
@@ -131,6 +132,11 @@ def pytest_collection_modifyitems(config: pytest.Config, items: "list[pytest.Ite
         linux_only_reason = reason_a_reasoned_marker_carries(item, "linux_only_capability")
         if linux_only_reason is not None and sys.platform != "linux":
             item.add_marker(pytest.mark.skip(reason=f"Linux-only: {linux_only_reason}"))
+        missing_on_macos_reason = reason_a_reasoned_marker_carries(
+            item, "missing_on_macos_capability"
+        )
+        if missing_on_macos_reason is not None and sys.platform == "darwin":
+            item.add_marker(pytest.mark.skip(reason=f"not on macOS: {missing_on_macos_reason}"))
         rig_only_reason = reason_a_reasoned_marker_carries(item, "rig_only_capability")
         # The rig's run selects `-m requires_gpu`, so a rig-only test without it runs nowhere.
         if rig_only_reason is not None and item.get_closest_marker("requires_gpu") is None:
@@ -154,9 +160,24 @@ def pytest_collection_modifyitems(config: pytest.Config, items: "list[pytest.Ite
                         reason=f"#{issue} brings this to macOS",
                     )
                 )
+        awaiting_windows = item.get_closest_marker("awaiting_windows")
+        if awaiting_windows is not None:
+            issue = awaiting_windows.kwargs.get("issue")
+            if not isinstance(issue, str) or re.fullmatch(r"TAT-\d+", issue) is None:
+                raise pytest.UsageError(f'{item.nodeid}: awaiting_windows needs issue="TAT-<number>"')
+            if RUNS_ON_WINDOWS:
+                item.add_marker(
+                    pytest.mark.xfail(strict=True, reason=f"{issue} brings this to Windows")
+                )
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
+    if RUNS_ON_WINDOWS and not sys.flags.utf8_mode:
+        pytest.exit(
+            "the suite's files are UTF-8, which Python reads as the machine's own code page on "
+            "Windows: run it with `python -X utf8 -m pytest`",
+            returncode=4,
+        )
     lent_runtime_spec = importlib.util.find_spec("tatolab.runtime")
     if lent_runtime_spec is not None:
         pytest.exit(
@@ -490,10 +511,10 @@ class TatolabCommandsOfThisTest:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            encoding="utf-8",
             errors="replace",
             bufsize=1,
-            start_new_session=True,
+            **options_that_start_a_process_in_a_group_of_its_own(),
             cwd=working_directory,
             env=environment_overlaid_with(
                 self.private_machine_directories.environment, extra_environment
@@ -571,12 +592,11 @@ class TatolabdUnderTest(RuntimeProcessUnderTest):
                     f"tatolabd exited {self.process.returncode} before its local API answered at "
                     f"{self.local_api_socket_path}; standard error:\n{self.recent_stderr()}"
                 )
-            if self.local_api_socket_path.exists():
-                try:
-                    if local_api.health() == "ok":
-                        return
-                except OSError:
-                    pass
+            try:
+                if local_api.health() == "ok":
+                    return
+            except OSError:
+                pass
             if time.monotonic() >= deadline:
                 raise AssertionError(
                     f"tatolabd's local API did not answer at {self.local_api_socket_path} within "

@@ -33,6 +33,7 @@ from conftest import (
 from helper_process_observation import assert_runs_in_a_process_of_its_own_beneath
 from node_module_whose_describe_holds_the_load import NodeModuleWhoseDescribeHoldsTheLoad
 from node_interpreter_lend_projects import interpreter_reporting_source_into_counting_sink
+from platform_the_suite_runs_on import VENV_INTERPRETER_RELATIVE_TO_THE_VENV, link_directory
 from runtime_unit_under_test import SUITE_VENV_INTERPRETER, SUITE_VENV_PREFIX, RuntimeUnitUnderTest
 from project_runs_on_tatolabd import (
     TatolabRunOfAProject,
@@ -90,7 +91,7 @@ def images_mapped_into(process_id: int) -> "list[str]":
     listed = subprocess.run(
         ["lsof", "-n", "-P", "-F", "n", "-p", str(process_id)],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=True,
     )
     return [line[1:] for line in listed.stdout.splitlines() if line.startswith("n")]
@@ -192,7 +193,7 @@ def test_an_interpreter_that_cannot_load_the_lent_runtime_is_refused_naming_what
     refusal = refused_naming(run_outcome)
 
     assert "lend_declared_nodes_for_a_refused_interpreter:DeclaredNode" in refusal
-    assert str(run_outcome.tatolab_run.working_directory / ".venv" / "bin" / "python") in refusal
+    assert str(run_outcome.tatolab_run.working_directory / ".venv" / VENV_INTERPRETER_RELATIVE_TO_THE_VENV) in refusal
     assert f"interpreter: {SUITE_VENV_INTERPRETER}" in refusal
     assert f"implementation: {platform.python_implementation()}" in refusal
     assert f"version: {platform.python_version()}" in refusal
@@ -282,7 +283,7 @@ def test_a_relative_dir_names_the_project_from_the_callers_directory(
     callers_directory = tmp_path / "callers-directory"
     project_directory = callers_directory / "project"
     project_directory.mkdir(parents=True)
-    (project_directory / ".venv").symlink_to(SUITE_VENV_PREFIX, target_is_directory=True)
+    link_directory(project_directory / ".venv", SUITE_VENV_PREFIX)
     write_project_module(
         project_directory,
         "relatively_loaded_nodes",
@@ -362,7 +363,7 @@ def test_a_node_runs_in_a_node_interpreter_started_from_a_venv_holding_only_tato
     tatolabd.await_clean_exit()
 
     project_venv_interpreter = str(
-        tatolabd.project_runs[-1].working_directory / ".venv" / "bin" / "python"
+        tatolabd.project_runs[-1].working_directory / ".venv" / VENV_INTERPRETER_RELATIVE_TO_THE_VENV
     )
     node_interpreter = reported["NODE_INTERPRETER"]
     bags_processed = reported["BAGS_PROCESSED"]

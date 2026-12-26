@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 
 from conftest import TatolabdUnderTest
+from platform_the_suite_runs_on import VENV_INTERPRETER_RELATIVE_TO_THE_VENV
 
 pytestmark = pytest.mark.requires_gpu
 
@@ -81,13 +82,13 @@ def test_the_scaffolded_venv_holds_no_runtime(
 
     runtime_probe = subprocess.run(
         [
-            str(app_directory / ".venv" / "bin" / "python"),
+            str(app_directory / ".venv" / VENV_INTERPRETER_RELATIVE_TO_THE_VENV),
             "-I",
             "-c",
             "import importlib.util; print(importlib.util.find_spec('tatolab.runtime') is None)",
         ],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         timeout=COMPILE_ENTRY_TIMEOUT_SECONDS,
         check=True,
     )

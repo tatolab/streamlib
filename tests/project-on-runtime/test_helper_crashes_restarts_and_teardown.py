@@ -9,7 +9,6 @@ interrupt, and a helper that imported another engine build.
 from __future__ import annotations
 
 import os
-import signal
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -40,6 +39,7 @@ from helper_process_observation import (
     helper_process_is_still_alive,
 )
 from local_api_client import RUNNING_NODE_STATE
+from platform_the_suite_runs_on import kill_process_at_once
 from runtime_unit_under_test import PROJECT_ON_RUNTIME_SUITE_DIRECTORY
 from tatolab.sdk import CompBuilder, run_graph_generator
 
@@ -302,7 +302,7 @@ def test_a_stateful_function_node_counts_on_through_a_crash_of_its_own_helper_an
     highest_count_read_before_the_kill = max(
         max(batch["counts"]) for batch in tatolabd.marker_payloads("COUNT_BATCH_READ_IN_ORDER")
     )
-    os.kill(counters_helper_pids[0], signal.SIGKILL)
+    kill_process_at_once(counters_helper_pids[0])
     tatolabd.await_stderr_containing(f"its helper process (pid={counters_helper_pids[0]}) died")
     tatolabd.await_stderr_containing("a new one starts in")
     await_a_helper_started_past(tatolabd, helpers_before_the_kill)

@@ -218,7 +218,7 @@ def socket_names_lsof_reports_held_by(pid: int, *socket_selection: str) -> "set[
     completed = subprocess.run(
         ["lsof", "-nP", "-a", "-p", str(pid), *socket_selection, "-F", "n"],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=False,
     )
     # lsof exits 1, printing nothing, when nothing matches the selection.

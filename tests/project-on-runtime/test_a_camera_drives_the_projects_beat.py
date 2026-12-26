@@ -120,7 +120,7 @@ def vivid_at_720p_60_dropping_frames() -> Iterator[str]:
     controls = subprocess.run(
         ["v4l2-ctl", "-d", camera_device, "--list-ctrls"],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=True,
     ).stdout
     if "percentage_of_dropped_buffers" not in controls:
