@@ -216,7 +216,7 @@ impl RhiCommandRecorderInner {
     /// another process signals, since a submission's wait has no timeout.
     /// Each signal/wait value MUST be strictly greater than its timeline's
     /// current counter (Vulkan disallows monotonic regressions).
-    #[cfg(all(target_os = "linux", test))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), test))]
     #[tracing::instrument(level = "trace", skip(self, wait, signal), fields(label = %self.label))]
     pub(crate) fn submit_waiting_and_signaling_timeline(
         &mut self,

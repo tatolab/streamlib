@@ -184,6 +184,20 @@ pub enum ProjectRepositoryRefusal {
     EmptyTransaction,
     #[error("the transaction's author needs a name")]
     AuthorWithoutAName,
+    #[error("the request a transaction is made for needs an `id` and its `text`")]
+    RequestWithoutAnIdOrWords,
+    #[error(
+        "the project holds no pending change `{0}`: none was made, or it was accepted or undone"
+    )]
+    NoSuchPendingChange(String),
+    #[error("the change `{change}` changed no value of {node}/{input}")]
+    ChangeSetNoSuchValue {
+        change: String,
+        node: Uuid,
+        input: String,
+    },
+    #[error("each value named already holds what it held before the change `{0}`")]
+    EachValueAlreadyPutBack(String),
     #[error("the graph document {path} could not be read, so what it references is unknown: {why}")]
     GraphDocumentUnreadable { path: String, why: String },
     #[error("`{name}` cannot be both a tracked file and a tracked folder in history")]

@@ -46,10 +46,10 @@ PORTABLE_DEVICE_FROM_TENSOR_OR_ACCELERATOR = (
 # Module name -> (the floor it binds to, its portable spelling). A dotted
 # entry also matches its submodules and `from <parent> import <leaf>`.
 FLOOR_BOUND_MODULES: "dict[str, tuple[str, str]]" = {
-    "cupy": ("CUDA, so Linux only", PORTABLE_GPU_COPY_OR_TORCH),
-    "pycuda": ("CUDA, so Linux only", PORTABLE_GPU_COPY_OR_TORCH),
-    "numba.cuda": ("CUDA, so Linux only", PORTABLE_GPU_COPY_OR_TORCH),
-    "torch.cuda": ("CUDA, so Linux only", PORTABLE_DEVICE_FROM_TENSOR_OR_ACCELERATOR),
+    "cupy": ("CUDA, so not on a Mac", PORTABLE_GPU_COPY_OR_TORCH),
+    "pycuda": ("CUDA, so not on a Mac", PORTABLE_GPU_COPY_OR_TORCH),
+    "numba.cuda": ("CUDA, so not on a Mac", PORTABLE_GPU_COPY_OR_TORCH),
+    "torch.cuda": ("CUDA, so not on a Mac", PORTABLE_DEVICE_FROM_TENSOR_OR_ACCELERATOR),
     "mlx": (
         "Metal, so macOS only",
         "do GPU math with `torch.from_dlpack(frame)`, or guard the import with "
@@ -62,9 +62,9 @@ FLOOR_BOUND_MODULES: "dict[str, tuple[str, str]]" = {
 # finding exists so the choice is a known one.
 SINGLE_FLOOR_NAMES: "dict[str, tuple[str, Optional[str]]]" = {
     "VirtualCameraSink": ("Linux only: v4l2loopback", None),
-    "create_ray_tracing_kernel": ("Linux only: MoltenVK has no ray tracing", None),
-    "build_triangles_blas": ("Linux only: MoltenVK has no ray tracing", None),
-    "build_tlas": ("Linux only: MoltenVK has no ray tracing", None),
+    "create_ray_tracing_kernel": ("not on a Mac: MoltenVK has no ray tracing", None),
+    "build_triangles_blas": ("not on a Mac: MoltenVK has no ray tracing", None),
+    "build_tlas": ("not on a Mac: MoltenVK has no ray tracing", None),
     "export_dma_buf": ("Linux only: a DMA-BUF is a Linux fd", "`export_iosurface`"),
     "export_opaque_fd": ("Linux only: an OPAQUE_FD is a Linux fd", "`export_iosurface`"),
     "import_dma_buf": ("Linux only: a DMA-BUF is a Linux fd", None),
@@ -79,10 +79,11 @@ FLOOR_BOUND_SUBMODULES = frozenset(name for name in FLOOR_BOUND_MODULES if "." i
 
 DEVICE_LITERAL_NAMES = ("cuda", "mps")
 
-# Distribution-name prefixes (PEP 503 normalized) whose wheels exist on one floor.
+# Distribution-name prefixes (PEP 503 normalized) whose wheels some floor lacks -> (why, the
+# marker of the floors that have them).
 FLOOR_BOUND_DISTRIBUTIONS: "dict[str, tuple[str, str]]" = {
-    "cupy": ("CUDA, so Linux only", "linux"),
-    "mlx": ("Metal, so macOS only", "darwin"),
+    "cupy": ("CUDA, so not on a Mac", 'sys_platform != "darwin"'),
+    "mlx": ("Metal, so macOS only", 'sys_platform == "darwin"'),
 }
 PLATFORM_MARKER_VARIABLES = ("sys_platform", "platform_system")
 REQUIREMENT_DISTRIBUTION_NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
@@ -274,7 +275,7 @@ class _FloorBindingSourceVisitor(ast.NodeVisitor):
         if function_name == "cuda" and isinstance(function, ast.Attribute):
             self._record(
                 node,
-                "calls `.cuda()`, which moves to a CUDA device, so Linux only",
+                "calls `.cuda()`, which moves to a CUDA device, so not on a Mac",
                 f"`.to(device)`, where you {PORTABLE_DEVICE_FROM_TENSOR_OR_ACCELERATOR}",
             )
         self.generic_visit(node)
@@ -367,7 +368,7 @@ def find_floor_bindings_in_project_manifest(
         _, _, marker = requirement.partition(";")
         if any(variable in marker for variable in PLATFORM_MARKER_VARIABLES):
             continue
-        for floor_bound_distribution, (floor, platform) in FLOOR_BOUND_DISTRIBUTIONS.items():
+        for floor_bound_distribution, (floor, marker_of_its_floor) in FLOOR_BOUND_DISTRIBUTIONS.items():
             if distribution_name == floor_bound_distribution or distribution_name.startswith(
                 f"{floor_bound_distribution}-"
             ):
@@ -377,7 +378,7 @@ def find_floor_bindings_in_project_manifest(
                         _line_declaring(manifest_text, declared),
                         f"depends on `{distribution_name}` with no platform marker, "
                         f"and it is {floor}",
-                        f'mark it: `{requirement.strip()}; sys_platform == "{platform}"`',
+                        f"mark it: `{requirement.strip()}; {marker_of_its_floor}`",
                     )
                 )
     return findings
