@@ -62,6 +62,9 @@ class _NewestFrame:
     def read(self) -> "Texture | None":
         return self.frame
 
+    def inbound_link_names(self) -> "list[str]":
+        return ["scene"]
+
 
 @dataclass(frozen=True)
 class _PictureDownTheWire:
