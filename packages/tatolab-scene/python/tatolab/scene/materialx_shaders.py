@@ -16,6 +16,7 @@ import importlib
 import re
 import struct
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from pathlib import Path
 from collections.abc import Mapping
 from typing import Any
@@ -98,6 +99,38 @@ class GeneratedMaterialShader:
     #: How many surfaces' values the `cbuffer` holds, each in a slot of its own; 0 for one set of
     #: values, as a document's own material's shader holds.
     slots: int = 0
+
+    @cached_property
+    def _called(self) -> "frozenset[str]":
+        """Every function its entry point calls, itself or through another."""
+        bodies: "dict[str, str]" = {}
+        for name, body in _FUNCTION.findall(self.pixel_source):
+            bodies[name] = bodies.get(name, "") + body
+        called, to_read = set(), ["fragmentMain"]
+        while to_read:
+            for name in bodies.keys() & set(re.findall(r"\b(\w+)\(", bodies.get(to_read.pop(), ""))) - called:
+                called.add(name)
+                to_read.append(name)
+        return frozenset(called)
+
+    @property
+    def reflects(self) -> bool:
+        """Whether the surface reflects its environment: a diffuse one alone does not."""
+        return "mx_environment_radiance" in self._called
+
+    @property
+    def lit_by_lights(self) -> bool:
+        """Whether the scene's lights light it: one that only glows is as bright without them."""
+        return "sampleLightSource" in self._called
+
+    @property
+    def unlit(self) -> bool:
+        """Whether it is a `surface_unlit`, whose shader the generator writes no lighting into."""
+        return not any(name in self.textures for name in ENVIRONMENT_TEXTURES) and _LIGHT_LIST not in self.pixel_source
+
+
+#: A function of a shader as the generator writes it: its name and its body.
+_FUNCTION = re.compile(r"^\w+ (\w+)\([^;{]*\)[^;{]*\n\{\n(.*?)^\}", re.MULTILINE | re.DOTALL)
 
 
 # std140: the alignment and size of each MaterialX type a `cbuffer` holds.
@@ -635,44 +668,23 @@ def _names(source: str, name: str) -> bool:
     return name in source and re.search(rf"\b{name}\b", source) is not None
 
 
-def scene_render_fragment(
+#: What the entry point of a lit surface's shader reads of the scene's light at its fragment.
+_LIGHT_REACHES_THE_FRAGMENT = """    scene_reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);
+    scene_bounced_light = bounced_light_reaching(fragment.clip_position, fragment.camera_depth);
+    dome_light_reaches(fragment.world_position, normalize(fragment.world_normal), fragment.clip_position.xy);
+    area_lights_reach(fragment.world_position, normalize(fragment.world_normal));
+"""
+
+
+def _lit_by_the_scene(
+    source: str,
     shader: GeneratedMaterialShader,
-    image_of_texture: "Mapping[str, int | str]",
-    prelude: str,
     bindings: SceneRenderBindings,
-    declarations: str = "",
-    entry_lines: str = "",
-    dome_reflection_occlusion: str = "1.0",
-    dome_scatter_occlusion: str = "1.0",
-    tint: "str | None" = None,
-) -> str:
-    """`shader`'s pixel shader as a Scene Render fragment stage after the color pass's shared
-    `prelude` and `declarations`: each texture read from the drawing's images at the index
-    `image_of_texture` gives it, a number or a value of the shader's own, the environment read
-    from Scene Render's prefiltered cubes in place of MaterialX's two images and lit by the dome
-    light's radiance, the dome's reflected light dimmed by `dome_reflection_occlusion`, Slang in
-    the terms of MaterialX's prefiltered reflection, and the light it scatters by
-    `dome_scatter_occlusion` and by what the surfaces bouncing light onto it fill of the
-    hemisphere, the light of the dome's suns by their shadows where those dim it more, and
-    the reflected light giving way to the scene's own, left whole,
-    by the share the scene's reflections found at the fragment, the
-    light loop reading the scene's lights and their shadows in place
-    of MaterialX's light list, and an entry point taking the prelude's `VertexToFragment` that
-    drops what the color pass drops, runs `entry_lines` and keeps
-    light below the brightest the pass keeps, colored by `tint`, Slang of the fragment, where it is given. Raises `MaterialXShaderNotGenerated` where the
-    generator wrote its environment lighting, its light loop or its entry point otherwise than
-    this expects."""
-    source = shader.pixel_source
-    for name in ENVIRONMENT_TEXTURES:
-        source = source.replace(f"Sampler2D {name};\n", "", 1)
-    for name in shader.textures:
-        if name in ENVIRONMENT_TEXTURES:
-            continue
-        if name not in image_of_texture:
-            raise MaterialXShaderNotGenerated(f"the drawing holds no image for the texture `{name}`")
-        source = source.replace(
-            f"Sampler2D {name};\n", f"#define {name} {bindings.images}[{image_of_texture[name]}]\n", 1
-        )
+    dome_reflection_occlusion: str,
+    dome_scatter_occlusion: str,
+) -> "tuple[str, str]":
+    """`source`, `shader`'s pixel shader, lit by the scene as `scene_render_fragment` says, and the
+    Slang declaring the light it reads."""
     level = f"{bindings.specular_levels - 1}.0 * sqrt(avgAlpha) * (2.0 - sqrt(avgAlpha))"
     for lookup, read in (
         (
@@ -715,12 +727,7 @@ def scene_render_fragment(
     left = [name for name in ENVIRONMENT_TEXTURES if _names(source, name)]
     if left:
         raise MaterialXShaderNotGenerated(f"the generated shader still reads {left} somewhere Scene Render does not bind")
-    source = source.replace(
-        f"cbuffer {PIXEL_UNIFORM_BUFFER}", f"[[vk::binding({bindings.uniforms_binding}, 0)]] cbuffer {PIXEL_UNIFORM_BUFFER}", 1
-    )
-    # The prelude comes first: MaterialX's source defines `material` as a macro.
-    declared = (
-        f"{prelude}\n"
+    return source, (
         f"[[vk::binding({bindings.specular_binding}, 0)]] SamplerCube {bindings.specular};\n"
         f"[[vk::binding({bindings.irradiance_binding}, 0)]] SamplerCube {bindings.irradiance};\n"
         f"{bindings.shadow_read}\n"
@@ -731,6 +738,59 @@ def scene_render_fragment(
         f"{_SCENE_REFLECTED_SLANG}\n"
         f"{LIGHT_TEXEL_SLANG}\n"
         f"{DOME_READ_SLANG}\n"
+    )
+
+
+def scene_render_fragment(
+    shader: GeneratedMaterialShader,
+    image_of_texture: "Mapping[str, int | str]",
+    prelude: str,
+    bindings: SceneRenderBindings,
+    declarations: str = "",
+    entry_lines: str = "",
+    dome_reflection_occlusion: str = "1.0",
+    dome_scatter_occlusion: str = "1.0",
+    tint: "str | None" = None,
+) -> str:
+    """`shader`'s pixel shader as a Scene Render fragment stage after the color pass's shared
+    `prelude` and `declarations`: each texture read from the drawing's images at the index
+    `image_of_texture` gives it, a number or a value of the shader's own, the environment read
+    from Scene Render's prefiltered cubes in place of MaterialX's two images and lit by the dome
+    light's radiance, the dome's reflected light dimmed by `dome_reflection_occlusion`, Slang in
+    the terms of MaterialX's prefiltered reflection, and the light it scatters by
+    `dome_scatter_occlusion` and by what the surfaces bouncing light onto it fill of the
+    hemisphere, the light of the dome's suns by their shadows where those dim it more, and
+    the reflected light giving way to the scene's own, left whole,
+    by the share the scene's reflections found at the fragment, the
+    light loop reading the scene's lights and their shadows in place
+    of MaterialX's light list, and an entry point taking the prelude's `VertexToFragment` that
+    drops what the color pass drops, runs `entry_lines` and keeps
+    light below the brightest the pass keeps, colored by `tint`, Slang of the fragment, where it is given.
+    An unlit surface's shader reads none of the scene's light. Raises `MaterialXShaderNotGenerated` where the
+    generator wrote its environment lighting, its light loop or its entry point otherwise than
+    this expects."""
+    source = shader.pixel_source
+    for name in ENVIRONMENT_TEXTURES:
+        source = source.replace(f"Sampler2D {name};\n", "", 1)
+    for name in shader.textures:
+        if name in ENVIRONMENT_TEXTURES:
+            continue
+        if name not in image_of_texture:
+            raise MaterialXShaderNotGenerated(f"the drawing holds no image for the texture `{name}`")
+        source = source.replace(
+            f"Sampler2D {name};\n", f"#define {name} {bindings.images}[{image_of_texture[name]}]\n", 1
+        )
+    lights_read = light_reaches = ""
+    if not shader.unlit:
+        source, lights_read = _lit_by_the_scene(source, shader, bindings, dome_reflection_occlusion, dome_scatter_occlusion)
+        light_reaches = _LIGHT_REACHES_THE_FRAGMENT
+    source = source.replace(
+        f"cbuffer {PIXEL_UNIFORM_BUFFER}", f"[[vk::binding({bindings.uniforms_binding}, 0)]] cbuffer {PIXEL_UNIFORM_BUFFER}", 1
+    )
+    # The prelude comes first: MaterialX's source defines `material` as a macro.
+    declared = (
+        f"{prelude}\n"
+        f"{lights_read}"
         f"{_MATERIAL_OF_SLANG}\n"
         f"{declarations}\n"
     )
@@ -751,10 +811,7 @@ def scene_render_fragment(
         entry,
         "float4 main(VertexToFragment fragment) : SV_Target\n{\n"
         + "    discard_what_is_not_drawn(fragment);\n"
-        + "    scene_reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);\n"
-        + "    scene_bounced_light = bounced_light_reaching(fragment.clip_position, fragment.camera_depth);\n"
-        + "    dome_light_reaches(fragment.world_position, normalize(fragment.world_normal), fragment.clip_position.xy);\n"
-        + "    area_lights_reach(fragment.world_position, normalize(fragment.world_normal));\n"
+        + light_reaches
         + entry_lines
         + f"    VertexData _vd;\n{filled}",
         1,
