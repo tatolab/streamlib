@@ -233,13 +233,13 @@ void dome_light_reaches(float3 world, float3 surface_normal, float2 pixel) {{
 // holds of it, each sun's brightness read the same way from the suns' own cube, by the sun's
 // shadow where that dims it more: under an edge too near for the shadow's texels to tell apart,
 // the occlusion does. A sun without a tile of the shadow atlas keeps the dome's occlusion; so
-// does one whose share is too small to show, which spares its shadow's reading.
+// does one whose share, so dimmed, is too small to show, which spares its shadow's reading.
 float3 dome_light_past_its_shadows(float3 dome, float4 suns, float occlusion) {{
     float3 brightness = float3(0.2126, 0.7152, 0.0722);
     float least = SMALLEST_VISIBLE_SUN_SHARE * dot(dome, brightness);
     float3 light = dome * occlusion;
     for (uint sun = 0u; sun < MOST_DOME_SUNS; sun++) {{
-        if (suns[sun] <= least) continue;
+        if (suns[sun] * occlusion <= least) continue;
         uint entry_texel = dome_sun_entry(sun);
         float4 entry = texel_of(THE_SHADOW_VIEWS_BINDING, entry_texel);
         // No tile, or no such sun.
