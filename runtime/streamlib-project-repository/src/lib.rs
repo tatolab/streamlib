@@ -115,7 +115,7 @@ pub use core_project_import::{
     link_the_core_project_into_each_import_of, the_core_project_link_in,
     the_core_project_linked_into,
 };
-pub use directory_link::link_a_directory;
+pub use directory_link::{link_a_directory, remove_a_directory_link, stands_for_a_directory};
 pub use manifest_fields::is_a_path_inside_its_own_folder;
 pub use node_ui_manifest::{
     NODE_UI_CONTRACT_READ_MINOR, NODE_UI_DIRECTORY, NODE_UI_MANIFEST_FILE_NAME,

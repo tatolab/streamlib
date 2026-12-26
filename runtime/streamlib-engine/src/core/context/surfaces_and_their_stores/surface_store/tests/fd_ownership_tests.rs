@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use crate::linux::surface_share::{SurfaceShareState, UnixSocketSurfaceService};
+use crate::linux_and_windows_surface_share::{SurfaceShareService, SurfaceShareState};
 use std::os::unix::io::RawFd;
 use std::os::unix::net::UnixStream;
 
@@ -59,14 +59,14 @@ fn store_against_a_service_holding_one_pixel_buffer_slot(
     plane_name: &str,
 ) -> (
     tempfile::TempDir,
-    UnixSocketSurfaceService,
+    SurfaceShareService,
     UnixStream,
     SurfaceStore,
 ) {
     let socket_dir = crate::core::test_support::a_temporary_directory_at_owner_only_mode()
         .expect("temp dir for the test socket");
     let socket_path = socket_dir.path().join("surface-share.sock");
-    let mut service = UnixSocketSurfaceService::new(SurfaceShareState::new(), socket_path.clone());
+    let mut service = SurfaceShareService::new(SurfaceShareState::new(), socket_path.clone());
     service.start().expect("service start");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     while !socket_path.exists() && std::time::Instant::now() < deadline {

@@ -5,6 +5,7 @@
 
 use super::*;
 
+mod a_viewed_frame_whose_copy_is_still_running_tests;
 mod cpu_readback_residency_and_display_importable_tests;
 mod device_export_and_write_back_tests;
 mod storage_buffer_cpu_readback_tests;

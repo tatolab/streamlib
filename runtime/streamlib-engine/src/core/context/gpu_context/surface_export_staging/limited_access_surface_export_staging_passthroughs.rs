@@ -11,7 +11,6 @@ use super::*;
 // implement these, so a cdylib caller panics at the `host_inner` guard.
 impl crate::core::context::GpuContextLimitedAccess {
     /// See [`GpuContext::share_surface_export_staging`].
-    #[cfg(target_os = "linux")]
     pub fn share_surface_export_staging(&self, staging: &SurfaceExportStaging) -> Result<String> {
         self.host_inner().share_surface_export_staging(staging)
     }

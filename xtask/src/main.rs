@@ -17,18 +17,21 @@ pub mod check_module_host_table_surface;
 pub mod check_native_library_names;
 pub mod check_no_tatolab_namespace_package_init;
 pub mod check_paths_windows_can_check_out;
+pub mod check_the_windows_unit_carries_the_dlls_its_programs_need;
 pub mod check_vendored_trees;
 pub mod check_workspace_compiles_for_windows;
 pub mod check_workspace_version_pins;
 pub mod codec_proof_image_measurement;
 pub mod contract_component_references;
 pub(crate) mod contract_pin_types;
+mod directories_the_build_writes;
 pub mod generate_built_in_node_classes;
 pub mod generate_control_contract;
 pub mod generate_module_host_table_c_header;
 pub mod generate_python_pin_types;
 pub mod generate_runtime_client;
 pub mod normal_build_dep_graph;
+mod programs_the_build_runs;
 pub mod psnr;
 pub mod render_score;
 pub mod rgba8_image;
@@ -45,6 +48,10 @@ pub mod stage_runtime_unit_carried_packages;
 pub mod stage_runtime_unit_code_checkers;
 pub mod stage_runtime_unit_uv;
 pub mod stage_sample_projects;
+#[cfg(windows)]
+pub mod stage_windows_bundled_vulkan_driver;
+#[cfg(windows)]
+pub mod stage_windows_visual_cpp_runtime;
 pub mod stress_benchmark;
 
 /// Tracked (and untracked-but-not-ignored) files under one repo-relative root.
@@ -524,12 +531,13 @@ enum Commands {
     CheckModuleHostTableSurface,
 
     /// Drift trip-wire for the vendored third-party trees — the vulkanalia
-    /// fork (`vendor/tatolab-vulkanalia{,-sys,-vma}`): hashes each vendored
+    /// fork (`vendor/tatolab-vulkanalia{,-sys,-vma}`) and iceoryx2's platform
+    /// layer (`vendor/iceoryx2-pal-posix`): hashes each vendored
     /// crate dir and fails on any byte change vs. the recorded hash — the
     /// guard against accidental in-place edits (a workspace `cargo fmt --all`
     /// sweep is the classic cause). Deliberate re-vendors and recorded patches
     /// update the hashes in the same commit per
-    /// `vendor/VULKANALIA-FORK.md`.
+    /// `vendor/VULKANALIA-FORK.md` or `vendor/ICEORYX2-PAL-POSIX-PATCHES.md`.
     CheckVendoredTrees,
 
     /// CI gate keeping every in-tree `{ path = "…", version = "…" }` requirement

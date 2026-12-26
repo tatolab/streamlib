@@ -19,7 +19,9 @@ use streamlib::sdk::context::SurfaceStore;
 use streamlib::sdk::engine::host_rhi::{
     HostVulkanBuffer, HostVulkanDevice, HostVulkanTexture, HostVulkanTimelineSemaphore,
 };
-use streamlib::sdk::engine::linux_surface_share::{SurfaceShareState, UnixSocketSurfaceService};
+use streamlib::sdk::engine::linux_and_windows_surface_share::{
+    SurfaceShareService, SurfaceShareState,
+};
 use streamlib::sdk::engine::{HostSurfaceStoreExt as _, HostTextureExt as _};
 use streamlib::sdk::rhi::{PixelBuffer, PixelFormat, Texture, TextureDescriptor, TextureUsages};
 use streamlib_consumer_rhi::{
@@ -82,7 +84,7 @@ fn a_stalled_teardown_gives_its_producers_their_slots_back_once_the_gpu_is_done(
     let socket_path = socket_directory.path().join("s.sock");
     let surface_share = SurfaceShareState::new();
     let check_out_leases = Arc::clone(surface_share.check_out_leases());
-    let mut service = UnixSocketSurfaceService::new(surface_share, socket_path.clone());
+    let mut service = SurfaceShareService::new(surface_share, socket_path.clone());
     service.start().expect("the surface-share service starts");
     let producer = SurfaceStore::new(
         socket_path.to_string_lossy().into_owned(),

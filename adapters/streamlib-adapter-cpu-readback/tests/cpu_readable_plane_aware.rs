@@ -7,7 +7,7 @@
 //! multi-plane surfaces (NV12) and observe single-plane semantics on
 //! BGRA/RGBA via the trait's defaults.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 
 #[path = "common.rs"]
 mod common;

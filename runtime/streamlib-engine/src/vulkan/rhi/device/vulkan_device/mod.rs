@@ -37,6 +37,8 @@ use crate::vulkan::rhi::{
 
 mod compute_beside_graphics;
 pub(crate) use compute_beside_graphics::WhatASubmissionUses;
+#[cfg(target_os = "windows")]
+mod d3d11_textures_another_program_opens;
 mod device_capabilities;
 mod device_creation;
 #[cfg(target_os = "linux")]
@@ -222,6 +224,15 @@ pub struct HostVulkanDevice {
     /// CUDA device whose `cudaDeviceProp::uuid` equals this value;
     /// using a mismatched device silently fails on the import.
     physical_device_uuid: [u8; 16],
+    /// `VkPhysicalDeviceIDProperties::deviceLUID`, which Direct3D names the same graphics card by
+    /// until Windows restarts; `None` for a device Direct3D does not know.
+    #[cfg(target_os = "windows")]
+    physical_device_luid: Option<[u8; 8]>,
+    /// The Direct3D 11 device that allocates the textures a window in another program opens, made
+    /// on the first one. It allocates and does nothing else.
+    #[cfg(target_os = "windows")]
+    d3d11_device_allocating_shared_textures:
+        parking_lot::Mutex<Option<windows::Win32::Graphics::Direct3D11::ID3D11Device>>,
     /// `VkPhysicalDeviceLimits::minStorageBufferOffsetAlignment`: every
     /// storage-buffer descriptor's offset must be a multiple of it.
     min_storage_buffer_offset_alignment: u64,

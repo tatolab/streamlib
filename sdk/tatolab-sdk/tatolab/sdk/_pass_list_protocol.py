@@ -71,17 +71,17 @@ class PassList(Protocol):
     inside this scope it pays each once. Leaving the scope normally runs the list; leaving it by
     a raise runs nothing, because half a frame is not what the author wrote.
 
-    On Linux a list returns once the engine's GPU queue has it, not once the GPU has run it,
-    whether it draws, dispatches, copies or fills a mip chain; on macOS it returns once the GPU has
-    written every texture it writes. Every reader of what it writes is ordered
-    after its writes complete: a later list or kernel on the engine's GPU, a CPU readback, a node
+    On Linux and Windows a list returns once the engine's GPU queue has it, not once the GPU has
+    run it, whether it draws, dispatches, copies or fills a mip chain; on macOS it returns once the
+    GPU has written every texture it writes. Every reader of what it writes is ordered after its
+    writes complete: a later list or kernel on the engine's GPU, a CPU readback, a node
     in another process, which waits for the completion value the frame it reads names or checks
     the surface out, and native code handed a raw handle through `export_dma_buf` or
     `export_opaque_fd`, whose export waits for the texture's writes. A node never waits for its
     own passes.
 
     A tensor a list writes is ordered after its writes as well where the device gives it a
-    completion timeline, on Linux: `__dlpack__` over it waits for the list's writes, where the
+    completion timeline, on Linux and Windows: `__dlpack__` over it waits for the list's writes, where the
     node acquired the tensor or read it off an input port, and so does a node in another process
     reading it.
 
@@ -89,7 +89,7 @@ class PassList(Protocol):
     other way in order: when a dispatch of it writes a storage buffer, as a tensor's, on macOS or
     on a device that gives the tensor no completion timeline, since `__dlpack__` reads it as soon
     as the list returns; when a dispatch of it in a retained program's tick writes one, the
-    tick's answer naming no value to wait for; on Linux, when a dispatch of it binds, to read
+    tick's answer naming no value to wait for; on Linux and Windows, when a dispatch of it binds, to read
     or write, a storage buffer whose tensor the node is writing outside the engine; when a draw of it binds a
     storage buffer another process may import that its shaders do not declare never written, or,
     on macOS, reads one at all; when it copies into a pixel buffer, whose memory the CPU reads

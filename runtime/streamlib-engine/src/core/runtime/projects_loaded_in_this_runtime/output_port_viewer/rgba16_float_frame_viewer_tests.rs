@@ -3,14 +3,14 @@
 
 //! A viewer of an `rgba16_float` port, on the real-stream viewer harness with the engine's own GPU
 //! context serving its frames: the frame reaches it both ways a viewer reads one, as rows the CPU
-//! reads and as DMA-BUF planes a display imports, holding the half floats the node wrote.
+//! reads and as the memory a display imports (DMA-BUF planes, or a Direct3D 11 texture on Windows), holding the half floats the node wrote.
 
 use std::sync::Arc;
 
 use serial_test::serial;
-use streamlib_consumer_rhi::{
-    ConsumerVulkanDevice, PixelFormat, TextureFormat, VulkanImageUsage, VulkanLayout,
-};
+use streamlib_consumer_rhi::{ConsumerVulkanDevice, PixelFormat, TextureFormat};
+#[cfg(target_os = "linux")]
+use streamlib_consumer_rhi::{VulkanImageUsage, VulkanLayout};
 use streamlib_gpu_frame_import_client::{GpuPoolFrameImporterOfAViewer, GpuPoolSlotOfAViewer};
 use streamlib_ipc_types::{
     DataChannelPayloadDescriptor, GpuPoolSlotFrameDescriptorBody, ImageFrameDescriptorBody,
@@ -22,12 +22,16 @@ use super::tests::{ARunningCameraWithNoLinks, the_next_message_read};
 use crate::core::context::TextureAccessLeft;
 use crate::core::context::{GpuContext, GpuPoolClaimTablesOfOnePool};
 use crate::core::rhi::{Texture, TextureDescriptor, TextureUsages};
+#[cfg(target_os = "linux")]
 use crate::core::test_support::rig_only_capability_skip::{
     RigOnlyCapability, skip_unless_this_machine_has,
 };
+#[cfg(target_os = "linux")]
 use crate::host_rhi::HostTextureExt as _;
+#[cfg(target_os = "linux")]
 use crate::host_rhi::{VulkanAccess, VulkanStage};
 use crate::iceoryx2::MessageGroupBoundary;
+#[cfg(target_os = "linux")]
 use crate::vulkan::rhi::{HostVulkanTexture, ImageCopyRegion};
 
 const WIDTH: u32 = 32;
@@ -38,6 +42,7 @@ const POOL_SLOT_KEY: &str = "a-viewed-rgba16-float-pool-slot";
 
 /// The usage a display's staging image is allocated with, as `VkImageUsageFlags`: transfer source
 /// and destination, sampled and color attachment.
+#[cfg(target_os = "linux")]
 const A_DISPLAY_STAGINGS_IMAGE_USAGE: VulkanImageUsage =
     VulkanImageUsage(0x01 | 0x02 | 0x04 | 0x10);
 
@@ -107,6 +112,7 @@ fn an_rgba16_float_output_frame(gpu: &GpuContext) -> Texture {
 
 /// The texture a display makes of the DMA-BUF planes the viewer was handed, imported here on the
 /// engine's device in the display's place, read back as tightly packed rows.
+#[cfg(target_os = "linux")]
 fn the_rows_a_display_imports_from(gpu: &GpuContext, pool_slot: &GpuPoolSlotOfAViewer) -> Vec<u8> {
     let planes = pool_slot
         .dma_buf_planes()
@@ -176,10 +182,35 @@ fn the_rows_a_display_imports_from(gpu: &GpuContext, pool_slot: &GpuPoolSlotOfAV
     unsafe { std::slice::from_raw_parts(mapped, byte_size as usize) }.to_vec()
 }
 
+/// The rows a window reads of the shared Direct3D 11 texture the viewer was handed.
+#[cfg(target_os = "windows")]
+fn the_rows_a_display_imports_from(gpu: &GpuContext, pool_slot: &GpuPoolSlotOfAViewer) -> Vec<u8> {
+    use std::os::windows::io::AsRawHandle as _;
+
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R16G16B16A16_FLOAT;
+
+    use crate::core::test_support::a_program_that_opens_shared_d3d11_textures::AProgramThatOpensSharedTextures;
+
+    let (texture_handle, exporting_device_uuid) = pool_slot
+        .d3d11_texture_and_its_device_uuid()
+        .expect("a display's frame crosses as a Direct3D 11 texture");
+    assert_eq!(
+        exporting_device_uuid,
+        gpu.device().inner.physical_device_uuid(),
+        "the texture names the graphics card a window must run on"
+    );
+    let (format, rows) =
+        AProgramThatOpensSharedTextures::start_on_the_graphics_card_of(&gpu.device().inner)
+            .read(HANDLE(texture_handle.as_raw_handle()), BYTES_PER_PIXEL);
+    assert_eq!(format, DXGI_FORMAT_R16G16B16A16_FLOAT);
+    rows
+}
+
 /// A viewer opened on an `rgba16_float` output reads its frame by CPU, as Studio does under X11,
-/// and by display import, as Studio's shared texture does under Wayland, each holding the half
-/// floats the node wrote. Needs a Vulkan device that exports DMA-BUF images with a tiled modifier;
-/// skips where none comes up.
+/// and by display import, as Studio's shared texture does under Wayland and on Windows, each holding
+/// the half floats the node wrote. On Linux it needs a Vulkan device that exports DMA-BUF images
+/// with a tiled modifier; it skips where none comes up.
 #[test]
 #[serial]
 fn a_viewer_of_an_rgba16_float_output_reads_its_frames_by_cpu_and_by_display_import() {
@@ -193,6 +224,7 @@ fn a_viewer_of_an_rgba16_float_output_reads_its_frames_by_cpu_and_by_display_imp
             return;
         }
     };
+    #[cfg(target_os = "linux")]
     if skip_unless_this_machine_has(
         RigOnlyCapability::DmaBufModifiers,
         gpu.device().inner.supports_dma_buf_export(),
@@ -220,7 +252,7 @@ fn a_viewer_of_an_rgba16_float_output_reads_its_frames_by_cpu_and_by_display_imp
     let surface_share_address = hand_off
         .surface_share_address
         .clone()
-        .expect("Linux hands every viewer the surface-sharing socket");
+        .expect("every viewer is handed the surface-sharing service's address");
     let mut reader = OutputPortViewerReader::subscribe(
         &hand_off.iceoryx2_domain_root,
         &hand_off.channel_service_name,

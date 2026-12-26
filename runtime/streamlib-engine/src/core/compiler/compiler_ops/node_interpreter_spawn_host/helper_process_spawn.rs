@@ -342,10 +342,10 @@ impl NodeInterpreterSpawnHost {
         &mut self,
         ctx: &RuntimeContextFullAccess<'_>,
     ) -> Result<()> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         let surface_share_channel = Some(SurfaceShareChannelNamedToTheHelperProcess {
             environment_variable: SURFACE_SHARE_CHANNEL_ENVIRONMENT_VARIABLE,
-            channel_name: ctx.surface_socket_path().as_os_str(),
+            channel_name: ctx.surface_share_service_path().as_os_str(),
         });
         #[cfg(target_os = "macos")]
         let surface_share_mach_service_rendezvous = ctx.surface_share_mach_service_rendezvous();
@@ -356,8 +356,6 @@ impl NodeInterpreterSpawnHost {
                 surface_share_mach_service_rendezvous.service_name(),
             ),
         });
-        #[cfg(target_os = "windows")]
-        let surface_share_channel = None;
         // The device every surface the helper imports was exported from: an
         // OPAQUE_FD import binds only on the exporting `deviceUUID`. Read past
         // the accessors, which would mark a node that never asks for the GPU as

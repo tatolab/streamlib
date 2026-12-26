@@ -227,3 +227,8 @@ hyper = "1.7.0"
 # Scoped to xtask alone so nothing else pays the compile time.
 [profile.dev.package.xtask]
 opt-level = 3
+
+# iceoryx2 0.10.0's platform layer, which on Windows gives back the descriptor of a closed socket
+# and holds more descriptors and mappings. See vendor/ICEORYX2-PAL-POSIX-PATCHES.md.
+[patch.crates-io]
+iceoryx2-pal-posix = { path = "vendor/iceoryx2-pal-posix" }

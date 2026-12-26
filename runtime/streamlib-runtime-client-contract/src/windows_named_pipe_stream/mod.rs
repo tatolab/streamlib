@@ -21,18 +21,21 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_OVERLAPPED, ReadFile, SECURITY_IDENTIFICATION, WriteFile,
 };
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
-use windows_sys::Win32::System::Pipes::ConnectNamedPipe;
+use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, GetNamedPipeClientProcessId};
 use windows_sys::Win32::System::Threading::{INFINITE, WaitForMultipleObjects};
 
 use crate::windows_event::{create_an_event_signaled_until_reset, signal_the_event};
 use crate::windows_named_pipe::{
     NamedPipeInstance, create_a_named_pipe_only_this_user_opens,
-    is_the_named_pipe_closed_and_drained, refuse_a_named_pipe_another_user_owns,
+    every_instance_of_the_named_pipe_is_busy, is_the_named_pipe_closed_and_drained,
+    refuse_a_named_pipe_another_user_owns,
 };
 
 /// The most bytes given to Windows in one write, so a write timeout measures how long the reader
 /// has taken nothing rather than how long it takes a whole message.
 const MOST_BYTES_WRITTEN_AT_ONCE: usize = 16 * 1024;
+
+const PAUSE_BETWEEN_TRIES_FOR_A_FREE_INSTANCE: Duration = Duration::from_millis(1);
 
 /// One end of a duplex byte channel over a named pipe.
 ///
@@ -90,8 +93,18 @@ impl NamedPipeStream {
     /// The calling thread must live until the client connects, as Windows gives up on the
     /// connection with the thread that began it.
     pub fn serve_to_one_client() -> io::Result<(Self, PathBuf)> {
-        let path = a_pipe_path_no_other_process_guesses();
-        let handle = create_a_named_pipe_only_this_user_opens(&path, NamedPipeInstance::TheFirst)?;
+        let path = a_pipe_path_no_other_process_guesses("tatolab-channel");
+        let stream = Self::serve_one_client_at(&path, NamedPipeInstance::TheFirst)?;
+        Ok((stream, path))
+    }
+
+    /// Serve `instance` of the pipe `path` to the next client that connects there. A read or
+    /// write waits for the client, within its own timeout.
+    ///
+    /// The calling thread must live until the client connects, as Windows gives up on the
+    /// connection with the thread that began it.
+    pub fn serve_one_client_at(path: &Path, instance: NamedPipeInstance) -> io::Result<Self> {
+        let handle = create_a_named_pipe_only_this_user_opens(path, instance)?;
         let connected = create_an_event_signaled_until_reset()?;
         let mut connecting = Box::new(OVERLAPPED {
             hEvent: connected.as_raw_handle(),
@@ -107,15 +120,14 @@ impl NamedPipeStream {
                 refused => return Err(io::Error::from_raw_os_error(refused as i32)),
             }
         }
-        let stream = Self::over(OpenPipe {
+        Self::over(OpenPipe {
             handle,
             client_awaited: Some(ClientAwaited {
                 connected,
                 connecting,
                 process_that_connects: OnceLock::new(),
             }),
-        })?;
-        Ok((stream, path))
+        })
     }
 
     /// Connect to the channel a process of this same user serves at `path`.
@@ -131,6 +143,26 @@ impl NamedPipeStream {
             handle: pipe.into(),
             client_awaited: None,
         })
+    }
+
+    /// [`Self::connect`], waiting up to `longest_wait` for an instance of the pipe that serves no
+    /// client yet.
+    pub fn connect_once_an_instance_is_free(
+        path: &Path,
+        longest_wait: Duration,
+    ) -> io::Result<Self> {
+        let gives_up_at = Instant::now() + longest_wait;
+        loop {
+            match Self::connect(path) {
+                Err(failure)
+                    if every_instance_of_the_named_pipe_is_busy(&failure)
+                        && Instant::now() < gives_up_at =>
+                {
+                    std::thread::sleep(PAUSE_BETWEEN_TRIES_FOR_A_FREE_INSTANCE);
+                }
+                settled => return settled,
+            }
+        }
     }
 
     /// Both ends of a new channel.
@@ -164,6 +196,19 @@ impl NamedPipeStream {
         let pipe = self.end.open_pipe().ok_or_else(the_channel_is_shut_down)?;
         let deadline = Deadline::after(milliseconds_rounded_up(longest_wait));
         self.wait_for_the_client(&pipe, &deadline)
+    }
+
+    /// The process that connected to this end, as Windows names it.
+    pub fn process_id_of_the_client(&self) -> io::Result<u32> {
+        let pipe = self.end.open_pipe().ok_or_else(the_channel_is_shut_down)?;
+        let mut process_id = 0u32;
+        // SAFETY: the handle is an open pipe, and the out-pointer is to a live local.
+        let named =
+            unsafe { GetNamedPipeClientProcessId(pipe.handle.as_raw_handle(), &mut process_id) };
+        if named == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(process_id)
     }
 
     fn over(pipe: OpenPipe) -> io::Result<Self> {
@@ -439,14 +484,15 @@ fn says_the_channel_is_closed(failure: &io::Error) -> bool {
         })
 }
 
-fn a_pipe_path_no_other_process_guesses() -> PathBuf {
+/// The path of a pipe this process may serve, named after `what_it_is_for` and unlike any other.
+pub fn a_pipe_path_no_other_process_guesses(what_it_is_for: &str) -> PathBuf {
     let a_random_number = || {
         std::collections::hash_map::RandomState::new()
             .build_hasher()
             .finish()
     };
     PathBuf::from(format!(
-        r"\\.\pipe\tatolab-channel-{}-{:016x}{:016x}",
+        r"\\.\pipe\{what_it_is_for}-{}-{:016x}{:016x}",
         std::process::id(),
         a_random_number(),
         a_random_number()

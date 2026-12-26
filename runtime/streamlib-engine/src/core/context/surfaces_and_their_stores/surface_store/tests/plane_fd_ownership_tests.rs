@@ -195,7 +195,7 @@ fn raw_fds_of(owned: &[OwnedFd]) -> Vec<std::os::unix::io::RawFd> {
 #[test]
 fn a_reply_announcing_no_edges_keeps_every_fd_as_a_plane() {
     let stand_ins: Vec<_> = (0..3).map(|_| PlaneFdUnderTest::mint()).collect();
-    let planes = plane_fds_of_reply(
+    let planes = plane_handles_of_reply(
         "lookup",
         &a_reply_announcing(false, false),
         reply_fds_standing_in_for(&stand_ins),
@@ -220,7 +220,7 @@ fn each_announced_edge_is_peeled_off_the_end_and_closed() {
         let stand_ins: Vec<_> = (0..2 + edge_count)
             .map(|_| PlaneFdUnderTest::mint())
             .collect();
-        let planes = plane_fds_of_reply(
+        let planes = plane_handles_of_reply(
             "lookup",
             &a_reply_announcing(produce_done, consume_done),
             reply_fds_standing_in_for(&stand_ins),
@@ -246,7 +246,7 @@ fn each_announced_edge_is_peeled_off_the_end_and_closed() {
 #[test]
 fn a_reply_shorter_than_its_flags_promise_is_refused_and_closes_what_it_carried() {
     let stand_ins: Vec<_> = (0..2).map(|_| PlaneFdUnderTest::mint()).collect();
-    let refusal = plane_fds_of_reply(
+    let refusal = plane_handles_of_reply(
         "lookup",
         &a_reply_announcing(true, true),
         reply_fds_standing_in_for(&stand_ins),
@@ -255,7 +255,7 @@ fn a_reply_shorter_than_its_flags_promise_is_refused_and_closes_what_it_carried(
     assert!(
         refusal
             .to_string()
-            .contains("carried 2 fds, fewer than the 3"),
+            .contains("carried 2 handles, fewer than the 3"),
         "the refusal must name both counts: {refusal}"
     );
     assert!(
