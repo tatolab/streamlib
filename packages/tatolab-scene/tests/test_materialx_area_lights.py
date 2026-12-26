@@ -46,6 +46,8 @@ RISING = a_light(2.0, (0.0, 0.1, -2.0), (0.0, 0.0, 1.0), (-1.0, 0.0, 0.0), (0.0,
 IN_A_CONE = a_light(2.0, (0.6, 1.0, 0.0), DOWN, (0.1, 0.0, 0.0), (0.0, 0.0, -0.1), cone=math.cos(math.radians(40.0)))
 UNDER_THE_FLOOR = a_light(2.0, (0.0, -1.0, 0.0), (0.0, 1.0, 0.0), (0.5, 0.0, 0.0), (0.0, 0.0, 0.5))
 FACING_AWAY = a_light(2.0, (0.0, 1.0, 0.0), (0.0, 1.0, 0.0), (0.5, 0.0, 0.0), (0.0, 0.0, 0.5))
+# Wholly under the flat floor's horizon, and over that of the normal a normal map bends towards it.
+UNDER_THE_FLAT_HORIZON = a_light(2.0, (2.0, -0.1, 0.0), (-1.0, 0.0, 0.0), (0.0, 0.0, 0.5), (0.0, 0.05, 0.0))
 A_SPHERE = [(1.0, 10.0, NO_CONE, 0.1), (1.0, 1.0, 1.0, 0.0), (0.0, 1.0, 0.0, 0.0), (*DOWN, 1.0), *[(0.0,) * 4] * 3]
 
 SCENES = {
@@ -53,6 +55,7 @@ SCENES = {
     "with an image": [WITH_AN_IMAGE],
     "disk": [DISK],
     "rising over the horizon": [RISING],
+    "under the flat surface's horizon alone": [UNDER_THE_FLAT_HORIZON],
     "in a cone's soft edge": [IN_A_CONE],
     "under the floor or facing away, beside a sphere": [UNDER_THE_FLOOR, A_SPHERE, FACING_AWAY],
     "more than are kept between closures": [A_SPHERE, *[OVERHEAD, DISK, RISING] * 4],
@@ -92,7 +95,7 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
     float3 v = normalize(eye - p);
     float3 diffuse = float3(0.4, 0.5, 0.6);
     float3 f0 = float3(0.04, 0.04, 0.04);
-    area_lights_reach(p, surface_normal, eye);
+    area_lights_reach(p, surface_normal);
     float3 compensation = 1.0 + f0 * (1.0 / 0.8 - 1.0);
     results[0] = float4(diffuse * area_lights_reaching(n, n, -1.0)
                         + area_lights_reaching(n, v, 0.4) * (f0 * 0.7 + 0.1) * compensation, 0.0);
