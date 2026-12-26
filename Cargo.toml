@@ -160,24 +160,12 @@ rspirv-reflect = "0.9.0"
 # so a consumer of this crate doesn't pick up Python or ML transitive deps.
 dlpark = { version = "=0.6.0", default-features = false }
 
-# CUDA bindings — used by `streamlib-adapter-cuda` (optional, behind its
-# `cuda` Cargo feature) and by `streamlib-python-wheel` (unconditional,
-# Linux-only) to import OPAQUE_FD Vulkan memory + timeline semaphores
-# into CUDA via `cudaImportExternalMemory` /
-# `cudaImportExternalSemaphore`. `fallback-dynamic-loading` means
-# libcuda.so is only required at runtime — build hosts without a CUDA
-# toolkit still compile, and runtime detection via
-# `cudarc::runtime::sys::is_culib_present()` lets the adapter fail
-# gracefully on CUDA-less machines.
-#
-# A fixed `cuda-*` feature (rather than `cuda-version-from-build-system`)
-# keeps the build free of nvcc. The version is the FLOOR of every
-# libcudart the process may dlopen, not the newest available: torch cu126
-# wheels bundle libcudart 12.6 into the venv, and when that copy wins the
-# dlopen race, any symbol newer than 12.6 in cudarc's table panics its
-# loader. The external-memory + external-semaphore APIs we use predate
-# 12.0, so the floor costs nothing. `default-features = false` skips
-# cuBLAS / cuRAND / NVRTC; we only need `runtime`.
+# CUDA bindings. `streamlib-python-wheel` uses the driver API's types alone
+# and loads the driver library itself, which any CUDA version of PyTorch works
+# beside. The `cuda_carve_out` test of `streamlib-adapter-cuda` calls the
+# runtime API through cudarc, which loads libcudart at first use, so a machine
+# without a CUDA toolkit still compiles. A fixed `cuda-*` feature keeps the
+# build free of nvcc.
 cudarc = { version = "0.19", default-features = false, features = ["driver", "runtime", "fallback-dynamic-loading", "cuda-12060"] }
 
 # Skia bindings for the streamlib-adapter-skia crate.
