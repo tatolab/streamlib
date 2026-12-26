@@ -478,7 +478,8 @@ class SceneRenderBindings:
     """Where a Scene Render's color pass binds what a MaterialX material's pixel shader reads
     beyond what its shared prelude declares: the images array the prelude declares, its two
     prefiltered environment cubes, its shadows' Slang, which declares the shadow views and atlases
-    at the pass's own bindings and reads them in `shadow_reaching`, its reflections' Slang, which
+    at the pass's own bindings and reads them in `shadow_reaching`, its dome's suns' Slang, which declares their cubes at the pass's
+    own bindings and reads the dome's cubes in the suns' shadows, its reflections' Slang, which
     declares the scene's reflections at the pass's own bindings and reads them in
     `scene_reflection_reaching`, and the slot the material's own values go in, after every binding
     the pass's vertex stage takes; and the brightest light the pass keeps."""
@@ -490,6 +491,7 @@ class SceneRenderBindings:
     irradiance: str
     irradiance_binding: int
     shadow_read: str
+    dome_suns_read: str
     reflections_read: str
     uniforms_binding: int
     brightest: float
@@ -510,13 +512,16 @@ def scene_render_fragment(
     declarations: str = "",
     entry_lines: str = "",
     dome_reflection_occlusion: str = "1.0",
+    dome_scatter_occlusion: str = "1.0",
 ) -> str:
     """`shader`'s pixel shader as a Scene Render fragment stage after the color pass's shared
     `prelude` and `declarations`: each texture read from the drawing's images at the index
     `image_of_texture` gives it, a number or a value of the shader's own, the environment read
     from Scene Render's prefiltered cubes in place of MaterialX's two images and lit by the dome
     light's radiance, the dome's reflected light dimmed by `dome_reflection_occlusion`, Slang in
-    the terms of MaterialX's prefiltered reflection, and giving way to the scene's own, left whole,
+    the terms of MaterialX's prefiltered reflection, and the light it scatters by
+    `dome_scatter_occlusion`, the light of the dome's suns by their shadows where those dim it more, and
+    the reflected light giving way to the scene's own, left whole,
     by the share the color pass's reflections found at the fragment, as the color pass's does, the
     light loop reading the scene's lights and their shadows as the color pass reads them in place
     of MaterialX's light list, and an entry point taking the prelude's `VertexToFragment` that
@@ -540,10 +545,10 @@ def scene_render_fragment(
     for lookup, read in (
         (
             _RADIANCE_LOOKUP,
-            f"scene_reflected_over(fd.refraction, {bindings.specular}.SampleLevel(L, {level}).rgb * dome_radiance()"
-            f" * ({dome_reflection_occlusion}))",
+            f"scene_reflected_over(fd.refraction, dome_radiance() * dome_reflection_reaching("
+            f"{bindings.specular}, L, {level}, {dome_reflection_occlusion}))",
         ),
-        (_IRRADIANCE_LOOKUP, f"{bindings.irradiance}.SampleLevel(N, 0.0).rgb * dome_radiance()"),
+        (_IRRADIANCE_LOOKUP, f"dome_radiance() * dome_irradiance_reaching({bindings.irradiance}, N, {dome_scatter_occlusion})"),
     ):
         if source.count(lookup) != 1:
             raise MaterialXShaderNotGenerated(
@@ -572,6 +577,7 @@ def scene_render_fragment(
         f"[[vk::binding({bindings.specular_binding}, 0)]] SamplerCube {bindings.specular};\n"
         f"[[vk::binding({bindings.irradiance_binding}, 0)]] SamplerCube {bindings.irradiance};\n"
         f"{bindings.shadow_read}\n"
+        f"{bindings.dome_suns_read}\n"
         f"{bindings.reflections_read}\n"
         f"{_SCENE_REFLECTED_SLANG}\n"
         f"{_LIGHT_TEXEL_SLANG}\n"
@@ -594,6 +600,7 @@ def scene_render_fragment(
         + ("" if material is None else f"    if (material_of(fragment) != {material}) discard;\n")
         + "    discard_what_is_not_drawn(fragment);\n"
         + "    scene_reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);\n"
+        + "    dome_light_reaches(fragment.world_position, normalize(fragment.world_normal), fragment.clip_position.xy);\n"
         + entry_lines
         + f"    VertexData _vd;\n{filled}",
         1,

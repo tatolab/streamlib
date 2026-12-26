@@ -26,6 +26,7 @@ from tatolab.sdk import log
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER, GeneratedMaterialShader, SceneRenderBindings, scene_render_fragment
 from .preview_surface_materialx import (
     DOME_REFLECTION_OCCLUSION,
+    DOME_SCATTER_OCCLUSION,
     OCCLUSION_DECLARATIONS,
     OCCLUSION_ENTRY_LINES,
     generated_preview_surface_shader,
@@ -408,6 +409,7 @@ def preview_surface_fragment(
         _OCCLUSION_READ + (GLASS_SLANG if glass else ""),
         OCCLUSION_ENTRY_LINES,
         DOME_REFLECTION_OCCLUSION,
+        DOME_SCATTER_OCCLUSION,
     )
     return showing_what_is_behind_it(fragment) if glass else fragment
 
