@@ -389,7 +389,9 @@ def note_the_materialx_materials(stage, notes):
     sourced = sorted(
         str(prim.GetPath())
         for prim in stage.Traverse()
-        if prim.IsA(UsdShade.Material) and UsdShade.Material(prim).GetSurfaceOutput("mtlx").HasConnectedSource()
+        if prim.IsA(UsdShade.Material)
+        and (surface := UsdShade.Material(prim).GetSurfaceOutput("mtlx"))
+        and surface.HasConnectedSource()
     )
     if sourced:
         notes.append(
