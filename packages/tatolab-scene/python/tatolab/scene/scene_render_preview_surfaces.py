@@ -280,9 +280,10 @@ class PreviewSurfaces:
         see_through = [(row, first, count, middle) for row in rows for first, count, middle in row["see_through"]]
         # Sorted stably, so meshes as far as each other keep the order the drawing lays them out in.
         see_through.sort(key=lambda mesh: float(numpy.dot(numpy.asarray(mesh[3], dtype=float) - eye_at, ahead)), reverse=True)
-        laid_over = self._laid_over(see_through, MOST_COPIES_BEHIND_THE_GLASS)
-        if _crowded(draws + laid_over):
-            laid_over = self._laid_over(see_through, 1)
+        # Fewer layers where a shader's surfaces take more than one draw of a layer.
+        layers = MOST_COPIES_BEHIND_THE_GLASS
+        while _crowded(draws + (laid_over := self._laid_over(see_through, layers))) and layers > 1:
+            layers //= 2
         return draws + laid_over
 
     def _laid_over(self, see_through: "list[Any]", layers: int) -> "list[_Draw]":

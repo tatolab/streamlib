@@ -48,9 +48,9 @@ BEHIND_THE_GLASS_NEARNESS_BINDING = "behind_the_glass_nearness"
 BEHIND_THE_GLASS_VIDEO_BINDING = "behind_the_glass_video"
 BEHIND_THE_GLASS_BINDING_NUMBER = SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER + 1
 
-#: The most copies of the light behind the glass one frame takes: glass drawn after a copy does not
-#: show the glass drawn since it.
-MOST_COPIES_BEHIND_THE_GLASS = 4
+#: The most copies of the light behind the glass one frame takes, as many as the engine draws one
+#: kernel in a batch: glass drawn after a copy does not show the glass drawn since it.
+MOST_COPIES_BEHIND_THE_GLASS = 8
 
 #: The steps a ray leaving the glass is followed through the picture in, each longer than the one
 #: before, and the halvings that close in on where it meets the scene.
@@ -348,11 +348,13 @@ class LightBehindTheGlass:
 
 def copies_before(glass: "list[bool]", copies: int = MOST_COPIES_BEHIND_THE_GLASS) -> "list[bool]":
     """Whether each of the see-through draws, farthest first, takes a new copy of the light behind
-    it: at most `copies` over those that are `glass`, shared evenly between them."""
-    count = sum(glass)
-    each = max(1, -(-count // copies))
+    it: `copies` over those that are `glass`, or one each where they are fewer, shared evenly
+    between them."""
+    shared = sum(glass)
+    copies = min(copies, shared)
+    starts = {-(-shared * copy // copies) for copy in range(copies)}
     seen, taken = 0, []
     for is_one in glass:
-        taken.append(is_one and seen % each == 0)
+        taken.append(is_one and seen in starts)
         seen += is_one
     return taken
