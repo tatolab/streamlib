@@ -235,7 +235,9 @@ def lay_out_the_frame(
     before: "tuple[Any, Any]" = (None, None)
     if frame.light_kept:
         light_kept = finish.keep_this_frames_light(gpu, finished_light.light, extent, view)
-        before = finish.light_the_frame_before(extent)
+        light_before, viewed_before = finish.light_the_frame_before(extent)
+        # Cut to another scene or camera, the light kept is another picture's.
+        before = (light_before, viewed_before if parts.motion.view_before is not None else None)
     else:
         finish.let_go_of_the_light_kept()
     reflection_passes, traced = (
