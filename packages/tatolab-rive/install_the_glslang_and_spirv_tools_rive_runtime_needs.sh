@@ -43,7 +43,12 @@ cmake -S "$shaderc_sys_download_directory/shaderc-sys-$shaderc_sys_version/build
 	-DSHADERC_SKIP_TESTS=ON -DSHADERC_SKIP_EXAMPLES=ON -DSHADERC_SKIP_COPYRIGHT_CHECK=ON \
 	-DSPIRV_SKIP_TESTS=ON -DSPIRV_SKIP_EXECUTABLES=OFF \
 	-DENABLE_GLSLANG_BINARIES=ON -DSKIP_GLSLANG_INSTALL=ON >/dev/null
-ninja -C "$shader_compilers_build_directory" glslang-standalone spirv-opt >/dev/null
+# ninja reports a compile error on its standard output.
+ninja_output="$shaderc_sys_download_directory/ninja-output.txt"
+if ! ninja -C "$shader_compilers_build_directory" glslang-standalone spirv-opt >"$ninja_output"; then
+	tail -n 60 "$ninja_output" >&2
+	exit 1
+fi
 mkdir -p "$install_prefix/bin"
 cp "$shader_compilers_build_directory/glslang/StandAlone/glslang$executable_extension" \
 	"$install_prefix/bin/glslangValidator$executable_extension"
