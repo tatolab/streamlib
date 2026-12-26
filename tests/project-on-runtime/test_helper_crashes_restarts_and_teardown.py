@@ -86,7 +86,9 @@ def test_a_pooled_function_node_that_overruns_the_pools_frame_interval_three_tim
 ):
     """A node slower than the pool's frame interval holds every island back, so it leaves the pool.
 
-    Each call of `sleeper` sleeps past the pool's 10 ms interval. On its third
+    `sleeper` computes a number, so the pool that runs once on each tick of the
+    beat carries it, and its frame interval is a tick of the default beat, a
+    sixtieth of a second. Each call of `sleeper` sleeps past it. On its third
     such call running, the pool names it on its board; the engine ends the pool
     and moves `sleeper` into a helper process of its own, which `graph` shows,
     and the converter goes on reading its value from there.
@@ -105,13 +107,13 @@ def test_a_pooled_function_node_that_overruns_the_pools_frame_interval_three_tim
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
-    assert "sleeper` overran its island's 10 ms frame interval" in overrun_line, (
+    assert "sleeper` overran its island's 16 ms frame interval" in overrun_line, (
         overrun_line
     )
     sleeper = next(node for node in graph["nodes"] if node["name"] == "sleeper")
     promotion = sleeper["components"]["metrics"]["promoted_out_of_its_readers_islands"]
     assert promotion["promotions"] == 1, promotion
-    assert "overran its island's 10 ms frame interval" in promotion["reason"], promotion
+    assert "overran its island's 16 ms frame interval" in promotion["reason"], promotion
     levels = levels_read["levels"]
     assert all(level == 5 for level in levels), levels
 

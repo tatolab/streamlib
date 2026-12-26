@@ -15,15 +15,16 @@ use streamlib_control_contract::{
     DiscoverResult, GraphEditMode, GraphRequest, ListAudioCaptureDevicesRequest,
     ListOpenProjectsRequest, ListVideoCaptureDevicesRequest, OneProjectByItsDirectoryRequest,
     ProjectTransactionAuthorArgument, ProjectTransactionAuthorKindArgument,
-    SubscribeGraphChangesRequest, SubscribeGraphChangesResult, SubscribeInputValueChangesRequest,
-    SubscribeInputValueChangesResult, SubscribeProjectActionChangesRequest,
-    SubscribeProjectActionChangesResult, SubscribeProjectChangesRequest,
-    SubscribeProjectChangesResult, SubscribeProjectLogRecordsRequest,
-    SubscribeProjectLogRecordsResult,
+    ProjectTransactionRequestArgument, SubscribeGraphChangesRequest, SubscribeGraphChangesResult,
+    SubscribeInputValueChangesRequest, SubscribeInputValueChangesResult,
+    SubscribeProjectActionChangesRequest, SubscribeProjectActionChangesResult,
+    SubscribeProjectChangesRequest, SubscribeProjectChangesResult,
+    SubscribeProjectLogRecordsRequest, SubscribeProjectLogRecordsResult,
 };
 use streamlib_project_repository::{
     CompGraphAction, GraphEditComp, ProjectRepositoriesOpenInThisRuntime, ProjectRepository,
     ProjectRepositoryRefusal, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
+    ProjectTransactionRequest,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AssetTransactionToolResult, CancelProjectActionToolResult, CloseViewerToolResult,
@@ -34,14 +35,15 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     GraphTransactionToolResult, ImportProjectToolResult, LinkCandidatesCheckResult,
     LinkCheckResult, ListAssetsToolResult, ListAudioCaptureDevicesToolResult,
     ListColorSpacesToolResult, ListCompsToolResult, ListDependenciesToolResult,
-    ListNodeTypesToolResult, ListOpenProjectsToolResult, ListPinTypesToolResult,
-    ListProjectFilesToolResult, ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult,
-    ListSamplesToolResult, ListVideoCaptureDevicesToolResult, LogsToolResult, OpenViewerToolResult,
-    ProjectActionQueuedToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
-    ProjectSettingsTransactionToolResult, ProjectTransactionOnTheWire,
-    ProjectTransactionsResourceContents, ReadAssetPreviewToolResult, ReadProjectFileToolResult,
-    RemoveProjectToolResult, ReportPresentationToolResult, SetNodeTypeGroupToolResult,
-    SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult, UpdateDependencyToolResult,
+    ListNodeTypesToolResult, ListOpenProjectsToolResult, ListPendingChangesToolResult,
+    ListPinTypesToolResult, ListProjectFilesToolResult, ListProjectNodeUiElementsToolResult,
+    ListProjectViewsToolResult, ListSamplesToolResult, ListVideoCaptureDevicesToolResult,
+    LogsToolResult, OpenViewerToolResult, ProjectActionQueuedToolResult, ProjectCodeCheckResult,
+    ProjectFileTransactionToolResult, ProjectSettingsTransactionToolResult,
+    ProjectTransactionOnTheWire, ProjectTransactionsResourceContents, ReadAssetPreviewToolResult,
+    ReadProjectFileToolResult, RemoveProjectToolResult, ReportPresentationToolResult,
+    SetNodeTypeGroupToolResult, SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
+    UpdateDependencyToolResult,
 };
 
 use crate::asset_media_facts_reads::AssetMediaFactsReadsInThisRuntime;
@@ -131,7 +133,9 @@ pub(crate) enum ControlOperationAnswer {
     CancelProjectAction(CancelProjectActionToolResult),
     /// A project settings change's: the transaction it applied and how people see the project.
     ProjectSettingsTransaction(ProjectSettingsTransactionToolResult),
-    /// `duplicate_project`'s.
+    /// `list_pending_changes`'s.
+    ListPendingChanges(ListPendingChangesToolResult),
+    /// `duplicate_project`'s, and `duplicate_project_before_change`'s.
     DuplicateProject(DuplicateProjectToolResult),
     /// `delete_project`'s.
     DeleteProject(DeleteProjectToolResult),
@@ -741,6 +745,26 @@ impl ControlOperationDispatcher {
                 .redo(request, request_origin)
                 .await
                 .map(ControlOperationAnswer::ProjectTransaction),
+            ControlOperationCall::ListPendingChanges(request) => self
+                .list_pending_changes(request)
+                .await
+                .map(ControlOperationAnswer::ListPendingChanges),
+            ControlOperationCall::AcceptChange(request) => self
+                .accept_change(request, request_origin)
+                .await
+                .map(ControlOperationAnswer::ProjectTransaction),
+            ControlOperationCall::UndoChange(request) => self
+                .undo_change(request, request_origin)
+                .await
+                .map(ControlOperationAnswer::ProjectTransaction),
+            ControlOperationCall::PutBackChangeValues(request) => self
+                .put_back_change_values(request, request_origin)
+                .await
+                .map(ControlOperationAnswer::ProjectTransaction),
+            ControlOperationCall::DuplicateProjectBeforeChange(request) => self
+                .duplicate_project_before_change(request, request_origin)
+                .await
+                .map(ControlOperationAnswer::DuplicateProject),
         }
     }
 
@@ -916,24 +940,29 @@ pub(crate) fn the_author_of_a_change(
     author: Option<ProjectTransactionAuthorArgument>,
     request_origin: &ControlRequestOrigin,
 ) -> ProjectTransactionAuthor {
-    match author {
-        Some(ProjectTransactionAuthorArgument { kind, name }) => ProjectTransactionAuthor {
-            kind: match kind {
-                ProjectTransactionAuthorKindArgument::Person => {
-                    ProjectTransactionAuthorKind::Person
-                }
-                ProjectTransactionAuthorKindArgument::Agent => ProjectTransactionAuthorKind::Agent,
-            },
+    let (kind, name, request) = match author {
+        Some(ProjectTransactionAuthorArgument {
+            kind,
             name,
+            request,
+        }) => (kind, name, request),
+        None => (ProjectTransactionAuthorKindArgument::Agent, None, None),
+    };
+    ProjectTransactionAuthor {
+        kind: match kind {
+            ProjectTransactionAuthorKindArgument::Person => ProjectTransactionAuthorKind::Person,
+            ProjectTransactionAuthorKindArgument::Agent => ProjectTransactionAuthorKind::Agent,
         },
-        None => ProjectTransactionAuthor {
-            kind: ProjectTransactionAuthorKind::Agent,
-            name: request_origin
+        name: name.unwrap_or_else(|| {
+            request_origin
                 .client_name
                 .clone()
                 .filter(|name| !name.trim().is_empty())
-                .unwrap_or_else(|| AUTHOR_NAME_OF_AN_UNNAMED_CLIENT.to_owned()),
-        },
+                .unwrap_or_else(|| AUTHOR_NAME_OF_AN_UNNAMED_CLIENT.to_owned())
+        }),
+        request: request.map(|ProjectTransactionRequestArgument { id, text }| {
+            ProjectTransactionRequest { id, text }
+        }),
     }
 }
 

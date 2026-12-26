@@ -123,8 +123,14 @@ def test_a_point_wise_chain_runs_as_one_kernel_in_one_submission_per_frame(
     assert fused_group["kernels"] == [POINT_WISE_CHAIN_NODE_NAMES]
     assert fused_group["submissions"] >= 1
     assert fused_group["dispatches"] == fused_group["submissions"], fused_group
+    # The graph renders one node after another while the chain runs, so a frame evaluated in between
+    # leaves two members different counts. A member counting by itself would report none.
     for member in POINT_WISE_CHAIN_NODE_NAMES:
-        assert fused_group_of(graph, member) == fused_group
+        members_group = fused_group_of(graph, member)
+        for shared in ("evaluated_by", "members", "kernels"):
+            assert members_group[shared] == fused_group[shared], (member, members_group)
+        assert members_group["submissions"] >= 1, (member, members_group)
+        assert members_group["dispatches"] == members_group["submissions"], (member, members_group)
     assert len(helper_process_ids_started_in(stderr_text)) == (
         HELPER_PROCESSES_OF_THE_PYTHON_SOURCE_AND_SINK
     ), (

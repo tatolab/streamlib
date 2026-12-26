@@ -163,12 +163,7 @@ impl ControlOperationDispatcher {
         let listings = self.operations_on_the_loaded_projects.list_open_projects();
         let (_, project_id, comp) = ProjectsTheRuntimeHolds::listed_in(&listings)
             .the_comp_or_the_comp_named(comp_asset)
-            .map_err(|runtime_words| {
-                ControlOperationRefusal::coded(
-                    RefusalCodeAndPlace::coded(ControlOperationRefusalCode::CompNotFound),
-                    format!("{action_name} failed: {runtime_words}"),
-                )
-            })?;
+            .map_err(|refusal| refusal.of_the_call(action_name))?;
         let comp_name = match comp {
             Some(comp) => Some(
                 self.the_name_the_open_project_places_the_comp_under(
