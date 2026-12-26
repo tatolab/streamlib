@@ -310,8 +310,9 @@ ENVIRONMENT_TEXTURES = ("u_envRadiance", "u_envIrradiance")
 #: generator writes them.
 _RADIANCE_LOOKUP = "mx_latlong_map_lookup(L, u_envMatrix, mx_latlong_alpha_to_lod(avgAlpha), u_envRadiance)"
 _IRRADIANCE_LOOKUP = "mx_latlong_map_lookup(N, u_envMatrix, 0.0, u_envIrradiance)"
-#: Where that lighting hands back the light a surface scatters, dimmed or not by the share of the
-#: sky the surface sees.
+#: Where that lighting hands back the light a surface reflects, and the light it scatters, dimmed or
+#: not by the share of the sky the surface sees.
+_RADIANCE_RETURNED = "    return Li * FG * u_envLightIntensity;\n}"
 _IRRADIANCE_RETURNED = re.compile(r"(    return Li \* u_envLightIntensity(?: \* sky_visible)?);\n\}")
 
 
@@ -362,46 +363,21 @@ _LIGHT_SAMPLE = re.compile(r"sampleLightSource\(u_lightData\[activeLightIndex\],
 #: The light one of the scene's lights sends to a point, as MaterialX's light loop reads it, from
 #: what `light_texel(light, texel)` reads of the light's record and in the shadow `shadow_reaching`
 #: reads. `lightshader` and `M_PI` are MaterialX's; its source makes `material` a macro by here.
-SCENE_LIGHT_SLANG = """// The point of a rect or disk light's face, of center `center`, half sides or radii `across` and
-// `up`, shining along `facing`, that the light is taken to come from at `position`: where the ray
-// `reflected` meets the face's plane in front of it, taken onto the face, or where that ray never
-// meets it, the point of the face nearest `position`. A glossy highlight so follows the face's
-// shape, as a representative point does; it is not the color pass's linearly transformed cosines.
-float3 point_on_the_face(float3 center, float3 facing, float3 across, float3 up, bool disk,
-                         float3 position, float3 reflected)
-{
-    float3 on_the_plane = position - facing * dot(position - center, facing);
-    float towards = dot(reflected, facing);
-    if (towards < -1e-4) {
-        float along = dot(center - position, facing) / towards;
-        if (along > 0.0) on_the_plane = position + reflected * along;
-    }
-    float3 offset = on_the_plane - center;
-    float2 st = float2(dot(offset, across) / max(dot(across, across), 1e-12),
-                       dot(offset, up) / max(dot(up, up), 1e-12));
-    st = disk ? st / max(length(st), 1.0) : clamp(st, -1.0, 1.0);
-    return center + across * st.x + up * st.y;
-}
-
-// The light the scene's light `index` sends to `position`, whose surface's own normal is
+SCENE_LIGHT_SLANG = """// The light the scene's light `index` sends to `position`, whose surface's own normal is
 // `surface_normal`, seen from `eye`, each in its shadow: a distant light along its facing; a
 // sphere light falling off with its distance squared from its center; a spot faded over its
-// cone's softness as the color pass fades it; a rect or disk light sending its radiance times its
-// area, times the cosine its face is seen at from `position` and over its center's distance
-// squared, from its point `point_on_the_face` finds for the ray reflected about the surface's
-// own normal, and never more than a face filling the sky above the surface sends, pi times its
-// radiance, however near its center is. A rect or disk light's face is neither clipped by the
-// horizon nor colored by a rect light's image, as the color pass's table does. A dome sends
-// nothing here: it lights through the environment. Nor does a light wholly behind the side of
-// the surface the eye sees, a sphere's whole ball included, which is never read in its shadow; a
-// sphere whose center is under the horizon and whose ball rises above it lights from its top.
+// cone's softness as the color pass fades it. A dome, and a rect or disk light, which shines from
+// no one direction, send nothing here: they light through the environment. Nor does a light
+// wholly behind the side of the surface the eye sees, a sphere's whole ball included, which is
+// never read in its shadow; a sphere whose center is under the horizon and whose ball rises above
+// it lights from its top.
 void scene_light(int index, float3 position, float3 surface_normal, float3 eye, out lightshader result)
 {
     result.intensity = float3(0.0, 0.0, 0.0);
     result.direction = float3(0.0, 0.0, 0.0);
     uint light = uint(index);
     float4 kind_intensity_cone_size = light_texel(light, 0u);
-    if (kind_intensity_cone_size.x > 3.5) return;
+    if (kind_intensity_cone_size.x > 1.5) return;
     float3 n = dot(surface_normal, eye - position) < 0.0 ? -surface_normal : surface_normal;
     float3 radiance = light_texel(light, 1u).rgb * kind_intensity_cone_size.y;
     float4 position_and_softness = light_texel(light, 2u);
@@ -414,29 +390,14 @@ void scene_light(int index, float3 position, float3 surface_normal, float3 eye, 
         float distance_squared = max(dot(to_light, to_light), 1e-6);
         l = to_light * rsqrt(distance_squared);
         from = l;
-        if (kind_intensity_cone_size.x > 1.5) {
-            bool disk = kind_intensity_cone_size.x > 2.5;
-            float3 across = light_texel(light, 4u).xyz;
-            float3 up = light_texel(light, 5u).xyz;
-            float3 to_the_center = center - position;
-            float highest = max(max(dot(to_the_center + across + up, n), dot(to_the_center + across - up, n)),
-                                max(dot(to_the_center - across + up, n), dot(to_the_center - across - up, n)));
-            if (highest <= 0.0) return;
-            radiance *= length(cross(across, up)) * (disk ? M_PI : 4.0) * saturate(dot(-l, facing));
-            float3 reflected = reflect(normalize(position - eye), n);
-            from = normalize(point_on_the_face(center, facing, across, up, disk, position, reflected) - position);
-        }
         radiance /= distance_squared;
-        if (kind_intensity_cone_size.x > 1.5) {
-            radiance = min(radiance, light_texel(light, 1u).rgb * kind_intensity_cone_size.y * M_PI);
-        }
         if (kind_intensity_cone_size.z > -1.5) {
             float fade = max((1.0 - kind_intensity_cone_size.z) * position_and_softness.w, 1e-4);
             radiance *= smoothstep(kind_intensity_cone_size.z, kind_intensity_cone_size.z + fade, dot(-l, facing));
         }
     }
     if (kind_intensity_cone_size.x < 0.5 && dot(n, l) <= 0.0) return;
-    if (kind_intensity_cone_size.x > 0.5 && kind_intensity_cone_size.x < 1.5) {
+    if (kind_intensity_cone_size.x > 0.5) {
         float above = dot(n, center - position);
         if (above <= -kind_intensity_cone_size.w) return;
         // A ball whose center is under the horizon lights from the top of what rises above it.
@@ -462,6 +423,79 @@ int numActiveLightSources()
 """
 )
 
+#: The light the scene's rect and disk lights land on the fragment and send the eye off it, each in
+#: its shadow, as the color pass reads them: MaterialX's environment lighting adds it to the dome's,
+#: so every closure lights from a whole face as it does from the whole sky. It reads
+#: `AREA_LIGHT_FACES_SLANG` and `shadow_reaching`. The entry point calls `area_lights_reach` first.
+AREA_LIGHTS_REACHING_SLANG = """
+// How many rect and disk lights keep what they send the fragment between the closures that read
+// it, reading a shadow being the most of it; each past them is read again by every closure.
+static const uint AREA_LIGHTS_KEPT = 8u;
+static float3 area_lights_sent[AREA_LIGHTS_KEPT];
+static float3 lit_position;
+static float3 lit_surface_normal;
+static float3 lit_eye;
+
+bool shines_from_a_face(float4 kind_intensity_cone_size) {
+    return kind_intensity_cone_size.x > 1.5 && kind_intensity_cone_size.x < 3.5;
+}
+
+// The radiance the rect or disk light `light` sends the fragment from every point of its face, in
+// its cone and its shadow; none where its face lies under the side of the surface the eye sees.
+float3 radiance_of_a_face(uint light, float4 kind_intensity_cone_size) {
+    uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
+    float3 n = dot(lit_surface_normal, lit_eye - lit_position) < 0.0 ? -lit_surface_normal : lit_surface_normal;
+    if (face_cannot_land(at, kind_intensity_cone_size.x > 2.5, lit_position, n)) return float3(0.0, 0.0, 0.0);
+    float3 radiance = texel_of(records, at + 1).rgb * kind_intensity_cone_size.y;
+    float4 position_and_softness = texel_of(records, at + 2);
+    float3 l = normalize(position_and_softness.xyz - lit_position);
+    if (kind_intensity_cone_size.z > -1.5) {
+        float fade = max((1.0 - kind_intensity_cone_size.z) * position_and_softness.w, 1e-4);
+        radiance *= smoothstep(kind_intensity_cone_size.z, kind_intensity_cone_size.z + fade,
+                               dot(-l, texel_of(records, at + 3).xyz));
+    }
+    if (any(radiance > 0.0)) {
+        radiance *= shadow_reaching(light, lit_position, lit_surface_normal, l, position_and_softness.xyz);
+    }
+    return radiance;
+}
+
+void area_lights_reach(float3 position, float3 surface_normal, float3 eye) {
+    lit_position = position;
+    lit_surface_normal = surface_normal;
+    lit_eye = eye;
+    uint faces = 0u;
+    for (uint light = 0u; light < view.light_count && faces < AREA_LIGHTS_KEPT; light++) {
+        float4 kind_intensity_cone_size = texel_of(records, view.first_light_texel + light * TEXELS_PER_LIGHT);
+        if (!shines_from_a_face(kind_intensity_cone_size)) continue;
+        area_lights_sent[faces] = radiance_of_a_face(light, kind_intensity_cone_size);
+        faces++;
+    }
+}
+
+// What every rect and disk light lands on the fragment facing `n`, over pi, where `roughness` is
+// below 0, and what it sends the eye along `v` off a GGX surface of `roughness` that reflects all
+// of it otherwise.
+float3 area_lights_reaching(float3 n, float3 v, float roughness) {
+    float3 reaching = float3(0.0, 0.0, 0.0);
+    uint faces = 0u;
+    for (uint light = 0u; light < view.light_count; light++) {
+        uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
+        float4 kind_intensity_cone_size = texel_of(records, at);
+        if (!shines_from_a_face(kind_intensity_cone_size)) continue;
+        float3 radiance;
+        if (faces < AREA_LIGHTS_KEPT) radiance = area_lights_sent[faces];
+        else radiance = radiance_of_a_face(light, kind_intensity_cone_size);
+        faces++;
+        bool disk = kind_intensity_cone_size.x > 2.5;
+        if (all(radiance <= 0.0) || face_cannot_land(at, disk, lit_position, n)) continue;
+        FaceSeen face = face_seen(at, disk, lit_position, n, v);
+        reaching += radiance * (roughness < 0.0 ? landed_from(face) : mirrored_from(face, roughness));
+    }
+    return reaching;
+}
+"""
+
 #: Texel `texel` of light `light`'s record, as the color pass reads it.
 _LIGHT_TEXEL_SLANG = """float4 light_texel(uint light, uint texel) {
     return texel_of(records, view.first_light_texel + light * TEXELS_PER_LIGHT + texel);
@@ -485,7 +519,8 @@ class SceneRenderBindings:
     beyond what its shared prelude declares: the images array the prelude declares, its two
     prefiltered environment cubes, its shadows' Slang, which declares the shadow views and atlases
     at the pass's own bindings and reads them in `shadow_reaching`, its dome's suns' Slang, which declares their cubes at the pass's
-    own bindings and reads the dome's cubes in the suns' shadows, its reflections' Slang, which
+    own bindings and reads the dome's cubes in the suns' shadows, its rect and disk lights' Slang,
+    which declares their table at the pass's own binding, its reflections' Slang, which
     declares the scene's reflections at the pass's own bindings and reads them in
     `scene_reflection_reaching`, and the slot the material's own values go in, after every binding
     the pass's vertex stage takes; and the brightest light the pass keeps."""
@@ -498,6 +533,7 @@ class SceneRenderBindings:
     irradiance_binding: int
     shadow_read: str
     dome_suns_read: str
+    area_lights_read: str
     reflections_read: str
     uniforms_binding: int
     brightest: float
@@ -572,9 +608,17 @@ def scene_render_fragment(
     )
     if _names(source, "u_lightData"):
         raise MaterialXShaderNotGenerated("the generated shader reads its lights otherwise than Scene Render expects")
-    source, scattered = _IRRADIANCE_RETURNED.subn(r"\1 + scene_bounced_light.rgb;\n}", source)
-    if scattered != 1:
-        raise MaterialXShaderNotGenerated("the generated shader scatters its environment otherwise than Scene Render expects")
+    source, scattered = _IRRADIANCE_RETURNED.subn(
+        r"\1 + scene_bounced_light.rgb + area_lights_reaching(N, N, -1.0);\n}", source
+    )
+    if scattered != 1 or source.count(_RADIANCE_RETURNED) != 1:
+        raise MaterialXShaderNotGenerated("the generated shader hands back its environment's light otherwise than Scene Render expects")
+    source = source.replace(
+        _RADIANCE_RETURNED,
+        "    float3 from_the_faces = float3(0.0, 0.0, 0.0);\n"
+        "    if (!fd.refraction) from_the_faces = area_lights_reaching(N, V, sqrt(avgAlpha)) * FG;\n"
+        "    return Li * FG * u_envLightIntensity + from_the_faces;\n}",
+    )
     left = [name for name in ENVIRONMENT_TEXTURES if _names(source, name)]
     if left:
         raise MaterialXShaderNotGenerated(f"the generated shader still reads {left} somewhere Scene Render does not bind")
@@ -588,6 +632,8 @@ def scene_render_fragment(
         f"[[vk::binding({bindings.irradiance_binding}, 0)]] SamplerCube {bindings.irradiance};\n"
         f"{bindings.shadow_read}\n"
         f"{bindings.dome_suns_read}\n"
+        f"{bindings.area_lights_read}\n"
+        f"{AREA_LIGHTS_REACHING_SLANG}\n"
         f"{bindings.reflections_read}\n"
         f"{_SCENE_REFLECTED_SLANG}\n"
         f"{_LIGHT_TEXEL_SLANG}\n"
@@ -612,6 +658,7 @@ def scene_render_fragment(
         + "    scene_reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);\n"
         + "    scene_bounced_light = bounced_light_reaching(fragment.clip_position, fragment.camera_depth);\n"
         + "    dome_light_reaches(fragment.world_position, normalize(fragment.world_normal), fragment.clip_position.xy);\n"
+        + "    area_lights_reach(fragment.world_position, normalize(fragment.world_normal), u_viewPosition);\n"
         + entry_lines
         + f"    VertexData _vd;\n{filled}",
         1,
