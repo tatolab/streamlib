@@ -38,8 +38,11 @@ fn an_image_let_go_of_right_after_its_submit_lives_until_its_frame_is_done() {
     let image = Arc::downgrade(&picture.image);
     // Should the encoder let go of the image early, the guard's reference
     // keeps it from being destroyed under the conversion reading it.
-    let (image_guarded, _) =
-        SourceLeakedIfLetGoOfEarly::new(Arc::clone(&picture.image), &codec_device, the_write);
+    let (image_guarded, _) = SourceLeakedIfLetGoOfEarly::new(
+        Arc::clone(&picture.image),
+        &producers_write,
+        the_write.value,
+    );
     let submitted = encoder.submit_image(
         picture.image,
         SampledImageReadLayout::ShaderReadOnlyOptimal,
@@ -87,7 +90,7 @@ fn a_frames_source_is_let_go_of_only_once_the_gpu_is_done_with_the_frame() {
     let view = picture.image.view();
     let image = Arc::downgrade(&picture.image);
     let (source_kept, was_let_go_of_early) =
-        SourceLeakedIfLetGoOfEarly::new(picture.image, &codec_device, the_write);
+        SourceLeakedIfLetGoOfEarly::new(picture.image, &producers_write, the_write.value);
     let submitted = hand_over_the_view(&mut encoder, view, source_kept, Some(the_write), 0);
 
     producers_write.signal_the_write_at(1);
@@ -123,7 +126,7 @@ fn a_source_whose_encode_was_refused_is_let_go_of_only_once_its_conversion_is_do
         let view = picture.image.view();
         let image = Arc::downgrade(&picture.image);
         let (source_kept, was_let_go_of_early) =
-            SourceLeakedIfLetGoOfEarly::new(picture.image, &codec_device, the_write);
+            SourceLeakedIfLetGoOfEarly::new(picture.image, &producers_write, the_write.value);
         let refused = hand_over_the_view(&mut encoder, view, source_kept, Some(the_write), 0);
 
         producers_write.signal_the_write_at(1);

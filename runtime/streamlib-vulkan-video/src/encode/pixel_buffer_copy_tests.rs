@@ -245,7 +245,7 @@ fn a_pixel_buffer_is_let_go_of_only_once_the_stalled_copy_reading_it_landed() {
     let buffer = pixel_buffer.buffer;
     let let_go_of = Arc::downgrade(&pixel_buffer);
     let (pixel_buffer_kept, was_let_go_of_early) =
-        SourceLeakedIfLetGoOfEarly::new(pixel_buffer, &codec_device, the_write);
+        SourceLeakedIfLetGoOfEarly::new(pixel_buffer, &producers_write, the_write.value);
     // SAFETY: the buffer is on the canvas's device, holds a picture of the
     // canvas's extent, and lives as long as `pixel_buffer_kept`.
     let stalled = unsafe { canvas.fill_from(buffer, BYTES_PER_ROW, pixel_buffer_kept) };
@@ -290,7 +290,7 @@ fn a_canvas_torn_down_behind_a_stalled_copy_keeps_its_pixel_buffer_until_the_cop
     let buffer = pixel_buffer.buffer;
     let let_go_of = Arc::downgrade(&pixel_buffer);
     let (pixel_buffer_kept, was_let_go_of_early) =
-        SourceLeakedIfLetGoOfEarly::new(pixel_buffer, &codec_device, the_write);
+        SourceLeakedIfLetGoOfEarly::new(pixel_buffer, &producers_write, the_write.value);
     // SAFETY: the buffer is on the canvas's device, holds a picture of the
     // canvas's extent, and lives as long as `pixel_buffer_kept`.
     let stalled = unsafe { canvas.fill_from(buffer, BYTES_PER_ROW, pixel_buffer_kept) };

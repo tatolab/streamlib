@@ -227,7 +227,7 @@ fn a_frame_reported_stalled_keeps_its_source_until_the_gpu_is_done_with_it() {
     let view = picture.image.view();
     let image = Arc::downgrade(&picture.image);
     let (source_kept, was_let_go_of_early) =
-        SourceLeakedIfLetGoOfEarly::new(picture.image, &codec_device, the_write);
+        SourceLeakedIfLetGoOfEarly::new(picture.image, &producers_write, the_write.value);
     let submission = hand_over_the_view(&mut encoder, view, source_kept, Some(the_write), 0)
         .expect("the frame is handed to the encoder");
 
@@ -303,7 +303,7 @@ fn an_encoder_torn_down_while_the_gpu_holds_a_frame_returns_at_its_bound() {
     let view = picture.image.view();
     let image = Arc::downgrade(&picture.image);
     let (source_kept, was_let_go_of_early) =
-        SourceLeakedIfLetGoOfEarly::new(picture.image, &codec_device, the_write);
+        SourceLeakedIfLetGoOfEarly::new(picture.image, &producers_write, the_write.value);
     hand_over_the_view(&mut encoder, view, source_kept, Some(the_write), 0)
         .expect("the frame is handed to the encoder");
 

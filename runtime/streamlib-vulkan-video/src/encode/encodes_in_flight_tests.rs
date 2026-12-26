@@ -150,8 +150,25 @@ impl RgbaPictureOnTheDevice {
 /// A timeline standing in for a producer's `produce_done`, which the test
 /// signals from the CPU when it lets a held-back write land.
 pub(super) struct ProducersWriteTimeline {
-    codec_device: Arc<dyn VulkanVideoCodecDevice>,
-    timeline: vk::Semaphore,
+    held: Arc<TimelineDestroyedWithItsLastHolder>,
+}
+
+/// A timeline that lives as long as anything still reads it, such as what
+/// the process's reaper holds after the test that made it failed.
+pub(super) struct TimelineDestroyedWithItsLastHolder {
+    pub(super) codec_device: Arc<dyn VulkanVideoCodecDevice>,
+    pub(super) timeline: vk::Semaphore,
+}
+
+impl Drop for TimelineDestroyedWithItsLastHolder {
+    fn drop(&mut self) {
+        let _ = self.codec_device.wait_idle();
+        unsafe {
+            self.codec_device
+                .device()
+                .destroy_semaphore(self.timeline, None)
+        };
+    }
 }
 
 impl ProducersWriteTimeline {
@@ -167,23 +184,30 @@ impl ProducersWriteTimeline {
         }
         .expect("a timeline standing in for the producer's");
         Self {
-            codec_device: Arc::clone(codec_device),
-            timeline,
+            held: Arc::new(TimelineDestroyedWithItsLastHolder {
+                codec_device: Arc::clone(codec_device),
+                timeline,
+            }),
         }
+    }
+
+    /// The timeline, kept alive by what this answers.
+    pub(super) fn kept_alive(&self) -> Arc<TimelineDestroyedWithItsLastHolder> {
+        Arc::clone(&self.held)
     }
 
     pub(super) fn the_write_at(&self, value: u64) -> TimelineValueOnTheGpu {
         TimelineValueOnTheGpu {
-            timeline: self.timeline,
+            timeline: self.held.timeline,
             value,
         }
     }
 
     pub(super) fn signal_the_write_at(&self, value: u64) {
         let signal = vk::SemaphoreSignalInfo::builder()
-            .semaphore(self.timeline)
+            .semaphore(self.held.timeline)
             .value(value);
-        unsafe { self.codec_device.device().signal_semaphore(&signal) }
+        unsafe { self.held.codec_device.device().signal_semaphore(&signal) }
             .expect("the held-back write lands");
     }
 }
@@ -198,19 +222,14 @@ impl Drop for ProducersWriteTimeline {
     /// it holds one ends instead of waiting on the device for ever.
     fn drop(&mut self) {
         let reached = unsafe {
-            self.codec_device
+            self.held
+                .codec_device
                 .device()
-                .get_semaphore_counter_value(self.timeline)
+                .get_semaphore_counter_value(self.held.timeline)
         };
         if reached.is_ok_and(|reached| reached < PAST_EVERY_WRITE_HELD_BACK) {
             self.signal_the_write_at(PAST_EVERY_WRITE_HELD_BACK);
         }
-        let _ = self.codec_device.wait_idle();
-        unsafe {
-            self.codec_device
-                .device()
-                .destroy_semaphore(self.timeline, None)
-        };
     }
 }
 
