@@ -14,7 +14,14 @@ import pytest
 from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, geometry
 from tatolab.scene import SceneState
 from tatolab.scene.scene_render import VERTEX_INPUT
-from tatolab.scene.scene_render_see_through import corners_in_order, see_through_farthest_first
+from tatolab.scene.scene_render_see_through import (
+    INDEX_BYTES,
+    corners_in_order,
+    indices_of,
+    joined_runs,
+    see_through_farthest_first,
+    what_changed,
+)
 from tatolab.scene.scene_render_shaders import SCENE_RENDER_VERTEX_SLANG
 from tatolab.sdk import Vector3
 
@@ -103,8 +110,36 @@ def test_distance_is_taken_along_the_view_axis_not_from_the_eye():
 
 
 def test_the_corners_before_the_see_through_meshes_keep_their_order_and_the_rest_follow_it():
-    assert drawn_in(corners_in_order(6, [])) == list(range(6))
-    assert drawn_in(corners_in_order(15, [(9, 6), (6, 3)])) == [*range(6), *range(9, 15), *range(6, 9)]
+    assert drawn_in(indices_of(corners_in_order(6, []))) == list(range(6))
+    assert drawn_in(indices_of(corners_in_order(15, [(9, 6), (6, 3)]))) == [*range(6), *range(9, 15), *range(6, 9)]
+    assert drawn_in(indices_of(corners_in_order(12, [(6, 3), (3, 3)]))) == [*range(3), 6, 7, 8, 3, 4, 5, 9, 10, 11]
+
+
+@pytest.mark.parametrize(
+    ("held", "runs", "written"),
+    [
+        ([], [(0, 12)], 12),
+        ([(0, 12)], [(0, 12)], 0),
+        # Two neighbors changing places leave everything ahead of them and behind them.
+        ([(0, 12)], [(0, 3), (6, 3), (3, 3), (9, 3)], 6),
+        ([(0, 3), (6, 3), (3, 3), (9, 3)], [(0, 3), (9, 3), (6, 3), (3, 3)], 9),
+        # Fewer corners, and more of them.
+        ([(0, 12)], [(0, 6)], 0),
+        ([(0, 12)], [(0, 3), (6, 6)], 6),
+        ([(0, 6)], [(0, 12)], 6),
+        ([(3, 3), (0, 3)], [(0, 3), (9, 3), (0, 3)], 9),
+    ],
+)
+def test_only_the_indices_another_order_changes_are_written(held: "list[tuple[int, int]]", runs: "list[tuple[int, int]]", written: int):
+    buffer = bytearray(48)
+    if held:
+        buffer[: len(indices_of(held))] = indices_of(held)
+    at, changed = what_changed(held, joined_runs(runs))
+    indices = indices_of(changed) if changed else b""
+    buffer[at * INDEX_BYTES : at * INDEX_BYTES + len(indices)] = indices
+
+    assert bytes(buffer).startswith(indices_of(runs))
+    assert len(indices) == written * INDEX_BYTES
 
 
 def test_the_render_and_the_editor_view_each_draw_the_veils_farthest_from_their_own_eye_first(tmp_path: Path):
@@ -159,8 +194,8 @@ def test_an_index_buffer_whose_write_failed_after_landing_is_written_again(tmp_p
     as_first_drawn = drawn_in(bytes(in_the_editor.data))
     lands = in_the_editor.write
 
-    def lands_and_fails(data: bytes) -> None:
-        lands(data)
+    def lands_and_fails(data: bytes, offset: int = 0) -> None:
+        lands(data, offset)
         raise RuntimeError("the write failed")
 
     in_the_editor.write = lands_and_fails
