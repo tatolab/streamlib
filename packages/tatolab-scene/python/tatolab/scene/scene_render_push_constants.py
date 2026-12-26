@@ -16,6 +16,7 @@ from .scene_render_shaders import (
     FLAG_Z_UP,
     SCENE_RENDER_PUSH_CONSTANT_FORMAT,
 )
+from .scene_render_shadows import JITTER_PHASE_SHIFT
 from .preview_surface_materialx import FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX, FLAG_WHAT_IS_LAID_OVER
 
 
@@ -26,6 +27,7 @@ def push_constants(
     face_point_count: int = 0,
     preview_surfaces_through_materialx: bool = False,
     what_is_laid_over: bool = False,
+    jitter_phase: int = 0,
 ) -> bytes:
     """The block every pass drawing the scene reads for a picture of `textures` drawn through
     `view`, as `DrawingTextures.view` or the first part of `DrawingTextures.editor_view` hands
@@ -33,11 +35,12 @@ def push_constants(
     `face_point_count` the face points bound, flagging that the MaterialX passes draw every
     Preview Surface where `preview_surfaces_through_materialx` holds, and that the color pass
     draws its second part, what is laid over the surfaces they shade, where `what_is_laid_over`
-    holds too."""
+    holds too. `jitter_phase` is which frame of the anti-aliasing's jitter this one is."""
     clip_columns, eye, forward, near, far, orthographic = view
     flags = (
         (FLAG_ORTHOGRAPHIC if orthographic else 0)
         | (FLAG_Z_UP if textures.z_up else 0)
+        | (jitter_phase << JITTER_PHASE_SHIFT)
         | (face_point_count << FACE_POINT_COUNT_SHIFT)
         | (FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX if preview_surfaces_through_materialx else 0)
         | (FLAG_WHAT_IS_LAID_OVER if preview_surfaces_through_materialx and what_is_laid_over else 0)
