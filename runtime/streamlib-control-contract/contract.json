@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 9
+    "x-contract-revision": 10
   },
   "methods": [
     {
@@ -12017,6 +12017,20 @@
               "$ref": "#/components/schemas/WiredPropertyOnTheWire"
             },
             "description": "Its properties a wire into the node drives, by name, each with the element of the\nnode's input that drives it; empty where a wire drives none."
+          },
+          "described": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PropertyDescriptionOnTheWire"
+            },
+            "description": "What a client shows each of its properties as, by name; empty where the node describes\nnone, and a property it leaves out is shown by its value alone."
+          },
+          "also_shows": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path of another row whose properties a client shows with this one's, such as the\nmaterial an object of a scene is drawn with."
           }
         },
         "required": [
@@ -12044,6 +12058,85 @@
           "element"
         ],
         "description": "Where the wire driving a node's contents row's property comes in: an element of one of the\nnode's pin groups, such as a Scene's `prim_inputs`."
+      },
+      "PropertyDescriptionOnTheWire": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "What a person reads it as, such as `Specular Roughness`."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PropertyKindOnTheWire",
+            "description": "What kind of value it takes."
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is shown among, such as `Specular`; absent where it belongs to no group."
+          },
+          "default": {
+            "description": "The value it has until one is set, in the shape its value takes."
+          },
+          "minimum": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The least a control for it goes to, for each of its numbers."
+          },
+          "maximum": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The most a control for it goes to, for each of its numbers."
+          }
+        },
+        "required": [
+          "label",
+          "kind"
+        ],
+        "description": "What a client shows a property of a node's contents row as."
+      },
+      "PropertyKindOnTheWire": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "number",
+            "description": "One number."
+          },
+          {
+            "type": "string",
+            "const": "integer",
+            "description": "One whole number."
+          },
+          {
+            "type": "string",
+            "const": "toggle",
+            "description": "`true` or `false`."
+          },
+          {
+            "type": "string",
+            "const": "color",
+            "description": "Three linear Rec. 709 components, red, green and blue, or four with an alpha."
+          },
+          {
+            "type": "string",
+            "const": "vector",
+            "description": "Two, three or four numbers."
+          },
+          {
+            "type": "string",
+            "const": "image",
+            "description": "`{\"texture\": <file>}`: a picture."
+          }
+        ],
+        "description": "What kind of value a property of a node's contents row takes."
       },
       "NodeBackgroundWorkOnTheWire": {
         "type": "object",
