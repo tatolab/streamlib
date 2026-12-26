@@ -33,6 +33,10 @@ const CAPTURE_DEADLINE: Duration = Duration::from_secs(10);
 /// duplicated block cannot pass.
 const CADENCE_TOLERANCE_NS: i64 = 2_000_000;
 
+/// How much of a block may still be ahead of the moment it is handed over: an
+/// output's monitor hands over what is about to be played.
+const LATEST_A_BLOCK_MAY_END_AFTER_ITS_HAND_OFF_NS: i64 = 1_000_000;
+
 /// Long enough that a hand-off which is still being called would have been.
 const HOW_LONG_A_STOPPED_PROJECT_IS_WATCHED: Duration = Duration::from_millis(250);
 
@@ -123,10 +127,10 @@ fn assert_blocks_are_stamped_before_the_hand_off_that_carries_them(
 
         // The assertion a `MediaClock::now()`-at-delivery stamp cannot pass: it
         // would put this at roughly zero. The device's own timing puts the
-        // first sample at least one block in the past, because the block had to
-        // be captured before it could be delivered.
+        // first sample about one block in the past or earlier.
         assert!(
-            stamped_before_delivery_by >= block_duration_ns,
+            stamped_before_delivery_by
+                >= block_duration_ns - LATEST_A_BLOCK_MAY_END_AFTER_ITS_HAND_OFF_NS,
             "a block stamped {stamped_before_delivery_by} ns before its hand-off ran is not \
              the device's timing — one block is {block_duration_ns} ns, and a stamp taken at \
              delivery would read about zero: {block:?}"
