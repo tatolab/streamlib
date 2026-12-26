@@ -148,6 +148,50 @@ fn an_override_layer_that_reshapes_hides_or_rebinds_a_mesh_reads_it_again() {
     }
 }
 
+/// An override layer whose material's reader says `varname`, and whose prims `Left` and `Right`
+/// stand in the order `prims` names them.
+fn a_reader_and_prims(varname: &str, prims: [&str; 2]) -> String {
+    format!(
+        "#usda 1.0\nover \"World\"\n{{\n    def Shader \"Reader\"\n    {{\n        {varname}\n    \
+         }}\n    over \"{}\"\n    {{\n    }}\n    over \"{}\"\n    {{\n    }}\n}}\n",
+        prims[0], prims[1]
+    )
+}
+
+#[test]
+fn an_override_layer_that_chooses_other_coordinates_or_reorders_prims_reads_the_meshes_again() {
+    let (in_order, reordered) = (["Left", "Right"], ["Right", "Left"]);
+    let as_first = a_reader_and_prims("string inputs:varname = \"st\"", in_order);
+    for (changed, read_again) in [
+        (
+            a_reader_and_prims("string inputs:varname = \"st1\"", in_order),
+            true,
+        ),
+        (
+            a_reader_and_prims(
+                "string inputs:varname.connect = </World.inputs:set>",
+                in_order,
+            ),
+            true,
+        ),
+        (
+            a_reader_and_prims("string inputs:varname = \"st\"", reordered),
+            true,
+        ),
+        (as_first.clone(), false),
+    ] {
+        let folder = tempfile::tempdir().unwrap();
+        let stage = a_tile_stage(folder.path());
+        stage.replace_overrides(&as_first).unwrap();
+        let first = Arc::clone(&stage.drawing().unwrap().meshes[0].positions);
+
+        stage.replace_overrides(&changed).unwrap();
+        let then = Arc::clone(&stage.drawing().unwrap().meshes[0].positions);
+
+        assert_eq!(!Arc::ptr_eq(&first, &then), read_again, "{changed}");
+    }
+}
+
 #[test]
 fn an_edit_that_leaves_the_corners_as_they_were_keeps_the_vertices_number() {
     let folder = tempfile::tempdir().unwrap();
