@@ -159,9 +159,9 @@ class SceneStage:
 
     def driven_value_of(
         self, prim_path: str, attribute: str
-    ) -> float | tuple[float, float, float] | list[float] | None:
+    ) -> float | tuple[float, ...] | list[float] | None:
         """The composed value of the prim at `prim_path`'s `attribute` as a wire drives it: a
-        number, `(r, g, b)`-like for a three-component attribute, a matrix as the transform's 16
+        number, a tuple for an attribute of several components, a matrix as the transform's 16
         numbers that drive it, or `None`."""
 
     def overrides_usda(self) -> str:

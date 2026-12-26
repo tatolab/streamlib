@@ -279,7 +279,7 @@ impl PySceneStage {
     }
 
     /// The composed value of the prim at `prim_path`'s `attribute` as a wire drives it: a
-    /// number, `(r, g, b)`-like for a three-component attribute, or `None`.
+    /// number, a tuple for an attribute of several components, or `None`.
     fn driven_value_of<'py>(
         &self,
         python: Python<'py>,
@@ -293,6 +293,12 @@ impl PySceneStage {
             }
             Some(scene_stage::DrivenValue::Triple([x, y, z])) => {
                 Some((x, y, z).into_pyobject(python)?.into_any())
+            }
+            Some(scene_stage::DrivenValue::Pair([x, y])) => {
+                Some((x, y).into_pyobject(python)?.into_any())
+            }
+            Some(scene_stage::DrivenValue::Quadruple([x, y, z, w])) => {
+                Some((x, y, z, w).into_pyobject(python)?.into_any())
             }
             Some(scene_stage::DrivenValue::Transform(numbers)) => {
                 Some(numbers.into_pyobject(python)?.into_any())
