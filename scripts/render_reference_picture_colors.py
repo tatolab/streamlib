@@ -24,20 +24,33 @@ def color_spaces_colors_are_read_in(stage):
         if not shader or shader.GetIdAttr().Get() != "UsdUVTexture":
             continue
         file = shader.GetInput("file")
-        texture = file.Get() if file else None
-        if texture is None or not texture.resolvedPath or outputs_read_of(shader) <= {"a"}:
+        resolved = resolved_path_of(file) if file else ""
+        if not resolved or outputs_read_of(shader) <= {"a"}:
             continue
         source = shader.GetInput("sourceColorSpace")
         named = source.Get() if source else None
         space = {"sRGB": "sRGB", "raw": "Non-Color"}.get(named)
-        if space is None and Path(texture.resolvedPath).suffix.lower() in FLOAT_IMAGES:
+        if space is None and Path(resolved).suffix.lower() in FLOAT_IMAGES:
             space = "Non-Color"
         if space is None:
             continue
-        path = str(Path(texture.resolvedPath).resolve())
+        path = str(Path(resolved).resolve())
         if spaces.setdefault(path, space) != space:
             read_two_ways.add(path)
     return spaces, read_two_ways
+
+
+def resolved_path_of(file):
+    """The path of the image the input `file` names, as Blender names it, or an empty one where
+    there is none. USD resolves the path of a set of tiles, `<UDIM>` standing for each one's
+    number, only when asked for one."""
+    texture = file.Get()
+    if texture is None:
+        return ""
+    if texture.resolvedPath or not UsdShade.UdimUtils.IsUdimIdentifier(texture.path):
+        return texture.resolvedPath
+    authored_in = file.GetAttr().GetPropertyStack(Usd.TimeCode.Default())[0].layer
+    return UsdShade.UdimUtils.ResolveUdimPath(texture.path, authored_in)
 
 
 def outputs_read_of(shader):
