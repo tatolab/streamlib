@@ -165,10 +165,10 @@ class DetectedObject:
     class_index: int
     class_name: str
     confidence: float
-    left: int
-    top: int
-    right: int
-    bottom: int
+    left: float
+    top: float
+    right: float
+    bottom: float
 
 
 def lens_coefficient_push_constants(
@@ -312,14 +312,8 @@ def UndistortingObjectDetector(
         if boxes is None or len(boxes) == 0:
             return []
 
-        # One host transfer of a few dozen numbers: the slicing that draws the
-        # boxes needs Python ints. The pixels stay on the GPU.
-        corners = (
-            detector_input_geometry.boxes_to_source(boxes.xyxy)
-            .round()
-            .to(torch.int32)
-            .tolist()
-        )
+        # One host transfer of a few dozen numbers. The pixels stay on the GPU.
+        corners = detector_input_geometry.boxes_to_source(boxes.xyxy).tolist()
         class_indices = torch.as_tensor(boxes.cls).to(torch.int32).tolist()
         confidences = torch.as_tensor(boxes.conf).tolist()
         return [
@@ -327,10 +321,10 @@ def UndistortingObjectDetector(
                 class_index=class_index,
                 class_name=detector.model.names[class_index],
                 confidence=round(confidence, 4),
-                left=max(0, min(int(left), width - 1)),
-                top=max(0, min(int(top), height - 1)),
-                right=max(0, min(int(right), width)),
-                bottom=max(0, min(int(bottom), height)),
+                left=max(0.0, min(left, width - 1.0)),
+                top=max(0.0, min(top, height - 1.0)),
+                right=max(0.0, min(right, float(width))),
+                bottom=max(0.0, min(bottom, float(height))),
             )
             for (left, top, right, bottom), class_index, confidence in zip(
                 corners, class_indices, confidences
@@ -344,8 +338,8 @@ def UndistortingObjectDetector(
         # capture sizes.
         edge = max(2, height // 240)
         for detection in detections:
-            left, top = detection.left, detection.top
-            right, bottom = detection.right, detection.bottom
+            left, top = round(detection.left), round(detection.top)
+            right, bottom = round(detection.right), round(detection.bottom)
             if right - left < edge or bottom - top < edge:
                 continue
             box_colors = loaded_detector.get().box_colors
