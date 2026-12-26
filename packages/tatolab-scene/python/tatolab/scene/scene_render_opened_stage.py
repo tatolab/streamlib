@@ -9,6 +9,7 @@ from __future__ import annotations
 import shutil
 import tempfile
 import weakref
+from dataclasses import replace
 from typing import Any
 
 from . import _native
@@ -36,7 +37,8 @@ class OpenedStage:
         """Each driven `(prim, attribute)` `state` sets to another value, where that is all it
         changes of the state the stage follows; `None` where it changes anything else, which
         only a drawing of the whole stage takes up."""
-        if (state.source, state.overrides, state.added) != (self.state.source, self.state.overrides, self.state.added):
+        held_beside = (self.state.source, self.state.overrides, self.state.added, self.state.lights)
+        if (state.source, state.overrides, state.added, state.lights) != held_beside:
             return None
         held = {(prim, attribute): value for prim, attribute, value in self.state.driven}
         wanted = {(prim, attribute): value for prim, attribute, value in state.driven}
@@ -58,7 +60,10 @@ class OpenedStage:
                     for object_ in state.added
                 ]
             )
-            self.state = SceneState(self.state.source, self.state.overrides, self.state.driven, state.added)
+            self.state = replace(self.state, added=state.added)
+        if state.lights != self.state.lights:
+            self.stage.replace_added_lights(state.lights)
+            self.state = replace(self.state, lights=state.lights)
         wanted = {(prim, attribute): value for prim, attribute, value in state.driven}
         if state.overrides != self.state.overrides:
             self.stage.replace_overrides(state.overrides)
@@ -79,4 +84,4 @@ class OpenedStage:
                 # The Scene node warns about an attribute no number drives.
                 continue
             driven.append((prim, attribute, value))
-        self.state = SceneState(state.source, state.overrides, tuple(driven), state.added)
+        self.state = SceneState(state.source, state.overrides, tuple(driven), state.added, lights=state.lights)

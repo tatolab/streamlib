@@ -43,12 +43,13 @@ from tatolab.sdk import (
 
 from . import _native
 from .instances import Instances
+from .light import Light
 from .materialx_inputs import DocumentInput, DocumentsInputs
 from .model import Model
 from .scene_render import SceneRender
 from .scene_state import SceneState
 
-__all__ = ["Instances", "Model", "PrimInput", "Scene", "SceneRender", "SceneState"]
+__all__ = ["Instances", "Light", "Model", "PrimInput", "Scene", "SceneRender", "SceneState"]
 
 #: How often a `Scene` looks at the rest of what it holds: it tries again a file it could not
 #: open, and hands on the prims, as its contents and `prims`, that wired numbers moved since. A

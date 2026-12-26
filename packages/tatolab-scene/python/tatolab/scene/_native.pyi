@@ -11,6 +11,8 @@ from collections.abc import Sequence
 from os import PathLike
 from typing import Any, ClassVar, final
 
+from .scene_state import AddedLight
+
 # pyo3 builds this from what the module registers, so the stub carries it too.
 __all__ = [
     "BLEND_SHAPE_WEIGHT_NAMESPACE",
@@ -178,6 +180,11 @@ class SceneStage:
         placement, and each naming a part the object already in the scene it drives instead,
         stronger than an edit, its placement kept with none. Raises `ValueError` for a shape
         that does not open, or a part the scene defines no prim at or that an added object is."""
+
+    def replace_added_lights(self, lights: "Sequence[AddedLight]") -> None:
+        """Replace the lights Light nodes down the scene wire added with `lights`, each a prim
+        under `/AddedLights`. Raises `ValueError` for a kind that is not a light's or a number
+        that is not finite, and the stage keeps the lights it had."""
 
     def drawing_textures(self) -> DrawingTextures:
         """What a renderer draws of the stage, laid out as the vertices and textures the Scene

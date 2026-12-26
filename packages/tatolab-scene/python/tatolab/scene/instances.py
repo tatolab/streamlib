@@ -12,6 +12,7 @@ each frame rewrite only where the copies are, never the scene's layout.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Annotated, Any, Callable
 
 import numpy
@@ -107,7 +108,7 @@ def scene_with_the_copies(arrived: "SceneState | None", added: "AddedObject | No
     if added is None or copies is None:
         return scene
     others = tuple(each for each in scene.copies if each.name != added.name)
-    return SceneState(scene.source, scene.overrides, scene.driven, scene.added, (*others, copies))
+    return replace(scene, copies=(*others, copies))
 
 
 @node.meta(

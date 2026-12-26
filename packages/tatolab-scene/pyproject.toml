@@ -36,6 +36,7 @@ dependencies = [
 Scene = "tatolab.scene:Scene"
 Model = "tatolab.scene.model:Model"
 Instances = "tatolab.scene.instances:Instances"
+Light = "tatolab.scene.light:Light"
 SceneRender = "tatolab.scene.scene_render:SceneRender"
 
 [project.urls]
