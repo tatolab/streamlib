@@ -457,8 +457,16 @@ impl TextureTexels {
     pub(super) fn are_opaque(&self) -> bool {
         const OPAQUE_HALF: u16 = half::f16::ONE.to_bits();
         match self {
-            Self::Rgba8(rgba) => rgba.chunks_exact(4).all(|texel| texel[3] == u8::MAX),
-            Self::Rgba16Float(rgba) => rgba.chunks_exact(4).all(|texel| texel[3] == OPAQUE_HALF),
+            Self::Rgba8(rgba) => rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|texel| texel[3] == u8::MAX),
+            Self::Rgba16Float(rgba) => rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|texel| texel[3] == OPAQUE_HALF),
         }
     }
 
