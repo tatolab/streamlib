@@ -95,7 +95,10 @@ pub enum GraphEditComp {
     /// The open project, by the id `list_open_projects` answers.
     ProjectId(String),
     /// The comp `comp_asset` of the open project `project_id`, and of no other.
-    CompOfTheProject { project_id: String, comp_asset: Uuid },
+    CompOfTheProject {
+        project_id: String,
+        comp_asset: Uuid,
+    },
 }
 
 impl From<Uuid> for GraphEditComp {
