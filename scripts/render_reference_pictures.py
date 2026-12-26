@@ -370,30 +370,34 @@ def power_the_area_lights(stage, notes):
     )
 
 
+def irradiance_of_the_sun(prim):
+    """What a surface facing the `DistantLight` `prim` is lit by, which is what a Blender sun's
+    strength is: its intensity times two to the power of its exposure where it normalizes its power,
+    and that radiance over the disk it is seen as where it does not."""
+    light = UsdLux.LightAPI(prim)
+    power = light.GetIntensityAttr().Get() * 2.0 ** (light.GetExposureAttr().Get() or 0.0)
+    half_angle = math.radians(UsdLux.DistantLight(prim).GetAngleAttr().Get()) / 2.0
+    if light.GetNormalizeAttr().Get() or half_angle <= 0.0:
+        return power
+    return power * math.pi * math.sin(half_angle) ** 2
+
+
 def light_the_suns(stage, notes):
-    """Give each `DistantLight` that normalizes its power the irradiance it authors, its intensity
-    times two to the power of its exposure, which is what a Blender sun's strength is, and the
-    angle it authors, the width of its disk, which is what a Blender sun's angle is. The import
-    gives four times the one and twice the other. One that does not normalize is left as the
-    import made it."""
-    lit = []
-    suns = [
-        prim
-        for prim in stage.Traverse()
-        if prim.IsA(UsdLux.DistantLight) and UsdLux.LightAPI(prim).GetNormalizeAttr().Get()
-    ]
+    """Give each `DistantLight` its irradiance as its strength, and the angle it authors, the width
+    of its disk, which is what a Blender sun's angle is. The import gives four times the intensity,
+    whether it normalizes or not, and twice the angle."""
+    suns = [prim for prim in stage.Traverse() if prim.IsA(UsdLux.DistantLight)]
+    lit = {}
     found, ambiguous = imported_objects_of(stage, suns)
     for prim, light_object in found:
-        light = UsdLux.LightAPI(prim)
         if light_object.data.type != "SUN":
             raise SystemExit(f"{prim.GetPath()} imported as a {light_object.data.type} light")
-        exposure = light.GetExposureAttr().Get() or 0.0
-        light_object.data.energy = light.GetIntensityAttr().Get() * 2.0**exposure
+        light_object.data.energy = irradiance_of_the_sun(prim)
         light_object.data.angle = math.radians(UsdLux.DistantLight(prim).GetAngleAttr().Get())
-        lit.append(str(prim.GetPath()))
+        lit[str(prim.GetPath())] = round(light_object.data.energy, 4)
     if suns:
         notes.append(
-            f"each normalized DistantLight has its intensity as its strength and its own angle: {lit}"
+            f"each DistantLight has its irradiance as its strength and its own angle: {lit}"
             + (f"; left as imported, their names shared: {ambiguous}" if ambiguous else "")
         )
 
