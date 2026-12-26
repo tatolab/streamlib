@@ -6,7 +6,7 @@
 
 use super::tests::{a_drawing_with_blend_shapes, a_material, a_read_of, a_triangle, texel};
 use super::*;
-use crate::scene_drawing::{DrawnCard, OpacityMode};
+use crate::scene_drawing::{DrawnCard, OpacityMode, TextureChannel};
 
 /// The lenses, a cut-out leaf, a textured veil and the frame, in that order on the stage.
 fn glasses() -> SceneDrawing {

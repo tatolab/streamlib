@@ -18,7 +18,7 @@
   },
   "scene": {
     "file": "examples/virtual-set/scenes/virtual_set.usda",
-    "sha256": "031270b785cc0a91fc31eeb0a5ab66d48030b641cd61730d3e6c6734af14b8d7",
+    "sha256": "bdae0c23196f7854d61184ba507227dcb7b3785565e7a15edf73b9b9cfe8591d",
     "import": {
       "import_lights": true,
       "light_intensity_scale": 1.0,

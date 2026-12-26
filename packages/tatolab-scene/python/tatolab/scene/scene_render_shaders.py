@@ -41,6 +41,7 @@ from .scene_render_area_lights import AREA_LIGHT_SLANG
 from .scene_render_bounce import BOUNCED_LIGHT_READ_SLANG
 from .scene_render_occlusion import AMBIENT_OCCLUSION_READ_SLANG
 from .scene_render_reflections import SCENE_REFLECTIONS_READ_SLANG
+from .scene_render_deformations import DEFORMATIONS_SLANG, DISPLACEMENT_SLANG
 from .scene_render_dome_suns import dome_suns_read_slang
 from .scene_render_shadows import SHADOW_READ_SLANG, SHADOW_VIEWS_BINDING
 from .scene_render_environment import DFG_BINDING, IRRADIANCE_BINDING, SPECULAR_BINDING, SPECULAR_LEVELS
@@ -168,6 +169,9 @@ struct VertexToFragment {
     nointerpolation float3 tint : TINT;
     // Which copy of an instanced object the corner is of, plus one; 0 for anything else.
     nointerpolation float copy : COPY;
+    // How far its material's heights moved the corner out along its normal, then 1 for a corner of
+    // a mesh they move and 0 for any other.
+    float2 displaced : DISPLACED;
 };
 
 // Whether a fragment is of what stands in the scene: no background or occluder, which no depth
@@ -297,7 +301,9 @@ void discard_what_is_not_drawn(VertexToFragment fragment) {
         if (mask < card_mask_cut) discard;
         return;
     }
-    bool turned_toward = dot(fragment.face_normal, towards_the_eye(fragment)) >= 0.0;
+    // A bump of a displaced surface shows past the edge its flat triangle turns away at.
+    float past_the_edge = fragment.displaced.y * 0.35 * length(fragment.face_normal);
+    bool turned_toward = dot(fragment.face_normal, towards_the_eye(fragment)) >= -past_the_edge;
     if (fragment.double_sided < 0.5 && !turned_toward) discard;
     // A double-sided see-through mesh is laid out twice, so its faces turned away from the eye
     // are drawn before, and seen through, those turned toward it.
@@ -444,64 +450,7 @@ struct Corner {
     [[vk::location(9)]] float4 copy_color : COPY_COLOR;
 };
 
-// Move `position` and turn `normal` by each blend shape of the mesh whose record is at
-// `record` of the records `held`, at the weight it is drawn at.
-void apply_the_blend_shapes(Sampler2D held, uint record, uint point, inout float3 position,
-                            inout float3 normal) {
-    float4 blend_shapes = texel_of(held, record + 9);
-    uint shape_count = uint(blend_shapes.z + 0.5);
-    uint first = uint(blend_shapes.x + 0.5);
-    uint point_count = uint(blend_shapes.y + 0.5);
-    uint first_weight = uint(blend_shapes.w + 0.5);
-    for (uint shape = 0u; shape < shape_count; shape++) {
-        float weight = texel_of(held, first_weight + shape / 4u)[shape % 4u];
-        if (weight == 0.0) continue;
-        uint at = first + (shape * point_count + point) * TEXELS_PER_BLEND_SHAPE_POINT;
-        position += weight * texel_of(deformations, at).xyz;
-        normal += weight * texel_of(deformations, at + 1u).xyz;
-    }
-}
-
-// Move `position` and turn `normal`, `front`, its triangle's front, `tangent` and `bitangent` by
-// the joints of the skinned mesh whose record is at `record` of the records `held` that move its
-// point `point`, each by its share: into its skeleton's space.
-void apply_the_skin(Sampler2D held, uint record, uint point, inout float3 position,
-                    inout float3 normal, inout float3 front, inout float3 tangent,
-                    inout float3 bitangent) {
-    float4 skin = texel_of(held, record + 10);
-    uint joint_count = uint(skin.y + 0.5);
-    if (joint_count == 0u) return;
-    uint at = uint(skin.x + 0.5) + point * TEXELS_PER_SKINNED_POINT;
-    float4 joints = texel_of(deformations, at);
-    float4 weights = texel_of(deformations, at + 1u);
-    uint first_joint = uint(skin.z + 0.5);
-    // The joints' share-weighted transform: each texel is a column of a joint's transform, which
-    // multiplies a row.
-    float4 x = float4(0.0, 0.0, 0.0, 0.0), y = x, z = x;
-    for (uint influence = 0u; influence < 4u; influence++) {
-        float weight = weights[influence];
-        if (weight == 0.0) continue;
-        uint joint = min(uint(joints[influence] + 0.5), joint_count - 1u);
-        uint column = first_joint + joint * TEXELS_PER_JOINT;
-        x += weight * texel_of(held, column);
-        y += weight * texel_of(held, column + 1u);
-        z += weight * texel_of(held, column + 2u);
-    }
-    float4 point_row = float4(position, 1.0);
-    position = float3(dot(point_row, x), dot(point_row, y), dot(point_row, z));
-    normal = float3(dot(normal, x.xyz), dot(normal, y.xyz), dot(normal, z.xyz));
-    front = float3(dot(front, x.xyz), dot(front, y.xyz), dot(front, z.xyz));
-    tangent = float3(dot(tangent, x.xyz), dot(tangent, y.xyz), dot(tangent, z.xyz));
-    bitangent = float3(dot(bitangent, x.xyz), dot(bitangent, y.xyz), dot(bitangent, z.xyz));
-}
-
-// Where the mesh whose record is at `record` of the records `held` places `position` of its own
-// space. Row vectors, as USD: a point lands at `p * M`.
-float3 placed_by(Sampler2D held, uint record, float3 position) {
-    return position.x * texel_of(held, record).xyz + position.y * texel_of(held, record + 1).xyz
-         + position.z * texel_of(held, record + 2).xyz + texel_of(held, record + 3).xyz;
-}
-
+THE_DEFORMATIONS_SLANG
 VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     VertexToFragment output;
     output.world_position = float3(0.0, 0.0, 0.0);
@@ -520,6 +469,7 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     output.shadow_tile = 0u;
     output.tint = float3(1.0, 1.0, 1.0);
     output.copy = 0.0;
+    output.displaced = float2(0.0, 0.0);
     if (vertex_index >= view.corner_count) {
         // Behind the near plane: an empty scene's draw draws nothing.
         output.clip_position = float4(0.0, 0.0, -1.0, 1.0);
@@ -638,6 +588,13 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     // A normal is scaled by the size's inverse, so it stays square to a surface stretched more
     // along one axis than another.
     float3 normal_scale = 1.0 / max(abs(copy_size), float3(1e-12, 1e-12, 1e-12)) * sign(copy_size);
+    float3 moved_along;
+    float height = height_of(record, int(drawn_as.x), point, corner.texture_coordinates, moved_along);
+    float3 outward = (moved_along.x * normal_row_0 + moved_along.y * normal_row_1
+                    + moved_along.z * normal_row_2) * normal_scale;
+    float3 moved = outward * (height / max(length(outward), 1e-12));
+    world += moved;
+    output.displaced = float2(height, texel_of(records, record + 12u).x > 0.0 ? 1.0 : 0.0);
     output.world_position = world;
     output.world_normal = (normal.x * normal_row_0 + normal.y * normal_row_1
                         + normal.z * normal_row_2) * normal_scale;
@@ -674,7 +631,8 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
 """
 
 SCENE_RENDER_VERTEX_SLANG = (
-    SCENE_RENDER_VERTEX_SLANG.replace("THE_FACE_POINTS_BINDING", str(FACE_POINTS_BINDING))
+    SCENE_RENDER_VERTEX_SLANG.replace("THE_DEFORMATIONS_SLANG\n", DEFORMATIONS_SLANG + DISPLACEMENT_SLANG)
+    .replace("THE_FACE_POINTS_BINDING", str(FACE_POINTS_BINDING))
     .replace("THE_FACE_POINT_COUNT_SHIFT", f"{FACE_POINT_COUNT_SHIFT}u")
     .replace("THE_FACE_GRID_CELLS", f"{_native.DrawingTextures.FACE_GRID_CELLS}.0")
 )
@@ -798,8 +756,7 @@ Drawn main(VertexToFragment fragment) {
         uint slot = uint(abs(fragment.card));
         float2 st = card_st(fragment.texture_coordinates);
         float mask = card_mask(slot, st);
-        // Faded in over the mask's edge rather than cut along it, so the edge has no steps.
-        float coverage = smoothstep(CARD_EDGE_FROM, CARD_EDGE_TO, mask);
+        float coverage = card_coverage(mask);
         // A camera card or background shows its video as it arrives, brightened and colored
         // by its exposure, white balance and tint: the tone map passes it through, sRGB-encoded
         // again.

@@ -13,7 +13,7 @@ from typing import Any
 from tatolab.sdk import log
 
 from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, FramePass
-from .scene_render_shadow_shaders import SCENE_RENDER_CARD_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
+from .scene_render_shadow_shaders import SCENE_RENDER_CARD_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_CARD_SHADOW_VERTEX_SLANG
 from .scene_render_shadows import (
     CARD_SHADOW_ATLAS_BINDING,
     CARD_SHADOW_ATLAS_FORMAT,
@@ -36,7 +36,7 @@ class CardShadows:
             fragment_source=SCENE_RENDER_CARD_SHADOW_FRAGMENT_SLANG,
             label="scene-render-card-shadows",
             # A caster reads no material, so its shaders declare no `atlas` for a sampler to bind.
-            **{**kernel_arguments, "vertex_source": SCENE_RENDER_SHADOW_VERTEX_SLANG, "samplers": {}},
+            **{**kernel_arguments, "vertex_source": SCENE_RENDER_CARD_SHADOW_VERTEX_SLANG, "samplers": {}},
         )
         self._atlas: Any = None
         self._depth_attachment: Any = None
