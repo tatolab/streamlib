@@ -439,21 +439,21 @@ fn heights_no_single_image_gives_are_none() {
 
 #[test]
 fn a_given_value_of_as_many_numbers_as_its_input_does_not_take_is_left_out() {
-    let roughness_given = |numbers: &[f64]| {
-        let mut document = the_document(
-            r#"<standard_surface name="surface" type="surfaceshader">
-                 <input name="specular_roughness" type="float" value="0.05" />
-               </standard_surface>"#,
-        );
+    let roughness_given = |written: &str, numbers: &[f64]| {
+        let mut document = the_document(&format!(
+            r#"<standard_surface name="surface" type="surfaceshader">{written}</standard_surface>"#
+        ));
         document.give(&GivenMaterialXValue {
             input: "surface:specular_roughness".to_owned(),
             numbers: numbers.to_vec(),
         });
         document.reflected_roughness(Some("made"))
     };
-    assert_eq!(roughness_given(&[0.8]), Some(DocumentRoughness::Value(0.8)));
-    assert_eq!(
-        roughness_given(&[0.8, 0.2]),
-        Some(DocumentRoughness::Value(0.05))
-    );
+    let input = r#"<input name="specular_roughness" type="float" value="0.05" />"#;
+    for (written, its_own) in [(input, 0.05), ("", 0.2)] {
+        assert_eq!(
+            [&[0.8][..], &[0.8, 0.3]].map(|numbers| roughness_given(written, numbers)),
+            [0.8, its_own].map(|value| Some(DocumentRoughness::Value(value))),
+        );
+    }
 }
