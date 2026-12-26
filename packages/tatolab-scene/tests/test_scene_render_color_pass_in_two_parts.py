@@ -17,8 +17,10 @@ import pytest
 
 import tatolab.scene.scene_render_materialx as materialx_module
 from scene_render_stand_ins import a_scene_render
-from test_scene_render_instances import with_dots
+from test_scene_render_instances import SHARD, copies_of, with_dots
 from tatolab.scene.preview_surface_materialx import FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX, FLAG_WHAT_IS_LAID_OVER
+from tatolab.scene.instances import AddedObject, SceneState, scene_with_the_copies
+from tatolab.scene.scene_render_instances import MOST_INSTANCED_OBJECTS
 from tatolab.scene.scene_render_reflections import SCENE_REFLECTIONS_BINDING, SCENE_REFLECTIONS_NEARNESS_BINDING
 from tatolab.scene.scene_render_shaders import FLAG_WHAT_IS_BEHIND_THE_GLASS
 
@@ -234,3 +236,31 @@ def test_glass_the_depth_pass_draws_reads_the_depth_of_what_is_behind_it_drawn_a
     assert [bool(flags_of(draw) & FLAG_WHAT_IS_BEHIND_THE_GLASS) for draw in behind] == [True] * hides_its_depth
     read = see_through.draws[-1]["bindings"]["behind_the_glass_nearness"]
     assert read is (behind[0] if hides_its_depth else picture)["color_targets"][0]
+
+
+def test_as_many_instanced_objects_as_a_scene_render_draws_fit_beside_glass_the_depth_pass_draws(tmp_path: Path):
+    scene_file, shard = tmp_path / "floor_and_pane.usda", tmp_path / "shard.usda"
+    scene_file.write_text(A_FLOOR_AND_A_PANE_USDA.replace("inputs:opacity = 0.2", "inputs:opacity = 0.6"))
+    shard.write_text(SHARD)
+    scene = SceneState(str(scene_file))
+    for name in (f"Dots{index}" for index in range(MOST_INSTANCED_OBJECTS)):
+        scene = scene_with_the_copies(scene, AddedObject(name, str(shard), None, instanced=True), copies_of(name, [[0, 0, 0]]))
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(scene)
+    gpu = ctx.gpu_limited_access
+    color_kernel, depth_kernel = ctx.gpu_full_access.kernels[:2]
+    deadline = time.monotonic() + 30.0
+    while len(asked := [each for each in gpu.requested if each.arguments["label"].startswith("materialx preview surface")]) < 2:
+        each_frame(ctx)
+        assert time.monotonic() < deadline, "the opaque and see-through shaders are asked for"
+        time.sleep(0.01)
+    for request in asked:
+        request.build()
+    build_the_copy_behind_the_glass(gpu)
+
+    # The stand-in engine refuses a kernel drawn more often than one batch draws it.
+    each_frame(ctx)
+
+    frame = [batch for batch in gpu.batches if color_kernel in batch][-1]
+    assert frame.count(color_kernel) == 1 + 2 * MOST_INSTANCED_OBJECTS, "the scene once, and every object in both parts"
+    assert frame.count(depth_kernel) == 2 * (1 + MOST_INSTANCED_OBJECTS), "behind the glass, and with it"

@@ -48,8 +48,7 @@ BEHIND_THE_GLASS_NEARNESS_BINDING = "behind_the_glass_nearness"
 BEHIND_THE_GLASS_VIDEO_BINDING = "behind_the_glass_video"
 BEHIND_THE_GLASS_BINDING_NUMBER = SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER + 1
 
-#: The most copies of the light behind the glass one frame takes, as many as the engine draws one
-#: kernel in a batch: glass drawn after a copy does not show the glass drawn since it.
+#: The most copies of the light behind the glass one frame takes: glass drawn after a copy does not show the glass drawn since it.
 MOST_COPIES_BEHIND_THE_GLASS = 8
 
 #: The steps a ray leaving the glass is followed through the picture in, each longer than the one

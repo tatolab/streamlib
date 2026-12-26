@@ -294,7 +294,7 @@ class PassList(Protocol):
         than when the scope closes. `name` is what the draw reports its GPU
         time under.
 
-        One kernel may be drawn up to eight times in one list, each draw with
+        One kernel may be drawn up to sixteen times in one list, each draw with
         its own bindings and push constants; a ninth draw of it raises. A list
         with any pass the engine refuses is refused whole, before anything is
         submitted.

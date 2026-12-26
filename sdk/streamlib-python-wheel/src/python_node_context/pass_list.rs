@@ -534,7 +534,7 @@ impl PythonPassList {
     /// than when the scope closes. `name` is what the draw reports its GPU
     /// time under.
     ///
-    /// One kernel may be drawn up to eight times in one list, each draw
+    /// One kernel may be drawn up to sixteen times in one list, each draw
     /// through a descriptor set of its own; a ninth draw of it raises.
     #[pyo3(signature = (
         kernel,
