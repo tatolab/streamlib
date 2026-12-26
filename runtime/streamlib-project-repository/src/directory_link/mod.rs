@@ -17,10 +17,34 @@ pub fn link_a_directory(linked_directory: &Path, link: &Path) -> io::Result<()> 
     std::os::unix::fs::symlink(linked_directory, link)
 }
 
-/// Make `link` a junction to `linked_directory`, an absolute path.
+/// Make `link` a junction to `linked_directory`, an absolute path. A drive whose file system has no
+/// junctions, as exFAT has none, is refused in words a person can act on.
 #[cfg(windows)]
 pub fn link_a_directory(linked_directory: &Path, link: &Path) -> io::Result<()> {
-    junction::create(linked_directory, link)
+    junction::create(linked_directory, link).map_err(|refused| {
+        if refused.kind() != io::ErrorKind::AlreadyExists {
+            // The folder a junction is made of, which stays behind empty.
+            let _ = remove_an_empty_folder_once_no_program_holds_it(link);
+        }
+        the_refusal_in_a_persons_words(refused, link)
+    })
+}
+
+#[cfg(windows)]
+fn the_refusal_in_a_persons_words(refused: io::Error, link: &Path) -> io::Error {
+    /// `ERROR_INVALID_FUNCTION`: the file system has no such operation.
+    const THE_FILE_SYSTEM_HAS_NO_JUNCTIONS: i32 = 1;
+    if refused.raw_os_error() != Some(THE_FILE_SYSTEM_HAS_NO_JUNCTIONS) {
+        return refused;
+    }
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        format!(
+            "{} is on a drive that cannot link folders, as one formatted as exFAT or FAT32 cannot. \
+             Move the project to a drive formatted as NTFS, such as this PC's own",
+            link.display()
+        ),
+    )
 }
 
 /// Whether what `metadata` describes, read without following a link, is a link
