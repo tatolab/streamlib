@@ -703,7 +703,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "streamlib-consumer-rhi"
-version = "0.68.82"
+version = "0.73.133"
 dependencies = [
  "libc",
  "objc2",
@@ -721,7 +721,7 @@ dependencies = [
 
 [[package]]
 name = "streamlib-h264"
-version = "0.68.82"
+version = "0.73.133"
 dependencies = [
  "pyo3",
  "streamlib-owned-device-video-codec-nodes",
@@ -730,7 +730,7 @@ dependencies = [
 
 [[package]]
 name = "streamlib-node-schema"
-version = "0.68.82"
+version = "0.73.133"
 dependencies = [
  "schemars",
  "serde",
@@ -743,7 +743,7 @@ dependencies = [
 
 [[package]]
 name = "streamlib-owned-device-video-codec-nodes"
-version = "0.68.82"
+version = "0.73.133"
 dependencies = [
  "libc",
  "objc2-core-foundation",
@@ -766,7 +766,7 @@ dependencies = [
 
 [[package]]
 name = "streamlib-runtime-client-contract"
-version = "0.68.82"
+version = "0.73.133"
 dependencies = [
  "dunce",
  "libc",
@@ -781,7 +781,7 @@ dependencies = [
 
 [[package]]
 name = "streamlib-slang-shader-compiler"
-version = "0.68.82"
+version = "0.73.133"
 dependencies = [
  "libloading",
  "tracing",
@@ -789,7 +789,7 @@ dependencies = [
 
 [[package]]
 name = "streamlib-surface-client"
-version = "0.68.82"
+version = "0.73.133"
 dependencies = [
  "libc",
  "mach2",
@@ -803,14 +803,14 @@ dependencies = [
 
 [[package]]
 name = "streamlib-video-bitstream"
-version = "0.68.82"
+version = "0.73.133"
 dependencies = [
  "tracing",
 ]
 
 [[package]]
 name = "streamlib-vulkan-video"
-version = "0.68.82"
+version = "0.73.133"
 dependencies = [
  "parking_lot",
  "streamlib-consumer-rhi",

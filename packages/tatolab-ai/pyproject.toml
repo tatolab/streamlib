@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tatolab-ai"
-version = "0.68.82"
+version = "0.73.133"
 description = "Model nodes for Tatolab projects: one node per model, such as Face Landmarks, each loading its own weights."
 requires-python = ">=3.12"
 license = "GPL-3.0-only"
@@ -23,7 +23,7 @@ classifiers = [
 # NVIDIA GPU, from the ONNX form torch writes with onnx and onnxscript. Without it they run on
 # PyTorch.
 dependencies = [
-    "tatolab-sdk>=0.68.82",  # x-release-version
+    "tatolab-sdk>=0.73.133",  # x-release-version
     "mediapipe>=0.10.14,!=1.0.1",
     "numpy>=2.1",
     "onnx>=1.18; sys_platform == 'linux' and platform_machine == 'x86_64'",
