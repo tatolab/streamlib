@@ -195,7 +195,7 @@ impl HelperProcessGpuExchangeClient {
                 self.note_the_timeline_value_a_run_listed(&surface_id, &tensor_completion);
                 continue;
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             if let Ok(Some(timeline_value)) =
                 optional_decimal_string_field(&tensor_completion, "timeline_value")
             {
@@ -211,7 +211,7 @@ impl HelperProcessGpuExchangeClient {
     /// The latest value this helper's runs signal on the completion timeline
     /// of the tensor `surface_id` names, its frame's descriptor's for a frame
     /// of a pooled tensor; 0 for a tensor no run of this helper bound.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn latest_run_completion_of_the_tensor_named(&self, surface_id: &str) -> u64 {
         if split_pool_slot_and_frame_generation(surface_id).is_some() {
             return self

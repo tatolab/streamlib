@@ -13,6 +13,7 @@ use crate::build_runtime::{
     first_party_modules_directory_beside_the_lend, runtime_unit_lend_directory_in_the_workspace,
     the_one_wheel_in,
 };
+use crate::directories_the_build_writes::replace_with_an_empty_directory;
 
 /// The first-party packages the runtime unit carries, as the workspace-relative packages their
 /// wheels are built from: `tatolab-sdk`, at the runtime's own commit, and the core modules.
@@ -48,12 +49,7 @@ pub fn runtime_unit_first_party_modules_directory_in_the_workspace(
 pub fn stage_the_first_party_modules(workspace_root: &Path) -> Result<()> {
     let modules_directory =
         runtime_unit_first_party_modules_directory_in_the_workspace(workspace_root)?;
-    if modules_directory.exists() {
-        std::fs::remove_dir_all(&modules_directory)
-            .with_context(|| format!("removing {}", modules_directory.display()))?;
-    }
-    std::fs::create_dir_all(&modules_directory)
-        .with_context(|| format!("creating {}", modules_directory.display()))?;
+    replace_with_an_empty_directory(&modules_directory)?;
     for package in FIRST_PARTY_PACKAGES_THE_RUNTIME_UNIT_CARRIES_RELATIVE_TO_WORKSPACE {
         let module_wheel =
             build_a_first_party_module_wheel(workspace_root, &workspace_root.join(package))?;

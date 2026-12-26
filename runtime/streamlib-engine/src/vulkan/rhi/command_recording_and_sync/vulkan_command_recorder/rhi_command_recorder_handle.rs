@@ -218,6 +218,45 @@ impl RhiCommandRecorder {
                 source_known_layout,
                 destination,
             )?;
+        self.record_copy_image_to_image_it_can_record(
+            source,
+            source_known_layout,
+            destination,
+            destination_known_layout,
+        )
+    }
+
+    /// [`Self::record_copy_image_to_image`] of the texels as stored, between an
+    /// sRGB-encoded format and its twin without the encoding too.
+    #[cfg(target_os = "windows")]
+    pub(crate) fn record_copy_of_an_images_stored_texels(
+        &mut self,
+        source: &Texture,
+        source_known_layout: VulkanLayout,
+        destination: &Texture,
+        destination_known_layout: VulkanLayout,
+    ) -> Result<VulkanLayout> {
+        self.host_inner_mut()
+            .refuse_a_copy_of_stored_texels_it_cannot_record(
+                source,
+                source_known_layout,
+                destination,
+            )?;
+        self.record_copy_image_to_image_it_can_record(
+            source,
+            source_known_layout,
+            destination,
+            destination_known_layout,
+        )
+    }
+
+    fn record_copy_image_to_image_it_can_record(
+        &mut self,
+        source: &Texture,
+        source_known_layout: VulkanLayout,
+        destination: &Texture,
+        destination_known_layout: VulkanLayout,
+    ) -> Result<VulkanLayout> {
         self.record_image_write_as_transfer_destination(
             destination,
             destination_known_layout,

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Drift trip-wire for the vendored third-party trees: the vulkanalia fork
-//! (`vendor/tatolab-vulkanalia{,-sys,-vma}`).
+//! (`vendor/tatolab-vulkanalia{,-sys,-vma}`) and iceoryx2's platform layer
+//! (`vendor/iceoryx2-pal-posix`).
 //!
 //! Each vendored tree is a verbatim copy of a pinned upstream plus a short,
 //! documented local-patch list.
@@ -18,9 +19,10 @@
 //! generated `vk` / sys module declaration; a re-vendor must preserve those.
 //!
 //! When it trips on a DELIBERATE re-vendor or documented local patch:
-//! follow the update recipe in `vendor/VULKANALIA-FORK.md` and
-//! update the recorded hashes below in the same commit — the hash change in
-//! the diff is the loud signal the vendored tree was touched.
+//! follow the update recipe in `vendor/VULKANALIA-FORK.md` or
+//! `vendor/ICEORYX2-PAL-POSIX-PATCHES.md` and update the recorded hashes below
+//! in the same commit — the hash change in the diff is the loud signal the
+//! vendored tree was touched.
 
 use anyhow::{Context, Result};
 use std::path::Path;
@@ -29,6 +31,7 @@ use std::path::Path;
 /// Updated only on a deliberate re-vendor / documented local patch, in the
 /// same commit that changes the tree.
 const VENDORED_TREES: &[(&str, u64)] = &[
+    ("vendor/iceoryx2-pal-posix", 0x54a8_3dba_25c3_c127),
     ("vendor/tatolab-vulkanalia", 0x3888_c544_2413_404f),
     ("vendor/tatolab-vulkanalia-sys", 0xef46_fa14_69b6_8757),
     ("vendor/tatolab-vulkanalia-vma", 0x765e_4ed7_3be3_2585),
@@ -127,9 +130,9 @@ pub fn run(project_root: &Path) -> Result<()> {
     }
     msg.push_str(
         "If this change is a DELIBERATE re-vendor or a documented local patch, follow the \
-         update recipe in vendor/VULKANALIA-FORK.md and update the recorded \
-         hashes in xtask/src/check_vendored_trees.rs (VENDORED_TREES) in the SAME commit, \
-         using the `found` values above. Otherwise revert the vendored-tree edit.",
+         update recipe in vendor/VULKANALIA-FORK.md or \
+         vendor/ICEORYX2-PAL-POSIX-PATCHES.md and update the recorded hashes in \
+         xtask/src/check_vendored_trees.rs (VENDORED_TREES) in the SAME commit, using the `found` values above. Otherwise revert the vendored-tree edit.",
     );
     anyhow::bail!(msg)
 }

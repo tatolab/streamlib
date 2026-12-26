@@ -291,7 +291,7 @@ impl ConsumerVulkanDeviceForExternalRenderer {
                 })?
             }
             CheckedOutTextureMemory::OpaqueHandle {
-                memory_fd,
+                memory_handle,
                 vk_memory_type_index,
                 exporting_device_uuid,
             } => {
@@ -306,7 +306,7 @@ impl ConsumerVulkanDeviceForExternalRenderer {
                 }
                 ConsumerVulkanTexture::from_opaque_handle(
                     device,
-                    memory_fd,
+                    memory_handle,
                     checked_out.width,
                     checked_out.height,
                     format,
@@ -321,12 +321,12 @@ impl ConsumerVulkanDeviceForExternalRenderer {
             produce_done_timeline: self.import_timeline_edge(
                 surface_id,
                 "produce_done",
-                checked_out.produce_done_timeline_fd,
+                checked_out.produce_done_timeline_handle,
             )?,
             _consume_done_timeline: self.import_timeline_edge(
                 surface_id,
                 "consume_done",
-                checked_out.consume_done_timeline_fd,
+                checked_out.consume_done_timeline_handle,
             )?,
         })
     }
@@ -725,12 +725,12 @@ mod tests {
             vk_image_usage_flags: vk::ImageUsageFlags::COLOR_ATTACHMENT.bits(),
             the_process_asking_acquired_it_to_write: Some(false),
             memory: CheckedOutTextureMemory::OpaqueHandle {
-                memory_fd: OwnedFd::from(read_end),
+                memory_handle: OwnedFd::from(read_end),
                 vk_memory_type_index: 0,
                 exporting_device_uuid: [0; 16],
             },
-            produce_done_timeline_fd: None,
-            consume_done_timeline_fd: None,
+            produce_done_timeline_handle: None,
+            consume_done_timeline_handle: None,
         };
         let refusal = device
             .import_node_output_texture_as_render_target("another-nodes-frame", checked_out)

@@ -12,7 +12,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a
 use crate::core::context::SurfaceStore;
 use crate::core::rhi::TextureDescriptor;
 use crate::host_rhi::HostSurfaceStoreExt as _;
-use crate::linux::surface_share::{SurfaceShareState, UnixSocketSurfaceService};
+use crate::linux_and_windows_surface_share::{SurfaceShareService, SurfaceShareState};
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 const SIDE: u32 = 64;
@@ -58,7 +58,7 @@ fn a_dispatch_whose_wait_runs_out_publishes_the_layout_it_leaves_its_surface_in(
         .expect("a directory for the test socket");
     let socket_path = socket_directory.path().join("surface-share.sock");
     let state = SurfaceShareState::new();
-    let mut service = UnixSocketSurfaceService::new(state.clone(), socket_path.clone());
+    let mut service = SurfaceShareService::new(state.clone(), socket_path.clone());
     service.start().expect("the surface-share service starts");
     let engine_surface_store = SurfaceStore::new(
         socket_path.to_string_lossy().into_owned(),

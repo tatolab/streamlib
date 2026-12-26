@@ -4,7 +4,7 @@
 //! Shared scaffolding for the round-trip / crash subprocess tests.
 //! Pulled in via `#[path = "common.rs"] mod common;` in each test file.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #![allow(
     dead_code,
     reason = "each test binary compiles its own copy and uses part of it"
