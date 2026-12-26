@@ -440,7 +440,7 @@ def test_each_sun_s_share_of_the_dome_s_light_is_dimmed_by_its_shadow_and_the_re
 
 #: A dome sun's shadow of a thin shaft, `SHAFT_WIDTH` texels of the atlas wide, evaluated on the CPU
 #: at points across it, each at 256 pixels: with the fixed spiral a light reads by, and with the
-#: spiral turned for each pixel.
+#: spiral turned for each pixel. Beside them, a light's shadow of it.
 SHAFT_WIDTH = 14
 SHAFT_HARNESS = """
 struct View { uint flags; uint light_count; };
@@ -473,10 +473,14 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
             for (int turned = 0; turned < 2; turned++) {
                 spiral_turn = turned == 1 ? spiral_turn_at(float2(float(pixel % 16u), float(pixel / 16u))) : 0.0;
                 lit[turned] += soft_shadow_over(false, 0u, st, 400.0, WIDEST_DOME_SUN_REACH, 1.0, 1.0, 0.0,
-                                                1.0 / 1024.0, 0.2, false, WIDEST_DOME_SUN_REACH) / 256.0;
+                                                1.0 / 1024.0, 0.2, false, true) / 256.0;
             }
         }
-        results[at] = float4(lit[0], lit[1], 0.0, 0.0);
+        spiral_turn = 0.0;
+        // A light's, on a surface nearly edge-on to it, 20 under the strip.
+        float close = soft_shadow_over(false, 0u, st, 220.0, WIDEST_SHADOW_REACH, 5.0, 1.0, 4.0,
+                                       1.0 / 1024.0, 0.2, false, false);
+        results[at] = float4(lit[0], lit[1], close, 0.0);
     }
 }
 """
@@ -489,11 +493,12 @@ def test_a_thin_caster_shadows_every_point_under_it_from_a_dome_s_sun(tmp_path: 
     slang = SHAFT_HARNESS.replace("THE_SHADOW_READ", reading).replace("THE_SHAFT_WIDTH", str(SHAFT_WIDTH))
     results = evaluated_on_the_cpu(tmp_path, slang, [(0.0, 0.0, 0.0, 0.0)], 41)
 
-    fixed, turned = numpy.array(results)[:, :2].T
+    fixed, turned, close = numpy.array(results)[:, :3].T
     assert fixed.max() == 1.0, "a fixed spiral misses the shaft in places, and leaves them lit"
     assert turned.max() < 0.97 and turned.min() > 0.5, turned
     step, fixed_step = (float(numpy.abs(numpy.diff(lit)).max()) for lit in (turned, fixed))
     assert step < 0.07 < 0.14 < fixed_step, "the shadow has no edge under its middle"
+    assert close[20] == 0.0, "a light's shadow is kept just under its caster, on a surface nearly edge-on to it"
 
 
 def test_the_scene_s_flags_count_the_frames_of_the_jitter(tmp_path: Path):
