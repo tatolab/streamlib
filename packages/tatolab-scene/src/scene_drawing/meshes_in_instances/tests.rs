@@ -93,9 +93,14 @@ fn moving_an_instance_moves_the_meshes_inside_it() {
 
 /// What is drawn of `TWO_CUPS` with room for `most_triangles`.
 fn drawn_with_room_for(most_triangles: usize) -> SceneDrawing {
+    drawn_of(TWO_CUPS, most_triangles)
+}
+
+/// What is drawn of `layer` with room for `most_triangles`.
+fn drawn_of(layer: &str, most_triangles: usize) -> SceneDrawing {
     let folder = tempfile::tempdir().unwrap();
     let scene = folder.path().join("cups.usda");
-    std::fs::write(&scene, TWO_CUPS).unwrap();
+    std::fs::write(&scene, layer).unwrap();
     let stage = usd::Stage::open(scene.to_str().unwrap()).unwrap();
     drawing_of_the_stage(
         &stage,
@@ -181,4 +186,26 @@ fn with_too_little_room_the_smallest_are_drawn_and_the_rest_counted() {
             triangles: 4
         }
     );
+}
+
+/// The table and both saucers leave three triangles: enough for a cup of two, and not for one of
+/// glass, whose faces turned away are drawn too. Fail-without-fix: the glaze no mesh is drawn
+/// with is kept.
+#[test]
+fn a_mesh_left_out_once_its_material_is_read_leaves_no_material_behind() {
+    let of_glass = TWO_CUPS
+        .replace(
+            "rel material:binding",
+            "uniform bool doubleSided = 1\n        rel material:binding",
+        )
+        .replace(
+            "color3f inputs:diffuseColor",
+            "float inputs:opacity = 0.5\n                color3f inputs:diffuseColor",
+        );
+
+    let drawing = drawn_of(&of_glass, 7);
+
+    assert_eq!(drawing.left_out_of_instances.meshes, 2);
+    assert!(drawing.materials.is_empty(), "{:?}", drawing.materials);
+    assert_eq!(drawn_of(&of_glass, 100).materials.len(), 1);
 }

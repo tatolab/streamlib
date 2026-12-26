@@ -21,6 +21,7 @@
 //! A texel at index `i` of a float texture sits at column `i % DATA_TEXTURE_WIDTH`, row
 //! `i / DATA_TEXTURE_WIDTH`.
 
+mod deformations;
 mod drawing_view;
 mod drawn_grid_kind;
 mod environment;
@@ -31,6 +32,8 @@ mod materialx_corners;
 mod moved_meshes;
 mod preview_surface_corners;
 
+pub use deformations::Deformations;
+pub(crate) use deformations::{deformation_texel_count, deformation_texels_of};
 pub use materialx_corners::MaterialXCorners;
 use materialx_corners::note_the_materialx_corners;
 pub use moved_meshes::PlacedRecord;
@@ -40,7 +43,6 @@ use preview_surface_corners::note_the_preview_surface_corners;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use openusd::gf::{Mat4d, Range3d};
 
@@ -167,41 +169,6 @@ impl FloatTexture {
     }
 }
 
-/// The deformations texture: every blend shape's offsets and every skinned point's joints and
-/// weights, with a number no other one has, the same as the drawing before's when it holds the
-/// same, so a reader that uploaded that one need not upload it again.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Deformations {
-    pub texture: FloatTexture,
-    pub generation: u64,
-    /// The geometry generation of the stage it was laid out from, which a drawing of the same
-    /// generation keeps it for without laying it out again.
-    geometry_generation: Option<u64>,
-}
-
-/// How many deformations textures have been laid out, which numbers the next.
-static DEFORMATIONS_LAID_OUT: AtomicU64 = AtomicU64::new(0);
-
-impl Deformations {
-    /// `texels`, laid out from a stage's geometry at `geometry_generation`, as a deformations
-    /// texture: `earlier` when it holds them.
-    fn of_or_kept(
-        texels: &[Texel],
-        geometry_generation: Option<u64>,
-        earlier: Option<Arc<Self>>,
-    ) -> Arc<Self> {
-        let texture = FloatTexture::of(texels);
-        match earlier {
-            Some(earlier) if earlier.texture == texture => earlier,
-            _ => Arc::new(Self {
-                texture,
-                generation: DEFORMATIONS_LAID_OUT.fetch_add(1, Ordering::Relaxed),
-                geometry_generation,
-            }),
-        }
-    }
-}
-
 /// Whether `mesh`'s material blends a partly transparent surface over what is behind it: one
 /// with no opacity threshold whose opacity is under 1 or read from a texture. A mesh drawn as
 /// copies is drawn in its own draw, in the order it is laid out, so it is never laid out as one.
@@ -217,22 +184,6 @@ fn is_see_through(drawing: &SceneDrawing, mesh: &DrawnMesh) -> bool {
                         MaterialInput::Texture(_) => true,
                     }
             })
-}
-
-/// How many texels `drawing`'s meshes' blend shapes and skins take in the deformations
-/// texture.
-fn deformation_texel_count(drawing: &SceneDrawing) -> usize {
-    drawing
-        .meshes
-        .iter()
-        .map(|mesh| {
-            mesh.blend_shapes.as_ref().map_or(0, |shapes| {
-                shapes.offsets.len() * TEXELS_PER_BLEND_SHAPE_POINT
-            }) + mesh.skin.as_ref().map_or(0, |skin| {
-                skin.joint_indices.len() * TEXELS_PER_SKINNED_POINT
-            })
-        })
-        .sum()
 }
 
 /// How many texels `drawing`'s meshes' blend shape weights and joint transforms take in the
@@ -676,10 +627,9 @@ impl DrawingTextures {
             deformations: earlier_deformations,
             vertices: earlier_vertices,
         } = earlier;
-        let kept_deformations = earlier_deformations.clone().filter(|earlier| {
-            drawing.geometry_generation.is_some()
-                && earlier.geometry_generation == drawing.geometry_generation
-        });
+        let kept_deformations = earlier_deformations
+            .clone()
+            .filter(|earlier| earlier.is_laid_out_from(drawing));
         // The deformations' texels, laid out only where the earlier ones are not kept, and how
         // many there are.
         let mut deformations: Vec<Texel> = match kept_deformations {
@@ -933,11 +883,7 @@ impl DrawingTextures {
             vertices,
             records: FloatTexture::of(&records),
             deformations: kept_deformations.unwrap_or_else(|| {
-                Deformations::of_or_kept(
-                    &deformations,
-                    drawing.geometry_generation,
-                    earlier_deformations,
-                )
+                Deformations::of_or_kept(&deformations, drawing, earlier_deformations)
             }),
             first_material_texel,
             first_light_texel,

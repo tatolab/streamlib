@@ -236,6 +236,25 @@ fn a_drawing_whose_see_through_mesh_turns_opaque_keeps_the_deformations_laid_out
     );
 }
 
+/// Fail-without-fix: the deformations of the meshes drawn before are kept, and the other mesh's
+/// record names texels that hold none of its own.
+#[test]
+fn a_drawing_of_other_deformed_meshes_lays_the_deformations_out_again() {
+    let mut drawing = glasses_with_blend_shapes();
+    let before = DrawingTextures::of(&drawing, EarlierLayout::default());
+    drawing.meshes[1].blend_shapes = drawing.meshes[0].blend_shapes.clone();
+
+    let after = DrawingTextures::of(
+        &drawing,
+        EarlierLayout {
+            deformations: Some(before.deformations.clone()),
+            ..EarlierLayout::default()
+        },
+    );
+
+    assert!(!Arc::ptr_eq(&before.deformations, &after.deformations));
+}
+
 /// Where in a corner's floats the index of its mesh's record is, after its position.
 const RECORD_OFFSET: usize = 3;
 

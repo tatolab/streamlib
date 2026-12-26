@@ -16,7 +16,10 @@ use super::{
     BoundGeometry, DecodedTextures, DrawnMesh, MaterialsDrawn, SceneDrawing, ancestors_and_self,
     array_of, drawn_mesh_with_its_material,
 };
-use crate::drawing_textures::{triangle_count, triangles_laid_out};
+use crate::drawing_textures::{
+    MOST_DEFORMATION_TEXELS, deformation_texel_count, deformation_texels_of, triangle_count,
+    triangles_laid_out,
+};
 use crate::scene_refusal::SceneRefusal;
 
 /// The meshes inside a stage's instances a drawing leaves out, as it has no room for them.
@@ -63,7 +66,8 @@ fn triangles_of_the_faces(prim: &usd::Prim) -> usize {
 }
 
 /// Draw each of `meshes`, the meshes inside `stage`'s instances with the prim each stands for,
-/// into `drawing`, up to `most_triangles` in all, and count those left out there.
+/// into `drawing`, up to `most_triangles` in all and what the deformations texture holds, and
+/// count those left out there. One left out leaves no material or texture of its own behind.
 pub(super) fn draw_the_meshes_in_instances(
     stage: &usd::Stage,
     meshes: Vec<(usd::Prim, String)>,
@@ -87,9 +91,13 @@ pub(super) fn draw_the_meshes_in_instances(
     fewest_first.sort_by_key(|(triangles, place, _)| (*triangles, *place));
 
     let mut room = most_triangles.saturating_sub(triangle_count(drawing));
+    let mut deformation_room =
+        MOST_DEFORMATION_TEXELS.saturating_sub(deformation_texel_count(drawing));
     let mut drawn: Vec<(usize, DrawnMesh)> = Vec::new();
     for (triangles, place, prim) in fewest_first {
         if triangles <= room {
+            let materials_before = drawing.materials.len();
+            let textures_before = drawing.textures.len();
             let Some(mesh) =
                 drawn_mesh_with_its_material(stage, &prim, drawing, materials, decoded, bound)?
             else {
@@ -97,14 +105,19 @@ pub(super) fn draw_the_meshes_in_instances(
             };
             // A see-through mesh drawn from both sides is laid out twice.
             let laid_out = triangles_laid_out(drawing, &mesh);
-            if laid_out <= room {
+            let deformations = deformation_texels_of(&mesh);
+            if laid_out <= room && deformations <= deformation_room {
                 room -= laid_out;
+                deformation_room -= deformations;
                 if let Some(instance) = instance_placing(stage, prim.path())? {
                     drawing.instance_of_mesh.insert(mesh.path.clone(), instance);
                 }
                 drawn.push((place, mesh));
                 continue;
             }
+            drawing.materials.truncate(materials_before);
+            drawing.textures.truncate(textures_before);
+            materials.forget_those_past(materials_before, textures_before);
         }
         drawing.left_out_of_instances.meshes += 1;
         drawing.left_out_of_instances.triangles += triangles;

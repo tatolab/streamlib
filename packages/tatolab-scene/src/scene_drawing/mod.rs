@@ -801,6 +801,16 @@ struct MaterialsDrawn {
     textures_by_path: HashMap<String, usize>,
 }
 
+impl MaterialsDrawn {
+    /// Forget each material and texture the drawing no longer holds, keeping its first
+    /// `materials` and `textures`.
+    fn forget_those_past(&mut self, materials: usize, textures: usize) {
+        self.materials_by_path
+            .retain(|_, index| index.is_none_or(|index| index < materials));
+        self.textures_by_path.retain(|_, index| *index < textures);
+    }
+}
+
 /// The triangles of the mesh `prim` with the material it is bound to, which `drawing` takes
 /// where it does not hold it yet, or `None` for a mesh with no faces.
 fn drawn_mesh_with_its_material(
