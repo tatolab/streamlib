@@ -344,20 +344,10 @@ fn a_list_samples_a_texture_acquired_back() {
     };
     clear_to_red(&gpu);
     let service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
-    let check_out_leases = service.check_out_leases();
-    let helper = check_out_leases.mint_holder_id();
-    check_out_leases
-        .record_check_out_lease(SURFACE_ID, helper)
-        .expect("the helper checks the texture out");
-    assert!(
-        check_out_leases
-            .record_image_layout_a_check_out_holder_released_in(
-                SURFACE_ID,
-                helper,
-                VulkanLayout::SHADER_READ_ONLY_OPTIMAL.0,
-            )
-            .expect("the release is recorded"),
-        "the helper holding a lease released the texture"
+    service.a_helper_checks_out_and_releases_in(
+        &gpu,
+        SURFACE_ID,
+        VulkanLayout::SHADER_READ_ONLY_OPTIMAL,
     );
     let sampling = OnePassOverASurface::sampling(&gpu, SURFACE_ID);
     sampling

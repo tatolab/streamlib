@@ -55,21 +55,7 @@ fn a_texture_a_helper_released_in(
         layout_the_helper_released_in,
         "the texture starts in a layout other than the one the helper releases it in"
     );
-    let check_out_leases = service.check_out_leases();
-    let helper = check_out_leases.mint_holder_id();
-    check_out_leases
-        .record_check_out_lease(surface_id, helper)
-        .expect("the helper checks the texture out");
-    assert!(
-        check_out_leases
-            .record_image_layout_a_check_out_holder_released_in(
-                surface_id,
-                helper,
-                layout_the_helper_released_in.0,
-            )
-            .expect("the release is recorded"),
-        "the helper holding a lease released the texture"
-    );
+    service.a_helper_checks_out_and_releases_in(gpu, surface_id, layout_the_helper_released_in);
     texture
 }
 
