@@ -322,7 +322,7 @@ impl PySceneStage {
     fn replace_added(&self, objects: Vec<PackedAddedObject>) -> PyResult<Vec<String>> {
         let rows = scene_stage_layers::rows_of;
         let (mut added, mut parts) = (Vec::new(), Vec::new());
-        for (name, shape, placement, visible, part, instanced) in objects {
+        for (name, shape, placement, visible, part, instanced, material) in objects {
             match part {
                 None => added.push(scene_stage_layers::AddedObject {
                     name,
@@ -330,11 +330,13 @@ impl PySceneStage {
                     placement: rows(placement.unwrap_or(IDENTITY_NUMBERS)),
                     visible,
                     instanced,
+                    material,
                 }),
                 Some(path) => parts.push(scene_stage_layers::DrivenPart {
                     path,
                     placement: placement.map(rows),
                     visible,
+                    material,
                 }),
             }
         }
@@ -350,6 +352,17 @@ impl PySceneStage {
         lights: Vec<scene_stage_layers::AddedLight>,
     ) -> PyResult<Vec<String>> {
         Ok(self.stage.replace_added_lights(&lights)?)
+    }
+
+    /// Replace the materials Material nodes down the scene wire handed on with `materials`, each a
+    /// `MaterialState` and a prim under `/AddedMaterials`. Raises `ValueError` for a file that is
+    /// not there or does not read, or a value no input takes, and the stage keeps the ones it had.
+    /// Hands back the path of each one's prim, in order.
+    fn replace_added_materials(
+        &self,
+        materials: Vec<scene_stage_layers::AddedMaterial>,
+    ) -> PyResult<Vec<String>> {
+        Ok(self.stage.replace_added_materials(&materials)?)
     }
 
     /// What a renderer draws of the stage, laid out as the vertices and textures the Scene
@@ -402,8 +415,8 @@ impl PySceneStage {
 }
 
 /// An object a node down the scene wire adds, as `SceneState` packs it: its name, its file, its
-/// placement as a `Transform`'s 16 numbers, whether it is drawn, the part it drives, and whether
-/// it is drawn as many copies.
+/// placement as a `Transform`'s 16 numbers, whether it is drawn, the part it drives, whether it
+/// is drawn as many copies, and the path of the material it is drawn with in place of its own.
 type PackedAddedObject = (
     String,
     PathBuf,
@@ -411,6 +424,7 @@ type PackedAddedObject = (
     bool,
     Option<String>,
     bool,
+    Option<String>,
 );
 
 /// A `Transform`'s 16 numbers when it moves nothing.

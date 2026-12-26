@@ -81,6 +81,7 @@ fn two_added_objects_are_drawn_with_the_scenes_own_each_where_its_node_puts_it()
                     placement: moved_by(-2.0, 0.0, 0.0),
                     visible: true,
                     instanced: false,
+                    material: None,
                 },
                 AddedObject {
                     name: "right shard".to_owned(),
@@ -88,6 +89,7 @@ fn two_added_objects_are_drawn_with_the_scenes_own_each_where_its_node_puts_it()
                     placement: moved_by(2.0, 1.0, 0.0),
                     visible: true,
                     instanced: false,
+                    material: None,
                 },
             ],
             &[],
@@ -131,6 +133,7 @@ fn a_hidden_object_is_not_drawn_and_replacing_the_added_objects_lets_go_of_the_e
                 placement: moved_by(0.0, 0.0, 0.0),
                 visible: false,
                 instanced: false,
+                material: None,
             }],
             &[],
         )
@@ -148,6 +151,7 @@ fn a_hidden_object_is_not_drawn_and_replacing_the_added_objects_lets_go_of_the_e
                 placement: moved_by(0.0, 3.0, 0.0),
                 visible: true,
                 instanced: false,
+                material: None,
             }],
             &[],
         )
@@ -197,6 +201,7 @@ fn a_gltf_object_is_read_into_usd_and_added_as_a_usd_object_is() {
                 placement: moved_by(1.0, 0.0, 0.0),
                 visible: true,
                 instanced: false,
+                material: None,
             }],
             &[],
         )
@@ -234,6 +239,7 @@ fn a_file_whose_default_prim_is_a_mesh_is_drawn_and_one_with_no_default_prim_is_
         placement: moved_by(0.0, 2.0, 0.0),
         visible: true,
         instanced: false,
+        material: None,
     };
 
     stage.replace_added(&[object("tri", &mesh)], &[]).unwrap();
@@ -267,6 +273,7 @@ fn moving_an_added_object_keeps_the_stages_geometry_and_hiding_or_adding_one_cha
                 placement: moved_by(0.0, y, 0.0),
                 visible: true,
                 instanced: false,
+                material: None,
             })
             .collect()
     };
@@ -316,6 +323,7 @@ fn an_object_added_to_be_drawn_as_copies_names_its_prim_and_lets_go_of_it_once_d
         placement: moved_by(0.0, 0.0, 0.0),
         visible: true,
         instanced,
+        material: None,
     };
 
     stage.replace_added(&[dots(true)], &[]).unwrap();

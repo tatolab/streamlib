@@ -42,6 +42,8 @@ class OpenedStage:
         self.framed: Any = None
         self._prims_of_the_objects: "list[PrimOfANode]" = []
         self._prims_of_the_lights: "list[PrimOfANode]" = []
+        #: The prim of each material nodes handed on, by the material's name.
+        self.prims_of_the_materials: "dict[str, str]" = {}
 
     @property
     def prims_of_the_nodes(self) -> "list[PrimOfANode]":
@@ -53,8 +55,8 @@ class OpenedStage:
         """Each driven `(prim, attribute)` `state` sets to another value, where that is all it
         changes of the state the stage follows; `None` where it changes anything else, which
         only a drawing of the whole stage takes up."""
-        held_beside = (self.state.source, self.state.overrides, self.state.added, self.state.lights)
-        if (state.source, state.overrides, state.added, state.lights) != held_beside:
+        held_beside = (self.state.source, self.state.overrides, self.state.added, self.state.lights, self.state.materials)
+        if (state.source, state.overrides, state.added, state.lights, state.materials) != held_beside:
             return None
         held = {(prim, attribute): value for prim, attribute, value in self.state.driven}
         wanted = {(prim, attribute): value for prim, attribute, value in state.driven}
@@ -69,11 +71,21 @@ class OpenedStage:
 
         A new override layer lets go of every driven value first, so each is driven again over
         what the new layer holds, as the Scene node drives it over a stage it opens again."""
-        if state.added != self.state.added:
+        drawn_with = self.prims_of_the_materials
+        if state.materials != self.state.materials:
+            paths = self.stage.replace_added_materials(state.materials)
+            self.prims_of_the_materials = {
+                material.name: path for material, path in zip(state.materials, paths)
+            }
+            self.state = replace(self.state, materials=state.materials)
+        if state.added != self.state.added or self.prims_of_the_materials != drawn_with:
             paths = iter(
                 self.stage.replace_added(
                     [
-                        (object_.name, object_.shape, object_.placement, object_.visible, object_.part, object_.instanced)
+                        (
+                            object_.name, object_.shape, object_.placement, object_.visible, object_.part,
+                            object_.instanced, self.prims_of_the_materials.get(object_.material or ""),
+                        )
                         for object_ in state.added
                     ]
                 )
@@ -111,4 +123,6 @@ class OpenedStage:
                 # The Scene node warns about an attribute no number drives.
                 continue
             driven.append((prim, attribute, value))
-        self.state = SceneState(state.source, state.overrides, tuple(driven), state.added, lights=state.lights)
+        self.state = SceneState(
+            state.source, state.overrides, tuple(driven), state.added, lights=state.lights, materials=state.materials
+        )

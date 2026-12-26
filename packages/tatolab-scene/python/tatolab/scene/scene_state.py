@@ -12,7 +12,7 @@ from collections.abc import Buffer
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal, Self
 
-from tatolab.sdk import named_pin_type
+from tatolab.sdk import ColorInfo, Texture, named_pin_type
 
 
 @dataclass(frozen=True)
@@ -22,7 +22,9 @@ class AddedObject:
     naming a `part`, the path of an object already in the scene, drives that object instead of
     adding its file; with no placement, an added object sits at the origin and a part keeps its
     own place. One `instanced`, such as an Instances node's shape, is drawn as many copies, each
-    where the scene's `copies` of its name put it, rather than once where it is placed."""
+    where the scene's `copies` of its name put it, rather than once where it is placed. One naming
+    a `material`, one of the scene's `materials` by its name, is drawn with it in place of its
+    own."""
 
     name: str
     shape: str
@@ -30,6 +32,7 @@ class AddedObject:
     visible: bool = True
     part: "str | None" = None
     instanced: bool = False
+    material: "str | None" = None
 
     @classmethod
     def from_packed(cls, packed: Any) -> "AddedObject":
@@ -39,11 +42,86 @@ class AddedObject:
             raise ValueError(f"an added object's placement is 16 numbers, not {len(numbers)}")
         part = rest[0] if rest else None
         instanced = bool(rest[1]) if len(rest) > 1 else False
-        return cls(str(name), str(shape), numbers, bool(visible), None if part is None else str(part), instanced)
+        material = str(rest[2]) if len(rest) > 2 and rest[2] is not None else None
+        return cls(str(name), str(shape), numbers, bool(visible), None if part is None else str(part), instanced, material)
 
     def packed(self) -> "list[Any]":
         placement = None if self.placement is None else list(self.placement)
-        return [self.name, self.shape, placement, self.visible, self.part, self.instanced]
+        return [self.name, self.shape, placement, self.visible, self.part, self.instanced, self.material]
+
+
+#: A value given one attribute of a material: the prim under the material that holds the attribute,
+#: empty for the material itself, the attribute, and one to four numbers.
+GivenMaterialValue = tuple[str, str, tuple[float, ...]]
+
+
+@dataclass(frozen=True)
+class PictureOfAMaterial:
+    """The newest frame of a live picture an input of a material reads."""
+
+    input: str
+    frame: Texture
+
+    @classmethod
+    def from_packed(cls, packed: Any) -> "PictureOfAMaterial":
+        name, frame = packed
+        return cls(str(name), Texture(**{**frame, "color": ColorInfo(**frame["color"])}))
+
+    def packed(self) -> "list[Any]":
+        frame = self.frame
+        fields = ("surface_id", "width", "height", "format", "timestamp_ns", "beat_tick")
+        return [self.input, {**{name: getattr(frame, name) for name in fields}, "color": asdict(frame.color)}]
+
+
+@named_pin_type(
+    description=(
+        "A material: the MaterialX document or the scene file it is of, the values given its "
+        "inputs and the live pictures they read, for any object to be drawn with"
+    )
+)
+@dataclass(frozen=True)
+class MaterialState:
+    """A material as a Material node hands it to the objects drawn with it, traveling as UTF-8
+    JSON: `name`, its node's, the `.mtlx` document it draws through and its name there, empty for
+    the document's first; or the scene file it is one of and its prim's path there, which begins
+    with `/`.
+
+    `pictures` are the frames its inputs read this frame. Two states that differ in them alone are
+    equal, as with a `SceneState`'s copies."""
+
+    name: str
+    document: str
+    material: str = ""
+    values: "tuple[GivenMaterialValue, ...]" = field(default_factory=tuple)
+    pictures: "tuple[PictureOfAMaterial, ...]" = field(default_factory=tuple, compare=False)
+
+    @classmethod
+    def from_bytes(cls, payload: Buffer) -> Self:
+        packed = json.loads(bytes(payload))
+        if not isinstance(packed, list):
+            raise ValueError("a MaterialState is one JSON list naming its material")
+        return cls.from_packed(packed)
+
+    def to_bytes(self) -> bytes:
+        return json.dumps(self.packed(), separators=(",", ":"), allow_nan=False).encode()
+
+    @classmethod
+    def from_packed(cls, packed: Any) -> Self:
+        name, document, material, values, pictures = packed
+        return cls(
+            str(name),
+            str(document),
+            str(material),
+            tuple(
+                (str(prim), str(attribute), tuple(float(number) for number in numbers))
+                for prim, attribute, numbers in values
+            ),
+            tuple(PictureOfAMaterial.from_packed(picture) for picture in pictures),
+        )
+
+    def packed(self) -> "list[Any]":
+        pictures = [picture.packed() for picture in self.pictures]
+        return [self.name, self.document, self.material, [list(value) for value in self.values], pictures]
 
 
 #: The numbers each copy of an instanced object takes: where it is, its size along each axis,
@@ -131,7 +209,7 @@ def _wired_value_of(packed: Any) -> "float | tuple[float, ...]":
 @named_pin_type(
     description=(
         "A Scene node's stage: the scene file it opens, its override layer, the attributes "
-        "its wires drive and the objects and lights nodes down the wire add"
+        "its wires drive and the objects, lights and materials nodes down the wire add"
     )
 )
 @dataclass(frozen=True)
@@ -151,6 +229,8 @@ class SceneState:
     added: "tuple[AddedObject, ...]" = field(default_factory=tuple)
     copies: "tuple[ObjectCopies, ...]" = field(default_factory=tuple, compare=False)
     lights: "tuple[AddedLight, ...]" = field(default_factory=tuple)
+    #: The materials the objects of `added` name.
+    materials: "tuple[MaterialState, ...]" = field(default_factory=tuple)
 
     @classmethod
     def from_bytes(cls, payload: Buffer) -> Self:
@@ -168,6 +248,7 @@ class SceneState:
             copies=tuple(
                 ObjectCopies(str(name), base64.b64decode(numbers)) for name, numbers in packed.get("copies", [])
             ),
+            materials=tuple(MaterialState.from_packed(material) for material in packed.get("materials", [])),
             lights=tuple(AddedLight.from_packed(light) for light in packed.get("lights", [])),
         )
 
@@ -184,6 +265,7 @@ class SceneState:
                     else {}
                 ),
                 **({"lights": [asdict(light) for light in self.lights]} if self.lights else {}),
+                **({"materials": [material.packed() for material in self.materials]} if self.materials else {}),
             },
             separators=(",", ":"),
             allow_nan=False,

@@ -34,7 +34,7 @@ from tatolab.sdk import (
 )
 
 from .model import missing_shape, scene_with_the_object_added
-from .scene_state import AddedObject, ObjectCopies, SceneState
+from .scene_state import AddedObject, MaterialState, ObjectCopies, SceneState
 
 #: The row an Instances node reports its live count in.
 COPIES_ROW_PATH = "/ObjectCopies"
@@ -101,10 +101,16 @@ def copies_numbers(
     return numbers.tobytes(), count, why
 
 
-def scene_with_the_copies(arrived: "SceneState | None", added: "AddedObject | None", copies: "ObjectCopies | None") -> SceneState:
+def scene_with_the_copies(
+    arrived: "SceneState | None",
+    added: "AddedObject | None",
+    copies: "ObjectCopies | None",
+    material: "MaterialState | None" = None,
+) -> SceneState:
     """`arrived` with `added`, an instanced object, added after what the chain before added, and
-    its `copies` in place of any of its name the scene held; as it arrived where nothing is added."""
-    scene = scene_with_the_object_added(arrived, added)
+    its `copies` in place of any of its name the scene held; as it arrived where nothing is added.
+    With a `material`, the copies are drawn with it."""
+    scene = scene_with_the_object_added(arrived, added, material)
     if added is None or copies is None:
         return scene
     others = tuple(each for each in scene.copies if each.name != added.name)
@@ -128,8 +134,8 @@ def scene_with_the_copies(arrived: "SceneState | None", added: "AddedObject | No
         "nothing in `positions` every copy sits at the origin, at size 1 and in the shape's "
         "own colors.\n\n"
         "The node reports its live count. Scene Render draws the copies with shadows, and "
-        "names the copy a pick lands on. The copies are drawn in the shape's own materials; one "
-        "drawn through MaterialX is drawn in its preview colors."
+        "names the copy a pick lands on. The copies are drawn in the shape's own materials, or with "
+        "a Material node's linked to `material`."
     ),
 )
 @node(execution="continuous")
@@ -172,6 +178,12 @@ def Instances(
             int | None,
             NumberRange(minimum=0, maximum=MOST_COPIES),
             Description("How many copies are drawn; with none, as many as `positions` holds rows"),
+        ]
+    ] = Input(None),
+    material: Input[
+        Annotated[
+            MaterialState | None,
+            Description("A Material node's `material` the copies are drawn with; with none, the shape's own"),
         ]
     ] = Input(None),
     visible: Input[Annotated[bool, Description("Whether the copies are drawn")]] = Input(True),
@@ -238,7 +250,7 @@ def Instances(
                     why = why or short
                     added = AddedObject(ctx.node_name, path, None, visible.get(), None, instanced=True)
                     copies = ObjectCopies(ctx.node_name, numbers)
-        stage.write(scene_with_the_copies(newest, added, copies))
+        stage.write(scene_with_the_copies(newest, added, copies, material.get()))
         if why != not_ready:
             if why is None:
                 ctx.report_ready()

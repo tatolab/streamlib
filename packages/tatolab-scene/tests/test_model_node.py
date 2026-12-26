@@ -90,7 +90,7 @@ def test_a_model_sends_on_the_newest_scene_with_its_object_placed_where_place_at
         shape=shape,
         part=ValueInput(""),
         place_at=ValueInput(MOVED),
-        visible=visible,
+        material=ValueInput(None), visible=visible,
         stage=stage,
     )
 
@@ -185,7 +185,7 @@ def test_a_model_with_a_part_drives_that_object_and_keeps_its_place_with_nothing
         shape=ValueInput(SHARD_ASSET),
         part=ValueInput("/World/Floor"),
         place_at=place_at,
-        visible=visible,
+        material=ValueInput(None), visible=visible,
         stage=stage,
     )
     each_look(ctx)
@@ -216,7 +216,7 @@ def test_a_model_whose_part_is_gone_passes_the_scene_on_names_what_is_there_and_
         shape=ValueInput(None),
         part=part,
         place_at=ValueInput(MOVED),
-        visible=ValueInput(True),
+        material=ValueInput(None), visible=ValueInput(True),
         stage=stage,
     )
 
@@ -254,7 +254,7 @@ def test_a_model_whose_shape_is_missing_or_names_no_default_prim_passes_the_scen
         shape=ValueInput(SHARD_ASSET),
         part=ValueInput(""),
         place_at=ValueInput(None),
-        visible=ValueInput(True),
+        material=ValueInput(None), visible=ValueInput(True),
         stage=stage,
     )
 

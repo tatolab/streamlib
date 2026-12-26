@@ -21,10 +21,13 @@ use std::path::{Path, PathBuf};
 use openusd::{sdf, usd};
 
 mod added_lights;
+mod added_materials;
 mod driven_parts;
 
 pub(crate) use added_lights::usda_of_the_added_lights;
 pub use added_lights::{ADDED_LIGHTS_PRIM_NAME, AddedLight};
+pub(crate) use added_materials::usda_of_the_added_materials;
+pub use added_materials::{ADDED_MATERIALS_PRIM_NAME, AddedMaterial};
 pub use driven_parts::DrivenPart;
 pub(crate) use driven_parts::usda_of_the_driven_parts;
 
@@ -42,14 +45,15 @@ pub(crate) const WIRED_LAYER_FILE_NAME: &str = "wired.usda";
 /// The driven layer's file in the stage's scratch folder.
 pub(crate) const DRIVEN_LAYER_FILE_NAME: &str = "driven.usda";
 
-/// What the wired layer holds as it opens: the driven, override, added and lights layers beneath it,
-/// strongest first, and no opinions.
+/// What the wired layer holds as it opens: the driven, override, added, lights and materials
+/// layers beneath it, strongest first, and no opinions.
 pub(crate) fn a_wired_layer_over_the_override_layer() -> String {
     let sublayers = [
         DRIVEN_LAYER_FILE_NAME,
         OVERRIDE_LAYER_FILE_NAME,
         ADDED_LAYER_FILE_NAME,
         ADDED_LIGHTS_LAYER_FILE_NAME,
+        ADDED_MATERIALS_LAYER_FILE_NAME,
     ]
     .map(|file_name| format!("        @./{file_name}@"))
     .join(",\n");
@@ -76,6 +80,9 @@ pub(crate) const ADDED_LAYER_FILE_NAME: &str = "added.usda";
 /// The lights layer's file in the stage's scratch folder.
 pub(crate) const ADDED_LIGHTS_LAYER_FILE_NAME: &str = "added-lights.usda";
 
+/// The materials layer's file in the stage's scratch folder.
+pub(crate) const ADDED_MATERIALS_LAYER_FILE_NAME: &str = "added-materials.usda";
+
 /// What the added layer holds before any object is added: a USDA header and no opinions.
 pub(crate) const AN_EMPTY_ADDED_LAYER: &str = "#usda 1.0\n";
 
@@ -99,14 +106,19 @@ pub struct AddedObject {
     /// Whether it is drawn as many copies, as an Instances node's shape is, rather than once
     /// where it is placed.
     pub instanced: bool,
+    /// The path of the material it is drawn with in place of its file's own.
+    pub material: Option<String>,
 }
 
-/// The added layer's text, the path of each object's prim in it with its file and whether it
-/// is drawn, and the path of each drawn as many copies.
+/// An added object's prim, by its path, with what of it settles its meshes: its file, whether it is
+/// drawn, and the material it is drawn with in place of its file's own.
+pub(crate) type AddedPrim = (String, PathBuf, bool, Option<String>);
+
+/// The added layer's text, each object's prim in it, and the path of each drawn as many copies.
 #[derive(Debug)]
 pub(crate) struct AddedLayer {
     pub(crate) usda: String,
-    pub(crate) prims: Vec<(String, PathBuf, bool)>,
+    pub(crate) prims: Vec<AddedPrim>,
     pub(crate) instanced: Vec<String>,
 }
 
@@ -148,17 +160,7 @@ pub(crate) fn usda_of_the_added_objects(
                 converted.insert(shape.clone(), shape.clone());
                 shape
             }
-            (None, SceneFileKind::Gltf) => {
-                let folder = scratch_folder
-                    .join("added")
-                    .join(converted.len().to_string());
-                std::fs::create_dir_all(&folder)
-                    .map_err(|failure| SceneRefusal::scratch_folder(&folder, failure))?;
-                let layer = usda_of_the_gltf_scene(&shape, &folder)?;
-                let written = written_into(&folder, GLTF_SCENE_LAYER_FILE_NAME, &layer)?;
-                converted.insert(shape, written.clone());
-                written
-            }
+            (None, SceneFileKind::Gltf) => gltf_scene_layer_of(shape, scratch_folder, converted)?,
         };
         if !is_finite(&object.placement) {
             return Err(SceneRefusal::unreadable(
@@ -175,12 +177,20 @@ pub(crate) fn usda_of_the_added_objects(
         if !object.visible {
             usda.push_str("        token visibility = \"invisible\"\n");
         }
+        if let Some(material) = &object.material {
+            write_material_opinions(&mut usda, "        ", material);
+        }
         usda.push_str("    }\n");
         let path = format!("/{ADDED_PRIM_NAME}/{name}");
         if object.instanced {
             instanced.push(path.clone());
         }
-        prims.push((path, object.shape.clone(), object.visible));
+        prims.push((
+            path,
+            object.shape.clone(),
+            object.visible,
+            object.material.clone(),
+        ));
     }
     usda.push_str("}\n");
     Ok(AddedLayer {
@@ -188,6 +198,38 @@ pub(crate) fn usda_of_the_added_objects(
         prims,
         instanced,
     })
+}
+
+/// The USD layer the glTF or GLB file at `file` is read into, in a folder of its own under
+/// `scratch_folder` the first time, and taken from `converted` after.
+fn gltf_scene_layer_of(
+    file: PathBuf,
+    scratch_folder: &Path,
+    converted: &mut HashMap<PathBuf, PathBuf>,
+) -> Result<PathBuf, SceneRefusal> {
+    if let Some(layer) = converted.get(&file) {
+        return Ok(layer.clone());
+    }
+    let folder = scratch_folder
+        .join("added")
+        .join(converted.len().to_string());
+    std::fs::create_dir_all(&folder)
+        .map_err(|failure| SceneRefusal::scratch_folder(&folder, failure))?;
+    let layer = usda_of_the_gltf_scene(&file, &folder)?;
+    let written = written_into(&folder, GLTF_SCENE_LAYER_FILE_NAME, &layer)?;
+    converted.insert(file, written.clone());
+    Ok(written)
+}
+
+/// Write the opinions that draw a prim, and every prim under it, with the material at `material`
+/// in place of their own, for every purpose a renderer reads a binding for.
+pub(crate) fn write_material_opinions(text: &mut String, indent: &str, material: &str) {
+    for binding in ["material:binding", "material:binding:preview"] {
+        let _ = writeln!(
+            text,
+            "{indent}rel {binding} = <{material}> (\n{indent}    bindMaterialAs = \"strongerThanDescendants\"\n{indent})"
+        );
+    }
 }
 
 /// The default prim the USD file at `path` names, or `None` where it names none.

@@ -10,11 +10,13 @@ An input is named by its node and its own name with `:` between them, such as
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
+from numbers import Real
 from pathlib import Path
 from typing import Any
 
@@ -93,6 +95,44 @@ def members_given(
             else:
                 values[member] = {"toggle": numbers[0] >= 0.5, "integer": round(numbers[0])}.get(kind, numbers[0])
     return values
+
+
+def finite_numbers(value: Any, count: int) -> "tuple[float, ...] | None":
+    """`value` as `count` finite numbers: a list of them, or a lone number where `count` is 1."""
+    if count == 1:
+        items = [value]
+    elif isinstance(value, list):
+        items = value
+    else:
+        return None
+    if (
+        len(items) != count
+        or not all(isinstance(item, Real) and not isinstance(item, bool) for item in items)
+    ):
+        return None
+    numbers = tuple(float(item) for item in items)
+    return numbers if all(math.isfinite(number) for number in numbers) else None
+
+
+def numbers_for(document_input: DocumentInput, value: Any) -> "tuple[float, ...] | None":
+    """`value` as the numbers `document_input` takes, or `None` for a value it does not."""
+    kind = document_input.description["kind"]
+    if kind == "toggle":
+        return (float(value),) if isinstance(value, bool) else None
+    numbers = finite_numbers(value, document_input.count) if document_input.count else None
+    if numbers is not None and kind == "integer" and not numbers[0].is_integer():
+        return None
+    return numbers
+
+
+def what_the_input_takes(node: str, name: str, value: Any, document_input: DocumentInput) -> str:
+    kind = document_input.description["kind"]
+    if kind == "image":
+        return f"{node} cannot set {name}: it takes a picture, which the MaterialX document names"
+    takes = {"number": "a number", "integer": "a whole number", "toggle": "true or false"}.get(
+        kind, f"a list of {document_input.count} numbers"
+    )
+    return f"{node} cannot set {name} to {value!r}. To fix: send {takes}"
 
 
 def inputs_of_the_document(document: Path, material: "str | None") -> DocumentInputs:

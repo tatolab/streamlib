@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from os import PathLike
 from typing import Any, ClassVar, final
 
-from .scene_state import AddedLight
+from .scene_state import AddedLight, MaterialState
 
 # pyo3 builds this from what the module registers, so the stub carries it too.
 __all__ = [
@@ -171,11 +171,12 @@ class SceneStage:
         """Replace the override layer with `overrides_usda` without reading the scene file again.
         Raises `ValueError` for a broken layer, and the stage keeps the one it had."""
     def replace_added(
-        self, objects: "list[tuple[str, str, tuple[float, ...] | None, bool, str | None, bool]]"
+        self, objects: "list[tuple[str, str, tuple[float, ...] | None, bool, str | None, bool, str | None]]"
     ) -> list[str]:
         """Replace the objects nodes down the scene wire added with `objects`, each `(name, shape
         file, placement as a `Transform`'s 16 numbers or `None`, visible, part or `None`,
-        instanced)`, an instanced one drawn as copies in draws of their own: each
+        instanced, material path or `None`)`, an instanced one drawn as copies in draws of their own,
+        and one with a material drawn with it in place of its own: each
         with no part a prim under `/Added` referencing its file, at the origin with no
         placement, and each naming a part the object already in the scene it drives instead,
         stronger than an edit, its placement kept with none. Raises `ValueError` for a shape
@@ -187,6 +188,12 @@ class SceneStage:
         under `/AddedLights`. Raises `ValueError` for a kind that is not a light's or a number
         that is not finite, and the stage keeps the lights it had. Hands back the path of each
         light's prim, in order."""
+
+    def replace_added_materials(self, materials: "Sequence[MaterialState]") -> list[str]:
+        """Replace the materials Material nodes down the scene wire handed on with `materials`,
+        each a prim under `/AddedMaterials`. Raises `ValueError` for a file that is not there or
+        does not read, or a value no input takes, and the stage keeps the ones it had. Hands back
+        the path of each one's prim, in order."""
 
     def drawing_textures(self) -> DrawingTextures:
         """What a renderer draws of the stage, laid out as the vertices and textures the Scene

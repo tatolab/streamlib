@@ -55,7 +55,7 @@ def an_instances_node(
         sizes=sizes or ArrivingValues(),
         colors=ArrivingValues(),
         count=counted,
-        visible=ValueInput(True),
+        material=ValueInput(None), visible=ValueInput(True),
         stage=stage,
     )
     return each_look, ctx, stage, counted

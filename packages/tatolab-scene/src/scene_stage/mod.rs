@@ -24,10 +24,11 @@ use crate::scene_drawing::{
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
-    ADDED_LAYER_FILE_NAME, ADDED_LIGHTS_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER,
-    AN_EMPTY_OVERRIDE_LAYER, AN_EMPTY_SCENE, DRIVEN_LAYER_FILE_NAME, EMPTY_SCENE_FILE_NAME,
-    GLTF_SCENE_LAYER_FILE_NAME, OVERRIDE_LAYER_FILE_NAME, REPLACING_OVERRIDE_LAYER_FILE_NAME,
-    WIRED_LAYER_FILE_NAME, a_wired_layer_over_the_override_layer, defined_prim, layer_path,
+    ADDED_LAYER_FILE_NAME, ADDED_LIGHTS_LAYER_FILE_NAME, ADDED_MATERIALS_LAYER_FILE_NAME,
+    AN_EMPTY_ADDED_LAYER, AN_EMPTY_OVERRIDE_LAYER, AN_EMPTY_SCENE, AddedPrim,
+    DRIVEN_LAYER_FILE_NAME, EMPTY_SCENE_FILE_NAME, GLTF_SCENE_LAYER_FILE_NAME,
+    OVERRIDE_LAYER_FILE_NAME, REPLACING_OVERRIDE_LAYER_FILE_NAME, WIRED_LAYER_FILE_NAME,
+    a_wired_layer_over_the_override_layer, defined_prim, layer_path,
     refuse_an_unreadable_override_layer, transposed, written_into,
 };
 
@@ -83,9 +84,11 @@ pub struct SceneStage {
     added_gltf_layers: RefCell<std::collections::HashMap<PathBuf, PathBuf>>,
     /// Each added object's prim, file and whether it is drawn, then each driven part's, as the
     /// added and driven layers last held them.
-    added_prims: RefCell<Vec<(String, PathBuf, bool)>>,
+    added_prims: RefCell<Vec<AddedPrim>>,
     /// The prim of each added object drawn as many copies, as the added layer last held them.
     instanced_prims: RefCell<Vec<String>>,
+    /// Each material a node handed on: its prim's path, the file it is of and its name there.
+    added_materials: RefCell<Vec<(String, PathBuf, String)>>,
     /// The textures the stage's drawings have decoded, kept while it is open.
     decoded_textures: RefCell<DecodedTextures>,
     /// A number no other stage's geometry has, which a new one replaces whenever an edit or a
@@ -201,6 +204,7 @@ impl SceneStage {
         for file_name in [
             ADDED_LAYER_FILE_NAME,
             ADDED_LIGHTS_LAYER_FILE_NAME,
+            ADDED_MATERIALS_LAYER_FILE_NAME,
             DRIVEN_LAYER_FILE_NAME,
         ] {
             written_into(scratch_folder, file_name, AN_EMPTY_ADDED_LAYER)?;
@@ -228,6 +232,7 @@ impl SceneStage {
             added_gltf_layers: RefCell::default(),
             added_prims: RefCell::default(),
             instanced_prims: RefCell::default(),
+            added_materials: RefCell::default(),
             decoded_textures: RefCell::default(),
             geometry_generation: Cell::new(a_new_geometry_generation()),
             bound_geometry: RefCell::default(),

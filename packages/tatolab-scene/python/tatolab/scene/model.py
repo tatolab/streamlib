@@ -34,7 +34,7 @@ from tatolab.sdk import (
 
 from . import _native
 from .scene_render_opened_stage import OpenedStage
-from .scene_state import AddedObject, SceneState
+from .scene_state import AddedObject, MaterialState, SceneState
 
 #: The extensions of the USD files a Model reads the default prim of before adding one.
 _USD_EXTENSIONS = (".usd", ".usda", ".usdc", ".usdz")
@@ -111,6 +111,12 @@ class ScenePrims:
             self._prims = [path for path, _ in self._opened.stage.prims()]
         return self._prims
 
+    def stage_of(self, scene: SceneState) -> "_native.SceneStage":
+        """The open stage of `scene`. Raises `ValueError` for a scene that does not open."""
+        self.of(scene)
+        assert self._opened is not None
+        return self._opened.stage
+
 
 def missing_shape(path: str) -> "str | None":
     """Why the file at `path` adds nothing, or `None` where it adds its default prim."""
@@ -132,15 +138,21 @@ def missing_shape(path: str) -> "str | None":
 
 
 def scene_with_the_object_added(
-    arrived: "SceneState | None", added: "AddedObject | None"
+    arrived: "SceneState | None", added: "AddedObject | None", material: "MaterialState | None" = None
 ) -> SceneState:
     """The scene `arrived` with `added` added after what the chain before added, or a scene
-    holding `added` alone where none arrived; `arrived` as it is where nothing is added."""
+    holding `added` alone where none arrived; `arrived` as it is where nothing is added. With a
+    `material`, `added` is drawn with it."""
     scene = arrived if arrived is not None else SceneState("")
     if added is None:
         return scene
     others = tuple(object_ for object_ in scene.added if object_.name != added.name)
-    return replace(scene, added=(*others, added))
+    if material is None:
+        return replace(scene, added=(*others, added))
+    materials = tuple(each for each in scene.materials if each.name != material.name)
+    return replace(
+        scene, added=(*others, replace(added, material=material.name)), materials=(*materials, material)
+    )
 
 
 @node.meta(
@@ -158,6 +170,8 @@ def scene_with_the_object_added(
         "`/World/Lamp`: `place_at` places it and `visible` shows or hides it, and with nothing "
         "in `place_at` it keeps its own place. For a face anchor, link a Face landmarks node's "
         "`head_transform` to `place_at` to keep what is under it on the face.\n\n"
+        "Link a Material node's `material` to `material` to draw the object with it in place of "
+        "its own; one Material can go to any number of objects.\n\n"
         "A Model whose part is not in the scene, or whose shape is missing or names no default "
         "prim, passes the scene on unchanged and says why, naming the objects under the part's "
         "parent now; it picks up again as soon as the part or file is back."
@@ -191,6 +205,12 @@ def Model(
                 "the origin and a part keeps its own place. A face anchor part takes it as its "
                 "head transform, as a Face landmarks node's head transform"
             ),
+        ]
+    ] = Input(None),
+    material: Input[
+        Annotated[
+            MaterialState | None,
+            Description("A Material node's `material` the object is drawn with; with none, its file's own"),
         ]
     ] = Input(None),
     visible: Input[Annotated[bool, Description("Whether the object is drawn")]] = Input(True),
@@ -253,7 +273,7 @@ def Model(
         if isinstance(arrived, SceneState):
             newest = arrived
         added, why = the_object(ctx)
-        stage.write(scene_with_the_object_added(newest, added))
+        stage.write(scene_with_the_object_added(newest, added, material.get()))
         if why != not_ready:
             if why is None:
                 ctx.report_ready()

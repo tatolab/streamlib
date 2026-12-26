@@ -23,7 +23,6 @@ import weakref
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from numbers import Real
 from typing import Annotated, Any, Callable, Mapping, NamedTuple
 
 from tatolab.sdk import (
@@ -44,12 +43,13 @@ from tatolab.sdk import (
 from . import _native
 from .instances import Instances
 from .light import Light
-from .materialx_inputs import DocumentInput, DocumentsInputs
+from .material import Material
+from .materialx_inputs import DocumentInput, DocumentsInputs, finite_numbers, numbers_for, what_the_input_takes
 from .model import Model
 from .scene_render import SceneRender
-from .scene_state import SceneState
+from .scene_state import MaterialState, SceneState
 
-__all__ = ["Instances", "Light", "Model", "PrimInput", "Scene", "SceneRender", "SceneState"]
+__all__ = ["Instances", "Light", "Material", "MaterialState", "Model", "PrimInput", "Scene", "SceneRender", "SceneState"]
 
 #: How often a `Scene` looks at the rest of what it holds: it tries again a file it could not
 #: open, and hands on the prims, as its contents and `prims`, that wired numbers moved since. A
@@ -365,34 +365,6 @@ class PrimEdit(NamedTuple):
     document: "dict[str, tuple[float, ...]]" = {}
 
 
-def _numbers(value: Any, count: int) -> "tuple[float, ...] | None":
-    """`value` as `count` finite numbers: a list of them, or a lone number where `count` is 1."""
-    if count == 1:
-        items = [value]
-    elif isinstance(value, list):
-        items = value
-    else:
-        return None
-    if (
-        len(items) != count
-        or not all(isinstance(item, Real) and not isinstance(item, bool) for item in items)
-    ):
-        return None
-    numbers = tuple(float(item) for item in items)
-    return numbers if all(math.isfinite(number) for number in numbers) else None
-
-
-def _numbers_for(document_input: DocumentInput, value: Any) -> "tuple[float, ...] | None":
-    """`value` as the numbers `document_input` takes, or `None` for a value it does not."""
-    kind = document_input.description["kind"]
-    if kind == "toggle":
-        return (float(value),) if isinstance(value, bool) else None
-    numbers = _numbers(value, document_input.count) if document_input.count else None
-    if numbers is not None and kind == "integer" and not numbers[0].is_integer():
-        return None
-    return numbers
-
-
 def the_edit_of_a_prim(
     edit: "dict[str, Any]",
     document_inputs: "Callable[[str], Mapping[str, DocumentInput]]" = lambda _: {},
@@ -412,13 +384,13 @@ def the_edit_of_a_prim(
     of_the_document = document_inputs(path) if any(":" in name for name in properties) else {}
     for name, value in properties.items():
         if name in of_the_document:
-            given = _numbers_for(of_the_document[name], value)
+            given = numbers_for(of_the_document[name], value)
             if given is None:
-                raise ValueError(_what_the_input_takes(name, value, of_the_document[name]))
+                raise ValueError(what_the_input_takes("Scene", name, value, of_the_document[name]))
             document[name] = given
             continue
         count = 3 if name in POSE_PROPERTIES else MATERIAL_PROPERTIES.get(name)
-        numbers = _numbers(value, count) if count is not None else None
+        numbers = finite_numbers(value, count) if count is not None else None
         if numbers is None:
             refused = (
                 f"Scene has no property {name} to set"
@@ -435,16 +407,6 @@ def the_edit_of_a_prim(
         else:
             material[name] = numbers[0]
     return PrimEdit(path, pose, material, document)
-
-
-def _what_the_input_takes(name: str, value: Any, document_input: DocumentInput) -> str:
-    kind = document_input.description["kind"]
-    if kind == "image":
-        return f"Scene cannot set {name}: it takes a picture, which the MaterialX document names"
-    takes = {"number": "a number", "integer": "a whole number", "toggle": "true or false"}.get(
-        kind, f"a list of {document_input.count} numbers"
-    )
-    return f"Scene cannot set {name} to {value!r}. To fix: send {takes}"
 
 
 def line_of_the_prim(row: NodeContentsRow, bound: bool) -> str:
