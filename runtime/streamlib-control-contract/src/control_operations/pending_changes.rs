@@ -106,7 +106,7 @@ impl ControlOperation for DuplicateProjectBeforeChange {
     type Result = DuplicateProjectToolResult;
     const METHOD_NAME: &'static str = "duplicate_project_before_change";
     const ONE_LINE_DOC: &'static str = "Duplicate a project as it was before a pending change, to run it beside the project for a before and an after.";
-    const AGENT_USAGE_NOTE: &'static str = "Duplicate the project into `into`, as `duplicate_project` does, with the pending change `change` undone in the duplicate and named `<name> before`. The project itself is left as it is. `open_project` runs the duplicate, and `open_viewer` on both shows the picture before and after the change side by side; `close_project` and `delete_project` take it away again. Edits made outside the change are in both. Refused, nothing left at `into`, where the change cannot be undone.";
+    const AGENT_USAGE_NOTE: &'static str = "Duplicate the project into `into`, as `duplicate_project` does, with the pending change `change` undone in the duplicate, named `<name> before` and each comp of it under a UUID of its own, which `list_comps` answers, so an edit naming a comp reaches one of the two. The project itself is left as it is. `open_project` runs the duplicate, and `open_viewer` on both shows the picture before and after the change side by side; `close_project` and `delete_project` take it away again. Edits made outside the change are in both. Refused, nothing left at `into`, where the change cannot be undone.";
     const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Stable;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Project;

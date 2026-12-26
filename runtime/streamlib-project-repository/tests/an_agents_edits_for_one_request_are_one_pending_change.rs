@@ -473,12 +473,15 @@ fn the_project_before_the_change_is_a_duplicate_that_runs_beside_it() {
         duplicate.project_file().project,
         project.repository.project_file().project
     );
+    let document_of_the_copy = std::fs::read_to_string(into.join("comps/main.comp.json")).unwrap();
+    let copy: serde_json::Value = serde_json::from_str(&document_of_the_copy).unwrap();
+    let comp_of_the_copy: Uuid = copy["asset"].as_str().unwrap().parse().unwrap();
+    assert_ne!(comp_of_the_copy, project.comp);
+    assert!(duplicate.comp_graph_document(comp_of_the_copy).is_ok());
     assert_eq!(
-        duplicate
-            .comp_graph_document(project.comp)
-            .unwrap()
-            .canonical_bytes()
-            .unwrap(),
+        document_of_the_copy
+            .replace(&comp_of_the_copy.to_string(), &project.comp.to_string())
+            .into_bytes(),
         before
     );
     assert_eq!(project.document(), after);

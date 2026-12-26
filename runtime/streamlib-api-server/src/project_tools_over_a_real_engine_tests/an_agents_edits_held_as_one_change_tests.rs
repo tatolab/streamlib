@@ -148,6 +148,11 @@ async fn the_project_is_duplicated_as_it_was_before_a_change_and_the_change_acce
         &std::fs::read(into.join("comps/main.comp.json")).expect("the duplicate's comp"),
     )
     .expect("a graph document");
+    assert_ne!(
+        before["asset"].as_str(),
+        Some(comp_asset.as_str()),
+        "an edit naming the project's comp would reach the duplicate too"
+    );
     assert_eq!(sorted_node_names_in(&before), ["mixer", "monitor"]);
     assert_eq!(the_input_values_of(&before, MIXER_NODE_UUID), json!({}));
     assert_eq!(

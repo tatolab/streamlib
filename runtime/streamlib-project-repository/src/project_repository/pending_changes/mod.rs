@@ -14,6 +14,7 @@ use super::*;
 use crate::comp_graph_document::{
     CompGraphDocumentLink, CompGraphDocumentNode, CompGraphOperation, the_input_value_held_on,
 };
+use crate::project_comp_document::give_each_comp_a_uuid_of_its_own;
 use crate::project_transaction::{ProjectTransactionAuthorKind, ProjectTransactionRequest};
 
 mod what_the_edits_come_to;
@@ -172,8 +173,10 @@ impl ProjectRepository {
     }
 
     /// Duplicate the project into `into`, as [`Self::duplicate_into`] does, with the pending
-    /// change `change` undone in the duplicate and named `<name> before`, so the two run side
-    /// by side; nothing left at `into` where the change cannot be undone.
+    /// change `change` undone in the duplicate, named `<name> before` and each comp of it under
+    /// a UUID of its own, so the two run side by side and an edit naming a comp reaches one of
+    /// them; nothing left at `into` where the change cannot be undone. An edit made before the
+    /// duplicate names a comp by its UUID in this project, so it is not undone in the duplicate.
     pub fn duplicate_before_the_change_into(
         &self,
         change: &str,
@@ -196,14 +199,29 @@ impl ProjectRepository {
             operations,
             undo.lineage,
         );
-        match undone {
-            Ok(_) => Ok(duplicate),
-            Err(refusal) => {
-                drop(duplicate);
-                let _ = streamlib_runtime_client_contract::once_no_program_holds_it::remove_a_folder_once_no_program_holds_it(into);
-                Err(refusal)
-            }
+        drop(duplicate);
+        let before =
+            undone.and_then(|_| Self::with_each_comp_under_a_uuid_of_its_own(into, author));
+        if before.is_err() {
+            let _ = streamlib_runtime_client_contract::once_no_program_holds_it::remove_a_folder_once_no_program_holds_it(into);
         }
+        before
+    }
+
+    /// The copied project at `project_directory`, each of its comps given a new UUID, committed
+    /// by `author`.
+    fn with_each_comp_under_a_uuid_of_its_own(
+        project_directory: &Path,
+        author: &ProjectTransactionAuthor,
+    ) -> Result<Self, ProjectRepositoryRefusal> {
+        give_each_comp_a_uuid_of_its_own(project_directory)?;
+        let copy = Self::open(project_directory)?;
+        copy.history.commit_project_files(
+            &copy.tracked_files(&copy.assets_by_uuid)?,
+            author,
+            "duplicate_project_before_change: each comp under a UUID of its own",
+        )?;
+        Ok(copy)
     }
 
     fn the_transactions_of_the_pending_change(

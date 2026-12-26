@@ -2432,7 +2432,7 @@ Example params:
 
 Duplicate a project as it was before a pending change, to run it beside the project for a before and an after.
 
-Duplicate the project into `into`, as `duplicate_project` does, with the pending change `change` undone in the duplicate and named `<name> before`. The project itself is left as it is. `open_project` runs the duplicate, and `open_viewer` on both shows the picture before and after the change side by side; `close_project` and `delete_project` take it away again. Edits made outside the change are in both. Refused, nothing left at `into`, where the change cannot be undone.
+Duplicate the project into `into`, as `duplicate_project` does, with the pending change `change` undone in the duplicate, named `<name> before` and each comp of it under a UUID of its own, which `list_comps` answers, so an edit naming a comp reaches one of the two. The project itself is left as it is. `open_project` runs the duplicate, and `open_viewer` on both shows the picture before and after the change side by side; `close_project` and `delete_project` take it away again. Edits made outside the change are in both. Refused, nothing left at `into`, where the change cannot be undone.
 
 - Since contract version 7, stable.
 - Params: `DuplicateProjectBeforeChangeRequest`
