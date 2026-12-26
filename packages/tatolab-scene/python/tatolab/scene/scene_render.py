@@ -145,8 +145,7 @@ from .scene_state import SceneState
 
 __all__ = ["SceneRender"]
 
-#: The row a Scene Render reports while it draws an editor view, holding what an editor draws a
-#: gizmo over that view with.
+#: The row a Scene Render reports while it draws an editor view: what a gizmo is drawn over it with.
 EDITOR_VIEW_ROW_PATH = "/EditorView"
 EDITOR_VIEW_ROW_KIND = "EditorView"
 
