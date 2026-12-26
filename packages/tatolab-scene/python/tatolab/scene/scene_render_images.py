@@ -66,13 +66,22 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 """
 
 
-def textures_drawn_without(textures: Any) -> "list[tuple[str, str]]":
-    """Every texture `textures` is drawn without, as `(path, why)`: each one that could not be
-    read, and each past the first `MOST_IMAGES` its materials and lights read."""
+def drawn_without(textures: Any) -> "list[str]":
+    """What `textures` is drawn without, each with why: each texture that could not be read, each
+    past the first `MOST_IMAGES` its materials and lights read, and the meshes its scene places as
+    instances past `MOST_TRIANGLES`."""
     most = _native.DrawingTextures.MOST_IMAGES
-    unreadable = [(texture, f"it cannot read ({reason})") for texture, reason in textures.unreadable_textures]
-    past = [(texture, f"past the first {most} its materials and lights read") for texture in textures.image_paths[most:]]
-    return unreadable + past
+    unreadable = [f"the texture it cannot read ({reason}): {texture}" for texture, reason in textures.unreadable_textures]
+    past = [
+        f"the texture past the first {most} its materials and lights read: {texture}"
+        for texture in textures.image_paths[most:]
+    ]
+    meshes, triangles = textures.left_out_of_instances
+    left_out = [
+        f"{meshes:,} of the meshes its scene places as instances, which have {triangles:,} triangles: "
+        f"it draws up to {_native.DrawingTextures.MOST_TRIANGLES:,} in all"
+    ]
+    return unreadable + past + (left_out if meshes else [])
 
 
 def full_mip_chain(width: int, height: int) -> int:

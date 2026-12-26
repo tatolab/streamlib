@@ -422,14 +422,16 @@ pub fn drawn_material(
         clearcoat_roughness: reader.number(CLEARCOAT_ROUGHNESS)?,
         ior: reader.number(IOR)?,
     };
+    let opacity = reader.opacity()?;
+    let opacity_mode = reader.opacity_mode(&opacity);
     Ok(Some(DrawnMaterial {
         path: material_path.to_owned(),
         base_color,
-        opacity: reader.opacity()?,
+        opacity,
         opacity_threshold: reader
             .value_number("inputs:opacityThreshold")
             .unwrap_or(0.0),
-        opacity_mode: reader.opacity_mode(),
+        opacity_mode,
         metallic: reader.number(METALLIC)?,
         roughness: {
             // Read either way: its texture may be the one that names the coordinates to read at.
@@ -547,9 +549,11 @@ impl InputReader<'_> {
         }
     }
 
-    /// What the surface's opacity fades: `presence` fades all of its light, and anything else
-    /// is the fallback, `transparent`.
-    fn opacity_mode(&self) -> OpacityMode {
+    /// What the surface's `opacity` fades: `presence` fades all of its light, and anything else
+    /// is the fallback, `transparent`. Where the material names neither, an opacity read from an
+    /// image is taken as the shape of what it is a picture of, such as a leaf on its card, which
+    /// reflects nothing where it is not.
+    fn opacity_mode(&self, opacity: &MaterialInput<f32>) -> OpacityMode {
         let mode: Option<tf::Token> = self
             .shader
             .attribute("inputs:opacityMode")
@@ -558,6 +562,7 @@ impl InputReader<'_> {
             .flatten();
         match mode.as_ref().map(tf::Token::as_str) {
             Some("presence") => OpacityMode::Presence,
+            None if matches!(opacity, MaterialInput::Texture(_)) => OpacityMode::Presence,
             _ => OpacityMode::Transparent,
         }
     }
