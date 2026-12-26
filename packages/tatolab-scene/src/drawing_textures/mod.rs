@@ -21,12 +21,14 @@
 //! A texel at index `i` of a float texture sits at column `i % DATA_TEXTURE_WIDTH`, row
 //! `i / DATA_TEXTURE_WIDTH`.
 
+mod displaced_surfaces;
 mod drawing_view;
 mod drawn_grid_kind;
 mod environment;
 mod face_grid;
 mod laid_out_vertices;
 mod light_records;
+mod material_records;
 mod materialx_corners;
 mod moved_meshes;
 mod preview_surface_corners;
@@ -49,6 +51,7 @@ use environment::laid_out_environment;
 pub use face_grid::FACE_GRID_CELLS;
 use face_grid::{CORNERS_PER_FACE, face_grid_count, face_grids};
 
+use displaced_surfaces::heights_moving;
 use drawn_grid_kind::DrawnGridKind;
 pub use drawn_grid_kind::{
     GRID_KIND_BACKGROUND, GRID_KIND_FACE, GRID_KIND_OCCLUDER, GRID_KIND_SURFACE,
@@ -56,10 +59,12 @@ pub use drawn_grid_kind::{
 pub use laid_out_vertices::Vertices;
 use laid_out_vertices::{GridCorners, extents_texel};
 pub use light_records::TEXELS_PER_LIGHT;
+use material_records::push_material_records;
+pub use material_records::{TEXELS_PER_MATERIAL, TEXELS_PER_MATERIAL_INPUT};
 
 use crate::scene_drawing::{
-    DrawnBackground, DrawnCamera, DrawnCard, DrawnMesh, DrawnTexture, MaterialInput, NORMAL,
-    OCCLUSION, OpacityMode, SceneDrawing, TextureChannel, TextureRead, TextureWrap, UpAxis,
+    DrawnBackground, DrawnCamera, DrawnCard, DrawnMesh, DrawnTexture, MaterialInput, SceneDrawing,
+    UpAxis,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -98,8 +103,9 @@ pub const MOST_TRIANGLES: usize = 4_000_000;
 /// first texel of their weights in the records texture; and its skin: the first texel of its
 /// points' joints in the deformations texture, how many joints it has and the first texel of
 /// their transforms in the records texture; and how wide the box of its corners is along each of
-/// its own axes, which says how much glass a ray through a clear one crosses.
-pub const TEXELS_PER_MESH: usize = 12;
+/// its own axes, which says how much glass a ray through a clear one crosses; and the mip level its
+/// corners read their material's height map at plus one, 0 where no heights move them.
+pub const TEXELS_PER_MESH: usize = 13;
 
 /// How many texels one point of one blend shape takes in the deformations texture: its offset,
 /// then its normal's.
@@ -120,21 +126,10 @@ pub const TEXELS_PER_JOINT: usize = 3;
 /// float, which counts whole numbers exactly up to here.
 pub const MOST_DEFORMATION_TEXELS: usize = 1 << 24;
 
-/// How many texels one material input takes: its value, then the index of its texture in
-/// `images`, the texture's scale, its bias, and how it is read.
-pub const TEXELS_PER_MATERIAL_INPUT: usize = 5;
-
 /// The most images the shaders read: the length of the array of textures they declare. An image
 /// past it is read as white, as an image that cannot be read is. The shaders declare the array
 /// twice, and a fragment stage on macOS takes 1,024 samplers in all.
 pub const MOST_IMAGES: usize = 448;
-
-/// The material inputs, in the order a material record holds them.
-pub const MATERIAL_INPUTS: usize = 7;
-
-/// How many texels a material takes in the records texture: its opacity threshold, then each
-/// input.
-pub const TEXELS_PER_MATERIAL: usize = 1 + MATERIAL_INPUTS * TEXELS_PER_MATERIAL_INPUT;
 
 /// The most rows a float texture may have: the longest side every GPU the runtime draws on
 /// takes, so a scene with more records than fit is refused rather than failing on the GPU.
@@ -390,69 +385,6 @@ fn normal_transform(world: &Mat4d) -> [[f64; 3]; 3] {
     let inverse = world.inverse().unwrap_or(Mat4d::IDENTITY);
     // Row `r` of the transpose of the inverse is column `r` of the inverse.
     std::array::from_fn(|row| std::array::from_fn(|column| inverse[(column, row)]))
-}
-
-/// A material input's value texel, its fourth float saying whether a texture feeds it, and
-/// the texture read that feeds it, if one does.
-fn input_texel<T: Copy>(
-    input: &MaterialInput<T>,
-    as_rgb: impl Fn(T) -> [f32; 3],
-) -> (Texel, Option<&TextureRead>) {
-    match input {
-        MaterialInput::Value(value) => {
-            let [r, g, b] = as_rgb(*value);
-            ([r, g, b, 0.0], None)
-        }
-        MaterialInput::Texture(read) => ([0.0, 0.0, 0.0, 1.0], Some(read)),
-    }
-}
-
-/// The value texel of an input only a texture can feed, `default` when none does, and that
-/// texture's read.
-fn optional_texture_texel(
-    default: [f32; 3],
-    read: Option<&TextureRead>,
-) -> (Texel, Option<&TextureRead>) {
-    let [r, g, b] = default;
-    ([r, g, b, flag(read.is_some())], read)
-}
-
-fn channel_number(channel: TextureChannel) -> f32 {
-    match channel {
-        TextureChannel::Rgb => 0.0,
-        TextureChannel::R => 1.0,
-        TextureChannel::G => 2.0,
-        TextureChannel::B => 3.0,
-        TextureChannel::A => 4.0,
-    }
-}
-
-fn wrap_number(wrap: TextureWrap) -> f32 {
-    match wrap {
-        TextureWrap::Repeat => 0.0,
-        TextureWrap::Clamp => 1.0,
-        TextureWrap::Mirror => 2.0,
-        TextureWrap::Black => 3.0,
-    }
-}
-
-/// The four texels after a material input's value: the index of its texture in `images`, its
-/// scale, its bias and how it is read, all zero for an input no texture feeds.
-fn texture_read_texels(read: Option<&TextureRead>) -> [Texel; 4] {
-    let Some(read) = read else {
-        return [[0.0; 4]; 4];
-    };
-    [
-        [read.texture as f32, 0.0, 0.0, 0.0],
-        read.scale,
-        read.bias,
-        [
-            channel_number(read.channel),
-            flag(read.srgb),
-            wrap_number(read.wrap[0]),
-            wrap_number(read.wrap[1]),
-        ],
-    ]
 }
 
 /// How many cells a camera card's grid has along each side, so its depth picture bends it
@@ -806,11 +738,17 @@ impl DrawingTextures {
                 corners,
                 local_bounds,
                 thickness_within,
+                displacement,
             } = grid_corners;
             let mut placed = PlacedRecord {
                 world: mesh.world,
                 local_bounds: *local_bounds,
                 framed: grid_kind.is_framed(),
+                heights_reach: match displacement {
+                    Some(_) => heights_moving(drawing, mesh, grid_kind)
+                        .map_or(0.0, |heights| heights.reach()),
+                    None => 0.0,
+                },
                 moves_with_its_prim: matches!(grid_kind, DrawnGridKind::Mesh)
                     && mesh.skin.is_none(),
                 see_through: None,
@@ -871,6 +809,8 @@ impl DrawingTextures {
             }
             records.push(skin_texel);
             records.push(extents_texel(local_bounds, *thickness_within));
+            let height_level = displacement.map_or(0.0, |held| held.texels_a_side.log2() + 1.0);
+            records.push([height_level, 0.0, 0.0, 0.0]);
             mesh_paths.push(mesh.path.clone());
         }
 
@@ -883,28 +823,7 @@ impl DrawingTextures {
         bounds = bounds.union(reached_by_the_cards);
 
         let first_material_texel = records.len();
-        for material in &drawing.materials {
-            // The threshold, 1 where the opacity fades all of the surface's light, and 1 where
-            // MaterialX's own Preview Surface draws it.
-            let presence = f32::from(u8::from(material.opacity_mode == OpacityMode::Presence));
-            let translated = f32::from(u8::from(material.translated_to_materialx()));
-            records.push([material.opacity_threshold, presence, translated, 0.0]);
-            let rgb = |value: [f32; 3]| value;
-            let number = |value: f32| [value, value, value];
-            let inputs: [(Texel, Option<&TextureRead>); MATERIAL_INPUTS] = [
-                input_texel(&material.base_color, rgb),
-                input_texel(&material.opacity, number),
-                input_texel(&material.metallic, number),
-                input_texel(&material.roughness, number),
-                input_texel(&material.emissive, rgb),
-                optional_texture_texel(NORMAL.default, material.normal.as_ref()),
-                optional_texture_texel([OCCLUSION.default; 3], material.occlusion.as_ref()),
-            ];
-            for (value, read) in inputs {
-                records.push(value);
-                records.extend(texture_read_texels(read));
-            }
-        }
+        push_material_records(&mut records, drawing);
 
         let first_light_texel = records.len();
         let environment = laid_out_environment(drawing);

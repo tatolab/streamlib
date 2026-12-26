@@ -7,8 +7,12 @@ MaterialX's generator writes no displacement into a pixel shader, so the shader 
 map its material's displacement reads, and finds along the eye's ray where that ray first meets the
 heights: every image of the material is then read from there, so near parts of the relief hide far
 ones and the whole shifts as the camera moves. The same heights are walked towards each light for
-the short shadows they cast on each other. The triangle itself stays flat: its outline, its depth
-and the shadows it casts on the rest of the scene are the mesh's own.
+the short shadows they cast on each other.
+
+Where the drawing divides the mesh and moves its corners by the same heights, as
+`displaced_surfaces` does, the outline, the depth and the shadows on the rest of the scene are the
+relief's, and the ray is walked only around the moved triangle, for the detail finer than it. Any
+other triangle stays flat.
 """
 
 from __future__ import annotations
@@ -228,9 +232,12 @@ float relief_height_seen(float2 coordinates) {
 // The coordinates of the point of the relief the eye sees through a flat surface at `coordinates`,
 // which change by `slopes` from one pixel to the next, where the surface's place changes by
 // `world_across` and `world_down`. The ray towards `eye` is walked down from the greatest height in
-// steps of about a pixel, and the step that passes under the heights is narrowed.
+// steps of about a pixel, and the step that passes under the heights is narrowed. `displaced` is how
+// far the surface was moved out along `surface_normal` there already, and 1 where its mesh is
+// moved: the ray is then walked from a quarter of the relief before the moved surface to as far
+// behind it, and meets the surface itself where it meets no height between.
 float2 relief_coordinates(float2 coordinates, float4 slopes, float3 world_across, float3 world_down,
-                          float3 surface_normal, float3 eye) {
+                          float3 surface_normal, float3 eye, float2 displaced) {
     relief_is_drawn = false;
     float3 face = cross(world_across, world_down);
     float pixel_area = length(face);
@@ -242,21 +249,31 @@ float2 relief_coordinates(float2 coordinates, float4 slopes, float3 world_across
     relief_most = max(ends.x, ends.y);
     float range = relief_most - relief_least;
     if (range * range < 0.0625 * pixel_area) return coordinates;
-    relief_is_drawn = true;
+    // A moved triangle leans; the heights stand on the surface it was moved from.
+    bool is_displaced = displaced.y > 0.5;
+    if (is_displaced) relief_normal = surface_normal * relief_outward;
     float corner = dot(world_across, cross(world_down, relief_normal));
+    if (abs(corner) < 1e-3 * pixel_area) return coordinates;
+    relief_is_drawn = true;
     relief_across = cross(world_down, relief_normal) / corner;
     relief_down = cross(relief_normal, world_across) / corner;
     relief_slopes = slopes;
 
     float pixels;
     float2 shift = relief_shift_along(eye, 0.1, pixels);
-    float above = relief_most, below = relief_most;
-    float gap_above = relief_most - relief_height_seen(coordinates + shift * relief_most), gap_below = gap_above;
+    float moved_to = is_displaced ? relief_outward * displaced.x : 0.0;
+    // Where the ray meets the surface the heights stand on.
+    coordinates -= shift * moved_to;
+    float top = is_displaced ? min(relief_most, moved_to + 0.25 * range) : relief_most;
+    range = top - (is_displaced ? max(relief_least, moved_to - 0.25 * range) : relief_least);
+    float above = top, below = top;
+    float gap_above = top - relief_height_seen(coordinates + shift * top), gap_below = gap_above;
+    bool starts_above = gap_above > 0.0;
     int steps = clamp(int(ceil(range * pixels)), 1, 48);
     for (int walked = 1; walked <= steps && gap_below > 0.0; walked++) {
         above = below;
         gap_above = gap_below;
-        below = relief_most - range * float(walked) / float(steps);
+        below = top - range * float(walked) / float(steps);
         gap_below = below - relief_height_seen(coordinates + shift * below);
     }
     // The ray crosses the heights between the last two points walked.
@@ -266,6 +283,7 @@ float2 relief_coordinates(float2 coordinates, float4 slopes, float3 world_across
         if (gap > 0.0) { above = between; gap_above = gap; } else { below = between; gap_below = gap; }
     }
     relief_found = gap_below < 0.0 ? lerp(above, below, gap_above / max(gap_above - gap_below, 1e-12)) : below;
+    if (is_displaced && (!starts_above || gap_below > 0.0)) relief_found = moved_to;
     relief_seen_at = coordinates + shift * relief_found;
     return relief_seen_at;
 }
@@ -306,15 +324,15 @@ float relief_height_at(float2 coordinates) {{
 }}
 
 // The coordinates every image of the material is read at for the fragment at `coordinates` and
-// `world`, seen towards `eye`.
-float2 relief_reaching(float2 coordinates, float3 world, float3 surface_normal, float3 eye) {{
+// `world`, seen towards `eye`, on a surface moved as `displaced` says.
+float2 relief_reaching(float2 coordinates, float3 world, float3 surface_normal, float3 eye, float2 displaced) {{
     float4 slopes = float4(ddx(coordinates), ddy(coordinates));
     uint width, height;
     {RELIEF_HEIGHTS}.GetDimensions(width, height);
     float2 texels = float2(width, height) * relief_tiling / relief_image_size * relief_tile_size;
     float2 across = slopes.xy * texels, down = slopes.zw * texels;
     relief_level = 0.5 * log2(max(max(dot(across, across), dot(down, down)), 1e-12));
-    float2 seen = relief_coordinates(coordinates, slopes, ddx(world), ddy(world), surface_normal, eye);
+    float2 seen = relief_coordinates(coordinates, slopes, ddx(world), ddy(world), surface_normal, eye, displaced);
     // Each image is read at the footprint the flat surface has, not at one spanning the edges
     // between a near part of the relief and a far one.
     float2 seen_across = ddx(seen), seen_down = ddy(seen);

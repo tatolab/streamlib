@@ -8,6 +8,7 @@ stages writing what casts a shadow there."""
 from __future__ import annotations
 
 from .scene_render_color_pass_bindings import SHADOW_VIEWS_BINDING_NUMBER
+from .scene_render_deformations import without_heights
 from .scene_render_shaders import SCENE_RENDER_SHARED_SLANG, SCENE_RENDER_VERTEX_SLANG
 from .scene_render_shadows import (
     CARD_SHADOW_TILE_SIZE,
@@ -64,6 +65,9 @@ VertexToFragment into_its_shadow_tile(VertexToFragment output, float4 at, uint t
     """    return into_its_shadow_tile(output, float4(world, 1.0), tile);
 }""",
 )
+
+#: The card shadow pass's vertex stage: a card has no height map.
+SCENE_RENDER_CARD_SHADOW_VERTEX_SLANG = without_heights(SCENE_RENDER_SHADOW_VERTEX_SLANG)
 
 #: The shadow pass's fragment stage: what casts a shadow, its depth along the view as
 #: `1 / (1 + d)`. A camera card, a background, an occluder and a surface below half opacity cast

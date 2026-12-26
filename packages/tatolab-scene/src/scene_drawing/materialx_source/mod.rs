@@ -15,7 +15,10 @@ use std::path::Path;
 
 use openusd::{sdf, tf, usd};
 
-use super::{DecodedTextures, DrawnTexture, MaterialInput, TextureRead, UnreadableTexture};
+use super::{
+    DecodedTextures, DrawnTexture, MaterialInput, SurfaceHeights, TextureChannel, TextureRead,
+    UnreadableTexture,
+};
 use crate::scene_refusal::SceneRefusal;
 
 mod document;
@@ -38,6 +41,9 @@ pub struct DrawnMaterialX {
     /// The roughness its surface reflects by, which the depth pass hands the reflections of the
     /// scene; `None` where the document computes it in a way the drawing doesn't follow.
     pub reflected_roughness: Option<MaterialInput<f32>>,
+    /// The height map the document's `displacement` reads; `None` where it has none, or makes its
+    /// heights in a way the drawing doesn't follow.
+    pub heights: Option<SurfaceHeights>,
     /// Each value the stage gives an input of the document, over the document's own.
     pub given: Vec<GivenMaterialXValue>,
 }
@@ -117,6 +123,7 @@ pub fn drawn_materialx(
     let given = given_values(&material)?;
     let mut images = Vec::new();
     let mut reflected_roughness = None;
+    let mut heights = None;
     let document_path = Path::new(&document);
     match MaterialXDocument::read(document_path) {
         Ok(mut read) => {
@@ -141,6 +148,19 @@ pub fn drawn_materialx(
                 Some(DocumentRoughness::Image(image)) => roughness_read(&image, &images, textures),
                 None => None,
             };
+            heights = read.heights(material_name.as_deref()).and_then(|heights| {
+                Some(SurfaceHeights {
+                    texture: images
+                        .iter()
+                        .find(|image| image.file == heights.file)?
+                        .texture,
+                    channel: TextureChannel::R,
+                    scale: heights.scale,
+                    bias: 0.0,
+                    tiling: heights.tiling,
+                    offset: heights.offset,
+                })
+            });
         }
         Err(reason) => super::drawn_materials::note_unreadable(
             unreadable_textures,
@@ -153,6 +173,7 @@ pub fn drawn_materialx(
         material: material_name,
         images,
         reflected_roughness,
+        heights,
         given,
     }))
 }

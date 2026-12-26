@@ -52,12 +52,14 @@ THE_WALK
 static const float2 AT[THE_COUNT] = { THE_PLACES };
 static const float3 EYES[THE_COUNT] = { THE_EYES };
 static const float3 LIGHTS[THE_COUNT] = { THE_LIGHTS };
+static const float2 MOVED[THE_COUNT] = { THE_MOVES };
 RWStructuredBuffer<float4> results;
 [numthreads(1, 1, 1)]
 void evaluate(uint3 id : SV_DispatchThreadID) {
     for (int fragment = 0; fragment < THE_COUNT; fragment++) {
         float2 seen = relief_coordinates(AT[fragment], float4(THE_PIXEL, 0.0, 0.0, THE_PIXEL), float3(THE_PIXEL, 0.0, 0.0),
-                                         float3(0.0, 0.0, THE_PIXEL), float3(0.0, 1.0, 0.0), normalize(EYES[fragment]));
+                                         float3(0.0, 0.0, THE_PIXEL), float3(0.0, 1.0, 0.0), normalize(EYES[fragment]),
+                                         MOVED[fragment]);
         results[fragment] = float4(seen, relief_found, relief_shadow(normalize(LIGHTS[fragment])));
     }
 }
@@ -78,9 +80,9 @@ int main() {
 """
 
 
-def seen_of_the_floor(tmp_path: Path, bias: float = 0.0) -> "dict[str, tuple[float, float, float, float]]":
+def seen_of_the_floor(tmp_path: Path, bias: float = 0.0, moved_to: "float | None" = None) -> "dict[str, tuple[float, float, float, float]]":
     """Where the eye sees the floor through each of `FRAGMENTS`, how high it is there and how much of
-    the light reaches it."""
+    the light reaches it; with `moved_to`, on a floor whose triangles were moved up that far."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
@@ -97,6 +99,7 @@ def seen_of_the_floor(tmp_path: Path, bias: float = 0.0) -> "dict[str, tuple[flo
         .replace("THE_PLACES", listed(0, "float2"))
         .replace("THE_EYES", listed(1, "float3"))
         .replace("THE_LIGHTS", listed(2, "float3"))
+        .replace("THE_MOVES", ", ".join([f"float2({moved_to or 0.0!r}, {float(moved_to is not None)!r})"] * len(FRAGMENTS)))
     )
     (tmp_path / "relief.slang").write_text(source)
     command = [slangc, "relief.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "relief.cpp"]
@@ -131,6 +134,15 @@ def test_a_height_added_to_every_one_moves_the_whole_relief(tmp_path: Path):
 
     assert seen["short of the step"][0] == pytest.approx(0.4, abs=PIXEL), "the floor lies 0.1 under the surface"
     assert seen["on top of the step"][1] == pytest.approx(0.2, abs=PIXEL), "the top is the surface itself"
+
+
+def test_a_moved_floor_shows_the_heights_near_it_and_itself_where_none_are(tmp_path: Path):
+    seen = seen_of_the_floor(tmp_path, moved_to=0.02)
+
+    assert seen["short of the step"][0] == pytest.approx(0.32, abs=PIXEL), "the floor lies 0.02 under where it was moved to"
+    assert seen["short of the step"][2] == pytest.approx(0.0, abs=PIXEL)
+    assert seen["on top of the step"][0] == pytest.approx(0.8, abs=PIXEL), "the top is out of reach: the moved floor is seen"
+    assert seen["on top of the step"][2] == pytest.approx(0.02, abs=PIXEL)
 
 
 def test_the_heights_shadow_each_other(tmp_path: Path):

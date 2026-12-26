@@ -507,7 +507,7 @@ _VERTEX_DATA_FROM_THE_COLOR_PASS = {
 #: The surface's coordinates where a relief is what the eye sees of it.
 _TEXCOORD_UNDER_A_RELIEF = (
     "relief_reaching(fragment.texture_coordinates, fragment.world_position, "
-    "normalize(fragment.world_normal), towards_the_eye(fragment))"
+    "normalize(fragment.world_normal), towards_the_eye(fragment), fragment.displaced)"
 )
 
 #: Where the light of a scene's light, and the share of a dome's sun its shadow leaves, are dimmed
