@@ -5904,6 +5904,7 @@ version = "0.68.82"
 dependencies = [
  "cudarc",
  "libc",
+ "libloading 0.8.9",
  "objc2",
  "objc2-core-foundation",
  "objc2-io-surface",

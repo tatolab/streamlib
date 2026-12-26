@@ -433,6 +433,7 @@ fn carried_packages_beside(project: &ProjectAndAStubUv) -> PackagesTheRuntimeUni
         carried_wheels_directory: Some(carried_wheels_directory),
         carried_python_downloads_directory: Some(carried_python_downloads_directory),
         core_nodes_project_directory: None,
+        pytorch_build_for_the_machines_gpu: None,
     }
 }
 

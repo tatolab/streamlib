@@ -19,6 +19,12 @@ SUFFIX = ".built"
 BUILDS_FILE_VARIABLE = "TATOLAB_TEST_BUILDS_FILE"
 #: How the build goes: how far answers lie from PyTorch's, `fail`, or `hang`.
 BUILD_VARIABLE = "TATOLAB_TEST_BUILD"
+#: Why the GPU is too old, where a test says it is.
+GPU_TOO_OLD_VARIABLE = "TATOLAB_TEST_GPU_TOO_OLD"
+
+
+def why_the_gpu_is_too_old() -> str | None:
+    return os.environ.get(GPU_TOO_OLD_VARIABLE)
 
 
 def missing_packages() -> list[str]:

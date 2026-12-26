@@ -253,6 +253,9 @@ class CompiledModel:
         if compiler_module is None:
             raise _StaysOnPyTorch(f"there is no compiler for {device_type} here")
         compiler = import_module(compiler_module)
+        too_old = compiler.why_the_gpu_is_too_old()
+        if too_old is not None:
+            raise _StaysOnPyTorch(too_old)
         missing = compiler.missing_packages()
         if missing:
             raise _StaysOnPyTorch(f"{', '.join(missing)} is not installed")

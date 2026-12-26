@@ -39,6 +39,7 @@ from tatolab.sdk import (
 )
 
 from .each_inference_recorded import RECORD_EACH_INFERENCE_DESCRIPTION, each_inference_recorded
+from .gpu_a_model_runs_on import gpu_a_model_runs_on
 from .depth_estimation_values import (
     DEPTH_ANYTHING_IMAGE_MEAN,
     DEPTH_ANYTHING_IMAGE_STD,
@@ -68,12 +69,7 @@ def loaded_depth_model(size: DepthModelSize) -> DepthAnythingNetwork:
 
     from .depth_anything_network import DepthAnythingNetwork
 
-    device = torch.accelerator.current_accelerator(check_available=True)
-    if device is None:
-        raise RuntimeError(
-            "torch sees no usable GPU, and Estimate depth reads the frame where the engine "
-            "left it, on the GPU"
-        )
+    device = gpu_a_model_runs_on("Estimate depth")
     depth_checkpoint = DEPTH_MODEL_BY_SIZE[size]
     model = AutoModelForDepthEstimation.from_pretrained(
         depth_checkpoint.repository,

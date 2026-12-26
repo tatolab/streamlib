@@ -270,6 +270,16 @@ def test_a_model_being_trained_is_never_built(machine: Machine) -> None:
     assert machine.build_process_ids == []
 
 
+def test_a_model_on_a_gpu_too_old_for_the_compiler_stays_on_pytorch_and_builds_nothing(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(compiler_under_test.GPU_TOO_OLD_VARIABLE, "the GTX 1080 is too old")
+    model = machine.compiled(TimesItsWeight(1.0).eval())
+    called_until(model, lambda: model.stays_on_pytorch_because is not None)
+    assert model.stays_on_pytorch_because == "the GTX 1080 is too old"
+    assert machine.build_process_ids == []
+
+
 def test_closing_it_stops_its_build(machine: Machine) -> None:
     machine.each_build("hang")
     model = machine.compiled(TimesItsWeight(1.0).eval())
