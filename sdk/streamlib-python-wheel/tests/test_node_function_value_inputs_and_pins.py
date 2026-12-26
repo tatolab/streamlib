@@ -25,7 +25,6 @@ from tatolab.runtime import _engine
 from tatolab.runtime import _node_interpreter_bootstrap as node_interpreter_bootstrap
 from tatolab.runtime._class_node_bound_pins import bind_the_pins_of_a_class_node
 from tatolab.runtime._class_node_fields import ClassNodeFields
-from tatolab.runtime._hosted_node import construct_hosted_node
 from tatolab.runtime._node_function_running import NodeFunctionRunning
 from tatolab.runtime._node_interpreter_bootstrap import ParentProcessBridge, load_node_class
 from tatolab.sdk import Audio, Color, Input, computed, node
@@ -474,29 +473,30 @@ def HadAGlow(*, gain: Input[float] = Input(1.0)) -> None:
     return None
 
 
-class _ABridgeNothingCrosses:
-    def request_from_parent(self, *_arguments: object, **_keywords: object) -> Any:
-        raise AssertionError("a node built and not set up asks its parent nothing")
-
-    release_to_parent_without_waiting = request_from_parent
-
-
 def test_a_value_stored_on_an_input_the_node_had_is_ignored_and_says_what_to_do_instead(
+    stand_in_parent: Any,
     log_records_this_process_sends_its_stand_in_parent: "list[Any]",
 ):
-    data_plane = _engine.open_node_link_data_access_for_helper_process()
-    data_plane.declare_ports(["gain"], [])
+    """The setup command holds every stored value under `input_values`, and under its `ports` only
+    those of the inputs the node still declares, as the engine sends them."""
     already_sent = len(log_records_this_process_sends_its_stand_in_parent)
+    bridge = ParentProcessBridge(stand_in_parent.child_end)
+    bridge.start_reading()
+    lifecycle_thread = drive_lifecycle_on_a_thread(bridge, HadAGlow)
 
-    construct_hosted_node(
-        HadAGlow,  # type: ignore[arg-type]
-        None,
-        data_plane,
-        "runtime-under-test",
-        "had-a-glow-1",
-        _ABridgeNothingCrosses(),  # type: ignore[arg-type]
-        {"gain": 2.0, "glow": True},
+    stand_in_parent.send(
+        {
+            "cmd": "setup",
+            "capability": "full",
+            "input_values": {"gain": 2.0, "glow": True},
+            "ports": {"input_values": {"gain": 2.0}},
+        }
     )
+    assert stand_in_parent.receive() == {"rpc": "ready"}
+    stand_in_parent.send({"cmd": "teardown", "capability": "full"})
+    assert stand_in_parent.receive()["rpc"] == "done"
+    lifecycle_thread.join(timeout=5.0)
+    assert not lifecycle_thread.is_alive()
 
     said = [
         (message, attrs)
@@ -507,6 +507,6 @@ def test_a_value_stored_on_an_input_the_node_had_is_ignored_and_says_what_to_do_
         (
             "the value set on `glow` is ignored: `HadAGlow` has no such input any more. "
             "Add a Glow node after this one.",
-            {"node": "had-a-glow-1", "input_port": "glow"},
+            {"node": "P-helper-test", "input_port": "glow"},
         )
     ]
