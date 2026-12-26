@@ -24,15 +24,19 @@
 //! surface-share service the helper already holds. The given-up groups minor
 //! 12 adds act in the helper itself, as do the ends of computed values minor
 //! 16 adds, and the device frame write of minor 18 asks the parent for its tick.
+//! The import of memory behind an opaque Windows handle minor 19 adds reaches the
+//! surface-share service, as the DMA-BUF import does.
 
 use std::ffi::{CStr, c_void};
+
+mod values_that_cross_the_table;
 
 /// The table major this SDK reads; a table of any other major is refused.
 pub const MODULE_HOST_TABLE_ABI_MAJOR: u32 = 1;
 
 /// The table minor this SDK was built against; a runtime lending an older
 /// minor is refused, a newer one accepted.
-pub const MODULE_HOST_TABLE_ABI_MINOR: u32 = 18;
+pub const MODULE_HOST_TABLE_ABI_MINOR: u32 = 19;
 
 /// The name of the capsule a node's context hands its Python half the table in.
 pub const MODULE_HOST_TABLE_PYTHON_CAPSULE_NAME: &CStr = c"tatolab.runtime.module_host_table";
@@ -204,7 +208,8 @@ pub struct ModuleHostTableSharedNativeServiceLease {
     pub tenant_project_id: ModuleHostTableUtf8,
 }
 
-/// The most planes one [`ModuleHostTableDmaBufImport`] describes.
+/// The most planes one [`ModuleHostTableDmaBufImport`] or
+/// [`ModuleHostTableOpaqueWin32HandleImport`] describes.
 pub const MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES: usize = 4;
 
 /// One foreign DMA-BUF and where the pixels of `pixel_format` sit inside it.
@@ -224,6 +229,29 @@ pub struct ModuleHostTableDmaBufImport {
     pub pixel_format: ModuleHostTableUtf8,
     pub allocation_byte_size: u64,
     pub drm_format_modifier: u64,
+    pub plane_offsets_bytes: [u64; MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES],
+    pub plane_strides_bytes: [u64; MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES],
+}
+
+/// The memory of one Vulkan buffer behind an opaque Windows handle, and where
+/// the pixels of `pixel_format` sit inside it.
+///
+/// `memory_handle` is an opaque NT handle that stays the caller's: the host
+/// duplicates it. The buffer was made for transfers and storage, on the
+/// runtime's GPU, out of memory a CPU maps coherently. Offsets and strides
+/// past `plane_count` are ignored.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct ModuleHostTableOpaqueWin32HandleImport {
+    pub memory_handle: *const c_void,
+    /// A pixel format wire name, such as `nv12_video_range`.
+    pub pixel_format: ModuleHostTableUtf8,
+    pub allocation_byte_size: u64,
+    /// The memory type the exporter allocated from.
+    pub memory_type_index: u32,
+    pub width: u32,
+    pub height: u32,
+    pub plane_count: u32,
     pub plane_offsets_bytes: [u64; MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES],
     pub plane_strides_bytes: [u64; MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES],
 }
@@ -895,105 +923,14 @@ pub struct ModuleHostTable {
         write: ModuleHostTableDeviceFrameWrite,
         write_context: *mut c_void,
     ) -> ModuleHostTableStatus,
-}
-
-impl ModuleHostTablePayloadDescriptor {
-    /// The descriptor of a payload that is plain bytes.
-    pub const fn bytes() -> Self {
-        Self {
-            kind: MODULE_HOST_TABLE_PAYLOAD_KIND_BYTES,
-            body: [0; MODULE_HOST_TABLE_PAYLOAD_DESCRIPTOR_BODY_BYTES],
-        }
-    }
-}
-
-impl ModuleHostTableUtf8 {
-    /// A view of `text` for the length of a call.
-    pub fn of(text: &str) -> Self {
-        Self {
-            bytes: text.as_ptr(),
-            length: text.len(),
-        }
-    }
-
-    /// The text this names.
-    ///
-    /// # Safety
-    ///
-    /// `bytes` points at `length` valid UTF-8 bytes that outlive `'text`.
-    pub unsafe fn as_str<'text>(self) -> Result<&'text str, std::str::Utf8Error> {
-        if self.length == 0 {
-            return Ok("");
-        }
-        // SAFETY: the caller's contract.
-        std::str::from_utf8(unsafe { std::slice::from_raw_parts(self.bytes, self.length) })
-    }
-}
-
-impl ModuleHostTableBytes {
-    /// A view of `payload` for the length of a call.
-    pub fn of(payload: &[u8]) -> Self {
-        Self {
-            bytes: payload.as_ptr(),
-            length: payload.len(),
-        }
-    }
-
-    /// The bytes this names.
-    ///
-    /// # Safety
-    ///
-    /// `bytes` points at `length` readable bytes that outlive `'payload`.
-    pub unsafe fn as_slice<'payload>(self) -> &'payload [u8] {
-        if self.length == 0 {
-            return &[];
-        }
-        // SAFETY: the caller's contract.
-        unsafe { std::slice::from_raw_parts(self.bytes, self.length) }
-    }
-}
-
-impl ModuleHostTableErrorMessage {
-    /// An empty buffer for one call.
-    pub const fn empty() -> Self {
-        Self {
-            bytes: [0; MODULE_HOST_TABLE_ERROR_MESSAGE_CAPACITY_BYTES],
-            length: 0,
-        }
-    }
-
-    /// Write `message`, cut at the last UTF-8 boundary that fits.
-    pub fn write(&mut self, message: &str) {
-        let mut length = message
-            .len()
-            .min(MODULE_HOST_TABLE_ERROR_MESSAGE_CAPACITY_BYTES);
-        while !message.is_char_boundary(length) {
-            length -= 1;
-        }
-        self.bytes[..length].copy_from_slice(&message.as_bytes()[..length]);
-        self.length = length as u32;
-    }
-
-    /// The message written, lossily if a host wrote bytes that are not UTF-8.
-    pub fn message(&self) -> String {
-        let length = (self.length as usize).min(MODULE_HOST_TABLE_ERROR_MESSAGE_CAPACITY_BYTES);
-        String::from_utf8_lossy(&self.bytes[..length]).into_owned()
-    }
-}
-
-impl ModuleHostTableReadMessage {
-    /// A message slot for one read.
-    pub const fn empty() -> Self {
-        Self {
-            payload: std::ptr::null(),
-            payload_length: 0,
-            timestamp_ns: 0,
-            starts_group: 0,
-            reserved: 0,
-            lost_since_last_read: 0,
-            host_owned_message: std::ptr::null_mut(),
-        }
-    }
+    /// Minor 19: adopt the memory behind an opaque Windows handle as a surface the graph can
+    /// resolve, and hand back its handle; refused by name off Windows.
+    pub surface_import_opaque_win32_handle: unsafe extern "C" fn(
+        node_host: *mut c_void,
+        opaque_win32_handle_import: *const ModuleHostTableOpaqueWin32HandleImport,
+        imported_surface: *mut ModuleHostTableSurfaceHandle,
+        error_message: *mut ModuleHostTableErrorMessage,
+    ) -> ModuleHostTableStatus,
 }
 
 #[cfg(test)]

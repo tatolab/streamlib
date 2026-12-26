@@ -6,9 +6,9 @@
 use serde::{Deserialize, Serialize};
 use tatolab_module_sdk::color_space_names::ColorSpaceName;
 
-/// The config keys `H264Decoder` and `H265Decoder` take: a cap on the extent
-/// the decoded picture buffer is allocated for, absent to size it from the
-/// stream's first SPS, and the color space the footage was shot in.
+/// The config keys `H264Decoder` and `H265Decoder` take: the extent the
+/// decoded picture buffer is allocated for up front, absent to size it from
+/// each SPS, and the color space the footage was shot in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VideoDecoderSettings {
     pub max_width: Option<u32>,
@@ -19,9 +19,12 @@ pub struct VideoDecoderSettings {
 }
 
 impl VideoDecoderSettings {
-    /// The cap the decoder is minted with, `(0, 0)` meaning the first SPS
-    /// sizes it. A half-specified pair caps nothing and warns.
-    pub fn decoded_picture_buffer_extent_cap(&self, node_type_name: &str) -> (u32, u32) {
+    /// The extent the decoder is minted with, `(0, 0)` meaning each SPS sizes
+    /// it. A half-specified pair sets nothing and warns.
+    pub fn decoded_picture_buffer_extent_allocated_up_front(
+        &self,
+        node_type_name: &str,
+    ) -> (u32, u32) {
         match (self.max_width, self.max_height) {
             (Some(max_width), Some(max_height)) => (max_width, max_height),
             (None, None) => (0, 0),
@@ -30,8 +33,8 @@ impl VideoDecoderSettings {
                     node_type_name,
                     ?max_width,
                     ?max_height,
-                    "max_width and max_height cap the decoded picture buffer together or not at \
-                     all; sizing it from the first SPS"
+                    "max_width and max_height size the decoded picture buffer together or not at \
+                     all; sizing it from each SPS"
                 );
                 (0, 0)
             }
@@ -52,15 +55,16 @@ mod tests {
             ..VideoDecoderSettings::default()
         };
         assert_eq!(
-            settings.decoded_picture_buffer_extent_cap("H264Decoder"),
+            settings.decoded_picture_buffer_extent_allocated_up_front("H264Decoder"),
             (1920, 1088)
         );
     }
 
     #[test]
-    fn an_absent_or_half_pair_sizes_from_the_first_sps() {
+    fn an_absent_or_half_pair_sizes_from_each_sps() {
         assert_eq!(
-            VideoDecoderSettings::default().decoded_picture_buffer_extent_cap("H264Decoder"),
+            VideoDecoderSettings::default()
+                .decoded_picture_buffer_extent_allocated_up_front("H264Decoder"),
             (0, 0)
         );
         let half = VideoDecoderSettings {
@@ -69,7 +73,7 @@ mod tests {
             ..VideoDecoderSettings::default()
         };
         assert_eq!(
-            half.decoded_picture_buffer_extent_cap("H264Decoder"),
+            half.decoded_picture_buffer_extent_allocated_up_front("H264Decoder"),
             (0, 0)
         );
     }

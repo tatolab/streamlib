@@ -5,7 +5,7 @@
 
 The node runs in its own helper process like any Python node. Its native
 half opens the capture stream through the engine's audio device backend, which
-the module host table exports, so PipeWire, ALSA and CoreAudio are the
+the module host table exports, so PipeWire, ALSA, CoreAudio and WASAPI are the
 engine's own arms and no second audio device path exists. The device callback
 hands each block to a native thread that publishes it on `audio` with no
 Python attached: Python runs only when an input changes, never per block.
@@ -86,6 +86,9 @@ def MicrophoneSource(
     opens asks without waiting; a project the runtime opens again on its own as
     it starts never asks, and its microphone fails to open until access has been
     answered.
+
+    On Windows the backend is WASAPI and `device_id` is an endpoint's id; an
+    output's id captures what that output plays.
     """
     del audio  # Lent to the native half, which publishes on it.
     module_host_table = ctx.open_module_host_table(output_ports=[AUDIO_OUTPUT_PORT])

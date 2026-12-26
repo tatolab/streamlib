@@ -465,9 +465,6 @@ fn a_native_escalate_counts_among_the_requests_read_from_its_helper() {
 /// A helper whose callback waits on a service that never accepts, as a
 /// `BrowserSource`'s does when the browser host cannot start, is waited on no
 /// longer once it is asked to stop, or is gone without having been.
-///
-/// Not on Windows, whose engine runs no shared native service.
-#[cfg(unix)]
 fn a_helper_waiting_on_a_service_lease_ends_in_time(test: &str, asked_to_stop: bool) {
     let Some(sandbox) = gpu_sandbox_or_skip(test) else {
         return;
@@ -555,7 +552,6 @@ fn a_helper_waiting_on_a_service_lease_ends_in_time(test: &str, asked_to_stop: b
 }
 
 #[test]
-#[cfg(unix)]
 fn a_helper_asked_to_stop_is_refused_the_service_lease_its_callback_waits_on() {
     a_helper_waiting_on_a_service_lease_ends_in_time(
         "a_helper_asked_to_stop_is_refused_the_service_lease_its_callback_waits_on",
@@ -564,7 +560,6 @@ fn a_helper_asked_to_stop_is_refused_the_service_lease_its_callback_waits_on() {
 }
 
 #[test]
-#[cfg(unix)]
 fn a_bridge_torn_down_gives_up_the_service_lease_its_helper_waits_on() {
     a_helper_waiting_on_a_service_lease_ends_in_time(
         "a_bridge_torn_down_gives_up_the_service_lease_its_helper_waits_on",

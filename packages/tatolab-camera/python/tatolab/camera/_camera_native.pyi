@@ -127,6 +127,64 @@ if sys.platform == "darwin":
     def list_avfoundation_capture_devices() -> list[tuple[str, str]]:
         """Every camera AVFoundation lists, as `(unique id, name)`: built-in cameras first."""
 
+if sys.platform == "win32":
+    __all__ = [
+        "CameraCaptureClosed",
+        "MediaFoundationCameraCapture",
+        "list_media_foundation_capture_devices",
+        "monotonic_now_ns",
+        "refuse_a_color_space_the_table_lacks",
+    ]
+
+    @final
+    class MediaFoundationCameraCapture:
+        """A camera publishing Image frames on a lent output port from a thread this wheel owns.
+
+        Opening a camera another capture in this process holds closes that capture first.
+        """
+
+        def __new__(
+            cls,
+            module_host_table: object,
+            video_output_port: str,
+            device_id: str | None,
+            max_width: int,
+            max_height: int,
+            output_pool_rotation_depth: int,
+            input_color_space: str | None = None,
+        ) -> MediaFoundationCameraCapture:
+            """Open the camera; publishing on `video_output_port` waits for `start`.
+
+            A camera that is not attached or that Windows' privacy settings block
+            raises `OSError` naming it and what to change. One in use may do so
+            only once it starts, which ends the node's value instead.
+            """
+        @property
+        def device_id(self) -> str:
+            """The camera's symbolic link."""
+        @property
+        def device_name(self) -> str: ...
+        @property
+        def fourcc(self) -> str:
+            """What the camera sends before Windows decodes it, such as `NV12` or `MJPG`."""
+        @property
+        def width(self) -> int: ...
+        @property
+        def height(self) -> int: ...
+        @property
+        def nominal_frames_per_second(self) -> int | None: ...
+        def start(self) -> None:
+            """Start the camera and publish every frame from the capture thread.
+
+            Raises `CameraCaptureClosed` once closed, or once a later capture of the camera took
+            it over.
+            """
+        def close(self) -> None:
+            """Stop the camera and release it. Idempotent."""
+
+    def list_media_foundation_capture_devices() -> list[tuple[str, str]]:
+        """Every camera Windows lists, as `(symbolic link, name)`."""
+
 class CameraCaptureClosed(OSError):
     """A capture was started after it was closed, or after a later capture took its camera over."""
 

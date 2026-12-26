@@ -35,11 +35,7 @@ use imported_plane::{VulkanImportedPlane, teardown_imported_plane};
 /// The usage every storage-buffer allocation carries: written and read by
 /// transfers, and bound as a shader storage buffer.
 pub(crate) const TRANSFER_AND_STORAGE_BUFFER_USAGE: vk::BufferUsageFlags =
-    vk::BufferUsageFlags::from_bits_truncate(
-        vk::BufferUsageFlags::TRANSFER_SRC.bits()
-            | vk::BufferUsageFlags::TRANSFER_DST.bits()
-            | vk::BufferUsageFlags::STORAGE_BUFFER.bits(),
-    );
+    streamlib_consumer_rhi::opaque_handle::OPAQUE_HANDLE_BUFFER_USAGE;
 
 /// Process-global HostVulkanDevice reference for external-handle import —
 /// DMA-BUF on Linux, IOSurface on macOS.

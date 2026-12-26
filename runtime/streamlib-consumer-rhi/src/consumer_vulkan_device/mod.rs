@@ -173,18 +173,6 @@ pub struct ConsumerVulkanDevice {
     device_name: String,
     /// Whether the physical device is CPU-type — a software rasterizer.
     device_is_software: bool,
-    /// Whether `VK_EXT_external_memory_acquire_unmodified` was enabled
-    /// at device creation. Lets the consumer's acquire barrier chain
-    /// `VkExternalMemoryAcquireUnmodifiedEXT` so the producer's
-    /// post-release contents survive the QFOT acquire (instead of
-    /// being discarded by the spec's UNDEFINED equivalence). When
-    /// false, fall back to UNDEFINED → target on acquire — content
-    /// preservation is then driver-empirical, not spec-guaranteed.
-    /// `VK_QUEUE_FAMILY_EXTERNAL` (the queue family index used for the
-    /// QFOT release/acquire src/dst) is core Vulkan 1.1 and always
-    /// available; only this acquire-side extension is the meaningful
-    /// gate.
-    has_acquire_unmodified: bool,
     /// `VkPhysicalDeviceIDProperties::deviceUUID` — 16-byte unique
     /// identifier the driver assigns to the physical device. Mirrors
     /// the same field on the host-side device. CUDA / OpenCL interop
@@ -240,7 +228,7 @@ pub struct ConsumerVulkanVideoCodecQueue {
     pub supports_h265: bool,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl VulkanVideoCodecDirection {
     /// The queue capability a family needs to code this way.
     fn queue_flag(self) -> vk::QueueFlags {
@@ -289,7 +277,7 @@ enum ConsumerVulkanDeviceQueues {
     /// The one GRAPHICS queue imports and layout transitions run on.
     ImportOnly,
     /// That queue plus a Vulkan Video queue coding the given way.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     ImportAndVideoCodec(VulkanVideoCodecDirection),
     /// That queue, with the core rasterization features an embedded renderer
     /// draws with enabled wherever the device supports them.
@@ -370,10 +358,6 @@ impl VulkanRhiDevice for ConsumerVulkanDevice {
         fence: vk::Fence,
     ) -> Result<()> {
         unsafe { ConsumerVulkanDevice::submit_to_queue(self, queue, submits, fence) }
-    }
-
-    fn supports_qfot_acquire_unmodified(&self) -> bool {
-        ConsumerVulkanDevice::supports_qfot_acquire_unmodified(self)
     }
 
     fn release_to_foreign(

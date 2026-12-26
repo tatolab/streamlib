@@ -38,9 +38,10 @@ use tatolab_module_sdk::module_host_table_abi::{
     MODULE_HOST_TABLE_STATUS_REFUSED, ModuleHostTable, ModuleHostTableColorInfo,
     ModuleHostTableDmaBufImport, ModuleHostTableErrorMessage, ModuleHostTableHostMemoryPixels,
     ModuleHostTableHostMemoryPixelsToFill, ModuleHostTableIOSurfaceImport,
-    ModuleHostTableNodeOutputTextureRequest, ModuleHostTablePayloadDescriptor,
-    ModuleHostTableSharedNativeServiceLease, ModuleHostTableSharedNativeServiceLeaseHandle,
-    ModuleHostTableStatus, ModuleHostTableSurfaceHandle, ModuleHostTableUtf8,
+    ModuleHostTableNodeOutputTextureRequest, ModuleHostTableOpaqueWin32HandleImport,
+    ModuleHostTablePayloadDescriptor, ModuleHostTableSharedNativeServiceLease,
+    ModuleHostTableSharedNativeServiceLeaseHandle, ModuleHostTableStatus,
+    ModuleHostTableSurfaceHandle, ModuleHostTableUtf8,
 };
 
 use self::computed_value_ends::{
@@ -240,6 +241,7 @@ fn module_host_of_one_node(
                 computed_value_end_by_its_device,
                 computed_value_end_release,
                 device_frame_write_on_the_projects_beat,
+                surface_import_opaque_win32_handle,
             },
             node_id: node_id.to_string(),
             input_mailboxes: data_plane.input_mailboxes,
@@ -312,6 +314,40 @@ unsafe fn refuse(
         error_message.write(refusal);
     }
     MODULE_HOST_TABLE_STATUS_REFUSED
+}
+
+/// Write the surface `answer` answers `request` with into the caller's slot,
+/// refusing in `no_request_refusal`'s words where no request was handed.
+///
+/// # Safety
+///
+/// `node_host` is the table's own; each other pointer is null or live for the
+/// call.
+unsafe fn answer_with_a_surface<Request>(
+    node_host: *mut c_void,
+    request: *const Request,
+    surface_slot: *mut ModuleHostTableSurfaceHandle,
+    error_message: *mut ModuleHostTableErrorMessage,
+    no_request_refusal: &str,
+    answer: impl FnOnce(
+        &SurfacesLentToNativeCode,
+        &Request,
+    ) -> Result<ModuleHostTableSurfaceHandle, String>,
+) -> ModuleHostTableStatus {
+    let node_host = unsafe { node_host_of(node_host) };
+    let Some(request) = (unsafe { request.as_ref() }) else {
+        return unsafe { refuse(error_message, no_request_refusal) };
+    };
+    let Some(surface_slot) = (unsafe { surface_slot.as_mut() }) else {
+        return unsafe { refuse(error_message, "no slot was handed for the surface") };
+    };
+    match answer(&node_host.surfaces_lent_to_native_code, request) {
+        Ok(handle) => {
+            *surface_slot = handle;
+            MODULE_HOST_TABLE_STATUS_OK
+        }
+        Err(refusal) => unsafe { refuse(error_message, &refusal) },
+    }
 }
 
 /// Write the engine's `refusal` into the caller's buffer, answering a device's refusal with the
@@ -435,22 +471,34 @@ unsafe extern "C" fn surface_import_dma_buf(
     error_message: *mut ModuleHostTableErrorMessage,
 ) -> ModuleHostTableStatus {
     // SAFETY: the SDK hands a retained node host and live pointers.
-    let node_host = unsafe { node_host_of(node_host) };
-    let Some(dma_buf_import) = (unsafe { dma_buf_import.as_ref() }) else {
-        return unsafe { refuse(error_message, "no DMA-BUF import was handed") };
-    };
-    let Some(imported_surface) = (unsafe { imported_surface.as_mut() }) else {
-        return unsafe { refuse(error_message, "no slot was handed for the imported surface") };
-    };
-    match node_host
-        .surfaces_lent_to_native_code
-        .import_dma_buf(dma_buf_import)
-    {
-        Ok(handle) => {
-            *imported_surface = handle;
-            MODULE_HOST_TABLE_STATUS_OK
-        }
-        Err(refusal) => unsafe { refuse(error_message, &refusal) },
+    unsafe {
+        answer_with_a_surface(
+            node_host,
+            dma_buf_import,
+            imported_surface,
+            error_message,
+            "no DMA-BUF import was handed",
+            |surfaces, request| surfaces.import_dma_buf(request),
+        )
+    }
+}
+
+unsafe extern "C" fn surface_import_opaque_win32_handle(
+    node_host: *mut c_void,
+    opaque_win32_handle_import: *const ModuleHostTableOpaqueWin32HandleImport,
+    imported_surface: *mut ModuleHostTableSurfaceHandle,
+    error_message: *mut ModuleHostTableErrorMessage,
+) -> ModuleHostTableStatus {
+    // SAFETY: the SDK hands a retained node host and live pointers.
+    unsafe {
+        answer_with_a_surface(
+            node_host,
+            opaque_win32_handle_import,
+            imported_surface,
+            error_message,
+            "no opaque Windows handle import was handed",
+            |surfaces, request| surfaces.import_opaque_win32_handle(request),
+        )
     }
 }
 
@@ -460,23 +508,16 @@ unsafe extern "C" fn surface_import_iosurface(
     imported_surface: *mut ModuleHostTableSurfaceHandle,
     error_message: *mut ModuleHostTableErrorMessage,
 ) -> ModuleHostTableStatus {
-    // SAFETY: as in `surface_import_dma_buf`.
-    let node_host = unsafe { node_host_of(node_host) };
-    let Some(iosurface_import) = (unsafe { iosurface_import.as_ref() }) else {
-        return unsafe { refuse(error_message, "no IOSurface import was handed") };
-    };
-    let Some(imported_surface) = (unsafe { imported_surface.as_mut() }) else {
-        return unsafe { refuse(error_message, "no slot was handed for the imported surface") };
-    };
-    match node_host
-        .surfaces_lent_to_native_code
-        .import_iosurface(iosurface_import)
-    {
-        Ok(handle) => {
-            *imported_surface = handle;
-            MODULE_HOST_TABLE_STATUS_OK
-        }
-        Err(refusal) => unsafe { refuse(error_message, &refusal) },
+    // SAFETY: the SDK hands a retained node host and live pointers.
+    unsafe {
+        answer_with_a_surface(
+            node_host,
+            iosurface_import,
+            imported_surface,
+            error_message,
+            "no IOSurface import was handed",
+            |surfaces, request| surfaces.import_iosurface(request),
+        )
     }
 }
 
@@ -486,23 +527,16 @@ unsafe extern "C" fn output_texture_acquire_from_node_output_pool(
     acquired_surface: *mut ModuleHostTableSurfaceHandle,
     error_message: *mut ModuleHostTableErrorMessage,
 ) -> ModuleHostTableStatus {
-    // SAFETY: as in `surface_import_dma_buf`.
-    let node_host = unsafe { node_host_of(node_host) };
-    let Some(request) = (unsafe { request.as_ref() }) else {
-        return unsafe { refuse(error_message, "no texture request was handed") };
-    };
-    let Some(acquired_surface) = (unsafe { acquired_surface.as_mut() }) else {
-        return unsafe { refuse(error_message, "no slot was handed for the acquired surface") };
-    };
-    match node_host
-        .surfaces_lent_to_native_code
-        .acquire_texture_from_node_output_pool(request)
-    {
-        Ok(handle) => {
-            *acquired_surface = handle;
-            MODULE_HOST_TABLE_STATUS_OK
-        }
-        Err(refusal) => unsafe { refuse(error_message, &refusal) },
+    // SAFETY: the SDK hands a retained node host and live pointers.
+    unsafe {
+        answer_with_a_surface(
+            node_host,
+            request,
+            acquired_surface,
+            error_message,
+            "no texture request was handed",
+            |surfaces, request| surfaces.acquire_texture_from_node_output_pool(request),
+        )
     }
 }
 

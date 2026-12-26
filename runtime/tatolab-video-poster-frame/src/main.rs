@@ -9,8 +9,8 @@
 
 #[cfg(target_os = "macos")]
 mod apple;
-#[cfg(target_os = "linux")]
-mod linux;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod linux_and_windows;
 
 use std::io::{Read, Write};
 use std::process::ExitCode;
@@ -37,12 +37,12 @@ fn the_codec_named_on_the_command_line() -> Result<PosterFrameVideoCodec, String
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn decode_the_first_picture(
     codec: PosterFrameVideoCodec,
     annex_b_access_unit: &[u8],
 ) -> Result<RgbaPictureFromThePosterFrameHelper, String> {
-    linux::vulkan_video_poster_frame_decode::decode_the_first_picture_on_the_first_vulkan_video_device(
+    linux_and_windows::vulkan_video_poster_frame_decode::decode_the_first_picture_on_the_first_vulkan_video_device(
         codec,
         annex_b_access_unit,
     )
@@ -57,14 +57,6 @@ fn decode_the_first_picture(
         codec,
         annex_b_access_unit,
     )
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn decode_the_first_picture(
-    _codec: PosterFrameVideoCodec,
-    _annex_b_access_unit: &[u8],
-) -> Result<RgbaPictureFromThePosterFrameHelper, String> {
-    Err("this platform has no hardware decoder the runtime drives".to_owned())
 }
 
 fn decode_the_access_unit_on_standard_input() -> Result<RgbaPictureFromThePosterFrameHelper, String>

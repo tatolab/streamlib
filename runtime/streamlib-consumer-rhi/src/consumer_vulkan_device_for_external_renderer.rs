@@ -445,12 +445,6 @@ impl ConsumerVulkanDeviceForExternalRenderer {
 
         let owning_family =
             consumer_vulkan_device.queue_family_owning(render_target.texture.image());
-        let source_queue_family_index = if consumer_vulkan_device.supports_qfot_acquire_unmodified()
-        {
-            vk::QUEUE_FAMILY_EXTERNAL
-        } else {
-            owning_family
-        };
         let acquire_discarding_prior_contents = vk::ImageMemoryBarrier2::builder()
             .src_stage_mask(vk::PipelineStageFlags2::NONE)
             .src_access_mask(vk::AccessFlags2::empty())
@@ -460,7 +454,7 @@ impl ConsumerVulkanDeviceForExternalRenderer {
             )
             .old_layout(vk::ImageLayout::UNDEFINED)
             .new_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-            .src_queue_family_index(source_queue_family_index)
+            .src_queue_family_index(vk::QUEUE_FAMILY_EXTERNAL)
             .dst_queue_family_index(owning_family)
             .image(render_target.texture.image())
             .subresource_range(whole_color_subresource_range())
