@@ -31,7 +31,8 @@ fn a_named_author_is_recorded_as_named_whatever_the_client() {
     let author = the_author_of_a_change(
         Some(ProjectTransactionAuthorArgument {
             kind: ProjectTransactionAuthorKindArgument::Person,
-            name: "Dana".to_owned(),
+            name: Some("Dana".to_owned()),
+            request: None,
         }),
         &an_origin_named(Some("tato-studio")),
     );

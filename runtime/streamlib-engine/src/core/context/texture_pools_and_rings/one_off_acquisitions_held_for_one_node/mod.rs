@@ -65,8 +65,9 @@ pub(crate) const ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE: usize =
 /// The most textures of one shape a frame program copies into that one node
 /// may hold at once, counted apart from its other one-offs: room for four
 /// live inputs each landing its eight newest frames, as Scene Render's four
-/// card image slots hold for a later frame to pick among.
-pub(crate) const TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE: usize = 32;
+/// card image slots hold for a later frame to pick among, beside eight landing
+/// one each, as its eight material pictures do.
+pub(crate) const TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE: usize = 40;
 
 /// The shape a node's one-off acquisition is counted under.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

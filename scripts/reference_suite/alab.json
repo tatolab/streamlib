@@ -1,6 +1,6 @@
 {
-  "base_url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/alab-56d47a3cc85a/",
-  "reference_json_url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/alab-56d47a3cc85a/reference.json",
+  "base_url": "https://gh-artifact.tatolab.com/streamlib/tat-1025/references/alab-93fe5da9dd3b/",
+  "reference_json_url": "https://gh-artifact.tatolab.com/streamlib/tat-1025/references/alab-93fe5da9dd3b/reference.json",
   "blender": {
     "version": "5.2.2 LTS",
     "build_hash": "d13f752e3b9c",
@@ -28,7 +28,11 @@
   },
   "script": {
     "file": "scripts/render_reference_pictures.py",
-    "sha256": "87772294f56f9ab5e7bd7c5b337cf3a1c571ca975ee215629cc06564c4d11c95"
+    "hashed_with_it": [
+      "scripts/render_reference_picture_colors.py",
+      "scripts/render_reference_picture_lights.py"
+    ],
+    "sha256": "701cde7203a7f179c4d9f324195ce13ebf8a603f4d7187551189e8f2324121cb"
   },
   "camera": {
     "prim": "/Set/Shot",
@@ -77,26 +81,30 @@
   "presenter_card": null,
   "restored_after_import": {
     "dome": {
-      "prim": "/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/debug/lgt_LightDome",
-      "strength": 0.10000000149011612,
+      "prim": "/Set/Scene/lightrig01/lights/set/exterior/lgt_env_dome",
+      "texture": "nuke_texture_export.exr",
+      "texture_sha256": "22aafbc337bb406c1f9d454b22ee3969d23faa142e5add0294508df1465a5baa",
+      "strength": 1.0,
       "color": [
         1.0,
         1.0,
         1.0
-      ]
+      ],
+      "rotation_z_degrees": 90.0
     },
     "notes": [
-      "the scene has 2 DomeLights and Blender one world: the world is /Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/debug/lgt_LightDome, and ['/Set/Scene/lightrig01/lights/set/exterior/lgt_env_dome'] are left out",
-      "/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/debug/lgt_LightDome shows no picture, so the world is its color (1.0, 1.0, 1.0) at strength 0.1",
-      "each SphereLight with shaping:cone:angle is a spot of size twice the cone angle and blend the cone softness, with the import's power and radius; rebuilt from the point light the import made of ['/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/lights/lgt_owl_light_sphere', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl01_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl02_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl03_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl04_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl05_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl06_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl07_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl08_M_geo', '/Set/Scene/alab_set01/lab_workbench01_0001/wall_dressing01/toy_curly_surgery_0001/lightrig01/lights/lgt_red_light', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_audio_generator01_0001/lightrig01/lights/lgt_powerButtonLight', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_audio_generator01_0001/lightrig01/lights/lgt_noiseButtonLight', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/lights/lgt_greenStatusLight04', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/lights/lgt_greenStatusLight03', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/lights/lgt_greenStatusLight02', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/lights/lgt_greenStatusLight01', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/lights/lgt_greenStatusLight']; left as imported, their names shared: ['/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment01_0001/lightrig01/lights/lgt_miniLight', '/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment01_0001/lightrig01/lights/lgt_miniLight01', '/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment03_0001/lightrig01/lights/lgt_redLight', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment01_0002/lightrig01/lights/lgt_miniLight', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment01_0002/lightrig01/lights/lgt_miniLight01', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment03_0002/lightrig01/lights/lgt_redLight']",
-      "each RectLight and DiskLight has the power pi times its radiance times its area, its radiance its intensity over its area where it normalizes: 5 lights; left as imported, their names shared: ['/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment03_0001/lightrig01/lights/lgt_screenLights', '/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment03_0001/lightrig01/lights/lgt_screenLights01', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment03_0002/lightrig01/lights/lgt_screenLights', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment03_0002/lightrig01/lights/lgt_screenLights01', '/Set/Scene/lightrig01/lights/set/interior/lgt_fill_window_01', '/Set/Scene/lightrig01/lights/set/interior/lgt_bounce_01', '/Set/Scene/lightrig01/lights/set/interior/lgt_turntable_bounce']",
+      "/Set/Scene/lightrig01/lights/set/exterior/lgt_env_dome is rebuilt as the world: nuke_texture_export.exr at strength 1, tinted (1.0, 1.0, 1.0), turned 90 degrees about Z to UsdLux's orientation",
+      "each SphereLight has its radius in the world and the power pi times its radiance times its area, or pi times its intensity where it normalizes, and with shaping:cone:angle is a spot of size twice the cone angle and blend the cone softness: 23 lights; rebuilt from the point light the import made of ['/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/lights/lgt_owl_light_sphere', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl01_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl02_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl03_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl04_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl05_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl06_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl07_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/wall_dressing01/decor_party_lights01_0001/lightrig01/propagated/lgt_owl_light_sphere_owl08_M_geo', '/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment01_0001/lightrig01/lights/lgt_buttonLight', '/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment01_0001/lightrig01/lights/lgt_buttonLight01', '/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment01_0001/lightrig01/lights/lgt_buttonLight02', '/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment01_0001/lightrig01/lights/lgt_buttonLight03', '/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment01_0001/lightrig01/lights/lgt_miniLight', '/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment01_0001/lightrig01/lights/lgt_miniLight01', '/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment03_0001/lightrig01/lights/lgt_redLight', '/Set/Scene/alab_set01/lab_workbench01_0001/wall_dressing01/toy_curly_surgery_0001/lightrig01/lights/lgt_red_light', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment01_0002/lightrig01/lights/lgt_buttonLight', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment01_0002/lightrig01/lights/lgt_buttonLight01', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment01_0002/lightrig01/lights/lgt_buttonLight02', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment01_0002/lightrig01/lights/lgt_buttonLight03', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment01_0002/lightrig01/lights/lgt_miniLight', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment01_0002/lightrig01/lights/lgt_miniLight01', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment03_0002/lightrig01/lights/lgt_redLight', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_audio_generator01_0001/lightrig01/lights/lgt_powerButtonLight', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_audio_generator01_0001/lightrig01/lights/lgt_noiseButtonLight', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/lights/lgt_greenStatusLight04', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/lights/lgt_greenStatusLight03', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/lights/lgt_greenStatusLight02', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/lights/lgt_greenStatusLight01', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/lights/lgt_greenStatusLight', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/buttons/lgt_redButton', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/buttons/lgt_redButton01', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/buttons/lgt_redButton02', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/buttons/lgt_redButton03', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/buttons/lgt_redBigButton']; CylinderLights drawn as spheres of their radius sending their power: ['/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment01_0001/lightrig01/lights/lgt_buttonLight', '/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment01_0001/lightrig01/lights/lgt_buttonLight01', '/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment01_0001/lightrig01/lights/lgt_buttonLight02', '/Set/Scene/alab_set01/lab_electronics01_0001/bench01/shelf01/electronics_ham_equipment01_0001/lightrig01/lights/lgt_buttonLight03', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment01_0002/lightrig01/lights/lgt_buttonLight', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment01_0002/lightrig01/lights/lgt_buttonLight01', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment01_0002/lightrig01/lights/lgt_buttonLight02', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/workbench_shelf02/electronics_ham_equipment01_0002/lightrig01/lights/lgt_buttonLight03', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/buttons/lgt_redButton', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/buttons/lgt_redButton01', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/buttons/lgt_redButton02', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/buttons/lgt_redButton03', '/Set/Scene/alab_set01/lab_workbench01_0001/workbench01/benchtop03/electronics_oscilloscope01_0001/lightrig01/buttons/lgt_redBigButton']",
+      "each RectLight and DiskLight sends its radiance from its face, its intensity over its area in the world where it normalizes: 9 lights; left as imported, not told apart from others of their names: ['/Set/Scene/lightrig01/lights/set/interior/lgt_fill_window_01', '/Set/Scene/lightrig01/lights/set/interior/lgt_bounce_01', '/Set/Scene/lightrig01/lights/set/interior/lgt_turntable_bounce']",
+      "each DistantLight has its irradiance as its strength and its own angle: {'/Set/Scene/lightrig01/lights/set/exterior/lgt_sun_distant': 24.2968}",
+      "335 images the import read in another color space are read in the one their color's shader names: ['book_encyclopedia01_surfaceColor.<UDIM>.exr', 'book_magazine01_surfaceColor.<UDIM>.exr', 'books_encyclopedias01_surfaceColor.<UDIM>.exr', 'books_magazines01_surfaceColor.<UDIM>.exr', 'books_magazines02_surfaceColor.<UDIM>.exr', 'chemistry_beaker01_surfaceColor.<UDIM>.exr', 'chemistry_beaker02_surfaceColor.<UDIM>.exr', 'chemistry_beaker03_surfaceColor.<UDIM>.exr', 'chemistry_beaker_rack01_surfaceColor.<UDIM>.exr', 'chemistry_beaker_stand01_surfaceColor.<UDIM>.exr', 'chemistry_bottle01_surfaceColor.<UDIM>.exr', 'chemistry_bottle02_surfaceColor.<UDIM>.exr', 'chemistry_bottle03_surfaceColor.<UDIM>.exr', 'chemistry_flask_stand01_surfaceColor.<UDIM>.exr', 'chemistry_kipps_apparatus01_surfaceColor.<UDIM>.exr', 'chemistry_magnetic_stirrer01_surfaceColor.<UDIM>.exr', 'chemistry_microscope01_surfaceColor.<UDIM>.exr', 'chemistry_test_tube01_surfaceColor.<UDIM>.exr', 'chemistry_test_tube02_surfaceColor.<UDIM>.exr', 'chemistry_test_tube03_surfaceColor.<UDIM>.exr', 'construction_cinder_block01_surfaceColor.<UDIM>.exr', 'decor_basket01_surfaceColor.<UDIM>.exr', 'decor_beach_umbrella01_surfaceColor.<UDIM>.exr', 'decor_beachball01_surfaceColor.<UDIM>.exr', 'decor_blender01_surfaceColor.<UDIM>.exr', 'decor_board_games01_surfaceColor.<UDIM>.exr', 'decor_bonsai_jar01_surfaceColor.<UDIM>.exr', 'decor_book_open01_surfaceColor.<UDIM>.exr', 'decor_book_open02_surfaceColor.<UDIM>.exr', 'decor_bottle_cap01_surfaceColor.<UDIM>.exr', 'decor_bottle_soda01_surfaceColor.<UDIM>.exr', 'decor_bottle_soda02_surfaceColor.<UDIM>.exr', 'decor_can_half01_surfaceColor.<UDIM>.exr', 'decor_can_half02_surfaceColor.<UDIM>.exr', 'decor_can_half03_surfaceColor.<UDIM>.exr', 'decor_can_half04_surfaceColor.<UDIM>.exr', 'decor_choko_experiment01_surfaceColor.<UDIM>.exr', 'decor_clip01_surfaceColor.<UDIM>.exr', 'decor_cooler_box01_surfaceColor.<UDIM>.exr', 'decor_cricket_ball01_surfaceColor.<UDIM>.exr', 'decor_cricket_bat01_surfaceColor.<UDIM>.exr', 'decor_cstand_clamp01_surfaceColor.<UDIM>.exr', 'decor_cstand_ground01_surfaceColor.<UDIM>.exr', 'decor_dish_rack01_surfaceColor.<UDIM>.exr', 'decor_firecracker01_surfaceColor.<UDIM>.exr', 'decor_flask_pump01_surfaceColor.<UDIM>.exr', 'decor_foam_hand_surfaceColor.<UDIM>.exr', 'decor_glass01_surfaceColor.<UDIM>.exr', 'decor_hair_dryer_torch01_surfaceColor.<UDIM>.exr', 'decor_hazard_sign01_surfaceColor.<UDIM>.exr', 'decor_helmet_head01_surfaceColor.<UDIM>.exr', 'decor_jar01_surfaceColor.<UDIM>.exr', 'decor_jar02_surfaceColor.<UDIM>.exr', 'decor_jar03_surfaceColor.<UDIM>.exr', 'decor_kerosene_lamp01_surfaceColor.<UDIM>.exr', 'decor_macrame_hangar01_surfaceColor.<UDIM>.exr', 'decor_mat01_surfaceColor.<UDIM>.exr', 'decor_medical_screen01_surfaceColor.<UDIM>.exr', 'decor_mug_coffee01_surfaceColor.<UDIM>.exr', 'decor_mug_coffee02_surfaceColor.<UDIM>.exr', 'decor_mug_coffee03_surfaceColor.<UDIM>.exr', 'decor_necklace_curly01_surfaceColor.<UDIM>.exr', 'decor_paper_notea01_surfaceColor.<UDIM>.exr', 'decor_paper_notea02_surfaceColor.<UDIM>.exr', 'decor_paper_notea03_surfaceColor.<UDIM>.exr', 'decor_paper_notea04_surfaceColor.<UDIM>.exr', 'decor_paper_noteb01_surfaceColor.<UDIM>.exr', 'decor_paper_noteb02_surfaceColor.<UDIM>.exr', 'decor_paper_noteb03_surfaceColor.<UDIM>.exr', 'decor_paper_notec01_surfaceColor.<UDIM>.exr', 'decor_paper_notec02_surfaceColor.<UDIM>.exr', 'decor_paper_notec03_surfaceColor.<UDIM>.exr', 'decor_paper_noted01_surfaceColor.<UDIM>.exr', 'decor_paper_notee01_surfaceColor.<UDIM>.exr', 'decor_paper_notef01_surfaceColor.<UDIM>.exr', 'decor_paper_notef02_surfaceColor.<UDIM>.exr', 'decor_paper_notef03_surfaceColor.<UDIM>.exr', 'decor_paper_notef04_surfaceColor.<UDIM>.exr', 'decor_paper_notef05_surfaceColor.<UDIM>.exr', 'decor_paper_notef06_surfaceColor.<UDIM>.exr', 'decor_paper_notef07_surfaceColor.<UDIM>.exr', 'decor_paper_notef08_surfaceColor.<UDIM>.exr', 'decor_paper_notef09_surfaceColor.<UDIM>.exr', 'decor_paper_notef10_surfaceColor.<UDIM>.exr', 'decor_paper_noteg01_surfaceColor.<UDIM>.exr', 'decor_paper_noteh01_surfaceColor.<UDIM>.exr', 'decor_paper_noteh02_surfaceColor.<UDIM>.exr', 'decor_paper_notei01_surfaceColor.<UDIM>.exr', 'decor_paper_notej01_surfaceColor.<UDIM>.exr', 'decor_paper_notek01_surfaceColor.<UDIM>.exr', 'decor_paper_notel01_surfaceColor.<UDIM>.exr', 'decor_paper_notem01_surfaceColor.<UDIM>.exr', 'decor_paper_noten01_surfaceColor.<UDIM>.exr', 'decor_paper_noteo01_surfaceColor.<UDIM>.exr', 'decor_paper_rolled01_surfaceColor.<UDIM>.exr', 'decor_paper_rolled02_surfaceColor.<UDIM>.exr', 'decor_party_lights01_surfaceColor.<UDIM>.exr', 'decor_piggy_bank01_surfaceColor.<UDIM>.exr', 'decor_pitch_experiment01_surfaceColor.<UDIM>.exr', 'decor_plant_small01_surfaceColor.<UDIM>.exr', 'decor_plant_small02_surfaceColor.<UDIM>.exr', 'decor_plant_small03_surfaceColor.<UDIM>.exr', 'decor_plant_small04_surfaceColor.<UDIM>.exr', 'decor_planter01_surfaceColor.<UDIM>.exr', 'decor_plastic_label01_surfaceColor.<UDIM>.exr', 'decor_plastic_label02_surfaceColor.<UDIM>.exr', 'decor_plastic_label03_surfaceColor.<UDIM>.exr', 'decor_plastic_label04_surfaceColor.<UDIM>.exr', 'decor_plastic_label05_surfaceColor.<UDIM>.exr', 'decor_plastic_label06_surfaceColor.<UDIM>.exr', 'decor_plastic_label07_surfaceColor.<UDIM>.exr', 'decor_plastic_label08_surfaceColor.<UDIM>.exr', 'decor_plastic_label09_surfaceColor.<UDIM>.exr', 'decor_plastic_label10_surfaceColor.<UDIM>.exr', 'decor_postera01_surfaceColor.<UDIM>.exr', 'decor_posterb01_surfaceColor.<UDIM>.exr', 'decor_pot01_surfaceColor.<UDIM>.exr', 'decor_rocket_disk01_surfaceColor.<UDIM>.exr', 'decor_seeding_tray01_surfaceColor.<UDIM>.exr', 'decor_sheets_car01_surfaceColor.<UDIM>.exr', 'decor_sheets_inspiration01_surfaceColor.<UDIM>.exr', 'decor_sheets_planning01_surfaceColor.<UDIM>.exr', 'decor_sheets_projector01_surfaceColor.<UDIM>.exr', 'decor_soccer_ball01_surfaceColor.<UDIM>.exr', 'decor_spray_can01_surfaceColor.<UDIM>.exr', 'decor_spray_can02_surfaceColor.<UDIM>.exr', 'decor_string01_surfaceColor.1001.exr', 'decor_suitcase02_surfaceColor.<UDIM>.exr', 'decor_suitcase03_surfaceColor.<UDIM>.exr', 'decor_tennis_ball01_surfaceColor.<UDIM>.exr', 'decor_tennis_racket01_surfaceColor.<UDIM>.exr', 'decor_thumb_tack01_surfaceColor.<UDIM>.exr', 'decor_toolbox01_surfaceColor.<UDIM>.exr', 'decor_toy_dino01_surfaceColor.<UDIM>.exr', 'decor_toy_dino02_surfaceColor.<UDIM>.exr', 'decor_toy_penguin01_surfaceColor.<UDIM>.exr', 'decor_tripod_head01_surfaceColor.<UDIM>.exr', 'decor_tripod_tabletop01_surfaceColor.<UDIM>.exr', 'decor_wooden_box01_surfaceColor.<UDIM>.exr', 'electronics_audio_generator01_surfaceColor.<UDIM>.exr', 'electronics_cabling02_surfaceColor.<UDIM>.exr', 'electronics_cabling03_surfaceColor.<UDIM>.exr', 'electronics_cabling04_surfaceColor.<UDIM>.exr', 'electronics_cabling_surfaceColor.<UDIM>.exr', 'electronics_camera01_surfaceColor.<UDIM>.exr', 'electronics_camera02_surfaceColor.<UDIM>.exr', 'electronics_car_battery01_surfaceColor.<UDIM>.exr', 'electronics_ham_cabling01_surfaceColor.<UDIM>.exr', 'electronics_ham_cabling02_surfaceColor.<UDIM>.exr', 'electronics_ham_equipment01_surfaceColor.<UDIM>.exr', 'electronics_ham_equipment02_surfaceColor.<UDIM>.exr', 'electronics_ham_equipment03_surfaceColor.<UDIM>.exr', 'electronics_ham_equipment04_surfaceColor.<UDIM>.exr', 'electronics_ham_microphone01_surfaceColor.<UDIM>.exr', 'electronics_lightmeter01_surfaceColor.<UDIM>.exr', 'electronics_oscilloscope01_surfaceColor.<UDIM>.exr', 'electronics_portable_tv01_surfaceColor.<UDIM>.exr', 'electronics_powerpoint01_surfaceColor.<UDIM>.exr', 'electronics_speaker01_surfaceColor.<UDIM>.exr', 'electronics_spoolrack_surfaceColor.<UDIM>.exr', 'electronics_tape_recorder01_surfaceColor.<UDIM>.exr', 'electronics_tesla_coil01_surfaceColor.<UDIM>.exr', 'electronics_turntable01_surfaceColor.<UDIM>.exr', 'electronics_wire_spool01_surfaceColor.<UDIM>.exr', 'electronics_wire_spool02_surfaceColor.<UDIM>.exr', 'electronics_wire_spool04_surfaceColor.<UDIM>.exr', 'electronics_wire_spool05_surfaceColor.<UDIM>.exr', 'electronics_wire_spool06_surfaceColor.<UDIM>.exr', 'furniture_bench01_surfaceColor.<UDIM>.exr', 'furniture_bench_seat01_surfaceColor.<UDIM>.exr', 'furniture_blackboard01_surfaceColor.<UDIM>.exr', 'furniture_lawn_chair02_surfaceColor.<UDIM>.exr', 'furniture_lbracket01_surfaceColor.<UDIM>.exr', 'furniture_lbracket02_surfaceColor.<UDIM>.exr', 'furniture_organizer_drawers01_surfaceColor.<UDIM>.exr', 'furniture_parts_cabinet01_surfaceColor.<UDIM>.exr', 'furniture_parts_cabinet02_surfaceColor.<UDIM>.exr', 'furniture_shelving01_surfaceColor.<UDIM>.exr', 'furniture_sink01_surfaceColor.<UDIM>.exr', 'furniture_wooden_shelf01_surfaceColor.<UDIM>.exr', 'furniture_workbench01_surfaceColor.<UDIM>.exr', 'lab_remi_body01_surfaceColor.<UDIM>.exr', 'lab_remi_head01_surfaceColor.<UDIM>.exr', 'plant_choko_bud01_surfaceColor.<UDIM>.exr', 'plant_choko_bud02_surfaceColor.<UDIM>.exr', 'plant_choko_flower01_surfaceColor.<UDIM>.exr', 'plant_choko_flower02_surfaceColor.<UDIM>.exr', 'plant_choko_flower03_surfaceColor.<UDIM>.exr', 'plant_choko_flower04_surfaceColor.<UDIM>.exr', 'plant_choko_leaf01_surfaceColor.<UDIM>.exr', 'plant_choko_leaf02_surfaceColor.<UDIM>.exr', 'plant_choko_leaf03_surfaceColor.<UDIM>.exr', 'plant_choko_leaf04_surfaceColor.<UDIM>.exr', 'plant_choko_leaf05_surfaceColor.<UDIM>.exr', 'plant_choko_leaf06_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_buzzer01_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_buzzer02_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_cable01_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_cable02_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_capacitor01_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_capacitor02_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_capacitor03_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_diode01_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_diode02_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_diode03_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_diode04_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_diode05_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_fuse01_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_fuse02_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_motherboard_large01_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_motherboard_large02_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_motherboard_large03_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_motherboard_medium01_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_motherboard_medium02_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_motherboard_medium04_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_motherboard_small02_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_motherboard_small03_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_resistor01_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_resistor02_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_resistor03_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_resistor04_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_resistor05_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_resistor06_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_resistor07_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_resistor08_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_resistor09_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_resistor10_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_solder01_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_solder02_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_solder03_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_tranformer01_surfaceColor.<UDIM>.exr', 'proc_dev_circuit_tranformer02_surfaceColor.<UDIM>.exr', 'stationary_crayon_box01_surfaceColor.<UDIM>.exr', 'stationary_notepad01_surfaceColor.<UDIM>.exr', 'stationary_paper01_surfaceColor.<UDIM>.exr', 'stationary_paper02_surfaceColor.<UDIM>.exr', 'stationary_paper03_surfaceColor.<UDIM>.exr', 'stationary_pencil01_surfaceColor.<UDIM>.exr', 'stationary_pencil02_surfaceColor.<UDIM>.exr', 'stationary_pencil03_surfaceColor.<UDIM>.exr', 'stationary_protractor_box01_surfaceColor.<UDIM>.exr', 'stationary_set_square01_surfaceColor.<UDIM>.exr', 'stationary_set_square02_surfaceColor.<UDIM>.exr', 'stationary_slide_rule01_surfaceColor.<UDIM>.exr', 'stoat_backpack01_surfaceColor.<UDIM>.exr', 'stoat_body01_surfaceColor.<UDIM>.exr', 'stoat_outfit01_surfaceColor.<UDIM>.exr', 'structure_barrier01_surfaceColor.<UDIM>.exr', 'structure_base01_surfaceColor.<UDIM>.exr', 'structure_board01_surfaceColor.<UDIM>.exr', 'structure_brick01_surfaceColor.<UDIM>.exr', 'structure_brick02_surfaceColor.<UDIM>.exr', 'structure_brick03_surfaceColor.<UDIM>.exr', 'structure_brick04_surfaceColor.<UDIM>.exr', 'structure_brick_broken01_surfaceColor.<UDIM>.exr', 'structure_brick_broken02_surfaceColor.<UDIM>.exr', 'structure_brick_broken03_surfaceColor.<UDIM>.exr', 'structure_door01_surfaceColor.<UDIM>.exr', 'structure_door_garage01_surfaceColor.<UDIM>.exr', 'structure_hydroponics01_surfaceColor.<UDIM>.exr', 'structure_roof_surfaceColor.<UDIM>.exr', 'structure_wall_back01_surfaceColor.<UDIM>.exr', 'structure_wall_cabling01_surfaceColor.<UDIM>.exr', 'structure_wall_fibro01_surfaceColor.<UDIM>.exr', 'structure_wall_fibro02_surfaceColor.<UDIM>.exr', 'structure_wall_fibro03_surfaceColor.<UDIM>.exr', 'structure_wall_fibro04_surfaceColor.<UDIM>.exr', 'structure_wall_fibro05_surfaceColor.<UDIM>.exr', 'structure_wall_front01_surfaceColor.<UDIM>.exr', 'structure_wall_left01_surfaceColor.<UDIM>.exr', 'structure_wall_right01_surfaceColor.<UDIM>.exr', 'structure_window_casement01_surfaceColor.<UDIM>.exr', 'structure_window_louvered01_surfaceColor.<UDIM>.exr', 'structure_window_louvered02_surfaceColor.<UDIM>.exr', 'test202009demo_ll_leaf01_sm01_surfaceColor.<UDIM>.exr', 'tool_board01_surfaceColor.<UDIM>.exr', 'tool_bolt01_surfaceColor.<UDIM>.exr', 'tool_chisel01_surfaceColor.<UDIM>.exr', 'tool_chisel02_surfaceColor.<UDIM>.exr', 'tool_chisel03_surfaceColor.<UDIM>.exr', 'tool_earmuffs01_surfaceColor.<UDIM>.exr', 'tool_fertilizer_can01_surfaceColor.<UDIM>.exr', 'tool_fishing_rod01_surfaceColor.<UDIM>.exr', 'tool_garden_hose01_surfaceColor.1001.exr', 'tool_hammer01_surfaceColor.<UDIM>.exr', 'tool_hook_small01_surfaceColor.<UDIM>.exr', 'tool_level01_surfaceColor.<UDIM>.exr', 'tool_magnifying_lamp01_surfaceColor.<UDIM>.exr', 'tool_oxy_tank01_surfaceColor.<UDIM>.exr', 'tool_oxy_torch01_surfaceColor.<UDIM>.exr', 'tool_pliers01_surfaceColor.<UDIM>.exr', 'tool_power_cable01_surfaceColor.1001.exr', 'tool_power_cable02_surfaceColor.1001.exr', 'tool_power_cord01_surfaceColor.<UDIM>.exr', 'tool_pvc_cap01_surfaceColor.<UDIM>.exr', 'tool_retro_plug01_surfaceColor.<UDIM>.exr', 'tool_retro_plug02_surfaceColor.<UDIM>.exr', 'tool_retro_plug03_surfaceColor.<UDIM>.exr', 'tool_saw01_surfaceColor.<UDIM>.exr', 'tool_scraper01_surfaceColor.<UDIM>.exr', 'tool_screw01_surfaceColor.<UDIM>.exr', 'tool_screw02_surfaceColor.<UDIM>.exr', 'tool_screwdriver01_surfaceColor.<UDIM>.exr', 'tool_screwdriver02_surfaceColor.<UDIM>.exr', 'tool_screwdriver03_surfaceColor.<UDIM>.exr', 'tool_screwdriver04_surfaceColor.<UDIM>.exr', 'tool_screwdriver_holder01_surfaceColor.<UDIM>.exr', 'tool_shovel01_surfaceColor.<UDIM>.exr', 'tool_soldering_iron01_surfaceColor.<UDIM>.exr', 'tool_vice01_surfaceColor.<UDIM>.exr', 'tool_washer01_surfaceColor.<UDIM>.exr', 'tool_wrench_boxend01_surfaceColor.<UDIM>.exr', 'tool_wrench_boxend02_surfaceColor.<UDIM>.exr', 'tool_wrench_boxend03_surfaceColor.<UDIM>.exr', 'tool_wrench_boxend04_surfaceColor.<UDIM>.exr', 'tool_wrench_boxend05_surfaceColor.<UDIM>.exr', 'tool_wrench_boxend06_surfaceColor.<UDIM>.exr', 'tool_wrench_boxend07_surfaceColor.<UDIM>.exr', 'tool_wrench_combination01_surfaceColor.<UDIM>.exr', 'tool_wrench_combination02_surfaceColor.<UDIM>.exr', 'tool_wrench_combination03_surfaceColor.<UDIM>.exr', 'tool_wrench_combination04_surfaceColor.<UDIM>.exr', 'toy_box01_surfaceColor.<UDIM>.exr', 'toy_box02_surfaceColor.<UDIM>.exr', 'toy_box03_surfaceColor.<UDIM>.exr', 'toy_box04_surfaceColor.<UDIM>.exr', 'toy_curly_surgery_surfaceColor.<UDIM>.exr', 'toy_fun_coil_surfaceColor.<UDIM>.exr', 'vegetation_bonsai_branch01_surfaceColor.<UDIM>.exr', 'vegetation_bonsai_branch02_surfaceColor.<UDIM>.exr', 'vegetation_bonsai_branch03_surfaceColor.<UDIM>.exr', 'vegetation_bonsai_trunk01_surfaceColor.<UDIM>.exr', 'vegetation_bonsai_twig01_surfaceColor.<UDIM>.exr', 'vegetation_bonsai_twig02_surfaceColor.<UDIM>.exr', 'vegetation_bonsai_twig03_surfaceColor.<UDIM>.exr']",
       "78 blended materials drawn dithered in EEVEE"
     ]
   },
   "lights": {
     "lgt_LightAreaDisk": {
       "type": "AREA",
-      "energy": 0.0012,
+      "energy": 3.14159,
       "color": [
         0.6878,
         1.0,
@@ -110,7 +118,7 @@
     },
     "lgt_TV_Inner_Components": {
       "type": "AREA",
-      "energy": 6.2832,
+      "energy": 6.28319,
       "color": [
         1.0,
         0.7074,
@@ -124,7 +132,7 @@
     },
     "lgt_TV_Screen_Inner": {
       "type": "AREA",
-      "energy": 125.6637,
+      "energy": 125.664,
       "color": [
         1.0,
         0.9793,
@@ -138,7 +146,7 @@
     },
     "lgt_TV_Screen_Outer": {
       "type": "AREA",
-      "energy": 628.3185,
+      "energy": 628.319,
       "color": [
         1.0,
         1.0,
@@ -152,7 +160,7 @@
     },
     "lgt_bounce_goggles": {
       "type": "AREA",
-      "energy": 0.1608,
+      "energy": 6.28319,
       "color": [
         1.0,
         1.0,
@@ -165,88 +173,104 @@
       ]
     },
     "lgt_buttonLight": {
-      "type": "POINT",
-      "energy": 12.5664,
+      "type": "SPOT",
+      "energy": 0.00671133,
       "color": [
         1.0,
         0.2971,
         0.2589
       ],
-      "radius": 0.0
+      "radius": 0.005,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_buttonLight.001": {
-      "type": "POINT",
-      "energy": 12.5664,
+      "type": "SPOT",
+      "energy": 0.00671133,
       "color": [
         1.0,
         0.2971,
         0.2589
       ],
-      "radius": 0.0
+      "radius": 0.005,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_buttonLight01": {
-      "type": "POINT",
-      "energy": 12.5664,
+      "type": "SPOT",
+      "energy": 0.00671133,
       "color": [
         1.0,
         0.8908,
         0.347
       ],
-      "radius": 0.0
+      "radius": 0.005,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_buttonLight01.001": {
-      "type": "POINT",
-      "energy": 12.5664,
+      "type": "SPOT",
+      "energy": 0.00671133,
       "color": [
         1.0,
         0.8908,
         0.347
       ],
-      "radius": 0.0
+      "radius": 0.005,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_buttonLight02": {
-      "type": "POINT",
-      "energy": 12.5664,
+      "type": "SPOT",
+      "energy": 0.00671133,
       "color": [
         0.4097,
         1.0,
         0.9809
       ],
-      "radius": 0.0
+      "radius": 0.005,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_buttonLight02.001": {
-      "type": "POINT",
-      "energy": 12.5664,
+      "type": "SPOT",
+      "energy": 0.00671133,
       "color": [
         0.4097,
         1.0,
         0.9809
       ],
-      "radius": 0.0
+      "radius": 0.005,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_buttonLight03": {
-      "type": "POINT",
-      "energy": 12.5664,
+      "type": "SPOT",
+      "energy": 0.00671133,
       "color": [
         0.3619,
         1.0,
         0.3852
       ],
-      "radius": 0.0
+      "radius": 0.005,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_buttonLight03.001": {
-      "type": "POINT",
-      "energy": 12.5664,
+      "type": "SPOT",
+      "energy": 0.00671133,
       "color": [
         0.3619,
         1.0,
         0.3852
       ],
-      "radius": 0.0
+      "radius": 0.005,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_fill_top": {
       "type": "AREA",
-      "energy": 12.5664,
+      "energy": 0.785398,
       "color": [
         1.0,
         1.0,
@@ -260,315 +284,337 @@
     },
     "lgt_greenStatusLight": {
       "type": "SPOT",
-      "energy": 31.4159,
+      "energy": 0.00157914,
       "color": [
         0.312,
         1.0,
         0.3411
       ],
-      "radius": 0.2,
+      "radius": 0.002,
       "spot_size_degrees": 180.0,
       "spot_blend": 0.0
     },
     "lgt_greenStatusLight01": {
       "type": "SPOT",
-      "energy": 31.4159,
+      "energy": 0.00157914,
       "color": [
         0.312,
         1.0,
         0.3411
       ],
-      "radius": 0.2,
+      "radius": 0.002,
       "spot_size_degrees": 180.0,
       "spot_blend": 0.0
     },
     "lgt_greenStatusLight02": {
       "type": "SPOT",
-      "energy": 31.4159,
+      "energy": 0.00157914,
       "color": [
         0.312,
         1.0,
         0.3411
       ],
-      "radius": 0.2,
+      "radius": 0.002,
       "spot_size_degrees": 180.0,
       "spot_blend": 0.0
     },
     "lgt_greenStatusLight03": {
       "type": "SPOT",
-      "energy": 31.4159,
+      "energy": 0.00157914,
       "color": [
         0.312,
         1.0,
         0.3411
       ],
-      "radius": 0.2,
+      "radius": 0.002,
       "spot_size_degrees": 180.0,
       "spot_blend": 0.0
     },
     "lgt_greenStatusLight04": {
       "type": "SPOT",
-      "energy": 31.4159,
+      "energy": 0.00157914,
       "color": [
         0.312,
         1.0,
         0.3411
       ],
-      "radius": 0.2,
+      "radius": 0.002,
       "spot_size_degrees": 180.0,
       "spot_blend": 0.0
     },
     "lgt_miniLight": {
-      "type": "POINT",
-      "energy": 18.8496,
+      "type": "SPOT",
+      "energy": 0.00592176,
       "color": [
         0.3699,
         1.0,
         0.4325
       ],
-      "radius": 0.5
+      "radius": 0.005,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_miniLight.001": {
-      "type": "POINT",
-      "energy": 18.8496,
+      "type": "SPOT",
+      "energy": 0.00592176,
       "color": [
         0.3699,
         1.0,
         0.4325
       ],
-      "radius": 0.5
+      "radius": 0.005,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_miniLight01": {
-      "type": "POINT",
-      "energy": 18.8496,
+      "type": "SPOT",
+      "energy": 0.00592176,
       "color": [
         0.3699,
         1.0,
         0.4325
       ],
-      "radius": 0.5
+      "radius": 0.005,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_miniLight01.001": {
-      "type": "POINT",
-      "energy": 18.8496,
+      "type": "SPOT",
+      "energy": 0.00592176,
       "color": [
         0.3699,
         1.0,
         0.4325
       ],
-      "radius": 0.5
+      "radius": 0.005,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_noiseButtonLight": {
       "type": "SPOT",
-      "energy": 9.4248,
+      "energy": 0.00296088,
       "color": [
         0.7524,
         1.0,
         0.8211
       ],
-      "radius": 0.5,
+      "radius": 0.005,
       "spot_size_degrees": 180.0,
       "spot_blend": 0.0
     },
     "lgt_owl_light_sphere": {
       "type": "SPOT",
-      "energy": 3.1416,
+      "energy": 0.098696,
       "color": [
         1.0,
         1.0,
         1.0
       ],
-      "radius": 5.0,
+      "radius": 0.05,
       "spot_size_degrees": 180.0,
       "spot_blend": 0.0
     },
     "lgt_owl_light_sphere_owl01_M_geo": {
       "type": "SPOT",
-      "energy": 3.1416,
+      "energy": 0.098696,
       "color": [
         1.0,
         1.0,
         1.0
       ],
-      "radius": 5.0,
+      "radius": 0.05,
       "spot_size_degrees": 180.0,
       "spot_blend": 0.0
     },
     "lgt_owl_light_sphere_owl02_M_geo": {
       "type": "SPOT",
-      "energy": 3.1416,
+      "energy": 0.098696,
       "color": [
         1.0,
         1.0,
         1.0
       ],
-      "radius": 5.0,
+      "radius": 0.05,
       "spot_size_degrees": 180.0,
       "spot_blend": 0.0
     },
     "lgt_owl_light_sphere_owl03_M_geo": {
       "type": "SPOT",
-      "energy": 3.1416,
+      "energy": 0.098696,
       "color": [
         1.0,
         1.0,
         1.0
       ],
-      "radius": 5.0,
+      "radius": 0.05,
       "spot_size_degrees": 180.0,
       "spot_blend": 0.0
     },
     "lgt_owl_light_sphere_owl04_M_geo": {
       "type": "SPOT",
-      "energy": 3.1416,
+      "energy": 0.098696,
       "color": [
         1.0,
         1.0,
         1.0
       ],
-      "radius": 5.0,
+      "radius": 0.05,
       "spot_size_degrees": 180.0,
       "spot_blend": 0.0
     },
     "lgt_owl_light_sphere_owl05_M_geo": {
       "type": "SPOT",
-      "energy": 3.1416,
+      "energy": 0.098696,
       "color": [
         1.0,
         1.0,
         1.0
       ],
-      "radius": 5.0,
+      "radius": 0.05,
       "spot_size_degrees": 180.0,
       "spot_blend": 0.0
     },
     "lgt_owl_light_sphere_owl06_M_geo": {
       "type": "SPOT",
-      "energy": 3.1416,
+      "energy": 0.098696,
       "color": [
         1.0,
         1.0,
         1.0
       ],
-      "radius": 5.0,
+      "radius": 0.05,
       "spot_size_degrees": 180.0,
       "spot_blend": 0.0
     },
     "lgt_owl_light_sphere_owl07_M_geo": {
       "type": "SPOT",
-      "energy": 3.1416,
+      "energy": 0.098696,
       "color": [
         1.0,
         1.0,
         1.0
       ],
-      "radius": 5.0,
+      "radius": 0.05,
       "spot_size_degrees": 180.0,
       "spot_blend": 0.0
     },
     "lgt_owl_light_sphere_owl08_M_geo": {
       "type": "SPOT",
-      "energy": 3.1416,
+      "energy": 0.098696,
       "color": [
         1.0,
         1.0,
         1.0
       ],
-      "radius": 5.0,
+      "radius": 0.05,
       "spot_size_degrees": 180.0,
       "spot_blend": 0.0
     },
     "lgt_powerButtonLight": {
       "type": "SPOT",
-      "energy": 9.4248,
+      "energy": 0.00296088,
       "color": [
         1.0,
         0.1099,
         0.1195
       ],
-      "radius": 0.5,
+      "radius": 0.005,
       "spot_size_degrees": 180.0,
       "spot_blend": 0.0
     },
     "lgt_redBigButton": {
-      "type": "POINT",
-      "energy": 10.472,
+      "type": "SPOT",
+      "energy": 0.0023687,
       "color": [
         1.0,
         0.219,
         0.2572
       ],
-      "radius": 0.0
+      "radius": 0.004,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_redButton": {
-      "type": "POINT",
-      "energy": 15.708,
+      "type": "SPOT",
+      "energy": 0.00207262,
       "color": [
         1.0,
         0.219,
         0.2572
       ],
-      "radius": 0.0
+      "radius": 0.003,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_redButton01": {
-      "type": "POINT",
-      "energy": 15.708,
+      "type": "SPOT",
+      "energy": 0.00207262,
       "color": [
         1.0,
         0.219,
         0.2572
       ],
-      "radius": 0.0
+      "radius": 0.003,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_redButton02": {
-      "type": "POINT",
-      "energy": 15.708,
+      "type": "SPOT",
+      "energy": 0.00207262,
       "color": [
         1.0,
         0.219,
         0.2572
       ],
-      "radius": 0.0
+      "radius": 0.003,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_redButton03": {
-      "type": "POINT",
-      "energy": 15.708,
+      "type": "SPOT",
+      "energy": 0.00207262,
       "color": [
         1.0,
         0.219,
         0.2572
       ],
-      "radius": 0.0
+      "radius": 0.003,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_redLight": {
-      "type": "POINT",
-      "energy": 31.4159,
+      "type": "SPOT",
+      "energy": 0.00631655,
       "color": [
         1.0,
         0.0587,
         0.1064
       ],
-      "radius": 0.4
+      "radius": 0.004,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_redLight.001": {
-      "type": "POINT",
-      "energy": 31.4159,
+      "type": "SPOT",
+      "energy": 0.00631655,
       "color": [
         1.0,
         0.0587,
         0.1064
       ],
-      "radius": 0.4
+      "radius": 0.004,
+      "spot_size_degrees": 180.0,
+      "spot_blend": 0.0
     },
     "lgt_red_light": {
       "type": "SPOT",
-      "energy": 25.1327,
+      "energy": 0.0113698,
       "color": [
         1.0,
         0.1391,
         0.1773
       ],
-      "radius": 0.6,
+      "radius": 0.006,
       "spot_size_degrees": 180.0,
       "spot_blend": 0.0
     },
@@ -630,7 +676,7 @@
     },
     "lgt_sun_area_01": {
       "type": "AREA",
-      "energy": 363.9609,
+      "energy": 36396.1,
       "color": [
         1.3,
         0.9,
@@ -644,7 +690,7 @@
     },
     "lgt_sun_area_02": {
       "type": "AREA",
-      "energy": 128.6796,
+      "energy": 12868.0,
       "color": [
         1.3,
         0.9,
@@ -658,13 +704,13 @@
     },
     "lgt_sun_distant": {
       "type": "SUN",
-      "energy": 1025.9309,
+      "energy": 24.2968,
       "color": [
         1.3,
         0.9,
         0.4
       ],
-      "angle_degrees": 40.0
+      "angle_degrees": 20.0
     }
   },
   "color_management": {
@@ -710,9 +756,9 @@
       "shot": "lab",
       "width": 1280,
       "height": 720,
-      "render_seconds": 48.36,
-      "sha256": "fc167f803f214989f41cc6be96699f198a86072bcb60fa55ac35da8655abd77c",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/alab-56d47a3cc85a/cycles-lab-1280x720.png"
+      "render_seconds": 56.32,
+      "sha256": "958a9af3a8b39b54185df76033a02acb863af6f23e6c318f899678a50b2c5706",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1025/references/alab-93fe5da9dd3b/cycles-lab-1280x720.png"
     },
     {
       "file": "cycles-lab-1920x1080.png",
@@ -720,9 +766,9 @@
       "shot": "lab",
       "width": 1920,
       "height": 1080,
-      "render_seconds": 92.41,
-      "sha256": "33cefa88ace8bfe9a988f3973651b4f5939be59629293000562cd730c57175d9",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/alab-56d47a3cc85a/cycles-lab-1920x1080.png"
+      "render_seconds": 105.12,
+      "sha256": "e17ea189641caa55a65e5fa4fa9af7af2d89fe8420c0e6860e5ff77b7388492d",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1025/references/alab-93fe5da9dd3b/cycles-lab-1920x1080.png"
     },
     {
       "file": "cycles-bench-1280x720.png",
@@ -730,9 +776,9 @@
       "shot": "bench",
       "width": 1280,
       "height": 720,
-      "render_seconds": 44.42,
-      "sha256": "824c30cb8beaee4f964130c1bc765767ee1fda084934a50a6e8f5088faeb3f2e",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/alab-56d47a3cc85a/cycles-bench-1280x720.png"
+      "render_seconds": 53.5,
+      "sha256": "3c7475e4bc2cbdb62f3531fd5d9b2ca553e3a68c48cce1a8f683cea7a23366a7",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1025/references/alab-93fe5da9dd3b/cycles-bench-1280x720.png"
     },
     {
       "file": "cycles-bench-1920x1080.png",
@@ -740,9 +786,9 @@
       "shot": "bench",
       "width": 1920,
       "height": 1080,
-      "render_seconds": 88.03,
-      "sha256": "3f19080f21fe1a6cc0d825807acbaa6a5ca6df3409e99d9fb7700fec65b9599c",
-      "url": "https://gh-artifact.tatolab.com/streamlib/tat-945/references/alab-56d47a3cc85a/cycles-bench-1920x1080.png"
+      "render_seconds": 100.77,
+      "sha256": "34b2bc37a478932d94ccf9a124624aa5b48f48f2d8336c88785d73f99c75f489",
+      "url": "https://gh-artifact.tatolab.com/streamlib/tat-1025/references/alab-93fe5da9dd3b/cycles-bench-1920x1080.png"
     }
   ]
 }

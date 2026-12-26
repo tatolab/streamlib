@@ -9,6 +9,7 @@ engine for this GPU, and run on the tensors torch holds without a copy."""
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Sequence
 from importlib.util import find_spec
 from pathlib import Path
@@ -31,13 +32,32 @@ _SHARE_OF_THE_BUILD_BY_PHASE = {
 _PACKAGES = ("tensorrt", "onnx", "onnxscript")
 
 
+#: The oldest CUDA generation TensorRT runs on, major then minor: the GTX 16 and RTX 20 series.
+_OLDEST_CUDA_GENERATION = (7, 5)
+
+
+def why_the_gpu_is_too_old() -> str | None:
+    """Why TensorRT can't run on this GPU, or `None` where it can."""
+    import torch
+
+    major, minor = torch.cuda.get_device_capability()
+    if (major, minor) >= _OLDEST_CUDA_GENERATION:
+        return None
+    oldest_major, oldest_minor = _OLDEST_CUDA_GENERATION
+    return (
+        f"{torch.cuda.get_device_name()} is too old for {NAME}: it is of CUDA generation "
+        f"{major}.{minor}, and {NAME} runs on {oldest_major}.{oldest_minor} and newer"
+    )
+
+
 def missing_packages() -> list[str]:
     """The packages a build or a run needs that this environment lacks."""
     return [package for package in _PACKAGES if find_spec(package) is None]
 
 
 def built_for() -> list[str]:
-    """What an engine is tied to besides the model: this GPU and TensorRT's version."""
+    """What an engine is tied to besides the model: this system, this GPU, and the versions of
+    TensorRT and CUDA."""
     import tensorrt
     import torch
 
@@ -45,7 +65,10 @@ def built_for() -> list[str]:
         NAME,
         tensorrt.__version__,
         f"level {_OPTIMIZATION_LEVEL}",
+        sys.platform,
         torch.cuda.get_device_name(),
+        str(torch.cuda.get_device_capability()),
+        str(torch.version.cuda),
     ]
 
 
