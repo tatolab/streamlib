@@ -50,6 +50,7 @@ fn agent() -> ProjectTransactionAuthor {
     ProjectTransactionAuthor {
         kind: ProjectTransactionAuthorKind::Agent,
         name: "rig agent".to_owned(),
+        request: None,
     }
 }
 

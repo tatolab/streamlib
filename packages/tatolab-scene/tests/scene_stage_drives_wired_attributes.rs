@@ -18,6 +18,8 @@ def Xform "World"
         float opacity = 1
         bool castShadow = 1
         int sides = 6
+        float2 tiling = (2, 3)
+        float4 window = (0, 0, 1, 2)
         color3f[] primvars:displayColor = [(0.2, 0.2, 0.2), (0.4, 0.4, 0.4), (0.6, 0.6, 0.6)]
         string label = "lens"
     }
@@ -65,6 +67,22 @@ fn a_wired_number_drives_a_color_over_the_override_layer_and_letting_go_restores
         Some(DrivenValue::Triple([0.0, 1.0, 0.0])),
         "the prim keeps its own value, the override layer's"
     );
+}
+
+#[test]
+fn a_two_or_four_component_attribute_reads_back_what_drives_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage =
+        SceneStage::open(&a_lens(folder.path()), "", &folder.path().join("scratch")).unwrap();
+    let reads = |attribute: &str| stage.driven_value_of("/World/Lens", attribute).unwrap();
+
+    assert_eq!(reads("tiling"), Some(DrivenValue::Pair([2.0, 3.0])));
+    assert_eq!(
+        reads("window"),
+        Some(DrivenValue::Quadruple([0.0, 0.0, 1.0, 2.0]))
+    );
+    stage.drive("/World/Lens", "tiling", 0.5).unwrap();
+    assert_eq!(reads("tiling"), Some(DrivenValue::Pair([0.5; 2])));
 }
 
 #[test]
