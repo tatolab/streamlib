@@ -19,6 +19,7 @@ mod node_type_wire_types;
 mod node_ui_wire_types;
 mod ocio_wire_types;
 mod open_project_listing_wire_types;
+mod pending_change_wire_types;
 mod project_beat;
 mod project_beat_source;
 mod project_clock_spec;
@@ -100,6 +101,10 @@ pub use open_project_listing_wire_types::{
     ProjectVenvSyncPackageKindOnTheWire, ProjectVenvSyncPackageOnTheWire,
     ProjectVenvSyncPackageStateOnTheWire, ProjectVenvSyncPhaseOnTheWire,
     SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
+};
+pub use pending_change_wire_types::{
+    ListPendingChangesToolResult, PendingChangeLinkOnTheWire, PendingChangeNodeOnTheWire,
+    PendingChangeOnTheWire, PendingChangeValueOnTheWire,
 };
 pub use project_beat::{
     AnchoredProjectBeat, ProjectBeat, ProjectBeatAnchor, ProjectBeatTick, ticks_passed_over_between,
