@@ -142,17 +142,9 @@ pub struct HostVulkanDevice {
     /// without perturbing per-handle-type accounting for other export
     /// handle types — notably OPAQUE_FD. False on NVIDIA Linux per #638.
     supports_cross_device_dma_buf_probe: bool,
-    /// Whether `VK_EXT_external_memory_acquire_unmodified` was enabled
-    /// at device creation. Lets the host's acquire barrier chain
-    /// `VkExternalMemoryAcquireUnmodifiedEXT` so producer-side content
-    /// survives the QFOT acquire (#633). When unavailable, the QFOT
-    /// helpers fall back to bridging UNDEFINED → target —
-    /// structurally permanent on NVIDIA Linux (extension not on
-    /// NVIDIA's roadmap as of 2026-05-03; Mesa is the eventual
-    /// landing point). `VK_QUEUE_FAMILY_EXTERNAL` (the queue family
-    /// index used for QFOT src/dst) is core Vulkan 1.1 and is always
-    /// available; this acquire-side extension is the only meaningful
-    /// gate.
+    /// Whether `VK_EXT_external_memory_acquire_unmodified` was enabled at
+    /// device creation, so an acquire states that the memory was not modified
+    /// since its release.
     has_acquire_unmodified: bool,
     /// Whether `VK_EXT_external_memory_host` was enabled at device
     /// creation. Gates the host-pointer import tier of

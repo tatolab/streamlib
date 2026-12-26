@@ -173,17 +173,9 @@ pub struct ConsumerVulkanDevice {
     device_name: String,
     /// Whether the physical device is CPU-type — a software rasterizer.
     device_is_software: bool,
-    /// Whether `VK_EXT_external_memory_acquire_unmodified` was enabled
-    /// at device creation. Lets the consumer's acquire barrier chain
-    /// `VkExternalMemoryAcquireUnmodifiedEXT` so the producer's
-    /// post-release contents survive the QFOT acquire (instead of
-    /// being discarded by the spec's UNDEFINED equivalence). When
-    /// false, fall back to UNDEFINED → target on acquire — content
-    /// preservation is then driver-empirical, not spec-guaranteed.
-    /// `VK_QUEUE_FAMILY_EXTERNAL` (the queue family index used for the
-    /// QFOT release/acquire src/dst) is core Vulkan 1.1 and always
-    /// available; only this acquire-side extension is the meaningful
-    /// gate.
+    /// Whether `VK_EXT_external_memory_acquire_unmodified` was enabled at
+    /// device creation, so an acquire states that the memory was not modified
+    /// since its release.
     has_acquire_unmodified: bool,
     /// `VkPhysicalDeviceIDProperties::deviceUUID` — 16-byte unique
     /// identifier the driver assigns to the physical device. Mirrors

@@ -63,9 +63,8 @@ pub(super) fn enable_the_external_handle_extensions_the_device_advertises(
         has_external_memory_dma_buf: enable(c"VK_EXT_external_memory_dma_buf"),
         has_image_drm_format_modifier: enable(c"VK_EXT_image_drm_format_modifier"),
         has_external_semaphore_handles: enable(OPAQUE_HANDLE_SEMAPHORE_EXTENSION.name.as_cstr()),
-        // Lets an acquire barrier keep what the producer wrote. Without it,
-        // `acquire_from_foreign` bridges UNDEFINED → target, which the spec
-        // lets discard the content and NVIDIA's Linux driver keeps.
+        // Lets an acquire state that the memory was not modified since its
+        // release, which spares a driver the work of assuming it was.
         has_acquire_unmodified: enable(c"VK_EXT_external_memory_acquire_unmodified"),
         // Imports a host mapping as device memory, so a compute pass writes
         // another driver's buffer in place.

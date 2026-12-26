@@ -110,17 +110,8 @@ impl ConsumerVulkanDevice {
         .map(CStr::as_ptr)
         .collect();
 
-        // Optional extension for spec-correct cross-process layout
-        // coordination. `VK_EXT_external_memory_acquire_unmodified`
-        // lets the consumer-side acquire barrier declare the import is
-        // unmodified so contents survive the transfer
-        // (spec-permits-discard otherwise). When absent, the helpers
-        // fall back to bridging UNDEFINED → target (content
-        // preservation then relies on driver-empirical DMA-BUF kernel
-        // semantics, which hold on NVIDIA Linux). The queue family
-        // index `VK_QUEUE_FAMILY_EXTERNAL` used in the QFOT
-        // release/acquire is core Vulkan 1.1 and doesn't need an
-        // optional probe.
+        // Lets an acquire state that the memory was not modified since its
+        // release, which spares a driver the work of assuming it was.
         let acquire_unmodified_ext = c"VK_EXT_external_memory_acquire_unmodified";
         let has_acquire_unmodified = available_device_ext_names.contains(&acquire_unmodified_ext);
         if has_acquire_unmodified {
