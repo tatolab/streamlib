@@ -277,12 +277,14 @@ pub struct DrawnMaterial {
 /// What a material draws through.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MaterialShading {
-    /// The color pass's own Preview Surface: a material the layer a glTF file is read into
-    /// writes.
+    /// The color pass's own Preview Surface.
     ColorPass,
     /// MaterialX's own `UsdPreviewSurface`, the material translated to it: a Preview Surface the
     /// stage authors with no `mtlx` render context.
     PreviewSurfaceInMaterialX,
+    /// MaterialX's own `gltf_pbr`, the material translated to it: one the layer a glTF file is
+    /// read into writes, as a Preview Surface with what glTF's own model takes past it.
+    GltfPbrInMaterialX(Box<GltfPbrInputs>),
     /// The MaterialX document the material's `mtlx` render context names; its Preview Surface's
     /// inputs are what the color pass draws it with where that document's shader cannot be made.
     MaterialXDocument(DrawnMaterialX),
@@ -297,10 +299,46 @@ impl DrawnMaterial {
         }
     }
 
-    /// Whether the material is translated to MaterialX's own `UsdPreviewSurface`.
+    /// Whether the material is translated to MaterialX's own `UsdPreviewSurface` or `gltf_pbr`.
     pub fn translated_to_materialx(&self) -> bool {
-        matches!(self.shading, MaterialShading::PreviewSurfaceInMaterialX)
+        matches!(
+            self.shading,
+            MaterialShading::PreviewSurfaceInMaterialX | MaterialShading::GltfPbrInMaterialX(_)
+        )
     }
+
+    /// What glTF's own model takes past the Preview Surface, for a glTF file's material.
+    pub fn gltf_pbr(&self) -> Option<&GltfPbrInputs> {
+        match &self.shading {
+            MaterialShading::GltfPbrInMaterialX(inputs) => Some(inputs),
+            _ => None,
+        }
+    }
+}
+
+/// What a glTF file's material holds past its Preview Surface.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GltfPbrInputs {
+    /// What the surface holds where it transmits light, and then its Preview Surface's opacity is
+    /// the share of light that does not pass; otherwise that opacity is its alpha.
+    pub transmitting: Option<GltfTransmission>,
+    /// How strongly a dielectric reflects, 0 to 1.
+    pub specular: MaterialInput<f32>,
+    /// The color a dielectric reflects seen head on.
+    pub specular_color: MaterialInput<[f32; 3]>,
+    /// The clearcoat's tangent-space normal map, read in -1..1 after its scale and bias.
+    pub clearcoat_normal: Option<TextureRead>,
+}
+
+/// What a glTF file's material that transmits light holds beside how much.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GltfTransmission {
+    /// How much of the surface there is, 0 to 1, its reflection included.
+    pub alpha: MaterialInput<f32>,
+    /// The alpha below which the surface is cut away, or 0 to blend it.
+    pub alpha_cutoff: f32,
+    /// How thick the volume the surface bounds is, or 0 for a thin sheet, which bends no light.
+    pub thickness: f32,
 }
 
 /// A Preview Surface's specular workflow, clearcoat and index of refraction, each the

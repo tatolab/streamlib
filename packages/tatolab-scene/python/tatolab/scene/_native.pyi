@@ -234,10 +234,12 @@ class DrawingTextures:
         count)])`, the corners those of every mesh bound to it."""
     @property
     def preview_surface_materials(self) -> "list[dict[str, Any]]":
-        """Each Preview Surface drawn through MaterialX's own `UsdPreviewSurface`, as `{"index",
-        "path", "inputs", "use_specular_workflow", "opacity_mode", "opacity_threshold", "opaque",
-        "see_through"}`: each input under its Preview Surface name as its value's numbers or its
-        texture read, `{"image", "channel", "scale", "bias", "srgb", "wrap"}`; `opaque` each
+        """Each Preview Surface and glTF file's material drawn through MaterialX, as `{"index",
+        "path", "model", "inputs", "opacity", "opacity_mode", "glass", "opaque", "see_through"}`:
+        `model` the MaterialX node it draws through, `UsdPreviewSurface` or `gltf_pbr`; each input
+        under that node's name for it as its value's numbers or its texture read, `{"image",
+        "channel", "scale", "bias", "srgb", "wrap"}`; `opacity` its number, or `None` where a texture
+        feeds it; `glass` whether what is behind it shows bent through it; `opaque` each
         opaque mesh's `(first corner, corner count)` and `see_through` each see-through mesh's
         `(first corner, corner count, (x, y, z))`."""
     @property

@@ -11,8 +11,9 @@ use openusd::{gf, sdf, tf, usd};
 
 use super::{
     DEFAULT_TEXTURE_COORDINATES_PRIMVAR, DecodedTextures, DrawnMaterial, DrawnTexture,
-    MaterialInput, MaterialShading, OpacityMode, SpecularInputs, TextureChannel, TextureRead,
-    TextureWrap, UnreadableTexture, ancestors_and_self, number_of, triple_of,
+    GltfPbrInputs, GltfTransmission, MaterialInput, MaterialShading, OpacityMode, SpecularInputs,
+    TextureChannel, TextureRead, TextureWrap, UnreadableTexture, ancestors_and_self, number_of,
+    triple_of,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -150,6 +151,44 @@ pub const NORMAL: ColorInput = ColorInput {
 pub const OCCLUSION: NumberInput = NumberInput {
     name: "occlusion",
     default: 1.0,
+};
+
+/// How opaque a glTF surface that also transmits light is: its base color's alpha, which its
+/// opacity holds otherwise.
+pub const GLTF_ALPHA: NumberInput = NumberInput {
+    name: "alpha",
+    default: 1.0,
+};
+
+/// The alpha below which a glTF surface that also transmits light is cut away, or 0 to blend it.
+pub const GLTF_ALPHA_CUTOFF: NumberInput = NumberInput {
+    name: "alphaCutoff",
+    default: 0.0,
+};
+
+/// How strongly a glTF dielectric reflects, of `KHR_materials_specular`.
+pub const GLTF_SPECULAR: NumberInput = NumberInput {
+    name: "specularFactor",
+    default: 1.0,
+};
+
+/// The color a glTF dielectric reflects seen head on, of `KHR_materials_specular`.
+pub const GLTF_SPECULAR_COLOR: ColorInput = ColorInput {
+    name: "specularColorFactor",
+    default: [1.0; 3],
+};
+
+/// The tangent-space normal of a glTF clearcoat, read only from a texture.
+pub const GLTF_CLEARCOAT_NORMAL: ColorInput = ColorInput {
+    name: "clearcoatNormal",
+    default: [0.0, 0.0, 1.0],
+};
+
+/// How thick the volume a glTF surface that transmits light bounds is, of `KHR_materials_volume`,
+/// or 0 for a thin sheet. Authored on every surface that transmits light, and on no other.
+pub const GLTF_THICKNESS: NumberInput = NumberInput {
+    name: "thickness",
+    default: 0.0,
 };
 
 /// The attribute the layer a glTF file is read into marks each of its materials with, naming
@@ -366,6 +405,13 @@ pub fn drawn_material(
         texture_coordinates_primvar: None,
     };
     let base_color = reader.color(DIFFUSE_COLOR)?;
+    let shading = match materialx {
+        Some(materialx) => MaterialShading::MaterialXDocument(materialx),
+        None if material.as_ref().is_some_and(translated_from_gltf) => {
+            MaterialShading::GltfPbrInMaterialX(Box::new(reader.gltf_pbr()?))
+        }
+        None => MaterialShading::PreviewSurfaceInMaterialX,
+    };
     let specular = SpecularInputs {
         use_specular_workflow: reader.uses_specular_workflow(),
         specular_color: reader.color(SPECULAR_COLOR)?,
@@ -394,13 +440,7 @@ pub fn drawn_material(
             .texture_coordinates_primvar
             .unwrap_or_else(|| DEFAULT_TEXTURE_COORDINATES_PRIMVAR.to_owned()),
         specular,
-        shading: match materialx {
-            Some(materialx) => MaterialShading::MaterialXDocument(materialx),
-            None if material.as_ref().is_some_and(translated_from_gltf) => {
-                MaterialShading::ColorPass
-            }
-            None => MaterialShading::PreviewSurfaceInMaterialX,
-        },
+        shading,
     }))
 }
 
@@ -463,6 +503,25 @@ struct InputReader<'reading> {
 impl InputReader<'_> {
     fn value_number(&self, input: &str) -> Option<f32> {
         number_of(&self.shader.attribute(input)).map(|value| value as f32)
+    }
+
+    /// What a glTF file's own material holds past its Preview Surface.
+    fn gltf_pbr(&mut self) -> Result<GltfPbrInputs, SceneRefusal> {
+        let transmitting = match self.value_number(&input_attribute(GLTF_THICKNESS.name)) {
+            Some(thickness) => Some(GltfTransmission {
+                alpha: self.number(GLTF_ALPHA)?,
+                alpha_cutoff: GLTF_ALPHA_CUTOFF.value_on(self.shader),
+                thickness,
+            }),
+            None => None,
+        };
+        Ok(GltfPbrInputs {
+            transmitting,
+            specular: self.number(GLTF_SPECULAR)?,
+            specular_color: self.color(GLTF_SPECULAR_COLOR)?,
+            clearcoat_normal: self
+                .texture_read(&input_attribute(GLTF_CLEARCOAT_NORMAL.name), false)?,
+        })
     }
 
     /// Whether the surface's `inputs:useSpecularWorkflow`, an integer, is authored other than 0.
