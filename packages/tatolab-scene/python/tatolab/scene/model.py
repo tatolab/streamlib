@@ -26,15 +26,18 @@ from tatolab.sdk import (
     Description,
     Input,
     InputPin,
+    NumberUnit,
     OutputPin,
     PinGroup,
     RuntimeContextLimitedAccess,
     StreamDelivery,
     Transform,
+    log,
     node,
 )
 
 from . import _native
+from .file_animation import FileAnimation, animation_span_of
 from .posed_character import Character, PosedJoint, WeighedBlendShape, the_character_driven
 from .scene_render_opened_stage import OpenedStage
 from .scene_state import AddedObject, MaterialState, SceneState
@@ -176,8 +179,12 @@ def scene_with_the_object_added(
         "A character's joints are posed by Transforms wired into its `joints`, each naming a "
         "joint such as `Armature/Hips` and relative to the joint above it, and its blend shapes "
         "are weighed by numbers wired into its `blend_shapes`, each naming one such as "
-        "`jawOpen`. A file's own animation is not played: the skeleton rests in its rest pose "
-        "until a wire poses it.\n\n"
+        "`jawOpen`.\n\n"
+        "The shape's own animation, of its objects' places, its characters' joints and its blend "
+        "shapes, plays on the project's clock while `play` is on, at `speed` and over again "
+        "while `loop` is on, or is held at `time` seconds in; until then the shape is drawn as "
+        "it rests. Of a glTF file's animations it is the first. `animation_time` says how far "
+        "in it is and `animation_length` how long it is.\n\n"
         "Link a Material node's `material` to `material` to draw the object with it in place of "
         "its own; one Material can go to any number of objects.\n\n"
         "A Model whose part is not in the scene, or whose shape is missing or names no default "
@@ -222,12 +229,42 @@ def Model(
         ]
     ] = Input(None),
     visible: Input[Annotated[bool, Description("Whether the object is drawn")]] = Input(True),
+    play: Input[
+        Annotated[bool, Description("Plays the shape's own animation while on; off, it stays where it is")]
+    ] = Input(False),
+    speed: Input[
+        Annotated[
+            float,
+            Description("How fast the animation plays: 1 as the file has it, 2 twice as fast, -1 backward"),
+        ]
+    ] = Input(1.0),
+    loop: Input[
+        Annotated[bool, Description("Whether the animation starts again at its end, or stays there")]
+    ] = Input(True),
+    time: Input[
+        Annotated[
+            float | None,
+            NumberUnit("s"),
+            Description(
+                "How far into the animation it is, in place of playing it on the project's clock; "
+                "wire a number to drive the animation from another node"
+            ),
+        ]
+    ] = Input(None),
     joints: PinGroup[PosedJoint],
     blend_shapes: PinGroup[WeighedBlendShape],
     stage: OutputPin[
         Annotated[
             SceneState,
             Description("The scene with this node's object added, for the next Model or a Scene Render"),
+        ]
+    ],
+    animation_time: OutputPin[
+        Annotated[float, NumberUnit("s"), Description("How far into its animation the file is drawn")]
+    ],
+    animation_length: OutputPin[
+        Annotated[
+            float, NumberUnit("s"), Description("How long the file's animation is; 0 for a file with none")
         ]
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
@@ -244,6 +281,10 @@ def Model(
     # The shape's own prims, and the character the object is, by what it was read from.
     shape_prims = ScenePrims()
     read_character: "tuple[Any, Character] | None" = None
+    # The shape's own animation, and the file and its change time its span was read from.
+    animation = FileAnimation()
+    read_animation: "tuple[str, float | None] | None" = None
+    written: "tuple[float, float] | None" = None
 
     def the_character(added: AddedObject) -> Character:
         """Where the object holds its joints and blend shapes, read once for each scene or file."""
@@ -312,12 +353,33 @@ def Model(
             return None, why
         return AddedObject(name, path, placement, visible.get()), None
 
+    def with_its_animation(ctx: RuntimeContextLimitedAccess, added: "AddedObject | None") -> "AddedObject | None":
+        """`added` with its file's own animation where it is now; a part's is its scene's."""
+        nonlocal read_animation, written
+        file = None if added is None or added.part is not None else (added.shape, _changed_at(added.shape))
+        if file != read_animation:
+            try:
+                span = None if file is None else animation_span_of(file[0])
+            except ValueError as failure:
+                log.warning(f"Model does not play the animation of its shape: {failure}")
+                span = None
+            read_animation = file
+            animation.of(span)
+        now_ns = ctx.time if ctx.tick is None else ctx.tick.time_ns
+        at = animation.look(now_ns, play.get(), speed.get(), loop.get(), time.get())
+        if (animation.position, animation.length) != written:
+            written = (animation.position, animation.length)
+            animation_time.write(animation.position)
+            animation_length.write(animation.length)
+        return added if added is None or at is None else replace(added, animated_at=at)
+
     def each_look(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal newest, not_ready
         arrived = scene.read()
         if isinstance(arrived, SceneState):
             newest = arrived
         added, why = the_object(ctx)
+        added = with_its_animation(ctx, added)
         what = "Model passes the scene on unchanged"
         if added is not None:
             added, why = with_the_character_driven(added)

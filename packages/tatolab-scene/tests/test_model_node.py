@@ -15,7 +15,7 @@ from tatolab.scene.model import Model, ScenePrims, missing_part, scene_with_the_
 from tatolab.scene.scene_render_opened_stage import OpenedStage
 from tatolab.scene.scene_state import AddedLight, AddedObject, SceneState
 from tatolab.sdk import Asset, Transform
-from test_scene_node import ProjectContext, RecordingOutputPin, ValueInput
+from test_scene_node import ProjectContext, RecordingOutputPin, ValueInput, the_animation_pins
 
 SHARD = """#usda 1.0
 (
@@ -91,7 +91,7 @@ def test_a_model_sends_on_the_newest_scene_with_its_object_placed_where_place_at
         part=ValueInput(""),
         place_at=ValueInput(MOVED),
         material=ValueInput(None), visible=visible, joints=ValueInput(()), blend_shapes=ValueInput(()),
-        stage=stage,
+        stage=stage, **the_animation_pins(),
     )
 
     each_look(ctx)
@@ -187,7 +187,7 @@ def test_a_model_with_a_part_drives_that_object_and_keeps_its_place_with_nothing
         part=ValueInput("/World/Floor"),
         place_at=place_at,
         material=ValueInput(None), visible=visible, joints=ValueInput(()), blend_shapes=ValueInput(()),
-        stage=stage,
+        stage=stage, **the_animation_pins(),
     )
     each_look(ctx)
     place_at.value = MOVED
@@ -218,7 +218,7 @@ def test_a_model_whose_part_is_gone_passes_the_scene_on_names_what_is_there_and_
         part=part,
         place_at=ValueInput(MOVED),
         material=ValueInput(None), visible=ValueInput(True), joints=ValueInput(()), blend_shapes=ValueInput(()),
-        stage=stage,
+        stage=stage, **the_animation_pins(),
     )
 
     each_look(ctx)
@@ -256,7 +256,7 @@ def test_a_model_whose_shape_is_missing_or_names_no_default_prim_passes_the_scen
         part=ValueInput(""),
         place_at=ValueInput(None),
         material=ValueInput(None), visible=ValueInput(True), joints=ValueInput(()), blend_shapes=ValueInput(()),
-        stage=stage,
+        stage=stage, **the_animation_pins(),
     )
 
     each_look(ctx)

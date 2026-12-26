@@ -4,7 +4,7 @@
 //! A glTF file's skins as UsdSkel skeletons: each skin a `Skeleton` prim under the scene's root
 //! whose joints are its joint nodes, named by their paths below the root, with the bind
 //! transform its inverse bind matrices give each and the rest transform its node hierarchy
-//! gives each; and each skinned primitive's joints and weights as the `primvars:skel:`
+//! gives each, animated by a `SkelAnimation` under it where the file's animation moves one; and each skinned primitive's joints and weights as the `primvars:skel:`
 //! primvars of its `Mesh`, bound to its skin's skeleton.
 //!
 //! USD multiplies a row vector on the left, and writes a matrix row by row: glTF's column-major
@@ -16,7 +16,11 @@ use std::fmt::Write as _;
 
 use openusd::gf::Mat4d;
 
+use super::gltf_animations::{Parts, matrix_of, parts_of, quaternion, triple};
 use super::{GLTF_SCENE_ROOT_PRIM, UsdaLayer, unique_prim_name};
+
+/// The name of the prim under a skeleton that holds its animation.
+const SKELETON_ANIMATION: &str = "Animation";
 
 /// How many joints a glTF primitive's one set of `JOINTS_0` and `WEIGHTS_0` names each point.
 const GLTF_JOINTS_PER_SET: usize = 4;
@@ -94,6 +98,7 @@ impl UsdaLayer {
     ) -> Result<(), String> {
         let skins = std::mem::take(&mut self.skins);
         let node_paths = std::mem::take(&mut self.node_paths);
+        let nodes: Vec<gltf::Node> = document.nodes().collect();
         let root = format!("/{GLTF_SCENE_ROOT_PRIM}/");
         for skin in document.skins() {
             let Some(name) = skins.skeleton_names.get(skin.index()) else {
@@ -125,17 +130,31 @@ impl UsdaLayer {
             let world_of = |node: usize| skins.worlds.get(&node).copied().unwrap_or_default();
             // A joint's rest transform is relative to the nearest node above it that is a joint
             // too, or to the skeleton, at the root, where none is.
-            let rests: Vec<Mat4d> = joints
+            let parent_joints: Vec<Option<usize>> = joints
                 .iter()
                 .map(|&joint| {
-                    let parent_joint = std::iter::successors(skins.parents.get(&joint), |node| {
-                        skins.parents.get(node)
-                    })
-                    .find(|node| joints.contains(node));
-                    match parent_joint {
-                        Some(&parent) => world_of(joint) * world_of(parent).inverse_or_max(),
-                        None => world_of(joint),
-                    }
+                    std::iter::successors(skins.parents.get(&joint), |node| skins.parents.get(node))
+                        .find(|node| joints.contains(node))
+                        .copied()
+                })
+                .collect();
+            let rests: Vec<Mat4d> = joints
+                .iter()
+                .zip(&parent_joints)
+                .map(|(&joint, parent_joint)| match parent_joint {
+                    Some(parent) => world_of(joint) * world_of(*parent).inverse_or_max(),
+                    None => world_of(joint),
+                })
+                .collect();
+            // The nodes each joint's transform composes through, itself first, up to its parent
+            // joint.
+            let chains: Vec<Vec<usize>> = joints
+                .iter()
+                .zip(&parent_joints)
+                .map(|(&joint, parent_joint)| {
+                    std::iter::successors(Some(joint), |node| skins.parents.get(node).copied())
+                        .take_while(|node| Some(*node) != *parent_joint)
+                        .collect()
                 })
                 .collect();
             self.prim("Skeleton", name, depth, |layer| {
@@ -163,9 +182,79 @@ impl UsdaLayer {
                     &rests,
                     matrix,
                 );
+                let path = format!("{root}{name}");
+                layer.write_skeleton_animation(&path, &joint_names, &chains, &nodes, inner)
+            })?;
+        }
+        Ok(())
+    }
+
+    /// The file's animation of the skeleton at `skeleton_path` as a `SkelAnimation` prim under it
+    /// at `depth`, each of its `joint_names` composing through its chain of `chains`; nothing
+    /// where it moves none of them.
+    fn write_skeleton_animation(
+        &mut self,
+        skeleton_path: &str,
+        joint_names: &[String],
+        chains: &[Vec<usize>],
+        nodes: &[gltf::Node],
+        depth: usize,
+    ) -> Result<(), String> {
+        let animation = std::mem::take(&mut self.animation);
+        let seconds = animation.times_placing(chains.iter().flatten().copied());
+        if !seconds.is_empty() {
+            let posed_at = |chain: &[usize], at: f64| -> Parts {
+                let mut placed = chain.iter().filter_map(|&node| nodes.get(node));
+                match (placed.next(), chain.len()) {
+                    (Some(joint), 1) => animation.parts_at(joint, at),
+                    (Some(joint), _) => parts_of(
+                        placed.fold(matrix_of(animation.parts_at(joint, at)), |matrix, node| {
+                            matrix * matrix_of(animation.parts_at(node, at))
+                        }),
+                    ),
+                    (None, _) => parts_of(Mat4d::IDENTITY),
+                }
+            };
+            let poses: Vec<Vec<Parts>> = seconds
+                .iter()
+                .map(|&at| chains.iter().map(|chain| posed_at(chain, at)).collect())
+                .collect();
+            self.line(
+                depth,
+                format_args!("rel skel:animationSource = <{skeleton_path}/{SKELETON_ANIMATION}>"),
+            );
+            self.prim("SkelAnimation", SKELETON_ANIMATION, depth, |layer| {
+                let inner = depth + 1;
+                layer.list(
+                    inner,
+                    "uniform token[] joints",
+                    ['[', ']'],
+                    joint_names,
+                    |text, joint| {
+                        let _ = write!(text, "\"{joint}\"");
+                    },
+                );
+                let mut each_pose = |declaration: &str, part: &dyn Fn(&mut String, &Parts)| {
+                    let mut frames = poses.iter();
+                    layer.time_samples(inner, declaration, &seconds, |text, _| {
+                        text.push('[');
+                        for (index, pose) in frames.next().into_iter().flatten().enumerate() {
+                            if index > 0 {
+                                text.push_str(", ");
+                            }
+                            part(text, pose);
+                        }
+                        text.push(']');
+                    });
+                };
+                each_pose("float3[] translations", &|text, pose| triple(text, pose.0));
+                each_pose("quatf[] rotations", &|text, pose| quaternion(text, pose.1));
+                // UsdSkel's `half3[]` would round a scale to a part in a thousand.
+                each_pose("float3[] scales", &|text, pose| triple(text, pose.2));
                 Ok(())
             })?;
         }
+        self.animation = animation;
         Ok(())
     }
 

@@ -71,6 +71,15 @@ class RecordingOutputPin:
         self.writes.append(value)
 
 
+def the_animation_pins(**given: Any) -> "dict[str, Any]":
+    """The pins a Scene or Model node plays its file's animation by, but for those `given`: not
+    playing, at the file's own speed."""
+    return {
+        "play": ValueInput(False), "speed": ValueInput(1.0), "loop": ValueInput(True), "time": ValueInput(None),
+        "animation_time": RecordingOutputPin(), "animation_length": RecordingOutputPin(), **given,
+    }
+
+
 class ProjectContext:
     """A node context whose project holds the assets in `files`, recording readiness."""
 
@@ -114,6 +123,7 @@ def a_scene_node(
     scene: "Asset | None",
     overrides: str = "",
     stage: "RecordingOutputPin | None" = None,
+    **animated: Any,
 ) -> "tuple[Any, ValueInput, ValueInput, RecordingOutputPin]":
     scene_input, overrides_input, prims = ValueInput(scene), ValueInput(overrides), RecordingOutputPin()
     each_frame = Scene.__wrapped__(
@@ -121,6 +131,7 @@ def a_scene_node(
         overrides=overrides_input,
         prims=prims,
         stage=stage or RecordingOutputPin(),
+        **the_animation_pins(**animated),
     )
     return each_frame, scene_input, overrides_input, prims
 
@@ -463,7 +474,7 @@ def test_an_edit_whose_value_set_never_comes_is_never_shown(
     tmp_path: Path, logged: "list[str]", monkeypatch: pytest.MonkeyPatch
 ):
     now = [1000.0]
-    monkeypatch.setattr(tatolab.scene.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(tatolab.scene, "monotonic", lambda: now[0])
     room = tmp_path / "room.usda"
     room.write_text(A_ROOM_USDA)
     ctx = ProjectContext({ROOM_ASSET.asset: room})

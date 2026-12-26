@@ -7,15 +7,18 @@
 //!
 //! A joint is posed by its rest transform, relative to the nearest joint above it in the
 //! skeleton's joint paths, unless the skeleton's `joint:<path>` attribute drives it, the path
-//! with `:` for `/`, which is where a wire poses it. The skinned mesh lands in the space of its
+//! with `:` for `/`, which is where a wire poses it, or the `SkelAnimation` it is animated by
+//! names the joint and holds a pose, as it does while the file's animation is played. The skinned mesh lands in the space of its
 //! skeleton, so it is placed by the skeleton's transform, not its own.
 
 use openusd::gf::Mat4d;
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use openusd::{sdf, tf, usd, vt};
+use openusd::{gf, sdf, tf, usd, vt};
 
-use super::{array_of, first_target, value_of, world_transform};
+use super::blend_shapes::animation_of;
+use super::{ancestors_and_self, array_of, first_target, value_of, world_transform};
 use crate::scene_refusal::SceneRefusal;
 
 /// The namespace of the attribute of a skeleton that poses one of its joints, and a wire
@@ -93,7 +96,7 @@ pub fn pose_skin(
     let skeleton = stage
         .prim(skeleton_path.clone())
         .map_err(SceneRefusal::stage)?;
-    let joints = posed_joints(&skeleton)?;
+    let joints = posed_joints(stage, &skeleton)?;
     let geom_bind: Mat4d =
         value_of(prim, "primvars:skel:geomBindTransform").unwrap_or(Mat4d::IDENTITY);
     let skinning = |joint: &PosedJoint| geom_bind * joint.bind.inverse_or_max() * joint.posed;
@@ -170,8 +173,46 @@ struct PosedJoint {
     posed: Mat4d,
 }
 
+/// The transform the `SkelAnimation` the skeleton `skeleton` is animated by poses each joint it
+/// names by, relative to its parent: none while it holds no pose for every one of them.
+fn animated_joints(
+    stage: &usd::Stage,
+    skeleton: &usd::Prim,
+) -> Result<HashMap<String, Mat4d>, SceneRefusal> {
+    let holders = ancestors_and_self(skeleton.path())
+        .map(|at| stage.prim(at).map_err(SceneRefusal::stage))
+        .collect::<Result<Vec<_>, _>>()?;
+    let Some(animation) = animation_of(stage, &holders)? else {
+        return Ok(HashMap::new());
+    };
+    let names: Vec<tf::Token> = array_of(&animation, "joints");
+    let translations: Vec<gf::Vec3f> = array_of(&animation, "translations");
+    let rotations: Vec<gf::Quatf> = array_of(&animation, "rotations");
+    let scales: Vec<gf::Vec3f> = value_of(&animation, "scales").unwrap_or_else(|| {
+        let halves: Vec<gf::Vec3h> = array_of(&animation, "scales");
+        halves
+            .into_iter()
+            .map(|scale| gf::Vec3f::from([scale.x, scale.y, scale.z].map(half::f16::to_f32)))
+            .collect()
+    });
+    if [translations.len(), rotations.len(), scales.len()] != [names.len(); 3] {
+        return Ok(HashMap::new());
+    }
+    Ok(names
+        .iter()
+        .zip(translations.iter().zip(rotations).zip(&scales))
+        .map(|(name, ((translation, rotation), scale))| {
+            let parts = |triple: &gf::Vec3f| [triple.x, triple.y, triple.z].map(f64::from);
+            let posed = Mat4d::scale(parts(scale))
+                * Mat4d::from_quat(rotation)
+                * Mat4d::translation(parts(translation));
+            (name.as_str().to_owned(), posed)
+        })
+        .collect())
+}
+
 /// The joints of the skeleton `skeleton` as they are posed, in the order it lists them.
-fn posed_joints(skeleton: &usd::Prim) -> Result<Vec<PosedJoint>, SceneRefusal> {
+fn posed_joints(stage: &usd::Stage, skeleton: &usd::Prim) -> Result<Vec<PosedJoint>, SceneRefusal> {
     let names: Vec<tf::Token> = array_of(skeleton, "joints");
     let binds: Vec<Mat4d> = array_of(skeleton, "bindTransforms");
     let rests: Vec<Mat4d> = array_of(skeleton, "restTransforms");
@@ -186,6 +227,7 @@ fn posed_joints(skeleton: &usd::Prim) -> Result<Vec<PosedJoint>, SceneRefusal> {
         })
         .collect();
     let bind_of = |index: usize| binds.get(index).copied().unwrap_or(Mat4d::IDENTITY);
+    let animated = animated_joints(stage, skeleton)?;
     let mut joints = Vec::with_capacity(names.len());
     for (index, name) in names.iter().enumerate() {
         let driven: Option<Mat4d> = skeleton
@@ -200,7 +242,9 @@ fn posed_joints(skeleton: &usd::Prim) -> Result<Vec<PosedJoint>, SceneRefusal> {
                 Some(parent) => bind_of(index) * bind_of(parent).inverse_or_max(),
                 None => bind_of(index),
             });
-        let local = driven.unwrap_or(rest);
+        let local = driven
+            .or_else(|| animated.get(name.as_str()).copied())
+            .unwrap_or(rest);
         joints.push(PosedJoint {
             name: name.as_str().to_owned(),
             bind: bind_of(index),
@@ -222,8 +266,11 @@ fn posed_joints(skeleton: &usd::Prim) -> Result<Vec<PosedJoint>, SceneRefusal> {
 
 /// The transform each joint of the skeleton `skeleton` is posed by relative to its parent, by
 /// the attribute that poses it, multiplying a row.
-pub fn joint_poses_of(skeleton: &usd::Prim) -> Result<Vec<(String, Mat4d)>, SceneRefusal> {
-    Ok(posed_joints(skeleton)?
+pub fn joint_poses_of(
+    stage: &usd::Stage,
+    skeleton: &usd::Prim,
+) -> Result<Vec<(String, Mat4d)>, SceneRefusal> {
+    Ok(posed_joints(stage, skeleton)?
         .into_iter()
         .map(|joint| (joint_pose_attribute(&joint.name), joint.local))
         .collect())

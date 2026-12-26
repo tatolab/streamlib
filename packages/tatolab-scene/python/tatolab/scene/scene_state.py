@@ -29,7 +29,9 @@ class AddedObject:
     own place. One `instanced`, such as an Instances node's shape, is drawn as many copies, each
     where the scene's `copies` of its name put it, rather than once where it is placed. One naming
     a `material`, one of the scene's `materials` by its name, is drawn with it in place of its
-    own. It `drives` attributes of the object live, such as the pose of a character's joint."""
+    own. It `drives` attributes of the object live, such as the pose of a character's joint. Its
+    file's own animation is drawn `animated_at` that second of the file's time line, or as the
+    file rests with none."""
 
     name: str
     shape: str
@@ -39,6 +41,7 @@ class AddedObject:
     instanced: bool = False
     material: "str | None" = None
     drives: "tuple[DrivenAttribute, ...]" = ()
+    animated_at: "float | None" = None
 
     @classmethod
     def from_packed(cls, packed: Any) -> "AddedObject":
@@ -53,14 +56,17 @@ class AddedObject:
             (str(under), str(attribute), _wired_value_of(value))
             for under, attribute, value in (rest[3] if len(rest) > 3 else ())
         )
+        animated_at = float(rest[4]) if len(rest) > 4 and rest[4] is not None else None
         return cls(
-            str(name), str(shape), numbers, bool(visible), None if part is None else str(part), instanced, material, drives
+            str(name), str(shape), numbers, bool(visible), None if part is None else str(part), instanced, material,
+            drives, animated_at,
         )
 
     def packed(self) -> "list[Any]":
         placement = None if self.placement is None else list(self.placement)
         return [
-            self.name, self.shape, placement, self.visible, self.part, self.instanced, self.material, list(self.drives)
+            self.name, self.shape, placement, self.visible, self.part, self.instanced, self.material, list(self.drives),
+            self.animated_at,
         ]
 
 
@@ -237,7 +243,8 @@ class SceneState:
     `copies` places the copies of each instanced object this frame. Two states that differ in
     them alone are equal: what the stage lays out is the same, and only where the copies are
     drawn changes, so a renderer takes the copies up each frame without laying the stage out
-    again."""
+    again. The scene file's own animation is drawn `animated_at` that second of the file's time
+    line, or as the file rests with none."""
 
     source: str
     overrides: str = ""
@@ -246,6 +253,7 @@ class SceneState:
     lights: "tuple[AddedLight, ...]" = field(default_factory=tuple)
     #: The materials the objects of `added` name.
     materials: "tuple[MaterialState, ...]" = field(default_factory=tuple)
+    animated_at: "float | None" = None
 
     @classmethod
     def from_bytes(cls, payload: Buffer) -> Self:
@@ -262,6 +270,7 @@ class SceneState:
             ),
             materials=tuple(MaterialState.from_packed(material) for material in packed.get("materials", [])),
             lights=tuple(AddedLight.from_packed(light) for light in packed.get("lights", [])),
+            animated_at=None if packed.get("animated_at") is None else float(packed["animated_at"]),
         )
 
     def to_bytes(self) -> bytes:
@@ -277,6 +286,7 @@ class SceneState:
                 ),
                 **({"lights": [asdict(light) for light in self.lights]} if self.lights else {}),
                 **({"materials": [material.packed() for material in self.materials]} if self.materials else {}),
+                **({} if self.animated_at is None else {"animated_at": self.animated_at}),
             },
             separators=(",", ":"),
             allow_nan=False,

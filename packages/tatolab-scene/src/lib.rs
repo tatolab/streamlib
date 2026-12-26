@@ -92,6 +92,39 @@ impl PySceneStage {
         Ok(self.stage.transform_time_span_of(prim_path)?)
     }
 
+    /// When the scene file's own animation starts and ends, as `(start, end)` in seconds on its
+    /// time line, or `None` for a file that animates nothing a renderer draws.
+    fn animation_span(&self) -> PyResult<Option<(f64, f64)>> {
+        Ok(self
+            .stage
+            .animation_span()?
+            .map(|span| (span.start, span.end)))
+    }
+
+    /// Set each attribute the animation under the prim `under` moves to its value at `seconds`
+    /// on its file's time line, but not those of prims under `but_not_under` or in `driven`,
+    /// each `(prim, attribute)`, which a wire drives. `/` plays the scene file's own.
+    fn play(
+        &self,
+        under: &str,
+        but_not_under: Vec<String>,
+        driven: Vec<(String, String)>,
+        seconds: f64,
+    ) -> PyResult<()> {
+        Ok(self.stage.play(under, &but_not_under, &driven, seconds)?)
+    }
+
+    /// Each `(prim, attribute)` the animation played under the prim `under` moves; empty while
+    /// none is.
+    fn attributes_played_under(&self, under: &str) -> Vec<(String, String)> {
+        self.stage.attributes_played_under(under)
+    }
+
+    /// Stop playing every animation, so what each moves composes from its file again.
+    fn stop_playing(&self) -> PyResult<()> {
+        Ok(self.stage.stop_playing()?)
+    }
+
     /// The prim at `prim_path`'s own transform as `(translate, rotate, scale)`, the rotation in
     /// degrees about X, then Y, then Z, or `None` for a prim with no transform of its own.
     fn pose_of(&self, prim_path: &str) -> PyResult<Option<PyPose>> {
@@ -406,6 +439,13 @@ impl PySceneStage {
             stage_number: self.number,
         }))
     }
+}
+
+/// How long the first animation of the glTF or GLB file at `path` is, in seconds, or `None` for a
+/// file with none. Raises `ValueError` for a file that does not read.
+#[pyfunction]
+fn gltf_animation_length(path: PathBuf) -> PyResult<Option<f64>> {
+    Ok(gltf_scene_layer::animation_length_of_the_gltf_scene(&path)?)
 }
 
 /// An object a node down the scene wire adds, as `SceneState` packs it: its name, its file, its
@@ -925,6 +965,7 @@ fn default_prim_of(path: PathBuf) -> PyResult<Option<String>> {
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(editable_material_inputs, module)?)?;
     module.add_function(wrap_pyfunction!(default_prim_of, module)?)?;
+    module.add_function(wrap_pyfunction!(gltf_animation_length, module)?)?;
     module.add(
         "BLEND_SHAPE_WEIGHT_NAMESPACE",
         gltf_scene_layer::BLEND_SHAPE_WEIGHT_NAMESPACE,

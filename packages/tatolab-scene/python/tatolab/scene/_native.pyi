@@ -21,6 +21,7 @@ __all__ = [
     "SceneStage",
     "default_prim_of",
     "editable_material_inputs",
+    "gltf_animation_length",
 ]
 
 #: The namespace of the attribute a blend shape's weight is read from and a wire drives:
@@ -63,6 +64,25 @@ class SceneStage:
         """The first and last time code the prim at `prim_path`'s transform holds a time
         sample at, through its own transform operations and its parents', or `None` where it
         is not time-sampled."""
+    def animation_span(self) -> tuple[float, float] | None:
+        """When the scene file's own animation starts and ends, in seconds on its time line, or
+        `None` for a file that animates nothing a renderer draws."""
+    def play(
+        self,
+        under: str,
+        but_not_under: list[str],
+        driven: "Sequence[tuple[str, str]]",
+        seconds: float,
+    ) -> None:
+        """Set each attribute the animation under the prim `under` moves to its value at
+        `seconds` on its file's time line, but not those of prims under `but_not_under` or in
+        `driven`, each `(prim, attribute)`, which a wire drives. `/` plays the scene file's
+        own."""
+    def attributes_played_under(self, under: str) -> list[tuple[str, str]]:
+        """Each `(prim, attribute)` the animation played under the prim `under` moves; empty
+        while none is."""
+    def stop_playing(self) -> None:
+        """Stop playing every animation, so what each moves composes from its file again."""
     def pose_of(
         self, prim_path: str
     ) -> (
@@ -392,6 +412,10 @@ class DrawingTextures:
         """The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`;
         `None` for an index no mesh has."""
 
+
+def gltf_animation_length(path: str) -> "float | None":
+    """How long the first animation of the glTF or GLB file at `path` is, in seconds, or `None`
+    for a file with none. Raises `ValueError` for a file that does not read."""
 
 def default_prim_of(path: str) -> "str | None":
     """The default prim the USD file at `path` names, which a Model adds of it, or `None` where

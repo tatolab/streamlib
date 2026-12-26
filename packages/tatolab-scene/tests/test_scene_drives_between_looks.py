@@ -52,7 +52,7 @@ class SteppedClock:
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> SteppedClock:
     stepped = SteppedClock()
-    monkeypatch.setattr(tatolab.scene, "time", stepped)
+    monkeypatch.setattr(tatolab.scene, "monotonic", stepped.monotonic)
     monkeypatch.setattr(tatolab.scene, "SCENE_INTERVAL_BETWEEN_LOOKS_MS", 200)
     return stepped
 

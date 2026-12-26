@@ -17,10 +17,10 @@ import math
 import os
 import shutil
 import tempfile
-import time
 import weakref
 from functools import partial
 from pathlib import Path
+from time import monotonic
 from typing import Annotated, Any, Callable, Mapping, NamedTuple
 
 from tatolab.sdk import (
@@ -29,6 +29,7 @@ from tatolab.sdk import (
     Description,
     Input,
     NodeContentsRow,
+    NumberUnit,
     OutputPin,
     RuntimeContextLimitedAccess,
     log,
@@ -36,6 +37,7 @@ from tatolab.sdk import (
 )
 
 from . import _native
+from .file_animation import FileAnimation
 from .instances import Instances
 from .light import Light
 from .material import Material
@@ -283,6 +285,11 @@ def line_of_the_prim(row: NodeContentsRow, bound: bool) -> str:
         "places, shows or hides it, poses a character's joints and weighs its blend shapes. To "
         "drive a material, take it from the object into a Material node and link that to the "
         "Model.\n\n"
+        "The file's own animation, of its objects' places, its characters' joints and its blend "
+        "shapes, plays on the project's clock while `play` is on, at `speed` and over again "
+        "while `loop` is on, or is held at `time` seconds in; until then the file is drawn as it "
+        "rests. Of a glTF file's animations it is the first. `animation_time` says how far in it "
+        "is and `animation_length` how long it is.\n\n"
         "Link `stage` to a Scene Render node to draw the scene."
     ),
     removed_inputs={
@@ -297,6 +304,28 @@ def line_of_the_prim(row: NodeContentsRow, bound: bool) -> str:
 def Scene(
     *,
     scene: Input[Annotated[Asset, AssetMedia("scene")] | None] = Input(None),
+    play: Input[
+        Annotated[bool, Description("Plays the scene file's own animation while on; off, it stays where it is")]
+    ] = Input(False),
+    speed: Input[
+        Annotated[
+            float,
+            Description("How fast the animation plays: 1 as the file has it, 2 twice as fast, -1 backward"),
+        ]
+    ] = Input(1.0),
+    loop: Input[
+        Annotated[bool, Description("Whether the animation starts again at its end, or stays there")]
+    ] = Input(True),
+    time: Input[
+        Annotated[
+            float | None,
+            NumberUnit("s"),
+            Description(
+                "How far into the animation it is, in place of playing it on the project's clock; "
+                "wire a number to drive the animation from another node"
+            ),
+        ]
+    ] = Input(None),
     overrides: Input[
         Annotated[
             str,
@@ -323,6 +352,14 @@ def Scene(
             ),
         ]
     ],
+    animation_time: OutputPin[
+        Annotated[float, NumberUnit("s"), Description("How far into its animation the file is drawn")]
+    ],
+    animation_length: OutputPin[
+        Annotated[
+            float, NumberUnit("s"), Description("How long the file's animation is; 0 for a file with none")
+        ]
+    ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Opens the scene its `scene` names under the override layer its `overrides` holds, again
     whenever either changes, and hands on the stage's prims, and at every drive the stage itself
@@ -347,6 +384,9 @@ def Scene(
     # Until when the input is given to catch up, from the last edit answered.
     on_their_way_until = 0.0
     editor_named = False
+    # The scene file's own animation.
+    animation = FileAnimation()
+    written: "tuple[float, float] | None" = None
     # The inputs of the MaterialX documents the stage's materials draw through.
     documents = DocumentsInputs(log.warning)
     # The context of the last look, which an edit finding the stage behind the inputs opens
@@ -401,7 +441,7 @@ def Scene(
         if not overrides_on_their_way:
             overrides_on_their_way.append(wanted.overrides)
         overrides_on_their_way.append(overrides_after_the_edit)
-        on_their_way_until = time.monotonic() + SCENE_WAITS_FOR_AN_EDIT_TO_REACH_ITS_INPUT_S
+        on_their_way_until = monotonic() + SCENE_WAITS_FOR_AN_EDIT_TO_REACH_ITS_INPUT_S
         opened_from = wanted._replace(overrides=overrides_after_the_edit)
         edited_since_the_prims_were_handed_on = True
         return {"overrides": overrides_after_the_edit}
@@ -434,7 +474,7 @@ def Scene(
         if opened_from is None or wanted.scene != opened_from.scene:
             overrides_on_their_way.clear()
             return False
-        if wanted.overrides in overrides_on_their_way and time.monotonic() < on_their_way_until:
+        if wanted.overrides in overrides_on_their_way and monotonic() < on_their_way_until:
             del overrides_on_their_way[: overrides_on_their_way.index(wanted.overrides)]
             if len(overrides_on_their_way) > 1:
                 return True
@@ -450,8 +490,8 @@ def Scene(
         return lines
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
-        nonlocal last_looked_at, last_looked_for, edited_since_the_prims_were_handed_on
-        now = time.monotonic()
+        nonlocal last_looked_at, last_looked_for, written
+        now = monotonic()
         chosen = scene.get()
         wanted = None if chosen is None else _OpenedFrom(chosen, overrides.get())
         if (
@@ -462,7 +502,13 @@ def Scene(
             look(ctx)
         # Sent at every drive, so a node linked after the stage opened draws it at once.
         if opened is not None and opened_from is not None:
-            stage.write(SceneState(opened.source, opened_from.overrides))
+            now_ns = ctx.time if ctx.tick is None else ctx.tick.time_ns
+            at = animation.look(now_ns, play.get(), speed.get(), loop.get(), time.get())
+            stage.write(SceneState(opened.source, opened_from.overrides, animated_at=at))
+        if (animation.position, animation.length) != written:
+            written = (animation.position, animation.length)
+            animation_time.write(animation.position)
+            animation_length.write(animation.length)
 
     def look(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal opened_from, opened, edited_since_the_prims_were_handed_on, editor_named
@@ -507,6 +553,7 @@ def Scene(
             opening, source = stage_following(ctx, wanted)
             rows = rows_of(opening.stage)
             lacked = opening.stage.overridden_prims_the_scene_lacks()
+            span = opening.stage.animation_span()
         except (ValueError, LookupError) as failure:
             if opened is not None:
                 ctx.report_contents(None)
@@ -516,6 +563,7 @@ def Scene(
             ctx.report_not_ready(f"Scene cannot open: {failure}")
             return
         opened, opened_from = opening, wanted
+        animation.of(span)
         edited_since_the_prims_were_handed_on = False
         overrides_on_their_way.clear()
         lines = hand_on_the_prims(ctx, opening.stage, rows)

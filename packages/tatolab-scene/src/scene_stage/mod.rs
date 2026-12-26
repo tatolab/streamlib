@@ -32,9 +32,12 @@ use crate::scene_stage_layers::{
     refuse_an_unreadable_override_layer, transposed, written_into,
 };
 
+use played_animation::PlayedAnimations;
+
 use kept_geometry::{LayerOpinions, leaves_the_geometry_as_it_is};
 
 pub use crate::scene_drawing::prim_pose::PrimPose;
+pub use played_animation::AnimationSpan;
 
 /// The file kinds a Scene node opens, by extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,6 +100,8 @@ pub struct SceneStage {
     /// Each mesh's triangles, blend shapes and skin as its geometry at `geometry_generation`
     /// binds them.
     bound_geometry: RefCell<BoundGeometry>,
+    /// What the animations being played move.
+    played_animations: RefCell<PlayedAnimations>,
 }
 
 /// How many geometry generations every stage has taken, which numbers the next.
@@ -236,6 +241,7 @@ impl SceneStage {
             decoded_textures: RefCell::default(),
             geometry_generation: Cell::new(a_new_geometry_generation()),
             bound_geometry: RefCell::default(),
+            played_animations: RefCell::default(),
         })
     }
 
@@ -527,7 +533,7 @@ impl SceneStage {
         &self,
         prim_path: &str,
     ) -> Result<Vec<(String, [f64; 16])>, SceneRefusal> {
-        Ok(joint_poses_of(&self.defined_prim(prim_path)?)?
+        Ok(joint_poses_of(&self.stage, &self.defined_prim(prim_path)?)?
             .into_iter()
             .map(|(attribute, pose)| (attribute, transposed(pose.0)))
             .collect())
@@ -952,3 +958,4 @@ mod added_by_nodes;
 mod kept_geometry;
 mod materialx_inputs;
 mod moved_meshes;
+mod played_animation;

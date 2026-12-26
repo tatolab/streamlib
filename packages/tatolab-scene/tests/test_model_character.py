@@ -18,7 +18,7 @@ from tatolab.scene.scene_state import SceneState
 from tatolab.sdk import Asset, Transform
 from test_model_node import ArrivingScenes, NamedProjectContext
 from test_scene_character_rows import A_CHARACTER_USDA, A_LEG_USDA
-from test_scene_node import RecordingOutputPin, ValueInput
+from test_scene_node import RecordingOutputPin, ValueInput, the_animation_pins
 
 SHAPE = Asset("6a1f3c58-9d24-4e7b-8c05-2b7e4d9f1a63")
 
@@ -39,6 +39,7 @@ class AModel:
             shape=ValueInput(None if part else SHAPE), part=ValueInput(part), place_at=ValueInput(None),
             material=ValueInput(None), visible=ValueInput(True),
             joints=self.joints, blend_shapes=self.blend_shapes, stage=self.stage,
+            **the_animation_pins(),
         )
 
     def opened(self) -> OpenedStage:
