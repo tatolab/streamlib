@@ -118,13 +118,22 @@ function Get-PersonsPath {
     try { return [string] $environmentKey.GetValue('Path', '', 'DoNotExpandEnvironmentNames') } finally { $environmentKey.Dispose() }
 }
 
-function Set-PersonsPath([string] $path) {
+function Get-KindOfThePersonsPath {
+    $environmentKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+    try {
+        if ($environmentKey.GetValueNames() -notcontains 'Path') { return 'ExpandString' }
+        return $environmentKey.GetValueKind('Path')
+    } finally { $environmentKey.Dispose() }
+}
+
+function Set-PersonsPath([string] $path, $kind = 'ExpandString') {
     $environmentKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
-    try { $environmentKey.SetValue('Path', $path, 'ExpandString') } finally { $environmentKey.Dispose() }
+    try { $environmentKey.SetValue('Path', $path, $kind) } finally { $environmentKey.Dispose() }
 }
 
 New-Item -ItemType Directory -Path $releaseServerRoot, $localApplicationData | Out-Null
 $pathBeforeTheTest = Get-PersonsPath
+$kindOfThePathBeforeTheTest = Get-KindOfThePersonsPath
 $localApplicationDataBeforeTheTest = $env:LOCALAPPDATA
 $releaseServer = $null
 $standInRuntime = $null
@@ -236,7 +245,7 @@ try {
     Assert-That ($back.Succeeded -and (Get-CurrentBuild) -eq $buildD) "-Channel stable did not install latest's 1.0.3: $($back.Output)"
     Assert-That (-not (Test-Path -LiteralPath (Join-Path $installFolder $buildB))) 'a build nothing holds open any more was not removed'
     $unknownChannel = Invoke-Installer '-Channel beta'
-    Assert-That (-not $unknownChannel.Succeeded -and $unknownChannel.Words -like '*no release channel named `beta`; the channels are dev, nightly and stable*') "an unknown channel was not refused by name: $($unknownChannel.Output)"
+    Assert-That (-not $unknownChannel.Succeeded -and $unknownChannel.Words.Contains('no release channel named `beta`; the channels are dev, nightly and stable')) "an unknown channel was not refused by name: $($unknownChannel.Output)"
     Assert-That ((Get-CurrentBuild) -eq $buildD) 'a refused -Channel moved current'
     Write-Pass '-Channel installs the version its channel serves and refuses an unknown one, and older builds are removed'
 
@@ -253,6 +262,6 @@ try {
     if ($null -ne $standInRuntime -and -not $standInRuntime.HasExited) { Stop-Process -Id $standInRuntime.Id; $standInRuntime.WaitForExit() }
     if ($null -ne $releaseServer) { Stop-Process -Id $releaseServer.Id -ErrorAction SilentlyContinue }
     $env:LOCALAPPDATA = $localApplicationDataBeforeTheTest
-    Set-PersonsPath $pathBeforeTheTest
+    Set-PersonsPath $pathBeforeTheTest $kindOfThePathBeforeTheTest
     Remove-Item -LiteralPath $testFolder -Recurse -Force -ErrorAction SilentlyContinue
 }
