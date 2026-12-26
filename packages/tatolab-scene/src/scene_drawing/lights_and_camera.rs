@@ -27,6 +27,9 @@ fn number(prim: &usd::Prim, name: &str) -> Option<f32> {
     number_of(&prim.attribute(name)).map(|value| value as f32)
 }
 
+/// How wide a distant light that authors no angle is seen: the sun's, as USD's `DistantLight` is.
+const DISTANT_LIGHT_ANGLE_DEGREES: f32 = 0.53;
+
 /// `prim` as a light, or `None` for a prim of `type_name` that is not one of UsdLux's lights.
 pub fn drawn_light(
     stage: &usd::Stage,
@@ -34,7 +37,11 @@ pub fn drawn_light(
     type_name: &str,
 ) -> Result<Option<DrawnLight>, SceneRefusal> {
     let kind = match type_name {
-        "DistantLight" => DrawnLightKind::Distant,
+        "DistantLight" => DrawnLightKind::Distant {
+            angle_degrees: number(prim, "inputs:angle")
+                .filter(|angle| (0.0..=180.0).contains(angle))
+                .unwrap_or(DISTANT_LIGHT_ANGLE_DEGREES),
+        },
         "SphereLight" => {
             let treated_as_point = bool_of(&prim.attribute("treatAsPoint")).unwrap_or(false);
             DrawnLightKind::Sphere {
@@ -72,6 +79,12 @@ pub fn drawn_light(
     // A light that normalizes its power gives the same power whatever its size.
     let normalized = bool_of(&prim.attribute("inputs:normalize")).unwrap_or(false);
     let intensity = match kind {
+        // What a surface facing it is lit by: its radiance over the disk it is seen as. One seen
+        // as a point has no disk, and lights as if it normalized.
+        DrawnLightKind::Distant { angle_degrees } if !normalized && angle_degrees > 0.0 => {
+            let sine = (angle_degrees.to_radians() / 2.0).sin();
+            radiance * std::f32::consts::PI * sine * sine
+        }
         DrawnLightKind::Rect { width, height } if normalized && width * height > 0.0 => {
             radiance / (width * height)
         }

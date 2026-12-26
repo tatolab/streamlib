@@ -15,7 +15,11 @@ pub const TEXELS_PER_LIGHT: usize = 7;
 /// The kind number a light record starts with, and the size it holds beside it.
 fn light_kind_and_size(kind: DrawnLightKind) -> (f32, f32) {
     match kind {
-        DrawnLightKind::Distant => (0.0, 0.0),
+        // Its shadow's edges widen by the tangent of half the angle it is seen across, which a
+        // quarter turn bounds.
+        DrawnLightKind::Distant { angle_degrees } => {
+            (0.0, (angle_degrees.min(90.0).to_radians() / 2.0).tan())
+        }
         DrawnLightKind::Sphere { radius } => (1.0, radius),
         DrawnLightKind::Rect { width, height } => (2.0, (width * height).sqrt() / 2.0),
         DrawnLightKind::Disk { radius } => (3.0, radius),

@@ -528,8 +528,9 @@ pub struct DecodedTextures {
 /// A light, by its schema.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DrawnLightKind {
-    /// Light from far away along the light's -Z, as the sun's.
-    Distant,
+    /// Light from far away along the light's -Z, as the sun's, from a disk seen `angle_degrees`
+    /// wide.
+    Distant { angle_degrees: f32 },
     /// Light from a point, or a sphere of `radius`, at the light's origin.
     Sphere { radius: f32 },
     /// Light from a rectangle facing the light's -Z.
@@ -553,7 +554,8 @@ pub struct DrawnLight {
     pub color: [f32; 3],
     /// How bright it is: its intensity scaled by two to the power of its exposure, as the
     /// radiance a rect or disk light sends from its face, divided by its area where it normalizes
-    /// its power, and as how much a sphere light shines in each direction, the radiance times
+    /// its power, as what a distant light lights a surface facing it by, its radiance over its disk
+    /// where it does not normalize, and as how much a sphere light shines in each direction, the radiance times
     /// the disk it shows, which is a quarter of its intensity where it normalizes or is a point.
     pub intensity: f32,
     /// The half angle of the cone a spot light shines in, in degrees, if it shapes one.
