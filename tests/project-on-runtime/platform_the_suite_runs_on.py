@@ -7,6 +7,7 @@ looking at another process, linking files into a project, and reaching the local
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import shutil
@@ -14,7 +15,7 @@ import signal
 import subprocess
 import sys
 import tempfile
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -283,13 +284,26 @@ class _NamedPipeNetworkBackend(httpcore2.AsyncNetworkBackend):
         await asyncio.sleep(seconds)
 
 
+@contextlib.contextmanager
+def _failures_raised_as_httpx_raises_them() -> "Iterator[None]":
+    try:
+        yield
+    except httpcore2.TimeoutException as timed_out:
+        raise httpx2.TimeoutException(str(timed_out)) from timed_out
+    except httpcore2.NetworkError as failure:
+        raise httpx2.NetworkError(str(failure)) from failure
+    except httpcore2.ProtocolError as failure:
+        raise httpx2.ProtocolError(str(failure)) from failure
+
+
 class _BodyReadOffANamedPipe(httpx2.AsyncByteStream):
     def __init__(self, body: Any) -> None:
         self._body = body
 
     async def __aiter__(self) -> "AsyncIterator[bytes]":
-        async for part in self._body:
-            yield part
+        with _failures_raised_as_httpx_raises_them():
+            async for part in self._body:
+                yield part
 
     async def aclose(self) -> None:
         await self._body.aclose()
@@ -302,7 +316,7 @@ class _HttpTransportOverANamedPipe(httpx2.AsyncBaseTransport):
         )
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        try:
+        with _failures_raised_as_httpx_raises_them():
             response = await self._connection_pool.handle_async_request(
                 httpcore2.Request(
                     method=request.method,
@@ -317,10 +331,6 @@ class _HttpTransportOverANamedPipe(httpx2.AsyncBaseTransport):
                     extensions=request.extensions,
                 )
             )
-        except httpcore2.TimeoutException as timed_out:
-            raise httpx2.TimeoutException(str(timed_out), request=request) from timed_out
-        except httpcore2.NetworkError as failure:
-            raise httpx2.ConnectError(str(failure), request=request) from failure
         return httpx2.Response(
             status_code=response.status,
             headers=response.headers,

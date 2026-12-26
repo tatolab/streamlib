@@ -53,8 +53,8 @@ pub(crate) struct SurfaceCompletionTimeline {
     /// waited on before its batch is answered.
     exported_as_a_raw_handle: AtomicBool,
     /// The process id of the helper the surface was handed to write, whose own
-    /// renderer signals the timeline one past the count it reads;
-    /// [`NO_HELPER_PROCESS`] until it is.
+    /// renderer signals the timeline one past the count it reads, except on
+    /// Windows, where it signals nothing; [`NO_HELPER_PROCESS`] until it is.
     helper_process_that_may_signal_it: AtomicU32,
     /// How many of the next signals with no write a test has the queue refuse.
     #[cfg(all(test, target_os = "linux"))]
@@ -117,7 +117,8 @@ impl SurfaceCompletionTimeline {
             .store(helper_process_id, Ordering::Release);
     }
 
-    /// Whether the surface was handed to the process `process_id` to write.
+    /// Whether the process `process_id` is the helper the surface was handed to
+    /// write or, on Windows, one running in that helper's job.
     pub(crate) fn the_process_may_signal_it(&self, process_id: u32) -> bool {
         let helper_process_id = self
             .helper_process_that_may_signal_it

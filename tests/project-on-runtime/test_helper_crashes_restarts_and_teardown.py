@@ -8,7 +8,6 @@ interrupt, and a helper that imported another engine build.
 
 from __future__ import annotations
 
-import os
 import time
 from collections.abc import Callable
 from pathlib import Path

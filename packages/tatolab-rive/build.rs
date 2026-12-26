@@ -91,7 +91,9 @@ fn main() {
             stage_the_license_of_a_named_checkout(&named_checkout, &out_dir.join("rive-runtime"));
             named_checkout
         }
-        None => fetch_the_pinned_rive_runtime_revision(&out_dir.join("rive-runtime")),
+        None => {
+            fetch_the_pinned_rive_runtime_revision(&out_dir.join("rive-runtime"), target_platform)
+        }
     };
 
     let bridge_workspace = out_dir.join("rive-bridge-workspace");
@@ -109,11 +111,10 @@ fn main() {
     let mut build_rive = target_platform.command_that_runs_a_script_of_rive_runtime(
         &rive_runtime_directory.join("build/build_rive.sh"),
     );
-    build_rive.args(RIVE_BUILD_ARGUMENTS);
-    if !matches!(target_platform, TargetPlatform::Windows) {
-        build_rive.arg(RIVE_POSITION_INDEPENDENT_BUILD_ARGUMENT);
-    }
-    let status = git_accepting_long_windows_paths(&mut build_rive)
+    let status = target_platform
+        .let_git_write_long_paths(&mut build_rive)
+        .args(RIVE_BUILD_ARGUMENTS)
+        .args(target_platform.position_independent_build_argument())
         .current_dir(&bridge_workspace)
         .env(
             RIVE_RUNTIME_DIRECTORY_ENVIRONMENT_VARIABLE,
@@ -125,8 +126,7 @@ fn main() {
     assert!(status.success(), "rive-runtime's build failed: {status}");
 
     let build_output = bridge_workspace.join(relative_build_output);
-    // The consumer RHI links no VMA on macOS, so there the two never meet.
-    if !matches!(target_platform, TargetPlatform::MacOs) {
+    if target_platform.the_consumer_rhi_links_vma() {
         give_the_rive_renderer_its_own_vma_symbols(
             &build_output
                 .join(target_platform.static_library_file_name(RIVE_RENDERER_LIBRARY_NAME)),
@@ -173,6 +173,43 @@ impl TargetPlatform {
         }
     }
 
+    fn position_independent_build_argument(self) -> Option<&'static str> {
+        match self {
+            TargetPlatform::Linux | TargetPlatform::MacOs => {
+                Some(RIVE_POSITION_INDEPENDENT_BUILD_ARGUMENT)
+            }
+            TargetPlatform::Windows => None,
+        }
+    }
+
+    fn the_consumer_rhi_links_vma(self) -> bool {
+        match self {
+            TargetPlatform::Linux | TargetPlatform::Windows => true,
+            TargetPlatform::MacOs => false,
+        }
+    }
+
+    /// Let every `git` that `command` runs write paths longer than Windows' 260
+    /// characters, keeping the configuration the environment already gives git.
+    fn let_git_write_long_paths(self, command: &mut Command) -> &mut Command {
+        match self {
+            TargetPlatform::Linux | TargetPlatform::MacOs => command,
+            TargetPlatform::Windows => {
+                let settings_already_given = std::env::var("GIT_CONFIG_COUNT")
+                    .ok()
+                    .and_then(|count| count.parse::<usize>().ok())
+                    .unwrap_or_default();
+                command
+                    .env("GIT_CONFIG_COUNT", (settings_already_given + 1).to_string())
+                    .env(
+                        format!("GIT_CONFIG_KEY_{settings_already_given}"),
+                        "core.longpaths",
+                    )
+                    .env(format!("GIT_CONFIG_VALUE_{settings_already_given}"), "true")
+            }
+        }
+    }
+
     fn command_that_runs_a_script_of_rive_runtime(self, script: &Path) -> Command {
         match self {
             TargetPlatform::Linux | TargetPlatform::MacOs => Command::new(script),
@@ -190,11 +227,16 @@ impl TargetPlatform {
 
 /// Git for Windows' own `bash`: a plain `bash` names the Linux subsystem's.
 fn the_bash_git_for_windows_installs() -> PathBuf {
-    let exec_path = Command::new("git")
+    let answered = Command::new("git")
         .arg("--exec-path")
         .output()
         .expect("git runs");
-    let exec_path = String::from_utf8_lossy(&exec_path.stdout).trim().to_owned();
+    assert!(
+        answered.status.success(),
+        "git --exec-path failed: {}",
+        String::from_utf8_lossy(&answered.stderr)
+    );
+    let exec_path = String::from_utf8_lossy(&answered.stdout).trim().to_owned();
     Path::new(&exec_path)
         .ancestors()
         .map(|directory| directory.join("bin").join("bash.exe"))
@@ -223,15 +265,6 @@ fn path_with_the_windows_sdks_shader_compiler() -> std::ffi::OsString {
         .max();
     let directories = std::env::split_paths(&path).chain(newest_shader_compiler_directory);
     std::env::join_paths(directories).expect("each directory of PATH joins it again")
-}
-
-/// Let every `git` that `command` runs write paths longer than Windows' 260
-/// characters, which the projects rive-runtime fetches have under `OUT_DIR`.
-fn git_accepting_long_windows_paths(command: &mut Command) -> &mut Command {
-    command
-        .env("GIT_CONFIG_COUNT", "1")
-        .env("GIT_CONFIG_KEY_0", "core.longpaths")
-        .env("GIT_CONFIG_VALUE_0", "true")
 }
 
 /// Rename every VMA symbol in the Rive renderer's archive, definitions and
@@ -299,7 +332,10 @@ fn stage_the_license_of_a_named_checkout(named_checkout: &Path, staged_license_d
         .unwrap_or_else(|copy_failure| panic!("copying {}: {copy_failure}", license.display()));
 }
 
-fn fetch_the_pinned_rive_runtime_revision(checkout: &Path) -> PathBuf {
+fn fetch_the_pinned_rive_runtime_revision(
+    checkout: &Path,
+    target_platform: TargetPlatform,
+) -> PathBuf {
     let revision_marker = checkout.join(".tatolab-rive-runtime-revision");
     if std::fs::read_to_string(&revision_marker).ok().as_deref() == Some(RIVE_RUNTIME_REVISION) {
         return checkout.to_path_buf();
@@ -319,7 +355,8 @@ fn fetch_the_pinned_rive_runtime_revision(checkout: &Path) -> PathBuf {
         ],
         vec!["checkout", "--quiet", "FETCH_HEAD"],
     ] {
-        let status = git_accepting_long_windows_paths(&mut Command::new("git"))
+        let status = target_platform
+            .let_git_write_long_paths(&mut Command::new("git"))
             .args(&git_arguments)
             .current_dir(checkout)
             .status()

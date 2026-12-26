@@ -286,7 +286,8 @@ pub(crate) fn the_executable_of_the_process(process_id: u32) -> Option<PathBuf> 
     ))
 }
 
-/// Whether process `process_id` is child `child_id`, which no launcher runs here.
+/// Whether process `process_id` is child `child_id`: on Unix the child does its own work, with no
+/// launcher between.
 pub(crate) fn the_process_is_the_child_or_runs_for_it(process_id: u32, child_id: u32) -> bool {
     process_id == child_id
 }

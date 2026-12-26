@@ -87,8 +87,8 @@ pub fn resolve_a_monotonic_device_stamp(
     }
 }
 
-/// Keeps the stamps one camera's frames are published with rising, since a camera can stamp a frame
-/// no later than the one before it.
+/// Keeps the stamps one camera's frames are published with rising, since Media Foundation can stamp
+/// a frame no later than the one before it.
 #[derive(Debug, Default)]
 pub struct RisingFrameTimestamps {
     previous_timestamp_ns: Option<i64>,
