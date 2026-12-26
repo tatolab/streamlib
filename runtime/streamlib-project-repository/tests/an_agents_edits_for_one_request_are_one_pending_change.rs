@@ -410,7 +410,7 @@ fn one_value_is_put_back_and_the_rest_of_the_change_stays() {
     assert!(matches!(
         project
             .repository
-            .values_put_back_to_before_the_change("r1", &[brightness.clone()]),
+            .values_put_back_to_before_the_change("r1", std::slice::from_ref(&brightness)),
         Err(ProjectRepositoryRefusal::EachValueAlreadyPutBack(_))
     ));
     let never_set = ValueOfAChange {
