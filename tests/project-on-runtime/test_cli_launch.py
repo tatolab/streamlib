@@ -41,6 +41,13 @@ from conftest import (
     a_tcp_port_free_on_loopback,
 )
 from local_api_client import each_comp_lifted_into_one_level
+from platform_the_suite_runs_on import (
+    RUNS_ON_WINDOWS,
+    assert_only_its_owner_can_open,
+    iceoryx2_file_name_prefix_of_this_user,
+    windows_process_serving_the_named_pipe,
+    windows_tcp_listeners_of,
+)
 from runtime_process_under_test import ENGINE_STARTED_LOG_LINE
 from project_runs_on_tatolabd import (
     GRAPH_DOCUMENTS_DIRECTORY_NAME,
@@ -76,14 +83,14 @@ def main(comp_builder: CompBuilder) -> None:
 FIRST_BAG_WRITTEN_TIMEOUT_SECONDS = 30.0
 
 
-def assert_only_its_owner_can_open(local_api_socket_path: Path) -> None:
+def assert_the_local_api_is_its_owners_alone(local_api_socket_path: Path) -> None:
+    if RUNS_ON_WINDOWS:
+        # A named pipe carries its access list where no path reads it.
+        assert local_api_socket_path.exists(), local_api_socket_path
+        return
     status = os.stat(local_api_socket_path)
     assert stat.S_ISSOCK(status.st_mode), f"{local_api_socket_path} is not a socket"
-    assert stat.S_IMODE(status.st_mode) == LOCAL_API_SOCKET_FILE_MODE, (
-        f"the local API socket must be {LOCAL_API_SOCKET_FILE_MODE:o}; "
-        f"got {stat.S_IMODE(status.st_mode):o}"
-    )
-    assert status.st_uid == os.getuid()
+    assert_only_its_owner_can_open(local_api_socket_path, LOCAL_API_SOCKET_FILE_MODE)
 
 
 @pytest.mark.parametrize("verb", ["open", "dev"])
@@ -135,7 +142,7 @@ def test_a_loaded_project_runs_on_past_the_verb_that_loaded_it_until_tatolab_clo
     assert [node["type"] for node in running_graph["nodes"]].count(TEST_PATTERN_SOURCE_NODE_TYPE) == 1, (
         running_graph["nodes"]
     )
-    assert_only_its_owner_can_open(tatolabd.local_api_socket_path)
+    assert_the_local_api_is_its_owners_alone(tatolabd.local_api_socket_path)
 
     if verb == "dev":
         project_run.interrupt()
@@ -230,8 +237,13 @@ def socket_names_lsof_reports_held_by(pid: int, *socket_selection: str) -> "set[
 
 def listening_tcp_sockets_held_by(pid: int) -> "set[str]":
     """The local address of every TCP socket in LISTEN, IPv4 and IPv6, `pid`
-    holds — off Linux's `/proc`, off `lsof` on macOS — as `host:port`, or
-    `[host]:port` for IPv6."""
+    holds — off Linux's `/proc`, off `lsof` on macOS, off its TCP table on
+    Windows — as `host:port`, or `[host]:port` for IPv6."""
+    if RUNS_ON_WINDOWS:
+        return {
+            f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+            for host, port in windows_tcp_listeners_of(pid)
+        }
     if sys.platform == "linux":
         listening_tcp_addresses_by_inode = (
             listening_tcp_addresses_by_inode_in_the_network_namespace_of(pid)
@@ -285,7 +297,11 @@ def unix_socket_listener_inode_at(pid: int, unix_socket_path: str) -> "str | Non
 
 
 def assert_the_scan_sees_the_unix_socket_listener_held_by(pid: int, unix_socket_path: str) -> None:
-    """Require the scan of `pid`'s descriptors to find the Unix socket it listens on at `unix_socket_path`."""
+    """Require the scan of `pid`'s descriptors to find the Unix socket it listens on at
+    `unix_socket_path`, or on Windows that `pid` is what serves the named pipe there."""
+    if RUNS_ON_WINDOWS:
+        assert windows_process_serving_the_named_pipe(Path(unix_socket_path)) == pid
+        return
     if sys.platform == "linux":
         listener_inode = unix_socket_listener_inode_at(pid, unix_socket_path)
         assert listener_inode is not None, (
@@ -425,7 +441,9 @@ def test_the_runtime_and_its_node_interpreter_share_the_runtime_directorys_iceor
         iceoryx2_node_details_in(runtime_directory / "iox2") - iceoryx2_node_details_before
     )
 
-    assert {details.name for details in new_node_details} == {f"sl{os.getuid()}_node.details"}
+    assert {details.name for details in new_node_details} == {
+        f"{iceoryx2_file_name_prefix_of_this_user()}node.details"
+    }
     assert len(new_node_details) == 2, (
         f"each node interpreter must open its node in the runtime directory's domain, "
         f"beside tatolabd's; found {sorted(map(str, new_node_details))}"

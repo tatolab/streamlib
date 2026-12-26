@@ -22,7 +22,10 @@ from pathlib import Path
 import pytest
 
 from conftest import TatolabdUnderTest
-from platform_the_suite_runs_on import VENV_INTERPRETER_RELATIVE_TO_THE_VENV
+from platform_the_suite_runs_on import (
+    VENV_INTERPRETER_RELATIVE_TO_THE_VENV,
+    is_a_link_to_a_directory,
+)
 
 pytestmark = pytest.mark.requires_gpu
 
@@ -55,6 +58,7 @@ def files_written_into(app_directory: Path) -> "dict[str, str]":
             name
             for name in subdirectory_names
             if name not in (".venv", "__pycache__", ".tatolab")
+            and not is_a_link_to_a_directory(Path(directory) / name)
         ]
         for file_name in file_names:
             path = Path(directory) / file_name

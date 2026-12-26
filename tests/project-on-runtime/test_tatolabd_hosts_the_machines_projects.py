@@ -43,6 +43,7 @@ from local_api_client import (
     call_operation_tool_call,
 )
 from platform_the_suite_runs_on import (
+    RUNS_ON_WINDOWS,
     EXIT_STATUS_OF_A_PROCESS_KILLED_AT_ONCE,
     kill_process_at_once,
     options_that_start_a_process_in_a_group_of_its_own,
@@ -93,7 +94,10 @@ def crash_tatolabd(tatolabd: TatolabdUnderTest) -> None:
     """SIGKILL `tatolabd` alone, as a crash ends it: no teardown, its socket file left behind."""
     tatolabd.kill_at_once()
     assert tatolabd.await_exit(timeout=TATOLABD_EXIT_TIMEOUT_SECONDS) == EXIT_STATUS_OF_A_PROCESS_KILLED_AT_ONCE
-    assert tatolabd.local_api_socket_path.exists(), "a crash leaves the socket file behind"
+    # A named pipe ends with the process that served it.
+    assert tatolabd.local_api_socket_path.exists() is not RUNS_ON_WINDOWS, (
+        "a crash leaves the socket file behind"
+    )
 
 
 def first_rendering_of_the_project_once_tatolabd_serves(

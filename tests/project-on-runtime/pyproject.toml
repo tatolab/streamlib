@@ -105,6 +105,9 @@ markers = [
     # A test red on Windows until the named Linear issue lands. It runs there, and a strict
     # xfail turns it red once it passes, until the mark comes off.
     "awaiting_windows(issue): red on Windows until the named Linear issue lands",
+    # A test that opens the machine's own microphone or speaker, which a run on a machine someone
+    # is using leaves out with `-m "not opens_a_default_audio_device"`.
+    "opens_a_default_audio_device(reason): records from the default microphone or plays through the default speaker",
     # A test that makes sound through a Mac's real speakers. The standing sweep
     # there stays silent, so it is skipped on macOS unless someone is listening.
     "audible_on_macos(reason): plays through a Mac's speakers; skipped on macOS unless STREAMLIB_RUN_ATTENDED_AUDIBLE_TESTS=1",

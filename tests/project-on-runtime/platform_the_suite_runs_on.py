@@ -12,6 +12,8 @@ import json
 import os
 import shutil
 import signal
+import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -36,8 +38,22 @@ VENV_INTERPRETER_RELATIVE_TO_THE_VENV = (
 #: 104 bytes on macOS, and pytest's own `tmp_path` overruns it.
 SHORT_TEMPORARY_DIRECTORY = Path(tempfile.gettempdir()) if RUNS_ON_WINDOWS else Path("/tmp")
 
+#: What a test's machine root is named before its random part. On Windows the iceoryx2 domain root
+#: under it holds 62 bytes, and a user's own temporary directory leaves few of them.
+MACHINE_ROOT_NAME_PREFIX = "t" if RUNS_ON_WINDOWS else "tl-"
+
 #: How `subprocess` reports a process ended by `kill_process_at_once`.
 EXIT_STATUS_OF_A_PROCESS_KILLED_AT_ONCE = signal.SIGTERM.value if RUNS_ON_WINDOWS else -9
+
+#: How Rust words a process that ended with an exit code, ahead of the code.
+PROCESS_ENDED_WITH_AN_EXIT_CODE = "exit code" if RUNS_ON_WINDOWS else "exit status"
+
+#: How Rust words a process ended by `kill_process_at_once`.
+HOW_A_PROCESS_KILLED_AT_ONCE_ENDED = (
+    f"{PROCESS_ENDED_WITH_AN_EXIT_CODE}: {EXIT_STATUS_OF_A_PROCESS_KILLED_AT_ONCE}"
+    if RUNS_ON_WINDOWS
+    else "signal: 9"
+)
 
 LOCAL_API_SOCKET_FILE_NAME = "local-api.sock"
 
@@ -46,6 +62,13 @@ LOCAL_API_NAMED_PIPE_BEFORE_ITS_FINGERPRINT = "\\\\.\\pipe\\tatolab-local-api-"
 
 FNV_1A_64_OFFSET_BASIS = 0xCBF29CE484222325
 FNV_1A_64_PRIME = 0x100000001B3
+
+#: What Windows answers when asked to open a process that no longer exists.
+ERROR_INVALID_PARAMETER = 87
+
+#: The security identifiers of the system and of administrators, whom the runtime's access lists
+#: name beside its own user.
+ACCOUNTS_EVERY_WINDOWS_FILE_IS_OPEN_TO = ("S-1-5-18", "S-1-5-32-544")
 
 WINDOWS_PROCESS_LISTING_TIMEOUT_SECONDS = 30.0
 SECONDS_A_TREE_OF_PROCESSES_IS_GIVEN_TO_DIE = 30.0
@@ -76,8 +99,13 @@ def terminate_process(process: "subprocess.Popen[str]") -> None:
 
 def kill_process_at_once(process_id: int) -> None:
     """End one process, as a crash ends it: no teardown, and none of its children touched.
-    Raises `OSError` when there is no such process."""
-    os.kill(process_id, signal.SIGTERM if RUNS_ON_WINDOWS else signal.SIGKILL)
+    Raises `ProcessLookupError` when there is no such process."""
+    try:
+        os.kill(process_id, signal.SIGTERM if RUNS_ON_WINDOWS else signal.SIGKILL)
+    except OSError as failure:
+        if getattr(failure, "winerror", None) == ERROR_INVALID_PARAMETER:
+            raise ProcessLookupError(process_id) from failure
+        raise
 
 
 def kill_a_process_and_every_descendant(process_id: int) -> None:
@@ -132,6 +160,110 @@ def command_line_of(process_id: int) -> str:
     return _ps_column_of(process_id, "command=")
 
 
+def is_a_link_to_a_directory(path: Path) -> bool:
+    """Whether `path` stands for another directory: a symlink, or on Windows a junction."""
+    return path.is_symlink() or path.is_junction()
+
+
+def assert_only_its_owner_can_open(path: Path, file_mode: int) -> None:
+    """Require the file or folder at `path` to be its owner's alone: at `file_mode`, and on Windows
+    by an access list naming no one past this user, the system and administrators."""
+    if RUNS_ON_WINDOWS:
+        access = _what_powershell_answers(
+            f"$access = Get-Acl -LiteralPath '{path}'; "
+            "$as_identifier = [Security.Principal.SecurityIdentifier]; "
+            "@{ owner = $access.GetOwner($as_identifier).Value; allowed = "
+            "@($access.GetAccessRules($true, $true, $as_identifier).IdentityReference.Value) }"
+        )
+        this_user = account_this_process_runs_as()
+        assert access["owner"] == this_user, f"{path} is {access}"
+        assert this_user in access["allowed"], f"{path} is {access}"
+        assert set(access["allowed"]) <= {this_user, *ACCOUNTS_EVERY_WINDOWS_FILE_IS_OPEN_TO}, (
+            f"{path} is {access}"
+        )
+        return
+    status = os.lstat(path)
+    assert stat.S_IMODE(status.st_mode) == file_mode, f"{path} is {stat.S_IMODE(status.st_mode):o}"
+    assert status.st_uid == os.getuid()
+
+
+def account_this_process_runs_as() -> str:
+    """This user as the runtime names one: `uid <uid>`, and on Windows the security identifier."""
+    if RUNS_ON_WINDOWS:
+        return str(
+            _what_powershell_answers(
+                "[Security.Principal.WindowsIdentity]::GetCurrent().User.Value"
+            )
+        )
+    return f"uid {os.getuid()}"
+
+
+def iceoryx2_file_name_prefix_of_this_user() -> str:
+    """What the name of each iceoryx2 file the runtime makes for this user starts with."""
+    if RUNS_ON_WINDOWS:
+        return f"sl{_fnv_1a_64(account_this_process_runs_as().encode()) & 0xFF_FFFF:06x}_"
+    return f"sl{os.getuid()}_"
+
+
+def windows_module_files_loaded_into(process_id: int) -> "list[str]":
+    """The path of the program and of every DLL loaded into `process_id`."""
+    return _what_powershell_answers(f"@((Get-Process -Id {process_id}).Modules.FileName)")
+
+
+def windows_tcp_listeners_of(process_id: int) -> "list[tuple[str, int]]":
+    """The local address and port of every TCP socket in LISTEN `process_id` holds."""
+    listeners = _what_powershell_answers(
+        f"@(Get-NetTCPConnection -State Listen | Where-Object OwningProcess -eq {process_id} | "
+        "Select-Object LocalAddress, LocalPort)"
+    )
+    return [(listener["LocalAddress"], listener["LocalPort"]) for listener in listeners]
+
+
+def windows_process_serving_the_named_pipe(named_pipe: Path) -> int:
+    """The pid of the process that serves `named_pipe`."""
+    import ctypes
+    import msvcrt
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetNamedPipeServerProcessId.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    server_process_id = ctypes.c_uint32()
+    with open(named_pipe, "r+b", buffering=0) as connected:
+        answered = kernel32.GetNamedPipeServerProcessId(
+            msvcrt.get_osfhandle(connected.fileno()), ctypes.byref(server_process_id)
+        )
+        if not answered:
+            raise ctypes.WinError(ctypes.get_last_error())
+    return server_process_id.value
+
+
+@contextlib.contextmanager
+def another_process_listening_at(local_api_socket_path: Path) -> "Iterator[None]":
+    """Serve `local_api_socket_path` from this process, as one that is no runtime would."""
+    if not RUNS_ON_WINDOWS:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+            listener.bind(str(local_api_socket_path))
+            listener.listen(1)
+            yield
+        return
+    import _winapi
+
+    bytes_buffered_each_way = 4096
+    pipe_handle = _winapi.CreateNamedPipe(
+        str(local_api_socket_path),
+        _winapi.PIPE_ACCESS_DUPLEX,
+        _winapi.PIPE_WAIT,
+        _winapi.PIPE_UNLIMITED_INSTANCES,
+        bytes_buffered_each_way,
+        bytes_buffered_each_way,
+        0,
+        _winapi.NULL,
+    )
+    try:
+        yield
+    finally:
+        _winapi.CloseHandle(pipe_handle)
+
+
 def link_directory(link: Path, linked_directory: Path) -> None:
     """Make `link` stand for `linked_directory`: a symlink, or on Windows a junction, which needs
     no privilege."""
@@ -160,9 +292,7 @@ def local_api_socket_path_in(runtime_directory: Path) -> Path:
     Windows a named pipe named for the FNV-1a 64-bit hash of that directory's path."""
     if not RUNS_ON_WINDOWS:
         return runtime_directory / LOCAL_API_SOCKET_FILE_NAME
-    fingerprint = FNV_1A_64_OFFSET_BASIS
-    for byte in str(runtime_directory).encode():
-        fingerprint = (fingerprint ^ byte) * FNV_1A_64_PRIME % 2**64
+    fingerprint = _fnv_1a_64(str(runtime_directory).encode())
     return Path(f"{LOCAL_API_NAMED_PIPE_BEFORE_ITS_FINGERPRINT}{fingerprint:016x}")
 
 
@@ -172,6 +302,13 @@ def http_transport_over_the_local_api(local_api_socket_path: Path) -> httpx2.Asy
         return _HttpTransportOverANamedPipe(str(local_api_socket_path))
     # `verify=False` spares every request a TLS context, which plain HTTP never uses.
     return httpx2.AsyncHTTPTransport(uds=str(local_api_socket_path), verify=False)
+
+
+def _fnv_1a_64(hashed: bytes) -> int:
+    fingerprint = FNV_1A_64_OFFSET_BASIS
+    for byte in hashed:
+        fingerprint = (fingerprint ^ byte) * FNV_1A_64_PRIME % 2**64
+    return fingerprint
 
 
 def _descendant_process_ids(ancestor_process_id: int) -> "list[int]":
@@ -213,15 +350,28 @@ def _windows_process_is_running(process_id: int) -> bool:
 
 
 def _windows_process_facts(process_id: int) -> "dict[str, Any]":
-    listed = subprocess.run(
+    return (
+        _what_powershell_answers(
+            f"Get-CimInstance Win32_Process -Filter 'ProcessId = {process_id}' | "
+            "Select-Object ParentProcessId, CommandLine"
+        )
+        or {}
+    )
+
+
+def _what_powershell_answers(expression: str) -> Any:
+    """What a PowerShell `expression` comes to, or `None` when it answers nothing. A list stays one
+    whatever its length when the expression is `@(…)`."""
+    answered = subprocess.run(
         [
             "powershell",
             "-NoProfile",
             "-NonInteractive",
             "-Command",
             "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
-            f"Get-CimInstance Win32_Process -Filter 'ProcessId = {process_id}' | "
-            "Select-Object ParentProcessId, CommandLine | ConvertTo-Json",
+            f"$answer = & {{ {expression} }}; "
+            + ("$answer = @($answer); " if expression.startswith("@(") else "")
+            + "ConvertTo-Json -Compress -Depth 4 -InputObject $answer",
         ],
         capture_output=True,
         encoding="utf-8",
@@ -229,7 +379,7 @@ def _windows_process_facts(process_id: int) -> "dict[str, Any]":
         check=False,
         timeout=WINDOWS_PROCESS_LISTING_TIMEOUT_SECONDS,
     )
-    return json.loads(listed.stdout) if listed.stdout.strip() else {}
+    return json.loads(answered.stdout) if answered.stdout.strip() else None
 
 
 class _ConnectionOverANamedPipe(httpcore2.AsyncNetworkStream):

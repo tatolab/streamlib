@@ -69,7 +69,7 @@ def test_waits_read_every_marker_and_line_from_the_start_of_standard_error(tmp_p
     )
     process_under_test = RuntimeProcessUnderTest(
         subprocess.Popen(
-            [sys.executable, str(writer_script)],
+            [sys.executable, "-X", "utf8", str(writer_script)],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             encoding="utf-8",

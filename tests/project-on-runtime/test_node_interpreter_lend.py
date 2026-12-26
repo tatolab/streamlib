@@ -33,7 +33,12 @@ from conftest import (
 from helper_process_observation import assert_runs_in_a_process_of_its_own_beneath
 from node_module_whose_describe_holds_the_load import NodeModuleWhoseDescribeHoldsTheLoad
 from node_interpreter_lend_projects import interpreter_reporting_source_into_counting_sink
-from platform_the_suite_runs_on import VENV_INTERPRETER_RELATIVE_TO_THE_VENV, link_directory
+from platform_the_suite_runs_on import (
+    RUNS_ON_WINDOWS,
+    VENV_INTERPRETER_RELATIVE_TO_THE_VENV,
+    link_directory,
+    windows_module_files_loaded_into,
+)
 from runtime_unit_under_test import SUITE_VENV_INTERPRETER, SUITE_VENV_PREFIX, RuntimeUnitUnderTest
 from project_runs_on_tatolabd import (
     TatolabRunOfAProject,
@@ -44,8 +49,10 @@ from project_runs_on_tatolabd import (
 
 RunProjectOnTatolabdWithNoVulkanDriver = Callable[..., ProjectRunWithNoVulkanDriverOutcome]
 
-#: A mapped image that is CPython or a CPython extension module, on Linux or macOS.
-PYTHON_LIBRARY_IMAGE = re.compile(r"libpython|Python\.framework|\.abi3\.so$|\.cpython-[^/]*\.so$")
+#: A mapped image that is CPython or a CPython extension module.
+PYTHON_LIBRARY_IMAGE = re.compile(
+    r"libpython|Python\.framework|\.abi3\.so$|\.cpython-[^/]*\.so$|(?i:python3\d*t?(?:_d)?\.dll$|\.pyd$)"
+)
 
 
 def write_project_module(project_directory: Path, module_name: str, source: str) -> None:
@@ -78,7 +85,9 @@ def loaded_with(run_outcome: ProjectRunWithNoVulkanDriverOutcome) -> int:
 
 def images_mapped_into(process_id: int) -> "list[str]":
     """The path of every file image mapped into `process_id`: `/proc/<pid>/maps` on
-    Linux, `lsof` on macOS."""
+    Linux, `lsof` on macOS, its loaded modules on Windows."""
+    if RUNS_ON_WINDOWS:
+        return windows_module_files_loaded_into(process_id)
     if sys.platform == "linux":
         return [
             columns[5]
@@ -156,6 +165,7 @@ def test_a_class_is_refused_by_name_showing_the_node_written_as_one_function(
     )
 
 
+@pytest.mark.awaiting_windows(issue="TAT-1248")
 def test_an_interpreter_that_cannot_load_the_lent_runtime_is_refused_naming_what_it_is(
     run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver, tmp_path: Path
 ):

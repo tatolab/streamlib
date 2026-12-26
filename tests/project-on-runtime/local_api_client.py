@@ -19,7 +19,8 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Coroutine, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -75,6 +76,12 @@ def call_operation_tool_call(
     return CALL_OPERATION_TOOL_NAME, {"operation": operation_name, "params": params or {}}
 
 
+def run_to_completion(work: "Coroutine[Any, Any, Any]") -> Any:
+    """What `work` answers, run on a thread of its own, so a test's own event loop may call this."""
+    with ThreadPoolExecutor(max_workers=1) as thread_of_its_own:
+        return thread_of_its_own.submit(asyncio.run, work).result()
+
+
 class LocalApiRefusedTheRequest(Exception):
     """A local API route answered with a status other than 200."""
 
@@ -120,7 +127,7 @@ class LocalApiClient:
                 return await http_client.request(method, route, json=json_body)
 
         try:
-            return asyncio.run(requested())
+            return run_to_completion(requested())
         except httpx2.TransportError as failure:
             raise ConnectionError(
                 f"{method} {route} at {self.local_api_socket_path} failed: {failure!r}"
@@ -220,7 +227,7 @@ class LocalApiClient:
             ) as client:
                 return await operation(client)
 
-        return asyncio.run(connected_operation())
+        return run_to_completion(connected_operation())
 
     def call_tool(
         self,

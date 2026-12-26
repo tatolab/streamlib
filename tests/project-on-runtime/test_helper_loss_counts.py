@@ -14,7 +14,7 @@ import pytest
 
 from conftest import TatolabdUnderTest
 from local_api_client import LocalApiClient
-from platform_the_suite_runs_on import kill_process_at_once
+from platform_the_suite_runs_on import HOW_A_PROCESS_KILLED_AT_ONCE_ENDED, kill_process_at_once
 from runtime_process_under_test import ENGINE_STARTED_LOG_LINE
 from project_runs_on_tatolabd import TatolabRunOfAProject
 
@@ -357,7 +357,7 @@ def test_a_killed_helper_is_restarted_and_its_counts_keep_counting_from_where_it
     assert slow_sink["components"]["state"] == "Running", slow_sink
     restarts = slow_sink["components"]["helper_process_restarts"]
     assert restarts["restart_count"] == 1, restarts
-    assert "signal: 9" in restarts["last_exit_reason"], restarts
+    assert HOW_A_PROCESS_KILLED_AT_ONCE_ENDED in restarts["last_exit_reason"], restarts
     counted_once_running_again = loss_counting_stream.metrics_of("slow-sink")[
         "dropped_bags_by_link"
     ][link_id]

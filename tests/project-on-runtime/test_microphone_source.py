@@ -60,6 +60,7 @@ def test_node_name_defaults_to_the_type_name(
 
 
 @pytest.mark.requires_gpu
+@pytest.mark.opens_a_default_audio_device(reason="the default microphone")
 def test_the_microphone_publishes_blocks_a_python_node_reads_as_numpy(
     start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
@@ -135,6 +136,7 @@ def test_the_microphone_publishes_blocks_a_python_node_reads_as_numpy(
 
 
 @pytest.mark.requires_gpu
+@pytest.mark.opens_a_default_audio_device(reason="the default microphone")
 def test_a_slow_motion_project_stamps_each_block_on_its_project_clock(
     start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):

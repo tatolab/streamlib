@@ -76,7 +76,7 @@ def a_project_with_no_venv(project_directory: Path) -> Path:
         "package = false\n"
         "\n"
         "[tool.uv.sources]\n"
-        f'tatolab-sdk = {{ path = "{REPOSITORY_ROOT / "sdk" / "tatolab-sdk"}" }}\n',
+        f'tatolab-sdk = {{ path = "{(REPOSITORY_ROOT / "sdk" / "tatolab-sdk").as_posix()}" }}\n',
         encoding="utf-8",
     )
     (project_directory / ".python-version").write_text(

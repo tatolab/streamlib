@@ -21,7 +21,6 @@ import pytest
 from runtime_load_projects import named_pattern_into_a_named_sink
 from runtime_unit_under_test import (
     PROJECT_ON_RUNTIME_SUITE_DIRECTORY,
-    SUITE_VENV_INTERPRETER,
     SUITE_VENV_PREFIX,
 )
 from project_runs_on_tatolabd import (
@@ -59,7 +58,7 @@ def test_a_suite_comp_function_runs_as_a_one_comp_project_holding_its_graph_docu
 
     assert tatolab_run == TatolabRunOfAProject(working_directory=project_directory)
     assert (project_directory / ".venv").resolve() == SUITE_VENV_PREFIX.resolve()
-    assert (project_directory / "runtime_load_projects.py").resolve() == (
+    assert (project_directory / "runtime_load_projects.py").samefile(
         PROJECT_ON_RUNTIME_SUITE_DIRECTORY / "runtime_load_projects.py"
     )
     assert not (project_directory / "comps.py").exists()
@@ -211,8 +210,9 @@ def test_a_hand_written_graph_projects_interpreter_execs_the_node_interpreter(
         check=True,
     )
 
-    assert ran.stdout.strip() == str(SUITE_VENV_INTERPRETER)
-    assert (project.project_directory / "runtime_load_projects.py").resolve() == (
+    ran_in_venv = Path(ran.stdout.strip()).parent.parent
+    assert ran_in_venv.samefile(SUITE_VENV_PREFIX)
+    assert (project.project_directory / "runtime_load_projects.py").samefile(
         PROJECT_ON_RUNTIME_SUITE_DIRECTORY / "runtime_load_projects.py"
     )
 

@@ -25,11 +25,12 @@ fn link_a_wheel(wheel: &Path, link: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(wheel, link)
 }
 
-/// Copy the wheel at `wheel` to `link`: a link to a file takes a privilege an ordinary Windows
-/// account lacks.
+/// Hard link the wheel at `wheel` to `link`, as a symlink takes a privilege an ordinary Windows
+/// account lacks, or copy it where the two are on different drives. uv takes one package named at
+/// two paths, as a project and its import name it, only when both are the same file.
 #[cfg(windows)]
 fn link_a_wheel(wheel: &Path, link: &Path) -> std::io::Result<()> {
-    std::fs::copy(wheel, link).map(|_byte_count| ())
+    std::fs::hard_link(wheel, link).or_else(|_| std::fs::copy(wheel, link).map(|_byte_count| ()))
 }
 
 /// Whether `link` already stands for the wheel at `wheel`.
@@ -38,8 +39,8 @@ fn a_link_stands_for_the_wheel(link: &Path, wheel: &Path) -> bool {
     std::fs::read_link(link).is_ok_and(|target| target == *wheel)
 }
 
-/// Whether `link` already stands for the wheel at `wheel`: a copy keeps the length and the time of
-/// what it copies.
+/// Whether `link` already stands for the wheel at `wheel`: a hard link and a copy both keep the
+/// length and the time of the wheel.
 #[cfg(windows)]
 fn a_link_stands_for_the_wheel(link: &Path, wheel: &Path) -> bool {
     let length_and_time_of = |file: &Path| {

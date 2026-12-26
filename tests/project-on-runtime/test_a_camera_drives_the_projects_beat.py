@@ -26,6 +26,9 @@ from pathlib import Path
 
 import pytest
 
+if sys.platform == "win32":
+    pytest.skip("its projects hold a virtual camera, which has no Windows build", allow_module_level=True)
+
 from camera_under_test import reason_this_rig_has_no_camera, the_camera_under_test
 from conftest import TatolabdUnderTest
 from device_nodes_on_a_mac_projects import TATO_STUDIO_CAMERA_DEVICE_UID

@@ -19,8 +19,6 @@ runs without one.
 from __future__ import annotations
 
 import json
-import os
-import stat
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -36,6 +34,7 @@ from conftest import (
 )
 from local_api_client import LocalApiClient
 from platform_the_suite_runs_on import (
+    assert_only_its_owner_can_open,
     EXIT_STATUS_OF_A_PROCESS_KILLED_AT_ONCE,
     VENV_INTERPRETER_RELATIVE_TO_THE_VENV,
     kill_process_at_once,
@@ -115,7 +114,7 @@ def project_ids_in_the_machine_graph(local_api: LocalApiClient) -> "list[str]":
 def read_project_record(tatolabd: TatolabdUnderTest, project_id: str) -> "dict[str, Any]":
     """The project record the runtime wrote, after checking it is its owner's alone."""
     record_path = project_record_path(tatolabd.machine_directories, project_id)
-    assert stat.S_IMODE(os.stat(record_path).st_mode) == PROJECT_RECORD_FILE_MODE, record_path
+    assert_only_its_owner_can_open(record_path, PROJECT_RECORD_FILE_MODE)
     return json.loads(record_path.read_text(encoding="utf-8"))
 
 
