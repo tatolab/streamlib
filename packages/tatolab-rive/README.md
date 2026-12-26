@@ -17,8 +17,10 @@ needs Xcode's Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`),
 as rive-runtime's build compiles its Metal shaders on a Mac. On Windows it also
 needs Git for Windows, whose `bash` runs that script, `llvm-ar`, `llvm-nm` and
 `llvm-objcopy` beside LLVM's `clang`, and Visual Studio's C++ tools with a
-Windows SDK, whose `fxc` compiles rive-runtime's Direct3D shaders. Set
-`TATOLAB_RIVE_RUNTIME_DIRECTORY` to build against a checkout of your own.
+Windows SDK, whose `fxc` compiles rive-runtime's Direct3D shaders; in a deeply
+nested checkout, set `CARGO_TARGET_DIR` to a short directory, as Windows' path
+limit stops the build. Set `TATOLAB_RIVE_RUNTIME_DIRECTORY` to build against a
+checkout of your own.
 
 ## Run it
 

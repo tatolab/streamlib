@@ -41,6 +41,12 @@ const RIVE_BUILD_ARGUMENTS: [&str; 7] = [
 /// which every Windows object is and clang refuses to be told.
 const RIVE_POSITION_INDEPENDENT_BUILD_ARGUMENT: &str = "--with-pic";
 
+/// The longest `OUT_DIR` whose build stays inside the 259 characters Windows
+/// lets a path have: the longest file rive-runtime's build writes, the unoptimized
+/// SPIR-V of one of its shaders, is 146 characters further down, and neither
+/// the shader compiler nor git's own repositories take a longer path.
+const LONGEST_WINDOWS_OUT_DIR: usize = 259 - 146;
+
 const RIVE_RENDERER_LIBRARY_NAME: &str = "rive_pls_renderer";
 const BRIDGE_LIBRARY_NAME: &str = "tatolab_rive_external_renderer_bridge";
 const RIVE_RENDERER_VMA_SYMBOL_PREFIX: &str = "tatolab_rive_";
@@ -69,6 +75,15 @@ fn main() {
         println!("cargo:rerun-if-changed={bridge_source}");
     }
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
+    if let TargetPlatform::Windows = target_platform {
+        let out_dir_length = out_dir.as_os_str().len();
+        assert!(
+            out_dir_length <= LONGEST_WINDOWS_OUT_DIR,
+            "{} is {out_dir_length} characters long, and rive-runtime builds on Windows under at \
+             most {LONGEST_WINDOWS_OUT_DIR}: set CARGO_TARGET_DIR to a shorter directory",
+            out_dir.display()
+        );
+    }
     let rive_runtime_directory = match std::env::var_os(RIVE_RUNTIME_DIRECTORY_ENVIRONMENT_VARIABLE)
     {
         Some(named_checkout) => {
