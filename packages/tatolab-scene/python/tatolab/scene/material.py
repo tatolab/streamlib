@@ -28,21 +28,25 @@ from tatolab.sdk import (
     OutputPin,
     PinGroup,
     PropertyDescription,
+    RuntimeContextFullAccess,
     RuntimeContextLimitedAccess,
     StreamDelivery,
     Texture,
     TexturePixelFormats,
     Vector3,
     WiredProperty,
+    computed,
     log,
     node,
 )
 
 from . import _native
 from .light import linear_light_of
+from .material_lit_ball import LitBall
 from .materialx_inputs import DocumentInput, DocumentsInputs, numbers_for, what_the_input_takes
 from .model import ScenePrims
 from .scene_render_card_images import CARD_VIDEO_FORMAT
+from .scene_render_targets import RENDER_TEXTURE_FORMAT
 from .scene_state import GivenMaterialValue, MaterialState, PictureOfAMaterial, SceneState
 
 #: The one row of a Material's contents: the material, with every input it has.
@@ -239,7 +243,9 @@ class _Pictures:
         "The node's contents hold every input of the material, each edited through the runtime's "
         "`edit_node_contents`, which keeps the value in `values`. Wire a number, a color, a vector "
         "or a live picture into an element of `inputs` that names one of them, and it drives that "
-        "input live without saving it."
+        "input live without saving it.\n\n"
+        "Turn on `preview` and `lit_ball` is a small picture of the material on a lit ball, drawn "
+        "again as the material changes."
     ),
 )
 @node(execution="continuous")
@@ -277,13 +283,32 @@ def Material(
         ]
     ] = Input(""),
     inputs: PinGroup[MaterialInput],
+    preview: Input[
+        Annotated[
+            bool,
+            Description(
+                "Whether `lit_ball` is drawn, as a client showing it turns on; off, it costs nothing"
+            ),
+        ]
+    ] = Input(False),
     material: OutputPin[
         Annotated[MaterialState, Description("The material, for any Model or Instances node to be drawn with")]
     ],
+    lit_ball: OutputPin[
+        Annotated[
+            Texture,
+            TexturePixelFormats(RENDER_TEXTURE_FORMAT),
+            Description("A small picture of the material on a lit ball, while `preview` is on"),
+        ]
+    ],
+    ctx: RuntimeContextFullAccess,
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Sends on as `material`, at every look, the material `document` or `taken_from` names with the
     values edited and wired over its own, and reports its inputs as the node's contents. While
-    neither names one it sends nothing, and says why."""
+    neither names one it sends nothing, and says why. While `preview` is on, it draws the material
+    on a small lit ball too."""
+    # Built off the frame thread, and only once a client asks for it.
+    ball = computed(lambda: LitBall(ctx, lit_ball) if preview.get() else None)
     newest: "SceneState | None" = None
     scene_prims = ScenePrims()
     documents = DocumentsInputs(log.warning)
@@ -431,7 +456,11 @@ def Material(
                 for name, numbers in sorted(given.items())
                 if not held or (name in held and held[name].count)
             )
-            material.write(MaterialState(ctx.node_name, opened.document, opened.material, each_given, frames))
+            state = MaterialState(ctx.node_name, opened.document, opened.material, each_given, frames)
+            material.write(state)
+            shown_on = ball.get()
+            if shown_on is not None:
+                shown_on.show(ctx, state)
             contents = [row_of(held, given, wired)]
         if contents != reported:
             ctx.report_contents(contents)

@@ -14,10 +14,12 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from scene_render_stand_ins import a_scene_render
-from tatolab.scene import scene_render
+from scene_render_stand_ins import ContextStandIn, a_scene_render
+from scene_render_stand_ins import RecordingOutputPin as RecordingTexturePin
+from tatolab.scene import material_lit_ball, scene_render
 from tatolab.scene.instances import scene_with_the_copies
 from tatolab.scene.material import MATERIAL_ROW_PATH, Material
+from tatolab.scene.material_lit_ball import LIT_BALL_SIZE, LIT_BALL_TIMING, LitBall
 from tatolab.scene.model import scene_with_the_object_added
 from tatolab.scene.scene_render_opened_stage import OpenedStage
 from tatolab.scene.scene_state import AddedObject, MaterialState, PictureOfAMaterial, SceneState
@@ -28,7 +30,7 @@ from test_scene_materialx_inputs import FLOOR_USDA, PARQUET
 from test_scene_render_instances import copies_of
 
 DOCUMENT = Asset("0a6f8a51-3c8a-4c52-9f0c-6f4a3a1e2b7d")
-EMPTY: "dict[str, Any]" = {"document": None, "material_name": "", "taken_from": "", "values": "", "inputs": ()}
+EMPTY: "dict[str, Any]" = {"document": None, "material_name": "", "taken_from": "", "values": "", "inputs": (), "preview": False}
 RED = """
     def Scope "Looks"
     {
@@ -45,6 +47,12 @@ RED = """
         }
     }
 """
+
+
+@pytest.fixture(autouse=True)
+def computed_values_built_as_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What the runtime builds off the frame thread is built as it is read, where no runtime runs."""
+    monkeypatch.setattr("tatolab.scene.material.computed", lambda build: SimpleNamespace(get=build))
 
 
 class PicturePin:
@@ -74,7 +82,10 @@ class AMaterial:
         self.pins = {name: ValueInput(value) for name, value in {**EMPTY, **inputs}.items()}
         self.sent = RecordingOutputPin()
         self.ctx = NamedProjectContext({DOCUMENT.asset: self.document}, "Steel")
-        self.each_look = Material.__wrapped__(scene=ArrivingScenes(*scenes), material=self.sent, **self.pins)
+        self.lit_ball = RecordingOutputPin()
+        self.each_look = Material.__wrapped__(
+            scene=ArrivingScenes(*scenes), material=self.sent, lit_ball=self.lit_ball, ctx=self.ctx, **self.pins
+        )
 
     def look(self) -> MaterialState:
         """The material sent by a look once the document's inputs are read."""
@@ -249,3 +260,39 @@ def test_a_picture_wired_into_a_material_is_drawn_and_plays_without_laying_the_s
     states.waiting.append(playing())
     each_frame(ctx)
     assert live.closed, "the file's own image is read again once the wire is gone"
+
+
+def test_a_lit_ball_is_drawn_as_its_material_changes_and_not_at_every_frame(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    now = [100.0]
+    monkeypatch.setattr(material_lit_ball, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    document = tmp_path / "red.usda"
+    document.write_text('#usda 1.0\ndef Xform "World"\n{' + RED + "}\n")
+    ctx, picture = ContextStandIn(), RecordingTexturePin()
+    ball = LitBall(ctx, picture)
+    red = MaterialState("Red", str(document), "/World/Looks/Red")
+
+    for _ in range(30):  # Half a second of frames.
+        ball.show(ctx, red)
+        now[0] += 1 / 60
+    assert len(picture.writes) == 1, "the same material is not drawn again at each frame"
+    assert (picture.writes[0].width, picture.writes[0].height) == (LIT_BALL_SIZE, LIT_BALL_SIZE)
+    assert ctx.not_ready == [], "nothing about the ball's own scene is said on the Material"
+    assert {name for name, _ in ctx.timings} == {LIT_BALL_TIMING}
+
+    ball.show(ctx, replace(red, values=(("Surface", "inputs:roughness", (0.1,)),)))
+    assert len(picture.writes) == 2, "a value edited shows at once"
+
+
+def test_a_material_draws_a_ball_only_for_a_client_that_asks_for_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    shown: "list[MaterialState]" = []
+    monkeypatch.setattr(
+        "tatolab.scene.material.LitBall",
+        lambda ctx, picture: SimpleNamespace(show=lambda frame_ctx, state: shown.append(state)),
+    )
+    steel = AMaterial(tmp_path, document=DOCUMENT)
+    steel.look()
+    assert shown == []
+    steel.pins["preview"].value = True
+    assert steel.look() == shown[-1]
