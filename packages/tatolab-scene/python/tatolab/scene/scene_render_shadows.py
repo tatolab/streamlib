@@ -549,26 +549,32 @@ static const float WIDEST_DOME_SUN_REACH = 0.12;
 static const float GOLDEN_ANGLE = 2.39996323;
 static const uint JITTER_PHASE_SHIFT = {JITTER_PHASE_SHIFT}u;
 
-// How far the spiral is turned, in radians: 0 but while a dome sun's shadow is read. Its samples
+// How far the spiral is turned, as the cosine and sine of the angle: not at all but while a dome
+// sun's shadow is read. Its samples
 // lie so far apart that a thin caster, a chess piece's shaft, falls between them, and a fixed
 // spiral leaves whole patches of its shadow lit.
-static float spiral_turn = 0.0;
+static const float2 NOT_TURNED = float2(1.0, 0.0);
+static float2 spiral_turn = NOT_TURNED;
 
 // The turn of the pixel at `pixel`, one of eight: interleaved gradient noise picks the first, so
 // neighbors read between each other's samples, and each frame of the anti-aliasing's jitter takes
 // the next. Over its eight frames every pixel reads by the same eight turns, so once they are
 // averaged neighbors agree and the noise leaves no grain.
-float spiral_turn_at(float2 pixel) {{
+float2 spiral_turn_at(float2 pixel) {{
     float noise = frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
     uint phase = (view.flags >> JITTER_PHASE_SHIFT) & 7u;
-    return 2.0 * PI / 8.0 * float((uint(noise * 8.0) + 3u * phase) & 7u);
+    float angle = 2.0 * PI / 8.0 * float((uint(noise * 8.0) + 3u * phase) & 7u);
+    return float2(cos(angle), sin(angle));
 }}
 
-// Sample `index` of `count` on a spiral filling the unit disk.
+// Sample `index` of `count` on a spiral filling the unit disk. The compiler works each one out
+// ahead of time, so the turn is laid over it and never changes its angle.
 float2 spiral_sample(uint index, uint count) {{
     float r = sqrt((float(index) + 0.5) / float(count));
-    float theta = float(index) * GOLDEN_ANGLE + spiral_turn;
-    return r * float2(cos(theta), sin(theta));
+    float theta = float(index) * GOLDEN_ANGLE;
+    float2 at = r * float2(cos(theta), sin(theta));
+    return float2(at.x * spiral_turn.x - at.y * spiral_turn.y,
+                  at.x * spiral_turn.y + at.y * spiral_turn.x);
 }}
 
 // The depth along its view of the caster at a texel, from the `1 / (1 + d)` the atlas holds.

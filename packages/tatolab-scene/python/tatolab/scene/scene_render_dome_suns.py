@@ -218,7 +218,7 @@ static const float SMALLEST_VISIBLE_SUN_SHARE = {SMALLEST_VISIBLE_SUN_SHARE};
 // it, below 0 until its shadow is read, by a spiral turned for the point's pixel.
 static float3 dome_lit_point;
 static float3 dome_lit_normal;
-static float dome_lit_spiral_turn;
+static float2 dome_lit_spiral_turn;
 static float4 dome_suns_lit = float4(-1.0, -1.0, -1.0, -1.0);
 
 // Light the point `world`, whose surface's own normal is `surface_normal`, drawn at `pixel`, from
@@ -249,7 +249,7 @@ float3 dome_light_past_its_shadows(float3 dome, float4 suns, float occlusion) {{
             spiral_turn = dome_lit_spiral_turn;
             dome_suns_lit[sun] = shadow_reaching(entry_texel, dome_lit_point, dome_lit_normal, towards,
                                                  dome_lit_point);
-            spiral_turn = 0.0;
+            spiral_turn = NOT_TURNED;
         }}
         float3 irradiance = texel_of(THE_SHADOW_VIEWS_BINDING, entry_texel + 2u).rgb;
         float3 share = min(suns[sun] * irradiance / max(dot(irradiance, brightness), 1e-12), dome);
