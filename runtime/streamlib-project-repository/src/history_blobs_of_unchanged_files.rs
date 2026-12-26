@@ -21,6 +21,9 @@ use crate::project_repository_refusal::ProjectRepositoryRefusal;
 /// Where the blobs are kept, in the history's directory.
 const BLOBS_OF_UNCHANGED_FILES_FILE: &str = "blobs-of-unchanged-files.json";
 
+/// The file written, in the history's directory, to read the filesystem's own clock.
+const FILESYSTEM_CLOCK_FILE: &str = "filesystem-clock";
+
 /// The smallest file whose blob is kept: a smaller one is read again at no cost worth keeping.
 const SMALLEST_FILE_KEPT_BYTE_LEN: u64 = 64 * 1024;
 
@@ -78,6 +81,7 @@ type BlobsByProjectPath = BTreeMap<String, BlobKept>;
 /// The blobs kept in one history, read from its directory at the first commit that asks.
 pub(crate) struct HistoryBlobsOfUnchangedFiles {
     kept_in: PathBuf,
+    clock_file: PathBuf,
     kept: RefCell<Option<BlobsByProjectPath>>,
 }
 
@@ -85,6 +89,7 @@ impl HistoryBlobsOfUnchangedFiles {
     pub(crate) fn of_the_history_in(history_directory: &Path) -> Self {
         Self {
             kept_in: history_directory.join(BLOBS_OF_UNCHANGED_FILES_FILE),
+            clock_file: history_directory.join(FILESYSTEM_CLOCK_FILE),
             kept: RefCell::default(),
         }
     }
@@ -96,7 +101,15 @@ impl HistoryBlobsOfUnchangedFiles {
         repository: &Repository,
         files: &BTreeMap<&str, &Path>,
     ) -> Result<BTreeMap<String, Oid>, ProjectRepositoryRefusal> {
-        self.blobs_looked_for_at(SystemTime::now(), repository, files)
+        // Read before any file is looked at, so a change while they are read shows.
+        let now = self.the_filesystems_time_now()?;
+        self.blobs_looked_for_at(now, repository, files)
+    }
+
+    /// The time the filesystem would give a file changed now, which its files' times compare to.
+    fn the_filesystems_time_now(&self) -> std::io::Result<SystemTime> {
+        std::fs::write(&self.clock_file, b"now")?;
+        std::fs::metadata(&self.clock_file)?.modified()
     }
 
     fn blobs_looked_for_at(
@@ -204,7 +217,8 @@ mod tests {
         fn blob_of(&self, blobs: &HistoryBlobsOfUnchangedFiles, file: &Path) -> Oid {
             blobs
                 .blobs_looked_for_at(
-                    SystemTime::now() + 10 * LONGEST_FILESYSTEM_CLOCK_TICK,
+                    std::fs::metadata(file).unwrap().modified().unwrap()
+                        + 10 * LONGEST_FILESYSTEM_CLOCK_TICK,
                     &self.repository,
                     &BTreeMap::from([("wall.png", file)]),
                 )
