@@ -14,7 +14,7 @@ use openusd::{sdf, usd};
 
 use super::{
     BoundGeometry, DecodedTextures, DrawnMesh, MaterialsDrawn, SceneDrawing, ancestors_and_self,
-    array_of, drawn_mesh_with_its_material,
+    array_of, drawn_parts_with_their_materials,
 };
 use crate::drawing_textures::{
     MOST_DEFORMATION_TEXELS, deformation_texel_count, deformation_texels_of, triangle_count,
@@ -98,21 +98,27 @@ pub(super) fn draw_the_meshes_in_instances(
         if triangles <= room {
             let materials_before = drawing.materials.len();
             let textures_before = drawing.textures.len();
-            let Some(mesh) =
-                drawn_mesh_with_its_material(stage, &prim, drawing, materials, decoded, bound)?
-            else {
+            let parts =
+                drawn_parts_with_their_materials(stage, &prim, drawing, materials, decoded, bound)?;
+            let Some(first) = parts.first() else {
                 continue;
             };
             // A see-through mesh drawn from both sides is laid out twice.
-            let laid_out = triangles_laid_out(drawing, &mesh);
-            let deformations = deformation_texels_of(&mesh);
+            let laid_out: usize = parts
+                .iter()
+                .map(|part| triangles_laid_out(drawing, part))
+                .sum();
+            // The parts of a mesh share its deformations.
+            let deformations = deformation_texels_of(first);
             if laid_out <= room && deformations <= deformation_room {
                 room -= laid_out;
                 deformation_room -= deformations;
                 if let Some(instance) = instance_placing(stage, prim.path())? {
-                    drawing.instance_of_mesh.insert(mesh.path.clone(), instance);
+                    drawing
+                        .instance_of_mesh
+                        .insert(first.path.clone(), instance);
                 }
-                drawn.push((place, mesh));
+                drawn.extend(parts.into_iter().map(|part| (place, part)));
                 continue;
             }
             drawing.materials.truncate(materials_before);

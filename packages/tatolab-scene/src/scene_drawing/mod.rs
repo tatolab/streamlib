@@ -14,6 +14,7 @@ mod drawn_meshes;
 mod face_filter;
 mod lights_and_camera;
 mod materialx_source;
+mod mesh_parts;
 mod mesh_tangents;
 mod meshes_in_instances;
 mod prim_transform;
@@ -46,6 +47,7 @@ pub(crate) use skinning::joint_poses_of;
 pub use skinning::{DrawnSkin, INFLUENCES_PER_POINT, JOINT_POSE_NAMESPACE};
 
 use crate::scene_refusal::SceneRefusal;
+use mesh_parts::MeshParts;
 
 /// The primvar a texture read takes its coordinates from when it names none.
 const DEFAULT_TEXTURE_COORDINATES_PRIMVAR: &str = "st";
@@ -196,6 +198,9 @@ pub struct DrawnEnvironment {
 pub struct DrawnMesh {
     /// The mesh prim's path.
     pub path: String,
+    /// Which part of the mesh prim it is: 0 for all of it or the faces none of its material
+    /// subsets hold, and from 1 for those the first subset holds, in the order it holds them.
+    pub part: usize,
     /// The transform the mesh composes to through its parents, which takes its corners into
     /// the stage's space.
     pub world: Mat4d,
@@ -649,8 +654,11 @@ pub(crate) const DRAWN_TYPES: &[&str] = &[
 pub struct BoundGeometry {
     /// The stage's geometry generation the meshes' were read at.
     generation: u64,
-    /// Each mesh's triangles, `None` for one with no faces.
-    triangles: HashMap<(String, String), Option<MeshTriangles>>,
+    /// The parts each mesh is drawn in, by its path, or its prototype's for one inside an
+    /// instance.
+    parts: HashMap<String, Arc<MeshParts>>,
+    /// The triangles of each part of each mesh, `None` for one with no faces.
+    triangles: HashMap<(String, String), Vec<Option<MeshTriangles>>>,
     meshes: HashMap<String, (Option<DrawnBlendShapes>, Option<DrawnSkin>)>,
 }
 
@@ -683,6 +691,7 @@ pub(crate) fn drawing_of_the_stage(
 ) -> Result<SceneDrawing, SceneRefusal> {
     if bound.generation != geometry_generation {
         bound.generation = geometry_generation;
+        bound.parts.clear();
         bound.triangles.clear();
         bound.meshes.clear();
     }
@@ -717,15 +726,16 @@ pub(crate) fn drawing_of_the_stage(
                 let shared = meshes_in_instances::shared_path(&prim)?;
                 if shared != path.as_str() {
                     in_instances.push((prim, shared));
-                } else if let Some(mesh) = drawn_mesh_with_its_material(
-                    stage,
-                    &prim,
-                    &mut drawing,
-                    &mut materials,
-                    decoded,
-                    bound,
-                )? {
-                    drawing.meshes.push(mesh);
+                } else {
+                    let parts = drawn_parts_with_their_materials(
+                        stage,
+                        &prim,
+                        &mut drawing,
+                        &mut materials,
+                        decoded,
+                        bound,
+                    )?;
+                    drawing.meshes.extend(parts);
                 }
             }
             "CameraCard" => drawing.cards.push(camera_cards::drawn_card(stage, &prim)?),
@@ -811,49 +821,70 @@ impl MaterialsDrawn {
     }
 }
 
-/// The triangles of the mesh `prim` with the material it is bound to, which `drawing` takes
-/// where it does not hold it yet, or `None` for a mesh with no faces.
-fn drawn_mesh_with_its_material(
+/// The triangles of the mesh `prim`, a drawn mesh for each part of it a material subset binds a
+/// material to and one for the rest, each with its material; none for a mesh with no faces.
+fn drawn_parts_with_their_materials(
     stage: &usd::Stage,
     prim: &usd::Prim,
     drawing: &mut SceneDrawing,
     materials: &mut MaterialsDrawn,
     decoded: &mut DecodedTextures,
     bound: &mut BoundGeometry,
-) -> Result<Option<DrawnMesh>, SceneRefusal> {
-    let material = match drawn_materials::bound_material_path(stage, prim.path())? {
-        Some(material_path) => {
-            let material_prim = stage
-                .prim(material_path.as_str())
-                .map_err(SceneRefusal::stage)?;
-            let shared = meshes_in_instances::shared_path(&material_prim)?;
-            match materials.materials_by_path.get(&shared) {
-                Some(index) => *index,
-                None => {
-                    let index = drawn_materials::drawn_material(
-                        stage,
-                        &material_path,
-                        &mut drawing.textures,
-                        &mut materials.textures_by_path,
-                        decoded,
-                        &mut drawing.unreadable_textures,
-                    )?
-                    .map(|material| {
-                        drawing.materials.push(material);
-                        drawing.materials.len() - 1
-                    });
-                    materials.materials_by_path.insert(shared, index);
-                    index
-                }
-            }
-        }
-        None => None,
+) -> Result<Vec<DrawnMesh>, SceneRefusal> {
+    let parts = mesh_parts::parts_of(prim, &mut bound.parts)?;
+    let mut drawn = Vec::new();
+    for part in parts.drawn() {
+        let bound_at = parts.bound_at(stage, prim.path(), part)?;
+        let material = material_index(stage, &bound_at, drawing, materials, decoded)?;
+        let texture_coordinates_primvar = material
+            .and_then(|index| drawing.materials.get(index))
+            .map_or(DEFAULT_TEXTURE_COORDINATES_PRIMVAR, |material| {
+                material.texture_coordinates_primvar.as_str()
+            });
+        let mesh = drawn_meshes::drawn_mesh(
+            stage,
+            prim,
+            &parts,
+            part,
+            texture_coordinates_primvar,
+            bound,
+        )?;
+        drawn.extend(mesh.map(|mesh| DrawnMesh { material, ..mesh }));
+    }
+    Ok(drawn)
+}
+
+/// The index in `drawing` of the material bound at the prim at `path`, which `drawing` takes
+/// where it does not hold it yet, or `None` where none is bound or it has nothing to draw.
+fn material_index(
+    stage: &usd::Stage,
+    path: &sdf::Path,
+    drawing: &mut SceneDrawing,
+    materials: &mut MaterialsDrawn,
+    decoded: &mut DecodedTextures,
+) -> Result<Option<usize>, SceneRefusal> {
+    let Some(material_path) = drawn_materials::bound_material_path(stage, path)? else {
+        return Ok(None);
     };
-    let texture_coordinates_primvar = material
-        .and_then(|index| drawing.materials.get(index))
-        .map_or(DEFAULT_TEXTURE_COORDINATES_PRIMVAR, |material| {
-            material.texture_coordinates_primvar.as_str()
-        });
-    let mesh = drawn_meshes::drawn_mesh(stage, prim, texture_coordinates_primvar, bound)?;
-    Ok(mesh.map(|mesh| DrawnMesh { material, ..mesh }))
+    let material_prim = stage
+        .prim(material_path.as_str())
+        .map_err(SceneRefusal::stage)?;
+    let shared = meshes_in_instances::shared_path(&material_prim)?;
+    if let Some(index) = materials.materials_by_path.get(&shared) {
+        return Ok(*index);
+    }
+    let index = drawn_materials::drawn_material(
+        stage,
+        &material_path,
+        &mut drawing.textures,
+        &mut materials.textures_by_path,
+        decoded,
+        &mut drawing.unreadable_textures,
+    )?
+    .map(|material| {
+        drawing.materials.push(material);
+        drawing.materials.len() - 1
+    });
+    materials.materials_by_path.insert(shared, index);
+    Ok(index)
 }

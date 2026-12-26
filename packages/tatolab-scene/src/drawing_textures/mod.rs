@@ -507,6 +507,7 @@ fn background_quad(background: &DrawnBackground) -> DrawnMesh {
         material: None,
         display_color: [1.0; 3],
         double_sided: true,
+        part: 0,
         corner_points: Vec::new().into(),
         blend_shapes: None,
         skin: None,
@@ -573,6 +574,7 @@ fn card_grid(card: &DrawnCard, up_axis: UpAxis) -> DrawnMesh {
         // The record's color, which a card's video is multiplied by.
         display_color: card.video_gain,
         double_sided: true,
+        part: 0,
         corner_points: Vec::new().into(),
         blend_shapes: None,
         skin: None,
@@ -702,7 +704,17 @@ impl DrawingTextures {
         // in stage order, so a change of the order they are drawn in keeps the layout.
         let mut deformations_at: Vec<[usize; 2]> = Vec::with_capacity(in_stage_order.len());
         let mut deformation_texels = 0;
+        let mut mesh_before: Option<&str> = None;
         for (mesh, _) in &in_stage_order {
+            // The parts a mesh is drawn in follow each other and share its deformations.
+            if mesh.part > 0
+                && mesh_before == Some(mesh.path.as_str())
+                && let Some(&shared) = deformations_at.last()
+            {
+                deformations_at.push(shared);
+                continue;
+            }
+            mesh_before = Some(&mesh.path);
             let blend_shapes_at = deformation_texels;
             if let Some(shapes) = &mesh.blend_shapes {
                 deformation_texels += shapes.offsets.len() * TEXELS_PER_BLEND_SHAPE_POINT;

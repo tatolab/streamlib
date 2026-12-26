@@ -61,11 +61,14 @@ impl Deformations {
     }
 }
 
-/// Each of `drawing`'s meshes that takes texels in the deformations texture.
+/// Each of `drawing`'s meshes that takes texels in the deformations texture, once for all the
+/// parts it is drawn in, which follow each other.
 fn deformed_meshes(drawing: &SceneDrawing) -> impl Iterator<Item = &DrawnMesh> {
+    let mut before: Option<&str> = None;
     drawing
         .meshes
         .iter()
+        .filter(move |mesh| before.replace(&mesh.path) != Some(&mesh.path))
         .filter(|mesh| mesh.blend_shapes.is_some() || mesh.skin.is_some())
 }
 
@@ -81,5 +84,5 @@ pub(crate) fn deformation_texels_of(mesh: &DrawnMesh) -> usize {
 /// How many texels `drawing`'s meshes' blend shapes and skins take in the deformations
 /// texture.
 pub(crate) fn deformation_texel_count(drawing: &SceneDrawing) -> usize {
-    drawing.meshes.iter().map(deformation_texels_of).sum()
+    deformed_meshes(drawing).map(deformation_texels_of).sum()
 }
