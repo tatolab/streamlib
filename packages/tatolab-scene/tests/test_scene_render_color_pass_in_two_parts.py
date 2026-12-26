@@ -183,12 +183,15 @@ def test_the_materialx_passes_read_the_scene_s_reflections_the_color_pass_reads(
         assert bindings[SCENE_REFLECTIONS_NEARNESS_BINDING] is color[SCENE_REFLECTIONS_NEARNESS_BINDING]
 
 
-@pytest.mark.parametrize("opacity, hides_its_depth", [(0.49, False), (0.5, True)])
+@pytest.mark.parametrize(
+    "opacity, mode, hides_its_depth", [(0.49, "transparent", False), (0.5, "transparent", True), (0.75, "presence", False)]
+)
 def test_glass_the_depth_pass_draws_reads_the_depth_of_what_is_behind_it_drawn_ahead_of_the_picture_s(
-    opacity: float, hides_its_depth: bool, tmp_path: Path
+    opacity: float, mode: str, hides_its_depth: bool, tmp_path: Path
 ):
     scene = tmp_path / "floor_and_pane.usda"
-    scene.write_text(A_FLOOR_AND_A_PANE_USDA.replace("inputs:opacity = 0.2", f"inputs:opacity = {opacity}"))
+    stated = f'inputs:opacity = {opacity}\n        token inputs:opacityMode = "{mode}"'
+    scene.write_text(A_FLOOR_AND_A_PANE_USDA.replace("inputs:opacity = 0.2", stated))
     each_frame, ctx, states, _, _ = a_scene_render()
     states.waiting.append(with_dots(str(scene), tmp_path, [[0, 0, 0]]))
     gpu = ctx.gpu_limited_access
