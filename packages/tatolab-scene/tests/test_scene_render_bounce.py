@@ -138,6 +138,20 @@ def test_alone_the_bounce_still_has_the_finish_keep_the_frame_befores_light(tmp_
     assert gather["bindings"][BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING].copied_from == color_light.surface_id
 
 
+def test_the_first_frame_of_another_scene_bounces_none_of_the_light_of_the_one_before(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(False), bounced_light=ValueInput(True))
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    each_frame(ctx)
+    (tmp_path / "another").mkdir()
+    states.waiting.append(SceneState(str(the_room(tmp_path / "another"))))
+    each_frame(ctx)
+
+    assert len(kernel_labeled(ctx, GATHER).draws) == 1
+    each_frame(ctx)
+    assert len(kernel_labeled(ctx, GATHER).draws) == 2, "the frame after reads the new scene's light"
+
+
 def test_turned_off_the_bounce_is_not_drawn_its_targets_are_let_go_and_nothing_is_bounced(tmp_path: Path):
     turned_on = ValueInput(True)
     each_frame, ctx, states, _, _ = a_scene_render(bounced_light=turned_on, reflections=ValueInput(False))
