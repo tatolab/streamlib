@@ -56,10 +56,10 @@ macro_rules! cuda_driver_library {
                 library: &'static libloading::Library,
             ) -> Result<Self, String> {
                 Ok(Self {
-                    $($name: *unsafe { library.get($symbol) }
+                    $($name: *unsafe { library.get(concat!($symbol, "\0").as_bytes()) }
                         .map_err(|missing| format!(
                             "the NVIDIA driver's CUDA library has no {}: {missing}; update the driver",
-                            stringify!($name),
+                            $symbol,
                         ))?,)*
                     retained_primary_contexts: parking_lot::Mutex::new(Vec::new()),
                 })
@@ -69,23 +69,23 @@ macro_rules! cuda_driver_library {
 }
 
 cuda_driver_library! {
-    cu_init as b"cuInit\0" (c_uint);
-    cu_get_error_name as b"cuGetErrorName\0" (CudaDriverAnswer, *mut *const c_char);
-    cu_device_get_count as b"cuDeviceGetCount\0" (*mut c_int);
-    cu_device_get as b"cuDeviceGet\0" (*mut sys::CUdevice, c_int);
-    cu_device_get_uuid as b"cuDeviceGetUuid\0" (*mut sys::CUuuid, sys::CUdevice);
-    cu_device_primary_ctx_retain as b"cuDevicePrimaryCtxRetain\0" (*mut sys::CUcontext, sys::CUdevice);
-    cu_ctx_push_current as b"cuCtxPushCurrent_v2\0" (sys::CUcontext);
-    cu_ctx_pop_current as b"cuCtxPopCurrent_v2\0" (*mut sys::CUcontext);
-    cu_ctx_synchronize as b"cuCtxSynchronize\0" ();
-    cu_stream_synchronize as b"cuStreamSynchronize\0" (sys::CUstream);
-    cu_import_external_memory as b"cuImportExternalMemory\0"
+    cu_init as "cuInit" (c_uint);
+    cu_get_error_name as "cuGetErrorName" (CudaDriverAnswer, *mut *const c_char);
+    cu_device_get_count as "cuDeviceGetCount" (*mut c_int);
+    cu_device_get as "cuDeviceGet" (*mut sys::CUdevice, c_int);
+    cu_device_get_uuid as "cuDeviceGetUuid" (*mut sys::CUuuid, sys::CUdevice);
+    cu_device_primary_ctx_retain as "cuDevicePrimaryCtxRetain" (*mut sys::CUcontext, sys::CUdevice);
+    cu_ctx_push_current as "cuCtxPushCurrent_v2" (sys::CUcontext);
+    cu_ctx_pop_current as "cuCtxPopCurrent_v2" (*mut sys::CUcontext);
+    cu_ctx_synchronize as "cuCtxSynchronize" ();
+    cu_stream_synchronize as "cuStreamSynchronize" (sys::CUstream);
+    cu_import_external_memory as "cuImportExternalMemory"
         (*mut sys::CUexternalMemory, *const sys::CUDA_EXTERNAL_MEMORY_HANDLE_DESC);
-    cu_external_memory_get_mapped_buffer as b"cuExternalMemoryGetMappedBuffer\0"
+    cu_external_memory_get_mapped_buffer as "cuExternalMemoryGetMappedBuffer"
         (*mut sys::CUdeviceptr, sys::CUexternalMemory, *const sys::CUDA_EXTERNAL_MEMORY_BUFFER_DESC);
-    cu_destroy_external_memory as b"cuDestroyExternalMemory\0" (sys::CUexternalMemory);
-    cu_mem_free as b"cuMemFree_v2\0" (sys::CUdeviceptr);
-    cu_pointer_get_attribute as b"cuPointerGetAttribute\0"
+    cu_destroy_external_memory as "cuDestroyExternalMemory" (sys::CUexternalMemory);
+    cu_mem_free as "cuMemFree_v2" (sys::CUdeviceptr);
+    cu_pointer_get_attribute as "cuPointerGetAttribute"
         (*mut c_void, sys::CUpointer_attribute, sys::CUdeviceptr);
 }
 
@@ -322,31 +322,24 @@ impl CudaDriverLibrary {
         Ok(memory_type)
     }
 
-    /// Unmap a buffer mapped from external memory.
+    /// Let go of an import and of the buffer mapped from it, which goes first,
+    /// as CUDA asks. Both are tried, and the first refusal is answered.
     ///
     /// # Safety
     ///
-    /// `device_pointer` must come from [`Self::map_external_memory`], and be
-    /// used by nothing after this.
-    pub(crate) unsafe fn unmap_external_memory(
-        &self,
-        device_pointer: sys::CUdeviceptr,
-    ) -> Result<(), String> {
-        self.refusal_of("cuMemFree", unsafe { (self.cu_mem_free)(device_pointer) })
-    }
-
-    /// Let go of an import.
-    ///
-    /// # Safety
-    ///
-    /// `external_memory` must be a live import with every buffer mapped from it
-    /// already unmapped.
-    pub(crate) unsafe fn destroy_external_memory(
+    /// `external_memory` must be a live import and `mapped` the one buffer
+    /// mapped from it, neither used by anything after this.
+    pub(crate) unsafe fn let_go_of_external_memory(
         &self,
         external_memory: sys::CUexternalMemory,
+        mapped: Option<sys::CUdeviceptr>,
     ) -> Result<(), String> {
-        self.refusal_of("cuDestroyExternalMemory", unsafe {
+        let unmapped = mapped.map_or(Ok(()), |device_pointer| {
+            self.refusal_of("cuMemFree", unsafe { (self.cu_mem_free)(device_pointer) })
+        });
+        let destroyed = self.refusal_of("cuDestroyExternalMemory", unsafe {
             (self.cu_destroy_external_memory)(external_memory)
-        })
+        });
+        unmapped.and(destroyed)
     }
 }

@@ -35,8 +35,8 @@ def _why_torch_has_none(torch: Any) -> str:
 
 
 def _why_the_gpu_is_too_old(torch: Any) -> str | None:
-    """`None` for a GPU this torch has code for. Its builds name each GPU generation they hold code
-    for `sm_<major><minor>`, and run on every later one."""
+    """`None` for a GPU no older than the oldest this torch has code for. Its builds name each GPU
+    generation they hold code for `sm_<major><minor>`."""
     generations_built_for = [
         divmod(int(architecture.removeprefix("sm_")), 10)
         for architecture in torch.cuda.get_arch_list()

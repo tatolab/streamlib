@@ -66,15 +66,13 @@ impl CudaImportedSurface {
 }
 
 impl Drop for CudaImportedSurface {
-    /// The mapping goes before the memory it is mapped from, as CUDA asks.
     fn drop(&mut self) {
         let let_go = self.driver.with_current(self.device, || {
             // SAFETY: both came from this import, are let go of once, and
             // nothing uses the pointer past the last share of the surface.
             unsafe {
-                let unmapped = self.driver.unmap_external_memory(self.device_pointer);
-                let destroyed = self.driver.destroy_external_memory(self.external_memory);
-                unmapped.and(destroyed)
+                self.driver
+                    .let_go_of_external_memory(self.external_memory, Some(self.device_pointer))
             }
         });
         if let Err(not_let_go) = let_go {
@@ -190,13 +188,11 @@ pub(crate) fn import_exported_memory_into_cuda(
                 },
             }),
             Err(refusal) => {
-                // SAFETY: nothing was handed the mapping, which goes before the
-                // memory it is mapped from.
-                unsafe {
-                    if let Ok(device_pointer) = mapped {
-                        let _ = driver.unmap_external_memory(device_pointer);
-                    }
-                    let _ = driver.destroy_external_memory(external_memory);
+                // SAFETY: nothing was handed the mapping or the import.
+                let let_go =
+                    unsafe { driver.let_go_of_external_memory(external_memory, mapped.ok()) };
+                if let Err(not_let_go) = let_go {
+                    tracing::debug!(%not_let_go, "a refused CUDA import was not let go of");
                 }
                 Err(refusal)
             }

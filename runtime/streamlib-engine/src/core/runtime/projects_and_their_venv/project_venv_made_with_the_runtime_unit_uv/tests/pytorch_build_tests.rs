@@ -8,6 +8,11 @@ use super::super::pytorch_build_for_the_machines_gpu::PyTorchBuildForTheMachines
 use super::*;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
+/// A stub uv body for which a project installs the PyTorch [`a_lock_with_torch_from`] locks,
+/// torchaudio on Linux alone.
+const EXPORTS_THE_LOCKED_PYTORCH: &str = r#"case "$1" in export) for last; do :; done
+printf 'six==1.17.0\ntorch==2.15.0\ntorchvision==0.30.0 ; python_full_version < "3.15"\n' > "$last";; esac"#;
+
 const A_GTX_1080: Option<(i32, i32)> = Some((6, 1));
 const AN_RTX_3090: Option<(i32, i32)> = Some((8, 6));
 const NO_NVIDIA_GPU: Option<(i32, i32)> = None;
@@ -22,6 +27,14 @@ fn a_lock_with_torch_from(registry: &str) -> String {
          [[package]]\nname = \"torchvision\"\nversion = \"0.30.0\"\n\
          source = {{ registry = \"https://pypi.org/simple\" }}\n"
     )
+}
+
+fn given_a_lock_with_torch_from(project: &ProjectAndAStubUv, registry: &str) {
+    std::fs::write(
+        project.project_directory.join("uv.lock"),
+        a_lock_with_torch_from(registry),
+    )
+    .expect("the project's uv.lock");
 }
 
 fn make_the_venv_on_a_machine_with(
@@ -63,6 +76,16 @@ fn a_sync_that_leaves_pytorch_and_tensorrt_out() -> String {
     )
 }
 
+fn the_export_of_what_a_sync_installs(project: &ProjectAndAStubUv) -> String {
+    format!(
+        "export --quiet --frozen --no-hashes --no-annotate --output-file {}",
+        project
+            .venv()
+            .join("tatolab-runtime-sync-requirements.txt")
+            .display()
+    )
+}
+
 fn a_pytorch_install(
     project: &ProjectAndAStubUv,
     backend: &str,
@@ -71,7 +94,7 @@ fn a_pytorch_install(
 ) -> String {
     format!(
         "pip install --torch-backend {backend} --python {}{offline} torch{version_operator}2.15.0 \
-         torchvision{version_operator}0.30.0",
+         torchvision{version_operator}0.30.0 ; python_full_version < \"3.15\"",
         project.interpreter().display()
     )
 }
@@ -79,13 +102,9 @@ fn a_pytorch_install(
 #[test]
 fn a_gpu_older_than_cuda_13_takes_the_newest_cuda_12_6_build_up_to_the_locked_version() {
     let project = ProjectAndAStubUv::whose_uv_runs(&format!(
-        "{MAKES_A_VENV_WHOSE_INTERPRETER_RUNS}\ncase \"$*\" in *==*) exit 1;; esac"
+        "{MAKES_A_VENV_WHOSE_INTERPRETER_RUNS}\n{EXPORTS_THE_LOCKED_PYTORCH}\ncase \"$*\" in *==*|*--offline*) exit 1;; esac"
     ));
-    std::fs::write(
-        project.project_directory.join("uv.lock"),
-        a_lock_with_torch_from("https://pypi.org/simple"),
-    )
-    .unwrap();
+    given_a_lock_with_torch_from(&project, "https://pypi.org/simple");
 
     make_the_venv_on_a_machine_with(&project, A_GTX_1080).expect("the venv is made");
 
@@ -93,6 +112,7 @@ fn a_gpu_older_than_cuda_13_takes_the_newest_cuda_12_6_build_up_to_the_locked_ve
         the_arguments_of_each_uv_run(&project),
         [
             a_sync_that_leaves_pytorch_and_tensorrt_out(),
+            the_export_of_what_a_sync_installs(&project),
             a_pytorch_install(&project, "cu126", " --offline", "=="),
             a_pytorch_install(&project, "cu126", "", "=="),
             a_pytorch_install(&project, "cu126", "", "<="),
@@ -102,12 +122,10 @@ fn a_gpu_older_than_cuda_13_takes_the_newest_cuda_12_6_build_up_to_the_locked_ve
 
 #[test]
 fn a_gpu_cuda_13_runs_on_takes_the_locked_version_in_the_newest_build_its_driver_runs() {
-    let project = ProjectAndAStubUv::whose_uv_runs(MAKES_A_VENV_WHOSE_INTERPRETER_RUNS);
-    std::fs::write(
-        project.project_directory.join("uv.lock"),
-        a_lock_with_torch_from("https://pypi.org/simple"),
-    )
-    .unwrap();
+    let project = ProjectAndAStubUv::whose_uv_runs(&format!(
+        "{MAKES_A_VENV_WHOSE_INTERPRETER_RUNS}\n{EXPORTS_THE_LOCKED_PYTORCH}"
+    ));
+    given_a_lock_with_torch_from(&project, "https://pypi.org/simple");
 
     make_the_venv_on_a_machine_with(&project, AN_RTX_3090).expect("the venv is made");
 
@@ -115,6 +133,7 @@ fn a_gpu_cuda_13_runs_on_takes_the_locked_version_in_the_newest_build_its_driver
         the_arguments_of_each_uv_run(&project),
         [
             A_SYNC_THAT_LEAVES_PYTORCH_OUT.to_owned(),
+            the_export_of_what_a_sync_installs(&project),
             a_pytorch_install(&project, "auto", " --offline", "=="),
         ]
     );
@@ -134,12 +153,10 @@ fn a_project_that_locks_no_pytorch_installs_none() {
 
 #[test]
 fn a_machine_with_no_nvidia_gpu_takes_the_build_for_the_cpu() {
-    let project = ProjectAndAStubUv::whose_uv_runs(MAKES_A_VENV_WHOSE_INTERPRETER_RUNS);
-    std::fs::write(
-        project.project_directory.join("uv.lock"),
-        a_lock_with_torch_from("https://pypi.org/simple"),
-    )
-    .unwrap();
+    let project = ProjectAndAStubUv::whose_uv_runs(&format!(
+        "{MAKES_A_VENV_WHOSE_INTERPRETER_RUNS}\n{EXPORTS_THE_LOCKED_PYTORCH}"
+    ));
+    given_a_lock_with_torch_from(&project, "https://pypi.org/simple");
 
     make_the_venv_on_a_machine_with(&project, NO_NVIDIA_GPU).expect("the venv is made");
 
@@ -147,6 +164,7 @@ fn a_machine_with_no_nvidia_gpu_takes_the_build_for_the_cpu() {
         the_arguments_of_each_uv_run(&project),
         [
             a_sync_that_leaves_pytorch_and_tensorrt_out(),
+            the_export_of_what_a_sync_installs(&project),
             a_pytorch_install(&project, "cpu", " --offline", "=="),
         ]
     );
@@ -155,11 +173,7 @@ fn a_machine_with_no_nvidia_gpu_takes_the_build_for_the_cpu() {
 #[test]
 fn a_project_that_names_pytorchs_index_itself_keeps_the_build_it_locked() {
     let project = ProjectAndAStubUv::whose_uv_runs(MAKES_A_VENV_WHOSE_INTERPRETER_RUNS);
-    std::fs::write(
-        project.project_directory.join("uv.lock"),
-        a_lock_with_torch_from("https://download.pytorch.org/whl/cu128"),
-    )
-    .unwrap();
+    given_a_lock_with_torch_from(&project, "https://download.pytorch.org/whl/cu128");
 
     make_the_venv_on_a_machine_with(&project, AN_RTX_3090).expect("the venv is made");
 
@@ -171,17 +185,13 @@ fn a_project_that_names_pytorchs_index_itself_keeps_the_build_it_locked() {
 
 #[test]
 fn a_venv_a_sync_outside_the_runtime_gave_pypis_pytorch_is_synced_again() {
-    let project = ProjectAndAStubUv::whose_uv_runs(
-        "case \"$1\" in pip) rm -rf .venv/lib/python3.12/site-packages/*; \
+    let project = ProjectAndAStubUv::whose_uv_runs(&format!(
+        "{EXPORTS_THE_LOCKED_PYTORCH}\ncase \"$1\" in pip) rm -rf .venv/lib/python3.12/site-packages/*; \
          mkdir -p .venv/lib/python3.12/site-packages/torch-2.14.0+cu126.dist-info \
          .venv/lib/python3.12/site-packages/torchvision-0.29.0+cu126.dist-info;; esac",
-    );
+    ));
     project.given_a_venv_interpreter_running("exit 0");
-    std::fs::write(
-        project.project_directory.join("uv.lock"),
-        a_lock_with_torch_from("https://pypi.org/simple"),
-    )
-    .unwrap();
+    given_a_lock_with_torch_from(&project, "https://pypi.org/simple");
     make_the_venv_on_a_machine_with(&project, A_GTX_1080).expect("the first sync");
     let runs_of_the_first_sync = project.uv_runs().len();
 
@@ -196,4 +206,68 @@ fn a_venv_a_sync_outside_the_runtime_gave_pypis_pytorch_is_synced_again() {
     .unwrap();
     make_the_venv_on_a_machine_with(&project, A_GTX_1080).expect("the second sync");
     assert_eq!(project.uv_runs().len(), 2 * runs_of_the_first_sync);
+}
+
+#[test]
+fn a_lock_that_holds_pytorch_only_for_an_extra_installs_none() {
+    let project = ProjectAndAStubUv::whose_uv_runs(&format!(
+        "{MAKES_A_VENV_WHOSE_INTERPRETER_RUNS}\ncase \"$1\" in export) \
+         for last; do :; done; echo six==1.17.0 > \"$last\";; esac"
+    ));
+    given_a_lock_with_torch_from(&project, "https://pypi.org/simple");
+
+    make_the_venv_on_a_machine_with(&project, A_GTX_1080).expect("the venv is made");
+
+    assert_eq!(
+        the_arguments_of_each_uv_run(&project),
+        [
+            a_sync_that_leaves_pytorch_and_tensorrt_out(),
+            the_export_of_what_a_sync_installs(&project),
+        ]
+    );
+}
+
+#[test]
+fn a_venv_a_failed_install_left_without_pytorch_is_synced_again() {
+    let project = ProjectAndAStubUv::whose_uv_runs(&format!(
+        "{EXPORTS_THE_LOCKED_PYTORCH}\ncase \"$1\" in pip) \
+         test ! -e ../pytorchs-index-is-out-of-reach || exit 1;; esac"
+    ));
+    project.given_a_venv_interpreter_running("exit 0");
+    given_a_lock_with_torch_from(&project, "https://pypi.org/simple");
+    make_the_venv_on_a_machine_with(&project, A_GTX_1080).expect("the first sync");
+    let pypis_torch = project
+        .venv()
+        .join("lib/python3.12/site-packages/torch-2.15.0.dist-info");
+    create_directory_and_its_missing_parents_at_the_process_umask(&pypis_torch).unwrap();
+    let out_of_reach = project
+        .project_directory
+        .join("../pytorchs-index-is-out-of-reach");
+    std::fs::write(&out_of_reach, "").unwrap();
+    let failed_because =
+        the_reason_it_failed(make_the_venv_on_a_machine_with(&project, A_GTX_1080));
+    assert!(
+        failed_because.contains("uv pip install"),
+        "{failed_because}"
+    );
+    std::fs::remove_dir(&pypis_torch).unwrap();
+    std::fs::remove_file(&out_of_reach).unwrap();
+    let runs_so_far = project.uv_runs().len();
+
+    make_the_venv_on_a_machine_with(&project, A_GTX_1080).expect("the venv is made");
+
+    assert!(project.uv_runs().len() > runs_so_far);
+}
+
+#[test]
+fn compute_capability_7_5_is_the_oldest_that_takes_the_newest_build() {
+    assert_eq!(
+        [(7, 0), (7, 5)].map(|compute_capability| {
+            PyTorchBuildForTheMachinesGpu::for_compute_capability(Some(compute_capability))
+        }),
+        [
+            PyTorchBuildForTheMachinesGpu::ForCuda12_6,
+            PyTorchBuildForTheMachinesGpu::TheNewestTheDriverRuns
+        ]
+    );
 }

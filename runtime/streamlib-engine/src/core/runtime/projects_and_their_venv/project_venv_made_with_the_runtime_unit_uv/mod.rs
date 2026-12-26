@@ -55,8 +55,8 @@ use project_venv_sync_with_the_runtime_unit_uv::{
     WhatAFailedSyncLeaves, sync_the_venv_with_the_runtime_unit_uv, the_uv_runs_tried_in_turn,
 };
 use pytorch_build_for_the_machines_gpu::{
-    PyTorchBuildForTheMachinesGpu, PyTorchInTheProjectsLock,
-    every_distribution_is_a_build_of_pytorchs_index, pytorch_in_the_lock_of,
+    PyTorchBuildForTheMachinesGpu, PyTorchInTheProjectsLock, a_pytorch_distribution_is_pypis_build,
+    pytorch_in_the_lock_of,
 };
 use streamlib_consumer_rhi::runtime_unit_layout::{
     carried_python_downloads_directory_beside_the_lend, carried_wheels_directory_beside_the_lend,
@@ -289,7 +289,7 @@ pub(crate) fn make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
             runtime_unit_uv,
             packages_the_runtime_unit_carries,
             is_interrupted_by_the_host,
-            WhatAFailedSyncLeaves::TheVenvAsItWas,
+            WhatAFailedSyncLeaves::TheVenvForTheNextSync,
             report_of_the_venv_sync,
         );
     };
@@ -328,8 +328,7 @@ pub(crate) fn make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
     )
 }
 
-/// Whether the project's `.venv` holds the PyTorch build this machine gives it, or locks none
-/// this machine has a build of its own for.
+/// Whether no PyTorch of the project's `.venv` is PyPI's build where this machine takes another.
 fn the_venv_holds_the_pytorch_build_the_machines_gpu_runs(
     project_directory: &Path,
     packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
@@ -340,16 +339,8 @@ fn the_venv_holds_the_pytorch_build_the_machines_gpu_runs(
     {
         return true;
     }
-    match pytorch_in_the_lock_of(project_directory) {
-        PyTorchInTheProjectsLock::FromPyPi(locked_distributions) => {
-            every_distribution_is_a_build_of_pytorchs_index(
-                &project_directory.join(".venv"),
-                &locked_distributions,
-            )
-        }
-        PyTorchInTheProjectsLock::NotLocked
-        | PyTorchInTheProjectsLock::FromASourceOfTheProjects => true,
-    }
+    pytorch_in_the_lock_of(project_directory) != PyTorchInTheProjectsLock::FromPyPi
+        || !a_pytorch_distribution_is_pypis_build(&project_directory.join(".venv"))
 }
 
 /// Declare each package of `packages_the_runtime_unit_carries` in the project at

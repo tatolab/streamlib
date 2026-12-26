@@ -80,8 +80,7 @@ parking_lot = "0.12"
 # Linux and Windows rather than behind a feature: only cudarc's driver types are
 # used, and the driver library is loaded at first use, never linked, so a machine without an
 # NVIDIA driver gets a clean "no CUDA driver" refusal instead of a wheel that
-# fails to load. That is the plan's portability model, and the shape
-# the wheel already ships.
+# fails to load.
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 cudarc = { workspace = true }
 libloading = "0.8"  # Opens the NVIDIA driver's CUDA library at first use
