@@ -325,6 +325,11 @@ impl ConsumerVulkanDeviceForExternalRenderer {
         };
         Ok(ExternalRendererRenderTarget {
             texture,
+            // On Windows the handle only waits, and signaling through it loses the device.
+            // No reader needs the signal: a frame is published once its fence retired it.
+            #[cfg(target_os = "windows")]
+            produce_done_timeline: None,
+            #[cfg(target_os = "linux")]
             produce_done_timeline: self.import_timeline_edge(
                 surface_id,
                 "produce_done",
@@ -530,9 +535,9 @@ impl ExternalRendererFrame<'_> {
     }
 
     /// Release the target to the engine from the layout the renderer's
-    /// commands left it in, submit, signal the crossing's produce-done edge,
-    /// and wait for the frame to retire. Answers the layout to publish over
-    /// surface-share.
+    /// commands left it in, submit, signal the crossing's produce-done edge
+    /// (except on Windows), and wait for the frame to retire. Answers the
+    /// layout to publish over surface-share.
     pub fn submit_and_wait(
         mut self,
         layout_the_renderer_left_the_target_in: VulkanLayout,
