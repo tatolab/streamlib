@@ -31,16 +31,16 @@ standalone maturin wheel that depends on `tatolab-sdk`, `pyo3` and
 
 Settings: `url`, `width`, `height`, `frame_rate` (1 to 60), `transparent_background`,
 `audio_sample_rate`, `output_pool_rotation_depth`. A `url` with no scheme is a page
-file inside the project, relative to the project directory, and opens as its
-`file://` URL.
+file inside the project, relative to the project directory, or a whole path such
+as `C:\show\page.html`, and opens as its `file://` URL.
 
-Linux and macOS. Frames cross the CPU once per paint; zero-copy is next.
+Linux, macOS and Windows. Frames cross the CPU once per paint; zero-copy is next.
 
 ## Build it
 
 The wheel itself carries no CEF. The browser host, its CEF subprocess and the
 CEF runtime ship in the runtime unit, under `lib/tatolab/browser-host/`: on
-Linux side by side, on macOS as `tatolab-browser-host.app`, with CEF's
+Linux and Windows side by side, on macOS as `tatolab-browser-host.app`, with CEF's
 framework and the subprocess as the helper apps CEF launches inside it. Tato
 Studio's app bundle carries that `tatolab-browser-host.app` in its runtime's
 `Contents/Frameworks/`, where code signing takes nested code.

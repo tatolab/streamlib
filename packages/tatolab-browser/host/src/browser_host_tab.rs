@@ -5,17 +5,17 @@
 //! node over its connection.
 
 use std::collections::HashMap;
-use std::os::fd::RawFd;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
+#[cfg(any(unix, test))]
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "macos")]
 use tatolab_browser_tab_protocol::PaintedIOSurfaceSenderOfTheBrowserHost;
 use tatolab_browser_tab_protocol::{
-    BrowserHostTabFrameSlots, BrowserHostTabLogLevel, BrowserHostTabRequest, PageInputTrackKind,
-    TAB_PROTOCOL_VERSION, TabProtocolMessageFromBrowserHost, TabProtocolMessageWriter,
-    TabProtocolSocketFailure,
+    BrowserHostTabFrameSlots, BrowserHostTabLogLevel, BrowserHostTabRequest,
+    DescriptorLentToAMessage, PageInputTrackKind, TAB_PROTOCOL_VERSION,
+    TabProtocolMessageFromBrowserHost, TabProtocolMessageWriter, TabProtocolSocketFailure,
 };
 
 /// How many painted frames go by between two reports of what a tab painted.
@@ -37,6 +37,7 @@ const MOST_PAGE_INPUT_AUDIO_BLOCKS_QUEUED_PER_INPUT: u32 = 32;
 /// How long the CEF thread waits for the node to copy a painted texture
 /// before the page may paint into it again; past it, the page goes on and the
 /// wait is counted.
+#[cfg(unix)]
 const PAINTED_TEXTURE_COPY_BUDGET: Duration = Duration::from_millis(100);
 
 /// A tab id, unique for the life of the host.
@@ -63,6 +64,7 @@ pub struct BrowserHostTab {
     page_data_requests_dropped: AtomicU64,
     page_input_chunks_queued_by_input_port_name: Mutex<HashMap<String, u32>>,
     page_input_chunks_dropped: AtomicU64,
+    #[cfg(unix)]
     next_painted_texture_number: AtomicU64,
     last_painted_texture_number_the_node_copied: Mutex<u64>,
     painted_texture_copied_by_the_node: Condvar,
@@ -80,7 +82,7 @@ pub struct PaintedTextureOfThePage {
     pub width: u32,
     pub height: u32,
     pub pixel_format: &'static str,
-    pub plane_descriptors: Vec<RawFd>,
+    pub plane_descriptors: Vec<DescriptorLentToAMessage>,
     pub plane_offsets_bytes: Vec<u64>,
     pub plane_strides_bytes: Vec<u64>,
     pub allocation_byte_size: u64,
@@ -121,6 +123,7 @@ impl BrowserHostTab {
             page_data_requests_dropped: AtomicU64::new(0),
             page_input_chunks_queued_by_input_port_name: Mutex::new(HashMap::new()),
             page_input_chunks_dropped: AtomicU64::new(0),
+            #[cfg(unix)]
             next_painted_texture_number: AtomicU64::new(1),
             last_painted_texture_number_the_node_copied: Mutex::new(0),
             painted_texture_copied_by_the_node: Condvar::new(),
@@ -158,7 +161,7 @@ impl BrowserHostTab {
     fn send_to_the_node_carrying(
         &self,
         message: &TabProtocolMessageFromBrowserHost,
-        attached_descriptors: &[RawFd],
+        attached_descriptors: &[DescriptorLentToAMessage],
     ) -> bool {
         if self.connection_ended() {
             return false;
@@ -190,19 +193,23 @@ impl BrowserHostTab {
     /// Tell the node its tab opened, handing it the frame slots; sent from the
     /// CEF thread before it paints the page, so it is the node's first message.
     pub fn answer_that_the_tab_opened(&self) {
+        #[cfg(unix)]
+        let (attached_descriptors, frame_slots_shared_memory_name) =
+            ([self.frame_slots.shared_memory_descriptor()], None);
+        #[cfg(windows)]
+        let (attached_descriptors, frame_slots_shared_memory_name) =
+            ([], Some(self.frame_slots.shared_memory_name().to_string()));
         let opened_answer = TabProtocolMessageFromBrowserHost::TabOpened {
             tab_protocol_version: TAB_PROTOCOL_VERSION,
             browser_host_process_id: std::process::id(),
             paints_into_shared_textures: self.paints_into_shared_textures(),
+            frame_slots_shared_memory_name,
         };
         let sent = self
             .writer_to_the_node
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .send(
-                &opened_answer,
-                &[self.frame_slots.shared_memory_descriptor()],
-            );
+            .send(&opened_answer, &attached_descriptors);
         if sent.is_err() {
             self.end_the_connection();
         }
@@ -385,6 +392,7 @@ impl BrowserHostTab {
     /// Hand the texture the page painted into over to the node, and wait,
     /// within [`PAINTED_TEXTURE_COPY_BUDGET`], for the node to copy it before
     /// CEF may paint into it again.
+    #[cfg(unix)]
     pub fn hand_a_painted_texture_to_the_node(&self, painted: PaintedTextureOfThePage) {
         if painted.width != self.tab_request.width || painted.height != self.tab_request.height {
             return;
@@ -492,6 +500,7 @@ impl BrowserHostTab {
     }
 
     /// Whether the node copied `painted_texture_number` within `budget`.
+    #[cfg(any(unix, test))]
     fn wait_for_the_node_to_copy(&self, painted_texture_number: u64, budget: Duration) -> bool {
         let deadline = Instant::now() + budget;
         let mut last_copied = self
@@ -592,8 +601,9 @@ fn painted_iosurface_sender_of(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::net::UnixStream;
-    use tatolab_browser_tab_protocol::{PageInputTrack, TabProtocolMessageReader};
+    use tatolab_browser_tab_protocol::{
+        PageInputTrack, TabProtocolMessageReader, a_pair_of_tab_connections,
+    };
 
     fn tab_with_slots(slot_count: u32) -> (BrowserHostTab, TabProtocolMessageReader) {
         tab_of(slot_count, false, true)
@@ -604,7 +614,7 @@ mod tests {
         paint_into_shared_textures: bool,
         this_host_shares_painted_textures: bool,
     ) -> (BrowserHostTab, TabProtocolMessageReader) {
-        let (host_end, node_end) = UnixStream::pair().unwrap();
+        let (host_end, node_end) = a_pair_of_tab_connections().unwrap();
         let tab = BrowserHostTab::new(
             1,
             BrowserHostTabRequest {
@@ -672,7 +682,7 @@ mod tests {
     }
 
     #[cfg(target_os = "linux")]
-    fn a_painted_texture_of(tab: &BrowserHostTab, plane_descriptor: RawFd) {
+    fn a_painted_texture_of(tab: &BrowserHostTab, plane_descriptor: DescriptorLentToAMessage) {
         tab.hand_a_painted_texture_to_the_node(PaintedTextureOfThePage {
             width: 2,
             height: 1,
@@ -755,7 +765,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn a_tab_whose_mach_port_is_not_found_paints_into_frame_slots() {
-        let (host_end, _node_end) = UnixStream::pair().unwrap();
+        let (host_end, _node_end) = a_pair_of_tab_connections().unwrap();
         let tab = BrowserHostTab::new(
             1,
             BrowserHostTabRequest {
