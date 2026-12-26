@@ -68,6 +68,10 @@ class DocumentInput:
         return round(numbers[0]) if self.description["kind"] == "integer" else _as_written(numbers[0])
 
 
+#: The largest numbers a shader's 32-bit members hold.
+LARGEST_32_BIT_FLOAT = 3.4028234663852886e38
+LARGEST_32_BIT_INTEGER = 2**31 - 1
+
 #: The inputs of a document's material, by name.
 DocumentInputs = dict[str, DocumentInput]
 
@@ -77,7 +81,8 @@ def members_given(
 ) -> "dict[str, object]":
     """The values `given`, as `SceneStage.given_materialx_values_of` lists them, by the `cbuffer`
     member of `shader` each is held in: one number goes to every component of its input, and a
-    value of another number of components than its input's is left out."""
+    value of another number of components than its input's, or one its member cannot hold, is left
+    out."""
     values: "dict[str, object]" = {}
     if not given:
         return values
@@ -86,6 +91,8 @@ def members_given(
         for member in shader.members_by_input.get(name.replace(":", "/"), ()):
             kind, count = _KINDS.get(types.get(member, ""), ("", 0))
             if len(numbers) not in (1, count) or count == 0:
+                continue
+            if any(abs(number) > (LARGEST_32_BIT_INTEGER if kind == "integer" else LARGEST_32_BIT_FLOAT) for number in numbers):
                 continue
             if count > 1:
                 values[member] = tuple(numbers) if len(numbers) == count else (numbers[0],) * count
@@ -213,7 +220,9 @@ class DocumentsInputs:
         if not wait and not held[1].done():
             self._awaited.add(key)
             return {}
-        self._awaited.discard(key)
+        if not wait:
+            # Waited for, they are still to be said ready: what was handed on lacks them.
+            self._awaited.discard(key)
         return held[1].result()
 
     def some_became_ready(self) -> bool:
