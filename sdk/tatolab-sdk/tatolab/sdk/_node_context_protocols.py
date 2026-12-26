@@ -472,6 +472,23 @@ class WiredProperty(TypedDict):
     element: int
 
 
+class PropertyDescription(TypedDict):
+    """What a client shows a property of a `NodeContentsRow` as."""
+
+    #: What a person reads it as, such as `Specular Roughness`.
+    label: str
+    #: What kind of value it takes: one number, a whole one, `True` or `False`, three linear
+    #: Rec. 709 components or four with an alpha, two to four numbers, or a picture, `{"texture": <file>}`.
+    kind: Literal["number", "integer", "toggle", "color", "vector", "image"]
+    #: What it is shown among, such as `Specular`.
+    group: NotRequired[str]
+    #: The value it has until one is set, in the shape its value takes.
+    default: NotRequired[Any]
+    #: The least and the most a control for it goes to, for each of its numbers.
+    minimum: NotRequired[float]
+    maximum: NotRequired[float]
+
+
 class NodeContentsRow(TypedDict):
     """One thing a node holds inside it, such as a prim of a scene, as `report_contents` takes
     it and the graph shows it on the node."""
@@ -484,6 +501,11 @@ class NodeContentsRow(TypedDict):
     properties: NotRequired["dict[str, Any]"]
     #: Its properties a wire into the node drives, by name, each with the element that drives it.
     wired: NotRequired["dict[str, WiredProperty]"]
+    #: What a client shows each of its properties as, by name; one left out is shown by its value.
+    described: NotRequired["dict[str, PropertyDescription]"]
+    #: The path of another row whose properties a client shows with this one's, such as the
+    #: material an object of a scene is drawn with.
+    also_shows: NotRequired[str]
 
 
 class _RuntimeContextMembersBothCapabilitiesShare(Protocol):

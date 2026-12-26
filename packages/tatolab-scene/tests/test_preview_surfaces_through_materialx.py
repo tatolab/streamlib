@@ -35,13 +35,14 @@ from tatolab.scene.scene_render_frame_passes import (
 )
 from tatolab.scene.scene_render_materialx import MaterialXMaterials
 from tatolab.scene.scene_render_push_constants import push_constants
+from tatolab.scene.scene_render_see_through import LaidOverTurn
 from tatolab.scene.scene_render_shaders import SCENE_RENDER_COLOR_FRAGMENT_SLANG
 from tatolab.scene.scene_render_targets import COLOR_BLEND
 
 DOME = Path(__file__).resolve().parents[3] / "examples/virtual-set/scenes/textures/studio_small_09_2k.hdr"
 
-#: A coated surface in the specular workflow that glows a little, a pane of clear glass, a glTF
-#: file's material, and a surface whose MaterialX document draws it, each on its own mesh.
+#: A coated surface in the specular workflow that glows a little, and a pane of clear glass, each
+#: on its own mesh.
 SURFACES_USDA = f"""#usda 1.0
 (
     upAxis = "Y"
@@ -69,14 +70,6 @@ def Xform "World"
         int[] faceVertexCounts = [3]
         int[] faceVertexIndices = [0, 1, 2]
         point3f[] points = [(0, 0, 1), (1, 0, 1), (0, 1, 1)]
-    }}
-
-    def Mesh "FromGltf"
-    {{
-        rel material:binding = </Looks/FromGltf>
-        int[] faceVertexCounts = [3]
-        int[] faceVertexIndices = [0, 1, 2]
-        point3f[] points = [(0, 0, 2), (1, 0, 2), (0, 1, 2)]
     }}
 }}
 
@@ -111,18 +104,6 @@ def Scope "Looks"
             float inputs:opacity = 0.25
             token inputs:opacityMode = "transparent"
             float inputs:roughness = 0.02
-            token outputs:surface
-        }}
-    }}
-
-    def Material "FromGltf"
-    {{
-        token outputs:surface.connect = </Looks/FromGltf/Surface.outputs:surface>
-        custom token tatolab:translatedFrom = "gltf"
-
-        def Shader "Surface"
-        {{
-            uniform token info:id = "UsdPreviewSurface"
             token outputs:surface
         }}
     }}
@@ -235,15 +216,20 @@ def a_scene_render_s_materials() -> MaterialXMaterials:
     )
 
 
+def no_color_laid_over(indices: "tuple[int, int] | None", with_the_copies: bool) -> "list[Any]":
+    """The color pass's second part, left out."""
+    return []
+
+
 def ready_passes(materials: MaterialXMaterials, gpu: StandInGpu, textures: Any) -> "list[Any]":
     """The passes once every kernel the surfaces ask for is built."""
     deadline = time.monotonic() + 30.0
-    while not materials.preview_surfaces_ready(gpu, textures, VIEW):
+    while not materials.preview_surfaces_ready(gpu, textures, VIEW, 7):
         for request in gpu.requests:
             request.state = "ready"
         assert time.monotonic() < deadline, "the surfaces' kernels were never all ready"
         time.sleep(0.01)
-    under, over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW)
+    under, over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW, no_color_laid_over)
     return under + [each for each in over if not copies_what_is_behind(each)]
 
 
@@ -267,16 +253,17 @@ def value_of(materials: MaterialXMaterials, row: "dict[str, Any]", see_through: 
 def test_each_preview_surface_of_the_stage_is_handed_on_with_every_input_it_draws_with(tmp_path: Path):
     rows = {row["path"]: row for row in the_surfaces(tmp_path).drawing_textures().preview_surface_materials}
 
-    assert set(rows) == {"/Looks/Coated", "/Looks/Glass"}, "a glTF file's material keeps the color pass's shading"
+    assert set(rows) == {"/Looks/Coated", "/Looks/Glass"}
     coated, glass = rows["/Looks/Coated"], rows["/Looks/Glass"]
-    assert coated["use_specular_workflow"] is True
+    assert coated["inputs"]["useSpecularWorkflow"] == [1]
     assert coated["inputs"]["specularColor"] == pytest.approx([0.9, 0.6, 0.2])
     assert coated["inputs"]["clearcoat"] == pytest.approx([0.8])
     assert coated["inputs"]["clearcoatRoughness"] == pytest.approx([0.1])
     assert coated["inputs"]["ior"] == pytest.approx([1.33])
     assert coated["inputs"]["emissiveColor"] == pytest.approx([0.2, 0.0, 0.0])
     assert coated["opaque"] and not coated["see_through"]
-    assert glass["inputs"]["opacity"] == pytest.approx([0.25]) and glass["opacity_mode"] == "transparent"
+    assert glass["inputs"]["opacity"] == pytest.approx([0.25]) and glass["inputs"]["opacityMode"] == [0]
+    assert (glass["opacity"], glass["opacity_mode"], glass["glass"]) == (pytest.approx(0.25), "transparent", True)
     assert glass["see_through"] and not glass["opaque"]
 
 
@@ -373,16 +360,16 @@ def test_the_color_pass_leaves_the_surfaces_to_materialx_once_every_kernel_is_re
     textures = the_surfaces(tmp_path).drawing_textures()
     gpu, materials = StandInGpu(), a_scene_render_s_materials()
 
-    assert materials.preview_surfaces_ready(gpu, textures, VIEW) is False, "nothing is ready the first frame"
-    assert materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW) == ([], [])
+    assert materials.preview_surfaces_ready(gpu, textures, VIEW, 7) is False, "nothing is ready the first frame"
+    assert materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW, no_color_laid_over) == ([], [])
     ready_passes(materials, gpu, textures)
 
     flags = struct.unpack_from("<I", push_constants(textures, textures.view(64, 32), preview_surfaces_through_materialx=True), 4 * 16 + 4 * 3 + 4 + 4 * 3 + 4 * 2 + 4 * 2)[0]
     assert flags & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX
     assert "if (left_to_materialx(fragment)) return" in SCENE_RENDER_COLOR_FRAGMENT_SLANG
     records = struct.unpack(f"<{len(textures.records) // 4}f", textures.records)
-    translated = [records[4 * (textures.first_material_texel + index * _native.DrawingTextures.TEXELS_PER_MATERIAL) + 2] for index in range(3)]
-    assert sorted(translated) == [0.0, 1.0, 1.0], "the glTF file's material alone is not flagged translated"
+    translated = [records[4 * (textures.first_material_texel + index * _native.DrawingTextures.TEXELS_PER_MATERIAL) + 2] for index in range(2)]
+    assert translated == [1.0, 1.0]
 
 
 def test_a_shader_that_cannot_be_built_leaves_every_surface_to_the_color_pass(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -393,20 +380,20 @@ def test_a_shader_that_cannot_be_built_leaves_every_surface_to_the_color_pass(tm
 
     deadline = time.monotonic() + 30.0
     while len(gpu.requests) < 2:
-        materials.preview_surfaces_ready(gpu, textures, VIEW)
+        materials.preview_surfaces_ready(gpu, textures, VIEW, 7)
         assert time.monotonic() < deadline
         time.sleep(0.01)
     gpu.requests[0].state, gpu.requests[0].refusal = "refused", "slangc said no"
     gpu.requests[1].state = "ready"
 
-    assert materials.preview_surfaces_ready(gpu, textures, VIEW) is False
-    assert materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW) == ([], [])
+    assert materials.preview_surfaces_ready(gpu, textures, VIEW, 7) is False
+    assert materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW, no_color_laid_over) == ([], [])
     assert warned == ["Scene Render draws its Preview Surfaces in its own shading: slangc said no"]
 
 
 def test_a_texture_read_is_the_drawing_s_image_through_its_scale_bias_and_wrap():
     rough = {"image": 7, "channel": "g", "scale": [0.5] * 4, "bias": [0.25] * 4, "srgb": False, "wrap": ("clamp", "mirror")}
-    row = {"inputs": {"roughness": rough, "opacity": [1.0]}, "use_specular_workflow": False, "opacity_mode": "presence", "opacity_threshold": 0.0}
+    row = {"model": "UsdPreviewSurface", "inputs": {"roughness": rough, "opacity": [1.0], "opacityMode": [1]}}
     shader = generated_preview_surface_shader((("roughness", "g", False),), False)
 
     values = shader.uniforms.packed(values_of(shader, row))
@@ -429,7 +416,7 @@ def test_the_opaque_surfaces_are_drawn_before_and_the_see_through_ones_after_the
     gpu, materials = StandInGpu(), a_scene_render_s_materials()
     ready_passes(materials, gpu, textures)
 
-    under, over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW)
+    under, over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW, no_color_laid_over)
 
     assert [each.kernel for each in under] == [request.built for request in gpu.requests if "color_blend" not in request.arguments]
     (glass,) = [request.built for request in gpu.requests if "color_blend" in request.arguments]
@@ -446,15 +433,21 @@ def test_each_layer_of_glass_shows_the_one_behind_it_however_many_draws_a_layer_
     materials = a_scene_render_s_materials()
     ready_passes(materials, StandInGpu(), textures)
     row = next(row for row in textures.preview_surface_materials if row["path"] == "/Looks/Glass")
-    first, count, _middle = row["see_through"][0]
+    _first, count, _middle = row["see_through"][0]
     # Eight panes, the farthest first, whose second material is past the slots of the first's draw.
-    see_through = [({**row, "index": index}, first, count, None) for index in (0, 16, 1, 2, 3, 4, 5, 6)]
+    panes = {at: ({**row, "index": index}, at, count) for at, index in enumerate((0, 16, 1, 2, 3, 4, 5, 6))}
 
-    draws = materials.preview_surfaces._laid_over(see_through, 4)
+    draws = materials.preview_surfaces._laid_over([LaidOverTurn(None, list(panes))], panes, 4)
 
     assert [(list(draw.rows), draw.copied_before) for draw in draws] == [
         ([0], True), ([16], False), ([1, 2], True), ([3, 4], True), ([5, 6], True)
     ]
+
+    in_two_turns = [LaidOverTurn(None, [0, 2, 3]), LaidOverTurn((0, 3), [4, 5, 6, 7])]
+    draws = materials.preview_surfaces._laid_over(in_two_turns, panes, 1)
+    assert [(list(draw.rows), draw.copied_before, draw.turn) for draw in draws] == [([0, 1, 2], True, 0), ([3, 4, 5, 6], True, 1)], (
+        "glass drawn after what the color pass draws shows it, however few the layers"
+    )
 
 
 def test_the_eye_s_position_is_written_into_the_values_each_frame_it_moves_and_nothing_piles_up(tmp_path: Path):
@@ -465,7 +458,7 @@ def test_the_eye_s_position_is_written_into_the_values_each_frame_it_moves_and_n
 
     for step in range(5):
         view = ((), (float(step), 0.5, 5.0), (0.0, 0.0, -1.0), 0.1, 100.0, False)
-        under, _over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, view)
+        under, _over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, view, no_color_laid_over)
         values = under[0].arguments["bindings"]["pixelCB"]
         assert value_of(materials, rows["/Looks/Coated"], False, values, "u_viewPosition") == pytest.approx((float(step), 0.5, 5.0))
     assert len(materials.preview_surfaces._values_of_draws) == 2, "one set of values for each draw, whatever the eye did"
@@ -479,8 +472,8 @@ def test_the_project_s_own_shadows_reach_every_surface_s_shader_which_draws_as_b
 
     def passes(shadow_read: "str | None") -> "list[Any]":
         materials.own_shadows.follow(shadow_read)
-        assert materials.preview_surfaces_ready(gpu, textures, VIEW)
-        under, over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW)
+        assert materials.preview_surfaces_ready(gpu, textures, VIEW, 7)
+        under, over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW, no_color_laid_over)
         return [drawn.kernel for drawn in under + over if drawn.kernel is not gpu.behind_the_glass.built]
 
     before = passes(None)

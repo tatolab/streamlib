@@ -9,6 +9,7 @@ use std::path::Path;
 
 use quick_xml::events::Event;
 
+use super::GivenMaterialXValue;
 use crate::scene_drawing::{TextureChannel, TextureWrap};
 
 /// How many connections a roughness is followed through, to stop at a loop.
@@ -193,6 +194,50 @@ impl MaterialXDocument {
         Ok(Self {
             root: holds_all.children.pop().unwrap_or_default(),
         })
+    }
+
+    /// Take `given` as the value of the input it names, where the document has its node and
+    /// computes no other value for it.
+    pub(super) fn give(&mut self, given: &GivenMaterialXValue) {
+        let mut names: Vec<&str> = given.input.split(':').collect();
+        let Some(input) = names.pop() else {
+            return;
+        };
+        let mut node = &mut self.root;
+        for name in names {
+            let Some(inside) = node
+                .children
+                .iter_mut()
+                .find(|child| child.attribute("name") == Some(name))
+            else {
+                return;
+            };
+            node = inside;
+        }
+        let value = given
+            .numbers
+            .iter()
+            .map(f64::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let held = node
+            .children
+            .iter_mut()
+            .find(|child| child.category == "input" && child.attribute("name") == Some(input));
+        match held {
+            Some(held) => {
+                held.attributes.retain(|(name, _)| name != "value");
+                held.attributes.push(("value".to_owned(), value));
+            }
+            None => node.children.push(Element {
+                category: "input".to_owned(),
+                attributes: vec![
+                    ("name".to_owned(), input.to_owned()),
+                    ("value".to_owned(), value),
+                ],
+                ..Element::default()
+            }),
+        }
     }
 
     /// Every file a `filename` input of the document names, each after the `fileprefix` in force

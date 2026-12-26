@@ -32,6 +32,7 @@ from .materialx_shaders import (
     generated_material_shader,
     scene_render_fragment,
 )
+from .materialx_inputs import members_given
 from .preview_surface_materialx import where_the_eye_lies
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
 from .scene_render_environment import IRRADIANCE_BINDING, SPECULAR_BINDING, SPECULAR_LEVELS, TRILINEAR
@@ -46,7 +47,7 @@ from .scene_render_shaders import (
     SCENE_RENDER_SHARED_SLANG,
 )
 from .scene_render_own_shadows import OwnShadowsOfMaterials
-from .scene_render_preview_surfaces import PreviewSurfaces
+from .scene_render_preview_surfaces import ColorLaidOver, PreviewSurfaces
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_SAMPLER
 
 #: Where the color pass binds what a MaterialX pixel shader reads, its own values after every
@@ -121,11 +122,12 @@ class MaterialXMaterials:
             self._warned.add(words)
             log.warning(words)
 
-    def preview_surfaces_ready(self, gpu: Any, textures: Any, view: Any) -> bool:
+    def preview_surfaces_ready(self, gpu: Any, textures: Any, view: Any, most_turns: int) -> bool:
         """Whether this frame's MaterialX passes draw every Preview Surface of `textures`, which
         the color pass then leaves to them, asking for the generation and kernels of each shape
-        met for the first time."""
-        return self.preview_surfaces.take_up(gpu, textures, view)
+        met for the first time. `most_turns` is how often the color pass may be drawn to lay what
+        it draws between their see-through ones."""
+        return self.preview_surfaces.take_up(gpu, textures, view, most_turns)
 
     def passes(
         self,
@@ -137,15 +139,17 @@ class MaterialXMaterials:
         constants: Any,
         lit_by: "dict[str, Any]",
         view: Any,
+        color_laid_over: ColorLaidOver,
     ) -> "tuple[list[FramePass], list[FramePass]]":
         """The passes drawing each MaterialX material of `textures` whose kernel is ready, over
         `targets`' color and at its depth, asking for the generation and kernel of each one met
         for the first time, and every Preview Surface when `preview_surfaces_ready` found them
         ready this frame, seen through `view`, as `DrawingTextures.view` hands it back: those
         drawing opaque surfaces, which the color pass's first part draws before, then those laying
-        see-through ones over what is behind them, which its second part draws before."""
+        see-through ones over what is behind them, with what the color pass's second part lays
+        over it, which `color_laid_over` draws, between them, farthest first."""
         eye = view[1]
-        opaque, see_through = self.preview_surfaces.passes(draw_arguments, targets, extent, constants, lit_by, eye, gpu)
+        opaque, see_through = self.preview_surfaces.passes(draw_arguments, targets, extent, constants, lit_by, eye, gpu, color_laid_over)
         materials = textures.materialx_materials
         if not materials:
             return opaque, see_through
@@ -156,14 +160,19 @@ class MaterialXMaterials:
             )
             return opaque, see_through
         drawn: "list[FramePass]" = []
-        for index, path, document, material, images, corners in materials:
+        for index, path, document, material, images, corners, given in materials:
             kernel = self._ready_kernel(gpu, index, path, document, material, images)
             if kernel is None:
                 continue
             shader = self._generated[(document, material)].result()[0]
             # The dome's color and intensity reach the environment reads themselves.
             values = shader.uniforms.packed(
-                {"u_viewPosition": eye, "u_envLightIntensity": 1.0, "u_envRadianceMips": SPECULAR_LEVELS}
+                {
+                    **members_given(shader, given),
+                    "u_viewPosition": eye,
+                    "u_envLightIntensity": 1.0,
+                    "u_envRadianceMips": SPECULAR_LEVELS,
+                }
             )
             bindings = {
                 name: binding

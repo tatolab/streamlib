@@ -56,7 +56,7 @@ class StandInGpu:
 class StandInTextures:
     def __init__(self, document: Path, radiance: "tuple[float, float, float] | None" = (1.0, 1.0, 1.0)) -> None:
         self.materialx_materials = [
-            (3, "/World/Looks/Parquet", str(document), "parquet", [("./parquet_diff.jpg", 2), ("./parquet_nor_gl.jpg", 5)], [(0, 6), (12, 6)])
+            (3, "/World/Looks/Parquet", str(document), "parquet", [("./parquet_diff.jpg", 2), ("./parquet_nor_gl.jpg", 5)], [(0, 6), (12, 6)], [])
         ]
         self.environment_radiance = radiance
 
@@ -85,7 +85,7 @@ VIEW = ((), (1.0, 2.0, 3.0), (0.0, 0.0, -1.0), 0.1, 100.0, False)
 
 def drawn_by(materials: MaterialXMaterials, *arguments: Any) -> "list[Any]":
     """Every pass `materials` draws a frame with, before and after the color pass's second part."""
-    under, over = materials.passes(*arguments)
+    under, over = materials.passes(*arguments, lambda indices, with_the_copies: [])
     return under + over
 
 

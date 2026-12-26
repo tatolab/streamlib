@@ -5,10 +5,12 @@
 //! an image a .glb carries in its binary chunk is read back from the scratch folder, a normal
 //! map's scale and an occlusion map's strength reach the texture's scale and bias, an opaque
 //! material stays opaque whatever its alpha, a blended one takes its opacity from the base
-//! color's alpha and fades all of its light by it, a sampler's wrap modes reach each read, and an image beside a .gltf is found by its escaped name.
+//! color's alpha and fades all of its light by it, a sampler's wrap modes reach each read, an
+//! image beside a .gltf is found by its escaped name, and a material's extensions reach the
+//! surface: its clearcoat, index of refraction, specular reflection and transmission.
 
 use std::io::Cursor;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use _native::scene_drawing::{
     DrawnMaterial, MaterialInput, OpacityMode, SceneDrawing, TextureChannel, TextureWrap,
@@ -222,4 +224,92 @@ fn an_image_beside_a_gltf_is_found_by_its_escaped_name_and_a_missing_one_is_repo
         "{drawing:?}"
     );
     assert_eq!(material.emissive, MaterialInput::Value([0.0; 3]));
+}
+
+/// A .gltf in `folder` of one triangle of `material`, whose texture 0 is an image beside the file.
+fn gltf_of_material(folder: &Path, material: &str) -> PathBuf {
+    std::fs::write(folder.join("image.png"), a_green_over_white_png()).unwrap();
+    let buffer = little_endian(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+    std::fs::write(folder.join("shard.bin"), &buffer).unwrap();
+    let source = folder.join("shard.gltf");
+    let json = r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+"nodes":[{"name":"Shard","mesh":0}],
+"meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0}]}],
+"materials":[THE_MATERIAL],
+"textures":[{"source":0}],
+"images":[{"uri":"image.png"}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],
+"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],
+"buffers":[{"byteLength":36,"uri":"shard.bin"}]}"#;
+    std::fs::write(&source, json.replace("THE_MATERIAL", material)).unwrap();
+    source
+}
+
+fn drawing_of_material(material: &str) -> SceneDrawing {
+    let folder = tempfile::tempdir().unwrap();
+    let source = gltf_of_material(folder.path(), material);
+    drawing_of(&source, &folder.path().join("scratch"))
+}
+
+#[test]
+fn a_clearcoat_an_index_of_refraction_and_an_emissive_strength_reach_the_surface() {
+    let drawing = drawing_of_material(
+        r#"{"emissiveFactor":[1,0.5,0],"extensions":{
+"KHR_materials_clearcoat":{"clearcoatFactor":0.5,"clearcoatTexture":{"index":0},"clearcoatRoughnessFactor":0.25},
+"KHR_materials_ior":{"ior":2.0},
+"KHR_materials_specular":{"specularColorFactor":[1,0.5,0.25]},
+"KHR_materials_emissive_strength":{"emissiveStrength":3}}}"#,
+    );
+
+    let material = &drawing.materials[0];
+    let MaterialInput::Texture(clearcoat) = &material.specular.clearcoat else {
+        panic!("the clearcoat is not textured: {material:?}");
+    };
+    assert_eq!(clearcoat.channel, TextureChannel::R);
+    assert_eq!(clearcoat.scale[0], 0.5);
+    assert_eq!(
+        material.specular.clearcoat_roughness,
+        MaterialInput::Value(0.25)
+    );
+    assert_eq!(material.specular.ior, MaterialInput::Value(2.0));
+    assert_eq!(material.emissive, MaterialInput::Value([3.0, 1.5, 0.0]));
+    let gltf = material.gltf_pbr().expect("a glTF surface");
+    assert_eq!(gltf.specular, MaterialInput::Value(1.0));
+    assert_eq!(gltf.specular_color, MaterialInput::Value([1.0, 0.5, 0.25]));
+    assert!(gltf.transmitting.is_none());
+}
+
+#[test]
+fn a_surface_that_transmits_light_is_opaque_by_the_share_that_does_not_pass_and_keeps_its_alpha() {
+    let drawing = drawing_of_material(
+        r#"{"alphaMode":"BLEND","pbrMetallicRoughness":{"baseColorFactor":[1,1,1,0.5]},"extensions":{
+"KHR_materials_transmission":{"transmissionFactor":0.75},
+"KHR_materials_volume":{"thicknessFactor":0.125}}}"#,
+    );
+
+    let material = &drawing.materials[0];
+    assert_eq!(material.opacity, MaterialInput::Value(0.25));
+    assert_eq!(material.opacity_mode, OpacityMode::Transparent);
+    let transmitting = material.gltf_pbr().unwrap().transmitting.as_ref().unwrap();
+    assert_eq!(transmitting.alpha, MaterialInput::Value(0.5));
+    assert_eq!(transmitting.alpha_cutoff, 0.0);
+    assert_eq!(transmitting.thickness, 0.125);
+}
+
+#[test]
+fn a_clearcoat_naming_a_texture_the_file_lacks_is_refused() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = gltf_of_material(
+        folder.path(),
+        r#"{"extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":1,"clearcoatTexture":{"index":4}}}}"#,
+    );
+
+    let refused = SceneStage::open(&source, "", &folder.path().join("scratch"))
+        .err()
+        .expect("the file is refused");
+
+    assert!(
+        refused.to_string().contains("clearcoatTexture"),
+        "{refused}"
+    );
 }

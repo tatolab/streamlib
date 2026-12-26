@@ -432,6 +432,8 @@ pub(super) fn project_tools_test_source_whose_contents_change()
             kind: "Mesh".to_owned(),
             properties: serde_json::Map::new(),
             wired: Default::default(),
+            described: Default::default(),
+            also_shows: None,
         }]));
         Ok(())
     }
