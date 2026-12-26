@@ -1,23 +1,23 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::sync::Arc;
 
 use pyo3::exceptions::PyTypeError;
 use pyo3::types::{PyBytes, PyDict, PyString};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use streamlib::sdk::color::color_space_names::color_space_named;
 use streamlib::sdk::error::Error;
 use streamlib::sdk::iceoryx2::{
     ChannelsBlockSampleType, DataChannelPayloadDescriptor, Iceoryx2Node, MessageGroupBoundary,
     PacketsUnitDescriptorBody,
 };
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use streamlib::sdk::iceoryx2::{
     GpuPoolSlotFrameDescriptorBody, ImageFrameDescriptorBody, ImageFrameH273Color,
 };
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use streamlib::sdk::rhi::TextureFormat;
 
 use super::*;
@@ -132,7 +132,7 @@ pub(crate) fn put_the_project_distribution_source_on_sys_path(python: Python<'_>
 
 /// Lend this interpreter the one runtime callable a message kind's type's claim
 /// reaches, as the runtime lends `tatolab.runtime._engine` to a node's.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn lend_the_typed_read_gpu_offer_to_this_interpreter(python: Python<'_>) {
     let lent_engine = pyo3::types::PyModule::new(python, "_engine").unwrap();
     lent_engine
@@ -158,7 +158,7 @@ fn lend_the_typed_read_gpu_offer_to_this_interpreter(python: Python<'_>) {
 
 /// Take back what [`lend_the_typed_read_gpu_offer_to_this_interpreter`]
 /// lent, so later tests in this interpreter see no runtime lent.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn withdraw_the_lent_typed_read_gpu_offer(python: Python<'_>) {
     python
         .run(

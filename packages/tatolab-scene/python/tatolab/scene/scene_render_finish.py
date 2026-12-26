@@ -1,8 +1,8 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Scene Render's finish of the stage camera's picture: temporal anti-aliasing and bloom, drawn
-between the color pass and the tone map.
+"""Scene Render's finish of the stage camera's picture: temporal anti-aliasing, drawn between
+the color pass and the tone map.
 
 Anti-aliasing moves the color pass's picture by a different fraction of a pixel each frame,
 along the Halton (2, 3) sequence, and blends each frame into the picture kept from the frames
@@ -15,15 +15,8 @@ Supersampling", 2016) and the five-tap Catmull-Rom read of the history Jimenez's
 A camera card's or background's video takes nothing from the frames before, since it is live and
 its card's motion says nothing of how what it shows moves. The set's light and the video are anti-aliased
 apart, each clipped against its own frames before and blended with the same weights, so the video
-taken out of the finished light leaves the set's light alone.
-
-Bloom halves the light the camera sees down four times and adds each level back up the chain,
-blurring each with a tent as it goes up, as Jimenez lays out ("Next Generation Post Processing in
-Call of Duty: Advanced Warfare", 2014) and Filament draws it. Only the light brighter than the
-threshold, after exposure, goes down the chain, its first level averaged by brightness so a
-single bright pixel does not shimmer, so a camera card's video, shown as it arrives at no more
-than white, glows only where it is brighter than that. The tone map adds the chain's top level,
-by the strength, to the light it maps.
+taken out of the finished light leaves the set's light alone. What the frame hands on is then
+sharpened, as `scene_render_sharpening` lays out, and the history the next frame reads is not.
 """
 
 from __future__ import annotations
@@ -51,7 +44,9 @@ from .scene_render_frame_passes import (
     PassTargets,
     ProgramTargets,
 )
-from .scene_render_frame_program import Choice, ExtentOf, FrameCopy, PerFrame, ProgramTexture
+from .scene_render_frame_program import ExtentOf, FrameCopy, PerFrame, ProgramTexture
+from .scene_render_motion import NOWHERE_IN_THE_FRAME_BEFORE
+from .scene_render_sharpening import Sharpening
 
 #: The bindings the anti-aliasing reads this frame's light, the frames before, this frame's
 #: depth, its share shown as it arrives, its video's light, the frames before's video and how each
@@ -63,21 +58,18 @@ FINISH_SHOWN_BINDING = "finish_shown"
 FINISH_VIDEO_BINDING = "finish_video"
 FINISH_VIDEO_HISTORY_BINDING = "finish_video_history"
 FINISH_MOTION_BINDING = "finish_motion"
-#: The bindings the bloom chain reads through: a level going down, and going up the level below
-#: and the one it adds to.
-BLOOM_SOURCE_BINDING = "bloom_source"
-BLOOM_LOWER_BINDING = "bloom_lower"
-BLOOM_HERE_BINDING = "bloom_here"
 
-#: How many times bloom halves the picture.
-BLOOM_LEVELS = 4
-#: How many frames the jitter runs through before it repeats.
+#: How many frames the jitter runs through before it repeats, which the three bits from
+#: `JITTER_PHASE_SHIFT` of the scene's flags count.
 JITTER_PHASES = 8
 #: The share of this frame's light in each anti-aliased pixel, where the frames before are kept.
 CURRENT_SHARE = 0.1
 #: How many times wider than the spread of the colors around a pixel the frames before may
 #: stray from them where the point drawn there has not moved.
 STILL_WIDENING = 2.0
+#: The motion, in pixels, below which a point stands still: a still one's motion is worked out to a
+#: few thousandths of a pixel, and even that much mixes a bright neighbor into a dark edge.
+STANDS_STILL_WITHIN = 1.0 / 64.0
 
 #: The temporal histories the anti-aliasing draws its light and its video into, each frame's
 #: read by the next, the video's share in its alpha.
@@ -91,8 +83,6 @@ LIGHT_KEPT_TARGETS = {LIGHT_KEPT: (HDR_COLOR_FORMAT, DRAWN_AND_READ_USAGE)}
 #: `float kept_share; float exposure; float2 jitter;`: the share kept from the frames before, 0 to
 #: take none, and how far this frame's picture is moved, in pixels.
 ANTI_ALIASING_PUSH_CONSTANT_FORMAT = "<4f"
-#: `float exposure; float threshold;`.
-BLOOM_PUSH_CONSTANT_FORMAT = "<2f"
 
 
 def within_float32(number: float) -> float:
@@ -145,6 +135,7 @@ struct AntiAliasing {{
 [[vk::push_constant]] ConstantBuffer<AntiAliasing> settings;
 
 static const float STILL_WIDENING = {STILL_WIDENING};
+static const float STANDS_STILL_WITHIN = {STANDS_STILL_WITHIN};
 
 [[vk::binding(0, 0)]] Sampler2D {FINISH_LIGHT_BINDING};
 [[vk::binding(1, 0)]] Sampler2D {FINISH_HISTORY_BINDING};
@@ -216,6 +207,7 @@ SetAndVideo drawn_at(int2 at, float video_share, bool any_video_around) {{
 
 // The spread of one picture's colors around a pixel, which its history is clipped to.
 struct Spread {{
+    float count;
     float4 sum;
     float4 squares;
     float4 lowest;
@@ -224,6 +216,7 @@ struct Spread {{
 
 Spread no_spread() {{
     Spread spread;
+    spread.count = 0.0;
     spread.sum = 0.0;
     spread.squares = 0.0;
     spread.lowest = float4(1e30, 1e30, 1e30, 1e30);
@@ -233,6 +226,7 @@ Spread no_spread() {{
 
 void spread_over(inout Spread spread, float4 there) {{
     float4 seen = float4(to_ycocg(there.rgb), there.a);
+    spread.count += 1.0;
     spread.sum += seen;
     spread.squares += seen * seen;
     spread.lowest = min(spread.lowest, seen);
@@ -244,11 +238,15 @@ void spread_over(inout Spread spread, float4 there) {{
 // read rings past a sharp edge, and that ring would otherwise be kept as a dark fringe along the
 // edge as it moves.
 float4 clipped(float4 kept, Spread spread, float widening) {{
-    float4 mean = spread.sum / 9.0;
-    float4 deviation = sqrt(max(spread.squares / 9.0 - mean * mean, 0.0));
+    float4 mean = spread.sum / spread.count;
+    float4 deviation = sqrt(max(spread.squares / spread.count - mean * mean, 0.0));
     float4 seen_kept = float4(to_ycocg(kept.rgb), kept.a);
     float4 apart = seen_kept - mean;
-    float4 units = abs(apart / max(deviation * widening, 1e-5));
+    // What a GPU's division and a 16-bit float round away of the light kept is not a color that
+    // strayed: the share the set covers is 1 all around most pixels, and kept a rounding short of
+    // it, would pull the whole color to the mean.
+    float4 rounding = float4(spread.highest.xxx, spread.highest.w) / 512.0;
+    float4 units = abs(apart / max(deviation * widening, max(rounding, 1e-5)));
     float most = max(max(units.x, units.y), max(units.z, units.w));
     if (most > 1.0) seen_kept = mean + apart / most;
     seen_kept = clamp(seen_kept, spread.lowest, spread.highest);
@@ -326,6 +324,8 @@ Finished main(float4 position : SV_Position) {{
         }}
     }}
     float2 motion = {FINISH_MOTION_BINDING}.Load(int3(nearest_at, 0)).xy;
+    if (all(motion == {NOWHERE_IN_THE_FRAME_BEFORE})) return finished(current);
+    if (length(motion) < STANDS_STILL_WITHIN) motion = 0.0;
     float2 uv = (float2(pixel) + 0.5 - motion) / size;
     if (any(uv < 0.0) || any(uv > 1.0)) return finished(current);
     // Video the frames before left where no card is drawn around the pixel now is clipped to
@@ -336,6 +336,22 @@ Finished main(float4 position : SV_Position) {{
     // jitter hits in some frames and misses in others, settles instead of flickering; it is at
     // its tightest from two pixels of motion.
     float moved = length(motion);
+    // Just past a bright edge, some of the jitter's frames draw the light beside the pixel and some
+    // draw none around it, which would throw away what the others gathered. Where the point stands
+    // still the box takes in the ring one pixel farther out, whose light no frame misses.
+    if (moved == 0.0) {{
+        for (int out_there = 0; out_there < 9; out_there++) {{
+            if (out_there == 4) continue;
+            int2 at = pixel + 2 * int2(out_there % 3 - 1, out_there / 3 - 1);
+            at = clamp(at, int2(0, 0), int2(width, height) - 1);
+            float video_share = saturate({FINISH_SHOWN_BINDING}.Load(int3(at, 0)).r);
+            // A card's video none of which is drawn around the pixel is not the set's light.
+            if (video_share > 0.0 && !any_video_around) continue;
+            SetAndVideo there = drawn_at(at, video_share, any_video_around);
+            spread_over(set_spread, there.set);
+            if (any_video_around) spread_over(video_spread, there.video);
+        }}
+    }}
     float widening = lerp(STILL_WIDENING, 1.0, saturate(moved / 2.0));
     kept.set = clipped(kept.set, set_spread, widening);
     if (any_video_around) kept.video = clipped(kept.video, video_spread, widening);
@@ -352,108 +368,14 @@ Finished main(float4 position : SV_Position) {{
 """
 
 
-def bloom_down_slang(level: int) -> str:
-    """A level of the bloom chain going down: thirteen bilinear reads of the level above,
-    weighted as Jimenez weighs them. The first level takes the light brighter than the threshold
-    after exposure, each of its five blocks of reads averaged by brightness. Each level reads
-    through a binding number of its own, so its kernel compiles apart from the others': the
-    engine shares one kernel between identical shaders, and a batch draws a kernel once."""
-    return f"""
-static const uint LEVEL = {level}u;
-
-struct BloomSettings {{
-    float exposure;
-    float threshold;
-}};
-[[vk::push_constant]] ConstantBuffer<BloomSettings> bloom;
-
-[[vk::binding({level}, 0)]] Sampler2D {BLOOM_SOURCE_BINDING};
-
-float3 read(float2 uv) {{
-    float3 light = {BLOOM_SOURCE_BINDING}.SampleLevel(uv, 0).rgb;
-    if (LEVEL > 0u) return light;
-    light = max(light * bloom.exposure, 0.0);
-    float peak = max(light.r, max(light.g, light.b));
-    return light * (max(peak - bloom.threshold, 0.0) / max(peak, 1e-4));
-}}
-
-float3 block(float3 a, float3 b, float3 c, float3 d) {{
-    if (LEVEL > 0u) return (a + b + c + d) * 0.25;
-    float wa = 1.0 / (1.0 + max(a.r, max(a.g, a.b)));
-    float wb = 1.0 / (1.0 + max(b.r, max(b.g, b.b)));
-    float wc = 1.0 / (1.0 + max(c.r, max(c.g, c.b)));
-    float wd = 1.0 / (1.0 + max(d.r, max(d.g, d.b)));
-    return (a * wa + b * wb + c * wc + d * wd) / (wa + wb + wc + wd);
-}}
-
-float4 main(float4 position : SV_Position) : SV_Target0 {{
-    uint width, height;
-    {BLOOM_SOURCE_BINDING}.GetDimensions(width, height);
-    float2 texel = 1.0 / float2(float(width), float(height));
-    uint target_width = max(width / 2u, 1u);
-    uint target_height = max(height / 2u, 1u);
-    float2 uv = position.xy / float2(float(target_width), float(target_height));
-    float3 a = read(uv + texel * float2(-2.0, -2.0));
-    float3 b = read(uv + texel * float2(0.0, -2.0));
-    float3 c = read(uv + texel * float2(2.0, -2.0));
-    float3 d = read(uv + texel * float2(-1.0, -1.0));
-    float3 e = read(uv + texel * float2(1.0, -1.0));
-    float3 f = read(uv + texel * float2(-2.0, 0.0));
-    float3 g = read(uv);
-    float3 h = read(uv + texel * float2(2.0, 0.0));
-    float3 i = read(uv + texel * float2(-1.0, 1.0));
-    float3 j = read(uv + texel * float2(1.0, 1.0));
-    float3 k = read(uv + texel * float2(-2.0, 2.0));
-    float3 l = read(uv + texel * float2(0.0, 2.0));
-    float3 m = read(uv + texel * float2(2.0, 2.0));
-    float3 sum = block(d, e, i, j) * 0.5 + block(a, b, f, g) * 0.125 + block(b, c, g, h) * 0.125
-        + block(f, g, k, l) * 0.125 + block(g, h, l, m) * 0.125;
-    return float4(sum, 1.0);
-}}
-"""
-
-
-def bloom_up_slang(level: int) -> str:
-    """A level of the bloom chain going up: the level below, read through a 3x3 tent, added to
-    this level as it went down, each level through binding numbers of its own as going down."""
-    return f"""
-[[vk::binding({2 * level}, 0)]] Sampler2D {BLOOM_LOWER_BINDING};
-[[vk::binding({2 * level + 1}, 0)]] Sampler2D {BLOOM_HERE_BINDING};
-
-float4 main(float4 position : SV_Position) : SV_Target0 {{
-    uint width, height;
-    {BLOOM_HERE_BINDING}.GetDimensions(width, height);
-    uint lower_width, lower_height;
-    {BLOOM_LOWER_BINDING}.GetDimensions(lower_width, lower_height);
-    float2 uv = position.xy / float2(float(width), float(height));
-    float2 texel = 1.0 / float2(float(lower_width), float(lower_height));
-    float3 sum = {BLOOM_LOWER_BINDING}.SampleLevel(uv, 0).rgb * 4.0;
-    sum += ({BLOOM_LOWER_BINDING}.SampleLevel(uv + texel * float2(-1.0, 0.0), 0).rgb
-        + {BLOOM_LOWER_BINDING}.SampleLevel(uv + texel * float2(1.0, 0.0), 0).rgb
-        + {BLOOM_LOWER_BINDING}.SampleLevel(uv + texel * float2(0.0, -1.0), 0).rgb
-        + {BLOOM_LOWER_BINDING}.SampleLevel(uv + texel * float2(0.0, 1.0), 0).rgb) * 2.0;
-    sum += {BLOOM_LOWER_BINDING}.SampleLevel(uv + texel * float2(-1.0, -1.0), 0).rgb
-        + {BLOOM_LOWER_BINDING}.SampleLevel(uv + texel * float2(1.0, -1.0), 0).rgb
-        + {BLOOM_LOWER_BINDING}.SampleLevel(uv + texel * float2(-1.0, 1.0), 0).rgb
-        + {BLOOM_LOWER_BINDING}.SampleLevel(uv + texel * float2(1.0, 1.0), 0).rgb;
-    float3 here = {BLOOM_HERE_BINDING}.Load(int3(int2(position.xy), 0)).rgb;
-    return float4(here + sum / 16.0, 1.0);
-}}
-"""
-
-
 class PictureFinish:
-    """The anti-aliasing's and bloom's kernels, and the pictures the frame program holds for
-    each: the temporal histories the anti-aliasing draws into, each level of the bloom chain going
-    down and up, and the frame before's finished light while the picture is not anti-aliased and a
-    pass reads it."""
+    """The anti-aliasing's kernel, and the pictures the frame program holds for it: the temporal
+    histories it draws into, and the frame before's finished light while the picture is not
+    anti-aliased and a pass reads it."""
 
     #: The parts of the frame its pictures belong to, which a refusal of them names.
     ANTI_ALIASING = "anti-aliasing"
-    BLOOM = "bloom"
-    LIGHT_KEPT_PART = "reflections, which read the frame before's light,"
-    #: The enable flag that runs the bloom chain.
-    BLOOM_FLAG = "bloom"
+    LIGHT_KEPT_PART = "reflections and bounced light, which read the frame before's light,"
 
     def __init__(self, gpu: Any) -> None:
         def kernel(
@@ -473,33 +395,13 @@ class PictureFinish:
             ANTI_ALIASING_PUSH_CONSTANT_FORMAT,
             (HDR_COLOR_FORMAT, VIDEO_LIGHT_FORMAT),
         )
-        self.down_kernels = [
-            # Only the first level reads the settings, and a kernel whose shaders read no push
-            # constants is refused one.
-            kernel(
-                f"scene-render-bloom-down-{level}",
-                bloom_down_slang(level),
-                BLOOM_PUSH_CONSTANT_FORMAT if level == 0 else None,
-            )
-            for level in range(BLOOM_LEVELS)
-        ]
-        self.up_kernels = [
-            kernel(f"scene-render-bloom-up-{level}", bloom_up_slang(level), None)
-            for level in range(BLOOM_LEVELS - 1)
-        ]
+        self.sharpening = Sharpening(gpu)
         usage = tuple(DRAWN_AND_READ_USAGE)
         self.history = ProgramTexture(HISTORY, HDR_COLOR_FORMAT, usage, history=True)
         self.video_history = ProgramTexture(VIDEO_HISTORY, VIDEO_LIGHT_FORMAT, usage, history=True)
         # Held by the node, not the program: one texture, read before this frame's light is
         # copied into it.
         self.light_kept = PassTargets(LIGHT_KEPT_TARGETS)
-        self.bloom_down = [
-            ProgramTexture(f"bloom down {level}", HDR_COLOR_FORMAT, usage, shift=level + 1) for level in range(BLOOM_LEVELS)
-        ]
-        self.bloom_up = [
-            ProgramTexture(f"bloom up {level}", HDR_COLOR_FORMAT, usage, shift=level + 1)
-            for level in range(BLOOM_LEVELS - 1)
-        ]
         # The view the frame before was drawn through, `None` while there is no frame before to
         # blend with, and the extent the history it drew is held at.
         self._viewed_before: Any = None
@@ -511,6 +413,9 @@ class PictureFinish:
         # The view this frame's anti-aliasing leaves as the frame before once it is drawn;
         # nothing changes for a frame never drawn.
         self._planned: Any = None
+        # Whether this frame's anti-aliasing goes on from the frame before: one of another shot does
+        # not, and once it is drawn the next goes on from it.
+        self._goes_on = False
         # The view the light kept was drawn through, `None` while it holds no frame before, and
         # this frame's view, which it is from the frame this frame's light is copied in.
         self._light_kept_viewed_before: Any = None
@@ -543,15 +448,16 @@ class PictureFinish:
         goes_on: bool,
     ) -> "tuple[list[FramePass], FinishedLight]":
         """The anti-aliasing of the light the color pass draws into `drawn` through
-        `color_view(view, …)`, and the light and video it leaves for the passes after. The frames
+        `color_view(view, …)`, sharpened, and the light and video it leaves for the passes after. The frames
         before are found by `motion`, how each pixel moved since the last one, and forgotten where
         this frame does not go on from it, as `goes_on` says."""
-        if self._history_extent != extent or not goes_on:
-            # Pictures held afresh, or of another shot, hold nothing of the frames before.
+        if self._history_extent != extent:
+            # Pictures held afresh hold nothing of the frames before.
             self._viewed_before = None
             self._history_extent = extent
+        self._goes_on = goes_on
         self._jitter = jitter_of(self._frame)
-        kept_share = 0.0 if self._viewed_before is None else 1.0 - CURRENT_SHARE
+        kept_share = 1.0 - CURRENT_SHARE if goes_on and self._viewed_before is not None else 0.0
         constants = anti_aliasing_push_constants(kept_share, exposure, self._jitter)
         self._planned = view
         light, video = self.history.current, self.video_history.current
@@ -574,13 +480,24 @@ class PictureFinish:
                     "vertex_count": 3,
                     "push_constants": PerFrame(constants),
                 },
-            )
-        ], FinishedLight(light, video, video, video_share_in_alpha=True)
+            ),
+            self.sharpening.of(light, video, exposure),
+        ], FinishedLight(self.sharpening.light, video, video, video_share_in_alpha=True)
+
+    @property
+    def anti_aliasing_textures(self) -> "tuple[ProgramTexture, ...]":
+        """Every texture the anti-aliasing draws into."""
+        return self.history, self.video_history, self.sharpening.light
 
     @property
     def anti_aliases_this_frame(self) -> bool:
         """Whether this frame's `anti_aliasing_passes` blend it into the frames before."""
         return self._jitter is not None
+
+    @property
+    def jitter_phase(self) -> int:
+        """Which frame of the jitter's `JITTER_PHASES` this one is, 0 where it is not anti-aliased."""
+        return self._frame % JITTER_PHASES if self.anti_aliases_this_frame else 0
 
     def light_the_frame_before(self, extent: "tuple[int, int]") -> "tuple[Any, Any]":
         """The frame before's finished light at `extent`, for a pass of this frame to read, and
@@ -588,7 +505,7 @@ class PictureFinish:
         history where this frame is anti-aliased, the light `keep_this_frames_light` keeps
         otherwise; the light kept is `None` where it holds none."""
         if self.anti_aliases_this_frame:
-            return self.history.previous, self._viewed_before
+            return self.history.previous, self._viewed_before if self._goes_on else None
         if self.light_kept.size != extent:
             return None, None
         return self.light_kept[LIGHT_KEPT], self._light_kept_viewed_before
@@ -645,48 +562,3 @@ class PictureFinish:
         if self._light_kept_planned_view is not None:
             self._light_kept_viewed_before = self._light_kept_planned_view
             self._light_kept_planned_view = None
-
-    def bloom_passes(
-        self, light: Any, exposure: float, threshold: float, glowing: bool
-    ) -> "tuple[list[FramePass], Any]":
-        """The bloom chain under `light`, run while the flag `BLOOM_FLAG` is on, and what the
-        tone map adds: the top of the chain where it is `glowing` this frame, `light` itself
-        otherwise, which it adds nothing from. The chain's levels are held by the program from the
-        first frame bloom is turned on, and stay held while it is off: the flag skips the chain
-        and the selector reads `light`, so turning bloom back on declares nothing again."""
-        settings = PerFrame(struct.pack(BLOOM_PUSH_CONSTANT_FORMAT, within_float32(exposure), within_float32(threshold)))
-        passes = []
-        source = light
-        for level, (kernel, target) in enumerate(zip(self.down_kernels, self.bloom_down)):
-            passes.append(
-                FramePass(
-                    "bloom",
-                    kernel,
-                    {
-                        "bindings": {BLOOM_SOURCE_BINDING: source},
-                        "color_targets": [target],
-                        "extent": ExtentOf(level + 1),
-                        "vertex_count": 3,
-                        **({"push_constants": settings} if level == 0 else {}),
-                    },
-                    self.BLOOM_FLAG,
-                )
-            )
-            source = target
-        lower = self.bloom_down[-1]
-        for level in reversed(range(BLOOM_LEVELS - 1)):
-            passes.append(
-                FramePass(
-                    "bloom",
-                    self.up_kernels[level],
-                    {
-                        "bindings": {BLOOM_LOWER_BINDING: lower, BLOOM_HERE_BINDING: self.bloom_down[level]},
-                        "color_targets": [self.bloom_up[level]],
-                        "extent": ExtentOf(level + 1),
-                        "vertex_count": 3,
-                    },
-                    self.BLOOM_FLAG,
-                )
-            )
-            lower = self.bloom_up[level]
-        return passes, Choice((lower, light), 0 if glowing else 1)

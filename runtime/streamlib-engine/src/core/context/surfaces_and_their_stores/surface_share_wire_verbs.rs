@@ -28,17 +28,17 @@ pub(crate) const SURFACE_RESOURCE_TYPE_STORAGE_BUFFER: &str = "storage_buffer";
 
 /// Wire key under which an OPAQUE_FD registration, and the checkout that
 /// echoes it, states the exporter's Vulkan memory type index.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) const SURFACE_WIRE_FIELD_VK_MEMORY_TYPE_INDEX: &str = "vk_memory_type_index";
 
 /// Wire key under which an OPAQUE_FD registration, and the checkout that
 /// echoes it, states the exporting device's UUID in lowercase hex.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) const SURFACE_WIRE_FIELD_EXPORTING_DEVICE_UUID: &str = "exporting_device_uuid";
 
 /// The exporter's Vulkan memory type index `wire_fields` states, if any —
 /// never defaulted, because `0` is a real index.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn stated_vk_memory_type_index(wire_fields: &Value) -> Option<u32> {
     wire_fields
         .get(SURFACE_WIRE_FIELD_VK_MEMORY_TYPE_INDEX)
@@ -354,13 +354,6 @@ pub(crate) fn parse_vk_image_create_info_fields(request: &Value) -> VkImageCreat
 
 /// The declared tensor layout a `storage_buffer` registration carries, `None`
 /// for any other resource type, or the refusal naming what is missing.
-#[cfg_attr(
-    all(not(target_os = "linux"), not(target_os = "macos"), not(test)),
-    expect(
-        dead_code,
-        reason = "only the Unix-socket and Mach arms register a tensor surface"
-    )
-)]
 pub(crate) fn tensor_layout_of_a_storage_buffer_registration(
     request: &Value,
 ) -> Result<Option<TensorStorageBufferLayout>, String> {
@@ -375,13 +368,6 @@ pub(crate) fn tensor_layout_of_a_storage_buffer_registration(
 
 /// Echo a tensor surface's `shape` and `dtype` onto its lookup reply; a reply
 /// for any other surface carries neither.
-#[cfg_attr(
-    all(not(target_os = "linux"), not(target_os = "macos"), not(test)),
-    expect(
-        dead_code,
-        reason = "only the Unix-socket and Mach arms register a tensor surface"
-    )
-)]
 pub(crate) fn echo_the_tensor_layout_onto_a_lookup_reply(
     reply: &mut Value,
     tensor_layout: Option<&TensorStorageBufferLayout>,
@@ -394,10 +380,10 @@ pub(crate) fn echo_the_tensor_layout_onto_a_lookup_reply(
 /// The plane layout a pixel-buffer registration states, validated against
 /// its format, extent and one memory plane; `None` when it states none.
 #[cfg_attr(
-    not(target_os = "linux"),
+    target_os = "macos",
     expect(
         dead_code,
-        reason = "only the Unix-socket arm adopts a foreign allocation with a plane layout"
+        reason = "only the Linux and Windows service adopts a foreign allocation with a plane layout"
     )
 )]
 pub(crate) fn pixel_planes_of_a_pixel_buffer_registration(

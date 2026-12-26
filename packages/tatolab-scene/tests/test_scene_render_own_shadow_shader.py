@@ -138,39 +138,64 @@ class AMaterialsKernels:
         self.requested.append(RequestedKernelStandIn(arguments))
         return self.requested[-1]
 
-    def drawn_with(self) -> Any:
-        return self.shadows.kernel(self, "wood", "built in", lambda read: f"wood lit by {read}", {"label": "wood"})
+    def drawn_with(self, shadow_read: "str | None", *surfaces: str) -> "list[Any]":
+        """What each of `surfaces` draws with in one frame that follows `shadow_read`."""
+        self.shadows.follow(shadow_read)
+        return [
+            self.shadows.kernel(self, surface, "built in", lambda read, surface=surface: f"{surface} lit by {read}", {"label": surface})
+            for surface in surfaces
+        ]
 
 
 def test_a_material_draws_with_the_kernel_before_until_the_one_with_the_new_shadows_is_built():
-    wood = AMaterialsKernels()
-    assert wood.drawn_with() == "built in"
-    assert wood.requested == [], "with none followed nothing is built"
+    materials = AMaterialsKernels()
+    assert materials.drawn_with(None, "wood") == ["built in"]
+    assert materials.requested == [], "with none followed nothing is built"
 
-    wood.shadows.follow("stripes")
-    assert wood.drawn_with() == "built in"
-    assert wood.requested[0].arguments["fragment_source"] == "wood lit by stripes"
-    stripes = wood.requested[0].build()
-    assert wood.drawn_with() is stripes
+    assert materials.drawn_with("stripes", "wood") == ["built in"]
+    assert materials.requested == [], "the frame the color pass changes in writes no other shader"
+    assert materials.drawn_with("stripes", "wood") == ["built in"]
+    assert materials.requested[0].arguments["fragment_source"] == "wood lit by stripes"
+    stripes = materials.requested[0].build()
+    assert materials.drawn_with("stripes", "wood") == [stripes]
 
-    wood.shadows.follow("dots")
-    assert wood.drawn_with() is stripes, "an edit draws with the shadows before it until it is built"
-    dots = wood.requested[1].build()
-    assert wood.drawn_with() is dots
-    wood.shadows.follow("dots")
-    assert wood.drawn_with() is dots
-    assert len(wood.requested) == 2
+    for _ in range(2):
+        assert materials.drawn_with("dots", "wood") == [stripes], "an edit draws with the shadows before it until it is built"
+    dots = materials.requested[1].build()
+    for _ in range(2):
+        assert materials.drawn_with("dots", "wood") == [dots]
+    assert len(materials.requested) == 2
 
-    wood.shadows.follow("broken")
-    wood.drawn_with()
-    wood.requested[2].state, wood.requested[2].refusal = "refused", "no"
-    assert wood.drawn_with() == "built in"
-    assert wood.said == [
+    for _ in range(2):
+        materials.drawn_with("broken", "wood")
+    materials.requested[2].state, materials.requested[2].refusal = "refused", "no"
+    assert materials.drawn_with("broken", "wood") == ["built in"]
+    assert materials.said == [
         "Scene Render draws the built-in shadows on wood: the project's own do not compile into its shader: no"
     ]
 
-    wood.shadows.follow(None)
-    assert wood.drawn_with() == "built in"
+    assert materials.drawn_with(None, "wood") == ["built in"]
+
+
+def test_one_material_s_shader_is_written_a_frame_and_all_of_them_change_in_one_frame():
+    materials = AMaterialsKernels()
+    materials.drawn_with("stripes", "wood", "glass", "brass")
+    for written in range(1, 4):
+        assert materials.drawn_with("stripes", "wood", "glass", "brass") == ["built in"] * 3
+        assert len(materials.requested) == written
+        if written < 3:
+            materials.requested[-1].build()
+    assert materials.drawn_with("stripes", "wood", "glass", "brass") == ["built in"] * 3, "brass is still building"
+
+    materials.requested[2].state, materials.requested[2].refusal = "refused", "no"
+    wood, glass = (materials.requested[index].kernel() for index in range(2))
+    assert materials.drawn_with("stripes", "wood", "glass", "brass") == [wood, glass, "built in"]
+    assert len(materials.said) == 1
+
+    assert materials.drawn_with("stripes", "wood", "glass", "brass", "steel") == [wood, glass, "built in", "built in"]
+    steel = materials.requested[3].build()
+    assert materials.drawn_with("stripes", "wood", "glass", "brass", "steel") == [wood, glass, "built in", steel]
+    assert len(materials.requested) == 4, "each is asked for once"
 
 
 def test_a_material_whose_shader_cannot_be_written_with_the_shadows_draws_the_built_in_ones():
@@ -181,13 +206,14 @@ def test_a_material_whose_shader_cannot_be_written_with_the_shadows_draws_the_bu
         tried.append(shadow_read)
         raise KeyError("no image grain")
 
-    shadows.follow("// the project's")
-    for _ in range(3):
+    for _ in range(4):
+        shadows.follow("// the project's")
         assert shadows.kernel(None, "wood", "built in", fragment_reading, {"label": "wood"}) == "built in"
     assert len(tried) == len(said) == 1, "asked once for each text"
     assert "on wood" in said[0] and "no image grain" in said[0]
-    shadows.follow("// another")
-    shadows.kernel(None, "wood", "built in", fragment_reading, {"label": "wood"})
+    for _ in range(2):
+        shadows.follow("// another")
+        shadows.kernel(None, "wood", "built in", fragment_reading, {"label": "wood"})
     assert len(tried) == 2
 
 

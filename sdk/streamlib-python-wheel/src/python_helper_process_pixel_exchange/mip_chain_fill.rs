@@ -11,7 +11,6 @@ impl HelperProcessGpuExchangeClient {
     ///
     /// Returns once the engine's queue has the fill: the chain's next sampler
     /// is ordered after it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn fill_mip_chain(&self, python: Python<'_>, surface_id: &str) -> PyResult<()> {
         let fill = super::mip_chain_fill_pass_wire_entry(python, surface_id, None)?;
         self.run_one_pass(python, &fill)

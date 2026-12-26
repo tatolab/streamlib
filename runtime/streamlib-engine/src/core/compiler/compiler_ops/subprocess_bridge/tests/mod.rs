@@ -604,7 +604,7 @@ fn bridge_drop_releases_a_crashed_helpers_surface_share_registrations() {
     use std::collections::HashSet;
 
     use crate::core::context::SurfaceStore;
-    use crate::linux::surface_share::{SurfaceShareState, UnixSocketSurfaceService};
+    use crate::linux_and_windows_surface_share::{SurfaceShareService, SurfaceShareState};
 
     let Some(gpu) = gpu_or_skip(TEST) else {
         return;
@@ -614,7 +614,7 @@ fn bridge_drop_releases_a_crashed_helpers_surface_share_registrations() {
     let socket_dir =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().expect("socket dir");
     let socket_path = socket_dir.path().join("bridge-teardown.sock");
-    let mut service = UnixSocketSurfaceService::new(state.clone(), socket_path.clone());
+    let mut service = SurfaceShareService::new(state.clone(), socket_path.clone());
     service.start().expect("service start");
 
     let runtime_id = "bridge-teardown-test-runtime";

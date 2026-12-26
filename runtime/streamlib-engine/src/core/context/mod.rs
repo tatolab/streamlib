@@ -47,7 +47,7 @@ pub use device_frames_on_the_projects_beat::DeviceFramesOnTheProjectsBeat;
 pub use gpu_context::GpuCapabilitiesSnapshot;
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use gpu_context::NextBatchCompletionReadUnderTest;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) use gpu_context::StagingCopyAnswered;
 pub(crate) use gpu_context::StorageBufferAllocationFlavor;
 pub(crate) use gpu_context::pass_declaration;
@@ -71,7 +71,7 @@ pub(crate) use gpu_context::{
 pub use gpu_context::{
     GpuContext, GpuContextFullAccess, GpuContextLimitedAccess, OutputTextureRegisteredUntilDropped,
 };
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub use gpu_context::{StagedPixelExtent, SurfaceExportStaging, SurfaceExportStagingResidency};
 // The watch's one public path is `apple_surface_share`; a Linux test build
 // has no such path, so the watch is reached here only there.

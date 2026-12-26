@@ -9,15 +9,17 @@
 //! tensor no writable capsule went out over has none to order, and a read-only
 //! capsule, over a tensor this helper resolved, asks nothing.
 
-#[cfg(target_os = "linux")]
-mod linux;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod linux_and_windows;
 #[cfg(target_os = "macos")]
 mod macos;
 
 use pyo3::types::PyModule;
 
-#[cfg(target_os = "linux")]
-use linux::{STEPS_AS_A_CAPSULE_THAT_OUTLIVED_THE_CLOSE_GOES, TensorTheEngineRegistered};
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use linux_and_windows::{
+    STEPS_AS_A_CAPSULE_THAT_OUTLIVED_THE_CLOSE_GOES, TensorTheEngineRegistered,
+};
 #[cfg(target_os = "macos")]
 use macos::{STEPS_AS_A_CAPSULE_THAT_OUTLIVED_THE_CLOSE_GOES, TensorTheEngineRegistered};
 

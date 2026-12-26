@@ -4,7 +4,6 @@
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::HelperSurfaceHeldAgainstProducerReuse;
 
 /// A claim on a published surface, held for exactly as long as this object is.
@@ -21,7 +20,6 @@ use crate::python_helper_process_pixel_exchange::HelperSurfaceHeldAgainstProduce
 pub(crate) struct PythonGpuSurfaceCheckOutLease {
     pub(super) claimed_surface_id: String,
     /// Settled by its own `Drop`; nothing reads it, and that is the point.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[expect(dead_code, reason = "the field is the claim; its Drop is the release")]
     pub(super) held_against_producer_reuse: HelperSurfaceHeldAgainstProducerReuse,
 }

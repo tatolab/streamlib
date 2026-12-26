@@ -12,7 +12,7 @@
 //! `current_signal_value` counter, so signals across the two timelines
 //! advance the underlying counter in interleaving order.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 
 #[path = "support/render_target_texture.rs"]
 mod render_target_texture;

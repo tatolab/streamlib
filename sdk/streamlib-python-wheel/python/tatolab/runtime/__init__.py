@@ -11,8 +11,10 @@ script the runtime starts each node interpreter with.
 import os
 
 from ._bundled_vulkan_driver import point_the_vulkan_loader_at_the_bundled_driver
+from ._bundled_visual_cpp_runtime import have_windows_find_the_bundled_visual_cpp_runtime
 
 # Before `_engine` loads, so no Vulkan instance can predate the driver search.
 point_the_vulkan_loader_at_the_bundled_driver(os.environ)
+have_windows_find_the_bundled_visual_cpp_runtime()
 
 __all__: "list[str]" = []

@@ -49,13 +49,13 @@ class CardShadows:
     def take_up(self, gpu: Any, textures: Any, shadows: Shadows) -> "dict[str, Any]":
         """Lay out `textures`' shadows with `shadows`, and its cards' with them, and hand back
         what the color pass binds for both: a one-texel card shadow atlas, which it reads as
-        none, where no card casts a shadow or the GPU refuses the atlas, warning once."""
+        none, where no card casts a shadow or the GPU refuses the atlas, warning once. An atlas no
+        longer read is kept until `taken_up`."""
         shadowed_by = shadows.take_up(gpu, textures)
         self._views = shadowed_by[SHADOW_VIEWS_BINDING]
         first_corner, corner_count = textures.card_shadow_casters
-        self._casters = (first_corner, corner_count)
-        self._tiles = shadows.tiles
-        if self._casters[1] and self._tiles:
+        cast = bool(corner_count and shadows.tiles)
+        if cast:
             if self._atlas is None:
                 try:
                     self._depth_attachment = gpu.acquire_texture(
@@ -76,14 +76,23 @@ class CardShadows:
                     if not self._warned:
                         self._warned = True
                         log.warning(f"Scene Render draws its camera cards without shadows: {refusal}")
-        else:
-            self._let_go()
-        if self._atlas is None and self._nothing_cast is None:
+        read_from_the_atlas = cast and self._atlas is not None
+        if not read_from_the_atlas and self._nothing_cast is None:
             self._nothing_cast = gpu.acquire_texture(
                 1, 1, CARD_SHADOW_ATLAS_FORMAT, DRAWN_AND_READ_USAGE, stays_in_the_node=True
             )
-        atlas = self._atlas if self._atlas is not None else self._nothing_cast
-        return {**shadowed_by, CARD_SHADOW_ATLAS_BINDING: atlas}
+        self._casters, self._tiles = (first_corner, corner_count), shadows.tiles
+        return {
+            **shadowed_by,
+            CARD_SHADOW_ATLAS_BINDING: self._atlas if read_from_the_atlas else self._nothing_cast,
+        }
+
+    def taken_up(self, shadows: Shadows) -> None:
+        """The color pass binds what `take_up` handed back from now on, so an atlas no longer read
+        is let go of, `shadows`' own among them."""
+        shadows.taken_up()
+        if not (self._casters[1] and self._tiles):
+            self._let_go()
 
     def passes(self, draw_arguments: "dict[str, Any]", constants: Any) -> "list[FramePass]":
         """The card shadow pass drawing every card shadow's caster into each tile, every frame

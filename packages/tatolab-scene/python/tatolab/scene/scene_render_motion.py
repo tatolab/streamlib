@@ -36,16 +36,18 @@ from .scene_render_frame_passes import (
 from .scene_render_frame_program import ExtentOf, PerFrame, ProgramExport
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_occlusion import rays_of
-from .scene_render_shaders import (
-    CLAMPED_IMAGES_BINDING_NUMBER,
-    SCENE_RENDER_DEPTH_FRAGMENT_SLANG,
-    SCENE_RENDER_VERTEX_SLANG,
-)
+from .scene_render_color_pass_bindings import CLAMPED_IMAGES_BINDING_NUMBER
+from .scene_render_shaders import SCENE_RENDER_DEPTH_FRAGMENT_SLANG, SCENE_RENDER_VERTEX_SLANG
 from .scene_render_targets import DRAWN_AND_SAMPLED_USAGE
 from .scene_render_instances import WHERE_THE_FRAME_BEFORE_HAD_EACH_COPY
 
 #: The motion's format: across in red and down in green, as Optical flow hands its own on.
 MOTION_FORMAT = "rg16_float"
+
+#: The motion, in both directions, of what the frame before had behind the camera, which was
+#: nowhere in its picture: the smallest a half float holds in full, too small to move anything, and
+#: apart from the exact 0 of what did not move, so the anti-aliasing takes no frame before for it.
+NOWHERE_IN_THE_FRAME_BEFORE = "6.103515625e-5"
 
 #: The most the camera turns in a frame, in degrees, and the most it moves, as a share of the
 #: length across the scene: past either it was cut to where it is.
@@ -157,20 +159,21 @@ SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG = _replaced(
     ),
     (
         "    result.normal = float4(n, reflected_roughness(fragment));\n",
-        """    result.normal = float4(n, reflected_roughness(fragment));
-    // None for what the frame before had behind the camera. Both are taken alike, so what did not
-    // move is exactly 0.
+        f"""    result.normal = float4(n, reflected_roughness(fragment));
+    // Both are taken alike, so what did not move is exactly 0.
     result.motion = fragment.clip_before.w > 1e-6
         ? (fragment.clip_now.xy / fragment.clip_now.w - fragment.clip_before.xy / fragment.clip_before.w)
             * 0.5 * before_settings.yz
-        : float2(0.0, 0.0);
+        : float2({NOWHERE_IN_THE_FRAME_BEFORE}, {NOWHERE_IN_THE_FRAME_BEFORE});
 """,
     ),
 )
 
 #: The motion of the whole picture: of the surface drawn at a pixel, and where none is, of what
 #: is as far away as the camera sees.
-WHOLE_MOTION_FRAGMENT_SLANG = """
+WHOLE_MOTION_FRAGMENT_SLANG = f"""
+static const float NOWHERE_IN_THE_FRAME_BEFORE = {NOWHERE_IN_THE_FRAME_BEFORE};
+""" + """
 struct CameraMotion {
     float4 at;
     float4 at_x;
@@ -195,7 +198,7 @@ float2 main(float4 position : SV_Position) : SV_Target0 {
     float2 place = (float2(pixel) + 0.5) / size * 2.0 - 1.0;
     float4 landed = before.at + place.x * before.at_x + place.y * before.at_y
         + before.settings.x * (before.along + place.x * before.along_x + place.y * before.along_y);
-    if (landed.w <= 1e-6) return float2(0.0, 0.0);
+    if (landed.w <= 1e-6) return float2(NOWHERE_IN_THE_FRAME_BEFORE, NOWHERE_IN_THE_FRAME_BEFORE);
     return (place - landed.xy / landed.w) * 0.5 * size;
 }
 """
@@ -213,20 +216,33 @@ class FrameMeasured:
     time_code: "float | None" = None
 
 
+def axes_of(view: Any) -> "numpy.ndarray":
+    """The directions `view`'s camera has to its right, above it and ahead of it, each of length 1."""
+    origins, directions = rays_of(view)
+    # What moves across the picture is where an orthographic view's rays start, and where a
+    # perspective one's point.
+    across = origins[1:] if view[5] else directions[1:]
+    axes = numpy.array([*across, view[2]], numpy.float64)
+    return axes / numpy.maximum(numpy.linalg.norm(axes, axis=1, keepdims=True), 1e-12)
+
+
 def is_a_cut(before: FrameMeasured, now: FrameMeasured, length_across_the_scene: float) -> bool:
     """Whether the picture of `now` does not go on from that of `before`: another size, scene or
-    camera, a camera played again from its start, or one farther from where it was than it moves
+    camera, a camera whose playing started, stopped or began again, or one farther from where it was than it moves
     in a frame."""
     if (before.extent, before.scene_and_camera) != (now.extent, now.scene_and_camera):
         return True
+    if (before.time_code is None) != (now.time_code is None):
+        return True
     if before.time_code is not None and now.time_code is not None and now.time_code < before.time_code:
         return True
-    _, eye_before, forward_before, *_ = before.view
-    _, eye, forward, *_ = now.view
-    turned = float(numpy.dot(forward_before, forward) / max(numpy.linalg.norm(forward_before) * numpy.linalg.norm(forward), 1e-12))
-    if turned < math.cos(math.radians(MOST_DEGREES_TURNED_IN_A_FRAME)):
+    # The angle between two orientations, by how far each of their axes still points the same way,
+    # and, of a sheared camera, whose axes do not turn as one, between the ways they look.
+    along_the_same = numpy.sum(axes_of(before.view) * axes_of(now.view), axis=1)
+    least = math.cos(math.radians(MOST_DEGREES_TURNED_IN_A_FRAME))
+    if (float(along_the_same.sum()) - 1.0) / 2.0 < least or float(along_the_same[2]) < least:
         return True
-    moved = float(numpy.linalg.norm(numpy.subtract(eye, eye_before)))
+    moved = float(numpy.linalg.norm(numpy.subtract(now.view[1], before.view[1])))
     return length_across_the_scene > 0.0 and moved > MOST_OF_THE_SCENE_MOVED_IN_A_FRAME * length_across_the_scene
 
 

@@ -11,10 +11,8 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use streamlib_scope::CallTooSlowForAFrame;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::HelperProcessRayTracingKernelRegistration;
 use crate::python_node_context::gpu_unreachable_from_a_helper_process_error;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_node_context::kernel_wire_encoding::{
     RAY_TRACING_BINDING_KIND_WIRE_NAMES, RAY_TRACING_SHADER_STAGE_WIRE_BITS,
     declared_staged_kernel_bindings_to_wire, encode_little_endian_f32_hex,
@@ -139,7 +137,6 @@ impl PythonGpuContextFullAccess {
             depth_write,
             samplers,
         };
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             let op = arguments.registration_op(python)?;
             let (kernel_id, reflected_binding_kinds) =
@@ -213,7 +210,6 @@ impl PythonGpuContextFullAccess {
             CallTooSlowForAFrame::CreatesAKernel,
             "create_ray_tracing_kernel",
         )?;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             let wire_stages = ray_tracing_stages_to_wire(python, stages)?;
             let wire_groups = ray_tracing_shader_groups_to_wire(python, groups, wire_stages.len())?;
@@ -281,7 +277,6 @@ impl PythonGpuContextFullAccess {
                 indices.len()
             )));
         }
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             let acceleration_structure_id = exchange_client.register_acceleration_structure_blas(
                 python,
@@ -314,7 +309,6 @@ impl PythonGpuContextFullAccess {
         instances: &Bound<'_, PyAny>,
         label: &str,
     ) -> PyResult<PythonAccelerationStructureHandle> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(exchange_client) = &self.helper_process_exchange_client {
             let wire_instances = tlas_instances_to_wire(python, instances)?;
             let acceleration_structure_id = exchange_client.register_acceleration_structure_tlas(

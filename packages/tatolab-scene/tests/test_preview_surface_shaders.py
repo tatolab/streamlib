@@ -95,8 +95,8 @@ def test_the_dome_s_scattered_light_is_dimmed_by_the_sky_the_surface_sees_and_no
     assert "occlusion * coat_bsdf_out.response" in environment and "        occlusion = 1.0;" in source, (
         "the environment's light as a whole is not dimmed by the occlusion"
     )
-    irradiance = source[source.index("float3 mx_environment_irradiance(") :]
-    assert "return Li * u_envLightIntensity * sky_visible;" in irradiance[: irradiance.index("\n}\n")]
+    irradiance = function_named(preview_surface_fragment(generated_preview_surface_shader(TEXTURED, False), BINDINGS), "float3 mx_environment_irradiance(")
+    assert "dome_irradiance_reaching(environment_irradiance, N, min(sky_visible, scene_bounced_light.a))" in irradiance
 
 
 #: The reflected light of a Preview Surface's fragment, its own `mx_environment_radiance` lines
@@ -106,6 +106,9 @@ REFLECTED_HARNESS = """
 struct FresnelData { bool refraction; };
 struct WhiteCube { float4 SampleLevel(float3 direction, float level) { return float4(1.0, 1.0, 1.0, 1.0); } };
 static WhiteCube environment_specular;
+float3 dome_reflection_reaching(WhiteCube dome, float3 direction, float level, float occlusion) {
+    return dome.SampleLevel(direction, level).rgb * occlusion;
+}
 float3 dome_radiance() { return float3(1.0, 1.0, 1.0); }
 static float sky_visible;
 static float4 scene_reflection;

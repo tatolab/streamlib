@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy
@@ -15,10 +16,13 @@ import pytest
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import THE_FLOOR_RAISED, GpuStandIn, ValueInput, a_scene_render
 from tatolab.scene import SceneState, _native, scene_render_shadows
+from tatolab.scene.scene_render_shadow_shaders import SCENE_RENDER_SHADOW_VERTEX_SLANG
 from tatolab.scene.scene_render_shadows import (
     DISTANT,
     FAINTEST_SHADOWED_SHARE,
+    FIRST_TILE_AFTER_THE_LIGHTS,
     MOST_SHADOW_TILES,
+    SHADOW_READ_SLANG,
     RECT,
     SHADOW_ATLAS_BINDING,
     SHADOW_ATLAS_FORMAT,
@@ -243,6 +247,44 @@ def test_shadows_turned_off_draw_none_let_go_of_the_atlas_and_come_back(tmp_path
     assert len(render.writes) == 4, "every frame is drawn"
 
 
+def test_shadows_turned_off_while_the_newest_scene_is_refused_leave_the_one_still_drawn(tmp_path: Path):
+    shadows = ValueInput(True)
+    each_frame, ctx, states, render, _ = a_scene_render(shadows=shadows)
+    states.waiting.append(SceneState(the_lit_room(tmp_path)))
+    each_frame(ctx)
+    states.waiting.append(SceneState(str(tmp_path / "no_such_room.usda")))
+    each_frame(ctx)
+    color_kernel = ctx.gpu_full_access.kernels[0]
+    assert color_kernel.draws[-1]["bindings"][SHADOW_ATLAS_BINDING].width == SHADOW_ATLAS_SIZE
+    not_ready = list(ctx.not_ready)
+
+    shadows.value = False
+    each_frame(ctx)
+
+    assert color_kernel.draws[-1]["bindings"][SHADOW_ATLAS_BINDING].width == 1
+    assert ctx.not_ready[-1] == not_ready[-1], "the refused scene is still what the node reports"
+    shadows.value = True
+    each_frame(ctx)
+    assert color_kernel.draws[-1]["bindings"][SHADOW_ATLAS_BINDING].width == SHADOW_ATLAS_SIZE
+    assert len(render.writes) == 4
+
+
+def test_shadows_whose_turning_off_is_refused_keep_the_atlas_the_color_pass_still_reads(tmp_path: Path):
+    shadows = ValueInput(True)
+    each_frame, ctx, states, _, _ = a_scene_render(shadows=shadows)
+    states.waiting.append(SceneState(the_lit_room(tmp_path)))
+    each_frame(ctx)
+    color_kernel = ctx.gpu_full_access.kernels[0]
+    atlas = color_kernel.draws[-1]["bindings"][SHADOW_ATLAS_BINDING]
+
+    shadows.value = False
+    ctx.gpu_limited_access.refusing = SHADOW_ATLAS_FORMAT  # The one-texel picture bound in its place.
+    each_frame(ctx)
+
+    assert color_kernel.draws[-1]["bindings"][SHADOW_ATLAS_BINDING] is atlas
+    assert not atlas.closed
+
+
 def the_bulb_as_read(tmp_path: Path, authoring: str) -> ShadowedLight:
     """The bulb of the lit room with `authoring` among its attributes, as its record holds it."""
     room = tmp_path / "authored_room.usda"
@@ -315,10 +357,10 @@ def test_views_of_a_new_height_whose_fill_fails_leave_the_views_handed_out_last_
     monkeypatch: pytest.MonkeyPatch, refusing: str, failure: type
 ):
     gpu = GpuStandIn()
-    shadows = Shadows(kernel=None)
-    monkeypatch.setattr(scene_render_shadows, "shadow_views_of", lambda textures, casting=True: views_of_rows(1))
+    shadows = Shadows(kernel=None, suns=SimpleNamespace(in_the_stage=lambda textures: []))
+    monkeypatch.setattr(scene_render_shadows, "shadow_views_of", lambda textures, suns, casting=True: views_of_rows(1))
     handed_out = shadows.take_up(gpu, None)[SHADOW_VIEWS_BINDING]
-    monkeypatch.setattr(scene_render_shadows, "shadow_views_of", lambda textures, casting=True: views_of_rows(2))
+    monkeypatch.setattr(scene_render_shadows, "shadow_views_of", lambda textures, suns, casting=True: views_of_rows(2))
     gpu.refusing = refusing
 
     with pytest.raises(failure):
@@ -346,3 +388,19 @@ def test_a_spot_whose_cone_closes_to_nothing_still_has_a_view():
     (tile,) = tiles_of(a_light(0, SPHERE, 1.0, cone_cosine=1.0), (numpy.zeros(3), 1.0))
 
     assert numpy.all(numpy.isfinite(numpy.array(tile)))
+
+
+def test_the_shadow_pass_and_the_color_pass_read_each_tiles_view_where_the_views_lay_it(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(the_lit_room(tmp_path)))
+    each_frame(ctx)
+
+    views = ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][SHADOW_VIEWS_BINDING].pixels.reshape(-1, 4)
+    light_count = 2
+    first_tile = light_count + FIRST_TILE_AFTER_THE_LIGHTS
+    assert not views[light_count:first_tile].any(), "the room's dome has no image, so no suns"
+    assert views[first_tile + 5, 1] == 1.0, "the bulb's first view, a perspective one"
+    assert views[first_tile + TEXELS_PER_SHADOW_TILE * 6 :].sum() == 0.0, "its six views and no more"
+    read_from = f"view.light_count + {FIRST_TILE_AFTER_THE_LIGHTS}u + tile *"
+    assert read_from in SCENE_RENDER_SHADOW_VERTEX_SLANG
+    assert read_from in SHADOW_READ_SLANG

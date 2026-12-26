@@ -654,7 +654,9 @@ fn a_new_import_is_refused_a_folder_windows_cannot_hold_and_nothing_is_copied() 
 #[test]
 fn a_module_named_as_windows_names_a_device_is_imported_beside_that_name() {
     let mut imports = CellImportingArm::new();
-    let module = ProjectWithOneComp::created_in(&imports.root.path().join("modules"), "Con");
+    // Windows 10 makes no folder named `Con`, so only the project is named so.
+    let module =
+        ProjectWithOneComp::created_at(&imports.root.path().join("modules/console"), "Con");
     imports
         .cell
         .repository

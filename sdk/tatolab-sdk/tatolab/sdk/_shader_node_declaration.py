@@ -32,6 +32,7 @@ from ._function_node_declaration import (
 from ._node_meta_declaration import (
     take_node_meta_held_for_the_kind_decorator,
     the_conversion_a_node_states,
+    the_removed_inputs_a_node_states,
 )
 
 __all__ = ["ShaderNode"]
@@ -82,6 +83,7 @@ def declare_shader_node(
     _refuse_what_is_not_a_plain_module_level_function(function)
     declared_meta = take_node_meta_held_for_the_kind_decorator(function)
     name = function.__name__
+    the_removed_inputs_a_node_states(name, declared_meta)
     signature_reading = _FunctionNodeSignatureReading(function, reads_shader_images=True)
     signature = signature_reading.function_signature
     _refuse_a_signature_a_shader_cannot_take(name, signature)
