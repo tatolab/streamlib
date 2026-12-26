@@ -172,19 +172,21 @@ class SceneStage:
         Raises `ValueError` for a broken layer, and the stage keeps the one it had."""
     def replace_added(
         self, objects: "list[tuple[str, str, tuple[float, ...] | None, bool, str | None, bool]]"
-    ) -> None:
+    ) -> list[str]:
         """Replace the objects nodes down the scene wire added with `objects`, each `(name, shape
         file, placement as a `Transform`'s 16 numbers or `None`, visible, part or `None`,
         instanced)`, an instanced one drawn as copies in draws of their own: each
         with no part a prim under `/Added` referencing its file, at the origin with no
         placement, and each naming a part the object already in the scene it drives instead,
         stronger than an edit, its placement kept with none. Raises `ValueError` for a shape
-        that does not open, or a part the scene defines no prim at or that an added object is."""
+        that does not open, or a part the scene defines no prim at or that an added object is.
+        Hands back the path of the prim of each object with no part, in order."""
 
-    def replace_added_lights(self, lights: "Sequence[AddedLight]") -> None:
+    def replace_added_lights(self, lights: "Sequence[AddedLight]") -> list[str]:
         """Replace the lights Light nodes down the scene wire added with `lights`, each a prim
         under `/AddedLights`. Raises `ValueError` for a kind that is not a light's or a number
-        that is not finite, and the stage keeps the lights it had."""
+        that is not finite, and the stage keeps the lights it had. Hands back the path of each
+        light's prim, in order."""
 
     def drawing_textures(self) -> DrawingTextures:
         """What a renderer draws of the stage, laid out as the vertices and textures the Scene

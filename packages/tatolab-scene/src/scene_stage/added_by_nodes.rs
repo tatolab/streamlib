@@ -16,12 +16,12 @@ use crate::scene_stage_layers::{
 impl SceneStage {
     /// Replace the objects nodes down the scene wire added with `objects`, each a prim under
     /// `/Added` referencing its file, and the parts of the scene they drive with `parts`,
-    /// without reading the scene file again.
+    /// without reading the scene file again. Hands back the path of each object's prim, in order.
     pub fn replace_added(
         &self,
         objects: &[AddedObject],
         parts: &[DrivenPart],
-    ) -> Result<(), SceneRefusal> {
+    ) -> Result<Vec<String>, SceneRefusal> {
         let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
         let added = {
             let mut converted = self.added_gltf_layers.borrow_mut();
@@ -32,6 +32,7 @@ impl SceneStage {
         reloaded(&self.stage, folder, ADDED_LAYER_FILE_NAME, &added.usda)?;
         // An object or part moved keeps the meshes drawn and their layout; one added, let go
         // of, given another file, hidden or shown changes them.
+        let paths = added.prims.iter().map(|(path, ..)| path.clone()).collect();
         let mut drawn = added.prims;
         drawn.extend(
             parts
@@ -45,14 +46,16 @@ impl SceneStage {
             self.added_prims.replace(drawn);
             self.instanced_prims.replace(added.instanced);
         }
-        Ok(())
+        Ok(paths)
     }
 
     /// Replace the lights Light nodes down the scene wire added with `lights`, each a prim under
-    /// `/AddedLights`, without reading anything else of the stage again.
-    pub fn replace_added_lights(&self, lights: &[AddedLight]) -> Result<(), SceneRefusal> {
+    /// `/AddedLights`, without reading anything else of the stage again. Hands back the path of
+    /// each light's prim, in order.
+    pub fn replace_added_lights(&self, lights: &[AddedLight]) -> Result<Vec<String>, SceneRefusal> {
         let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
-        let usda = usda_of_the_added_lights(lights)?;
-        reloaded(&self.stage, folder, ADDED_LIGHTS_LAYER_FILE_NAME, &usda)
+        let (usda, paths) = usda_of_the_added_lights(lights)?;
+        reloaded(&self.stage, folder, ADDED_LIGHTS_LAYER_FILE_NAME, &usda)?;
+        Ok(paths)
     }
 }

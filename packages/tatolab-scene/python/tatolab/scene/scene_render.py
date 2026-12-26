@@ -756,6 +756,7 @@ def SceneRender(
             "projection": projection_matrix,
             "width": view_size[0],
             "height": view_size[1],
+            "nodes": opened.prims_of_the_nodes if opened is not None else [],
         }
         if picked is not None:
             request, path, copy = picked

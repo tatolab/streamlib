@@ -89,11 +89,14 @@ impl AddedLight {
 }
 
 /// The lights layer holding `lights`, each a prim under [`ADDED_LIGHTS_PRIM_NAME`] named for its
-/// node.
-pub(crate) fn usda_of_the_added_lights(lights: &[AddedLight]) -> Result<String, SceneRefusal> {
+/// node, and the path of each light's prim in it.
+pub(crate) fn usda_of_the_added_lights(
+    lights: &[AddedLight],
+) -> Result<(String, Vec<String>), SceneRefusal> {
     if lights.is_empty() {
-        return Ok(AN_EMPTY_ADDED_LAYER.to_owned());
+        return Ok((AN_EMPTY_ADDED_LAYER.to_owned(), Vec::new()));
     }
+    let mut paths = Vec::with_capacity(lights.len());
     let mut usda = format!("{AN_EMPTY_ADDED_LAYER}\ndef Xform \"{ADDED_LIGHTS_PRIM_NAME}\"\n{{\n");
     let mut names = HashSet::new();
     for (index, light) in lights.iter().enumerate() {
@@ -143,7 +146,8 @@ pub(crate) fn usda_of_the_added_lights(lights: &[AddedLight]) -> Result<String, 
             usda.push_str("        token visibility = \"invisible\"\n");
         }
         usda.push_str("    }\n");
+        paths.push(format!("/{ADDED_LIGHTS_PRIM_NAME}/{name}"));
     }
     usda.push_str("}\n");
-    Ok(usda)
+    Ok((usda, paths))
 }

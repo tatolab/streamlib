@@ -13,7 +13,7 @@ from typing import Any
 
 from tatolab.scene.model import Model, ScenePrims, missing_part, scene_with_the_object_added
 from tatolab.scene.scene_render_opened_stage import OpenedStage
-from tatolab.scene.scene_state import AddedObject, SceneState
+from tatolab.scene.scene_state import AddedLight, AddedObject, SceneState
 from tatolab.sdk import Asset, Transform
 from test_scene_node import ProjectContext, RecordingOutputPin, ValueInput
 
@@ -286,3 +286,32 @@ def test_a_part_the_override_layer_defines_or_lets_go_of_is_looked_for_again(tmp
     assert "/World/Extra" not in prims.of(SceneState(str(room)))
     assert "/World/Extra" in prims.of(SceneState(str(room), "#usda 1.0\n" + defines_it))
     assert "/World/Extra" not in prims.of(SceneState(str(room), "#usda 1.0\n"))
+
+
+def test_the_open_stage_names_the_node_each_prim_is_of(tmp_path: Path):
+    """Names a prim cannot take, or that another node's took, are told apart by the stage alone."""
+    shard, floor = tmp_path / "shard.usda", tmp_path / "floor.usda"
+    shard.write_text(SHARD)
+    floor.write_text(FLOOR)
+    scene = SceneState(
+        str(floor),
+        added=(
+            AddedObject("Key 1", str(shard), None),
+            AddedObject("Mover", "", IDENTITY, True, "/World/Floor"),
+            AddedObject("Key-1", str(shard), None, instanced=True),
+        ),
+        lights=(AddedLight("Key 1.", "sphere"), AddedLight("7", "dome")),
+    )
+    opened = OpenedStage(scene)
+    assert opened.prims_of_the_nodes == []
+
+    opened.follow(scene)
+    assert opened.prims_of_the_nodes == [
+        {"path": "/Added/Key_1", "node": "Key 1", "is_its": "object"},
+        {"path": "/World/Floor", "node": "Mover", "is_its": "part"},
+        {"path": "/Added/Key_1_1", "node": "Key-1", "is_its": "copies"},
+        {"path": "/AddedLights/Key_1_", "node": "Key 1.", "is_its": "light"},
+        {"path": "/AddedLights/_7", "node": "7", "is_its": "light"},
+    ]
+    opened.follow(SceneState(str(floor)))
+    assert opened.prims_of_the_nodes == []

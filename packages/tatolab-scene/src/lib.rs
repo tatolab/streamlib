@@ -318,7 +318,8 @@ impl PySceneStage {
     /// placement, and each naming a part the object already in the scene it drives instead,
     /// stronger than an edit, its placement kept with none. Raises `ValueError` for a shape
     /// that does not open, or a part the scene defines no prim at or that an added object is.
-    fn replace_added(&self, objects: Vec<PackedAddedObject>) -> PyResult<()> {
+    /// Hands back the path of the prim of each object with no part, in order.
+    fn replace_added(&self, objects: Vec<PackedAddedObject>) -> PyResult<Vec<String>> {
         let rows = scene_stage_layers::rows_of;
         let (mut added, mut parts) = (Vec::new(), Vec::new());
         for (name, shape, placement, visible, part, instanced) in objects {
@@ -343,7 +344,11 @@ impl PySceneStage {
     /// Replace the lights Light nodes down the scene wire added with `lights`, each an
     /// `AddedLight` and a prim under `/AddedLights`. Raises `ValueError` for a kind that is not a
     /// light's or a number that is not finite, and the stage keeps the lights it had.
-    fn replace_added_lights(&self, lights: Vec<scene_stage_layers::AddedLight>) -> PyResult<()> {
+    /// Hands back the path of each light's prim, in order.
+    fn replace_added_lights(
+        &self,
+        lights: Vec<scene_stage_layers::AddedLight>,
+    ) -> PyResult<Vec<String>> {
         Ok(self.stage.replace_added_lights(&lights)?)
     }
 

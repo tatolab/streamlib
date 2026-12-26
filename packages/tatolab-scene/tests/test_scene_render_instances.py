@@ -170,6 +170,8 @@ def test_a_pick_on_a_copy_names_the_shape_and_which_copy_it_is(tmp_path: Path):
     picked = ctx.contents_reports[-1][0]["properties"]["picked"]
     assert picked["path"] == "/Added/Dots/Mesh"
     assert picked["copy"] == 2
+    nodes = ctx.contents_reports[-1][0]["properties"]["nodes"]
+    assert nodes == [{"path": "/Added/Dots", "node": "Dots", "is_its": "copies"}]
 
 
 def test_past_the_most_instanced_objects_the_first_are_drawn_and_the_rest_warned_of_once(

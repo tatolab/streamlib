@@ -10,10 +10,18 @@ import shutil
 import tempfile
 import weakref
 from dataclasses import replace
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 from . import _native
 from .scene_state import SceneState
+
+
+class PrimOfANode(TypedDict):
+    """A prim of the open stage a node down the scene wire added, or the part it drives."""
+
+    path: str
+    node: str
+    is_its: Literal["object", "copies", "part", "light"]
 
 
 class OpenedStage:
@@ -32,6 +40,14 @@ class OpenedStage:
         # The box a stage without a camera is framed around: its first drawing's, kept while
         # the stage is open so a moved prim shows moved instead of the camera following it.
         self.framed: Any = None
+        self._prims_of_the_objects: "list[PrimOfANode]" = []
+        self._prims_of_the_lights: "list[PrimOfANode]" = []
+
+    @property
+    def prims_of_the_nodes(self) -> "list[PrimOfANode]":
+        """What each node down the scene wire added to this stage or drives of it: the objects
+        and parts in the order the chain added them, then the lights."""
+        return [*self._prims_of_the_objects, *self._prims_of_the_lights]
 
     def values_alone_changed_by(self, state: SceneState) -> "list[tuple[str, str]] | None":
         """Each driven `(prim, attribute)` `state` sets to another value, where that is all it
@@ -54,15 +70,26 @@ class OpenedStage:
         A new override layer lets go of every driven value first, so each is driven again over
         what the new layer holds, as the Scene node drives it over a stage it opens again."""
         if state.added != self.state.added:
-            self.stage.replace_added(
-                [
-                    (object_.name, object_.shape, object_.placement, object_.visible, object_.part, object_.instanced)
-                    for object_ in state.added
-                ]
+            paths = iter(
+                self.stage.replace_added(
+                    [
+                        (object_.name, object_.shape, object_.placement, object_.visible, object_.part, object_.instanced)
+                        for object_ in state.added
+                    ]
+                )
             )
+            self._prims_of_the_objects = [
+                {"path": object_.part, "node": object_.name, "is_its": "part"}
+                if object_.part is not None
+                else {"path": next(paths), "node": object_.name, "is_its": "copies" if object_.instanced else "object"}
+                for object_ in state.added
+            ]
             self.state = replace(self.state, added=state.added)
         if state.lights != self.state.lights:
-            self.stage.replace_added_lights(state.lights)
+            paths = self.stage.replace_added_lights(state.lights)
+            self._prims_of_the_lights = [
+                {"path": path, "node": light.name, "is_its": "light"} for path, light in zip(paths, state.lights)
+            ]
             self.state = replace(self.state, lights=state.lights)
         wanted = {(prim, attribute): value for prim, attribute, value in state.driven}
         if state.overrides != self.state.overrides:
