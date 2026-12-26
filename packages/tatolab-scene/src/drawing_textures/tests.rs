@@ -38,6 +38,7 @@ fn a_drawing() -> SceneDrawing {
             material: Some(0),
             display_color: [0.5, 0.5, 0.5],
             double_sided: true,
+            part: 0,
             corner_points: Vec::new().into(),
             blend_shapes: None,
             skin: None,
@@ -105,6 +106,7 @@ pub(super) fn a_triangle(path: &str, material: Option<usize>) -> DrawnMesh {
         material,
         display_color: [0.5, 0.5, 0.5],
         double_sided: true,
+        part: 0,
         corner_points: Vec::new().into(),
         blend_shapes: None,
         skin: None,
@@ -875,8 +877,27 @@ fn a_drawing_of_the_same_blend_shapes_keeps_the_earlier_deformations_whatever_th
             ..EarlierLayout::default()
         },
     );
+    let mut of_another_generation = a_drawing_with_blend_shapes();
+    of_another_generation.geometry_generation = Some(7);
+    let renamed = DrawingTextures::of(
+        &of_another_generation,
+        EarlierLayout {
+            deformations: Some(Arc::clone(&first.deformations)),
+            ..EarlierLayout::default()
+        },
+    );
 
     assert!(Arc::ptr_eq(&first.deformations, &again.deformations));
+    assert_eq!(
+        renamed.deformations.generation,
+        first.deformations.generation
+    );
+    assert!(
+        renamed
+            .deformations
+            .is_laid_out_from(&of_another_generation),
+        "the next drawing of that generation lays none out"
+    );
     assert_ne!(first.records, again.records);
     assert_ne!(other.deformations.generation, first.deformations.generation);
 }
