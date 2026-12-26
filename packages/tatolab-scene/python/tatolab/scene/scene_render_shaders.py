@@ -858,7 +858,7 @@ Drawn main(VertexToFragment fragment) {
     // A see-through surface that keeps its reflection scatters light only where it is opaque.
     if (!fades_all) diffuse *= opacity;
     float3 color = float3(0.0, 0.0, 0.0);
-    dome_light_reaches(fragment.world_position, surface_normal);
+    dome_light_reaches(fragment.world_position, surface_normal, fragment.clip_position.xy);
     float4 reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);
     if (view.light_count == 0u) {
         // A scene without lights is lit as a viewer opens a model: a soft light all around and

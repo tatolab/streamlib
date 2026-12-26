@@ -215,16 +215,18 @@ static const float SMALLEST_VISIBLE_SUN_SHARE = {SMALLEST_VISIBLE_SUN_SHARE};
 [[vk::binding(THE_SUNS_IRRADIANCE_BINDING_NUMBER, 0)]] SamplerCube {SUNS_IRRADIANCE_BINDING};
 
 // The point the dome lights, its surface's own normal, and how much of each sun's light reaches
-// it, below 0 until its shadow is read.
+// it, below 0 until its shadow is read, by a spiral turned for the point's pixel.
 static float3 dome_lit_point;
 static float3 dome_lit_normal;
+static float dome_lit_spiral_turn;
 static float4 dome_suns_lit = float4(-1.0, -1.0, -1.0, -1.0);
 
-// Light the point `world`, whose surface's own normal is `surface_normal`, from here on. A stage
-// calls it before it reads the dome's light.
-void dome_light_reaches(float3 world, float3 surface_normal) {{
+// Light the point `world`, whose surface's own normal is `surface_normal`, drawn at `pixel`, from
+// here on. A stage calls it before it reads the dome's light.
+void dome_light_reaches(float3 world, float3 surface_normal, float2 pixel) {{
     dome_lit_point = world;
     dome_lit_normal = surface_normal;
+    dome_lit_spiral_turn = spiral_turn_at(pixel);
 }}
 
 // `dome`, light read from one of the dome's cubes, dimmed by `occlusion`, but for the share
@@ -243,8 +245,10 @@ float3 dome_light_past_its_shadows(float3 dome, float4 suns, float occlusion) {{
         if (entry.x < 0.0 || entry.w < 0.5) continue;
         if (dome_suns_lit[sun] < 0.0) {{
             float3 towards = texel_of(THE_SHADOW_VIEWS_BINDING, entry_texel + 1u).xyz;
+            spiral_turn = dome_lit_spiral_turn;
             dome_suns_lit[sun] = shadow_reaching(entry_texel, dome_lit_point, dome_lit_normal, towards,
                                                  dome_lit_point);
+            spiral_turn = 0.0;
         }}
         float3 irradiance = texel_of(THE_SHADOW_VIEWS_BINDING, entry_texel + 2u).rgb;
         float3 share = min(suns[sun] * irradiance / max(dot(irradiance, brightness), 1e-12), dome);
