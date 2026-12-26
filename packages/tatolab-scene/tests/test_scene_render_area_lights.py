@@ -20,10 +20,8 @@ from tatolab.scene.scene_render_area_lights import (
     AreaLightTable,
     area_light_table,
 )
-from tatolab.scene.scene_render_shaders import (
-    AREA_LIGHT_TABLE_BINDING_NUMBER,
-    SCENE_RENDER_COLOR_FRAGMENT_SLANG,
-)
+from tatolab.scene.scene_render_color_pass_bindings import AREA_LIGHT_TABLE_BINDING_NUMBER
+from tatolab.scene.scene_render_shaders import SCENE_RENDER_COLOR_FRAGMENT_SLANG
 
 from scene_render_stand_ins import FullGpuStandIn, GpuStandIn
 

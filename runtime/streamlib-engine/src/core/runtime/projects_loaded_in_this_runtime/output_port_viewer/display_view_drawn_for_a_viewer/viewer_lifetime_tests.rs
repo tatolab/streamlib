@@ -359,7 +359,7 @@ fn a_frame_the_display_view_hands_on_unchanged_reaches_its_viewer_holding_its_po
     );
 
     struct TheFramesOwnPoolSlot;
-    impl crate::linux::surface_share::EngineGpuOfTheSurfaces for TheFramesOwnPoolSlot {
+    impl crate::linux_and_windows_surface_share::EngineGpuOfTheSurfaces for TheFramesOwnPoolSlot {
         fn wait_for_every_write_submitted_to_the_surface(
             &self,
             _surface_id: &str,

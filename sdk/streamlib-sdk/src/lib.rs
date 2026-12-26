@@ -106,7 +106,7 @@ pub mod sdk {
     /// primitives via the SDK's official extension surface" — distinct
     /// from `sdk::*` (regular SDK API) and `streamlib::engine_internal::*`
     /// (direct passthrough).
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     pub mod engine {
         /// Host-side Vulkan RHI types (HostVulkanDevice,
         /// HostVulkanTexture, HostVulkanBuffer,
@@ -124,17 +124,17 @@ pub mod sdk {
         /// `register_pixel_buffer_with_timeline`).
         pub use streamlib_engine::{HostGpuDeviceExt, HostPixelBufferRefExt, HostTextureExt};
 
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         pub use streamlib_engine::HostSurfaceStoreExt;
 
         /// Per-runtime surface-share service primitives. For adapter
         /// integration tests and 3rd-party tooling that needs to drive
         /// the service in isolation; production callers go through
         /// [`crate::sdk::runtime::Runner`].
-        #[cfg(target_os = "linux")]
-        pub use streamlib_engine::linux_surface_share;
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        pub use streamlib_engine::linux_and_windows_surface_share;
 
-        /// The macOS peer of `linux_surface_share`: the raw-Mach service, its
+        /// The macOS peer of `linux_and_windows_surface_share`: the raw-Mach service, its
         /// rendezvous, and the helper-process admission a spawner holds.
         #[cfg(target_os = "macos")]
         pub use streamlib_engine::apple_surface_share;
@@ -201,6 +201,8 @@ pub mod sdk {
 /// `no-streamlib-engine-outside-the-engine` — `engine_internal` is the
 /// allowed escape hatch for the very rare cases that need it.
 pub mod engine_internal {
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub use streamlib_engine::linux_and_windows_surface_share;
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     pub use streamlib_engine::permissions;
     pub use streamlib_engine::{
@@ -211,7 +213,7 @@ pub mod engine_internal {
         TexturePoolDescriptor, TextureUsages, core, crossbeam_channel, iceoryx2, input, logging,
         node, output, platform, schemars, sdk, serde_json,
     };
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     pub use streamlib_engine::{
         HostGpuDeviceExt, HostPixelBufferRefExt, HostSurfaceStoreExt, HostTextureExt, host_rhi,
     };
@@ -222,8 +224,7 @@ pub mod engine_internal {
     };
     #[cfg(target_os = "linux")]
     pub use streamlib_engine::{
-        linux_alsa_audio_device_backend, linux_pipewire_camera, linux_surface_share,
-        linux_v4l2_color,
+        linux_alsa_audio_device_backend, linux_pipewire_camera, linux_v4l2_color,
     };
     pub use streamlib_engine::{request_audio_permission, request_camera_permission};
 }

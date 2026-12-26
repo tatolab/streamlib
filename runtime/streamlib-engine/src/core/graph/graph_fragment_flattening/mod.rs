@@ -26,7 +26,7 @@ use crate::core::graph::graph_snapshot::{
     GraphFragment, GraphSnapshot, GraphSnapshotLink, GraphSnapshotNode,
 };
 use crate::core::graph::input_values::{
-    TakesAWireRendered, the_read_of_an_input_a_link_feeds,
+    TakesAWireRendered, the_read_of_an_input_a_link_feeds, the_read_of_an_unfed_input,
     the_settings_rendered_reading_the_values_held,
 };
 use crate::core::graph::{
@@ -34,13 +34,18 @@ use crate::core::graph::{
 };
 use crate::core::json_schema::{
     GraphFragmentOutput, GraphNodeComponentsOnTheWire, GraphNodeKindOnTheWire, GraphNodeOutput,
-    GraphNodePortsOnTheWire, GraphResponse, LinkOutput, LinkPortRefOutput, LinkStateOutput,
-    PinLinkMarksOnTheWire, redraw_a_node_over_the_values_its_inputs_hold,
+    GraphNodePortsOnTheWire, GraphResponse, InputValueComesFromOnTheWire, LinkOutput,
+    LinkPortRefOutput, LinkStateOutput, PinLinkMarksOnTheWire,
+    redraw_a_node_over_the_values_its_inputs_hold,
 };
 use crate::core::nodes::{
     NodeTypesOneProjectResolves, the_setting_of_a_placed_comp_named, the_settings_of_a_placed_comp,
 };
 use crate::core::{Error, Result};
+
+use values_set_on_a_fragment::{
+    hand_each_value_held_for_an_input_to_what_it_feeds, the_value_held_for_an_input,
+};
 
 /// What separates a fragment's name from the name of a node it holds, in the name the node
 /// runs under.
@@ -332,7 +337,16 @@ fn flatten_one_level(
                 &interface.interface_as_drawn,
             )?;
         }
-        nodes_of_the_fragments_held.extend(interface.graph_the_runtime_runs.nodes);
+        let mut running_nodes_inside = interface.graph_the_runtime_runs.nodes;
+        hand_each_value_held_for_an_input_to_what_it_feeds(
+            node,
+            &interface.interface_as_drawn,
+            &mut running_nodes_inside,
+            node_types,
+            &names_of_the_levels_running_nodes_cast,
+            &name_on_this_level,
+        );
+        nodes_of_the_fragments_held.extend(running_nodes_inside);
         links_of_the_fragments_held.extend(interface.graph_the_runtime_runs.links);
         fragment_by_cast_name.insert(cast_of(&node.name)?, fragments.len());
         fragments.push(GraphFragmentAsDrawn {
@@ -616,9 +630,17 @@ impl GraphFragmentAsDrawn {
         let mut inputs = Vec::new();
         let mut outputs = Vec::new();
         for declared in self.interface_as_drawn.declared_ports() {
-            let port = declared.rendered_as_a_port_named(&cast_or_as_written(&declared.port));
+            let mut port = declared.rendered_as_a_port_named(&cast_or_as_written(&declared.port));
             match declared.direction {
-                GraphInterfacePortDirection::Input => inputs.push(port),
+                GraphInterfacePortDirection::Input => {
+                    if let Some(held) = the_value_held_for_an_input(&self.node, declared) {
+                        port.value_read = Some(the_read_of_an_unfed_input(Some((
+                            held.clone(),
+                            InputValueComesFromOnTheWire::Saved,
+                        ))));
+                    }
+                    inputs.push(port);
+                }
                 GraphInterfacePortDirection::Output => outputs.push(port),
             }
         }
@@ -891,6 +913,7 @@ pub(crate) fn cast_or_as_written(name: &str) -> String {
 }
 
 mod fragments_as_drawn;
+mod values_set_on_a_fragment;
 mod what_a_comp_runs_now;
 
 #[cfg(test)]

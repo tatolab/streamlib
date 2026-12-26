@@ -4,26 +4,21 @@
 //! A graphics kernel's draw as the wire carries it: one draw pass of a pass
 //! list.
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use pyo3::types::PyList;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::{
     HelperProcessGraphicsDraw, HelperProcessGraphicsDrawIndices, draw_pass_wire_entry,
 };
 
 use super::geometry_buffer::PythonGeometryBuffer;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::kernel_wire_encoding::{
     WireBindingsOf, encode_lowercase_hex, index_type_to_wire, require_declared_push_constant_size,
     supplied_kernel_bindings_to_wire, uniform_buffer_fills_to_wire,
 };
 use super::kernels::PythonGraphicsKernel;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::kernels::bound_surface_id;
 
 /// The arguments of one draw, as `GraphicsKernel.draw` and `PassList.draw`
@@ -51,7 +46,6 @@ pub(super) struct GraphicsDrawCall<'call, 'py> {
 
 /// The index type a draw's signature defaults to; a draw with no index buffer
 /// refuses any other, since it would name indices it never reads.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 const DEFAULT_INDEX_TYPE: &str = "uint32";
 
 impl PythonGraphicsKernel {
@@ -60,7 +54,6 @@ impl PythonGraphicsKernel {
     /// Shared by a draw on its own and a draw inside a batch, so a mistake is
     /// refused identically either way, in the caller's own stack rather than a
     /// round trip later.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn validated_wire_draw<'py>(
         &self,
         python: Python<'py>,
@@ -219,7 +212,6 @@ impl PythonGraphicsKernel {
 /// The surface ids `keep` names, each one of this draw's color targets or its
 /// depth target: a kept surface the draw does not render into would keep
 /// nothing, which is a mistake to name rather than ignore.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn kept_target_surface_ids(
     keep: &Bound<'_, PyAny>,
     color_target_surface_ids: &[String],
@@ -249,7 +241,6 @@ fn kept_target_surface_ids(
 
 /// How many indices an indexed draw reads when it names no `index_count`:
 /// every one the buffer holds from `first_index` on.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn indices_held_past(indices_held: u64, first_index: u32, index_type: &str) -> PyResult<u32> {
     let remaining = indices_held
         .checked_sub(u64::from(first_index))

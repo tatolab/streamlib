@@ -4,7 +4,7 @@
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -15,10 +15,7 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::Storage::FileSystem::{ReadFile, SECURITY_IDENTIFICATION};
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, DisconnectNamedPipe};
-use windows_sys::Win32::System::Threading::{
-    INFINITE, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    QueryFullProcessImageNameW, WaitForMultipleObjects,
-};
+use windows_sys::Win32::System::Threading::{INFINITE, WaitForMultipleObjects};
 use windows_sys::core::BOOL;
 
 use super::{MachineRuntimeLock, MachineRuntimeLockHolder, MachineRuntimeLockRefusal};
@@ -28,6 +25,7 @@ use crate::windows_named_pipe::{
     every_instance_of_the_named_pipe_is_busy, owner_of_the_named_pipe,
     process_id_serving_the_named_pipe,
 };
+use crate::windows_process::the_executable_of_the_process;
 
 /// The most a prober keeps the pipe's one instance from the next prober.
 const LONGEST_ONE_PROBER_KEEPS_THE_PIPE: Duration = Duration::from_millis(500);
@@ -337,39 +335,6 @@ fn holder_serving(connected_prober: &File) -> io::Result<MachineRuntimeLockHolde
         user_name: owner.account_name,
         user_security_identifier: owner.security_identifier,
         pid: process_id as i32,
-        executable: executable_of_the_process(process_id),
+        executable: the_executable_of_the_process(process_id),
     })
-}
-
-/// The executable `process_id` runs; `None` for one Windows does not let this user ask about, as
-/// another user's process is.
-fn executable_of_the_process(process_id: u32) -> Option<PathBuf> {
-    /// The longest path Windows holds.
-    const LONGEST_PATH_UNITS: usize = 32_768;
-    // SAFETY: plain process lookup; the handle is owned below.
-    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id) };
-    if process.is_null() {
-        return None;
-    }
-    // SAFETY: the call above just opened this handle and nothing else holds it.
-    let process = unsafe { OwnedHandle::from_raw_handle(process) };
-    let mut path = vec![0u16; LONGEST_PATH_UNITS];
-    let mut path_units = path.len() as u32;
-    // SAFETY: the process handle is open, and the buffer is live and as long as said.
-    let named = unsafe {
-        QueryFullProcessImageNameW(
-            process.as_raw_handle(),
-            PROCESS_NAME_WIN32,
-            path.as_mut_ptr(),
-            &mut path_units,
-        )
-    };
-    if named == 0 {
-        return None;
-    }
-    Some(PathBuf::from(
-        <std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(
-            path.get(..path_units as usize)?,
-        ),
-    ))
 }

@@ -4,8 +4,8 @@
 mod engine_resources_shared_by_every_project;
 mod runner_construction;
 mod runner_identity_and_configuration;
-#[cfg(target_os = "linux")]
-mod runner_linux_surface_share;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod runner_linux_and_windows_surface_share;
 #[cfg(target_os = "macos")]
 mod runner_macos_surface_share;
 mod runner_project_loading;

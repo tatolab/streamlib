@@ -165,6 +165,9 @@ fn run_against_a_stand_in_parent(source: &str) {
                 .unwrap();
                 globals.set_item(name, export_a_raw_handle).unwrap();
             }
+        }
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        {
             // What a write of the pooled frame `surface_id` names carries
             // downstream, as `(image_layout, timeline_value)`; `None` for a
             // frame the helper knows no descriptor of.
@@ -693,7 +696,7 @@ assert "of_a_pixel_buffer" not in sent[1], sent[1]
     );
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 fn a_list_names_what_the_engine_holds_for_it_by_what_it_is_and_answers_the_frame_it_exported() {
     run_against_a_stand_in_parent(
@@ -759,7 +762,7 @@ except RuntimeError as refused:
 /// Mental-revert: noting the exported frame only once its handle is built,
 /// after the run's layouts were applied, leaves its descriptor at layout 0
 /// and value 0, and a reader waits on nothing.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 fn a_frame_a_list_exported_carries_the_layout_and_completion_value_its_run_left() {
     run_against_a_stand_in_parent(
@@ -796,7 +799,7 @@ assert descriptor_a_write_carries("slot-of-the-ring#4") == (5, 17), \
 /// Mental-revert: naming a list's textures by their names alone has the
 /// second list bind its own `between`, of another extent, where the first
 /// list's was passed.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 fn a_texture_one_list_declared_is_refused_in_another_list() {
     run_against_a_stand_in_parent(

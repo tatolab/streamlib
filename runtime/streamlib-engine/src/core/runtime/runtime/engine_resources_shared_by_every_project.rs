@@ -4,7 +4,7 @@
 //! What every project in the engine shares: the GPU context, the iceoryx2 node, the tokio runtime and the surface service.
 
 use std::collections::BTreeMap;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
@@ -86,12 +86,12 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
     pub(super) owns_the_machine_shutdown_signals: AtomicBool,
     /// The runtime-internal surface-sharing service, alive for the engine's
     /// life; helper processes connect to it via `STREAMLIB_SURFACE_SOCKET`.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(super) surface_service:
-        Mutex<Option<crate::linux::surface_share::UnixSocketSurfaceService>>,
-    /// Path of the surface-sharing socket, inside the runtime directory.
-    #[cfg(target_os = "linux")]
-    pub(crate) surface_socket_path: PathBuf,
+        Mutex<Option<crate::linux_and_windows_surface_share::SurfaceShareService>>,
+    /// Path of the surface-sharing socket, inside the runtime directory, or on Windows of its pipe.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub(crate) surface_share_service_path: PathBuf,
     /// The runtime-internal surface-sharing Mach service, alive for the
     /// engine's life; helper processes connect to it through
     /// `STREAMLIB_SURFACE_MACH_SERVICE`.
@@ -108,7 +108,6 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
     /// The service's registrations by owner, from which a stopping project's
     /// go: the service keeps a registration from this process past its
     /// connection's close.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) surface_share_registrations_by_owner:
         Arc<dyn crate::core::context::SurfaceShareRegistrationsByRuntime + Send + Sync>,
     /// The Mach service's table of engine timeline pairs by surface, shared
@@ -209,14 +208,13 @@ impl EngineResourcesSharedByEveryProject {
                     tracing::info!("[start] Initializing the engine's GPU context...");
                     let created = GpuContext::init_for_platform_sync()?;
                     tracing::info!("[start] The engine's GPU context is initialized");
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", target_os = "windows"))]
                     self.reach_the_engine_gpu(Arc::new(created.clone()));
                     gpu_context_slot.insert(created).clone()
                 }
             };
             // Retried by every start until it connects, and the hooks wait for
             // it, because they register the engine's host surfaces through it.
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             if engine_gpu_context.engines_own_surface_store().is_none() {
                 engine_gpu_context.install_the_engines_surface_store(
                     self.a_connected_surface_store_owned_by(self.runtime_id.to_string())?,
@@ -230,10 +228,10 @@ impl EngineResourcesSharedByEveryProject {
 
     /// Hold the surface-sharing service's checkouts back and serve viewers'
     /// asks for frames through `engine_gpu` while it runs.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn reach_the_engine_gpu(
         &self,
-        engine_gpu: Arc<dyn crate::linux::surface_share::EngineGpuOfTheSurfaces>,
+        engine_gpu: Arc<dyn crate::linux_and_windows_surface_share::EngineGpuOfTheSurfaces>,
     ) {
         if let Some(surface_service) = self.surface_service.lock().as_ref() {
             surface_service.reach_the_engine_gpu(engine_gpu);
@@ -268,7 +266,6 @@ impl EngineResourcesSharedByEveryProject {
 
     /// A surface store that registers under `owner_key`, connected to the
     /// engine's surface-sharing service.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn a_connected_surface_store_owned_by(
         &self,
         owner_key: String,
@@ -276,7 +273,7 @@ impl EngineResourcesSharedByEveryProject {
         use crate::core::context::SurfaceStore;
 
         let surface_share_address = self.surface_share_address();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         let surface_store = SurfaceStore::new_reading_check_out_leases(
             surface_share_address.clone(),
             owner_key.clone(),
@@ -300,7 +297,6 @@ impl EngineResourcesSharedByEveryProject {
 
     /// Release every surface registered under `owner_key` — a stopping
     /// project's — from the engine's surface-sharing service.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn release_every_surface_registered_by(&self, owner_key: &str) {
         crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::release_every_surface_registered_by(
             self.surface_share_registrations_by_owner.as_ref(),
@@ -309,11 +305,12 @@ impl EngineResourcesSharedByEveryProject {
     }
 
     /// The address a project's surface store connects to.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn surface_share_address(&self) -> String {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
-            self.surface_socket_path.to_string_lossy().to_string()
+            self.surface_share_service_path
+                .to_string_lossy()
+                .to_string()
         }
         #[cfg(target_os = "macos")]
         {

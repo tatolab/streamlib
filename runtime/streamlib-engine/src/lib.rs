@@ -10,7 +10,7 @@
     allow(
         dead_code,
         unused_imports,
-        reason = "what frame sharing, helper processes and capture devices use, which have no Windows arm yet"
+        reason = "what DMA-BUF frames and sound and camera devices use, which have no Windows arm"
     )
 )]
 #![allow(
@@ -125,21 +125,17 @@ pub(crate) mod linux;
 #[cfg(target_os = "windows")]
 pub(crate) mod windows;
 
+/// The surface-share service of Linux and Windows. Public for adapter integration tests and
+/// tooling that drives it in isolation; production callers go through [`Runner`].
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub mod linux_and_windows_surface_share;
+
 // Platform services (Apple)
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(crate) mod apple;
 
-/// Per-runtime surface-share service primitives. Exposed for adapter
-/// integration tests and 3rd-party tooling that needs to drive the
-/// service in isolation; production callers go through [`Runner`].
-#[cfg(target_os = "linux")]
-pub mod linux_surface_share {
-    pub use crate::linux::surface_share::UnixSocketSurfaceService;
-    pub use crate::linux::surface_share::state::SurfaceShareState;
-}
-
 /// Per-runtime surface-share service primitives over raw Mach, the macOS
-/// peer of `linux_surface_share`. Exposed for the service's multi-process
+/// peer of `linux_and_windows_surface_share`. Exposed for the service's multi-process
 /// tests and tooling that drives it in isolation; production callers go
 /// through [`Runner`].
 #[cfg(target_os = "macos")]
@@ -320,8 +316,8 @@ pub mod sdk {
     pub mod engine {
         pub use crate::HostSurfaceStoreExt;
         pub use crate::host_rhi;
-        #[cfg(target_os = "linux")]
-        pub use crate::linux_surface_share;
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        pub use crate::linux_and_windows_surface_share;
         pub use crate::{HostGpuDeviceExt, HostPixelBufferRefExt, HostTextureExt};
     }
 }

@@ -10,15 +10,14 @@ in its own process: a change of the override layer is made on the open stage wit
 scene file again, and each attribute a wire drives is driven the same way. Each change lays the
 stage's drawing out again as the vertices and textures its shaders read, and every frame draws
 the whole scene in one draw for each pass of a picture, its passes submitted together as
-`scene_render_frame_passes` lays them out. Its most powerful lights cast soft shadows, read from
+`scene_render_frame_passes` lays them out. Its brightest lights and sky spots cast soft shadows, read from
 an atlas `scene_render_shadows` draws ahead of those passes once for each drawing taken up. The light
 a dome sends is dimmed where the scene hides the sky, by the ambient occlusion
-`scene_render_occlusion` finds after the depth and normals pass, and a shiny surface reflects the
-rest of the scene in place of the dome where `scene_render_reflections` finds it in the picture.
-A rect or disk light lights
-from its whole face, through the table `scene_render_area_lights` holds. The stage camera's
-picture is anti-aliased and blooms between its color pass and its tone map, as
-`scene_render_finish` draws it.
+`scene_render_occlusion` finds after the depth and normals pass, a shiny surface reflects the
+rest of the scene in place of the dome where `scene_render_reflections` finds it in the picture,
+and surfaces bounce their light onto each other as `scene_render_bounce` gathers it.
+A rect or disk light lights from its whole face, through the table `scene_render_area_lights`
+holds. The stage camera's picture is anti-aliased between its color pass and its tone map, as `scene_render_finish` draws it.
 
 Each call reports the time the node spends on it as the timing `whole frame`, and on each part of
 a frame it draws under the names in `SCENE_RENDER_TIMED_PARTS`, which the graph shows in the
@@ -58,6 +57,7 @@ from tatolab.sdk.color_config import DEFAULT_DISPLAY, DEFAULT_VIEW
 from . import _native
 from .scene_render_area_lights import AreaLightTable
 from .scene_render_images import IMAGE_SAMPLERS, ImageKernels, textures_drawn_without
+from .scene_render_dome_suns import SUNS_SPECULAR_BINDING, DomeSuns
 from .scene_render_environment import SPECULAR_BINDING, TRILINEAR, EnvironmentKernels, EnvironmentLight
 from .scene_render_face_points import FacePoints
 from .scene_render_finish import PictureFinish
@@ -65,6 +65,7 @@ from .scene_render_card_shadows import CardShadows
 from .scene_render_light_wrap import LightWrap
 from .scene_render_card_view import CardsThroughTheView
 from .scene_render_frame_passes import (
+    BEHIND_THE_GLASS,
     CARD_LIGHT,
     CARD_LIGHT_FORMAT,
     DEPTH_ATTACHMENT,
@@ -72,6 +73,7 @@ from .scene_render_frame_passes import (
     HDR_COLOR,
     HDR_COLOR_FORMAT,
     NEARNESS,
+    NEARNESS_BEHIND_THE_GLASS,
     NORMALS,
     NORMALS_FORMAT,
     SHOWN_AS_IT_ARRIVES,
@@ -100,7 +102,7 @@ from .scene_render_frame_program import (
     SceneFrameProgram,
 )
 from .scene_render_opened_stage import OpenedStage
-from .scene_render_description import SCENE_RENDER_DESCRIPTION
+from .scene_render_description import SCENE_RENDER_DESCRIPTION, SCENE_RENDER_REMOVED_INPUTS
 from .scene_render_uploaded_drawing import UploadedDrawing
 from .scene_render_motion import (
     MOTION_FORMAT,
@@ -113,6 +115,7 @@ from .scene_render_motion import (
 )
 from .scene_render_occlusion import AmbientOcclusion, occlusion_radius
 from .scene_render_reflections import SceneReflections
+from .scene_render_bounce import BOUNCED_LIGHT_DESCRIPTION, BouncedLight
 from .scene_render_materialx import MaterialXMaterials
 from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_FORMAT, SHADOW_ATLAS_SAMPLER, Shadows
 from .scene_render_time_samples import CameraTimeSamplesPlayed
@@ -121,7 +124,7 @@ from .scene_render_own_shadows import ColorKernel
 from .scene_render_shaders import SCENE_RENDER_PICK_FRAGMENT_SLANG, SCENE_RENDER_PUSH_CONSTANT_SIZE, SCENE_RENDER_VERTEX_SLANG
 from .scene_render_shadow_shaders import SCENE_RENDER_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
 from .scene_render_card_images import CameraCardImages, CardImages, card_slots_of, cards_not_drawn
-from .scene_render_instances import CopiesDrawn
+from .scene_render_instances import CopiesDrawn, mesh_and_copy_drawn_at
 from .scene_render_push_constants import push_constants
 from .scene_render_targets import (
     DEPTH_ATTACHMENT_FORMAT,
@@ -141,8 +144,7 @@ from .scene_state import SceneState
 
 __all__ = ["SceneRender"]
 
-#: The row a Scene Render reports while it draws an editor view, holding what an editor draws a
-#: gizmo over that view with.
+#: The row a Scene Render reports while it draws an editor view: what a gizmo is drawn over it with.
 EDITOR_VIEW_ROW_PATH = "/EditorView"
 EDITOR_VIEW_ROW_KIND = "EditorView"
 
@@ -150,6 +152,7 @@ EDITOR_VIEW_ROW_KIND = "EditorView"
 @node.meta(
     category="3D",
     description=SCENE_RENDER_DESCRIPTION,
+    removed_inputs=SCENE_RENDER_REMOVED_INPUTS,
 )
 @node(execution="continuous")
 def SceneRender(
@@ -216,6 +219,7 @@ def SceneRender(
             Label("Reflections"),
         ]
     ] = Input(True),
+    bounced_light: Input[Annotated[bool, FinishOff(False), Description(BOUNCED_LIGHT_DESCRIPTION), Label("Bounced light")]] = Input(True),
     shadows: Input[
         Annotated[
             bool, FinishOff(False),
@@ -247,23 +251,6 @@ def SceneRender(
             Label("Anti-aliasing"),
         ]
     ] = Input(True),
-    bloom: Input[
-        Annotated[bool, FinishOff(False), Description("Let light brighter than `bloom_threshold` glow around itself."), Label("Bloom")]
-    ] = Input(True),
-    bloom_strength: Input[
-        Annotated[float, NumberRange(minimum=0.0), Description("How strongly bright light glows."), Label("Bloom strength")]
-    ] = Input(0.1),
-    bloom_threshold: Input[
-        Annotated[
-            float,
-            NumberRange(minimum=0.0),
-            Description(
-                "How bright light must be, after `exposure`, to glow, 1 being white; 3 unless "
-                "set, so the light sources glow and what they light does not."
-            ),
-            Label("Bloom threshold"),
-        ]
-    ] = Input(3.0),
     light_wrap: Input[
         Annotated[
             float, FinishOff(0.0),
@@ -428,9 +415,9 @@ def SceneRender(
     Each picture is drawn into a 16-bit float target and tone mapped into the 8-bit sRGB one
     handed on, by `exposure` and the Khronos PBR Neutral curve, so light brighter than white rolls
     off instead of clipping; a camera card's video is shown as it arrives. The stage camera's
-    picture is anti-aliased over the frames and glows where it is brighter than
-    `bloom_threshold` before the tone map, as `scene_render_finish` draws it; a GPU that refuses
-    either's pictures draws without it, warning once for the size.
+    picture is anti-aliased over the frames before the tone map, as `scene_render_finish` draws it;
+    a GPU that refuses its pictures draws without it, warning once for the size. Light brighter
+    than white glows through a Bloom node reading `scene_linear`.
 
     While `view_camera` is set it also draws `editor_view` and reports the `EditorView` row; a
     GPU that refuses the editor view's targets skips that view alone, warning once. A new
@@ -455,7 +442,12 @@ def SceneRender(
         ctx.project_directory,
         {
             **kernel_arguments,
-            "samplers": {**IMAGE_SAMPLERS, SPECULAR_BINDING: TRILINEAR, SHADOW_ATLAS_BINDING: SHADOW_ATLAS_SAMPLER},
+            "samplers": {
+                **IMAGE_SAMPLERS,
+                SPECULAR_BINDING: TRILINEAR,
+                SUNS_SPECULAR_BINDING: TRILINEAR,
+                SHADOW_ATLAS_BINDING: SHADOW_ATLAS_SAMPLER,
+            },
         },
     )
     depth_kernel = ctx.gpu_full_access.create_graphics_kernel(
@@ -483,9 +475,8 @@ def SceneRender(
         VIDEO_LIGHT: (VIDEO_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
     }
     editor_targets = PassTargets(light_targets)
-    # The stage camera's picture adds the depth and normals pass's targets, its nearness copied
-    # out as the `depth` picture: held by its frame program at the picture's size, made ahead of
-    # every part's, so the program holds them first.
+    # The stage camera's picture adds the depth and normals pass's targets, its nearness copied out
+    # as `depth`: held by its frame program at the picture's size, ahead of every part's.
     frame_targets = ProgramTargets(
         {
             DEPTH_ATTACHMENT: light_targets[DEPTH_ATTACHMENT],
@@ -496,16 +487,20 @@ def SceneRender(
             SHOWN_AS_IT_ARRIVES: light_targets[SHOWN_AS_IT_ARRIVES],
             VIDEO_LIGHT: light_targets[VIDEO_LIGHT],
             CARD_LIGHT: (CARD_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
+            BEHIND_THE_GLASS: light_targets[HDR_COLOR],
+            NEARNESS_BEHIND_THE_GLASS: (DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE),
         }
     )
     tone_map_kernel = create_tone_map_kernel(ctx.gpu_full_access, RENDER_TEXTURE_FORMAT)
+    dome_suns = DomeSuns()
     scene_shadows = Shadows(
         ctx.gpu_full_access.create_graphics_kernel(
             color_attachment_formats=[SHADOW_ATLAS_FORMAT],
             fragment_source=SCENE_RENDER_SHADOW_FRAGMENT_SLANG,
             label="scene-render-shadows",
             **{**kernel_arguments, "vertex_source": SCENE_RENDER_SHADOW_VERTEX_SLANG},
-        )
+        ),
+        dome_suns,
     )
     card_shadows = CardShadows(ctx.gpu_full_access, kernel_arguments)
     materialx = MaterialXMaterials(kernel_arguments)
@@ -513,10 +508,10 @@ def SceneRender(
     area_light_table = AreaLightTable(ctx.gpu_full_access)
     scene_motion = SceneMotion(ctx.gpu_full_access)
     occlusion = AmbientOcclusion(ctx.gpu_full_access, ctx.project_directory)
-    scene_reflections = SceneReflections(ctx.gpu_full_access)
+    scene_reflections, bounced = SceneReflections(ctx.gpu_full_access), BouncedLight(ctx.gpu_full_access)
     finish = PictureFinish(ctx.gpu_full_access)
     wrap = LightWrap(ctx.gpu_full_access)
-    environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access))
+    environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access), dome_suns)
     scene_linear_kernel = create_tone_map_kernel(ctx.gpu_full_access, SCENE_LINEAR_FORMAT, scene_linear=True)
     cards_through_the_view = CardsThroughTheView(ctx.project_directory)
     render_ring = NodeOutputTextureRing(RENDER_TEXTURE_FORMAT, DRAWN_AND_SAMPLED_USAGE)
@@ -545,14 +540,10 @@ def SceneRender(
     frame_program = SceneFrameProgram("scene render")
     frame_kernels = FrameKernels(None, depth_kernel, tone_map_kernel, scene_linear_kernel)
     frame_parts = FrameParts(
-        scene_shadows, card_shadows, scene_motion, occlusion, scene_reflections, finish, wrap, materialx, instanced_copies, cards_through_the_view,
+        scene_shadows, card_shadows, scene_motion, occlusion, scene_reflections, bounced, finish, wrap, materialx, instanced_copies, cards_through_the_view,
         environment_light, frame_targets, ProgramExport(render_ring), ProgramExport(scene_linear_ring),
         ProgramExport(video_mask_ring), ProgramExport(depth_ring),
     )
-    # Whether bloom was turned on. From then on the program holds bloom's chain for good, its
-    # memory kept while bloom is off, and an enable flag and a selector turn it on and off with no
-    # declaration.
-    bloom_held = False
     # What every draw of this frame takes: the drawing's, with the camera cards' images bound,
     # and which image slot each card draws from.
     drawn_this_frame: "dict[str, Any]" = {}
@@ -598,6 +589,7 @@ def SceneRender(
                 textures = following.stage.drawing_textures()
             framed = following.framed if following.framed is not None else textures.bounds
             try:
+                environment_light.hold_what_every_scene_reads(ctx.gpu_limited_access)
                 uploaded_drawing = uploaded.upload(ctx.gpu_limited_access, textures)
                 # Its views are written only once their texture is in hand, so a refusal leaves
                 # the last drawing's in place.
@@ -630,6 +622,7 @@ def SceneRender(
             **shadowed_by,
             **area_lit_by,
         }
+        card_shadows.taken_up(scene_shadows)
         opened.framed = framed
         for texture, why in textures_drawn_without(textures):
             if texture not in warned_unreadable:
@@ -669,18 +662,10 @@ def SceneRender(
             ),
             pass_times=frames_recorded.pass_times, times_reported=False,
         )
-        column = min(max(int(pick.x), 0), view_size[0] - 1)
-        row = min(max(int(pick.y), 0), view_size[1] - 1)
-        pick_target.lock(read_only=True)
-        try:
-            # The mesh drawn there plus one, then the copy of it plus one.
-            drawn, copy = (float(number) for number in pick_target.as_numpy()[row, column][:2])
-        finally:
-            pick_target.unlock()
-        index = round(drawn) - 1
+        index, copy = mesh_and_copy_drawn_at(pick_target, pick)
         if index < 0:
             return None, None
-        return drawing_textures.path_of_mesh(index), (round(copy) - 1 if copy >= 1.0 else None)
+        return drawing_textures.path_of_mesh(index), copy
 
     def placement_of(path: "str | None") -> "dict[str, Any]":
         """The prim at `path` with its pivot and axes as the open stage places it; `None` for
@@ -733,14 +718,14 @@ def SceneRender(
             [
                 *instanced_copies.with_the_copies(
                     color_pass(editor_targets, view_size, constants, draw_arguments,
-                               {**occlusion.binding(gpu, False), **scene_reflections.binding(gpu)})
+                               {**occlusion.binding(gpu, False), **scene_reflections.binding(gpu), **bounced.binding(gpu)})
                 ),
                 tone_map_pass(
                     tone_map_kernel,
                     target,
                     view_size,
                     exposure.get(),
-                    (FinishedLight.drawn_into(editor_targets), editor_targets[HDR_COLOR], 0.0, editor_targets[HDR_COLOR], 0.0),
+                    (FinishedLight.drawn_into(editor_targets), editor_targets[HDR_COLOR], 0.0),
                     environment_light.backdrop(gpu, view),
                 ),
             ],
@@ -836,7 +821,7 @@ def SceneRender(
 
     def draw_one_frame(ctx: RuntimeContextLimitedAccess) -> bool:
         """Draw this frame, reporting the time each part of it takes; whether it was published."""
-        nonlocal newest, opened, refused, drawn, frame_refused, pick_taken, picked, bloom_held
+        nonlocal newest, opened, refused, drawn, frame_refused, pick_taken, picked
         camera = view_camera.get()
         if camera is None:
             # Let go of the editor view first, whatever keeps this frame from drawing.
@@ -852,6 +837,11 @@ def SceneRender(
             )
             return False
         scene_shadows.casting = shadows.get()
+        if newest == refused and opened is not None and scene_shadows.must_be_taken_up_again:
+            try:
+                take_up(ctx, opened.state)  # The scene still drawn while the newest is refused.
+            except (ValueError, LookupError, RuntimeError):
+                scene_shadows.left_as_taken_up()
         if newest != refused and (
             opened is None or newest != opened.state or uploaded.must_be_uploaded_again or scene_shadows.must_be_taken_up_again
         ):
@@ -874,7 +864,6 @@ def SceneRender(
         frame_width, frame_height = width.get(), height.get()
         extent = (frame_width, frame_height)
         gpu = ctx.gpu_limited_access
-        bloom_held = bloom_held or bloom.get()
         occlusion.own_shader.take_up(gpu, ambient_occlusion_shader.get())
         frame_kernels.color = color_kernel.take_up(gpu, shadow_shader.get(), materialx.own_shadows)
         # The parts drawn this frame: each turned on, the frame program holding what it draws
@@ -882,11 +871,9 @@ def SceneRender(
         wanted = {THE_FRAME}
         wanted |= {AmbientOcclusion.PART} if ambient_occlusion.get() else set()
         wanted |= {SceneReflections.PART} if reflections.get() else set()
+        wanted |= {BouncedLight.PART} if bounced_light.get() else set()
         wanted |= {PictureFinish.ANTI_ALIASING} if anti_aliasing.get() else set()
-        wanted |= {PictureFinish.BLOOM} if bloom_held else set()
         wanted |= {LightWrap.PART} if light_wrap.get() > 0 else set()
-        if not reflections.get():
-            scene_reflections.turned_off(finish)
         if not anti_aliasing.get():
             finish.turned_off_anti_aliasing()
         with timed(ctx, "cards"):
@@ -914,9 +901,8 @@ def SceneRender(
             frame_before = scene_motion.bindings(*uploaded.records_before(gpu))
         frame_inputs = FrameInputs(
             extent, view, drawing_textures, draw_arguments, frame_before, constants, card_slots, held_face_points.count, lit_by,
-            card_images.landing(), exposure.get(), bloom.get(), bloom_strength.get(), bloom_threshold.get(),
-            light_wrap.get(), shown_on_display.get(), shown_through_view.get(), occlusion_radius(opened.framed),
-            reflections.get(), held_face_points.frames_imported(),
+            card_images.landing(), exposure.get(), light_wrap.get(), shown_on_display.get(), shown_through_view.get(), occlusion_radius(opened.framed),
+            reflections.get() or bounced_light.get(), held_face_points.frames_imported(),
         )
         passes_began = time.perf_counter()
         # The passes in the order they draw, one frame of the program, submitted once:
@@ -951,9 +937,6 @@ def SceneRender(
                             f"{refusal.owner}, which this frame already draws without"
                         ) from refusal
                     drawn_without.add(refusal.owner)
-                    if refusal.owner == PictureFinish.BLOOM and not bloom.get():
-                        # Turned off, a chain the engine cannot hold is not held for later.
-                        bloom_held = False
                     frame_parts.refused(refusal.owner, extent, refusal.reason)
                     continue
                 break

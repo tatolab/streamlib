@@ -18,6 +18,10 @@ name: CI
 #                              files are private to their user, and a running
 #                              runtime answers the command line; skipped like
 #                              the unit tests
+#   Runtime unit (Windows)     the runtime unit builds on Windows, in debug and
+#                              release, and its programs start with nothing but
+#                              Windows' own folder on the PATH; on a pull request
+#                              that touches how the unit is built, and nightly
 #   Integration test (Linux)   real projects on a real `tatolabd`: builds the
 #                              runtime binaries those tests drive (a test fixture,
 #                              never shipped), then the project package, wheel and
@@ -294,6 +298,7 @@ jobs:
     outputs:
       paths_ci_checks_changed: ${{ steps.classify.outputs.paths_ci_checks_changed }}
       workspace_rust_build_affected: ${{ steps.classify.outputs.workspace_rust_build_affected }}
+      windows_runtime_unit_build_touched: ${{ steps.classify.outputs.windows_runtime_unit_build_touched }}
     steps:
       - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'
@@ -332,6 +337,20 @@ jobs:
             echo "workspace_rust_build_affected=true" >> "$GITHUB_OUTPUT"
           else
             echo "workspace_rust_build_affected=false" >> "$GITHUB_OUTPUT"
+          fi
+          if printf '%s\n' "$paths_ci_checks" | grep -Eq \
+            -e '^Cargo\.lock$' \
+            -e '^xtask/(Cargo\.toml|runtime_unit_carried_packages\.toml)$' \
+            -e '^xtask/src/(build_runtime|stage_|programs_the_build_runs|directories_the_build_writes|check_the_windows_unit)' \
+            -e '^runtime/streamlib-consumer-rhi/src/runtime_unit_layout\.rs$' \
+            -e '^sdk/streamlib-python-wheel/(Cargo|pyproject)\.toml$' \
+            -e '^sdk/streamlib-python-wheel/python/tatolab/runtime/_bundled_' \
+            -e '^scripts/stage_slang_compiler_libraries\.sh$' \
+            -e '^(\.cargo/config|rust-toolchain)\.toml$' \
+            -e '^\.github/workflows/ci\.yml$'; then
+            echo "windows_runtime_unit_build_touched=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "windows_runtime_unit_build_touched=false" >> "$GITHUB_OUTPUT"
           fi
 
   # One test build: every test target of the packages CI tests,
@@ -631,10 +650,17 @@ jobs:
             --test tatolabd_answers_the_command_line_on_windows
 
       - name: A GPU pool's claims are shared through a file mapping
-        run: cargo test --locked -p streamlib-ipc-types
+        run: |
+          cargo test --locked -p streamlib-ipc-types
+          cargo test --locked -p iceoryx2-pal-posix --lib -- is_read_while_another_instance_sets_and_removes_it
 
       - name: Each export of a GPU object hands out a handle of its own
         run: cargo test --locked -p streamlib-consumer-rhi --lib -- opaque_handle
+
+      - name: Processes hand each other handles over the surface-share pipe
+        run: |
+          cargo test --locked -p streamlib-surface-client -p streamlib-gpu-frame-import-client
+          cargo test --locked -p streamlib-engine --lib -- linux_and_windows_surface_share
 
       # The runner has no Vulkan driver, which the skipped tests need.
       - name: Node processes start, answer over pipes, wake on messages and end with the runtime
@@ -653,6 +679,88 @@ jobs:
 
       # A failed job ends the run: the rest of it cannot make this change
       # mergeable, so it stops spending runners.
+      - name: Cancel the rest of the run
+        if: failure() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || true
+
+  # The runtime unit as Windows users get it. The build refuses a unit holding a
+  # program that needs a DLL neither the unit nor Windows supplies.
+  runtime-unit-windows:
+    name: Runtime unit (Windows, ${{ matrix.profile }})
+    needs: changes-on-the-pull-request
+    if: >-
+      needs.changes-on-the-pull-request.outputs.windows_runtime_unit_build_touched == 'true'
+      || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # Pinned, as `Compile (Windows)` is.
+    runs-on: windows-2025
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: debug
+            build_runtime_arguments: ''
+          - profile: release
+            build_runtime_arguments: --release
+    permissions:
+      contents: read
+      actions: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust toolchain rust-toolchain.toml pins
+        run: rustup toolchain install
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          prune-cache: true
+
+      - name: Cache the Vulkan loader build
+        uses: actions/cache@v6
+        with:
+          path: target/windows-vulkan-loader
+          key: windows-vulkan-loader-${{ hashFiles('xtask/src/stage_windows_bundled_vulkan_driver.rs') }}
+
+      - name: Build the runtime unit
+        env:
+          CARGO_INCREMENTAL: '0'
+        run: cargo xtask build-runtime ${{ matrix.build_runtime_arguments }}
+
+      - name: The unit's programs start with only Windows' own folder on the PATH
+        run: |
+          start_alone() {
+            env -i SYSTEMROOT="$SYSTEMROOT" USERPROFILE="$USERPROFILE" LOCALAPPDATA="$LOCALAPPDATA" \
+              TEMP="$TEMP" PATH=/c/Windows/System32 "$@"
+          }
+          cd target/tatolab-runtime/bin
+          for program in tatolabd.exe tatolab.exe uv.exe oxlint.exe typescript/tsc.exe; do
+            start_alone "./$program" --version
+          done
+
+      # The search is of the folders the package adds alone, so a runtime this
+      # machine has in Windows' own folder does not answer for the unit's.
+      - name: A Python borrows the unit's runtime package and finds its Visual C++ runtime
+        run: |
+          PYTHONPATH="$(cygpath -w "$PWD/target/tatolab-runtime/lib/tatolab/lend")" \
+            uv run --no-project --python 3.12 python -c \
+            'import ctypes, tatolab.runtime._engine as engine
+          LOAD_LIBRARY_SEARCH_USER_DIRS = 0x400
+          print(engine.__file__, ctypes.WinDLL("msvcp140.dll", winmode=LOAD_LIBRARY_SEARCH_USER_DIRS))'
+
+      - name: What the unit weighs
+        if: always()
+        run: |
+          du -sh target/tatolab-runtime target/tatolab-runtime/* || true
+          df -h .
+
       - name: Cancel the rest of the run
         if: failure() && github.event_name == 'pull_request'
         env:
@@ -1214,7 +1322,7 @@ jobs:
             --features machine-directories-under-a-test-root
           # The surface-share service's raw-Mach arm. IOSurface and Mach need
           # no GPU.
-          cargo test --locked -p streamlib-surface-client
+          cargo test --locked -p streamlib-surface-client -p streamlib-gpu-frame-import-client
           cargo test --locked -p streamlib-engine --test surface_share_over_raw_mach
           # Compiled but not run: the AVFoundation, VideoToolbox and CoreAudio
           # arms need a camera, a microphone, their access grants, a media
@@ -1591,7 +1699,7 @@ jobs:
   # edited the cron line.
   report-failed-nightly-integration:
     name: Report a failed nightly integration run
-    needs: [integration-test-linux, node-code-of-in-tree-projects-linux, integration-test-macos]
+    needs: [integration-test-linux, node-code-of-in-tree-projects-linux, integration-test-macos, runtime-unit-windows]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-26.04
     steps:
@@ -1604,8 +1712,9 @@ jobs:
           LINUX_RESULT: ${{ needs.integration-test-linux.result }}
           IN_TREE_PROJECTS_RESULT: ${{ needs.node-code-of-in-tree-projects-linux.result }}
           MACOS_RESULT: ${{ needs.integration-test-macos.result }}
+          WINDOWS_UNIT_RESULT: ${{ needs.runtime-unit-windows.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          body="$(printf 'The nightly run on `%s` failed: %s\n\n- Integration test (Linux): %s\n- Node code of every in-tree project (Linux): %s\n- Integration test (macOS): %s\n' \
-            "$GITHUB_SHA" "$RUN_URL" "$LINUX_RESULT" "$IN_TREE_PROJECTS_RESULT" "$MACOS_RESULT")"
+          body="$(printf 'The nightly run on `%s` failed: %s\n\n- Integration test (Linux): %s\n- Node code of every in-tree project (Linux): %s\n- Integration test (macOS): %s\n- Runtime unit (Windows): %s\n' \
+            "$GITHUB_SHA" "$RUN_URL" "$LINUX_RESULT" "$IN_TREE_PROJECTS_RESULT" "$MACOS_RESULT" "$WINDOWS_UNIT_RESULT")"
           scripts/ci/report_failed_nightly_to_linear.sh "$FAILED_NIGHTLY_ISSUE_TITLE" "$body"

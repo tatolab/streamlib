@@ -16,6 +16,12 @@ fn enumerated_device(
         device_name: device_name.to_owned(),
         device_uuid: [uuid_byte; 16],
         device_type,
+        #[cfg(windows)]
+        windows_adapter_luid: Some([uuid_byte; 8]),
+        #[cfg(windows)]
+        pci_vendor_id: 0x10de,
+        #[cfg(windows)]
+        pci_device_id: u32::from(uuid_byte),
     }
 }
 
@@ -74,5 +80,45 @@ fn a_process_that_enumerates_no_device_refuses_saying_it_saw_none() {
     assert!(
         refusal.contains("94949494949494949494949494949494") && refusal.contains("saw: none"),
         "{refusal}"
+    );
+}
+
+/// A device Windows has no adapter for cannot draw a window, and a software one never should.
+#[cfg(windows)]
+#[test]
+fn the_graphics_cards_are_the_hardware_devices_with_an_adapter_in_the_loaders_order() {
+    use super::consumer_vulkan_instance_and_device_selection::graphics_cards_with_a_windows_adapter_among;
+
+    let mut without_an_adapter =
+        enumerated_device("no adapter", 0x01, vk::PhysicalDeviceType::DISCRETE_GPU);
+    without_an_adapter.windows_adapter_luid = None;
+    let mut devices = vec![without_an_adapter];
+    devices.push(enumerated_device(
+        "llvmpipe",
+        0x6c,
+        vk::PhysicalDeviceType::CPU,
+    ));
+    devices.push(enumerated_device(
+        "Intel UHD Graphics",
+        0x86,
+        vk::PhysicalDeviceType::INTEGRATED_GPU,
+    ));
+    devices.push(enumerated_device(
+        "NVIDIA GeForce GTX 1080",
+        0x94,
+        vk::PhysicalDeviceType::DISCRETE_GPU,
+    ));
+
+    let cards = graphics_cards_with_a_windows_adapter_among(devices);
+
+    assert_eq!(
+        cards
+            .iter()
+            .map(|card| (card.device_name.as_str(), card.adapter_luid))
+            .collect::<Vec<_>>(),
+        [
+            ("Intel UHD Graphics", [0x86; 8]),
+            ("NVIDIA GeForce GTX 1080", [0x94; 8])
+        ]
     );
 }

@@ -13,7 +13,6 @@ pub(crate) mod pipewire_runtime_library;
 mod pipewire_thread_loop_stop_tests;
 pub(crate) mod pipewire_video_source;
 pub(crate) mod rtkit;
-pub(crate) mod surface_share;
 pub(crate) mod system_memory_available_from_proc_meminfo;
 pub(crate) mod thread_priority;
 pub(crate) mod v4l2_color;

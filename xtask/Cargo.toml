@@ -54,6 +54,9 @@ zip = { version = "8.6", default-features = false, features = ["deflate-flate2-z
 # Checks the runtime unit's uv archive against its pinned sha256.
 sha2 = "0.10"
 
+# Reads which DLLs each Windows program the runtime unit carries imports.
+object = { version = "0.41", default-features = false, features = ["read_core", "pe", "std"] }
+
 # A wheel RECORD's hash: the urlsafe base64 of a member's sha256.
 base64 = "0.22"
 
@@ -75,6 +78,9 @@ syn = { version = "2", features = ["full"] }
 # Renders a refused type back to source for a gate's message.
 quote = "1"
 
+[target.'cfg(windows)'.dependencies]
+# Unpacks the lavapipe release, a 7z archive whose BCJ2 filter Windows' own tar may not read.
+sevenz-rust2 = { version = "0.30", default-features = false }
 
 [lints.rust]
 unreachable_pub = "deny"

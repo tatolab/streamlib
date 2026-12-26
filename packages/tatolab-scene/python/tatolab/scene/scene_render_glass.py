@@ -1,0 +1,360 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""How the glass of a Preview Surface shows what is behind it: bent through its thickness, tinted
+by its base color, and with the dome reflected inside it.
+
+Glass is a Preview Surface whose opacity is one number, below 1, letting light through as its
+`transparent` opacity mode has it; one whose opacity a texture feeds is a coverage, laid over what
+is behind it as it is. A ray through a pixel of the glass is bent where it enters, crosses the
+glass, whose thickness is that of its mesh's box along its narrowest axis, or of the pane leaning in
+it, and is bent again where
+it leaves, by a far side as curved as the near one: exact for a ball and for a flat pane. It is
+then followed through the picture drawn so far, by the depth of what the picture holds, to what it
+meets, or to the dome. A flat sheet has no thickness, and bends nothing.
+
+Glass opaque enough for the picture's depth to be its own hides the depth of what is behind it there:
+that depth is drawn ahead of the picture's, without the glass, in the frames that hold such glass.
+
+What is behind the glass is a copy of the picture's light, taken ahead of the see-through draws and
+again between them, so nearer glass shows farther glass. In front of a camera card or background,
+whose video the tone map tells apart from the set's light, glass is laid over as a sheet.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from .materialx_shaders import MaterialXShaderNotGenerated
+from .preview_surface_materialx import is_textured
+from .scene_render_environment import SPECULAR_BINDING
+from .scene_render_frame_passes import (
+    BEHIND_THE_GLASS,
+    HDR_COLOR,
+    HDR_COLOR_FORMAT,
+    NEARNESS,
+    NEARNESS_BEHIND_THE_GLASS,
+    SHOWN_AS_IT_ARRIVES,
+    FramePass,
+)
+from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
+from .scene_render_color_pass_bindings import SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER
+
+#: The bindings a see-through surface reads the light behind it, the nearness of what the picture
+#: holds and the share of it shown as it arrives through.
+BEHIND_THE_GLASS_BINDING = "behind_the_glass"
+BEHIND_THE_GLASS_NEARNESS_BINDING = "behind_the_glass_nearness"
+BEHIND_THE_GLASS_VIDEO_BINDING = "behind_the_glass_video"
+BEHIND_THE_GLASS_BINDING_NUMBER = SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER + 1
+
+#: The most copies of the light behind the glass one frame takes, as many as the engine draws one
+#: kernel in a batch: glass drawn after a copy does not show the glass drawn since it.
+MOST_COPIES_BEHIND_THE_GLASS = 8
+
+#: The steps a ray leaving the glass is followed through the picture in, each longer than the one
+#: before, and the halvings that close in on where it meets the scene.
+MOST_STEPS_BEHIND_THE_GLASS = 20
+HALVINGS_BEHIND_THE_GLASS = 6
+
+#: How far behind what the picture holds a ray may be where it goes behind it and still meet it, as
+#: a share of the glass's own depth: a pixel of a floor seen edge on spans much depth.
+DEPTH_TAKEN_AS_MET = 0.03
+
+#: The opacity from which the depth pass draws a surface rather than what shows through it.
+DRAWN_AT_ITS_DEPTH = 0.5
+
+#: What `glass_shows` is declared by, ahead of MaterialX's own source.
+GLASS_SLANG = f"""
+[[vk::binding({BEHIND_THE_GLASS_BINDING_NUMBER}, 0)]] Sampler2D {BEHIND_THE_GLASS_BINDING};
+[[vk::binding({BEHIND_THE_GLASS_BINDING_NUMBER + 1}, 0)]] Sampler2D {BEHIND_THE_GLASS_NEARNESS_BINDING};
+[[vk::binding({BEHIND_THE_GLASS_BINDING_NUMBER + 2}, 0)]] Sampler2D {BEHIND_THE_GLASS_VIDEO_BINDING};
+
+// How curved the glass is at the fragment, 1 over the radius of the ball it is part of: 0 where it
+// is flat or hollow. Taken from how its normal changes from one pixel to the next, at the top of
+// the stage, where every pixel of a quad runs.
+static float glass_curvature;
+
+float curvature_of(float3 across, float3 down, float3 turned_across, float3 turned_down) {{
+    float moved = dot(across, across) + dot(down, down);
+    return moved > 0.0 ? max((dot(across, turned_across) + dot(down, turned_down)) / moved, 0.0) : 0.0;
+}}
+
+// How thick the glass of the fragment's mesh is: its box's width along its narrowest axis, or
+// the share of it a pane that leans in its box fills, 0 for a sheet.
+float glass_thickness(VertexToFragment fragment) {{
+    if (fragment.mesh < 0.5) return 0.0;
+    uint record = uint(fragment.mesh - 0.5) * TEXELS_PER_MESH;
+    float4 extents = texel_of(records, record + 11u);
+    float3 widths = float3(extents.x * length(texel_of(records, record).xyz),
+                           extents.y * length(texel_of(records, record + 1u).xyz),
+                           extents.z * length(texel_of(records, record + 2u).xyz));
+    return extents.w * min(widths.x, min(widths.y, widths.z));
+}}
+
+float3 dome_through_the_glass(float3 way) {{
+    return {SPECULAR_BINDING}.SampleLevel(way, 0.0).rgb * dome_radiance();
+}}
+
+// The share of light a boundary between two clear materials reflects: `cosine` of the angle on
+// the side the light comes from and `eta`, that side's index of refraction over the other's.
+float clear_fresnel(float cosine, float eta) {{
+    float sine_squared = eta * eta * (1.0 - cosine * cosine);
+    if (sine_squared >= 1.0) return 1.0;
+    float beyond = sqrt(1.0 - sine_squared);
+    float across = (eta * cosine - beyond) / (eta * cosine + beyond);
+    float along = (cosine - eta * beyond) / (cosine + eta * beyond);
+    return 0.5 * (across * across + along * along);
+}}
+
+// The place on the picture of a point of the scene, from 0 to 1, and its depth along the view: 0
+// where the point is behind the eye.
+float3 on_the_picture(float3 at) {{
+    float4 placed = float4(at, 1.0);
+    float4 clip = float4(dot(placed, view.clip_column_0), dot(placed, view.clip_column_1),
+                         dot(placed, view.clip_column_2), dot(placed, view.clip_column_3));
+    if (clip.w <= 0.0) return float3(0.0, 0.0, 0.0);
+    float depth = (view.flags & FLAG_ORTHOGRAPHIC) != 0u ? view.near + clip.z * (view.far - view.near) : clip.w;
+    return float3(clip.xy / clip.w * 0.5 + 0.5, depth);
+}}
+
+// The depth of what the picture holds at a place on it: 0 where it holds nothing.
+float depth_behind_the_glass(float2 uv) {{
+    uint width, height;
+    {BEHIND_THE_GLASS_NEARNESS_BINDING}.GetDimensions(width, height);
+    int2 pixel = clamp(int2(uv * float2(float(width), float(height))), int2(0, 0), int2(int(width) - 1, int(height) - 1));
+    float nearness = {BEHIND_THE_GLASS_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
+    return nearness > 0.0 ? 1.0 / (nearness * (1.0 / view.near - 1.0 / view.far) + 1.0 / view.far) : 0.0;
+}}
+
+// How much of the picture at a place on it is a camera card's or background's video.
+float video_behind_the_glass(float2 uv) {{
+    uint width, height;
+    {BEHIND_THE_GLASS_VIDEO_BINDING}.GetDimensions(width, height);
+    int2 pixel = clamp(int2(uv * float2(float(width), float(height))), int2(0, 0), int2(int(width) - 1, int(height) - 1));
+    return {BEHIND_THE_GLASS_VIDEO_BINDING}.Load(int3(pixel, 0)).r;
+}}
+
+// The picture's light at a place on it, over the dome's along `way` where the picture is not
+// covered: the tone map lays the dome there only once the glass is drawn.
+float3 light_behind_the_glass(float2 uv, float3 way) {{
+    float4 light = {BEHIND_THE_GLASS_BINDING}.SampleLevel(uv, 0.0);
+    return light.rgb + (1.0 - saturate(light.a)) * dome_through_the_glass(way);
+}}
+
+// The light reaching `from` along `way`, seen from `way`'s far end: what the picture holds where
+// the ray meets it. A ray that leaves the picture, or passes behind all it holds, takes what the
+// picture shows where the ray last was, and the dome where that is nothing. `depth` is that of the
+// glass's near side: a thing the glass is sunk into is met inside it, where the ray starts.
+float3 light_met_behind_the_glass(float3 from, float3 way, float depth) {{
+    float3 started = on_the_picture(from);
+    if (started.z <= 0.0) return dome_through_the_glass(way);
+    float held_at_start = depth_behind_the_glass(saturate(started.xy));
+    if (held_at_start > depth && started.z >= held_at_start) return light_behind_the_glass(saturate(started.xy), way);
+    float farthest = 4.0 * depth;
+    float before = 0.0;
+    bool was_behind = false;
+    float2 last_seen = saturate(started.xy);
+    for (uint taken = 1u; taken <= {MOST_STEPS_BEHIND_THE_GLASS}u; ++taken) {{
+        float share = float(taken) / {MOST_STEPS_BEHIND_THE_GLASS}.0;
+        float along = farthest * share * share;
+        float3 at = on_the_picture(from + way * along);
+        if (at.z <= 0.0 || any(at.xy < 0.0) || any(at.xy > 1.0)) break;
+        last_seen = at.xy;
+        float held = depth_behind_the_glass(at.xy);
+        bool is_behind = held > 0.0 && at.z >= held;
+        if (is_behind && !was_behind) {{
+            float near_end = before;
+            float far_end = along;
+            float2 met = at.xy;
+            float passed = at.z - held;
+            for (uint halving = 0u; halving < {HALVINGS_BEHIND_THE_GLASS}u; ++halving) {{
+                float middle = 0.5 * (near_end + far_end);
+                float3 halfway = on_the_picture(from + way * middle);
+                float held_halfway = depth_behind_the_glass(halfway.xy);
+                if (held_halfway > 0.0 && halfway.z >= held_halfway) {{
+                    far_end = middle;
+                    met = halfway.xy;
+                    passed = halfway.z - held_halfway;
+                }} else {{
+                    near_end = middle;
+                }}
+            }}
+            // Still well behind where it first is behind, the ray passed behind an edge of what
+            // the picture holds, and goes on.
+            if (passed <= (far_end - near_end) + {DEPTH_TAKEN_AS_MET} * depth) return light_behind_the_glass(met, way);
+        }}
+        was_behind = is_behind;
+        before = along;
+    }}
+    // Farther glass lights the picture there and is nowhere in its depth, as a video behind the
+    // scene is, which is not the scene's light.
+    bool is_the_scenes = depth_behind_the_glass(last_seen) > 0.0 || video_behind_the_glass(last_seen) <= 0.0;
+    return is_the_scenes ? light_behind_the_glass(last_seen, way) : dome_through_the_glass(way);
+}}
+
+// How far the ray from the eye, `toward` it, runs inside glass `thickness` thick and `curvature`
+// curved where it meets it at `n`, the way it runs there, `inside`, and the way the far side faces
+// where it leaves, `out_of`. The far side is part of a ball as curved as the near one, facing the
+// other way, `thickness` behind it: the same ball where the glass is one.
+float across_the_glass(float3 n, float3 toward, float thickness, float curvature, float ior,
+                       out float3 inside, out float3 out_of) {{
+    inside = refract(-toward, n, 1.0 / ior);
+    float cosine = max(-dot(inside, n), 1e-3);
+    float curved = min(curvature, 2.0 / thickness);
+    float crossed = thickness * lerp(1.0 / cosine, cosine, 0.5 * curved * thickness);
+    out_of = normalize(curved * (inside * crossed + n * thickness) - n);
+    return crossed;
+}}
+
+// The light passing through the glass to the eye at the fragment, before its tint and the share
+// its near side lets in.
+float3 light_through_the_glass(VertexToFragment fragment, float ior) {{
+    float3 toward = towards_the_eye(fragment);
+    float2 here = on_the_picture(fragment.world_position).xy;
+    float thickness = glass_thickness(fragment);
+    if (thickness <= 0.0 || ior <= 1.0) return light_behind_the_glass(here, -toward);
+    float3 n = normalize(fragment.world_normal);
+    n = dot(n, toward) < 0.0 ? -n : n;
+    float3 inside, out_of;
+    float crossed = across_the_glass(n, toward, thickness, glass_curvature, ior, inside, out_of);
+    float3 left_at = fragment.world_position + inside * crossed;
+    float leaving = saturate(dot(inside, out_of));
+    float3 kept_in = reflect(inside, -out_of);
+    float reflected = clear_fresnel(leaving, ior);
+    float3 light = reflected * dome_through_the_glass(kept_in);
+    if (reflected < 1.0) {{
+        light += (1.0 - reflected)
+               * light_met_behind_the_glass(left_at, refract(inside, -out_of, ior), fragment.camera_depth);
+    }}
+    return light;
+}}
+
+// What the fragment draws, light premultiplied by its coverage in alpha: `reflected`, the light
+// the surface itself sends, with `let_through` of the light behind it. Laid over it as a sheet,
+// `sheet` its coverage, in front of a camera card's or background's video.
+float4 glass_shows(VertexToFragment fragment, float3 reflected, float sheet, float3 let_through, float3 tint, float ior) {{
+    float video = {BEHIND_THE_GLASS_VIDEO_BINDING}.Load(int3(int2(fragment.clip_position.xy), 0)).r;
+    float4 solid = float4(reflected + let_through * tint * light_through_the_glass(fragment, ior), 1.0);
+    return lerp(solid, float4(reflected, sheet), saturate(video));
+}}
+"""
+
+#: The copy of the picture's light the glass reads.
+_COPIED_BINDING = "light_so_far"
+_COPY_SLANG = f"""
+[[vk::binding(0, 0)]] Sampler2D {_COPIED_BINDING};
+float4 main(float4 position : SV_Position) : SV_Target0 {{
+    return {_COPIED_BINDING}.Load(int3(int2(position.xy), 0));
+}}
+"""
+
+_SURFACE_CALL = re.compile(r"IMP_UsdPreviewSurface_surfaceshader\(([^;]*)\);")
+_SURFACE_PARAMETERS = re.compile(r"void IMP_UsdPreviewSurface_surfaceshader\(([^)]*)\)")
+_COVERAGE_LAID_OVER = re.compile(r"    out1 = float4\((\w+)\.color, outAlpha\);\n")
+_DROPS = "    discard_what_is_not_drawn(fragment);\n"
+
+
+def hides_its_depth(row: "dict[str, Any]") -> bool:
+    """Whether the see-through meshes of `row`, a Preview Surface as
+    `DrawingTextures.preview_surface_materials` names it, are glass the depth pass draws in place
+    of what is behind it. One of opacity mode `presence` bends no light, so it is not."""
+    if not row["see_through"] or row["opacity_mode"] != "transparent" or is_textured(row["inputs"]["opacity"]):
+        return False
+    return row["inputs"]["opacity"][0] >= DRAWN_AT_ITS_DEPTH
+
+
+def is_glass(shape: "tuple[tuple[str, str, bool], ...]") -> bool:
+    """Whether the see-through surfaces of `shape`, the textured inputs of a Preview Surface, let
+    light through as glass: those whose opacity no texture feeds."""
+    return all(name != "opacity" for name, _channel, _srgb in shape)
+
+
+def showing_what_is_behind_it(source: str) -> str:
+    """`source`, the Scene Render fragment stage of a see-through Preview Surface declaring
+    `GLASS_SLANG`, drawing what `glass_shows` where the surface's opacity mode lets light through
+    it, and laid over what is behind it as before where it does not. Raises
+    `MaterialXShaderNotGenerated` where the generator wrote its entry point otherwise than this
+    expects."""
+    declared, entered = _SURFACE_PARAMETERS.search(source), source.rfind("float4 main(VertexToFragment fragment)")
+    called = _SURFACE_CALL.search(source, max(entered, 0))
+    if entered < 0 or declared is None or called is None:
+        raise MaterialXShaderNotGenerated("the generated shader's entry point does not shade one Preview Surface")
+    names = [parameter.split()[-1] for parameter in declared.group(1).split(",")]
+    given = dict(zip(names, (argument.strip() for argument in called.group(1).split(","))))
+    laid_over = _COVERAGE_LAID_OVER.search(source, called.end())
+    if laid_over is None or source.count(_DROPS, entered) != 1:
+        raise MaterialXShaderNotGenerated("the generated shader lays its surface over what is behind it otherwise")
+    surface = laid_over.group(1)
+    source = (
+        source[: laid_over.end()]
+        + f"    if ({given['opacityMode']} == 0 && {given['opacityThreshold']} <= 0.0)\n"
+        + f"        out1 = glass_shows(fragment, {surface}.color, outAlpha, saturate({surface}.transparency), "
+        + f"{given['diffuseColor']}, {given['ior']});\n"
+        + source[laid_over.end() :]
+    )
+    curvature = (
+        "    glass_curvature = curvature_of(ddx(fragment.world_position), ddy(fragment.world_position), "
+        "ddx(normalize(fragment.world_normal)), ddy(normalize(fragment.world_normal)));\n"
+    )
+    dropped = source.index(_DROPS, entered)
+    return source[:dropped] + curvature + source[dropped:]
+
+
+class LightBehindTheGlass:
+    """The kernel copying the picture's light for the glass drawn over it, asked for with the
+    first glass a Scene Render draws."""
+
+    def __init__(self) -> None:
+        self._request: Any = None
+
+    def ready(self, gpu: Any) -> bool:
+        """Whether the kernel is built, asking for it the first time. Raises `RuntimeError` where
+        the engine refused it."""
+        if self._request is None:
+            self._request = gpu.request_graphics_kernel(
+                color_attachment_formats=[HDR_COLOR_FORMAT],
+                vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
+                fragment_source=_COPY_SLANG,
+                label="scene-render-behind-the-glass",
+            )
+        if self._request.state == "refused":
+            raise RuntimeError(self._request.refusal)
+        return self._request.state == "ready"
+
+    @staticmethod
+    def bindings(targets: Any, some_hides_its_depth: bool) -> "dict[str, Any]":
+        """What a see-through surface reads what is behind it through, in `targets`: its depth
+        apart from the picture's where some of the glass in the picture hides it."""
+        return {
+            BEHIND_THE_GLASS_BINDING: targets[BEHIND_THE_GLASS],
+            BEHIND_THE_GLASS_NEARNESS_BINDING: targets[NEARNESS_BEHIND_THE_GLASS if some_hides_its_depth else NEARNESS],
+            BEHIND_THE_GLASS_VIDEO_BINDING: targets[SHOWN_AS_IT_ARRIVES],
+        }
+
+    def copied(self, targets: Any, extent: Any) -> FramePass:
+        """The pass copying `targets`' light, as drawn so far, for the glass drawn next."""
+        return FramePass(
+            "materialx",
+            self._request.kernel(),
+            {
+                "bindings": {_COPIED_BINDING: targets[HDR_COLOR]},
+                "color_targets": [targets[BEHIND_THE_GLASS]],
+                "extent": extent,
+                "vertex_count": 3,
+            },
+        )
+
+
+def copies_before(glass: "list[bool]", copies: int = MOST_COPIES_BEHIND_THE_GLASS) -> "list[bool]":
+    """Whether each of the see-through draws, farthest first, takes a new copy of the light behind
+    it: `copies` over those that are `glass`, or one each where they are fewer, shared evenly
+    between them."""
+    shared = sum(glass)
+    copies = min(copies, shared)
+    starts = {-(-shared * copy // copies) for copy in range(copies)}
+    seen, taken = 0, []
+    for is_one in glass:
+        taken.append(is_one and seen in starts)
+        seen += is_one
+    return taken

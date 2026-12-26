@@ -90,8 +90,8 @@ class GpuSurfaceHandle(Protocol):
         buffer whose earlier copy the GPU is still running waits for it. On
         macOS the same wait comes before a device-tensor scope over such a
         pixel buffer is entered, since its tensors write the pixel buffer in
-        place; on Linux the scope's tensors write a staging copy, which the
-        engine copies back into the pixel buffer only after the GPU's earlier
+        place; on Linux and Windows the scope's tensors write a staging copy,
+        which the engine copies back into the pixel buffer only after the GPU's earlier
         reads of it.
         `read_only=False` marks an exported tensor writable.
 
@@ -105,7 +105,7 @@ class GpuSurfaceHandle(Protocol):
     def unlock(self) -> None:
         """Close CPU access, publishing any pending write first. Idempotent.
 
-        On Linux the edit publishes from whichever staging holds it. On macOS
+        On Linux and Windows the edit publishes from whichever staging holds it. On macOS
         a writable Metal capsule's stores are already in the surface, so the
         unlock drains torch's MPS queue before it returns.
         """
@@ -155,7 +155,7 @@ class GpuSurfaceHandle(Protocol):
     ) -> Any:
         """A DLPack capsule over the pixels. Requires a lock.
 
-        A graph frame's natural side is the device. On Linux, with a usable
+        A graph frame's natural side is the device. On Linux and Windows, with a usable
         CUDA runtime, it is a `kDLCUDA` tensor over one engine-side blit into
         an exportable staging buffer — zero CPU copies, never claimed
         copy-free. On macOS it is a `kDLMetal` tensor over a no-copy Metal
@@ -170,7 +170,7 @@ class GpuSurfaceHandle(Protocol):
         surface, so the pool slot is not reused until the tensor is released.
 
         A tensor surface needs no lock: its capsule is `kDLCUDA` on Linux and
-        `kDLMetal` on macOS, in its declared shape straight over the engine's
+        Windows and `kDLMetal` on macOS, in its declared shape straight over the engine's
         memory — writable for the node
         that acquired it, read-only for one that resolved it. The acquirer's
         writes are ordered at the handle's close, so publish the id after it;
@@ -185,7 +185,7 @@ class GpuSurfaceHandle(Protocol):
 class GpuSurfaceDeviceTensorScope(Protocol):
     """A scope handing a surface's pixels to a third-party GPU package.
 
-    On Linux, entering blits the surface to a linear CUDA view; leaving
+    On Linux and Windows, entering blits the surface to a linear CUDA view; leaving
     normally blits any write back, ordered ahead of the engine's next read;
     leaving by a propagating exception discards the write and the surface
     keeps the frame it already held. No `torch.cuda.synchronize()` is owed.
@@ -209,8 +209,8 @@ class GpuSurfaceDeviceTensorScope(Protocol):
     the scope ends.
 
     Independent of `lock()` by design: entering the scope is the write
-    declaration. A surface whose export cannot take a write-back — on Linux,
-    a pool member its producer still owns, or a texture acquired without
+    declaration. A surface whose export cannot take a write-back — on Linux
+    and Windows, a pool member its producer still owns, or a texture acquired without
     `copy_dst` usage — refuses at `__enter__` rather than discarding edits
     silently.
     """

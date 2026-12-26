@@ -70,7 +70,7 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         The id is the whole handle: a kernel dispatch binds it, and a downstream
         node resolves it. `copy_src` and `copy_dst` ride every request, so
         the CPU doors reach the pixels — over the surface's host-visible staging
-        on Linux, through its own IOSurface on macOS — without the caller
+        on Linux and Windows, through its own IOSurface on macOS — without the caller
         spelling a transfer usage.
 
         Held until the handle closes. A node holds at most 16
@@ -111,7 +111,7 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
 
         `stays_in_the_node` marks a texture this node never publishes, such as
         one its own passes draw into and read. The CPU doors reach its pixels
-        as any texture's. On Linux the engine allocates it without sharing it,
+        as any texture's. On Linux and Windows the engine allocates it without sharing it,
         which spares the memory a GPU driver limits, and a node in another
         process given its id is refused; on macOS it stays over its IOSurface
         like any other texture.
@@ -149,8 +149,8 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         Contiguous row-major, every dimension non-zero. The handle states
         `shape` and `dtype` and no pixel geometry; `torch.from_dlpack` writes it
         on the GPU in place, over the engine's own memory with no staging and
-        no copy — `kDLCUDA` on Linux, `kDLMetal` on macOS, which torch imports
-        as `mps` and MLX as an array. On Linux the writable tensor is handed
+        no copy — `kDLCUDA` on Linux and Windows, `kDLMetal` on macOS, which
+        torch imports as `mps` and MLX as an array. On Linux and Windows the writable tensor is handed
         out once every draw of this node still reading the buffer on the GPU
         has completed. Closing the handle (or leaving its `with`
         block) orders torch's writes ahead of every other holder's read, so
@@ -192,7 +192,7 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
 
         The destination is an `rgba8_unorm` texture of the source's extent,
         allocated with `"storage_binding"` usage; the conversion scales
-        nothing. On Linux the reverse also holds: an RGBA texture converts
+        nothing. On Linux and Windows the reverse also holds: an RGBA texture converts
         into a `yuyv` pixel buffer of its extent, tightly packed, which the
         CPU reads once the call returns; `color_info` then names the
         destination's matrix and range. `color_info` names the source's primaries, transfer, matrix
@@ -384,7 +384,7 @@ class GpuContextLimitedAccess(_GpuContextMembersBothCapabilitiesShare, Protocol)
         `with gpu.pass_list() as frame:` record one each, in call order, and
         leaving the scope sends them all as a single request: one round trip
         and one submission for the frame. A later pass reads what an earlier
-        one wrote. On Linux a list returns once the engine's GPU queue has it,
+        one wrote. On Linux and Windows a list returns once the engine's GPU queue has it,
         and every reader of what it writes is ordered after its writes complete, but
         where `PassList` names a wait. Its GPU times arrive with a later list,
         and a frame past the project's budget of frames on the GPU raises
@@ -746,7 +746,7 @@ class ComputeKernel(Protocol):
         its id string: the dispatch orders the writes torch took through a
         handle's tensor ahead of the kernel's reads.
 
-        On Linux it returns once the engine's GPU queue has it, and every
+        On Linux and Windows it returns once the engine's GPU queue has it, and every
         reader of a texture or tensor it writes is ordered after the write, as
         `PassList` says: `torch.from_dlpack` over a tensor it wrote waits for
         the write before it returns, over a tensor the node acquired or read
@@ -855,7 +855,7 @@ class GraphicsKernel(Protocol):
         draw that would read a vertex, an instance or an index past the end of
         its buffer raises naming it, before anything is submitted.
 
-        A draw is a pass list of one, as `PassList` says: on Linux it returns
+        A draw is a pass list of one, as `PassList` says: on Linux and Windows it returns
         once the engine's GPU queue has it, every reader of a target is ordered
         after its writes complete, and a frame past the project's budget of
         frames on the GPU raises `FrameDroppedAtTheFramesInFlightBudget`.

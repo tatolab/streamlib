@@ -69,17 +69,18 @@ failed_language_checks=()
 # zones silently exempts every zone nobody remembered to add to it.
 #
 # The vendored trees are verbatim third-party copies under their own license
-# and deliberately carry NO GPL headers — the vulkanalia fork is Apache-2.0.
-# One exception, listed by path;
+# and deliberately carry NO GPL headers — the vulkanalia fork is Apache-2.0
+# and iceoryx2's platform layer is MIT or Apache-2.0. Each is listed by path;
 # see CLAUDE.md's licensing section.
 #
 # Exact-dir exclusions, so a sibling one path segment away is still covered: a
 # future vendor/tatolab-vulkanalia-extras/ would NOT be excluded. Rust only —
-# the fork ships no `.py`, so the Python check below buys its lack of
+# neither tree ships a `.py`, so the Python check below buys its lack of
 # exemptions for free.
 report_files_missing_header \
   "// Copyright (c) 2025 Tatolab LLC" Rust \
   '*.rs' \
+  ':(exclude)vendor/iceoryx2-pal-posix/*' \
   ':(exclude)vendor/tatolab-vulkanalia/*' \
   ':(exclude)vendor/tatolab-vulkanalia-sys/*' \
   ':(exclude)vendor/tatolab-vulkanalia-vma/*' ||

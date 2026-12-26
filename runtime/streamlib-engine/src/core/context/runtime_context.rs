@@ -102,12 +102,12 @@ pub struct RuntimeContext {
     audio_clock: SharedAudioClock,
     /// The runtime directory this runtime resolved as it started.
     runtime_directory: StreamlibRuntimeDirectory,
-    /// Per-runtime surface-sharing Unix socket path. Polyglot subprocesses
+    /// Path of the per-runtime surface-sharing service. Polyglot subprocesses
     /// receive this via the `STREAMLIB_SURFACE_SOCKET` env var so their
     /// `streamlib-surface-client` connects to the runtime-internal service
     /// rather than an external daemon.
-    #[cfg(target_os = "linux")]
-    surface_socket_path: std::path::PathBuf,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    surface_share_service_path: std::path::PathBuf,
     /// Per-runtime surface-sharing Mach service. Helper-process spawn ops
     /// hand the child its name as `STREAMLIB_SURFACE_MACH_SERVICE` and admit
     /// the child's pid through it.
@@ -131,7 +131,8 @@ impl RuntimeContext {
         iceoryx2_node: Iceoryx2Node,
         audio_clock: SharedAudioClock,
         runtime_directory: StreamlibRuntimeDirectory,
-        #[cfg(target_os = "linux")] surface_socket_path: std::path::PathBuf,
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        surface_share_service_path: std::path::PathBuf,
         #[cfg(target_os = "macos")]
         surface_share_mach_service_rendezvous: crate::apple::surface_share::MachSurfaceShareServiceRendezvous,
         shared_native_services: Arc<
@@ -154,8 +155,8 @@ impl RuntimeContext {
             iceoryx2_node,
             audio_clock,
             runtime_directory,
-            #[cfg(target_os = "linux")]
-            surface_socket_path,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            surface_share_service_path,
             #[cfg(target_os = "macos")]
             surface_share_mach_service_rendezvous,
             shared_native_services,
@@ -282,12 +283,12 @@ impl RuntimeContext {
         &self.loaded_project.function_node_states
     }
 
-    /// Per-runtime surface-sharing Unix socket path. Polyglot subprocess
+    /// Path of the per-runtime surface-sharing service. Polyglot subprocess
     /// spawn ops set `STREAMLIB_SURFACE_SOCKET` to this so the child's
     /// `streamlib-surface-client` connects to the runtime-internal service.
-    #[cfg(target_os = "linux")]
-    pub fn surface_socket_path(&self) -> &std::path::Path {
-        &self.surface_socket_path
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn surface_share_service_path(&self) -> &std::path::Path {
+        &self.surface_share_service_path
     }
 
     /// Per-runtime surface-sharing Mach service. Helper-process spawn ops
@@ -348,8 +349,8 @@ impl RuntimeContext {
             iceoryx2_node: self.iceoryx2_node.clone(),
             audio_clock: Arc::clone(&self.audio_clock),
             runtime_directory: self.runtime_directory.clone(),
-            #[cfg(target_os = "linux")]
-            surface_socket_path: self.surface_socket_path.clone(),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            surface_share_service_path: self.surface_share_service_path.clone(),
             #[cfg(target_os = "macos")]
             surface_share_mach_service_rendezvous: self
                 .surface_share_mach_service_rendezvous
@@ -473,7 +474,7 @@ impl RuntimeContext {
 }
 
 // Host-internal compiler ops that still need direct access to the
-// underlying `RuntimeContext` (e.g. `surface_socket_path`,
+// underlying `RuntimeContext` (e.g. `surface_share_service_path`,
 // `iceoryx2_node`) reach it via the `host_base()` crate-internal
 // accessor. That accessor is host-only by construction: the shim is
 // only ever constructed from a real `&RuntimeContext` today, and
@@ -615,7 +616,7 @@ impl<'a> RuntimeContextFullAccess<'a> {
 
     /// Direct reference to the underlying [`RuntimeContext`].
     /// Engine compiler ops that need direct access to
-    /// `surface_socket_path` / `iceoryx2_node` / `tokio_handle` reach
+    /// `surface_share_service_path` / `iceoryx2_node` / `tokio_handle` reach
     /// them through here.
     pub(crate) fn host_base(&self) -> &RuntimeContext {
         // SAFETY: shim is constructed from a real `&'a RuntimeContext`;
@@ -627,9 +628,9 @@ impl<'a> RuntimeContextFullAccess<'a> {
     ///
     /// The child's `streamlib-surface-client` dials it to import a surface
     /// this runtime exported.
-    #[cfg(target_os = "linux")]
-    pub fn surface_socket_path(&self) -> &std::path::Path {
-        self.host_base().surface_socket_path()
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn surface_share_service_path(&self) -> &std::path::Path {
+        self.host_base().surface_share_service_path()
     }
 
     /// Per-runtime surface-sharing Mach service, for a spawn host to hand its
