@@ -117,6 +117,7 @@ fn an_author(kind: ProjectTransactionAuthorKind, name: &str) -> ProjectTransacti
     ProjectTransactionAuthor {
         kind,
         name: name.to_owned(),
+        request: None,
     }
 }
 
