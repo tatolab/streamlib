@@ -5,23 +5,50 @@
 as USD and Scene Render light by it, but the dome light, which is Blender's world."""
 
 import math
+import re
 
 import bpy
-from pxr import UsdLux
+from mathutils import Vector
+from pxr import UsdGeom, UsdLux
+
+
+# How far apart, in the units Blender places things in, a prim and the object made of it may stand.
+SAME_PLACE_WITHIN = 1e-3
+
+
+def where_the_import_stands(prim, y_is_up):
+    """Where Blender's import places `prim`, whose Z is up whichever way the stage's is."""
+    x, y, z = UsdGeom.XformCache().GetLocalToWorldTransform(prim).ExtractTranslation()
+    return Vector((x, -z, y) if y_is_up else (x, y, z))
 
 
 def imported_objects_of(stage, prims):
-    """The object Blender's import made of each prim in `prims`, by the prim's name, leaving out
-    a prim whose name another prim of the stage shares: the import renames all but one of those,
-    so the name no longer says which is which."""
+    """The object Blender's import made of each prim in `prims`, by the prim's name. The import
+    renames all but one of the prims that share a name, so those are told apart by where they
+    stand, leaving out one that no object, or more than one, stands with."""
     names = {}
     for prim in stage.Traverse():
         names[prim.GetName()] = names.get(prim.GetName(), 0) + 1
-    found, ambiguous = [], []
+    y_is_up = UsdGeom.GetStageUpAxis(stage) == UsdGeom.Tokens.y
+    bpy.context.view_layer.update()
+    found, ambiguous, taken = [], [], set()
     for prim in prims:
-        blender_object = bpy.data.objects.get(prim.GetName())
-        if names[prim.GetName()] == 1 and blender_object is not None:
-            found.append((prim, blender_object))
+        name = prim.GetName()
+        if names[name] == 1:
+            standing = [bpy.data.objects[name]] if name in bpy.data.objects else []
+        else:
+            place = where_the_import_stands(prim, y_is_up)
+            standing = [
+                candidate
+                for candidate in bpy.data.objects
+                if candidate.type == "LIGHT"
+                and candidate.name not in taken
+                and re.sub(r"\.\d{3,}$", "", candidate.name) == name
+                and (candidate.matrix_world.translation - place).length <= SAME_PLACE_WITHIN
+            ]
+        if len(standing) == 1:
+            taken.add(standing[0].name)
+            found.append((prim, standing[0]))
         else:
             ambiguous.append(str(prim.GetPath()))
     return found, ambiguous
@@ -96,7 +123,7 @@ def power_the_round_lights(stage, notes):
         f"size twice the cone angle and blend the cone softness: {len(found) - len(cylinders)} lights"
         + (f"; rebuilt from the point light the import made of {rebuilt}" if rebuilt else "")
         + (f"; CylinderLights drawn as spheres of their radius sending their power: {cylinders}" if cylinders else "")
-        + (f"; left as imported, their names shared: {ambiguous}" if ambiguous else "")
+        + (f"; left as imported, not told apart from others of their names: {ambiguous}" if ambiguous else "")
     )
 
 
@@ -124,7 +151,7 @@ def power_the_area_lights(stage, notes):
     notes.append(
         "each RectLight and DiskLight sends its radiance from its face, its intensity over its area in "
         f"the world where it normalizes: {len(found)} lights"
-        + (f"; left as imported, their names shared: {ambiguous}" if ambiguous else "")
+        + (f"; left as imported, not told apart from others of their names: {ambiguous}" if ambiguous else "")
     )
 
 
@@ -156,7 +183,7 @@ def light_the_suns(stage, notes):
     if suns:
         notes.append(
             f"each DistantLight has its irradiance as its strength and its own angle: {lit}"
-            + (f"; left as imported, their names shared: {ambiguous}" if ambiguous else "")
+            + (f"; left as imported, not told apart from others of their names: {ambiguous}" if ambiguous else "")
         )
 
 
