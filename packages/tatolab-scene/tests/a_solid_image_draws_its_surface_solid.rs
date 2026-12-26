@@ -10,8 +10,14 @@ use std::path::Path;
 use _native::scene_drawing::{MaterialInput, SceneDrawing};
 use _native::scene_stage::SceneStage;
 
-/// A triangle whose material reads its color and opacity from `image`, repeated as `wrap` says.
-fn a_scene_reading_its_opacity_from(folder: &Path, image: &str, wrap: &str) -> SceneDrawing {
+/// A triangle whose material reads its color and opacity from `image`, repeated as `wrap` says,
+/// its alpha scaled by `alpha_scale`.
+fn a_scene_reading_its_opacity_from(
+    folder: &Path,
+    image: &str,
+    wrap: &str,
+    alpha_scale: f32,
+) -> SceneDrawing {
     let source = folder.join("scene.usda");
     std::fs::write(
         &source,
@@ -49,6 +55,7 @@ def Xform "World"
                 asset inputs:file = @{image}@
                 token inputs:wrapS = "{wrap}"
                 token inputs:wrapT = "{wrap}"
+                float4 inputs:scale = (1, 1, 1, {alpha_scale})
                 float3 outputs:rgb
                 float outputs:a
             }}
@@ -85,7 +92,7 @@ fn an_opacity_read_from_an_image_opaque_in_every_texel_is_one() {
     let folder = tempfile::tempdir().unwrap();
     write_the_images(folder.path());
 
-    let drawing = a_scene_reading_its_opacity_from(folder.path(), "solid.png", "repeat");
+    let drawing = a_scene_reading_its_opacity_from(folder.path(), "solid.png", "repeat", 1.0);
 
     assert_eq!(drawing.materials[0].opacity, MaterialInput::Value(1.0));
     assert!(matches!(
@@ -99,7 +106,7 @@ fn an_opacity_read_from_an_image_transparent_in_one_texel_is_read_from_it() {
     let folder = tempfile::tempdir().unwrap();
     write_the_images(folder.path());
 
-    let drawing = a_scene_reading_its_opacity_from(folder.path(), "worn.png", "repeat");
+    let drawing = a_scene_reading_its_opacity_from(folder.path(), "worn.png", "repeat", 1.0);
 
     assert!(matches!(
         drawing.materials[0].opacity,
@@ -112,7 +119,21 @@ fn an_opacity_read_as_black_past_a_solid_images_edges_is_read_from_it() {
     let folder = tempfile::tempdir().unwrap();
     write_the_images(folder.path());
 
-    let drawing = a_scene_reading_its_opacity_from(folder.path(), "solid.png", "black");
+    let drawing = a_scene_reading_its_opacity_from(folder.path(), "solid.png", "black", 1.0);
+
+    assert!(matches!(
+        drawing.materials[0].opacity,
+        MaterialInput::Texture(_)
+    ));
+}
+
+/// Fail-without-fix: the surface is drawn as a glass of opacity 0.5.
+#[test]
+fn an_opacity_scaled_under_one_is_read_from_its_image() {
+    let folder = tempfile::tempdir().unwrap();
+    write_the_images(folder.path());
+
+    let drawing = a_scene_reading_its_opacity_from(folder.path(), "solid.png", "repeat", 0.5);
 
     assert!(matches!(
         drawing.materials[0].opacity,

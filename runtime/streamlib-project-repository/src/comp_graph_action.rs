@@ -492,19 +492,12 @@ pub enum CompGraphAction<Comp = Uuid> {
     EditNodeContents {
         #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_COMP_ARGUMENT_DESCRIPTION))]
         comp: Comp,
-        #[cfg_attr(
-            feature = "mcp-tool-json-schema",
-            schemars(
-                description = "Leave out, or `[]`: only a node of the comp's own level runs, so only it edits its contents."
-            )
-        )]
+        #[cfg_attr(feature = "mcp-tool-json-schema", schemars(description = GRAPH_EDIT_LEVEL_ARGUMENT_DESCRIPTION))]
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         level: Vec<Uuid>,
         #[cfg_attr(
             feature = "mcp-tool-json-schema",
-            schemars(
-                description = "The running node, by the UUID `graph` lists as its `id`; a node of the comp's own level."
-            )
+            schemars(description = "The running node, by the UUID `graph` lists as its `id`.")
         )]
         node: String,
         #[cfg_attr(

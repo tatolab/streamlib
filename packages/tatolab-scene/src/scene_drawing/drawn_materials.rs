@@ -169,23 +169,39 @@ pub const EDITABLE_INPUTS: [EditableInput; 5] = [
 ];
 
 /// The path of the material the prim at `path` is drawn with, its own binding or its nearest
-/// ancestor's. A binding meant for a preview is read before one meant for every purpose, even
-/// where it is an ancestor's, as OpenUSD resolves them.
+/// ancestor's, or the outermost ancestor's that says it is stronger than those below it. A
+/// binding meant for a preview is read before one meant for every purpose, even where it is an
+/// ancestor's, as OpenUSD resolves them.
 pub fn bound_material_path(
     stage: &usd::Stage,
     path: &sdf::Path,
 ) -> Result<Option<String>, SceneRefusal> {
     for binding in MATERIAL_BINDINGS {
+        let mut bound = None;
         for at in ancestors_and_self(path) {
             let prim = stage.prim(at).map_err(SceneRefusal::stage)?;
-            if let Ok(targets) = prim.relationship(binding).targets()
+            let relationship = prim.relationship(binding);
+            if let Ok(targets) = relationship.targets()
                 && let Some(target) = targets.first()
+                && (bound.is_none() || is_stronger_than_descendants(&relationship))
             {
-                return Ok(Some(target.to_string()));
+                bound = Some(target.to_string());
             }
+        }
+        if bound.is_some() {
+            return Ok(bound);
         }
     }
     Ok(None)
+}
+
+/// Whether the material binding `relationship` holds over the bindings of prims below its own.
+fn is_stronger_than_descendants(relationship: &usd::Relationship) -> bool {
+    relationship
+        .metadata::<tf::Token>("bindMaterialAs")
+        .ok()
+        .flatten()
+        .is_some_and(|strength| strength.as_str() == "strongerThanDescendants")
 }
 
 /// The prim the first connection of `attribute` comes from, and the output it names.
@@ -489,23 +505,24 @@ impl InputReader<'_> {
     }
 
     /// The surface's opacity. One read from the alpha of an image whose every texel is opaque is
-    /// the one value those texels read as, so a surface whose color image merely carries an alpha
-    /// channel is drawn as the solid surface it is.
+    /// 1, so a surface whose color image merely carries an alpha channel is drawn as the solid
+    /// surface it is. One the texture's scale and bias leave partly transparent stays a texture's.
     fn opacity(&mut self) -> Result<MaterialInput<f32>, SceneRefusal> {
         let opacity = self.number(OPACITY)?;
         Ok(match &opacity {
-            MaterialInput::Texture(read) if self.reads_only_opaque_alpha(read) => {
-                MaterialInput::Value(read.scale[3] + read.bias[3])
+            MaterialInput::Texture(read) if self.reads_as_opaque_everywhere(read) => {
+                MaterialInput::Value(1.0)
             }
             _ => opacity,
         })
     }
 
-    /// Whether `read` takes an alpha of 1 wherever on the surface it falls. Past the edges of a
-    /// texture that reads as black there, its alpha is 0.
-    fn reads_only_opaque_alpha(&self, read: &TextureRead) -> bool {
+    /// Whether `read` comes to an opacity of 1 wherever on the surface it falls. Past the edges of
+    /// a texture that reads as black there, its alpha is 0.
+    fn reads_as_opaque_everywhere(&self, read: &TextureRead) -> bool {
         read.channel == TextureChannel::A
             && !read.wrap.contains(&TextureWrap::Black)
+            && read.scale[3] + read.bias[3] >= 1.0
             && self.textures[read.texture].is_opaque
     }
 
