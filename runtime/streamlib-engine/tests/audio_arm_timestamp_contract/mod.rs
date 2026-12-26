@@ -33,10 +33,6 @@ const CAPTURE_DEADLINE: Duration = Duration::from_secs(10);
 /// duplicated block cannot pass.
 const CADENCE_TOLERANCE_NS: i64 = 2_000_000;
 
-/// How much of a block may still be ahead of the moment it is handed over: an
-/// output's monitor hands over what is about to be played.
-const LATEST_A_BLOCK_MAY_END_AFTER_ITS_HAND_OFF_NS: i64 = 1_000_000;
-
 /// Long enough that a hand-off which is still being called would have been.
 const HOW_LONG_A_STOPPED_PROJECT_IS_WATCHED: Duration = Duration::from_millis(250);
 
@@ -115,12 +111,15 @@ fn block_duration_ns(capture_stream_format: AudioStreamFormat, sample_count: u32
 fn assert_blocks_are_stamped_before_the_hand_off_that_carries_them(
     capture_stream_format: AudioStreamFormat,
     observed: &[ObservedAudioCaptureBlock],
+    latest_a_block_ends_after_its_hand_off: Duration,
 ) {
     assert!(
         capture_stream_format.sample_rate > 0 && capture_stream_format.channels > 0,
         "a negotiated stream reports a real rate and channel count: {capture_stream_format:?}"
     );
 
+    let latest_a_block_ends_after_its_hand_off_ns =
+        latest_a_block_ends_after_its_hand_off.as_nanos() as i64;
     for block in observed {
         let block_duration_ns = block_duration_ns(capture_stream_format, block.sample_count);
         let stamped_before_delivery_by = block.handed_off_at_ns - block.first_sample_timestamp_ns;
@@ -130,7 +129,7 @@ fn assert_blocks_are_stamped_before_the_hand_off_that_carries_them(
         // first sample about one block in the past or earlier.
         assert!(
             stamped_before_delivery_by
-                >= block_duration_ns - LATEST_A_BLOCK_MAY_END_AFTER_ITS_HAND_OFF_NS,
+                >= block_duration_ns - latest_a_block_ends_after_its_hand_off_ns,
             "a block stamped {stamped_before_delivery_by} ns before its hand-off ran is not \
              the device's timing — one block is {block_duration_ns} ns, and a stamp taken at \
              delivery would read about zero: {block:?}"
@@ -161,7 +160,9 @@ fn assert_stamps_land_in_the_kernel_monotonic_domain(
     observed: &[ObservedAudioCaptureBlock],
     before_ns: i64,
     after_ns: i64,
+    latest_a_block_ends_after_its_hand_off: Duration,
 ) {
+    let latest_stamp_ns = after_ns + latest_a_block_ends_after_its_hand_off.as_nanos() as i64;
     // The bracket is the whole claim: a stamp inside it is directly
     // subtractable from a `VideoFrame.timestamp_ns`, which is what makes
     // joining audio to camera frames arithmetic rather than machinery. A
@@ -169,9 +170,9 @@ fn assert_stamps_land_in_the_kernel_monotonic_domain(
     for block in observed {
         assert!(
             block.first_sample_timestamp_ns > before_ns - 1_000_000_000
-                && block.first_sample_timestamp_ns < after_ns,
+                && block.first_sample_timestamp_ns < latest_stamp_ns,
             "a device stamp of {} lies outside the CLOCK_MONOTONIC bracket \
-             [{before_ns}, {after_ns}]",
+             [{before_ns}, {latest_stamp_ns}]",
             block.first_sample_timestamp_ns
         );
     }
@@ -182,9 +183,14 @@ fn assert_stamps_land_in_the_kernel_monotonic_domain(
 ///
 /// The composition is the contract as much as the individual assertions are —
 /// a fourth claim belongs here, once, not in each arm's file.
+///
+/// `latest_a_block_ends_after_its_hand_off` is zero for a device that hands
+/// over what it has recorded, and how far ahead of playing it an output's
+/// monitor hands its samples over.
 pub(crate) fn assert_the_timestamp_contract_holds_on(
     backend: &dyn AudioDeviceBackend,
     device_id: Option<String>,
+    latest_a_block_ends_after_its_hand_off: Duration,
 ) {
     let before_ns = monotonic_now_ns();
     let (capture_stream_format, observed) = observe_blocks_from(backend, device_id);
@@ -193,9 +199,15 @@ pub(crate) fn assert_the_timestamp_contract_holds_on(
     assert_blocks_are_stamped_before_the_hand_off_that_carries_them(
         capture_stream_format,
         &observed,
+        latest_a_block_ends_after_its_hand_off,
     );
     assert_blocks_advance_by_one_block_with_no_gap(capture_stream_format, &observed);
-    assert_stamps_land_in_the_kernel_monotonic_domain(&observed, before_ns, after_ns);
+    assert_stamps_land_in_the_kernel_monotonic_domain(
+        &observed,
+        before_ns,
+        after_ns,
+        latest_a_block_ends_after_its_hand_off,
+    );
 }
 
 /// The two clauses `AudioCaptureStream` states about delivery: a stopped

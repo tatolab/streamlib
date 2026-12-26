@@ -42,7 +42,7 @@ fn a_real_input_device_stamps_its_blocks_with_the_devices_own_timing() {
         return;
     };
     the_microphone_must_be_allowed();
-    assert_the_timestamp_contract_holds_on(backend.as_ref(), None);
+    assert_the_timestamp_contract_holds_on(backend.as_ref(), None, std::time::Duration::ZERO);
 }
 
 /// The two delivery clauses `AudioCaptureStream` states, on the arm a desktop

@@ -133,7 +133,7 @@ fn the_default_device_stamps_its_blocks_with_the_devices_own_timing() {
     let Some(backend) = alsa_arm_or_skip() else {
         return;
     };
-    assert_the_timestamp_contract_holds_on(&backend, None);
+    assert_the_timestamp_contract_holds_on(&backend, None, std::time::Duration::ZERO);
 }
 
 /// The arm's reason to exist: `libasound` talking to the driver, with no
@@ -153,7 +153,11 @@ fn a_raw_hardware_device_stamps_its_blocks_with_the_drivers_own_timing() {
         skip_because_this_machine_lacks(RigOnlyCapability::AudioDevice);
         return;
     };
-    assert_the_timestamp_contract_holds_on(&backend, Some(raw_capture_device));
+    assert_the_timestamp_contract_holds_on(
+        &backend,
+        Some(raw_capture_device),
+        std::time::Duration::ZERO,
+    );
 }
 
 /// The two delivery clauses the seam states, on the arm that has a device
