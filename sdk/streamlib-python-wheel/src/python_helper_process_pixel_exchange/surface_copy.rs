@@ -12,7 +12,6 @@ impl HelperProcessGpuExchangeClient {
     /// Returns once the engine's queue has the copy, but into a pixel buffer,
     /// which returns once it has retired: the destination's next reader is
     /// ordered after the copy.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn copy_surface_to_surface(
         &self,
         python: Python<'_>,

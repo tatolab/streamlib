@@ -317,16 +317,16 @@ impl ConversionUnderTest {
 fn a_surface_share_registration_of(
     pool_slot_key: &str,
     layout: VulkanLayout,
-) -> crate::linux::surface_share::SurfaceRegistration<'_> {
+) -> crate::linux_and_windows_surface_share::SurfaceRegistration<'_> {
     use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
         VK_IMAGE_ALLOCATION_SIZE_DEFAULT, VK_IMAGE_ARRAY_LAYERS_DEFAULT,
         VK_IMAGE_MIP_LEVELS_DEFAULT, VK_IMAGE_SAMPLES_DEFAULT, VK_IMAGE_TILING_DEFAULT,
         VK_IMAGE_TYPE_DEFAULT, VK_IMAGE_USAGE_DEFAULT,
     };
-    crate::linux::surface_share::SurfaceRegistration {
+    crate::linux_and_windows_surface_share::SurfaceRegistration {
         surface_id: pool_slot_key,
         runtime_id: "a-producer",
-        dma_buf_fds: Vec::new(),
+        plane_handles: Vec::new(),
         plane_sizes: Vec::new(),
         plane_offsets: Vec::new(),
         plane_strides: Vec::new(),
@@ -336,8 +336,8 @@ fn a_surface_share_registration_of(
         resource_type: "texture",
         handle_type: "opaque_fd",
         drm_format_modifier: 0,
-        produce_done_fd: None,
-        consume_done_fd: None,
+        produce_done_handle: None,
+        consume_done_handle: None,
         current_image_layout: layout.0,
         vk_image_type: VK_IMAGE_TYPE_DEFAULT,
         vk_image_mip_levels: VK_IMAGE_MIP_LEVELS_DEFAULT,

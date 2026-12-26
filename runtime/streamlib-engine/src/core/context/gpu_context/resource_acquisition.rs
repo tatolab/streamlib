@@ -75,15 +75,10 @@ impl GpuContext {
                     buffer,
                 )))
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             StorageBufferAllocationFlavor::CrossesToAHelperProcess => {
                 self.create_opaque_handle_export_buffer(byte_size, true)
             }
-            #[cfg(target_os = "windows")]
-            StorageBufferAllocationFlavor::CrossesToAHelperProcess => Err(Error::NotSupported(
-                "a tensor cannot cross to a node running in a process of its own on Windows yet"
-                    .into(),
-            )),
             #[cfg(target_os = "macos")]
             StorageBufferAllocationFlavor::CrossesToAHelperProcess => {
                 let buffer =

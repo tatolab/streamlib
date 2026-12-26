@@ -9,6 +9,9 @@
 //! matches downloads nothing. `build-runtime` copies the `uv` executable into
 //! the runtime unit's `bin/` beside `tatolabd`.
 
+use crate::programs_the_build_runs::{
+    a_target_triple_is_windows, release_archive_extension_for, tar_reading_any_archive,
+};
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -44,10 +47,21 @@ pub const PINNED_UV_RELEASE_ARCHIVE_FOR_MACOS_AARCH64: PinnedUvReleaseArchive =
         archive_sha256_hex: "cfe454573412ff7380d15fc7dae5997ab53ffce72fce0a78e91ddbc84001acd2",
     };
 
+/// Windows' archive: the MSVC build, which needs no DLL but Windows' own.
+pub const PINNED_UV_RELEASE_ARCHIVE_FOR_WINDOWS_X86_64: PinnedUvReleaseArchive =
+    PinnedUvReleaseArchive {
+        target_triple: "x86_64-pc-windows-msvc",
+        archive_sha256_hex: "3b2661a463a5baea7f5076ea2b25ab71d77f36a6c0d809e5350651792f80a672",
+    };
+
 impl PinnedUvReleaseArchive {
     /// The archive's file name, as uv's release publishes it.
     pub fn archive_file_name(&self) -> String {
-        format!("uv-{}.tar.gz", self.target_triple)
+        format!(
+            "uv-{}.{}",
+            self.target_triple,
+            release_archive_extension_for(self.target_triple)
+        )
     }
 
     /// The archive's download URL on uv's GitHub release.
@@ -60,7 +74,11 @@ impl PinnedUvReleaseArchive {
 
     /// The `uv` executable's path inside the archive.
     pub fn uv_executable_path_in_the_archive(&self) -> String {
-        format!("uv-{}/uv", self.target_triple)
+        if a_target_triple_is_windows(self.target_triple) {
+            "uv.exe".to_owned()
+        } else {
+            format!("uv-{}/uv", self.target_triple)
+        }
     }
 }
 
@@ -71,10 +89,12 @@ pub fn pinned_uv_release_archive_for_this_host() -> Result<PinnedUvReleaseArchiv
         Ok(PINNED_UV_RELEASE_ARCHIVE_FOR_LINUX_X86_64)
     } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         Ok(PINNED_UV_RELEASE_ARCHIVE_FOR_MACOS_AARCH64)
+    } else if cfg!(all(windows, target_arch = "x86_64")) {
+        Ok(PINNED_UV_RELEASE_ARCHIVE_FOR_WINDOWS_X86_64)
     } else {
         bail!(
-            "the runtime unit carries uv for x86_64 Linux and Apple-silicon macOS only; this host \
-             is neither"
+            "the runtime unit carries uv for x86_64 Linux, x86_64 Windows and Apple-silicon macOS \
+             only; this host is none of them"
         )
     }
 }
@@ -106,7 +126,7 @@ fn download_the_pinned_archive(
     pinned_archive: &PinnedUvReleaseArchive,
     archive: &Path,
 ) -> Result<()> {
-    let partial_archive = archive.with_extension("gz.partial");
+    let partial_archive = archive.with_extension("partial");
     let url = pinned_archive.archive_url();
     tracing::info!("stage-runtime-unit-uv: downloading {url}");
     let status = std::process::Command::new("curl")
@@ -187,8 +207,8 @@ fn unpack_the_uv_executable(
         std::fs::remove_file(&unpacked_uv)
             .with_context(|| format!("removing {}", unpacked_uv.display()))?;
     }
-    let status = std::process::Command::new("tar")
-        .arg("-xzf")
+    let status = tar_reading_any_archive()
+        .arg("-xf")
         .arg(archive)
         .arg("-C")
         .arg(staging_directory)
@@ -252,6 +272,10 @@ mod tests {
             PINNED_UV_RELEASE_ARCHIVE_FOR_MACOS_AARCH64.archive_url(),
             "https://github.com/astral-sh/uv/releases/download/0.13.1/uv-aarch64-apple-darwin.tar.gz"
         );
+        assert_eq!(
+            PINNED_UV_RELEASE_ARCHIVE_FOR_WINDOWS_X86_64.archive_url(),
+            "https://github.com/astral-sh/uv/releases/download/0.13.1/uv-x86_64-pc-windows-msvc.zip"
+        );
     }
 
     #[test]
@@ -259,6 +283,7 @@ mod tests {
         for pinned_archive in [
             PINNED_UV_RELEASE_ARCHIVE_FOR_LINUX_X86_64,
             PINNED_UV_RELEASE_ARCHIVE_FOR_MACOS_AARCH64,
+            PINNED_UV_RELEASE_ARCHIVE_FOR_WINDOWS_X86_64,
         ] {
             assert_eq!(pinned_archive.archive_sha256_hex.len(), 64);
             assert!(
@@ -311,10 +336,14 @@ mod tests {
     }
 
     #[test]
-    fn the_uv_executable_is_unpacked_from_the_targets_own_directory_in_the_archive() {
+    fn the_uv_executable_is_unpacked_from_where_each_targets_archive_holds_it() {
         assert_eq!(
             PINNED_UV_RELEASE_ARCHIVE_FOR_MACOS_AARCH64.uv_executable_path_in_the_archive(),
             "uv-aarch64-apple-darwin/uv"
+        );
+        assert_eq!(
+            PINNED_UV_RELEASE_ARCHIVE_FOR_WINDOWS_X86_64.uv_executable_path_in_the_archive(),
+            "uv.exe"
         );
     }
 }

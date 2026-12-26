@@ -21,6 +21,8 @@ use crate::owner_only_directory::create_an_owner_only_directory_and_its_missing_
 
 #[cfg(unix)]
 mod unix_placement;
+#[cfg(windows)]
+mod windows_short_spelling_of_a_long_domain_root;
 
 /// The shared temporary directory the per-user fallback folder is created in.
 #[cfg(unix)]
@@ -42,12 +44,13 @@ const ICEORYX2_DOMAIN_FOLDER_INSIDE_THE_RUNTIME_DIRECTORY: &str = "iox2";
 /// iceoryx2 names its Unix sockets `<root>/<prefix><entity file name>`, and a
 /// socket path must fit `sun_path` (108 bytes on Linux, 104 on macOS) with room
 /// for the longest name iceoryx2 appends. Past this the first listener fails late
-/// as an opaque `ResourceCreationFailed`. Windows holds the path of the file iceoryx2 names
-/// a listener by to the same 108 bytes, and leaves them 70 at most.
+/// as an opaque `ResourceCreationFailed`. Windows holds the path iceoryx2 names a listener by to
+/// the same 108 bytes. That name is a number that grows with every port a domain opens, and
+/// this budget leaves it 38 digits, enough for a hundred million of them.
 pub const ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES: usize = if cfg!(target_os = "macos") {
     58
 } else if cfg!(windows) {
-    70
+    62
 } else {
     63
 };
@@ -181,9 +184,18 @@ impl StreamlibRuntimeDirectory {
     fn inside_this_users_tatolab_folder() -> Result<Self, StreamlibRuntimeDirectoryRefusal> {
         let tatolab_folder =
             crate::windows_local_application_data_folder::this_users_local_tatolab_folder()?;
-        Ok(Self::with_its_iceoryx2_domain_inside(
+        let directory = Self::with_its_iceoryx2_domain_inside(
             tatolab_folder.join(RUNTIME_FOLDER_INSIDE_THE_WINDOWS_TATOLAB_FOLDER),
-        ))
+        );
+        Ok(StreamlibRuntimeDirectory {
+            iceoryx2_domain_root:
+                windows_short_spelling_of_a_long_domain_root::spelled_within_the_budget(
+                    directory.iceoryx2_domain_root,
+                    &tatolab_folder,
+                    engine_owned_iceoryx2_prefix_for_this_user().len(),
+                ),
+            path: directory.path,
+        })
     }
 
     fn create_owner_only(&self) -> Result<(), StreamlibRuntimeDirectoryRefusal> {

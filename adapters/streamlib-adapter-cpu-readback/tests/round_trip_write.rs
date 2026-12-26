@@ -5,7 +5,7 @@
 //! acquires WRITE, modifies bytes, releases. Host then re-acquires READ
 //! and asserts the modifications landed in the host `VkImage`.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 
 #[path = "common.rs"]
 mod common;

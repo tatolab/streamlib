@@ -9,7 +9,7 @@ fn exported_planes_of_flavor(
     plane_flavor: ExportedPlaneFlavorOnTheWire,
 ) -> ExportedPlaneWireHandles {
     ExportedPlaneWireHandles {
-        plane_fds: Vec::new(),
+        plane_handles: Vec::new(),
         plane_sizes: vec![64 * 32 * 4],
         plane_offsets: vec![0],
         plane_flavor,
@@ -62,8 +62,8 @@ fn every_pixel_buffer_payload(
                 shape(),
                 exported_planes,
                 Some(AnnouncedTimelineEdges {
-                    has_produce_done_fd: true,
-                    has_consume_done_fd: false,
+                    has_produce_done: true,
+                    has_consume_done: false,
                 }),
             ),
         ),

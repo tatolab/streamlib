@@ -62,6 +62,7 @@ impl ConsumerVulkanDevice {
             device_name,
             device_uuid: physical_device_uuid,
             device_type,
+            ..
         } = enumerated_devices.swap_remove(index);
 
         // Pick any GRAPHICS-capable queue family (graphics implies transfer +

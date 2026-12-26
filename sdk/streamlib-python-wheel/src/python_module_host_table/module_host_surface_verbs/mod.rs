@@ -5,7 +5,7 @@
 //! import, a node output pool texture, a lend of a surface a message names, the
 //! engine's color conversion between them, and a write of host-memory pixels
 //! into a texture or a read of a surface's pixels into host memory, each a round trip on the helper's native escalate channel or
-//! its surface-share socket, with no Python on either end.
+//! its surface-share channel, with no Python on either end.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -26,7 +26,6 @@ use streamlib::sdk::iceoryx2::{
 };
 
 use crate::helper_process_native_escalate_channel::HelperProcessNativeEscalateChannel;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::python_helper_process_pixel_exchange::GpuPoolSlotFrameClaimOfThisImporter;
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 
@@ -54,7 +53,6 @@ struct SurfaceLentToNativeCode {
     gpu_pool_slot_frame: Option<GpuPoolSlotFrameDescriptorBody>,
     /// The claim that keeps a message's pooled frame from its producer's
     /// reuse while native code holds it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     claim_held_while_lent: Option<Arc<GpuPoolSlotFrameClaimOfThisImporter>>,
 }
 
@@ -64,7 +62,6 @@ pub(super) struct SurfacesLentToNativeCode {
     surfaces_by_handle_value: Mutex<HashMap<u64, SurfaceLentToNativeCode>>,
     /// Held across one host-memory read or write, so two never use the same
     /// staging rows at once.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     host_memory_copy_in_progress: Mutex<()>,
     next_handle_value: AtomicU64,
     native_escalate_channel: Option<Arc<HelperProcessNativeEscalateChannel>>,
@@ -78,7 +75,6 @@ impl SurfacesLentToNativeCode {
     ) -> Self {
         Self {
             surfaces_by_handle_value: Mutex::new(HashMap::new()),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             host_memory_copy_in_progress: Mutex::new(()),
             next_handle_value: AtomicU64::new(1),
             native_escalate_channel,
@@ -116,7 +112,6 @@ impl SurfacesLentToNativeCode {
                 origin,
                 resolved_by_the_parent_for_a_conversion: false,
                 gpu_pool_slot_frame: None,
-                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 claim_held_while_lent: None,
             }),
         );
@@ -125,7 +120,6 @@ impl SurfacesLentToNativeCode {
 
     /// Lend the pooled GPU frame `payload_descriptor` names, an Image frame's
     /// slot or a GPU pool slot frame, claimed until native code releases it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn lend_the_pooled_gpu_frame_a_message_carries(
         &self,
         payload_descriptor: &DataChannelPayloadDescriptor,
@@ -152,16 +146,6 @@ impl SurfacesLentToNativeCode {
                 ..lent
             },
         ))
-    }
-
-    /// Refuses by name: pooled GPU frames are claimed on Linux and macOS.
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub(super) fn lend_the_pooled_gpu_frame_a_message_carries(
-        &self,
-        payload_descriptor: &DataChannelPayloadDescriptor,
-    ) -> Result<ModuleHostTableSurfaceHandle, String> {
-        gpu_pool_slot_frame_a_message_names(payload_descriptor)?;
-        Err("input_message_lend_pooled_gpu_frame claims on Linux and macOS only".to_string())
     }
 
     /// The GPU pool slot an output-pool texture was acquired in.
@@ -194,7 +178,6 @@ impl SurfacesLentToNativeCode {
 
     /// The surface id an output-pool texture's handle names; an imported
     /// foreign surface's handle is refused, because its pixels are its producer's.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn output_pool_texture_id_of_a_handle(
         &self,
         surface: ModuleHostTableSurfaceHandle,
@@ -257,7 +240,7 @@ impl SurfacesLentToNativeCode {
         let plane_offsets_bytes = &dma_buf_import.plane_offsets_bytes[..plane_count];
         let plane_strides_bytes = &dma_buf_import.plane_strides_bytes[..plane_count];
         let surface_share_client = self.surface_share_client.as_deref().ok_or_else(|| {
-            "this helper was started without its surface-share socket, so it adopts no \
+            "this helper was started without its surface-share channel, so it adopts no \
              DMA-BUF"
                 .to_string()
         })?;
@@ -345,7 +328,7 @@ impl SurfacesLentToNativeCode {
     }
 
     /// Refuses by name: an IOSurface is a macOS handle.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(super) fn import_iosurface(
         &self,
         _iosurface_import: &ModuleHostTableIOSurfaceImport,
@@ -473,7 +456,7 @@ impl SurfacesLentToNativeCode {
 
     /// Write `pixels` over every pixel of `destination`: the rows into the
     /// surface's host-visible staging, then the staging over the texture.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(super) fn write_from_host_memory(
         &self,
         destination: ModuleHostTableSurfaceHandle,
@@ -486,7 +469,7 @@ impl SurfacesLentToNativeCode {
         let source = four_byte_pixel_rows_handed_by_the_module(pixels)?;
         let native_escalate_channel = self.native_escalate_channel()?;
         let surface_share_client = self.surface_share_client.as_deref().ok_or_else(|| {
-            "this helper was started without its surface-share socket, so it reaches no \
+            "this helper was started without its surface-share channel, so it reaches no \
              staging to write host memory through"
                 .to_string()
         })?;
@@ -607,7 +590,7 @@ impl SurfacesLentToNativeCode {
 
     /// Read every pixel of `source` into the module's memory: the surface into
     /// its host-visible staging, then the staging's rows out.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(super) fn read_into_host_memory(
         &self,
         source: ModuleHostTableSurfaceHandle,
@@ -623,7 +606,7 @@ impl SurfacesLentToNativeCode {
             unsafe { four_byte_pixel_memory_handed_by_the_module_to_fill(*pixels_to_fill) }?;
         let native_escalate_channel = self.native_escalate_channel()?;
         let surface_share_client = self.surface_share_client.as_deref().ok_or_else(|| {
-            "this helper was started without its surface-share socket, so it reaches no \
+            "this helper was started without its surface-share channel, so it reaches no \
              staging to read host memory through"
                 .to_string()
         })?;
@@ -745,28 +728,6 @@ impl SurfacesLentToNativeCode {
         Ok(())
     }
 
-    /// Refuses by name: a host-memory read reaches a surface through Linux's
-    /// staging or macOS's IOSurface.
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub(super) fn read_into_host_memory(
-        &self,
-        _source: ModuleHostTableSurfaceHandle,
-        _pixels_to_fill: &ModuleHostTableHostMemoryPixelsToFill,
-    ) -> Result<(), String> {
-        Err("surface_read_into_host_memory is served on Linux and macOS".to_string())
-    }
-
-    /// Refuses by name: a host-memory write reaches a texture through Linux's
-    /// staging or macOS's IOSurface.
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub(super) fn write_from_host_memory(
-        &self,
-        _destination: ModuleHostTableSurfaceHandle,
-        _pixels: &ModuleHostTableHostMemoryPixels,
-    ) -> Result<(), String> {
-        Err("surface_write_from_host_memory is served on Linux and macOS".to_string())
-    }
-
     /// The surface id a handle names, as a view the map keeps alive until the
     /// handle is released; empty for a handle that names nothing.
     pub(super) fn surface_id_view(
@@ -810,11 +771,9 @@ impl SurfacesLentToNativeCode {
         if lent.origin == SurfaceLentToNativeCodeOrigin::AdoptedForeignSurface {
             self.unregister_an_adoption(&lent.surface_id);
         }
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         drop(lent.claim_held_while_lent);
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn unregister_an_adoption(&self, surface_id: &str) {
         let Some(surface_share_client) = &self.surface_share_client else {
             return;
@@ -826,9 +785,6 @@ impl SurfacesLentToNativeCode {
             );
         }
     }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    fn unregister_an_adoption(&self, _surface_id: &str) {}
 }
 
 impl Drop for SurfacesLentToNativeCode {
@@ -848,7 +804,6 @@ impl Drop for SurfacesLentToNativeCode {
 }
 
 /// The pixel rows a module handed, read from its description.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn four_byte_pixel_rows_handed_by_the_module(
     pixels: &ModuleHostTableHostMemoryPixels,
 ) -> Result<super::host_memory_pixel_rows::FourBytePixelRows<'_>, String> {
@@ -870,7 +825,6 @@ fn four_byte_pixel_rows_handed_by_the_module(
 /// The module lends `pixels_to_fill.pixels` mutably for the call, and no other
 /// view of those bytes is live while the returned slice is, which lives no
 /// longer than the call.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 unsafe fn four_byte_pixel_memory_handed_by_the_module_to_fill<'lent>(
     pixels_to_fill: ModuleHostTableHostMemoryPixelsToFill,
 ) -> Result<(streamlib::sdk::rhi::PixelFormat, &'lent mut [u8]), String> {

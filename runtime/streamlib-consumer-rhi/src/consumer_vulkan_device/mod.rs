@@ -65,6 +65,10 @@ mod stated_memory_type_index_bind_tests;
 mod tests;
 
 pub use consumer_vulkan_instance_and_device_selection::vulkan_device_uuid_of_the_first_device_the_loader_enumerates;
+#[cfg(windows)]
+pub use consumer_vulkan_instance_and_device_selection::{
+    WindowsGraphicsCard, windows_graphics_cards_in_the_order_a_runtime_tries_them,
+};
 use consumer_vulkan_instance_and_device_selection::{
     create_the_consumer_vulkan_instance, physical_devices_the_loader_enumerates_on,
 };
@@ -315,6 +319,14 @@ pub(crate) struct VulkanDeviceTheLoaderEnumerates {
     pub(crate) device_name: String,
     pub(crate) device_uuid: [u8; 16],
     pub(crate) device_type: vk::PhysicalDeviceType,
+    /// `VkPhysicalDeviceIDProperties::deviceLUID`: the adapter Windows knows the device as, `None`
+    /// for one Windows has no adapter for.
+    #[cfg(windows)]
+    pub(crate) windows_adapter_luid: Option<[u8; 8]>,
+    #[cfg(windows)]
+    pub(crate) pci_vendor_id: u32,
+    #[cfg(windows)]
+    pub(crate) pci_device_id: u32,
 }
 
 /// Every physical device the Vulkan loader enumerates for this process, in
