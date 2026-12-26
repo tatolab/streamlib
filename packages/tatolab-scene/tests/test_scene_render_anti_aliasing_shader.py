@@ -152,4 +152,4 @@ def test_the_edge_of_a_screen_brighter_than_white_stays_steady_while_nothing_mov
 
 def test_a_light_that_goes_out_leaves_nothing_in_the_frames_kept(shown: "numpy.ndarray"):
     assert shown[LIGHT_GOES_OUT_AT - 1].max() > 200.0
-    assert shown[LIGHT_GOES_OUT_AT + 1].max() < 30.0
+    assert shown[LIGHT_GOES_OUT_AT:].max() < 30.0
