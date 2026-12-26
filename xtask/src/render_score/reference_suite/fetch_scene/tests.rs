@@ -45,6 +45,7 @@ fn z_up_wrap() -> SceneWrap {
         prim: Some("/root".to_owned()),
         up_axis: "Z".to_owned(),
         meters_per_unit: 1.0,
+        hidden: Vec::new(),
         environment: Some(WrapEnvironment {
             texture: "examples/virtual-set/scenes/textures/studio_small_09_2k.hdr".to_owned(),
             intensity: 1.0,
@@ -95,6 +96,7 @@ fn a_y_up_scene_in_centimeters_is_scaled_to_meters_and_not_turned() {
         up_axis: "Y".to_owned(),
         meters_per_unit: 0.01,
         environment: None,
+        hidden: vec!["cameras".to_owned()],
         ..z_up_wrap()
     });
 
@@ -106,6 +108,12 @@ fn a_y_up_scene_in_centimeters_is_scaled_to_meters_and_not_turned() {
     );
     assert!(
         layer.contains("float3 xformOp:rotateXYZ = (0.0, 0, 0)"),
+        "{layer}"
+    );
+    assert!(
+        layer.contains(
+            "        over \"cameras\"\n        {\n            token visibility = \"invisible\"\n        }\n    }\n"
+        ),
         "{layer}"
     );
     assert!(
