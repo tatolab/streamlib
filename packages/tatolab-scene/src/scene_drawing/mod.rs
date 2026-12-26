@@ -29,11 +29,12 @@ pub(crate) use blend_shapes::blend_shape_weights_of;
 pub(crate) use drawn_materials::{
     CLEARCOAT, CLEARCOAT_ROUGHNESS, DIFFUSE_COLOR, EDITABLE_INPUTS, EMISSIVE_COLOR, EditableInput,
     IOR, METALLIC, NORMAL, OCCLUSION, OPACITY, ROUGHNESS, SPECULAR_COLOR, TRANSLATED_FROM,
-    TRANSLATED_FROM_GLTF, bound_preview_surface, texture_feeding,
+    TRANSLATED_FROM_GLTF, bound_material_path, bound_preview_surface, texture_feeding,
 };
 pub(crate) use face_filter::is_face_anchor;
 pub use face_filter::{DrawnBackground, DrawnFace, HEAD_TRANSFORM};
-pub use materialx_source::{DrawnMaterialX, MaterialXImage};
+pub use materialx_source::{DrawnMaterialX, GivenMaterialXValue, MaterialXImage, MaterialXSource};
+pub(crate) use materialx_source::{attribute_giving, given_values, materialx_source_of};
 pub(crate) use mesh_tangents::{generated_tangents, tangent_perpendicular_to};
 pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{

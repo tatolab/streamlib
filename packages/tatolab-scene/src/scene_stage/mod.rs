@@ -982,4 +982,5 @@ where
     attribute.get::<T>().map_err(SceneRefusal::stage)
 }
 mod kept_geometry;
+mod materialx_inputs;
 mod moved_meshes;
