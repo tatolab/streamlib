@@ -3,7 +3,7 @@
 
 """A started `tatolabd` or `tatolab`, driven from a test with every wait bounded.
 
-The process runs in a session of its own, so a signal aimed at it cannot reach
+The process runs in a session of its own, a process group on Windows, so a signal aimed at it cannot reach
 the test runner, and its process group can be killed whatever the test did.
 Standard output and standard error are pumped by two reader threads into two
 line lists, so neither pipe can fill and wedge the runtime while a test waits.
@@ -21,14 +21,19 @@ standard error.
 from __future__ import annotations
 
 import json
-import os
 import re
-import signal
 import subprocess
 import threading
 import time
 from collections.abc import Callable
 from typing import Any
+
+from platform_the_suite_runs_on import (
+    interrupt_process,
+    kill_a_process_and_every_descendant,
+    kill_process_at_once,
+    terminate_process,
+)
 
 #: How long a wait on output or an exit lasts unless a test names its own. A cold start stands up a GPU context, an iceoryx2 node and a
 #: socket; a real hang blows through it anyway.
@@ -292,12 +297,16 @@ class RuntimeProcessUnderTest:
         self.process.send_signal(signal_number)
 
     def interrupt(self) -> None:
-        """SIGINT, as a terminal's Ctrl-C delivers it."""
-        self.send_signal(signal.SIGINT)
+        """Interrupt it, as a terminal's Ctrl-C does."""
+        interrupt_process(self.process)
 
     def terminate(self) -> None:
-        """SIGTERM."""
-        self.send_signal(signal.SIGTERM)
+        """Ask it to end: SIGTERM, and Ctrl+Break on Windows."""
+        terminate_process(self.process)
+
+    def kill_at_once(self) -> None:
+        """End the process alone, as a crash does: no teardown."""
+        kill_process_at_once(self.pid)
 
     def await_exit(self, *, timeout: float = DEFAULT_RUNTIME_WAIT_TIMEOUT_SECONDS) -> int:
         """Wait for the process to exit and its output to end; return its status.
@@ -363,22 +372,11 @@ class RuntimeProcessUnderTest:
         return refusal_text[len(self.refusal_line_prefix) :].rstrip("\n")
 
     def kill_every_process_it_started(self) -> None:
-        """SIGKILL the process, its process group, and every descendant's group.
+        """End the process and everything it started.
 
-        A node interpreter, a describe and a compile each lead a process
-        group of their own, so the group of every descendant is killed too.
         Leaves nothing holding a GPU context, a device or a socket.
         """
-        descendant_process_ids = _descendant_process_ids(self.pid)
-        for process_id in [self.pid, *descendant_process_ids]:
-            try:
-                os.killpg(os.getpgid(process_id), signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
-            try:
-                os.kill(process_id, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
+        kill_a_process_and_every_descendant(self.pid)
         try:
             self.process.wait(timeout=READER_THREAD_JOIN_TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:
@@ -421,20 +419,3 @@ class MarkerLineParser:
         except json.JSONDecodeError:
             return without_the_record_fields
         return payload
-
-
-def _child_process_ids(parent_process_id: int) -> "list[int]":
-    listed = subprocess.run(
-        ["pgrep", "-P", str(parent_process_id)], capture_output=True, text=True, check=False
-    )
-    return [int(process_id) for process_id in listed.stdout.split()]
-
-
-def _descendant_process_ids(ancestor_process_id: int) -> "list[int]":
-    descendants: "list[int]" = []
-    frontier = [ancestor_process_id]
-    while frontier:
-        children = _child_process_ids(frontier.pop())
-        descendants.extend(children)
-        frontier.extend(children)
-    return descendants

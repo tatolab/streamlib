@@ -572,6 +572,7 @@ class TheWorkspacesModuleProjects(unittest.TestCase):
                 "packages/tatolab-microphone",
                 "packages/tatolab-moq",
                 "packages/tatolab-opus",
+                "packages/tatolab-rive",
                 "packages/tatolab-scene",
                 "packages/tatolab-speaker",
             ],
