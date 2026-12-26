@@ -516,6 +516,7 @@ def test_an_edit_made_before_the_node_looks_builds_on_overrides_set_from_elsewhe
         ({"path": "/World/Chair", "properties": {"translate": [0, True, 0]}}, r"cannot set translate to \[0, True, 0\]"),
         ({"path": "/World/Chair", "properties": {"rotate": [0, 90]}}, r"cannot set rotate to \[0, 90\]"),
         ({"path": "/World/Chair", "properties": {"scale": [1, float("nan"), 1]}}, "cannot set scale"),
+        ({"path": "/World/Chair", "properties": {"scale": [1, 1e39, 1]}}, "cannot set scale"),
         ({"path": "/World/Chair", "properties": {"roughness": [0.5, 0.5]}}, "cannot set roughness"),
         ({"path": "/World/Chair", "properties": {"roughness": [0.5]}}, "cannot set roughness"),
         ({"path": "/World/Chair", "properties": {"diffuseColor": 0.5}}, "cannot set diffuseColor"),
@@ -633,6 +634,23 @@ def test_a_scene_sends_its_stage_at_every_look_with_its_edits(
     sent = stage.writes[-1]
     assert sent.source == str(room)
     assert "(4, 5, 6)" in sent.overrides, "the edit is sent before its value set lands"
+
+
+def test_a_refused_edit_still_shows_the_overrides_set_from_elsewhere(tmp_path: Path, logged: "list[str]"):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, _, overrides, prims = a_scene_node(ROOM_ASSET)
+    each_frame(ctx)
+    overrides.value = CHAIR_MOVED_OVERRIDES
+
+    with pytest.raises(ValueError, match="cannot set rotate"):
+        ctx.editor({"path": "/World/Chair", "properties": {"rotate": [0, 90]}})
+    handed_on = len(prims.writes)
+    each_frame(ctx)
+
+    assert len(prims.writes) == handed_on + 1
+    assert prims.writes[-1] != prims.writes[0]
 
 
 def test_a_scene_that_cannot_open_sends_no_stage(logged: "list[str]"):
