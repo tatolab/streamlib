@@ -246,7 +246,9 @@ def lay_out_the_frame(
         else ([], False)
     )
     bounce_passes, bounced = (
-        parts.bounced.passes(targets, extent, view, before) if BouncedLight.PART in drawn_with else ([], False)
+        parts.bounced.passes(targets, extent, view, before, frame.exposure)
+        if BouncedLight.PART in drawn_with
+        else ([], False)
     )
     # The color pass draws in two parts while the MaterialX passes draw every Preview Surface.
     through_materialx = parts.materialx.preview_surfaces_ready(gpu, frame.textures, view)

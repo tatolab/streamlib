@@ -335,8 +335,8 @@ static const uint MOST_DOME_SUNS = 2u;
 static float first_tile, second_tile, first_lit;
 static int shadows_read;
 static int views;
-static float spiral_turn;
-float spiral_turn_at(float2 pixel) { return 1.0; }
+static float2 spiral_turn;
+float2 spiral_turn_at(float2 pixel) { return float2(0.0, 1.0); }
 uint dome_sun_entry(uint sun) { return sun * 3u; }
 float4 texel_of(int texture, uint texel) {
     if (texel == 0u) return float4(first_tile, 1.0, 0.1, 1.0);
@@ -344,10 +344,11 @@ float4 texel_of(int texture, uint texel) {
     if (texel == 5u) return float4(1.0, 0.0, 0.0, 0.0);
     return float4(1.0, 1.0, 1.0, 0.0);
 }
-float shadow_reaching(uint entry_texel, float3 world, float3 n, float3 towards, float3 position) {
+float shadow_reaching_of(bool dome_sun, uint entry_texel, float3 world, float3 n, float3 towards,
+                         float3 position) {
     shadows_read += 1;
-    // Unturned, the spiral is a light's, not a dome sun's.
-    if (spiral_turn != 1.0) return -100.0;
+    // A sun is read as one, by the turned spiral.
+    if (!dome_sun || spiral_turn.y != 1.0) return -100.0;
     return entry_texel == 0u ? first_lit : 0.0;
 }
 THE_DOME_SUNS
@@ -426,16 +427,19 @@ def test_each_sun_s_share_of_the_dome_s_light_is_dimmed_by_its_shadow_and_the_re
         ((-1.0, -1.0, 0.0, 0.5), (1.0, 1.0, 0.0, 0.0)),
         ((0.0, -1.0, 0.0, 1.0), (0.05, 0.0, 0.0, 0.0)),
         ((-1.0, 0.0, 0.0, 1.0), (0.0, 0.2126, 0.0, 0.0)),
+        ((0.0, -1.0, 0.0, 0.05), (1.0, 0.0, 0.0, 0.0)),
     ]
     slang = DOME_LIGHT_HARNESS.replace("THE_DOME_SUNS", reading)
     vectors = [vector for case in cases for vector in case]
-    shadowed, open_to_it, without_a_tile, too_faint, red = evaluated_on_the_cpu(tmp_path, slang, vectors, len(cases))
+    results = evaluated_on_the_cpu(tmp_path, slang, vectors, len(cases))
+    shadowed, open_to_it, without_a_tile, too_faint, red, occluded = results
 
     assert shadowed == pytest.approx([3.0, 3.0, 3.0, 1.0]), "the sun's share is gone, its shadow read once for both"
     assert open_to_it == pytest.approx([2.0, 2.0, 2.0, 1.0]), "a sun nothing shadows keeps the occlusion, as the rest does"
     assert without_a_tile == pytest.approx([2.0, 2.0, 2.0, 0.0]), "a sun without a tile keeps the occlusion"
     assert too_faint == pytest.approx([4.0, 4.0, 4.0, 0.0]), "a share too small to show spares its shadow's reading"
     assert red == pytest.approx([3.0, 4.0, 3.0, 1.0]), "a red sun's shadow takes its red light alone"
+    assert occluded == pytest.approx([0.2, 0.2, 0.2, 0.0]), "nor is it read where the occlusion leaves too little"
 
 
 #: A dome sun's shadow of a thin shaft, `SHAFT_WIDTH` texels of the atlas wide, evaluated on the CPU
@@ -471,12 +475,12 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
         for (uint pixel = 0u; pixel < 256u; pixel++) {
             view.flags = (pixel % 8u) << JITTER_PHASE_SHIFT;
             for (int turned = 0; turned < 2; turned++) {
-                spiral_turn = turned == 1 ? spiral_turn_at(float2(float(pixel % 16u), float(pixel / 16u))) : 0.0;
+                spiral_turn = turned == 1 ? spiral_turn_at(float2(float(pixel % 16u), float(pixel / 16u)))
+                                          : float2(1.0, 0.0);
                 lit[turned] += soft_shadow_over(false, 0u, st, 400.0, WIDEST_DOME_SUN_REACH, 1.0, 1.0, 0.0,
                                                 1.0 / 1024.0, 0.2, false, true) / 256.0;
             }
         }
-        spiral_turn = 0.0;
         // A light's, on a surface nearly edge-on to it, 20 under the strip.
         float close = soft_shadow_over(false, 0u, st, 220.0, WIDEST_SHADOW_REACH, 5.0, 1.0, 4.0,
                                        1.0 / 1024.0, 0.2, false, false);
