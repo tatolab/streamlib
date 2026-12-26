@@ -81,7 +81,7 @@ impl APixelBufferThisHelperAcquires {
         );
         let share = SurfaceShareUnderTest::start("pixel-buffer-write-lock");
         let engine_surface_store = SurfaceStore::new(
-            share.socket_path.to_string_lossy().into_owned(),
+            share.service_path.to_string_lossy().into_owned(),
             "engine:pixel-buffer-write-lock-under-test".to_string(),
         );
         engine_surface_store

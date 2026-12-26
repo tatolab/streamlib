@@ -40,6 +40,8 @@ pub mod windows_named_pipe;
 #[cfg(windows)]
 pub mod windows_named_pipe_stream;
 #[cfg(windows)]
+pub mod windows_process;
+#[cfg(windows)]
 mod windows_user;
 
 #[cfg(test)]

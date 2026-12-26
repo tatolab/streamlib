@@ -38,7 +38,11 @@ impl GpuContext {
     /// writing the texture then signals as part of its submission, so a reader
     /// there waits on the GPU rather than on this process. Its layout starts
     /// `UNDEFINED`.
-    #[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "windows",
+        all(test, target_os = "macos")
+    ))]
     pub(crate) fn register_texture_with_completion_timeline(
         &self,
         id: &str,
@@ -109,7 +113,7 @@ impl GpuContext {
         self.texture_cache
             .lock()
             .remove(pool_slot_key_of_surface_id(id));
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         self.evict_surface_export_stagings(id);
     }
 
@@ -174,7 +178,7 @@ impl GpuContext {
         self.buffer_registrations
             .lock()
             .remove(pool_slot_key_of_surface_id(id));
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         self.evict_surface_export_stagings(id);
     }
 
@@ -497,7 +501,7 @@ impl GpuContext {
     ///
     /// Path 2 (cross-process DMA-BUF VkImage import) reads the
     /// producer's last-published `VkImageLayout` from the surface-share
-    /// IPC (#633). The consumer feeds this into the source layout of
+    /// IPC. The consumer feeds this into the source layout of
     /// its first QFOT acquire barrier. Surfaces registered without a
     /// declared layout default to `UNDEFINED` (back-compat —
     /// content-discard permitted on the consumer's first transition).
@@ -509,20 +513,8 @@ impl GpuContext {
     pub fn resolve_texture_registration_by_surface_id(
         &self,
         surface_id: &str,
-        #[cfg_attr(
-            not(any(target_os = "linux", target_os = "macos")),
-            allow(unused_variables, reason = "only the Linux and macOS builds read it")
-        )]
         texture_layout: Option<i32>,
-        #[cfg_attr(
-            not(any(target_os = "linux", target_os = "macos")),
-            allow(unused_variables, reason = "only the Linux and macOS builds read it")
-        )]
         width: u32,
-        #[cfg_attr(
-            not(any(target_os = "linux", target_os = "macos")),
-            allow(unused_variables, reason = "only the Linux and macOS builds read it")
-        )]
         height: u32,
     ) -> Result<TextureRegistration> {
         // A retired published frame id resolves to an error, not to the
@@ -545,7 +537,7 @@ impl GpuContext {
         // Synthesized registration is not cached — Path 2 reimports per-call by
         // design, and caching would defeat that.
         //
-        // QFOT acquire step (#633): the consumer-side VkImage was just
+        // QFOT acquire step: the consumer-side VkImage was just
         // created with `initialLayout = UNDEFINED`. The producer's
         // post-release `VkImageLayout` is sourced from (priority order):
         //   1. `VideoFrame.texture_layout` — per-frame override for
@@ -602,7 +594,7 @@ impl GpuContext {
             // cross-process store can't serve OPAQUE_FD-backed buffers to a
             // host-side consumer at all.
             let buffer = self.pixel_buffer_pool_manager.get_from_cache(surface_id);
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             let buffer = buffer.or_else(|| {
                 let surface_store = self.surface_store.lock();
                 surface_store

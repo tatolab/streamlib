@@ -15,6 +15,8 @@ use crate::core::context::texture_pools_and_rings::surface_completion_timeline::
 use crate::core::context::texture_pools_and_rings::texture_registration::TextureLayoutSettledByThisCopy;
 use crate::core::error::{Error, Result};
 use crate::core::rhi::Texture;
+#[cfg(target_os = "windows")]
+use crate::core::rhi::{TextureDescriptor, TextureUsages};
 use crate::host_rhi::HostGpuDeviceExt as _;
 #[cfg(target_os = "linux")]
 use crate::host_rhi::HostTextureExt as _;
@@ -30,6 +32,8 @@ mod surface_export_staging_open_share_and_evict;
 mod surface_export_staging_refill;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
+#[cfg(all(test, target_os = "windows"))]
+mod windows_d3d11_display_staging_tests;
 
 /// Bound on the host wait for a staging refill. The copy is a GPU copy
 /// of one frame (tens of microseconds); a wait that reaches this bound
@@ -55,9 +59,9 @@ pub enum SurfaceExportStagingResidency {
     /// residency reads the mapping; write-combined memory elsewhere,
     /// which is slower to read but never unavailable.
     HostVisible,
-    /// A DMA-BUF image with an explicit tiled DRM format modifier — what a
-    /// display (Chromium's shared-image import in Tato Studio's viewer)
-    /// imports and samples. An opaque-handle image or a LINEAR DMA-BUF does not
+    /// What a display (Chromium's shared-image import in Tato Studio's viewer)
+    /// imports and samples: a DMA-BUF image with an explicit tiled DRM format
+    /// modifier, or on Windows an image over a Direct3D 11 texture. An opaque-handle image or a LINEAR DMA-BUF does not
     /// show on NVIDIA, so a viewer of such a frame reads this copy of it.
     /// Read-only: nothing writes a viewer's copy back.
     DisplayImportable,
@@ -233,11 +237,8 @@ struct RefillSubmission {
 enum SurfaceExportStagingMemory {
     /// An opaque-handle-exportable `VkBuffer`, device-local or host-visible.
     OpaqueHandleBuffer(Arc<HostVulkanBuffer>),
-    /// A DMA-BUF image with an explicit tiled modifier, for a display.
-    #[cfg_attr(
-        not(target_os = "linux"),
-        allow(dead_code, reason = "only the Linux build uses it")
-    )]
+    /// A DMA-BUF image with an explicit tiled modifier, or on Windows an image
+    /// over a Direct3D 11 texture, for a display.
     DisplayImportableImage(Texture),
 }
 
@@ -298,12 +299,14 @@ pub struct SurfaceExportStaging {
     /// whatever the allocator handed back, and publishing that would
     /// replace a live picture with uninitialized memory.
     frame_last_read_into_this_staging: Mutex<Option<String>>,
+    /// Held while a viewer's ask looks at what the staging holds and refills it,
+    /// so no ask copies a frame over the picture another was just answered with.
+    one_viewer_asks_at_a_time: Mutex<()>,
     /// The surface-share id this staging is published under, once it has
     /// been. Registration hands the service a duplicate of the staging
     /// handle and the timeline handle, so repeating it per frame would leak a pair per
     /// frame; holding the id here makes the publish once-per-staging and
     /// still lets a failed attempt be retried.
-    #[cfg(target_os = "linux")]
     surface_share_registration_id: Mutex<Option<String>>,
 }
 
@@ -376,6 +379,22 @@ impl SurfaceExportStaging {
     ) -> Option<&Arc<HostVulkanTimelineSemaphore>> {
         self.refill_done_timeline_crosses_processes
             .then_some(&self.refill_done_timeline)
+    }
+
+    /// Whether this staging holds `frame_id`, answered only once the copy that
+    /// read it in has completed: a reader that asks while another reader's copy
+    /// of the frame is still running has nothing else to wait on.
+    fn holds_the_frame_once_its_last_copy_completes(&self, frame_id: &str) -> Result<bool> {
+        let last_submitted_value = {
+            let submission = self.refill_submission.lock();
+            if self.frame_last_read_into_this_staging.lock().as_deref() != Some(frame_id) {
+                return Ok(false);
+            }
+            submission.next_signal_value - 1
+        };
+        self.refill_done_timeline
+            .wait(last_submitted_value, STAGING_REFILL_WAIT_TIMEOUT_NS)?;
+        Ok(true)
     }
 
     /// UUID of the Vulkan device that owns the staging allocation. An
@@ -456,10 +475,6 @@ struct SurfaceExportStagingShape {
     backing_kind_at_mint: SurfaceExportStagingBackingKindAtMint,
     /// The image format a display's staging of this source is allocated
     /// in, `None` where no single-plane color format carries it.
-    #[cfg_attr(
-        not(target_os = "linux"),
-        allow(dead_code, reason = "only the Linux build uses it")
-    )]
     display_importable_image_format: Option<TextureFormat>,
 }
 

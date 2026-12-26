@@ -23,8 +23,24 @@ pub fn link_a_directory(linked_directory: &Path, link: &Path) -> io::Result<()> 
     junction::create(linked_directory, link)
 }
 
+/// Whether what `metadata` describes, read without following a link, is a link
+/// [`remove_a_directory_link`] removes, whether or not the directory it stands for is still there.
+#[cfg(unix)]
+pub fn stands_for_a_directory(metadata: &std::fs::Metadata) -> bool {
+    metadata.is_symlink()
+}
+
+/// Whether what `metadata` describes, read without following a link, is a link
+/// [`remove_a_directory_link`] removes, whether or not the directory it stands for is still there.
+#[cfg(windows)]
+pub fn stands_for_a_directory(metadata: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::FileTypeExt as _;
+
+    metadata.file_type().is_symlink_dir()
+}
+
 /// Remove `link` and leave the directory it stands for as it is.
-pub(crate) fn remove_a_directory_link(link: &Path) -> io::Result<()> {
+pub fn remove_a_directory_link(link: &Path) -> io::Result<()> {
     if cfg!(windows) {
         remove_an_empty_folder_once_no_program_holds_it(link)
     } else {

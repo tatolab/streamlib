@@ -20,7 +20,10 @@ use crate::core::child_process_lifetime::the_process_exists;
 /// The folder-name stem of a test process's domain root inside the runtime directory.
 ///
 /// Shorter on Windows, whose runtime directory leaves less of the domain root budget.
-const TEST_DOMAIN_ROOT_NAME_STEM: &str = if cfg!(windows) { "t-" } else { "iox2-test-" };
+const TEST_DOMAIN_ROOT_NAME_STEM: &str = if cfg!(windows) { "t" } else { "iox2-test-" };
+
+/// The radix a test process's id is written in, in its domain's names.
+const TEST_DOMAIN_PROCESS_ID_RADIX: u32 = if cfg!(windows) { 16 } else { 10 };
 
 /// Where Linux exposes POSIX shared memory as files.
 #[cfg(target_os = "linux")]
@@ -103,18 +106,37 @@ fn test_domain_for_process(
     process_id: u32,
 ) -> Iceoryx2DomainForThisTestProcess {
     Iceoryx2DomainForThisTestProcess {
-        root: runtime_directory.join(format!("{TEST_DOMAIN_ROOT_NAME_STEM}{process_id}")),
+        root: runtime_directory.join(format!(
+            "{TEST_DOMAIN_ROOT_NAME_STEM}{}",
+            process_id_in_a_test_domains_names(process_id)
+        )),
         prefix: test_domain_prefix(uid, process_id),
     }
 }
 
 /// A test domain's prefix: this stem, then the owning pid, then `_`.
 pub(crate) fn test_domain_prefix_stem(uid: u32) -> String {
-    format!("sl{uid}t")
+    if cfg!(windows) {
+        "slt".to_owned()
+    } else {
+        format!("sl{uid}t")
+    }
+}
+
+fn process_id_in_a_test_domains_names(process_id: u32) -> String {
+    if TEST_DOMAIN_PROCESS_ID_RADIX == 16 {
+        format!("{process_id:x}")
+    } else {
+        process_id.to_string()
+    }
 }
 
 pub(crate) fn test_domain_prefix(uid: u32, process_id: u32) -> String {
-    format!("{}{process_id}_", test_domain_prefix_stem(uid))
+    format!(
+        "{}{}_",
+        test_domain_prefix_stem(uid),
+        process_id_in_a_test_domains_names(process_id)
+    )
 }
 
 /// Remove the roots and shared memory of every test domain whose process is gone,
@@ -134,7 +156,9 @@ fn remove_iceoryx2_test_domains_whose_process_is_gone(
             let process_id = file_name
                 .to_str()
                 .and_then(|name| name.strip_prefix(TEST_DOMAIN_ROOT_NAME_STEM))
-                .and_then(|process_id| process_id.parse::<u32>().ok());
+                .and_then(|process_id| {
+                    u32::from_str_radix(process_id, TEST_DOMAIN_PROCESS_ID_RADIX).ok()
+                });
             if process_id.is_some_and(belongs_to_a_gone_process) {
                 let _ = std::fs::remove_dir_all(entry.path());
             }
@@ -152,7 +176,9 @@ fn remove_iceoryx2_test_domains_whose_process_is_gone(
                 .to_str()
                 .and_then(|name| name.strip_prefix(&shared_memory_prefix_stem))
                 .and_then(|rest| rest.split_once('_'))
-                .and_then(|(process_id, _)| process_id.parse::<u32>().ok());
+                .and_then(|(process_id, _)| {
+                    u32::from_str_radix(process_id, TEST_DOMAIN_PROCESS_ID_RADIX).ok()
+                });
             if process_id.is_some_and(belongs_to_a_gone_process) {
                 let _ = std::fs::remove_file(entry.path());
             }
@@ -211,6 +237,26 @@ pub(crate) mod tests {
             Path::new("/run/user/100000/streamlib"),
             100_000,
             longest_linux_pid,
+        );
+
+        assert!(
+            domain.root().as_os_str().len() + domain.prefix().len()
+                <= ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES,
+            "{} + {}",
+            domain.root().display(),
+            domain.prefix()
+        );
+    }
+
+    /// The profile folder a hosted Windows runner has. Windows numbers no process past a million
+    /// in practice.
+    #[cfg(windows)]
+    #[test]
+    fn a_test_domain_fits_the_socket_path_budget_on_a_hosted_windows_runner() {
+        let domain = test_domain_for_process(
+            Path::new(r"C:\Users\runneradmin\AppData\Local\Tatolab\run"),
+            0,
+            999_999,
         );
 
         assert!(

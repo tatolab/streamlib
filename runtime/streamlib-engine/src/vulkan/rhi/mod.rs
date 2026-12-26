@@ -78,7 +78,7 @@ pub use command_recording_and_sync::vulkan_pipeline_flags::{VulkanAccess, Vulkan
 
 pub(crate) use device::vulkan_validation_messenger::VulkanValidationMessageCounts;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::RhiCommandRecorderInner;
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
     ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,

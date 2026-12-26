@@ -14,7 +14,7 @@ mod linux {
     use std::os::unix::net::UnixStream;
     use std::path::Path;
 
-    use streamlib_surface_client::connect_to_surface_share_socket;
+    use streamlib_surface_client::connect_to_surface_share;
 
     const SURFACE_SHARE_SOCKET_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_SURFACE_SOCKET";
 
@@ -30,7 +30,7 @@ mod linux {
                      can be checked out"
                 )
             })?;
-        connect_to_surface_share_socket(Path::new(&surface_share_socket_path)).map_err(
+        connect_to_surface_share(Path::new(&surface_share_socket_path)).map_err(
             |connect_failure| {
                 format!("the surface-share socket refused a connection: {connect_failure}")
             },

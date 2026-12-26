@@ -36,7 +36,13 @@ pub const ICEORYX2_DOMAIN_ROOT_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_ICEORYX2_
 /// names its Unix sockets `<root>/<prefix><entity file name>`, and a socket path
 /// must fit `sun_path` with room for the longest name iceoryx2 appends.
 pub const ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES: usize =
-    if cfg!(target_os = "macos") { 58 } else { 63 };
+    if cfg!(target_os = "macos") {
+        58
+    } else if cfg!(windows) {
+        62
+    } else {
+        63
+    };
 
 /// Bytes a sample's slice starts at; a longer payload grows it.
 const SLICE_BYTES_A_CONTENT_PUBLISHER_STARTS_AT: usize = 64 * 1024;

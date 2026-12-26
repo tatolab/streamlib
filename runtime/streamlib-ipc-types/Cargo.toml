@@ -28,6 +28,10 @@ streamlib-surface-client = { path = "../streamlib-surface-client", version = "0.
 # The claim table's file mapping.
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Memory"] }
 
+[target.'cfg(windows)'.dev-dependencies]
+# Opens the sockets a listener and a notifier are, to count what is given back.
+iceoryx2-pal-posix = "0.10.0"
+
 [lints]
 workspace = true
 

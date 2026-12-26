@@ -576,12 +576,12 @@ fn a_staging_registration_carries_a_timeline_edge_exactly_where_the_device_expor
         .get_surface_planes(&shared_id)
         .expect("the service holds the staging's registration");
     assert_eq!(
-        registered.produce_done_fd.is_some(),
+        registered.produce_done_handle.is_some(),
         device_exports_a_timeline,
         "the refill timeline crosses exactly where the device exports one"
     );
     assert!(
-        registered.consume_done_fd.is_none(),
+        registered.consume_done_handle.is_none(),
         "a staging never carries a consumer-side drain edge"
     );
     assert_eq!(

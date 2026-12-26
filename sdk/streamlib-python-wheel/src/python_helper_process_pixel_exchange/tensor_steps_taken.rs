@@ -32,8 +32,8 @@ pub(crate) const THE_RELEASE_HANDED_TO_THE_PARENT: &str = "the release handed to
 struct StepTaken {
     step: &'static str,
     #[cfg_attr(
-        not(target_os = "linux"),
-        expect(dead_code, reason = "only the Linux tests read it back")
+        target_os = "macos",
+        expect(dead_code, reason = "only the Linux and Windows tests read it back")
     )]
     while_attached_to_the_interpreter: bool,
 }
@@ -69,7 +69,7 @@ pub(crate) fn steps_taken_over(surface_id: &str) -> Vec<&'static str> {
 
 /// Each step taken over the tensor `surface_id` by a thread attached to the
 /// interpreter, in order.
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 pub(crate) fn steps_taken_attached_to_the_interpreter_over(surface_id: &str) -> Vec<&'static str> {
     steps_taken_over_where(surface_id, |taken| taken.while_attached_to_the_interpreter)
 }

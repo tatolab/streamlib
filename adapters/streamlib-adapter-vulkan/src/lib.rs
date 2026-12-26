@@ -10,7 +10,7 @@
 //! compose on top of these views without ever seeing DMA-BUF fds, DRM
 //! modifiers, or timeline-semaphore handles directly.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 
 mod adapter;
 mod context;

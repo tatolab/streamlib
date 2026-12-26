@@ -13,7 +13,6 @@
 
 mod computed_value_ends;
 mod device_frames_on_the_beat;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod host_memory_pixel_rows;
 mod module_host_lent_port_verbs;
 mod module_host_surface_verbs;
