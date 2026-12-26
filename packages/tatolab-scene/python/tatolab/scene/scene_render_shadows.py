@@ -21,6 +21,10 @@ since their videos change every frame: each card shadow's caster, a copy of its 
 its mask and pushed into relief by its depth picture, as each tile's view sees it. A light's
 shadow over a surface is what the two atlases leave of it.
 
+The suns pulled out of the dome's image (`scene_render_dome_suns`) cast their shadows as distant
+lights do, from the tiles the lights leave; a sun left without one is dimmed by the ambient
+occlusion as the rest of the dome is.
+
 The edges follow percentage-closer soft shadows (Fernando, "Percentage-Closer Soft Shadows",
 NVIDIA 2005), as Filament's and EEVEE's soft shadows do: a blocker search finds how far the
 caster is from the light, which sets the width of the filter over the atlas.
@@ -37,9 +41,13 @@ import numpy
 from tatolab.sdk import log
 
 from . import _native
+from .scene_render_dome_suns import LUMINANCE, MOST_DOME_SUNS, DomeSun, DomeSuns
 from .scene_render_texels_copied_in_on_the_gpu import COPIED_INTO_AND_SAMPLED_USAGE, TexelsCopiedInOnTheGpu
 from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, FramePass
 
+#: The scene's `flags`: which frame of the anti-aliasing's jitter this one is, in the three
+#: bits from this one up; 0 where the picture is not anti-aliased.
+JITTER_PHASE_SHIFT = 5
 #: How many texels wide and high each tile of the shadow atlas is.
 SHADOW_TILE_SIZE = 1024
 #: How many tiles the shadow atlas holds along each side.
@@ -80,6 +88,12 @@ SHADOW_ATLAS_SAMPLER = {"filter": "nearest"}
 #: tile's texture coordinates a unit of the scene spans at unit depth (at any depth, for an
 #: orthographic view) and whether the view is a perspective one.
 TEXELS_PER_SHADOW_TILE = 6
+#: How many texels each of the dome's suns takes after the lights' entries: its entry, as a
+#: light's, with 1 in its last place; the way to it; and the light it sends onto a surface
+#: facing it.
+TEXELS_PER_DOME_SUN = 3
+#: How many texels after the lights' entries the first tile's view lies.
+FIRST_TILE_AFTER_THE_LIGHTS = MOST_DOME_SUNS * TEXELS_PER_DOME_SUN
 
 #: The light kinds a light record names.
 DISTANT, SPHERE, RECT, DISK, DOME = range(5)
@@ -169,6 +183,18 @@ def lights_of(textures: Any) -> "list[ShadowedLight]":
     return lights
 
 
+def shadow_softness_of_the_dome(textures: Any) -> float:
+    """How soft the shadows of the suns of `textures`' environment image are, as a multiple of how
+    soft their size makes them, as the dome light lit from it says: below 0 where it casts none."""
+    texels = numpy.frombuffer(textures.records, dtype="<f4").reshape(-1, 4)
+    for index in range(textures.light_count):
+        at = textures.first_light_texel + index * _native.DrawingTextures.TEXELS_PER_LIGHT
+        # The one dome its record says is lit from the image.
+        if round(float(texels[at, 0])) == DOME and texels[at + 1, 3] > 0.5:
+            return float(texels[at + 3, 3])
+    return 1.0
+
+
 def light_reaching_the_scene(light: ShadowedLight, sphere: "tuple[numpy.ndarray, float]") -> float:
     """About how much light `light` sends onto the scene, up to the constant every light shares:
     its power over the square of its distance from the middle of `sphere`, the scene's bounds.
@@ -180,24 +206,50 @@ def light_reaching_the_scene(light: ShadowedLight, sphere: "tuple[numpy.ndarray,
     return light.power / (distance * distance)
 
 
-def shadowed(lights: "Sequence[ShadowedLight]", sphere: "tuple[numpy.ndarray, float]") -> "list[ShadowedLight]":
-    """The lights that cast a shadow over the scene `sphere` bounds: those sending it the most
-    light first, while their tiles fit in the atlas, and none sending it less than
-    `FAINTEST_SHADOWED_SHARE` of what the brightest sends, whose shadow cannot show beside it. A
-    light whose shadow is turned off casts none and takes no tiles."""
-    reaching = {light.index: light_reaching_the_scene(light, sphere) for light in lights}
+def sun_reaching_the_scene(sun: DomeSun, dome_radiance: "Sequence[float]") -> float:
+    """How much light `sun` sends onto a surface facing it, its dome's color and intensity
+    scaling it, by its brightness, on the scale `light_reaching_the_scene` measures."""
+    return float(numpy.dot(sun.irradiance * numpy.asarray(dome_radiance, float), LUMINANCE))
+
+
+def casting_shadows(
+    lights: "Sequence[ShadowedLight]",
+    sphere: "tuple[numpy.ndarray, float]",
+    suns: "Sequence[DomeSun]" = (),
+    dome_radiance: "Sequence[float]" = (0.0, 0.0, 0.0),
+) -> "tuple[list[ShadowedLight], list[int]]":
+    """The lights, and the dome's suns by their number, that cast a shadow over the scene `sphere`
+    bounds: those sending it the most light first, while their tiles fit in the atlas, and none
+    sending it less than `FAINTEST_SHADOWED_SHARE` of what the brightest sends, whose shadow
+    cannot show beside it. A light whose shadow is turned off casts none and takes no tiles."""
+    candidates: "list[tuple[float, bool, int, int]]" = [
+        (light_reaching_the_scene(light, sphere), False, at, light.tiles if light.casts_shadow else 0)
+        for at, light in enumerate(lights)
+    ]
+    candidates += [
+        (sun_reaching_the_scene(sun, dome_radiance), True, number, 1) for number, sun in enumerate(suns[:MOST_DOME_SUNS])
+    ]
     # A distant light is lit beside the rest, never measured against them.
-    brightest = max((value for value in reaching.values() if value < math.inf), default=0.0)
-    chosen: "list[ShadowedLight]" = []
+    brightest = max((reach for reach, *_ in candidates if reach < math.inf), default=0.0)
+    chosen_lights: "list[ShadowedLight]" = []
+    chosen_suns: "list[int]" = []
     tiles = 0
-    for light in sorted(lights, key=lambda light: (-reaching[light.index], light.index)):
-        if reaching[light.index] < FAINTEST_SHADOWED_SHARE * brightest:
+    for reach, is_sun, at, needed in sorted(candidates, key=lambda candidate: (-candidate[0], *candidate[1:3])):
+        if reach < FAINTEST_SHADOWED_SHARE * brightest:
             break
-        if not light.casts_shadow or tiles + light.tiles > MOST_SHADOW_TILES:
+        if not needed or tiles + needed > MOST_SHADOW_TILES:
             continue
-        chosen.append(light)
-        tiles += light.tiles
-    return chosen
+        if is_sun:
+            chosen_suns.append(at)
+        else:
+            chosen_lights.append(lights[at])
+        tiles += needed
+    return chosen_lights, chosen_suns
+
+
+def shadowed(lights: "Sequence[ShadowedLight]", sphere: "tuple[numpy.ndarray, float]") -> "list[ShadowedLight]":
+    """The lights `casting_shadows` finds casting one under no dome."""
+    return casting_shadows(lights, sphere)[0]
 
 
 def _axes_facing(forward: "numpy.ndarray") -> "tuple[numpy.ndarray, numpy.ndarray]":
@@ -289,31 +341,52 @@ class ShadowViews:
     the atlas they lay out.
 
     Its first texel for each light of the drawing, by its index, holds the first of its tiles,
-    or -1 for a light without a shadow, how many tiles it takes, and its softness. Each tile's
-    `TEXELS_PER_SHADOW_TILE` texels follow, tile by tile; tile `t` lies at column
-    `t % SHADOW_ATLAS_TILES` and row `t // SHADOW_ATLAS_TILES` of the atlas."""
+    or -1 for a light without a shadow, how many tiles it takes, and its softness. The dome's
+    suns' `TEXELS_PER_DOME_SUN` texels follow, `MOST_DOME_SUNS` of them, zero for a sun the
+    dome has not. Each tile's `TEXELS_PER_SHADOW_TILE` texels follow, tile by tile; tile `t`
+    lies at column `t % SHADOW_ATLAS_TILES` and row `t // SHADOW_ATLAS_TILES` of the atlas."""
 
     texels: "numpy.ndarray"
     rows: int
     tiles: int
 
 
-def shadow_views_of(textures: Any, casting: bool = True) -> ShadowViews:
-    """The views of `textures`' shadowed lights; with `casting` false, every light without a
-    shadow."""
+def shadow_views_of(textures: Any, suns: "Sequence[DomeSun]" = (), casting: bool = True) -> ShadowViews:
+    """The views of `textures`' shadowed lights and of the suns of its dome, `suns`, which share
+    the atlas's tiles by how much light each sends the scene; with `casting` false, every light
+    and sun without a shadow."""
     entries = numpy.zeros((textures.light_count, 4), numpy.float32)
     entries[:, 0] = -1.0
+    sun_texels = numpy.zeros((FIRST_TILE_AFTER_THE_LIGHTS, 4), numpy.float32)
     tile_texels: "list[list[float]]" = []
     bounds = textures.bounds
+    sphere = None
+    chosen_lights: "list[ShadowedLight]" = []
+    chosen_suns: "list[int]" = []
+    dome_softness = shadow_softness_of_the_dome(textures) if suns else 1.0
     if casting and bounds is not None:
         lowest, highest = (numpy.array(corner, float) for corner in bounds)
         sphere = ((lowest + highest) / 2.0, float(numpy.linalg.norm(highest - lowest)) / 2.0)
-        for light in shadowed(lights_of(textures), sphere):
-            entries[light.index] = (len(tile_texels) // TEXELS_PER_SHADOW_TILE, light.tiles, light.softness, 0.0)
-            for tile in tiles_of(light, sphere):
-                tile_texels.extend(tile)
+        dome_radiance = textures.environment_radiance or (0.0, 0.0, 0.0)
+        chosen_lights, chosen_suns = casting_shadows(
+            lights_of(textures), sphere, suns if dome_softness >= 0.0 else (), dome_radiance
+        )
+    for light in chosen_lights:
+        entries[light.index] = (len(tile_texels) // TEXELS_PER_SHADOW_TILE, light.tiles, light.softness, 0.0)
+        for tile in tiles_of(light, sphere):
+            tile_texels.extend(tile)
+    for number, sun in enumerate(suns[:MOST_DOME_SUNS]):
+        at = number * TEXELS_PER_DOME_SUN
+        softness = math.tan(sun.half_angle) * max(dome_softness, 0.0)
+        if number in chosen_suns:
+            sun_texels[at] = (len(tile_texels) // TEXELS_PER_SHADOW_TILE, 1.0, softness, 1.0)
+            tile_texels.extend(orthographic_tile(-sun.towards, sphere))
+        else:
+            sun_texels[at] = (-1.0, 0.0, softness, 1.0)
+        sun_texels[at + 1, :3] = sun.towards
+        sun_texels[at + 2, :3] = sun.irradiance
     width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
-    texels = numpy.concatenate([entries, numpy.array(tile_texels, numpy.float32).reshape(-1, 4)])
+    texels = numpy.concatenate([entries, sun_texels, numpy.array(tile_texels, numpy.float32).reshape(-1, 4)])
     rows = max(math.ceil(len(texels) / width), 1)
     padded = numpy.zeros((rows * width, 4), numpy.float32)
     padded[: len(texels)] = texels
@@ -327,8 +400,9 @@ class Shadows:
     #: The enable flag that runs the shadow pass, in the frame after a change was taken up.
     FLAG = "shadows"
 
-    def __init__(self, kernel: Any) -> None:
+    def __init__(self, kernel: Any, suns: DomeSuns) -> None:
         self.kernel = kernel
+        self._suns = suns
         self._views: Any = None
         self._views_filled_through = TexelsCopiedInOnTheGpu()
         self._atlas: Any = None
@@ -349,11 +423,12 @@ class Shadows:
         return self.casting != self._casting_as_taken_up
 
     def take_up(self, gpu: Any, textures: Any) -> "dict[str, Any]":
-        """Lay out `textures`' shadows, to be drawn by the next frame's `pass_if_stale`, and hand
-        back what the color pass binds for them. A GPU refusing the atlas lights the scene
-        without shadows, warning once. While `casting` is off no light casts one, and the atlas is
-        let go of."""
-        views = shadow_views_of(textures, casting=self.casting)
+        """Lay out the shadows of `textures`' lights and of its dome's suns, to be drawn by the
+        next frame's `pass_if_stale`, and hand back what the color pass binds for them. A GPU
+        refusing the atlas lights the scene without shadows, warning once. While `casting` is off
+        none casts one, and the atlas is let go of."""
+        suns = self._suns.in_the_stage(textures)
+        views = shadow_views_of(textures, suns, casting=self.casting)
         if not self.casting:
             self._let_go_of_the_atlas()
         if views.tiles and self._atlas is None:
@@ -375,7 +450,7 @@ class Shadows:
                 if not self._warned:
                     self._warned = True
                     log.warning(f"Scene Render lights its scene without shadows: {refusal}")
-                views = shadow_views_of(textures, casting=False)
+                views = shadow_views_of(textures, suns, casting=False)
         if self._atlas is None and self._nothing_cast is None:
             # Never read: every light's entry says it casts no shadow.
             self._nothing_cast = gpu.acquire_texture(
@@ -460,18 +535,39 @@ static const float CARD_SHADOW_TILE_SIZE = {CARD_SHADOW_TILE_SIZE}.0;
 static const uint SHADOW_ATLAS_TILES = {SHADOW_ATLAS_TILES}u;
 static const float SHADOW_ATLAS_SIZE = {SHADOW_ATLAS_SIZE}.0;
 static const uint TEXELS_PER_SHADOW_TILE = {TEXELS_PER_SHADOW_TILE}u;
-// Samples of the blocker search and of the filter, laid on a fixed spiral in the atlas, so the
-// edge a surface shows stays put as the camera moves.
+static const uint MOST_DOME_SUNS = {MOST_DOME_SUNS}u;
+static const uint TEXELS_PER_DOME_SUN = {TEXELS_PER_DOME_SUN}u;
+// Samples of the blocker search and of the filter, laid on a spiral in the atlas: a fixed one for
+// a light, so the edge a surface shows stays put as the camera moves.
 static const uint BLOCKER_SAMPLES = 12u;
 static const uint FILTER_SAMPLES = 16u;
 // The widest the search or the filter reaches, as a share of a tile.
 static const float WIDEST_SHADOW_REACH = 0.03;
+// A dome's sun is seen far wider than a light, its softbox or its sky's sun's glow, so its
+// shadow's soft edge reaches farther.
+static const float WIDEST_DOME_SUN_REACH = 0.12;
 static const float GOLDEN_ANGLE = 2.39996323;
+static const uint JITTER_PHASE_SHIFT = {JITTER_PHASE_SHIFT}u;
+
+// How far the spiral is turned, in radians: 0 but while a dome sun's shadow is read. Its samples
+// lie so far apart that a thin caster, a chess piece's shaft, falls between them, and a fixed
+// spiral leaves whole patches of its shadow lit.
+static float spiral_turn = 0.0;
+
+// The turn of the pixel at `pixel`, one of eight: interleaved gradient noise picks the first, so
+// neighbors read between each other's samples, and each frame of the anti-aliasing's jitter takes
+// the next. Over its eight frames every pixel reads by the same eight turns, so once they are
+// averaged neighbors agree and the noise leaves no grain.
+float spiral_turn_at(float2 pixel) {{
+    float noise = frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
+    uint phase = (view.flags >> JITTER_PHASE_SHIFT) & 7u;
+    return 2.0 * PI / 8.0 * float((uint(noise * 8.0) + 3u * phase) & 7u);
+}}
 
 // Sample `index` of `count` on a spiral filling the unit disk.
 float2 spiral_sample(uint index, uint count) {{
     float r = sqrt((float(index) + 0.5) / float(count));
-    float theta = float(index) * GOLDEN_ANGLE;
+    float theta = float(index) * GOLDEN_ANGLE + spiral_turn;
     return r * float2(cos(theta), sin(theta));
 }}
 
@@ -526,16 +622,22 @@ float caster_at(bool cards, int2 texel) {{
 // finds how far the casters lie, which sets how wide the filter reads.
 float soft_shadow_over(bool cards, uint tile, float2 st, float depth, float search, float bias,
                        float texel_span, float slope, float span, float softness,
-                       bool perspective) {{
+                       bool perspective, bool dome_sun) {{
     float tile_size = cards ? CARD_SHADOW_TILE_SIZE : SHADOW_TILE_SIZE;
     float2 origin = float2(float(tile % SHADOW_ATLAS_TILES), float(tile / SHADOW_ATLAS_TILES))
                   * tile_size;
     float blocked = 0.0;
     float blockers = 0.0;
+    // A surface leaning away from the light lies deeper the farther along it a sample reads. A
+    // dome sun's samples read so far that their bias grows with it. A light's bias stays small,
+    // or a caster just above a surface edge-on to it, such as a desk's top over its front, would
+    // cast no shadow there.
+    float leaning = texel_span * slope * tile_size;
     for (uint index = 0u; index < BLOCKER_SAMPLES; index++) {{
-        float2 at_st = clamp(st + spiral_sample(index, BLOCKER_SAMPLES) * search, 0.0, 1.0);
+        float2 offset = spiral_sample(index, BLOCKER_SAMPLES) * search;
+        float2 at_st = clamp(st + offset, 0.0, 1.0);
         float caster = caster_at(cards, int2(origin + at_st * (tile_size - 1.0)));
-        if (caster < depth - bias) {{
+        if (caster < depth - bias - (dome_sun ? leaning * length(offset) : 0.0)) {{
             blocked += caster;
             blockers += 1.0;
         }}
@@ -546,25 +648,32 @@ float soft_shadow_over(bool cards, uint tile, float2 st, float depth, float sear
     // from each: similar triangles for a light of a size, its angle for a distant one.
     float penumbra = perspective ? softness * (depth - caster) / max(caster, 1e-3)
                                  : 2.0 * softness * (depth - caster);
-    float reach = clamp(penumbra * span * 0.5, 1.5 / tile_size, WIDEST_SHADOW_REACH);
+    float reach = clamp(penumbra * span * 0.5, 1.5 / tile_size,
+                        dome_sun ? WIDEST_DOME_SUN_REACH : WIDEST_SHADOW_REACH);
     // A wider filter reads farther along a slope, so its bias grows with it.
-    float filtered_bias = bias + texel_span * slope * reach * tile_size * 0.5;
     float lit = 0.0;
     for (uint index = 0u; index < FILTER_SAMPLES; index++) {{
-        float2 at_st = clamp(st + spiral_sample(index, FILTER_SAMPLES) * reach,
-                             0.5 / tile_size, 1.0 - 0.5 / tile_size);
+        float2 offset = spiral_sample(index, FILTER_SAMPLES) * reach;
+        float2 at_st = clamp(st + offset, 0.5 / tile_size, 1.0 - 0.5 / tile_size);
         float2 at = origin + at_st * tile_size;
+        float filtered_bias = bias + leaning * (dome_sun ? length(offset) : reach * 0.5);
         lit += cards ? card_lit_at(at, depth - filtered_bias) : lit_at(at, depth - filtered_bias);
     }}
     return lit / float(FILTER_SAMPLES);
 }}
 
-// How much of light `light`'s light reaches `world`, whose surface's normal is `n`, from
-// `towards_the_light`: 1 where nothing casts a shadow there, 0 in full shadow, between at a
-// soft edge, which widens with the caster's distance from the surface.
-float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_light,
+// The texel of dome sun `sun`'s entry in the shadow views.
+uint dome_sun_entry(uint sun) {{
+    return view.light_count + sun * TEXELS_PER_DOME_SUN;
+}}
+
+// How much of the light whose entry is texel `entry` of the shadow views reaches `world`, whose
+// surface's normal is `n`, from `towards_the_light`: 1 where nothing casts a shadow there, 0 in
+// full shadow, between at a soft edge, which widens with the caster's distance from the
+// surface. A light's entry is its index, a dome sun's `dome_sun_entry`.
+float shadow_reaching(uint entry_texel, float3 world, float3 n, float3 towards_the_light,
                       float3 light_position) {{
-    float4 entry = texel_of({SHADOW_VIEWS_BINDING}, light);
+    float4 entry = texel_of({SHADOW_VIEWS_BINDING}, entry_texel);
     if (entry.x < 0.0) return 1.0;
     uint tile = uint(entry.x + 0.5);
     if (entry.y > 1.5) {{
@@ -575,7 +684,7 @@ float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_lig
                   : size.y >= size.z ? (away.y > 0.0 ? 2u : 3u) : (away.z > 0.0 ? 4u : 5u);
         tile += face;
     }}
-    uint first = view.light_count + tile * TEXELS_PER_SHADOW_TILE;
+    uint first = view.light_count + {FIRST_TILE_AFTER_THE_LIGHTS}u + tile * TEXELS_PER_SHADOW_TILE;
     float4 depth_row = texel_of({SHADOW_VIEWS_BINDING}, first + 4u);
     float4 about = texel_of({SHADOW_VIEWS_BINDING}, first + 5u);
     bool perspective = about.y > 0.5;
@@ -603,10 +712,13 @@ float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_lig
     // the receiver, as far as the view's nearest depth.
     float search = perspective ? softness * span * (depth - nearest) / max(nearest, 1e-3)
                                : 2.0 * softness * depth * span;
-    search = clamp(search, 2.0 / SHADOW_TILE_SIZE, WIDEST_SHADOW_REACH);
+    // A dome sun's entry holds 1 in its last place, a light's 0.
+    bool dome_sun = entry.w > 0.5;
+    search = clamp(search, 2.0 / SHADOW_TILE_SIZE,
+                   dome_sun ? WIDEST_DOME_SUN_REACH : WIDEST_SHADOW_REACH);
     float bias = texel_span * (1.0 + slope);
     float lit = soft_shadow_over(false, tile, st, depth, search, bias, texel_span, slope, span,
-                                 softness, perspective);
+                                 softness, perspective, dome_sun);
     uint card_atlas_width, card_atlas_height;
     {CARD_SHADOW_ATLAS_BINDING}.GetDimensions(card_atlas_width, card_atlas_height);
     if (card_atlas_width > 1u) {{
@@ -614,7 +726,7 @@ float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_lig
         float widened = SHADOW_TILE_SIZE / CARD_SHADOW_TILE_SIZE;
         lit *= soft_shadow_over(true, tile, st, depth, max(search, 2.0 / CARD_SHADOW_TILE_SIZE),
                                 2.0 * bias * widened, texel_span * widened, slope, span,
-                                softness, perspective);
+                                softness, perspective, dome_sun);
     }}
     return lit;
 }}

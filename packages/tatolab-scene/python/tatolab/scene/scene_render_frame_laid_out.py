@@ -244,7 +244,7 @@ def lay_out_the_frame(
         PerFrame(
             push_constants(
                 frame.textures, finish.color_view(view, extent), frame.card_slots, frame.face_point_count,
-                through_materialx, part,
+                through_materialx, part, jitter_phase=finish.jitter_phase,
             )
         )
         for part in (False, True)
