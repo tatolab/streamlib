@@ -125,7 +125,7 @@ def test_what_the_color_pass_lays_over_is_drawn_in_turn_with_the_preview_surface
         "each turn starts at its own mesh in the index buffer"
     )
     assert in_at_most(turns, 3) == turns
-    assert in_at_most(turns, 2) == [LaidOverTurn((6, 9), [12]), LaidOverTurn((18, 15), [15, 27])]
+    assert in_at_most(turns, 2) == [LaidOverTurn((6, 18), [12, 15, 27]), LaidOverTurn((30, 3), [])]
     assert in_at_most(turns, 1) == [LaidOverTurn((6, 27), [12, 15, 27])]
 
 

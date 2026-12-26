@@ -224,16 +224,25 @@ impl MaterialXDocument {
             };
             node = inside;
         }
+        let held = node
+            .children
+            .iter_mut()
+            .find(|child| child.category == "input" && child.attribute("name") == Some(input));
+        // The shader leaves out a value of as many numbers as its input does not take, bar one,
+        // which goes to every component.
+        let taken = held
+            .as_ref()
+            .and_then(|held| held.attribute("type"))
+            .and_then(components_of);
+        if given.numbers.len() != 1 && taken.is_some_and(|count| count != given.numbers.len()) {
+            return;
+        }
         let value = given
             .numbers
             .iter()
             .map(f64::to_string)
             .collect::<Vec<_>>()
             .join(", ");
-        let held = node
-            .children
-            .iter_mut()
-            .find(|child| child.category == "input" && child.attribute("name") == Some(input));
         match held {
             Some(held) => {
                 held.attributes.retain(|(name, _)| name != "value");
@@ -541,6 +550,14 @@ impl MaterialXDocument {
 }
 
 /// How many channels a value of MaterialX's `type_name` has, for the types an image can hold.
+/// How many numbers a value of the type `type_name` is, or `None` for one that is no number.
+fn components_of(type_name: &str) -> Option<usize> {
+    match type_name {
+        "integer" | "boolean" => Some(1),
+        _ => channels_of(type_name),
+    }
+}
+
 fn channels_of(type_name: &str) -> Option<usize> {
     match type_name {
         "float" => Some(1),
