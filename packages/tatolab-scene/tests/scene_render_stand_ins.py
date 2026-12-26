@@ -544,6 +544,7 @@ class EditorViewInputs:
         self.height = ValueInput(36)
         self.pick_at = ValueInput(None)
         self.view_prim = ValueInput(None)
+        self.view_copy = ValueInput(None)
         self.editor_view = RecordingOutputPin()
 
 
@@ -594,6 +595,7 @@ def a_scene_render(
         view_height=editor.height,
         pick_at=editor.pick_at,
         view_prim=editor.view_prim,
+        view_copy=editor.view_copy,
         cards=cards or ValueInput([]),
         material_pictures=material_pictures or ValueInput([]),
         face_points=face_points or StatesArriving(),

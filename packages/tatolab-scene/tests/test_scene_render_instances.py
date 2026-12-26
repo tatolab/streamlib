@@ -201,6 +201,14 @@ def test_a_picked_copy_is_followed_as_it_moves_and_older_ones_leave_until_it_lea
     }, "the same copy, now the oldest and moved"
     assert picked_with([[9, 9, 9]], left=2) == {"copy": None}, "it left"
 
+    editor.view_prim.value, editor.view_copy.value = "/Added/Dots", 1
+    assert picked_with([[9, 9, 9], [5, 5, 5]], left=2)["copy_position"] == [5, 5, 5], "the copy asked for by its place"
+    assert picked_with([[5, 5, 5], [6, 6, 6]], left=3)["copy"] == 0, "followed, and not asked for again"
+    editor.pick_at.value = Vector3(10.0, 10.0, 2)
+    assert picked_with([[5, 5, 5], [6, 6, 6]], left=3)["copy"] == 1, "a pick at a point since"
+    editor.view_copy.value = 0
+    assert picked_with([[5, 5, 5], [6, 6, 6]], left=3)["copy"] == 0
+
 
 def test_past_the_most_instanced_objects_the_first_are_drawn_and_the_rest_warned_of_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

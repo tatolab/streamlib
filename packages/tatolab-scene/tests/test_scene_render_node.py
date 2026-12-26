@@ -642,7 +642,7 @@ def pixel_through(row: "dict[str, Any]", point: "tuple[float, float, float]") ->
 def test_the_scene_render_declares_a_view_camera_a_pick_and_an_editor_view():
     declared: "dict[str, Any]" = {member.port: member.pin_declaration for member in SceneRender.members}
 
-    assert {"view_camera", "view_field_of_view", "view_width", "view_height", "pick_at", "view_prim", "editor_view"} <= set(declared)
+    assert {"view_camera", "view_field_of_view", "view_width", "view_height", "pick_at", "view_prim", "view_copy", "editor_view"} <= set(declared)
     assert declared["view_camera"]["may_be_unset"] is True
     assert declared["pick_at"]["may_be_unset"] is True
     assert declared["view_prim"]["may_be_unset"] is True
