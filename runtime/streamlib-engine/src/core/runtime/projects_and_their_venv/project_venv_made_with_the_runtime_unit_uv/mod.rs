@@ -15,6 +15,7 @@
 //! and syncs offline first, reaching an index only when the offline sync fails.
 //! On Windows a project that locks PyTorch gets the build of it the machine's GPU runs.
 
+mod link_to_a_carried_wheel;
 mod packages_declared_in_the_projects_pyproject;
 mod project_venv_sync_stamp;
 mod project_venv_sync_with_the_runtime_unit_uv;
