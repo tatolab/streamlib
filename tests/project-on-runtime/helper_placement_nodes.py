@@ -732,7 +732,8 @@ def LendsTheLabelToItsNativeHalf(
     report("LABEL_LEND", {"pid": os.getpid(), "refused": None})
 
 
-#: How long each call of `SleepsPastThePoolsFrameInterval` sleeps, past the pool's 10 ms interval.
+#: How long each call of `SleepsPastThePoolsFrameInterval` sleeps, past the tick of the default beat
+#: the pool that carries it runs on, a sixtieth of a second.
 SLEEP_OF_EACH_CALL_PAST_THE_POOLS_FRAME_INTERVAL_SECONDS = 0.02
 
 
