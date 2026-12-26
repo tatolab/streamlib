@@ -163,6 +163,10 @@ pub(crate) const THE_RUNTIME_UNIT_CARRIES_NO_UV: &str =
 const VARIABLES_A_PROJECT_VENV_SYNC_IS_STARTED_WITHOUT: [&str; 2] =
     ["VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT"];
 
+/// `uv` lists each Python it installs in the Windows registry unless this is `0`. The entry would
+/// offer the runtime's own Python to other programs, and outlive its files.
+const UV_PYTHON_INSTALL_REGISTRY_VARIABLE: &str = "UV_PYTHON_INSTALL_REGISTRY";
+
 /// What a sync's standard-error lines are logged under.
 const PROJECT_VENV_SYNC_STANDARD_ERROR_LOG_LABEL: &str = "project-venv-uv-sync";
 
@@ -539,7 +543,8 @@ fn a_command_detached_from_the_terminal_in(program: &Path, project_directory: &P
 }
 
 /// `runtime_unit_uv` started in `project_directory` without the variables
-/// that would point it at another Python or another venv.
+/// that would point it at another Python or another venv, and listing no Python it installs in the
+/// Windows registry.
 pub(crate) fn project_venv_uv_command(runtime_unit_uv: &Path, project_directory: &Path) -> Command {
     let mut command = a_command_detached_from_the_terminal_in(runtime_unit_uv, project_directory);
     command.stderr(Stdio::piped());
@@ -550,6 +555,7 @@ pub(crate) fn project_venv_uv_command(runtime_unit_uv: &Path, project_directory:
     for variable_name in VARIABLES_A_PROJECT_VENV_SYNC_IS_STARTED_WITHOUT {
         command.env_remove(variable_name);
     }
+    command.env(UV_PYTHON_INSTALL_REGISTRY_VARIABLE, "0");
     command
 }
 

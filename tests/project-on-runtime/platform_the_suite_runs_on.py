@@ -17,6 +17,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import venv
 from collections.abc import AsyncIterator, Iterable, Iterator
 from pathlib import Path
 from typing import Any
@@ -59,6 +60,9 @@ LOCAL_API_SOCKET_FILE_NAME = "local-api.sock"
 
 #: The local API's named pipe on Windows, before the fingerprint of the runtime directory it serves.
 LOCAL_API_NAMED_PIPE_BEFORE_ITS_FINGERPRINT = "\\\\.\\pipe\\tatolab-local-api-"
+
+#: Where Windows lists every named pipe.
+NAMED_PIPES_DIRECTORY = "\\\\.\\pipe\\"
 
 FNV_1A_64_OFFSET_BASIS = 0xCBF29CE484222325
 FNV_1A_64_PRIME = 0x100000001B3
@@ -234,6 +238,33 @@ def windows_process_serving_the_named_pipe(named_pipe: Path) -> int:
         if not answered:
             raise ctypes.WinError(ctypes.get_last_error())
     return server_process_id.value
+
+
+def surface_share_endpoints_of(runtime_process_id: int, runtime_directory: Path) -> "set[str]":
+    """Where the runtime `runtime_process_id` serves surfaces: its sockets in `runtime_directory`,
+    or on Windows its named pipes, whose names carry its pid."""
+    if RUNS_ON_WINDOWS:
+        return {
+            name
+            for name in os.listdir(NAMED_PIPES_DIRECTORY)
+            if name.startswith("streamlib-surface-share-") and f"-{runtime_process_id}-" in name
+        }
+    return {str(path) for path in runtime_directory.glob("surface-share-*.sock")}
+
+
+def write_a_venv_that_drops_the_runtimes_lend(venv_directory: Path, suite_venv: Path) -> None:
+    """Make a Windows venv holding `suite_venv`'s packages, whose interpreter forgets every directory
+    `PYTHONPATH` gave it as it starts. A shell script does this elsewhere, and none can be
+    `python.exe`."""
+    venv.create(venv_directory, with_pip=False)
+    site_packages = venv_directory / "Lib" / "site-packages"
+    # A `.pth` line starting with `import` runs as the interpreter starts.
+    (site_packages / "drops_the_runtimes_lend.pth").write_text(
+        f"{suite_venv / 'Lib' / 'site-packages'}\n"
+        "import os, sys; lent = os.environ.pop('PYTHONPATH', '').split(os.pathsep); "
+        "sys.path[:] = [entry for entry in sys.path if entry not in lent]\n",
+        encoding="utf-8",
+    )
 
 
 @contextlib.contextmanager

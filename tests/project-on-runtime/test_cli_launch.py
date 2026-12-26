@@ -45,6 +45,7 @@ from platform_the_suite_runs_on import (
     RUNS_ON_WINDOWS,
     assert_only_its_owner_can_open,
     iceoryx2_file_name_prefix_of_this_user,
+    surface_share_endpoints_of,
     windows_process_serving_the_named_pipe,
     windows_tcp_listeners_of,
 )
@@ -449,7 +450,7 @@ def test_the_runtime_and_its_node_interpreter_share_the_runtime_directorys_iceor
         f"beside tatolabd's; found {sorted(map(str, new_node_details))}"
     )
     assert len(iceoryx2_node_details_before) == 1, sorted(map(str, iceoryx2_node_details_before))
-    assert len(list(runtime_directory.glob("surface-share-*.sock"))) == 1
+    assert len(surface_share_endpoints_of(tatolabd.pid, runtime_directory)) == 1
 
     assert project_run.close_the_project(timeout=CLEAN_EXIT_TIMEOUT_SECONDS) == 0
 

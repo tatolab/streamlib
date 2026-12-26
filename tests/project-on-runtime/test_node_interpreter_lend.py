@@ -38,6 +38,7 @@ from platform_the_suite_runs_on import (
     VENV_INTERPRETER_RELATIVE_TO_THE_VENV,
     link_directory,
     windows_module_files_loaded_into,
+    write_a_venv_that_drops_the_runtimes_lend,
 )
 from runtime_unit_under_test import SUITE_VENV_INTERPRETER, SUITE_VENV_PREFIX, RuntimeUnitUnderTest
 from project_runs_on_tatolabd import (
@@ -165,12 +166,11 @@ def test_a_class_is_refused_by_name_showing_the_node_written_as_one_function(
     )
 
 
-@pytest.mark.awaiting_windows(issue="TAT-1248")
 def test_an_interpreter_that_cannot_load_the_lent_runtime_is_refused_naming_what_it_is(
     run_project_on_tatolabd_with_no_vulkan_driver: RunProjectOnTatolabdWithNoVulkanDriver, tmp_path: Path
 ):
-    """The project's interpreter execs a wrapper that drops the lend from
-    `PYTHONPATH`, so the suite venv's interpreter — which has no runtime of its
+    """The project's interpreter drops the lend from `PYTHONPATH`, by a wrapper it
+    execs or on Windows as it starts, so the suite venv's interpreter — which has no runtime of its
     own — cannot import it. The refusal names the interpreter the runtime
     started, and what the describing one reported it was."""
     project_directory = tmp_path / "project"
@@ -189,11 +189,19 @@ def test_an_interpreter_that_cannot_load_the_lent_runtime_is_refused_naming_what
             pass
         """,
     )
-    interpreter_without_the_lend = tmp_path / "python-without-the-lend"
-    interpreter_without_the_lend.write_text(
-        f'#!/bin/sh\nunset PYTHONPATH\nexec "{SUITE_VENV_INTERPRETER}" "$@"\n'
-    )
-    interpreter_without_the_lend.chmod(0o755)
+    interpreter_without_the_lend = SUITE_VENV_INTERPRETER
+    interpreter_that_reports_itself = SUITE_VENV_INTERPRETER
+    if RUNS_ON_WINDOWS:
+        write_a_venv_that_drops_the_runtimes_lend(project_directory / ".venv", SUITE_VENV_PREFIX)
+        interpreter_that_reports_itself = (
+            project_directory / ".venv" / VENV_INTERPRETER_RELATIVE_TO_THE_VENV
+        )
+    else:
+        interpreter_without_the_lend = tmp_path / "python-without-the-lend"
+        interpreter_without_the_lend.write_text(
+            f'#!/bin/sh\nunset PYTHONPATH\nexec "{SUITE_VENV_INTERPRETER}" "$@"\n'
+        )
+        interpreter_without_the_lend.chmod(0o755)
 
     run_outcome = run_project_on_tatolabd_with_no_vulkan_driver(
         graph_naming_one_node_of_type("lend_declared_nodes_for_a_refused_interpreter:DeclaredNode"),
@@ -204,7 +212,7 @@ def test_an_interpreter_that_cannot_load_the_lent_runtime_is_refused_naming_what
 
     assert "lend_declared_nodes_for_a_refused_interpreter:DeclaredNode" in refusal
     assert str(run_outcome.tatolab_run.working_directory / ".venv" / VENV_INTERPRETER_RELATIVE_TO_THE_VENV) in refusal
-    assert f"interpreter: {SUITE_VENV_INTERPRETER}" in refusal
+    assert f"interpreter: {interpreter_that_reports_itself}" in refusal
     assert f"implementation: {platform.python_implementation()}" in refusal
     assert f"version: {platform.python_version()}" in refusal
     assert "free-threaded: no" in refusal
