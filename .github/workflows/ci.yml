@@ -779,7 +779,9 @@ jobs:
     # Pinned, as the macOS jobs are: the Rust cache restored under `shared-key` was
     # built on this image, and cargo cannot see which libpython a cached artifact links.
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    # A run that builds the unit takes most of an hour, and a job cut off at its limit prints
+    # none of its failures, so the limit leaves room over that.
+    timeout-minutes: 90
     permissions:
       contents: read
       actions: write

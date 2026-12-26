@@ -32,7 +32,6 @@ from tatolab.sdk import (
     TextureToWrite,
     node,
 )
-from tatolab.sdk.ocio_gpu import FULL_SCREEN_TRIANGLE_SLANG
 
 PICTURE_FORMAT = "rgba8_unorm"
 #: The steps between hold more than 8 bits, so a soft blur shows no bands.
@@ -40,6 +39,15 @@ STEP_FORMAT = "rgba16_float"
 DRAWN_AND_SAMPLED = ["render_attachment", "texture_binding"]
 #: Each step draws a picture halved this many times: a quarter as wide and as high.
 STEP_SHIFT = 2
+
+#: Each step covers its whole picture with one triangle, reaching past the picture's corners.
+FULL_SCREEN_TRIANGLE_SLANG = """
+float4 main(uint corner : SV_VulkanVertexID) : SV_Position
+{
+    float2 at = float2(float((corner << 1u) & 2u), float(corner & 2u));
+    return float4(at * 2.0 - 1.0, 0.0, 1.0);
+}
+"""
 
 #: Each shader reads the step before it as `before`, at `uv` from 0 to 1 across the picture.
 STEP_SLANG = """

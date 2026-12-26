@@ -11,6 +11,8 @@ from collections.abc import Callable
 from itertools import pairwise
 from typing import Protocol
 
+from tatolab.scene import SceneRender
+
 #: The count each frame's record carries of the bytes of requests the engine read from the node.
 REQUEST_BYTES_IN_A_RECORD = re.compile(
     r"Scene Render drew a frame .*?\bbytes_of_the_requests_the_engine_read_from_this_helper=(\d+)"
@@ -20,8 +22,9 @@ REQUEST_BYTES_IN_A_RECORD = re.compile(
 NEW_POOL_SLOT_REQUEST_BYTES = 4 + len(
     json.dumps({"op": "claim_table_of_gpu_pool", "pool": "0" * 32}, separators=(",", ":"))
 )
-#: The most output pools a Scene Render frame of these tests is handed a new slot of.
-OUTPUT_POOLS_OF_A_FRAME = 4
+#: The most output pools a Scene Render frame is handed a new slot of: one for each output it
+#: declares, every one of them a picture.
+OUTPUT_POOLS_OF_A_FRAME = sum(member.form == "output_pin" for member in SceneRender.members)
 #: The most frames of a run handed a new slot, past the slots a pool grew to on any run here and
 #: short of every frame of the shortest stretch a test looks at.
 FRAMES_HANDED_A_NEW_SLOT = 24
