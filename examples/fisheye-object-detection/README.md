@@ -231,7 +231,7 @@ Then watch two ports in Tato Studio's viewer: `syntheticfisheyelens`'s
 with its detections outlined. The detections themselves ride
 `detections_to_downstream`, a List of `DetectedObject` bundles — each a class, a
 confidence and a box in frame pixels — so another node reads any one of them by
-member. Point the camera at something COCO knows (a person, a chair, a bottle, a
+member, and `tatolab-scene`'s Detections to boxes node takes the whole list. Point the camera at something COCO knows (a person, a chair, a bottle, a
 laptop) and the boxes appear; a webcam aimed at a blank wall detects nothing
 and says so, once a second, in the log.
 
