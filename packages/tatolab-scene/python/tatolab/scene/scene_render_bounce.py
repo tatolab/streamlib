@@ -240,6 +240,9 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
                 if (any(at < 0.0) || any(at >= picture_size)) break;
                 float nearness_there = {BOUNCE_NEARNESS_BINDING}.Load(int3(int2(at), 0)).r;
                 if (nearness_there <= 0.0) continue;
+                // A glowing surface lights nothing and hides nothing.
+                float4 normal_and_roughness = {BOUNCE_NORMALS_BINDING}.Load(int3(int2(at), 0));
+                if (normal_and_roughness.w < 0.0) continue;
                 float depth_there = depth_of(nearness_there);
                 float3 met = point_at(at, depth_there);
                 float3 towards = met - p;
@@ -251,7 +254,6 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
                 // taken to the slice's half circle about the projected normal, 0 to 1.
                 float front = saturate((sign * acos(clamp(dot(to_it, v), -1.0, 1.0)) - n_angle + HALF_PI) / PI);
                 float back = saturate((sign * acos(clamp(dot(behind, v), -1.0, 1.0)) - n_angle + HALF_PI) / PI);
-                float4 normal_and_roughness = {BOUNCE_NORMALS_BINDING}.Load(int3(int2(at), 0));
                 // What lies between two points of one surface, or of two that meet, is them: two are
                 // taken to be when no farther apart than one seen {JOINED_STEPS} times foreshortened over
                 // the step. One behind the plane of the surface met is seen past its edge, but for
@@ -263,22 +265,22 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
                            && dot(normal_and_roughness.xyz, back_to_the_last) > -0.1 * between;
                 float low = min(min(front, back), joined ? front_last : 1.0);
                 float high = max(max(front, back), joined ? front_last : 0.0);
-                met_last = met;
-                front_last = front;
-                offset_last = out_to;
                 uint covered = sectors_between(low, high);
                 uint newly = covered & ~hidden;
-                hidden |= covered;
-                if (newly == 0u) continue;
-                // A glowing surface lights nothing, nor does the back of a surface.
-                if (normal_and_roughness.w < 0.0 || dot(normal_and_roughness.xyz, -to_it) <= 0.0) continue;
+                // One whose light the frame before does not hold hides nothing either. The light
+                // kept is premultiplied by how much of each pixel the scene covers.
                 float4 met_before = clipped_before(met);
                 if (met_before.w <= 1e-6) continue;
                 float2 uv_before = met_before.xy / met_before.w * 0.5 + 0.5;
                 if (any(uv_before < 0.0) || any(uv_before > 1.0)) continue;
-                // The light kept is premultiplied by how much of each pixel the scene covers.
-                float4 shown = {BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING}.SampleLevel(uv_before, 0.0);
+                float4 shown = newly == 0u ? 1.0 : {BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING}.SampleLevel(uv_before, 0.0);
                 if (shown.a <= 0.0) continue;
+                met_last = met;
+                front_last = front;
+                offset_last = out_to;
+                hidden |= covered;
+                // The back of a surface lights nothing.
+                if (newly == 0u || dot(normal_and_roughness.xyz, -to_it) <= 0.0) continue;
                 float3 sent = min(max(shown.rgb / shown.a, 0.0), BRIGHTEST);
                 // The share of the light a surface scatters that comes through the sectors, taken
                 // at their middle: a slice's directions spread with the sine of their angle from

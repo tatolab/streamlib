@@ -129,7 +129,7 @@ def test_the_shader_as_a_scene_render_fragment_reads_the_drawings_images_and_the
     assert "    discard_what_is_not_drawn(fragment);" in fragment, "it drops what the color pass drops"
     assert "if (material_of(fragment) != 4) discard;" in fragment, "and every mesh bound elsewhere"
     assert f"min(out1.rgb, {BINDINGS.brightest!r})" in fragment
-    assert "dome_radiance() * dome_irradiance_reaching(environment_irradiance, N, 1.0)" in fragment
+    assert "dome_radiance() * dome_irradiance_reaching(environment_irradiance, N, min(1.0, scene_bounced_light.a))" in fragment
     assert f"[[vk::binding({BINDINGS.uniforms_binding}, 0)]] cbuffer pixelCB" in fragment
     assert "float4 main(VertexToFragment fragment) : SV_Target" in fragment
     assert "_vd.texcoord_0 = fragment.texture_coordinates;" in fragment
