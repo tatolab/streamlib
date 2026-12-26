@@ -13,12 +13,16 @@ use crate::scene_drawing::{DrawnLight, DrawnLightKind, SceneDrawing};
 /// and that image's index in `images`.
 pub const TEXELS_PER_LIGHT: usize = 7;
 
-/// The kind number the record of `light` starts with, and the size in the world it holds beside it.
+/// The kind number the record of `light` starts with, and the size it holds beside it.
 fn light_kind_and_size(light: &DrawnLight) -> (f32, f32) {
     let [scale_x, scale_y, _] = scale_of(&light.world);
     let face_scale = (scale_x * scale_y).sqrt();
     match light.kind {
-        DrawnLightKind::Distant => (0.0, 0.0),
+        // Its shadow's edges widen by the tangent of half the angle it is seen across, which a
+        // quarter turn bounds.
+        DrawnLightKind::Distant { angle_degrees } => {
+            (0.0, (angle_degrees.min(90.0).to_radians() / 2.0).tan())
+        }
         DrawnLightKind::Sphere { radius } => (1.0, radius),
         DrawnLightKind::Rect { width, height } => (2.0, (width * height).sqrt() / 2.0 * face_scale),
         DrawnLightKind::Disk { radius } => (3.0, radius * face_scale),

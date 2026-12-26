@@ -128,6 +128,12 @@ def test_a_distant_light_outshines_every_other():
     assert [light.index for light in shadowed([bulb, sun], A_SCENE)] == [0, 1]
 
 
+def test_a_distant_light_s_shadow_is_as_soft_as_the_angle_it_is_seen_across():
+    a_quarter_turn = a_light(0, DISTANT, 1.0, size=math.tan(math.radians(45.0)))
+
+    assert a_quarter_turn.softness == pytest.approx(1.0)
+
+
 def test_a_perspective_tile_takes_its_bounds_between_its_near_and_far_depths():
     bounds = (numpy.array([0.0, 0.0, 0.0]), 1.0)
     tile = perspective_tile(numpy.array([0.0, 3.0, 0.0]), numpy.array([0.0, -1.0, 0.0]), 90.0, bounds)
