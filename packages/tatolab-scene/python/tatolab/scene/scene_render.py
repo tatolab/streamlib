@@ -611,6 +611,7 @@ def SceneRender(
                 textures = following.stage.drawing_textures()
             framed = following.framed if following.framed is not None else textures.bounds
             try:
+                environment_light.hold_what_every_scene_reads(ctx.gpu_limited_access)
                 uploaded_drawing = uploaded.upload(ctx.gpu_limited_access, textures)
                 # Its views are written only once their texture is in hand, so a refusal leaves
                 # the last drawing's in place.
@@ -643,7 +644,7 @@ def SceneRender(
             **shadowed_by,
             **area_lit_by,
         }
-        scene_shadows.taken_up()
+        card_shadows.taken_up(scene_shadows)
         opened.framed = framed
         for texture, why in textures_drawn_without(textures):
             if texture not in warned_unreadable:

@@ -236,9 +236,11 @@ def is_a_cut(before: FrameMeasured, now: FrameMeasured, length_across_the_scene:
         return True
     if before.time_code is not None and now.time_code is not None and now.time_code < before.time_code:
         return True
-    # The angle between two orientations, by how far each of their axes still points the same way.
-    along_the_same = float(numpy.sum(axes_of(before.view) * axes_of(now.view)))
-    if (along_the_same - 1.0) / 2.0 < math.cos(math.radians(MOST_DEGREES_TURNED_IN_A_FRAME)):
+    # The angle between two orientations, by how far each of their axes still points the same way,
+    # and, of a sheared camera, whose axes do not turn as one, between the ways they look.
+    along_the_same = numpy.sum(axes_of(before.view) * axes_of(now.view), axis=1)
+    least = math.cos(math.radians(MOST_DEGREES_TURNED_IN_A_FRAME))
+    if (float(along_the_same.sum()) - 1.0) / 2.0 < least or float(along_the_same[2]) < least:
         return True
     moved = float(numpy.linalg.norm(numpy.subtract(now.view[1], before.view[1])))
     return length_across_the_scene > 0.0 and moved > MOST_OF_THE_SCENE_MOVED_IN_A_FRAME * length_across_the_scene
