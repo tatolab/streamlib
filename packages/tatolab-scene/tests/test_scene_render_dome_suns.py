@@ -484,7 +484,10 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
         // A light's, on a surface nearly edge-on to it, 20 under the strip.
         float close = soft_shadow_over(false, 0u, st, 220.0, WIDEST_SHADOW_REACH, 5.0, 1.0, 4.0,
                                        1.0 / 1024.0, 0.2, false, false);
-        results[at] = float4(lit[0], lit[1], close, 0.0);
+        // A sun's behind a camera card whose shadow has no strength, at the edge of its atlas.
+        float card = soft_shadow_over(true, 0u, float2(1.0, 0.5), 400.0, 2.0 / 1024.0, 1.0, 1.0, 0.0,
+                                      1.0 / 1024.0, 0.002, false, true);
+        results[at] = float4(lit[0], lit[1], close, card);
     }
 }
 """
@@ -497,12 +500,13 @@ def test_a_thin_caster_shadows_every_point_under_it_from_a_dome_s_sun(tmp_path: 
     slang = SHAFT_HARNESS.replace("THE_SHADOW_READ", reading).replace("THE_SHAFT_WIDTH", str(SHAFT_WIDTH))
     results = evaluated_on_the_cpu(tmp_path, slang, [(0.0, 0.0, 0.0, 0.0)], 41)
 
-    fixed, turned, close = numpy.array(results)[:, :3].T
+    fixed, turned, close, card = numpy.array(results).T
     assert fixed.max() == 1.0, "a fixed spiral misses the shaft in places, and leaves them lit"
     assert turned.max() < 0.97 and turned.min() > 0.5, turned
     step, fixed_step = (float(numpy.abs(numpy.diff(lit)).max()) for lit in (turned, fixed))
     assert step < 0.07 < 0.14 < fixed_step, "the shadow has no edge under its middle"
     assert close[20] == 0.0, "a light's shadow is kept just under its caster, on a surface nearly edge-on to it"
+    assert card.min() == 1.0, "a card's shadow keeps its strength where the card blocks every sample"
 
 
 def test_the_scene_s_flags_count_the_frames_of_the_jitter(tmp_path: Path):
