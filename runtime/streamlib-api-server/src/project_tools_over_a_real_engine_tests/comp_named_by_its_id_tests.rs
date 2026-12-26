@@ -356,3 +356,31 @@ async fn a_refused_edit_naming_its_comp_is_kept_on_the_change_feed() {
         "comp_not_found"
     );
 }
+
+/// A contents edit naming its comp by the comp's asset is asked of the node it names, not
+/// refused for where the node is. Fail-without-fix: it is refused as inside a placed comp.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_contents_edit_naming_the_comp_by_its_asset_is_asked_of_its_node() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_whose_main_comp_holds_one_source();
+    engine.a_comp_loaded_from_its_graph_document(&project, "main");
+
+    let refusal = engine
+        .the_answer_or_the_refusal_of(
+            "transact",
+            json!({ "operations": [{
+                        "operation": "edit_node_contents",
+                        "comp": project.comp_asset_of("main"),
+                        "node": SOURCE_NODE_UUID,
+                        "edit": { "path": "/World/Chair",
+                                  "properties": { "translate": [1, 2, 3] } },
+                    }],
+                    "author": an_agent_named("alice") }),
+        )
+        .await
+        .expect_err("a source holds no contents to edit");
+
+    let refusal = format!("{refusal:?}");
+    assert!(refusal.contains("edits"), "{refusal}");
+    assert!(!refusal.contains("placed comp"), "{refusal}");
+}
