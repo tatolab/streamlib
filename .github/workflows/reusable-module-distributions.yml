@@ -486,12 +486,13 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # A module that lacks the wheel of a platform its `pyproject.toml` names is
+      # A module that lacks a Linux or macOS wheel its `pyproject.toml` names is
       # left out whole: the catalog refuses a module the listing's Linux x86-64
       # venv cannot install, so a wheel another platform built would fail every
       # module's publish. A pure-Python module's one `none-any` wheel installs on
       # every platform. A module whose Windows wheel did not build is published for
-      # the others: the build's own error names it.
+      # the others, and Windows gets it with the next release, since a release's
+      # archive is never written twice: the build's own error names it.
       - name: Leave out each module that lacks its Linux or macOS wheel
         env:
           MODULE_BUILD_RESULTS: ${{ toJSON(needs) }}

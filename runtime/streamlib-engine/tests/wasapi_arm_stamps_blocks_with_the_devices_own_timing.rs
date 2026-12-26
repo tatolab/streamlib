@@ -16,6 +16,7 @@ mod rig_only_capability_skip;
 #[path = "support/wasapi_audio_tier.rs"]
 mod wasapi_audio_tier;
 use audio_arm_timestamp_contract::{
+    WhatADevicesStampNames,
     assert_a_live_capture_stream_reports_no_failure_and_neither_does_a_stopped_one,
     assert_a_stopped_project_is_silent_and_a_restart_replaces_the_hand_off,
     assert_the_timestamp_contract_holds_on,
@@ -38,7 +39,9 @@ fn a_quiet_outputs_monitor_stamps_its_blocks_with_the_devices_own_timing() {
     assert_the_timestamp_contract_holds_on(
         backend.as_ref(),
         Some(default_monitor),
-        LATEST_A_MONITORS_BLOCK_ENDS_AFTER_ITS_HAND_OFF,
+        WhatADevicesStampNames::WhenItIsPlayed {
+            latest_a_block_ends_after_its_hand_off: LATEST_A_MONITORS_BLOCK_ENDS_AFTER_ITS_HAND_OFF,
+        },
     );
 }
 

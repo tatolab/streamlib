@@ -304,7 +304,8 @@ param(
 
         $build = Install-TheReleaseIntoItsBuildFolder
         $buildBefore = Get-BuildAJunctionStandsFor 'current'
-        if ($buildBefore -and $buildBefore -ne $build) { Set-JunctionToABuild 'previous' $buildBefore }
+        # An -Uninstall a program stopped part way can leave `current` standing for a build it removed.
+        if ($buildBefore -and $buildBefore -ne $build -and (Test-Path -LiteralPath (Join-Path $installFolder $buildBefore))) { Set-JunctionToABuild 'previous' $buildBefore }
         Set-JunctionToABuild 'current' $build
         Remove-EveryBuildBut @($build, (Get-BuildAJunctionStandsFor 'previous'))
         Set-CommandFolderOnThePath $true

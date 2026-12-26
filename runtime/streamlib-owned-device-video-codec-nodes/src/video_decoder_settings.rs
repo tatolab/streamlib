@@ -61,7 +61,7 @@ mod tests {
     }
 
     #[test]
-    fn an_absent_or_half_pair_sizes_from_the_first_sps() {
+    fn an_absent_or_half_pair_sizes_from_each_sps() {
         assert_eq!(
             VideoDecoderSettings::default()
                 .decoded_picture_buffer_extent_allocated_up_front("H264Decoder"),

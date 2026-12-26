@@ -25,6 +25,8 @@ mod decoded_picture_sample_format_tests;
 #[cfg(test)]
 mod exported_decoded_picture_memory_as_an_importer_reads_it;
 #[cfg(test)]
+mod h265_picture_slots_tests;
+#[cfg(test)]
 mod owned_device_decode_tests;
 #[cfg(test)]
 mod owned_device_ten_bit_decode_tests;

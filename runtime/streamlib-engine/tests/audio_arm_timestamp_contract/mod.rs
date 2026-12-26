@@ -46,6 +46,33 @@ struct ObservedAudioCaptureBlock {
     handed_off_at_ns: i64,
 }
 
+/// The moment a device's stamp names.
+#[derive(Debug, Clone, Copy)]
+#[allow(
+    dead_code,
+    reason = "each arm's test file names the one its device has"
+)]
+pub(crate) enum WhatADevicesStampNames {
+    /// The first sample's recording: a block is over before it is handed over.
+    WhenItWasRecorded,
+    /// The first sample's playing: an output's monitor hands over what is about
+    /// to be played, a block ending at most this long after its hand-off.
+    WhenItIsPlayed {
+        latest_a_block_ends_after_its_hand_off: Duration,
+    },
+}
+
+impl WhatADevicesStampNames {
+    fn latest_after_the_hand_off_ns(self) -> i64 {
+        match self {
+            Self::WhenItWasRecorded => 0,
+            Self::WhenItIsPlayed {
+                latest_a_block_ends_after_its_hand_off,
+            } => latest_a_block_ends_after_its_hand_off.as_nanos() as i64,
+        }
+    }
+}
+
 fn monotonic_now_ns() -> i64 {
     MediaClock::now().as_nanos() as i64
 }
@@ -111,29 +138,36 @@ fn block_duration_ns(capture_stream_format: AudioStreamFormat, sample_count: u32
 fn assert_blocks_are_stamped_before_the_hand_off_that_carries_them(
     capture_stream_format: AudioStreamFormat,
     observed: &[ObservedAudioCaptureBlock],
-    latest_a_block_ends_after_its_hand_off: Duration,
+    what_a_stamp_names: WhatADevicesStampNames,
 ) {
     assert!(
         capture_stream_format.sample_rate > 0 && capture_stream_format.channels > 0,
         "a negotiated stream reports a real rate and channel count: {capture_stream_format:?}"
     );
 
-    let latest_a_block_ends_after_its_hand_off_ns =
-        latest_a_block_ends_after_its_hand_off.as_nanos() as i64;
     for block in observed {
         let block_duration_ns = block_duration_ns(capture_stream_format, block.sample_count);
         let stamped_before_delivery_by = block.handed_off_at_ns - block.first_sample_timestamp_ns;
 
-        // The assertion a `MediaClock::now()`-at-delivery stamp cannot pass: it
-        // would put this at roughly zero. The device's own timing puts the
-        // first sample about one block in the past or earlier.
-        assert!(
-            stamped_before_delivery_by
-                >= block_duration_ns - latest_a_block_ends_after_its_hand_off_ns,
-            "a block stamped {stamped_before_delivery_by} ns before its hand-off ran is not \
-             the device's timing — one block is {block_duration_ns} ns, and a stamp taken at \
-             delivery would read about zero: {block:?}"
-        );
+        match what_a_stamp_names {
+            // The assertion a `MediaClock::now()`-at-delivery stamp cannot pass: it
+            // would put this at roughly zero. The device's own timing puts the
+            // first sample about one block in the past or earlier.
+            WhatADevicesStampNames::WhenItWasRecorded => assert!(
+                stamped_before_delivery_by >= block_duration_ns,
+                "a block stamped {stamped_before_delivery_by} ns before its hand-off ran is not \
+                 the device's timing — one block is {block_duration_ns} ns, and a stamp taken at \
+                 delivery would read about zero: {block:?}"
+            ),
+            // A stamp taken at delivery can pass this one: only the cadence
+            // tells it from the device's.
+            WhatADevicesStampNames::WhenItIsPlayed { .. } => assert!(
+                stamped_before_delivery_by
+                    >= block_duration_ns - what_a_stamp_names.latest_after_the_hand_off_ns(),
+                "a block stamped {stamped_before_delivery_by} ns before its hand-off ran ends \
+                 later than the output plays what it hands over: {block:?}"
+            ),
+        }
     }
 }
 
@@ -160,9 +194,9 @@ fn assert_stamps_land_in_the_kernel_monotonic_domain(
     observed: &[ObservedAudioCaptureBlock],
     before_ns: i64,
     after_ns: i64,
-    latest_a_block_ends_after_its_hand_off: Duration,
+    what_a_stamp_names: WhatADevicesStampNames,
 ) {
-    let latest_stamp_ns = after_ns + latest_a_block_ends_after_its_hand_off.as_nanos() as i64;
+    let latest_stamp_ns = after_ns + what_a_stamp_names.latest_after_the_hand_off_ns();
     // The bracket is the whole claim: a stamp inside it is directly
     // subtractable from a `VideoFrame.timestamp_ns`, which is what makes
     // joining audio to camera frames arithmetic rather than machinery. A
@@ -183,14 +217,10 @@ fn assert_stamps_land_in_the_kernel_monotonic_domain(
 ///
 /// The composition is the contract as much as the individual assertions are —
 /// a fourth claim belongs here, once, not in each arm's file.
-///
-/// `latest_a_block_ends_after_its_hand_off` is zero for a device that hands
-/// over what it has recorded, and how far ahead of playing it an output's
-/// monitor hands its samples over.
 pub(crate) fn assert_the_timestamp_contract_holds_on(
     backend: &dyn AudioDeviceBackend,
     device_id: Option<String>,
-    latest_a_block_ends_after_its_hand_off: Duration,
+    what_a_stamp_names: WhatADevicesStampNames,
 ) {
     let before_ns = monotonic_now_ns();
     let (capture_stream_format, observed) = observe_blocks_from(backend, device_id);
@@ -199,14 +229,14 @@ pub(crate) fn assert_the_timestamp_contract_holds_on(
     assert_blocks_are_stamped_before_the_hand_off_that_carries_them(
         capture_stream_format,
         &observed,
-        latest_a_block_ends_after_its_hand_off,
+        what_a_stamp_names,
     );
     assert_blocks_advance_by_one_block_with_no_gap(capture_stream_format, &observed);
     assert_stamps_land_in_the_kernel_monotonic_domain(
         &observed,
         before_ns,
         after_ns,
-        latest_a_block_ends_after_its_hand_off,
+        what_a_stamp_names,
     );
 }
 

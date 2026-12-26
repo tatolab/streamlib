@@ -249,6 +249,23 @@ try {
     Assert-That ((Get-CurrentBuild) -eq $buildD) 'a refused -Channel moved current'
     Write-Pass '-Channel installs the version its channel serves and refuses an unknown one, and older builds are removed'
 
+    # --- an -Uninstall a program stops part way leaves an install the next release goes over ---
+    $fileOfBuildE = Join-Path $installFolder "$buildE\$bundledVulkanIcdManifestInAUnit"
+    $fileOfBuildEHeldOpen = [IO.File]::Open($fileOfBuildE, 'Open', 'Read', 'None')
+    try { $stoppedUninstall = Invoke-Installer '-Uninstall' } finally { $fileOfBuildEHeldOpen.Dispose() }
+    Assert-That (-not $stoppedUninstall.Succeeded) '-Uninstall went ahead with a file of a build held open'
+    Assert-That ($stoppedUninstall.Words -like "*a program still has files of Tatolab $buildE*open; close it, then uninstall again*") "the -Uninstall refusal does not name the build held open: $($stoppedUninstall.Output)"
+    Assert-That (Test-Path -LiteralPath $fileOfBuildE) 'a build with a file held open was removed in part by -Uninstall'
+    Assert-That (-not (Test-BuildIsInstalled $buildD)) 'the test needs current to stand for a build -Uninstall removed'
+    $commitF = Get-CommitNamed 'f'
+    $buildF = Get-BuildOf '1.0.5' $commitF
+    New-Release '1.0.5' $commitF
+    Publish-On 'latest-windows' '1.0.5'
+    $installedOver = Invoke-Installer
+    Assert-That $installedOver.Succeeded "installing after a stopped -Uninstall failed: $($installedOver.Output)"
+    Assert-That ((Get-CurrentBuild) -eq $buildF) "current does not stand for $buildF after a stopped -Uninstall"
+    Write-Pass 'an -Uninstall stopped by an open file removes no build in part, and the next release installs over it'
+
     # --- -Uninstall leaves the state folder ---
     $recordedProject = Join-Path $localApplicationData 'Tatolab\projects\a-recorded-project'
     New-Item -ItemType File -Path $recordedProject -Force | Out-Null

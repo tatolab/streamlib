@@ -37,6 +37,7 @@ impl SimpleDecoder {
         if (self.coded_picture_width, self.coded_picture_height) != (coded_width, coded_height) {
             // The session's parameter sets still hold the last SPS.
             self.session_configured = false;
+            self.forget_every_reference_picture();
         }
         self.coded_picture_width = coded_width;
         self.coded_picture_height = coded_height;

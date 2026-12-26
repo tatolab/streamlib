@@ -57,10 +57,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # PSReviewUnusedParameter does not see a parameter read inside a nested function.
       - name: PSScriptAnalyzer
         shell: pwsh
         run: |
-          $findings = Invoke-ScriptAnalyzer -Path installer -Recurse -Severity Warning, Error -ExcludeRule PSAvoidUsingWriteHost, PSUseShouldProcessForStateChangingFunctions, PSUseSingularNouns
+          $findings = Invoke-ScriptAnalyzer -Path installer -Recurse -Severity Warning, Error -ExcludeRule PSAvoidUsingWriteHost, PSUseShouldProcessForStateChangingFunctions, PSUseSingularNouns, PSReviewUnusedParameter
           $findings | Format-Table -AutoSize | Out-String -Width 200
           if ($findings) { exit 1 }
 

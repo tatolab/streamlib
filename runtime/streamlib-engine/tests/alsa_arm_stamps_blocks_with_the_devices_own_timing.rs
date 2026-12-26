@@ -26,6 +26,7 @@ mod audio_arm_timestamp_contract;
 #[path = "support/rig_only_capability_skip.rs"]
 mod rig_only_capability_skip;
 use audio_arm_timestamp_contract::{
+    WhatADevicesStampNames,
     assert_a_live_capture_stream_reports_no_failure_and_neither_does_a_stopped_one,
     assert_a_stopped_project_is_silent_and_a_restart_replaces_the_hand_off,
     assert_the_timestamp_contract_holds_on,
@@ -133,7 +134,11 @@ fn the_default_device_stamps_its_blocks_with_the_devices_own_timing() {
     let Some(backend) = alsa_arm_or_skip() else {
         return;
     };
-    assert_the_timestamp_contract_holds_on(&backend, None, std::time::Duration::ZERO);
+    assert_the_timestamp_contract_holds_on(
+        &backend,
+        None,
+        WhatADevicesStampNames::WhenItWasRecorded,
+    );
 }
 
 /// The arm's reason to exist: `libasound` talking to the driver, with no
@@ -156,7 +161,7 @@ fn a_raw_hardware_device_stamps_its_blocks_with_the_drivers_own_timing() {
     assert_the_timestamp_contract_holds_on(
         &backend,
         Some(raw_capture_device),
-        std::time::Duration::ZERO,
+        WhatADevicesStampNames::WhenItWasRecorded,
     );
 }
 

@@ -74,7 +74,9 @@ impl SimpleDecoder {
 
     /// Pre-create the Vulkan Video session and DPB using max dimensions from
     /// config. Called during setup() so the session exists before the first
-    /// frame arrives.
+    /// frame arrives. It does nothing without those dimensions, nor for
+    /// [`DecodedPictureDelivery::ReadBackRgba`], whose session takes the
+    /// coded extent only the SPS states.
     ///
     /// Session parameters (SPS/PPS) are created later when the first SPS arrives.
     pub fn pre_initialize_session(&mut self) -> Result<(), VideoError> {
@@ -87,7 +89,6 @@ impl SimpleDecoder {
             return Ok(()); // can't pre-init without dimensions
         }
         if self.config.decoded_picture_delivery == DecodedPictureDelivery::ReadBackRgba {
-            // Its session takes the coded extent, which only the SPS states.
             return Ok(());
         }
 
@@ -137,7 +138,8 @@ impl SimpleDecoder {
         self.session_configured = true;
 
         // Create NV12→RGBA GPU converter under `DecodedPictureDelivery::ReadBackRgba`.
-        // One held already was made with the session held, at its extent.
+        // A converter already held belongs to the session still held, so its
+        // extent matches.
         if self.config.decoded_picture_delivery == DecodedPictureDelivery::ReadBackRgba
             && self.nv12_converter.is_none()
         {

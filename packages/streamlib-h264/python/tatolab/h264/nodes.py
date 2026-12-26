@@ -208,8 +208,8 @@ def H264Decoder(
             NumberRange(minimum=1),
             Description(
                 "Coded width the decoded picture buffer is allocated for up front, together with "
-                "`max_height` or not at all; a larger picture allocates it again. Unset: sized "
-                "from the stream's own pictures."
+                "`max_height` or not at all. A larger picture allocates it again, except on "
+                "macOS, which refuses it. Unset: sized from the stream's own pictures."
             ),
         ]
     ] = Input(None),

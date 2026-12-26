@@ -51,6 +51,16 @@ impl SimpleDecoder {
         self.vk_decoder = None;
         self.nv12_converter = None;
         self.session_configured = false;
+        self.forget_every_reference_picture();
+    }
+
+    /// No picture decoded from here on refers to one decoded before: a new
+    /// size or bit depth starts a new sequence, and a slot kept past it would
+    /// be named at an extent its picture never had.
+    pub(super) fn forget_every_reference_picture(&mut self) {
+        if let Some(parser) = self.h265_parser.as_mut() {
+            parser.flush_decoded_picture_buffer(true);
+        }
         self.dpb_slot_in_use.fill(false);
         self.h265_dpb_to_slot.fill(-1);
         self.h264_dpb_to_slot.fill(-1);

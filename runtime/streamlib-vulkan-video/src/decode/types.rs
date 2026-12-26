@@ -232,10 +232,12 @@ pub struct SimpleDecoderConfig {
     /// Codec to decode.
     pub codec: crate::encode::Codec,
     /// The width the DPB is allocated for; a wider picture allocates it
-    /// again. 0 = each SPS's own.
+    /// again. 0 = each SPS's own, as [`DecodedPictureDelivery::ReadBackRgba`]
+    /// always takes.
     pub max_width: u32,
     /// The height the DPB is allocated for; a taller picture allocates it
-    /// again. 0 = each SPS's own.
+    /// again. 0 = each SPS's own, as [`DecodedPictureDelivery::ReadBackRgba`]
+    /// always takes.
     pub max_height: u32,
     /// DPB/output mode.
     pub output_mode: DpbOutputMode,
