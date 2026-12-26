@@ -25,26 +25,27 @@ struct PicturesOfOneSize {
 }
 
 /// A stream that starts, grows, shrinks below where it started and grows
-/// again, each size at a luma of its own.
+/// again, each size at a luma of its own. Every side is whole 64-sample coding
+/// blocks: the encoder's raw NV12 upload leaves the padding of any other undefined.
 const SIZES_THE_STREAM_TAKES: [PicturesOfOneSize; 4] = [
     PicturesOfOneSize {
         width: 640,
-        height: 360,
+        height: 384,
         limited_range_luma: 70,
     },
     PicturesOfOneSize {
         width: 1280,
-        height: 720,
+        height: 704,
         limited_range_luma: 110,
     },
     PicturesOfOneSize {
         width: 320,
-        height: 240,
+        height: 256,
         limited_range_luma: 150,
     },
     PicturesOfOneSize {
         width: 640,
-        height: 360,
+        height: 384,
         limited_range_luma: 190,
     },
 ];
