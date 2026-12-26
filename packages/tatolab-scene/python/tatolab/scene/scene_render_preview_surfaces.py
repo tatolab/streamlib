@@ -31,6 +31,7 @@ from .preview_surface_materialx import (
     OCCLUSION_DECLARATIONS,
     OCCLUSION_ENTRY_LINES,
     SurfaceShape,
+    fed_by_pictures,
     generated_preview_surface_shader,
     image_of_each_texture,
     images_of,
@@ -121,6 +122,8 @@ class PreviewSurfaces:
         self._behind_the_glass = LightBehindTheGlass()
         # The drawing whose surfaces were last read, and them.
         self._rows_of: Any = None
+        # The live pictures its inputs were last read with.
+        self._rows_with: "dict[tuple[str, str], int]" = {}
         self._rows: "list[dict[str, Any]]" = []
         self._some_hides_its_depth = False
         # The index buffer every draw reads its corners from, each from where its own start, and
@@ -140,12 +143,16 @@ class PreviewSurfaces:
         # What the color pass draws in each turn of what is laid over the opaque surfaces.
         self._color_of_each_turn: "list[tuple[int, int] | None]" = [None]
 
-    def rows(self, textures: Any) -> "list[dict[str, Any]]":
+    def rows(self, textures: Any, pictures: "dict[tuple[str, str], int]" = {}) -> "list[dict[str, Any]]":
         """`textures`' Preview Surfaces, as `DrawingTextures.preview_surface_materials` names
-        them, read once a drawing."""
-        if self._rows_of is not textures:
-            self._rows_of = textures
-            self._rows = list(getattr(textures, "preview_surface_materials", []))
+        them, each input `pictures` names by its material's path and its name fed by the image it
+        holds, read once a drawing and again when `pictures` changes."""
+        if self._rows_of is not textures or self._rows_with != pictures:
+            self._rows_of, self._rows_with = textures, dict(pictures)
+            self._rows = [
+                fed_by_pictures(row, pictures, self._warn_once) if pictures else row
+                for row in getattr(textures, "preview_surface_materials", [])
+            ]
             self._values_of_draws = {}
             self._some_hides_its_depth = any(map(hides_its_depth, self._rows))
             self._kinds = list(dict.fromkeys(kind for row in self._rows for kind in _kinds_of(row)))
@@ -157,14 +164,26 @@ class PreviewSurfaces:
         """Whether some of the glass drawn this frame is what the depth pass draws there."""
         return bool(self._draws) and self._some_hides_its_depth
 
-    def take_up(self, gpu: Any, textures: Any, view: Any, most_turns: int) -> bool:
+    def take_up(
+        self, gpu: Any, textures: Any, view: Any, most_turns: int, pictures: "dict[tuple[str, str], int]" = {}
+    ) -> bool:
+        """Whether this frame draws every Preview Surface of `textures` through MaterialX, as
+        `_take_up` says, each input `pictures` names read from its live picture; read from its
+        file or value while the kernels reading the pictures are not ready."""
+        if self._take_up(gpu, textures, view, most_turns, pictures):
+            return True
+        return bool(pictures) and self._take_up(gpu, textures, view, most_turns, {})
+
+    def _take_up(
+        self, gpu: Any, textures: Any, view: Any, most_turns: int, pictures: "dict[tuple[str, str], int]"
+    ) -> bool:
         """Whether this frame draws every Preview Surface of `textures` seen through `view`, as
         `DrawingTextures.view` hands it back, through MaterialX, which is so once every one's
         kernel is ready and its draws fit; asking for the generation and kernels of each shape met
         for the first time. The color pass lays its own see-through meshes and cards between them
         in up to `most_turns` turns."""
         self._draws = []
-        rows = self.rows(textures)
+        rows = self.rows(textures, pictures)
         ready = bool(rows) and textures.environment_radiance is not None
         for row in rows if ready else []:
             if any(image >= self._most_images for image in images_of(row)):
