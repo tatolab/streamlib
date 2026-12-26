@@ -488,6 +488,21 @@ def Scene(
         source = ctx.asset_content_path(wanted.scene.asset, wanted.scene.from_project)
         return _OpenedScene(source, wanted.overrides), source
 
+    def stage_following(ctx: RuntimeContextLimitedAccess, wanted: _OpenedFrom) -> "tuple[_OpenedScene, str]":
+        """The stage as `wanted` says, driven by no wire, and the scene file's path: the open one
+        under its override layer where the scene is the same, so changing one prim reads no scene
+        file again, or else one newly opened. Raises as `open_from` does, the open stage keeping
+        the override layer it had."""
+        if opened is None or opened_from is None or wanted.scene != opened_from.scene:
+            opening = open_from(ctx, wanted)
+            driving.clear()
+            return opening
+        opened.stage.replace_overrides(wanted.overrides)
+        for attribute in list(driving):
+            opened.stage.stop_driving(*attribute)
+            del driving[attribute]
+        return opened, opened.source
+
     def edit_the_contents(edit: "dict[str, Any]") -> "dict[str, Any]":
         nonlocal opened, opened_from, edited_since_the_prims_were_handed_on, on_their_way_until
         prim_edit = the_edit_of_a_prim(edit)
@@ -496,14 +511,13 @@ def Scene(
             raise ValueError("Scene has no scene open, so it edits no prim")
         # Every value set made before this edit has reached the inputs, so a stage that is not
         # what they say holds a change it must not keep: an edit whose transaction was refused,
-        # or one whose value set never came, or it misses one made elsewhere. It opens again.
+        # or one whose value set never came, or it misses one made elsewhere. It follows them.
         wanted = _OpenedFrom(chosen, overrides.get())
         editing = opened
         if editing is None or wanted != opened_from:
-            editing, _ = open_from(context_of_the_last_look, wanted)
-            # Opened from the inputs, so an edit refused below leaves the stage what they say.
+            editing, _ = stage_following(context_of_the_last_look, wanted)
+            # It follows the inputs, so an edit refused below leaves the stage what they say.
             opened, opened_from = editing, wanted
-            driving.clear()
             overrides_on_their_way.clear()
         apply_the_edit(editing.stage, prim_edit)
         overrides_after_the_edit = editing.stage.overrides_usda()
@@ -671,8 +685,7 @@ def Scene(
                 edited_since_the_prims_were_handed_on = False
             return
         try:
-            opening, source = open_from(ctx, wanted)
-            driving.clear()
+            opening, source = stage_following(ctx, wanted)
             drive_the_wired_attributes(opening.stage, wired)
             rows = rows_of(opening.stage)
             lacked = opening.stage.overridden_prims_the_scene_lacks()

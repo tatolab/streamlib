@@ -640,7 +640,7 @@ def test_taking_the_element_out_lets_the_prim_keep_its_own_value(tmp_path: Path,
     assert ctx.contents_reports[-1][-1]["properties"] == STILL
 
 
-def test_a_wire_survives_the_stage_opening_again_for_a_change_of_its_overrides(
+def test_a_wire_survives_a_change_of_the_overrides(
     tmp_path: Path, logged: "list[str]"
 ):
     each_frame, ctx, overrides, prims, wired = a_lens_scene(tmp_path)
@@ -650,8 +650,31 @@ def test_a_wire_survives_the_stage_opening_again_for_a_change_of_its_overrides(
     overrides.value = '#usda 1.0\nover "World"\n{\n    over "Lens"\n    {\n        color3f tint = (0, 1, 0)\n    }\n}\n'
     each_frame(ctx)
 
-    assert len(logged) == 2, "the stage opened again"
+    assert len(logged) == 2, "the prims are handed on again"
     assert prims.writes[-1][-1] == "/World/Lens Sphere tint=(0.25, 0.25, 0.25)"
+
+
+def test_a_change_of_the_overrides_alone_reads_no_scene_file_again(
+    tmp_path: Path, logged: "list[str]", monkeypatch: pytest.MonkeyPatch
+):
+    each_frame, ctx, overrides, prims, _ = a_lens_scene(tmp_path)
+    each_frame(ctx)
+
+    def opened_again(*_: Any) -> None:
+        raise AssertionError("the scene file was read again")
+
+    monkeypatch.setattr(tatolab.scene, "_OpenedScene", opened_again)
+    overrides.value = (
+        '#usda 1.0\nover "World"\n{\n    over "Lens"\n    {\n        double3 xformOp:translate = (1, 2, 3)\n'
+        '        uniform token[] xformOpOrder = ["xformOp:translate"]\n    }\n}\n'
+    )
+    each_frame(ctx)
+    moved = prims.writes[-1][-1]
+    overrides.value = ""
+    each_frame(ctx)
+
+    assert moved == "/World/Lens Sphere translate=(1, 2, 3)"
+    assert prims.writes[-1][-1] == "/World/Lens Sphere", "undone, the prim is where its file puts it"
 
 
 def test_an_edit_while_a_wire_drives_the_prim_answers_overrides_without_the_wired_number(
