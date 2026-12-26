@@ -19,6 +19,7 @@ import tatolab.scene.scene_render
 import tatolab.scene.scene_render_opened_stage
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import (
+    driving,
     A_ROOM_WITH_A_FLOOR_USDA,
     THE_FLOOR_RAISED,
     EditorViewInputs,
@@ -611,7 +612,7 @@ class RecordingStage:
 
 def test_a_new_override_layer_lets_go_of_each_driven_value_and_drives_it_again(tmp_path: Path):
     room = str(the_room(tmp_path))
-    driven = (("/World/Floor", "glow", 0.5),)
+    driven = driving("/World/Floor", ("glow", 0.5))
     opened = tatolab.scene.scene_render_opened_stage.OpenedStage(SceneState(room, "", driven))
     opened.follow(SceneState(room, "", driven))
     recording = RecordingStage(opened.stage)

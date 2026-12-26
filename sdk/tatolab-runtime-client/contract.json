@@ -12044,7 +12044,7 @@
         "properties": {
           "input": {
             "type": "string",
-            "description": "The node's input the wire comes in on, by name, such as `prim_inputs`."
+            "description": "The node's input the wire comes in on, by name, such as `inputs`."
           },
           "element": {
             "type": "integer",
@@ -12057,7 +12057,7 @@
           "input",
           "element"
         ],
-        "description": "Where the wire driving a node's contents row's property comes in: an element of one of the\nnode's pin groups, such as a Scene's `prim_inputs`."
+        "description": "Where the wire driving a node's contents row's property comes in: an element of one of the\nnode's pin groups, such as a Material's `inputs`."
       },
       "PropertyDescriptionOnTheWire": {
         "type": "object",

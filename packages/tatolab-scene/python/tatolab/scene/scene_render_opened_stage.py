@@ -16,6 +16,10 @@ from . import _native
 from .scene_state import SceneState
 
 
+#: The transform operation that places a node's object.
+PLACE_OF_AN_OBJECT = "xformOp:transform"
+
+
 class PrimOfANode(TypedDict):
     """A prim of the open stage a node down the scene wire added, or the part it drives."""
 
@@ -41,6 +45,8 @@ class OpenedStage:
         # the stage is open so a moved prim shows moved instead of the camera following it.
         self.framed: Any = None
         self._prims_of_the_objects: "list[PrimOfANode]" = []
+        # Each attribute driven on the stage, by its prim's path, with its value.
+        self._driven: "dict[tuple[str, str], float | tuple[float, ...]]" = {}
         self._prims_of_the_lights: "list[PrimOfANode]" = []
         #: The prim of each material nodes handed on, by the material's name.
         self.prims_of_the_materials: "dict[str, str]" = {}
@@ -52,25 +58,36 @@ class OpenedStage:
         return [*self._prims_of_the_objects, *self._prims_of_the_lights]
 
     def values_alone_changed_by(self, state: SceneState) -> "list[tuple[str, str]] | None":
-        """Each driven `(prim, attribute)` `state` sets to another value, where that is all it
-        changes of the state the stage follows; `None` where it changes anything else, which
-        only a drawing of the whole stage takes up."""
-        held_beside = (self.state.source, self.state.overrides, self.state.added, self.state.lights, self.state.materials)
-        if (state.source, state.overrides, state.added, state.lights, state.materials) != held_beside:
+        """Each `(prim, attribute)` `state` sets to another value, the place of an object among
+        them, where that is all it changes of the state the stage follows; `None` where it
+        changes anything else, which only a drawing of the whole stage takes up."""
+        held = self.state
+        if (state.source, state.overrides, state.lights, state.materials) != (
+            held.source, held.overrides, held.lights, held.materials
+        ) or len(state.added) != len(held.added):
             return None
-        held = {(prim, attribute): value for prim, attribute, value in self.state.driven}
-        wanted = {(prim, attribute): value for prim, attribute, value in state.driven}
-        if held.keys() != wanted.keys():
-            return None
-        return sorted(driven for driven, value in wanted.items() if held[driven] != value)
+        changed: "list[tuple[str, str]]" = []
+        for was, now, prim in zip(held.added, state.added, self._prims_of_the_objects):
+            if replace(now, placement=was.placement, drives=was.drives) != was:
+                return None
+            if now.placement != was.placement:
+                if (now.placement is None) != (was.placement is None):
+                    return None
+                changed.append((prim["path"], PLACE_OF_AN_OBJECT))
+            before = {(under, attribute): value for under, attribute, value in was.drives}
+            after = {(under, attribute): value for under, attribute, value in now.drives}
+            if before.keys() != after.keys():
+                return None
+            changed += [(prim["path"] + under, attribute) for (under, attribute), value in after.items() if before[(under, attribute)] != value]
+        return sorted(changed)
 
     def follow(self, state: SceneState) -> None:
-        """Make the open stage what `state` says: its override layer replaced and each attribute
-        driven, or let go of, as `state` drives it. Raises `ValueError` for an override layer
-        that does not open, keeping the one it had.
+        """Make the open stage what `state` says: its override layer replaced, and each object,
+        light and material the nodes added, and each attribute they drive, as `state` has it.
+        Raises `ValueError` for an override layer that does not open, keeping the one it had.
 
         A new override layer lets go of every driven value first, so each is driven again over
-        what the new layer holds, as the Scene node drives it over a stage it opens again."""
+        what the new layer holds."""
         drawn_with = self.prims_of_the_materials
         if state.materials != self.state.materials:
             paths = self.stage.replace_added_materials(state.materials)
@@ -103,26 +120,29 @@ class OpenedStage:
                 {"path": path, "node": light.name, "is_its": "light"} for path, light in zip(paths, state.lights)
             ]
             self.state = replace(self.state, lights=state.lights)
-        wanted = {(prim, attribute): value for prim, attribute, value in state.driven}
+        wanted = {
+            (prim["path"] + under, attribute): value
+            for object_, prim in zip(state.added, self._prims_of_the_objects)
+            for under, attribute, value in object_.drives
+        }
         if state.overrides != self.state.overrides:
             self.stage.replace_overrides(state.overrides)
-            let_go = [(prim, attribute) for prim, attribute, _ in self.state.driven]
+            let_go = list(self._driven)
         else:
-            let_go = [
-                (prim, attribute)
-                for prim, attribute, _ in self.state.driven
-                if (prim, attribute) not in wanted
-            ]
-        for prim, attribute in let_go:
-            self.stage.stop_driving(prim, attribute)
-        driven: "list[tuple[str, str, float | tuple[float, ...]]]" = []
-        for (prim, attribute), value in wanted.items():
-            try:
-                self.stage.drive(prim, attribute, value)
-            except ValueError:
-                # The Scene node warns about an attribute no number drives.
+            let_go = [driven for driven in self._driven if driven not in wanted]
+        for driven in let_go:
+            self.stage.stop_driving(*driven)
+            del self._driven[driven]
+        for driven, value in wanted.items():
+            if self._driven.get(driven) == value:
                 continue
-            driven.append((prim, attribute, value))
+            try:
+                self.stage.drive(*driven, value)
+            except ValueError:
+                # The Model node says which of its names drives nothing.
+                self._driven.pop(driven, None)
+                continue
+            self._driven[driven] = value
         self.state = SceneState(
-            state.source, state.overrides, tuple(driven), state.added, lights=state.lights, materials=state.materials
+            state.source, state.overrides, state.added, lights=state.lights, materials=state.materials
         )

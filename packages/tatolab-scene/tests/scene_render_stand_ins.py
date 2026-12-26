@@ -14,6 +14,7 @@ from typing import Any
 import numpy
 from scene_render_frame_program_stand_in import FrameDroppedStandIn, FrameProgramStandIn
 from tatolab.scene import SceneRender
+from tatolab.scene.scene_state import AddedObject
 from tatolab.sdk import Transform
 
 #: The most textures of one shape a frame program copies into that one node may hold, as the
@@ -605,6 +606,11 @@ def a_scene_render(
         ctx=ctx,
     )
     return each_frame, ctx, states, render, depth
+
+
+def driving(part: str, *drives: "tuple[str, float | tuple[float, ...]]", placement: Any = None) -> "tuple[AddedObject, ...]":
+    """What a Model node adds to the scene to drive `part`: its attributes, and where it is."""
+    return (AddedObject("Mover", "", placement, part=part, drives=tuple(("", *each) for each in drives)),)
 
 
 def the_room(tmp_path: Path) -> Path:

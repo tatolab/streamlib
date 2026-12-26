@@ -10,6 +10,7 @@ the scene on, so Scene Render at the end of the chain draws every object the cha
 the scene's own, through the same draw path, lights and shadows. With nothing wired into its
 Scene, the scene starts at the Model. A Model whose Part names an object already in the scene
 places, shows or hides that object instead; a face anchor's Place at is its head transform.
+Either way, a character's Joints are posed and its Blend shapes weighed by their names.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from __future__ import annotations
 import os
 from dataclasses import replace
 from pathlib import Path
-from typing import Annotated, Callable
+from typing import Annotated, Any, Callable
 
 from tatolab.sdk import (
     Asset,
@@ -26,6 +27,7 @@ from tatolab.sdk import (
     Input,
     InputPin,
     OutputPin,
+    PinGroup,
     RuntimeContextLimitedAccess,
     StreamDelivery,
     Transform,
@@ -33,6 +35,7 @@ from tatolab.sdk import (
 )
 
 from . import _native
+from .posed_character import Character, PosedJoint, WeighedBlendShape, the_character_driven
 from .scene_render_opened_stage import OpenedStage
 from .scene_state import AddedObject, MaterialState, SceneState
 
@@ -170,6 +173,11 @@ def scene_with_the_object_added(
         "`/World/Lamp`: `place_at` places it and `visible` shows or hides it, and with nothing "
         "in `place_at` it keeps its own place. For a face anchor, link a Face landmarks node's "
         "`head_transform` to `place_at` to keep what is under it on the face.\n\n"
+        "A character's joints are posed by Transforms wired into its `joints`, each naming a "
+        "joint such as `Armature/Hips` and relative to the joint above it, and its blend shapes "
+        "are weighed by numbers wired into its `blend_shapes`, each naming one such as "
+        "`jawOpen`. A file's own animation is not played: the skeleton rests in its rest pose "
+        "until a wire poses it.\n\n"
         "Link a Material node's `material` to `material` to draw the object with it in place of "
         "its own; one Material can go to any number of objects.\n\n"
         "A Model whose part is not in the scene, or whose shape is missing or names no default "
@@ -214,6 +222,8 @@ def Model(
         ]
     ] = Input(None),
     visible: Input[Annotated[bool, Description("Whether the object is drawn")]] = Input(True),
+    joints: PinGroup[PosedJoint],
+    blend_shapes: PinGroup[WeighedBlendShape],
     stage: OutputPin[
         Annotated[
             SceneState,
@@ -223,13 +233,48 @@ def Model(
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Sends on as `stage`, at every look, the newest scene arrived on `scene` with `shape` added, placed
     by `place_at` and drawn while `visible`, or with `part` driven by them in its place; the
-    scene arrived as it is while neither is picked. Until a scene arrives the scene starts
+    scene arrived as it is while neither is picked. The object's `joints` are posed and its
+    `blend_shapes` weighed, and one it does not have is said, the rest still driven. Until a scene arrives the scene starts
     here; after one has, the newest one that arrived is kept, even once `scene` is unlinked."""
     newest: "SceneState | None" = None
     scene_prims = ScenePrims()
     # Why the shape adds nothing, by the file and its change time it was read from.
     read_shape: "tuple[tuple[str, float | None], str | None] | None" = None
     not_ready: "str | None" = None
+    # The shape's own prims, and the character the object is, by what it was read from.
+    shape_prims = ScenePrims()
+    read_character: "tuple[Any, Character] | None" = None
+
+    def the_character(added: AddedObject) -> Character:
+        """Where the object holds its joints and blend shapes, read once for each scene or file."""
+        nonlocal read_character
+        if added.part is not None:
+            assert newest is not None
+            prims_read, read_in, path = scene_prims, newest, added.part
+        else:
+            prims_read, read_in, path = shape_prims, SceneState(added.shape), None
+        key = (read_in.source, _changed_at(read_in.source), read_in.overrides, path)
+        if read_character is None or read_character[0] != key:
+            stage_read = prims_read.stage_of(read_in)
+            # A file is added by its default prim; a glTF file's is the first the stage lists.
+            of_the_file = None if path is not None or not added.shape.lower().endswith(_USD_EXTENSIONS) else (
+                _native.default_prim_of(added.shape)
+            )
+            top = path or (f"/{of_the_file}" if of_the_file else stage_read.prims()[0][0])
+            read_character = (key, Character.of(stage_read, top))
+        return read_character[1]
+
+    def with_the_character_driven(added: AddedObject) -> "tuple[AddedObject, str | None]":
+        """`added` with its joints posed and its blend shapes weighed, and why one of them is not."""
+        posed, weighed = joints.get(), blend_shapes.get()
+        if all(each.pose is None for each in posed) and all(each.weight is None for each in weighed):
+            return added, None
+        try:
+            character = the_character(added)
+        except ValueError as failure:
+            return added, str(failure)
+        drives, why = the_character_driven(character, posed, weighed)
+        return replace(added, drives=drives), why
 
     def why_shape_adds_nothing(path: str) -> "str | None":
         nonlocal read_shape
@@ -273,12 +318,16 @@ def Model(
         if isinstance(arrived, SceneState):
             newest = arrived
         added, why = the_object(ctx)
+        what = "Model passes the scene on unchanged"
+        if added is not None:
+            added, why = with_the_character_driven(added)
+            what = "Model leaves part of its object undriven"
         stage.write(scene_with_the_object_added(newest, added, material.get()))
         if why != not_ready:
             if why is None:
                 ctx.report_ready()
             else:
-                ctx.report_not_ready(f"Model passes the scene on unchanged: {why}")
+                ctx.report_not_ready(f"{what}: {why}")
             not_ready = why
 
     return each_look

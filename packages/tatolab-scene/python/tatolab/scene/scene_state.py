@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`SceneState`: what a Scene node's stage is opened from and driven with, the Scene module's own
+"""`SceneState`: what a Scene node's stage is opened from and what the nodes after it add, the Scene module's own
 pin type, so a node it links to opens the same stage in its own process."""
 
 from __future__ import annotations
@@ -15,6 +15,11 @@ from typing import Any, Literal, Self
 from tatolab.sdk import ColorInfo, Texture, named_pin_type
 
 
+#: An attribute a node drives of an object: the path of the prim holding it under the object,
+#: empty for the object itself, the attribute, and its number or a `Transform`'s 16 numbers.
+DrivenAttribute = tuple[str, str, "float | tuple[float, ...]"]
+
+
 @dataclass(frozen=True)
 class AddedObject:
     """An object a node down the scene wire adds, such as a Model node: its node's name for it,
@@ -24,7 +29,7 @@ class AddedObject:
     own place. One `instanced`, such as an Instances node's shape, is drawn as many copies, each
     where the scene's `copies` of its name put it, rather than once where it is placed. One naming
     a `material`, one of the scene's `materials` by its name, is drawn with it in place of its
-    own."""
+    own. It `drives` attributes of the object live, such as the pose of a character's joint."""
 
     name: str
     shape: str
@@ -33,6 +38,7 @@ class AddedObject:
     part: "str | None" = None
     instanced: bool = False
     material: "str | None" = None
+    drives: "tuple[DrivenAttribute, ...]" = ()
 
     @classmethod
     def from_packed(cls, packed: Any) -> "AddedObject":
@@ -43,11 +49,19 @@ class AddedObject:
         part = rest[0] if rest else None
         instanced = bool(rest[1]) if len(rest) > 1 else False
         material = str(rest[2]) if len(rest) > 2 and rest[2] is not None else None
-        return cls(str(name), str(shape), numbers, bool(visible), None if part is None else str(part), instanced, material)
+        drives = tuple(
+            (str(under), str(attribute), _wired_value_of(value))
+            for under, attribute, value in (rest[3] if len(rest) > 3 else ())
+        )
+        return cls(
+            str(name), str(shape), numbers, bool(visible), None if part is None else str(part), instanced, material, drives
+        )
 
     def packed(self) -> "list[Any]":
         placement = None if self.placement is None else list(self.placement)
-        return [self.name, self.shape, placement, self.visible, self.part, self.instanced, self.material]
+        return [
+            self.name, self.shape, placement, self.visible, self.part, self.instanced, self.material, list(self.drives)
+        ]
 
 
 #: A value given one attribute of a material: the prim under the material that holds the attribute,
@@ -208,15 +222,14 @@ def _wired_value_of(packed: Any) -> "float | tuple[float, ...]":
 
 @named_pin_type(
     description=(
-        "A Scene node's stage: the scene file it opens, its override layer, the attributes "
-        "its wires drive and the objects, lights and materials nodes down the wire add"
+        "A Scene node's stage: the scene file it opens, its override layer, and the objects, "
+        "lights and materials nodes down the wire add or drive"
     )
 )
 @dataclass(frozen=True)
 class SceneState:
     """A Scene node's stage as a node opens it again: the scene file's path, the override layer's
-    USDA text, and each prim attribute a wire drives with its number or transform, traveling as
-    UTF-8 JSON.
+    USDA text, and what the nodes down the scene wire add or drive, traveling as UTF-8 JSON.
 
     `copies` places the copies of each instanced object this frame. Two states that differ in
     them alone are equal: what the stage lays out is the same, and only where the copies are
@@ -225,7 +238,6 @@ class SceneState:
 
     source: str
     overrides: str = ""
-    driven: "tuple[tuple[str, str, float | tuple[float, ...]], ...]" = field(default_factory=tuple)
     added: "tuple[AddedObject, ...]" = field(default_factory=tuple)
     copies: "tuple[ObjectCopies, ...]" = field(default_factory=tuple, compare=False)
     lights: "tuple[AddedLight, ...]" = field(default_factory=tuple)
@@ -240,10 +252,6 @@ class SceneState:
         return cls(
             source=packed["source"],
             overrides=str(packed.get("overrides", "")),
-            driven=tuple(
-                (str(prim), str(attribute), _wired_value_of(value))
-                for prim, attribute, value in packed.get("driven", [])
-            ),
             added=tuple(AddedObject.from_packed(object_) for object_ in packed.get("added", [])),
             copies=tuple(
                 ObjectCopies(str(name), base64.b64decode(numbers)) for name, numbers in packed.get("copies", [])
@@ -257,7 +265,6 @@ class SceneState:
             {
                 "source": self.source,
                 "overrides": self.overrides,
-                "driven": list(self.driven),
                 **({"added": [object_.packed() for object_ in self.added]} if self.added else {}),
                 **(
                     {"copies": [[copies.name, base64.b64encode(copies.numbers).decode()] for copies in self.copies]}

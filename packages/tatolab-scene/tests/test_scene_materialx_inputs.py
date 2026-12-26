@@ -15,11 +15,10 @@ from typing import Any
 import pytest
 import tatolab.scene
 from materialx_stand_ins import StandInGpu, StandInTextures, a_scene_render_s_materials, drawn_by, ready_passes
-from tatolab.scene import PrimInput
 from tatolab.scene.materialx_inputs import members_given
 from tatolab.scene.materialx_relief import generated_material_shader
 from tatolab.sdk import Asset
-from test_scene_node import PrimInputs, ProjectContext, a_scene_node, logged, warned
+from test_scene_node import ProjectContext, a_scene_node, logged, warned
 
 __all__ = ["logged", "warned"]
 
@@ -95,8 +94,7 @@ class AFloor:
         (tmp_path / "parquet.mtlx").write_text(document)
         (tmp_path / "floor.usda").write_text(FLOOR_USDA)
         self.ctx = ProjectContext({FLOOR_ASSET.asset: tmp_path / "floor.usda"})
-        self.wires = PrimInputs()
-        self.each_frame, _, self.overrides, self.prims = a_scene_node(FLOOR_ASSET, prim_inputs=self.wires)
+        self.each_frame, _, self.overrides, self.prims = a_scene_node(FLOOR_ASSET)
 
     def row(self, path: str) -> Any:
         return next(row for row in self.ctx.contents_reports[-1] if row["path"] == path)
@@ -198,26 +196,6 @@ def test_an_edit_an_input_does_not_take_is_refused_saying_what_it_does(floor: AF
     with pytest.raises(ValueError, match=why):
         floor.ctx.editor({"path": PARQUET_MATERIAL, "properties": {"surface:metalness": 0.9, name: value}})
     assert floor.overrides.value == ""
-
-
-def test_a_wire_drives_an_input_live_and_marks_it(floor: AFloor):
-    floor.look_until_described()
-    floor.wires.elements = [
-        PrimInput(prim=PARQUET_MATERIAL, attribute="inputs:surface:coat_color", value=0.5),
-        PrimInput(prim=PARQUET_MATERIAL, attribute="inputs:surface:metalness", value=0.75),
-    ]
-    floor.each_frame(floor.ctx)
-
-    parquet = floor.row(PARQUET_MATERIAL)
-    assert parquet["properties"]["surface:metalness"] == 0.75
-    assert parquet["properties"]["surface:coat_color"] == [0.5, 0.5, 0.5], "a number goes to each component"
-    assert parquet["wired"] == {
-        "surface:coat_color": {"input": "prim_inputs", "element": 0},
-        "surface:metalness": {"input": "prim_inputs", "element": 1},
-    }
-    floor.wires.elements = []
-    floor.each_frame(floor.ctx)
-    assert floor.row(PARQUET_MATERIAL)["properties"]["surface:metalness"] == 0.3
 
 
 def test_a_document_materialx_writes_no_shader_for_is_named_once_and_shows_nothing(

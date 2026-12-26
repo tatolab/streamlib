@@ -1535,11 +1535,11 @@ export interface NodeContentsRowOnTheWire {
 
 /**
  * Where the wire driving a node's contents row's property comes in: an element of one of the
- * node's pin groups, such as a Scene's `prim_inputs`.
+ * node's pin groups, such as a Material's `inputs`.
  */
 export interface WiredPropertyOnTheWire {
   /**
-   * The node's input the wire comes in on, by name, such as `prim_inputs`.
+   * The node's input the wire comes in on, by name, such as `inputs`.
    */
   input: string;
   /**
