@@ -247,9 +247,8 @@ float3 dome_light_past_its_shadows(float3 dome, float4 suns, float occlusion) {{
         if (dome_suns_lit[sun] < 0.0) {{
             float3 towards = texel_of(THE_SHADOW_VIEWS_BINDING, entry_texel + 1u).xyz;
             spiral_turn = dome_lit_spiral_turn;
-            dome_suns_lit[sun] = shadow_reaching(entry_texel, dome_lit_point, dome_lit_normal, towards,
-                                                 dome_lit_point);
-            spiral_turn = NOT_TURNED;
+            dome_suns_lit[sun] = shadow_reaching_of(true, entry_texel, dome_lit_point, dome_lit_normal,
+                                                    towards, dome_lit_point);
         }}
         float3 irradiance = texel_of(THE_SHADOW_VIEWS_BINDING, entry_texel + 2u).rgb;
         float3 share = min(suns[sun] * irradiance / max(dot(irradiance, brightness), 1e-12), dome);

@@ -335,7 +335,6 @@ static const uint MOST_DOME_SUNS = 2u;
 static float first_tile, second_tile, first_lit;
 static int shadows_read;
 static int views;
-static const float2 NOT_TURNED = float2(1.0, 0.0);
 static float2 spiral_turn;
 float2 spiral_turn_at(float2 pixel) { return float2(0.0, 1.0); }
 uint dome_sun_entry(uint sun) { return sun * 3u; }
@@ -345,10 +344,11 @@ float4 texel_of(int texture, uint texel) {
     if (texel == 5u) return float4(1.0, 0.0, 0.0, 0.0);
     return float4(1.0, 1.0, 1.0, 0.0);
 }
-float shadow_reaching(uint entry_texel, float3 world, float3 n, float3 towards, float3 position) {
+float shadow_reaching_of(bool dome_sun, uint entry_texel, float3 world, float3 n, float3 towards,
+                         float3 position) {
     shadows_read += 1;
-    // Unturned, the spiral is a light's, not a dome sun's.
-    if (spiral_turn.y != 1.0) return -100.0;
+    // A sun is read as one, by the turned spiral.
+    if (!dome_sun || spiral_turn.y != 1.0) return -100.0;
     return entry_texel == 0u ? first_lit : 0.0;
 }
 THE_DOME_SUNS
@@ -475,12 +475,12 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
         for (uint pixel = 0u; pixel < 256u; pixel++) {
             view.flags = (pixel % 8u) << JITTER_PHASE_SHIFT;
             for (int turned = 0; turned < 2; turned++) {
-                spiral_turn = turned == 1 ? spiral_turn_at(float2(float(pixel % 16u), float(pixel / 16u))) : NOT_TURNED;
+                spiral_turn = turned == 1 ? spiral_turn_at(float2(float(pixel % 16u), float(pixel / 16u)))
+                                          : float2(1.0, 0.0);
                 lit[turned] += soft_shadow_over(false, 0u, st, 400.0, WIDEST_DOME_SUN_REACH, 1.0, 1.0, 0.0,
                                                 1.0 / 1024.0, 0.2, false, true) / 256.0;
             }
         }
-        spiral_turn = NOT_TURNED;
         // A light's, on a surface nearly edge-on to it, 20 under the strip.
         float close = soft_shadow_over(false, 0u, st, 220.0, WIDEST_SHADOW_REACH, 5.0, 1.0, 4.0,
                                        1.0 / 1024.0, 0.2, false, false);
