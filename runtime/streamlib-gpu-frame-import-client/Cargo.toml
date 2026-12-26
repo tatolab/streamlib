@@ -21,13 +21,13 @@ test-support = []
 [dependencies]
 parking_lot = "0.12"
 serde_json.workspace = true
-streamlib-ipc-types = { path = "../streamlib-ipc-types", version = "0.68.82" }
-streamlib-surface-client = { path = "../streamlib-surface-client", version = "0.68.82" }
+streamlib-ipc-types = { path = "../streamlib-ipc-types", version = "0.73.132" }
+streamlib-surface-client = { path = "../streamlib-surface-client", version = "0.73.132" }
 tracing.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 # The CPU read of a pool slot whose memory crossed as an opaque handle.
-streamlib-consumer-rhi = { path = "../streamlib-consumer-rhi", version = "0.68.82" }
+streamlib-consumer-rhi = { path = "../streamlib-consumer-rhi", version = "0.73.132" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # A viewed pool slot's IOSurface.
