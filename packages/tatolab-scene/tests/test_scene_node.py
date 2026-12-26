@@ -15,7 +15,7 @@ from tatolab.sdk import Asset, Transform
 
 import tatolab.scene
 import tatolab.scene.scene_render_opened_stage
-from tatolab.scene import PrimInput, Scene, SceneState
+from tatolab.scene import MOST_PRIMS_LOGGED, PrimInput, Scene, SceneState
 
 #: The pose properties of a prim that is not moved, turned or scaled.
 STILL = {"translate": [0.0, 0.0, 0.0], "rotate": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]}
@@ -155,6 +155,28 @@ def test_a_scene_hands_on_and_logs_its_prims_once_for_each_opening(tmp_path: Pat
     assert prims.writes == [["/World Xform", "/World/Chair Xform translate=(1, 0, 0)"]]
     assert len(logged) == 1 and "room.usda with 2 prims" in logged[0], logged
     assert ctx.not_ready == [] and ctx.ready_reports == 1
+
+
+def test_a_scene_of_many_prims_hands_on_and_reports_every_one_and_logs_the_first(
+    tmp_path: Path, logged: "list[str]"
+):
+    chairs = MOST_PRIMS_LOGGED * 20
+    hall = tmp_path / "hall.usda"
+    hall.write_text(
+        '#usda 1.0\n\ndef Xform "World"\n{\n'
+        + "".join(f'    def Xform "Chair{chair}"\n    {{\n    }}\n' for chair in range(chairs))
+        + "}\n"
+    )
+    ctx = ProjectContext({ROOM_ASSET.asset: hall})
+    each_frame, _, _, prims = a_scene_node(ROOM_ASSET)
+
+    each_frame(ctx)
+
+    assert len(prims.writes[0]) == len(ctx.contents_reports[0]) == chairs + 1
+    log_lines = logged[0].splitlines()
+    assert f"with {chairs + 1} prims" in log_lines[0]
+    assert len(log_lines) == MOST_PRIMS_LOGGED + 2
+    assert log_lines[-1] == f"and {chairs + 1 - MOST_PRIMS_LOGGED} more"
 
 
 def test_an_edit_in_the_override_layer_opens_the_stage_again_and_leaves_the_file_alone(
@@ -618,7 +640,7 @@ def test_taking_the_element_out_lets_the_prim_keep_its_own_value(tmp_path: Path,
     assert ctx.contents_reports[-1][-1]["properties"] == STILL
 
 
-def test_a_wire_survives_the_stage_opening_again_for_a_change_of_its_overrides(
+def test_a_wire_survives_a_change_of_the_overrides(
     tmp_path: Path, logged: "list[str]"
 ):
     each_frame, ctx, overrides, prims, wired = a_lens_scene(tmp_path)
@@ -628,8 +650,47 @@ def test_a_wire_survives_the_stage_opening_again_for_a_change_of_its_overrides(
     overrides.value = '#usda 1.0\nover "World"\n{\n    over "Lens"\n    {\n        color3f tint = (0, 1, 0)\n    }\n}\n'
     each_frame(ctx)
 
-    assert len(logged) == 2, "the stage opened again"
+    assert len(logged) == 2, "the prims are handed on again"
     assert prims.writes[-1][-1] == "/World/Lens Sphere tint=(0.25, 0.25, 0.25)"
+
+
+def test_a_change_of_the_overrides_alone_reads_no_scene_file_again(
+    tmp_path: Path, logged: "list[str]", monkeypatch: pytest.MonkeyPatch
+):
+    each_frame, ctx, overrides, prims, _ = a_lens_scene(tmp_path)
+    each_frame(ctx)
+
+    def opened_again(*_: Any) -> None:
+        raise AssertionError("the scene file was read again")
+
+    monkeypatch.setattr(tatolab.scene, "_OpenedScene", opened_again)
+    overrides.value = (
+        '#usda 1.0\nover "World"\n{\n    over "Lens"\n    {\n        double3 xformOp:translate = (1, 2, 3)\n'
+        '        uniform token[] xformOpOrder = ["xformOp:translate"]\n    }\n}\n'
+    )
+    each_frame(ctx)
+    moved = prims.writes[-1][-1]
+    overrides.value = ""
+    each_frame(ctx)
+
+    assert moved == "/World/Lens Sphere translate=(1, 2, 3)"
+    assert prims.writes[-1][-1] == "/World/Lens Sphere", "undone, the prim is where its file puts it"
+
+
+def test_a_scene_file_replaced_at_its_path_is_read_at_the_next_change_of_the_overrides(
+    tmp_path: Path, logged: "list[str]"
+):
+    each_frame, ctx, overrides, prims, _ = a_lens_scene(tmp_path)
+    each_frame(ctx)
+    scene_file = tmp_path / "lens.usda"
+    replacing = tmp_path / "replacing.usda"
+    replacing.write_text(scene_file.read_text().replace("Lens", "Glass"))
+    replacing.replace(scene_file)
+
+    overrides.value = '#usda 1.0\nover "World"\n{\n}\n'
+    each_frame(ctx)
+
+    assert prims.writes[-1][-1] == "/World/Glass Sphere"
 
 
 def test_an_edit_while_a_wire_drives_the_prim_answers_overrides_without_the_wired_number(

@@ -2215,11 +2215,11 @@ export type CompGraphAction = ({
    */
   comp: string;
   /**
-   * Leave out, or `[]`: only a node of the comp's own level runs, so only it edits its contents.
+   * The subgraph the edit is inside, as the path of fragment node UUIDs from the comp's own level inward, each one `graph` lists as an `id` at the level before it; omit it, or send `[]`, for the comp's own level. Each node on the path places a comp of the project, and the edit is made on the document of the comp the last one places, which every comp placing it takes; the edit is made with `mode` `commit`. A graph generator's output is refused until `unlock_subgraph`, and a comp placed from an import is edited in the import's own project.
    */
   level?: Array<string>;
   /**
-   * The running node, by the UUID `graph` lists as its `id`; a node of the comp's own level.
+   * The running node, by the UUID `graph` lists as its `id`.
    */
   node: string;
   /**
@@ -8367,7 +8367,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 8;
+export declare const CONTROL_CONTRACT_REVISION: 9;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

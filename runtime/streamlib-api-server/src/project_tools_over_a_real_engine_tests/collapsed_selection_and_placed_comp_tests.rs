@@ -38,7 +38,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
 
     /// A [`ProjectToolsTestSink`] `pass-sink` added to `project`'s `main` by `alice`, linked from
     /// its source: the sink's UUID.
-    async fn a_sink_linked_from_the_source_of_main(
+    pub(super) async fn a_sink_linked_from_the_source_of_main(
         &self,
         project: &ProjectWithGraphDocuments,
     ) -> String {
@@ -62,7 +62,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
 
     /// The node `node` of `project`'s `main` collapsed by `alice` into the subgraph `sub`: the
     /// subgraph node's UUID.
-    async fn a_node_of_main_collapsed_into_sub(
+    pub(super) async fn a_node_of_main_collapsed_into_sub(
         &self,
         project: &ProjectWithGraphDocuments,
         node: &str,
@@ -84,7 +84,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
 }
 
 /// The comp asset the comp fragment node `placing_node` of `document` places.
-fn the_comp_asset_placed_by(document: &Value, placing_node: &str) -> String {
+pub(super) fn the_comp_asset_placed_by(document: &Value, placing_node: &str) -> String {
     document["nodes"]
         .as_array()
         .into_iter()
