@@ -184,7 +184,7 @@ pub use project_repositories_open_in_this_runtime::{
 #[cfg(feature = "history")]
 pub use project_repository::{
     CoreProjectDirectoryTheRuntimeCarries, ModuleArchiveImport, ModuleArchivesTheRuntimeFetches,
-    ProjectImportListed, ProjectPythonRequirementsLock, ProjectRepository,
+    ProjectImportListed, ProjectPythonRequirementsLock, ProjectRepository, ValueOfAChange,
 };
 pub use project_repository_refusal::ProjectRepositoryRefusal;
 pub use project_runtime_version_last_updated_with::{
@@ -204,7 +204,8 @@ pub use project_transaction::{
     ProjectImportOperation, ProjectOperation, ProjectSettingsAction, ProjectSettingsOperation,
     ProjectTransaction, ProjectTransactionAsSentAndAnswered, ProjectTransactionAuthor,
     ProjectTransactionAuthorKind, ProjectTransactionLineage, ProjectTransactionLinkMadeUnjudged,
-    ProjectTransactionNodeInsertedOnALink, ProjectTransactionReversal, ProjectTransactionUndoState,
+    ProjectTransactionNodeInsertedOnALink, ProjectTransactionRequest, ProjectTransactionReversal,
+    ProjectTransactionUndoState,
 };
 pub use project_views::{
     PROJECT_VIEWS_DIRECTORY, ProjectBringingAView, ProjectViewFolderRead,

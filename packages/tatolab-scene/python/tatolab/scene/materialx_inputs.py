@@ -45,6 +45,11 @@ _KINDS: "dict[str, tuple[str, int]]" = {
 _FRAME_OF_A_SEQUENCE = "frameoffset"
 
 
+#: The greatest whole number an input is given: a stage holds a given value in 32-bit floats, which
+#: hold every whole number up to it.
+GREATEST_WHOLE_NUMBER = 1 << 24
+
+
 @dataclass(frozen=True)
 class DocumentInput:
     """One input of a document's nodes: what a client shows it as, and how many numbers its value
@@ -59,14 +64,25 @@ class DocumentInput:
         return self.description["default"]  # type: ignore[typeddict-item]
 
     def shown(self, numbers: "Sequence[float]") -> Any:
-        """The value `numbers`, one of them going to every component, in the shape it is shown."""
+        """The value `numbers`, one of them going to every component, in the shape it is shown;
+        the document's own where they are as many as no input of its kind takes, as it is drawn."""
+        if len(numbers) not in (1, self.count):
+            return self.value
         if self.count > 1:
             of_each = numbers if len(numbers) == self.count else [numbers[0]] * self.count
             return [_as_written(number) for number in of_each]
         if self.description["kind"] == "toggle":
             return numbers[0] >= 0.5
-        return round(numbers[0]) if self.description["kind"] == "integer" else _as_written(numbers[0])
+        return _whole(numbers[0]) if self.description["kind"] == "integer" else _as_written(numbers[0])
 
+
+def _whole(number: float) -> int:
+    """`number` as the whole number a shader holds in 32 bits."""
+    return max(-(1 << 31), min(round(number), (1 << 31) - 1))
+
+
+#: The largest number a shader's 32-bit members hold.
+LARGEST_32_BIT_FLOAT = 3.4028234663852886e38
 
 #: The inputs of a document's material, by name.
 DocumentInputs = dict[str, DocumentInput]
@@ -77,7 +93,8 @@ def members_given(
 ) -> "dict[str, object]":
     """The values `given`, as `SceneStage.given_materialx_values_of` lists them, by the `cbuffer`
     member of `shader` each is held in: one number goes to every component of its input, and a
-    value of another number of components than its input's is left out."""
+    value of another number of components than its input's, or one its member cannot hold, is left
+    out."""
     values: "dict[str, object]" = {}
     if not given:
         return values
@@ -87,10 +104,12 @@ def members_given(
             kind, count = _KINDS.get(types.get(member, ""), ("", 0))
             if len(numbers) not in (1, count) or count == 0:
                 continue
+            if any(abs(number) > LARGEST_32_BIT_FLOAT for number in numbers):
+                continue
             if count > 1:
                 values[member] = tuple(numbers) if len(numbers) == count else (numbers[0],) * count
             else:
-                values[member] = {"toggle": numbers[0] >= 0.5, "integer": round(numbers[0])}.get(kind, numbers[0])
+                values[member] = {"toggle": numbers[0] >= 0.5, "integer": _whole(numbers[0])}.get(kind, numbers[0])
     return values
 
 
@@ -213,7 +232,9 @@ class DocumentsInputs:
         if not wait and not held[1].done():
             self._awaited.add(key)
             return {}
-        self._awaited.discard(key)
+        # An edit waiting for the inputs leaves them awaited, as the rows shown are still without them.
+        if not wait:
+            self._awaited.discard(key)
         return held[1].result()
 
     def some_became_ready(self) -> bool:

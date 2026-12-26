@@ -176,3 +176,54 @@ fn a_sphere_light_shines_its_radiance_times_its_disk_or_a_quarter_of_its_intensi
     );
     assert_eq!(intensities[1..], [7.5, 7.5]);
 }
+
+#[test]
+fn a_light_scaled_by_what_it_stands_in_shines_from_its_size_in_the_world() {
+    let folder = tempfile::tempdir().unwrap();
+    let light = |kind: &str, size: &str| {
+        format!(
+            "        def {kind}\n        {{\n            float inputs:intensity = 30\n            {size}\n        }}\n"
+        )
+    };
+    let lights = [
+        light("SphereLight \"Bulb\"", "float inputs:radius = 50"),
+        light(
+            "SphereLight \"Normalized\"",
+            "float inputs:radius = 50\n            bool inputs:normalize = 1",
+        ),
+        light(
+            "RectLight \"Panel\"",
+            "float inputs:width = 200\n            float inputs:height = 50",
+        ),
+        light(
+            "DiskLight \"Can\"",
+            "float inputs:radius = 100\n            bool inputs:normalize = 1",
+        ),
+    ]
+    .concat();
+    let drawing = drawing_of(
+        folder.path(),
+        &format!(
+            "    def Xform \"InCentimeters\"\n    {{\n        float3 xformOp:scale = (0.01, 0.01, 0.01)\n        \
+             uniform token[] xformOpOrder = [\"xformOp:scale\"]\n{lights}    }}\n"
+        ),
+    );
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+
+    // Each one's intensity and size, of a bulb and a can half a meter and a meter in radius, and a
+    // panel two meters by a half.
+    let pi = std::f32::consts::PI;
+    let expected = [
+        [30.0 * pi * 0.25, 0.5],
+        [30.0 / 4.0, 0.5],
+        [30.0, 0.5],
+        [30.0 / pi, 1.0],
+    ];
+    for (light, [intensity, size]) in expected.into_iter().enumerate() {
+        let [_, held_intensity, _, held_size] = record_of(&textures, light)[0];
+        assert!(
+            (held_intensity - intensity).abs() < 1e-3 && (held_size - size).abs() < 1e-5,
+            "light {light} shines {held_intensity} from {held_size}, not {intensity} from {size}"
+        );
+    }
+}

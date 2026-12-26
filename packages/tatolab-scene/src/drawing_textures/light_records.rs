@@ -4,7 +4,8 @@
 //! The texels each light takes in the records texture.
 
 use super::{LaidOutEnvironment, Texel, flag};
-use crate::scene_drawing::{DrawnLightKind, SceneDrawing};
+use crate::scene_drawing::lights_and_camera::scale_of;
+use crate::scene_drawing::{DrawnLight, DrawnLightKind, SceneDrawing};
 
 /// How many texels a light takes in the records texture: its kind and size, its color and
 /// whether it is lit from the environment's image, where it is and its cone's softness, which way
@@ -12,13 +13,15 @@ use crate::scene_drawing::{DrawnLightKind, SceneDrawing};
 /// and that image's index in `images`.
 pub const TEXELS_PER_LIGHT: usize = 7;
 
-/// The kind number a light record starts with, and the size it holds beside it.
-fn light_kind_and_size(kind: DrawnLightKind) -> (f32, f32) {
-    match kind {
+/// The kind number the record of `light` starts with, and the size in the world it holds beside it.
+fn light_kind_and_size(light: &DrawnLight) -> (f32, f32) {
+    let [scale_x, scale_y, _] = scale_of(&light.world);
+    let face_scale = (scale_x * scale_y).sqrt();
+    match light.kind {
         DrawnLightKind::Distant => (0.0, 0.0),
         DrawnLightKind::Sphere { radius } => (1.0, radius),
-        DrawnLightKind::Rect { width, height } => (2.0, (width * height).sqrt() / 2.0),
-        DrawnLightKind::Disk { radius } => (3.0, radius),
+        DrawnLightKind::Rect { width, height } => (2.0, (width * height).sqrt() / 2.0 * face_scale),
+        DrawnLightKind::Disk { radius } => (3.0, radius * face_scale),
         DrawnLightKind::Dome { .. } => (4.0, 0.0),
     }
 }
@@ -31,7 +34,7 @@ pub(super) fn push_light_records(
     environment: Option<&LaidOutEnvironment>,
 ) {
     for (index, light) in drawing.lights.iter().enumerate() {
-        let (kind, size) = light_kind_and_size(light.kind);
+        let (kind, size) = light_kind_and_size(light);
         let cone = light
             .cone_angle_degrees
             .map_or(-2.0, |degrees| degrees.to_radians().cos());

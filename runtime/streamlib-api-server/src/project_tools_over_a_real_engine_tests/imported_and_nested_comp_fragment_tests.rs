@@ -19,6 +19,7 @@ impl ProjectWithGraphDocuments {
                 &streamlib_project_repository::ProjectTransactionAuthor {
                     kind: streamlib_project_repository::ProjectTransactionAuthorKind::Person,
                     name: "arm maintainer".to_owned(),
+                    request: None,
                 },
                 None,
                 Vec::new(),

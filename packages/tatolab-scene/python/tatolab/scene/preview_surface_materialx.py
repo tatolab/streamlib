@@ -255,6 +255,9 @@ def fed_by_pictures(
         if path != material["path"]:
             continue
         name = shown_as if shown_as in model.input_types else _GLTF_NAMES.get(shown_as, shown_as)
+        # A material that lets light through shows its opacity as what it does not transmit.
+        if shown_as == "opacity" and is_textured(material["inputs"].get("transmission")):
+            name = "transmission"
         held, input_type = material["inputs"].get(name), model.input_types.get(name)
         if is_textured(held):
             fed[name] = {**held, "image": image}

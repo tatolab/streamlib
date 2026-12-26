@@ -14,8 +14,8 @@ from typing import Any
 
 import pytest
 import tatolab.scene
-from tatolab.scene import PrimInput
-from tatolab.scene.materialx_inputs import members_given
+from tatolab.scene import PrimInput, _numbers_for
+from tatolab.scene.materialx_inputs import DocumentInput, members_given
 from tatolab.scene.materialx_shaders import generated_material_shader
 from tatolab.sdk import Asset
 from test_scene_node import PrimInputs, ProjectContext, a_scene_node, logged, warned
@@ -252,6 +252,7 @@ def test_every_node_taking_a_graphs_input_is_given_its_value(tmp_path: Path):
     given = members_given(shader, [("pattern:amount", [1.5]), ("surface:metalness", [1.0, 2.0]), ("gone:x", [1.0])])
 
     assert given == {"noise_amplitude": 1.5, "scaled_in2": 1.5}, "and none of another shape or node"
+    assert members_given(shader, [("pattern:amount", [1e39])]) == {}, "nor one 32 bits cannot hold"
 
 
 def test_a_given_value_is_drawn_with_in_the_shader_already_built(
@@ -276,3 +277,20 @@ def test_a_given_value_is_drawn_with_in_the_shader_already_built(
     )
     assert struct.unpack_from("<f", drawn.arguments["bindings"]["pixelCB"], metalness.offset) == (0.875,)
     assert len(gpu.requests) == 1, "another value asks for no other kernel"
+
+
+def test_whole_numbers_and_vectors_an_input_cannot_hold_are_not_drawn_with():
+    octaves = DocumentInput({"label": "Octaves", "kind": "integer", "default": 3}, 1)
+    assert [_numbers_for(octaves, value) for value in (8, 1 << 24, (1 << 24) + 1, 1 << 31)] == [(8.0,), (float(1 << 24),), None, None]
+    assert octaves.shown([float(1 << 31)]) == (1 << 31) - 1, "a file may hold a greater one"
+    coat = DocumentInput({"label": "Coat Color", "kind": "color", "default": [1.0, 0.5, 0.25]}, 3)
+    assert [coat.shown(value) for value in ([0.5], [0.1, 0.2])] == [[0.5] * 3, [1.0, 0.5, 0.25]]
+
+
+def test_an_edit_refused_while_the_inputs_are_read_still_has_them_shown(floor: AFloor):
+    floor.each_frame(floor.ctx)
+
+    with pytest.raises(ValueError, match="send a number"):
+        floor.edit({"surface:metalness": [1, 2, 3]})
+
+    assert "surface:metalness" in floor.look_until_described()["properties"]

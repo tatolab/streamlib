@@ -62,6 +62,10 @@ class FramesArriving:
 
     def __init__(self, *frames: Frame) -> None:
         self.waiting = list(frames)
+        self.links = ["camera.video"]
+
+    def inbound_link_names(self) -> "list[str]":
+        return self.links
 
     def read(self) -> "Frame | None":
         return self.waiting.pop(0) if self.waiting else None
