@@ -208,6 +208,7 @@ fn a_mesh_left_out_once_it_is_read_leaves_nothing_of_its_own_behind() {
         );
 
     let mut bound = BoundGeometry::default();
+    drawn_keeping(&of_glass, 100, &mut bound);
     let drawing = drawn_keeping(&of_glass, 7, &mut bound);
 
     assert_eq!(drawing.left_out_of_instances.meshes, 2);
@@ -218,4 +219,15 @@ fn a_mesh_left_out_once_it_is_read_leaves_nothing_of_its_own_behind() {
     drawn.sort_unstable();
     assert_eq!(kept, drawn);
     assert_eq!(drawn_of(&of_glass, 100).materials.len(), 1);
+}
+
+/// Fail-without-fix: the cups' shapes and skins read while they had room are kept.
+#[test]
+fn a_mesh_drawn_before_and_left_out_unread_is_let_go_of() {
+    let mut bound = BoundGeometry::default();
+    drawn_keeping(TWO_CUPS, 100, &mut bound);
+
+    drawn_keeping(TWO_CUPS, 5, &mut bound);
+
+    assert_eq!(bound.meshes.len(), 3, "{:?}", bound.meshes.keys());
 }

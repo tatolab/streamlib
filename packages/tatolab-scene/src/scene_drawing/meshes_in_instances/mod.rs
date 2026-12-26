@@ -125,14 +125,15 @@ pub(super) fn draw_the_meshes_in_instances(
             drawing.materials.truncate(materials_before);
             drawing.textures.truncate(textures_before);
             materials.forget_those_past(materials_before, textures_before);
-            bound.meshes.remove(&path);
             if parts.is_empty() {
+                bound.meshes.remove(&path);
                 continue;
             }
             bound
                 .deformation_texels_of_each_left_out
-                .insert(path, deformations);
+                .insert(path.clone(), deformations);
         }
+        bound.meshes.remove(&path);
         drawing.left_out_of_instances.meshes += 1;
         drawing.left_out_of_instances.triangles += triangles;
     }
