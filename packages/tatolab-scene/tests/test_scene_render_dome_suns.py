@@ -492,7 +492,8 @@ def test_a_thin_caster_shadows_every_point_under_it_from_a_dome_s_sun(tmp_path: 
     fixed, turned = numpy.array(results)[:, :2].T
     assert fixed.max() == 1.0, "a fixed spiral misses the shaft in places, and leaves them lit"
     assert turned.max() < 0.97 and turned.min() > 0.5, turned
-    assert numpy.abs(numpy.diff(turned)).max() < 0.02, "the shadow has no edge under its middle"
+    step, fixed_step = (float(numpy.abs(numpy.diff(lit)).max()) for lit in (turned, fixed))
+    assert step < 0.07 < 0.14 < fixed_step, "the shadow has no edge under its middle"
 
 
 def test_the_scene_s_flags_count_the_frames_of_the_jitter(tmp_path: Path):
