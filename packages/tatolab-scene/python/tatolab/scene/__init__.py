@@ -43,7 +43,13 @@ from .file_animation import FileAnimation
 from .instances import Instances
 from .light import Light
 from .material import Material
-from .materialx_inputs import DocumentInput, DocumentsInputs, finite_numbers, numbers_for, what_the_input_takes
+from .materialx_inputs import (
+    DocumentInput,
+    DocumentsInputs,
+    finite_numbers,
+    numbers_for,
+    what_the_input_takes,
+)
 from .model import Model
 from .posed_character import BLEND_SHAPE_WEIGHT_NAMESPACE
 from .scene_render import SceneRender
@@ -448,6 +454,7 @@ def Scene(
             # It follows the inputs, so an edit refused below leaves the stage what they say.
             opened, opened_from = editing, wanted
             overrides_on_their_way.clear()
+            edited_since_the_prims_were_handed_on = True
         apply_the_edit(editing.stage, the_edit_of_a_prim(edit, partial(document_inputs_on, editing.stage)))
         overrides_after_the_edit = editing.stage.overrides_usda()
         # The stage already holds the edit, so the value set it comes back as opens nothing

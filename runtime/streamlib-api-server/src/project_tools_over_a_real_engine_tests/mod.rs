@@ -49,6 +49,7 @@ use crate::mcp_stdio_upgrade::tests::rmcp_client_over_the_upgraded_stream;
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
 
 mod a_project_outliving_its_connection_tests;
+mod an_agents_edits_held_as_one_change_tests;
 mod an_edit_a_placement_refuses_tests;
 mod an_edit_applied_or_refused_whole_tests;
 mod an_edit_recorded_before_the_update_tests;
@@ -107,6 +108,7 @@ mod stub_exclusive_device;
 mod tensor_to_texture_input_set_while_playing_tests;
 mod texture_format_convert_inserted_on_a_link_tests;
 mod trigger_fire_tests;
+mod two_open_copies_of_a_project_tests;
 mod typed_pin_link_tests;
 mod value_input_linked_after_a_live_add_tests;
 mod venv_sync_project_action_resource_tests;

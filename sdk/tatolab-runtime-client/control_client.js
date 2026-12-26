@@ -346,6 +346,26 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("redo", params, callOptions);
   }
 
+  list_pending_changes(params, callOptions) {
+    return this.call("list_pending_changes", params, callOptions);
+  }
+
+  accept_change(params, callOptions) {
+    return this.call("accept_change", params, callOptions);
+  }
+
+  undo_change(params, callOptions) {
+    return this.call("undo_change", params, callOptions);
+  }
+
+  put_back_change_values(params, callOptions) {
+    return this.call("put_back_change_values", params, callOptions);
+  }
+
+  duplicate_project_before_change(params, callOptions) {
+    return this.call("duplicate_project_before_change", params, callOptions);
+  }
+
   on_project_changed(listener) {
     return this.onNotification("project_changed", listener);
   }

@@ -76,8 +76,8 @@ def slot_of(surface_id: str) -> str:
 def test_a_python_source_publishes_frames_from_the_slots_its_ring_rotates(
     start_tatolabd_running_project,
 ):
-    """The ring's depth plus what its link's mailbox and borrow quota keep, in
-    distinct slots, and the frame past them reuses the first slot under a new
+    """What its link's mailbox and borrow quota keep and the frame being written, or
+    the ring's depth where that is more, in distinct slots, and the frame past them reuses the first slot under a new
     frame id.
 
     Against a live engine rather than a stand-in, which is what makes the

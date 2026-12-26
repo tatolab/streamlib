@@ -196,6 +196,10 @@
         "prim": "/root",
         "up_axis": "Y",
         "meters_per_unit": 0.01,
+        "hidden": [
+          "camera01",
+          "cameras"
+        ],
         "camera": {
           "focal_length": 15.06,
           "horizontal_aperture": 36.0,

@@ -635,6 +635,24 @@ def test_a_scene_sends_its_stage_at_every_look_with_its_edits(
     assert "(4, 5, 6)" in sent.overrides, "the edit is sent before its value set lands"
 
 
+
+def test_a_refused_edit_still_shows_the_overrides_set_from_elsewhere(tmp_path: Path, logged: "list[str]"):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, _, overrides, prims = a_scene_node(ROOM_ASSET)
+    each_frame(ctx)
+    overrides.value = CHAIR_MOVED_OVERRIDES
+
+    with pytest.raises(ValueError, match="cannot set rotate"):
+        ctx.editor({"path": "/World/Chair", "properties": {"rotate": [0, 90]}})
+    handed_on = len(prims.writes)
+    each_frame(ctx)
+
+    assert len(prims.writes) == handed_on + 1
+    assert prims.writes[-1] != prims.writes[0]
+
+
 def test_a_scene_that_cannot_open_sends_no_stage(logged: "list[str]"):
     stage = RecordingOutputPin()
     each_frame, _, _, _ = a_scene_node(None, stage=stage)
