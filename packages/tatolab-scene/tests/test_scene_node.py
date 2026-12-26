@@ -622,7 +622,6 @@ def test_a_scene_sends_its_stage_at_every_look_with_its_edits(
     assert "(4, 5, 6)" in sent.overrides, "the edit is sent before its value set lands"
 
 
-
 def test_a_refused_edit_still_shows_the_overrides_set_from_elsewhere(tmp_path: Path, logged: "list[str]"):
     room = tmp_path / "room.usda"
     room.write_text(A_ROOM_USDA)
