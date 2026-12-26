@@ -107,9 +107,9 @@ class PreviewSurfaces:
         self._rows: "list[dict[str, Any]]" = []
         self._some_hides_its_depth = False
         # The index buffer every draw reads its corners from, each from where its own start, and
-        # the indices it holds.
+        # the corners it holds, as `_Draw.corners` lists them, `None` where they are not known.
         self._index_buffer: Any = None
-        self._indices = b""
+        self._corners_held: "list[tuple[int, int]] | None" = None
         # This frame's draws, once `take_up` found every surface ready.
         self._draws: "list[_Draw]" = []
         # Each draw's values, by its shader and its surfaces, and the eye they are seen from,
@@ -191,7 +191,7 @@ class PreviewSurfaces:
         them; none where it found the surfaces not all ready."""
         if not self._draws:
             return [], []
-        index_buffer = self._index_buffer_holding(gpu, b"".join(_indices_of(tuple(draw.corners)) for draw in self._draws))
+        index_buffer = self._index_buffer_holding(gpu, [run for draw in self._draws for run in draw.corners])
         first_index = 0
         opaque: "list[FramePass]" = []
         see_through: "list[FramePass]" = []
@@ -246,16 +246,22 @@ class PreviewSurfaces:
             first_index += index_count
         return opaque, see_through
 
-    def _index_buffer_holding(self, gpu: Any, indices: bytes) -> Any:
-        """The index buffer holding `indices` from its start: the one held, written only when it
-        holds others, or, where they do not fit, one twice as large as they need, made once."""
+    def _index_buffer_holding(self, gpu: Any, corners: "list[tuple[int, int]]") -> Any:
+        """The index buffer drawing each `(first corner, corner count)` of `corners` in order from
+        its start: the one held, its indices made and written only when it holds others, since a
+        scene has millions, or, where they do not fit, one twice as large as they need, made once."""
         held = self._index_buffer
+        if held is not None and corners == self._corners_held:
+            return held
+        indices = _indices_of(corners)
+        # Not known until the write lands, so one that fails is written again.
+        self._corners_held = None
         if held is None or held.byte_size < len(indices):
             held = gpu.create_geometry_buffer(indices.ljust(2 * len(indices), b"\0"), ["index"])
-            self._index_buffer, self._indices = held, indices
-        elif indices != self._indices:
+            self._index_buffer = held
+        else:
             held.write(indices)
-            self._indices = indices
+        self._corners_held = corners
         return held
 
     def _planned(self, rows: "list[dict[str, Any]]", view: Any) -> "list[_Draw]":
@@ -453,7 +459,7 @@ def _generate(kind: Any) -> "tuple[GeneratedMaterialShader, float]":
     return shader, (time.perf_counter() - started) * 1000.0
 
 
-def _indices_of(corners: "tuple[tuple[int, int], ...]") -> bytes:
+def _indices_of(corners: "list[tuple[int, int]]") -> bytes:
     """The index buffer drawing each `(first corner, corner count)` of `corners` in order."""
     return numpy.concatenate([numpy.arange(first, first + count, dtype="<u4") for first, count in corners]).tobytes()
 
