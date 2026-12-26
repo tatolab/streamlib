@@ -83,8 +83,7 @@ impl SimpleDecoder {
         parser.sps = Some(sps.clone());
 
         self.cached_sps_nalu = Some(sps_nalu.to_vec());
-        self.adopt_parsed_sps_geometry(width, height, display_window);
-        self.adopt_the_sps_sample_format(sample_format)?;
+        self.adopt_the_parsed_sps((width, height), display_window, sample_format)?;
 
         // Don't configure yet — wait for PPS to also be available.
         // Session will be configured in handle_pps or handle_slice.

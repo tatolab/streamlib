@@ -96,7 +96,7 @@ impl SimpleDecoder {
                 },
             },
         );
-        self.adopt_parsed_sps_geometry(width, height, display_window);
+        self.adopt_the_parsed_sps((width, height), display_window, sample_format)?;
 
         debug!(
             width,
@@ -121,7 +121,6 @@ impl SimpleDecoder {
             parser.spss[sps_id] = Some(boxed);
         }
 
-        self.adopt_the_sps_sample_format(sample_format)?;
         if !self.session_configured {
             self.configure_session()?;
         }

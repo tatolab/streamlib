@@ -9,6 +9,7 @@
 
 use vulkanalia::vk;
 
+use super::decoded_picture_display_window::DecodedPictureDisplayWindow;
 use super::{DecodedPictureDelivery, SimpleDecoder};
 use crate::VideoError;
 use crate::vk_video_decoder::vk_video_decoder::{VkParserDetectedVideoFormat, VkVideoDecoder};
@@ -155,12 +156,14 @@ impl DecodedPictureSampleFormat {
 }
 
 impl SimpleDecoder {
-    /// Take on the sample format the SPS just parsed states, after its
-    /// geometry. A session that cannot decode the SPS's pictures — one
+    /// Take on the geometry and sample format the SPS just parsed states, or
+    /// neither when it is refused. A session that cannot decode the SPS's pictures — one
     /// pre-created at setup before any SPS, or the last stream's — is torn
     /// down, so the session configured next decodes them.
-    pub(super) fn adopt_the_sps_sample_format(
+    pub(super) fn adopt_the_parsed_sps(
         &mut self,
+        (coded_width, coded_height): (u32, u32),
+        display_window: Option<DecodedPictureDisplayWindow>,
         sample_format: DecodedPictureSampleFormat,
     ) -> Result<(), VideoError> {
         if sample_format != DecodedPictureSampleFormat::EightBitNv12
@@ -175,6 +178,7 @@ impl SimpleDecoder {
                                decoded into exported or read-back P010",
             });
         }
+        self.adopt_parsed_sps_geometry(coded_width, coded_height, display_window);
         self.decoded_picture_sample_format = sample_format;
         self.let_go_of_a_session_the_active_sps_does_not_fit();
         Ok(())

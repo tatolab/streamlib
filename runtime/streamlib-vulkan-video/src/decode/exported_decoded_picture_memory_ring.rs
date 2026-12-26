@@ -230,9 +230,9 @@ impl Drop for ExportedDecodedPictureMemoryRing {
     }
 }
 
-/// Allocate one buffer on dedicated, host-visible memory and
-/// export it. Host-visible so an importer whose device cannot copy from it can
-/// still map and read it.
+/// Allocate one buffer on dedicated, host-visible memory and export it.
+/// Host-visible so an importer whose device cannot copy from it can still map
+/// and read it.
 unsafe fn allocate_exported_slot(
     device: &vulkanalia::Device,
     instance: &vulkanalia::Instance,

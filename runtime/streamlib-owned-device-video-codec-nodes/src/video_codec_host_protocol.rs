@@ -298,6 +298,23 @@ pub(crate) struct H273ColorVuiAsItCrosses {
     full_range: Option<bool>,
 }
 
+/// The next message's length prefix, or `None` when the other end closed
+/// between messages.
+pub(crate) fn read_a_length_prefix(socket: &mut impl Read) -> io::Result<Option<[u8; 4]>> {
+    let mut length_prefix = [0u8; 4];
+    let bytes_read = loop {
+        match socket.read(&mut length_prefix) {
+            Err(interrupted) if interrupted.kind() == io::ErrorKind::Interrupted => {}
+            read => break read?,
+        }
+    };
+    if bytes_read == 0 {
+        return Ok(None);
+    }
+    socket.read_exact(&mut length_prefix[bytes_read..])?;
+    Ok(Some(length_prefix))
+}
+
 /// One end of a video codec host connection, framing each message it sends
 /// and receives through one buffer it keeps.
 pub struct VideoCodecHostConnection<Socket> {
@@ -326,13 +343,9 @@ impl<Socket: Read + Write> VideoCodecHostConnection<Socket> {
     /// Read one framed message, or `None` when the other end closed between
     /// messages.
     pub fn receive<Message: DeserializeOwned>(&mut self) -> io::Result<Option<Message>> {
-        let mut length_prefix = [0u8; 4];
-        let bytes_read = self.socket.read(&mut length_prefix)?;
-        if bytes_read == 0 {
-            return Ok(None);
-        }
-        self.socket.read_exact(&mut length_prefix[bytes_read..])?;
-        self.read_the_message_after(length_prefix).map(Some)
+        read_a_length_prefix(&mut self.socket)?
+            .map(|length_prefix| self.read_the_message_after(length_prefix))
+            .transpose()
     }
 
     /// Frame `message` into the connection's buffer.

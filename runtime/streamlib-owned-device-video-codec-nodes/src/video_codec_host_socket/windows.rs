@@ -19,6 +19,8 @@ use streamlib_surface_client::windows_handles_shared_with_a_client_process::{
     ClientProcessHandlesAreSharedWith, HandleValueInTheClient, HandlesNotSharedWithTheClient,
 };
 
+use crate::video_codec_host_protocol::read_a_length_prefix;
+
 /// The bit of a length prefix no message is long enough to set.
 const HANDLES_FOLLOW_THE_LENGTH_PREFIX: u32 = 1 << 31;
 
@@ -124,12 +126,9 @@ pub(crate) fn read_a_length_prefix_and_the_handles_with_it(
     socket: &mut VideoCodecHostSocket,
     most_handles: usize,
 ) -> io::Result<Option<([u8; 4], HandlesOfAMessageBeingRead)>> {
-    let mut length_prefix = [0u8; 4];
-    let bytes_read = socket.read(&mut length_prefix)?;
-    if bytes_read == 0 {
+    let Some(length_prefix) = read_a_length_prefix(socket)? else {
         return Ok(None);
-    }
-    socket.read_exact(&mut length_prefix[bytes_read..])?;
+    };
     let flagged_length = u32::from_le_bytes(length_prefix);
     if flagged_length & HANDLES_FOLLOW_THE_LENGTH_PREFIX == 0 {
         return Ok(Some((

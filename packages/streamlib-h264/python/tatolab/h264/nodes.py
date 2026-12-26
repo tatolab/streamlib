@@ -52,17 +52,17 @@ ENCODED_PICTURE_TEXTURE_FORMATS = (
 
 class DecodedPictureBufferBoundSetAlone(ValueError):
     """`max_width` or `max_height` was set without the other; the decoded picture buffer is
-    bounded by both, or sized from the stream's first SPS."""
+    allocated for both, or for each picture size the stream takes."""
 
 
 def decoded_picture_buffer_bound(
     max_width: "int | None", max_height: "int | None"
 ) -> "tuple[int | None, int | None]":
-    """The bound a decoder session's picture buffer is allocated for: both, or neither."""
+    """The size a decoder session's picture buffer is allocated for up front: both, or neither."""
     if (max_width is None) != (max_height is None):
         raise DecodedPictureBufferBoundSetAlone(
             f"H264Decoder: `max_width` is {max_width!r} and `max_height` is {max_height!r}; set "
-            f"both, or neither to size the picture buffer from the stream's first SPS"
+            f"both, or neither to size the picture buffer from the stream's own pictures"
         )
     return max_width, max_height
 
@@ -207,9 +207,9 @@ def H264Decoder(
             int | None,
             NumberRange(minimum=1),
             Description(
-                "Upper bound on the coded width the decoded picture buffer is allocated for, "
-                "together with `max_height` or not at all. Unset: sized from the stream's first "
-                "SPS."
+                "Coded width the decoded picture buffer is allocated for up front, together with "
+                "`max_height` or not at all; a larger picture allocates it again. Unset: sized "
+                "from the stream's own pictures."
             ),
         ]
     ] = Input(None),
@@ -217,7 +217,7 @@ def H264Decoder(
         Annotated[
             int | None,
             NumberRange(minimum=1),
-            Description("Upper bound on the coded height, paired with `max_width`."),
+            Description("Coded height allocated for up front, paired with `max_width`."),
         ]
     ] = Input(None),
     input_color_space: Input[

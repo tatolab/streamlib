@@ -18,38 +18,6 @@ use streamlib_consumer_rhi::h273_color_vui::H273ColorVui;
 use streamlib_video_bitstream::h265_sequence_parameter_set::H265LevelIdc;
 
 impl SimpleDecoder {
-    /// Eagerly allocate the GPU resources used during decode.
-    ///
-    /// Creates the NV12→RGBA compute converter now (under
-    /// [`DecodedPictureDelivery::ReadBackRgba`]) instead of on the first `feed()` call, for first-frame
-    /// latency; the exportable VMA blocks the converter's DEVICE_LOCAL image
-    /// rides through are pre-warmed at `HostVulkanDevice::new()`.
-    ///
-    /// Requires [`pre_initialize_session`](Self::pre_initialize_session) to
-    /// have been called first (so `max_width`/`max_height` are known).
-    pub fn prepare_gpu_decode_resources(&mut self) -> Result<(), VideoError> {
-        if self.nv12_converter.is_some() {
-            return Ok(());
-        }
-        if self.config.decoded_picture_delivery != DecodedPictureDelivery::ReadBackRgba {
-            return Ok(());
-        }
-        // The extent `pre_initialize_session` hands `start_video_sequence`,
-        // and so the extent its DPB images are created at. The converter
-        // samples that DPB through normalized coordinates, so the two extents
-        // must agree exactly; the macroblock-aligned extent does not.
-        let (dpb_width, dpb_height) = (self.config.max_width, self.config.max_height);
-        if dpb_width == 0 || dpb_height == 0 {
-            return Ok(());
-        }
-        self.nv12_converter = Some(self.create_nv12_converter(
-            dpb_width,
-            dpb_height,
-            unsignaled_picture_ycbcr_model_and_range(dpb_width, dpb_height)?,
-        )?);
-        Ok(())
-    }
-
     /// The converter for a picture in `decoded_picture_color_vui`, rebuilt at
     /// the same extent when the one held samples with another conversion —
     /// the sampler is immutable in the kernel's descriptor-set layout.
@@ -165,10 +133,7 @@ impl SimpleDecoder {
         self.session_configured = true;
 
         // Create NV12→RGBA GPU converter under `DecodedPictureDelivery::ReadBackRgba`.
-        // If prepare_gpu_decode_resources() already created one (eager path),
-        // reuse it rather than reallocating — that path sized it to the same
-        // config caps this one hands start_video_sequence, so the converter
-        // and the DPB already agree.
+        // One held already was made with the session held, at its extent.
         if self.config.decoded_picture_delivery == DecodedPictureDelivery::ReadBackRgba
             && self.nv12_converter.is_none()
         {

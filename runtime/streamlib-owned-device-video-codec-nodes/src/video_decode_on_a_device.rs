@@ -72,7 +72,8 @@ impl VideoDecodeOnADevice {
         device: Arc<OwnedVulkanVideoCodecDevice>,
     ) -> Result<Self, VideoCodecRefusal> {
         let node_type_name = node.node_type_name;
-        let (max_width, max_height) = settings.decoded_picture_buffer_extent_cap(node_type_name);
+        let (max_width, max_height) =
+            settings.decoded_picture_buffer_extent_allocated_up_front(node_type_name);
         let codec_device: Arc<dyn VulkanVideoCodecDevice> = device.clone();
         let decoder = SimpleDecoder::new(
             codec_device,

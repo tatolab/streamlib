@@ -85,7 +85,8 @@ fn assert_the_picture_is_the_flat_one_encoded(
     size: &PicturesOfOneSize,
     which: &str,
 ) {
-    let row_bytes = picture.width as usize * if picture.is_rgba { 4 } else { 1 };
+    let bytes_per_pixel = if picture.is_rgba { 4 } else { 1 };
+    let row_bytes = picture.width as usize * bytes_per_pixel;
     if picture.is_rgba {
         assert_eq!(
             (picture.width, picture.height),
@@ -100,7 +101,7 @@ fn assert_the_picture_is_the_flat_one_encoded(
             picture.height
         );
     }
-    let shown_row_bytes = size.width as usize * if picture.is_rgba { 4 } else { 1 };
+    let shown_row_bytes = size.width as usize * bytes_per_pixel;
     let expected = if picture.is_rgba {
         ((f32::from(size.limited_range_luma) - 16.0) * 255.0 / 219.0).round() as u8
     } else {
@@ -109,7 +110,7 @@ fn assert_the_picture_is_the_flat_one_encoded(
     for row in [0, size.height as usize / 2, size.height as usize - 1] {
         let shown_row = &picture.data[row * row_bytes..row * row_bytes + shown_row_bytes];
         let farthest_off = shown_row
-            .chunks_exact(if picture.is_rgba { 4 } else { 1 })
+            .chunks_exact(bytes_per_pixel)
             .map(|pixel| pixel[0].abs_diff(expected))
             .max();
         assert!(
@@ -162,18 +163,13 @@ const WITHOUT_A_CONFIGURED_EXTENT: (u32, u32) = (0, 0);
 /// Larger than the first size and smaller than the second.
 const AN_EXTENT_THE_STREAM_OUTGROWS: (u32, u32) = (800, 480);
 
-#[cfg_attr(
-    not(feature = "hardware-tests"),
-    ignore = "hardware integration — needs Vulkan Video encode and decode; set --features hardware-tests"
-)]
-#[test]
-fn an_h264_stream_that_changes_size_decodes_at_each() {
+fn a_stream_that_changes_size_decodes_at_each_however_it_is_decoded(codec: Codec) {
     for configured_extent in [WITHOUT_A_CONFIGURED_EXTENT, AN_EXTENT_THE_STREAM_OUTGROWS] {
         for delivery in [
             DecodedPictureDelivery::ReadBackTwoPlane420,
             DecodedPictureDelivery::ReadBackRgba,
         ] {
-            a_stream_that_changes_size_decodes_at_each(Codec::H264, delivery, configured_extent);
+            a_stream_that_changes_size_decodes_at_each(codec, delivery, configured_extent);
         }
     }
 }
@@ -183,13 +179,15 @@ fn an_h264_stream_that_changes_size_decodes_at_each() {
     ignore = "hardware integration — needs Vulkan Video encode and decode; set --features hardware-tests"
 )]
 #[test]
+fn an_h264_stream_that_changes_size_decodes_at_each() {
+    a_stream_that_changes_size_decodes_at_each_however_it_is_decoded(Codec::H264);
+}
+
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — needs Vulkan Video encode and decode; set --features hardware-tests"
+)]
+#[test]
 fn an_h265_stream_that_changes_size_decodes_at_each() {
-    for configured_extent in [WITHOUT_A_CONFIGURED_EXTENT, AN_EXTENT_THE_STREAM_OUTGROWS] {
-        for delivery in [
-            DecodedPictureDelivery::ReadBackTwoPlane420,
-            DecodedPictureDelivery::ReadBackRgba,
-        ] {
-            a_stream_that_changes_size_decodes_at_each(Codec::H265, delivery, configured_extent);
-        }
-    }
+    a_stream_that_changes_size_decodes_at_each_however_it_is_decoded(Codec::H265);
 }
