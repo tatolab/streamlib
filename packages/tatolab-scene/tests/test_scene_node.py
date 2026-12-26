@@ -677,6 +677,22 @@ def test_a_change_of_the_overrides_alone_reads_no_scene_file_again(
     assert prims.writes[-1][-1] == "/World/Lens Sphere", "undone, the prim is where its file puts it"
 
 
+def test_a_scene_file_replaced_at_its_path_is_read_at_the_next_change_of_the_overrides(
+    tmp_path: Path, logged: "list[str]"
+):
+    each_frame, ctx, overrides, prims, _ = a_lens_scene(tmp_path)
+    each_frame(ctx)
+    scene_file = tmp_path / "lens.usda"
+    replacing = tmp_path / "replacing.usda"
+    replacing.write_text(scene_file.read_text().replace("Lens", "Glass"))
+    replacing.replace(scene_file)
+
+    overrides.value = '#usda 1.0\nover "World"\n{\n}\n'
+    each_frame(ctx)
+
+    assert prims.writes[-1][-1] == "/World/Glass Sphere"
+
+
 def test_an_edit_while_a_wire_drives_the_prim_answers_overrides_without_the_wired_number(
     tmp_path: Path, logged: "list[str]"
 ):
