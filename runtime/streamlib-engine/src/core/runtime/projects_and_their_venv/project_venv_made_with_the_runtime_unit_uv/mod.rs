@@ -25,6 +25,7 @@ pub(crate) use project_venv_sync_stamp::record_the_venv_synced_with_what_the_pro
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
+use streamlib_project_repository::{remove_a_directory_link, stands_for_a_directory};
 use streamlib_runtime_client_contract::once_no_program_holds_it::{
     remove_a_file_once_no_program_holds_it, remove_a_folder_once_no_program_holds_it,
 };
@@ -516,6 +517,7 @@ fn remove_what_stands_at(path: &Path) -> Result<(), ProjectVenvNotMade> {
     let removed = match path.symlink_metadata() {
         Err(not_there) if not_there.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(unreadable) => Err(unreadable),
+        Ok(metadata) if stands_for_a_directory(&metadata) => remove_a_directory_link(path),
         Ok(metadata) if metadata.is_dir() => remove_a_folder_once_no_program_holds_it(path),
         Ok(_) => remove_a_file_once_no_program_holds_it(path),
     };

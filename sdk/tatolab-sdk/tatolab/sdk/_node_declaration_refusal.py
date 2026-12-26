@@ -54,6 +54,8 @@ type NodeDeclarationFindingCode = Literal[
     "pin_type_choice_on_a_node_function",
     "node_function_not_a_plain_def",
     "node_function_takes_the_context_twice",
+    "removed_input_still_an_input",
+    "removed_inputs_on_no_node_function",
 ]
 """What a refused declaration got wrong, as the declaration check's finding names it."""
 

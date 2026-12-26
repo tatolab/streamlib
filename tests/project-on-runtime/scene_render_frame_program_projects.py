@@ -91,9 +91,7 @@ def the_stand_in_scene_with_a_video_playing_into_its_camera_card(comp_builder: C
 def the_stand_in_scene_with_a_held_back_frame_in_its_camera_card(comp_builder: CompBuilder) -> None:
     """The stand-in scene drawn with a video, one frame of which the GPU holds back, and its mask
     in its camera card, into the node that reports each color the card turns to."""
-    scene_render = the_stand_in_scene_drawn(
-        comp_builder, FIRST_WIDTH, **{"cards.0.prim": CAMERA_CARD_PATH, "bloom": False}
-    )
+    scene_render = the_stand_in_scene_drawn(comp_builder, FIRST_WIDTH, **{"cards.0.prim": CAMERA_CARD_PATH})
     video = comp_builder.add(PlaysAVideoWithOneFrameHeldBack, name="video")
     colors = comp_builder.add(ReportsEachColorTheCardTurnsTo, name="colors")
     comp_builder.connect(video.output("video"), scene_render.input("cards.0.video"))

@@ -19,8 +19,8 @@ use crate::core::runtime::projects_loaded_in_this_runtime::project_actions_of_th
 use crate::core::{Error, Result};
 use crate::iceoryx2::Iceoryx2Node;
 
-#[cfg(target_os = "linux")]
-use super::runner_linux_surface_share::bring_up_surface_service;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use super::runner_linux_and_windows_surface_share::bring_up_surface_service;
 #[cfg(target_os = "macos")]
 use super::runner_macos_surface_share::bring_up_mach_surface_share_service;
 use super::{
@@ -108,11 +108,12 @@ impl Runner {
         crate::core::logging::install_iceoryx2_log_bridge_at_the_engines_configured_level();
 
         // Binding the surface-sharing service is also the refusal of a second
-        // live runtime with this id, so it runs before the iceoryx2 node.
-        #[cfg(target_os = "linux")]
+        // live runtime with this id, except on Windows, so it runs before the
+        // iceoryx2 node.
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         let (
             surface_service,
-            surface_socket_path,
+            surface_share_service_path,
             surface_check_out_leases,
             surface_share_registrations_by_owner,
         ) = bring_up_surface_service(&runtime_directory, &runtime_id)?;
@@ -124,10 +125,6 @@ impl Runner {
             surface_share_cross_process_timeline_pairs,
             surface_share_registrations_by_owner,
         ) = bring_up_mach_surface_share_service(&runtime_id)?;
-
-        #[cfg(target_os = "windows")]
-        let surface_check_out_leases =
-            Arc::new(crate::core::context::SurfaceCheckOutLeaseRegistry::new());
 
         crate::iceoryx2::warn_when_posix_shared_memory_is_short_for_a_runtime();
 
@@ -168,16 +165,15 @@ impl Runner {
                 project_stores_open_in_this_runtime: Default::default(),
                 shut_down: AtomicBool::new(false),
                 owns_the_machine_shutdown_signals: AtomicBool::new(false),
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
                 surface_service: Mutex::new(Some(surface_service)),
-                #[cfg(target_os = "linux")]
-                surface_socket_path,
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                surface_share_service_path,
                 #[cfg(target_os = "macos")]
                 mach_surface_share_service: Mutex::new(Some(mach_surface_share_service)),
                 #[cfg(target_os = "macos")]
                 surface_share_mach_service_rendezvous,
                 surface_check_out_leases,
-                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 surface_share_registrations_by_owner,
                 #[cfg(target_os = "macos")]
                 surface_share_cross_process_timeline_pairs,

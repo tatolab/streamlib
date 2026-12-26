@@ -108,6 +108,16 @@ impl TextureFormat {
         matches!(self, Self::Rgba8UnormSrgb | Self::Bgra8UnormSrgb)
     }
 
+    /// The format of the same texels read with no sRGB transfer function: this
+    /// one where it has none.
+    pub fn without_its_srgb_encoding(self) -> Self {
+        match self {
+            Self::Rgba8UnormSrgb => Self::Rgba8Unorm,
+            Self::Bgra8UnormSrgb => Self::Bgra8Unorm,
+            other => other,
+        }
+    }
+
     /// Memory planes this format occupies — what a DMA-BUF crossing must
     /// carry one fd (or one offset/stride entry) per.
     pub fn plane_count(&self) -> u32 {
@@ -426,6 +436,20 @@ mod texture_format_wire_name_tests {
         ] {
             let host_view = format.host_view_pixel_format().expect("a host view");
             assert_eq!(host_view.bits_per_pixel(), format.bytes_per_pixel() * 8);
+        }
+    }
+
+    /// Only the transfer function goes: the same channels in the same order,
+    /// and a format without one stays itself.
+    #[test]
+    fn a_format_without_its_srgb_encoding_keeps_its_channels_and_their_order() {
+        for (format, expected) in [
+            (TextureFormat::Rgba8UnormSrgb, TextureFormat::Rgba8Unorm),
+            (TextureFormat::Bgra8UnormSrgb, TextureFormat::Bgra8Unorm),
+            (TextureFormat::Rgba8Unorm, TextureFormat::Rgba8Unorm),
+            (TextureFormat::Rgba16Float, TextureFormat::Rgba16Float),
+        ] {
+            assert_eq!(format.without_its_srgb_encoding(), expected);
         }
     }
 }

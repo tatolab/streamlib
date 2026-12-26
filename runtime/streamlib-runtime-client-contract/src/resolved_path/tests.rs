@@ -35,3 +35,25 @@ fn a_path_nothing_is_at_does_not_resolve() {
         std::io::ErrorKind::NotFound
     );
 }
+
+#[test]
+fn a_path_on_a_share_is_spelled_as_a_person_types_it() {
+    assert_eq!(
+        the_ordinary_spelling_on_a_share(r"\\?\UNC\nas\shows\lens").as_deref(),
+        Some(r"\\nas\shows\lens")
+    );
+}
+
+#[test]
+fn a_path_the_ordinary_spelling_cannot_name_keeps_its_own() {
+    let too_long = format!(r"\\?\UNC\nas\shows\{}", "a".repeat(250));
+    for path in [
+        r"\\?\UNC\nas\shows\ends with a dot.",
+        r"\\?\C:\lens",
+        r"C:\lens",
+        "/home/ada/lens",
+        too_long.as_str(),
+    ] {
+        assert_eq!(the_ordinary_spelling_on_a_share(path), None, "{path}");
+    }
+}

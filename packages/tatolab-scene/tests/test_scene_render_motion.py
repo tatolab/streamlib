@@ -18,12 +18,14 @@ import numpy
 import pytest
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled, the_room
-from tatolab.scene import SceneState
+from tatolab.scene import SceneState, scene_render_uploaded_drawing
+from tatolab.scene.scene_render_finish import ANTI_ALIASING_FRAGMENT_SLANG
 from tatolab.scene.scene_render_instances import FLOATS_PER_ROW, instance_rows
 from tatolab.scene.scene_render_motion import (
     CAMERA_MOTION_PUSH_CONSTANT_FORMAT,
     FRAME_BEFORE_BINDING,
     FRAME_BEFORE_FORMAT,
+    NOWHERE_IN_THE_FRAME_BEFORE,
     RECORDS_BEFORE_BINDING,
     SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG,
     SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG,
@@ -36,7 +38,7 @@ from tatolab.scene.scene_render_occlusion import rays_of
 from tatolab.scene.scene_render_shadows import MOST_SHADOW_TILES
 from test_scene_render_instances import copies_of, rows_read_by, with_dots
 from test_scene_render_moved_prims import declarations, the_floor_at
-from test_scene_render_occlusion import a_perspective_view
+from test_scene_render_occlusion import a_perspective_view, an_orthographic_view
 from test_scene_render_shadows import the_lit_room
 
 
@@ -146,10 +148,16 @@ def test_only_the_rows_the_depth_pass_reads_say_where_a_copy_was():
     assert rows[:MOST_SHADOW_TILES, 16:19].tolist() == [[1, 1, 1]] * MOST_SHADOW_TILES
 
 
-def turned(degrees: float) -> tuple:
-    clip, eye, _, *rest = a_perspective_view(numpy.zeros(3))
-    radians = math.radians(degrees)
-    return (clip, eye, (math.sin(radians), 0.0, -math.cos(radians)), *rest)
+def turned(degrees: float, about: int = 1, across: "Any" = a_perspective_view) -> tuple:
+    """The view `across` gives from the origin, its camera turned `degrees` about its axis `about`."""
+    clip, eye, forward, *rest = across(numpy.zeros(3))
+    cosine, sine = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    turn = numpy.eye(4)
+    one, other = (about + 1) % 3, (about + 2) % 3
+    turn[one, one] = turn[other, other] = cosine
+    turn[one, other], turn[other, one] = -sine, sine
+    columns = numpy.array(clip).reshape(4, 4) @ turn.T
+    return (list(columns.reshape(-1)), eye, tuple(turn[:3, :3] @ numpy.array(forward)), *rest)
 
 
 @pytest.mark.parametrize(
@@ -161,10 +169,63 @@ def turned(degrees: float) -> tuple:
         (FrameMeasured(turned(0), (64, 32), "a"), FrameMeasured(turned(0), (32, 32), "a"), True),
         (FrameMeasured(turned(0), (64, 32), "a", 5.0), FrameMeasured(turned(0), (64, 32), "a", 6.0), False),
         (FrameMeasured(turned(0), (64, 32), "a", 6.0), FrameMeasured(turned(0), (64, 32), "a", 1.0), True),
+        (FrameMeasured(turned(0), (64, 32), "a", 6.0), FrameMeasured(turned(0), (64, 32), "a"), True),
+        (FrameMeasured(turned(0), (64, 32), "a"), FrameMeasured(turned(0), (64, 32), "a", 1.0), True),
     ],
 )
 def test_a_picture_that_does_not_go_on_from_the_last_is_a_cut(before: FrameMeasured, now: FrameMeasured, cut: bool):
     assert is_a_cut(before, now, 10.0) is cut
+
+
+@pytest.mark.parametrize("across", [a_perspective_view, an_orthographic_view])
+@pytest.mark.parametrize("about", [0, 1, 2])
+def test_a_camera_turned_far_in_any_direction_was_cut_to(about: int, across: Any):
+    still, near, far = (FrameMeasured(turned(degrees, about, across), (64, 32), "a") for degrees in (0, 29, 31))
+    assert not is_a_cut(still, near, 10.0) and is_a_cut(still, far, 10.0)
+
+
+def test_a_sheared_camera_whose_way_ahead_alone_turned_far_was_cut_to():
+    view = a_perspective_view(numpy.zeros(3))
+    near, far = ((0.0, -math.sin(math.radians(turn)), -math.cos(math.radians(turn))) for turn in (29, 40))
+    still, near, far = (FrameMeasured((*view[:2], ahead, *view[3:]), (64, 32), "a") for ahead in (view[2], near, far))
+    assert not is_a_cut(still, near, 10.0) and is_a_cut(still, far, 10.0)
+
+
+def test_a_gpu_refusing_the_records_of_the_frame_before_draws_what_moves_as_still_until_it_has_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    warned: "list[str]" = []
+    monkeypatch.setattr(scene_render_uploaded_drawing.log, "warning", lambda message, **attrs: warned.append(message))
+    each_frame, ctx, states, render, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    filled = scene_render_uploaded_drawing.UploadedDrawing._float_texture
+    refusing = True
+
+    def refused(self: Any, gpu: Any, name: str, *rest: Any) -> Any:
+        if refusing and name == scene_render_uploaded_drawing.RECORDS_BEFORE:
+            raise RuntimeError("no memory is left")
+        return filled(self, gpu, name, *rest)
+
+    monkeypatch.setattr(scene_render_uploaded_drawing.UploadedDrawing, "_float_texture", refused)
+    for height in (0.5, 1.0, 1.5):
+        states.waiting.append(the_floor_at(room, height))
+        each_frame(ctx)
+    refusing = False
+    states.waiting.append(the_floor_at(room, 2.0))
+    each_frame(ctx)
+
+    assert [measured_by(draw)[1] for draw in depth_draws(ctx)] == [False, False, False, True]
+    assert len(render.writes) == 4, "every frame is drawn"
+    assert warned == ["Scene Render cannot measure how what it draws moves: no memory is left"]
+
+
+def test_what_the_frame_before_had_behind_the_camera_is_told_apart_from_what_did_not_move():
+    nowhere = numpy.float16(NOWHERE_IN_THE_FRAME_BEFORE)
+    assert float(nowhere) == float(NOWHERE_IN_THE_FRAME_BEFORE), "a half float holds it in full"
+    assert 0.0 < nowhere < 1e-3, "too small a part of a pixel to move anything by"
+    assert f"motion == {NOWHERE_IN_THE_FRAME_BEFORE}" in ANTI_ALIASING_FRAGMENT_SLANG
+    assert NOWHERE_IN_THE_FRAME_BEFORE in SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG
+    assert NOWHERE_IN_THE_FRAME_BEFORE in WHOLE_MOTION_FRAGMENT_SLANG
 
 
 def test_a_camera_farther_than_it_moves_in_a_frame_was_cut_to():

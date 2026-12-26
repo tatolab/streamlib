@@ -352,15 +352,19 @@ AMBIENT_OCCLUSION_READ_SLANG = f"""
 [[vk::binding(THE_AMBIENT_OCCLUSION_BINDING_NUMBER, 0)]] Sampler2D {AMBIENT_OCCLUSION_BINDING};
 
 // How much of the dome's light reaches a surface at `position` of the picture, `depth` ahead
-// along the view, of `albedo`: 1 where the occlusion was not found for the picture or for this
-// surface, as one seen through a see-through surface in front of it.
+// along the view, of `albedo`: all of it where the occlusion was not found for the picture or for
+// this surface, as one seen through a see-through surface in front of it. Where the light the
+// surfaces around it send was found, it stands for them, and what they fill of the hemisphere is
+// hidden, with the occlusion or without.
 float ambient_occlusion_reaching(float4 position, float depth, float albedo) {{
+    float left_by_the_bounce = bounced_light_reaching(position, depth).a;
     uint width, height;
     {AMBIENT_OCCLUSION_BINDING}.GetDimensions(width, height);
-    if (width <= 1u) return 1.0;
+    if (width <= 1u) return left_by_the_bounce;
     float2 found = {AMBIENT_OCCLUSION_BINDING}.Load(int3(int2(position.xy), 0)).xy;
-    if (abs(found.y - depth) > 0.02 * depth + 1e-3) return 1.0;
+    if (abs(found.y - depth) > 0.02 * depth + 1e-3) return left_by_the_bounce;
     float visible = found.x;
+    if (left_by_the_bounce < 1.0) return min(visible, left_by_the_bounce);
     // The light the occluded surfaces around it scatter back, by Jimenez's fit to its color.
     float a = 2.0404 * albedo - 0.3324;
     float b = -4.7951 * albedo + 0.6417;

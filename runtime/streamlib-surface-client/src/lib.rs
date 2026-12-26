@@ -1,40 +1,11 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Wire helpers for the per-runtime surface-sharing service: a Unix socket
-//! with SCM_RIGHTS fd passing on Linux, a raw Mach channel carrying port
-//! rights on macOS.
+//! Both ends of the wire the per-runtime surface-sharing service answers: a Unix socket on Linux, a
+//! named pipe on Windows and a raw Mach channel on macOS, all carrying the same JSON verbs and
+//! fields beside the handles that name GPU memory.
 //!
-//! This crate is the single shared home for both wires. It is deliberately
-//! tiny — `libc` + `serde_json`, plus `mach2` and the objc2 Foundation and Metal
-//! bindings on macOS — so the polyglot
-//! cdylibs (the wheel's helper-process surface client) can depend on it
-//! without dragging the runtime's transitive closure (vulkanalia, tokio, …)
-//! into their dep graphs. The runtime-internal service consumes
-//! the same helpers on both sides of each wire, so each format has exactly
-//! one source.
-//!
-//! The Linux wire is: a 4-byte big-endian `u32` length prefix followed by a
-//! JSON payload, with zero or more `SCM_RIGHTS` ancillary fds attached to the
-//! payload `sendmsg`. Multi-FD capacity covers DMA-BUFs with disjoint planes
-//! (e.g. NV12 under DRM format modifiers with separate Y and UV allocations);
-//! the ceiling is `MAX_DMA_BUF_PLANES`. Fd ownership is unchanged by these
-//! helpers — callers that `close` their fds after send still do so.
-//!
-//! The macOS wire is one complex Mach message per request or reply: port
-//! descriptors, then a length-prefixed JSON payload carrying the same verbs
-//! and fields. No launchd plist or bundle: the service registers a dynamic
-//! bootstrap name, and validates each sender by the audit token the kernel
-//! appends.
-
-#![cfg_attr(
-    windows,
-    allow(
-        dead_code,
-        unused_imports,
-        reason = "what importing a frame from another process uses, which has no Windows arm yet"
-    )
-)]
+//! It depends on neither the runtime nor Vulkan, so a helper process links it alone.
 
 mod check_out_answer;
 mod gpu_pool_claim_table_hand_over;
@@ -81,18 +52,28 @@ mod linux;
 
 #[cfg(target_os = "linux")]
 pub use linux::{
-    MAX_DMA_BUF_PLANES, MAX_SCM_RIGHTS_FDS, connect_to_surface_share_socket,
     read_with_fds_attached, recv_message_with_fds, send_message_with_fds, send_request_with_fds,
     write_all_with_fds_attached,
 };
 
-#[cfg(target_os = "linux")]
-mod linux_surface_check_out;
+#[cfg(any(target_os = "linux", windows))]
+mod surface_share_connection;
 
-#[cfg(target_os = "linux")]
-pub use linux_surface_check_out::{
+#[cfg(any(target_os = "linux", windows))]
+pub use surface_share_connection::{
+    AcceptedSurfaceShareConnection, BorrowedSurfaceShareHandle, MAX_DMA_BUF_PLANES,
+    MAX_SURFACE_SHARE_HANDLES, OwnedSurfaceShareHandle, ReceivedSurfaceShareRequest,
+    SurfaceShareConnection, SurfaceShareListener, connect_to_surface_share,
+    lend_a_surface_share_handle, send_request_with_handles,
+};
+
+#[cfg(any(target_os = "linux", windows))]
+mod surface_check_out;
+
+#[cfg(any(target_os = "linux", windows))]
+pub use surface_check_out::{
     CheckedOutPixelBuffer, CheckedOutPixelBufferMemory, CheckedOutSurface, CheckedOutTexture,
-    CheckedOutTextureMemory, SURFACE_SHARE_PIXEL_PLANE_STRIDES_FIELD, SurfaceShareCheckOutFds,
+    CheckedOutTextureMemory, SURFACE_SHARE_PIXEL_PLANE_STRIDES_FIELD, SurfaceShareCheckOutHandles,
     check_out_surface_on_surface_share, check_out_texture_on_surface_share,
     device_uuid_of_its_hex_spelling, publish_image_layout_on_surface_share,
     release_check_out_on_surface_share,

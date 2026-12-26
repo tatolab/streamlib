@@ -3,6 +3,18 @@
 
 """What Scene Render says of itself wherever its node type is listed."""
 
+_A_BLOOM_NODE_GLOWS_INSTEAD = (
+    "For a glow, add core-nodes' Bloom node between this node's `scene_linear` and the Output "
+    "Transform, and set the glow there."
+)
+
+#: What to do instead of each input Scene Render had in an earlier version.
+SCENE_RENDER_REMOVED_INPUTS = {
+    "bloom": _A_BLOOM_NODE_GLOWS_INSTEAD,
+    "bloom_strength": _A_BLOOM_NODE_GLOWS_INSTEAD,
+    "bloom_threshold": _A_BLOOM_NODE_GLOWS_INSTEAD,
+}
+
 SCENE_RENDER_DESCRIPTION = (
     "Draw a Scene node's stage into a picture, from the stage's camera, with its lights and "
     "its USD Preview Surface or glTF materials and their textures. Link a Scene node's "
@@ -32,7 +44,8 @@ SCENE_RENDER_DESCRIPTION = (
     "`shadow_shader` names a Slang file of the project that holds "
     "`float shadow(ShadowedPoint point)`: how much of a light reaches `point`, 0 in full shadow to 1 "
     "in full light, read for each light that casts a shadow at each pixel, on every surface, a "
-    "MaterialX one too. `point` holds `light`, the light's place among the scene's, `position`, "
+    "MaterialX one too. `point` holds `light`, the light's place among the scene's, or past the "
+    "last of them for a bright patch of the dome light's image, which casts a shadow too, `position`, "
     "`normal` and `towards_the_light` in the stage, `depth`, how far it lies from the light, and "
     "`softness`. The function may call `lit_at_offset(point, offset)`, how lit the point is by the "
     "shadow map `offset` texels away, 1 or 0 but over the texel at an edge, "

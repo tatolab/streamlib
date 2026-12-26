@@ -77,6 +77,7 @@ from tatolab.runtime._hosted_node import (
     construct_hosted_node,
     the_inputs_their_sources_write_as_they_set_up,
     unwire_link_data_access,
+    warn_of_each_value_stored_on_a_removed_input,
     wire_link_data_access,
 )
 
@@ -345,6 +346,9 @@ class HelperProcessLifecycle:
     def _setup(self, command: "dict[str, Any]") -> None:
         try:
             input_values = command.get("input_values") or {}
+            warn_of_each_value_stored_on_a_removed_input(
+                self._node_class, input_values, node_run_id=self._node_run_id
+            )
             configuration = the_settings_a_node_the_wheel_builds_takes(self._node_class, input_values)
             if self._node_class is FunctionNodePool:
                 self._runs_the_function_node_pool = True

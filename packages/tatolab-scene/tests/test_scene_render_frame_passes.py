@@ -27,7 +27,6 @@ from scene_render_stand_ins import (
 from tatolab.scene import SceneState
 from tatolab.scene.scene_render_frame_passes import (
     BACKDROP_BINDING,
-    BLOOM_BINDING,
     FLOAT32_LARGEST,
     GPU_WAIT_TIMING,
     HDR_COLOR_BINDING,
@@ -73,9 +72,8 @@ def test_the_color_pass_draws_light_the_tone_map_turns_into_the_picture(tmp_path
         HDR_COLOR_BINDING: light,
         SHOWN_AS_IT_ARRIVES_BINDING: shown_as_it_arrives,
         VIDEO_LIGHT_BINDING: video,
-        BLOOM_BINDING: light,
         LIGHT_WRAP_BINDING: light,
-    }, "without bloom or light wrap the tone map binds a texture it holds and adds nothing, at a strength of 0"
+    }, "without light wrap the tone map binds a texture it holds and adds nothing, at a strength of 0"
     assert backdrop.cube, "a room without a dome's image binds the placeholder cube"
     (picture,) = tone_map["color_targets"]
     assert picture.format == "rgba8_unorm" and handed_on(ctx, picture)
@@ -84,7 +82,7 @@ def test_the_color_pass_draws_light_the_tone_map_turns_into_the_picture(tmp_path
     numbers = struct.unpack(TONE_MAP_PUSH_CONSTANT_FORMAT, tone_map["push_constants"])
     assert numbers[:3] == (2.0, 0.0, 0.0)
     assert numbers[4:7] == (0.0, 0.0, 0.0), "no dome's image, so nothing is laid behind the room"
-    assert numbers[20] == 0.0, "unfinished, the video's share is the red of the share shown as it arrives"
+    assert numbers[1] == 0.0, "unfinished, the video's share is the red of the share shown as it arrives"
     assert ctx.gpu_limited_access.copies[-1][0] == nearness.surface_id, "depth is the prepass's"
     assert len(depth.writes) == 1
 
@@ -318,7 +316,7 @@ def test_each_frame_also_hands_on_its_picture_scene_linear_named_as_linear_rec_7
     (linear_draw,) = scene_linear.draws
     (mapped_draw,) = tone_map.draws
     card_light = linear_draw["bindings"].pop("card_light")
-    assert linear_draw["bindings"] == mapped_draw["bindings"], "the same light, glow, backdrop and light wrap"
+    assert linear_draw["bindings"] == mapped_draw["bindings"], "the same light, backdrop and light wrap"
     assert card_light is mapped_draw["bindings"]["hdr_color"], "bound, and unread, while no card light is drawn"
     assert linear_draw["push_constants"] == mapped_draw["push_constants"], "at the same exposure"
     (written,) = ctx.scene_linear.writes

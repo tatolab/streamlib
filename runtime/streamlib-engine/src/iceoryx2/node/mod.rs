@@ -12,7 +12,7 @@ use iceoryx2::node::{Node, NodeCleanupFailure, NodeView};
 use iceoryx2::port::listener::Listener;
 use iceoryx2::port::notifier::Notifier;
 use iceoryx2::prelude::*;
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 
 use iceoryx2::service::builder::publish_subscribe::{
     Builder as PublishSubscribeServiceBuilder, PublishSubscribeOpenError,
@@ -47,7 +47,8 @@ pub use streamlib_ipc_types::{
     ICEORYX2_DOMAIN_ROOT_AND_PREFIX_BUDGET_BYTES, engine_owned_iceoryx2_prefix_for_this_user,
 };
 use streamlib_ipc_types::{
-    ChannelDataServicePortFactory, Iceoryx2DomainRefusal, channel_data_service_builder,
+    ChannelDataServicePortFactory, DeadNodeCleanupLockOfAnIceoryx2Domain, Iceoryx2DomainRefusal,
+    Iceoryx2NodeOpeningServices, channel_data_service_builder,
     create_the_reserved_slot_subscriber_of,
 };
 use streamlib_ipc_types::{
@@ -130,7 +131,8 @@ pub(crate) fn iceoryx2_config_for_domain(
 fn engine_error_of_an_iceoryx2_domain_refusal(refusal: Iceoryx2DomainRefusal) -> Error {
     match refusal {
         Iceoryx2DomainRefusal::Configuration(reason) => Error::Configuration(reason),
-        Iceoryx2DomainRefusal::NodeCreation(reason) => Error::Runtime(reason),
+        Iceoryx2DomainRefusal::NodeCreation(reason)
+        | Iceoryx2DomainRefusal::DeadNodeCleanupLock(reason) => Error::Runtime(reason),
     }
 }
 
@@ -149,6 +151,8 @@ pub fn reclaim_dead_iceoryx2_nodes_in_engine_owned_domain(
     domain_root: &std::path::Path,
 ) -> Result<u64> {
     let config = engine_owned_iceoryx2_config(domain_root)?;
+    let _dead_node_cleanup_lock = DeadNodeCleanupLockOfAnIceoryx2Domain::wait_for(&config)
+        .map_err(engine_error_of_an_iceoryx2_domain_refusal)?;
     let mut reclaimed_dead_nodes = 0u64;
     let mut dead_nodes_another_cleaner_is_reclaiming = 0u64;
     let listing = Node::<ipc_threadsafe::Service>::list(&config, |node_state| {
@@ -245,6 +249,15 @@ impl Iceoryx2Node {
         }
     }
 
+    /// This node, to create or open services on while no other process cleans up
+    /// after a dead node in its domain.
+    fn opening_services(
+        &self,
+    ) -> Result<Iceoryx2NodeOpeningServices<MutexGuard<'_, Node<ipc_threadsafe::Service>>>> {
+        Iceoryx2NodeOpeningServices::on(self.inner.lock())
+            .map_err(engine_error_of_an_iceoryx2_domain_refusal)
+    }
+
     /// The iceoryx2 configuration this node was created with.
     #[cfg(test)]
     pub(crate) fn config(&self) -> Config {
@@ -264,7 +277,7 @@ impl Iceoryx2Node {
         service_name: &str,
         max_notifiers: usize,
     ) -> Result<Iceoryx2NotifyService> {
-        let node = self.inner.lock();
+        let node = self.opening_services()?;
         let service_name = iceoryx2_service_name_of(service_name)?;
 
         let service = node
@@ -290,22 +303,22 @@ impl Iceoryx2Node {
         let service_name = iceoryx2_service_name_of(service_name)?;
         // Locked per attempt rather than across the whole recovery, so the
         // budget below never holds this node's other openers behind it.
-        let open_or_create_once = || {
-            let node = self.inner.lock();
-            channel_data_service_builder_under_the_channel_policy(
+        let open_or_create_once = || -> Result<_> {
+            let node = self.opening_services()?;
+            Ok(channel_data_service_builder_under_the_channel_policy(
                 &node,
                 &service_name,
                 max_subscribers,
                 channel_service_creation_depth,
             )
-            .open_or_create()
+            .open_or_create())
         };
 
         let started_opening = std::time::Instant::now();
         let mut reopens = 0;
         let mut retry_interval = DEAD_HOLDER_RECLAIM_FIRST_RETRY_INTERVAL;
         loop {
-            let failure = match open_or_create_once() {
+            let failure = match open_or_create_once()? {
                 Ok(service) => {
                     if reopens > 0 {
                         tracing::info!(
@@ -360,7 +373,7 @@ impl Iceoryx2Node {
         &self,
         service_name: &str,
     ) -> Result<Option<Iceoryx2Service>> {
-        let node = self.inner.lock();
+        let node = self.opening_services()?;
         let service_name = iceoryx2_service_name_of(service_name)?;
 
         match channel_data_service_builder(&node, &service_name).open() {
@@ -396,7 +409,7 @@ impl Iceoryx2Node {
         stateful_function_node_breadcrumb_numbers: Vec<u32>,
     ) -> Result<HelperProcessLossCountBoard> {
         let service = {
-            let node = self.inner.lock();
+            let node = self.opening_services()?;
             let iceoryx2_service_name = iceoryx2_service_name_of(service_name)?;
             let mut creator = node
                 .service_builder(&iceoryx2_service_name)
@@ -450,7 +463,7 @@ impl Iceoryx2Node {
         stateful_function_node_breadcrumb_numbers: &[u32],
     ) -> Result<HelperProcessLossCountBoardWriter> {
         let service = {
-            let node = self.inner.lock();
+            let node = self.opening_services()?;
             let iceoryx2_service_name = iceoryx2_service_name_of(service_name)?;
             node.service_builder(&iceoryx2_service_name)
                 .blackboard_opener::<HelperProcessLossCountBoardKey>()
@@ -478,7 +491,7 @@ impl Iceoryx2Node {
         initial: ProjectClockBoardEntry,
     ) -> Result<ProjectClockBoard> {
         let service = {
-            let node = self.inner.lock();
+            let node = self.opening_services()?;
             let iceoryx2_service_name = iceoryx2_service_name_of(service_name)?;
             node.service_builder(&iceoryx2_service_name)
                 .blackboard_creator::<ProjectClockBoardKey>()
@@ -582,7 +595,7 @@ impl Iceoryx2Node {
             iceoryx2::service::builder::event::Builder<ipc_threadsafe::Service>,
         ) -> Result<ProjectStepProgressEventService>,
     ) -> Result<ProjectStepProgressEventService> {
-        let node = self.inner.lock();
+        let node = self.opening_services()?;
         create_or_open(event_service_builder(
             &node,
             &format!("{board_service_name}/step-progress"),
@@ -638,7 +651,7 @@ impl Iceoryx2Node {
             iceoryx2::service::builder::event::Builder<ipc_threadsafe::Service>,
         ) -> T,
     ) -> Result<T> {
-        let node = self.inner.lock();
+        let node = self.opening_services()?;
         Ok(create_or_open(each_publish_event_service_builder(
             &node,
             board_service_name,
@@ -656,7 +669,7 @@ impl Iceoryx2Node {
         service_name: &str,
     ) -> Result<ProjectClockBoardReader> {
         let service = {
-            let node = self.inner.lock();
+            let node = self.opening_services()?;
             let iceoryx2_service_name = iceoryx2_service_name_of(service_name)?;
             node.service_builder(&iceoryx2_service_name)
                 .blackboard_opener::<ProjectClockBoardKey>()

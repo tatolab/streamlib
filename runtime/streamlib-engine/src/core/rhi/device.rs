@@ -89,7 +89,7 @@ impl GpuDevice {
     /// Create an OPAQUE_FD-exportable texture a foreign process can import
     /// whole — see [`crate::vulkan::rhi::HostVulkanTexture::new_exported_as_an_opaque_handle`]
     /// for the usage it carries and the formats it takes.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn create_texture_exported_as_an_opaque_handle(
         &self,
         desc: &TextureDescriptor,
@@ -110,6 +110,18 @@ impl GpuDevice {
     ) -> Result<Texture> {
         let vulkan_texture = self.inner.create_texture_render_target_dma_buf(desc)?;
         Ok(Texture::from_vulkan(vulkan_texture))
+    }
+
+    /// Create a texture over a new Direct3D 11 texture a window in another
+    /// program opens — see
+    /// [`crate::vulkan::rhi::HostVulkanTexture::new_over_a_d3d11_texture`].
+    #[cfg(target_os = "windows")]
+    pub(crate) fn create_texture_over_a_d3d11_texture(
+        &self,
+        desc: &TextureDescriptor,
+    ) -> Result<Texture> {
+        crate::vulkan::rhi::HostVulkanTexture::new_over_a_d3d11_texture(&self.inner, desc)
+            .map(Texture::from_vulkan)
     }
 
     /// Create a texture over a fresh private IOSurface a foreign process can

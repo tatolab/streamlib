@@ -4,13 +4,15 @@
 #[cfg(target_os = "linux")]
 use super::registration_payloads::*;
 #[cfg(target_os = "linux")]
-use super::unix_socket_surface_share_replies::*;
+use super::surface_share_replies::*;
 use super::*;
 #[cfg(target_os = "linux")]
 use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
     SURFACE_RESOURCE_TYPE_PIXEL_BUFFER, SURFACE_WIRE_FIELD_EXPORTING_DEVICE_UUID,
     stated_vk_memory_type_index,
 };
+#[cfg(target_os = "linux")]
+use std::os::fd::OwnedFd;
 
 #[cfg(target_os = "linux")]
 mod dma_buf_registration_payload_tests;

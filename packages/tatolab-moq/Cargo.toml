@@ -53,3 +53,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # third party would build one, with its own root, its own lockfile and its own
 # release cadence.
 [workspace]
+
+# See vendor/ICEORYX2-PAL-POSIX-PATCHES.md.
+[patch.crates-io]
+iceoryx2-pal-posix = { path = "../../vendor/iceoryx2-pal-posix" }

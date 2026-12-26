@@ -20,6 +20,7 @@ from scene_render_stand_ins import a_scene_render
 from test_scene_render_instances import with_dots
 from tatolab.scene.preview_surface_materialx import FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX, FLAG_WHAT_IS_LAID_OVER
 from tatolab.scene.scene_render_reflections import SCENE_REFLECTIONS_BINDING, SCENE_REFLECTIONS_NEARNESS_BINDING
+from tatolab.scene.scene_render_shaders import FLAG_WHAT_IS_BEHIND_THE_GLASS
 
 DOME = Path(__file__).resolve().parents[3] / "examples/virtual-set/scenes/textures/studio_small_09_2k.hdr"
 
@@ -95,6 +96,11 @@ def flags_of(draw: "dict[str, Any]") -> int:
     return struct.unpack_from("<I", draw["push_constants"], FLAGS_OFFSET)[0]
 
 
+def build_the_copy_behind_the_glass(gpu: Any) -> Any:
+    (request,) = [request for request in gpu.requested if request.arguments["label"] == "scene-render-behind-the-glass"]
+    return request.build()
+
+
 def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_kernel_is_ready(tmp_path: Path):
     scene = tmp_path / "floor_and_pane.usda"
     scene.write_text(A_FLOOR_AND_A_PANE_USDA)
@@ -118,14 +124,15 @@ def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_
     opaque, see_through = (
         request.build() for request in sorted(preview_surface_requests(), key=lambda request: "color_blend" in request.arguments)
     )
+    behind_the_glass = build_the_copy_behind_the_glass(gpu)
     drawn_before = len(color_kernel.draws)
 
     each_frame(ctx)
 
     frame = [batch for batch in gpu.batches if color_kernel in batch][-1]
-    order = [kernel for kernel in frame if kernel in (color_kernel, opaque, see_through)]
-    assert order == [color_kernel, color_kernel, opaque, color_kernel, color_kernel, see_through], (
-        "each part of the color pass, then its copies"
+    order = [kernel for kernel in frame if kernel in (color_kernel, opaque, behind_the_glass, see_through)]
+    assert order == [color_kernel, color_kernel, opaque, color_kernel, color_kernel, behind_the_glass, see_through], (
+        "each part of the color pass, then its copies, then the pane over a copy of the light behind it"
     )
     scene_draws = [draw for draw in color_kernel.draws[drawn_before:] if "first_instance" not in draw]
     copy_draws = [draw for draw in color_kernel.draws[drawn_before:] if "first_instance" in draw]
@@ -141,6 +148,9 @@ def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_
     assert second_part["keep"] == [*second_part["color_targets"], second_part["depth_target"]], (
         "the second part keeps every target it draws over"
     )
+    (copied,), (pane,) = behind_the_glass.draws, see_through.draws
+    assert copied["bindings"]["light_so_far"] is first_part["color_targets"][0]
+    assert pane["bindings"]["behind_the_glass"] is copied["color_targets"][0]
     assert opaque.draws[-1]["keep"] == [first_part["color_targets"][0], first_part["depth_target"]]
 
 
@@ -161,6 +171,7 @@ def test_the_materialx_passes_read_the_scene_s_reflections_the_color_pass_reads(
         assert time.monotonic() < deadline, "the opaque and see-through shaders are asked for"
         time.sleep(0.01)
     built = [request.build() for request in preview_surface_requests()]
+    build_the_copy_behind_the_glass(gpu)
     each_frame(ctx)
     each_frame(ctx)
 
@@ -170,3 +181,34 @@ def test_the_materialx_passes_read_the_scene_s_reflections_the_color_pass_reads(
         bindings = kernel.draws[-1]["bindings"]
         assert bindings[SCENE_REFLECTIONS_BINDING] is color[SCENE_REFLECTIONS_BINDING]
         assert bindings[SCENE_REFLECTIONS_NEARNESS_BINDING] is color[SCENE_REFLECTIONS_NEARNESS_BINDING]
+
+
+@pytest.mark.parametrize(
+    "opacity, mode, hides_its_depth", [(0.49, "transparent", False), (0.5, "transparent", True), (0.75, "presence", False)]
+)
+def test_glass_the_depth_pass_draws_reads_the_depth_of_what_is_behind_it_drawn_ahead_of_the_picture_s(
+    opacity: float, mode: str, hides_its_depth: bool, tmp_path: Path
+):
+    scene = tmp_path / "floor_and_pane.usda"
+    stated = f'inputs:opacity = {opacity}\n        token inputs:opacityMode = "{mode}"'
+    scene.write_text(A_FLOOR_AND_A_PANE_USDA.replace("inputs:opacity = 0.2", stated))
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(with_dots(str(scene), tmp_path, [[0, 0, 0]]))
+    gpu = ctx.gpu_limited_access
+    depth_kernel = ctx.gpu_full_access.kernels[1]
+    deadline = time.monotonic() + 30.0
+    while len(asked := [each for each in gpu.requested if each.arguments["label"].startswith("materialx preview surface")]) < 2:
+        each_frame(ctx)
+        assert time.monotonic() < deadline, "the opaque and see-through shaders are asked for"
+        time.sleep(0.01)
+    _opaque, see_through = (request.build() for request in sorted(asked, key=lambda request: "color_blend" in request.arguments))
+    build_the_copy_behind_the_glass(gpu)
+    drawn_before = len(depth_kernel.draws)
+
+    each_frame(ctx)
+
+    *behind, picture = [draw for draw in depth_kernel.draws[drawn_before:] if "first_instance" not in draw]
+    assert not flags_of(picture) & FLAG_WHAT_IS_BEHIND_THE_GLASS
+    assert [bool(flags_of(draw) & FLAG_WHAT_IS_BEHIND_THE_GLASS) for draw in behind] == [True] * hides_its_depth
+    read = see_through.draws[-1]["bindings"]["behind_the_glass_nearness"]
+    assert read is (behind[0] if hides_its_depth else picture)["color_targets"][0]

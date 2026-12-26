@@ -143,10 +143,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             named_after_another,
-            OsString::from(format!(
-                "/drivers/a.json:{}",
-                bundled_icd_manifest.display()
-            ))
+            std::env::join_paths([Path::new("/drivers/a.json"), &bundled_icd_manifest]).unwrap()
         );
     }
 
