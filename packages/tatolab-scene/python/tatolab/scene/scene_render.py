@@ -642,6 +642,7 @@ def SceneRender(
             **shadowed_by,
             **area_lit_by,
         }
+        scene_shadows.taken_up()
         opened.framed = framed
         for texture, why in textures_drawn_without(textures):
             if texture not in warned_unreadable:
@@ -856,6 +857,11 @@ def SceneRender(
             )
             return False
         scene_shadows.casting = shadows.get()
+        if newest == refused and opened is not None and scene_shadows.must_be_taken_up_again:
+            try:
+                take_up(ctx, opened.state)  # The scene still drawn while the newest is refused.
+            except (ValueError, LookupError, RuntimeError):
+                scene_shadows.left_as_taken_up()
         if newest != refused and (
             opened is None or newest != opened.state or uploaded.must_be_uploaded_again or scene_shadows.must_be_taken_up_again
         ):

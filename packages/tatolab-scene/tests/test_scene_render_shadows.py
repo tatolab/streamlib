@@ -247,6 +247,44 @@ def test_shadows_turned_off_draw_none_let_go_of_the_atlas_and_come_back(tmp_path
     assert len(render.writes) == 4, "every frame is drawn"
 
 
+def test_shadows_turned_off_while_the_newest_scene_is_refused_leave_the_one_still_drawn(tmp_path: Path):
+    shadows = ValueInput(True)
+    each_frame, ctx, states, render, _ = a_scene_render(shadows=shadows)
+    states.waiting.append(SceneState(the_lit_room(tmp_path)))
+    each_frame(ctx)
+    states.waiting.append(SceneState(str(tmp_path / "no_such_room.usda")))
+    each_frame(ctx)
+    color_kernel = ctx.gpu_full_access.kernels[0]
+    assert color_kernel.draws[-1]["bindings"][SHADOW_ATLAS_BINDING].width == SHADOW_ATLAS_SIZE
+    not_ready = list(ctx.not_ready)
+
+    shadows.value = False
+    each_frame(ctx)
+
+    assert color_kernel.draws[-1]["bindings"][SHADOW_ATLAS_BINDING].width == 1
+    assert ctx.not_ready[-1] == not_ready[-1], "the refused scene is still what the node reports"
+    shadows.value = True
+    each_frame(ctx)
+    assert color_kernel.draws[-1]["bindings"][SHADOW_ATLAS_BINDING].width == SHADOW_ATLAS_SIZE
+    assert len(render.writes) == 4
+
+
+def test_shadows_whose_turning_off_is_refused_keep_the_atlas_the_color_pass_still_reads(tmp_path: Path):
+    shadows = ValueInput(True)
+    each_frame, ctx, states, _, _ = a_scene_render(shadows=shadows)
+    states.waiting.append(SceneState(the_lit_room(tmp_path)))
+    each_frame(ctx)
+    color_kernel = ctx.gpu_full_access.kernels[0]
+    atlas = color_kernel.draws[-1]["bindings"][SHADOW_ATLAS_BINDING]
+
+    shadows.value = False
+    ctx.gpu_limited_access.refusing = SHADOW_ATLAS_FORMAT  # The one-texel picture bound in its place.
+    each_frame(ctx)
+
+    assert color_kernel.draws[-1]["bindings"][SHADOW_ATLAS_BINDING] is atlas
+    assert not atlas.closed
+
+
 def the_bulb_as_read(tmp_path: Path, authoring: str) -> ShadowedLight:
     """The bulb of the lit room with `authoring` among its attributes, as its record holds it."""
     room = tmp_path / "authored_room.usda"

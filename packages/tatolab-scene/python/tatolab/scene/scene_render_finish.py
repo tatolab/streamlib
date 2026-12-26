@@ -53,6 +53,7 @@ from .scene_render_frame_passes import (
     ProgramTargets,
 )
 from .scene_render_frame_program import Choice, ExtentOf, FrameCopy, PerFrame, ProgramTexture
+from .scene_render_motion import NOWHERE_IN_THE_FRAME_BEFORE
 from .scene_render_sharpening import Sharpening
 
 #: The bindings the anti-aliasing reads this frame's light, the frames before, this frame's
@@ -340,6 +341,7 @@ Finished main(float4 position : SV_Position) {{
         }}
     }}
     float2 motion = {FINISH_MOTION_BINDING}.Load(int3(nearest_at, 0)).xy;
+    if (all(motion == {NOWHERE_IN_THE_FRAME_BEFORE})) return finished(current);
     if (length(motion) < STANDS_STILL_WITHIN) motion = 0.0;
     float2 uv = (float2(pixel) + 0.5 - motion) / size;
     if (any(uv < 0.0) || any(uv > 1.0)) return finished(current);
@@ -543,6 +545,9 @@ class PictureFinish:
         # The view this frame's anti-aliasing leaves as the frame before once it is drawn;
         # nothing changes for a frame never drawn.
         self._planned: Any = None
+        # Whether this frame's anti-aliasing goes on from the frame before: one of another shot does
+        # not, and once it is drawn the next goes on from it.
+        self._goes_on = False
         # The view the light kept was drawn through, `None` while it holds no frame before, and
         # this frame's view, which it is from the frame this frame's light is copied in.
         self._light_kept_viewed_before: Any = None
@@ -578,12 +583,13 @@ class PictureFinish:
         `color_view(view, …)`, sharpened, and the light and video it leaves for the passes after. The frames
         before are found by `motion`, how each pixel moved since the last one, and forgotten where
         this frame does not go on from it, as `goes_on` says."""
-        if self._history_extent != extent or not goes_on:
-            # Pictures held afresh, or of another shot, hold nothing of the frames before.
+        if self._history_extent != extent:
+            # Pictures held afresh hold nothing of the frames before.
             self._viewed_before = None
             self._history_extent = extent
+        self._goes_on = goes_on
         self._jitter = jitter_of(self._frame)
-        kept_share = 0.0 if self._viewed_before is None else 1.0 - CURRENT_SHARE
+        kept_share = 1.0 - CURRENT_SHARE if goes_on and self._viewed_before is not None else 0.0
         constants = anti_aliasing_push_constants(kept_share, exposure, self._jitter)
         self._planned = view
         light, video = self.history.current, self.video_history.current
@@ -631,7 +637,7 @@ class PictureFinish:
         history where this frame is anti-aliased, the light `keep_this_frames_light` keeps
         otherwise; the light kept is `None` where it holds none."""
         if self.anti_aliases_this_frame:
-            return self.history.previous, self._viewed_before
+            return self.history.previous, self._viewed_before if self._goes_on else None
         if self.light_kept.size != extent:
             return None, None
         return self.light_kept[LIGHT_KEPT], self._light_kept_viewed_before
