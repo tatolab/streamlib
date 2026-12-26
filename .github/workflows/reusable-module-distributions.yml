@@ -28,6 +28,11 @@ on:
         type: boolean
         required: false
         default: true
+      build_for_windows:
+        description: "Build the Windows wheel of each module that names Windows"
+        type: boolean
+        required: false
+        default: true
   workflow_dispatch:
     inputs:
       tag_name:
@@ -41,6 +46,11 @@ on:
         default: true
       build_for_macos:
         description: "Build each module's Apple Silicon wheel beside its manylinux one"
+        type: boolean
+        required: false
+        default: true
+      build_for_windows:
+        description: "Build the Windows wheel of each module that names Windows"
         type: boolean
         required: false
         default: true
@@ -134,7 +144,7 @@ jobs:
       ref: ${{ inputs.tag_name }}
       extension_build_needs_the_slang_compiler: true
 
-  # Linux and macOS: V4L2 and AVFoundation.
+  # V4L2 on Linux, AVFoundation on macOS and Media Foundation on Windows.
   build-tatolab-camera-distribution:
     permissions:
       contents: read
@@ -244,8 +254,8 @@ jobs:
   # behind runners it was never given. A module that fails to build here is
   # reported, the rest still build, and the publish below leaves it out.
   # macos-26 is pinned for the reason reusable-macos-runtime-unit.yml pins it:
-  # the image decides the SDK the wheel links against. The list names every
-  # extension the manylinux blocks above build.
+  # the image decides the SDK the wheel links against. It builds each module
+  # whose `pyproject.toml` names macOS.
   build-the-apple-silicon-module-wheels:
     name: aarch64-apple-darwin wheels
     if: inputs.build_for_macos
@@ -297,20 +307,14 @@ jobs:
           APPLE_SILICON_WHEELS: ${{ runner.temp }}/apple-silicon-wheels
         run: |
           set -uo pipefail
-          extension_package_directories=(
-            packages/streamlib-webrtc
-            packages/tatolab-microphone
-            packages/tatolab-speaker
-            packages/streamlib-h264
-            packages/streamlib-h265
-            packages/tatolab-camera
-            packages/tatolab-rive
-            packages/tatolab-virtualcamera
-            packages/tatolab-opus
-            packages/tatolab-moq
-            packages/tatolab-scene
-            packages/tatolab-browser
-          )
+          extension_package_directories=()
+          while IFS= read -r extension_package_directory; do
+            extension_package_directories+=("$extension_package_directory")
+          done < <(python3 scripts/tatolab_module_projects.py extensions-for . macos-arm64)
+          if [ "${#extension_package_directories[@]}" -eq 0 ]; then
+            echo "::error::no module names macos-arm64"
+            exit 1
+          fi
           mkdir -p "$APPLE_SILICON_WHEELS"
           failed_extensions=()
           for extension_package_directory in "${extension_package_directories[@]}"; do
@@ -339,6 +343,90 @@ jobs:
           path: ${{ runner.temp }}/apple-silicon-wheels/*.whl
           if-no-files-found: warn
 
+  # The Windows wheel of every module whose `pyproject.toml` names Windows, on
+  # one runner as the Apple Silicon ones are. windows-2025 is pinned for its
+  # Visual Studio. A wheel whose extension module needs a DLL that neither
+  # Windows nor the Python the runtime unit carries supplies is not kept.
+  build-the-windows-module-wheels:
+    name: x86_64-pc-windows-msvc wheels
+    if: inputs.build_for_windows
+    runs-on: windows-2025
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: tatolab/streamlib
+          ref: ${{ inputs.tag_name }}
+          persist-credentials: false
+
+      - name: Install the Rust toolchain rust-toolchain.toml pins
+        run: rustup toolchain install
+
+      - name: Install Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          prune-cache: true
+          version: ${{ env.PINNED_UV_VERSION }}
+
+      # The codec modules compile their shaders through the Slang compiler this
+      # stages under target/: Slang's own release.
+      - name: Stage the Slang compiler
+        run: bash scripts/stage_slang_compiler_libraries.sh
+
+      - name: Build every module's x86_64-pc-windows-msvc wheel
+        env:
+          # libopus's build is CMake's, which would otherwise look for a Visual
+          # Studio its own version knows.
+          CMAKE_GENERATOR: Ninja
+          # The C runtime linked in, as .cargo/config.toml has every program
+          # link it: libopus's build asks for the DLL one, and cl reads this last.
+          _CL_: -MT
+        run: |
+          set -uo pipefail
+          windows_wheels="$(cygpath -u "$RUNNER_TEMP")/windows-wheels"
+          mkdir -p "$windows_wheels"
+          mapfile -t extension_package_directories < <(python scripts/tatolab_module_projects.py extensions-for . windows-x86_64 | tr -d '\r')
+          if [ "${#extension_package_directories[@]}" -eq 0 ]; then
+            echo "::error::no module names windows-x86_64"
+            exit 1
+          fi
+          cargo build --locked -q -p xtask || exit 1
+          failed_extensions=()
+          for extension_package_directory in "${extension_package_directories[@]}"; do
+            echo "::group::$extension_package_directory"
+            wheel_directory="$extension_package_directory/dist"
+            rm -rf "$wheel_directory"
+            (cd "$extension_package_directory" && uvx maturin@1.9.6 build --release --locked --out dist) \
+              && target/debug/xtask.exe check-windows-module-wheels-carry-the-dlls-they-need "$wheel_directory" \
+              && mv "$wheel_directory"/*.whl "$windows_wheels/" \
+              || failed_extensions+=("$extension_package_directory")
+            echo "::endgroup::"
+          done
+          if [ "${#failed_extensions[@]}" -gt 0 ]; then
+            echo "::error::no x86_64-pc-windows-msvc wheel built for: ${failed_extensions[*]}"
+            exit 1
+          fi
+
+      # Every wheel that built, also when another did not.
+      - name: Keep the wheels for the upload
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: module-distribution-x86_64-pc-windows-msvc
+          path: ${{ runner.temp }}/windows-wheels/*.whl
+          if-no-files-found: warn
+
   # Wheels and their sidecars first and the pages last, so a page never links a
   # file the bucket does not hold. It shares one concurrency group with the core
   # modules' publish: the pages are written from what the bucket holds, so a
@@ -362,6 +450,7 @@ jobs:
       - build-tatolab-rive-distribution
       - build-tatolab-ai-distribution
       - build-the-apple-silicon-module-wheels
+      - build-the-windows-module-wheels
     concurrency:
       group: get-tatolab-com-package-index
       cancel-in-progress: false
@@ -397,13 +486,14 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # A module one of whose wheels failed to build is left out whole: the
-      # catalog refuses a module the listing's Linux x86-64 venv cannot install,
-      # so a wheel the other platform built would fail every module's publish.
-      # A module whose manylinux job failed has no wheel on that platform, and
-      # one the Apple Silicon job could not build has none on that one.
-      # A pure-Python module's one `none-any` wheel installs on every platform.
-      - name: Leave out each module that did not build on every platform
+      # A module that lacks a Linux or macOS wheel its `pyproject.toml` names is
+      # left out whole: the catalog refuses a module the listing's Linux x86-64
+      # venv cannot install, so a wheel another platform built would fail every
+      # module's publish. A pure-Python module's one `none-any` wheel installs on
+      # every platform. A module whose Windows wheel did not build is published for
+      # the others, and Windows gets it with the next release, since a release's
+      # archive is never written twice: the build's own error names it.
+      - name: Leave out each module that lacks its Linux or macOS wheel
         env:
           MODULE_BUILD_RESULTS: ${{ toJSON(needs) }}
           BUILD_FOR_MACOS: ${{ inputs.build_for_macos }}
@@ -411,24 +501,14 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           echo "$MODULE_BUILD_RESULTS" | python3 -c "
-          import collections, glob, json, os, sys
+          import json, sys
           for job_name, job in json.load(sys.stdin).items():
               if job['result'] not in ('success', 'skipped'):
                   print('::warning::' + job_name + ' ended ' + job['result'])
-          wheel_platforms = ['manylinux'] + (['macosx'] if os.environ['BUILD_FOR_MACOS'] == 'true' else [])
-          wheels_of = collections.defaultdict(list)
-          for wheel_path in glob.glob('dist/*.whl'):
-              wheels_of[os.path.basename(wheel_path).split('-')[0]].append(wheel_path)
-          for module, wheel_paths in sorted(wheels_of.items()):
-              if any(os.path.basename(path).endswith('-none-any.whl') for path in wheel_paths):
-                  continue
-              missing = [platform for platform in wheel_platforms if not any(platform in os.path.basename(path) for path in wheel_paths)]
-              if missing:
-                  print('::warning::' + module + ' has no ' + ' or '.join(missing) + ' wheel; it is left out of this publish')
-                  for wheel_path in wheel_paths:
-                      print('leaving out ' + wheel_path)
-                      os.remove(wheel_path)
           "
+          platforms_built_for=(linux-x86_64)
+          if [ "$BUILD_FOR_MACOS" = true ]; then platforms_built_for+=(macos-arm64); fi
+          python3 scripts/tatolab_module_projects.py leave-out-incomplete . dist "${platforms_built_for[@]}"
           ls -l dist
 
       # The index never takes a file name twice, so a wheel uploaded at the wrong
@@ -505,7 +585,7 @@ jobs:
           for wheel_path in index/packages/*/*.whl; do
             [ -e "$wheel_path" ] || continue
             wheel_key="${wheel_path#index/}"
-            put_object "$wheel_path" "$wheel_key" application/octet-project "public, max-age=31536000, immutable"
+            put_object "$wheel_path" "$wheel_key" application/octet-stream "public, max-age=31536000, immutable"
             put_object "$wheel_path.metadata" "$wheel_key.metadata" "text/plain; charset=utf-8" "public, max-age=31536000, immutable"
             put_object "$wheel_path.sha256" "$wheel_key.sha256" "text/plain; charset=utf-8" "public, max-age=31536000, immutable"
           done

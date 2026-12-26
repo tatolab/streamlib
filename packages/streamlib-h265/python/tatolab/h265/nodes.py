@@ -52,17 +52,17 @@ ENCODED_PICTURE_TEXTURE_FORMATS = (
 
 class DecodedPictureBufferBoundSetAlone(ValueError):
     """`max_width` or `max_height` was set without the other; the decoded picture buffer is
-    bounded by both, or sized from the stream's first SPS."""
+    allocated for both, or for each picture size the stream takes."""
 
 
 def decoded_picture_buffer_bound(
     max_width: "int | None", max_height: "int | None"
 ) -> "tuple[int | None, int | None]":
-    """The bound a decoder session's picture buffer is allocated for: both, or neither."""
+    """The size a decoder session's picture buffer is allocated for up front: both, or neither."""
     if (max_width is None) != (max_height is None):
         raise DecodedPictureBufferBoundSetAlone(
             f"H265Decoder: `max_width` is {max_width!r} and `max_height` is {max_height!r}; set "
-            f"both, or neither to size the picture buffer from the stream's first SPS"
+            f"both, or neither to size the picture buffer from the stream's own pictures"
         )
     return max_width, max_height
 
@@ -158,7 +158,7 @@ def H265Encoder(
     frame's dimensions and re-mints when the upstream extent changes; a write
     the channel refuses makes the next frame a keyframe.
 
-    On Linux the encoder runs on a Vulkan device this helper creates on the
+    On Linux and Windows the encoder runs on a Vulkan device this helper creates on the
     runtime's GPU, so a fault in the video engine ends this helper's stream and
     nothing else; a device without Vulkan Video encode refuses the device once.
     On macOS it runs on VideoToolbox's hardware encoder, the runtime converting
@@ -207,9 +207,9 @@ def H265Decoder(
             int | None,
             NumberRange(minimum=1),
             Description(
-                "Upper bound on the coded width the decoded picture buffer is allocated for, "
-                "together with `max_height` or not at all. Unset: sized from the stream's first "
-                "SPS."
+                "Coded width the decoded picture buffer is allocated for up front, together with "
+                "`max_height` or not at all. A larger picture allocates it again, except on "
+                "macOS, which refuses it. Unset: sized from the stream's own pictures."
             ),
         ]
     ] = Input(None),
@@ -217,7 +217,7 @@ def H265Decoder(
         Annotated[
             int | None,
             NumberRange(minimum=1),
-            Description("Upper bound on the coded height, paired with `max_width`."),
+            Description("Coded height allocated for up front, paired with `max_width`."),
         ]
     ] = Input(None),
     input_color_space: Input[
@@ -265,10 +265,10 @@ def H265Decoder(
     timestamp and the color the picture was converted with: the SPS
     VUI's, its matrix and range filled when the stream leaves them out (BT.709
     for HD, BT.601 for SD, limited range). The host converts each picture from
-    the NV12 buffer the decoder exports on Linux, or the NV12 IOSurface
+    the NV12 buffer the decoder exports on Linux and Windows, or the NV12 IOSurface
     VideoToolbox decodes into on macOS.
 
-    On Linux the decoder runs on a Vulkan device this helper creates on the
+    On Linux and Windows the decoder runs on a Vulkan device this helper creates on the
     runtime's GPU, so a fault in the video engine ends this helper's stream and
     nothing else; a device without Vulkan Video decode refuses the device once.
     On macOS it runs on VideoToolbox's hardware decoder.

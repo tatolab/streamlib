@@ -62,12 +62,14 @@ fn a_drawing() -> SceneDrawing {
                 path: "a.png".to_owned(),
                 width: 4,
                 height: 2,
+                is_opaque: false,
                 texels: TextureTexels::Rgba8(vec![10; 4 * 2 * 4].into()),
             },
             DrawnTexture {
                 path: "b.png".to_owned(),
                 width: 2,
                 height: 4,
+                is_opaque: false,
                 texels: TextureTexels::Rgba8(vec![200; 2 * 4 * 4].into()),
             },
         ],
@@ -252,6 +254,7 @@ fn an_image_keeps_its_full_resolution() {
         path: "large.png".to_owned(),
         width: 4096,
         height: 16,
+        is_opaque: false,
         texels: TextureTexels::Rgba8(vec![7; 4096 * 16 * 4].into()),
     };
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
@@ -273,6 +276,7 @@ fn a_float_image_stays_float_beside_an_eight_bit_one() {
         path: "bright.exr".to_owned(),
         width: 1,
         height: 1,
+        is_opaque: true,
         texels: TextureTexels::Rgba16Float(
             vec![half(6.5), half(0.25), half(40.0), half(1.0)].into(),
         ),

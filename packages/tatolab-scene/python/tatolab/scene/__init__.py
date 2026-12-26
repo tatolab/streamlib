@@ -15,6 +15,7 @@ lines.
 from __future__ import annotations
 
 import math
+import os
 import shutil
 import tempfile
 import time
@@ -51,6 +52,10 @@ __all__ = ["Instances", "Model", "PrimInput", "Scene", "SceneRender", "SceneStat
 #: open, and hands on the prims, as its contents and `prims`, that wired numbers moved since. A
 #: newly chosen file or override layer opens at the next drive, without waiting for a look.
 SCENE_INTERVAL_BETWEEN_LOOKS_MS = 200
+
+#: The most prims a `Scene` names in the log line of an opening, the first of the stage; `prims`
+#: and the node's contents hold every one.
+MOST_PRIMS_LOGGED = 100
 
 #: How long after answering its last edit a `Scene` keeps the stage that edit changed while its
 #: `overrides` input has not yet caught up, waiting for the runtime to set what it answered. The
@@ -136,11 +141,27 @@ class _OpenedScene:
         folder = tempfile.mkdtemp(prefix="tatolab-scene-")
         self._remove_the_folder = weakref.finalize(self, shutil.rmtree, folder, True)
         self.source = source
+        self._file_when_opened = _the_file_at(source)
         try:
             self.stage = _native.SceneStage(source, overrides, folder)
         except BaseException:
             self._remove_the_folder()
             raise
+
+    def reads_its_file_as_it_is(self) -> bool:
+        """Whether the scene file is the one the stage opened: an asset replaced in the project
+        keeps its path."""
+        return self._file_when_opened == _the_file_at(self.source)
+
+
+def _the_file_at(path: str) -> "tuple[int, int, int] | None":
+    """What tells the file at `path` from another written there: its inode, length and
+    modification time; `None` where none can be read."""
+    try:
+        status = os.stat(path)
+    except OSError:
+        return None
+    return status.st_ino, status.st_size, status.st_mtime_ns
 
 
 #: The parts of a prim's pose a Scene reports and edits, each three numbers: where it is, its
@@ -484,6 +505,26 @@ def Scene(
         source = ctx.asset_content_path(wanted.scene.asset, wanted.scene.from_project)
         return _OpenedScene(source, wanted.overrides), source
 
+    def stage_following(ctx: RuntimeContextLimitedAccess, wanted: _OpenedFrom) -> "tuple[_OpenedScene, str]":
+        """The stage as `wanted` says, driven by no wire, and the scene file's path: the open one
+        under its override layer where the scene and its file are the same, so changing one prim
+        reads no scene file again, or else one newly opened. Raises as `open_from` does, the open stage keeping
+        the override layer it had."""
+        if (
+            opened is None
+            or opened_from is None
+            or wanted.scene != opened_from.scene
+            or not opened.reads_its_file_as_it_is()
+        ):
+            opening = open_from(ctx, wanted)
+            driving.clear()
+            return opening
+        opened.stage.replace_overrides(wanted.overrides)
+        for attribute in list(driving):
+            opened.stage.stop_driving(*attribute)
+            del driving[attribute]
+        return opened, opened.source
+
     def edit_the_contents(edit: "dict[str, Any]") -> "dict[str, Any]":
         nonlocal opened, opened_from, edited_since_the_prims_were_handed_on, on_their_way_until
         prim_edit = the_edit_of_a_prim(edit)
@@ -492,14 +533,13 @@ def Scene(
             raise ValueError("Scene has no scene open, so it edits no prim")
         # Every value set made before this edit has reached the inputs, so a stage that is not
         # what they say holds a change it must not keep: an edit whose transaction was refused,
-        # or one whose value set never came, or it misses one made elsewhere. It opens again.
+        # or one whose value set never came, or it misses one made elsewhere. It follows them.
         wanted = _OpenedFrom(chosen, overrides.get())
         editing = opened
         if editing is None or wanted != opened_from:
-            editing, _ = open_from(context_of_the_last_look, wanted)
-            # Opened from the inputs, so an edit refused below leaves the stage what they say.
+            editing, _ = stage_following(context_of_the_last_look, wanted)
+            # It follows the inputs, so an edit refused below leaves the stage what they say.
             opened, opened_from = editing, wanted
-            driving.clear()
             overrides_on_their_way.clear()
         apply_the_edit(editing.stage, prim_edit)
         overrides_after_the_edit = editing.stage.overrides_usda()
@@ -667,8 +707,7 @@ def Scene(
                 edited_since_the_prims_were_handed_on = False
             return
         try:
-            opening, source = open_from(ctx, wanted)
-            driving.clear()
+            opening, source = stage_following(ctx, wanted)
             drive_the_wired_attributes(opening.stage, wired)
             rows = rows_of(opening.stage)
             lacked = opening.stage.overridden_prims_the_scene_lacks()
@@ -684,7 +723,10 @@ def Scene(
         edited_since_the_prims_were_handed_on = False
         overrides_on_their_way.clear()
         lines = hand_on_the_prims(ctx, opening.stage, rows)
-        log.info(f"Scene opened {Path(source).name} with {len(lines)} prims:\n" + "\n".join(lines))
+        logged = lines[:MOST_PRIMS_LOGGED]
+        if len(lines) > len(logged):
+            logged.append(f"and {len(lines) - len(logged)} more")
+        log.info(f"Scene opened {Path(source).name} with {len(lines)} prims:\n" + "\n".join(logged))
         if lacked:
             log.warning(
                 f"Scene keeps its edits of {', '.join(lacked)}, which {Path(source).name} lacks: they "

@@ -3,7 +3,7 @@
 
 [package]
 name = "streamlib-owned-device-video-codec-nodes"
-description = "The H.264 and H.265 encoder and decoder node bodies the tatolab-h264 and tatolab-h265 modules run, on a Vulkan Video device they own on Linux and on VideoToolbox on macOS, reading and writing their ports through the module host table"
+description = "The H.264 and H.265 encoder and decoder node bodies the tatolab-h264 and tatolab-h265 modules run, on a Vulkan Video device they own on Linux and Windows and on VideoToolbox on macOS, reading and writing their ports through the module host table"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -15,7 +15,7 @@ name = "streamlib_owned_device_video_codec_nodes"
 path = "src/lib.rs"
 
 [dependencies]
-tatolab-module-sdk = { path = "../../sdk/tatolab-module-sdk", version = "1.11.0" }
+tatolab-module-sdk = { path = "../../sdk/tatolab-module-sdk", version = "1.19.0" }
 tracing.workspace = true
 serde.workspace = true
 serde_bytes.workspace = true
@@ -24,9 +24,15 @@ streamlib-video-bitstream = { path = "../streamlib-video-bitstream", version = "
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 streamlib-vulkan-video = { path = "../streamlib-vulkan-video", version = "0.68.82" }
 streamlib-surface-client = { path = "../streamlib-surface-client", version = "0.68.82" }
 rmp-serde.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+streamlib-runtime-client-contract = { path = "../streamlib-runtime-client-contract", version = "0.68.82" }
+windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-core-foundation.workspace = true
@@ -45,11 +51,13 @@ hardware-tests = []
 png = "0.17"
 rmp-serde.workspace = true
 
-# The runtime's device, whose exported memory a Linux round trip imports onto
+# The runtime's device, whose exported memory a round trip imports onto
 # the owned encode device as a module receives a frame.
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dev-dependencies]
+libc.workspace = true
 streamlib = { path = "../../sdk/streamlib-sdk" }
-# Holds the socket a stand-in video codec host listens on.
+# Holds the socket a stand-in video codec host listens on, and the files that
+# stand in for picture buffers.
 tempfile.workspace = true
 
 [lints]

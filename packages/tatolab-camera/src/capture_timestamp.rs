@@ -18,6 +18,23 @@ pub fn monotonic_now_ns() -> i64 {
         .saturating_add(timespec.tv_nsec)
 }
 
+/// The instant `QueryPerformanceCounter` reads now, in nanoseconds: the clock Media Foundation
+/// stamps with and the runtime's media clock.
+#[cfg(target_os = "windows")]
+pub fn monotonic_now_ns() -> i64 {
+    use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+
+    let (mut counts, mut counts_per_second) = (0, 0);
+    // SAFETY: both slots outlive their calls, neither of which can fail since Windows XP.
+    unsafe {
+        let _ = QueryPerformanceFrequency(&mut counts_per_second);
+        let _ = QueryPerformanceCounter(&mut counts);
+    }
+    let counts_per_second = counts_per_second.max(1);
+    counts / counts_per_second * 1_000_000_000
+        + counts % counts_per_second * 1_000_000_000 / counts_per_second
+}
+
 /// Nanoseconds on `CLOCK_UPTIME_RAW` — `mach_absolute_time` in nanoseconds —
 /// the clock `tatolab.sdk.clock.monotonic_now_ns` reads on macOS.
 #[cfg(target_os = "macos")]
@@ -70,6 +87,28 @@ pub fn resolve_a_monotonic_device_stamp(
     }
 }
 
+/// When a camera captured a Media Foundation sample, from the counts of 100 nanoseconds the sample
+/// carries: `device_timestamp`, always on the monotonic clock, else `sample_time`, which some
+/// cameras count from their own start. Only a sample time from the second before the sample arrived
+/// is taken to be on the monotonic clock.
+pub fn device_stamp_ns_of_a_media_foundation_sample(
+    device_timestamp: Option<u64>,
+    sample_time: Option<i64>,
+    arrival_ns: i64,
+) -> Option<i64> {
+    const LONGEST_WAY_TO_THE_CAPTURE_NS: i64 = 1_000_000_000;
+    let device_stamp_ns = device_timestamp
+        .and_then(|counts| i64::try_from(counts).ok())
+        .and_then(|counts| counts.checked_mul(100));
+    device_stamp_ns.or_else(|| {
+        sample_time
+            .and_then(|counts| counts.checked_mul(100))
+            .filter(|sample_ns| {
+                (arrival_ns - LONGEST_WAY_TO_THE_CAPTURE_NS..=arrival_ns).contains(sample_ns)
+            })
+    })
+}
+
 /// Resolve a V4L2 buffer's `flags` and `timestamp` against the dequeue instant.
 ///
 /// Only `V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC` names the machine's monotonic clock.
@@ -119,6 +158,31 @@ mod tests {
         assert_eq!(
             resolve_capture_timestamp(UNKNOWN_CLOCK, 10, 500, 42),
             ResolvedCaptureTimestamp::DequeueInstant(42)
+        );
+    }
+
+    #[test]
+    fn a_media_foundation_sample_is_stamped_by_its_device_first() {
+        assert_eq!(
+            device_stamp_ns_of_a_media_foundation_sample(Some(50), Some(60), 10_000),
+            Some(5_000)
+        );
+    }
+
+    /// Mental revert: take any sample time, and a camera that counts from its own start publishes
+    /// frames from days ago.
+    #[test]
+    fn a_sample_time_counts_only_from_the_second_before_the_sample_arrived() {
+        let arrival_ns = 90_000_000_000;
+        let stamped = |sample_time| {
+            device_stamp_ns_of_a_media_foundation_sample(None, Some(sample_time), arrival_ns)
+        };
+        assert_eq!(stamped(899_700_000), Some(89_970_000_000));
+        assert_eq!(stamped(330_000), None);
+        assert_eq!(stamped(900_000_001), None);
+        assert_eq!(
+            device_stamp_ns_of_a_media_foundation_sample(None, None, arrival_ns),
+            None
         );
     }
 

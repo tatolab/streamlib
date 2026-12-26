@@ -104,29 +104,34 @@ fn a_node_refusing_the_edit_refuses_the_operation_in_its_own_words() {
 }
 
 #[test]
-fn a_contents_edit_of_a_node_named_by_a_label_or_inside_a_placed_comp_is_refused() {
+fn a_contents_edit_inside_a_comp_is_made_by_its_node_and_set_at_the_same_level() {
+    let level = vec![Uuid::from_u128(0xc0), Uuid::from_u128(0xf4a)];
+
+    let set = made(the_value_set_a_contents_edit_comes_to(
+        0,
+        moving_the_chair(level.clone(), the_scene().to_string()),
+        |node, _| {
+            assert_eq!(node, the_scene());
+            Ok(the_values(json!({ "overrides": "" })))
+        },
+    ));
+
+    assert_eq!(set.level(), level);
+    assert!(matches!(set, CompGraphAction::SetNodeInputValue { .. }));
+}
+
+#[test]
+fn a_contents_edit_of_a_node_named_by_a_label_is_refused() {
     let named_by_a_label = the_value_set_a_contents_edit_comes_to(
         0,
         moving_the_chair(Vec::new(), "scene".to_owned()),
         |_, _| panic!("no node is asked when none is named by its UUID"),
     )
     .unwrap_err();
-    let inside_a_placed_comp = the_value_set_a_contents_edit_comes_to(
-        0,
-        moving_the_chair(vec![Uuid::from_u128(0xf4a)], the_scene().to_string()),
-        |_, _| panic!("no node is asked inside a placed comp"),
-    )
-    .unwrap_err();
 
     assert_eq!(
         named_by_a_label.refusal.code_and_place.refusal_code,
         ControlOperationRefusalCode::NodeNotFound
-    );
-    assert!(
-        inside_a_placed_comp
-            .refusal
-            .runtime_words()
-            .contains("project's own level")
     );
 }
 
@@ -157,48 +162,68 @@ fn setting_the_overrides_of(node: String) -> CompGraphAction {
     }
 }
 
-#[test]
-fn a_contents_edit_after_another_operation_on_its_node_is_refused_in_any_spelling_of_its_uuid() {
-    let projects = vec!["main".to_owned(), "main".to_owned()];
-    let spelled_upper = the_scene().to_string().to_uppercase();
-
-    let refusal = refuse_a_contents_edit_following_another_operation_on_its_node(
-        &[
-            setting_the_overrides_of(spelled_upper),
-            moving_the_chair(Vec::new(), the_scene().to_string()),
-        ],
-        &projects,
-    )
-    .expect_err("the edit is refused");
-
-    assert_eq!(refusal.refused_operation_index, Some(1));
-    assert!(
-        refusal
-            .refusal
-            .runtime_words()
-            .contains("cannot follow another operation on that node"),
-        "{}",
-        refusal.refusal.runtime_words()
-    );
+fn the_scene_in_the_document_of(comp: u128) -> Option<NodeARequestNames> {
+    Some(NodeARequestNames::InACompDocument {
+        comp: Uuid::from_u128(comp),
+        node: the_scene(),
+    })
 }
 
 #[test]
-fn a_contents_edit_before_another_operation_or_on_another_project_is_left_alone() {
+fn a_contents_edit_after_another_operation_on_its_node_is_refused_through_any_placement() {
+    let drawn_in_another_placement = Uuid::from_u128(0xd4a).to_string();
+
+    for before in [
+        setting_the_overrides_of(drawn_in_another_placement.clone()),
+        moving_the_chair(Vec::new(), drawn_in_another_placement),
+    ] {
+        let refusal = refuse_a_contents_edit_following_another_operation_on_its_node(
+            &[
+                before,
+                moving_the_chair(Vec::new(), the_scene().to_string()),
+            ],
+            &[
+                the_scene_in_the_document_of(0x57),
+                the_scene_in_the_document_of(0x57),
+            ],
+        )
+        .expect_err("the edit is refused");
+
+        assert_eq!(refusal.refused_operation_index, Some(1));
+        assert!(
+            refusal
+                .refusal
+                .runtime_words()
+                .contains("cannot follow another operation on that node"),
+            "{}",
+            refusal.refusal.runtime_words()
+        );
+    }
+}
+
+#[test]
+fn a_contents_edit_before_another_operation_or_of_another_comp_is_left_alone() {
     let first_the_edit = refuse_a_contents_edit_following_another_operation_on_its_node(
         &[
             moving_the_chair(Vec::new(), the_scene().to_string()),
             setting_the_overrides_of(the_scene().to_string()),
         ],
-        &["main".to_owned(), "main".to_owned()],
+        &[
+            the_scene_in_the_document_of(0x57),
+            the_scene_in_the_document_of(0x57),
+        ],
     );
-    let on_another_project = refuse_a_contents_edit_following_another_operation_on_its_node(
+    let of_another_comp = refuse_a_contents_edit_following_another_operation_on_its_node(
         &[
             setting_the_overrides_of(the_scene().to_string()),
             moving_the_chair(Vec::new(), the_scene().to_string()),
         ],
-        &["main".to_owned(), "other".to_owned()],
+        &[
+            the_scene_in_the_document_of(0x57),
+            the_scene_in_the_document_of(0x58),
+        ],
     );
 
     assert!(first_the_edit.is_ok());
-    assert!(on_another_project.is_ok());
+    assert!(of_another_comp.is_ok());
 }

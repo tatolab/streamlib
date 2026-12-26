@@ -12,19 +12,28 @@ pub(crate) mod decoded_picture_display_window;
 mod decoded_picture_geometry_and_color;
 mod decoded_picture_readback;
 mod decoded_picture_sample_format;
-pub mod exported_decoded_picture_dma_buf_ring;
+pub mod exported_decoded_picture_memory_ring;
 mod h264;
 mod h265;
 mod session;
+mod session_the_active_sps_needs;
 mod simple_decoder_construction;
 mod types;
 
 #[cfg(test)]
 mod decoded_picture_sample_format_tests;
 #[cfg(test)]
+mod exported_decoded_picture_memory_as_an_importer_reads_it;
+#[cfg(test)]
+mod h265_picture_slots_tests;
+#[cfg(test)]
 mod owned_device_decode_tests;
 #[cfg(test)]
 mod owned_device_ten_bit_decode_tests;
+#[cfg(test)]
+mod picture_size_change_decode_tests;
+#[cfg(test)]
+mod session_the_active_sps_needs_tests;
 #[cfg(test)]
 mod tests;
 
@@ -124,9 +133,9 @@ pub struct SimpleDecoder {
     readback_staging: Option<(vk::Buffer, vma::Allocation, u64, *mut u8)>,
 
     // The exported buffers pictures are copied into under
-    // `DecodedPictureDelivery::TwoPlane420InAnExportedDmaBuf`.
-    exported_decoded_picture_dma_buf_ring:
-        exported_decoded_picture_dma_buf_ring::ExportedDecodedPictureDmaBufRing,
+    // `DecodedPictureDelivery::TwoPlane420InExportedMemory`.
+    exported_decoded_picture_memory_ring:
+        exported_decoded_picture_memory_ring::ExportedDecodedPictureMemoryRing,
 
     // Deferred readback: metadata for the frame whose GPU decode is in flight.
     // Drained at the start of the next handle_h265_slice call (or flush).

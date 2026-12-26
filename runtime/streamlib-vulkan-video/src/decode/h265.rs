@@ -8,8 +8,8 @@ use vulkanalia::vk;
 
 use crate::VideoError;
 use crate::nv_video_parser::vulkan_h265_decoder::{
-    self as h265dec, HEVC_DPB_SIZE, MAX_NUM_PPS, MAX_NUM_VPS, NalUnitType as H265NalUnitType,
-    VulkanH265Decoder,
+    self as h265dec, HEVC_DPB_SIZE, HevcDpbEntry, MAX_NUM_PPS, MAX_NUM_VPS,
+    NalUnitType as H265NalUnitType, VulkanH265Decoder,
 };
 use streamlib_video_bitstream::h265_sequence_parameter_set::{
     MAX_NUM_SPS, parse_h265_sequence_parameter_set,
@@ -96,7 +96,7 @@ impl SimpleDecoder {
                 },
             },
         );
-        self.adopt_parsed_sps_geometry(width, height, display_window);
+        self.adopt_the_parsed_sps((width, height), display_window, sample_format)?;
 
         debug!(
             width,
@@ -121,7 +121,6 @@ impl SimpleDecoder {
             parser.spss[sps_id] = Some(boxed);
         }
 
-        self.adopt_the_sps_sample_format(sample_format)?;
         if !self.session_configured {
             self.configure_session()?;
         }
@@ -382,22 +381,14 @@ impl SimpleDecoder {
             }
         }
 
-        // Release the old physical slot BEFORE searching for a free slot.
-        // When the parser reuses a logical DPB entry (e.g., entry 0 freed by
-        // reference_picture_set, then reused for the current picture), the old
-        // physical slot mapping must be released first so find_free_dpb_slot_h265
-        // can reuse it. Without this, the search picks a fresh slot (e.g., slot 4)
-        // instead of reusing the freed slot (slot 0), causing every-5th-frame
-        // failures when the DPB cycles.
-        if cur_dpb_id >= 0 && (cur_dpb_id as usize) < HEVC_DPB_SIZE {
-            let old_slot = self.h265_dpb_to_slot[cur_dpb_id as usize];
-            if old_slot >= 0 {
-                let os = old_slot as usize;
-                if os < self.dpb_slot_in_use.len() {
-                    self.dpb_slot_in_use[os] = false;
-                }
-                self.h265_dpb_to_slot[cur_dpb_id as usize] = -1;
-            }
+        // Before a slot is chosen and the active ones are named, so a slot
+        // the reference picture set lets go of is neither passed over nor named.
+        if let Some(parser) = self.h265_parser.as_ref() {
+            release_every_slot_no_reference_holds(
+                &parser.dpb,
+                &mut self.h265_dpb_to_slot,
+                &mut self.dpb_slot_in_use,
+            );
         }
 
         // Allocate a physical Vulkan DPB slot for this picture.
@@ -488,6 +479,10 @@ impl SimpleDecoder {
         let submit = DecodeSubmitInfo {
             bitstream: &bitstream_buf,
             bitstream_offset: 0,
+            coded_extent: vk::Extent2D {
+                width: self.coded_picture_width,
+                height: self.coded_picture_height,
+            },
             setup_slot_index: setup_slot as i32,
             setup_image_view: setup_view,
             reference_slots: &ref_slots,
@@ -549,24 +544,6 @@ impl SimpleDecoder {
         self.dpb_slot_in_use[setup_slot] = true;
         self.dpb_slot_poc[setup_slot] = [poc_val, poc_val];
 
-        // Aggressively release physical DPB slots that are no longer needed
-        // as references. Keep only slots whose logical DPB entries are still
-        // marked as short-term or long-term references.
-        for i in 0..HEVC_DPB_SIZE {
-            let phys_slot = self.h265_dpb_to_slot[i];
-            if phys_slot >= 0 {
-                let ps = phys_slot as usize;
-                let should_release = parser.dpb[i].state == h265dec::DPB_STATE_EMPTY
-                    || parser.dpb[i].marking == h265dec::DPB_MARKING_UNUSED;
-                if should_release {
-                    if ps < self.dpb_slot_in_use.len() {
-                        self.dpb_slot_in_use[ps] = false;
-                    }
-                    self.h265_dpb_to_slot[i] = -1;
-                }
-            }
-        }
-
         self.frame_num = self.frame_num.wrapping_add(1);
 
         // Store current frame as pending — GPU decode is in flight, staging
@@ -590,39 +567,16 @@ impl SimpleDecoder {
         Ok(prev_frame)
     }
 
-    /// Find a free physical Vulkan DPB slot, using logical DPB info for
-    /// smarter eviction.
+    /// A slot no reference holds, or slot 0 when a stream references more
+    /// pictures than there are slots.
     fn find_free_dpb_slot_h265(&self) -> usize {
-        // First: truly free slot
-        for (i, in_use) in self.dpb_slot_in_use.iter().enumerate() {
-            if !in_use {
-                return i;
-            }
-        }
-
-        // Second: slot whose logical DPB entry is unused (no longer needed as reference)
-        if let Some(parser) = &self.h265_parser {
-            let mut best_slot = None;
-            let mut best_poc = i32::MAX;
-            for i in 0..HEVC_DPB_SIZE {
-                let phys = self.h265_dpb_to_slot[i];
-                if phys >= 0
-                    && (phys as usize) < self.dpb_slot_in_use.len()
-                    && (parser.dpb[i].marking == h265dec::DPB_MARKING_UNUSED
-                        || parser.dpb[i].state == h265dec::DPB_STATE_EMPTY)
-                    && parser.dpb[i].pic_order_cnt_val < best_poc
-                {
-                    best_poc = parser.dpb[i].pic_order_cnt_val;
-                    best_slot = Some(phys as usize);
-                }
-            }
-            if let Some(slot) = best_slot {
-                return slot;
-            }
-        }
-
-        // Last resort: evict slot 0
-        0
+        self.dpb_slot_in_use
+            .iter()
+            .position(|in_use| !in_use)
+            .unwrap_or_else(|| {
+                warn!("every H265 picture slot holds a reference; overwriting slot 0");
+                0
+            })
     }
 
     // ------------------------------------------------------------------
@@ -747,5 +701,26 @@ impl SimpleDecoder {
         };
 
         (width, height)
+    }
+}
+
+/// Release each slot whose logical entry of `dpb` is empty or no reference.
+/// An entry that only waits for output needs none: each picture is read back
+/// before the next is decoded.
+pub(super) fn release_every_slot_no_reference_holds(
+    dpb: &[HevcDpbEntry],
+    slot_of_each_entry: &mut [i32],
+    slot_in_use: &mut [bool],
+) {
+    for (entry, slot) in dpb.iter().zip(slot_of_each_entry) {
+        let still_referenced =
+            entry.state != h265dec::DPB_STATE_EMPTY && entry.marking != h265dec::DPB_MARKING_UNUSED;
+        if *slot < 0 || still_referenced {
+            continue;
+        }
+        if let Some(in_use) = slot_in_use.get_mut(*slot as usize) {
+            *in_use = false;
+        }
+        *slot = -1;
     }
 }

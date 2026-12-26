@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The audio arm against a real machine: each capture device it lists opens by the id it lists
-//! and delivers, an id it does not list is refused at open, and on PipeWire a stream whose device
-//! goes away fails, and the default sink's monitor is listed, with the alias that resolves to it
-//! ahead of it.
+//! and delivers, an id it does not list is refused at open, on PipeWire a stream whose device goes
+//! away fails, and on PipeWire and WASAPI the default output's monitor is listed, with the alias
+//! that resolves to it ahead of it.
 //!
 //! Audio tier — needs a reachable audio backend with a capture device. Each test but the last
 //! captures and never plays; the last plays a tone into the default output and is audible unless
@@ -15,9 +15,11 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 #[cfg(target_os = "linux")]
+use streamlib_engine::core::context::WhyTheDeviceStreamEnded;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use streamlib_engine::core::context::{
     AudioBlockRequestedByDevice, AudioSampleFormat, DEFAULT_OUTPUT_MONITOR_DEVICE_ID,
-    WhyTheDeviceStreamEnded, open_playback_stream_in_requested_format,
+    open_playback_stream_in_requested_format,
 };
 use streamlib_engine::core::context::{
     AudioClockConfig, AudioDeviceStreamRequest, CaptureDeviceAccessPrompting,
@@ -306,25 +308,31 @@ fn a_capture_stream_whose_device_goes_away_fails_rather_than_moving_to_the_defau
     );
 }
 
-#[cfg(target_os = "linux")]
+/// The arms that list an output's monitor on every machine with an output.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+const CAPTURES_AN_OUTPUTS_MONITOR: [&str; 2] = ["pipewire", "wasapi"];
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 #[cfg_attr(
     not(feature = "hardware-tests"),
-    ignore = "audio tier — needs a reachable PipeWire session with a default sink. Run with --features streamlib/hardware-tests"
+    ignore = "audio tier — needs a reachable PipeWire session or Windows' audio service, with a default output. Run with --features streamlib/hardware-tests"
 )]
-fn the_pipewire_arm_lists_the_default_sinks_monitor_behind_the_alias_that_resolves_to_it() {
+fn the_arm_lists_the_default_outputs_monitor_behind_the_alias_that_resolves_to_it() {
     let Some(backend) = a_real_audio_arm_or_skip() else {
         return;
     };
-    if backend.backend_name() != "pipewire" {
+    if !CAPTURES_AN_OUTPUTS_MONITOR.contains(&backend.backend_name()) {
         skip_because_this_machine_lacks(RigOnlyCapability::AudioDevice);
         return;
     }
-    let listing = backend.list_capture_devices().expect("the session answers");
+    let listing = backend
+        .list_capture_devices()
+        .expect("the arm lists its devices");
     let default_output_monitor = listing
         .default_output_monitor_device_id
         .clone()
-        .expect("the session has a default sink");
+        .expect("the machine has a default output");
     let ids: Vec<String> = listing
         .devices_with_the_default_output_monitor_alias()
         .into_iter()
@@ -337,28 +345,28 @@ fn the_pipewire_arm_lists_the_default_sinks_monitor_behind_the_alias_that_resolv
     assert_eq!(
         ids.get(alias_position + 1),
         Some(&default_output_monitor),
-        "the default sink's monitor is the first monitor, right behind the alias: {ids:?}"
+        "the default output's monitor is the first monitor, right behind the alias: {ids:?}"
     );
 }
 
 /// The tone played into the default output: loud enough to read back off its monitor far above
 /// silence, and quiet through a speaker.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 const TONE_AMPLITUDE: f32 = 0.1;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 const TONE_FREQUENCY_HZ: f32 = 440.0;
 
 /// How long the monitor is captured while the tone plays.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 const MONITOR_CAPTURE_DURATION: Duration = Duration::from_millis(1500);
 
 /// The peak the monitor must reach: half the tone's, far above a silent output's zeros.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 const MONITOR_PEAK_MINIMUM: f32 = TONE_AMPLITUDE / 2.0;
 
 /// The largest sample magnitude in one block of interleaved little-endian scalars.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn peak_of(interleaved_sample_bytes: &[u8], sample_format: AudioSampleFormat) -> f32 {
     match sample_format {
         AudioSampleFormat::F32 => interleaved_sample_bytes
@@ -376,17 +384,17 @@ fn peak_of(interleaved_sample_bytes: &[u8], sample_format: AudioSampleFormat) ->
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 #[cfg_attr(
     not(feature = "audible-hardware-tests"),
-    ignore = "audible unless the default sink is a null sink — plays a tone into the default output and captures the default output's monitor. Run with --features streamlib-engine/audible-hardware-tests"
+    ignore = "audible unless the default output is a null sink — plays a tone into the default output and captures the default output's monitor. Run with --features streamlib-engine/audible-hardware-tests"
 )]
 fn the_alias_captures_what_the_default_output_plays() {
     let Some(backend) = a_real_audio_arm_or_skip() else {
         return;
     };
-    if backend.backend_name() != "pipewire" {
+    if !CAPTURES_AN_OUTPUTS_MONITOR.contains(&backend.backend_name()) {
         skip_because_this_machine_lacks(RigOnlyCapability::AudioDevice);
         return;
     }

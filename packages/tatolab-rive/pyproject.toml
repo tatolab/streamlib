@@ -39,6 +39,7 @@ venvPath = "."
 venv = ".venv"
 reportMissingModuleSource = "none"
 
-# What the Marketplace files this module under.
+# What the Marketplace files this module under, and the platforms a release publishes it for.
 [tool.tatolab.catalog]
 category = "Sources"
+platforms = ["linux-x86_64", "macos-arm64"]

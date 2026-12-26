@@ -166,15 +166,10 @@ pub(crate) unsafe fn record_pattern_upload_to_image(
 /// Record the consumer-side readback: bridge UNDEFINED →
 /// TRANSFER_SRC_OPTIMAL, then copy `image` into `buffer`.
 ///
-/// The consumer's `VkImage` tracker starts at UNDEFINED by Vulkan spec
-/// regardless of the host's post-upload layout (see
-/// per-device `VkImageLayout`). The bridging
-/// transition permits content discard by spec but DMA-BUF / OPAQUE_FD
-/// kernel-cache contents are preserved in practice on NVIDIA Linux. The
-/// full QFOT acquire path (with `VkExternalMemoryAcquireUnmodifiedEXT`)
-/// is the spec-correct content-preserving form when the extension is
-/// present; NVIDIA does not ship it as of 2026-05, so the bridge is the
-/// structurally permanent path on NVIDIA.
+/// The bridge from UNDEFINED lets a driver discard the contents. NVIDIA's Linux
+/// driver keeps those of the images these tests upload into; its Windows driver
+/// discards a render target's, so an acquire outside these tests names the
+/// layout the producer left the image in.
 ///
 /// # Safety
 ///

@@ -8,7 +8,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::concurrent_helper_draw_batch_tests::A_BATCH_REACHES_THE_QUEUE_WITHIN;
+use super::batches_held_back_under_test::A_BATCH_REACHES_THE_QUEUE_WITHIN;
 use super::*;
 use crate::core::rhi::TextureDescriptor;
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;

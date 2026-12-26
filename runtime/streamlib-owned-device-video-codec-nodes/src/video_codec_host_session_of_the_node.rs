@@ -5,11 +5,10 @@
 //! through the module host table, opened over the video codec host protocol,
 //! and opened again when the host ends and the runtime starts it again.
 
-use std::os::fd::OwnedFd;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use streamlib_vulkan_video::OwnedDecodedPictureMemoryHandle;
 use tatolab_module_sdk::{ModuleHost, ModuleHostSharedNativeServiceLease};
 
 use crate::VideoCodecNodeIdentity;
@@ -17,6 +16,7 @@ use crate::video_codec_host_protocol::{
     VideoCodecHostConnection, VideoCodecHostReply, VideoCodecHostRequest,
     VideoDecodeSessionRequest, VideoEncodeSessionRequest,
 };
+use crate::video_codec_host_socket::{VideoCodecHostSocket, connect_to_the_video_codec_host};
 use crate::video_codec_retry_gate::VideoCodecRefusal;
 
 pub use streamlib_consumer_rhi::runtime_unit_layout::VIDEO_CODEC_HOST_SHARED_NATIVE_SERVICE_NAME;
@@ -104,9 +104,9 @@ impl VideoCodecHostSessionOfTheNode {
     pub fn ask(
         &mut self,
         request: &VideoCodecHostRequest,
-        most_fds: usize,
-    ) -> Result<(VideoCodecHostReply, Vec<OwnedFd>), String> {
-        self.session.ask(request, most_fds)
+        most_handles: usize,
+    ) -> Result<(VideoCodecHostReply, Vec<OwnedDecodedPictureMemoryHandle>), String> {
+        self.session.ask(request, most_handles)
     }
 }
 
@@ -116,7 +116,7 @@ pub struct VideoCodecHostSession {
     node: VideoCodecNodeIdentity,
     endpoint_socket_path: PathBuf,
     opening: VideoCodecHostSessionOpening,
-    connection: Option<VideoCodecHostConnection<UnixStream>>,
+    connection: Option<VideoCodecHostConnection<VideoCodecHostSocket>>,
     last_opening: Instant,
 }
 
@@ -166,25 +166,25 @@ impl VideoCodecHostSession {
         Ok(VideoCodecHostSessionConnection::OpenedAgain)
     }
 
-    /// Send `request` and wait for the reply and the fds attached to it, up
-    /// to `most_fds` of them. A connection that fails is dropped, for
+    /// Send `request` and wait for the reply and the handles attached to it, up
+    /// to `most_handles` of them. A connection that fails is dropped, for
     /// [`Self::connected`] to open again.
     pub fn ask(
         &mut self,
         request: &VideoCodecHostRequest,
-        most_fds: usize,
-    ) -> Result<(VideoCodecHostReply, Vec<OwnedFd>), String> {
+        most_handles: usize,
+    ) -> Result<(VideoCodecHostReply, Vec<OwnedDecodedPictureMemoryHandle>), String> {
         let node_type_name = self.node.node_type_name;
         let mut connection = self.connection.take().ok_or_else(|| {
             format!("{node_type_name}: the session has no connection to the video codec host")
         })?;
         let reply = connection
             .send(request)
-            .and_then(|()| connection.receive_with_fds::<VideoCodecHostReply>(most_fds));
+            .and_then(|()| connection.receive_with_handles::<VideoCodecHostReply>(most_handles));
         match reply {
-            Ok(Some(reply_and_fds)) => {
+            Ok(Some(reply_and_handles)) => {
                 self.connection = Some(connection);
-                Ok(reply_and_fds)
+                Ok(reply_and_handles)
             }
             Ok(None) => Err(format!(
                 "{node_type_name}: the video codec host closed the session's connection"
@@ -200,9 +200,9 @@ fn open_the_session_in_the_video_codec_host(
     node: VideoCodecNodeIdentity,
     endpoint_socket_path: &Path,
     opening: &VideoCodecHostSessionOpening,
-) -> Result<VideoCodecHostConnection<UnixStream>, VideoCodecRefusal> {
+) -> Result<VideoCodecHostConnection<VideoCodecHostSocket>, VideoCodecRefusal> {
     let node_type_name = node.node_type_name;
-    let socket = UnixStream::connect(endpoint_socket_path).map_err(|failure| {
+    let socket = connect_to_the_video_codec_host(endpoint_socket_path).map_err(|failure| {
         VideoCodecRefusal::ForNow(format!(
             "{node_type_name}: the video codec host at {} refused a connection: {failure}",
             endpoint_socket_path.display()

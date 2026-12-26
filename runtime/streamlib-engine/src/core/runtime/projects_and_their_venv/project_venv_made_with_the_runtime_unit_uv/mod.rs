@@ -155,6 +155,9 @@ const VARIABLES_A_PROJECT_VENV_SYNC_IS_STARTED_WITHOUT: [&str; 2] =
 /// What a sync's standard-error lines are logged under.
 const PROJECT_VENV_SYNC_STANDARD_ERROR_LOG_LABEL: &str = "project-venv-uv-sync";
 
+/// The file that makes a folder a Python venv.
+const PYVENV_CONFIG_FILE_NAME: &str = "pyvenv.cfg";
+
 /// What the probe of a venv's interpreter is named in the runtime's log.
 const PROJECT_VENV_INTERPRETER_PROBE_LOG_LABEL: &str = "project-venv-interpreter-probe";
 
@@ -299,7 +302,7 @@ pub(crate) fn make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
         venv.display(),
         runtime_unit_uv.display()
     );
-    remove_what_stands_at(&venv)?;
+    remove_the_venv_that_stands_at(&venv)?;
     sync_the_venv_with_the_runtime_unit_uv(
         project_directory,
         runtime_unit_uv,
@@ -364,7 +367,7 @@ pub(crate) fn make_the_declared_projects_venv_from_scratch_with_the_runtime_unit
     is_interrupted_by_the_host: &dyn Fn() -> bool,
     report_of_the_venv_sync: Option<ProjectActionVenvSyncReport>,
 ) -> Result<(), ProjectVenvNotMade> {
-    remove_what_stands_at(&project_directory.join(".venv"))?;
+    remove_the_venv_that_stands_at(&project_directory.join(".venv"))?;
     make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
         project_directory,
         runtime_unit_uv,
@@ -441,13 +444,22 @@ enum VenvInterpreterProbe {
     CutShortByTheHost,
 }
 
-/// Whether `interpreter` starts and exits successfully within
+/// Whether `interpreter` belongs to a venv that holds its [`PYVENV_CONFIG_FILE_NAME`], without which
+/// it runs and finds none of the venv's packages, and starts and exits successfully within
 /// [`PROJECT_VENV_INTERPRETER_PROBE_BOUND`].
 fn probe_the_venv_interpreter(
     interpreter: &Path,
     project_directory: &Path,
     is_interrupted_by_the_host: &dyn Fn() -> bool,
 ) -> VenvInterpreterProbe {
+    let pyvenv_config = project_directory
+        .join(".venv")
+        .join(PYVENV_CONFIG_FILE_NAME);
+    if interpreter.is_file() && !pyvenv_config.is_file() {
+        return VenvInterpreterProbe::DoesNotRun {
+            why: format!("{} is missing", pyvenv_config.display()),
+        };
+    }
     let mut command = a_command_detached_from_the_terminal_in(interpreter, project_directory);
     command.args(["-I", "-c", ""]).stderr(Stdio::null());
     let interpreter = interpreter.display();
@@ -509,6 +521,18 @@ pub(crate) fn project_venv_uv_command(runtime_unit_uv: &Path, project_directory:
         command.env_remove(variable_name);
     }
     command
+}
+
+/// Remove what stands at `venv`, the file that makes it a venv first, so one whose removal is cut
+/// short is made again rather than taken for whole.
+fn remove_the_venv_that_stands_at(venv: &Path) -> Result<(), ProjectVenvNotMade> {
+    let is_a_folder_of_its_own = venv
+        .symlink_metadata()
+        .is_ok_and(|metadata| metadata.is_dir() && !stands_for_a_directory(&metadata));
+    if is_a_folder_of_its_own {
+        remove_what_stands_at(&venv.join(PYVENV_CONFIG_FILE_NAME))?;
+    }
+    remove_what_stands_at(venv)
 }
 
 /// Remove what stands at `path` — a directory, a file or a link, never what a

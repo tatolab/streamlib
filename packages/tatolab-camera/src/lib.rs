@@ -7,8 +7,11 @@
 //! its module host table, and a thread here captures, converts and publishes
 //! every frame through it with no Python attached.
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-compile_error!("tatolab-camera captures through V4L2 on Linux and AVFoundation on macOS");
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+compile_error!(
+    "tatolab-camera captures through V4L2 on Linux, AVFoundation on macOS and Media Foundation on \
+     Windows"
+);
 
 #[cfg(target_os = "macos")]
 mod avfoundation_camera_access_refusal;
@@ -25,6 +28,12 @@ pub mod capture_timestamp;
 pub mod captured_frame_color_description;
 #[cfg(target_os = "macos")]
 pub mod core_video_color_description;
+#[cfg(target_os = "windows")]
+pub mod media_foundation_camera_capture;
+pub mod media_foundation_color_description;
+pub mod native_camera_format_choice;
+pub mod opaque_rgba_from_captured_bgrx;
+pub mod place_in_the_cameras_sequence;
 #[cfg(target_os = "linux")]
 pub mod v4l2_camera_capture;
 pub mod v4l2_color_description;
@@ -43,8 +52,15 @@ use crate::camera_capture_settings::CameraCaptureSettings;
 use crate::avfoundation_camera_capture::{
     AvFoundationZeroCopyCameraCapture, NegotiatedAvFoundationCaptureFormat,
 };
+#[cfg(target_os = "windows")]
+use crate::camera_frame_publication::CameraCaptureRefusal;
 use crate::camera_taken_over_by_its_next_capture::{
     CamerasHeldByOneCaptureEach, CaptureHoldingACamera,
+};
+#[cfg(target_os = "windows")]
+use crate::media_foundation_camera_capture::{
+    MediaFoundationCameraCapture, NegotiatedMediaFoundationCaptureFormat,
+    the_attached_camera_named_or_the_first,
 };
 #[cfg(target_os = "linux")]
 use crate::v4l2_camera_capture::{
@@ -69,6 +85,12 @@ fn refused_as_closed(capture_class: &str) -> PyErr {
 #[cfg(target_os = "linux")]
 static CAMERAS_HELD_BY_V4L2_CAPTURES: CamerasHeldByOneCaptureEach<V4l2ZeroCopyCameraCapture> =
     CamerasHeldByOneCaptureEach::new();
+
+/// The cameras Media Foundation captures hold, by symbolic link in lower case.
+#[cfg(target_os = "windows")]
+static CAMERAS_HELD_BY_MEDIA_FOUNDATION_CAPTURES: CamerasHeldByOneCaptureEach<
+    MediaFoundationCameraCapture,
+> = CamerasHeldByOneCaptureEach::new();
 
 /// The cameras this process's AVFoundation captures hold, one capture each.
 #[cfg(target_os = "macos")]
@@ -338,6 +360,121 @@ impl PythonAvFoundationZeroCopyCameraCapture {
     }
 }
 
+/// A camera publishing Image frames on a lent output port from a thread this wheel owns.
+#[cfg(target_os = "windows")]
+#[pyclass(name = "MediaFoundationCameraCapture")]
+struct PythonMediaFoundationCameraCapture {
+    format: NegotiatedMediaFoundationCaptureFormat,
+    capture: CaptureHoldingACamera<MediaFoundationCameraCapture>,
+}
+
+#[cfg(target_os = "windows")]
+#[pymethods]
+impl PythonMediaFoundationCameraCapture {
+    #[new]
+    #[pyo3(signature = (
+        module_host_table,
+        video_output_port,
+        device_id,
+        max_width,
+        max_height,
+        output_pool_rotation_depth,
+        input_color_space=None,
+    ))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the Python constructor takes each setting as its own argument"
+    )]
+    fn new(
+        python: Python<'_>,
+        module_host_table: &Bound<'_, PyAny>,
+        video_output_port: String,
+        device_id: Option<String>,
+        max_width: u32,
+        max_height: u32,
+        output_pool_rotation_depth: u32,
+        input_color_space: Option<&str>,
+    ) -> PyResult<Self> {
+        let input_color_space = color_space_named_for_python(input_color_space)?;
+        let module_host = ModuleHost::from_python_module_host_table_capsule(module_host_table)?;
+        module_host.refuse_while_a_frame_runs(
+            ModuleHostCallTooSlowForAFrame::OpensADevice,
+            "MediaFoundationCameraCapture",
+        )?;
+        let capture = python
+            .detach(|| {
+                let camera = the_attached_camera_named_or_the_first(device_id.as_deref())?;
+                CAMERAS_HELD_BY_MEDIA_FOUNDATION_CAPTURES.open_taking_over(
+                    &camera.device_id.to_ascii_lowercase(),
+                    || {
+                        MediaFoundationCameraCapture::open(
+                            module_host,
+                            &video_output_port,
+                            &camera,
+                            CameraCaptureSettings {
+                                max_width,
+                                max_height,
+                                output_pool_rotation_depth,
+                                input_color_space,
+                            },
+                        )
+                    },
+                )
+            })
+            .map_err(PyErr::from)?;
+        let format = capture
+            .while_it_holds_its_camera(|opened| opened.format().clone())
+            .ok_or_else(|| refused_as_closed("MediaFoundationCameraCapture"))?;
+        Ok(Self { format, capture })
+    }
+
+    #[getter]
+    fn device_id(&self) -> String {
+        self.format.device_id.clone()
+    }
+
+    #[getter]
+    fn device_name(&self) -> String {
+        self.format.device_name.clone()
+    }
+
+    #[getter]
+    fn fourcc(&self) -> &'static str {
+        self.format.native_format.pixel_layout.fourcc_name()
+    }
+
+    #[getter]
+    fn width(&self) -> u32 {
+        self.format.native_format.width
+    }
+
+    #[getter]
+    fn height(&self) -> u32 {
+        self.format.native_format.height
+    }
+
+    #[getter]
+    fn nominal_frames_per_second(&self) -> Option<u32> {
+        self.format.native_format.frames_per_second()
+    }
+
+    /// Start the camera and publish every frame from the capture thread.
+    fn start(&self, python: Python<'_>) -> PyResult<()> {
+        python
+            .detach(|| {
+                self.capture
+                    .while_it_holds_its_camera(|opened| opened.start())
+            })
+            .ok_or_else(|| refused_as_closed("MediaFoundationCameraCapture"))?
+            .map_err(PyErr::from)
+    }
+
+    /// Stop the camera and release it. Idempotent.
+    fn close(&self, python: Python<'_>) {
+        python.detach(|| self.capture.close());
+    }
+}
+
 /// Every `/dev/video*` node that reports video capture, as `(path, card name)`.
 #[cfg(target_os = "linux")]
 #[pyfunction]
@@ -351,6 +488,21 @@ fn list_v4l2_capture_devices(python: Python<'_>) -> Vec<(String, String)> {
 #[pyfunction]
 fn list_avfoundation_capture_devices(python: Python<'_>) -> Vec<(String, String)> {
     python.detach(avfoundation_camera_capture::list_avfoundation_capture_devices)
+}
+
+/// Every camera Windows lists, as `(symbolic link, name)`.
+#[cfg(target_os = "windows")]
+#[pyfunction]
+fn list_media_foundation_capture_devices(python: Python<'_>) -> PyResult<Vec<(String, String)>> {
+    python
+        .detach(|| {
+            let cameras = media_foundation_camera_capture::list_attached_cameras()?;
+            Ok(cameras
+                .into_iter()
+                .map(|camera| (camera.device_id, camera.device_name))
+                .collect())
+        })
+        .map_err(|refusal: CameraCaptureRefusal| PyErr::from(refusal))
 }
 
 /// Nanoseconds on the clock capture timestamps are on.
@@ -378,6 +530,14 @@ fn _camera_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     {
         module.add_class::<PythonAvFoundationZeroCopyCameraCapture>()?;
         module.add_function(wrap_pyfunction!(list_avfoundation_capture_devices, module)?)?;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        module.add_class::<PythonMediaFoundationCameraCapture>()?;
+        module.add_function(wrap_pyfunction!(
+            list_media_foundation_capture_devices,
+            module
+        )?)?;
     }
     module.add_function(wrap_pyfunction!(monotonic_now_ns, module)?)?;
     module.add_function(wrap_pyfunction!(

@@ -55,6 +55,7 @@ venv = ".venv"
 # `_microphone_native` is a compiled artifact; `mypy.stubtest` checks the stub against it.
 reportMissingModuleSource = "none"
 
-# What the Marketplace files this module under.
+# What the Marketplace files this module under, and the platforms a release publishes it for.
 [tool.tatolab.catalog]
 category = "Audio"
+platforms = ["linux-x86_64", "macos-arm64", "windows-x86_64"]
