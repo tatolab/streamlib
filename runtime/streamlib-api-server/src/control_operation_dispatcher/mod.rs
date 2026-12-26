@@ -24,6 +24,7 @@ use streamlib_control_contract::{
 use streamlib_project_repository::{
     CompGraphAction, GraphEditComp, ProjectRepositoriesOpenInThisRuntime, ProjectRepository,
     ProjectRepositoryRefusal, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
+    ProjectTransactionRequest,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AssetTransactionToolResult, CancelProjectActionToolResult, CloseViewerToolResult,

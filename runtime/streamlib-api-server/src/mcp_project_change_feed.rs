@@ -27,7 +27,8 @@ use streamlib_project_repository::{
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AssetMediaFactsReadOnTheWire, ControlOperationRefusalOnTheWire,
     ProjectChangeFeedEntryOnTheWire, ProjectTransactionOnTheWire,
-    ProjectTransactionsResourceContents, RefusedProjectActionOnTheWire,
+    ProjectTransactionRequestOnTheWire, ProjectTransactionsResourceContents,
+    RefusedProjectActionOnTheWire,
 };
 use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
