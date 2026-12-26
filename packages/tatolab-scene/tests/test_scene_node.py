@@ -80,6 +80,8 @@ class ProjectContext:
         self.ready_reports = 0
         self.contents_reports: "list[Any]" = []
         self.editor: Any = None
+        self.time = 0
+        self.tick: Any = None
 
     def asset_content_path(self, asset: str, from_project: "str | None" = None) -> str:
         del from_project

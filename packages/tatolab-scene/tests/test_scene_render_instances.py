@@ -76,7 +76,7 @@ def test_each_pass_drawing_the_scene_draws_the_copies_after_it_in_one_instanced_
 
 def test_the_scene_reads_rows_at_the_origin_one_per_tile_and_each_object_its_copies_then_per_tile():
     first = copies_of("Dots", [[1, 2, 3], [4, 5, 6]])
-    data, first_rows = instance_rows([(2, first.numbers)], tiles=3)
+    data, first_rows = instance_rows([first], tiles=3)
     rows = numpy.frombuffer(data, dtype="<f4").reshape(-1, FLOATS_PER_ROW)
 
     assert rows[:MOST_SHADOW_TILES, 3].tolist() == list(range(MOST_SHADOW_TILES)), "the scene's instances name their tile"

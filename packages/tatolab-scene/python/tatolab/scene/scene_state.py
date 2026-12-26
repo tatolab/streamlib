@@ -147,10 +147,13 @@ NUMBERS_PER_COPY = 9
 class ObjectCopies:
     """The copies of the instanced object `name`, as an Instances node places them this frame:
     `NUMBERS_PER_COPY` little-endian 32-bit floats for each, where it is, its size along each
-    axis and its color."""
+    axis and its color. Where copies leave from the front, as an Instances node's oldest do,
+    `left` counts those that have, so a copy is known from frame to frame by `left` plus its
+    place here."""
 
     name: str
     numbers: bytes
+    left: int = 0
 
     def __post_init__(self) -> None:
         if len(self.numbers) % (4 * NUMBERS_PER_COPY):
@@ -254,7 +257,8 @@ class SceneState:
             overrides=str(packed.get("overrides", "")),
             added=tuple(AddedObject.from_packed(object_) for object_ in packed.get("added", [])),
             copies=tuple(
-                ObjectCopies(str(name), base64.b64decode(numbers)) for name, numbers in packed.get("copies", [])
+                ObjectCopies(str(name), base64.b64decode(numbers), int(left))
+                for name, numbers, left in packed.get("copies", [])
             ),
             materials=tuple(MaterialState.from_packed(material) for material in packed.get("materials", [])),
             lights=tuple(AddedLight.from_packed(light) for light in packed.get("lights", [])),
@@ -267,7 +271,7 @@ class SceneState:
                 "overrides": self.overrides,
                 **({"added": [object_.packed() for object_ in self.added]} if self.added else {}),
                 **(
-                    {"copies": [[copies.name, base64.b64encode(copies.numbers).decode()] for copies in self.copies]}
+                    {"copies": [[copies.name, base64.b64encode(copies.numbers).decode(), copies.left] for copies in self.copies]}
                     if self.copies
                     else {}
                 ),

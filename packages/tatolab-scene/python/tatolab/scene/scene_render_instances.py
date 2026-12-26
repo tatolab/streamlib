@@ -97,41 +97,44 @@ def rows_of(
     return rows
 
 
-def placed_the_frame_before(values: "numpy.ndarray", numbers_before: "bytes | None") -> "numpy.ndarray":
-    """Where the frame before, which drew an object's copies as `numbers_before`, had each copy of
-    `values` and its size there; a copy it did not draw is where it is now."""
+def placed_the_frame_before(values: "numpy.ndarray", left: int, copies_before: "ObjectCopies | None") -> "numpy.ndarray":
+    """Where the frame before, which drew an object's copies as `copies_before`, had each copy of
+    `values` and its size there, `left` copies having left before the first of them; a copy it did
+    not draw is where it is now."""
     placed = values[:, 0:6].copy()
-    if numbers_before is not None:
-        before = numpy.frombuffer(numbers_before, dtype="<f4").reshape(-1, NUMBERS_PER_COPY)
-        both = min(len(before), len(placed))
-        placed[:both] = before[:both, 0:6]
+    if copies_before is not None:
+        left_since = left - copies_before.left
+        before = numpy.frombuffer(copies_before.numbers, dtype="<f4").reshape(-1, NUMBERS_PER_COPY)
+        if left_since >= 0:
+            before = before[left_since:]
+            both = min(len(before), len(placed))
+            placed[:both] = before[:both, 0:6]
     return placed
 
 
 def instance_rows(
-    counts_and_numbers: "Sequence[tuple[int, bytes]]", tiles: int, numbers_before: "Sequence[bytes | None]" = ()
+    copies_of_each: "Sequence[ObjectCopies]", tiles: int, copies_before: "Sequence[ObjectCopies | None]" = ()
 ) -> "tuple[bytes, list[tuple[int, int]]]":
-    """The instances buffer's rows for the objects whose copies are `counts_and_numbers`, each its
-    count and its copies' `NUMBERS_PER_COPY` floats apiece, with `tiles` shadow tiles drawn, and
+    """The instances buffer's rows for the objects whose copies are `copies_of_each`, with `tiles` shadow tiles drawn, and
     where each object's rows start: those every pass but the shadows draws, then those the
-    shadow pass draws. `numbers_before` holds each object's copies as the frame before drew them,
+    shadow pass draws. `copies_before` holds each object's copies as the frame before drew them,
     `None` for one it did not draw, and nothing where no motion is measured."""
     scene = numpy.arange(MOST_SHADOW_TILES)
     parts = [rows_of(scene, numpy.zeros((MOST_SHADOW_TILES, 3)), numpy.ones((MOST_SHADOW_TILES, 3)), numpy.zeros(MOST_SHADOW_TILES), numpy.ones((MOST_SHADOW_TILES, 3)))]
     first_rows: "list[tuple[int, int]]" = []
     placed = []
-    for count, numbers in counts_and_numbers:
-        values = numpy.frombuffer(numbers, dtype="<f4").reshape(count, NUMBERS_PER_COPY)
-        placed.append((count, values))
+    for copies in copies_of_each:
+        values = numpy.frombuffer(copies.numbers, dtype="<f4").reshape(copies.count, NUMBERS_PER_COPY)
+        placed.append((copies.count, values))
     row = MOST_SHADOW_TILES
     flat_first = []
     for index, (count, values) in enumerate(placed):
         flat_first.append(row)
-        before = numbers_before[index] if index < len(numbers_before) else None
+        before = copies_before[index] if index < len(copies_before) else None
         parts.append(
             rows_of(
                 numpy.zeros(count), values[:, 0:3], values[:, 3:6], numpy.arange(1, count + 1), values[:, 6:9],
-                placed_the_frame_before(values, before),
+                placed_the_frame_before(values, copies_of_each[index].left, before),
             )
         )
         row += count
@@ -169,8 +172,8 @@ class CopiesDrawn:
         # What of the rows written says what a frame draws, without where the frame before had it.
         self._written_as_drawn: "bytes | None" = None
         # Each object's copies as this frame draws them, and as the last frame drawn did.
-        self._placed_now: "dict[str, bytes]" = {}
-        self._placed_before: "dict[str, bytes]" = {}
+        self._placed_now: "dict[str, ObjectCopies]" = {}
+        self._placed_before: "dict[str, ObjectCopies]" = {}
         # Each drawn object's corners, how many copies it has, and where its rows start for every
         # pass but the shadows and for the shadow pass, in the drawing's order.
         self._drawn: "list[tuple[int, int, int, int, int]]" = []
@@ -190,12 +193,12 @@ class CopiesDrawn:
         keeping the copies placed before."""
         names = [object_.name for object_ in added if object_.instanced and object_.part is None]
         by_name = {each.name: each for each in copies}
-        laid_out: "list[tuple[int, int, int, bytes, str]]" = []
+        laid_out: "list[tuple[int, int, ObjectCopies]]" = []
         places: "list[int]" = []
         for index, (_, first_corner, corner_count) in enumerate(textures.instanced):
             each = by_name.get(names[index]) if index < len(names) else None
             if each is not None and each.count and corner_count:
-                laid_out.append((first_corner, corner_count, each.count, each.numbers, each.name))
+                laid_out.append((first_corner, corner_count, each))
                 places.append(index)
         if len(laid_out) > MOST_INSTANCED_OBJECTS:
             if not self._warned_past_the_most:
@@ -206,11 +209,11 @@ class CopiesDrawn:
                 )
             laid_out = laid_out[:MOST_INSTANCED_OBJECTS]
         rows, first_rows = instance_rows(
-            [(count, numbers) for _, _, count, numbers, _ in laid_out],
+            [each for *_, each in laid_out],
             tiles,
-            [self._placed_before.get(name) for *_, name in laid_out],
+            [self._placed_before.get(each.name) for *_, each in laid_out],
         )
-        self._placed_now = {name: numbers for *_, numbers, name in laid_out}
+        self._placed_now = {each.name: each for *_, each in laid_out}
         held = self._buffer
         if held is None or held.byte_size < len(rows):
             # Room for twice what is needed, so a count that climbs frame by frame is not made
@@ -227,8 +230,8 @@ class CopiesDrawn:
         if changed:
             self._written_as_drawn = as_drawn(rows)
         self._drawn = [
-            (first_corner, corner_count, count, first, shadow_first)
-            for (first_corner, corner_count, count, *_), (first, shadow_first) in zip(laid_out, first_rows)
+            (first_corner, corner_count, each.count, first, shadow_first)
+            for (first_corner, corner_count, each), (first, shadow_first) in zip(laid_out, first_rows)
         ]
         self.of_each_object = {
             place: CopiesOfAnObject(count, first) for place, (_, _, count, first, _) in zip(places, self._drawn)
