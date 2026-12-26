@@ -39,13 +39,7 @@ from . import _native
 from .instances import Instances
 from .light import Light
 from .material import Material
-from .materialx_inputs import (
-    DocumentInput,
-    DocumentsInputs,
-    finite_numbers,
-    numbers_for,
-    what_the_input_takes,
-)
+from .materialx_inputs import DocumentInput, DocumentsInputs, finite_numbers, numbers_for, what_the_input_takes
 from .model import Model
 from .posed_character import BLEND_SHAPE_WEIGHT_NAMESPACE
 from .scene_render import SceneRender
