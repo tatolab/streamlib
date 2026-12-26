@@ -37,13 +37,14 @@ FRAME_WIDTH = 64
 FRAME_HEIGHT = 32
 RING_DEPTH = 2
 # The engine's mailbox depth of an `ordered` input port and the default borrow
-# quota of every input port: the pool keeps that many more slots unheld for
-# the one link out of the ring, so a frame its mailbox queued is never
-# recycled under it.
+# quota of every input port: the pool keeps a slot unheld for each frame the one
+# link out of the ring may still claim, and one for the frame being written, so a
+# frame its mailbox queued is never recycled under it. The ring's depth is met by
+# the same slots.
 ORDERED_INPUT_PORT_MAILBOX_DEPTH = 16
 DEFAULT_INPUT_PORT_BORROW_QUOTA = 2
-SLOTS_THE_RING_ROTATES_THROUGH_FOR_ONE_ORDERED_LINK = (
-    RING_DEPTH + ORDERED_INPUT_PORT_MAILBOX_DEPTH + DEFAULT_INPUT_PORT_BORROW_QUOTA
+SLOTS_THE_RING_ROTATES_THROUGH_FOR_ONE_ORDERED_LINK = max(
+    RING_DEPTH, ORDERED_INPUT_PORT_MAILBOX_DEPTH + DEFAULT_INPUT_PORT_BORROW_QUOTA + 1
 )
 FRAMES_PUBLISHED_WHILE_THE_FIRST_IS_HELD = (
     SLOTS_THE_RING_ROTATES_THROUGH_FOR_ONE_ORDERED_LINK + RING_DEPTH
