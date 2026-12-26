@@ -637,7 +637,7 @@ fn the_textures_a_frame_program_copies_into_are_refused_by_name_past_a_limit_of_
             .expect("a node holds up to the limit of textures a frame program copies into")
         })
         .collect();
-    assert_eq!(landed.len(), 32);
+    assert_eq!(landed.len(), 40);
 
     let Err(refusal) = node.reserve_one_off_acquisition_count(
         a_1280x720_rgba8_unorm_texture_a_frame_program_copies_into(),
@@ -648,7 +648,7 @@ fn the_textures_a_frame_program_copies_into_are_refused_by_name_past_a_limit_of_
         matches!(
             refusal,
             crate::core::Error::EveryOneOffAcquisitionOfThisShapeTheNodeMayHoldIsHeld {
-                one_off_acquisitions_one_node_may_hold_of_one_shape: 32,
+                one_off_acquisitions_one_node_may_hold_of_one_shape: 40,
                 ..
             }
         ),
@@ -657,7 +657,7 @@ fn the_textures_a_frame_program_copies_into_are_refused_by_name_past_a_limit_of_
     let refusal_text = refusal.to_string();
     assert!(
         refusal_text.contains("1280x720 rgba8_unorm texture a frame program copies into")
-            && refusal_text.contains("32"),
+            && refusal_text.contains("40"),
         "the refusal names what was refused and the limit: {refusal_text}"
     );
 
