@@ -35,6 +35,7 @@ use crate::scene_stage_layers::{
 use kept_geometry::{LayerOpinions, leaves_the_geometry_as_it_is};
 
 pub use crate::scene_drawing::prim_pose::PrimPose;
+pub use driven_value::DrivenValue;
 
 /// The file kinds a Scene node opens, by extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,19 +129,6 @@ pub enum MaterialInputValue {
     Value(MaterialValue),
     /// A texture read feeds the input, from this file as its layer names it.
     Texture(String),
-}
-
-/// A value a wire drives a prim's attribute to, as the attribute composes it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum DrivenValue {
-    /// A scalar attribute: `float`, `double`, `int` or `bool`.
-    Number(f64),
-    /// A three-component attribute, such as a `color3f`, or the first element of an array of
-    /// them, such as `primvars:displayColor`.
-    Triple([f64; 3]),
-    /// A `matrix4d`, as the transform that drives it: 16 numbers row by row, multiplying a
-    /// column, so the fourth of each of the first three rows is the translation.
-    Transform([f64; 16]),
 }
 
 /// What a wire drives an attribute with.
@@ -766,7 +754,11 @@ impl SceneStage {
                 value_of::<i32>(&attribute)?.map(|value| DrivenValue::Number(value.into()))
             }
             WiredType::Float3 => value_of::<gf::Vec3f>(&attribute)?.map(triple),
-            WiredType::Float2 | WiredType::Float4 => None,
+            WiredType::Float2 => value_of::<gf::Vec2f>(&attribute)?
+                .map(|vector| DrivenValue::Pair([vector.x, vector.y].map(f64::from))),
+            WiredType::Float4 => value_of::<gf::Vec4f>(&attribute)?.map(|vector| {
+                DrivenValue::Quadruple([vector.x, vector.y, vector.z, vector.w].map(f64::from))
+            }),
             WiredType::Double3 => value_of::<gf::Vec3d>(&attribute)?
                 .map(|vector| DrivenValue::Triple([vector.x, vector.y, vector.z])),
             WiredType::Float3Array => value_of::<Vec<gf::Vec3f>>(&attribute)?
@@ -949,6 +941,7 @@ where
     attribute.get::<T>().map_err(SceneRefusal::stage)
 }
 mod added_by_nodes;
+mod driven_value;
 mod kept_geometry;
 mod materialx_inputs;
 mod moved_meshes;

@@ -264,6 +264,7 @@ fn a_canvas_note_is_added_edited_removed_and_each_undone() {
     let person = ProjectTransactionAuthor {
         kind: ProjectTransactionAuthorKind::Person,
         name: "jo".to_owned(),
+        request: None,
     };
     let note = CompGraphDocumentNote {
         id: Uuid::new_v4(),

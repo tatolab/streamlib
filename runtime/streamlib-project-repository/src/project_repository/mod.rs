@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use streamlib_runtime_client_contract::once_no_program_holds_it::{
@@ -74,6 +74,8 @@ mod imports_and_dependencies;
 pub use imports_and_dependencies::ModuleArchiveImport;
 mod comp_documents;
 mod node_ui_elements_created;
+mod pending_changes;
+pub use pending_changes::ValueOfAChange;
 mod placed_comp_ports;
 mod project_files;
 mod undo_and_redo;
@@ -264,12 +266,15 @@ fn applied_transaction_read_from_its_trailer(
 fn transaction_commit_message(
     transaction: &ProjectTransaction,
 ) -> Result<String, ProjectRepositoryRefusal> {
-    let summary = transaction
-        .operations
-        .iter()
-        .map(ProjectOperation::summary)
-        .collect::<Vec<_>>()
-        .join("; ");
+    let summary = match &transaction.accepts_change {
+        Some(change) => format!("accept_change {change:?}"),
+        None => transaction
+            .operations
+            .iter()
+            .map(ProjectOperation::summary)
+            .collect::<Vec<_>>()
+            .join("; "),
+    };
     Ok(format!(
         "{summary}\n\n{PROJECT_TRANSACTION_COMMIT_TRAILER}: {}\n",
         serde_json::to_string(transaction)?
@@ -624,9 +629,13 @@ fn refuse_an_author_without_a_name(
     author: &ProjectTransactionAuthor,
 ) -> Result<(), ProjectRepositoryRefusal> {
     if author.name.trim().is_empty() {
-        Err(ProjectRepositoryRefusal::AuthorWithoutAName)
-    } else {
-        Ok(())
+        return Err(ProjectRepositoryRefusal::AuthorWithoutAName);
+    }
+    match &author.request {
+        Some(request) if request.id.trim().is_empty() || request.text.trim().is_empty() => {
+            Err(ProjectRepositoryRefusal::RequestWithoutAnIdOrWords)
+        }
+        _ => Ok(()),
     }
 }
 
@@ -682,7 +691,7 @@ impl UndoAndRedoStacksOfOneAuthor {
     /// Follow `applied`, the author's next transaction: an edit clears what could be redone.
     fn replay(&mut self, applied: AppliedProjectTransaction) {
         match applied.transaction.lineage() {
-            ProjectTransactionLineage::NewEdit => {
+            ProjectTransactionLineage::NewEdit | ProjectTransactionLineage::TakingBack(_) => {
                 self.redoable.clear();
                 self.undoable.push(applied);
             }
@@ -705,6 +714,69 @@ impl UndoAndRedoStacksOfOneAuthor {
                     self.undoable.push(applied);
                 }
             }
+            ProjectTransactionLineage::AcceptanceOf(_) => {}
+        }
+    }
+}
+
+/// Every author's stacks, in the order the authors first appear in history.
+#[derive(Default)]
+struct UndoAndRedoStacksOfEachAuthor {
+    stacks: Vec<(ProjectTransactionAuthor, UndoAndRedoStacksOfOneAuthor)>,
+}
+
+impl UndoAndRedoStacksOfEachAuthor {
+    /// Follow `applied`, history's next transaction.
+    fn replay(&mut self, applied: AppliedProjectTransaction) {
+        let author = &applied.transaction.author;
+        let position = self
+            .stacks
+            .iter()
+            .position(|(held, _)| held.is_the_author(author))
+            .unwrap_or_else(|| {
+                self.stacks
+                    .push((author.clone(), UndoAndRedoStacksOfOneAuthor::default()));
+                self.stacks.len() - 1
+            });
+        self.stacks[position].1.replay(applied);
+    }
+
+    /// The stacks of `author`, empty for one with no transaction.
+    fn into_the_stacks_of(self, author: &ProjectTransactionAuthor) -> UndoAndRedoStacksOfOneAuthor {
+        self.stacks
+            .into_iter()
+            .find(|(held, _)| held.is_the_author(author))
+            .map(|(_, stacks)| stacks)
+            .unwrap_or_default()
+    }
+
+    /// Each transaction the undo of a whole change took back, that undo itself neither undone
+    /// nor taken back.
+    fn each_transaction_taken_back(&self) -> HashSet<Uuid> {
+        let undos_of_a_whole_change: HashMap<Uuid, &[Uuid]> = self
+            .stacks
+            .iter()
+            .flat_map(|(_, stacks)| &stacks.undoable)
+            .filter(|held| !held.transaction.takes_back.is_empty())
+            .map(|held| {
+                (
+                    held.transaction.transaction,
+                    held.transaction.takes_back.as_slice(),
+                )
+            })
+            .collect();
+        let mut taken_back: HashSet<Uuid> = HashSet::new();
+        // A transaction only ever takes back earlier ones, so each pass settles one more level.
+        loop {
+            let now_taken_back: HashSet<Uuid> = undos_of_a_whole_change
+                .iter()
+                .filter(|(undo, _)| !taken_back.contains(*undo))
+                .flat_map(|(_, taken_back)| taken_back.iter().copied())
+                .collect();
+            if now_taken_back == taken_back {
+                return taken_back;
+            }
+            taken_back = now_taken_back;
         }
     }
 }

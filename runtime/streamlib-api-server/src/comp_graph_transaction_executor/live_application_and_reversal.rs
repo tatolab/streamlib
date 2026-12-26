@@ -79,7 +79,7 @@ impl CompGraphTransactionExecutor<'_> {
         project_directory: &std::path::Path,
         author: &ProjectTransactionAuthor,
         idempotency_key: Option<String>,
-        reversal_of: fn(
+        reversal_of: impl FnOnce(
             &ProjectRepository,
             &ProjectTransactionAuthor,
         ) -> Result<

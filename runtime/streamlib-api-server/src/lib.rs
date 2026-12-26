@@ -13,6 +13,7 @@ mod control_operations_on_new_projects;
 mod control_operations_on_node_type_groups;
 mod control_operations_on_node_types;
 mod control_operations_on_one_project;
+mod control_operations_on_pending_changes;
 mod control_operations_on_project_archives;
 mod control_operations_on_project_assets;
 mod control_operations_on_project_code;
