@@ -600,6 +600,16 @@ impl PyDrawingTextures {
             .collect()
     }
 
+    /// The box each of `instanced` fills, as `bounds` gives one, or `None` for one of no corners.
+    #[getter]
+    fn instanced_boxes(&self) -> Vec<Option<PyBounds>> {
+        let boxes = self.textures.instanced_boxes();
+        boxes
+            .into_iter()
+            .map(|filled| filled.map(py_bounds))
+            .collect()
+    }
+
     /// Each see-through mesh's corners and where it stands, in the order they are laid out:
     /// `(first_corner, corner_count, (x, y, z))`, so a draw can lay them farthest first.
     #[getter]
@@ -795,9 +805,7 @@ impl PyDrawingTextures {
     /// nothing to draw.
     #[getter]
     fn bounds(&self) -> Option<PyBounds> {
-        self.textures
-            .bounds
-            .map(|bounds| (tuple_of(bounds.min()), tuple_of(bounds.max())))
+        self.textures.bounds.map(py_bounds)
     }
 
     /// What a picture `width` by `height` pixels looks through, as `(clip_columns, eye,
@@ -911,6 +919,10 @@ fn py_drawing_view(view: &DrawingView) -> PyDrawingView {
 /// A box as `DrawingTextures.bounds` hands it over and `view` takes it back: its lowest and
 /// highest corners.
 type PyBounds = ((f64, f64, f64), (f64, f64, f64));
+
+fn py_bounds(bounds: gf::Range3d) -> PyBounds {
+    (tuple_of(bounds.min()), tuple_of(bounds.max()))
+}
 
 /// `point` as the tuple Python takes.
 fn tuple_of(point: gf::Vec3d) -> (f64, f64, f64) {

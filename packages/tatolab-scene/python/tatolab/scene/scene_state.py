@@ -147,6 +147,8 @@ class MaterialState:
 #: The numbers each copy of an instanced object takes: where it is, its size along each axis,
 #: and its color's red, green and blue.
 NUMBERS_PER_COPY = 9
+#: The size of the text of a copy's label, as a font's size is counted, in the scene's units.
+DEFAULT_LABEL_SIZE = 0.2
 
 
 @dataclass(frozen=True)
@@ -155,11 +157,14 @@ class ObjectCopies:
     `NUMBERS_PER_COPY` little-endian 32-bit floats for each, where it is, its size along each
     axis and its color. Where copies leave from the front, as an Instances node's oldest do,
     `left` counts those that have, so a copy is known from frame to frame by `left` plus its
-    place here."""
+    place here. `labels` holds the text drawn over each copy in turn, empty for one with none, and
+    may be shorter than the copies; `label_size` is that text's size in the scene's units."""
 
     name: str
     numbers: bytes
     left: int = 0
+    labels: "tuple[str, ...]" = ()
+    label_size: float = DEFAULT_LABEL_SIZE
 
     def __post_init__(self) -> None:
         if len(self.numbers) % (4 * NUMBERS_PER_COPY):
@@ -172,6 +177,18 @@ class ObjectCopies:
     def count(self) -> int:
         """How many copies there are."""
         return len(self.numbers) // (4 * NUMBERS_PER_COPY)
+
+    @classmethod
+    def from_packed(cls, packed: "list[Any]") -> Self:
+        name, numbers, left, *labeled = packed
+        labels, label_size = labeled if labeled else ((), DEFAULT_LABEL_SIZE)
+        return cls(
+            str(name), base64.b64decode(numbers), int(left), tuple(str(label) for label in labels), float(label_size)
+        )
+
+    def packed(self) -> "list[Any]":
+        numbers = base64.b64encode(self.numbers).decode()
+        return [self.name, numbers, self.left, *([self.labels, self.label_size] if any(self.labels) else [])]
 
 
 #: The kinds of light a Light node adds.
@@ -264,10 +281,7 @@ class SceneState:
             source=packed["source"],
             overrides=str(packed.get("overrides", "")),
             added=tuple(AddedObject.from_packed(object_) for object_ in packed.get("added", [])),
-            copies=tuple(
-                ObjectCopies(str(name), base64.b64decode(numbers), int(left))
-                for name, numbers, left in packed.get("copies", [])
-            ),
+            copies=tuple(ObjectCopies.from_packed(copies) for copies in packed.get("copies", [])),
             materials=tuple(MaterialState.from_packed(material) for material in packed.get("materials", [])),
             lights=tuple(AddedLight.from_packed(light) for light in packed.get("lights", [])),
             animated_at=None if packed.get("animated_at") is None else float(packed["animated_at"]),
@@ -279,11 +293,7 @@ class SceneState:
                 "source": self.source,
                 "overrides": self.overrides,
                 **({"added": [object_.packed() for object_ in self.added]} if self.added else {}),
-                **(
-                    {"copies": [[copies.name, base64.b64encode(copies.numbers).decode(), copies.left] for copies in self.copies]}
-                    if self.copies
-                    else {}
-                ),
+                **({"copies": [copies.packed() for copies in self.copies]} if self.copies else {}),
                 **({"lights": [asdict(light) for light in self.lights]} if self.lights else {}),
                 **({"materials": [material.packed() for material in self.materials]} if self.materials else {}),
                 **({} if self.animated_at is None else {"animated_at": self.animated_at}),

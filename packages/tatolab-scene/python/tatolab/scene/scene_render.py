@@ -62,6 +62,7 @@ from .scene_render_environment import EnvironmentKernels, EnvironmentLight
 from .scene_render_face_points import FacePoints
 from .scene_render_finish import PictureFinish
 from .scene_render_card_shadows import CardShadows
+from .scene_render_labels import SceneLabels
 from .scene_render_light_wrap import LightWrap
 from .scene_render_card_view import CardsThroughTheView
 from .scene_render_frame_passes import (
@@ -542,13 +543,13 @@ def SceneRender(
     drawn_from: "dict[str, Any]" = {}
     card_images = CardImages()
     pictures, pictures_down_the_wire = MaterialPictures(), PicturesDownTheWire()
-    instanced_copies = CopiesDrawn()
+    instanced_copies, labels = CopiesDrawn(), SceneLabels(ctx.gpu_full_access)
     # The stage camera's frame, declared once as a frame program and run each frame from what
     # that frame changes, which exports its pictures through the rings.
     frame_program = SceneFrameProgram("scene render")
     frame_kernels = FrameKernels(color_kernel, depth_kernel, tone_map_kernel, scene_linear_kernel)
     frame_parts = FrameParts(
-        scene_shadows, card_shadows, scene_motion, occlusion, scene_reflections, bounced, finish, wrap, materialx, instanced_copies, cards_through_the_view,
+        scene_shadows, card_shadows, scene_motion, occlusion, scene_reflections, bounced, finish, wrap, materialx, instanced_copies, labels, cards_through_the_view,
         environment_light, frame_targets, ProgramExport(render_ring), ProgramExport(scene_linear_ring),
         ProgramExport(video_mask_ring), ProgramExport(depth_ring),
     )
@@ -738,6 +739,7 @@ def SceneRender(
                     (FinishedLight.drawn_into(editor_targets), editor_targets[HDR_COLOR], 0.0),
                     environment_light.backdrop(gpu, view),
                 ),
+                *labels.editor_view_passes(gpu, view, view_size, target, editor_targets[DEPTH_ATTACHMENT]),
             ],
             pass_times=frames_recorded.pass_times, times_reported=False,  # The stage camera's picture reports these.
         )
@@ -885,6 +887,7 @@ def SceneRender(
             take_up_the_cards(ctx)
         with timed(ctx, "view and index buffer"):
             placed = instanced_copies.take_up(gpu, drawing_textures, opened.state.added, newest.copies, scene_shadows.tiles)
+            labels.take_up(drawing_textures, opened.state.added, newest.copies)
             if placed and scene_shadows.tiles:
                 # The copies cast their shadows where they are now.
                 scene_shadows.stale = True

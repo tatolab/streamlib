@@ -39,7 +39,7 @@ from tatolab.sdk import (
 )
 
 from .model import missing_shape, scene_with_the_object_added
-from .scene_state import AddedObject, MaterialState, ObjectCopies, SceneState
+from .scene_state import DEFAULT_LABEL_SIZE, AddedObject, MaterialState, ObjectCopies, SceneState
 from .spawned_copies import NANOSECONDS_PER_SECOND, SpawnedCopies
 
 #: The row an Instances node reports its live count in.
@@ -109,6 +109,11 @@ def copies_numbers(
     return numbers.tobytes(), count, why
 
 
+def labels_of(count: int, labels: "tuple[str, ...]") -> "tuple[str, ...]":
+    """The labels of `count` copies: one of `labels` for each in turn, or the only one for all."""
+    return labels * count if len(labels) == 1 else labels[:count]
+
+
 def scene_with_the_copies(
     arrived: "SceneState | None",
     added: "AddedObject | None",
@@ -141,9 +146,14 @@ def scene_with_the_copies(
         "Tensor's first attribute, and the count and the values can change every frame. With "
         "nothing in `positions` every copy sits at the origin, at size 1 and in the shape's "
         "own colors.\n\n"
+        "Wire a list of texts into `labels`, such as Detections to boxes' `labels`, to draw one "
+        "over each copy, facing the camera, `label_size` large in the scene: one for each copy in "
+        "turn, or one for all of them. An empty text, or a copy past the end of the list, draws none. "
+        "It draws Latin, Greek and Cyrillic letters, digits and common signs, and a box for any "
+        "other character.\n\n"
         "Wire a Trigger into `spawn` to add copies as events happen: each one adds a copy for "
         "each row of `positions`, or one copy with nothing wired there, which keeps the place, "
-        "size and color it was added with until `lifetime` seconds of project time have gone by. "
+        "size, color and label it was added with until `lifetime` seconds of project time have gone by. "
         "`count` is then the most alive at once, the oldest leaving first.\n\n"
         "The node reports its live count and when `spawn` last fired. Scene Render draws the copies with shadows, and "
         "names the copy a pick lands on. The copies are drawn in the shape's own materials, or with "
@@ -185,6 +195,20 @@ def Instances(
             FormerlyNamed("colours"),
         ]
     ],
+    labels: InputPin[
+        Annotated[
+            list[str],
+            StreamDelivery("newest"),
+            Description("The text drawn over each copy, one for each or one for all; an empty one draws none"),
+        ]
+    ],
+    label_size: Input[
+        Annotated[
+            float,
+            NumberRange(minimum=0.0),
+            Description("The size of the labels' text, as a font's size is counted, in the scene's units"),
+        ]
+    ] = Input(DEFAULT_LABEL_SIZE),
     count: Input[
         Annotated[
             int | None,
@@ -226,7 +250,7 @@ def Instances(
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Sends on as `stage`, at every look, the newest scene arrived on `scene` with `shape` added
-    to be drawn as copies, each placed, sized and colored by the newest values that arrived;
+    to be drawn as copies, each placed, sized, colored and labeled by the newest values that arrived;
     the scene as it arrived while no shape is picked. Each input keeps its newest values until
     new ones arrive; values it cannot read are said once and leave the ones before. From the
     first trigger on `spawn`, or while `lifetime` is set, the copies are those spawned."""
@@ -237,9 +261,14 @@ def Instances(
     not_ready: "str | None" = None
     reported: "dict[str, Any] | None" = None
     spawned = SpawnedCopies()
+    held_labels: "tuple[str, ...]" = ()
     pins = {"positions": positions, "sizes": sizes, "colors": colors}
 
     def take_up_the_values() -> None:
+        nonlocal held_labels
+        texts = labels.read()
+        if texts is not None:
+            held_labels = tuple(texts)
         for name, pin in pins.items():
             arrived = pin.read()
             if not isinstance(arrived, Tensor):
@@ -261,8 +290,8 @@ def Instances(
         back why a trigger added fewer than it asked for."""
         short = None
         while spawn.read() is not None:
-            numbers, _, short = copies_as_wired(None)
-            spawned.add(now_ns, numbers)
+            numbers, copies, short = copies_as_wired(None)
+            spawned.add(now_ns, numbers, labels_of(copies, held_labels))
         most = count.get()
         spawned.remove(now_ns, lifetime.get(), MOST_COPIES if most is None else min(most, MOST_COPIES))
         return short
@@ -292,10 +321,12 @@ def Instances(
                     why = read_shape[1]
                 else:
                     if spawning:
-                        copies = spawned.as_the_copies_of(ctx.node_name)
+                        copies = spawned.as_the_copies_of(ctx.node_name, label_size.get())
                     else:
-                        numbers, _, short = copies_as_wired(count.get())
-                        copies = ObjectCopies(ctx.node_name, numbers)
+                        numbers, placed, short = copies_as_wired(count.get())
+                        copies = ObjectCopies(
+                            ctx.node_name, numbers, labels=labels_of(placed, held_labels), label_size=label_size.get()
+                        )
                     drawn = copies.count
                     why = why or short
                     added = AddedObject(ctx.node_name, path, None, visible.get(), None, instanced=True)

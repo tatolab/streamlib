@@ -274,6 +274,9 @@ class DrawingTextures:
         """Each object drawn as many copies, as `(prim path, first_corner, corner_count)`, its
         meshes' corners laid out together, in the order `replace_added` named them."""
     @property
+    def instanced_boxes(self) -> list[tuple[tuple[float, float, float], tuple[float, float, float]] | None]:
+        """The box each of `instanced` fills, as `bounds` gives one, or `None` for one of no corners."""
+    @property
     def see_through(self) -> list[tuple[int, int, tuple[float, float, float]]]:
         """Each see-through mesh's corners and where it stands, in the order they are laid out:
         `(first_corner, corner_count, (x, y, z))`, so a draw can lay them farthest first."""

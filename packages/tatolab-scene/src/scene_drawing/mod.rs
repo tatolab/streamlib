@@ -177,13 +177,16 @@ impl SceneDrawing {
     /// Which of `instanced` the mesh at `path` is under, by its index there; `None` for a mesh
     /// drawn once.
     pub fn instanced_object_of(&self, path: &str) -> Option<usize> {
-        self.instanced.iter().position(|prim| {
-            path == prim
-                || path
-                    .strip_prefix(prim.as_str())
-                    .is_some_and(|rest| rest.starts_with('/'))
-        })
+        self.instanced
+            .iter()
+            .position(|prim| is_at_or_under(path, prim))
     }
+}
+
+/// Whether the prim at `path` is the one at `prim` or under it.
+pub(crate) fn is_at_or_under(path: &str, prim: &str) -> bool {
+    path.strip_prefix(prim)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// A dome light's image, which lights the scene from every direction.

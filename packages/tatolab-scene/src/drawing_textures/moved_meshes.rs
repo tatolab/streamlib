@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use openusd::gf::{Mat4d, Range3d, Vec3d};
 
 use super::{DrawingTextures, TEXELS_PER_MESH, TRANSFORM_TEXELS, transform_texels};
+use crate::scene_drawing::is_at_or_under;
 
 /// Where one mesh record's grid stands, as a drawing places it again when its mesh moves.
 #[derive(Debug, Clone, PartialEq)]
@@ -55,6 +56,24 @@ impl PlacedRecord {
 }
 
 impl DrawingTextures {
+    /// The box each instanced object's meshes fill together where the object itself stands, in
+    /// `instanced`'s order; `None` for one with no corners.
+    pub fn instanced_boxes(&self) -> Vec<Option<Range3d>> {
+        self.instanced
+            .iter()
+            .map(|(prim, _)| {
+                let filled = self
+                    .mesh_paths
+                    .iter()
+                    .zip(&self.placed_records)
+                    .filter(|(path, _)| is_at_or_under(path, prim))
+                    .filter_map(|(_, placed)| placed.placed_bounds())
+                    .fold(Range3d::EMPTY, |filled, placed| filled.union(placed));
+                (!filled.is_empty()).then_some(filled)
+            })
+            .collect()
+    }
+
     /// This drawing with each mesh `worlds` names, by its prim path, at its world transform
     /// there: its records' transforms, the bounds and the see-through middles as a drawing of
     /// the stage lays them out. `None` where a record of one of those meshes does not move

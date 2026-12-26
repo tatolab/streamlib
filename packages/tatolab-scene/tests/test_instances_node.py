@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """An Instances node adds many copies of one shape to the scene on the scene wire: the shape once,
-marked to be drawn as copies, and the copies' places, sizes and colors beside it, one value per
+marked to be drawn as copies, and the copies' places, sizes, colors and labels beside it, one value per
 copy or one for all, the count following the positions unless it is set."""
 
 from __future__ import annotations
@@ -32,13 +32,13 @@ def numbers_of(copies: ObjectCopies) -> "numpy.ndarray":
 
 
 class ArrivingValues:
-    """A per-copy input: each read takes the next Tensor to arrive, or nothing once none is left."""
+    """A per-copy input: each read takes the next value to arrive, or nothing once none is left."""
 
-    def __init__(self, *tensors: "Tensor | None") -> None:
-        self.tensors = list(tensors)
+    def __init__(self, *values: "Tensor | list[str] | None") -> None:
+        self.values = list(values)
 
-    def read(self) -> "Tensor | None":
-        return self.tensors.pop(0) if self.tensors else None
+    def read(self) -> "Tensor | list[str] | None":
+        return self.values.pop(0) if self.values else None
 
 
 class ArrivingTriggers:
@@ -57,6 +57,7 @@ class ArrivingTriggers:
 def an_instances_node(
     tmp_path: Path, positions: ArrivingValues, sizes: "ArrivingValues | None" = None, count: "int | None" = None,
     spawn: "ArrivingTriggers | None" = None, lifetime: "float | None" = None,
+    labels: "ArrivingValues | None" = None,
 ) -> "tuple[Any, NamedProjectContext, RecordingOutputPin, ValueInput]":
     shard = tmp_path / "shard.usda"
     shard.write_text(SHARD)
@@ -68,6 +69,8 @@ def an_instances_node(
         positions=positions,
         sizes=sizes or ArrivingValues(),
         colors=ArrivingValues(),
+        labels=labels or ArrivingValues(),
+        label_size=ValueInput(0.5),
         count=counted,
         spawn=spawn or ArrivingTriggers(),
         lifetime=ValueInput(lifetime),
@@ -216,6 +219,33 @@ def test_a_spawned_copy_keeps_the_values_it_was_added_with_and_the_oldest_leaves
     look_at(each_look, ctx, 11)
     assert stage.writes[-1].copies[0].count == 0
     assert SceneState.from_bytes(stage.writes[-1].to_bytes()).copies[0].left == 3
+
+
+def test_each_copy_takes_its_own_label_or_the_one_for_all_and_keeps_it_until_others_arrive(tmp_path: Path):
+    positions = ArrivingValues(a_tensor([[1, 0, 0], [2, 0, 0], [3, 0, 0]]))
+    labels = ArrivingValues(["car 0.97", ""], None, ["dot"], [])
+    each_look, ctx, stage, _ = an_instances_node(tmp_path, positions, labels=labels)
+    for second in range(4):
+        look_at(each_look, ctx, second)
+
+    assert [written.copies[0].labels for written in stage.writes] == [
+        ("car 0.97", ""), ("car 0.97", ""), ("dot", "dot", "dot"), ()
+    ]
+    assert stage.writes[0].copies[0].label_size == 0.5
+
+
+def test_a_spawned_copy_keeps_the_label_it_was_added_with(tmp_path: Path):
+    triggers = ArrivingTriggers(1)
+    positions = ArrivingValues(a_tensor([[1, 0, 0], [2, 0, 0]]), a_tensor([[3, 0, 0]]))
+    labels = ArrivingValues(["first"], ["second"])
+    each_look, ctx, stage, most = an_instances_node(tmp_path, positions, spawn=triggers, labels=labels)
+    look_at(each_look, ctx, 0)
+    assert stage.writes[-1].copies[0].labels == ("first", "first")
+
+    triggers.waiting, most.value = 1, 2
+    look_at(each_look, ctx, 1)
+    copies = stage.writes[-1].copies[0]
+    assert copies.labels == ("first", "second") and numbers_of(copies)[:, 0].tolist() == [2, 3]
 
 
 def test_with_a_lifetime_set_no_copy_is_drawn_before_the_first_trigger(tmp_path: Path):
