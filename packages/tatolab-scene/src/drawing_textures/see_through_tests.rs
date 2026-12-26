@@ -6,7 +6,7 @@
 
 use super::tests::{a_drawing_with_blend_shapes, a_material, a_read_of, a_triangle, texel};
 use super::*;
-use crate::scene_drawing::{DrawnCard, OpacityMode};
+use crate::scene_drawing::{DrawnCard, OpacityMode, TextureChannel};
 
 /// The lenses, a cut-out leaf, a textured veil and the frame, in that order on the stage.
 fn glasses() -> SceneDrawing {
@@ -234,6 +234,47 @@ fn a_drawing_whose_see_through_mesh_turns_opaque_keeps_the_deformations_laid_out
         0.0,
         "and its deformations are still first"
     );
+}
+
+/// Fail-without-fix: the deformations of the meshes drawn before are kept, and the other mesh's
+/// record names texels that hold none of its own.
+#[test]
+fn a_drawing_of_other_deformed_meshes_lays_the_deformations_out_again() {
+    let mut drawing = glasses_with_blend_shapes();
+    let before = DrawingTextures::of(&drawing, EarlierLayout::default());
+    drawing.meshes[1].blend_shapes = drawing.meshes[0].blend_shapes.clone();
+
+    let after = DrawingTextures::of(
+        &drawing,
+        EarlierLayout {
+            deformations: Some(before.deformations.clone()),
+            ..EarlierLayout::default()
+        },
+    );
+
+    assert!(!Arc::ptr_eq(&before.deformations, &after.deformations));
+}
+
+#[test]
+fn the_parts_of_a_mesh_share_its_deformations() {
+    let whole = glasses_with_blend_shapes();
+    let mut in_parts = whole.clone();
+    let part = DrawnMesh {
+        part: 1,
+        ..in_parts.meshes[0].clone()
+    };
+    in_parts.meshes.insert(1, part);
+
+    let whole = DrawingTextures::of(&whole, EarlierLayout::default());
+    let in_parts = DrawingTextures::of(&in_parts, EarlierLayout::default());
+
+    assert_eq!(in_parts.deformations.texture, whole.deformations.texture);
+    let blend_shapes_at = |drawn: usize| texel(&in_parts.records, drawn * TEXELS_PER_MESH + 9)[0];
+    let lenses: Vec<_> = (0..in_parts.mesh_paths.len())
+        .filter(|&drawn| in_parts.mesh_paths[drawn] == "/World/Lenses")
+        .map(blend_shapes_at)
+        .collect();
+    assert_eq!(lenses, [0.0, 0.0]);
 }
 
 /// Where in a corner's floats the index of its mesh's record is, after its position.

@@ -88,8 +88,8 @@ def _replaced(source: str, *replacements: "tuple[str, str]") -> str:
 #: What the vertex stage hands the fragment beside the rest: the corner's clip position now and in
 #: the frame before, both without the anti-aliasing's jitter.
 _CLIP_POSITIONS_HANDED_ON = (
-    "    nointerpolation float copy : COPY;\n};",
-    """    nointerpolation float copy : COPY;
+    "    float2 displaced : DISPLACED;\n};",
+    """    float2 displaced : DISPLACED;
     float4 clip_now : CLIP_NOW;
     float4 clip_before : CLIP_BEFORE;
 };""" + _FRAME_BEFORE_SLANG,
@@ -138,7 +138,7 @@ SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG = _replaced(
             }}
             placed_before = placed_by({RECORDS_BEFORE_BINDING}, record, position_before);
         }}
-        float4 at_before = float4(placed_before * corner.copy_size_before.xyz + corner.copy_at_before.xyz, 1.0);
+        float4 at_before = float4(placed_before * corner.copy_size_before.xyz + corner.copy_at_before.xyz + moved, 1.0);
         output.clip_before = float4(dot(at_before, before_clip_column_0), dot(at_before, before_clip_column_1),
                                     dot(at_before, before_clip_column_2), dot(at_before, before_clip_column_3));
     }}

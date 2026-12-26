@@ -331,25 +331,25 @@ assert len(sent) == 1 and [d["kernel_id"] for d in draws_of(sent[0])] == ["kerne
 }
 
 /// Fail-without-fix: refuse a kernel's second draw and the list never holds
-/// it; take a ninth and the engine refuses the list past the kernel's ring.
+/// it; take one past the most and the engine refuses the list past the kernel's ring.
 #[test]
 fn one_kernel_drawn_again_in_a_list_is_taken_up_to_the_most_one_list_draws() {
     run_against_a_stand_in_parent(
         r#"
 with batch_1 as frame:
-    for target in range(8):
+    for target in range(16):
         draw_into(frame, first, f"target-{target}")
     draw_into(frame, second, "other")
     try:
         draw_into(frame, first, "one-too-many")
     except ValueError as refusal:
-        assert "already drawn 8 times in this pass list" in str(refusal), refusal
+        assert "already drawn 16 times in this pass list" in str(refusal), refusal
     else:
-        raise AssertionError("a ninth draw of one kernel was taken")
+        raise AssertionError("a seventeenth draw of one kernel was taken")
 
 draws = draws_of(sent[0])
 assert all("frame_index" not in d for d in draws), "the engine picks each draw's slot"
-assert [d["kernel_id"] for d in draws] == ["kernel-first"] * 8 + ["kernel-second"]
+assert [d["kernel_id"] for d in draws] == ["kernel-first"] * 16 + ["kernel-second"]
 "#,
     );
 }

@@ -72,7 +72,11 @@ fn a_moved_preview_surface_mesh_drawn_see_through_stands_where_a_layout_puts_it(
         &with_a_preview_surface(&HashMap::new()),
         EarlierLayout::default(),
     );
-    assert_eq!(first.preview_surface_corners[0].see_through.len(), 1);
+    let the_panes_middle = |drawing: &DrawingTextures| {
+        let of_a_material = |each: &&PreviewSurfaceCorners| each.material.is_some();
+        let corners = drawing.preview_surface_corners.iter().find(of_a_material);
+        corners.expect("the pane's material").corners.see_through[0].middle
+    };
     let worlds = HashMap::from([(
         "/World/Pane".to_owned(),
         Mat4d::translation([3.0, 0.0, 4.0]),
@@ -87,10 +91,7 @@ fn a_moved_preview_surface_mesh_drawn_see_through_stands_where_a_layout_puts_it(
         DrawingTextures::of(&with_a_preview_surface(&worlds), first.earlier_layout())
             .preview_surface_corners
     );
-    assert_ne!(
-        moved.preview_surface_corners[0].see_through[0].middle,
-        first.preview_surface_corners[0].see_through[0].middle
-    );
+    assert_ne!(the_panes_middle(&moved), the_panes_middle(&first));
 }
 
 #[test]

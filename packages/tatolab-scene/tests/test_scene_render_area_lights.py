@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A rect or disk light lights from its whole face: the fitted table and the color pass's
+"""A rect or disk light lights from its whole face: the fitted table and the shaders'
 integration over a polygon, done here in numpy as the shader does it, against the light the
 face sends found by brute force over the hemisphere."""
 
@@ -21,7 +21,7 @@ from tatolab.scene.scene_render_area_lights import (
     area_light_table,
 )
 from tatolab.scene.scene_render_color_pass_bindings import AREA_LIGHT_TABLE_BINDING_NUMBER
-from tatolab.scene.scene_render_shaders import SCENE_RENDER_COLOR_FRAGMENT_SLANG
+from tatolab.scene.scene_render_materialx import BINDINGS
 
 from scene_render_stand_ins import FullGpuStandIn, GpuStandIn
 
@@ -191,12 +191,12 @@ def test_the_table_holds_a_plain_widened_cosine_where_the_eye_looks_square_on() 
     assert m00 == pytest.approx(1.0, abs=1e-2)
 
 
-def test_the_color_pass_reads_the_table_at_its_own_binding() -> None:
+def test_the_surfaces_read_the_table_at_its_own_binding() -> None:
     assert (
         f"[[vk::binding({AREA_LIGHT_TABLE_BINDING_NUMBER}, 0)]] Sampler2D {AREA_LIGHT_TABLE_BINDING};"
-        in SCENE_RENDER_COLOR_FRAGMENT_SLANG
+        in BINDINGS.area_lights_read
     )
-    assert "THE_AREA_LIGHT" not in SCENE_RENDER_COLOR_FRAGMENT_SLANG
+    assert "THE_AREA_LIGHT" not in BINDINGS.area_lights_read
 
 
 def test_the_table_is_drawn_once_and_kept() -> None:

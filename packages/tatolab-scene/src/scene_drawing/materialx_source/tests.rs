@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use super::document::{DocumentImageRead, DocumentRoughness, MaterialXDocument};
+use super::document::{DocumentHeights, DocumentImageRead, DocumentRoughness, MaterialXDocument};
 use crate::scene_drawing::{TextureChannel, TextureWrap};
 
 fn the_document(inside: &str) -> MaterialXDocument {
@@ -18,6 +18,7 @@ fn the_document(inside: &str) -> MaterialXDocument {
   </surfacematerial>
   <surfacematerial name="made" type="material">
     <input name="surfaceshader" type="surfaceshader" nodename="surface" />
+    <input name="displacementshader" type="displacementshader" nodename="raised" />
   </surfacematerial>
 </materialx>
 "#
@@ -342,4 +343,71 @@ fn a_document_that_is_not_xml_or_is_nested_past_use_is_refused() {
         assert!(MaterialXDocument::read(&document).is_err(), "{broken:.40}");
     }
     assert!(MaterialXDocument::read(&folder.path().join("absent.mtlx")).is_err());
+}
+
+/// The heights of a material raised 0.02 by the output of a node graph holding `inside`.
+fn heights_of(inside: &str) -> Option<DocumentHeights> {
+    the_document(&format!(
+        r#"<nodegraph name="NG_brick">
+             <texcoord name="st" type="vector2" />
+             {inside}
+             <output name="heights_out" type="float" nodename="heights" />
+           </nodegraph>
+           <displacement name="raised" type="displacementshader">
+             <input name="displacement" type="float" nodegraph="NG_brick" output="heights_out" />
+             <input name="scale" type="float" value="0.02" />
+           </displacement>"#
+    ))
+    .heights(Some("made"))
+}
+
+#[test]
+fn a_displacements_heights_are_its_image_as_it_is_placed_and_scaled() {
+    let image = |more: &str, category: &str| {
+        heights_of(&format!(
+            r#"<{category} name="heights" type="float">
+                 <input name="file" type="filename" value="height.png" />
+                 <input name="texcoord" type="vector2" nodename="st" />
+                 {more}
+               </{category}>"#
+        ))
+    };
+
+    assert_eq!(
+        image("", "image"),
+        Some(DocumentHeights {
+            file: "textures/height.png".to_owned(),
+            scale: 0.02,
+            tiling: [1.0; 2],
+            offset: [0.0; 2],
+        })
+    );
+    let tiled = image(
+        r#"<input name="uvtiling" type="vector2" value="3, 2" />
+           <input name="uvoffset" type="vector2" value="0.5, 0" />
+           <input name="realworldimagesize" type="vector2" value="2, 1" />
+           <input name="realworldtilesize" type="vector2" value="1, 4" />"#,
+        "tiledimage",
+    )
+    .unwrap();
+    assert_eq!((tiled.tiling, tiled.offset), ([1.5, 8.0], [0.25, 0.0]));
+}
+
+#[test]
+fn heights_no_single_image_gives_are_none() {
+    assert_eq!(
+        heights_of(r#"<noise2d name="heights" type="float" />"#),
+        None
+    );
+    assert_eq!(
+        heights_of(
+            r#"<place2d name="turned" type="vector2" />
+               <image name="heights" type="float">
+                 <input name="file" type="filename" value="height.png" />
+                 <input name="texcoord" type="vector2" nodename="turned" />
+               </image>"#
+        ),
+        None
+    );
+    assert_eq!(the_document("").heights(Some("made")), None);
 }

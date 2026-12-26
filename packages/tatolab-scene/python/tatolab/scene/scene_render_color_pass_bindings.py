@@ -11,20 +11,20 @@ from .scene_render_card_slots import CARD_IMAGE_SLOTS
 DEFORMATIONS_BINDING = 2 + 3 * CARD_IMAGE_SLOTS
 #: The binding of the face points the vertex stage lays each live face's grid over.
 FACE_POINTS_BINDING = DEFORMATIONS_BINDING + 1
-#: The bindings of the cubes and table the color pass lights a dome light's image with.
+#: The bindings of the cubes and table the surfaces light a dome light's image with.
 ENVIRONMENT_FIRST_BINDING = FACE_POINTS_BINDING + 1
 #: The bindings of the shadow views and the shadow atlas, after the environment's three.
 SHADOW_VIEWS_BINDING_NUMBER = ENVIRONMENT_FIRST_BINDING + 3
 SHADOW_ATLAS_BINDING_NUMBER = SHADOW_VIEWS_BINDING_NUMBER + 1
-#: The binding of the ambient occlusion the color pass dims the dome's light by.
+#: The binding of the ambient occlusion the surfaces dim the dome's light by.
 AMBIENT_OCCLUSION_BINDING_NUMBER = SHADOW_ATLAS_BINDING_NUMBER + 1
-#: The binding of the table the color pass lights a rect or disk light's face with.
+#: The binding of the table the surfaces light a rect or disk light's face with.
 AREA_LIGHT_TABLE_BINDING_NUMBER = AMBIENT_OCCLUSION_BINDING_NUMBER + 1
 #: The binding of the atlas of the shadows camera cards cast, drawn again each frame.
 CARD_SHADOW_ATLAS_BINDING_NUMBER = AREA_LIGHT_TABLE_BINDING_NUMBER + 1
 #: The binding of the images again, read through a sampler that clamps at their edges.
 CLAMPED_IMAGES_BINDING_NUMBER = CARD_SHADOW_ATLAS_BINDING_NUMBER + 1
-#: The bindings of the scene's reflections the color pass reads in place of the dome's and the
+#: The bindings of the scene's reflections the surfaces read in place of the dome's and the
 #: nearness they were traced for, past the one a MaterialX pass binds its own values at.
 SCENE_REFLECTIONS_BINDING_NUMBER = CLAMPED_IMAGES_BINDING_NUMBER + 2
 SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER = SCENE_REFLECTIONS_BINDING_NUMBER + 1

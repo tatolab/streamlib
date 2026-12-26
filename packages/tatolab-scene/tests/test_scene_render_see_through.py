@@ -16,9 +16,12 @@ from tatolab.scene import SceneState
 from tatolab.scene.scene_render import VERTEX_INPUT
 from tatolab.scene.scene_render_see_through import (
     INDEX_BYTES,
+    LaidOverTurn,
     corners_in_order,
+    in_at_most,
     indices_of,
     joined_runs,
+    laid_over_in_turn,
     see_through_farthest_first,
     what_changed,
 )
@@ -109,6 +112,31 @@ def test_distance_is_taken_along_the_view_axis_not_from_the_eye():
     assert see_through_farthest_first(see_through, a_view_from((3, 0, 0), (0, 0, -1))) == [(3, 3), (0, 3)]
 
 
+def test_what_the_color_pass_lays_over_is_drawn_in_turn_with_the_preview_surfaces_from_the_farthest():
+    # Two veils, a pane, a card, two panes, another card, laid out from corner 6 on.
+    in_order = [(18, 3), (6, 6), (12, 3), (21, 6), (15, 3), (27, 3), (30, 3)]
+    panes = {12, 15, 27}
+
+    turns = laid_over_in_turn(in_order, panes.__contains__)
+
+    assert turns == [LaidOverTurn((6, 9), [12]), LaidOverTurn((18, 6), [15, 27]), LaidOverTurn((30, 3), [])]
+    drawn_by_the_index_buffer = drawn_in(indices_of(corners_in_order(33, in_order)))
+    assert [drawn_by_the_index_buffer[first] for first, _ in (turn.color for turn in turns)] == [18, 21, 30], (
+        "each turn starts at its own mesh in the index buffer"
+    )
+    assert in_at_most(turns, 3) == turns
+    assert in_at_most(turns, 2) == [LaidOverTurn((6, 9), [12]), LaidOverTurn((18, 15), [15, 27])]
+    assert in_at_most(turns, 1) == [LaidOverTurn((6, 27), [12, 15, 27])]
+
+
+def test_there_is_a_turn_however_little_is_laid_over():
+    assert laid_over_in_turn([], lambda _: False) == [LaidOverTurn(None)]
+    only_a_pane = laid_over_in_turn([(6, 3)], lambda _: True)
+    assert only_a_pane == [LaidOverTurn(None, [6])]
+    a_pane_then_a_card = laid_over_in_turn([(6, 3), (9, 3)], lambda start: start == 6)
+    assert in_at_most(a_pane_then_a_card, 1) == [LaidOverTurn((9, 3), [6])]
+
+
 def test_the_corners_before_the_see_through_meshes_keep_their_order_and_the_rest_follow_it():
     assert drawn_in(indices_of(corners_in_order(6, []))) == list(range(6))
     assert drawn_in(indices_of(corners_in_order(15, [(9, 6), (6, 3)]))) == [*range(6), *range(9, 15), *range(6, 9)]
@@ -168,7 +196,7 @@ def test_an_index_buffer_is_written_again_only_when_the_order_it_draws_in_change
     states.waiting.append(SceneState(str(scene)))
     editor.camera.value = a_camera_at((0.0, 0.5, -8.0), (0.0, 0.5, 0.0))
     each_frame(ctx)
-    rendered, in_the_editor = geometry(ctx, "index")
+    rendered, in_the_editor, *_ = geometry(ctx, "index")
     written = (rendered.writes, in_the_editor.writes)
     editor.camera.value = a_camera_at((0.3, 0.5, -8.0), (0.0, 0.5, 0.0))
     each_frame(ctx)
@@ -190,7 +218,7 @@ def test_an_index_buffer_whose_write_failed_after_landing_is_written_again(tmp_p
     states.waiting.append(SceneState(str(scene)))
     editor.camera.value = a_camera_at((0.0, 0.5, -8.0), (0.0, 0.5, 0.0))
     each_frame(ctx)
-    _, in_the_editor = geometry(ctx, "index")
+    _, in_the_editor, *_ = geometry(ctx, "index")
     as_first_drawn = drawn_in(bytes(in_the_editor.data))
     lands = in_the_editor.write
 

@@ -1,0 +1,221 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""The surfaces of a Scene Render drawn without a GPU: one whose kernels are built when a test says
+so, a drawing holding one MaterialX document's material, and the passes a frame draws them with."""
+
+from __future__ import annotations
+
+import struct
+import time
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+from tatolab.scene.scene_render_frame_passes import (
+    BEHIND_THE_GLASS,
+    DEPTH_ATTACHMENT,
+    HDR_COLOR,
+    NEARNESS,
+    NEARNESS_BEHIND_THE_GLASS,
+    SHOWN_AS_IT_ARRIVES,
+)
+from tatolab.scene.scene_render_instances import CopiesOfAnObject
+from tatolab.scene.scene_render_materialx import MaterialXMaterials
+
+
+class StandInKernel:
+    def __init__(self, label: str = "") -> None:
+        self.label = label
+        self.binding_names = [
+            "records",
+            "images",
+            "environment_specular",
+            "environment_irradiance",
+            "shadow_views",
+            "shadow_atlas",
+            "card_shadow_atlas",
+            "ambient_occlusion",
+            "behind_the_glass",
+            "behind_the_glass_nearness",
+            "behind_the_glass_video",
+            "pixelCB",
+        ]
+
+
+class StandInRequest:
+    def __init__(self, arguments: "dict[str, Any]") -> None:
+        self.arguments = arguments
+        self.state = "building"
+        self.refusal: "str | None" = None
+        self.built = StandInKernel(arguments["label"])
+
+    def kernel(self) -> StandInKernel:
+        assert self.state == "ready"
+        return self.built
+
+
+class StandInBuffer:
+    def __init__(self, data: bytes) -> None:
+        self.data = bytearray(data)
+        self.byte_size = len(data)
+
+    def write(self, data: bytes, offset: int = 0) -> None:
+        assert offset + len(data) <= self.byte_size
+        self.data[offset : offset + len(data)] = data
+
+    def indices(self, first: int, count: int) -> "tuple[int, ...]":
+        return struct.unpack_from(f"<{count}I", self.data, 4 * first)
+
+
+class StandInGpu:
+    """A GPU building the matte kernels at once and each surface's own when a test says so."""
+
+    def __init__(self) -> None:
+        #: Every surface's kernel asked for.
+        self.requests: "list[StandInRequest]" = []
+        self.index_buffers: "list[StandInBuffer]" = []
+        #: The arguments of the matte kernels.
+        self.matte: "list[dict[str, Any]]" = []
+
+    def create_graphics_kernel(self, **arguments: Any) -> StandInKernel:
+        self.matte.append(arguments)
+        return StandInKernel(arguments["label"])
+
+    def request_graphics_kernel(self, **arguments: Any) -> StandInRequest:
+        if arguments["label"] == "scene-render-behind-the-glass":
+            self.behind_the_glass = StandInRequest(arguments)
+            self.behind_the_glass.state = "ready"
+            return self.behind_the_glass
+        self.requests.append(StandInRequest(arguments))
+        return self.requests[-1]
+
+    def create_geometry_buffer(self, data: bytes, usage: "list[str]") -> StandInBuffer:
+        assert usage == ["index"]
+        self.index_buffers.append(StandInBuffer(data))
+        return self.index_buffers[-1]
+
+    def build_all(self) -> None:
+        for request in self.requests:
+            request.state = "ready"
+
+
+def a_document_s_row(document: Path, **changed: Any) -> "dict[str, Any]":
+    """The material of `document` on two opaque meshes, as the drawing hands it on."""
+    return {
+        "index": 3,
+        "path": "/World/Looks/Parquet",
+        "document": str(document),
+        "material": "parquet",
+        "images": [("./parquet_diff.jpg", 2), ("./parquet_nor_gl.jpg", 5)],
+        "given": [],
+        "opaque": [(0, 6), (12, 6)],
+        "see_through": [],
+        "copied": [],
+        **changed,
+    }
+
+
+class StandInTextures:
+    """A drawing holding the material of `document` alone."""
+
+    def __init__(self, document: Path, **changed: Any) -> None:
+        self.materialx_materials = [a_document_s_row(document, **changed)]
+        self.preview_surface_materials: "list[dict[str, Any]]" = []
+        self.see_through = [mesh for row in self.materialx_materials for mesh in row["see_through"]]
+
+
+DRAW_ARGUMENTS = {
+    "bindings": {"records": "records-texture", "images": ["image"], "deformations": "deformations-texture"},
+    "vertex_buffers": ["vertices"],
+    "index_buffer": "indices",
+    "index_type": "uint32",
+    "index_count": 18,
+}
+TARGETS = {
+    HDR_COLOR: "hdr",
+    DEPTH_ATTACHMENT: "depth",
+    BEHIND_THE_GLASS: "behind",
+    NEARNESS_BEHIND_THE_GLASS: "nearness behind",
+    NEARNESS: "nearness",
+    SHOWN_AS_IT_ARRIVES: "video",
+}
+LIT_BY = {
+    "environment_specular": "specular-cube",
+    "environment_irradiance": "irradiance-cube",
+    "shadow_views": "views",
+    "shadow_atlas": "atlas",
+    "card_shadow_atlas": "card-atlas",
+    "ambient_occlusion": "occlusion",
+    "area_light_table": "table",
+}
+
+
+def view_from(eye: "tuple[float, float, float]") -> Any:
+    """The view of a camera at `eye` facing -Z, as `DrawingTextures.view` hands one back."""
+    return ((), eye, (0.0, 0.0, -1.0), 0.1, 100.0, False)
+
+
+VIEW = view_from((0.0, 0.0, 5.0))
+
+
+def a_scene_render_s_materials(gpu: StandInGpu) -> MaterialXMaterials:
+    return MaterialXMaterials(
+        gpu,
+        "",
+        {
+            "vertex_source": "vertex",
+            "push_constant_size": 4,
+            "vertex_input": [],
+            "depth_test": "less",
+            "cull_mode": "none",
+            "samplers": {"images": {"filter": "linear"}, "clamped_images": {}},
+        },
+    )
+
+
+def drawn_by(
+    materials: MaterialXMaterials,
+    gpu: StandInGpu,
+    textures: Any,
+    view: Any = VIEW,
+    copies: "Mapping[int, CopiesOfAnObject]" = {},
+) -> "list[Any]":
+    """Every pass a frame draws the surfaces of `textures` with, seen through `view`."""
+    seen = materials.in_the_picture
+    materials.plan(gpu, seen, textures, view, copies)
+    return seen.passes(
+        gpu, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, view[1], copies, "nearness", lambda cards: []
+    )
+
+
+def is_matte(drawn: Any) -> bool:
+    return drawn.kernel.label.startswith("scene-render-matte")
+
+
+def copies_what_is_behind(drawn: Any) -> bool:
+    """Whether `drawn` copies the light behind the glass rather than drawing a surface."""
+    return drawn.arguments["color_targets"] == [TARGETS[BEHIND_THE_GLASS]]
+
+
+def passes_until(
+    materials: MaterialXMaterials, gpu: StandInGpu, textures: Any, done: "Callable[[list[Any]], object]", **seen: Any
+) -> "list[Any]":
+    """The passes of the first frame `done` says is the one waited for."""
+    deadline = time.monotonic() + 30.0
+    while True:
+        drawn = drawn_by(materials, gpu, textures, **seen)
+        if done(drawn):
+            return drawn
+        assert time.monotonic() < deadline, "the surfaces never reached what the test waits for"
+        time.sleep(0.01)
+
+
+def ready_passes(materials: MaterialXMaterials, gpu: StandInGpu, textures: Any, **seen: Any) -> "list[Any]":
+    """The passes drawing the surfaces once every kernel they ask for is built."""
+
+    def none_matte(drawn: "list[Any]") -> bool:
+        gpu.build_all()
+        return not any(map(is_matte, drawn))
+
+    return [each for each in passes_until(materials, gpu, textures, none_matte, **seen) if not copies_what_is_behind(each)]

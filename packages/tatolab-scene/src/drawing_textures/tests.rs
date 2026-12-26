@@ -5,7 +5,7 @@ use super::*;
 use crate::scene_drawing::{
     DrawnBackground, DrawnBlendShapes, DrawnCamera, DrawnCard, DrawnLight, DrawnLightKind,
     DrawnMaterial, DrawnMesh, DrawnTexture, MaterialShading, OpacityMode, SpecularInputs,
-    TextureTexels,
+    TextureChannel, TextureRead, TextureTexels, TextureWrap,
 };
 use openusd::gf::Vec3d;
 
@@ -38,6 +38,7 @@ fn a_drawing() -> SceneDrawing {
             material: Some(0),
             display_color: [0.5, 0.5, 0.5],
             double_sided: true,
+            part: 0,
             corner_points: Vec::new().into(),
             blend_shapes: None,
             skin: None,
@@ -53,9 +54,10 @@ fn a_drawing() -> SceneDrawing {
             emissive: MaterialInput::Value([0.0, 0.1, 0.0]),
             normal: None,
             occlusion: Some(a_read_of(0, TextureChannel::R)),
+            displacement: None,
             texture_coordinates_primvar: "st".to_owned(),
             specular: SpecularInputs::default(),
-            shading: MaterialShading::ColorPass,
+            shading: MaterialShading::PreviewSurfaceInMaterialX,
         }],
         textures: vec![
             DrawnTexture {
@@ -75,7 +77,9 @@ fn a_drawing() -> SceneDrawing {
         ],
         lights: vec![DrawnLight {
             path: "/World/Sun".to_owned(),
-            kind: DrawnLightKind::Distant,
+            kind: DrawnLightKind::Distant {
+                angle_degrees: 0.53,
+            },
             world: Mat4d::rotation_x(-std::f64::consts::FRAC_PI_2),
             color: [1.0, 0.5, 0.25],
             intensity: 3.0,
@@ -105,6 +109,7 @@ pub(super) fn a_triangle(path: &str, material: Option<usize>) -> DrawnMesh {
         material,
         display_color: [0.5, 0.5, 0.5],
         double_sided: true,
+        part: 0,
         corner_points: Vec::new().into(),
         blend_shapes: None,
         skin: None,
@@ -125,9 +130,10 @@ pub(super) fn a_material(opacity: MaterialInput<f32>, opacity_threshold: f32) ->
         emissive: MaterialInput::Value([0.0; 3]),
         normal: None,
         occlusion: None,
+        displacement: None,
         texture_coordinates_primvar: "st".to_owned(),
         specular: SpecularInputs::default(),
-        shading: MaterialShading::ColorPass,
+        shading: MaterialShading::PreviewSurfaceInMaterialX,
     }
 }
 
@@ -221,7 +227,11 @@ fn a_light_record_says_where_the_light_faces() {
     let textures = DrawingTextures::of(&a_drawing(), EarlierLayout::default());
     let first = textures.first_light_texel;
     assert_eq!(textures.light_count, 1);
-    assert_eq!(texel(&textures.records, first), [0.0, 3.0, -2.0, 0.0]);
+    let half_the_sun_s_width = (0.53_f32.to_radians() / 2.0).tan();
+    assert_eq!(
+        texel(&textures.records, first),
+        [0.0, 3.0, -2.0, half_the_sun_s_width]
+    );
     assert_eq!(texel(&textures.records, first + 1), [1.0, 0.5, 0.25, 0.0]);
     let facing = texel(&textures.records, first + 3);
     // Turned a quarter about X, its -Z faces down.
@@ -875,8 +885,27 @@ fn a_drawing_of_the_same_blend_shapes_keeps_the_earlier_deformations_whatever_th
             ..EarlierLayout::default()
         },
     );
+    let mut of_another_generation = a_drawing_with_blend_shapes();
+    of_another_generation.geometry_generation = Some(7);
+    let renamed = DrawingTextures::of(
+        &of_another_generation,
+        EarlierLayout {
+            deformations: Some(Arc::clone(&first.deformations)),
+            ..EarlierLayout::default()
+        },
+    );
 
     assert!(Arc::ptr_eq(&first.deformations, &again.deformations));
+    assert_eq!(
+        renamed.deformations.generation,
+        first.deformations.generation
+    );
+    assert!(
+        renamed
+            .deformations
+            .is_laid_out_from(&of_another_generation),
+        "the next drawing of that generation lays none out"
+    );
     assert_ne!(first.records, again.records);
     assert_ne!(other.deformations.generation, first.deformations.generation);
 }

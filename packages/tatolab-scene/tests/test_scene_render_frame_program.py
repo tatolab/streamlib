@@ -17,6 +17,17 @@ import pytest
 
 from scene_render_frame_program_stand_in import ARENA_OVERFLOW
 from scene_render_stand_ins import GpuStandIn, RecordingKernel, ValueInput, a_scene_render, kernel_labeled, the_room
+from materialx_stand_ins import (
+    StandInGpu,
+    StandInTextures,
+    a_scene_render_s_materials,
+    copies_what_is_behind,
+    drawn_by,
+    ready_passes,
+    view_from,
+)
+from test_materialx_shaders import the_parquet
+from test_preview_surfaces_through_materialx import the_surfaces
 from tatolab.sdk import NodeOutputTextureRing
 from tatolab.scene import SceneState
 from tatolab.scene.scene_render_frame_passes import TONE_MAP_PUSH_CONSTANT_FORMAT, FramePass
@@ -523,56 +534,30 @@ def the_eye_s_bytes_lie_only_where_marked(first: bytes, second: bytes, eye: "tup
     )
 
 
-def test_a_preview_surface_s_uniform_buffer_says_where_its_layout_holds_the_eye(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    import tatolab.scene.scene_render_materialx as materialx_module
-    import test_preview_surfaces_through_materialx as preview_surfaces
-
-    monkeypatch.setattr(materialx_module.log, "info", lambda message, **attrs: None)
-
-    textures = preview_surfaces.the_surfaces(tmp_path).drawing_textures()
-    gpu, materials = preview_surfaces.StandInGpu(), preview_surfaces.a_scene_render_s_materials()
-    preview_surfaces.ready_passes(materials, gpu, textures)
+def the_eye_is_marked_in_the_values_of(textures: Any) -> None:
+    """Each draw of the surfaces of `textures` marks where its uniform buffer holds the eye."""
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
+    ready_passes(materials, gpu, textures)
     near, far = (0.25, 0.5, 4.75), (-3.5, 1.75, 2.125)
 
     def drawn_from(eye: "tuple[float, float, float]") -> "list[Any]":
-        view = ((), eye, (0.0, 0.0, -1.0), 0.1, 100.0, False)
-        under, over = materials.passes(
-            gpu, textures, preview_surfaces.DRAW_ARGUMENTS, preview_surfaces.TARGETS, (64, 32), b"constants",
-            preview_surfaces.LIT_BY, view,
-        )
         return [
             each.arguments["bindings"]["pixelCB"]
-            for each in under + over
-            if not preview_surfaces.copies_what_is_behind(each)
+            for each in drawn_by(materials, gpu, textures, view_from(eye))
+            if not copies_what_is_behind(each)
         ]
 
     for first, second in zip(drawn_from(near), drawn_from(far), strict=True):
         the_eye_s_bytes_lie_only_where_marked(first, second, far)
 
 
-def test_a_materialx_document_s_uniform_buffer_says_where_its_layout_holds_the_eye(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    import tatolab.scene.scene_render_materialx as materialx_module
-    import test_scene_render_materialx as documents
-    from test_materialx_shaders import PARQUET
+def test_a_preview_surface_s_uniform_buffer_says_where_its_layout_holds_the_eye(tmp_path: Path):
+    the_eye_is_marked_in_the_values_of(the_surfaces(tmp_path).drawing_textures())
 
-    monkeypatch.setattr(materialx_module.log, "info", lambda message, **attrs: None)
-    document = tmp_path / "parquet.mtlx"
-    document.write_text(PARQUET)
-    gpu, textures, materials = documents.StandInGpu(), documents.StandInTextures(document), documents.a_scene_render_s_materials()
-    documents.passes_until(materials, gpu, textures, lambda drawn: bool(gpu.requests))
-    gpu.requests[0].state = "ready"
-    documents.passes_until(materials, gpu, textures, bool)
-    near, far = (0.25, 0.5, 4.75), (-3.5, 1.75, 2.125)
 
-    def drawn_from(eye: "tuple[float, float, float]") -> bytes:
-        view = ((), eye, (0.0, 0.0, -1.0), 0.1, 100.0, False)
-        (drawn,) = documents.drawn_by(
-            materials, gpu, textures, documents.DRAW_ARGUMENTS, documents.TARGETS, (64, 32), b"constants",
-            documents.LIT_BY, view,
-        )
-        return drawn.arguments["bindings"]["pixelCB"]
-
-    the_eye_s_bytes_lie_only_where_marked(drawn_from(near), drawn_from(far), far)
+def test_a_materialx_document_s_uniform_buffer_says_where_its_layout_holds_the_eye(tmp_path: Path):
+    the_eye_is_marked_in_the_values_of(StandInTextures(the_parquet(tmp_path)))
 
 
 @pytest.mark.parametrize("raised_in", ["the declaration", "the frame"])

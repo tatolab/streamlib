@@ -20,6 +20,7 @@ from scene_render_stand_ins import (
     ValueInput,
     a_scene_render,
     kernel_labeled,
+    matte_kernel,
     the_room,
 )
 from test_scene_render_occlusion import a_perspective_view
@@ -66,7 +67,8 @@ def test_the_finish_draws_between_the_color_pass_and_the_tone_map(tmp_path: Path
     color_kernel, _, _, tone_map_kernel = ctx.gpu_full_access.kernels[:4]
     anti_aliasing = kernel_labeled(ctx, "scene-render-anti-aliasing")
     (batch,) = ctx.gpu_limited_access.batches
-    at = batch.index(color_kernel)
+    at = batch.index(matte_kernel(ctx))
+    assert batch[at - 1] is color_kernel, "the surfaces are drawn over the color pass"
     scene_linear = kernel_labeled(ctx, "scene-render-scene-linear")
     sharpening = kernel_labeled(ctx, "scene-render-sharpening")
     assert batch[at + 1 :] == [anti_aliasing, sharpening, tone_map_kernel, scene_linear]

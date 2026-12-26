@@ -22,6 +22,7 @@ from scene_render_stand_ins import (
     a_camera_at,
     a_scene_render,
     kernel_labeled,
+    matte_kernel,
     the_room,
 )
 from tatolab.scene import SceneState, _native, scene_render_occlusion
@@ -107,12 +108,12 @@ def test_the_occlusion_passes_read_in_one_block_of_push_constants():
     assert numbers[15] == 1.0, "a perspective view"
 
 
-def test_each_frame_finds_the_occlusion_from_its_depth_and_normals_and_the_color_pass_reads_it(tmp_path: Path):
+def test_each_frame_finds_the_occlusion_from_its_depth_and_normals_and_the_surfaces_read_it(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render()
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
     each_frame(ctx)
-    color_kernel, depth_kernel = ctx.gpu_full_access.kernels[:2]
+    surfaces, depth_kernel = matte_kernel(ctx), ctx.gpu_full_access.kernels[1]
     scan_kernel = kernel_labeled(ctx, "scene-render-occlusion-scan")
     smoothing_kernel = kernel_labeled(ctx, "scene-render-occlusion-smoothing")
 
@@ -125,7 +126,7 @@ def test_each_frame_finds_the_occlusion_from_its_depth_and_normals_and_the_color
     assert smoothing["bindings"] == {SCANNED_BINDING: scanned}
     assert smoothing["push_constants"] == scan["push_constants"]
     (occlusion,) = smoothing["color_targets"]
-    assert color_kernel.draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING] is occlusion
+    assert surfaces.draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING] is occlusion
     assert scan_kernel.draws[0]["push_constants"] == scan["push_constants"], "a still view scans the same"
 
 
@@ -156,8 +157,8 @@ def test_turned_off_the_occlusion_is_not_drawn_its_targets_are_let_go_and_the_do
     each_frame, ctx, states, _, _ = a_scene_render(ambient_occlusion=turned_on)
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
-    color_kernel = ctx.gpu_full_access.kernels[0]
-    occlusion = color_kernel.draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING]
+    surfaces = matte_kernel(ctx)
+    occlusion = surfaces.draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING]
     scan_kernel = kernel_labeled(ctx, "scene-render-occlusion-scan")
     (scanned,) = scan_kernel.draws[-1]["color_targets"]
 
@@ -166,7 +167,7 @@ def test_turned_off_the_occlusion_is_not_drawn_its_targets_are_let_go_and_the_do
 
     assert len(scan_kernel.draws) == 1 and len(kernel_labeled(ctx, "scene-render-occlusion-smoothing").draws) == 1
     assert occlusion.closed and scanned.closed
-    stand_in = color_kernel.draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING]
+    stand_in = surfaces.draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING]
     assert (stand_in.width, stand_in.height) == (1, 1)
 
 
@@ -196,7 +197,7 @@ def test_a_gpu_refusing_the_occlusion_draws_the_picture_without_it_warning_once(
 
     assert len(render.writes) == 2, "the picture is still drawn"
     assert kernel_labeled(ctx, "scene-render-occlusion-scan").draws == []
-    assert ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING].width == 1
+    assert matte_kernel(ctx).draws[-1]["bindings"][AMBIENT_OCCLUSION_BINDING].width == 1
     assert warned == ["Scene Render draws without ambient occlusion at 64x32: the GPU refused a rgba16_float texture"]
 
 
@@ -207,7 +208,7 @@ def test_the_editor_view_leaves_the_dome_whole(tmp_path: Path):
     editor.camera.value = a_camera_at((0.0, 2.0, 4.0), (0.0, 0.0, 0.0))
     each_frame(ctx)
 
-    frame_draw, editor_draw = ctx.gpu_full_access.kernels[0].draws
+    frame_draw, editor_draw = matte_kernel(ctx).draws
     assert frame_draw["bindings"][AMBIENT_OCCLUSION_BINDING].width == 64
     assert editor_draw["bindings"][AMBIENT_OCCLUSION_BINDING].width == 1
 
@@ -290,11 +291,9 @@ def test_occlusion_dims_a_surface_s_reflection_far_less_than_the_light_it_scatte
     assert half_rough_square == pytest.approx(0.5, abs=0.05), "a rough surface's lobe is as occluded as its sky"
 
 
-def test_the_color_pass_dims_the_dome_s_scattered_light_by_the_occlusion_and_its_reflection_by_the_specular_occlusion():
-    from tatolab.scene.scene_render_shaders import SCENE_RENDER_COLOR_FRAGMENT_SLANG
+def test_a_matte_surface_dims_the_dome_s_scattered_light_by_the_occlusion():
+    _, ctx, _, _, _ = a_scene_render()
+    fragment = matte_kernel(ctx).arguments["fragment_source"]
 
-    dome = SCENE_RENDER_COLOR_FRAGMENT_SLANG[SCENE_RENDER_COLOR_FRAGMENT_SLANG.index("float3 dome_reflected(") :]
-    dome = dome[: dome.index("\n}\n")]
-    assert "dome_irradiance_reaching(environment_irradiance, n, visible)" in dome
-    assert "specular_occlusion(n_dot_v, visible, roughness * roughness)" in dome
-    assert "dome_reflected(" in SCENE_RENDER_COLOR_FRAGMENT_SLANG and ") * occlusion;" not in SCENE_RENDER_COLOR_FRAGMENT_SLANG
+    assert "float sky = ambient_occlusion_reaching(fragment.clip_position, fragment.camera_depth," in fragment
+    assert "domes_scattered(environment_irradiance, n, min(sky, bounced.a))" in fragment
