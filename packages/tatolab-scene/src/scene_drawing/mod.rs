@@ -12,7 +12,7 @@ mod decoded_textures;
 mod drawn_materials;
 mod drawn_meshes;
 mod face_filter;
-mod lights_and_camera;
+pub(crate) mod lights_and_camera;
 mod materialx_source;
 mod mesh_parts;
 mod mesh_tangents;
@@ -606,13 +606,14 @@ pub struct DecodedTextures {
 /// A light, by its schema.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DrawnLightKind {
-    /// Light from far away along the light's -Z, as the sun's.
-    Distant,
-    /// Light from a point, or a sphere of `radius`, at the light's origin.
+    /// Light from far away along the light's -Z, as the sun's, from a disk seen `angle_degrees`
+    /// wide.
+    Distant { angle_degrees: f32 },
+    /// Light from a point, or a sphere whose radius in the world is `radius`, at the light's origin.
     Sphere { radius: f32 },
-    /// Light from a rectangle facing the light's -Z.
+    /// Light from a rectangle facing the light's -Z, its sides as the light's transform finds them.
     Rect { width: f32, height: f32 },
-    /// Light from a disk facing the light's -Z.
+    /// Light from a disk facing the light's -Z, its radius as the light's transform finds it.
     Disk { radius: f32 },
     /// Light from every direction, as a sky's; its image's top pole along its own +Z where
     /// `pole_is_z`, along its +Y otherwise.
@@ -630,8 +631,10 @@ pub struct DrawnLight {
     pub world: Mat4d,
     pub color: [f32; 3],
     /// How bright it is: its intensity scaled by two to the power of its exposure, as the
-    /// radiance a rect or disk light sends from its face, divided by its area where it normalizes
-    /// its power, and as how much a sphere light shines in each direction, the radiance times
+    /// radiance a rect or disk light sends from its face, divided by its area in the world where it
+    /// normalizes its power, as what a distant light lights a surface facing it by, its radiance
+    /// over its disk where it does not normalize, and as how much a sphere light shines in each
+    /// direction, the radiance times
     /// the disk it shows, which is a quarter of its intensity where it normalizes or is a point.
     pub intensity: f32,
     /// The half angle of the cone a spot light shines in, in degrees, if it shapes one.
