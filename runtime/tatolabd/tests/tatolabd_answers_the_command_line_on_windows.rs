@@ -47,8 +47,10 @@ struct MachineOfItsOwn {
 impl MachineOfItsOwn {
     fn new() -> Self {
         let machine = Self {
+            // Short, as an iceoryx2 domain root inside it has a longest length.
             root: tempfile::Builder::new()
-                .prefix("tl-")
+                .prefix("t")
+                .rand_bytes(4)
                 .tempdir()
                 .expect("a temporary machine root"),
         };

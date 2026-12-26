@@ -12,7 +12,7 @@
 //! the trait shape is honored — it does NOT prove cross-process
 //! correctness; that's the round-trip and crash tests.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 
 #[path = "support/render_target_texture.rs"]
 mod render_target_texture;

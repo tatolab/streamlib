@@ -34,25 +34,27 @@ use streamlib_adapter_cuda::dlpack::{
 };
 
 mod gpu_surface_owned_memory;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod linux_and_windows;
 #[cfg(target_os = "linux")]
-mod linux;
+mod linux_raw_handle_export;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod pending_staged_write_back_to_surface;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod pending_staged_write_back_to_surface_tests;
 mod pixel_exchange_tensor_layout;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod pool_slots_holding_a_staged_edit;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod pool_slots_holding_a_staged_edit_tests;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use gpu_surface_owned_memory::GpuSurfaceOwnedMemory;
-#[cfg(target_os = "linux")]
-pub(crate) use linux::{
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(crate) use linux_and_windows::{
     PreparedDeviceExport, device_dlpack_capsule, device_export_available, imported_device_for,
     map_the_cpu_staging_without_reading_a_frame_in, prepare_device_export,
     publish_tensor_storage_buffer_device_writes, read_the_frame_into_its_cpu_staging,
@@ -63,10 +65,10 @@ pub(crate) use macos::{
     METAL_DLPACK_DEVICE, metal_dlpack_capsule, publish_tensor_storage_buffer_device_writes,
     tensor_storage_buffer_dlpack_capsule,
 };
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) use pending_staged_write_back_to_surface::StagedWriteBackSource;
 pub(crate) use pixel_exchange_tensor_layout::PixelExchangeTensorLayout;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) use pool_slots_holding_a_staged_edit::PoolSlotsHoldingAStagedEdit;
 
 /// Capsule names before a consumer takes ownership. The DLPack protocol
@@ -242,7 +244,7 @@ pub(crate) fn host_visible_dlpack_capsule<'py>(
     exchange_shape: DlpackExchangeShape,
     read_only: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     if let Some(storage_buffer) = owned_memory.tensor_storage_buffer() {
         return host_visible_tensor_dlpack_capsule(
             python,
@@ -276,7 +278,7 @@ pub(crate) fn host_visible_dlpack_capsule<'py>(
 
 /// A DLPack capsule over a tensor storage buffer's numbers on the host: its
 /// readback staging's mapping, laid out under the tensor's own shape and type.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn host_visible_tensor_dlpack_capsule<'py>(
     python: Python<'py>,
     owned_memory: &Arc<GpuSurfaceOwnedMemory>,
@@ -363,8 +365,8 @@ pub(crate) fn dlpack_capsule_over<'py>(
     }
 }
 
-/// Off Linux there is no staging to map; the plane view refuses instead.
-#[cfg(not(target_os = "linux"))]
+/// A macOS surface has no staging: the CPU reaches its IOSurface itself.
+#[cfg(target_os = "macos")]
 pub(crate) fn map_the_cpu_staging_without_reading_a_frame_in(
     _python: Python<'_>,
     _owned_memory: &Arc<GpuSurfaceOwnedMemory>,

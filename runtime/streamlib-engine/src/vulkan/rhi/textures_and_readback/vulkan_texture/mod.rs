@@ -13,6 +13,8 @@ mod macos_iosurface_backing;
 mod opaque_handle_texture_creation_and_export;
 mod texture_accessors_layout_and_views;
 mod texture_creation;
+#[cfg(target_os = "windows")]
+mod windows_d3d11_texture_backing;
 
 use std::sync::{Arc, OnceLock};
 
@@ -163,6 +165,10 @@ pub struct HostVulkanTexture {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     opaque_handle_kept_between_exports:
         Option<streamlib_consumer_rhi::opaque_handle::OpaqueHandleKeptBetweenExports>,
+    /// The Direct3D 11 texture this image's memory is, when it was made for a
+    /// window in another program to open.
+    #[cfg(target_os = "windows")]
+    d3d11_texture_handle: Option<std::os::windows::io::OwnedHandle>,
     /// DRM format modifier the driver picked for this image. Meaningful
     /// only when [`HostVkImageMeta::vk_image_tiling`] is
     /// [`vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT`] — zero is
@@ -203,6 +209,8 @@ impl Clone for HostVulkanTexture {
             backing_iosurface: None,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             opaque_handle_kept_between_exports: None,
+            #[cfg(target_os = "windows")]
+            d3d11_texture_handle: None,
             #[cfg(target_os = "linux")]
             chosen_drm_format_modifier: 0,
             width: self.width,

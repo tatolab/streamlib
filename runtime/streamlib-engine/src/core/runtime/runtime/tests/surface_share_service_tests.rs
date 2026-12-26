@@ -127,7 +127,7 @@ mod runtime_internal_surface_share {
     fn runtime_brings_up_internal_surface_share_service() {
         with_isolated_xdg_runtime_dir(|xdg| {
             let runtime = Runner::new().expect("runtime should construct");
-            let socket_path = runtime.surface_socket_path();
+            let socket_path = runtime.surface_share_service_path();
             assert!(
                 socket_path.exists(),
                 "expected socket file at {}",
@@ -184,9 +184,9 @@ mod runtime_internal_surface_share {
             streamlib_runtime_client_contract::streamlib_runtime_directory::current_process_uid()
         ));
         assert!(
-            runtime.surface_socket_path().starts_with(&fallback),
+            runtime.surface_share_service_path().starts_with(&fallback),
             "socket {} should be under {}",
-            runtime.surface_socket_path().display(),
+            runtime.surface_share_service_path().display(),
             fallback.display()
         );
         let iceoryx2_config = runtime.iceoryx2_node().config();
@@ -207,8 +207,8 @@ mod runtime_internal_surface_share {
             let r1 = Runner::new().expect("first runtime");
             let r2 = Runner::new().expect("second runtime");
 
-            let p1 = r1.surface_socket_path().to_path_buf();
-            let p2 = r2.surface_socket_path().to_path_buf();
+            let p1 = r1.surface_share_service_path().to_path_buf();
+            let p2 = r2.surface_share_service_path().to_path_buf();
 
             assert_ne!(p1, p2, "each runtime must own a distinct socket path");
             assert!(p1.exists(), "first socket missing: {}", p1.display());
@@ -377,12 +377,12 @@ mod runtime_internal_surface_share {
     fn polyglot_subprocess_inherits_socket_env() {
         with_isolated_xdg_runtime_dir(|_| {
             let runtime = Runner::new().expect("runtime");
-            let socket_path = runtime.surface_socket_path().to_path_buf();
+            let socket_path = runtime.surface_share_service_path().to_path_buf();
 
             // Mirror what the spawn ops do: build a Command with the env
             // var set from the runtime's socket path. The spawn ops use
-            // `ctx.surface_socket_path()` which returns the same value as
-            // `runtime.surface_socket_path()` — this test exercises the
+            // `ctx.surface_share_service_path()` which returns the same value as
+            // `runtime.surface_share_service_path()` — this test exercises the
             // contract that polyglot subprocesses see the runtime's socket.
             let output = std::process::Command::new("printenv")
                 .arg("STREAMLIB_SURFACE_SOCKET")
@@ -418,7 +418,7 @@ mod runtime_internal_surface_share {
 
             assert!(!dead_runtimes_socket.exists());
             assert!(live_runtimes_socket.exists());
-            assert!(runtime.surface_socket_path().exists());
+            assert!(runtime.surface_share_service_path().exists());
         });
     }
 
@@ -456,7 +456,7 @@ mod runtime_internal_surface_share {
 
             let runtime = runtime_result
                 .expect("runtime should clean up an orphan socket and bind successfully");
-            let bound = runtime.surface_socket_path();
+            let bound = runtime.surface_share_service_path();
             assert_eq!(bound, stale_path.as_path());
             assert!(
                 bound.exists(),

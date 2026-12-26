@@ -23,7 +23,7 @@
 //! bytes are flushed back via per-plane `vkCmdCopyBufferToImage` before
 //! the timeline release-value is signaled.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 
 mod adapter;
 mod context;
