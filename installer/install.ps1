@@ -99,13 +99,13 @@ param(
     }
 
     # A folder cannot be moved while a virus scanner still reads a program that just ran from it.
-    function Move-FolderOnceNothingReadsIt([string] $folder, [string] $destination) {
+    function Move-FolderOnceNothingReadsIt([string] $folder, [string] $destination, [int] $mostAttempts = 20) {
         for ($attempt = 1; ; $attempt++) {
             try {
                 [IO.Directory]::Move($folder, $destination)
                 return
             } catch {
-                if ($attempt -ge 20) { throw }
+                if ($attempt -ge $mostAttempts) { throw }
                 Start-Sleep -Milliseconds 500
             }
         }
@@ -239,10 +239,28 @@ param(
         return "$unitVersion-$($unitCommit.Substring(0, 12))"
     }
 
+    # Removes `$build` and answers whether it did. A build is moved out of its name first, which
+    # Windows refuses while anything inside is open: no build is left half removed under its name.
+    function Remove-BuildNothingUses([string] $build) {
+        $buildBeingRemoved = Join-Path $installFolder ".partial-removed-$PID-$build"
+        try {
+            Move-FolderOnceNothingReadsIt (Join-Path $installFolder $build) $buildBeingRemoved 4
+        } catch {
+            return $false
+        }
+        Remove-WhatIsLeftOf $buildBeingRemoved
+        return $true
+    }
+
+    # What cannot be removed yet goes the next time this runs.
+    function Remove-WhatIsLeftOf([string] $partialFolder) {
+        Remove-Item -LiteralPath $partialFolder -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
     # Downloads the release into its build's folder and answers the build.
     function Install-TheReleaseIntoItsBuildFolder {
         New-Item -ItemType Directory -Path $installFolder -Force | Out-Null
-        Get-ChildItem -LiteralPath $installFolder -Directory -Force -Filter '.partial-*' | ForEach-Object { Remove-Folder $_.FullName }
+        Get-ChildItem -LiteralPath $installFolder -Directory -Force -Filter '.partial-*' | ForEach-Object { Remove-WhatIsLeftOf $_.FullName }
         $partialBuildFolder = Join-Path $installFolder ".partial-$PID"
         $downloadFolder = Join-Path $installFolder ".partial-download-$PID"
         try {
@@ -273,7 +291,9 @@ param(
                 continue
             }
             Write-Host "Removing Tatolab $installedBuild"
-            Remove-Folder (Join-Path $installFolder $installedBuild)
+            if (-not (Remove-BuildNothingUses $installedBuild)) {
+                Write-Host "Keeping Tatolab $installedBuild, whose files a program still has open"
+            }
         }
     }
 
@@ -305,6 +325,11 @@ param(
             $runningPrograms = @(Get-ProgramsRunningFrom $installedBuild)
             if ($runningPrograms.Count -gt 0) {
                 Stop-WithARefusal "$($runningPrograms -join ', ') is running from Tatolab $installedBuild in $installFolder; stop it, then uninstall"
+            }
+        }
+        foreach ($installedBuild in @(Get-InstalledBuilds)) {
+            if (-not (Remove-BuildNothingUses $installedBuild)) {
+                Stop-WithARefusal "a program still has files of Tatolab $installedBuild in $installFolder open; close it, then uninstall again"
             }
         }
         Remove-Junction (Join-Path $installFolder 'current')

@@ -223,13 +223,18 @@ try {
     $buildE = Get-BuildOf '1.0.4' $commitE
     New-Release '1.0.4' $commitE
     Publish-On 'dev-windows' '1.0.4'
-    $fourth = Invoke-Installer '-Channel dev'
+    $fileOfBuildB = Join-Path $installFolder "$buildB\$bundledVulkanIcdManifestInAUnit"
+    $fileOfBuildBHeldOpen = [IO.File]::Open($fileOfBuildB, 'Open', 'Read', 'None')
+    try { $fourth = Invoke-Installer '-Channel dev' } finally { $fileOfBuildBHeldOpen.Dispose() }
     Assert-That $fourth.Succeeded "-Channel dev failed: $($fourth.Output)"
     Assert-That ((Get-CurrentBuild) -eq $buildE) "-Channel dev did not install dev's 1.0.4"
     Assert-That (Test-BuildIsInstalled $buildD) 'the build before was not kept'
-    Assert-That (-not (Test-Path -LiteralPath (Join-Path $installFolder $buildA)) -and -not (Test-Path -LiteralPath (Join-Path $installFolder $buildB))) 'the older builds were not removed'
+    Assert-That (-not (Test-Path -LiteralPath (Join-Path $installFolder $buildA))) 'the oldest build was not removed'
+    Assert-That ((Test-BuildIsInstalled $buildB) -and (Test-Path -LiteralPath $fileOfBuildB)) 'a build with a file held open was removed in part'
+    Assert-That ($fourth.Words -like "*Keeping Tatolab $buildB, whose files a program still has open*") "the installer did not say why it kept ${buildB}: $($fourth.Output)"
     $back = Invoke-Installer '-Channel stable'
     Assert-That ($back.Succeeded -and (Get-CurrentBuild) -eq $buildD) "-Channel stable did not install latest's 1.0.3: $($back.Output)"
+    Assert-That (-not (Test-Path -LiteralPath (Join-Path $installFolder $buildB))) 'a build nothing holds open any more was not removed'
     $unknownChannel = Invoke-Installer '-Channel beta'
     Assert-That (-not $unknownChannel.Succeeded -and $unknownChannel.Words -like '*no release channel named `beta`; the channels are dev, nightly and stable*') "an unknown channel was not refused by name: $($unknownChannel.Output)"
     Assert-That ((Get-CurrentBuild) -eq $buildD) 'a refused -Channel moved current'
