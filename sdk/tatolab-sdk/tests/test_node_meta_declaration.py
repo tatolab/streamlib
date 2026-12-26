@@ -5,12 +5,14 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Annotated, Any
 
 import pytest
 from tatolab.sdk import (
     Input,
     InputPin,
+    PinGroup,
     StreamDelivery,
     Texture,
     node,
@@ -18,10 +20,12 @@ from tatolab.sdk import (
 from tatolab.sdk._node_declaration import (
     NODE_DECLARATION_CATEGORY_STAMP,
     NODE_DECLARATION_DESCRIPTION_STAMP,
+    NODE_DECLARATION_REMOVED_INPUTS_STAMP,
 )
 from tatolab.sdk._node_meta_declaration import (
     NODE_META_HELD_FOR_THE_KIND_DECORATOR_ATTRIBUTE,
 )
+from tatolab.sdk._pin_declaration import NodeDeclarationRefusal
 
 HALFTONE_DESCRIPTION = "Turns what a drifting lens covers into dots."
 
@@ -157,3 +161,91 @@ def test_a_kind_decorator_refuses_a_meta_key_naming_it(meta_key: str):
         node(**{meta_key: "Effects"})  # type: ignore[call-overload]
     with pytest.raises(TypeError, match=meta_key):
         node.shader(_slang_passing_the_image_on("tint"), **{meta_key: "Effects"})  # type: ignore[call-arg]
+
+
+GLOW_REMOVED = {"glow": "Add a Glow node after this one."}
+
+
+def test_the_removed_inputs_a_node_function_states_are_stamped_above_or_below_its_kind():
+    @node.meta(removed_inputs=GLOW_REMOVED)
+    @node(execution="reactive")
+    def StatedAbove(*, level: Input[float] = Input(0.0)) -> None:
+        return None
+
+    @node(execution="reactive")
+    @node.meta(removed_inputs=GLOW_REMOVED)
+    def StatedBelow(*, level: Input[float] = Input(0.0)) -> None:
+        return None
+
+    assert getattr(StatedAbove, NODE_DECLARATION_REMOVED_INPUTS_STAMP) == GLOW_REMOVED
+    assert getattr(StatedBelow, NODE_DECLARATION_REMOVED_INPUTS_STAMP) == GLOW_REMOVED
+
+
+def test_a_removed_input_the_node_still_has_is_refused_naming_it():
+    with pytest.raises(NodeDeclarationRefusal, match="`level`") as refused:
+
+        @node.meta(removed_inputs={"level": "Set nothing."})
+        @node(execution="reactive")
+        def StillHasItsLevel(*, level: Input[float] = Input(0.0)) -> None:
+            return None
+
+    assert refused.value.finding_code == "removed_input_still_an_input"
+    assert refused.value.pin == "level"
+
+
+@dataclass(frozen=True)
+class _Layer:
+    image: InputPin[Annotated[Texture, StreamDelivery("newest")]]
+
+
+@pytest.mark.parametrize("stated_above", [True, False])
+def test_a_removed_input_named_as_a_pin_groups_count_is_refused(stated_above: bool):
+    meta: Any = node.meta(removed_inputs={"layers": "Set nothing."})
+    kind: Any = node(execution="reactive")
+
+    def StillHasItsLayers(*, layers: PinGroup[_Layer]) -> None:
+        return None
+
+    with pytest.raises(NodeDeclarationRefusal, match="`layers`") as refused:
+        if stated_above:
+            meta(kind(StillHasItsLayers))
+        else:
+            kind(meta(StillHasItsLayers))
+    assert refused.value.finding_code == "removed_input_still_an_input"
+
+
+def test_a_removed_input_is_stamped_under_the_name_its_values_are_saved_under():
+    @node.meta(removed_inputs={"Glow": "Add a Glow node."})
+    @node(execution="reactive")
+    def HadAGlow(*, level: Input[float] = Input(0.0)) -> None:
+        return None
+
+    assert getattr(HadAGlow, NODE_DECLARATION_REMOVED_INPUTS_STAMP) == {"glow": "Add a Glow node."}
+
+
+def test_two_removed_inputs_cast_to_one_name_are_refused():
+    with pytest.raises(TypeError, match="names the input `glow` twice"):
+        node.meta(removed_inputs={"Glow": "Add a Glow node.", "glow": "Set nothing."})
+
+
+def _a_level(level: float = 0.0) -> float:
+    return level
+
+
+@pytest.mark.parametrize("stated_above", [True, False])
+def test_removed_inputs_on_a_pure_function_node_are_refused(stated_above: bool):
+    meta: Any = node.meta(removed_inputs=GLOW_REMOVED)
+    with pytest.raises(NodeDeclarationRefusal, match="only a node written as one function") as refused:
+        if stated_above:
+            meta(node(_a_level))
+        else:
+            node(meta(_a_level))
+    assert refused.value.finding_code == "removed_inputs_on_no_node_function"
+
+
+@pytest.mark.parametrize(
+    "not_removed_inputs", [{}, ["glow"], {"glow": ""}, {"two words": "Add a node."}, {"glow": 1}]
+)
+def test_removed_inputs_not_each_said_in_words_are_refused(not_removed_inputs: Any):
+    with pytest.raises(TypeError, match="takes `removed_inputs` as the name of each input"):
+        node.meta(removed_inputs=not_removed_inputs)

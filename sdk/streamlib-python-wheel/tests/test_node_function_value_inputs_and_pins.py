@@ -465,3 +465,48 @@ def test_a_running_helpers_node_function_is_built_from_its_setup_values_and_take
     assert stand_in_parent.receive()["rpc"] == "done"
     lifecycle_thread.join(timeout=5.0)
     assert not lifecycle_thread.is_alive()
+
+
+@node.meta(removed_inputs={"glow": "Add a Glow node after this one.", "haze": "Set nothing."})
+@node(execution="continuous", interval_ms=5)
+def HadAGlow(*, gain: Input[float] = Input(1.0)) -> None:
+    return None
+
+
+def test_a_value_stored_on_an_input_the_node_had_is_ignored_and_says_what_to_do_instead(
+    stand_in_parent: Any,
+    log_records_this_process_sends_its_stand_in_parent: "list[Any]",
+):
+    """The setup command holds every stored value under `input_values`, and under its `ports` only
+    those of the inputs the node still declares, as the engine sends them."""
+    already_sent = len(log_records_this_process_sends_its_stand_in_parent)
+    bridge = ParentProcessBridge(stand_in_parent.child_end)
+    bridge.start_reading()
+    lifecycle_thread = drive_lifecycle_on_a_thread(bridge, HadAGlow)
+
+    stand_in_parent.send(
+        {
+            "cmd": "setup",
+            "capability": "full",
+            "input_values": {"gain": 2.0, "glow": True},
+            "ports": {"input_values": {"gain": 2.0}},
+        }
+    )
+    assert stand_in_parent.receive() == {"rpc": "ready"}
+    stand_in_parent.send({"cmd": "teardown", "capability": "full"})
+    assert stand_in_parent.receive()["rpc"] == "done"
+    lifecycle_thread.join(timeout=5.0)
+    assert not lifecycle_thread.is_alive()
+
+    said = [
+        (message, attrs)
+        for level, message, attrs in log_records_this_process_sends_its_stand_in_parent[already_sent:]
+        if level == "warn"
+    ]
+    assert said == [
+        (
+            "the value set on `glow` is ignored: `HadAGlow` has no such input any more. "
+            "Add a Glow node after this one.",
+            {"node": "P-helper-test", "input_port": "glow"},
+        )
+    ]

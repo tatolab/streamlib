@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The passes Scene Render draws a picture with, submitted together: the scene's depth and
-normals, its light into a 16-bit float target, and the tone map that turns that light, with the
-glow bloom adds, into the 8-bit sRGB picture handed on.
+normals, its light into a 16-bit float target, and the tone map that turns that light into the
+8-bit sRGB picture handed on.
 
 A frame is a list of `FramePass`es drawn in order, so a pass is added by putting it in the list
 at its place, without touching the others. Each reports the time the GPU spent on it under its
@@ -46,24 +46,23 @@ CARD_LIGHT_FORMAT = "rgba16_float"
 DRAWN_AND_READ_USAGE = ["render_attachment", "texture_binding"]
 
 #: The bindings the tone map reads the light, the share of it shown as it arrives, that video's
-#: light, bloom's glow, the set's light around each pixel for the light wrap, and the dome's image
-#: behind the scene through.
+#: light, the set's light around each pixel for the light wrap, and the dome's image behind the
+#: scene through.
 HDR_COLOR_BINDING = "hdr_color"
 SHOWN_AS_IT_ARRIVES_BINDING = "shown_as_it_arrives"
 VIDEO_LIGHT_BINDING = "video_light"
-BLOOM_BINDING = "bloom"
 LIGHT_WRAP_BINDING = "light_wrap"
 BACKDROP_BINDING = "backdrop"
 #: The binding the scene-linear tone map reads a camera card's light through, taken back through
 #: the view; the SDR tone map declares none.
 CARD_LIGHT_BINDING = "card_light"
 
-#: `float exposure; float bloom_strength; float light_wrap_strength; float card_through_the_view;
-#: float4 backdrop_radiance; float4 ray[3]; float share_in_video_alpha;`, little-endian: the
-#: backdrop's radiance in rgb, the way a pixel's ray runs at the picture's center and for a step
-#: of 1 along clip x and along clip y, each in xyz, and 1 where the video's share of each pixel is
-#: read from the video's alpha rather than the share shown as it arrives.
-TONE_MAP_PUSH_CONSTANT_FORMAT = "<21f"
+#: `float exposure; float share_in_video_alpha; float light_wrap_strength; float
+#: card_through_the_view; float4 backdrop_radiance; float4 ray[3];`, little-endian: 1 where the
+#: video's share of each pixel is read from the video's alpha rather than the share shown as it
+#: arrives, the backdrop's radiance in rgb, and the way a pixel's ray runs at the picture's center
+#: and for a step of 1 along clip x and along clip y, each in xyz.
+TONE_MAP_PUSH_CONSTANT_FORMAT = "<20f"
 #: The brightest a 16-bit float holds, short of its largest: brighter light is drawn as this.
 HDR_BRIGHTEST = 60000.0
 
@@ -79,11 +78,11 @@ SET_SHARE_LIGHT_OVER_FADES_IN_BELOW = 0.01
 SET_AND_VIDEO_MAPPED_SLANG = f"""
 // A pixel's `light`, premultiplied by its coverage in alpha, mapped for the picture apart from its
 // coverage: the set's light, the light less `video_premultiplied`, tone mapped by `exposure` on
-// the set's own share of the pixel with `glow` added, and the video, `video_share` of the pixel,
-// passed through as it arrives with `glow` added and `wrap` screened over it. Where a card leaves
-// the set almost no share, its light is laid over as light over nothing.
-float3 set_and_video_mapped(float4 light, float3 video_premultiplied, float video_share, float3 glow,
-                            float3 wrap, float exposure) {{
+// the set's own share of the pixel, and the video, `video_share` of the pixel, passed through as
+// it arrives with `wrap` screened over it. Where a card leaves the set almost no share, its light
+// is laid over as light over nothing.
+float3 set_and_video_mapped(float4 light, float3 video_premultiplied, float video_share, float3 wrap,
+                            float exposure) {{
     float coverage = light.a;
     float set_share = max(coverage - video_share, 0.0);
     float3 set_premultiplied = max(light.rgb - video_premultiplied, 0.0);
@@ -92,8 +91,8 @@ float3 set_and_video_mapped(float4 light, float3 video_premultiplied, float vide
         over = set_premultiplied * saturate(1.0 - set_share / {SET_SHARE_LIGHT_OVER_FADES_IN_BELOW!r});
     }}
     float3 set = set_share > 1e-4 ? (set_premultiplied - over) / set_share : float3(0.0, 0.0, 0.0);
-    float3 exposed = min(max(set * exposure + glow, 0.0), {HDR_BRIGHTEST});
-    float3 video = (video_share > 1e-4 ? video_premultiplied / video_share : float3(0.0, 0.0, 0.0)) + glow;
+    float3 exposed = min(max(set * exposure, 0.0), {HDR_BRIGHTEST});
+    float3 video = video_share > 1e-4 ? video_premultiplied / video_share : float3(0.0, 0.0, 0.0);
     video = video + wrap - saturate(video) * wrap;
     float3 mapped = lerp(pbr_neutral(exposed), video, saturate(video_share / coverage));
     return mapped + pbr_neutral(min(over * exposure, {HDR_BRIGHTEST})) / coverage;
@@ -101,7 +100,7 @@ float3 set_and_video_mapped(float4 light, float3 video_premultiplied, float vide
 """
 
 #: The tone map: the dome's image laid behind what the color pass left uncovered, seen along each
-#: pixel's ray, then exposure, with bloom's glow added by its strength, then the Khronos PBR Neutral curve, which leaves colors up to 0.76
+#: pixel's ray, then exposure, then the Khronos PBR Neutral curve, which leaves colors up to 0.76
 #: as they are and rolls brighter ones off towards white, keeping their hue, then sRGB encoding.
 #: Video is shown as it arrives, with the set's light around it, tone mapped, screened over its
 #: edge by the light wrap's strength. Where a card's edge covers part of a pixel, the set's light,
@@ -111,18 +110,16 @@ float3 set_and_video_mapped(float4 light, float3 video_premultiplied, float vide
 TONE_MAP_FRAGMENT_SLANG = f"""
 struct ToneMapPushConstants {{
     float exposure;
-    float bloom_strength;
+    float share_in_video_alpha;
     float light_wrap_strength;
     float card_through_the_view;
     float4 backdrop_radiance;
     float4 ray[3];
-    float share_in_video_alpha;
 }};
 [[vk::push_constant]] ConstantBuffer<ToneMapPushConstants> tone_map;
 
 [[vk::binding(0, 0)]] Sampler2D {HDR_COLOR_BINDING};
 [[vk::binding(1, 0)]] Sampler2D {SHOWN_AS_IT_ARRIVES_BINDING};
-[[vk::binding(2, 0)]] Sampler2D {BLOOM_BINDING};
 [[vk::binding(3, 0)]] Sampler2D {LIGHT_WRAP_BINDING};
 [[vk::binding(4, 0)]] SamplerCube {BACKDROP_BINDING};
 [[vk::binding(6, 0)]] Sampler2D {VIDEO_LIGHT_BINDING};
@@ -177,22 +174,16 @@ float4 picture_at(float4 position, out float video_share) {{
         light = float4(light.rgb + min(behind, {HDR_BRIGHTEST}) * (1.0 - coverage), 1.0);
         coverage = 1.0;
     }}
-    // Bloom's glow, already exposed, premultiplied as the light is; none at a strength of 0.
-    float3 glow = float3(0.0, 0.0, 0.0);
-    if (tone_map.bloom_strength > 0.0) {{
-        glow = min(max({BLOOM_BINDING}.SampleLevel(uv, 0).rgb, 0.0) * tone_map.bloom_strength, {HDR_BRIGHTEST});
-    }}
     if (coverage <= 0.0) {{
-        // Over transparent black, a glow, or clear glass's reflection, is drawn as much as it
-        // shows, as light over nothing.
-        float3 alone = pbr_neutral(min(max(light.rgb * tone_map.exposure, 0.0) + glow, {HDR_BRIGHTEST}));
+        // Over transparent black, clear glass's reflection is drawn as much as it shows, as
+        // light over nothing.
+        float3 alone = pbr_neutral(min(max(light.rgb * tone_map.exposure, 0.0), {HDR_BRIGHTEST}));
         float shows = saturate(max(alone.r, max(alone.g, alone.b)));
         if (shows <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
         alone /= shows;
         return float4(linear_to_srgb(alone.r) * shows, linear_to_srgb(alone.g) * shows,
                       linear_to_srgb(alone.b) * shows, shows);
     }}
-    glow /= coverage;
     float4 video_drawn = {VIDEO_LIGHT_BINDING}.Load(at);
     video_share = saturate(tone_map.share_in_video_alpha > 0.0
         ? video_drawn.a : {SHOWN_AS_IT_ARRIVES_BINDING}.Load(at).r);
@@ -204,8 +195,8 @@ float4 picture_at(float4 position, out float video_share) {{
         float3 spilled = {LIGHT_WRAP_BINDING}.SampleLevel(uv, 0).rgb * tone_map.light_wrap_strength;
         wrap = saturate(pbr_neutral(min(max(spilled * tone_map.exposure, 0.0), {HDR_BRIGHTEST})));
     }}
-    float3 mapped = set_and_video_mapped(float4(light.rgb, coverage), max(video_drawn.rgb, 0.0), video_share, glow,
-                                         wrap, tone_map.exposure);
+    float3 mapped = set_and_video_mapped(float4(light.rgb, coverage), max(video_drawn.rgb, 0.0), video_share, wrap,
+                                         tone_map.exposure);
     if (SCENE_LINEAR && tone_map.card_through_the_view > 0.0 && shown_as_it_arrives > 0.0) {{
         // The pixel as Scene Render's own picture shows it, taken back through the inverse of
         // the view this picture is shown through: whole, with the set behind a soft edge and the
@@ -243,22 +234,22 @@ def backdrop_push_constants(backdrop: "Backdrop | None") -> "list[float]":
 
 def tone_map_push_constants(
     exposure: float,
-    bloom_strength: float = 0.0,
     light_wrap_strength: float = 0.0,
     backdrop: "Backdrop | None" = None,
     card_through_the_view: bool = False,
     share_in_video_alpha: bool = False,
 ) -> bytes:
-    """The block the tone map reads: `exposure`, `bloom_strength` and `light_wrap_strength`,
-    each the brightest a 32-bit float holds where it is larger, what lays `backdrop` behind the
-    scene, whether the scene-linear tone map reads a card's light taken through the view, and
-    whether the video's share of each pixel is in the video's alpha."""
+    """The block the tone map reads: `exposure` and `light_wrap_strength`, each the brightest a
+    32-bit float holds where it is larger, whether the video's share of each pixel is in the
+    video's alpha, whether the scene-linear tone map reads a card's light taken through the view,
+    and what lays `backdrop` behind the scene."""
     return struct.pack(
         TONE_MAP_PUSH_CONSTANT_FORMAT,
-        *(min(max(value, 0.0), FLOAT32_LARGEST) for value in (exposure, bloom_strength, light_wrap_strength)),
+        min(max(exposure, 0.0), FLOAT32_LARGEST),
+        1.0 if share_in_video_alpha else 0.0,
+        min(max(light_wrap_strength, 0.0), FLOAT32_LARGEST),
         1.0 if card_through_the_view else 0.0,
         *backdrop_push_constants(backdrop),
-        1.0 if share_in_video_alpha else 0.0,
     )
 
 
@@ -299,7 +290,7 @@ PictureAndVideoMask main(float4 position : SV_Position) {
 
 def create_tone_map_kernel(gpu: Any, output_format: str, scene_linear: bool = False) -> Any:
     """The tone map's kernel, drawing into a target of `output_format`; `scene_linear`, the pass
-    laying in the backdrop, glow and light wrap alike but handing the light on as it is, neither
+    laying in the backdrop and light wrap alike but handing the light on as it is, neither
     tone mapped nor encoded, for a float target, and drawing the video mask into a second one."""
     return gpu.create_graphics_kernel(
         color_attachment_formats=[output_format, VIDEO_MASK_FORMAT] if scene_linear else [output_format],
@@ -347,14 +338,13 @@ def tone_map_pass(
     picture: Any,
     extent: "tuple[int, int] | ExtentOf",
     exposure: float,
-    finished: "tuple[FinishedLight, Any, float, Any, float]",
+    finished: "tuple[FinishedLight, Any, float]",
     backdrop: Backdrop,
 ) -> FramePass:
     """The pass tone mapping the light into `picture`, as `finished` holds it: the light and
-    video after anti-aliasing, or the color pass's own, bloom's glow and the strength it is added
-    by, and the set's light around each pixel and the strength the light wrap screens it over a
+    video after anti-aliasing, or the color pass's own, and the set's light around each pixel and the strength the light wrap screens it over a
     card's edge by, with `backdrop` laid behind what it leaves uncovered."""
-    finished_light, glow, bloom_strength, around, light_wrap_strength = finished
+    finished_light, around, light_wrap_strength = finished
     return FramePass(
         "tone map",
         kernel,
@@ -363,7 +353,6 @@ def tone_map_pass(
                 HDR_COLOR_BINDING: finished_light.light,
                 SHOWN_AS_IT_ARRIVES_BINDING: finished_light.video_share,
                 VIDEO_LIGHT_BINDING: finished_light.video,
-                BLOOM_BINDING: glow,
                 LIGHT_WRAP_BINDING: around,
                 BACKDROP_BINDING: backdrop.cube,
             },
@@ -373,7 +362,6 @@ def tone_map_pass(
             "push_constants": PerFrame(
                 tone_map_push_constants(
                     exposure,
-                    bloom_strength,
                     light_wrap_strength,
                     backdrop,
                     share_in_video_alpha=finished_light.video_share_in_alpha,
@@ -636,6 +624,8 @@ VIDEO_LIGHT = "video light"
 CARD_LIGHT = "card light"
 #: The light so far, copied for the glass drawn over it to show bent.
 BEHIND_THE_GLASS = "behind the glass"
+#: The nearness of what is drawn but the glass, where some of it hides the depth of what is behind.
+NEARNESS_BEHIND_THE_GLASS = "nearness behind the glass"
 
 
 class PassTargets:

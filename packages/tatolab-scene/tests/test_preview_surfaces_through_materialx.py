@@ -26,6 +26,7 @@ from tatolab.scene.preview_surface_materialx import (
 )
 from tatolab.scene.scene_render_frame_passes import (
     BEHIND_THE_GLASS,
+    NEARNESS_BEHIND_THE_GLASS,
     DEPTH_ATTACHMENT,
     HDR_COLOR,
     HDR_COLOR_FORMAT,
@@ -200,6 +201,7 @@ TARGETS = {
     HDR_COLOR: "hdr",
     DEPTH_ATTACHMENT: "depth",
     BEHIND_THE_GLASS: "behind",
+    NEARNESS_BEHIND_THE_GLASS: "nearness behind",
     NEARNESS: "nearness",
     SHOWN_AS_IT_ARRIVES: "video",
 }
@@ -409,6 +411,22 @@ def test_the_opaque_surfaces_are_drawn_before_and_the_see_through_ones_after_the
     copied, _drawn = over
     assert copied.arguments["bindings"] == {"light_so_far": "hdr"}
     assert copied.arguments["color_targets"] == ["behind"]
+
+
+def test_each_layer_of_glass_shows_the_one_behind_it_however_many_draws_a_layer_takes(tmp_path: Path):
+    textures = the_surfaces(tmp_path).drawing_textures()
+    materials = a_scene_render_s_materials()
+    ready_passes(materials, StandInGpu(), textures)
+    row = next(row for row in textures.preview_surface_materials if row["path"] == "/Looks/Glass")
+    first, count, _middle = row["see_through"][0]
+    # Eight panes, the farthest first, whose second material is past the slots of the first's draw.
+    see_through = [({**row, "index": index}, first, count, None) for index in (0, 16, 1, 2, 3, 4, 5, 6)]
+
+    draws = materials.preview_surfaces._laid_over(see_through, 4)
+
+    assert [(list(draw.rows), draw.copied_before) for draw in draws] == [
+        ([0], True), ([16], False), ([1, 2], True), ([3, 4], True), ([5, 6], True)
+    ]
 
 
 def test_the_eye_s_position_is_written_into_the_values_each_frame_it_moves_and_nothing_piles_up(tmp_path: Path):

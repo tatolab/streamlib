@@ -7,8 +7,8 @@ frame's pictures out after them, each enable flag's state, and which part of the
 texture the program holds.
 
 The parts a frame may be drawn without are its ambient occlusion, its reflections, its
-anti-aliasing, its bloom and its light wrap, each held by the program while it is drawn; a part
-whose textures the engine could not hold is laid out without for that frame.
+anti-aliasing and its light wrap, each held by the program while it is drawn; a part whose
+textures the engine could not hold is laid out without for that frame.
 """
 
 from __future__ import annotations
@@ -18,13 +18,14 @@ from typing import Any
 
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER
 from .scene_render_card_images import CardLanding
-from .scene_render_finish import BLOOM_LEVELS, PictureFinish
+from .scene_render_finish import PictureFinish
 from .scene_render_frame_passes import (
     CARD_LIGHT,
     COPY_OUT,
     DEPTH_ATTACHMENT,
     HDR_COLOR,
     NEARNESS,
+    NEARNESS_BEHIND_THE_GLASS,
     NORMALS,
     SURFACE_MOTION,
     SHOWN_AS_IT_ARRIVES,
@@ -126,7 +127,6 @@ class FrameParts:
         owned.update({name: BouncedLight.PART for name in self.bounced.names()})
         finish = self.finish
         owned.update({texture.name: PictureFinish.ANTI_ALIASING for texture in finish.anti_aliasing_textures})
-        owned.update({texture.name: PictureFinish.BLOOM for texture in finish.bloom_down + finish.bloom_up})
         owned.update({texture.name: LightWrap.PART for texture in self.wrap.steps})
         return owned
 
@@ -177,9 +177,6 @@ class FrameInputs:
     lit_by: "dict[str, Any]"
     card_landing: "CardLanding"
     exposure: float
-    glowing: bool
-    bloom_strength: float
-    bloom_threshold: float
     light_wrap: float
     display: str
     shown_through_view: str
@@ -225,7 +222,7 @@ def lay_out_the_frame(
     occluded = AmbientOcclusion.PART in drawn_with
     occlusion_passes = parts.occlusion.passes(targets, extent, view, frame.occlusion_radius) if occluded else []
     # The finish after the color pass: its light anti-aliased, the color pass drawing with the
-    # anti-aliasing's jitter, then bloom's chain from that.
+    # anti-aliasing's jitter.
     if PictureFinish.ANTI_ALIASING in drawn_with:
         anti_aliasing_passes, finished_light = finish.anti_aliasing_passes(
             targets, extent, view, frame.exposure, parts.motion.whole_picture, parts.motion.view_before is not None
@@ -265,13 +262,6 @@ def lay_out_the_frame(
         )
         for part in (False, True)
     )
-    glowed = PictureFinish.BLOOM in drawn_with
-    if glowed:
-        bloom_passes, glow = finish.bloom_passes(
-            finished_light.light, frame.exposure, frame.bloom_threshold, frame.glowing
-        )
-    else:
-        bloom_passes, glow = [], finished_light.light
     wrapped = LightWrap.PART in drawn_with
     wrap_passes, around = parts.wrap.passes(finished_light) if wrapped else ([], None)
     card_pass = parts.cards_through_the_view.pass_for(
@@ -302,13 +292,19 @@ def lay_out_the_frame(
         frame.exposure,
         (
             finished_light,
-            glow,
-            frame.bloom_strength / BLOOM_LEVELS if glowed and frame.glowing else 0.0,
             around if wrapped else finished_light.light,
             frame.light_wrap if wrapped else 0.0,
         ),
         parts.environment_light.backdrop(gpu, view),
     )
+    # The depth of what is behind the glass is drawn as the picture's is, ahead of it, over what of
+    # its targets the picture's own draws again.
+    depths = [(targets[NEARNESS], constants)]
+    if through_materialx and parts.materialx.preview_surfaces.some_glass_hides_its_depth:
+        behind = push_constants(
+            frame.textures, view, frame.card_slots, frame.face_point_count, what_is_behind_the_glass=True
+        )
+        depths.insert(0, (targets[NEARNESS_BEHIND_THE_GLASS], PerFrame(behind)))
     # Each pass drawing the scene draws each instanced object's copies after it.
     passes = [
         *(
@@ -317,18 +313,22 @@ def lay_out_the_frame(
             for drawn in copies.with_the_copies(shadow_pass, parts.shadows.tiles)
         ),
         *parts.card_shadows.passes(scene_draw_arguments, constants),
-        *copies.with_the_copies(
-            FramePass(
-                "depth and normals",
-                kernels.depth,
-                {
-                    **scene_draw_arguments,
-                    "bindings": {**scene_draw_arguments["bindings"], **frame.frame_before},
-                    "color_targets": [targets[NEARNESS], targets[NORMALS], targets[SURFACE_MOTION]],
-                    "extent": whole,
-                    "push_constants": constants,
-                    "depth_target": targets[DEPTH_ATTACHMENT],
-                },
+        *(
+            drawn
+            for nearness, drawn_with_constants in depths
+            for drawn in copies.with_the_copies(
+                FramePass(
+                    "depth and normals",
+                    kernels.depth,
+                    {
+                        **scene_draw_arguments,
+                        "bindings": {**scene_draw_arguments["bindings"], **frame.frame_before},
+                        "color_targets": [nearness, targets[NORMALS], targets[SURFACE_MOTION]],
+                        "extent": whole,
+                        "push_constants": drawn_with_constants,
+                        "depth_target": targets[DEPTH_ATTACHMENT],
+                    },
+                )
             )
         ),
         parts.motion.whole_picture_pass(targets),
@@ -351,7 +351,6 @@ def lay_out_the_frame(
         ),
         *materialx_over,
         *anti_aliasing_passes,
-        *bloom_passes,
         *wrap_passes,
         tone_mapped,
         # A card's video as that picture shows it, taken through the inverse of the view the
@@ -371,7 +370,6 @@ def lay_out_the_frame(
     drawn |= {PictureFinish.ANTI_ALIASING} if anti_aliasing_passes else set()
     drawn |= {SceneReflections.PART} if reflection_passes else set()
     drawn |= {BouncedLight.PART} if bounce_passes else set()
-    drawn |= {PictureFinish.BLOOM} if glowed else set()
     drawn |= {LightWrap.PART} if wrapped else set()
     return FramePlan(
         passes,
@@ -384,7 +382,6 @@ def lay_out_the_frame(
             Shadows.FLAG: parts.shadows.stale,
             SceneReflections.FLAG: traced,
             BouncedLight.FLAG: bounced,
-            PictureFinish.BLOOM_FLAG: frame.glowing,
             **frame.card_landing.enabled,
         },
         imported={**frame.card_landing.imported, **frame.face_points_imported},

@@ -806,6 +806,7 @@ impl DrawingTextures {
             let GridCorners {
                 corners,
                 local_bounds,
+                thickness_within,
             } = grid_corners;
             let mut placed = PlacedRecord {
                 world: mesh.world,
@@ -870,7 +871,7 @@ impl DrawingTextures {
                 skin_texel[1] = skin.joint_transforms.len() as f32;
             }
             records.push(skin_texel);
-            records.push(extents_texel(local_bounds));
+            records.push(extents_texel(local_bounds, *thickness_within));
             mesh_paths.push(mesh.path.clone());
         }
 

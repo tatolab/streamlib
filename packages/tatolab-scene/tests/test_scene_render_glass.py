@@ -216,6 +216,8 @@ def test_the_light_behind_the_glass_is_copied_at_most_so_often_evenly_between_it
     assert copies_before([]) == []
     assert copies_before([False, True, False, True]) == [False, True, False, True], "before each piece of glass"
     ten = copies_before([True] * 10)
-    assert [at for at, copied in enumerate(ten) if copied] == [0, 3, 6, 9]
-    assert sum(ten) <= MOST_COPIES_BEHIND_THE_GLASS
+    assert [at for at, copied in enumerate(ten) if copied] == [0, 2, 3, 4, 5, 7, 8, 9]
+    assert sum(ten) == MOST_COPIES_BEHIND_THE_GLASS
+    assert copies_before([True] * 6) == [True] * 6, "a ball in front of another shows it"
+    assert copies_before([True] * 6, 4) == [True, False, True, True, False, True], "no copy is left over"
     assert copies_before([True] * 3, 1) == [True, False, False]

@@ -560,7 +560,6 @@ def a_scene_render(
     shadow_shader: "ValueInput | None" = None,
     shadows: "ValueInput | None" = None,
     anti_aliasing: "ValueInput | None" = None,
-    bloom: "ValueInput | None" = None,
     light_wrap: "ValueInput | None" = None,
     shown_through_view: "ValueInput | None" = None,
     record_each_frame: "ValueInput | None" = None,
@@ -584,9 +583,6 @@ def a_scene_render(
         # The finish and the light wrap are off unless a test turns them on, so a test of
         # another pass sees the color pass's light reach the tone map.
         anti_aliasing=anti_aliasing or ValueInput(False),
-        bloom=bloom or ValueInput(False),
-        bloom_strength=ValueInput(0.3),
-        bloom_threshold=ValueInput(1.0),
         light_wrap=light_wrap or ValueInput(0.0),
         shown_on_display=ValueInput("sRGB - Display"),
         shown_through_view=shown_through_view or ValueInput("ACES 2.0 - SDR 100 nits (Rec.709)"),
