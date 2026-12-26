@@ -27,6 +27,10 @@ use super::{ENCODES_IN_FLIGHT, EncodeSubmission, FrameNotHandedToTheEncoder};
 /// How long a test lets the encoder wait for a held-back encode.
 const STALL_BOUND: Duration = Duration::from_millis(300);
 
+/// How much sooner than its bound a timed wait on the GPU may end: Windows
+/// counts one in ticks of its own clock.
+const EARLIEST_A_TIMED_WAIT_ENDS_BEFORE_ITS_BOUND: Duration = Duration::from_millis(20);
+
 /// The longest a test polls for the GPU to let go of what it held.
 const LONGEST_THE_GPU_TAKES_TO_LET_GO: Duration = Duration::from_secs(10);
 
@@ -322,7 +326,7 @@ fn an_encoder_torn_down_while_the_gpu_holds_a_frame_returns_at_its_bound() {
     tearing_down.join().expect("the teardown thread ends");
     let took = took.expect("the teardown gave up at its bound");
     assert!(
-        took >= super::LONGEST_A_TEARDOWN_WAITS,
+        took + EARLIEST_A_TIMED_WAIT_ENDS_BEFORE_ITS_BOUND >= super::LONGEST_A_TEARDOWN_WAITS,
         "the teardown waited its bound for the GPU first: {took:?}"
     );
     assert!(
