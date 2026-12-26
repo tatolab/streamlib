@@ -47,6 +47,11 @@ _KINDS: "dict[str, tuple[str, int]]" = {
 _FRAME_OF_A_SEQUENCE = "frameoffset"
 
 
+#: The greatest whole number an input is given: a stage holds a given value in 32-bit floats, which
+#: hold every whole number up to it.
+GREATEST_WHOLE_NUMBER = 1 << 24
+
+
 @dataclass(frozen=True)
 class DocumentInput:
     """One input of a document's nodes: what a client shows it as, and how many numbers its value
@@ -61,18 +66,25 @@ class DocumentInput:
         return self.description["default"]  # type: ignore[typeddict-item]
 
     def shown(self, numbers: "Sequence[float]") -> Any:
-        """The value `numbers`, one of them going to every component, in the shape it is shown."""
+        """The value `numbers`, one of them going to every component, in the shape it is shown;
+        the document's own where they are as many as no input of its kind takes, as it is drawn."""
+        if len(numbers) not in (1, self.count):
+            return self.value
         if self.count > 1:
             of_each = numbers if len(numbers) == self.count else [numbers[0]] * self.count
             return [_as_written(number) for number in of_each]
         if self.description["kind"] == "toggle":
             return numbers[0] >= 0.5
-        return round(numbers[0]) if self.description["kind"] == "integer" else _as_written(numbers[0])
+        return _whole(numbers[0]) if self.description["kind"] == "integer" else _as_written(numbers[0])
 
 
-#: The largest numbers a shader's 32-bit members hold.
+def _whole(number: float) -> int:
+    """`number` as the whole number a shader holds in 32 bits."""
+    return max(-(1 << 31), min(round(number), (1 << 31) - 1))
+
+
+#: The largest number a shader's 32-bit member holds.
 LARGEST_32_BIT_FLOAT = 3.4028234663852886e38
-LARGEST_32_BIT_INTEGER = 2**31 - 1
 
 #: The inputs of a document's material, by name.
 DocumentInputs = dict[str, DocumentInput]
@@ -94,12 +106,12 @@ def members_given(
             kind, count = _KINDS.get(types.get(member, ""), ("", 0))
             if len(numbers) not in (1, count) or count == 0:
                 continue
-            if any(abs(number) > (LARGEST_32_BIT_INTEGER if kind == "integer" else LARGEST_32_BIT_FLOAT) for number in numbers):
+            if any(abs(number) > LARGEST_32_BIT_FLOAT for number in numbers):
                 continue
             if count > 1:
                 values[member] = tuple(numbers) if len(numbers) == count else (numbers[0],) * count
             else:
-                values[member] = {"toggle": numbers[0] >= 0.5, "integer": round(numbers[0])}.get(kind, numbers[0])
+                values[member] = {"toggle": numbers[0] >= 0.5, "integer": _whole(numbers[0])}.get(kind, numbers[0])
     return values
 
 
@@ -127,7 +139,7 @@ def numbers_for(document_input: DocumentInput, value: Any) -> "tuple[float, ...]
     if kind == "toggle":
         return (float(value),) if isinstance(value, bool) else None
     numbers = finite_numbers(value, document_input.count) if document_input.count else None
-    if numbers is not None and kind == "integer" and not (numbers[0].is_integer() and abs(numbers[0]) <= LARGEST_32_BIT_INTEGER):
+    if numbers is not None and kind == "integer" and not (numbers[0].is_integer() and abs(numbers[0]) <= GREATEST_WHOLE_NUMBER):
         return None
     return numbers
 
