@@ -102,7 +102,7 @@ static float sky_visible = 1.0;
 FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX = 4
 
 #: The push-constant flag saying a color pass drawing in two parts draws its second: what is laid
-#: over the opaque surfaces.
+#: over the opaque surfaces and lets some of them show.
 FLAG_WHAT_IS_LAID_OVER = 8
 
 #: The color pass's test of whether a fragment is left to the MaterialX passes, and of which of its
@@ -120,11 +120,12 @@ bool blends_over_what_is_behind(uint record) {{
 }}
 
 // Whether `fragment` is of a Preview Surface the MaterialX passes draw this frame. While they draw
-// every Preview Surface the color pass draws in two parts: first everything but camera cards and
-// see-through meshes, an opaque Preview Surface black at its own depth, which the MaterialX pass
-// after it shades, and a camera background, which is behind everything and which a head occluder
-// keeps where it hides what the background stands behind; then, after that pass, only the cards
-// and see-through meshes, laid over what it shaded. Every other fragment either part draws is dropped,
+// every Preview Surface the color pass draws in two parts: first everything that hides what is behind
+// it, an opaque Preview Surface black at its own depth, which the MaterialX pass after it shades,
+// a camera card within its soft edge and a see-through mesh where it is opaque, and a camera
+// background, which is behind everything and which a head occluder keeps where it hides what the
+// background stands behind; then, after that pass, only the cards' soft edges and the see-through
+// meshes where something shows through them, laid over what it shaded. Every other fragment either part draws is dropped,
 // as is a see-through Preview Surface, which a MaterialX pass lays over what is behind it. A copy
 // of an instanced object is drawn here whatever its material, as the MaterialX passes draw none,
 // in the part its material's see-through-ness puts it in.
@@ -133,7 +134,10 @@ bool left_to_materialx(VertexToFragment fragment) {{
     bool of_a_material = fragment.card == 0 && fragment.material >= 0;
     uint record = of_a_material ? material_record(fragment.material) : 0u;
     bool see_through = of_a_material && blends_over_what_is_behind(record);
-    bool laid_over = (fragment.card != 0 && fragment.kind != GRID_KIND_BACKGROUND) || see_through;
+    bool laid_over = see_through && blended_opacity(fragment) < 1.0;
+    if (fragment.card != 0 && fragment.kind != GRID_KIND_BACKGROUND) {{
+        laid_over = card_coverage(card_mask(uint(abs(fragment.card)), card_st(fragment.texture_coordinates))) < 1.0;
+    }}
     if (laid_over != ((view.flags & FLAG_WHAT_IS_LAID_OVER) != 0u)) discard;
     if (!of_a_material || fragment.copy > 0.5 || fragment.kind != 0u || texel_of(records, record).z < 0.5) return false;
     if (see_through) discard;
