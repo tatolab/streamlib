@@ -274,7 +274,6 @@
     {
       "id": "5cb6fb4d-0d8b-5e7a-b353-6fe43b2a8d39",
       "input_values": {
-        "bloom": false,
         "cards.0.prim": ""
       },
       "name": "scene_render",

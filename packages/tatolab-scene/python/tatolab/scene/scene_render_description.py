@@ -3,6 +3,18 @@
 
 """What Scene Render says of itself wherever its node type is listed."""
 
+_A_BLOOM_NODE_GLOWS_INSTEAD = (
+    "For a glow, add core-nodes' Bloom node between this node's `scene_linear` and the Output "
+    "Transform, and set the glow there."
+)
+
+#: What to do instead of each input Scene Render had in an earlier version.
+SCENE_RENDER_REMOVED_INPUTS = {
+    "bloom": _A_BLOOM_NODE_GLOWS_INSTEAD,
+    "bloom_strength": _A_BLOOM_NODE_GLOWS_INSTEAD,
+    "bloom_threshold": _A_BLOOM_NODE_GLOWS_INSTEAD,
+}
+
 SCENE_RENDER_DESCRIPTION = (
     "Draw a Scene node's stage into a picture, from the stage's camera, with its lights and "
     "its USD Preview Surface or glTF materials and their textures. Link a Scene node's "

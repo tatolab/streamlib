@@ -58,8 +58,8 @@ COLOR_BLEND = {
 #: The color picture: the tone map writes sRGB-encoded values into a unorm texture.
 SCENE_RENDER_COLOR = ColorInfo(primaries="bt709", transfer="srgb", range="full")
 
-#: The scene-linear picture: the light reaching the camera, scaled by exposure, with the glow,
-#: the backdrop and the light wrap laid in as the tone map lays them, but neither tone mapped nor
+#: The scene-linear picture: the light reaching the camera, scaled by exposure, with the
+#: backdrop and the light wrap laid in as the tone map lays them, but neither tone mapped nor
 #: encoded, for an output transform to take to a display.
 SCENE_LINEAR_FORMAT = "rgba16_float"
 #: Scene Render's working space: its textures, light colors and display colors are in the
