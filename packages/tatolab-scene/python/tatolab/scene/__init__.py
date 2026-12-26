@@ -38,6 +38,7 @@ from tatolab.sdk import (
 
 from . import _native
 from .file_animation import FileAnimation
+from .detections_to_boxes import Detection, DetectionsToBoxes
 from .instances import Instances
 from .light import Light
 from .material import Material
@@ -47,7 +48,7 @@ from .posed_character import BLEND_SHAPE_WEIGHT_NAMESPACE
 from .scene_render import SceneRender
 from .scene_state import MaterialState, SceneState
 
-__all__ = ["Instances", "Light", "Material", "MaterialState", "Model", "Scene", "SceneRender", "SceneState"]
+__all__ = ["Detection", "DetectionsToBoxes", "Instances", "Light", "Material", "MaterialState", "Model", "Scene", "SceneRender", "SceneState"]
 
 #: How often a `Scene` looks at the rest of what it holds: it tries again a file it could not
 #: open, and hands on the prims, as its contents and `prims`, that an edit changed since. A
