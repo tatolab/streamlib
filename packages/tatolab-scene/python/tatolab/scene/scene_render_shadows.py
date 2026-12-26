@@ -394,6 +394,9 @@ class Shadows:
 
     #: The enable flag that runs the shadow pass, in the frame after a change was taken up.
     FLAG = "shadows"
+    #: The enable flag that runs the passes drawing the copies' shadows over the scene's, in the
+    #: frame after either changed.
+    COPIES_FLAG = "copies' shadows"
 
     def __init__(self, kernel: Any, suns: DomeSuns) -> None:
         self.kernel = kernel
@@ -402,15 +405,22 @@ class Shadows:
         self._views_filled_through = TexelsCopiedInOnTheGpu()
         self._atlas: Any = None
         self._depth_attachment: Any = None
+        #: The atlas the surfaces read while the scene holds an instanced object: the scene's
+        #: shadows with its copies' over them, as `CopiesShadows` draws it.
+        self.with_copies: Any = None
         self._nothing_cast: Any = None
         self.tiles = 0
         # Whether the atlas must be drawn again for the drawing taken up last.
         self.stale = False
+        #: Whether the copies' shadows must be drawn again for copies placed anew.
+        self.copies_stale = False
         # Whether the lights cast shadows, which the node's setting says, and whether they did in
         # the drawing taken up last.
         self.casting = True
         self._casting_as_taken_up = True
         self._warned = False
+        # Whether the drawing taken up last holds an instanced object.
+        self._holds_copies = False
 
     @property
     def must_be_taken_up_again(self) -> bool:
@@ -429,13 +439,7 @@ class Shadows:
                 self._depth_attachment = gpu.acquire_texture(
                     SHADOW_ATLAS_SIZE, SHADOW_ATLAS_SIZE, SHADOW_DEPTH_ATTACHMENT_FORMAT, SHADOW_DEPTH_ATTACHMENT_USAGE
                 )
-                self._atlas = gpu.acquire_texture(
-                    SHADOW_ATLAS_SIZE,
-                    SHADOW_ATLAS_SIZE,
-                    SHADOW_ATLAS_FORMAT,
-                    DRAWN_AND_READ_USAGE,
-                    stays_in_the_node=True,
-                )
+                self._atlas = self._an_atlas(gpu)
             except RuntimeError as refusal:
                 if self._depth_attachment is not None:
                     self._depth_attachment.close()
@@ -444,6 +448,14 @@ class Shadows:
                     self._warned = True
                     log.warning(f"Scene Render lights its scene without shadows: {refusal}")
                 views = shadow_views_of(textures, suns, casting=False)
+        self._holds_copies = any(corner_count for _, _, corner_count in textures.instanced)
+        if self._holds_copies and views.tiles and self.with_copies is None:
+            try:
+                self.with_copies = self._an_atlas(gpu)
+            except RuntimeError as refusal:
+                if not self._warned:
+                    self._warned = True
+                    log.warning(f"Scene Render draws its copies without their shadows: {refusal}")
         read_from_the_atlas = self.casting and self._atlas is not None
         if not read_from_the_atlas and self._nothing_cast is None:
             # Never read: every light's entry says it casts no shadow.
@@ -470,8 +482,28 @@ class Shadows:
         self.tiles, self.stale = views.tiles, views.tiles > 0
         return {
             SHADOW_VIEWS_BINDING: self._views,
-            SHADOW_ATLAS_BINDING: self._atlas if read_from_the_atlas else self._nothing_cast,
+            SHADOW_ATLAS_BINDING: self._read_by_the_surfaces if read_from_the_atlas else self._nothing_cast,
         }
+
+    @property
+    def of_the_scene(self) -> Any:
+        """The atlas of the scene's own shadows, `None` while it is not held."""
+        return self._atlas
+
+    @property
+    def views(self) -> Any:
+        """The texture of each tile's view."""
+        return self._views
+
+    @property
+    def _read_by_the_surfaces(self) -> Any:
+        return self.with_copies if self._holds_copies and self.with_copies is not None else self._atlas
+
+    @staticmethod
+    def _an_atlas(gpu: Any) -> Any:
+        return gpu.acquire_texture(
+            SHADOW_ATLAS_SIZE, SHADOW_ATLAS_SIZE, SHADOW_ATLAS_FORMAT, DRAWN_AND_READ_USAGE, stays_in_the_node=True
+        )
 
     def taken_up(self) -> None:
         """The surfaces bind what `take_up` handed back from now on, so an atlas no longer read
@@ -479,6 +511,9 @@ class Shadows:
         self._casting_as_taken_up = self.casting
         if not self.casting:
             self._let_go_of_the_atlas()
+        elif not self._holds_copies and self.with_copies is not None:
+            self.with_copies.close()
+            self.with_copies = None
 
     def left_as_taken_up(self) -> None:
         """What `casting` was turned to was refused for the drawing drawn: it is not tried again
@@ -516,14 +551,20 @@ class Shadows:
             )
         ]
 
+    @property
+    def the_copies_must_be_drawn(self) -> bool:
+        """Whether the atlas with the copies' shadows holds what the scene or its copies cast no
+        longer."""
+        return self.stale or self.copies_stale
+
     def drawn(self) -> None:
-        self.stale = False
+        self.stale = self.copies_stale = False
 
     def _let_go_of_the_atlas(self) -> None:
-        for texture in (self._atlas, self._depth_attachment):
+        for texture in (self._atlas, self._depth_attachment, self.with_copies):
             if texture is not None:
                 texture.close()
-        self._atlas = self._depth_attachment = None
+        self._atlas = self._depth_attachment = self.with_copies = None
 
 
 #: The surfaces' reading of the shadows, inserted after the slang every stage shares, with

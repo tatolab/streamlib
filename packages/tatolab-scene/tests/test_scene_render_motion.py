@@ -127,7 +127,7 @@ def test_a_copy_that_moves_carries_its_last_place_until_it_rests_and_only_its_mo
     states.waiting.append(with_dots(room, tmp_path, [[0, 2, 0], [1, 0, 0], [5, 0, 0]]))
     each_frame(ctx)
     moved = rows_read_by(depth_draws(ctx)[-1]).copy()
-    shadows = kernel_labeled(ctx, "scene-render-shadows")
+    shadows = kernel_labeled(ctx, "scene-render-copies-shadows")
     drawn = len(shadows.draws)
     each_frame(ctx)
     rested = rows_read_by(depth_draws(ctx)[-1])
@@ -139,12 +139,11 @@ def test_a_copy_that_moves_carries_its_last_place_until_it_rests_and_only_its_mo
     assert len(shadows.draws) == drawn, "a copy at rest casts the shadow it cast"
 
 
-def test_only_the_rows_the_depth_pass_reads_say_where_a_copy_was():
+def test_a_copys_row_says_where_the_frame_before_had_it():
     before, now = copies_of("Dots", [[1, 2, 3]]), copies_of("Dots", [[4, 5, 6]])
-    data, ((flat, shadow),) = instance_rows([(1, now.numbers)], 1, [before.numbers])
+    data, (row,) = instance_rows([(1, now.numbers)], [before.numbers])
     rows = numpy.frombuffer(data, dtype="<f4").reshape(-1, FLOATS_PER_ROW)
-    assert rows[flat, 12:15].tolist() == [1, 2, 3]
-    assert rows[shadow, 12:15].tolist() == [4, 5, 6], "a shadow has no motion"
+    assert rows[row, 12:15].tolist() == [1, 2, 3]
     assert rows[:MOST_SHADOW_TILES, 16:19].tolist() == [[1, 1, 1]] * MOST_SHADOW_TILES
 
 
