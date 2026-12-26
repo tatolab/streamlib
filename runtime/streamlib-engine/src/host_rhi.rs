@@ -11,14 +11,9 @@
 //! one of these traits is an explicit acknowledgment that the caller
 //! is engine-side.
 //!
-//! Mirrors `streamlib-consumer-rhi`'s carve-out for cdylibs (#560):
+//! Mirrors `streamlib-consumer-rhi`'s carve-out for cdylibs:
 //! the FullAccess capability boundary is enforced by the Cargo dep
-//! graph, not by convention. Per CLAUDE.md "type-system enforcement
-//! beats convention".
-//!
-//! Post-#731 (SDK extraction), this module moves to `streamlib-engine`
-//! and consumer call sites flip `use streamlib::sdk::engine::Host*Ext;` to
-//! `use streamlib_engine::Host*Ext;` — same shape, new path.
+//! graph, not by convention.
 //!
 //! # Boundary lock
 //!
@@ -206,7 +201,7 @@ pub trait HostSurfaceStoreExt {
     /// by the producer, `consume_done` signaled by the consumer).
     /// See the single-writer-per-edge timeline rule for
     /// the contract.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn register_texture(
         &self,
         surface_id: &str,
@@ -218,7 +213,7 @@ pub trait HostSurfaceStoreExt {
 
     /// Register a pixel buffer with the single-writer-per-edge
     /// timeline pair (host-side adapter `install_setup_hook` path).
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn register_pixel_buffer_with_timeline(
         &self,
         surface_id: &str,
@@ -293,7 +288,7 @@ impl HostSurfaceStoreExt for crate::core::context::SurfaceStore {
         self.host_register_storage_buffer(surface_id, buffer, tensor_layout)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn register_texture(
         &self,
         surface_id: &str,
@@ -311,7 +306,7 @@ impl HostSurfaceStoreExt for crate::core::context::SurfaceStore {
         )
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn register_pixel_buffer_with_timeline(
         &self,
         surface_id: &str,

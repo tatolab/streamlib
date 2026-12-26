@@ -790,7 +790,7 @@ impl TexturePool {
             TextureCrossProcessImportability::NotImportable => {
                 self.inner.device.create_texture(&texture_desc)?
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             TextureCrossProcessImportability::OpaqueHandle => self
                 .inner
                 .device

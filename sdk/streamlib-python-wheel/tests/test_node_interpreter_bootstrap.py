@@ -558,6 +558,49 @@ def test_a_describe_blocked_at_import_ends_with_its_group_once_its_parent_closes
             describe_process.wait()
 
 
+def test_a_describe_whose_module_reads_stdin_as_it_is_imported_finds_it_empty(
+    project_directory: Path,
+):
+    """NumPy's OpenBLAS looks at stdin as it loads, which on Windows waits for
+    whoever is reading the same pipe."""
+    write_project_module(
+        project_directory,
+        "stdin_reading_nodes",
+        """
+        import os
+
+        from tatolab.sdk import EncodedVideo, OutputPin, node
+
+        assert os.read(0, 1) == b""
+
+
+        @node(execution="manual")
+        def ReadsStdin(*, nothing_to_downstream: OutputPin[EncodedVideo]) -> None: ...
+        """,
+    )
+    describe_process = subprocess.Popen(
+        [
+            sys.executable,
+            str(LEND_DIRECTORY / "tatolab" / "runtime" / BOOTSTRAP_PATH.name),
+            "--describe",
+            "stdin_reading_nodes:ReadsStdin",
+        ],
+        cwd=project_directory,
+        env=node_interpreter_environment(LEND_DIRECTORY, project_directory),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        # The pipe stays open, as the engine holds it, so only the describe ends the run.
+        assert describe_process.wait(timeout=30.0) == 0
+        assert describe_process.stdout is not None
+        assert b"stdin_reading_nodes:ReadsStdin" in describe_process.stdout.read()
+    finally:
+        describe_process.kill()
+        describe_process.communicate()
+
+
 def test_a_class_whose_lookup_raises_past_attribute_error_is_refused_and_the_rest_described(
     project_directory: Path,
 ):

@@ -706,7 +706,6 @@ fn a_viewer_reads_a_channels_block_and_a_records_message_with_their_descriptors(
 /// for its display — here the slot itself, so it reads the very memory
 /// the engine wrote. Needs a Vulkan device that exports OPAQUE_FD memory;
 /// skips where none comes up.
-#[cfg(target_os = "linux")]
 #[test]
 #[serial]
 fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
@@ -751,7 +750,7 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
 
     /// The engine's answer for a slot already in memory the viewer reads.
     struct TheFramesOwnPoolSlot;
-    impl crate::linux::surface_share::EngineGpuOfTheSurfaces for TheFramesOwnPoolSlot {
+    impl crate::linux_and_windows_surface_share::EngineGpuOfTheSurfaces for TheFramesOwnPoolSlot {
         fn wait_for_every_write_submitted_to_the_surface(
             &self,
             _surface_id: &str,
@@ -797,10 +796,10 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
     let surface_share_address = hand_off
         .surface_share_address
         .clone()
-        .expect("Linux hands every viewer the surface-sharing socket");
+        .expect("every viewer is handed the surface-sharing service's address");
     assert_eq!(
         std::path::Path::new(&surface_share_address),
-        camera._runner.surface_socket_path()
+        camera._runner.surface_share_service_path()
     );
     let mut reader = OutputPortViewerReader::subscribe(
         &hand_off.iceoryx2_domain_root,
@@ -852,6 +851,7 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
     assert!(row_lease.row().is_claimed());
     let pool_slot = held.pool_slot();
     assert_eq!((pool_slot.width(), pool_slot.height()), (WIDTH, HEIGHT));
+    #[cfg(target_os = "linux")]
     assert!(
         pool_slot.dma_buf_planes().is_none(),
         "an OPAQUE_FD export crosses as OPAQUE_FD memory"

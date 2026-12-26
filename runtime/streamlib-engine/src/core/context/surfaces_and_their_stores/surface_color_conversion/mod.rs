@@ -507,7 +507,7 @@ fn pooled_frame_held_in_this_process(
 /// The surface-share registration's pixels: imported into the device, or —
 /// for a foreign device's DMA-BUF the device cannot import — mapped into this
 /// process and read by the GPU through that mapping.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn resolve_color_conversion_source_through_the_surface_store(
     gpu: &GpuContext,
     surface_id: &str,
@@ -518,6 +518,7 @@ fn resolve_color_conversion_source_through_the_surface_store(
              service is connected to look it up"
         ))
     })?;
+    #[cfg(target_os = "linux")]
     if !gpu.gpu_capabilities().supports_cross_device_dma_buf_probe
         && let Ok(registration) = store.lookup_dma_buf_registration_without_importing_it(surface_id)
         && registration.planes.written_by_a_foreign_device()
@@ -537,6 +538,7 @@ fn resolve_color_conversion_source_through_the_surface_store(
             height: looked_up.height,
             planes: looked_up.planes,
         }),
+        #[cfg(target_os = "linux")]
         Err(import_failure) => {
             match store.lookup_dma_buf_registration_without_importing_it(surface_id) {
                 Ok(registration) if registration.planes.written_by_a_foreign_device() => {
@@ -552,6 +554,8 @@ fn resolve_color_conversion_source_through_the_surface_store(
                 _ => Err(import_failure),
             }
         }
+        #[cfg(target_os = "windows")]
+        Err(import_failure) => Err(import_failure),
     }
 }
 
@@ -641,18 +645,6 @@ impl Drop for ReadsThroughADmaBufMappingThatEndOnDrop<'_> {
             tracing::warn!("ending a read through a DMA-BUF mapping failed: {sync_failure}");
         }
     }
-}
-
-/// Refused by name: no surface-share service runs here to look a surface up in.
-#[cfg(target_os = "windows")]
-fn resolve_color_conversion_source_through_the_surface_store(
-    _gpu: &GpuContext,
-    surface_id: &str,
-) -> Result<SurfaceColorConversionSource> {
-    Err(Error::NotSupported(format!(
-        "surface {surface_id} is not a pixel buffer this process holds, and reading another \
-         process's surface is not supported on Windows yet"
-    )))
 }
 
 /// The surface-share registration's IOSurface, its pages imported as a

@@ -3,6 +3,12 @@
 
 use super::*;
 
+const THE_COMPILER_IN_ITS_PACKAGE: &str = if cfg!(windows) {
+    "package/lib/tsc.exe"
+} else {
+    "package/lib/tsc"
+};
+
 /// A gzipped tar archive at `archive` holding `files`, by their path in it.
 fn archive_holding(archive: &Path, files: &[(&str, &str)]) {
     let contents = tempfile::tempdir().unwrap();
@@ -11,7 +17,7 @@ fn archive_holding(archive: &Path, files: &[(&str, &str)]) {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, text).unwrap();
     }
-    let status = std::process::Command::new("tar")
+    let status = tar_reading_any_archive()
         .arg("-czf")
         .arg(archive)
         .arg("-C")
@@ -32,6 +38,10 @@ fn each_typescript_archive_is_its_platform_package_on_npm_at_the_pinned_version(
         PINNED_CODE_CHECKER_ARCHIVES_FOR_MACOS_AARCH64.typescript_archive_url(),
         "https://registry.npmjs.org/@typescript/typescript-darwin-arm64/-/typescript-darwin-arm64-7.0.2.tgz"
     );
+    assert_eq!(
+        PINNED_CODE_CHECKER_ARCHIVES_FOR_WINDOWS_X86_64.typescript_archive_url(),
+        "https://registry.npmjs.org/@typescript/typescript-win32-x64/-/typescript-win32-x64-7.0.2.tgz"
+    );
 }
 
 #[test]
@@ -48,6 +58,14 @@ fn each_oxlint_archive_is_oxcs_release_of_the_pinned_version() {
         PINNED_CODE_CHECKER_ARCHIVES_FOR_MACOS_AARCH64.oxlint_executable_path_in_the_archive(),
         "oxlint-aarch64-apple-darwin"
     );
+    assert_eq!(
+        PINNED_CODE_CHECKER_ARCHIVES_FOR_WINDOWS_X86_64.oxlint_archive_url(),
+        "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.91.0/oxlint-x86_64-pc-windows-msvc.zip"
+    );
+    assert_eq!(
+        PINNED_CODE_CHECKER_ARCHIVES_FOR_WINDOWS_X86_64.oxlint_executable_path_in_the_archive(),
+        "oxlint-x86_64-pc-windows-msvc.exe"
+    );
 }
 
 #[test]
@@ -55,6 +73,7 @@ fn every_pin_is_a_whole_lowercase_sha256() {
     for pinned_archives in [
         PINNED_CODE_CHECKER_ARCHIVES_FOR_LINUX_X86_64,
         PINNED_CODE_CHECKER_ARCHIVES_FOR_MACOS_AARCH64,
+        PINNED_CODE_CHECKER_ARCHIVES_FOR_WINDOWS_X86_64,
     ] {
         for pin in [
             pinned_archives.typescript_archive_sha256_hex,
@@ -80,7 +99,7 @@ fn the_compiler_is_unpacked_with_its_library_files_beside_it_and_nothing_else_of
             ("package/package.json", "{}"),
             ("package/LICENSE", "Apache-2.0"),
             ("package/NOTICE.txt", "notices"),
-            ("package/lib/tsc", "the compiler"),
+            (THE_COMPILER_IN_ITS_PACKAGE, "the compiler"),
             ("package/lib/lib.d.ts", "/// lib"),
             ("package/lib/lib.dom.d.ts", "/// dom"),
         ],
@@ -98,7 +117,13 @@ fn the_compiler_is_unpacked_with_its_library_files_beside_it_and_nothing_else_of
     placed.sort();
     assert_eq!(
         placed,
-        ["LICENSE", "NOTICE.txt", "lib.d.ts", "lib.dom.d.ts", "tsc"]
+        [
+            "LICENSE",
+            "NOTICE.txt",
+            "lib.d.ts",
+            "lib.dom.d.ts",
+            TYPESCRIPT_COMPILER_FILE_NAME
+        ]
     );
     assert!(!unpacked.join("left-by-an-earlier-run").exists());
     assert!(!unpacked.join("package/package.json").exists());
@@ -113,7 +138,7 @@ fn a_compiler_archive_without_its_library_files_is_refused() {
         &[
             ("package/LICENSE", "Apache-2.0"),
             ("package/NOTICE.txt", "notices"),
-            ("package/lib/tsc", "the compiler"),
+            (THE_COMPILER_IN_ITS_PACKAGE, "the compiler"),
         ],
     );
 

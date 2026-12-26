@@ -12,7 +12,9 @@ use serial_test::serial;
 use streamlib::sdk::engine::host_rhi::{
     HostVulkanBuffer, HostVulkanDevice, HostVulkanTimelineSemaphore,
 };
-use streamlib::sdk::engine::linux_surface_share::{SurfaceShareState, UnixSocketSurfaceService};
+use streamlib::sdk::engine::linux_and_windows_surface_share::{
+    SurfaceShareService, SurfaceShareState,
+};
 use streamlib_adapter_cuda::{CudaSurfaceAdapter, HostSurfaceRegistration, VulkanLayout};
 use streamlib_consumer_rhi::{
     ConsumerVulkanBuffer, ConsumerVulkanDevice, ConsumerVulkanTimelineSemaphore,
@@ -22,7 +24,7 @@ use streamlib_surface_adapter::{
     SurfaceUsage,
 };
 use streamlib_surface_client::{
-    MAX_DMA_BUF_PLANES, connect_to_surface_share_socket, send_request_with_fds,
+    MAX_DMA_BUF_PLANES, connect_to_surface_share, send_request_with_fds,
 };
 use tempfile::TempDir;
 
@@ -112,7 +114,7 @@ fn opaque_handle_chain_host_export_to_consumer_import_to_adapter_acquire() {
     // ── Phase 2: stand up surface-share daemon ──────────────────────────
     let state = SurfaceShareState::new();
     let (_socket_dir, socket_path) = tmp_socket_path();
-    let mut service = UnixSocketSurfaceService::new(state, socket_path.clone());
+    let mut service = SurfaceShareService::new(state, socket_path.clone());
     service.start().expect("surface-share service start");
     std::thread::sleep(Duration::from_millis(50));
 
@@ -127,7 +129,7 @@ fn opaque_handle_chain_host_export_to_consumer_import_to_adapter_acquire() {
         .export_opaque_handle()
         .expect("export_opaque_handle consume_done");
 
-    let host_stream = connect_to_surface_share_socket(&socket_path).expect("host connect");
+    let host_stream = connect_to_surface_share(&socket_path).expect("host connect");
     let register_req = serde_json::json!({
         "op": "register",
         "surface_id": SURFACE_ID,
@@ -162,7 +164,7 @@ fn opaque_handle_chain_host_export_to_consumer_import_to_adapter_acquire() {
     drop(host_stream);
 
     // ── Phase 4: consumer connects + looks up surface ──────────────────
-    let consumer_stream = connect_to_surface_share_socket(&socket_path).expect("consumer connect");
+    let consumer_stream = connect_to_surface_share(&socket_path).expect("consumer connect");
     let lookup_req = serde_json::json!({
         "op": "lookup",
         "surface_id": SURFACE_ID,

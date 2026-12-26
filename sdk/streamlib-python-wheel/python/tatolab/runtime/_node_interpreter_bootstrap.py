@@ -206,16 +206,24 @@ def _end_the_run_out_of_stream_once_its_parent_closes_stdin() -> None:
     Armed only on a pipe, so a run by hand with stdin on a terminal or
     `/dev/null` is not ended at once. Only a run leading its own process group,
     as the engine starts it, takes the group down with it.
+
+    The run's own stdin then reads as empty. On Windows any call on a pipe waits
+    while another thread reads it, so a library that looks at stdin as it loads,
+    as NumPy's OpenBLAS does, would hang the run.
     """
     try:
         if not stat.S_ISFIFO(os.fstat(0).st_mode):
             return
+        parents_pipe_fd = os.dup(0)
+        empty_stdin_fd = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(empty_stdin_fd, 0)
+        os.close(empty_stdin_fd)
     except OSError:
         return
 
     def wait_for_the_end_of_stdin() -> None:
         try:
-            while os.read(0, 4096):
+            while os.read(parents_pipe_fd, 4096):
                 pass
         except OSError:
             return
