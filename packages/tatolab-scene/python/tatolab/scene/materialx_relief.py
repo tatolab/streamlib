@@ -68,12 +68,14 @@ _PLACED_BY = {
 }
 
 
-def generated_material_shader(document: Path, material_name: "str | None" = None) -> GeneratedMaterialShader:
+def generated_material_shader(
+    document: Path, material_name: "str | None" = None, see_through: bool = False
+) -> GeneratedMaterialShader:
     """The pixel shader MaterialX's Slang generator writes for `material_name` in `document`, or
-    its first material, with the relief of its height map, every input of its nodes and the image
+    its first material, with `see_through` the share of what is behind it the surface covers in alpha, with the relief of its height map, every input of its nodes and the image
     each of its textures is read from a value, so another draws without another shader."""
     doc = the_document_at(document)
-    shader = generated_shader_of(doc, str(document), material_name, every_input_a_value=True)
+    shader = generated_shader_of(doc, str(document), material_name, every_input_a_value=True, see_through=see_through)
     return with_its_images_values(with_the_documents_relief(shader, doc, document, material_name, log.warning))
 
 

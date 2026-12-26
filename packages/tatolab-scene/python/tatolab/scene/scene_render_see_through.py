@@ -30,27 +30,27 @@ def see_through_farthest_first(see_through: "list[Any]", view: Any) -> "list[tup
 
 @dataclass
 class LaidOverTurn:
-    """One turn of what is laid over a drawing's opaque surfaces, farthest first: the see-through
-    meshes and camera cards the color pass draws, as the `(first index, index count)` holding
+    """One turn of what is laid over a drawing's opaque surfaces, farthest first: the camera
+    cards the color pass draws, as the `(first index, index count)` holding
     them in the index buffer `corners_in_order` is drawn by, or `None` for none, then the first
-    corner of each Preview Surface's mesh the MaterialX passes lay over them."""
+    corner of each see-through surface's mesh laid over them."""
 
     color: "tuple[int, int] | None"
-    preview_surfaces: "list[int]" = field(default_factory=list)
+    surfaces: "list[int]" = field(default_factory=list)
 
 
 def laid_over_in_turn(
-    see_through_order: "list[tuple[int, int]]", is_a_preview_surface: "Callable[[int], bool]"
+    see_through_order: "list[tuple[int, int]]", is_a_surface: "Callable[[int], bool]"
 ) -> "list[LaidOverTurn]":
     """The turns that lay every mesh of `see_through_order` over what stands behind it, in that
-    order, `is_a_preview_surface` telling by its first corner a mesh the MaterialX passes draw
-    from one the color pass does: always at least one."""
+    order, `is_a_surface` telling by its first corner a surface's mesh from a
+    camera card, which the color pass draws: always at least one."""
     turns = [LaidOverTurn(None)]
     at = min((start for start, _ in see_through_order), default=0)
     for start, count in see_through_order:
-        if is_a_preview_surface(start):
-            turns[-1].preview_surfaces.append(start)
-        elif turns[-1].preview_surfaces:
+        if is_a_surface(start):
+            turns[-1].surfaces.append(start)
+        elif turns[-1].surfaces:
             turns.append(LaidOverTurn((at, count)))
         else:
             first = at if turns[-1].color is None else turns[-1].color[0]
@@ -61,8 +61,8 @@ def laid_over_in_turn(
 
 def in_at_most(turns: "list[LaidOverTurn]", most: int) -> "list[LaidOverTurn]":
     """`turns` in `most` turns at most: the farthest as they are, and the nearest of them one
-    turn, whose color pass draws all of theirs ahead of their Preview Surfaces. What it draws
-    spans the Preview Surfaces' own corners between them, which the color pass drops."""
+    turn, whose color pass draws all of theirs ahead of their surfaces. What it draws
+    spans the surfaces' own corners between them, which the color pass drops."""
     if len(turns) <= most:
         return turns
     nearest = turns[most - 1 :]
@@ -70,7 +70,7 @@ def in_at_most(turns: "list[LaidOverTurn]", most: int) -> "list[LaidOverTurn]":
     first, (last, count) = drawn[0][0], drawn[-1]
     return [
         *turns[: most - 1],
-        LaidOverTurn((first, last + count - first), [start for turn in nearest for start in turn.preview_surfaces]),
+        LaidOverTurn((first, last + count - first), [start for turn in nearest for start in turn.surfaces]),
     ]
 
 

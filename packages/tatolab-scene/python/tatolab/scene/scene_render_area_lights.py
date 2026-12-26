@@ -28,7 +28,6 @@ from typing import Any
 import numpy
 
 from .scene_render_images import IMAGE_CHANNEL_TYPES, FULL_SCREEN_TRIANGLE_SLANG, STAGED_USAGE, write_texels_into
-from .scene_render_environment import DFG_BINDING
 
 #: How many texels the table has along each side: one column for each roughness from 0 to 1,
 #: one row for each angle, by `sqrt(1 - cos)` from 0 to 1.
@@ -312,21 +311,3 @@ bool face_cannot_land(uint at, bool disk, float3 p, float3 n) {
     .replace("THE_AREA_LIGHT_TABLE_BINDING", AREA_LIGHT_TABLE_BINDING)
     .replace("THE_DISK_CORNERS", f"{DISK_CORNERS}u")
 )
-
-#: The color pass's shading of what `AREA_LIGHT_FACES_SLANG` finds a rect or disk light sends.
-_AREA_LIGHT_REFLECTED_SLANG = """
-// The light reflected towards the eye from the rect or disk light whose record starts at `at`,
-// sending `radiance` from every point of its face, at `p` facing `n` seen along `v`. A disk is
-// what `disk` says. Read only where `face_cannot_land` says the face can.
-float3 area_light_reflected(uint at, bool disk, float3 p, float3 n, float3 v, float3 radiance,
-                            float3 diffuse, float3 f0, float roughness) {
-    FaceSeen face = face_seen(at, disk, p, n, v);
-    float2 dfg = THE_DFG_BINDING.SampleLevel(float2(face.n_dot_v, roughness), 0.0).xy;
-    float3 compensation = 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 1e-4) - 1.0);
-    return diffuse * radiance * landed_from(face)
-         + radiance * mirrored_from(face, roughness) * (f0 * dfg.x + dfg.y) * compensation;
-}
-""".replace("THE_DFG_BINDING", DFG_BINDING)
-
-#: What the color pass lights a surface from a rect or disk light with.
-AREA_LIGHT_SLANG = AREA_LIGHT_FACES_SLANG + _AREA_LIGHT_REFLECTED_SLANG

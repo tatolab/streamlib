@@ -46,14 +46,14 @@ from .scene_render_frame_program import (
     PerFrameAt,
     ProgramExport,
 )
-from .scene_render_instances import DRAWS_OF_ONE_KERNEL_IN_A_BATCH
 from .scene_render_light_wrap import LightWrap
 from .scene_render_motion import SceneMotion
 from .scene_render_bounce import BouncedLight
 from .scene_render_occlusion import AmbientOcclusion
 from .scene_render_push_constants import push_constants
-from .scene_render_reflections import SceneReflections
+from .scene_render_reflections import SCENE_REFLECTIONS_NEARNESS_BINDING, SceneReflections
 from .scene_render_shadows import Shadows
+from .scene_render_surfaces import CardsLaidOver
 
 #: The part of the frame its own targets belong to, which it cannot be drawn without.
 THE_FRAME = "the frame"
@@ -65,20 +65,16 @@ def color_pass(
     extent: Any,
     constants: Any,
     draw_arguments: "dict[str, Any]",
-    bound_beside: "dict[str, Any]",
     keeps_what_is_drawn: bool = False,
 ) -> FramePass:
-    """The pass drawing the scene's light into `targets` through `kernel`, with `bound_beside`
-    bound beside `draw_arguments`: the dome light's light, the shadows, the area lights' table, and
-    the ambient occlusion and reflections; over what they hold where `keeps_what_is_drawn`, as the
-    second part of a color pass drawn in two does."""
+    """The pass drawing the scene's camera cards, and its opaque surfaces black, into `targets`
+    through `kernel`; over what they hold where `keeps_what_is_drawn`, as its second part does."""
     drawn_over = [targets[HDR_COLOR], targets[SHOWN_AS_IT_ARRIVES], targets[VIDEO_LIGHT], targets[DEPTH_ATTACHMENT]]
     return FramePass(
         "color",
         kernel,
         {
             **draw_arguments,
-            "bindings": {**draw_arguments["bindings"], **bound_beside},
             "color_targets": drawn_over[:3],
             "extent": extent,
             "push_constants": constants,
@@ -86,6 +82,20 @@ def color_pass(
             **({"keep": drawn_over} if keeps_what_is_drawn else {}),
         },
     )
+
+
+def cards_laid_over(
+    kernel: Any, targets: Any, extent: Any, constants: Any, draw_arguments: "dict[str, Any]"
+) -> CardsLaidOver:
+    """What draws the color pass's second part through `kernel`, `constants` saying it is, of a run
+    of the scene's index buffer: the camera cards laid over the surfaces in one turn."""
+
+    def drawn(indices: "tuple[int, int]") -> "list[FramePass]":
+        first_index, index_count = indices
+        of_the_turn = {**draw_arguments, "first_index": first_index, "index_count": index_count}
+        return [color_pass(kernel, targets, extent, constants, of_the_turn, True)]
+
+    return drawn
 
 
 @dataclass
@@ -253,6 +263,35 @@ def the_eye_at_each_offset(values: BytesSeenFromTheEye) -> "bytes | None":
     return eye if len(eye) == EYE_BYTES else None
 
 
+def editor_view_light_passes(
+    gpu: Any,
+    color_kernel: Any,
+    parts: FrameParts,
+    targets: Any,
+    extent: "tuple[int, int]",
+    view: Any,
+    textures: Any,
+    constants: "tuple[bytes, bytes]",
+    draw_arguments: "dict[str, Any]",
+    lit_by: "dict[str, Any]",
+) -> "list[FramePass]":
+    """The passes drawing the light of `textures`, seen through the editor's `view`, into `targets`,
+    lit by what `lit_by` binds, `constants` the color pass's for each of its two parts: without
+    ambient occlusion, reflections or bounced light, and without the depth of what is behind glass."""
+    copies, surfaces = parts.copies, parts.materialx.in_the_editor_view
+    parts.materialx.plan(gpu, surfaces, textures, view, copies.of_each_object)
+    nothing_reflected = parts.reflections.binding(gpu)
+    return [
+        *copies.with_the_copies(color_pass(color_kernel, targets, extent, constants[0], draw_arguments)),
+        *surfaces.passes(
+            gpu, draw_arguments, targets, extent, constants[0],
+            {**lit_by, **parts.occlusion.binding(gpu, False), **nothing_reflected, **parts.bounced.binding(gpu)}, view[1],
+            copies.of_each_object, nothing_reflected[SCENE_REFLECTIONS_NEARNESS_BINDING],
+            cards_laid_over(color_kernel, targets, extent, constants[1], draw_arguments),
+        ),
+    ]
+
+
 def lay_out_the_frame(
     gpu: Any, kernels: FrameKernels, parts: FrameParts, drawn_with: "set[str]", frame: FrameInputs
 ) -> "tuple[FramePlan, set[str]]":
@@ -292,15 +331,15 @@ def lay_out_the_frame(
         if BouncedLight.PART in drawn_with
         else ([], False)
     )
-    # The color pass draws in two parts while the MaterialX passes draw every Preview Surface, each
-    # drawing the copies too, and the second in as many turns as one batch still draws its kernel.
-    turns = max(DRAWS_OF_ONE_KERNEL_IN_A_BATCH - 1 - 2 * len(parts.copies.counts), 1)
-    through_materialx = parts.materialx.preview_surfaces_ready(gpu, frame.textures, view, turns)
+    surfaces, copies = parts.materialx.in_the_picture, parts.copies
+    parts.materialx.plan(gpu, surfaces, frame.textures, view, copies.of_each_object)
+    # The color pass draws in two parts around the passes drawing the opaque surfaces, the second in
+    # turns with those drawing the see-through ones.
     color_constants, laid_over_constants = (
         PerFrame(
             push_constants(
                 frame.textures, finish.color_view(view, extent), frame.card_slots, frame.face_point_count,
-                through_materialx, part, jitter_phase=finish.jitter_phase,
+                part, jitter_phase=finish.jitter_phase,
             )
         )
         for part in (False, True)
@@ -314,33 +353,23 @@ def lay_out_the_frame(
         card_pass = FramePass(
             card_pass.name, card_pass.kernel, {**card_pass.arguments, "push_constants": PerFrame(card_pass.arguments["push_constants"])}
         )
-    color_bindings = {
+    # What the passes ahead of the surfaces' found of their light.
+    found_ahead = {
         **parts.occlusion.binding(gpu, occluded),
         **reflections.binding(gpu, targets[NEARNESS] if reflection_passes else None, traced),
         **parts.bounced.binding(gpu, targets[NEARNESS] if bounce_passes else None, bounced),
     }
-    copies, scene_draw_arguments, constants = parts.copies, frame.draw_arguments, frame.constants
-
-    def color_laid_over(indices: "tuple[int, int] | None", with_the_copies: bool) -> "list[FramePass]":
-        """The color pass's second part drawing `indices` of the scene, `(first index, index
-        count)` or none of it, and the instanced objects' copies `with_the_copies`."""
-        first_index, index_count = indices or (0, 0)
-        drawn = color_pass(
-            kernels.color, targets, whole, laid_over_constants,
-            {**scene_draw_arguments, "first_index": first_index, "index_count": index_count},
-            {**frame.lit_by, **color_bindings}, True,
-        )
-        scene, *of_the_copies = copies.with_the_copies(drawn) if with_the_copies else [drawn]
-        return [*([scene] if indices else []), *of_the_copies]
-
+    scene_draw_arguments, constants = frame.draw_arguments, frame.constants
     eyes: "dict[bytes, PerFrame]" = {}
     parts.materialx_values.begin_a_frame()
-    materialx_under, materialx_over = (
-        with_per_frame_uniforms(each, eyes, parts.materialx_values)
-        for each in parts.materialx.passes(
-            gpu, frame.textures, frame.draw_arguments, targets, whole, color_constants,
-            {**frame.lit_by, **color_bindings}, view, color_laid_over,
-        )
+    surface_passes = with_per_frame_uniforms(
+        surfaces.passes(
+            gpu, scene_draw_arguments, targets, whole, color_constants, {**frame.lit_by, **found_ahead}, view[1],
+            copies.of_each_object, targets[NEARNESS_BEHIND_THE_GLASS if surfaces.some_glass_hides_its_depth else NEARNESS],
+            cards_laid_over(kernels.color, targets, whole, laid_over_constants, scene_draw_arguments),
+        ),
+        eyes,
+        parts.materialx_values,
     )
     tone_mapped = tone_map_pass(
         kernels.tone_map,
@@ -357,7 +386,7 @@ def lay_out_the_frame(
     # The depth of what is behind the glass is drawn as the picture's is, ahead of it, over what of
     # its targets the picture's own draws again.
     depths = [(targets[NEARNESS], constants)]
-    if through_materialx and parts.materialx.preview_surfaces.some_glass_hides_its_depth:
+    if surfaces.some_glass_hides_its_depth:
         behind = push_constants(
             frame.textures, view, frame.card_slots, frame.face_point_count, what_is_behind_the_glass=True
         )
@@ -392,11 +421,8 @@ def lay_out_the_frame(
         *occlusion_passes,
         *reflection_passes,
         *bounce_passes,
-        *copies.with_the_copies(
-            color_pass(kernels.color, targets, whole, color_constants, scene_draw_arguments, {**frame.lit_by, **color_bindings})
-        ),
-        *materialx_under,
-        *materialx_over,
+        *copies.with_the_copies(color_pass(kernels.color, targets, whole, color_constants, scene_draw_arguments)),
+        *surface_passes,
         *anti_aliasing_passes,
         *wrap_passes,
         tone_mapped,

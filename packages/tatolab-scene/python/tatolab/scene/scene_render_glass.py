@@ -33,8 +33,6 @@ from .scene_render_frame_passes import (
     BEHIND_THE_GLASS,
     HDR_COLOR,
     HDR_COLOR_FORMAT,
-    NEARNESS,
-    NEARNESS_BEHIND_THE_GLASS,
     SHOWN_AS_IT_ARRIVES,
     FramePass,
 )
@@ -92,7 +90,7 @@ float glass_thickness(VertexToFragment fragment) {{
 }}
 
 float3 dome_through_the_glass(float3 way) {{
-    return {SPECULAR_BINDING}.SampleLevel(way, 0.0).rgb * dome_radiance();
+    return {SPECULAR_BINDING}.SampleLevel(way, 0.0).rgb * dome_radiance() + light_from_all_around();
 }}
 
 // The share of light a boundary between two clear materials reflects: `cosine` of the angle on
@@ -265,7 +263,7 @@ class _GlassOf(NamedTuple):
 #: `gltf_pbr` has already done, and a glTF surface bounding no volume is a thin sheet.
 _GLASS_OF = {
     "IMP_UsdPreviewSurface_surfaceshader": _GlassOf(
-        "{opacityMode} == 0 && {opacityThreshold} <= 0.0", "{diffuseColor}", "{ior}"
+        "{opacityMode} == 0 && {opacityThreshold} <= 0.0", "{diffuseColor_untinted} * surface_tint", "{ior}"
     ),
     "IMPL_gltf_pbr_surfaceshader": _GlassOf(
         "{transmission} > 0.0", "float3(1.0, 1.0, 1.0)", "({thickness} > 0.0 ? {ior} : 1.0)"
@@ -342,12 +340,12 @@ class LightBehindTheGlass:
         return self._request.state == "ready"
 
     @staticmethod
-    def bindings(targets: Any, some_hides_its_depth: bool) -> "dict[str, Any]":
-        """What a see-through surface reads what is behind it through, in `targets`: its depth
-        apart from the picture's where some of the glass in the picture hides it."""
+    def bindings(targets: Any, nearness: Any) -> "dict[str, Any]":
+        """What a see-through surface reads what is behind it through: the light and the video
+        in `targets`, at the depths `nearness` holds."""
         return {
             BEHIND_THE_GLASS_BINDING: targets[BEHIND_THE_GLASS],
-            BEHIND_THE_GLASS_NEARNESS_BINDING: targets[NEARNESS_BEHIND_THE_GLASS if some_hides_its_depth else NEARNESS],
+            BEHIND_THE_GLASS_NEARNESS_BINDING: nearness,
             BEHIND_THE_GLASS_VIDEO_BINDING: targets[SHOWN_AS_IT_ARRIVES],
         }
 

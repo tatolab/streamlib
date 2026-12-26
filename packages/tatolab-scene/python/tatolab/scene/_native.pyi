@@ -244,24 +244,25 @@ class DrawingTextures:
         """Each see-through mesh's corners and where it stands, in the order they are laid out:
         `(first_corner, corner_count, (x, y, z))`, so a draw can lay them farthest first."""
     @property
-    def materialx_materials(
-        self,
-    ) -> "list[tuple[int, str, str, str | None, list[tuple[str, int]], list[tuple[int, int]], list[tuple[str, list[float]]]]]":
-        """Each material drawn through MaterialX, as `(material index, material path, document,
-        material name or None, [(image file as the document names it, image index)], [(first
-        corner, corner count)], [(document input, numbers)])`, the corners those of every mesh
-        bound to it, and the values the stage gives its document's inputs as
-        `SceneStage.given_materialx_values_of` lists them."""
+    def materialx_materials(self) -> "list[dict[str, Any]]":
+        """Each material drawn through a MaterialX document, as `{"index", "path", "document",
+        "material", "images", "given", "opaque", "see_through", "copied"}`: `material` the document's
+        material by name, or `None` for its first; `images` each `(image file as the document names
+        it, image index)`; `given` the values the stage gives its document's inputs, as
+        `SceneStage.given_materialx_values_of` lists them; and its corners as
+        `preview_surface_materials` holds them."""
     @property
     def preview_surface_materials(self) -> "list[dict[str, Any]]":
-        """Each Preview Surface and glTF file's material drawn through MaterialX, as `{"index",
-        "path", "model", "inputs", "opacity", "opacity_mode", "glass", "opaque", "see_through"}`:
-        `model` the MaterialX node it draws through, `UsdPreviewSurface` or `gltf_pbr`; each input
-        under that node's name for it as its value's numbers or its texture read, `{"image",
-        "channel", "scale", "bias", "srgb", "wrap"}`; `opacity` its number, or `None` where a texture
-        feeds it; `glass` whether what is behind it shows bent through it; `opaque` each
-        opaque mesh's `(first corner, corner count)` and `see_through` each see-through mesh's
-        `(first corner, corner count, (x, y, z))`."""
+        """Each Preview Surface and glTF file's material drawn, as `{"index", "path", "model",
+        "inputs", "opacity", "opacity_mode", "glass", "opaque", "see_through", "copied"}`, the meshes
+        bound to no material as one at index -1: `model` the MaterialX node it draws through,
+        `UsdPreviewSurface` or `gltf_pbr`; each input under that node's name for it as its value's
+        numbers or its texture read, `{"image", "channel", "scale", "bias", "srgb", "wrap"}`;
+        `opacity` its number, or `None` where a texture feeds it; `glass` whether what is behind it
+        shows bent through it; `opaque` each opaque mesh's `(first corner, corner count)`,
+        `see_through` each see-through mesh's `(first corner, corner count, (x, y, z))`, and
+        `copied` each mesh of an instanced object, drawn once for each of its copies, as `(object,
+        first corner, corner count, whether it is see-through)`."""
     @property
     def records(self) -> bytes:
         """The records texture's texels, four little-endian floats each, row by row."""

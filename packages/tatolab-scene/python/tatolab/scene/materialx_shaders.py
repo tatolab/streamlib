@@ -341,20 +341,57 @@ _RADIANCE_RETURNED = "    return Li * FG * u_envLightIntensity;\n}"
 _IRRADIANCE_RETURNED = re.compile(r"(    return Li \* u_envLightIntensity(?: \* sky_visible)?);\n\}")
 
 
-#: The light the scene's dome light sends, its color times its intensity, as the color pass reads
-#: it from the records: the first light of the dome kind.
-_DOME_RADIANCE_SLANG = """
+#: The light the scene's dome lights send, read from the records and from the prefiltered cube each
+#: read is handed: from the image of one that has one, and as much from every way from one that
+#: has none, or in a scene without lights, which is lit softly all around. What blocks the sky dims
+#: it, `occlusion` the share it lets through.
+DOME_READ_SLANG = """
+// What the domes lit from an image multiply its light by.
 float3 dome_radiance() {
+    float3 radiance = float3(0.0, 0.0, 0.0);
     for (uint light = 0u; light < view.light_count; light++) {
         uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
         float4 kind_intensity_cone_size = texel_of(records, at);
-        if (kind_intensity_cone_size.x > 3.5) {
-            return texel_of(records, at + 1).rgb * kind_intensity_cone_size.y;
+        float4 color_from_the_image = texel_of(records, at + 1);
+        if (kind_intensity_cone_size.x > 3.5 && color_from_the_image.w > 0.5) {
+            radiance += color_from_the_image.rgb * kind_intensity_cone_size.y;
         }
     }
-    return float3(0.0, 0.0, 0.0);
+    return radiance;
 }
 
+// The light that arrives alike from every way.
+float3 light_from_all_around() {
+    if (view.light_count == 0u) return float3(0.6, 0.6, 0.6);
+    float3 radiance = float3(0.0, 0.0, 0.0);
+    for (uint light = 0u; light < view.light_count; light++) {
+        uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
+        float4 kind_intensity_cone_size = texel_of(records, at);
+        float4 color_from_the_image = texel_of(records, at + 1);
+        if (kind_intensity_cone_size.x > 3.5 && color_from_the_image.w <= 0.5) {
+            radiance += color_from_the_image.rgb * kind_intensity_cone_size.y;
+        }
+    }
+    return radiance;
+}
+
+float3 domes_reflected(SamplerCube prefiltered, float3 way, float level, float occlusion) {
+    float3 light = light_from_all_around() * occlusion;
+    float3 radiance = dome_radiance();
+    if (any(radiance > 0.0)) light += radiance * dome_reflection_reaching(prefiltered, way, level, occlusion);
+    return light;
+}
+
+float3 domes_scattered(SamplerCube irradiance, float3 n, float occlusion) {
+    float3 light = light_from_all_around() * occlusion;
+    float3 radiance = dome_radiance();
+    if (any(radiance > 0.0)) light += radiance * dome_irradiance_reaching(irradiance, n, occlusion);
+    return light;
+}
+"""
+
+#: What an entry point reads of its fragment past MaterialX's source.
+_MATERIAL_OF_SLANG = """
 // The drawing's index of the material `fragment`'s mesh is bound to, read before MaterialX's
 // source makes `material` a macro.
 int material_of(VertexToFragment fragment) {
@@ -436,41 +473,52 @@ void scene_light(int index, float3 position, float3 surface_normal, float3 eye, 
 }
 """
 
-#: The scene's lights as MaterialX's light loop reads them: `SCENE_LIGHT_SLANG` over the records the
-#: color pass reads, as many as the scene has.
-_SCENE_LIGHTS_SLANG = (
+#: The scene's lights as a loop over them reads them: `SCENE_LIGHT_SLANG` over the records the
+#: scene's passes read, as many as the scene has, and in a scene without lights the one a viewer opens a
+#: model with, from above the camera.
+SCENE_LIGHTS_SLANG = (
     SCENE_LIGHT_SLANG
     + """
 int numActiveLightSources()
 {
-    return int(view.light_count);
+    return max(int(view.light_count), 1);
+}
+
+void light_reaching(int index, float3 position, float3 surface_normal, float3 eye, out lightshader result)
+{
+    if (view.light_count > 0u) {
+        scene_light(index, position, surface_normal, eye, result);
+        return;
+    }
+    float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
+    result.direction = normalize(-view.forward + up * 0.6);
+    result.intensity = float3(2.4, 2.4, 2.4);
 }
 """
 )
 
 #: The light the scene's rect and disk lights land on the fragment and send the eye off it, each in
-#: its shadow, as the color pass reads them: MaterialX's environment lighting adds it to the dome's,
+#: its shadow: MaterialX's environment lighting adds it to the dome's,
 #: so every closure lights from a whole face as it does from the whole sky. It reads
 #: `AREA_LIGHT_FACES_SLANG` and `shadow_reaching`. The entry point calls `area_lights_reach` first.
 AREA_LIGHTS_REACHING_SLANG = """
 // How many rect and disk lights keep what they send the fragment between the closures that read
-// it, reading a shadow being the most of it; each past them is read again by every closure.
+// it, reading a shadow being the most of it, below 0 until one does; each past them is read again
+// by every closure.
 static const uint AREA_LIGHTS_KEPT = 8u;
 static float3 area_lights_sent[AREA_LIGHTS_KEPT];
 static float3 lit_position;
 static float3 lit_surface_normal;
-static float3 lit_eye;
 
 bool shines_from_a_face(float4 kind_intensity_cone_size) {
     return kind_intensity_cone_size.x > 1.5 && kind_intensity_cone_size.x < 3.5;
 }
 
 // The radiance the rect or disk light `light` sends the fragment from every point of its face, in
-// its cone and its shadow; none where its face lies under the side of the surface the eye sees.
+// its cone and its shadow. Whether the face can land on a closure's own normal is the closure's to
+// tell, as a normal map may bend it to a face the flat surface's horizon hides.
 float3 radiance_of_a_face(uint light, float4 kind_intensity_cone_size) {
     uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
-    float3 n = dot(lit_surface_normal, lit_eye - lit_position) < 0.0 ? -lit_surface_normal : lit_surface_normal;
-    if (face_cannot_land(at, kind_intensity_cone_size.x > 2.5, lit_position, n)) return float3(0.0, 0.0, 0.0);
     float3 radiance = texel_of(records, at + 1).rgb * kind_intensity_cone_size.y;
     float4 position_and_softness = texel_of(records, at + 2);
     float3 l = normalize(position_and_softness.xyz - lit_position);
@@ -485,17 +533,10 @@ float3 radiance_of_a_face(uint light, float4 kind_intensity_cone_size) {
     return radiance;
 }
 
-void area_lights_reach(float3 position, float3 surface_normal, float3 eye) {
+void area_lights_reach(float3 position, float3 surface_normal) {
     lit_position = position;
     lit_surface_normal = surface_normal;
-    lit_eye = eye;
-    uint faces = 0u;
-    for (uint light = 0u; light < view.light_count && faces < AREA_LIGHTS_KEPT; light++) {
-        float4 kind_intensity_cone_size = texel_of(records, view.first_light_texel + light * TEXELS_PER_LIGHT);
-        if (!shines_from_a_face(kind_intensity_cone_size)) continue;
-        area_lights_sent[faces] = radiance_of_a_face(light, kind_intensity_cone_size);
-        faces++;
-    }
+    for (uint face = 0u; face < AREA_LIGHTS_KEPT; face++) area_lights_sent[face] = float3(-1.0, -1.0, -1.0);
 }
 
 // What every rect and disk light lands on the fragment facing `n`, over pi, where `roughness` is
@@ -508,12 +549,16 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
         uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
         float4 kind_intensity_cone_size = texel_of(records, at);
         if (!shines_from_a_face(kind_intensity_cone_size)) continue;
-        float3 radiance;
-        if (faces < AREA_LIGHTS_KEPT) radiance = area_lights_sent[faces];
-        else radiance = radiance_of_a_face(light, kind_intensity_cone_size);
-        faces++;
+        uint kept_at = faces++;
         bool disk = kind_intensity_cone_size.x > 2.5;
-        if (all(radiance <= 0.0) || face_cannot_land(at, disk, lit_position, n)) continue;
+        if (face_cannot_land(at, disk, lit_position, n)) continue;
+        bool kept = kept_at < AREA_LIGHTS_KEPT;
+        float3 radiance = kept ? area_lights_sent[min(kept_at, AREA_LIGHTS_KEPT - 1u)] : float3(-1.0, -1.0, -1.0);
+        if (radiance.x < 0.0) {
+            radiance = radiance_of_a_face(light, kind_intensity_cone_size);
+            if (kept) area_lights_sent[kept_at] = radiance;
+        }
+        if (all(radiance <= 0.0)) continue;
         FaceSeen face = face_seen(at, disk, lit_position, n, v);
         reaching += radiance * (roughness < 0.0 ? landed_from(face) : mirrored_from(face, roughness));
     }
@@ -521,8 +566,8 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
 }
 """
 
-#: Texel `texel` of light `light`'s record, as the color pass reads it.
-_LIGHT_TEXEL_SLANG = """float4 light_texel(uint light, uint texel) {
+#: Texel `texel` of light `light`'s record.
+LIGHT_TEXEL_SLANG = """float4 light_texel(uint light, uint texel) {
     return texel_of(records, view.first_light_texel + light * TEXELS_PER_LIGHT + texel);
 }
 """
@@ -548,6 +593,7 @@ _TEXCOORD_UNDER_A_RELIEF = (
 #: by the shadows a relief casts on itself, and how.
 _LIGHT_IN_ITS_SHADOW = "radiance *= shadow_reaching(light, position, surface_normal, l, center);"
 _SUN_IN_ITS_SHADOW = "towards, dome_lit_point);"
+_FACE_IN_ITS_SHADOW = "radiance *= shadow_reaching(light, lit_position, lit_surface_normal, l, position_and_softness.xyz);"
 
 
 @dataclass(frozen=True)
@@ -594,11 +640,11 @@ def scene_render_fragment(
     image_of_texture: "Mapping[str, int | str]",
     prelude: str,
     bindings: SceneRenderBindings,
-    material: "int | None",
     declarations: str = "",
     entry_lines: str = "",
     dome_reflection_occlusion: str = "1.0",
     dome_scatter_occlusion: str = "1.0",
+    tint: "str | None" = None,
 ) -> str:
     """`shader`'s pixel shader as a Scene Render fragment stage after the color pass's shared
     `prelude` and `declarations`: each texture read from the drawing's images at the index
@@ -612,9 +658,8 @@ def scene_render_fragment(
     by the share the color pass's reflections found at the fragment, as the color pass's does, the
     light loop reading the scene's lights and their shadows as the color pass reads them in place
     of MaterialX's light list, and an entry point taking the prelude's `VertexToFragment` that
-    drops what the color pass drops and, but for a `material` of `None`,
-    every fragment of a mesh not bound to the drawing's `material`, runs `entry_lines` and keeps
-    light below the brightest the pass keeps. Raises `MaterialXShaderNotGenerated` where the
+    drops what the color pass drops, runs `entry_lines` and keeps
+    light below the brightest the pass keeps, colored by `tint`, Slang of the fragment, where it is given. Raises `MaterialXShaderNotGenerated` where the
     generator wrote its environment lighting, its light loop or its entry point otherwise than
     this expects."""
     source = shader.pixel_source
@@ -632,10 +677,9 @@ def scene_render_fragment(
     for lookup, read in (
         (
             _RADIANCE_LOOKUP,
-            f"scene_reflected_over(fd.refraction, dome_radiance() * dome_reflection_reaching("
-            f"{bindings.specular}, L, {level}, {dome_reflection_occlusion}))",
+            f"scene_reflected_over(fd.refraction, domes_reflected({bindings.specular}, L, {level}, {dome_reflection_occlusion}))",
         ),
-        (_IRRADIANCE_LOOKUP, f"dome_radiance() * dome_irradiance_reaching({bindings.irradiance}, N, min({dome_scatter_occlusion}, scene_bounced_light.a))"),
+        (_IRRADIANCE_LOOKUP, f"domes_scattered({bindings.irradiance}, N, min({dome_scatter_occlusion}, scene_bounced_light.a))"),
     ):
         if source.count(lookup) != 1:
             raise MaterialXShaderNotGenerated(
@@ -644,13 +688,14 @@ def scene_render_fragment(
         source = source.replace(lookup, read)
     if source.count(_LIGHT_LIST) != 1 or source.count(_LIGHT_COUNT) != 1:
         raise MaterialXShaderNotGenerated("the generated shader reads its lights otherwise than Scene Render expects")
-    source = source.replace(_LIGHT_LIST, "").replace(_LIGHT_COUNT, _SCENE_LIGHTS_SLANG)
-    dome_suns_read = bindings.dome_suns_read
+    source = source.replace(_LIGHT_LIST, "").replace(_LIGHT_COUNT, SCENE_LIGHTS_SLANG)
+    dome_suns_read, area_lights_reaching = bindings.dome_suns_read, AREA_LIGHTS_REACHING_SLANG
     if RELIEF_HEIGHTS in shader.textures:
         source = _followed_by(source, _LIGHT_IN_ITS_SHADOW, " radiance *= relief_shadow(l);")
         dome_suns_read = _followed_by(dome_suns_read, _SUN_IN_ITS_SHADOW, " dome_suns_lit[sun] *= relief_shadow(towards);")
+        area_lights_reaching = _followed_by(area_lights_reaching, _FACE_IN_ITS_SHADOW, " radiance *= relief_shadow(l);")
     source = _LIGHT_SAMPLE.sub(
-        r"scene_light(activeLightIndex, \1.positionWorld, normalize(\1.normalWorld), u_viewPosition, lightShader);\n"
+        r"light_reaching(activeLightIndex, \1.positionWorld, normalize(\1.normalWorld), u_viewPosition, lightShader);\n"
         "            if (all(lightShader.intensity <= 0.0)) continue;",
         source,
     )
@@ -681,11 +726,12 @@ def scene_render_fragment(
         f"{bindings.shadow_read}\n"
         f"{dome_suns_read}\n"
         f"{bindings.area_lights_read}\n"
-        f"{AREA_LIGHTS_REACHING_SLANG}\n"
+        f"{area_lights_reaching}\n"
         f"{bindings.reflections_read}\n"
         f"{_SCENE_REFLECTED_SLANG}\n"
-        f"{_LIGHT_TEXEL_SLANG}\n"
-        f"{_DOME_RADIANCE_SLANG}\n"
+        f"{LIGHT_TEXEL_SLANG}\n"
+        f"{DOME_READ_SLANG}\n"
+        f"{_MATERIAL_OF_SLANG}\n"
         f"{declarations}\n"
     )
     fields = re.findall(r"\b(\w+)\s*:\s*\w+\s*;", shader.vertex_data_struct)
@@ -704,12 +750,11 @@ def scene_render_fragment(
     source = source.replace(
         entry,
         "float4 main(VertexToFragment fragment) : SV_Target\n{\n"
-        + ("" if material is None else f"    if (material_of(fragment) != {material}) discard;\n")
         + "    discard_what_is_not_drawn(fragment);\n"
         + "    scene_reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);\n"
         + "    scene_bounced_light = bounced_light_reaching(fragment.clip_position, fragment.camera_depth);\n"
         + "    dome_light_reaches(fragment.world_position, normalize(fragment.world_normal), fragment.clip_position.xy);\n"
-        + "    area_lights_reach(fragment.world_position, normalize(fragment.world_normal), u_viewPosition);\n"
+        + "    area_lights_reach(fragment.world_position, normalize(fragment.world_normal));\n"
         + entry_lines
         + f"    VertexData _vd;\n{filled}",
         1,
@@ -717,5 +762,6 @@ def scene_render_fragment(
     returned = "    return out1;\n}"
     if not source.rstrip().endswith(returned):
         raise MaterialXShaderNotGenerated("the generated shader's entry point does not end returning `out1`")
-    source = source.rstrip()[: -len(returned)] + f"    return float4(min(out1.rgb, {bindings.brightest!r}), out1.a);\n}}\n"
+    light = "out1.rgb" if tint is None else f"out1.rgb * {tint}"
+    source = source.rstrip()[: -len(returned)] + f"    return float4(min({light}, {bindings.brightest!r}), out1.a);\n}}\n"
     return declared + source
