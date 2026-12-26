@@ -16,7 +16,6 @@ from tatolab.sdk import (
     RuntimeContextFullAccess,
     log,
 )
-from tatolab.sdk._node_declaration import NODE_DECLARATION_REMOVED_INPUTS_STAMP
 
 from tatolab.runtime._engine import (
     FrameDroppedAtTheFramesInFlightBudget,
@@ -39,6 +38,10 @@ from tatolab.runtime._parent_process_bridge import ParentProcessBridge
 if TYPE_CHECKING:
     from tatolab.sdk._class_node_declaration import ClassNodeMember
     from tatolab.runtime._class_node_fields import ClassNodeFields
+
+
+# Spelled here since a project's `tatolab-sdk` can be older than the stamp.
+_NODE_DECLARATION_REMOVED_INPUTS_STAMP = "__tatolab_node_removed_inputs__"
 
 
 def wire_link_data_access(
@@ -360,7 +363,7 @@ def _warn_of_each_value_stored_on_a_removed_input(
     """Say, for each value the project holds on an input the node had and has no more, that it is
     ignored and what its `removed_inputs` says to do instead."""
     removed_inputs: "dict[str, str]" = getattr(
-        node_function, NODE_DECLARATION_REMOVED_INPUTS_STAMP, {}
+        node_function, _NODE_DECLARATION_REMOVED_INPUTS_STAMP, {}
     )
     for name, instead in removed_inputs.items():
         if stored_input_values.get(name) is not None:

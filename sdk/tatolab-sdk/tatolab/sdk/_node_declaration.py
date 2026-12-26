@@ -417,6 +417,7 @@ class NodeDeclarationDecorator:
                     getattr(node_under_declaration, "__name__"),
                     declared,
                     input_ports=getattr(node_under_declaration, NODE_DECLARATION_INPUT_PORTS_STAMP),
+                    pin_groups=getattr(node_under_declaration, NODE_DECLARATION_PIN_GROUPS_STAMP, []),
                     a_node_function=isinstance(node_under_declaration, NodeFunction),
                 )
                 for meta_key, stamped_value in stamped.items():
@@ -604,6 +605,7 @@ def _stamp_a_process_node(
             getattr(node_class, "__name__"),
             declared_meta,
             input_ports=input_ports,
+            pin_groups=pin_groups,
             a_node_function=isinstance(node_class, NodeFunction),
         ),
     )

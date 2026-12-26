@@ -5,12 +5,14 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Annotated, Any
 
 import pytest
 from tatolab.sdk import (
     Input,
     InputPin,
+    PinGroup,
     StreamDelivery,
     Texture,
     node,
@@ -189,6 +191,41 @@ def test_a_removed_input_the_node_still_has_is_refused_naming_it():
 
     assert refused.value.finding_code == "removed_input_still_an_input"
     assert refused.value.pin == "level"
+
+
+@dataclass(frozen=True)
+class _Layer:
+    image: InputPin[Annotated[Texture, StreamDelivery("newest")]]
+
+
+@pytest.mark.parametrize("stated_above", [True, False])
+def test_a_removed_input_named_as_a_pin_groups_count_is_refused(stated_above: bool):
+    meta: Any = node.meta(removed_inputs={"layers": "Set nothing."})
+    kind: Any = node(execution="reactive")
+
+    def StillHasItsLayers(*, layers: PinGroup[_Layer]) -> None:
+        return None
+
+    with pytest.raises(NodeDeclarationRefusal, match="`layers`") as refused:
+        if stated_above:
+            meta(kind(StillHasItsLayers))
+        else:
+            kind(meta(StillHasItsLayers))
+    assert refused.value.finding_code == "removed_input_still_an_input"
+
+
+def test_a_removed_input_is_stamped_under_the_name_its_values_are_saved_under():
+    @node.meta(removed_inputs={"Glow": "Add a Glow node."})
+    @node(execution="reactive")
+    def HadAGlow(*, level: Input[float] = Input(0.0)) -> None:
+        return None
+
+    assert getattr(HadAGlow, NODE_DECLARATION_REMOVED_INPUTS_STAMP) == {"glow": "Add a Glow node."}
+
+
+def test_two_removed_inputs_cast_to_one_name_are_refused():
+    with pytest.raises(TypeError, match="names the input `glow` twice"):
+        node.meta(removed_inputs={"Glow": "Add a Glow node.", "glow": "Set nothing."})
 
 
 def _a_level(level: float = 0.0) -> float:

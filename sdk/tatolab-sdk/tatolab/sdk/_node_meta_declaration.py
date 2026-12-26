@@ -15,6 +15,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Final, Literal, NoReturn, Optional, TypedDict
 
 from ._description import refuse_a_description_that_is_not_a_string
+from ._exposed_name_cast import ExposedNameCastsToNothingError, cast_exposed_name_to_url_safe
 from ._pin_declaration import NodeDeclarationRefusal
 
 __all__ = [
@@ -106,7 +107,20 @@ def _refuse_removed_inputs_not_each_said_in_words(removed_inputs: object) -> "di
             f"to do instead, got {removed_inputs!r}: "
             f'`removed_inputs={{"glow": "Add a Glow node after this one."}}`.'
         )
-    return dict(removed_inputs)
+    # A value is saved under its input's port name, which the parameter's name is cast to.
+    instead_by_port_name: "dict[str, str]" = {}
+    for name, instead in removed_inputs.items():
+        try:
+            port_name = cast_exposed_name_to_url_safe(name)
+        except ExposedNameCastsToNothingError as names_nothing:
+            raise TypeError(f"@node.meta's `removed_inputs` names {name!r}: {names_nothing}") from names_nothing
+        if port_name in instead_by_port_name:
+            raise TypeError(
+                f"@node.meta's `removed_inputs` names the input `{port_name}` twice, as {name!r} the "
+                f"second time. To fix: name it once."
+            )
+        instead_by_port_name[port_name] = instead
+    return instead_by_port_name
 
 
 def the_removed_inputs_a_node_states(
@@ -114,12 +128,14 @@ def the_removed_inputs_a_node_states(
     declared_meta: NodeMeta,
     *,
     input_ports: "Sequence[dict[str, Any]]" = (),
+    pin_groups: "Sequence[dict[str, Any]]" = (),
     a_node_function: bool = False,
 ) -> "dict[str, str]":
     """The inputs `declared_meta` states `node` had, each with what to do instead.
 
     Only a node written as one function (`a_node_function`) states them, since its helper is
-    what reads the values saved under them, and none is the name of an input it still has.
+    what reads the values saved under them, and none is the name of an input it still has, the
+    count of a pin group's slots among them.
     """
     removed_inputs = declared_meta.get("removed_inputs", {})
     if removed_inputs and not a_node_function:
@@ -129,7 +145,7 @@ def the_removed_inputs_a_node_states(
             finding_code="removed_inputs_on_no_node_function",
             node=node,
         )
-    for port in input_ports:
+    for port in (*input_ports, *pin_groups):
         if port["name"] in removed_inputs:
             raise NodeDeclarationRefusal(
                 f"`{node}` states `{port['name']}` in `removed_inputs` and still has an input of "
