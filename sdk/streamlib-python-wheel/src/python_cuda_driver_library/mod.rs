@@ -106,6 +106,39 @@ fn load_the_driver_library() -> Result<libloading::Library, libloading::Error> {
         .map(libloading::Library::from)
 }
 
+/// What `cuImportExternalMemory` imports a dedicated Vulkan allocation from.
+fn the_descriptor_of_a_dedicated_allocation(
+    #[cfg(target_os = "linux")] raw_handle: std::os::fd::RawFd,
+    #[cfg(target_os = "windows")] raw_handle: std::os::windows::io::RawHandle,
+    byte_size: u64,
+) -> sys::CUDA_EXTERNAL_MEMORY_HANDLE_DESC {
+    use sys::CUDA_EXTERNAL_MEMORY_HANDLE_DESC_st__bindgen_ty_1 as OpaqueHandle;
+    use sys::CUexternalMemoryHandleType as OpaqueHandleType;
+
+    #[cfg(target_os = "linux")]
+    let (type_, handle) = (
+        OpaqueHandleType::CU_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD,
+        OpaqueHandle { fd: raw_handle },
+    );
+    #[cfg(target_os = "windows")]
+    let (type_, handle) = (
+        OpaqueHandleType::CU_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32,
+        OpaqueHandle {
+            win32: sys::CUDA_EXTERNAL_MEMORY_HANDLE_DESC_st__bindgen_ty_1__bindgen_ty_1 {
+                handle: raw_handle,
+                name: std::ptr::null(),
+            },
+        },
+    );
+    sys::CUDA_EXTERNAL_MEMORY_HANDLE_DESC {
+        type_,
+        handle,
+        size: byte_size,
+        flags: sys::CUDA_EXTERNAL_MEMORY_DEDICATED,
+        reserved: [0; 16],
+    }
+}
+
 impl CudaDriverLibrary {
     /// The driver library, loaded and initialized once for the process, or why
     /// this machine has none a device tensor can use.
@@ -255,23 +288,7 @@ impl CudaDriverLibrary {
         #[cfg(target_os = "windows")] raw_handle: std::os::windows::io::RawHandle,
         byte_size: u64,
     ) -> Result<sys::CUexternalMemory, String> {
-        // SAFETY: the descriptor is plain integers and pointers, for which zero
-        // is valid, and the driver wants its reserved words zero.
-        let mut described: sys::CUDA_EXTERNAL_MEMORY_HANDLE_DESC = unsafe { std::mem::zeroed() };
-        #[cfg(target_os = "linux")]
-        {
-            described.type_ =
-                sys::CUexternalMemoryHandleType::CU_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD;
-            described.handle.fd = raw_handle;
-        }
-        #[cfg(target_os = "windows")]
-        {
-            described.type_ =
-                sys::CUexternalMemoryHandleType::CU_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32;
-            described.handle.win32.handle = raw_handle;
-        }
-        described.size = byte_size;
-        described.flags = sys::CUDA_EXTERNAL_MEMORY_DEDICATED;
+        let described = the_descriptor_of_a_dedicated_allocation(raw_handle, byte_size);
         let mut external_memory: sys::CUexternalMemory = std::ptr::null_mut();
         self.refusal_of("cuImportExternalMemory", unsafe {
             (self.cu_import_external_memory)(&mut external_memory, &described)
@@ -343,3 +360,6 @@ impl CudaDriverLibrary {
         unmapped.and(destroyed)
     }
 }
+
+#[cfg(test)]
+mod tests;
