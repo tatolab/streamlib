@@ -356,6 +356,26 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   redo(params: ControlOperations["redo"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["redo"]["result"]>;
   /**
+   * Answer each change of a project that is neither accepted nor undone, as what its edits come to together.
+   */
+  list_pending_changes(params: ControlOperations["list_pending_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_pending_changes"]["result"]>;
+  /**
+   * Accept a pending change of a project: its edits stay, and it is pending no more.
+   */
+  accept_change(params: ControlOperations["accept_change"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["accept_change"]["result"]>;
+  /**
+   * Undo every edit of a pending change of a project at once, as one new transaction.
+   */
+  undo_change(params: ControlOperations["undo_change"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["undo_change"]["result"]>;
+  /**
+   * Put single input values of a pending change back to what they were before it, as one transaction.
+   */
+  put_back_change_values(params: ControlOperations["put_back_change_values"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["put_back_change_values"]["result"]>;
+  /**
+   * Duplicate a project as it was before a pending change, to run it beside the project for a before and an after.
+   */
+  duplicate_project_before_change(params: ControlOperations["duplicate_project_before_change"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["duplicate_project_before_change"]["result"]>;
+  /**
    * Hear each `project_changed` the connection is sent, checked against the contract; the returned function stops it. A change on the feed of a project the connection subscribed to: a transaction applied, an action refused, media facts read, its venv made current, node types it offers added, removed or updated, or files in its folder changed.
    */
   on_project_changed(listener: (params: ControlNotifications["project_changed"]) => void): () => void;

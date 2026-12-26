@@ -23,6 +23,8 @@ MOST_MATERIAL_PICTURES = 8
 
 #: A material's input: the material prim's path and the input's name.
 MaterialInputName = tuple[str, str]
+#: What an element's frames land for: its material input, and the links its picture comes by.
+_LandingFor = tuple[MaterialInputName, tuple[str, ...]]
 
 
 @dataclass(frozen=True)
@@ -100,9 +102,11 @@ class _Slot:
     """Where one element's frames land."""
 
     imported: ProgramImport
-    #: The material input the frames landed for.
-    landed_for: "MaterialInputName | None" = None
+    #: The material input the frames landed for, and where they came from.
+    landed_for: "_LandingFor | None" = None
     texture: Any = None
+    #: The texture of another size drawn before this frame's, kept until the engine takes the copy.
+    drawn_before: Any = None
     #: Whether a frame landed in `texture`.
     holds_a_frame: bool = False
     #: The frame this frame names, held until the engine takes the submission copying it.
@@ -112,9 +116,18 @@ class _Slot:
     awaited: Any = None
 
     def let_go(self) -> None:
-        if self.texture is not None:
-            self.texture.close()
-        self.texture, self.holds_a_frame = None, False
+        for texture in (self.texture, self.drawn_before):
+            if texture is not None:
+                texture.close()
+        self.texture = self.drawn_before = None
+        self.holds_a_frame = False
+
+    def take(self, texture: Any) -> None:
+        """Land in `texture` from this frame on, keeping the one drawn before until it has."""
+        before = self.texture if self.holds_a_frame else None
+        if before is None:
+            self.let_go()
+        self.texture, self.drawn_before, self.holds_a_frame = texture, before, False
 
 
 @dataclass
@@ -130,7 +143,7 @@ class MaterialPictures:
 
     def land(self, gpu: Any, elements: "list[Any]") -> "list[str]":
         """Name each element's newest frame as this frame's import, and forget the frames of one
-        that is gone or names another input. Answers why each picture that is not drawn is not."""
+        that is gone, is unwired, is wired from elsewhere or names another input. Answers why each picture that is not drawn is not."""
         warnings = [
             f"Scene Render draws the first {MOST_MATERIAL_PICTURES} elements of `material_pictures`, not "
             f"{element.material!r}'s {element.input}"
@@ -138,12 +151,13 @@ class MaterialPictures:
         ]
         for place, slot in enumerate(self._slots):
             element = elements[place] if place < len(elements) else None
-            wanted = (element.material, element.input) if element and element.material and element.input else None
-            if wanted != slot.landed_for:
+            links = tuple(element.picture.inbound_link_names()) if element and element.material and element.input else ()
+            landing_for = ((element.material, element.input), links) if element and links else None
+            if landing_for != slot.landed_for:
                 slot.let_go()
-                slot.landed_for, slot.awaited = wanted, None
+                slot.landed_for, slot.awaited = landing_for, None
             slot.named = None
-            if element is None or wanted is None:
+            if element is None or landing_for is None:
                 continue
             frame = element.picture.read() or slot.awaited
             if frame is None:
@@ -156,11 +170,10 @@ class MaterialPictures:
                         copied_into_by_a_frame_program=True, stays_in_the_node=True,
                     )
                 except RuntimeError as refusal:
-                    warnings.append(f"Scene Render skips a frame of {wanted[0]!r}'s {wanted[1]}: {refusal}")
+                    warnings.append(f"Scene Render skips a frame of {element.material!r}'s {element.input}: {refusal}")
                     slot.awaited = None
                     continue
-                slot.let_go()
-                slot.texture = texture
+                slot.take(texture)
             slot.named = frame
         return warnings
 
@@ -186,18 +199,25 @@ class MaterialPictures:
                 continue
             slot.awaited = None if surface_id_read_by(slot.imported) == slot.named.surface_id else slot.named
             slot.holds_a_frame, slot.named = True, None
+            if slot.drawn_before is not None:
+                slot.drawn_before.close()
+                slot.drawn_before = None
 
     def undo_this_landing(self, name_again: bool = True) -> None:
         """Forget this frame's landing, when the frame failed before the engine took its copies.
-        With `name_again`, each frame named is named again where no newer one arrives."""
+        A texture of another size taken for it gives way to the one drawn before. With
+        `name_again`, each frame named is named again where no newer one arrives."""
         for slot in self._slots:
             if slot.named is not None:
                 slot.awaited, slot.named = slot.named if name_again else None, None
+            if slot.drawn_before is not None:
+                slot.texture.close()
+                slot.texture, slot.drawn_before, slot.holds_a_frame = slot.drawn_before, None, True
 
     def bound_after(self, images: "list[Any]") -> "tuple[list[Any], dict[MaterialInputName, int]]":
         """`images`, the drawing's, with each picture landed after them, and the index there of the
         one each material input reads; one past the images a draw binds is left out."""
         shown = [slot for slot in self._slots if slot.texture is not None and (slot.holds_a_frame or slot.named)]
         shown = shown[: max(_native.DrawingTextures.MOST_IMAGES - len(images), 0)]
-        read_by = {slot.landed_for: len(images) + at for at, slot in enumerate(shown) if slot.landed_for is not None}
+        read_by = {slot.landed_for[0]: len(images) + at for at, slot in enumerate(shown) if slot.landed_for is not None}
         return ([*images, *(slot.texture for slot in shown)] if shown else images), read_by

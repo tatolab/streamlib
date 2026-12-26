@@ -10,6 +10,7 @@ mod dependencies;
 mod discovery_and_subscriptions;
 mod graph_edits;
 mod node_types;
+mod pending_changes;
 mod project_actions;
 mod project_files_and_views;
 mod project_lifecycle;
@@ -19,6 +20,7 @@ pub(super) use dependencies::*;
 pub(super) use discovery_and_subscriptions::*;
 pub(super) use graph_edits::*;
 pub(super) use node_types::*;
+pub(super) use pending_changes::*;
 pub(super) use project_actions::*;
 pub(super) use project_files_and_views::*;
 pub(super) use project_lifecycle::*;
@@ -49,7 +51,9 @@ const COMPOSITOR_NODE_TYPE: &str = "tatolab.compositor.alpha_over_compositor:Alp
 const TREMOLO_NODE_TYPE: &str = "nodes.tremolo:Tremolo";
 /// A transaction the project's history records.
 const TRANSACTION: &str = "e2b7d4c1-5a8f-4e3b-9c6d-0f1a2b3c4d5e";
-/// The commit recording it.
+/// The id of the request an agent's edits were made for.
+const CHANGE: &str = "a1c9f3d7-2b6e-4f80-9d5a-7e3c1b8f4a62";
+/// The commit recording `TRANSACTION`.
 const COMMIT: &str = "4f9c2e7a1b3d5f8e0a6c9b2d4e7f1a3c5b8d0e2f";
 /// A project action the runtime is running.
 const PROJECT_ACTION: &str = "3c8e1f5a-9b2d-4e7c-a0f6-1d4b7e9a2c5f";

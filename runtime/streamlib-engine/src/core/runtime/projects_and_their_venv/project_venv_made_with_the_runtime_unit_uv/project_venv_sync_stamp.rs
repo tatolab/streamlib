@@ -29,8 +29,9 @@ pub(super) enum ProjectLockFileInTheVenvSyncStamp {
 /// What a project's `.venv` would be synced from now: the SHA-256 over its
 /// `pyproject.toml`, `uv.lock` and `.python-version`, each import's
 /// `pyproject.toml`, this runtime's version and the path, size and modification
-/// time of each first-party module's wheel, and the name of each wheel and
-/// Python archive the unit carries. `None` when the project holds no
+/// time of each first-party module's wheel, the name of each wheel and
+/// Python archive the unit carries, and the PyTorch build the machine's GPU
+/// takes. `None` when the project holds no
 /// `pyproject.toml`, which uv syncs nothing from.
 pub(super) fn the_venv_sync_stamp_of(
     project_directory: &Path,
@@ -89,6 +90,9 @@ pub(super) fn the_venv_sync_stamp_with_the_lock_file(
             }
         }
     }
+    if let Some(build) = packages_the_runtime_unit_carries.pytorch_build_for_the_machines_gpu {
+        stamp.update(build.uv_torch_backend().as_bytes());
+    }
     Some(
         stamp
             .finalize()
@@ -145,20 +149,7 @@ pub(super) fn every_first_party_module_is_installed_in(
     venv: &Path,
     first_party_module_wheels: &[PathBuf],
 ) -> bool {
-    let Ok(library_entries) = std::fs::read_dir(venv.join("lib")) else {
-        return first_party_module_wheels.is_empty();
-    };
-    let installed_dist_info_names: Vec<String> = library_entries
-        .filter_map(|entry| entry.ok())
-        .filter_map(|python_directory| {
-            std::fs::read_dir(python_directory.path().join("site-packages")).ok()
-        })
-        .flatten()
-        .filter_map(|entry| entry.ok())
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| name.ends_with(".dist-info"))
-        .map(|name| name.to_ascii_lowercase())
-        .collect();
+    let installed_dist_info_names = every_installed_dist_info_name_in(venv);
     first_party_module_wheels.iter().all(|module_wheel| {
         the_dist_info_prefix_of_the_module_wheel(module_wheel).is_some_and(|prefix| {
             installed_dist_info_names
@@ -166,6 +157,29 @@ pub(super) fn every_first_party_module_is_installed_in(
                 .any(|installed| installed.starts_with(&prefix))
         })
     })
+}
+
+/// The name of each `.dist-info` folder in `venv`, lowercase; none when it is not there.
+pub(super) fn every_installed_dist_info_name_in(venv: &Path) -> Vec<String> {
+    let site_packages_directories: Vec<PathBuf> = if cfg!(windows) {
+        vec![venv.join("Lib").join("site-packages")]
+    } else {
+        std::fs::read_dir(venv.join("lib"))
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.ok())
+            .map(|python_directory| python_directory.path().join("site-packages"))
+            .collect()
+    };
+    site_packages_directories
+        .into_iter()
+        .filter_map(|site_packages| std::fs::read_dir(site_packages).ok())
+        .flatten()
+        .filter_map(|entry| entry.ok())
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.ends_with(".dist-info"))
+        .map(|name| name.to_ascii_lowercase())
+        .collect()
 }
 
 /// `<name>-` as a `.dist-info` directory spells the distribution of

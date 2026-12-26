@@ -30,6 +30,16 @@ pub enum ProjectTransactionAuthorKind {
     Runtime,
 }
 
+/// What a person asked an author for, which every edit made for it names, so those edits are
+/// held as one change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectTransactionRequest {
+    /// The id the author minted for the request, which names the change its edits make.
+    pub id: String,
+    /// The request in the person's own words.
+    pub text: String,
+}
+
 /// The author a transaction names, which undo and history follow.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectTransactionAuthor {
@@ -37,6 +47,9 @@ pub struct ProjectTransactionAuthor {
     pub kind: ProjectTransactionAuthorKind,
     /// The author's name as history shows it.
     pub name: String,
+    /// The request the author made the transaction for, when it named one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<ProjectTransactionRequest>,
 }
 
 impl ProjectTransactionAuthor {
@@ -45,7 +58,13 @@ impl ProjectTransactionAuthor {
         Self {
             kind: ProjectTransactionAuthorKind::Runtime,
             name: "tatolab runtime".to_owned(),
+            request: None,
         }
+    }
+
+    /// Whether `other` is the same author, whatever request either names.
+    pub fn is_the_author(&self, other: &Self) -> bool {
+        self.kind == other.kind && self.name == other.name
     }
 
     /// The e-mail a commit carries, which Git requires and which names the author's kind.
@@ -690,7 +709,7 @@ impl ProjectOperation {
 }
 
 /// What a transaction is to the ones before it, which undo and redo follow.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProjectTransactionLineage {
     /// A new edit, which clears what its author could redo.
     NewEdit,
@@ -698,6 +717,10 @@ pub enum ProjectTransactionLineage {
     UndoOf(Uuid),
     /// The redo of the transaction this names, itself an edit or a redo.
     RedoOf(Uuid),
+    /// A new edit that undoes at once each transaction it names, whoever made them, oldest first.
+    TakingBack(Vec<Uuid>),
+    /// The acceptance of the change made for the request this names, which edits nothing.
+    AcceptanceOf(String),
 }
 
 /// Where an edit stands with its author's undo and redo now.
@@ -722,7 +745,7 @@ pub struct ProjectTransactionReversal {
 }
 
 /// The transaction format this runtime writes; it reads and undoes every older one.
-pub const PROJECT_TRANSACTION_FORMAT_VERSION: u32 = 4;
+pub const PROJECT_TRANSACTION_FORMAT_VERSION: u32 = 5;
 
 fn project_transaction_format_version_before_it_was_recorded() -> u32 {
     1
@@ -803,6 +826,12 @@ pub struct ProjectTransaction {
     /// The transaction this one redoes, when it is a redo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub redoes: Option<Uuid>,
+    /// Each transaction this one undoes at once, oldest first, when it undoes a whole change.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub takes_back: Vec<Uuid>,
+    /// The id of the request whose change this one accepts, when it is an acceptance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepts_change: Option<String>,
     /// The key the caller sent it under, when it sent one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idempotency_key: Option<ProjectActionIdempotencyKey>,
@@ -862,10 +891,14 @@ pub struct ProjectTransactionAsSentAndAnswered {
 impl ProjectTransaction {
     /// What this transaction is to the ones before it.
     pub fn lineage(&self) -> ProjectTransactionLineage {
-        match (self.undoes, self.redoes) {
-            (Some(undone), _) => ProjectTransactionLineage::UndoOf(undone),
-            (None, Some(redone)) => ProjectTransactionLineage::RedoOf(redone),
-            (None, None) => ProjectTransactionLineage::NewEdit,
+        match (self.undoes, self.redoes, &self.accepts_change) {
+            (Some(undone), _, _) => ProjectTransactionLineage::UndoOf(undone),
+            (None, Some(redone), _) => ProjectTransactionLineage::RedoOf(redone),
+            (None, None, Some(change)) => ProjectTransactionLineage::AcceptanceOf(change.clone()),
+            (None, None, None) if !self.takes_back.is_empty() => {
+                ProjectTransactionLineage::TakingBack(self.takes_back.clone())
+            }
+            (None, None, None) => ProjectTransactionLineage::NewEdit,
         }
     }
 }
