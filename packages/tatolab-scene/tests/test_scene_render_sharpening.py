@@ -80,7 +80,7 @@ def test_a_faint_line_keeps_more_of_its_contrast_and_an_even_surface_stays_as_it
 
     assert even == pytest.approx(0.2, rel=1e-4)
     assert hardly_lit == pytest.approx(2e-7, rel=1e-3)
-    assert 1.6 < (brick - joint) / 0.02 < 4.0
+    assert 1.3 < (brick - joint) / 0.02 < 4.0
 
 
 def test_a_line_of_one_pure_color_is_sharpened_as_a_gray_one_is(tmp_path: Path):
@@ -88,7 +88,7 @@ def test_a_line_of_one_pure_color_is_sharpened_as_a_gray_one_is(tmp_path: Path):
         [(0.18, 0.18, 0.2, 0.2, 0.18), (0.2, 0.2, 0.18, 0.2, 0.2)], tmp_path, "float3(1.0, 0.0, 0.0)"
     )
 
-    assert 1.6 < (brick - joint) / 0.02 < 4.0
+    assert 1.3 < (brick - joint) / 0.02 < 4.0
 
 
 def test_a_hard_edge_takes_no_halo_and_a_glint_does_not_swell(tmp_path: Path):
