@@ -729,7 +729,7 @@ impl ProjectRepository {
             .collect::<Vec<_>>()
             .join("; ");
         self.history
-            .commit_tracked_files(
+            .commit_project_files(
                 &self.tracked_files(&self.assets_by_uuid)?,
                 &transaction.author,
                 &format!("edit {PROJECT_IMPORTS_DIRECTORY}/{folder}: {summary}"),
@@ -746,7 +746,7 @@ impl ProjectRepository {
             return Ok(head);
         }
         self.history
-            .commit_tracked_files(
+            .commit_project_files(
                 &self.tracked_files(&self.assets_by_uuid)?,
                 &ProjectTransactionAuthor::the_runtime(),
                 &format!("open_project {}", self.project_file.name),

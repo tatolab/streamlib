@@ -41,7 +41,7 @@ use crate::project_history_directory::{
 };
 use crate::project_history_repository::{
     PROJECT_TRANSACTION_COMMIT_TRAILER, ProjectHistoryCommit, ProjectHistoryCommitWritten,
-    ProjectHistoryRepository,
+    ProjectHistoryRepository, TrackedFile,
 };
 use crate::project_import_copy::{
     PROJECT_IMPORT_STAGING_DIRECTORY, copy_the_files_a_project_copy_carries,

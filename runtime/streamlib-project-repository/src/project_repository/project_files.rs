@@ -196,11 +196,11 @@ impl ProjectRepository {
         bytes_on_disk_now: Option<&[u8]>,
     ) -> Result<(), ProjectRepositoryRefusal> {
         let head = self.commit_the_files_when_history_holds_none()?;
-        let bytes_history_holds = self.history.files_at_commit(&head)?.remove(path.as_str());
+        let bytes_history_holds = self.history.file_at_commit(&head, path.as_str())?;
         if bytes_history_holds.as_deref() == bytes_on_disk_now {
             return Ok(());
         }
-        self.history.commit_tracked_files(
+        self.history.commit_project_files(
             &self.tracked_files(&self.assets_by_uuid)?,
             &ProjectTransactionAuthor::the_runtime(),
             &format!("record {path} as it was before write_project_file"),
@@ -374,12 +374,15 @@ impl ProjectRepository {
                     path,
                     content: ProjectFileContent::RecordedAtCommit { commit },
                     ..
-                } => self.history.files_at_commit(commit).and_then(|mut files| {
-                    let bytes = files.remove(path.as_str()).ok_or_else(|| {
-                        ProjectRepositoryRefusal::NoSuchProjectFile(path.to_string())
-                    })?;
-                    write_file_whole(&on_disk, &bytes)
-                }),
+                } => self
+                    .history
+                    .file_at_commit(commit, path.as_str())
+                    .and_then(|bytes| {
+                        let bytes = bytes.ok_or_else(|| {
+                            ProjectRepositoryRefusal::NoSuchProjectFile(path.to_string())
+                        })?;
+                        write_file_whole(&on_disk, &bytes)
+                    }),
                 ProjectFileOperation::RemoveProjectFile { .. } => {
                     remove_a_file_once_no_program_holds_it(&on_disk)
                         .map_err(ProjectRepositoryRefusal::from)

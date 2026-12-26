@@ -16,6 +16,8 @@ mod comp_graph_studio_contract;
 mod content_sha256;
 mod core_project_import;
 mod directory_link;
+#[cfg(feature = "history")]
+mod history_blobs_of_unchanged_files;
 mod manifest_fields;
 mod name_every_system_holds;
 mod node_ui_manifest;

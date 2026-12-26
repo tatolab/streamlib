@@ -60,7 +60,7 @@ impl ProjectRepository {
             asset_files_waiting_for_their_import: BTreeMap::new(),
             commit_of_each_idempotency_key: HashMap::new(),
         };
-        repository.history.commit_tracked_files(
+        repository.history.commit_project_files(
             &repository.tracked_files(&repository.assets_by_uuid)?,
             author,
             &format!("create_project {name}"),
@@ -110,7 +110,7 @@ impl ProjectRepository {
                 project_directory: project_directory.to_path_buf(),
             });
         }
-        repository.history.commit_tracked_files(
+        repository.history.commit_project_files(
             &repository.tracked_files(&repository.assets_by_uuid)?,
             author,
             &format!("{verb} {}", repository.project_file.name),
@@ -128,7 +128,7 @@ impl ProjectRepository {
         if give_each_own_view_naming_no_uuid_one(project_directory)
             && repository.history.head_commit()?.is_some()
         {
-            repository.history.commit_tracked_files(
+            repository.history.commit_project_files(
                 &repository.tracked_files(&repository.assets_by_uuid)?,
                 &ProjectTransactionAuthor::the_runtime(),
                 &format!("give_each_view_its_uuid {}", repository.project_file.name),
@@ -228,7 +228,7 @@ impl ProjectRepository {
             |_| true,
         )?;
         let duplicate = Self::open(into)?;
-        duplicate.history.commit_tracked_files(
+        duplicate.history.commit_project_files(
             &duplicate.tracked_files(&duplicate.assets_by_uuid)?,
             author,
             &format!(
