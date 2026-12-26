@@ -21,6 +21,10 @@ is the highlight of a shiny surface, which it sends the eye and not all around, 
 met by the scan would show as a bright square. The last takes the light to the picture's size, each pixel from the four
 around it that lie on its surface, so none crosses an edge. The color pass adds the result,
 scattered by each surface's color.
+
+A picture of more than `MOST_PIXELS_SCANNED` is first taken to half its size each way, as often as
+it takes, and the scan and averages read that: light from a room away is as smooth in a larger
+picture, and points read far apart across one cost the GPU several times what its pixels do.
 """
 
 from __future__ import annotations
@@ -37,6 +41,7 @@ from .scene_render_frame_passes import (
     HDR_BRIGHTEST,
     NEARNESS,
     NORMALS,
+    NORMALS_FORMAT,
     FramePass,
     ProgramTargets,
 )
@@ -53,6 +58,13 @@ BOUNCE_FORMAT = "rgba16_float"
 BOUNCE_GATHERED = "bounce gathered"
 BOUNCE_AVERAGED = "bounce averaged"
 BOUNCE = "bounce"
+
+#: The names it holds the smaller picture under that a large one's bounce is found in.
+SMALLER_NEARNESS = "bounce nearness"
+SMALLER_NORMALS = "bounce normals"
+SMALLER_LIGHT = "bounce light the frame before"
+#: The most pixels of a picture the scan reads as it is: 2560x1440's.
+MOST_PIXELS_SCANNED = 2560 * 1440
 
 #: The bindings the color pass reads the bounced light through, and the nearness of the surface
 #: each pixel's was found for.
@@ -89,30 +101,41 @@ JOINED_STEPS = 4
 #: float2 picture_size; float radius; float widest_reach;`, std140: where each pixel's ray starts
 #: and which way it runs, each affine in the pixel's place on the picture from -1 to 1, as the
 #: occlusion reads them, with the most light a point sends in the fourth number of `origin`, the near and far depths in the fourth numbers of `origin_x` and
-#: `origin_y` and whether the view is a perspective one in `direction`'s; the frame before's clip
+#: `origin_y`, whether the view is a perspective one in `direction`'s and how many pixels of the
+#: picture each way one of those the bounce is found in stands for in `direction_x`'s; the frame before's clip
 #: matrix, row by row, its light is read through; the picture's width and height; how far light is
-#: gathered from, in the scene's units; and the most pixels the scan reaches.
+#: gathered from, in the scene's units; and the most pixels the scan reaches, of those it is found in.
 BOUNCE_VIEW_FORMAT = "<44f"
+
+
+def halvings_to_scan(extent: "tuple[int, int]") -> int:
+    """How many times a picture `extent` pixels is halved each way for its bounce to be found in."""
+    halvings = 0
+    while (extent[0] >> halvings) * (extent[1] >> halvings) > MOST_PIXELS_SCANNED:
+        halvings += 1
+    return halvings
 
 
 def bounce_view(view: Any, before: Any, extent: "tuple[int, int]", exposure: float) -> bytes:
     """The block the bounce's passes read for a picture `extent` pixels drawn through `view` and
     shown by `exposure`, after one drawn through `before`."""
+    pixels_each_way = 1 << halvings_to_scan(extent)
     origins, directions = rays_of(view)
     _, _, _, near, far, orthographic = view
     brightest = min(BRIGHTEST_BOUNCED / max(exposure, 1e-6), HDR_BRIGHTEST)
-    fourths = ((brightest, near, far), (0.0 if orthographic else 1.0, 0.0, 0.0))
+    fourths = ((brightest, near, far), (0.0 if orthographic else 1.0, float(pixels_each_way), 0.0))
     numbers: "list[float]" = []
     for row, fourth in zip(origins, fourths[0]):
         numbers += [*row, fourth]
     for row, fourth in zip(directions, fourths[1]):
         numbers += [*row, fourth]
     numbers += [float(number) for number in numpy.array(before[0], numpy.float64).reshape(16)]
-    numbers += [float(extent[0]), float(extent[1]), BOUNCE_RADIUS, WIDEST_BOUNCE_SHARE * extent[1]]
+    numbers += [float(extent[0]), float(extent[1]), BOUNCE_RADIUS]
+    numbers += [WIDEST_BOUNCE_SHARE * extent[1] / pixels_each_way]
     return struct.pack(BOUNCE_VIEW_FORMAT, *numbers)
 
 
-_BOUNCE_SHARED_SLANG = f"""
+_BOUNCE_VIEW_SLANG = f"""
 [[vk::binding(0, 0)]] cbuffer {BOUNCE_VIEW_BINDING} {{
     float4 origin;
     float4 origin_x;
@@ -128,10 +151,34 @@ _BOUNCE_SHARED_SLANG = f"""
 [[vk::binding(1, 0)]] Sampler2D {BOUNCE_NEARNESS_BINDING};
 [[vk::binding(2, 0)]] Sampler2D {BOUNCE_NORMALS_BINDING};
 
-// The pixel of the picture whose surface a pixel of the half-size light stands for.
-int2 stands_for(int2 pixel) {{
-    return min(pixel * 2, int2(picture_size) - 1);
+// How many pixels of the picture each way one of those the bounce is found in stands for: the
+// first of them, whose surface it holds.
+int pixels_each_way() {{
+    return int(direction_x.w);
 }}
+
+// How many pixels the bounce is found in, each way.
+int2 found_in_size() {{
+    return max(int2(picture_size) / pixels_each_way(), 1);
+}}
+
+// The pixel, of those the bounce is found in, whose surface a pixel of the light at half their
+// size stands for.
+int2 stands_for(int2 pixel) {{
+    return min(pixel * 2, found_in_size() - 1);
+}}
+"""
+
+
+def _bounce_shared_slang(over_the_whole_picture: bool = False) -> str:
+    """What the passes reading the scene's surfaces share, each `pixel` one of those the bounce is
+    found in, or of the picture where a pass draws `over_the_whole_picture`."""
+    return _BOUNCE_VIEW_SLANG + _BOUNCE_SURFACES_SLANG.replace(
+        "THE_PIXELS_EACH_WAY", "1.0" if over_the_whole_picture else "direction_x.w"
+    )
+
+
+_BOUNCE_SURFACES_SLANG = f"""
 
 // The depth along the view a nearness stands for, as the depth and normals pass wrote it.
 float depth_of(float nearness) {{
@@ -139,7 +186,7 @@ float depth_of(float nearness) {{
 }}
 
 float2 place_of(float2 pixel) {{
-    return (pixel + 0.5) / picture_size * 2.0 - 1.0;
+    return (pixel * THE_PIXELS_EACH_WAY + 0.5) / picture_size * 2.0 - 1.0;
 }}
 
 float3 point_at(float2 pixel, float depth) {{
@@ -162,9 +209,44 @@ float on_the_same_surface(int2 there, float3 p, float depth, float3 n) {{
 }}
 """
 
+#: The picture the bounce is found in, for one too large to scan as it is: of each block of its
+#: pixels, the first one's surface, and the average of the light the frame before shows of them,
+#: none past `BRIGHTEST_BOUNCED`, so a highlight counts no more for being averaged first.
+BOUNCE_SMALLER_FRAGMENT_SLANG = (
+    _BOUNCE_VIEW_SLANG
+    + f"""
+[[vk::binding(3, 0)]] Sampler2D {BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING};
+
+struct Smaller {{
+    float4 nearness : SV_Target0;
+    float4 normal_and_roughness : SV_Target1;
+    float4 light : SV_Target2;
+}};
+
+Smaller main(float4 position : SV_Position) {{
+    int2 first = int2(position.xy) * pixels_each_way();
+    Smaller smaller;
+    smaller.nearness = {BOUNCE_NEARNESS_BINDING}.Load(int3(first, 0));
+    smaller.normal_and_roughness = {BOUNCE_NORMALS_BINDING}.Load(int3(first, 0));
+    float4 sum = float4(0.0, 0.0, 0.0, 0.0);
+    int2 last = int2(picture_size) - 1;
+    for (int y = 0; y < pixels_each_way(); y++) {{
+        for (int x = 0; x < pixels_each_way(); x++) {{
+            float4 shown = max({BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING}.Load(int3(min(first + int2(x, y), last), 0)), 0.0);
+            float brightest = max(shown.r, max(shown.g, shown.b));
+            shown.rgb *= min(1.0, origin.w * shown.a / max(brightest, 1e-6));
+            sum += shown;
+        }}
+    }}
+    smaller.light = sum / float(pixels_each_way() * pixels_each_way());
+    return smaller;
+}}
+"""
+)
+
 #: The scan, gathering the light bounced onto every other pixel from its slices of the hemisphere.
 BOUNCE_GATHER_FRAGMENT_SLANG = (
-    _BOUNCE_SHARED_SLANG
+    _bounce_shared_slang()
     + f"""
 [[vk::binding(3, 0)]] Sampler2D {BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING};
 
@@ -209,8 +291,8 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float3 n = normalize({BOUNCE_NORMALS_BINDING}.Load(int3(pixel, 0)).xyz);
     bool perspective = direction.w > 0.5;
     float3 v = perspective ? normalize(origin.xyz - p) : -normalize(direction.xyz);
-    float3 step_x = (origin_x.xyz + depth * direction_x.xyz) * (2.0 / picture_size.x);
-    float3 step_y = (origin_y.xyz + depth * direction_y.xyz) * (2.0 / picture_size.y);
+    float3 step_x = (origin_x.xyz + depth * direction_x.xyz) * (2.0 * direction_x.w / picture_size.x);
+    float3 step_y = (origin_y.xyz + depth * direction_y.xyz) * (2.0 * direction_x.w / picture_size.y);
     float reach = min(radius / max(length(step_x), 1e-8), widest_reach);
     if (reach < 2.0) return float4(0.0, 0.0, 0.0, 1.0);
     // How thick a surface the scan meets is taken to be, behind its face.
@@ -242,7 +324,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
                 float s = (float(index) + shift) / float(STEPS);
                 float out_to = max(s * s * reach, float(index) + 1.0);
                 float2 at = float2(pixel) + sign * round(across * out_to);
-                if (any(at < 0.0) || any(at >= picture_size)) break;
+                if (any(at < 0.0) || any(at >= float2(found_in_size()))) break;
                 float nearness_there = {BOUNCE_NEARNESS_BINDING}.Load(int3(int2(at), 0)).r;
                 if (nearness_there <= 0.0) continue;
                 // A glowing surface lights nothing and hides nothing.
@@ -313,7 +395,7 @@ def average_fragment_slang(first: int, step: int, taps: int) -> str:
     """The fragment averaging the half-size light over `taps` pixels each way, `step` apart from
     `first`, of the pixels on the surface of the one drawn."""
     return (
-        _BOUNCE_SHARED_SLANG
+        _bounce_shared_slang()
         + f"""
 [[vk::binding(3, 0)]] Sampler2D {BOUNCE_FOUND_BINDING};
 
@@ -351,7 +433,7 @@ BOUNCE_AVERAGE_FRAGMENTS_SLANG = (average_fragment_slang(-2, 1, 4), average_frag
 #: The averaged light over the whole picture: each pixel's between the four of the half-size light
 #: around it, by how near each lies and whether it lies on its surface.
 BOUNCE_SPREAD_FRAGMENT_SLANG = (
-    _BOUNCE_SHARED_SLANG
+    _bounce_shared_slang(over_the_whole_picture=True)
     + f"""
 [[vk::binding(3, 0)]] Sampler2D {BOUNCE_FOUND_BINDING};
 
@@ -365,8 +447,9 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     uint width, height;
     {BOUNCE_FOUND_BINDING}.GetDimensions(width, height);
     int2 last = int2(int(width), int(height)) - 1;
-    int2 first = min(pixel / 2, last);
-    float2 past = float2(pixel & 1) * 0.5;
+    int apart_each_way = 2 * pixels_each_way();
+    int2 first = min(pixel / apart_each_way, last);
+    float2 past = float2(pixel % apart_each_way) / float(apart_each_way);
     float4 sum = float4(0.0, 0.0, 0.0, 0.0);
     float weights = 0.0;
     float4 nearest = float4(0.0, 0.0, 0.0, 1.0);
@@ -375,18 +458,19 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
         for (int x = 0; x < 2; x++) {{
             int2 at = min(first + int2(x, y), last);
             float2 between = lerp(1.0 - past, past, float2(x, y));
+            int2 drawn_at = stands_for(at) * pixels_each_way();
             float4 found = {BOUNCE_FOUND_BINDING}.Load(int3(at, 0));
-            float weight = between.x * between.y * on_the_same_surface(stands_for(at), p, depth, n);
+            float weight = between.x * between.y * on_the_same_surface(drawn_at, p, depth, n);
             sum += found * weight;
             weights += weight;
-            float apart = abs({BOUNCE_NEARNESS_BINDING}.Load(int3(stands_for(at), 0)).r - nearness_here);
+            float apart = abs({BOUNCE_NEARNESS_BINDING}.Load(int3(drawn_at, 0)).r - nearness_here);
             if (apart < nearest_apart) {{
                 nearest_apart = apart;
                 nearest = found;
             }}
         }}
     }}
-    // A thing thinner than two pixels may have none of its own: it takes the one nearest in depth.
+    // A thing thinner than the light's pixels may have none of its own: it takes the one nearest in depth.
     return weights > 1e-3 ? sum / weights : nearest;
 }}
 """
@@ -417,6 +501,13 @@ float4 bounced_light_reaching(float4 position, float depth) {{
 """
 
 
+SMALLER_KINDS = {
+    SMALLER_NEARNESS: (DEPTH_TEXTURE_FORMAT, DRAWN_AND_READ_USAGE),
+    SMALLER_NORMALS: (NORMALS_FORMAT, DRAWN_AND_READ_USAGE),
+    SMALLER_LIGHT: (BOUNCE_FORMAT, DRAWN_AND_READ_USAGE),
+}
+
+
 class BouncedLight:
     """The bounce's kernels and the targets the frame program holds for them while the bounce is
     drawn, and the one-texel stand-ins a picture without it binds in their place."""
@@ -427,30 +518,36 @@ class BouncedLight:
     FLAG = "bounced light"
 
     def __init__(self, gpu: Any) -> None:
-        def kernel(label: str, fragment: str) -> Any:
+        def kernel(label: str, fragment: str, formats: "tuple[str, ...]" = (BOUNCE_FORMAT,)) -> Any:
             return gpu.create_graphics_kernel(
-                color_attachment_formats=[BOUNCE_FORMAT],
+                color_attachment_formats=list(formats),
                 vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
                 fragment_source=fragment,
                 label=label,
             )
 
+        self.smaller_kernel = kernel(
+            "scene-render-bounce-smaller",
+            BOUNCE_SMALLER_FRAGMENT_SLANG,
+            (DEPTH_TEXTURE_FORMAT, NORMALS_FORMAT, BOUNCE_FORMAT),
+        )
         self.gather_kernel = kernel("scene-render-bounce", BOUNCE_GATHER_FRAGMENT_SLANG)
         self.average_kernels = [
             kernel(f"scene-render-bounce-average-{step}", fragment)
             for step, fragment in enumerate(BOUNCE_AVERAGE_FRAGMENTS_SLANG)
         ]
         self.spread_kernel = kernel("scene-render-bounce-spread", BOUNCE_SPREAD_FRAGMENT_SLANG)
-        self.half_size = ProgramTargets(
-            {name: (BOUNCE_FORMAT, DRAWN_AND_READ_USAGE) for name in (BOUNCE_GATHERED, BOUNCE_AVERAGED)}, shift=1
-        )
+        # Each by how many times the picture is halved for it, kept, since the program knows its
+        # textures by which they are.
+        self._half_size: "dict[int, ProgramTargets]" = {}
+        self._smaller: "dict[int, ProgramTargets]" = {}
         self.targets = ProgramTargets({BOUNCE: (BOUNCE_FORMAT, DRAWN_AND_READ_USAGE)})
         self._nothing_bounced: "dict[str, Any] | None" = None
         self._refused_at: "tuple[int, int] | None" = None
 
     def names(self) -> "list[str]":
         """The name the program holds each of the bounce's textures under."""
-        return self.half_size.names() + self.targets.names()
+        return [BOUNCE_GATHERED, BOUNCE_AVERAGED, *SMALLER_KINDS, *self.targets.names()]
 
     def passes(
         self, drawn: ProgramTargets, extent: "tuple[int, int]", view: Any, before: "tuple[Any, Any]", exposure: float
@@ -463,30 +560,56 @@ class BouncedLight:
         light_before, viewed_before = before
         if light_before is None:
             return [], False
-        seen = {
-            BOUNCE_VIEW_BINDING: PerFrame(
-                bounce_view(view, viewed_before if viewed_before is not None else view, extent, exposure)
-            ),
+        halvings = halvings_to_scan(extent)
+        block = PerFrame(bounce_view(view, viewed_before if viewed_before is not None else view, extent, exposure))
+        whole = {
+            BOUNCE_VIEW_BINDING: block,
             BOUNCE_NEARNESS_BINDING: drawn[NEARNESS],
             BOUNCE_NORMALS_BINDING: drawn[NORMALS],
         }
 
         # Timed together, under one name: a node reports at most 24 named timings.
-        def bounce_pass(kernel: Any, reads: "dict[str, Any]", target: Any, shift: int) -> FramePass:
+        def bounce_pass(kernel: Any, bindings: "dict[str, Any]", targets: "list[Any]", shift: int) -> FramePass:
             return FramePass(
                 "bounced light",
                 kernel,
-                {"bindings": {**seen, **reads}, "color_targets": [target], "extent": ExtentOf(shift), "vertex_count": 3},
+                {"bindings": bindings, "color_targets": targets, "extent": ExtentOf(shift), "vertex_count": 3},
                 self.FLAG,
             )
 
-        gathered, averaged = self.half_size[BOUNCE_GATHERED], self.half_size[BOUNCE_AVERAGED]
+        passes: "list[FramePass]" = []
+        seen, light = whole, light_before
+        if halvings:
+            smaller = self._smaller.setdefault(halvings, ProgramTargets(SMALLER_KINDS, shift=halvings))
+            passes.append(
+                bounce_pass(
+                    self.smaller_kernel,
+                    {**whole, BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING: light_before},
+                    [smaller[name] for name in SMALLER_KINDS],
+                    halvings,
+                )
+            )
+            seen = {
+                BOUNCE_VIEW_BINDING: block,
+                BOUNCE_NEARNESS_BINDING: smaller[SMALLER_NEARNESS],
+                BOUNCE_NORMALS_BINDING: smaller[SMALLER_NORMALS],
+            }
+            light = smaller[SMALLER_LIGHT]
+        half = halvings + 1
+        half_size = self._half_size.setdefault(
+            half,
+            ProgramTargets(
+                {name: (BOUNCE_FORMAT, DRAWN_AND_READ_USAGE) for name in (BOUNCE_GATHERED, BOUNCE_AVERAGED)}, shift=half
+            ),
+        )
+        gathered, averaged = half_size[BOUNCE_GATHERED], half_size[BOUNCE_AVERAGED]
         return [
-            bounce_pass(self.gather_kernel, {BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING: light_before}, gathered, 1),
-            bounce_pass(self.average_kernels[0], {BOUNCE_FOUND_BINDING: gathered}, averaged, 1),
+            *passes,
+            bounce_pass(self.gather_kernel, {**seen, BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING: light}, [gathered], half),
+            bounce_pass(self.average_kernels[0], {**seen, BOUNCE_FOUND_BINDING: gathered}, [averaged], half),
             # Back into the gathered light's texture, which nothing reads after the first average.
-            bounce_pass(self.average_kernels[1], {BOUNCE_FOUND_BINDING: averaged}, gathered, 1),
-            bounce_pass(self.spread_kernel, {BOUNCE_FOUND_BINDING: gathered}, self.targets[BOUNCE], 0),
+            bounce_pass(self.average_kernels[1], {**seen, BOUNCE_FOUND_BINDING: averaged}, [gathered], half),
+            bounce_pass(self.spread_kernel, {**whole, BOUNCE_FOUND_BINDING: gathered}, [self.targets[BOUNCE]], 0),
         ], viewed_before is not None
 
     def refused(self, extent: "tuple[int, int]", reason: str) -> None:

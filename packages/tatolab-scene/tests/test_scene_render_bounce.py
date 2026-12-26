@@ -35,6 +35,7 @@ from tatolab.scene.scene_render_bounce import (
     BOUNCE_NEARNESS_BINDING,
     BOUNCE_NORMALS_BINDING,
     BOUNCE_RADIUS,
+    BOUNCE_SMALLER_FRAGMENT_SLANG,
     BOUNCE_SPREAD_FRAGMENT_SLANG,
     BOUNCE_VIEW_BINDING,
     BOUNCE_VIEW_FORMAT,
@@ -43,6 +44,7 @@ from tatolab.scene.scene_render_bounce import (
     BRIGHTEST_BOUNCED,
     WIDEST_BOUNCE_SHARE,
     bounce_view,
+    halvings_to_scan,
 )
 from tatolab.scene.scene_render_reflections import REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING
 
@@ -77,6 +79,51 @@ def test_the_passes_read_the_view_the_frame_befores_clip_matrix_and_the_reach_in
     assert block[4 + 3] == NEAR and block[8 + 3] == FAR and block[12 + 3] == 1.0
     assert block[24:40] == pytest.approx(tuple(before[0]))
     assert block[40:] == pytest.approx((1920.0, 1080.0, BOUNCE_RADIUS, WIDEST_BOUNCE_SHARE * 1080))
+
+
+@pytest.mark.parametrize(
+    ("extent", "halvings"), [((1920, 1080), 0), ((2560, 1440), 0), ((3840, 2160), 1), ((2160, 3840), 1), ((7680, 4320), 2)]
+)
+def test_a_picture_past_1440p_is_halved_until_it_is_no_larger_and_scanned_no_farther(
+    extent: "tuple[int, int]", halvings: int
+):
+    view = a_perspective_view(numpy.zeros(3))
+
+    block = struct.unpack(BOUNCE_VIEW_FORMAT, bounce_view(view, view, extent, 1.0))
+
+    assert halvings_to_scan(extent) == halvings
+    assert block[16 + 3] == 1 << halvings
+    assert block[40:42] == extent, "the whole picture's size, which the last pass draws at"
+    assert block[43] == WIDEST_BOUNCE_SHARE * extent[1] / (1 << halvings)
+
+
+def test_a_large_picture_is_scanned_and_averaged_in_a_smaller_one_and_spread_over_the_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(scene_render_bounce, "MOST_PIXELS_SCANNED", 32 * 16)
+    each_frame, ctx, states, _, _ = a_scene_render(bounced_light=ValueInput(True))
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    for _ in range(3):
+        each_frame(ctx)
+
+    whole_nearness, whole_normals, _ = ctx.gpu_full_access.kernels[1].draws[-1]["color_targets"]
+    smaller = kernel_labeled(ctx, "scene-render-bounce-smaller").draws[-1]
+    assert smaller["extent"] == (32, 16)
+    assert smaller["bindings"][BOUNCE_NEARNESS_BINDING] is whole_nearness
+    nearness, normals, light = smaller["color_targets"]
+    assert (nearness.width, nearness.height) == (32, 16)
+    gather = kernel_labeled(ctx, GATHER).draws[-1]
+    assert gather["extent"] == (16, 8)
+    assert gather["bindings"][BOUNCE_NEARNESS_BINDING] is nearness
+    assert gather["bindings"][BOUNCE_NORMALS_BINDING] is normals
+    assert gather["bindings"][BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING] is light
+    for label in AVERAGES:
+        average = kernel_labeled(ctx, label).draws[-1]
+        assert average["extent"] == (16, 8) and average["bindings"][BOUNCE_NEARNESS_BINDING] is nearness
+    spread = kernel_labeled(ctx, SPREAD).draws[-1]
+    assert spread["extent"] == (64, 32)
+    assert spread["bindings"][BOUNCE_NEARNESS_BINDING] is whole_nearness
+    assert spread["bindings"][BOUNCE_NORMALS_BINDING] is whole_normals
 
 
 def test_a_first_frame_has_no_frame_before_and_bounces_nothing(tmp_path: Path):
@@ -220,8 +267,8 @@ def test_the_editor_view_bounces_nothing(tmp_path: Path):
 
 @pytest.mark.parametrize(
     "fragment",
-    [BOUNCE_GATHER_FRAGMENT_SLANG, *BOUNCE_AVERAGE_FRAGMENTS_SLANG, BOUNCE_SPREAD_FRAGMENT_SLANG],
-    ids=["gather", "average", "average over the block", "spread"],
+    [BOUNCE_SMALLER_FRAGMENT_SLANG, BOUNCE_GATHER_FRAGMENT_SLANG, *BOUNCE_AVERAGE_FRAGMENTS_SLANG, BOUNCE_SPREAD_FRAGMENT_SLANG],
+    ids=["smaller", "gather", "average", "average over the block", "spread"],
 )
 def test_the_bounce_fragments_compile(tmp_path: Path, fragment: str):
     slangc = shutil.which("slangc")
