@@ -7,6 +7,9 @@ where its shader cannot be generated or built, which is named once in the log, i
 
 from __future__ import annotations
 
+import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -146,3 +149,59 @@ def test_an_object_s_copies_are_drawn_as_many_times_as_there_are_of_them_without
     assert of_the_copies.kernel is of_the_scene.kernel and len(gpu.requests) == 1
     _, more = drawn_by(materials, gpu, textures, copies={0: CopiesOfAnObject(9, 2)})
     assert more.arguments["draw_counts"].counts == {"instance_count": 9, "first_instance": 2}
+
+
+def a_document_of(tmp_path: Path, nodes: str) -> Path:
+    document = tmp_path / "parquet.mtlx"
+    document.write_text(
+        f"""<?xml version="1.0"?>
+<materialx version="1.39">
+  {nodes}
+  <surfacematerial name="parquet" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="surface" />
+  </surfacematerial>
+</materialx>
+"""
+    )
+    return document
+
+
+def a_surface_of(kind: str, name: str) -> str:
+    return (
+        f'<{name} name="of" type="{kind.upper()}" />'
+        f'<surface name="surface" type="surfaceshader"><input name="{kind}" type="{kind.upper()}" nodename="of" /></surface>'
+    )
+
+
+@pytest.mark.parametrize(
+    "nodes, read",
+    [
+        (a_surface_of("bsdf", "oren_nayar_diffuse_bsdf"), {"shadow_atlas"}),
+        (a_surface_of("bsdf", "conductor_bsdf"), {"environment_specular", "dome_suns_specular", "shadow_atlas"}),
+        (a_surface_of("edf", "uniform_edf"), set()),
+        ('<surface_unlit name="surface" type="surfaceshader" />', set()),
+    ],
+    ids=["diffuse", "metal", "glowing", "unlit"],
+)
+def test_a_kernel_chooses_samplers_only_for_what_its_own_shader_reads(
+    tmp_path: Path, warnings: "list[str]", nodes: str, read: "set[str]"
+):
+    """The engine refuses one for a binding the compiled shader does not declare."""
+    gpu, textures = StandInGpu(), StandInTextures(a_document_of(tmp_path, nodes))
+
+    passes_until(a_scene_render_s_materials(gpu), gpu, textures, lambda drawn: bool(gpu.requests or warnings))
+
+    assert warnings == []
+    (request,) = gpu.requests
+    assert set(request.arguments["samplers"]) == read | {"images", "clamped_images"}
+    slangc = shutil.which("slangc")
+    if slangc is None:
+        return
+    (tmp_path / "fragment.slang").write_text(request.arguments["fragment_source"])
+    compiled = subprocess.run(
+        [slangc, "fragment.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv-asm"],
+        cwd=tmp_path, capture_output=True, text=True,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    declared = set(re.findall(r"OpDecorate %(\w+) Binding", compiled.stdout))
+    assert declared & {"environment_specular", "dome_suns_specular", "shadow_atlas"} == read
