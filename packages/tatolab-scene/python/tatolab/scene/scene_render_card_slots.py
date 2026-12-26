@@ -82,6 +82,12 @@ static const float CARD_EDGE_TO = {CARD_EDGE_TO!r};
 // How far in, in video texels, the outermost edge of a card's mask reads its video from.
 static const float CARD_FRINGE_TEXELS = {CARD_FRINGE_TEXELS!r};
 
+// How much of a camera card shows where its mask is `mask`: faded in over the mask's edge rather
+// than cut along it, so the edge has no steps, and 1 within it.
+float card_coverage(float mask) {{
+    return smoothstep(CARD_EDGE_FROM, CARD_EDGE_TO, mask);
+}}
+
 // Camera card `slot`'s video at `st`, where its mask is `mask`. In the mask's edge, where the
 // video still holds some of the background the person stood against, it is read further in
 // along the mask's slope, from the person, so the old background leaves no fringe.
