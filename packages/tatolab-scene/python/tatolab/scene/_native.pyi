@@ -390,6 +390,7 @@ class DrawingTextures:
         height: int,
         framed: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None,
         camera_world: Sequence[float] | None = None,
+        camera: str | None = None,
     ) -> tuple[
         list[float], tuple[float, float, float], tuple[float, float, float], float, float, bool
     ]:
@@ -399,13 +400,14 @@ class DrawingTextures:
         draws between and whether it is orthographic. A stage without a camera is framed around
         `framed`, a `bounds` of an earlier drawing, or around its own bounds without one.
 
-        `camera_world`, a Transform's sixteen numbers row by row, places the stage's camera
-        there with the same lens, as it stands at another time code; a stage without a camera
-        ignores it."""
-    @property
-    def camera_path(self) -> str | None:
-        """The path of the camera the drawing looks through, or `None` for a stage without
-        one."""
+        `camera` is the path of the camera to look through, the stage's first for `None` and for
+        one the stage does not have. `camera_world`, a Transform's sixteen numbers row by row,
+        places it there with the same lens, as it stands at another time code; a stage without a
+        camera ignores it."""
+    def cameras(self, width: int, height: int) -> list[tuple[str, float, float, bool]]:
+        """Every camera of the stage, in prim order, as `(path, half_width, half_height,
+        orthographic)`: half of what a picture `width` by `height` pixels shows through it, at a
+        distance of one from a perspective camera and at any from an orthographic one."""
     def editor_view(
         self, width: int, height: int, camera: Sequence[float], field_of_view: float
     ) -> tuple[

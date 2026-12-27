@@ -315,7 +315,7 @@ fn device_coordinates(view: &DrawingView, point: [f32; 3]) -> [f32; 3] {
 #[test]
 fn a_scene_without_a_camera_is_framed_whole_from_its_front() {
     let textures = DrawingTextures::of(&a_drawing(), EarlierLayout::default());
-    let view = drawing_view(&textures, 1280, 720, None, None);
+    let view = drawing_view(&textures, 1280, 720, None, None, None);
     let center = device_coordinates(&view, [2.5, 0.5, 0.0]);
     assert!(
         center[0].abs() < 1e-4 && center[1].abs() < 1e-4,
@@ -338,9 +338,9 @@ fn a_framing_kept_from_an_earlier_drawing_shows_a_moved_scene_moved() {
     let first = textures.bounds.unwrap();
     let one = Vec3d::from([1.0; 3]);
     let moved = Range3d::new(first.min() + one, first.max() + one);
-    let kept = drawing_view(&textures, 1280, 720, Some(first), None);
-    let reframed = drawing_view(&textures, 1280, 720, Some(moved), None);
-    assert_eq!(kept, drawing_view(&textures, 1280, 720, None, None));
+    let kept = drawing_view(&textures, 1280, 720, Some(first), None, None);
+    let reframed = drawing_view(&textures, 1280, 720, Some(moved), None, None);
+    assert_eq!(kept, drawing_view(&textures, 1280, 720, None, None, None));
     for axis in 0..3 {
         assert!(
             (reframed.eye[axis] - kept.eye[axis] - 1.0).abs() < 1e-4,
@@ -356,7 +356,7 @@ fn a_framing_kept_from_an_earlier_drawing_shows_a_moved_scene_moved() {
 #[test]
 fn a_stage_camera_is_looked_through_with_up_on_top() {
     let mut drawing = a_drawing();
-    drawing.camera = Some(DrawnCamera {
+    drawing.cameras = vec![DrawnCamera {
         path: "/World/Camera".to_owned(),
         world: Mat4d::translation([2.5, 0.5, 10.0]),
         orthographic: false,
@@ -364,9 +364,9 @@ fn a_stage_camera_is_looked_through_with_up_on_top() {
         horizontal_aperture: 36.0,
         vertical_aperture: 24.0,
         clipping_range: [0.1, 1000.0],
-    });
+    }];
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
-    let view = drawing_view(&textures, 600, 400, None, None);
+    let view = drawing_view(&textures, 600, 400, None, None, None);
     assert_eq!(view.forward, [0.0, 0.0, -1.0]);
     let ahead = device_coordinates(&view, [2.5, 0.5, 0.0]);
     assert!(ahead[0].abs() < 1e-5 && ahead[1].abs() < 1e-5, "{ahead:?}");
@@ -425,7 +425,7 @@ fn a_triangles_front_under_a_mirroring_transform_stays_on_the_side_its_corners_w
 /// `width` by `height` scene units, clipping between `clipping`.
 fn through_an_orthographic_camera(width: f32, height: f32, clipping: [f32; 2]) -> DrawingTextures {
     let mut drawing = a_drawing();
-    drawing.camera = Some(DrawnCamera {
+    drawing.cameras = vec![DrawnCamera {
         path: "/World/Camera".to_owned(),
         world: Mat4d::translation([2.5, 0.5, 10.0]),
         orthographic: true,
@@ -433,7 +433,7 @@ fn through_an_orthographic_camera(width: f32, height: f32, clipping: [f32; 2]) -
         horizontal_aperture: width * 10.0,
         vertical_aperture: height * 10.0,
         clipping_range: clipping,
-    });
+    }];
     DrawingTextures::of(&drawing, EarlierLayout::default())
 }
 
@@ -441,7 +441,7 @@ fn through_an_orthographic_camera(width: f32, height: f32, clipping: [f32; 2]) -
 fn a_camera_frame_wider_than_the_picture_is_fitted_across_it() {
     // Four units across and two down, in a square picture: the width fits, as a viewer fits it.
     let textures = through_an_orthographic_camera(4.0, 2.0, [0.1, 100.0]);
-    let view = drawing_view(&textures, 400, 400, None, None);
+    let view = drawing_view(&textures, 400, 400, None, None, None);
     let edge = device_coordinates(&view, [2.5 + 2.0, 0.5, 0.0]);
     assert!((edge[0] - 1.0).abs() < 1e-5, "{edge:?}");
     let top = device_coordinates(&view, [2.5, 0.5 + 2.0, 0.0]);
@@ -452,7 +452,7 @@ fn a_camera_frame_wider_than_the_picture_is_fitted_across_it() {
 fn a_scene_outside_the_camera_clip_range_stays_clipped() {
     // The scene sits ten units ahead; the camera draws from one to five.
     let textures = through_an_orthographic_camera(4.0, 4.0, [1.0, 5.0]);
-    let view = drawing_view(&textures, 400, 400, None, None);
+    let view = drawing_view(&textures, 400, 400, None, None, None);
     assert_eq!((view.near, view.far), (1.0, 5.0));
     assert!(
         device_coordinates(&view, [2.5, 0.5, 0.0])[2] > 1.0,
@@ -463,7 +463,7 @@ fn a_scene_outside_the_camera_clip_range_stays_clipped() {
 #[test]
 fn geometry_behind_the_camera_leaves_its_own_near_plane() {
     let mut drawing = a_drawing();
-    drawing.camera = Some(DrawnCamera {
+    drawing.cameras = vec![DrawnCamera {
         path: "/World/Camera".to_owned(),
         world: Mat4d::translation([2.5, 0.5, 0.5]),
         orthographic: false,
@@ -471,7 +471,7 @@ fn geometry_behind_the_camera_leaves_its_own_near_plane() {
         horizontal_aperture: 36.0,
         vertical_aperture: 24.0,
         clipping_range: [0.1, 1000.0],
-    });
+    }];
     let mut far_behind = drawing.meshes[0].clone();
     far_behind.world = Mat4d::translation([0.0, 0.0, 50_000.0]);
     drawing.meshes.push(far_behind);
@@ -479,6 +479,7 @@ fn geometry_behind_the_camera_leaves_its_own_near_plane() {
         &DrawingTextures::of(&drawing, EarlierLayout::default()),
         600,
         400,
+        None,
         None,
         None,
     );
@@ -506,11 +507,11 @@ fn the_depth_the_shader_reads_is_the_distance_ahead_of_either_camera() {
     // Both cameras sit at z 10 looking down -Z, so a point at z 7 is three units ahead.
     let orthographic = through_an_orthographic_camera(4.0, 4.0, [1.0, 20.0]);
     let mut perspective = orthographic.clone();
-    if let Some(camera) = perspective.camera.as_mut() {
+    if let Some(camera) = perspective.cameras.first_mut() {
         camera.orthographic = false;
     }
     for textures in [orthographic, perspective] {
-        let view = drawing_view(&textures, 400, 400, None, None);
+        let view = drawing_view(&textures, 400, 400, None, None, None);
         let ahead = camera_depth_the_shader_reads(&view, [2.5, 0.5, 7.0]);
         assert!((ahead - 3.0).abs() < 1e-4, "{ahead} for {view:?}");
     }
@@ -527,7 +528,7 @@ fn a_view_camera_at(eye: [f64; 3], target: [f64; 3]) -> ViewCamera {
 #[test]
 fn an_editor_view_looks_through_its_view_camera_and_leaves_the_stage_camera_as_it_was() {
     let mut drawing = a_drawing();
-    drawing.camera = Some(DrawnCamera {
+    drawing.cameras = vec![DrawnCamera {
         path: "/World/Camera".to_owned(),
         world: Mat4d::translation([2.5, 0.5, 10.0]),
         orthographic: false,
@@ -535,9 +536,9 @@ fn an_editor_view_looks_through_its_view_camera_and_leaves_the_stage_camera_as_i
         horizontal_aperture: 36.0,
         vertical_aperture: 24.0,
         clipping_range: [0.1, 1000.0],
-    });
+    }];
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
-    let stage_view = drawing_view(&textures, 600, 400, None, None);
+    let stage_view = drawing_view(&textures, 600, 400, None, None, None);
     let camera = a_view_camera_at([8.0, 0.5, 0.0], [2.5, 0.5, 0.0]);
     let editor_view = editor_drawing_view(&textures, 600, 400, &camera);
 
@@ -552,7 +553,10 @@ fn an_editor_view_looks_through_its_view_camera_and_leaves_the_stage_camera_as_i
     let rise = 5.5 * 20f64.to_radians().tan();
     let top = device_coordinates(&editor_view, [2.5, 0.5 + rise as f32, 0.0]);
     assert!((top[1] + 1.0).abs() < 1e-4, "{top:?}");
-    assert_eq!(drawing_view(&textures, 600, 400, None, None), stage_view);
+    assert_eq!(
+        drawing_view(&textures, 600, 400, None, None, None),
+        stage_view
+    );
     assert_eq!(stage_view.forward, [0.0, 0.0, -1.0]);
 }
 
@@ -963,20 +967,20 @@ fn the_stage_camera_placed_elsewhere_looks_from_there_through_its_own_lens() {
     };
     let placed = Mat4d::translation([1.0, 2.0, 30.0]);
     let mut drawing = a_drawing();
-    drawing.camera = Some(camera_at(Mat4d::translation([2.5, 0.5, 0.5])));
+    drawing.cameras = vec![camera_at(Mat4d::translation([2.5, 0.5, 0.5]))];
     let found_elsewhere = DrawingTextures::of(&drawing, EarlierLayout::default());
-    drawing.camera = Some(camera_at(placed));
+    drawing.cameras = vec![camera_at(placed)];
     let found_there = DrawingTextures::of(&drawing, EarlierLayout::default());
     assert_eq!(
-        drawing_view(&found_elsewhere, 600, 400, None, Some(placed)),
-        drawing_view(&found_there, 600, 400, None, None)
+        drawing_view(&found_elsewhere, 600, 400, None, Some(placed), None),
+        drawing_view(&found_there, 600, 400, None, None, None)
     );
 
     let mut no_camera = a_drawing();
-    no_camera.camera = None;
+    no_camera.cameras.clear();
     let framed = DrawingTextures::of(&no_camera, EarlierLayout::default());
     assert_eq!(
-        drawing_view(&framed, 600, 400, None, Some(placed)),
-        drawing_view(&framed, 600, 400, None, None)
+        drawing_view(&framed, 600, 400, None, Some(placed), None),
+        drawing_view(&framed, 600, 400, None, None, None)
     );
 }

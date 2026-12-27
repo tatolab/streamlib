@@ -8,6 +8,7 @@
 use openusd::gf::{Mat4d, Range3d, Vec3d};
 
 use super::DrawingTextures;
+use crate::scene_drawing::DrawnCamera;
 use crate::scene_drawing::UpAxis;
 
 /// The vertical field of view of the camera that frames a scene without one, in degrees.
@@ -103,12 +104,14 @@ pub fn drawing_view(
     height: u32,
     framed: Option<Range3d>,
     camera_world: Option<Mat4d>,
+    through: Option<&str>,
 ) -> DrawingView {
     looked_through(
         textures,
         width,
         height,
         LookingThrough::Stage {
+            camera: textures.camera_looked_through(through),
             framed,
             camera_world,
         },
@@ -128,9 +131,10 @@ pub fn editor_drawing_view(
 
 /// Which camera a view looks through.
 enum LookingThrough<'a> {
-    /// The stage's camera, at `camera_world` where that is set, or the one framing `framed`
+    /// `camera` of the stage, at `camera_world` where that is set, or the one framing `framed`
     /// where the stage has none.
     Stage {
+        camera: Option<&'a DrawnCamera>,
         framed: Option<Range3d>,
         camera_world: Option<Mat4d>,
     },
@@ -141,6 +145,53 @@ enum LookingThrough<'a> {
 /// The tangent of half a field of view of `degrees`.
 fn tan_half_angle(degrees: f64) -> f64 {
     (degrees / 2.0).to_radians().tan()
+}
+
+/// Half the frame of the stage's `camera` across and up: at a distance of one for a perspective
+/// lens, at any for an orthographic one.
+fn half_the_frame_of(camera: &DrawnCamera) -> [f64; 2] {
+    if camera.orthographic {
+        [camera.horizontal_aperture, camera.vertical_aperture]
+            .map(|aperture| f64::from(aperture) / APERTURE_UNITS_PER_SCENE_UNIT / 2.0)
+    } else {
+        camera.tan_half_angles()
+    }
+}
+
+/// Half of what a picture `aspect` times as wide as it is high shows of a camera whose frame
+/// reaches `half_width` and `half_height`: matched on the side whose proportion is tighter, so
+/// the frame lies whole inside the picture and one of another shape is never stretched.
+fn half_seen_in_a_picture([half_width, half_height]: [f64; 2], aspect: f64) -> [f64; 2] {
+    let half_height = half_height.max(f64::EPSILON);
+    let half_width = half_width.max(f64::EPSILON);
+    if aspect >= half_width / half_height {
+        [half_height * aspect, half_height]
+    } else {
+        [half_width, half_width / aspect]
+    }
+}
+
+impl DrawingTextures {
+    /// The camera a view of the stage looks through: the one at `through`, or the stage's first
+    /// for `None` and for a path no visible camera has. `None` for a stage without one.
+    pub fn camera_looked_through(&self, through: Option<&str>) -> Option<&DrawnCamera> {
+        through
+            .and_then(|path| self.cameras.iter().find(|camera| camera.path == path))
+            .or_else(|| self.cameras.first())
+    }
+
+    /// Each camera with half of what a picture `width` by `height` pixels shows through it,
+    /// across and up, as `half_the_frame_of` measures it.
+    pub fn cameras_seen_through(&self, width: u32, height: u32) -> Vec<(&DrawnCamera, [f64; 2])> {
+        let aspect = f64::from(width.max(1)) / f64::from(height.max(1));
+        self.cameras
+            .iter()
+            .map(|camera| {
+                let half_seen = half_seen_in_a_picture(half_the_frame_of(camera), aspect);
+                (camera, half_seen)
+            })
+            .collect()
+    }
 }
 
 fn looked_through(
@@ -157,9 +208,8 @@ fn looked_through(
     // The camera's world transform, the tangents of half its horizontal and vertical fields of
     // view (or half its width and height, for an orthographic one) and the depths it may draw
     // between.
-    let (world, half_width, half_height, orthographic, clipping) = match (looking, &textures.camera)
-    {
-        (LookingThrough::Editor(camera), _) => {
+    let (world, half_width, half_height, orthographic, clipping) = match looking {
+        LookingThrough::Editor(camera) => {
             let tan_half_angle = tan_half_angle(camera.vertical_field_of_view_degrees);
             (
                 camera.world,
@@ -169,14 +219,13 @@ fn looked_through(
                 (0.0, f64::INFINITY),
             )
         }
-        (LookingThrough::Stage { camera_world, .. }, Some(camera)) => {
+        LookingThrough::Stage {
+            camera: Some(camera),
+            camera_world,
+            ..
+        } => {
             let orthographic = camera.orthographic;
-            let [half_width, half_height] = if orthographic {
-                [camera.horizontal_aperture, camera.vertical_aperture]
-                    .map(|aperture| f64::from(aperture) / APERTURE_UNITS_PER_SCENE_UNIT / 2.0)
-            } else {
-                camera.tan_half_angles()
-            };
+            let [half_width, half_height] = half_the_frame_of(camera);
             let [near, far] = camera.clipping_range.map(f64::from);
             (
                 camera_world.unwrap_or(camera.world),
@@ -186,7 +235,11 @@ fn looked_through(
                 (near, far),
             )
         }
-        (LookingThrough::Stage { framed, .. }, None) => {
+        LookingThrough::Stage {
+            camera: None,
+            framed,
+            ..
+        } => {
             let framed = framed.unwrap_or(bounds);
             let framed_radius = radius_of(&framed);
             let (direction, up) = match textures.up_axis {
@@ -243,15 +296,8 @@ fn looked_through(
         }
     }
 
-    // Fit the camera's frame inside the picture: matched on the side whose proportion is
-    // tighter, so an aperture of another shape than the picture is never stretched.
-    let half_height = half_height.max(f64::EPSILON);
-    let half_width = half_width.max(f64::EPSILON);
-    let (scale_x, scale_y) = if aspect >= half_width / half_height {
-        (1.0 / (half_height * aspect), 1.0 / half_height)
-    } else {
-        (1.0 / half_width, aspect / half_width)
-    };
+    let [scale_x, scale_y] =
+        half_seen_in_a_picture([half_width, half_height], aspect).map(|half| 1.0 / half);
     // Row-vector projections into Vulkan's clip space: y points down and depth runs 0 at near
     // to 1 at far, the camera looking down its -Z.
     let projection = if orthographic {

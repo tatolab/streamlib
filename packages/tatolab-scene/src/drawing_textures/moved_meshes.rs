@@ -87,15 +87,24 @@ impl DrawingTextures {
             })
     }
 
-    /// This drawing with each mesh `worlds` names, by its prim path, at its world transform
+    /// This drawing with each mesh and camera `worlds` names, by its prim path, at its world transform
     /// there: its records' transforms, the bounds and the see-through middles as a drawing of
     /// the stage lays them out. `None` where a record of one of those meshes does not move
-    /// with its prim alone.
-    pub fn with_meshes_moved(&self, worlds: &HashMap<String, Mat4d>) -> Option<Self> {
+    /// with its prim alone, or what a face anchor holds moves with a camera.
+    pub fn with_prims_moved(&self, worlds: &HashMap<String, Mat4d>) -> Option<Self> {
         if self.mesh_paths.len() != self.placed_records.len() {
             return None;
         }
         let mut moved = self.clone();
+        for (index, camera) in moved.cameras.iter_mut().enumerate() {
+            if let Some(world) = worlds.get(&camera.path) {
+                // What a face anchor holds stands where the first camera sees the face.
+                if index == 0 && self.holds_a_face_anchor {
+                    return None;
+                }
+                camera.world = *world;
+            }
+        }
         let mut bounds = Range3d::EMPTY;
         let (records, _) = moved.records.texels.as_chunks_mut::<4>();
         for (record, (path, placed)) in self

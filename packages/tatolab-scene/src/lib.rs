@@ -435,10 +435,10 @@ impl PySceneStage {
         if earlier.stage_number != self.number {
             return Ok(None);
         }
-        let Some(worlds) = self.stage.worlds_of_the_moved_meshes(&driven)? else {
+        let Some(worlds) = self.stage.worlds_of_the_moved_prims(&driven)? else {
             return Ok(None);
         };
-        let Some(textures) = earlier.textures.with_meshes_moved(&worlds) else {
+        let Some(textures) = earlier.textures.with_prims_moved(&worlds) else {
             return Ok(None);
         };
         self.last_layout.replace(textures.earlier_layout());
@@ -842,16 +842,18 @@ impl PyDrawingTextures {
     /// draws between and whether it is orthographic. A stage without a camera is framed around
     /// `framed`, a `bounds` of an earlier drawing, or around its own bounds without one.
     ///
-    /// `camera_world`, a Transform's sixteen numbers row by row, places the stage's camera
-    /// there in place of where the drawing found it, with the same lens: the stage's camera at
-    /// another time code. A stage without a camera ignores it.
-    #[pyo3(signature = (width, height, framed=None, camera_world=None))]
+    /// `camera` is the path of the camera to look through, the stage's first for `None` and for
+    /// one the stage does not have. `camera_world`, a Transform's sixteen numbers row by row,
+    /// places it there in place of where the drawing found it, with the same lens: the camera
+    /// at another time code. A stage without a camera ignores it.
+    #[pyo3(signature = (width, height, framed=None, camera_world=None, camera=None))]
     fn view(
         &self,
         width: u32,
         height: u32,
         framed: Option<PyBounds>,
         camera_world: Option<[f64; 16]>,
+        camera: Option<&str>,
     ) -> PyDrawingView {
         let framed = framed.map(|(lowest, highest)| {
             gf::Range3d::new(
@@ -867,16 +869,19 @@ impl PyDrawingTextures {
             height,
             framed,
             camera_world,
+            camera,
         ))
     }
 
-    /// The path of the camera the drawing looks through, or `None` for a stage without one.
-    #[getter]
-    fn camera_path(&self) -> Option<String> {
+    /// Every camera of the stage, in prim order, as `(path, half_width, half_height,
+    /// orthographic)`: half of what a picture `width` by `height` pixels shows through it, at a
+    /// distance of one from a perspective camera and at any from an orthographic one.
+    fn cameras(&self, width: u32, height: u32) -> Vec<(String, f64, f64, bool)> {
         self.textures
-            .camera
-            .as_ref()
-            .map(|camera| camera.path.clone())
+            .cameras_seen_through(width, height)
+            .into_iter()
+            .map(|(camera, [across, up])| (camera.path.clone(), across, up, camera.orthographic))
+            .collect()
     }
 
     /// What an editor view `width` by `height` pixels looks through: the view camera whose world

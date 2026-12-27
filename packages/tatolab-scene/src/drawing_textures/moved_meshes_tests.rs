@@ -48,7 +48,7 @@ fn moved_meshes_are_placed_as_a_layout_of_them_where_they_stand_now() {
     ]);
 
     let moved = first
-        .with_meshes_moved(&worlds)
+        .with_prims_moved(&worlds)
         .expect("neither is instanced");
 
     assert_eq!(
@@ -83,7 +83,7 @@ fn a_moved_preview_surface_mesh_drawn_see_through_stands_where_a_layout_puts_it(
     )]);
 
     let moved = first
-        .with_meshes_moved(&worlds)
+        .with_prims_moved(&worlds)
         .expect("the pane moves with its prim");
 
     assert_eq!(
@@ -105,7 +105,7 @@ fn an_instanced_objects_mesh_is_placed_only_by_a_layout() {
         Mat4d::translation([1.0, 0.0, 0.0]),
     )]);
 
-    assert_eq!(first.with_meshes_moved(&worlds), None);
+    assert_eq!(first.with_prims_moved(&worlds), None);
 }
 
 /// Mental-revert: without the skin's refusal, a skinned mesh would take its prim's world
@@ -131,5 +131,48 @@ fn a_skinned_mesh_is_placed_only_by_a_layout() {
         Mat4d::translation([1.0, 0.0, 0.0]),
     )]);
 
-    assert_eq!(first.with_meshes_moved(&worlds), None);
+    assert_eq!(first.with_prims_moved(&worlds), None);
+}
+
+/// Mental-revert: without the camera's move here, dragging a camera lays the whole drawing out
+/// again for each step of the drag.
+#[test]
+fn a_moved_camera_is_placed_unless_a_face_anchor_stands_where_the_first_sees_the_face() {
+    let with_two_cameras = |second: Mat4d, holds_a_face_anchor: bool| SceneDrawing {
+        cameras: [("/World/A", Mat4d::IDENTITY), ("/World/B", second)]
+            .map(|(path, world)| DrawnCamera {
+                path: path.to_owned(),
+                world,
+                orthographic: false,
+                focal_length: 50.0,
+                horizontal_aperture: 36.0,
+                vertical_aperture: 24.0,
+                clipping_range: [0.1, 1000.0],
+            })
+            .to_vec(),
+        holds_a_face_anchor,
+        ..a_floor_a_pane_and_a_dot(&HashMap::new())
+    };
+    let first = |holds_a_face_anchor| {
+        DrawingTextures::of(
+            &with_two_cameras(Mat4d::IDENTITY, holds_a_face_anchor),
+            EarlierLayout::default(),
+        )
+    };
+    let place = Mat4d::translation([3.0, 0.0, 4.0]);
+    let moving = |path: &str| HashMap::from([(path.to_owned(), place)]);
+
+    let plain = first(false);
+    let moved = plain.with_prims_moved(&moving("/World/B"));
+    assert_eq!(
+        moved,
+        Some(DrawingTextures::of(
+            &with_two_cameras(place, false),
+            plain.earlier_layout()
+        ))
+    );
+    assert!(plain.with_prims_moved(&moving("/World/A")).is_some());
+    let with_a_face = first(true);
+    assert!(with_a_face.with_prims_moved(&moving("/World/B")).is_some());
+    assert_eq!(with_a_face.with_prims_moved(&moving("/World/A")), None);
 }

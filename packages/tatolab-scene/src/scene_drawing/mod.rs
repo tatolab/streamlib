@@ -148,8 +148,11 @@ pub struct SceneDrawing {
     pub occluders: Vec<DrawnMesh>,
     /// The live face each head occluder under a face anchor also hides what is behind with.
     pub faces: Vec<DrawnFace>,
-    /// The first camera of the stage, in prim order, if it has one.
-    pub camera: Option<DrawnCamera>,
+    /// Every visible camera of the stage, in prim order; the face points are seen through the
+    /// first.
+    pub cameras: Vec<DrawnCamera>,
+    /// Whether the stage holds a face anchor, which the first camera places.
+    pub holds_a_face_anchor: bool,
     /// Which axis of the stage points up.
     pub up_axis: UpAxis,
     /// A number no other stage's geometry has, the same for each drawing of a stage while its
@@ -661,7 +664,7 @@ pub struct DrawnLight {
     pub texture: Option<usize>,
 }
 
-/// The camera a renderer looks through: where it is, which way it looks (its -Z) and its lens.
+/// A camera a renderer may look through: where it is, which way it looks (its -Z) and its lens.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawnCamera {
     /// The camera prim's path.
@@ -747,7 +750,7 @@ struct MeshTriangles {
 
 /// Read what a renderer draws of `stage`: every defined, active and visible prim's mesh, the
 /// materials and textures they read, the lights, the camera cards, camera backgrounds and head
-/// occluders, and the camera Scene Render looks through. Each texture is decoded once into
+/// occluders, and the cameras. Each texture is decoded once into
 /// `decoded` and taken from it after, and each mesh's blend shapes and skin are read once into
 /// `bound` while the stage's geometry stays at `geometry_generation`, a number no other stage's
 /// geometry has. The meshes inside instances past `most_triangles` in all are left out.
@@ -776,7 +779,6 @@ pub(crate) fn drawing_of_the_stage(
         geometry_generation: Some(geometry_generation),
         ..SceneDrawing::default()
     };
-    let looked_through = face_filter::first_camera_path(stage)?;
     let mut materials = MaterialsDrawn::default();
     let mut in_instances = Vec::new();
     for path in paths {
@@ -786,6 +788,7 @@ pub(crate) fn drawing_of_the_stage(
             .map_err(SceneRefusal::stage)?
             .map(|token| token.as_str().to_owned())
             .unwrap_or_default();
+        drawing.holds_a_face_anchor |= type_name == face_filter::FACE_ANCHOR;
         // A prim of a type nothing draws, such as a character's many blend shapes, is passed
         // over before its visibility is looked up through every prim above it.
         if !DRAWN_TYPES.contains(&type_name.as_str()) || drawn_meshes::is_invisible(stage, &path)? {
@@ -825,8 +828,11 @@ pub(crate) fn drawing_of_the_stage(
                         .push(face_filter::drawn_face(stage, &prim, anchor)?);
                 }
             }
-            "Camera" if looked_through.as_ref() == Some(&path) => {
-                drawing.camera = Some(lights_and_camera::drawn_camera(stage, &prim)?);
+            // One inside an instance is drawn wherever that is, and has no place of its own.
+            "Camera" if meshes_in_instances::shared_path(&prim)? == path.as_str() => {
+                drawing
+                    .cameras
+                    .push(lights_and_camera::drawn_camera(stage, &prim)?);
             }
             light_type => {
                 if let Some(mut light) = lights_and_camera::drawn_light(stage, &prim, light_type)? {

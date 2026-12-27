@@ -245,12 +245,14 @@ pub struct DrawingTextures {
     pub images_read: ImagesRead,
     /// The box the meshes fill in the stage's space, or `None` for a stage with no meshes.
     pub bounds: Option<Range3d>,
-    /// Where each mesh record's grid stands, by its index, as `with_meshes_moved` places it.
+    /// Where each mesh record's grid stands, by its index, as `with_prims_moved` places it.
     pub placed_records: Vec<PlacedRecord>,
     /// The box the camera cards reach in the stage's space, which `bounds` takes in.
     pub reached_by_the_cards: Range3d,
-    /// The camera the stage holds, which the view looks through, if it holds one.
-    pub camera: Option<DrawnCamera>,
+    /// The cameras the stage holds, one of which the view looks through.
+    pub cameras: Vec<DrawnCamera>,
+    /// Whether the stage holds a face anchor, which the first camera places.
+    pub holds_a_face_anchor: bool,
     pub up_axis: UpAxis,
     /// The prim path of every mesh by the index its corners name, as an editor names the one a
     /// pick pass drew; a camera card and its shadow name the card.
@@ -851,7 +853,8 @@ impl DrawingTextures {
             bounds: (!bounds.is_empty()).then_some(bounds),
             placed_records,
             reached_by_the_cards,
-            camera: drawing.camera.clone(),
+            cameras: drawing.cameras.clone(),
+            holds_a_face_anchor: drawing.holds_a_face_anchor,
             up_axis: drawing.up_axis,
             mesh_paths,
             instance_of_mesh: drawing.instance_of_mesh.clone(),
