@@ -33,6 +33,10 @@ from .scene_render_targets import DEPTH_DRAWN_USAGE, DEPTH_TEXTURE_FORMAT
 FAR_SIDES_LIGHT = "far sides of the glass"
 FAR_SIDES_NEARNESS = "nearness of the far sides"
 _HALVED = 1
+#: The share of the light from all around that reaches the inside of glass some of which lets none
+#: through, taken as half of it: the rest is held back by the glass before it. A lamp's reaches it only
+#: bent into a spot, which is left out.
+_REACHES_THE_INSIDE = 0.5
 
 
 def may_hold_light_back(row: "dict[str, Any]") -> bool:
@@ -66,7 +70,7 @@ FarSide main(VertexToFragment fragment) {{
     // What the picture was found to be lit by is read by the picture's own pixels.
     fragment.clip_position.xy *= {1 << _HALVED}.0;
     float3 base, glow;
-    float3 light = matte_light(fragment, metal, base, glow);
+    float3 light = matte_light(fragment, metal, false, base, glow) * {_REACHES_THE_INSIDE!r};
     FarSide seen;
     // The light on it came in through the glass, whose color is taken as its own.
     seen.light = float4(min(base * base * light + glow, {bindings.brightest!r}) * solid, solid);
