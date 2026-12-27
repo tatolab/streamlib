@@ -243,6 +243,7 @@ def test_every_node_taking_a_graphs_input_is_given_its_value(tmp_path: Path):
 
     assert given == {"noise_amplitude": 1.5, "scaled_in2": 1.5}, "and none of another shape or node"
     assert members_given(shader, [("pattern:amount", [1e39])]) == {}, "nor one 32 bits cannot hold"
+    assert members_given(shader, [("pattern:amount", [float("nan")])]) == {}, "nor one that is no number"
 
 
 def test_a_given_value_is_drawn_with_in_the_shader_already_built(
@@ -273,6 +274,7 @@ def test_whole_numbers_and_vectors_an_input_cannot_hold_are_not_drawn_with():
     assert [coat.shown(value) for value in ([0.5], [0.1, 0.2])] == [[0.5] * 3, [1.0, 0.5, 0.25]]
     metalness = DocumentInput({"label": "Metalness", "kind": "number", "default": 0.0}, 1)
     too_large = (1e39, -1e39, float("nan"))
+    assert [metalness.shown([value]) for value in (0.5, 1e39, float("nan"))] == [0.5, 0.0, 0.0], "as it is drawn"
     assert _numbers_for(metalness, 0.8) == (0.8,) and not any(_numbers_for(metalness, value) for value in too_large)
 
 
