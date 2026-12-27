@@ -77,7 +77,9 @@ fn a_drawing() -> SceneDrawing {
         ],
         lights: vec![DrawnLight {
             path: "/World/Sun".to_owned(),
-            kind: DrawnLightKind::Distant,
+            kind: DrawnLightKind::Distant {
+                angle_degrees: 0.53,
+            },
             world: Mat4d::rotation_x(-std::f64::consts::FRAC_PI_2),
             color: [1.0, 0.5, 0.25],
             intensity: 3.0,
@@ -225,7 +227,11 @@ fn a_light_record_says_where_the_light_faces() {
     let textures = DrawingTextures::of(&a_drawing(), EarlierLayout::default());
     let first = textures.first_light_texel;
     assert_eq!(textures.light_count, 1);
-    assert_eq!(texel(&textures.records, first), [0.0, 3.0, -2.0, 0.0]);
+    let half_the_sun_s_width = (0.53_f32.to_radians() / 2.0).tan();
+    assert_eq!(
+        texel(&textures.records, first),
+        [0.0, 3.0, -2.0, half_the_sun_s_width]
+    );
     assert_eq!(texel(&textures.records, first + 1), [1.0, 0.5, 0.25, 0.0]);
     let facing = texel(&textures.records, first + 3);
     // Turned a quarter about X, its -Z faces down.

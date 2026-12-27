@@ -22,7 +22,6 @@ mod page_audio_silence_watch_tests;
 pub mod page_data_messages;
 pub mod page_input_messages;
 pub mod painted_page_image_frame;
-#[cfg(unix)]
 pub mod painted_textures_adopted_by_the_node;
 
 use std::sync::atomic::Ordering;

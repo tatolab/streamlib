@@ -40,6 +40,24 @@ default-filter = """
 path = "junit.xml"
 store-success-output = true
 
+# The engine's and the media built-ins' suites on GitHub's Windows runner, on the
+# lavapipe a Windows runtime unit carries, which hands no memory to another
+# process. Left out: the two tests of the machine's sound devices, as the runner's
+# audio service has none.
+[profile.ci-windows]
+fail-fast = false
+default-filter = """
+    (package(streamlib-engine) | package(streamlib-media-builtins))
+  & not (
+        test(=every_capture_device_the_arm_lists_opens_by_its_id_and_delivers)
+      | test(=the_arm_lists_the_default_outputs_monitor_behind_the_alias_that_resolves_to_it)
+    )
+"""
+
+[profile.ci-windows.junit]
+path = "junit.xml"
+store-success-output = true
+
 # The engine's own tests under the Khronos validation layer with synchronization
 # validation, where the first validation error panics the test, run over the `ci`
 # profile's build; every GPU test of the engine is one of its library tests. The

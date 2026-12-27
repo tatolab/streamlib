@@ -198,3 +198,118 @@ fn tempfile_with(contents: &[u8]) -> std::fs::File {
     file.write_all(contents).unwrap();
     file
 }
+
+#[cfg(windows)]
+mod handles_opened_in_the_node {
+    use std::fs::File;
+    use std::io::Read as _;
+    use std::os::windows::io::{AsHandle as _, BorrowedHandle};
+    use std::sync::Mutex;
+
+    use super::*;
+    use crate::D3D11TextureOpenedInTheNode;
+
+    fn a_paint_naming(handle_value_in_the_node: u64) -> TabProtocolMessageFromBrowserHost {
+        TabProtocolMessageFromBrowserHost::TexturePainted {
+            painted_texture_number: 1,
+            width: 2,
+            height: 2,
+            pixel_format: "bgra32".into(),
+            allocation_byte_size: 0,
+            plane_offsets_bytes: Vec::new(),
+            plane_strides_bytes: Vec::new(),
+            drm_format_modifier: 0,
+            d3d11_texture: Some(D3D11TextureOpenedInTheNode {
+                shared_texture_number: 1,
+                handle_value_in_the_node,
+            }),
+        }
+    }
+
+    fn this_programs_own_file() -> File {
+        File::open(std::env::current_exe().unwrap()).unwrap()
+    }
+
+    /// Whether `value` names an open handle of this process, both ends of these connections.
+    fn is_open(value: u64) -> bool {
+        // SAFETY: only asks Windows to duplicate it, which refuses a value that names nothing.
+        unsafe { BorrowedHandle::borrow_raw(value as usize as *mut std::ffi::c_void) }
+            .try_clone_to_owned()
+            .is_ok()
+    }
+
+    #[test]
+    fn the_node_owns_the_handle_a_message_names() {
+        let (host_end, node_end) = a_pair_of_tab_connections().unwrap();
+        let mut writer = TabProtocolMessageWriter::over(host_end);
+        let mut reader = TabProtocolMessageReader::over(node_end);
+        let file = this_programs_own_file();
+        writer
+            .send_opening_in_the_node(file.as_handle(), a_paint_naming)
+            .unwrap();
+        drop(file);
+
+        let TabProtocolMessageFromBrowserHost::TexturePainted {
+            d3d11_texture: Some(texture),
+            ..
+        } = reader.receive().unwrap()
+        else {
+            panic!("another message arrived");
+        };
+        let value = texture.handle_value_in_the_node;
+        // SAFETY: the message came from this test's own host end and is taken once.
+        let mut opened_here = File::from(unsafe { texture.into_the_handle() });
+        let mut first_bytes = [0; 2];
+        opened_here.read_exact(&mut first_bytes).unwrap();
+        assert_eq!(&first_bytes, b"MZ");
+        drop(opened_here);
+        assert!(!is_open(value));
+    }
+
+    #[test]
+    fn a_handle_whose_message_was_not_sent_is_closed_in_the_node() {
+        let (host_end, node_end) = a_pair_of_tab_connections().unwrap();
+        let mut writer = TabProtocolMessageWriter::over(host_end);
+        let mut reader = TabProtocolMessageReader::over(node_end);
+        let file = this_programs_own_file();
+        writer
+            .send_opening_in_the_node(file.as_handle(), a_paint_naming)
+            .unwrap();
+        reader.close_the_handles_of_unread_messages();
+        writer.shut_down();
+        drop(reader);
+
+        let named = Mutex::new(None);
+        let sent = writer.send_opening_in_the_node(file.as_handle(), |value| {
+            assert!(is_open(value));
+            *named.lock().unwrap() = Some(value);
+            a_paint_naming(value)
+        });
+        assert!(matches!(sent, Err(TabProtocolSocketFailure::Io(_))));
+        let value = named.lock().unwrap().unwrap();
+        assert!(!is_open(value));
+    }
+
+    #[test]
+    fn the_handles_of_messages_never_read_are_closed() {
+        let (host_end, node_end) = a_pair_of_tab_connections().unwrap();
+        let mut writer = TabProtocolMessageWriter::over(host_end);
+        let mut reader = TabProtocolMessageReader::over(node_end);
+        let file = this_programs_own_file();
+        let named = Mutex::new(Vec::new());
+        for _ in 0..3 {
+            writer
+                .send_opening_in_the_node(file.as_handle(), |value| {
+                    named.lock().unwrap().push(value);
+                    a_paint_naming(value)
+                })
+                .unwrap();
+        }
+        let named = named.into_inner().unwrap();
+        assert!(named.iter().all(|&value| is_open(value)));
+
+        reader.close_the_handles_of_unread_messages();
+
+        assert!(!named.iter().any(|&value| is_open(value)));
+    }
+}

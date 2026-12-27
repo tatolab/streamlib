@@ -27,8 +27,7 @@ fn a_host_cached_export_is_cached_or_the_device_has_no_cached_exportable_type() 
             return;
         }
     };
-    if device.opaque_handle_buffer_pool().is_none() {
-        println!("Skipping - OPAQUE_FD buffer pool unavailable on this driver");
+    if crate::core::test_support::skipped_for_want_of_memory_export_by(&device) {
         return;
     }
 
@@ -90,8 +89,7 @@ fn a_consumer_import_binds_the_stated_memory_type_index_of_a_host_cached_export(
             return;
         }
     };
-    if device.opaque_handle_buffer_pool().is_none() {
-        println!("Skipping - OPAQUE_FD buffer pool unavailable on this driver");
+    if crate::core::test_support::skipped_for_want_of_memory_export_by(&device) {
         return;
     }
     let consumer_device = match ConsumerVulkanDevice::new_on_the_device_the_runtime_named(
@@ -148,8 +146,7 @@ fn opaque_handle_export_round_trip_and_cross_flavor_rejection() {
             return;
         }
     };
-    if device.opaque_handle_buffer_pool().is_none() {
-        println!("Skipping - OPAQUE_FD buffer pool unavailable on this driver");
+    if crate::core::test_support::skipped_for_want_of_memory_export_by(&device) {
         return;
     }
 
@@ -197,8 +194,7 @@ fn opaque_handle_device_local_export_round_trip() {
             return;
         }
     };
-    if device.opaque_handle_buffer_pool_device_local().is_none() {
-        println!("Skipping - DEVICE_LOCAL OPAQUE_FD buffer pool unavailable on this driver");
+    if crate::core::test_support::skipped_for_want_of_memory_export_by(&device) {
         return;
     }
 
@@ -280,8 +276,7 @@ fn every_export_of_one_buffer_imports_as_its_memory() {
             return;
         }
     };
-    if device.opaque_handle_buffer_pool().is_none() {
-        println!("Skipping - no opaque-handle buffer pool on this driver");
+    if crate::core::test_support::skipped_for_want_of_memory_export_by(&device) {
         return;
     }
     let consumer_device = Arc::new(
