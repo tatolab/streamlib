@@ -40,6 +40,7 @@ from tatolab.scene.scene_render_frame_program import (
     BytesSeenFromTheEye,
     Counts,
     FramePlan,
+    ListsWalked,
     PerFrame,
     PerFrameAt,
     ProgramTextureRefused,
@@ -578,3 +579,37 @@ def test_an_error_that_only_looks_like_a_refusal_is_raised_as_it_is(
         scene_program.run(GpuStandIn(), FramePlan(passes=[], extent=(8, 4)))
 
     assert raised.value is lookalike
+
+
+def test_a_scene_s_textures_are_walked_once_however_many_draws_and_frames_take_them():
+    # A scene binds its hundreds of textures in every draw: walked for each, they took most of the
+    # processor time of a frame.
+    textures = [object() for _ in range(448)]
+    kernel, lists = object(), ListsWalked()
+
+    def a_plan(bound: "list[object]") -> FramePlan:
+        return FramePlan([FramePass(f"draw {n}", kernel, {"bindings": {"textures": bound}}) for n in range(3)])
+
+    def walked(plan: FramePlan) -> "list[object]":
+        structure, _ = structure_of(plan, lists)
+        return [dict(dict(arguments)["bindings"])["textures"] for *_, arguments in structure]
+
+    first = walked(a_plan(textures))
+    later = [*walked(a_plan(textures)), *walked(a_plan(list(textures)))]
+    assert all(each is first[0] for each in [*first, *later])
+
+    textures[447] = object()
+    changed = walked(a_plan(textures))
+    assert changed[0] != first[0], "a list written into is another structure"
+    assert changed[0] == walked(a_plan(textures))[0]
+
+
+def test_a_long_list_holding_a_value_a_frame_changes_has_it_taken_per_frame():
+    value = PerFrame(bytes(64))
+    held = [*(object() for _ in range(40)), value]
+    lists = ListsWalked()
+    plan = FramePlan([FramePass("materialx", object(), {"bindings": {"held": held}})])
+
+    for _ in range(2):
+        _, marked = structure_of(plan, lists)
+        assert marked.values == [value]
