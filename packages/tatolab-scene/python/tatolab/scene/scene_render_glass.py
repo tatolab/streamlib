@@ -282,9 +282,12 @@ _DROPS = "    discard_what_is_not_drawn(fragment);\n"
 def hides_its_depth(row: "dict[str, Any]") -> bool:
     """Whether the see-through meshes of `row`, a Preview Surface as
     `DrawingTextures.preview_surface_materials` names it, are glass the depth pass draws in place
-    of what is behind it. One of opacity mode `presence` bends no light, so it is not."""
-    if not row["see_through"] or row["opacity_mode"] != "transparent" or row["opacity"] is None:
+    of what is behind it. One of opacity mode `presence` bends no light, so it is not. Glass whose
+    transmission a texture says may be, wherever the texture lets little enough light through."""
+    if not row["see_through"] or row["opacity_mode"] != "transparent":
         return False
+    if row["opacity"] is None:
+        return row["glass"]
     return row["opacity"] >= DRAWN_AT_ITS_DEPTH
 
 
