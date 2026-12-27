@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use crate::build_runtime::{
     browser_host_directory_beside_the_lend, runtime_unit_lend_directory_in_the_workspace,
 };
+use crate::programs_the_build_runs::python_for_a_staging_script;
 
 /// The browser package's workspace, relative to this one.
 const BROWSER_PACKAGE_RELATIVE_TO_WORKSPACE: &str = "packages/tatolab-browser";
@@ -32,7 +33,7 @@ const BROWSER_HOST_CARGO_PACKAGES: [&str; 2] =
     ["tatolab-browser-host", "tatolab-browser-page-bridge"];
 
 /// The executables those packages build, which the staging script copies.
-const BROWSER_HOST_EXECUTABLE_FILE_NAMES: [&str; 2] =
+const BROWSER_HOST_EXECUTABLE_NAMES: [&str; 2] =
     ["tatolab-browser-host", "tatolab-browser-subprocess"];
 
 /// The browser host's directory in the runtime unit in `workspace_root`.
@@ -86,7 +87,12 @@ pub fn directory_cargo_wrote_the_browser_host_executables_to(
             let is_a_browser_host_executable = executable
                 .file_name()
                 .and_then(|file_name| file_name.to_str())
-                .is_some_and(|file_name| BROWSER_HOST_EXECUTABLE_FILE_NAMES.contains(&file_name));
+                .map(|file_name| {
+                    file_name
+                        .strip_suffix(std::env::consts::EXE_SUFFIX)
+                        .unwrap_or(file_name)
+                })
+                .is_some_and(|name| BROWSER_HOST_EXECUTABLE_NAMES.contains(&name));
             if is_a_browser_host_executable && let Some(directory) = executable.parent() {
                 executable_directories.push(directory.to_path_buf());
             }
@@ -95,9 +101,9 @@ pub fn directory_cargo_wrote_the_browser_host_executables_to(
     executable_directories.dedup();
     match executable_directories.as_slice() {
         [directory] => Ok(directory.clone()),
-        [] => bail!("cargo reported building none of {BROWSER_HOST_EXECUTABLE_FILE_NAMES:?}"),
+        [] => bail!("cargo reported building none of {BROWSER_HOST_EXECUTABLE_NAMES:?}"),
         directories => bail!(
-            "cargo wrote {BROWSER_HOST_EXECUTABLE_FILE_NAMES:?} to more than one directory: \
+            "cargo wrote {BROWSER_HOST_EXECUTABLE_NAMES:?} to more than one directory: \
              {directories:?}"
         ),
     }
@@ -144,7 +150,7 @@ pub fn stage_the_browser_host(workspace_root: &Path) -> Result<Option<PathBuf>> 
         &String::from_utf8_lossy(&built.stdout),
     )?;
     let staged_directory = runtime_unit_browser_host_directory_in_the_workspace(workspace_root)?;
-    let status = std::process::Command::new("python3")
+    let status = python_for_a_staging_script()
         .arg(browser_package.join(BROWSER_HOST_STAGING_SCRIPT_FILE_NAME))
         .arg("--executable-directory")
         .arg(&executable_directory)
@@ -232,14 +238,22 @@ mod tests {
             "pub const BROWSER_HOST_SHARED_NATIVE_SERVICE_NAME: &str = \"{}\";",
             BROWSER_HOST_SHARED_NATIVE_SERVICE_NAME
         )));
+        assert_eq!(
+            format!(
+                "{}{}",
+                BROWSER_HOST_EXECUTABLE_NAMES[0],
+                std::env::consts::EXE_SUFFIX
+            ),
+            BROWSER_HOST_EXECUTABLE_FILE_NAME
+        );
         let host_manifest = include_str!("../../packages/tatolab-browser/host/Cargo.toml");
         assert!(
-            host_manifest.contains(&format!("name = \"{}\"", BROWSER_HOST_EXECUTABLE_FILE_NAME))
+            host_manifest.contains(&format!("name = \"{}\"", BROWSER_HOST_EXECUTABLE_NAMES[0]))
         );
         let staging_script = include_str!("../../packages/tatolab-browser/stage_browser_host.py");
         assert!(staging_script.contains(&format!(
             "HOST_EXECUTABLE_NAME = \"{}\"",
-            BROWSER_HOST_EXECUTABLE_FILE_NAME
+            BROWSER_HOST_EXECUTABLE_NAMES[0]
         )));
     }
 }

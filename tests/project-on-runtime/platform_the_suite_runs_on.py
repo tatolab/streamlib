@@ -74,6 +74,10 @@ ERROR_INVALID_PARAMETER = 87
 #: name beside its own user.
 ACCOUNTS_EVERY_WINDOWS_FILE_IS_OPEN_TO = ("S-1-5-18", "S-1-5-32-544")
 
+#: The security identifier that stands for whoever owns a file, which Python names in place of the
+#: user on a folder it makes at mode 0o700.
+OWNER_OF_THE_FILE = "S-1-3-4"
+
 WINDOWS_PROCESS_LISTING_TIMEOUT_SECONDS = 30.0
 SECONDS_A_TREE_OF_PROCESSES_IS_GIVEN_TO_DIE = 30.0
 
@@ -181,8 +185,9 @@ def assert_only_its_owner_can_open(path: Path, file_mode: int) -> None:
         )
         this_user = account_this_process_runs_as()
         assert access["owner"] == this_user, f"{path} is {access}"
-        assert this_user in access["allowed"], f"{path} is {access}"
-        assert set(access["allowed"]) <= {this_user, *ACCOUNTS_EVERY_WINDOWS_FILE_IS_OPEN_TO}, (
+        allowed = {this_user if name == OWNER_OF_THE_FILE else name for name in access["allowed"]}
+        assert this_user in allowed, f"{path} is {access}"
+        assert allowed <= {this_user, *ACCOUNTS_EVERY_WINDOWS_FILE_IS_OPEN_TO}, (
             f"{path} is {access}"
         )
         return
