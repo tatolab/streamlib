@@ -113,6 +113,40 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
 }
 """
 
+SHELL_HARNESS = """
+// A ball 2 across, 3 in front of an eye at the origin looking along z, red to the light passing its
+// far side, a stripe of which, right of the middle, lets no light through.
+struct VertexToFragment { float3 world_position; float3 world_normal; float camera_depth; };
+static float glass_curvature = 1.0;
+float3 towards_the_eye(VertexToFragment fragment) { return normalize(-fragment.world_position); }
+float3 on_the_picture(float3 at) { return at; }
+float glass_thickness(VertexToFragment fragment) { return THE_THICKNESS; }
+float depth_behind_the_glass(float2 uv) { return 9.0; }
+float3 light_behind_the_glass(float2 uv, float3 way, float apart, float depth) { return float3(0.8, 0.8, 0.8); }
+float3 light_met_behind_the_glass(float3 at, float3 way, float depth) { return float3(0.0, 0.0, 0.0); }
+float3 dome_through_the_glass(float3 way) { return float3(0.0, 0.0, 0.0); }
+float clear_fresnel(float cosine, float ior) { return 0.0; }
+float3 let_out_of_the_near_side(float3 a, float3 b, float3 c, float3 d, float e, float f, float g, float h, out float3 at) { at = a; return a; }
+float4 far_side_of_the_glass(float3 at, float crossed, float thickness, out float found) {
+    found = abs(length(at - float3(0.0, 0.0, 3.0)) - 1.0) < 1e-3 && at.z > 3.0 ? 1.0 : 0.0;
+    return at.x > 0.0 ? float4(0.1, 0.2, 0.3, 1.0) * found : float4(0.0, 0.0, 0.0, 0.0);
+}
+THE_FUNCTION
+RWStructuredBuffer<float4> cases;
+RWStructuredBuffer<float4> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    for (int at = 0; at < THE_COUNT; at++) {
+        VertexToFragment fragment;
+        fragment.world_normal = normalize(cases[at].xyz);
+        fragment.world_position = float3(0.0, 0.0, 3.0) + fragment.world_normal;
+        fragment.camera_depth = fragment.world_position.z;
+        results[2 * at] = float4(light_through_the_glass(fragment, 1.0, float3(1.0, 0.5, 0.25)), 0.0);
+        results[2 * at + 1] = float4(0.0, 0.0, 0.0, 0.0);
+    }
+}
+"""
+
 
 def evaluated(harness: str, cases: "list[tuple[float, float, float]]", scratch: Path) -> numpy.ndarray:
     """The two results of `harness` for each of `cases`, evaluated on the CPU."""
@@ -157,7 +191,7 @@ def test_the_glass_fragment_compiles_tinted_by_the_surface_s_base_color(shape, t
 
     base_color = "diffuseColor_biased_out" if shape else "usd_preview_surface_diffuseColor"
     ior, roughness = "usd_preview_surface_ior", "usd_preview_surface_roughness"
-    drawn = f"saturate(preview_surface_out.transparency), {base_color} * surface_tint, {ior}, {roughness}, {ior});"
+    drawn = f"saturate(preview_surface_out.transparency), {base_color} * surface_tint, float3(1.0, 1.0, 1.0), {ior}, {roughness}, {ior});"
     assert drawn in fragment
     slangc = shutil.which("slangc")
     if slangc is None:
@@ -254,3 +288,15 @@ def test_the_light_behind_the_glass_is_copied_at_most_so_often_evenly_between_it
     assert copies_before([True] * 6) == [True] * 6, "a ball in front of another shows it"
     assert copies_before([True] * 6, 4) == [True, False, True, True, False, True], "no copy is left over"
     assert copies_before([True] * 3, 1) == [True, False, False]
+
+
+@pytest.mark.parametrize("thickness, behind", [(2.0, (0.8, 0.4, 0.2)), (0.0, (0.8, 0.8, 0.8))])
+def test_a_shell_shows_its_far_side_straight_behind_and_is_tinted_by_it_once_more(thickness: float, behind, tmp_path: Path):
+    functions = the_function("float across_the_glass(") + the_function("float3 light_through_the_glass(")
+    harness = SHELL_HARNESS.replace("THE_FUNCTION", functions).replace("THE_THICKNESS", str(thickness))
+
+    left, right = evaluated(harness, [(-0.3, 0.1, -1.0), (0.4, 0.1, -1.0)], tmp_path)[:, 0, :3]
+
+    assert left == pytest.approx(behind, abs=1e-5), "a sheet has no far side"
+    if thickness > 0.0:
+        assert right == pytest.approx((0.1, 0.2, 0.3), abs=1e-5), "its stripe hides what is behind it"
