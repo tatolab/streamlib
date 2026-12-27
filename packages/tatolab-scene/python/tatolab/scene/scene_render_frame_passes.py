@@ -624,6 +624,8 @@ VIDEO_LIGHT = "video light"
 CARD_LIGHT = "card light"
 #: The light so far, copied for the glass drawn over it to show bent.
 BEHIND_THE_GLASS = "behind the glass"
+#: How much of that light is video shown as it arrives.
+SHOWN_BEHIND_THE_GLASS = "shown behind the glass"
 #: The nearness of what is drawn but the glass, where some of it hides the depth of what is behind.
 NEARNESS_BEHIND_THE_GLASS = "nearness behind the glass"
 
