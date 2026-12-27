@@ -19,16 +19,10 @@ const CLEARCOAT_EXTENSION: &str = "KHR_materials_clearcoat";
 /// The extension giving a surface the soft sheen of cloth, which the glTF reader has no type for.
 const SHEEN_EXTENSION: &str = "KHR_materials_sheen";
 
-/// The thickness given to glass that says nothing of its volume and is drawn on closed shapes
-/// alone. How far light goes through it is measured on its mesh, so this only says it is solid.
-const A_SOLIDS_THICKNESS: f32 = 1.0;
-
-/// Push what the extensions of `document`'s `material` feed onto `inputs` and `textures`, whose
-/// files are `images`. `fills_closed_shapes` is whether every shape it is drawn on is closed.
+/// Push what the extensions of `document`'s `material` feed onto `inputs` and `textures`, whose files are `images`.
 pub(super) fn read_material_extensions<'image>(
     document: &gltf::Document,
     material: &gltf::Material,
-    fills_closed_shapes: bool,
     images: &'image [PathBuf],
     inputs: &mut Vec<String>,
     textures: &mut Vec<TextureRead<'image>>,
@@ -39,7 +33,7 @@ pub(super) fn read_material_extensions<'image>(
     read_the_clearcoat(document, material, images, inputs, textures)?;
     read_the_specular_reflection(material, images, inputs, textures)?;
     read_the_sheen(document, material, images, inputs, textures)?;
-    read_the_transmission(material, fills_closed_shapes, images, inputs, textures)
+    read_the_transmission(material, images, inputs, textures)
 }
 
 /// Push `input`, `factor` times the channel `output` of `texture` where there is one.
@@ -202,12 +196,9 @@ pub(super) fn transmits_light(material: &gltf::Material) -> bool {
 }
 
 /// The light `material` lets through, as the opacity of a Preview Surface that keeps its
-/// reflection, the share that does not pass, and how thick the volume it bounds is. glTF calls
-/// glass that says nothing of its volume thin, but Blender fills a closed shape of it, so a ball
-/// of it is a ball of glass here too and a pane stays thin.
+/// reflection, the share that does not pass, and how thick the volume it bounds is.
 fn read_the_transmission<'image>(
     material: &gltf::Material,
-    fills_closed_shapes: bool,
     images: &'image [PathBuf],
     inputs: &mut Vec<String>,
     textures: &mut Vec<TextureRead<'image>>,
@@ -218,11 +209,9 @@ fn read_the_transmission<'image>(
     else {
         return Ok(());
     };
-    let thickness = match material.volume() {
-        Some(volume) => volume.thickness_factor(),
-        None if fills_closed_shapes => A_SOLIDS_THICKNESS,
-        None => 0.0,
-    };
+    let thickness = material
+        .volume()
+        .map_or(0.0, |volume| volume.thickness_factor());
     inputs.push(format!("float inputs:thickness = {thickness}"));
     // Glass reflects as the whole surface it is, wherever an image says how much it lets through.
     inputs.push("token inputs:opacityMode = \"transparent\"".to_owned());
