@@ -21,7 +21,7 @@ from tatolab.scene import _native
 from tatolab.scene.preview_surface_materialx import SURFACE, generated_preview_surface_shader, shape_of, values_of
 from tatolab.scene.scene_render_glass import BEHIND_THE_GLASS_BINDING, hides_its_depth
 from tatolab.scene.scene_render_materialx import BINDINGS
-from tatolab.scene.scene_render_surface_shaders import preview_surface_fragment
+from tatolab.scene.scene_render_surface_shaders import SurfaceKind, generated_shader, surface_fragment
 
 #: A white pixel.
 PNG = base64.b64decode(
@@ -180,9 +180,9 @@ def test_the_fragment_of_each_material_compiles(name: str, rows, tmp_path: Path)
     if slangc is None:
         pytest.skip("slangc is not on PATH to compile the fragment with")
     row = rows[name]
-    shader = generated_preview_surface_shader(shape_of(row).textures, bool(row["see_through"]), "gltf_pbr")
+    kind = SurfaceKind(shape_of(row), bool(row["see_through"]))
 
-    fragment = preview_surface_fragment(shader, BINDINGS, row["glass"])
+    fragment = surface_fragment(kind, generated_shader(kind), BINDINGS)
 
     assert (BEHIND_THE_GLASS_BINDING in fragment) is row["glass"]
     if row["glass"]:
