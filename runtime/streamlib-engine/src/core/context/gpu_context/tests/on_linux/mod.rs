@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use super::super::kernels::compute_kernel_cache_key;
+use super::super::kernels::{compute_kernel_cache_key, graphics_kernel_cache_key};
 use super::super::pixel_buffer_pool_manager::POOL_PRE_ALLOCATE_COUNT;
 use super::*;
 

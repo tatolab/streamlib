@@ -646,7 +646,8 @@ impl PythonPassList {
         if draws_of_this_kernel >= DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH as usize {
             return Err(PyValueError::new_err(format!(
                 "this kernel is already drawn {draws_of_this_kernel} times in this pass \
-                 list, the most one list draws a kernel. Draw it again in a second list"
+                 list, the most one list draws a kernel. Draw it again in a second list, \
+                 or with a second kernel created under another label"
             )));
         }
         self.record(RecordedPass {
