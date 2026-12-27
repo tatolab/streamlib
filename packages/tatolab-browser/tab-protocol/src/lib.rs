@@ -3,16 +3,19 @@
 
 //! The protocol between a `BrowserSource` node and the machine's browser host.
 //!
-//! Each node opens one Unix socket connection to the host per tab. Every
-//! message is a little-endian `u32` byte length, then that many bytes of one
-//! msgpack-encoded message. A descriptor a message carries rides as
-//! `SCM_RIGHTS` on the write that sends the message's first byte. The node's
+//! Each node opens one connection to the host per tab, over a Unix socket or a
+//! Windows named pipe. Every message is a little-endian `u32` byte length, then
+//! that many bytes of one msgpack-encoded message. A descriptor a message
+//! carries over a Unix socket rides as `SCM_RIGHTS` on the write that sends the
+//! message's first byte; over a named pipe no message carries one. The node's
 //! first message is [`TabProtocolMessageFromNode::OpenTab`]; a host that speaks
 //! another [`TAB_PROTOCOL_VERSION`] refuses it by name.
 
 mod browser_host_tab_frame_slots;
 #[cfg(target_os = "macos")]
 mod painted_iosurface_mach_channel;
+mod shared_memory_of_the_frame_slots;
+mod tab_connection;
 mod tab_protocol_socket;
 
 pub use browser_host_tab_frame_slots::{
@@ -22,6 +25,13 @@ pub use browser_host_tab_frame_slots::{
 pub use painted_iosurface_mach_channel::{
     PaintedIOSurfaceReceiverOfTheNode, PaintedIOSurfaceSenderOfTheBrowserHost,
     RetainedPaintedIOSurface,
+};
+pub use shared_memory_of_the_frame_slots::SharedMemoryHandedOver;
+#[cfg(any(test, feature = "test-support"))]
+pub use tab_connection::a_pair_of_tab_connections;
+pub use tab_connection::{
+    DescriptorAMessageBrought, DescriptorLentToAMessage, TabConnection, TabConnectionListener,
+    connect_to_the_browser_host,
 };
 pub use tab_protocol_socket::{
     MOST_TAB_PROTOCOL_MESSAGE_BYTES, TabProtocolMessageReader, TabProtocolMessageWriter,
@@ -159,8 +169,9 @@ pub enum BrowserHostTabLogLevel {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TabProtocolMessageFromBrowserHost {
-    /// The page is open. The tab's frame slots ride on this message as one
-    /// descriptor, [`BrowserHostTabFrameSlots`] of the request's extent.
+    /// The page is open. The tab's frame slots, [`BrowserHostTabFrameSlots`]
+    /// of the request's extent, ride on this message as one descriptor over a
+    /// Unix socket and are named by it over a named pipe.
     TabOpened {
         tab_protocol_version: u32,
         browser_host_process_id: u32,
@@ -168,6 +179,9 @@ pub enum TabProtocolMessageFromBrowserHost {
         /// `false` where this host shares none, and the page is then painted
         /// into the frame slots.
         paints_into_shared_textures: bool,
+        /// The name the node maps the frame slots by, Windows only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        frame_slots_shared_memory_name: Option<String>,
     },
     /// The host did not open the page, and why.
     TabRefused { reason: String },
@@ -221,7 +235,10 @@ impl TabProtocolMessageFromBrowserHost {
     /// How many descriptors ride on this message.
     pub fn attached_descriptor_count(&self) -> usize {
         match self {
-            Self::TabOpened { .. } => 1,
+            Self::TabOpened {
+                frame_slots_shared_memory_name,
+                ..
+            } => usize::from(frame_slots_shared_memory_name.is_none()),
             Self::TexturePainted {
                 plane_offsets_bytes,
                 ..
@@ -438,6 +455,13 @@ mod tests {
                 tab_protocol_version: TAB_PROTOCOL_VERSION,
                 browser_host_process_id: 41,
                 paints_into_shared_textures: true,
+                frame_slots_shared_memory_name: None,
+            },
+            TabProtocolMessageFromBrowserHost::TabOpened {
+                tab_protocol_version: TAB_PROTOCOL_VERSION,
+                browser_host_process_id: 41,
+                paints_into_shared_textures: false,
+                frame_slots_shared_memory_name: Some(r"Local\tatolab-slots-41".to_string()),
             },
             TabProtocolMessageFromBrowserHost::TabRefused {
                 reason: "no".to_string(),
@@ -527,12 +551,27 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_opened_that_names_its_frame_slots_carries_no_descriptor() {
+        assert_eq!(
+            TabProtocolMessageFromBrowserHost::TabOpened {
+                tab_protocol_version: 1,
+                browser_host_process_id: 1,
+                paints_into_shared_textures: false,
+                frame_slots_shared_memory_name: Some(r"Local\tatolab-slots-1".to_string()),
+            }
+            .attached_descriptor_count(),
+            0
+        );
+    }
+
+    #[test]
     fn of_the_other_messages_only_tab_opened_carries_a_descriptor() {
         assert_eq!(
             TabProtocolMessageFromBrowserHost::TabOpened {
                 tab_protocol_version: 1,
                 browser_host_process_id: 1,
                 paints_into_shared_textures: false,
+                frame_slots_shared_memory_name: None,
             }
             .attached_descriptor_count(),
             1

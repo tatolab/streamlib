@@ -568,6 +568,7 @@ class TheWorkspacesModuleProjects(unittest.TestCase):
                 "packages/streamlib-h264",
                 "packages/streamlib-h265",
                 "packages/streamlib-webrtc",
+                "packages/tatolab-browser",
                 "packages/tatolab-camera",
                 "packages/tatolab-microphone",
                 "packages/tatolab-moq",
