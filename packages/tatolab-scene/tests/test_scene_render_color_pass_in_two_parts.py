@@ -86,6 +86,18 @@ def Scope "Looks"
 }}
 """
 
+#: A camera card nearer the eye than the pane, then one behind it.
+A_CARD_EITHER_SIDE_OF_THE_PANE = "".join(
+    f"""    def CameraCard "{name}"
+    {{
+        double3 xformOp:translate = (0, 0, {z})
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }}
+
+"""
+    for name, z in (("Near", 0.8), ("Far", -0.8))
+)
+
 
 @pytest.fixture(autouse=True)
 def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -103,7 +115,7 @@ def build_the_copy_behind_the_glass(gpu: Any) -> Any:
 
 def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_kernel_is_ready(tmp_path: Path):
     scene = tmp_path / "floor_and_pane.usda"
-    scene.write_text(A_FLOOR_AND_A_PANE_USDA)
+    scene.write_text(A_FLOOR_AND_A_PANE_USDA.replace("    def Mesh \"Pane\"", A_CARD_EITHER_SIDE_OF_THE_PANE + "    def Mesh \"Pane\""))
     each_frame, ctx, states, _, _ = a_scene_render()
     states.waiting.append(with_dots(str(scene), tmp_path, [[0, 0, 0], [1, 0, 0]]))
     gpu = ctx.gpu_limited_access
@@ -131,23 +143,33 @@ def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_
 
     frame = [batch for batch in gpu.batches if color_kernel in batch][-1]
     order = [kernel for kernel in frame if kernel in (color_kernel, opaque, behind_the_glass, see_through)]
-    assert order == [color_kernel, color_kernel, opaque, color_kernel, color_kernel, behind_the_glass, see_through], (
-        "each part of the color pass, then its copies, then the pane over a copy of the light behind it"
+    assert order == [
+        color_kernel, color_kernel, opaque, color_kernel, color_kernel, behind_the_glass, see_through, color_kernel
+    ], (
+        "the first part of the color pass, then its copies, then the second from the farthest: the card behind the pane "
+        "and the copies, the pane over a copy of the light behind it, and the card before it"
     )
     scene_draws = [draw for draw in color_kernel.draws[drawn_before:] if "first_instance" not in draw]
     copy_draws = [draw for draw in color_kernel.draws[drawn_before:] if "first_instance" in draw]
-    first_part, second_part = scene_draws
-    assert [flags_of(draw) for draw in copy_draws] == [flags_of(first_part), flags_of(second_part)], (
+    first_part, far_card, near_card = scene_draws
+    assert [flags_of(draw) for draw in copy_draws] == [flags_of(first_part), flags_of(far_card)], (
         "each part draws the copies after it, so a see-through copy is laid over in the second"
     )
-    assert all(draw["instance_count"] == 2 for draw in copy_draws)
+    assert all(draw["instance_count"] == 2 and "first_index" not in draw for draw in copy_draws)
     assert flags_of(first_part) & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX
     assert not flags_of(first_part) & FLAG_WHAT_IS_LAID_OVER
-    assert flags_of(second_part) & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX and flags_of(second_part) & FLAG_WHAT_IS_LAID_OVER
     assert "keep" not in first_part, "the first part clears what it draws into"
-    assert second_part["keep"] == [*second_part["color_targets"], second_part["depth_target"]], (
-        "the second part keeps every target it draws over"
-    )
+    for card in (far_card, near_card):
+        assert flags_of(card) & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX and flags_of(card) & FLAG_WHAT_IS_LAID_OVER
+        assert card["keep"] == [*card["color_targets"], card["depth_target"]], (
+            "the second part keeps every target it draws over"
+        )
+    floor_corners, pane_corners = 6, 3
+    assert (far_card["first_index"], near_card["first_index"]) == (
+        first_part["index_count"] - 2 * far_card["index_count"] - pane_corners,
+        first_part["index_count"] - near_card["index_count"],
+    ), "each card is drawn alone, from its own place in the scene's index buffer"
+    assert far_card["first_index"] >= floor_corners
     (copied,), (pane,) = behind_the_glass.draws, see_through.draws
     assert copied["bindings"]["light_so_far"] is first_part["color_targets"][0]
     assert pane["bindings"]["behind_the_glass"] is copied["color_targets"][0]

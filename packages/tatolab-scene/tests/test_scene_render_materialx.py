@@ -85,7 +85,7 @@ VIEW = ((), (1.0, 2.0, 3.0), (0.0, 0.0, -1.0), 0.1, 100.0, False)
 
 def drawn_by(materials: MaterialXMaterials, *arguments: Any) -> "list[Any]":
     """Every pass `materials` draws a frame with, before and after the color pass's second part."""
-    under, over = materials.passes(*arguments)
+    under, over = materials.passes(*arguments, lambda indices, with_the_copies: [])
     return under + over
 
 

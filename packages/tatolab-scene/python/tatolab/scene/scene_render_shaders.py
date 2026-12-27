@@ -798,8 +798,7 @@ Drawn main(VertexToFragment fragment) {
         uint slot = uint(abs(fragment.card));
         float2 st = card_st(fragment.texture_coordinates);
         float mask = card_mask(slot, st);
-        // Faded in over the mask's edge rather than cut along it, so the edge has no steps.
-        float coverage = smoothstep(CARD_EDGE_FROM, CARD_EDGE_TO, mask);
+        float coverage = card_coverage(mask);
         // A camera card or background shows its video as it arrives, brightened and colored
         // by its exposure, white balance and tint: the tone map passes it through, sRGB-encoded
         // again.
