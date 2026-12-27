@@ -15,6 +15,7 @@ import pytest
 
 from conftest import TatolabdUnderTest
 from node_module_whose_describe_holds_the_load import NodeModuleWhoseDescribeHoldsTheLoad
+from platform_the_suite_runs_on import link_directory
 from runtime_unit_under_test import SUITE_VENV_PREFIX
 from project_runs_on_tatolabd import write_the_graph_documents_the_comp_py_compiles_to
 
@@ -47,7 +48,7 @@ def make_tatolab_project(tmp_path: Path) -> "Callable[..., Path]":
         project_directory = tmp_path / directory_name
         project_directory.mkdir(parents=True)
         if runs_in_the_suite_venv:
-            (project_directory / ".venv").symlink_to(SUITE_VENV_PREFIX, target_is_directory=True)
+            link_directory(project_directory / ".venv", SUITE_VENV_PREFIX)
         for relative_path, text in (files or {}).items():
             project_file = project_directory / relative_path
             project_file.parent.mkdir(parents=True, exist_ok=True)

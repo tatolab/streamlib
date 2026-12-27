@@ -25,6 +25,7 @@ from typing import Any
 import pytest
 
 from conftest import TatolabdUnderTest
+from platform_the_suite_runs_on import is_a_link_to_a_directory
 from project_clock_of_a_suite_comp import stepped_project_clock
 from project_runs_on_tatolabd import (
     TatolabRunOfAProject,
@@ -353,7 +354,7 @@ def test_a_project_with_no_node_of_its_own_places_core_nodes_from_the_runtimes_c
     assert ended_load["state"] == "done", ended_load
 
     core_nodes_link = project_directory / CORE_NODES_IMPORT_FOLDER
-    assert core_nodes_link.is_symlink(), (
+    assert is_a_link_to_a_directory(core_nodes_link), (
         "the runtime links its copy, and copies nothing in"
     )
     assert (core_nodes_link / "tatolab-project.json").is_file()
@@ -457,7 +458,7 @@ def test_a_zip_of_an_opened_project_is_imported_and_unpacked_without_its_core_no
         timeout=PROJECT_LOAD_TIMEOUT_SECONDS
     )
     assert ended_load["state"] == "done", ended_load
-    assert (opened_project_directory / CORE_NODES_IMPORT_FOLDER).is_symlink()
+    assert is_a_link_to_a_directory(opened_project_directory / CORE_NODES_IMPORT_FOLDER)
     zip_path = a_zip_of_the_project_that_followed_its_links(
         opened_project_directory, tmp_path / "a-show.zip"
     )
@@ -488,7 +489,7 @@ def test_a_zip_of_an_opened_project_is_imported_and_unpacked_without_its_core_no
     core_nodes_in_the_import = (
         importing_project_directory / "imports" / "a-show" / CORE_NODES_IMPORT_FOLDER
     )
-    assert core_nodes_in_the_import.is_symlink(), (
+    assert is_a_link_to_a_directory(core_nodes_in_the_import), (
         "the import's Core Nodes is the runtime's link, never the zip's copy"
     )
     assert (
@@ -521,7 +522,7 @@ def test_a_zip_of_an_opened_project_is_imported_and_unpacked_without_its_core_no
         timeout=PROJECT_LOAD_TIMEOUT_SECONDS
     )
     assert ended_load["state"] == "done", ended_load
-    assert (unpacked_project_directory / CORE_NODES_IMPORT_FOLDER).is_symlink()
+    assert is_a_link_to_a_directory(unpacked_project_directory / CORE_NODES_IMPORT_FOLDER)
     [unpacked_project] = comps_of_the_project(tatolabd, unpacked_project_directory)
     assert unpacked_project["failed_because"] is None, unpacked_project
     await_evaluations_of(
