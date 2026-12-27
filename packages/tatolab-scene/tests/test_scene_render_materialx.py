@@ -16,6 +16,7 @@ import pytest
 
 import tatolab.scene.scene_render_materialx as materialx_module
 from materialx_stand_ins import (
+    DRAW_ARGUMENTS,
     StandInGpu,
     StandInTextures,
     a_scene_render_s_materials,
@@ -65,6 +66,7 @@ def test_a_material_is_drawn_matte_until_its_materialx_kernel_is_ready_over_the_
     assert set(arguments["bindings"]) == {
         "records",
         "images",
+        "clamped_images",
         "environment_specular",
         "environment_irradiance",
         "shadow_views",
@@ -227,3 +229,18 @@ def test_a_kernel_chooses_samplers_only_for_what_its_own_shader_reads(
         return
     declared = set(re.findall(r"OpDecorate %(\w+) Binding", spirv))
     assert declared & {"environment_specular", "dome_suns_specular", "shadow_atlas"} == read
+
+
+def test_a_draw_binds_only_the_images_its_surfaces_and_the_lights_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # Bound whole, the hundreds of images of a large scene took each draw over a millisecond.
+    images = [f"image {index}" for index in range(448)]
+    monkeypatch.setitem(DRAW_ARGUMENTS, "bindings", {**DRAW_ARGUMENTS["bindings"], "images": images})
+    gpu, textures = StandInGpu(), StandInTextures(the_parquet(tmp_path))
+    textures.images_read = ([[1], [], [], [5, 7]], [9, 600])
+
+    (drawn,) = ready_passes(a_scene_render_s_materials(gpu), gpu, textures)
+
+    # The first is what the engine reads for any left out; its record names one more than its
+    # document does, and an image past those a draw binds is left out.
+    read = {index: f"image {index}" for index in (0, 2, 5, 7, 9)}
+    assert drawn.arguments["bindings"]["images"] == drawn.arguments["bindings"]["clamped_images"] == read

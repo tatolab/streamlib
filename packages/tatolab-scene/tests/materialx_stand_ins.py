@@ -32,6 +32,7 @@ class StandInKernel:
         self.binding_names = [
             "records",
             "images",
+            "clamped_images",
             "environment_specular",
             "environment_irradiance",
             "shadow_views",
@@ -124,11 +125,18 @@ class StandInTextures:
     def __init__(self, document: Path, **changed: Any) -> None:
         self.materialx_materials = [a_document_s_row(document, **changed)]
         self.preview_surface_materials: "list[dict[str, Any]]" = []
+        #: The images each material's record names, by its index, then those the lights' name.
+        self.images_read: "tuple[list[list[int]], list[int]]" = ([[], [], [], [2, 5]], [])
         self.see_through = [mesh for row in self.materialx_materials for mesh in row["see_through"]]
 
 
 DRAW_ARGUMENTS = {
-    "bindings": {"records": "records-texture", "images": ["image"], "deformations": "deformations-texture"},
+    "bindings": {
+        "records": "records-texture",
+        "images": ["image"],
+        "clamped_images": ["image"],
+        "deformations": "deformations-texture",
+    },
     "vertex_buffers": ["vertices"],
     "index_buffer": "indices",
     "index_type": "uint32",
