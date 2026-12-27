@@ -15,6 +15,11 @@ pub struct ImagesRead {
 }
 
 impl ImagesRead {
+    /// The materials' images, then the lights'.
+    pub fn indices(&self) -> (Vec<Vec<usize>>, Vec<usize>) {
+        (self.by_material.clone(), self.by_lights.clone())
+    }
+
     pub(super) fn by(drawing: &SceneDrawing) -> Self {
         fn read<T>(input: &MaterialInput<T>) -> Option<&TextureRead> {
             match input {
