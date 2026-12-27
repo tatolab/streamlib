@@ -15,42 +15,12 @@ use streamlib_project_repository::{
     pyproject_with_the_carried_wheels_as_a_uv_find_links_source,
 };
 
+use super::link_to_a_carried_wheel::{
+    a_link_stands_for_the_wheel, link_a_wheel, the_wheel_each_import_links_to,
+};
 use super::project_venv_sync_stamp::the_distribution_name_of_the_module_wheel;
 use super::{ProjectVenvNotMade, remove_what_stands_at};
 use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener_binds::create_directory_and_its_missing_parents_at_the_process_umask;
-
-/// Make `link` stand for the wheel at `wheel`.
-#[cfg(unix)]
-fn link_a_wheel(wheel: &Path, link: &Path) -> std::io::Result<()> {
-    std::os::unix::fs::symlink(wheel, link)
-}
-
-/// Copy the wheel at `wheel` to `link`: a link to a file takes a privilege an ordinary Windows
-/// account lacks.
-#[cfg(windows)]
-fn link_a_wheel(wheel: &Path, link: &Path) -> std::io::Result<()> {
-    std::fs::copy(wheel, link).map(|_byte_count| ())
-}
-
-/// Whether `link` already stands for the wheel at `wheel`.
-#[cfg(unix)]
-fn a_link_stands_for_the_wheel(link: &Path, wheel: &Path) -> bool {
-    std::fs::read_link(link).is_ok_and(|target| target == *wheel)
-}
-
-/// Whether `link` already stands for the wheel at `wheel`: a copy keeps the length and the time of
-/// what it copies.
-#[cfg(windows)]
-fn a_link_stands_for_the_wheel(link: &Path, wheel: &Path) -> bool {
-    let length_and_time_of = |file: &Path| {
-        let metadata = std::fs::symlink_metadata(file)?;
-        Ok::<_, std::io::Error>((metadata.is_file(), metadata.len(), metadata.modified()?))
-    };
-    matches!(
-        (length_and_time_of(link), length_and_time_of(wheel)),
-        (Ok(of_the_link), Ok(of_the_wheel)) if of_the_link == of_the_wheel
-    )
-}
 
 /// Link each wheel of `first_party_module_wheels` into the project's
 /// [`PROJECT_FIRST_PARTY_MODULE_LINKS_DIRECTORY`], take out each link to a module
@@ -139,7 +109,11 @@ pub(super) fn declare_each_first_party_module_in_the_project(
         })?;
     }
     for import_folder in each_import_folder_below(project_directory) {
-        link_each_first_party_module_the_import_names(&import_folder, first_party_module_wheels)?;
+        link_each_first_party_module_the_import_names(
+            &import_folder,
+            first_party_module_wheels,
+            &links_directory,
+        )?;
     }
     Ok(())
 }
@@ -233,6 +207,7 @@ fn each_import_folder_below(project_directory: &Path) -> Vec<PathBuf> {
 fn link_each_first_party_module_the_import_names(
     import_folder: &Path,
     first_party_module_wheels: &[PathBuf],
+    links_directory_of_the_project: &Path,
 ) -> Result<(), ProjectVenvNotMade> {
     let Ok(import_pyproject) = std::fs::read_to_string(import_folder.join("pyproject.toml")) else {
         return Ok(());
@@ -266,7 +241,9 @@ fn link_each_first_party_module_the_import_names(
         };
         link_file_names_kept.push(named_link.link_file_name.as_str());
         let link = links_directory.join(&named_link.link_file_name);
-        if a_link_stands_for_the_wheel(&link, carried_wheel) {
+        let linked_wheel =
+            the_wheel_each_import_links_to(carried_wheel, links_directory_of_the_project);
+        if a_link_stands_for_the_wheel(&link, &linked_wheel) {
             continue;
         }
         create_directory_and_its_missing_parents_at_the_process_umask(&links_directory).map_err(
@@ -278,11 +255,11 @@ fn link_each_first_party_module_the_import_names(
             },
         )?;
         remove_what_stands_at(&link)?;
-        link_a_wheel(carried_wheel, &link).map_err(|not_linked| {
+        link_a_wheel(&linked_wheel, &link).map_err(|not_linked| {
             not_linked_because(format!(
                 "{} was not linked to {}: {not_linked}",
                 link.display(),
-                carried_wheel.display()
+                linked_wheel.display()
             ))
         })?;
     }

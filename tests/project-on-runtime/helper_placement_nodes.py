@@ -6,9 +6,15 @@ import ctypes
 import dataclasses
 import json
 import os
+import subprocess
+import sys
 import time
 from typing import Annotated, Any, Callable
 
+from process_id_the_runtime_started import (
+    parent_of_the_process_the_runtime_started,
+    process_id_the_runtime_started,
+)
 from tatolab.sdk import (
     EncodedVideo,
     Input,
@@ -30,6 +36,9 @@ from tatolab.sdk import (
 #: the writer and the reader changes or refuses it.
 RAW_MESSAGE_PAYLOAD_BYTES = bytes([0xC1]) + bytes(range(256))
 
+#: What a process Windows ended for reading memory it does not own exits with, as `os._exit` takes it.
+ACCESS_VIOLATION_EXIT_CODE = 0xC0000005 - 2**32
+
 #: Names the directory each import of this module records `<pid>` in, holding
 #: the importing process's parent pid.
 MODULE_IMPORT_RECORD_DIRECTORY_ENVIRONMENT_VARIABLE = "STREAMLIB_TEST_MODULE_IMPORT_RECORD_DIRECTORY"
@@ -39,7 +48,7 @@ if MODULE_IMPORT_RECORD_DIRECTORY_ENVIRONMENT_VARIABLE in os.environ:
         os.path.join(os.environ[MODULE_IMPORT_RECORD_DIRECTORY_ENVIRONMENT_VARIABLE], str(os.getpid())),
         "w",
     ) as module_import_record:
-        module_import_record.write(str(os.getppid()))
+        module_import_record.write(str(parent_of_the_process_the_runtime_started()))
 
 
 def report(marker_name: str, payload: "dict[str, object] | None" = None) -> None:
@@ -51,6 +60,25 @@ class ProducedIn:
     """The pid a message was produced in."""
 
     produced_in_pid: int
+
+
+def crash_this_process() -> None:
+    """End this process as a native fault does. On Windows `ctypes` turns the fault itself into an
+    `OSError`, so there the process ends with the exit code of one."""
+    if sys.platform == "win32":
+        os._exit(ACCESS_VIOLATION_EXIT_CODE)
+    ctypes.string_at(0)
+
+
+def start_a_worker_that_sleeps_for_two_minutes() -> int:
+    """The pid of a worker this process forked, or on Windows, which has no fork, started."""
+    if sys.platform == "win32":
+        return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"]).pid
+    worker_pid = os.fork()
+    if worker_pid == 0:
+        time.sleep(120)
+        os._exit(0)
+    return worker_pid
 
 
 @node(execution="continuous", interval_ms=10)
@@ -66,9 +94,9 @@ def ReportsItsOwnProcessSource(
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal announced
         if not announced:
-            report("SOURCE_PID", {"label": label.get(), "pid": os.getpid()})
+            report("SOURCE_PID", {"label": label.get(), "pid": process_id_the_runtime_started()})
             announced = True
-        frames_to_downstream.write(ProducedIn(produced_in_pid=os.getpid()))
+        frames_to_downstream.write(ProducedIn(produced_in_pid=process_id_the_runtime_started()))
 
     return each_frame
 
@@ -91,7 +119,7 @@ def ReportsUpstreamProcessSink(
         if messages_seen % 10 == 1:
             report(
                 "SINK_PID",
-                {"sink_pid": os.getpid(), "upstream_pid": produced_in.produced_in_pid},
+                {"sink_pid": process_id_the_runtime_started(), "upstream_pid": produced_in.produced_in_pid},
             )
 
     return each_frame
@@ -109,7 +137,7 @@ def ReportsItsOwnProcessIntegerSink(
     is what discriminates the two sides of the boundary.
     """
 
-    report("INTEGER_SINK_PID", {"pid": os.getpid()})
+    report("INTEGER_SINK_PID", {"pid": process_id_the_runtime_started()})
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         integers_from_upstream.read()
@@ -140,7 +168,7 @@ def WritesRawMessagePayloadSource(
             report(
                 "DICT_WRITE_OUTCOME",
                 {
-                    "source_pid": os.getpid(),
+                    "source_pid": process_id_the_runtime_started(),
                     "refusal_type": refusal_type,
                     "refusal_text": refusal_text,
                 },
@@ -168,7 +196,7 @@ def ReportsTheRawMessagePayloadItReadSink(
         report(
             "RAW_MESSAGE_PAYLOAD_READ",
             {
-                "sink_pid": os.getpid(),
+                "sink_pid": process_id_the_runtime_started(),
                 "payload_type": type(unit.payload).__name__,
                 "payload_hex": bytes(unit.payload).hex(),
             },
@@ -191,7 +219,7 @@ def DiesAbruptlyProbe(
         nonlocal frames_before_dying
         frames_before_dying -= 1
         if frames_before_dying <= 0:
-            report("ABOUT_TO_DIE", {"pid": os.getpid()})
+            report("ABOUT_TO_DIE", {"pid": process_id_the_runtime_started()})
             # Not an exception: the point is a process that stops existing
             # without unwinding, which is what a segfaulting native call does.
             os._exit(1)
@@ -222,7 +250,7 @@ def SleepsThroughItsOwnShutdownProbe(
     computed(lambda: ReportsItsClose("SLEEPER_TORE_DOWN"))
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
-        report("ASLEEP_IN_PROCESS", {"pid": os.getpid()})
+        report("ASLEEP_IN_PROCESS", {"pid": process_id_the_runtime_started()})
         time.sleep(30)
         report("SLEPT_THE_WHOLE_WAY")
 
@@ -245,11 +273,8 @@ def ForksAWorkerThatOutlivesItProbe(
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal worker_pid
         if worker_pid is None:
-            worker_pid = os.fork()
-            if worker_pid == 0:
-                time.sleep(120)
-                os._exit(0)
-            report("WORKER_PID", {"worker_pid": worker_pid, "helper_pid": os.getpid()})
+            worker_pid = start_a_worker_that_sleeps_for_two_minutes()
+            report("WORKER_PID", {"worker_pid": worker_pid, "helper_pid": process_id_the_runtime_started()})
 
     return each_frame
 
@@ -257,7 +282,7 @@ def ForksAWorkerThatOutlivesItProbe(
 @node(execution="manual")
 def SleepsThroughItsOwnSetupProbe(*, frames_to_downstream: OutputPin[Trigger]) -> None:
     """Parks in its body, which runs at setup, far past the registration budget."""
-    report("ASLEEP_IN_SETUP", {"pid": os.getpid()})
+    report("ASLEEP_IN_SETUP", {"pid": process_id_the_runtime_started()})
     time.sleep(120)
     report("SLEPT_THE_WHOLE_SETUP")
 
@@ -276,7 +301,7 @@ def ReportsTheFunctionNodeValuesItReadSink(
 
     values_read: "list[float]" = []
 
-    report("FUNCTION_NODE_SINK_STARTED", {"pid": os.getpid()})
+    report("FUNCTION_NODE_SINK_STARTED", {"pid": process_id_the_runtime_started()})
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         if len(values_read) >= FUNCTION_NODE_ISLAND_READS_BEFORE_REPORTING:
@@ -287,7 +312,7 @@ def ReportsTheFunctionNodeValuesItReadSink(
         if len(values_read) == FUNCTION_NODE_ISLAND_READS_BEFORE_REPORTING:
             report(
                 "FUNCTION_NODE_VALUES_READ",
-                {"sink_pid": os.getpid(), "values": values_read},
+                {"sink_pid": process_id_the_runtime_started(), "values": values_read},
             )
 
     return each_frame
@@ -314,7 +339,7 @@ class BatchesOfValuesReported:
             report(
                 "FUNCTION_NODE_VALUE_BATCH_READ",
                 {
-                    "sink_pid": os.getpid(),
+                    "sink_pid": process_id_the_runtime_started(),
                     "started_at_monotonic_ns": self.this_batch_started_at_monotonic_ns,
                     "lowest": min(self.values_in_this_batch),
                     "highest": max(self.values_in_this_batch),
@@ -406,7 +431,7 @@ class BuiltWithALevel:
     """A value built from one `level`, which reports its build with the pid it is built in."""
 
     def __init__(self, level: float) -> None:
-        report("BUILT_WITH_LEVEL", {"sink_pid": os.getpid(), "level": float(level)})
+        report("BUILT_WITH_LEVEL", {"sink_pid": process_id_the_runtime_started(), "level": float(level)})
 
 
 @node(execution="continuous", interval_ms=10)
@@ -448,7 +473,7 @@ def read_each_count_in_order_and_report_each_batch(
         if len(counts_read) == COUNTS_IN_EACH_BATCH_READ_IN_ORDER:
             report(
                 "COUNT_BATCH_READ_IN_ORDER",
-                {"reader": reader, "pid": os.getpid(), "counts": list(counts_read)},
+                {"reader": reader, "pid": process_id_the_runtime_started(), "counts": list(counts_read)},
             )
             counts_read.clear()
 
@@ -511,7 +536,7 @@ def ReportsTheLfoValueOfEachStepSink(
             report(
                 "STEPPED_LFO_VALUES_READ",
                 {
-                    "pid": os.getpid(),
+                    "pid": process_id_the_runtime_started(),
                     "steps": [[step, value] for step, value in sorted(value_read_at_each_step.items())],
                 },
             )
@@ -540,7 +565,7 @@ def ReportsTheCountsItReadInOrderSink(
                 return
             counts_read.append(float(newest_count))
             if len(counts_read) == COUNTS_READ_IN_ORDER_BEFORE_REPORTING:
-                report("COUNTS_READ_IN_ORDER", {"pid": os.getpid(), "counts": counts_read})
+                report("COUNTS_READ_IN_ORDER", {"pid": process_id_the_runtime_started(), "counts": counts_read})
 
     return each_frame
 
@@ -578,14 +603,14 @@ def ReportsTheRecordsItReadSink(
         nonlocal reported_its_start
         if not reported_its_start:
             reported_its_start = True
-            report("RECORDS_SINK_STARTED", {"pid": os.getpid()})
+            report("RECORDS_SINK_STARTED", {"pid": process_id_the_runtime_started()})
         if len(records_read) >= RECORDS_READS_BEFORE_REPORTING:
             return
         if label.get() is None:
             return
         records_read.append(dataclasses.asdict(label.get()))
         if len(records_read) == RECORDS_READS_BEFORE_REPORTING:
-            report("RECORDS_READ", {"sink_pid": os.getpid(), "records": records_read})
+            report("RECORDS_READ", {"sink_pid": process_id_the_runtime_started(), "records": records_read})
 
     return each_frame
 
@@ -593,7 +618,7 @@ def ReportsTheRecordsItReadSink(
 @node
 def CrashesItsHelper(start: float = 1.0) -> float:  # noqa: N802
     """Reads address zero, which no compiled body can do, so it runs as Python and takes its helper down with SIGSEGV."""
-    ctypes.string_at(0)
+    crash_this_process()
     return start
 
 
@@ -602,7 +627,7 @@ def GateThatCrashesItsHelperOnCue[PinValue](value: PinValue, crash: bool = False
     """`value` handed on unread, as an open `Gate` hands it; while `crash` is set, it reads address
     zero and takes its helper down with SIGSEGV, which no compiled body can do, so it runs as Python."""
     if crash:
-        ctypes.string_at(0)
+        crash_this_process()
     return value
 
 
@@ -629,7 +654,7 @@ def ReportsTheLevelsItReadSink(
             return
         levels_read.append(level)
         if len(levels_read) == LEVELS_READ_BEFORE_REPORTING:
-            report("LEVELS_READ", {"sink_pid": os.getpid(), "levels": levels_read})
+            report("LEVELS_READ", {"sink_pid": process_id_the_runtime_started(), "levels": levels_read})
 
     return each_frame
 
@@ -704,7 +729,7 @@ def ReportsEachBatchOfGatedCountsItReadSink(
             report(
                 "GATED_COUNT_BATCH_READ",
                 {
-                    "sink_pid": os.getpid(),
+                    "sink_pid": process_id_the_runtime_started(),
                     "started_at_monotonic_ns": this_batch_started_at_monotonic_ns,
                     "counts": counts_in_this_batch,
                 },
@@ -727,9 +752,9 @@ def LendsTheLabelToItsNativeHalf(
     try:
         ctx.open_module_host_table(input_ports=["label"])
     except ValueError as refused:
-        report("LABEL_LEND", {"pid": os.getpid(), "refused": str(refused)})
+        report("LABEL_LEND", {"pid": process_id_the_runtime_started(), "refused": str(refused)})
         return
-    report("LABEL_LEND", {"pid": os.getpid(), "refused": None})
+    report("LABEL_LEND", {"pid": process_id_the_runtime_started(), "refused": None})
 
 
 #: How long each call of `SleepsPastThePoolsFrameInterval` sleeps, past the tick of the default beat
@@ -797,7 +822,7 @@ def ReportsTheCountsItReadSink(
             return
         counts_since_the_last_report.append(count)
         if len(counts_since_the_last_report) == COUNTS_READ_BETWEEN_REPORTS:
-            report("COUNTS_READ", {"pid": os.getpid(), "counts": counts_since_the_last_report})
+            report("COUNTS_READ", {"pid": process_id_the_runtime_started(), "counts": counts_since_the_last_report})
             counts_since_the_last_report = []
 
     return each_frame
@@ -843,7 +868,7 @@ def ReportsEachBatchOfTheWidthItHolds(
             report(
                 "FUNCTION_NODE_VALUE_BATCH_READ",
                 {
-                    "sink_pid": os.getpid(),
+                    "sink_pid": process_id_the_runtime_started(),
                     "started_at_monotonic_ns": this_batch_started_at_monotonic_ns,
                     "lowest": min(widths_in_this_batch),
                     "highest": max(widths_in_this_batch),

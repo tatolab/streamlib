@@ -26,6 +26,7 @@ import os
 import shutil
 import sys
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -36,6 +37,7 @@ from compute_kernel_probes import (
     OUTPUT_BINDING,
     SOURCE_BINDING,
 )
+from platform_the_suite_runs_on import RUNS_ON_WINDOWS
 from runtime_process_under_test import RuntimeProcessUnderTest
 
 pytestmark = pytest.mark.requires_gpu
@@ -249,13 +251,17 @@ def test_a_kernel_is_built_with_no_shader_toolchain_on_path(
     sabotaged = tmp_path / "no-shader-toolchain"
     sabotaged.mkdir()
     for tool in ("slangc", "glslangValidator"):
-        stub = sabotaged / tool
+        refusal = f"{tool} was invoked; the engine must not shell out"
+        stub = sabotaged / (f"{tool}.CMD" if RUNS_ON_WINDOWS else tool)
         stub.write_text(
-            f"#!/bin/sh\necho '{tool} was invoked; the engine must not shell out' >&2\nexit 127\n"
+            f"@echo {refusal} 1>&2\n@exit /b 127\n"
+            if RUNS_ON_WINDOWS
+            else f"#!/bin/sh\necho '{refusal}' >&2\nexit 127\n"
         )
         stub.chmod(0o755)
     sabotaged_path = f"{sabotaged}{os.pathsep}{os.environ['PATH']}"
-    assert shutil.which("slangc", path=sabotaged_path) == str(sabotaged / "slangc"), (
+    slangc_found = shutil.which("slangc", path=sabotaged_path)
+    assert slangc_found is not None and Path(slangc_found).parent == sabotaged, (
         "the stub must be what a shell-out would find, or this test proves nothing"
     )
 

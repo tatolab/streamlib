@@ -87,6 +87,25 @@ pub fn resolve_a_monotonic_device_stamp(
     }
 }
 
+/// Keeps the stamps one camera's frames are published with rising, since Media Foundation can stamp
+/// a frame no later than the one before it.
+#[derive(Debug, Default)]
+pub struct RisingFrameTimestamps {
+    previous_timestamp_ns: Option<i64>,
+}
+
+impl RisingFrameTimestamps {
+    /// `timestamp_ns`, or the nanosecond after the previous frame's when it does not lie beyond it.
+    pub fn next_after_the_previous_frame(&mut self, timestamp_ns: i64) -> i64 {
+        let rising_timestamp_ns = match self.previous_timestamp_ns {
+            Some(previous_ns) => timestamp_ns.max(previous_ns.saturating_add(1)),
+            None => timestamp_ns,
+        };
+        self.previous_timestamp_ns = Some(rising_timestamp_ns);
+        rising_timestamp_ns
+    }
+}
+
 /// When a camera captured a Media Foundation sample, from the counts of 100 nanoseconds the sample
 /// carries: `device_timestamp`, always on the monotonic clock, else `sample_time`, which some
 /// cameras count from their own start. Only a sample time from the second before the sample arrived
@@ -159,6 +178,14 @@ mod tests {
             resolve_capture_timestamp(UNKNOWN_CLOCK, 10, 500, 42),
             ResolvedCaptureTimestamp::DequeueInstant(42)
         );
+    }
+
+    #[test]
+    fn a_frame_stamped_before_the_one_ahead_of_it_is_published_just_after_it() {
+        let mut timestamps = RisingFrameTimestamps::default();
+        let published = [100, 200, 160, 200, 300]
+            .map(|stamp_ns| timestamps.next_after_the_previous_frame(stamp_ns));
+        assert_eq!(published, [100, 200, 201, 202, 300]);
     }
 
     #[test]
