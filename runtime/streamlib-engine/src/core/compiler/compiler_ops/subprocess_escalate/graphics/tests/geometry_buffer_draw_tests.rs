@@ -675,6 +675,9 @@ fn a_refill_past_the_buffers_end_or_from_a_surface_this_helper_does_not_hold_is_
         println!("a_refill_past_the_buffers_end: no GPU — skipping");
         return;
     };
+    if crate::core::test_support::skipped_for_want_of_memory_export(sandbox.host_inner()) {
+        return;
+    }
     let registry = EscalateHandleRegistry::new();
     let surface_id = create_geometry_buffer_or_panic(
         &sandbox,

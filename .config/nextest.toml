@@ -40,6 +40,28 @@ default-filter = """
 path = "junit.xml"
 store-success-output = true
 
+# The engine's and the media built-ins' suites on GitHub's Windows runner, on the
+# lavapipe a Windows runtime unit carries, which hands no memory to another
+# process. Left out whole: the modules most of whose tests stand a shell script in for
+# `uv` or a project's Python, which Windows cannot start as a program.
+[profile.ci-windows]
+fail-fast = false
+default-filter = """
+    (package(streamlib-engine) | package(streamlib-media-builtins))
+  & not (
+        test(/^core::compiler::compiler_ops::node_interpreter_saved_value_cast::/)
+      | test(/^core::runtime::node_interpreters::node_interpreter_launch_record::/)
+      | test(/^core::runtime::projects_and_their_venv::project_first_party_packages_moved_to_the_runtime_version::/)
+      | test(/^core::runtime::projects_and_their_venv::project_venv_made_with_the_runtime_unit_uv::tests::/)
+      | test(/^core::runtime::projects_loaded_in_this_runtime::project_actions_of_this_runtime::/)
+      | test(/^core::runtime::projects_loaded_in_this_runtime::live_graph_reconciled_to_a_graph_document::/)
+    )
+"""
+
+[profile.ci-windows.junit]
+path = "junit.xml"
+store-success-output = true
+
 # The engine's own tests under the Khronos validation layer with synchronization
 # validation, where the first validation error panics the test, run over the `ci`
 # profile's build; every GPU test of the engine is one of its library tests. The
