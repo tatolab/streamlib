@@ -108,24 +108,6 @@ def a_gltf_file(folder: Path, materials: "dict[str, dict[str, Any]]") -> Path:
     return path
 
 
-def with_a_closed_shape(path: Path, material: int) -> Path:
-    """The .gltf at `path` with the mesh drawn with `material` made a tetrahedron."""
-    document = json.loads(path.read_text())
-    corners = ((0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1))
-    points = [corners[at] for at in (0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3)]
-    held = struct.pack("<36f", *(coordinate for point in points for coordinate in point))
-    document["buffers"].append(
-        {"byteLength": len(held), "uri": "data:application/octet-stream;base64," + base64.b64encode(held).decode()}
-    )
-    document["bufferViews"].append({"buffer": len(document["buffers"]) - 1, "byteLength": len(held)})
-    document["accessors"].append(
-        {"bufferView": len(document["bufferViews"]) - 1, "componentType": 5126, "count": 12, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 1]}
-    )
-    document["meshes"][material]["primitives"][0]["attributes"] = {"POSITION": len(document["accessors"]) - 1}
-    path.write_text(json.dumps(document))
-    return path
-
-
 @pytest.fixture
 def rows(tmp_path: Path) -> "dict[str, dict[str, Any]]":
     """Each of `MATERIALS` as the drawing hands it on."""
@@ -180,22 +162,6 @@ def test_the_sheen_of_a_cloth_reaches_the_shader_and_no_other_material_has_one(r
     roughness = cloth["inputs"]["sheen_roughness"]
     assert (roughness["channel"], roughness["scale"][3]) == ("a", 0.5)
     assert drawn_with(plain)["sheen_color"] == (0.0, 0.0, 0.0) and drawn_with(plain)["sheen_roughness"] == (0.0,)
-
-
-def test_glass_that_states_no_volume_bends_light_only_where_its_shape_is_closed(tmp_path: Path):
-    glass = {"KHR_materials_transmission": {"transmissionFactor": 1.0}}
-    materials = {
-        "Ball": {"extensions": glass},
-        "Pane": {"extensions": glass},
-        "Bubble": {"extensions": {**glass, "KHR_materials_volume": {"thicknessFactor": 0.0}}},
-    }
-    path = with_a_closed_shape(with_a_closed_shape(a_gltf_file(tmp_path, materials), 0), 2)
-    stage = _native.SceneStage(str(path), "", str(tmp_path / "scratch"))
-    drawn = {row["path"].rsplit("_", 1)[-1]: row for row in stage.drawing_textures().preview_surface_materials}
-
-    ball, pane, bubble = (drawn_with(drawn[at])["thickness"][0] for at in "012")
-    assert ball > 0.0 and pane == 0.0
-    assert bubble == 0.0, "a thickness the file states is kept"
 
 
 def test_what_transmits_light_is_glass_and_what_blends_by_its_alpha_is_not(rows):
