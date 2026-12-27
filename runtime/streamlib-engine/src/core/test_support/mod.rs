@@ -17,6 +17,8 @@ mod a_gpu_device_or_a_skip_for_tests;
 pub(crate) mod a_program_that_opens_shared_d3d11_textures;
 #[cfg(target_os = "linux")]
 mod a_texture_released_by_its_helper_for_tests;
+#[cfg(windows)]
+mod an_executable_shell_script_on_windows;
 mod an_input_handed_to_its_node_for_a_test;
 mod readable_within_for_tests;
 mod recording_far_side_link_delivery;
@@ -505,12 +507,22 @@ pub(crate) fn path_of_the_test(module_path: &str, test_name: &str) -> String {
     format!("{in_the_crate}::{test_name}")
 }
 
+/// Write `script` to `path` as an executable.
+#[cfg(windows)]
+pub(crate) fn write_an_executable_script_from_a_child_process(
+    path: &std::path::Path,
+    script: &str,
+) {
+    an_executable_shell_script_on_windows::write_an_executable_script(path, script);
+}
+
 /// Write `script` to `path` as an executable, from a short-lived shell.
 ///
 /// A file this process writes and then execs can fail with ETXTBSY: another
 /// test's thread that forks in between hands its child the still-open write
 /// descriptor until that child execs. Written from a child process, the
 /// descriptor never enters this process's table.
+#[cfg(unix)]
 pub(crate) fn write_an_executable_script_from_a_child_process(
     path: &std::path::Path,
     script: &str,
