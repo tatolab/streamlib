@@ -19,13 +19,12 @@ def see_through_farthest_first(see_through: "list[Any]", view: Any) -> "list[tup
     its first corner and corner count, farthest from the eye of `view`, as
     `DrawingTextures.view` hands it back, along the view's axis first."""
     _clip_columns, eye, forward, _near, _far, _orthographic = view
-    eye, forward = numpy.asarray(eye, dtype=float), numpy.asarray(forward, dtype=float)
-
-    def ahead(mesh: Any) -> float:
-        return float(numpy.dot(numpy.asarray(mesh[2], dtype=float) - eye, forward))
-
+    if not see_through:
+        return []
+    middles = numpy.array([middle for _first, _count, middle in see_through], dtype=float)
+    ahead = (middles - numpy.asarray(eye, dtype=float)) @ numpy.asarray(forward, dtype=float)
     # Sorted stably, so meshes as far as each other keep the order the stage lays them out in.
-    return [(first, count) for first, count, _ in sorted(see_through, key=ahead, reverse=True)]
+    return [see_through[at][:2] for at in numpy.argsort(-ahead, kind="stable").tolist()]
 
 
 @dataclass
@@ -99,7 +98,9 @@ def joined_runs(runs: "Iterable[tuple[int, int]]") -> "list[tuple[int, int]]":
 
 def indices_of(runs: "list[tuple[int, int]]") -> bytes:
     """The index buffer drawing each of `runs` in order."""
-    return numpy.concatenate([numpy.arange(start, start + count, dtype="<u4") for start, count in runs]).tobytes()
+    starts, counts = numpy.array(runs, dtype=numpy.int64).reshape(-1, 2).T
+    drawn_before = numpy.cumsum(counts) - counts
+    return (numpy.repeat(starts - drawn_before, counts) + numpy.arange(counts.sum())).astype("<u4").tobytes()
 
 
 def what_changed(
