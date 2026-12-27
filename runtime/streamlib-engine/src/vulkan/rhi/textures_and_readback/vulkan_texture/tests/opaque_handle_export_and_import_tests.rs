@@ -24,8 +24,7 @@ fn opaque_handle_image_export_round_trip_and_cross_flavor_rejection() {
             return;
         }
     };
-    if device.opaque_handle_image_pool().is_none() {
-        println!("Skipping - OPAQUE_FD image pool unavailable on this driver");
+    if crate::core::test_support::skipped_for_want_of_memory_export_by(&device) {
         return;
     }
 
@@ -96,8 +95,7 @@ fn every_opaque_handle_image_of_a_held_pool_reads_back_on_a_consumer_as_the_expo
             return;
         }
     };
-    if device.opaque_handle_image_pool().is_none() {
-        println!("Skipping - OPAQUE_FD image pool unavailable on this driver");
+    if crate::core::test_support::skipped_for_want_of_memory_export_by(&device) {
         return;
     }
     let consumer_device = match ConsumerVulkanDevice::new_on_the_device_the_runtime_named(
@@ -237,8 +235,7 @@ fn opaque_handle_export_follows_what_the_device_reports_for_the_format_and_usage
             return;
         }
     };
-    if device.opaque_handle_image_pool().is_none() {
-        println!("Skipping - OPAQUE_FD image pool unavailable on this driver");
+    if crate::core::test_support::skipped_for_want_of_memory_export_by(&device) {
         return;
     }
     let device_name = device.name();
@@ -317,8 +314,7 @@ fn opaque_handle_image_takes_every_single_plane_format_and_the_requested_usage()
             return;
         }
     };
-    if device.opaque_handle_image_pool().is_none() {
-        println!("Skipping - OPAQUE_FD image pool unavailable on this driver");
+    if crate::core::test_support::skipped_for_want_of_memory_export_by(&device) {
         return;
     }
 
@@ -405,8 +401,7 @@ fn opaque_handle_image_rejects_zero_dimensions() {
             return;
         }
     };
-    if device.opaque_handle_image_pool().is_none() {
-        println!("Skipping - OPAQUE_FD image pool unavailable on this driver");
+    if crate::core::test_support::skipped_for_want_of_memory_export_by(&device) {
         return;
     }
 

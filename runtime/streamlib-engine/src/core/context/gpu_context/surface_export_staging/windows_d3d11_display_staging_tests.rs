@@ -48,6 +48,9 @@ fn another_program_opens_a_viewed_frames_texture_and_reads_what_the_engine_drew_
     let Some(gpu) = gpu_context_or_skip() else {
         return;
     };
+    if crate::core::test_support::skipped_for_want_of_memory_export(&gpu) {
+        return;
+    }
     let surface_share = LiveSurfaceShareServiceForATest::wired_into(&gpu);
     let window =
         AProgramThatOpensSharedTextures::start_on_the_graphics_card_of(&gpu.device().inner);
@@ -108,6 +111,9 @@ fn a_viewed_srgb_texture_crosses_with_its_stored_texels() {
     let Some(gpu) = gpu_context_or_skip() else {
         return;
     };
+    if crate::core::test_support::skipped_for_want_of_memory_export(&gpu) {
+        return;
+    }
     let surface_share = LiveSurfaceShareServiceForATest::wired_into(&gpu);
     let viewed_texture = gpu
         .device()

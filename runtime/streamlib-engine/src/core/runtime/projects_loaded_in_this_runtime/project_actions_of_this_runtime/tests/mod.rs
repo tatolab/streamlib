@@ -280,7 +280,7 @@ impl ProjectWithGraphDocuments {
     }
 
     fn interpreter(&self) -> PathBuf {
-        self.path().join(".venv").join("bin").join("python")
+        crate::core::runtime::the_projects_venv_interpreter(self.path())
     }
 
     fn project_environment(&self) -> ProjectEnvironment {
