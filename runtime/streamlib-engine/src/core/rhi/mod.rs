@@ -14,8 +14,8 @@ mod compute_kernel;
 mod device;
 mod external_handle;
 mod graphics_kernel;
-mod index_range;
 mod host_timeline_semaphore;
+mod index_range;
 mod kernel_binding_names;
 #[cfg(test)]
 mod kernel_binding_sampler_choice_tests;
@@ -77,8 +77,8 @@ pub use graphics_kernel::{
     VertexInputAttribute, VertexInputBinding, VertexInputRate, VertexInputState, Viewport,
     derive_bindings_from_spirv_multistage,
 };
-pub use index_range::IndexRange;
 pub use host_timeline_semaphore::HostTimelineSemaphore;
+pub use index_range::IndexRange;
 pub(crate) use kernel_binding_names::reflect_spirv_without_what_rspirv_refuses;
 pub(crate) use kernel_binding_names::{
     KernelShaderStageMask, quote_declared_shader_binding_names, quote_shader_stage_names,
