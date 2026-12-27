@@ -844,6 +844,8 @@ def scene_render_fragment(
     source = source.replace(
         entry,
         "float4 main(VertexToFragment fragment) : SV_Target\n{\n"
+        # What a cut-out's opacity image is read with.
+        + "    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));\n"
         + "    discard_what_is_not_drawn(fragment);\n"
         + light_reaches
         + entry_lines
