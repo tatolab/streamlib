@@ -71,7 +71,7 @@ def read_as(textures: "tuple[tuple[str, str, bool], ...]", material: "dict[str, 
         if is_textured(value):
             continue
         # A number is read by one channel, or by the first of a color's.
-        bias = [_encoded(each) if srgb else each for each in value] if len(value) == 3 else [value[0]] * 3
+        bias = list(value) if len(value) == 3 else [value[0]] * 3
         inputs[name] = {
             "image": 0,
             "channel": channel,
@@ -81,8 +81,3 @@ def read_as(textures: "tuple[tuple[str, str, bool], ...]", material: "dict[str, 
             "wrap": ("repeat", "repeat"),
         }
     return {**material, "inputs": inputs}
-
-
-def _encoded(light: float) -> float:
-    """`light` as an sRGB texture holds it, which the shader takes back to linear after the bias."""
-    return light * 12.92 if light <= 0.0031308 else 1.055 * light ** (1.0 / 2.4) - 0.055

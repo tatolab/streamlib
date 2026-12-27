@@ -284,6 +284,9 @@ def preview_surface_document(textures: "tuple[tuple[str, str, bool], ...]", mode
             fed.setOutputString("r" if channel == "rgb" else channel)
             continue
         if channel == "rgb" and input_type == "color3":
+            if srgb:
+                fed.setNodeName(_scaled_once_linear(doc, name, texture).getName())
+                continue
             fed.setNodeName(texture.getName())
             fed.setOutputString("rgb")
             continue
@@ -297,6 +300,19 @@ def preview_surface_document(textures: "tuple[tuple[str, str, bool], ...]", mode
         fed.setNodeName(spread.getName())
     doc.addMaterialNode(MATERIAL, surface)
     return doc
+
+
+def _scaled_once_linear(doc: Any, name: str, texture: Any) -> Any:
+    """The node giving the linear color the node `texture` reads for the input `name` times its scale
+    and plus its bias: MaterialX takes a `UsdUVTexture`'s color from sRGB to linear only past the
+    scale and bias of its own, and Preview Surface's are of the linear color."""
+    scaled = doc.addNode("multiply", f"{name}_scaled", "color3")
+    linear = scaled.addInput("in1", "color3")
+    linear.setNodeName(texture.getName())
+    linear.setOutputString("rgb")
+    biased = doc.addNode("add", f"{name}_biased", "color3")
+    biased.addInput("in1", "color3").setNodeName(scaled.getName())
+    return biased
 
 
 def _turned_with_the_surface(doc: Any, name: str, along_the_surface: Any) -> Any:
@@ -392,8 +408,12 @@ def values_of(shader: GeneratedMaterialShader, material: "dict[str, Any]") -> "d
             put(f"{SURFACE}/{name}", value[0] if input_types[name] in ("float", "integer") else tuple(value))
             continue
         node = texture_node(name)
-        put(f"{node}/scale", tuple(value["scale"]))
-        put(f"{node}/bias", tuple(value["bias"]))
+        if f"{name}_scaled/in2" in by_input:
+            put(f"{name}_scaled/in2", tuple(value["scale"][:3]))
+            put(f"{name}_biased/in2", tuple(value["bias"][:3]))
+        else:
+            put(f"{node}/scale", tuple(value["scale"]))
+            put(f"{node}/bias", tuple(value["bias"]))
         put(f"{node}/wrapS", _WRAP_NUMBERS[value["wrap"][0]])
         put(f"{node}/wrapT", _WRAP_NUMBERS[value["wrap"][1]])
         for texture in by_input.get(f"{node}/file", ()):

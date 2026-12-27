@@ -193,11 +193,12 @@ def test_a_value_read_through_a_texture_is_its_bias_whatever_the_texture_holds(
 
     assert shape_of(read).textures == textures
     held = values_of(generated_preview_surface_shader(textures, True), read)
-    assert held[f"{name}_texture_scale"] == (0.0,) * 4 and held[f"{name}_texture_file_image"] == 0
-    bias = held[f"{name}_texture_bias"]
-    assert isinstance(bias, tuple)
-    if srgb:
-        bias = tuple(each / 12.92 if each <= 0.04045 else ((each + 0.055) / 1.055) ** 2.4 for each in bias)
+    # Past the step taking a color to linear, where there is one.
+    scale, bias = (
+        held[f"{name}_{at}"] for at in (("scaled_in2", "biased_in2") if srgb else ("texture_scale", "texture_bias"))
+    )
+    assert isinstance(scale, tuple) and isinstance(bias, tuple)
+    assert set(scale) == {0.0} and held[f"{name}_texture_file_image"] == 0
     assert bias[: len(value)] == pytest.approx(tuple(value))
     already = {**row, "inputs": {name: read["inputs"][name]}}
     assert read_as(textures, already) == already
