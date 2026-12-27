@@ -538,7 +538,7 @@ def test_a_preview_surface_s_uniform_buffer_says_where_its_layout_holds_the_eye(
         view = ((), eye, (0.0, 0.0, -1.0), 0.1, 100.0, False)
         under, over = materials.passes(
             gpu, textures, preview_surfaces.DRAW_ARGUMENTS, preview_surfaces.TARGETS, (64, 32), b"constants",
-            preview_surfaces.LIT_BY, view,
+            preview_surfaces.LIT_BY, view, preview_surfaces.no_color_laid_over,
         )
         return [
             each.arguments["bindings"]["pixelCB"]

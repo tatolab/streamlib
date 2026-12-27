@@ -16,9 +16,12 @@ from tatolab.scene import SceneState
 from tatolab.scene.scene_render import VERTEX_INPUT
 from tatolab.scene.scene_render_see_through import (
     INDEX_BYTES,
+    LaidOverTurn,
     corners_in_order,
+    in_at_most,
     indices_of,
     joined_runs,
+    laid_over_in_turn,
     see_through_farthest_first,
     what_changed,
 )
@@ -107,6 +110,31 @@ def test_distance_is_taken_along_the_view_axis_not_from_the_eye():
     see_through = [(0, 3, (0.0, 0.0, -2.0)), (3, 3, (0.5, 0.0, -2.5))]
 
     assert see_through_farthest_first(see_through, a_view_from((3, 0, 0), (0, 0, -1))) == [(3, 3), (0, 3)]
+
+
+def test_what_the_color_pass_lays_over_is_drawn_in_turn_with_the_preview_surfaces_from_the_farthest():
+    # Two veils, a pane, a card, two panes, another card, laid out from corner 6 on.
+    in_order = [(18, 3), (6, 6), (12, 3), (21, 6), (15, 3), (27, 3), (30, 3)]
+    panes = {12, 15, 27}
+
+    turns = laid_over_in_turn(in_order, panes.__contains__)
+
+    assert turns == [LaidOverTurn((6, 9), [12]), LaidOverTurn((18, 6), [15, 27]), LaidOverTurn((30, 3), [])]
+    drawn_by_the_index_buffer = drawn_in(indices_of(corners_in_order(33, in_order)))
+    assert [drawn_by_the_index_buffer[first] for first, _ in (turn.color for turn in turns)] == [18, 21, 30], (
+        "each turn starts at its own mesh in the index buffer"
+    )
+    assert in_at_most(turns, 3) == turns
+    assert in_at_most(turns, 2) == [LaidOverTurn((6, 9), [12]), LaidOverTurn((18, 15), [15, 27])]
+    assert in_at_most(turns, 1) == [LaidOverTurn((6, 27), [12, 15, 27])]
+
+
+def test_there_is_a_turn_however_little_is_laid_over():
+    assert laid_over_in_turn([], lambda _: False) == [LaidOverTurn(None)]
+    only_a_pane = laid_over_in_turn([(6, 3)], lambda _: True)
+    assert only_a_pane == [LaidOverTurn(None, [6])]
+    a_pane_then_a_card = laid_over_in_turn([(6, 3), (9, 3)], lambda start: start == 6)
+    assert in_at_most(a_pane_then_a_card, 1) == [LaidOverTurn((9, 3), [6])]
 
 
 def test_the_corners_before_the_see_through_meshes_keep_their_order_and_the_rest_follow_it():
