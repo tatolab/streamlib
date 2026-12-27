@@ -28,6 +28,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from platform_the_suite_runs_on import EXECUTABLE_FILE_NAME_SUFFIX, local_api_socket_path_in
+
 #: The directory this suite's tests, fixture projects and node modules live in.
 PROJECT_ON_RUNTIME_SUITE_DIRECTORY = Path(__file__).resolve().parent
 
@@ -56,9 +58,6 @@ MACHINE_DIRECTORIES_UNDER_A_TEST_ROOT_MARKER_FILE_NAME = "machine-directories-un
 
 #: The variable a test build of `tatolabd` and `tatolab` reads its machine root from.
 TEST_MACHINE_ROOT_ENVIRONMENT_VARIABLE = "TATOLAB_TEST_MACHINE_ROOT"
-
-#: The local API socket's name in the runtime directory: one per machine.
-LOCAL_API_SOCKET_FILE_NAME = "local-api.sock"
 
 OBSERVATION_VERB_TIMEOUT_SECONDS = 60.0
 
@@ -92,8 +91,9 @@ class MachineDirectoriesUnderATestRoot:
 
     @property
     def local_api_socket_path(self) -> Path:
-        """`R/run/local-api.sock`, the one socket the machine's runtime serves its local API on."""
-        return self.runtime_directory / LOCAL_API_SOCKET_FILE_NAME
+        """`R/run/local-api.sock`, the one socket the machine's runtime serves its local API on,
+        and on Windows the named pipe named for `R/run`."""
+        return local_api_socket_path_in(self.runtime_directory)
 
     @property
     def state_directory(self) -> Path:
@@ -122,8 +122,8 @@ def locate_the_runtime_unit() -> "RuntimeUnitUnderTest | str":
     runtime_unit_directory = runtime_unit_directory_named_by_the_environment()
     runtime_unit = RuntimeUnitUnderTest(
         runtime_unit_directory=runtime_unit_directory,
-        tatolabd_executable=runtime_unit_directory / "bin" / "tatolabd",
-        tatolab_executable=runtime_unit_directory / "bin" / "tatolab",
+        tatolabd_executable=runtime_unit_directory / "bin" / f"tatolabd{EXECUTABLE_FILE_NAME_SUFFIX}",
+        tatolab_executable=runtime_unit_directory / "bin" / f"tatolab{EXECUTABLE_FILE_NAME_SUFFIX}",
         lend_directory=runtime_unit_directory / LEND_DIRECTORY_RELATIVE_TO_THE_RUNTIME_UNIT,
     )
     build_command = "cargo xtask build-runtime --machine-directories-under-a-test-root"
@@ -162,7 +162,8 @@ def run_tatolab_verb_in_environment(
     return subprocess.run(
         [str(runtime_unit.tatolab_executable), *verb_arguments],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout,
         check=False,
         env=environment,

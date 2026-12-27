@@ -95,6 +95,7 @@ def test_the_speaker_declares_the_input_a_microphone_can_be_wired_to(
 @pytest.mark.audible_on_macos(
     reason="the default microphone wired straight to the default speaker feeds back without headphones"
 )
+@pytest.mark.opens_a_default_audio_device(reason="the default microphone and speaker")
 def test_a_microphone_wired_to_a_speaker_runs_and_plays_what_it_captured(
     start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):

@@ -10,13 +10,14 @@ use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle, Ra
 use std::process::Child;
 use std::sync::{LazyLock, Mutex, MutexGuard, Once};
 
+use streamlib_runtime_client_contract::windows_process::open_the_process;
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
     QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
 };
-use windows_sys::Win32::System::Threading::GetCurrentProcess;
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
 /// The job of each child this process holds, by the child's process id.
 static JOB_OF_EACH_CHILD: LazyLock<Mutex<HashMap<u32, OwnedHandle>>> =
@@ -79,6 +80,27 @@ pub(super) fn end_the_job_of_the_child(process_id: u32, exit_code: u32) -> bool 
     };
     // SAFETY: the handle is an open job.
     unsafe { TerminateJobObject(job.as_raw_handle(), exit_code) != 0 }
+}
+
+/// Whether process `process_id` runs in the job of child `child_id`.
+pub(super) fn the_process_is_in_the_job_of_the_child(process_id: u32, child_id: u32) -> bool {
+    let Ok(process) = open_the_process(process_id, PROCESS_QUERY_LIMITED_INFORMATION) else {
+        return false;
+    };
+    let jobs = the_job_of_each_child();
+    let Some(job) = jobs.get(&child_id) else {
+        return false;
+    };
+    let mut in_the_job = 0;
+    // SAFETY: both handles are open for the duration and the out-parameter outlives the call.
+    let read = unsafe {
+        IsProcessInJob(
+            process.as_raw_handle(),
+            job.as_raw_handle(),
+            &mut in_the_job,
+        )
+    };
+    read != 0 && in_the_job != 0
 }
 
 /// A job that lets no process in it leave, not even one started by a launcher whose own job does.
