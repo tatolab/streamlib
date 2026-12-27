@@ -21,6 +21,8 @@ mod what_an_evicted_handle_owes_outside_the_registry;
 
 pub(crate) use compute_kernel_registrations_of_one_helper::ComputeKernelHold;
 use compute_kernel_registrations_of_one_helper::ComputeKernelRegistrationsOfOneHelper;
+#[cfg(test)]
+pub(crate) use helper_buffers_read_or_written::MOST_BYTES_OF_REFILLS_IN_FLIGHT;
 pub(crate) use helper_buffers_read_or_written::{
     GeometryRefillGeneration, HelperBuffersReadOrWritten,
 };

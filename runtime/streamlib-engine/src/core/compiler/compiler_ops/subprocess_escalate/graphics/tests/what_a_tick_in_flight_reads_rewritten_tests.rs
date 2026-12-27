@@ -21,6 +21,7 @@ use super::retained_frame_program_under_test::{
     a_registered_texture, a_surface, paint_once,
 };
 use super::*;
+use crate::core::compiler::compiler_ops::subprocess_escalate::handle_lifecycle::MOST_BYTES_OF_REFILLS_IN_FLIGHT;
 use crate::core::compiler::compiler_ops::subprocess_escalate::{
     ESCALATE_REQUEST_RPC, process_bridge_message,
 };
@@ -139,21 +140,47 @@ fn a_program_declared_again_beside_a_tick_in_flight_leaves_that_tick_its_texture
 }
 
 /// A vertex buffer refilled while a tick drawing from it is held back on the
-/// GPU waits for the tick, which draws the corners it was submitted with; the
-/// next tick draws the new ones, and carries the wait.
+/// GPU is answered at once: the tick draws the corners it was submitted with,
+/// and the next the new ones.
 ///
-/// Red with the refill let through at once, as the tick held back draws the new
-/// corners, and with a request's handling on the bridge not counted, as the
-/// next tick carries no wait.
+/// Red with the refill waiting for the tick, as it is never answered while the
+/// tick is held back.
 #[test]
-fn a_vertex_buffer_refilled_beside_a_tick_in_flight_waits_for_it() {
-    let helper = HelperDeclaringPrograms::of_the_node("refilled_in_flight");
+fn a_vertex_buffer_refilled_beside_a_tick_in_flight_is_submitted_behind_it() {
+    a_vertex_buffer_refilled_beside_a_tick_in_flight(
+        "refilled_in_flight",
+        corner_bytes().len(),
+        false,
+    );
+}
+
+/// A refill of more bytes than a helper's refills may hold staged at once waits
+/// for the tick, and the next tick carries the wait.
+///
+/// Red with such a refill let through at once, and with a request's handling on
+/// the bridge not counted, as the next tick carries no wait.
+#[test]
+fn a_refill_past_what_may_be_staged_at_once_waits_for_the_tick_in_flight() {
+    a_vertex_buffer_refilled_beside_a_tick_in_flight(
+        "refilled_past_the_most",
+        MOST_BYTES_OF_REFILLS_IN_FLIGHT as usize + 4,
+        true,
+    );
+}
+
+/// Refill all `byte_count` bytes of a vertex buffer, the corners of a quad at
+/// its start, beside a tick of `node` drawing from it, `waits` saying whether
+/// the refill is answered only once the tick has run.
+fn a_vertex_buffer_refilled_beside_a_tick_in_flight(node: &str, byte_count: usize, waits: bool) {
+    let helper = HelperDeclaringPrograms::of_the_node(node);
     let _picture = picture_whose_writes_signal(&helper.sandbox, "refilled-in-flight");
     let kernel = register_position_attribute_kernel(&helper.sandbox, &helper.registry);
+    let mut corners = corner_bytes();
+    corners.resize(byte_count, 0);
     let vertices = create_geometry_buffer_or_panic(
         &helper.sandbox,
         &helper.registry,
-        &corner_bytes(),
+        &corners,
         vec![EscalateGeometryBufferUsage::Vertex],
     );
     let indices = create_geometry_buffer_or_panic(
@@ -191,7 +218,7 @@ fn a_vertex_buffer_refilled_beside_a_tick_in_flight_waits_for_it() {
         let row = &pixels[..SIDE as usize * 4];
         [row[..4].to_vec(), row[row.len() - 4..].to_vec()]
     };
-    let collapsed_corners = vec![0u8; corner_bytes().len()];
+    let collapsed_corners = vec![0u8; byte_count];
     // Made before the GPU is held back, as the engine waits for it to go idle
     // after any acquisition.
     let staged = staged_in_a_pixel_buffer(&helper.sandbox, &helper.registry, &collapsed_corners);
@@ -226,15 +253,22 @@ fn a_vertex_buffer_refilled_beside_a_tick_in_flight_waits_for_it() {
                 &refill_message,
             )
         });
-        wait_until(
-            || rewrites_waiting() > waiting_before,
-            "the refill never went to wait for the tick reading the buffer",
-        );
-        std::thread::sleep(HELD_WAITING_FOR);
-        assert!(
-            !refill.is_finished(),
-            "the refill waits while the tick runs"
-        );
+        if waits {
+            wait_until(
+                || rewrites_waiting() > waiting_before,
+                "the refill never went to wait for the tick reading the buffer",
+            );
+            std::thread::sleep(HELD_WAITING_FOR);
+            assert!(
+                !refill.is_finished(),
+                "the refill waits while the tick runs"
+            );
+        } else {
+            wait_until(
+                || refill.is_finished(),
+                "the refill is never answered while the tick runs",
+            );
+        }
         gpu_held.let_go();
         let refilled = refill
             .join()
@@ -251,11 +285,13 @@ fn a_vertex_buffer_refilled_beside_a_tick_in_flight_waits_for_it() {
 
     let next = helper.tick_ran(&a_delta_of(&kept, 2));
     read_until_no_list_runs(&helper);
-    assert!(
-        u128::from(next.host_waits_on_gpu_work_ns) >= HELD_WAITING_FOR.as_nanos() / 2,
-        "the next tick carries the refill's wait: {} ns",
-        next.host_waits_on_gpu_work_ns
-    );
+    if waits {
+        assert!(
+            u128::from(next.host_waits_on_gpu_work_ns) >= HELD_WAITING_FOR.as_nanos() / 2,
+            "the next tick carries the refill's wait: {} ns",
+            next.host_waits_on_gpu_work_ns
+        );
+    }
     assert_eq!(
         pixels_on_each_side(),
         [
